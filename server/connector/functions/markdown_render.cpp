@@ -34,6 +34,7 @@
 #include <duckdb/common/box_renderer.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector_operations/variadic_executor.hpp>
+#include <duckdb/formats/byte_escaper.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
 #include <duckdb/parser/parser.hpp>
@@ -842,15 +843,28 @@ std::string RenderMarkdown(std::string_view markdown, int32_t width, bool color,
   return squeezed;
 }
 
+namespace {
+
+duckdb::ByteSet AsciiPunctuation() {
+  duckdb::ByteSet set;
+  set.AddRange('!', '/');
+  set.AddRange(':', '@');
+  set.AddRange('[', '`');
+  set.AddRange('{', '~');
+  return set;
+}
+
+}  // namespace
+
 std::string EscapeMarkdown(std::string_view text) {
+  static const duckdb::ByteSet kPunctuation = AsciiPunctuation();
   std::string out;
-  out.reserve(text.size());
-  for (const auto c : text) {
-    if (absl::ascii_ispunct(static_cast<unsigned char>(c))) {
-      out.push_back('\\');
-    }
-    out.push_back(c);
-  }
+  out.resize_and_overwrite(
+    text.size() + duckdb::CountSpecials(text, kPunctuation),
+    [&](char* data, size_t) {
+      return static_cast<size_t>(
+        duckdb::WritePrefixed(data, text, kPunctuation, '\\') - data);
+    });
   return out;
 }
 

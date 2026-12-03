@@ -52,6 +52,7 @@
 #include <duckdb/common/types/timestamp.hpp>
 #include <duckdb/common/types/uhugeint.hpp>
 #include <duckdb/common/types/uuid.hpp>
+#include <duckdb/formats/byte_escaper.hpp>
 #include <duckdb/inet/inet_ipaddress.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
@@ -169,10 +170,8 @@ IRS_FORCE_INLINE void EscapeTo(const SerializationContext& ctx,
   const auto& escapes = ctx.text_escapes[(quote_seq_size != 1 ? 2 : 0) +
                                          (backslash_count != 1 ? 1 : 0)];
   const char* p = s.data();
-  const size_t n = s.size();
   size_t start = 0;
-  size_t i = escapes.Find(s, 0);
-  while (i < n) {
+  duckdb::ForEachSpecial(s, escapes, [&](size_t i) {
     const char c = p[i];
     const size_t run = i - start;
     if (c == '"') {
@@ -213,8 +212,8 @@ IRS_FORCE_INLINE void EscapeTo(const SerializationContext& ctx,
       }
     }
     start = i + 1;
-    i = escapes.Find(s, start);
-  }
+    return start;
+  });
   sink.Write(s.substr(start));
 }
 
@@ -226,13 +225,9 @@ size_t EscapedSize(const SerializationContext& ctx, std::string_view s) {
   const auto backslash_extra = size_t{ctx.backslash_count} - 1;
   const auto& escapes = ctx.text_escapes[(ctx.quote_seq.size() != 1 ? 2 : 0) +
                                          (ctx.backslash_count != 1 ? 1 : 0)];
-  size_t size = s.size();
-  for (size_t i = escapes.Find(s, 0); i < s.size();
-       i = escapes.Find(s, i + 1)) {
-    const char c = s[i];
-    size += c == '"' ? quote_extra : c == '\\' ? backslash_extra : 1;
-  }
-  return size;
+  return duckdb::EscapedSize(s, escapes, [&](char c) {
+    return c == '"' ? quote_extra : c == '\\' ? backslash_extra : size_t{1};
+  });
 }
 
 void EmitEscaped(SerializationContext& ctx, std::string_view s) {
@@ -245,20 +240,20 @@ void EmitEscaped(SerializationContext& ctx, std::string_view s) {
 }
 
 void WriteCopyDelimEscaped(SerializationContext& ctx, std::string_view text) {
-  const char delim = ctx.copy_delim;
+  const auto delim = duckdb::MatchAny(ctx.copy_delim);
   auto& writer = *ctx.writer;
-  size_t start = 0;
-  for (auto pos = text.find(delim); pos != std::string_view::npos;
-       pos = text.find(delim, start)) {
-    const auto run = pos - start;
-    CheckMessageSize(writer.Written() + run + 2);
-    char* buf = reinterpret_cast<char*>(writer.Alloc(run + 2));
-    std::memcpy(buf, text.data() + start, run);
-    buf[run] = '\\';
-    buf[run + 1] = delim;
-    start = pos + 1;
+  const auto escapes = duckdb::CountSpecials(text, delim);
+  if (!escapes) {
+    writer.Write(text);
+    return;
   }
-  writer.Write(text.substr(start));
+  const auto size = text.size() + escapes;
+  CheckMessageSize(writer.Written() + size);
+  writer.Write(size, [&](uint8_t* out) {
+    auto* begin = reinterpret_cast<char*>(out);
+    return static_cast<size_t>(duckdb::WritePrefixed(begin, text, delim, '\\') -
+                               begin);
+  });
 }
 
 template<bool kCopyDelim>
@@ -282,18 +277,10 @@ IRS_FORCE_INLINE void WriteText(SerializationContext& ctx,
 }
 
 size_t EscapeCopyDelimInPlace(uint8_t* data, size_t size, char delim) {
-  const auto byte = static_cast<uint8_t>(delim);
-  const auto escapes =
-    static_cast<size_t>(absl::c_count(std::span{data, size}, byte));
-  auto* in = data + size;
-  auto* out = in + escapes;
-  while (in != out) {
-    const auto c = *--in;
-    *--out = c;
-    if (c == byte) {
-      *--out = '\\';
-    }
-  }
+  auto* text = reinterpret_cast<char*>(data);
+  const auto match = duckdb::MatchAny(delim);
+  const auto escapes = duckdb::CountSpecials({text, size}, match);
+  duckdb::PrefixInPlace(text, size, escapes, 0, match, '\\');
   return size + escapes;
 }
 
@@ -338,6 +325,10 @@ void WriteWrapped(SerializationContext& ctx, Body&& body) {
   ctx.writer->Write(ctx.quote_seq);
 }
 
+const duckdb::ByteSet kArrayItemQuotes{"{},\"\\ \t\n\v\f\r"};
+const duckdb::ByteSet kRecordItemQuotes{",()\"\\ \t\n\v\f\r"};
+const duckdb::ByteSet kNestedItemQuotes{"{},()\"\\ \t\n\v\f\r"};
+
 // See https://www.postgresql.org/docs/current/arrays.html#ARRAYS-IO
 // The array output routine will put double quotes around element value if it
 // * is empty string
@@ -350,10 +341,7 @@ void WriteWrapped(SerializationContext& ctx, Body&& body) {
 // * space
 bool ArrayItemNeedQuotesAndEscape(std::string_view data) {
   return data.empty() || absl::EqualsIgnoreCase(data, "null") ||
-         absl::c_any_of(data, [](char c) {
-           return c == '{' || c == '}' || c == ',' || c == '"' || c == '\\' ||
-                  absl::ascii_isspace(c);
-         });
+         kArrayItemQuotes.In(data);
 }
 
 // Emit `value` in text form, wrapping/escaping per the container context. Used
@@ -725,60 +713,85 @@ struct ByteaHexTextCore {
   }
 };
 
+duckdb::ByteSet ByteaSpecials() {
+  duckdb::ByteSet set;
+  set.AddRange('\0', '\x1f');
+  set.AddRange('\x7f', '\xff');
+  set.Add('\\');
+  return set;
+}
+
+const duckdb::ByteSet kByteaSpecials = ByteaSpecials();
+
+template<bool kCopyDelim>
+struct ByteaEscape {
+  size_t backslashes;
+  std::string_view quote;
+  char delim;
+
+  IRS_FORCE_INLINE uint64_t operator()(const duckdb::CsvVector& block) const {
+    auto bits = kByteaSpecials(block);
+    if (quote.size() != 1) {
+      bits |= block.Equal('"');
+    }
+    if constexpr (kCopyDelim) {
+      bits |= block.Equal(delim);
+    }
+    return bits;
+  }
+
+  IRS_FORCE_INLINE size_t Extra(char c) const {
+    if (c == '\\') {
+      return 2 * backslashes - 1;
+    }
+    if (!absl::ascii_isprint(c)) {
+      return backslashes + 2;
+    }
+    if (c == '"' && quote.size() != 1) {
+      return quote.size() - 1;
+    }
+    return 1;
+  }
+
+  IRS_FORCE_INLINE char* Write(char* out, char c) const {
+    if (c == '\\') {
+      std::memset(out, '\\', 2 * backslashes);
+      return out + 2 * backslashes;
+    }
+    if (!absl::ascii_isprint(c)) {
+      std::memset(out, '\\', backslashes);
+      out += backslashes;
+      const auto byte = static_cast<unsigned char>(c);
+      out[0] = static_cast<char>('0' + (byte >> 6));
+      out[1] = static_cast<char>('0' + ((byte >> 3) & 07));
+      out[2] = static_cast<char>('0' + (byte & 07));
+      return out + 3;
+    }
+    if (c == '"' && quote.size() != 1) {
+      std::memcpy(out, quote.data(), quote.size());
+      return out + quote.size();
+    }
+    out[0] = '\\';
+    out[1] = c;
+    return out + 2;
+  }
+
+  size_t Size(std::string_view value) const {
+    return duckdb::EscapedSize(value, *this, [&](char c) { return Extra(c); });
+  }
+
+  char* WriteTo(char* out, std::string_view value) const {
+    return duckdb::WriteEscaped(out, value, *this,
+                                [&](char* to, char c) { return Write(to, c); });
+  }
+};
+
 template<bool kCopyDelim>
 void ByteaOutEscape(SerializationContext& ctx, std::string_view value) {
-  const char delim = ctx.copy_delim;
-  const std::string_view quote = ctx.quote_seq;
-  size_t backslash_cnt = 0;
-  size_t non_printable_cnt = 0;
-  size_t delim_cnt = 0;
-  size_t quote_cnt = 0;
-  for (char c : value) {
-    if (c == '\\') {
-      ++backslash_cnt;
-    } else if (!absl::ascii_isprint(c)) {
-      ++non_printable_cnt;
-    } else if (c == '"' && quote.size() != 1) {
-      ++quote_cnt;
-    } else if (kCopyDelim && c == delim) {
-      ++delim_cnt;
-    }
-  }
-  const auto bs_n = ctx.backslash_count;
-  const size_t body_size =
-    (value.size() - backslash_cnt - non_printable_cnt - quote_cnt) +
-    backslash_cnt * 2 * bs_n + non_printable_cnt * (bs_n + 3) + delim_cnt +
-    quote_cnt * quote.size();
-  auto* data = ctx.writer->Alloc(body_size);
-  char* p = reinterpret_cast<char*>(data);
-  for (unsigned char c : value) {
-    if (c == '\\') {
-      std::memset(p, '\\', bs_n);
-      p += bs_n;
-      std::memset(p, '\\', bs_n);
-      p += bs_n;
-    } else if (!absl::ascii_isprint(c)) {
-      std::memset(p, '\\', bs_n);
-      p += bs_n;
-      unsigned char ch = c;
-      p[2] = '0' + (ch & 07);
-      ch >>= 3;
-      p[1] = '0' + (ch & 07);
-      ch >>= 3;
-      p[0] = '0' + (ch & 03);
-      p += 3;
-    } else if (c == '"' && quote.size() != 1) {
-      std::memcpy(p, quote.data(), quote.size());
-      p += quote.size();
-    } else {
-      if constexpr (kCopyDelim) {
-        if (c == static_cast<unsigned char>(delim)) {
-          *p++ = '\\';
-        }
-      }
-      *p++ = static_cast<char>(c);
-    }
-  }
+  const ByteaEscape<kCopyDelim> escape{ctx.backslash_count, ctx.quote_seq,
+                                       ctx.copy_delim};
+  auto* data = ctx.writer->Alloc(escape.Size(value));
+  escape.WriteTo(reinterpret_cast<char*>(data), value);
 }
 
 template<WrapContext InContainer, bool kCopyDelim = false>
@@ -793,7 +806,7 @@ struct ByteaEscapeTextCore {
       ByteaOutEscape<kCopyDelim>(ctx, value);
     } else {
       const bool has_special =
-        absl::c_any_of(value, [](char c) { return !absl::ascii_isprint(c); }) ||
+        kByteaSpecials.In(value) ||
         (InContainer == WrapContext::Array ? ArrayItemNeedQuotesAndEscape(value)
                                            : RecordItemNeedsQuoting(value));
       if (has_special) {
@@ -1400,16 +1413,7 @@ struct JsonBinCore {
 };
 
 bool RecordItemNeedsQuoting(std::string_view s) {
-  if (s.empty()) {
-    return true;
-  }
-  for (char c : s) {
-    if (c == ',' || c == '(' || c == ')' || c == '"' || c == '\\' ||
-        absl::ascii_isspace(static_cast<unsigned char>(c))) {
-      return true;
-    }
-  }
-  return false;
+  return s.empty() || kRecordItemQuotes.In(s);
 }
 
 bool RecordHasArrayTrigger(SerializationContext& ctx,
@@ -1423,11 +1427,10 @@ std::string RenderTsqueryRow(const duckdb::RecursiveUnifiedVectorFormat& vdata,
 template<WrapContext InContainer>
 bool TextNeedsQuotingIn(std::string_view text) {
   if constexpr (InContainer == WrapContext::Array) {
-    return RecordItemNeedsQuoting(text) ||
-           text.find_first_of("{}") != std::string_view::npos;
+    return text.empty() || kNestedItemQuotes.In(text);
   } else {
-    return ArrayItemNeedQuotesAndEscape(text) ||
-           text.find_first_of("()") != std::string_view::npos;
+    return text.empty() || absl::EqualsIgnoreCase(text, "null") ||
+           kNestedItemQuotes.In(text);
   }
 }
 
@@ -1520,9 +1523,7 @@ bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
         duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(
           vdata.unified)[idx];
       const auto v = raw.AsView();
-      return absl::c_any_of(v,
-                            [](char c) { return !absl::ascii_isprint(c); }) ||
-             TextNeedsQuotingIn<InContainer>(v);
+      return kByteaSpecials.In(v) || TextNeedsQuotingIn<InContainer>(v);
     }
     case TUPLE:
       return true;
@@ -2088,7 +2089,7 @@ bool CsvScanNeeded(const SerializationContext& context) {
 }
 
 bool CsvNeedsQuotes(const SerializationContext& ctx, std::string_view field) {
-  return ctx.csv_specials.Quote(field, ctx.copy_null) ||
+  return duckdb::CsvQuotes(ctx.csv_specials, field, ctx.copy_null) ||
          (ctx.csv_single_column && field == "\\.");
 }
 
@@ -3533,38 +3534,11 @@ void ByteaOutHex(char* buf, std::string_view value) {
 }
 
 size_t ByteaOutEscapeLength(std::string_view value) {
-  size_t backslash_cnt = 0;
-  size_t non_printable_cnt = 0;
-  for (size_t i = 0; i < value.size(); ++i) {
-    if (value[i] == '\\') {
-      ++backslash_cnt;
-    } else if (!absl::ascii_isprint(value[i])) {
-      ++non_printable_cnt;
-    }
-  }
-  return value.size() + backslash_cnt + non_printable_cnt * 3;
+  return ByteaEscape<false>{1, "\"", '\0'}.Size(value);
 }
 
 void ByteaOutEscape(char* buf, std::string_view value) {
-  for (const char* in = value.data(), *in_end = value.data() + value.size();
-       in != in_end; ++in) {
-    if (*in == '\\') {
-      *buf++ = '\\';
-      *buf++ = '\\';
-    } else if (!absl::ascii_isprint(*in)) {
-      // As octal
-      unsigned char c = *in;
-      buf[0] = '\\';
-      buf[3] = '0' + (c & 07);
-      c >>= 3;
-      buf[2] = '0' + (c & 07);
-      c >>= 3;
-      buf[1] = '0' + (c & 03);
-      buf += 4;
-    } else {
-      *buf++ = *in;
-    }
-  }
+  ByteaEscape<false>{1, "\"", '\0'}.WriteTo(buf, value);
 }
 
 void FillContext(duckdb::ClientContext& client, SerializationContext& context) {
@@ -3576,8 +3550,8 @@ void FillContext(duckdb::ClientContext& client, SerializationContext& context) {
   context.caches.reset();
 }
 
-std::array<duckdb::CsvSpecials, 4> TextEscapes(bool copy_text, char delim) {
-  std::array<duckdb::CsvSpecials, 4> escapes;
+std::array<duckdb::ByteSet, 4> TextEscapes(bool copy_text, char delim) {
+  std::array<duckdb::ByteSet, 4> escapes;
   for (size_t i = 0; i < escapes.size(); ++i) {
     auto& set = escapes[i];
     if (i & 1) {
@@ -3587,9 +3561,7 @@ std::array<duckdb::CsvSpecials, 4> TextEscapes(bool copy_text, char delim) {
       set.Add('"');
     }
     if (copy_text) {
-      for (char c = '\b'; c <= '\r'; ++c) {
-        set.Add(c);
-      }
+      set.AddRange('\b', '\r');
       set.Add(delim);
     }
   }

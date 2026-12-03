@@ -52,6 +52,7 @@
 #include <duckdb/common/vector/map_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/common/vector/struct_vector.hpp>
+#include <duckdb/formats/byte_escaper.hpp>
 #include <duckdb/function/cast/default_casts.hpp>
 #include <duckdb/inet/inet_ipaddress.hpp>
 #include <duckdb/main/client_context.hpp>
@@ -1681,6 +1682,23 @@ char ArrayDelimiter(const duckdb::LogicalType& type) {
   return GeometricOf(*leaf) == Geometric::Box ? ';' : ',';
 }
 
+std::string_view Unbackslash(std::string_view text, std::string& scratch) {
+  scratch.resize_and_overwrite(text.size(), [&](char* out, size_t) {
+    const char* end = duckdb::RewriteSpecials(
+      out, text, duckdb::MatchAny('\\'),
+      [&](char*& cursor, duckdb::idx_t at) -> duckdb::idx_t {
+        if (at + 1 < text.size()) {
+          *cursor++ = text[at + 1];
+          return at + 2;
+        }
+        *cursor++ = '\\';
+        return at + 1;
+      });
+    return static_cast<size_t>(end - out);
+  });
+  return scratch;
+}
+
 // Resolve a non-group array leaf to its value, viewing into `raw` when no
 // unescaping is needed and into `scratch` otherwise. `is_null` is set for a
 // bare, unescaped, case-insensitive NULL.
@@ -1692,29 +1710,13 @@ std::string_view ResolveArrayLeaf(std::string_view raw, std::string& scratch,
     if (inner.find('\\') == std::string_view::npos) {
       return inner;
     }
-    scratch.clear();
-    for (size_t i = 0; i < inner.size(); ++i) {
-      if (inner[i] == '\\' && i + 1 < inner.size()) {
-        scratch += inner[++i];
-      } else {
-        scratch += inner[i];
-      }
-    }
-    return scratch;
+    return Unbackslash(inner, scratch);
   }
   if (raw.find('\\') == std::string_view::npos) {
     is_null = absl::EqualsIgnoreCase(raw, "NULL");
     return raw;
   }
-  scratch.clear();
-  for (size_t i = 0; i < raw.size(); ++i) {
-    if (raw[i] == '\\' && i + 1 < raw.size()) {
-      scratch += raw[++i];
-    } else {
-      scratch += raw[i];
-    }
-  }
-  return scratch;
+  return Unbackslash(raw, scratch);
 }
 
 // Scan a record body (inside `()`), calling emit(raw) per top-level field
@@ -1774,31 +1776,25 @@ std::string_view ResolveRecordField(std::string_view raw, std::string& scratch,
     is_null = raw.empty();
     return raw;
   }
-  scratch.clear();
   bool in_quote = false;
-  for (size_t i = 0; i < raw.size(); ++i) {
-    const char c = raw[i];
-    if (in_quote) {
-      if (c == '\\' && i + 1 < raw.size()) {
-        scratch += raw[++i];
-      } else if (c == '"') {
-        if (i + 1 < raw.size() && raw[i + 1] == '"') {
-          scratch += '"';
-          ++i;
-        } else {
-          in_quote = false;
+  scratch.resize_and_overwrite(raw.size(), [&](char* out, size_t) {
+    const char* end = duckdb::RewriteSpecials(
+      out, raw, duckdb::MatchAny('"', '\\'),
+      [&](char*& cursor, duckdb::idx_t at) -> duckdb::idx_t {
+        const bool has_next = at + 1 < raw.size();
+        if (raw[at] == '\\') {
+          *cursor++ = has_next ? raw[at + 1] : '\\';
+          return has_next ? at + 2 : at + 1;
         }
-      } else {
-        scratch += c;
-      }
-    } else if (c == '\\' && i + 1 < raw.size()) {
-      scratch += raw[++i];
-    } else if (c == '"') {
-      in_quote = true;
-    } else {
-      scratch += c;
-    }
-  }
+        if (in_quote && has_next && raw[at + 1] == '"') {
+          *cursor++ = '"';
+          return at + 2;
+        }
+        in_quote = !in_quote;
+        return at + 1;
+      });
+    return static_cast<size_t>(end - out);
+  });
   return scratch;
 }
 

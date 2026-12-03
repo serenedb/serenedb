@@ -67,6 +67,7 @@ constexpr size_t kSlack = 32;
 constexpr uint32_t kEmpty = UINT32_MAX;
 constexpr size_t kSelfMin = 32;
 constexpr size_t kNice = 128;
+constexpr size_t kAhead = 4;
 constexpr size_t kGram = 8;
 constexpr size_t kPiece = 256;
 constexpr size_t kExtend = 4;
@@ -215,6 +216,10 @@ class Index {
   }
 
   unsigned K() const noexcept { return _k; }
+
+  void Prefetch(const uint8_t* target) const noexcept {
+    __builtin_prefetch(_start.data() + GramHash(target, _k, _bits));
+  }
 
   template<typename Visit>
   size_t Find(const uint8_t* target, size_t avail, Visit&& visit) const {
@@ -452,6 +457,9 @@ class Parser {
     size_t misses = 0;
     while (pos + kMinLen <= end) {
       Insert(pos);
+      for (const auto& level : _refs) {
+        level.Prefetch(s + pos + kAhead);
+      }
       auto pick = Best(s, end, pos, lit_start, self);
       if (pick.len == 0) {
         pos += 1 + (misses++ >> std::min(_skip, 63U));

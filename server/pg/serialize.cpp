@@ -3493,6 +3493,13 @@ void ThrowMessageTooLarge() {
                           kMaxMessageSize, " bytes)"));
 }
 
+void ThrowTooManyColumns(size_t columns, size_t limit) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+    ERR_MSG("row exceeds maximum allowed number of columns (", limit, ")"),
+    ERR_DETAIL("The row has ", columns, " columns."));
+}
+
 void ByteaOutHex(char* buf, std::string_view value) {
   *buf++ = '\\';
   *buf++ = 'x';

@@ -120,6 +120,28 @@ id	running_sum
 5	15
 
 
+query
+SELECT corr(y, x) AS vertical, corr(x, y) AS horizontal, regr_slope(y, x) AS slope, regr_intercept(y, x) AS intercept, regr_slope(x, y) AS flat_slope, regr_intercept(x, y) AS flat_intercept
+FROM (SELECT y, 1.0::float8 AS x FROM agg_data) t
+----
+vertical	horizontal	slope	intercept	flat_slope	flat_intercept
+NULL	NULL	NULL	NULL	0	1
+
+
+query
+SELECT corr(y, x) AS tenths, regr_slope(y, x) AS tenths_slope FROM (VALUES (1.0::float8, 0.1::float8), (2.0, 0.1), (3.0, 0.1)) t(y, x)
+----
+tenths	tenths_slope
+NULL	NULL
+
+
+query
+SELECT corr(y, x) FILTER (WHERE id = 1) AS one_row, corr(1.0::float8, 'nan'::float8) AS nan_against_constant, corr(y, CASE WHEN id = 1 THEN 'nan'::float8 ELSE x END) AS nan_x, regr_intercept(y, CASE WHEN id = 1 THEN 'nan'::float8 ELSE x END) AS nan_intercept FROM agg_data
+----
+one_row	nan_against_constant	nan_x	nan_intercept
+NULL	NULL	NaN	NaN
+
+
 # Cleanup
 
 statement ok

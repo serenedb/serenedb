@@ -433,3 +433,10 @@ def test_timing_learns_main_or_a_calibration_pr():
 
     assert learns("") == [True, False, False]
     assert learns("1880") == [False, True, False]
+
+
+def test_only_the_dead_local_runs_of_this_host_lose_their_docker_objects():
+    owners = ["local-box-11", "local-box-11", "local-box-12", "local-box-2-13", "local-other-14",
+              "ci-runner", "local-box-x", "none"]
+    assert cli.dead_local_owners(owners, "box", alive=lambda pid: pid == 12) == ["local-box-11"]
+    assert cli.dead_local_owners(owners, "box-2", alive=lambda pid: False) == ["local-box-2-13"]

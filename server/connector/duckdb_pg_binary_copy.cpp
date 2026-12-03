@@ -126,6 +126,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
   duckdb::ClientContext&, duckdb::CopyFunctionBindInput& input,
   const duckdb::vector<duckdb::Identifier>&,
   const duckdb::vector<duckdb::LogicalType>& sql_types) {
+  sdb::pg::CheckColumnCount(sql_types.size());
   return duckdb::make_uniq<PgBinaryCopyBindData>(
     sql_types, CheckBinaryOptions(input.info, false).compression_level);
 }

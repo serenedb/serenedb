@@ -161,7 +161,7 @@ name:
 | collations | 🟡 |  |
 | collation_character_set_applicability | 🟡 |  |
 | column_column_usage | 🟡 |  |
-| column_domain_usage | 🟡 |  |
+| column_domain_usage | 🟢 |  |
 | column_options | 🟡 |  |
 | column_privileges | 🟢 |  |
 | column_udt_usage | 🟢 |  |
@@ -169,7 +169,7 @@ name:
 | constraint_column_usage | 🟢 |  |
 | constraint_table_usage | 🟢 |  |
 | data_type_privileges | 🟢 |  |
-| domain_constraints | 🟡 |  |
+| domain_constraints | 🟢 |  |
 | domain_udt_usage | 🟢 |  |
 | domains | 🟢 |  |
 | element_types | 🟢 |  |

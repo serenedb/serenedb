@@ -93,6 +93,20 @@ SELECT fn_ret(-1);
 statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT fn_neg(3);
 
+# A domain without constraints is the result type as well, though there is nothing to check.
+
+statement ok
+CREATE DOMAIN fn_plain AS int4;
+
+statement ok
+CREATE FUNCTION fn_ret_plain(x int4) RETURNS fn_plain LANGUAGE sql AS 'SELECT x';
+
+query
+SELECT pg_typeof(fn_ret_plain(1)) AS t, fn_ret_plain(1) AS v;
+----
+t	v
+fn_plain	1
+
 # A set-returning function checks each value it returns against a domain declared in its result, and the column has
 # the domain type.
 

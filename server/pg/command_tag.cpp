@@ -264,67 +264,48 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
       return make("EXPORT DATABASE");
     case StatementType::CREATE_STATEMENT:
     case StatementType::CREATE_FUNC_STATEMENT: {
-      const auto& create_stmt = statement.Cast<duckdb::CreateStatement>();
-      if (create_stmt.info) {
-        // CREATE TABLE AS / SELECT INTO complete as "SELECT n" in PG, not
-        // "CREATE TABLE n" (createas.c uses CMDTAG_SELECT). DuckDB models
-        // CTAS as a duckdb::CreateTableInfo carrying a non-null query; the
-        // CHANGED_ROWS count it returns is the rows produced, matching PG's
-        // es_processed.
-        if (create_stmt.info->type == duckdb::CatalogType::TABLE_ENTRY &&
-            create_stmt.info->Cast<duckdb::CreateTableInfo>().query) {
-          return make("SELECT", true);
-        }
-        const auto& info = *create_stmt.info;
-        const bool procedure =
-          (info.type == duckdb::CatalogType::MACRO_ENTRY ||
-           info.type == duckdb::CatalogType::TABLE_MACRO_ENTRY) &&
-          info.Cast<duckdb::CreateMacroInfo>().is_procedure;
-        return make(TagsOf(info.type, procedure).create);
+      const auto& info = *statement.Cast<duckdb::CreateStatement>().info;
+      // CREATE TABLE AS / SELECT INTO complete as "SELECT n" in PG, not
+      // "CREATE TABLE n" (createas.c uses CMDTAG_SELECT). DuckDB models
+      // CTAS as a duckdb::CreateTableInfo carrying a non-null query; the
+      // CHANGED_ROWS count it returns is the rows produced, matching PG's
+      // es_processed.
+      if (info.type == duckdb::CatalogType::TABLE_ENTRY &&
+          info.Cast<duckdb::CreateTableInfo>().query) {
+        return make("SELECT", true);
       }
-      return make("CREATE");
+      const bool procedure =
+        (info.type == duckdb::CatalogType::MACRO_ENTRY ||
+         info.type == duckdb::CatalogType::TABLE_MACRO_ENTRY) &&
+        info.Cast<duckdb::CreateMacroInfo>().is_procedure;
+      return make(TagsOf(info.type, procedure).create);
     }
     case StatementType::DROP_STATEMENT: {
-      const auto& drop_stmt = statement.Cast<duckdb::DropStatement>();
-      if (drop_stmt.info) {
-        if (drop_stmt.info->type == duckdb::CatalogType::PREPARED_STATEMENT) {
-          if (drop_stmt.info->extra_drop_info) {
-            return make(DiscardTag(drop_stmt.info->extra_drop_info
-                                     ->Cast<duckdb::ExtraDropDiscardInfo>()
-                                     .target));
-          }
-          return make(drop_stmt.info->GetQualifiedName().Name().empty()
-                        ? "DEALLOCATE ALL"
-                        : "DEALLOCATE");
+      const auto& info = *statement.Cast<duckdb::DropStatement>().info;
+      if (info.type == duckdb::CatalogType::PREPARED_STATEMENT) {
+        if (info.extra_drop_info) {
+          return make(DiscardTag(
+            info.extra_drop_info->Cast<duckdb::ExtraDropDiscardInfo>().target));
         }
-        return make(
-          TagsOf(drop_stmt.info->type, drop_stmt.info->is_procedure).drop);
+        return make(info.GetQualifiedName().Name().empty() ? "DEALLOCATE ALL"
+                                                           : "DEALLOCATE");
       }
-      return make("DROP");
+      return make(TagsOf(info.type, info.is_procedure).drop);
     }
-    case StatementType::ALTER_STATEMENT: {
-      const auto& alter_stmt = statement.Cast<duckdb::AlterStatement>();
-      if (alter_stmt.info) {
-        return make(AlterTag(*alter_stmt.info));
+    case StatementType::ALTER_STATEMENT:
+      return make(AlterTag(*statement.Cast<duckdb::AlterStatement>().info));
+    case StatementType::TRANSACTION_STATEMENT:
+      switch (statement.Cast<duckdb::TransactionStatement>().info->type) {
+        case duckdb::TransactionType::BEGIN_TRANSACTION:
+          return make("BEGIN");
+        case duckdb::TransactionType::COMMIT:
+          return make("COMMIT");
+        case duckdb::TransactionType::ROLLBACK:
+          return make("ROLLBACK");
+        case duckdb::TransactionType::INVALID:
+          SDB_UNREACHABLE();
       }
-      return make("ALTER");
-    }
-    case StatementType::TRANSACTION_STATEMENT: {
-      const auto& tx = statement.Cast<duckdb::TransactionStatement>();
-      if (tx.info) {
-        switch (tx.info->type) {
-          case duckdb::TransactionType::BEGIN_TRANSACTION:
-            return make("BEGIN");
-          case duckdb::TransactionType::COMMIT:
-            return make("COMMIT");
-          case duckdb::TransactionType::ROLLBACK:
-            return make("ROLLBACK");
-          default:
-            break;
-        }
-      }
-      return make("TRANSACTION");
-    }
+      SDB_UNREACHABLE();
     default:
       return make(duckdb::StatementTypeToString(statement.type));
   }

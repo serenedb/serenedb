@@ -194,7 +194,7 @@ Prepends `element` to `list`.
 
 #### `array_to_string(list, delimiter[, null_string])`
 
-Concatenates list/array elements using `delimiter`. `NULL` elements are left out, or written as `null_string` when it is given and not `NULL`.
+Concatenates list/array elements using `delimiter`. `NULL` elements are left out, or written as `null_string` when it is given and not `NULL`. With `null_string`, the result is `NULL` when `list` or `delimiter` is `NULL`, and an empty string when no element is left.
 
 <SqlLogicTest id="sql/functions/list/array_to_string_1" />
 

@@ -117,6 +117,35 @@ TEST(TrackedTest, VectorChargesItsCapacity) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
+TEST(TrackedTest, ArrayChargesItsSizeAndDestroysItsElements) {
+  struct Noted {
+    ~Noted() {
+      if (log) {
+        log->push_back(id);
+      }
+    }
+
+    std::vector<int>* log = nullptr;
+    int id = 0;
+  };
+  const auto base = TrackedMemory();
+  std::vector<int> log;
+  {
+    irs::LocalBudget budget;
+    const auto bytes = irs::MakeTrackedUniqueForOverwrite<irs::byte_type[]>(
+      irs::TrackedAllocator<>{budget}, kMiB);
+    EXPECT_EQ(base + static_cast<int64_t>(kMiB), TrackedMemory());
+    const auto noted = irs::MakeTrackedUniqueForOverwrite<Noted[]>(
+      irs::TrackedAllocator<>{budget}, 3);
+    for (int i = 0; i != 3; ++i) {
+      noted[i].log = &log;
+      noted[i].id = i;
+    }
+  }
+  EXPECT_EQ((std::vector<int>{0, 1, 2}), log);
+  EXPECT_EQ(base, TrackedMemory());
+}
+
 TEST(TrackedTest, QueriesAndPlansChargePerArenaBlock) {
   const auto& segment = irs::SegmentView::Empty();
   const auto base = TrackedMemory();

@@ -35,7 +35,6 @@
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
@@ -76,7 +75,7 @@ struct Frames {
 
 struct Compressed {
   Frames frames;
-  TrackedScratchVector<byte_type> slots;
+  TrackedUniquePtr<byte_type[]> slots;
 };
 
 struct Packed {

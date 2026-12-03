@@ -77,7 +77,7 @@ void Threads(size_t count, absl::FunctionRef<void(size_t)> body) {
 
 irs::bstring Stored(const compression::Compressed& compressed) {
   irs::bstring stored;
-  compression::ForEachStored(compressed.frames, compressed.slots.data(),
+  compression::ForEachStored(compressed.frames, compressed.slots.get(),
                              [&](irs::bytes_view frame) { stored += frame; });
   return stored;
 }
@@ -339,8 +339,7 @@ TEST(Compression, KeepPlainTurnsTheSlotsBackIntoTheStream) {
       EXPECT_TRUE(compressed.frames.raw_sizes.empty());
       ASSERT_EQ(compressed.frames.raw_bytes, raw.size());
       EXPECT_EQ(
-        Bytes(compressed.slots.data(), compressed.slots.data() + raw.size()),
-        raw)
+        Bytes(compressed.slots.get(), compressed.slots.get() + raw.size()), raw)
         << magic_enum::enum_name(method.codec) << " " << raw.size();
     }
   }
@@ -586,11 +585,12 @@ TEST(Compression, CompressedBytesOutliveTheBudgetTheyWereChargedFrom) {
         compression::Compress(compression::kZstd1, View(raw),
                               irs::TrackedAllocator<>{creator}, kFrame);
       moved = std::move(compressed);
-      EXPECT_TRUE(compressed.slots.empty());
+      EXPECT_FALSE(compressed.slots);
     }
     const compression::Compressed taken{std::move(moved)};
-    EXPECT_TRUE(moved.slots.empty());
-    ASSERT_EQ(taken.slots.size(), raw.size());
+    EXPECT_FALSE(moved.slots);
+    ASSERT_TRUE(taken.slots);
+    ASSERT_EQ(taken.frames.raw_bytes, raw.size());
     EXPECT_GE(session.Used(), raw.size());
     const auto stored = Stored(taken);
     const compression::Packed packed{.frames = taken.frames, .stored = stored};

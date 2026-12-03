@@ -62,7 +62,7 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
   - many values with one lifetime (pushed, frozen, dropped together): an `irs::MemoryArena` over the owner's budget, with `duckdb::string_t` strings and `std::span` arrays (`ArenaAppender` while the count is unknown). Query and plan objects live on their `QueryMemory`/`PlanMemory` and take what they keep from its `Arena()`; what a function needs only while it runs comes from a scope's `auto local = memory.Local();`, which gives its memory back when the scope ends;
   - one term, key or name that is reassigned: `TrackedString`/`TrackedBstring`, whose inline storage keeps short values off the heap;
   - a byte buffer written through `data()` after a resize, or holding large data: `TrackedScratchVector`;
-  - any other array: `TrackedVector`.
+  - any other growable array: `TrackedVector`; a size fixed once allocated: `TrackedUniquePtr<T[]>`.
 - Never a container whose elements carry their own allocator (vectors or maps of tracked strings, vectors of vectors): an arena, or one flat array plus offsets.
 - A map or set whose key or value holds a string is an arena one (`ArenaFlatHashMap`, `ArenaFlatHashSet`), with its strings in the same arena (`EmplaceString`).
 

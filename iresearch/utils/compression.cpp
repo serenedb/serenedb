@@ -518,9 +518,9 @@ Compressed Compress(Method method, bytes_view raw, TrackedAllocator<> alloc,
                          [&](absl::FunctionRef<void(bytes_view)> visit) {
                            SplitFrames(raw, frame_bytes, visit);
                          });
-  Compressed out{.slots = TrackedScratchVector<byte_type>{alloc}};
-  out.slots.resize(raw.size());
-  plan.slots = out.slots.data();
+  Compressed out{
+    .slots = MakeTrackedUniqueForOverwrite<byte_type[]>(alloc, raw.size())};
+  plan.slots = out.slots.get();
   EncodePlans(method, {&plan, 1}, parallel);
   out.frames = std::move(plan.frames);
   return out;
@@ -538,9 +538,9 @@ std::vector<Compressed> Compress(
     auto& plan = plans.emplace_back(PlanFrames(
       method, frame_bytes, [&](FrameVisitor visit) { frames(i, visit); }));
     auto& blob = out.emplace_back(
-      Compressed{.slots = TrackedScratchVector<byte_type>{alloc}});
-    blob.slots.resize(plan.frames.raw_bytes);
-    plan.slots = blob.slots.data();
+      Compressed{.slots = MakeTrackedUniqueForOverwrite<byte_type[]>(
+                   alloc, plan.frames.raw_bytes)});
+    plan.slots = blob.slots.get();
   }
   EncodePlans(method, plans, parallel);
   for (size_t i = 0; i != blobs; ++i) {
@@ -629,7 +629,7 @@ void WritePacked(duckdb::BinarySerializer& object, const Compressed& packed) {
   object.WritePropertyInParts(
     kPackedBytes.id, kPackedBytes.tag, StoredBytes(packed.frames),
     [&](auto put, auto) {
-      ForEachStored(packed.frames, packed.slots.data(),
+      ForEachStored(packed.frames, packed.slots.get(),
                     [&](bytes_view frame) { put(frame.data(), frame.size()); });
     });
 }
@@ -648,7 +648,7 @@ bool Pays(const Compressed& packed) {
 }
 
 void KeepPlain(Compressed& packed, FrameSource frames) {
-  auto* slot = packed.slots.data();
+  auto* slot = packed.slots.get();
   size_t frame = 0;
   frames([&](bytes_view in) {
     SDB_ASSERT(frame < packed.frames.sizes.size());
@@ -659,7 +659,7 @@ void KeepPlain(Compressed& packed, FrameSource frames) {
     ++frame;
   });
   SDB_ASSERT(frame == packed.frames.sizes.size());
-  SDB_ASSERT(slot == packed.slots.data() + packed.frames.raw_bytes);
+  SDB_ASSERT(slot == packed.slots.get() + packed.frames.raw_bytes);
   packed.frames.sizes.clear();
   packed.frames.raw_sizes.clear();
 }

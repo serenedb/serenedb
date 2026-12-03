@@ -215,8 +215,21 @@ struct TrackedDelete {
   }
 };
 
+struct TrackedArrayDelete {
+  LocalBudget* budget = nullptr;
+  size_t count = 0;
+
+  template<typename T>
+  void operator()(T* p) const noexcept {
+    std::destroy_n(p, count);
+    TrackedAllocator<T>{*budget}.deallocate(p, count);
+  }
+};
+
 template<typename T>
-using TrackedUniquePtr = std::unique_ptr<T, TrackedDelete>;
+using TrackedUniquePtr =
+  std::unique_ptr<T, std::conditional_t<std::is_unbounded_array_v<T>,
+                                        TrackedArrayDelete, TrackedDelete>>;
 
 namespace detail {
 
@@ -246,6 +259,20 @@ template<typename T>
 TrackedUniquePtr<T> MakeTrackedUniqueForOverwrite(TrackedAllocator<> alloc) {
   return detail::MakeTracked<T>(alloc,
                                 [](T* p) { ::new (static_cast<void*>(p)) T; });
+}
+
+template<typename T>
+TrackedUniquePtr<T> MakeTrackedUniqueForOverwrite(TrackedAllocator<> alloc,
+                                                  size_t count) {
+  static_assert(std::is_unbounded_array_v<T>);
+  using Element = std::remove_extent_t<T>;
+  TrackedAllocator<Element> typed{alloc};
+  auto* p = typed.allocate(count);
+  absl::Cleanup release = [&] { typed.deallocate(p, count); };
+  std::uninitialized_default_construct_n(p, count);
+  std::move(release).Cancel();
+  return TrackedUniquePtr<T>{
+    p, TrackedArrayDelete{.budget = &alloc.Budget(), .count = count}};
 }
 
 }  // namespace irs

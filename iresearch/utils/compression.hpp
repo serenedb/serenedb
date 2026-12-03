@@ -24,6 +24,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
+#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
@@ -72,7 +73,7 @@ struct Frames {
 
 struct Compressed {
   Frames frames;
-  std::unique_ptr<byte_type[]> slots;
+  duckdb::AllocatedData slots;
 };
 
 struct Packed {
@@ -114,8 +115,8 @@ void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
                 Parallel parallel = Serial);
 
-std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
-                                        Parallel parallel = Serial);
+duckdb::AllocatedData Decompress(const Packed& packed,
+                                 Parallel parallel = Serial);
 
 void WriteFrames(duckdb::BinarySerializer& serializer, const Frames& frames);
 

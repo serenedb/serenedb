@@ -36,6 +36,7 @@
 #include <string_view>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::compression {
@@ -58,6 +59,13 @@ constexpr Field kPackedBytes{.id = 1, .tag = "bytes"};
 [[noreturn]] void Corrupted(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                   ERR_MSG("compressed data: ", what));
+}
+
+duckdb::AllocatedData AllocateBytes(size_t size) {
+  if (size == 0) {
+    return {};
+  }
+  return DuckDBEngine::TrackingAllocator().Allocate(size);
 }
 
 size_t FrameCount(uint64_t raw_bytes, uint32_t frame_bytes) noexcept {
@@ -519,7 +527,7 @@ Compressed Compress(Method method, bytes_view raw, uint32_t frame_bytes,
                            SplitFrames(raw, frame_bytes, visit);
                          });
   Compressed out;
-  out.slots = std::make_unique_for_overwrite<byte_type[]>(raw.size());
+  out.slots = AllocateBytes(raw.size());
   plan.slots = out.slots.get();
   EncodePlans(method, {&plan, 1}, parallel);
   out.frames = std::move(plan.frames);
@@ -536,8 +544,7 @@ std::vector<Compressed> Compress(
   for (size_t i = 0; i != blobs; ++i) {
     auto& plan = plans.emplace_back(PlanFrames(
       method, frame_bytes, [&](FrameVisitor visit) { frames(i, visit); }));
-    out[i].slots =
-      std::make_unique_for_overwrite<byte_type[]>(plan.frames.raw_bytes);
+    out[i].slots = AllocateBytes(plan.frames.raw_bytes);
     plan.slots = out[i].slots.get();
   }
   EncodePlans(method, plans, parallel);
@@ -610,10 +617,9 @@ void Decompress(const Frames& frames, bytes_view stored,
   Decompress(frames, 0, frames.sizes.size(), stored, raw, parallel);
 }
 
-std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
-                                        Parallel parallel) {
+duckdb::AllocatedData Decompress(const Packed& packed, Parallel parallel) {
   const auto size = packed.frames.raw_bytes;
-  auto raw = std::make_unique_for_overwrite<byte_type[]>(size);
+  auto raw = AllocateBytes(size);
   Decompress(packed.frames, packed.stored, {raw.get(), size}, parallel);
   return raw;
 }

@@ -18,13 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/resource_manager.hpp"
+#pragma once
 
-namespace irs {
+#include <utility>
 
-#ifdef SDB_DEV
-IResourceManager IResourceManager::gForbidden;
-#endif
-IResourceManager IResourceManager::gNoop;
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/tracked.hpp"
 
-}  // namespace irs
+namespace irs::containers {
+
+template<typename K, typename V,
+         typename Hash = typename FlatHashMap<K, V>::hasher,
+         typename Eq = typename FlatHashMap<K, V, Hash>::key_equal>
+using TrackedFlatHashMap =
+  FlatHashMap<K, V, Hash, Eq, TrackedAllocator<std::pair<const K, V>>>;
+
+template<typename T, typename Hash = typename FlatHashSet<T>::hasher,
+         typename Eq = typename FlatHashSet<T, Hash>::key_equal>
+using TrackedFlatHashSet = FlatHashSet<T, Hash, Eq, TrackedAllocator<T>>;
+
+}  // namespace irs::containers

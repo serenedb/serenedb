@@ -34,6 +34,7 @@
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/main/database_manager.hpp>
+#include <duckdb/storage/buffer_manager.hpp>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
@@ -114,6 +115,10 @@ void DuckDBEngine::Initialize(DBConfigMutator mutator) {
   mutator(config);
 
   _instance = duckdb::DuckDB::CreateEmpty(&config)->instance;
+  _buffer_pool = _instance->config.buffer_pool;
+  gBufferPool.store(_buffer_pool.get(), std::memory_order_release);
+  gBufferManager.store(&duckdb::BufferManager::GetBufferManager(*_instance),
+                       std::memory_order_release);
   // Attached iceberg tables read CURRENT metadata: the default txn-start
   // time travel errors out any catalog enumeration that walks a table
   // created after the reader's transaction began.
@@ -144,6 +149,12 @@ void DuckDBEngine::CloseDatabases() {
   duckdb::DatabaseManager::Get(*_instance).ResetDatabases();
 }
 
+duckdb::Allocator& DuckDBEngine::TrackingAllocator() noexcept {
+  auto* manager = TrackingBufferManager();
+  return manager ? manager->GetBufferAllocator()
+                 : duckdb::Allocator::DefaultAllocator();
+}
+
 void DuckDBEngine::CloseUserDatabases() {
   if (!_instance) {
     return;
@@ -158,7 +169,10 @@ void DuckDBEngine::CloseUserDatabases() {
 
 void DuckDBEngine::Shutdown() {
   log::SetLogger(nullptr);
+  gBufferManager.store(nullptr, std::memory_order_release);
   _instance.reset();
+  gBufferPool.store(nullptr, std::memory_order_release);
+  _buffer_pool.reset();
 }
 
 duckdb::DatabaseInstance& DuckDBEngine::instance() {

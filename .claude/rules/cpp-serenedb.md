@@ -54,6 +54,16 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 - One lookup per key: `try_emplace` or `operator[]`, never `find` and then insert.
 - Hash containers are absl's (`irs::containers::FlatHashMap`/`FlatHashSet`, `NodeHashMap` when references must survive inserts), never `std::unordered_*` (`check-banned-calls`) or `std::hash`; `absl::btree_*` over `std::map`/`std::set` unless iterators must survive changes.
 
+## Memory
+
+- Memory is counted through the allocator that obtains it, never charged as an estimate. An object shared across threads or outliving its creator owns its budget or arena; a statement charges its session, shared and background objects the root.
+- Owned bytes and arrays, by what they hold:
+  - many values with one lifetime (pushed, frozen, dropped together): an `irs::MemoryArena` (an `OwnedArena` where nothing provides one), with `duckdb::string_t` strings and `std::span` arrays (`ArenaAppender` while the count is unknown). Query and plan objects live on their `QueryMemory`/`PlanMemory` and take what they keep from its `Arena()`; what a function needs only while it runs comes from a scope's `auto local = memory.Local();`, which gives its memory back when the scope ends;
+  - one term, key or name that is reassigned: `TrackedString`/`TrackedBstring`, whose inline storage keeps short values off the heap;
+  - a byte buffer written through `data()` after a resize, or holding large data: `TrackedScratchVector`;
+  - any other growable array: `TrackedVector`; a size fixed once allocated: `TrackedUniquePtr<T[]>`.
+- Never a container whose elements carry their own allocator (vectors or maps of tracked strings, vectors of vectors): an arena, or one flat array plus offsets.
+
 ## Concurrency
 
 - Async code is C++20 coroutines over `yaclib::Future`; no raw threads or callbacks in database logic.

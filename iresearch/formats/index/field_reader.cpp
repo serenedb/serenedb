@@ -43,14 +43,9 @@ void FieldReader::prepare(const ReaderState& state) {
   }
 
   const auto& heads = terms.fields;
-  const auto& separators = _separators;
   duckdb::InputFileReader in{_store.Input()};
   if (!heads.empty()) {
     _store.Bind(terms);
-    in.Seek(terms.separators.offset);
-    ReadArray(in, _separators.offsets);
-    ReadArray(in, _separators.arena);
-    _store.Account(SeparatorBytes(separators));
   }
 
   IndexFeatures features = IndexFeatures::None;
@@ -78,15 +73,14 @@ void FieldReader::prepare(const ReaderState& state) {
         prefix.clear();
         AppendOrdinal(prefix, ordinal++, terms.ordinal_bytes);
         in.Seek(level.index.offset);
-        _keyed.emplace_back(*this, level, prefix, separators, in);
+        _keyed.emplace_back(*this, level, prefix, in);
       }
       const std::span<const TermReaderImpl> levels{_keyed.data() + first,
                                                    head.levels.size()};
       prefix.clear();
       AppendOrdinal(prefix, own, terms.ordinal_bytes);
       in.Seek(head.index.offset);
-      _dicts.push_back(
-        &_keyed.emplace_back(*this, head, prefix, separators, in, levels));
+      _dicts.push_back(&_keyed.emplace_back(*this, head, prefix, in, levels));
     }
     ++_by_id
         .try_emplace(

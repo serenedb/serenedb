@@ -138,14 +138,13 @@ class TermIteratorImpl : public SeekTermIterator {
 }  // namespace
 
 TermReaderImpl::TermReaderImpl(FieldReader& owner, const FieldHead& head,
-                               bytes_view prefix, const Separators& separators,
-                               duckdb::ReadStream& in,
+                               bytes_view prefix, duckdb::ReadStream& in,
                                std::span<const TermReaderImpl> levels)
   : _owner{&owner},
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
-    _index{head, prefix, BlocksOf(owner.Store(), head), separators, in},
+    _index{head, prefix, BlocksOf(owner.Store(), head), in},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;
@@ -277,7 +276,10 @@ PostingMeta TermReaderImpl::Lookup(bytes_view term) const {
   }
   PaddedKey padded;
   const auto probe = padded.Assign(KeyPrefix(), term);
-  const uint32_t block = _index.BlockOf(probe);
+  const uint32_t block = _index.BlockHolding(probe);
+  if (block == kNoBlock) {
+    return {};
+  }
   HintBlock(block);
   PinnedRange pinned;
   const auto view = Parse(Block(block, pinned), Fsst());
@@ -301,6 +303,7 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
   containers::SmallVector<Probed, kBatchTerms> probes;
   containers::SmallVector<byte_type, kBatchKeyBytes> keys;
   containers::SmallVector<duckdb::FileRange, kBatchTerms> blocks;
+  PrefixTrie::Finger finger;
   const auto prefix = KeyPrefix();
   uint32_t last = kNoBlock;
   size_t visited = 0;
@@ -332,8 +335,11 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
     }
     std::memset(key + size, 0, kKeyPad);
     const Probe probe{key, size};
-    const uint32_t block =
-      last == kNoBlock ? _index.BlockOf(probe) : _index.BlockFrom(last, probe);
+    const uint32_t block = _index.BlockHoldingFrom(last, probe, finger);
+    if (block == kNoBlock) {
+      keys.resize(at);
+      continue;
+    }
     if (!Small() && block != last) {
       ++visited;
       const uint64_t offset = BlockOffset(block);

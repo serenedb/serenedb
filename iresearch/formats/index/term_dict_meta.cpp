@@ -46,7 +46,6 @@ constexpr duckdb::field_id_t kTermsSpans = 3;
 constexpr duckdb::field_id_t kTermsBlocksEnd = 4;
 constexpr duckdb::field_id_t kTermsFields = 5;
 constexpr duckdb::field_id_t kTermsOrdinalBytes = 6;
-constexpr duckdb::field_id_t kTermsSeparators = 7;
 
 constexpr duckdb::field_id_t kSpanBlock = 0;
 constexpr duckdb::field_id_t kSpanExtraPages = 1;
@@ -372,8 +371,6 @@ void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms) {
                 });
   out.WritePropertyWithDefault<uint32_t>(kTermsOrdinalBytes, "ordinal_bytes",
                                          terms.ordinal_bytes, 1);
-  out.WritePropertyWithDefault<uint64_t>(kTermsSeparators, "separators",
-                                         terms.separators.size, 0);
 }
 
 TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
@@ -407,8 +404,6 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
               });
   terms.ordinal_bytes = in.ReadPropertyWithExplicitDefault<uint32_t>(
     kTermsOrdinalBytes, "ordinal_bytes", 1);
-  terms.separators.size = in.ReadPropertyWithExplicitDefault<uint64_t>(
-    kTermsSeparators, "separators", 0);
   if (terms.ordinal_bytes == 0 || terms.ordinal_bytes > kMaxOrdinalBytes) {
     Unsupported("ordinal width", terms.ordinal_bytes);
   }
@@ -439,9 +434,6 @@ bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept {
     at += section.size;
     return true;
   };
-  if (!place(terms.separators)) {
-    return false;
-  }
   for (auto& head : terms.fields) {
     if (!place(head.index)) {
       return false;

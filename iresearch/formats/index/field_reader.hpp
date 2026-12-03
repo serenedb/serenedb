@@ -69,7 +69,6 @@ class FieldReader final {
     uint32_t count = 0;
   };
 
-  Separators _separators;
   std::vector<TermReaderImpl> _keyed;
   std::deque<SingleTermReader> _singles;
   std::vector<const TermReader*> _dicts;

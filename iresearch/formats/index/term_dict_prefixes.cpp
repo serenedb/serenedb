@@ -20,6 +20,9 @@
 
 #include "iresearch/formats/index/term_dict_prefixes.hpp"
 
+#include <absl/base/internal/endian.h>
+
+#include <array>
 #include <bit>
 #include <iterator>
 #include <utility>
@@ -32,25 +35,189 @@ namespace irs::term_dict {
 namespace {
 
 constexpr size_t kWindow = kTrieMaxSpan + 1;
+constexpr uint32_t kAnchorStride = sizeof(uint64_t);
+constexpr uint32_t kAnchorLevels = 8;
+constexpr uint32_t kAnchorReach = kAnchorStride * kAnchorLevels;
+constexpr uint32_t kAnchorMinSeparators = 2;
+constexpr uint32_t kRootAnchor = kNoNode - 1;
+
+IRS_FORCE_INLINE uint64_t AnchorHash(uint64_t hash, uint64_t chunk) noexcept {
+  hash = (hash ^ chunk) * 0x9E3779B97F4A7C15ULL;
+  hash ^= hash >> 29;
+  hash *= 0xBF58476D1CE4E5B9ULL;
+  return hash ^ (hash >> 32);
+}
+
+IRS_FORCE_INLINE uint64_t AnchorChunk(const byte_type* key,
+                                      uint32_t level) noexcept {
+  return absl::little_endian::Load64(key + size_t{level} * kAnchorStride);
+}
+
+IRS_FORCE_INLINE uint32_t AnchorSlot(uint64_t hash, size_t slots) noexcept {
+  return static_cast<uint32_t>((static_cast<unsigned __int128>(hash) * slots) >>
+                               64);
+}
+
+IRS_FORCE_INLINE size_t Mismatch(bytes_view lhs, bytes_view rhs) noexcept {
+  const size_t size = std::min(lhs.size(), rhs.size());
+  size_t at = 0;
+  for (; at + sizeof(uint64_t) <= size; at += sizeof(uint64_t)) {
+    const uint64_t diff = absl::little_endian::Load64(lhs.data() + at) ^
+                          absl::little_endian::Load64(rhs.data() + at);
+    if (diff != 0) {
+      return at + static_cast<size_t>(std::countr_zero(diff)) / 8;
+    }
+  }
+  while (at != size && lhs[at] == rhs[at]) {
+    ++at;
+  }
+  return at;
+}
+
+void SetBit(std::vector<uint64_t>& bits, uint32_t at) noexcept {
+  bits[at / 64] |= uint64_t{1} << (at % 64);
+}
+
+std::vector<uint32_t> Ranks(const std::vector<uint64_t>& bits) {
+  std::vector<uint32_t> ranks(bits.size());
+  uint32_t rank = 0;
+  for (size_t word = 0; word != bits.size(); ++word) {
+    ranks[word] = rank;
+    rank += static_cast<uint32_t>(std::popcount(bits[word]));
+  }
+  return ranks;
+}
+
+void MergeSeparators(TrieDraft& draft, uint32_t count,
+                     absl::FunctionRef<bytes_view(uint32_t)> separator) {
+  auto& nodes = draft.nodes;
+  const bytes_view chain{draft.chain};
+  std::vector<uint32_t> path{0};
+  bytes_view previous;
+  for (uint32_t i = 0; i != count; ++i) {
+    const auto full = separator(i);
+    SDB_ASSERT(full.size() > chain.size() && full.starts_with(chain));
+    const auto term = full.substr(chain.size());
+    const size_t lcp = i == 0 ? 0 : CommonPrefixLength(previous, term);
+    SDB_ASSERT(i == 0 || lcp < term.size());
+    path.resize(std::min(path.size(), lcp + 1));
+    for (size_t depth = path.size() - 1; depth != term.size(); ++depth) {
+      const uint32_t parent = path[depth];
+      const byte_type label = term[depth];
+      uint32_t before = kNoNode;
+      uint32_t child = nodes[parent].child;
+      while (child != kNoNode && nodes[child].label < label) {
+        before = child;
+        child = nodes[child].next;
+      }
+      if (child == kNoNode || nodes[child].label != label) {
+        SDB_ASSERT((nodes[parent].flags & kTrieOpen) != 0 ||
+                   nodes[parent].child == kNoNode);
+        const auto created = static_cast<uint32_t>(nodes.size());
+        nodes.push_back({.next = child, .label = label, .flags = kTrieOpen});
+        if (before == kNoNode) {
+          nodes[parent].child = created;
+        } else {
+          nodes[before].next = created;
+        }
+        nodes[parent].flags |= kTrieOpen;
+        child = created;
+      }
+      path.push_back(child);
+    }
+    nodes[path.back()].flags |= kTrieSeparator;
+    previous = term;
+  }
+}
+
+void CountSeparators(TrieDraft& draft, [[maybe_unused]] uint32_t count) {
+  auto& nodes = draft.nodes;
+  uint32_t seps = 0;
+  std::vector<uint32_t> stack{0};
+  std::vector<uint32_t> children;
+  while (!stack.empty()) {
+    const auto node = stack.back();
+    stack.pop_back();
+    nodes[node].seps = seps;
+    if ((nodes[node].flags & kTrieSeparator) != 0) {
+      ++seps;
+    }
+    children.clear();
+    for (auto child = nodes[node].child; child != kNoNode;
+         child = nodes[child].next) {
+      children.push_back(child);
+    }
+    stack.insert(stack.end(), children.rbegin(), children.rend());
+  }
+  SDB_ASSERT(seps == count);
+}
+
+void CompressEdges(TrieDraft& draft) {
+  auto& nodes = draft.nodes;
+  std::vector<uint32_t> stack{0};
+  while (!stack.empty()) {
+    const auto node = stack.back();
+    stack.pop_back();
+    for (;;) {
+      auto& n = nodes[node];
+      if ((n.flags & (kTrieTerm | kTrieSeparator)) != 0 || n.child == kNoNode) {
+        break;
+      }
+      const auto& c = nodes[n.child];
+      if (c.next != kNoNode || (c.flags & kTrieTerm) != 0) {
+        break;
+      }
+      SDB_ASSERT(c.edge_size == 0 && c.seps == n.seps);
+      if (n.edge_size == 0) {
+        n.edge = static_cast<uint32_t>(draft.edges.size());
+      }
+      SDB_ASSERT(n.edge + n.edge_size == draft.edges.size());
+      draft.edges.push_back(c.label);
+      ++n.edge_size;
+      n.flags |= c.flags & kTrieSeparator;
+      n.child = c.child;
+    }
+    for (auto child = nodes[node].child; child != kNoNode;
+         child = nodes[child].next) {
+      stack.push_back(child);
+    }
+  }
+}
 
 }  // namespace
 
-PrefixTrie::PrefixTrie(const TrieShape& shape) {
-  const auto nodes = static_cast<uint32_t>(shape.flags.size());
-  SDB_ASSERT(nodes != 0 && shape.labels.size() == nodes &&
-             shape.depths.size() == nodes &&
-             shape.first.size() == size_t{nodes} + 1);
-  const auto flags = shape.flags;
-  const auto labels = shape.labels;
-  const auto depths = shape.depths;
-  const auto first = shape.first;
-  _chain.assign(shape.chain);
+PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
+                       absl::FunctionRef<bytes_view(uint32_t)> separator) {
+  SDB_ASSERT(!draft.nodes.empty());
+  MergeSeparators(draft, separators, separator);
+  CountSeparators(draft, separators);
+  CompressEdges(draft);
+  _chain = std::move(draft.chain);
+  _separators = separators;
+
+  const auto& nodes = draft.nodes;
+  std::vector<uint32_t> order{0};
+  std::vector<uint32_t> levels{0};
+  std::vector<uint32_t> first;
+  order.reserve(nodes.size());
+  levels.reserve(nodes.size());
+  first.reserve(nodes.size() + 1);
+  for (size_t at = 0; at != order.size(); ++at) {
+    first.push_back(static_cast<uint32_t>(order.size()));
+    for (auto child = nodes[order[at]].child; child != kNoNode;
+         child = nodes[child].next) {
+      order.push_back(child);
+      levels.push_back(levels[at] + 1);
+    }
+  }
+  const auto count = static_cast<uint32_t>(order.size());
+  first.push_back(count);
 
   uint32_t dense = 0;
-  while (dense != nodes) {
+  while (dense != count) {
     uint32_t level_end = dense;
     uint64_t children = 0;
-    while (level_end != nodes && depths[level_end] == depths[dense]) {
+    while (level_end != count && levels[level_end] == levels[dense]) {
       children += first[level_end + 1] - first[level_end];
       ++level_end;
     }
@@ -60,7 +227,7 @@ PrefixTrie::PrefixTrie(const TrieShape& shape) {
     dense = level_end;
   }
 
-  _nodes = nodes;
+  _nodes = count;
   _dense = dense;
   _dense_words.assign(4 * size_t{dense}, 0);
   _dense_first.resize(dense);
@@ -68,64 +235,342 @@ PrefixTrie::PrefixTrie(const TrieShape& shape) {
     _dense_first[node] = first[node];
     auto* words = _dense_words.data() + 4 * size_t{node};
     for (auto child = first[node]; child != first[node + 1]; ++child) {
-      words[labels[child] / 64] |= uint64_t{1} << (labels[child] % 64);
+      const byte_type label = nodes[order[child]].label;
+      words[label / 64] |= uint64_t{1} << (label % 64);
     }
   }
-  const uint32_t sparse = nodes - dense;
-  _labels.assign(labels.data() + dense, sparse);
+  const uint32_t sparse = count - dense;
+  _labels.assign(sparse + kLabelPad, 0);
   _inner.assign((size_t{sparse} + 63) / 64, 0);
-  _inner_rank.resize(_inner.size());
   for (uint32_t at = 0; at != sparse; ++at) {
     const uint32_t node = dense + at;
+    _labels[at] = nodes[order[node]].label;
     if (first[node + 1] != first[node]) {
-      _inner[at / 64] |= uint64_t{1} << (at % 64);
+      SetBit(_inner, at);
       _first.push_back(first[node]);
     }
   }
-  _first.push_back(nodes);
-  uint32_t rank = 0;
-  for (size_t word = 0; word != _inner.size(); ++word) {
-    _inner_rank[word] = rank;
-    rank += static_cast<uint32_t>(std::popcount(_inner[word]));
-  }
-  _terminal.assign((size_t{nodes} + _chain.size() + 63) / 64, 0);
-  _open.assign(_terminal.size(), 0);
-  for (uint32_t node = 0; node != nodes; ++node) {
-    if ((flags[node] & kTrieTerminal) != 0) {
-      _terminal[node / 64] |= uint64_t{1} << (node % 64);
+  _first.push_back(count);
+  _inner_rank = Ranks(_inner);
+
+  const size_t words = (size_t{count} + 63) / 64;
+  _terminal.assign(words, 0);
+  _open.assign(words, 0);
+  _separator.assign(words, 0);
+  _edged.assign(words, 0);
+  _wide.assign(words, 0);
+  _deltas.assign(count, 0);
+  for (uint32_t node = 0; node != count; ++node) {
+    const uint32_t seps = nodes[order[node]].seps;
+    for (auto child = first[node]; child != first[node + 1]; ++child) {
+      const uint32_t delta = nodes[order[child]].seps - seps;
+      if (delta < kWideDelta) {
+        _deltas[child] = static_cast<byte_type>(delta);
+      } else {
+        _deltas[child] = kWideDelta;
+        SetBit(_wide, child);
+        _wide_seps.push_back(nodes[order[child]].seps);
+      }
     }
-    if ((flags[node] & kTrieOpen) != 0) {
-      _open[node / 64] |= uint64_t{1} << (node % 64);
+  }
+  _wide_rank = Ranks(_wide);
+  _edge_offsets.assign(1, 0);
+  for (uint32_t node = 0; node != count; ++node) {
+    const auto& n = nodes[order[node]];
+    if ((n.flags & kTrieTerminal) != 0) {
+      SetBit(_terminal, node);
+    }
+    if ((n.flags & kTrieOpen) != 0) {
+      SetBit(_open, node);
+    }
+    if ((n.flags & kTrieSeparator) != 0) {
+      SetBit(_separator, node);
+    }
+    if (n.edge_size != 0) {
+      SetBit(_edged, node);
+      _edge_bytes.append(bytes_view{draft.edges}.substr(n.edge, n.edge_size));
+      _edge_offsets.push_back(static_cast<uint32_t>(_edge_bytes.size()));
     }
   }
+  _edge_rank = Ranks(_edged);
+  _wide_seps.shrink_to_fit();
+  _first.shrink_to_fit();
+  _edge_offsets.shrink_to_fit();
+  _edge_bytes.shrink_to_fit();
+  BuildAnchors();
+}
+
+void PrefixTrie::BuildAnchors() {
+  _anchors.clear();
+  _anchor_levels = 0;
+  _anchor_first = static_cast<uint32_t>(_chain.size() / kAnchorStride);
+  if (Empty() || _anchor_first >= kAnchorLevels ||
+      _nodes >= (kNoNode >> kIntoBits)) {
+    return;
+  }
+  bstring path{_chain};
+  std::array<uint64_t, kAnchorLevels> hashes{};
+  std::array<uint32_t, kAnchorLevels> slots{};
+  uint64_t hash = 0;
+  for (uint32_t level = 0; level != _anchor_first; ++level) {
+    hash = AnchorHash(hash, AnchorChunk(path.data(), level));
+    hashes[level] = hash;
+  }
+  size_t count = 0;
+  const auto visit = [&](this const auto& self, uint32_t node, size_t start,
+                         uint32_t seps, uint32_t end, bool place) -> void {
+    path.resize(start);
+    path.append(Edge(node));
+    const size_t depth = path.size();
+    if (end - seps < kAnchorMinSeparators) {
+      return;
+    }
+    for (uint32_t level = _anchor_first; level != kAnchorLevels; ++level) {
+      const size_t at = size_t{level + 1} * kAnchorStride;
+      if (at < start) {
+        continue;
+      }
+      if (at > depth) {
+        break;
+      }
+      if (!place) {
+        ++count;
+        continue;
+      }
+      const uint64_t chunk = AnchorChunk(path.data(), level);
+      hashes[level] = AnchorHash(level == 0 ? 0 : hashes[level - 1], chunk);
+      uint32_t slot = AnchorSlot(hashes[level], _anchors.size());
+      while (_anchors[slot].link != kNoNode) {
+        slot = slot + 1 == _anchors.size() ? 0 : slot + 1;
+      }
+      SDB_ASSERT(at - start < (size_t{1} << kIntoBits));
+      _anchors[slot] = {
+        .chunk = chunk,
+        .parent = level == _anchor_first ? kRootAnchor : slots[level - 1],
+        .link = node << kIntoBits | static_cast<uint32_t>(at - start),
+        .seps = seps,
+        .end = end,
+      };
+      slots[level] = slot;
+      _anchor_levels = std::max(_anchor_levels, level + 1);
+    }
+    if (depth >= kAnchorReach) {
+      return;
+    }
+    for (auto children = ChildrenOf(node, 0); children.Label() != kNoLabel;) {
+      const uint32_t child = children.Node();
+      const auto label = static_cast<byte_type>(children.Label());
+      children.Next();
+      path.resize(depth);
+      path.push_back(label);
+      self(child, depth + 1, Seps(child, seps),
+           children.Label() != kNoLabel ? Seps(children.Node(), seps) : end,
+           place);
+    }
+  };
+  visit(0, _chain.size(), 0, _separators, false);
+  if (count == 0) {
+    return;
+  }
+  _anchors.assign(
+    count + count / 2 + 1,
+    Anchor{.chunk = 0, .parent = 0, .link = kNoNode, .seps = 0, .end = 0});
+  visit(0, _chain.size(), 0, _separators, true);
+}
+
+const PrefixTrie::Anchor* PrefixTrie::FindAnchor(bytes_view key,
+                                                 size_t& depth) const noexcept {
+  const auto levels = std::min<uint32_t>(
+    _anchor_levels, static_cast<uint32_t>(key.size() / kAnchorStride));
+  if (levels <= _anchor_first) {
+    return nullptr;
+  }
+  const Anchor* anchors = _anchors.data();
+  const size_t slots = _anchors.size();
+  std::array<uint32_t, kAnchorLevels> at;
+  uint64_t hash = 0;
+  for (uint32_t level = 0; level != levels; ++level) {
+    hash = AnchorHash(hash, AnchorChunk(key.data(), level));
+    at[level] = AnchorSlot(hash, slots);
+    __builtin_prefetch(anchors + at[level]);
+  }
+  const Anchor* hit = nullptr;
+  uint32_t parent = kRootAnchor;
+  for (uint32_t level = _anchor_first; level != levels; ++level) {
+    const uint64_t chunk = AnchorChunk(key.data(), level);
+    uint32_t slot = at[level];
+    while (anchors[slot].link != kNoNode &&
+           (anchors[slot].chunk != chunk || anchors[slot].parent != parent)) {
+      slot = slot + 1 == slots ? 0 : static_cast<uint32_t>(slot + 1);
+    }
+    if (anchors[slot].link == kNoNode) {
+      break;
+    }
+    hit = anchors + slot;
+    parent = slot;
+    depth = size_t{level + 1} * kAnchorStride;
+  }
+  return hit;
+}
+
+template<bool kExact>
+uint32_t PrefixTrie::DescendFrom(bytes_view key, Step step,
+                                 Finger* finger) const noexcept {
+  auto [node, seps, end, depth] = step;
+  for (;;) {
+    if (seps == end) {
+      return seps;
+    }
+    if (depth == key.size()) {
+      if (kExact && !Open(node) && !Terminal(node)) {
+        return kNoBlock;
+      }
+      return seps + (Separator(node) ? 1 : 0);
+    }
+    const auto found = FindChild(node, key[depth]);
+    if (found.child == kNoNode) {
+      if (kExact && !Open(node)) {
+        return kNoBlock;
+      }
+      return found.next != kNoNode ? Seps(found.next, seps) : end;
+    }
+    const uint32_t child = found.child;
+    const uint32_t child_seps = Seps(child, seps);
+    const uint32_t child_end =
+      found.next != kNoNode ? Seps(found.next, seps) : end;
+    ++depth;
+    if (const auto edge = Edge(child); !edge.empty()) {
+      const auto rest = key.substr(depth);
+      const size_t common = Mismatch(rest, edge);
+      if (common != edge.size()) {
+        const bool below = common == rest.size() || rest[common] < edge[common];
+        return below ? child_seps : child_end;
+      }
+      depth += static_cast<uint32_t>(common);
+    }
+    node = child;
+    seps = child_seps;
+    end = child_end;
+    if (finger) {
+      finger->steps.push_back({node, seps, end, depth});
+    }
+  }
+}
+
+template<bool kExact>
+uint32_t PrefixTrie::Descend(bytes_view key, Finger* finger,
+                             const Step* kept) const noexcept {
+  const size_t chain = _chain.size();
+  if (const size_t common = Mismatch(key, bytes_view{_chain});
+      common != chain) {
+    if constexpr (kExact) {
+      return kNoBlock;
+    }
+    const bool below = common == key.size() || key[common] < _chain[common];
+    return below ? 0 : _separators;
+  }
+  Step step{
+    .node = 0,
+    .seps = 0,
+    .end = _separators,
+    .depth = static_cast<uint32_t>(chain),
+  };
+  size_t at = 0;
+  const auto* anchor = FindAnchor(key, at);
+  if (kept && kept->depth >= at) {
+    return DescendFrom<kExact>(key, *kept, finger);
+  }
+  if (finger) {
+    finger->steps.clear();
+  }
+  if (anchor) {
+    step.node = anchor->Node();
+    step.seps = anchor->seps;
+    step.end = anchor->end;
+    const auto edge = Edge(step.node).substr(anchor->Into());
+    const auto rest = key.substr(at);
+    const size_t common = Mismatch(rest, edge);
+    if (common != edge.size()) {
+      const bool below = common == rest.size() || rest[common] < edge[common];
+      return below ? step.seps : step.end;
+    }
+    step.depth = static_cast<uint32_t>(at + edge.size());
+  }
+  if (finger) {
+    finger->steps.push_back(step);
+  }
+  return DescendFrom<kExact>(key, step, finger);
+}
+
+uint32_t PrefixTrie::BlockOf(bytes_view key) const noexcept {
+  return Descend<false>(key, nullptr, nullptr);
+}
+
+uint32_t PrefixTrie::BlockHolding(bytes_view key) const noexcept {
+  return Descend<true>(key, nullptr, nullptr);
+}
+
+uint32_t PrefixTrie::BlockHolding(bytes_view key,
+                                  Finger& finger) const noexcept {
+  const size_t shared = Mismatch(bytes_view{finger.key}, key);
+  finger.key.assign(key);
+  auto& steps = finger.steps;
+  const size_t recorded = steps.size();
+  while (!steps.empty() && steps.back().depth > shared) {
+    steps.pop_back();
+  }
+  if (!steps.empty() && steps.size() == recorded) {
+    return DescendFrom<true>(key, steps.back(), &finger);
+  }
+  return Descend<true>(key, &finger, steps.empty() ? nullptr : &steps.back());
 }
 
 PrefixTrie::PrefixTrie(duckdb::ReadStream& in) {
   _nodes = in.Read<uint32_t>();
   _dense = in.Read<uint32_t>();
+  _separators = in.Read<uint32_t>();
   ReadArray(in, _dense_words);
   ReadArray(in, _dense_first);
   ReadArray(in, _chain);
   ReadArray(in, _labels);
+  _labels.append(kLabelPad, 0);
+  _labels.shrink_to_fit();
   ReadArray(in, _inner);
-  ReadArray(in, _inner_rank);
   ReadArray(in, _first);
   ReadArray(in, _terminal);
   ReadArray(in, _open);
+  ReadArray(in, _separator);
+  ReadArray(in, _edged);
+  ReadArray(in, _edge_offsets);
+  ReadArray(in, _edge_bytes);
+  ReadArray(in, _deltas);
+  ReadArray(in, _wide);
+  ReadArray(in, _wide_seps);
+  _inner_rank = Ranks(_inner);
+  _edge_rank = Ranks(_edged);
+  _wide_rank = Ranks(_wide);
+  BuildAnchors();
 }
 
 void PrefixTrie::Write(duckdb::WriteStream& out) const {
   out.Write<uint32_t>(_nodes);
   out.Write<uint32_t>(_dense);
+  out.Write<uint32_t>(_separators);
   WriteArray(out, _dense_words);
   WriteArray(out, _dense_first);
   WriteArray(out, _chain);
-  WriteArray(out, _labels);
+  WriteArray(out, bytes_view{_labels}.substr(0, _labels.size() - kLabelPad));
   WriteArray(out, _inner);
-  WriteArray(out, _inner_rank);
   WriteArray(out, _first);
   WriteArray(out, _terminal);
   WriteArray(out, _open);
+  WriteArray(out, _separator);
+  WriteArray(out, _edged);
+  WriteArray(out, _edge_offsets);
+  WriteArray(out, _edge_bytes);
+  WriteArray(out, _deltas);
+  WriteArray(out, _wide);
+  WriteArray(out, _wide_seps);
 }
 
 uint32_t PrefixTrieBuilder::AppendChild(uint32_t parent, byte_type label) {
@@ -229,70 +674,63 @@ void PrefixTrieBuilder::Add(bytes_view term) {
   }
 }
 
-PrefixTrie PrefixTrieBuilder::Finish() {
+TrieDraft PrefixTrieBuilder::Finish() {
+  TrieDraft draft;
   if (_nodes.empty()) {
-    return {};
+    return draft;
   }
-  const auto chain = bytes_view{_first}.substr(0, _origin);
+  draft.chain.assign(bytes_view{_first}.substr(0, _origin));
   uint32_t root = 0;
-  for (const auto label : chain) {
+  for (const auto label : draft.chain) {
     root = _nodes[root].first;
     SDB_ASSERT(root != kNoNode && _nodes[root].label == label &&
                _nodes[root].next == kNoNode);
   }
+  const size_t chain = draft.chain.size();
   const auto inner = [&](const Node& node) {
-    const size_t depth = node.depth - chain.size();
+    const size_t depth = node.depth - chain;
     return node.first != kNoNode &&
            (depth < kTrieFull ||
             (node.count > kTrieSpan && depth < kTrieDepth));
   };
-  std::vector<uint32_t> queue{root};
-  queue.reserve(_nodes.size());
-  for (size_t at = 0; at != queue.size(); ++at) {
-    const auto& node = _nodes[queue[at]];
-    if (inner(node)) {
-      for (auto child = node.first; child != kNoNode;
-           child = _nodes[child].next) {
-        queue.push_back(child);
+  draft.nodes.push_back({});
+  struct Pending {
+    uint32_t from;
+    uint32_t to;
+  };
+  std::vector<Pending> stack{{.from = root, .to = 0}};
+  while (!stack.empty()) {
+    const auto [from, to] = stack.back();
+    stack.pop_back();
+    const auto& node = _nodes[from];
+    byte_type flags = kTrieTerm;
+    if (node.terminal) {
+      flags |= kTrieTerminal;
+    }
+    if (!inner(node)) {
+      if (node.count > (node.terminal ? 1U : 0U)) {
+        flags |= kTrieOpen;
       }
+      draft.nodes[to].flags = flags;
+      continue;
+    }
+    draft.nodes[to].flags = flags;
+    uint32_t previous = kNoNode;
+    for (auto child = node.first; child != kNoNode;
+         child = _nodes[child].next) {
+      const auto id = static_cast<uint32_t>(draft.nodes.size());
+      draft.nodes.push_back({.label = _nodes[child].label});
+      if (previous == kNoNode) {
+        draft.nodes[to].child = id;
+      } else {
+        draft.nodes[previous].next = id;
+      }
+      previous = id;
+      stack.push_back({.from = child, .to = id});
     }
   }
-  const size_t count = queue.size();
-  std::vector<byte_type> flags(count);
-  std::vector<byte_type> labels(count);
-  std::vector<uint32_t> depths(count);
-  std::vector<uint32_t> first(count + 1);
-  uint32_t next = 1;
-  for (size_t at = 0; at != count; ++at) {
-    const auto& node = _nodes[queue[at]];
-    first[at] = next;
-    uint32_t children = 0;
-    if (inner(node)) {
-      for (auto child = node.first; child != kNoNode;
-           child = _nodes[child].next) {
-        labels[next + children] = _nodes[child].label;
-        depths[next + children] = depths[at] + 1;
-        ++children;
-      }
-    }
-    byte_type flag = node.terminal ? kTrieTerminal : 0;
-    if (children == 0 && node.count > (node.terminal ? 1U : 0U)) {
-      flag |= kTrieOpen;
-    }
-    flags[at] = flag;
-    next += children;
-  }
-  first[count] = next;
-  SDB_ASSERT(next == count);
-  PrefixTrie trie{TrieShape{
-    .chain = chain,
-    .flags = flags,
-    .labels = labels,
-    .depths = depths,
-    .first = first,
-  }};
   Reset();
-  return trie;
+  return draft;
 }
 
 void PrefixTrieBuilder::Reset() noexcept {

@@ -77,7 +77,6 @@ struct TermsMeta {
   std::vector<SpanningBlock> spans;
   uint64_t blocks_end = 0;
   std::vector<FieldHead> fields;
-  Section separators;
   uint32_t ordinal_bytes = 1;
 };
 

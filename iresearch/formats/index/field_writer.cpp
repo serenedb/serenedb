@@ -375,9 +375,6 @@ void FieldWriter::end() {
   if (!_heads.empty()) {
     auto& out = *_out;
     const auto blocks_end = out.Position();
-    WriteArray(out, _separators.offsets);
-    WriteArray(out, _separators.arena);
-    const auto separators_size = out.Position() - blocks_end;
     uint32_t ordinal = 0;
     size_t gated = 0;
     bstring prefix;
@@ -413,7 +410,6 @@ void FieldWriter::end() {
       .spans = std::move(_spans),
       .blocks_end = blocks_end,
       .fields = std::move(_heads),
-      .separators = {.size = separators_size},
       .ordinal_bytes = _ordinal_bytes,
     };
     [[maybe_unused]] const bool placed = PlaceSections(terms, out.Position());

@@ -3170,6 +3170,54 @@ void IntReader::ReadAs(uint64_t begin, std::span<T> out,
   }
 }
 
+template<typename T>
+size_t IntReader::RunsIn(uint64_t begin, uint64_t count, std::span<T> values,
+                         std::span<uint32_t> ends) {
+  if (static_cast<Kind>(_kind) != Kind::Rle || count == 0) {
+    return 0;
+  }
+  if (_run_page == SIZE_MAX || begin < _starts[_run_page] ||
+      begin >= _starts[_run_page + 1]) {
+    LoadRuns(PageFor(begin));
+  }
+  const auto end = begin + count;
+  if (end > _starts[_run_page + 1]) {
+    return 0;
+  }
+  const std::span<const uint32_t> page = _run_ends;
+  const auto run =
+    static_cast<size_t>(absl::c_upper_bound(page, begin) - page.begin());
+  const auto last =
+    static_cast<size_t>(absl::c_lower_bound(page, end) - page.begin());
+  const auto n = last - run + 1;
+  if (n > values.size()) {
+    return 0;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    values[i] = static_cast<T>(_run_values[run + i]);
+    ends[i] =
+      static_cast<uint32_t>(std::min<uint64_t>(page[run + i], end) - begin);
+  }
+  return n;
+}
+
+template size_t IntReader::RunsIn(uint64_t, uint64_t, std::span<int8_t>,
+                                  std::span<uint32_t>);
+template size_t IntReader::RunsIn(uint64_t, uint64_t, std::span<int16_t>,
+                                  std::span<uint32_t>);
+template size_t IntReader::RunsIn(uint64_t, uint64_t, std::span<int32_t>,
+                                  std::span<uint32_t>);
+template size_t IntReader::RunsIn(uint64_t, uint64_t, std::span<int64_t>,
+                                  std::span<uint32_t>);
+template size_t IntReader::RunsIn(uint64_t, uint64_t, std::span<uint8_t>,
+                                  std::span<uint32_t>);
+template size_t IntReader::RunsIn(uint64_t, uint64_t, std::span<uint16_t>,
+                                  std::span<uint32_t>);
+template size_t IntReader::RunsIn(uint64_t, uint64_t, std::span<uint32_t>,
+                                  std::span<uint32_t>);
+template size_t IntReader::RunsIn(uint64_t, uint64_t, std::span<uint64_t>,
+                                  std::span<uint32_t>);
+
 template void IntReader::ReadAs(uint64_t, std::span<int8_t>,
                                 std::vector<int64_t>&);
 template void IntReader::ReadAs(uint64_t, std::span<int16_t>,

@@ -429,6 +429,9 @@ class IntReader {
   void Read(uint64_t begin, std::span<int64_t> out);
   template<typename T>
   void ReadAs(uint64_t begin, std::span<T> out, std::vector<int64_t>& wide);
+  template<typename T>
+  size_t RunsIn(uint64_t begin, uint64_t count, std::span<T> values,
+                std::span<uint32_t> ends);
   bool Bounds(uint64_t begin, uint64_t count, int64_t& lo, int64_t& hi);
   bool Direct() noexcept;
 

@@ -25,6 +25,7 @@
 #include <duckdb/planner/filter/zonemap_checker.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
 #include <duckdb/storage/statistics/numeric_stats.hpp>
+#include <duckdb/storage/table/column_segment.hpp>
 #include <limits>
 #include <memory>
 #include <type_traits>
@@ -38,6 +39,9 @@ namespace irs::codecs {
 namespace {
 
 using duckdb::idx_t;
+
+constexpr idx_t kWalkedRunRows = 4;
+constexpr idx_t kRunBurst = 32;
 
 const preset::AutoParams& ParamsOf(duckdb::CompressionType type) {
   static const preset::AutoParams kSpeed{1.0,   10.0, {256, 1024, 4096},
@@ -265,10 +269,24 @@ struct NumberScan final : SegmentScanState {
     reader.Open(handle.Ptr(), rows);
   }
 
+  duckdb::Vector& Runs(const duckdb::LogicalType& type) {
+    if (!runs) [[unlikely]] {
+      run_values.resize(STANDARD_VECTOR_SIZE);
+      run_ends.resize(STANDARD_VECTOR_SIZE);
+      runs = duckdb::make_uniq<duckdb::Vector>(
+        type, reinterpret_cast<duckdb::data_ptr_t>(run_values.data()),
+        STANDARD_VECTOR_SIZE);
+    }
+    return *runs;
+  }
+
   duckdb::BufferHandle handle;
   preset::IntReader reader;
   std::vector<int64_t> wide;
   duckdb::unique_ptr<duckdb::BaseStatistics> bounds;
+  std::vector<uint64_t> run_values;
+  std::vector<uint32_t> run_ends;
+  duckdb::unique_ptr<duckdb::Vector> runs;
 };
 
 std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
@@ -342,6 +360,66 @@ duckdb::FilterPropagateResult Verdict(const ColumnSegment& segment,
 }
 
 template<typename T>
+bool FilterRuns(NumberScan& scan, uint64_t start, idx_t count,
+                duckdb::Vector& result, duckdb::SelectionVector& sel,
+                idx_t& sel_count, duckdb::TableFilterState& filter_state) {
+  auto& vector = scan.Runs(result.GetType());
+  auto* values = reinterpret_cast<T*>(scan.run_values.data());
+  auto* ends = scan.run_ends.data();
+  const auto runs = scan.reader.RunsIn<T>(
+    start, count, {values, count / kWalkedRunRows}, {ends, count});
+  if (runs == 0) {
+    return false;
+  }
+  duckdb::SelectionVector accepted;
+  idx_t accepted_count = runs;
+  duckdb::ColumnSegment::FilterSelection(accepted, vector, filter_state, runs,
+                                         accepted_count);
+  auto* out = duckdb::FlatVector::GetDataMutable<T>(result);
+  auto* picked = sel.data();
+  const bool every_row = sel_count == count;
+  const idx_t burst_end = count >= kRunBurst ? count - kRunBurst + 1 : 0;
+  idx_t kept = 0;
+  idx_t next = 0;
+  for (idx_t i = 0; i < accepted_count; ++i) {
+    const auto run = accepted.get_index(i);
+    const idx_t begin = run == 0 ? 0 : ends[run - 1];
+    const idx_t end = ends[run];
+    const auto value = values[run];
+    idx_t filled = 0;
+    if (begin < burst_end) {
+      for (; filled < kRunBurst; ++filled) {
+        out[begin + filled] = value;
+      }
+    }
+    if (begin + filled < end) {
+      std::fill(out + begin + filled, out + end, value);
+    }
+    if (every_row) {
+      idx_t listed = 0;
+      if (begin < burst_end) {
+        for (; listed < kRunBurst; ++listed) {
+          picked[kept + listed] = static_cast<duckdb::sel_t>(begin + listed);
+        }
+      }
+      for (; begin + listed < end; ++listed) {
+        picked[kept + listed] = static_cast<duckdb::sel_t>(begin + listed);
+      }
+      kept += end - begin;
+      continue;
+    }
+    while (next < sel_count && sel.get_index(next) < begin) {
+      ++next;
+    }
+    for (; next < sel_count && sel.get_index(next) < end; ++next) {
+      sel.set_index(kept++, sel.get_index(next));
+    }
+  }
+  sel_count = kept;
+  return true;
+}
+
+template<typename T>
 void Filter(const ColumnSegment& segment, ColumnScanState& state,
             idx_t vector_count, duckdb::Vector& result,
             duckdb::SelectionVector& sel, idx_t& sel_count,
@@ -356,6 +434,11 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
     return;
   }
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  if (verdict != FILTER_ALWAYS_TRUE &&
+      FilterRuns<T>(scan, state.GetPositionInSegment(), vector_count, result,
+                    sel, sel_count, filter_state)) {
+    return;
+  }
   Scan<T>(segment, state, vector_count, result, 0,
           duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
   if (verdict == FILTER_ALWAYS_TRUE) {

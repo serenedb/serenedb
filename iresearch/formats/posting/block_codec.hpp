@@ -44,7 +44,7 @@
 
 namespace irs::block_codec {
 
-inline constexpr uint32_t kMaxBitsetWords = 32;
+inline constexpr uint32_t kMaxBitsetWords = 48;
 
 enum class DeltaEncoding : byte_type {
   Run = 0,

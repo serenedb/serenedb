@@ -413,6 +413,22 @@ TEST(BlockCodecTest, ChosenEncodings) {
   EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + kN / 32 - 1, encoded[0]);
 
   for (uint32_t i = 0, doc = 0; i != kN; ++i) {
+    doc += i % 2 == 0 ? 6 : 9;
+    docs[i] = doc;
+  }
+  EXPECT_EQ(1 + 8 * 30U,
+            Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + 30 - 1, encoded[0]);
+
+  for (uint32_t i = 0, doc = 0; i != kN; ++i) {
+    doc += i % 2 == 0 ? 7 : 10;
+    docs[i] = doc;
+  }
+  EXPECT_EQ(1 + kN / 2,
+            Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::Pack) + 3, encoded[0]);
+
+  for (uint32_t i = 0, doc = 0; i != kN; ++i) {
     doc += i % 2 == 0 ? 25 : 23;
     docs[i] = doc;
   }
@@ -486,7 +502,7 @@ TEST(BlockIoTest, HolesBecomeBitset) {
       std::vector<irs::doc_id_t> docs(len);
       irs::doc_id_t doc = kPrev;
       for (uint32_t i = 0; i != len; ++i) {
-        doc += i % 23 == 5 ? 1 + i % 3 : 1;
+        doc += i % 32 == 5 ? 2 + i % 3 : 1;
         docs[i] = doc;
       }
       const bc::EncodeOptions options{.narrow_highs = narrow};

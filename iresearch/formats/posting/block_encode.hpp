@@ -34,7 +34,7 @@ namespace irs::block_codec {
 
 inline constexpr uint32_t kMaxExceptions =
   std::numeric_limits<byte_type>::max();
-inline constexpr uint32_t kBitsetMarginPercent = 60;
+inline constexpr uint64_t kBitsetGrowth = 2;
 static_assert(kBlock == kMaxExceptions + 1);
 
 struct EncodeOptions {
@@ -401,8 +401,7 @@ inline IRS_FORCE_INLINE uint32_t BitsetWords(const doc_id_t* docs, uint32_t len,
   const uint64_t words =
     (range + BitsRequired<uint64_t>() - 1) / BitsRequired<uint64_t>();
   if (words <= kMaxBitsetWords &&
-      (1 + words * sizeof(uint64_t)) * 100 <=
-        uint64_t{plan_size} * (100 + kBitsetMarginPercent)) {
+      1 + words * sizeof(uint64_t) <= uint64_t{plan_size} * kBitsetGrowth) {
     return static_cast<uint32_t>(words);
   }
   return 0;

@@ -164,6 +164,8 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return info.Cast<duckdb::AlterOwnedInfo>().new_owner.empty()
                ? "DROP OWNED"
                : "REASSIGN OWNED";
+    case ALTER_DOMAIN:
+      return "ALTER DOMAIN";
     case ALTER_ROLE: {
       const auto& role = info.Cast<duckdb::AlterRoleInfo>();
       if ((role.grant_role.empty() && role.granted_roles.empty()) ||

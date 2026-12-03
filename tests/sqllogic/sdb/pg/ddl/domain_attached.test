@@ -1,0 +1,11 @@
+# A domain is found by the oid of its type, which only a PostgreSQL-compatible database assigns, so CREATE DOMAIN
+# in an attached DuckDB database is refused.
+
+statement ok
+ATTACH ':memory:' AS dom_mem;
+
+statement error db error: ERROR: domains are supported only in a PostgreSQL-compatible database
+CREATE DOMAIN dom_mem.main.dom_mem_pos AS int4 CHECK (VALUE > 0);
+
+statement ok
+DETACH dom_mem;

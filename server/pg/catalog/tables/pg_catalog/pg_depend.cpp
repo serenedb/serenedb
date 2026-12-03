@@ -325,7 +325,27 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     Namespace(type);
     Depend(kPgTypeTable, TypeArrayOid(type.oid), 0, kPgTypeTable, type.oid, 0,
            'i');
-    if (duckdb::StructType::IsStruct(type.user_type)) {
+    if (type.IsDomain()) {
+      const auto& domain = *type.domain_info;
+      if (Allows<"deptype">('a')) {
+        for (const auto& constraint : domain.constraints) {
+          if (IsPgConstraint(constraint)) {
+            Depend(kPgConstraintTable, constraint->oid, 0, kPgTypeTable,
+                   type.oid, 0, 'a');
+          }
+        }
+      }
+      // TODO: once domains and alias types are handled as one kind of type
+      // over a base type, an alias type depends on its base here too
+      const auto base =
+        domain.base_oid
+          ? static_cast<uint32_t>(domain.base_oid)
+          : CatalogTypeOid(
+              duckdb::TypeCatalogEntry::WithoutDomain(type.user_type));
+      if (Allows<"deptype">('n') && base >= kMaxSystem) {
+        Depend(kPgTypeTable, type.oid, 0, kPgTypeTable, base, 0, 'n');
+      }
+    } else if (duckdb::StructType::IsStruct(type.user_type)) {
       Depend(kPgClassTable, type.oid, 0, kPgTypeTable, type.oid, 0, 'i');
     }
   }

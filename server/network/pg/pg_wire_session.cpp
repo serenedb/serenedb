@@ -2281,8 +2281,8 @@ void PgWireSession<Kind>::DescribeStatement(Statement& stmt) {
       oids.emplace_back(client_oids[i]);
       continue;
     }
-    oids.emplace_back(
-      sdb::pg::Type2Oid(ResolveExpectedType(prepared, stmt.TypeHints(), i)));
+    oids.emplace_back(sdb::pg::ParameterTypeOid(
+      ResolveExpectedType(prepared, stmt.TypeHints(), i)));
   }
   WriteParameterDescription(this->_send, oids);
 

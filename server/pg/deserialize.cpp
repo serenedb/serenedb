@@ -28,7 +28,6 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
-#include <fast_float/fast_float.h>
 
 #include <cstdint>
 #include <cstring>
@@ -97,83 +96,38 @@ void ValueSink::Tsquery(std::string_view text) {
   out = connector::MakeTSQueryValue(type, text);
 }
 
-ByteaTextDecoded DecodeByteaText(std::string_view input, char* out) noexcept {
-  char* const begin = out;
-  if (input.starts_with("\\x")) {
-    for (size_t i = 2; i < input.size();) {
-      const char c = input[i];
-      if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-        ++i;
-        continue;
-      }
-      const auto hi = absl::kHexValueStrict[static_cast<unsigned char>(c)];
-      if (hi == -1) {
-        return {.error = ByteaTextError::InvalidHexDigit, .error_pos = i};
-      }
-      if (i + 1 == input.size()) {
-        return {.error = ByteaTextError::OddHexDigits, .error_pos = i};
-      }
-      const auto lo =
-        absl::kHexValueStrict[static_cast<unsigned char>(input[i + 1])];
-      if (lo == -1) {
-        return {.error = ByteaTextError::InvalidHexDigit, .error_pos = i + 1};
-      }
-      *out++ = static_cast<char>((hi << 4) + lo);
-      i += 2;
-    }
-    return {.size = static_cast<size_t>(out - begin)};
-  }
-  // Escape format: \\ -> backslash, \NNN -> octal byte, rest literal
-  for (size_t i = 0; i < input.size();) {
-    const char c = input[i];
-    if (c != '\\') {
-      *out++ = c;
-      ++i;
-      continue;
-    }
-    if (i + 1 < input.size() && input[i + 1] == '\\') {
-      *out++ = '\\';
-      i += 2;
-      continue;
-    }
-    if (i + 3 >= input.size()) {
-      return {.error = ByteaTextError::InvalidEscape, .error_pos = i};
-    }
-    const char* octal = input.data() + i + 1;
-    unsigned value = 0;
-    const auto res = fast_float::from_chars(octal, octal + 3, value, 8);
-    if (res.ec != std::errc{} || res.ptr != octal + 3 || value > 0xFFU) {
-      return {.error = ByteaTextError::InvalidEscape, .error_pos = i};
-    }
-    *out++ = static_cast<char>(value);
-    i += 4;
-  }
-  return {.size = static_cast<size_t>(out - begin)};
-}
-
-ByteaTextDecoded VectorSink::ByteaText(std::string_view text) {
-  const auto capacity = ByteaTextCapacity(text);
+duckdb::TextParsed VectorSink::ByteaText(std::string_view text) {
+  using PG = duckdb::TextForm::Postgres;
+  const auto capacity =
+    duckdb::TextParse::BlobCapacity<PG>(text.data(), text.size());
   auto target = duckdb::StringVector::EmptyString(vec, capacity);
-  const auto decoded = DecodeByteaText(text, target.GetDataWriteable());
-  if (decoded.error != ByteaTextError::None) {
-    return decoded;
+  duckdb::idx_t bytes = 0;
+  const auto parsed = duckdb::TextParse::Blob<PG>(
+    text.data(), text.size(), target.GetDataWriteable(), bytes);
+  if (!parsed.Ok()) {
+    return parsed;
   }
-  target.SetSizeAndFinalize(static_cast<uint32_t>(decoded.size), capacity);
+  target.SetSizeAndFinalize(static_cast<uint32_t>(bytes), capacity);
   duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = target;
-  return decoded;
+  return parsed;
 }
 
-ByteaTextDecoded ValueSink::ByteaText(std::string_view text) {
-  ByteaTextDecoded decoded;
+duckdb::TextParsed ValueSink::ByteaText(std::string_view text) {
+  using PG = duckdb::TextForm::Postgres;
+  duckdb::TextParsed parsed{duckdb::TextFailure::NONE, 0};
   std::string bytes;
-  bytes.resize_and_overwrite(ByteaTextCapacity(text), [&](char* data, size_t) {
-    decoded = DecodeByteaText(text, data);
-    return decoded.size;
-  });
-  if (decoded.error == ByteaTextError::None) {
+  bytes.resize_and_overwrite(
+    duckdb::TextParse::BlobCapacity<PG>(text.data(), text.size()),
+    [&](char* data, size_t) {
+      duckdb::idx_t written = 0;
+      parsed =
+        duckdb::TextParse::Blob<PG>(text.data(), text.size(), data, written);
+      return parsed.Ok() ? written : 0;
+    });
+  if (parsed.Ok()) {
     out = duckdb::Value::BLOB_RAW(std::move(bytes));
   }
-  return decoded;
+  return parsed;
 }
 
 namespace {
@@ -835,15 +789,48 @@ const char* ReadLimit(const DeserializeContext& ctx, std::string_view data) {
 }
 
 template<typename T>
-struct NumberText {
+duckdb::TextParsed ParsePgText(const DeserializeContext& ctx,
+                               std::string_view data, T& out) {
+  using PG = duckdb::TextForm::Postgres;
+  if constexpr (duckdb::TextParse::INTEGER<T> || std::is_floating_point_v<T>) {
+    return duckdb::TextParse::Number<PG>(data.data(), data.size(),
+                                         ReadLimit(ctx, data), '.', out);
+  } else if constexpr (std::is_same_v<T, duckdb::date_t>) {
+    return duckdb::TextParse::Date<PG>(data.data(), data.size(), out);
+  } else if constexpr (std::is_same_v<T, duckdb::dtime_t> ||
+                       std::is_same_v<T, duckdb::dtime_ns_t>) {
+    return duckdb::TextParse::Time<PG>(data.data(), data.size(), out);
+  } else {
+    return duckdb::TextParse::Timestamp<PG>(data.data(), data.size(), out);
+  }
+}
+
+template<typename T>
+struct PgText {
   template<typename Sink>
   static bool Decode(DeserializeContext& ctx, std::string_view data,
                      Sink& sink) {
     T value;
-    const auto parsed = duckdb::TextParse::Number<duckdb::TextForm::Postgres>(
-      data.data(), data.size(), ReadLimit(ctx, data), '.', value);
-    if (!parsed.Ok()) {
-      ctx.failure.out_of_range = parsed.failure == duckdb::TextFailure::RANGE;
+    const auto parsed = ParsePgText(ctx, data, value);
+    if (!parsed.Ok() && parsed.failure != duckdb::TextFailure::OFFSET) {
+      ctx.failure.parsed = parsed;
+      return false;
+    }
+    sink.Fixed(value);
+    return true;
+  }
+};
+
+struct MoneyText {
+  template<typename Sink>
+  static bool Decode(DeserializeContext& ctx, std::string_view data,
+                     Sink& sink) {
+    duckdb::hugeint_t value;
+    if (const auto error = TryParseMoney(data, value)) {
+      ctx.failure.parsed = {error->errcode == ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
+                              ? duckdb::TextFailure::RANGE
+                              : duckdb::TextFailure::SYNTAX,
+                            0};
       return false;
     }
     sink.Fixed(value);
@@ -927,11 +914,11 @@ struct BlobText {
       sink.Blob(duckdb::string_t::Unsafe(data));
       return true;
     }
-    const auto decoded = sink.ByteaText(data);
-    if (decoded.error == ByteaTextError::None) {
+    const auto parsed = sink.ByteaText(data);
+    if (parsed.Ok()) {
       return true;
     }
-    ctx.failure.bytea = decoded;
+    ctx.failure.parsed = parsed;
     return false;
   }
 };
@@ -992,10 +979,17 @@ inline bool ConvertTimestampTzText(DeserializeContext& ctx,
                                    duckdb::timestamp_t& result,
                                    int32_t* nanos = nullptr) {
   bool has_offset = false;
+  bool month_range = false;
   duckdb::string_t tz_name{};
-  if (duckdb::Timestamp::TryConvertTimestampTZ(
-        data.data(), data.size(), result, /*use_offset=*/true, has_offset,
-        tz_name, nanos) != duckdb::TimestampCastResult::SUCCESS) {
+  const auto converted = duckdb::Timestamp::TryConvertTimestampTZ(
+    data.data(), data.size(), result, /*use_offset=*/true, has_offset, tz_name,
+    nanos, false, &month_range);
+  if (converted != duckdb::TimestampCastResult::SUCCESS) {
+    ctx.failure.parsed = {converted != duckdb::TimestampCastResult::ERROR_RANGE
+                            ? duckdb::TextFailure::SYNTAX
+                          : month_range ? duckdb::TextFailure::MONTH
+                                        : duckdb::TextFailure::RANGE,
+                          0};
     return false;
   }
   if (has_offset || !result.IsFinite()) {
@@ -1085,33 +1079,6 @@ struct UuidText {
   }
 };
 
-// 128-bit has no fast_float; DuckDB's string->hugeint cast is the parser.
-struct HugeintText {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    duckdb::hugeint_t result;
-    if (!duckdb::TryCast::Operation<duckdb::string_t, duckdb::hugeint_t>(
-          duckdb::string_t::Unsafe(data), result, /*strict=*/true)) {
-      return false;
-    }
-    sink.Fixed(result);
-    return true;
-  }
-};
-
-struct UhugeintText {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    duckdb::uhugeint_t result;
-    if (!duckdb::TryCast::Operation<duckdb::string_t, duckdb::uhugeint_t>(
-          duckdb::string_t::Unsafe(data), result, /*strict=*/true)) {
-      return false;
-    }
-    sink.Fixed(result);
-    return true;
-  }
-};
-
 template<typename Phys>
 struct DecimalText {
   template<typename Sink>
@@ -1126,72 +1093,10 @@ struct DecimalText {
       duckdb::TextParse::Decimal(data.data(), data.size(), ReadLimit(ctx, data),
                                  '.', width, scale, result);
     if (!parsed.Ok()) {
-      ctx.failure.out_of_range = parsed.failure == duckdb::TextFailure::RANGE;
+      ctx.failure.parsed = parsed;
       return false;
     }
     sink.template Decimal<Phys>(result, width, scale);
-    return true;
-  }
-};
-
-// Types without a dedicated binary recv (scaled time/timestamp text): route
-// through DuckDB's string->type cast, which parses the column's exact
-// precision.
-template<typename T>
-struct CastText {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    T result;
-    if (!duckdb::TryCast::Operation<duckdb::string_t, T>(
-          duckdb::string_t::Unsafe(data), result, true)) {
-      return false;
-    }
-    sink.Fixed(result);
-    return true;
-  }
-};
-
-struct TimeText {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    duckdb::dtime_t result;
-    if (!duckdb::TextParse::Time<duckdb::TextForm::Postgres>(
-           data.data(), data.size(), result)
-           .Ok()) {
-      return false;
-    }
-    sink.Fixed(result);
-    return true;
-  }
-};
-
-struct DateText {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    duckdb::date_t result;
-    if (!duckdb::TextParse::Date<duckdb::TextForm::Postgres>(
-           data.data(), data.size(), result)
-           .Ok()) {
-      return false;
-    }
-    sink.Fixed(result);
-    return true;
-  }
-};
-
-struct TimestampText {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    duckdb::timestamp_t result;
-    const auto failure =
-      duckdb::TextParse::Timestamp<duckdb::TextForm::Postgres>(
-        data.data(), data.size(), result)
-        .failure;
-    if (failure != duckdb::TextFailure::NONE &&
-        failure != duckdb::TextFailure::OFFSET) {
-      return false;
-    }
-    sink.Fixed(result);
     return true;
   }
 };
@@ -1317,7 +1222,7 @@ struct RegText {
   template<typename Sink>
   static bool Decode(DeserializeContext& context, std::string_view data,
                      Sink& sink) {
-    if (NumberText<int64_t>::Decode(context, data, sink)) {
+    if (PgText<int64_t>::Decode(context, data, sink)) {
       return true;
     }
     context.failure = {};
@@ -2482,12 +2387,12 @@ DeserializationFunction<Sink> GetDeserialization(
     case BOOLEAN:
       return SelectDecoder<BoolBin, BoolText, Sink>(binary);
     case TINYINT:
-      return SelectDecoder<LoadBin<int8_t, int16_t>, NumberText<int8_t>, Sink>(
+      return SelectDecoder<LoadBin<int8_t, int16_t>, PgText<int8_t>, Sink>(
         binary);
     case SMALLINT:
-      return SelectDecoder<LoadBin<int16_t>, NumberText<int16_t>, Sink>(binary);
+      return SelectDecoder<LoadBin<int16_t>, PgText<int16_t>, Sink>(binary);
     case INTEGER:
-      return SelectDecoder<LoadBin<int32_t>, NumberText<int32_t>, Sink>(binary);
+      return SelectDecoder<LoadBin<int32_t>, PgText<int32_t>, Sink>(binary);
     case BIGINT:
       if (IsTid(type)) {
         return SelectDecoder<ReadFixed<&TidRecv>,
@@ -2500,20 +2405,19 @@ DeserializationFunction<Sink> GetDeserialization(
       if (const auto kind = RegKindOf(type)) {
         return RegTextDecoder<Sink>(*kind);
       }
-      return DecoderFor<NumberText<int64_t>, Sink>();
+      return DecoderFor<PgText<int64_t>, Sink>();
     case UTINYINT:
-      return SelectDecoder<LoadBin<uint8_t, int16_t>, NumberText<uint8_t>,
-                           Sink>(binary);
+      return SelectDecoder<LoadBin<uint8_t, int16_t>, PgText<uint8_t>, Sink>(
+        binary);
     case USMALLINT:
-      return SelectDecoder<LoadBin<uint16_t, int32_t>, NumberText<uint16_t>,
-                           Sink>(binary);
+      return SelectDecoder<LoadBin<uint16_t, int32_t>, PgText<uint16_t>, Sink>(
+        binary);
     case UINTEGER:
-      return SelectDecoder<LoadBin<uint32_t, int64_t>, NumberText<uint32_t>,
-                           Sink>(binary);
+      return SelectDecoder<LoadBin<uint32_t, int64_t>, PgText<uint32_t>, Sink>(
+        binary);
     case UBIGINT:
       if (IsXid8(type)) {
-        return SelectDecoder<LoadBin<uint64_t>, NumberText<uint64_t>, Sink>(
-          binary);
+        return SelectDecoder<LoadBin<uint64_t>, PgText<uint64_t>, Sink>(binary);
       }
       if (IsPgLsn(type)) {
         return SelectDecoder<LoadBin<uint64_t>, ReadFixed<&ParseLsn>, Sink>(
@@ -2529,15 +2433,15 @@ DeserializationFunction<Sink> GetDeserialization(
                              ParseFixed<uint64_t, &TryParseMacaddr8>, Sink>(
           binary);
       }
-      return SelectDecoder<UbigintBin, NumberText<uint64_t>, Sink>(binary);
+      return SelectDecoder<UbigintBin, PgText<uint64_t>, Sink>(binary);
     case HUGEINT:
-      return SelectDecoder<HugeintBin, HugeintText, Sink>(binary);
+      return SelectDecoder<HugeintBin, PgText<duckdb::hugeint_t>, Sink>(binary);
     case UHUGEINT:
-      return SelectDecoder<UhugeintBin, UhugeintText, Sink>(binary);
+      return SelectDecoder<UhugeintBin, PgText<duckdb::uhugeint_t>, Sink>(
+        binary);
     case DECIMAL: {
       if (IsMoney(type)) {
-        return SelectDecoder<LoadBin<duckdb::hugeint_t, int64_t>,
-                             ParseFixed<duckdb::hugeint_t, &TryParseMoney>,
+        return SelectDecoder<LoadBin<duckdb::hugeint_t, int64_t>, MoneyText,
                              Sink>(binary);
       }
       const auto width = duckdb::DecimalType::GetWidth(type);
@@ -2557,9 +2461,9 @@ DeserializationFunction<Sink> GetDeserialization(
                            Sink>(binary);
     }
     case FLOAT:
-      return SelectDecoder<LoadBin<float>, NumberText<float>, Sink>(binary);
+      return SelectDecoder<LoadBin<float>, PgText<float>, Sink>(binary);
     case DOUBLE:
-      return SelectDecoder<LoadBin<double>, NumberText<double>, Sink>(binary);
+      return SelectDecoder<LoadBin<double>, PgText<double>, Sink>(binary);
     case VARCHAR:
     case CHAR:
       if (IsChar(type)) {
@@ -2575,24 +2479,24 @@ DeserializationFunction<Sink> GetDeserialization(
     case BLOB:
       return SelectDecoder<BlobBin, BlobText, Sink>(binary);
     case DATE:
-      return SelectDecoder<DateBin, DateText, Sink>(binary);
+      return SelectDecoder<DateBin, PgText<duckdb::date_t>, Sink>(binary);
     case TIME:
-      return SelectDecoder<TimeBin, TimeText, Sink>(binary);
+      return SelectDecoder<TimeBin, PgText<duckdb::dtime_t>, Sink>(binary);
     case TIME_NS:
-      return SelectDecoder<TimeNsBin, CastText<duckdb::dtime_ns_t>, Sink>(
-        binary);
+      return SelectDecoder<TimeNsBin, PgText<duckdb::dtime_ns_t>, Sink>(binary);
     case TIME_TZ:
       return SelectDecoder<TimeTzBin, TimeTzText, Sink>(binary);
     case TIMESTAMP:
-      return SelectDecoder<TimestampBin, TimestampText, Sink>(binary);
+      return SelectDecoder<TimestampBin, PgText<duckdb::timestamp_t>, Sink>(
+        binary);
     case TIMESTAMP_SEC:
-      return SelectDecoder<TimestampSecBin, CastText<duckdb::timestamp_sec_t>,
+      return SelectDecoder<TimestampSecBin, PgText<duckdb::timestamp_sec_t>,
                            Sink>(binary);
     case TIMESTAMP_MS:
-      return SelectDecoder<TimestampMsBin, CastText<duckdb::timestamp_ms_t>,
+      return SelectDecoder<TimestampMsBin, PgText<duckdb::timestamp_ms_t>,
                            Sink>(binary);
     case TIMESTAMP_NS:
-      return SelectDecoder<TimestampNsBin, CastText<duckdb::timestamp_ns_t>,
+      return SelectDecoder<TimestampNsBin, PgText<duckdb::timestamp_ns_t>,
                            Sink>(binary);
     case TIMESTAMP_TZ:
       return SelectDecoder<TimestampTzBin, TimestampTzText, Sink>(binary);

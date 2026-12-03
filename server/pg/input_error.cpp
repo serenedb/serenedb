@@ -20,10 +20,8 @@
 
 #include "pg/input_error.h"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include <fast_float/fast_float.h>
 
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -109,82 +107,23 @@ std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
   }
 }
 
-bool Digits(std::string_view text, char separator) {
-  return !text.empty() && absl::c_all_of(text, [&](char c) {
-    return absl::ascii_isdigit(c) || c == separator;
-  });
-}
-
-bool MonthOutOfRange(std::string_view date) {
-  const auto first = date.find('-');
-  const auto month =
-    date.substr(first + 1, date.find('-', first + 1) - first - 1);
-  uint32_t value = 0;
-  const auto [_, ec] =
-    fast_float::from_chars(month.data(), month.data() + month.size(), value);
-  return ec != std::errc{} || value < 1 || value > 12;
-}
-
-std::string_view Unsigned(std::string_view text) {
-  if (text.starts_with('-') || text.starts_with('+')) {
-    text.remove_prefix(1);
-  }
-  return text;
-}
-
-bool Number(std::string_view text) {
-  text = Unsigned(text);
-  const auto exponent = text.find_first_of("eE");
-  if (exponent != std::string_view::npos &&
-      !Digits(Unsigned(text.substr(exponent + 1)), '_')) {
-    return false;
-  }
-  text = text.substr(0, exponent);
-  const auto point = text.find('.');
-  if (point == std::string_view::npos) {
-    return Digits(text, '_');
-  }
-  const auto whole = text.substr(0, point);
-  const auto fraction = text.substr(point + 1);
-  return (!whole.empty() || !fraction.empty()) &&
-         (whole.empty() || Digits(whole, '_')) &&
-         (fraction.empty() || Digits(fraction, '_'));
-}
-
-bool IntegerOutOfRange(const duckdb::LogicalType& type, std::string_view text,
-                       const InputFailure& failure) {
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::INT8:
-    case duckdb::PhysicalType::INT16:
-    case duckdb::PhysicalType::INT32:
-    case duckdb::PhysicalType::INT64:
-    case duckdb::PhysicalType::UINT8:
-    case duckdb::PhysicalType::UINT16:
-    case duckdb::PhysicalType::UINT32:
-    case duckdb::PhysicalType::UINT64:
-      return failure.out_of_range;
-    default:
-      return Digits(Unsigned(text), '_');
-  }
-}
-
 }  // namespace
 
 std::exception_ptr InputError(duckdb::ClientContext& context,
                               const duckdb::LogicalType& type,
                               std::string_view value,
                               const InputFailure& failure) {
-  const auto trimmed = absl::StripAsciiWhitespace(value);
+  const auto& parsed = failure.parsed;
   if (const auto datetime = DateTimeTypeName(type.id()); !datetime.empty()) {
-    if (Digits(trimmed, '-') && absl::c_count(trimmed, '-') == 2) {
-      if (MonthOutOfRange(trimmed)) {
-        return std::make_exception_ptr(irs::SqlException{
-          SQL_ERROR_DATA(
-            ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-            ERR_MSG("date/time field value out of range: \"", value, "\""),
-            ERR_HINT("Perhaps you need a different \"DateStyle\" setting.")),
-          std::source_location::current()});
-      }
+    if (parsed.failure == duckdb::TextFailure::MONTH) {
+      return std::make_exception_ptr(irs::SqlException{
+        SQL_ERROR_DATA(
+          ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+          ERR_MSG("date/time field value out of range: \"", value, "\""),
+          ERR_HINT("Perhaps you need a different \"DateStyle\" setting.")),
+        std::source_location::current()});
+    }
+    if (parsed.failure == duckdb::TextFailure::RANGE) {
       return Error(ERRCODE_DATETIME_FIELD_OVERFLOW,
                    "date/time field value out of range: \"", value, "\"");
     }
@@ -192,19 +131,17 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
                  "invalid input syntax for type ", datetime, ": \"", value,
                  "\"");
   }
-  if (type.id() == duckdb::LogicalTypeId::BLOB &&
-      failure.bytea.error != ByteaTextError::None) {
+  if (type.id() == duckdb::LogicalTypeId::BLOB && !parsed.Ok()) {
     return std::make_exception_ptr(irs::SqlException{
-      ByteaInputError(value, failure.bytea), std::source_location::current()});
+      ByteaInputError(value, parsed), std::source_location::current()});
   }
   const auto decimal = type.id() == duckdb::LogicalTypeId::DECIMAL;
   const auto money = decimal && IsMoney(type);
-  if (decimal && !money && failure.out_of_range) {
+  if (decimal && !money && parsed.OutOfRange()) {
     return DecimalOverflow(type);
   }
   const auto name = TypeName(context, type);
-  if ((money && Number(trimmed)) ||
-      (type.IsIntegral() && IntegerOutOfRange(type, trimmed, failure))) {
+  if ((money || type.IsIntegral()) && parsed.OutOfRange()) {
     return Error(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "value \"", value,
                  "\" is out of range for type ", name);
   }

@@ -21,8 +21,6 @@
 #include "pg/types/cast.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <fast_float/fast_float.h>
 
 #include <array>
 #include <duckdb/common/error_data.hpp>
@@ -208,29 +206,6 @@ std::optional<irs::pg::SqlErrorData> TextInput::Error(duckdb::string_t text) {
   }
   return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                         ERR_MSG(message));
-}
-
-ParsedNumber ParseNumber(std::string_view text, size_t start) {
-  const auto* begin = text.data();
-  const auto* end = begin + text.size();
-  const auto* p = begin + start;
-  while (p != end && absl::ascii_isspace(static_cast<unsigned char>(*p))) {
-    ++p;
-  }
-  const bool negative = p != end && *p == '-';
-  if (p != end && (*p == '+' || *p == '-')) {
-    ++p;
-  }
-  uint64_t magnitude = 0;
-  const auto [digits_end, error] = fast_float::from_chars(p, end, magnitude);
-  if (error == std::errc::invalid_argument) {
-    return {
-      .magnitude = 0, .negative = false, .out_of_range = false, .end = start};
-  }
-  return {.magnitude = magnitude,
-          .negative = negative,
-          .out_of_range = error == std::errc::result_out_of_range,
-          .end = static_cast<size_t>(digits_end - begin)};
 }
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitInput(

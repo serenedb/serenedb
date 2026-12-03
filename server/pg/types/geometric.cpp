@@ -23,11 +23,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
-#include <fast_float/fast_float.h>
 
 #include <array>
 #include <bit>
 #include <cmath>
+#include <duckdb/common/text_parse.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/common/vector/struct_vector.hpp>
@@ -1794,26 +1794,23 @@ class Input {
   }
 
   bool Number(double& value) {
-    static constexpr fast_float::parse_options kOptions{
-      fast_float::chars_format::general |
-      fast_float::chars_format::allow_leading_plus};
     SkipSpaces();
     if (AtEnd()) {
       return Fail();
     }
-    const auto* begin = _text.data() + _pos;
-    const auto [end, error] = fast_float::from_chars_advanced(
-      begin, _text.data() + _text.size(), value, kOptions);
-    if (error == std::errc::result_out_of_range) {
+    const auto rest = _text.substr(_pos);
+    const auto parsed =
+      duckdb::TextParse::FloatPrefix(rest.data(), rest.size(), value);
+    if (parsed.failure == duckdb::TextFailure::RANGE) {
       return Fail(SQL_ERROR_DATA(
         ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-        ERR_MSG("\"", std::string_view{begin, end},
+        ERR_MSG("\"", rest.substr(0, parsed.position),
                 "\" is out of range for type double precision")));
     }
-    if (error != std::errc{}) {
+    if (!parsed.Ok()) {
       return Fail();
     }
-    _pos = static_cast<size_t>(end - _text.data());
+    _pos += parsed.position;
     SkipSpaces();
     return true;
   }

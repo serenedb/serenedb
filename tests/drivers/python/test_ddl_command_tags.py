@@ -112,6 +112,11 @@ def test_checkpoint_export_and_import_command_tags(tmp_path):
                         assert dcur.statusmessage == tag, (prepare, statement, dcur.statusmessage)
                     dcur.execute("SELECT x FROM cmdtag_v")
                     assert dcur.fetchone() == (1,)
+                    dcur.execute("CREATE MACRO checkpoint() AS TABLE SELECT 42 AS x")
+                    dcur.execute("CALL checkpoint()", prepare=prepare)
+                    assert (dcur.statusmessage, dcur.fetchone()) == ("CALL", (42,)), prepare
+                    dcur.execute("CHECKPOINT", prepare=prepare)
+                    assert dcur.statusmessage == "CHECKPOINT", prepare
                 cur.execute(f"DROP DATABASE {database}")
     finally:
         c.close()
@@ -124,8 +129,13 @@ def test_create_table_as_pivot_command_tag():
         with c.cursor() as cur:
             cur.execute(f"CREATE TABLE {prefix}_src (k TEXT, v INT)")
             cur.execute(f"INSERT INTO {prefix}_src VALUES ('a', 1), ('b', 2), ('a', 3)")
-            for name, prepare in ((f"{prefix}_simple", False), (f"{prefix}_extended", True)):
-                cur.execute(f"CREATE TABLE {name} AS PIVOT {prefix}_src ON k USING sum(v)", prepare=prepare)
+            for name, temporary, prepare in (
+                (f"{prefix}_simple", "", False),
+                (f"{prefix}_extended", "", True),
+                (f"{prefix}_temp_simple", "TEMP ", False),
+                (f"{prefix}_temp_extended", "TEMP ", True),
+            ):
+                cur.execute(f"CREATE {temporary}TABLE {name} AS PIVOT {prefix}_src ON k USING sum(v)", prepare=prepare)
                 assert (cur.statusmessage, cur.rowcount) == ("SELECT 1", 1), (name, cur.statusmessage)
                 cur.execute(f"SELECT a, b FROM {name}")
                 assert cur.fetchone() == (4, 2)

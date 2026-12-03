@@ -45,6 +45,15 @@ t
 
 
 query
+SELECT array_to_string(ARRAY[1, 2], NULL, '*') IS NULL AS null_separator,
+       array_to_string(ARRAY[NULL, NULL]::int[], ',', NULL) = '' AS all_skipped,
+       array_to_string(ARRAY[]::int[], ',', '*') = '' AS empty;
+----
+null_separator	all_skipped	empty
+t	t	t
+
+
+query
 SELECT array_position(ARRAY[10, 20, 30, 40], 30);
 ----
 array_position

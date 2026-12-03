@@ -252,10 +252,11 @@ CommandTag BuildCommandTagImpl(duckdb::StatementType stmt_type,
     case StatementType::LOAD_STATEMENT:
       return make("LOAD");
     case StatementType::CALL_STATEMENT: {
-      const auto& name = unbound->Cast<duckdb::CallStatement>()
-                           .function->Cast<duckdb::FunctionExpression>()
-                           .FunctionName();
-      return make(name == "checkpoint" || name == "force_checkpoint"
+      const auto& function = unbound->Cast<duckdb::CallStatement>()
+                               .function->Cast<duckdb::FunctionExpression>();
+      const auto& name = function.FunctionName();
+      return make(function.IsBuiltin() &&
+                      (name == "checkpoint" || name == "force_checkpoint")
                     ? "CHECKPOINT"
                     : "CALL");
     }

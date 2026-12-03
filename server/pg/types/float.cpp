@@ -20,79 +20,14 @@
 
 #include "pg/types/float.h"
 
-#include <absl/strings/numbers.h>
-#include <fmt/format.h>
-
 #include <cstdlib>
+#include <duckdb/common/number_text.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
 
 #include "query/config.h"
 
 namespace sdb::pg {
 namespace {
-
-template<typename T>
-constexpr T kFixedMin = 1e-4;
-template<>
-constexpr float kFixedMin<float> = 1e-4F;
-
-template<typename T>
-constexpr T kFixedLimit = 1e15;
-template<>
-constexpr float kFixedLimit<float> = 1e6F;
-
-template<typename T>
-char* WriteShortest(T value, char* buffer) {
-  if (std::signbit(value)) {
-    value = -value;
-    *buffer++ = '-';
-  }
-  if (value < kFixedLimit<T>) [[likely]] {
-    const auto integer = static_cast<uint64_t>(value);
-    if (value == static_cast<T>(integer)) [[likely]] {
-      return absl::numbers_internal::FastIntToBuffer(integer, buffer);
-    }
-  }
-  const auto decimal = fmt::detail::dragonbox::to_decimal(value);
-  char digits[absl::numbers_internal::kFastToBufferSize];
-  const auto length = static_cast<int>(
-    absl::numbers_internal::FastIntToBuffer(decimal.significand, digits) -
-    digits);
-  const int point = decimal.exponent + length;
-  if (value >= kFixedMin<T> && value < kFixedLimit<T>) {
-    if (point <= 0) {
-      *buffer++ = '0';
-      *buffer++ = '.';
-      std::memset(buffer, '0', static_cast<size_t>(-point));
-      buffer += -point;
-      std::memcpy(buffer, digits, static_cast<size_t>(length));
-      return buffer + length;
-    }
-    SDB_ASSERT(point < length);
-    std::memcpy(buffer, digits, static_cast<size_t>(point));
-    buffer[point] = '.';
-    std::memcpy(buffer + point + 1, digits + point,
-                static_cast<size_t>(length - point));
-    return buffer + length + 1;
-  }
-  *buffer++ = digits[0];
-  if (length > 1) {
-    *buffer++ = '.';
-    std::memcpy(buffer, digits + 1, static_cast<size_t>(length - 1));
-    buffer += length - 1;
-  }
-  *buffer++ = 'e';
-  int exponent = point - 1;
-  *buffer++ = exponent < 0 ? '-' : '+';
-  exponent = std::abs(exponent);
-  if (exponent >= 100) {
-    *buffer++ = static_cast<char>('0' + exponent / 100);
-    exponent %= 100;
-  }
-  *buffer++ = static_cast<char>('0' + exponent / 10);
-  *buffer++ = static_cast<char>('0' + exponent % 10);
-  return buffer;
-}
 
 struct FloatTextCastData final : duckdb::BoundCastData {
   explicit FloatTextCastData(int8_t extra_float_digits)
@@ -142,11 +77,13 @@ void RegisterFloat(duckdb::CastFunctionSet& casts) {
 }
 
 char* WriteShortestFloat(float value, char* buffer) {
-  return WriteShortest(value, buffer);
+  return duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value,
+                                                                      buffer);
 }
 
 char* WriteShortestFloat(double value, char* buffer) {
-  return WriteShortest(value, buffer);
+  return duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value,
+                                                                      buffer);
 }
 
 }  // namespace sdb::pg

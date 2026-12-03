@@ -40,6 +40,7 @@
 #include <cstring>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/logical_type_info.hpp>
+#include <duckdb/common/number_text.hpp>
 #include <duckdb/common/operator/add.hpp>
 #include <duckdb/common/operator/string_cast.hpp>
 #include <duckdb/common/types/bit.hpp>
@@ -608,14 +609,10 @@ struct DecimalTextCore {
     const auto scale = decimal.scale;
     const auto value = duckdb::UnifiedVectorFormat::GetDataUnsafe<PhysicalType>(
       vdata.unified)[idx];
-    // In-place, PG-compatible (leading zero, always an integer part): no
-    // intermediate duckdb::Value or std::string per row.
-    const auto len = static_cast<duckdb::idx_t>(
-      duckdb::DecimalToString::DecimalLength<PhysicalType>(value, precision,
-                                                           scale));
-    duckdb::DecimalToString::FormatDecimal<PhysicalType>(
-      value, precision, scale, reinterpret_cast<char*>(dst), len);
-    return len;
+    auto* buf = reinterpret_cast<char*>(dst);
+    return static_cast<size_t>(duckdb::NumberText::WriteDecimal<PhysicalType>(
+                                 value, precision, scale, buf) -
+                               buf);
   }
 };
 
@@ -658,9 +655,7 @@ struct HugeintTextCore {
   static constexpr absl::CharSet kCopyDelims{"-"};
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     char* buf = reinterpret_cast<char*>(dst);
-    char* ptr = absl::numbers_internal::FastIntToBuffer(
-      absl::MakeInt128(v.upper, v.lower), buf);
-    return static_cast<size_t>(ptr - buf);
+    return static_cast<size_t>(duckdb::NumberText::WriteSigned(v, buf) - buf);
   }
 };
 
@@ -677,9 +672,7 @@ struct UhugeintTextCore {
     absl::numbers_internal::kFastToBuffer128Size;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     char* buf = reinterpret_cast<char*>(dst);
-    char* ptr = absl::numbers_internal::FastIntToBuffer(
-      absl::MakeUint128(v.upper, v.lower), buf);
-    return static_cast<size_t>(ptr - buf);
+    return static_cast<size_t>(duckdb::NumberText::WriteUnsigned(v, buf) - buf);
   }
 };
 
@@ -833,15 +826,22 @@ struct IntBinCore {
   }
 };
 
-template<typename Read>
+template<typename Read, typename Arch = duckdb::NumberText::Portable>
 struct IntTextCore {
   using Value = Read;
+  template<typename Other>
+  using WithArch = IntTextCore<Read, Other>;
   static constexpr uint32_t kMaxBytes = kIntStrMaxLen;
   static constexpr absl::CharSet kCopyDelims{std::is_signed_v<Read> ? "-" : ""};
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     char* buf = reinterpret_cast<char*>(dst);
-    char* end = absl::numbers_internal::FastIntToBuffer(v, buf);
-    return static_cast<size_t>(end - buf);
+    if constexpr (std::is_signed_v<Read>) {
+      return static_cast<size_t>(
+        Arch::WriteSigned(static_cast<int64_t>(v), buf) - buf);
+    } else {
+      return static_cast<size_t>(
+        Arch::WriteUnsigned(static_cast<uint64_t>(v), buf) - buf);
+    }
   }
 };
 
@@ -1425,8 +1425,8 @@ struct DateTextCore {
     days += date.days;
 
     char year_buf[absl::numbers_internal::kFastToBufferSize];
-    auto* const year_end =
-      absl::numbers_internal::FastIntToBuffer(days.year(), year_buf);
+    auto* const year_end = duckdb::NumberText::WriteSigned(
+      static_cast<int64_t>(days.year()), year_buf);
 
     const auto year_digits = year_end - year_buf;
     const auto extra_pad = 4 - year_digits;
@@ -2875,9 +2875,9 @@ size_t NullBound(const SerializationContext& ctx) {
 }
 
 template<Framing F, typename Core>
-void WriteSizedColumn(SerializationContext& ctx, const RUVF& v,
-                      duckdb::idx_t begin, duckdb::idx_t end,
-                      uint8_t** cursors) {
+IRS_FORCE_INLINE void WriteSizedColumn(SerializationContext& ctx, const RUVF& v,
+                                       duckdb::idx_t begin, duckdb::idx_t end,
+                                       uint8_t** cursors) {
   const auto& unified = v.unified;
   const auto render = [&](duckdb::idx_t idx, uint8_t* d) {
     return FinishField<F>(ctx, d,
@@ -2897,12 +2897,34 @@ void WriteSizedColumn(SerializationContext& ctx, const RUVF& v,
   }
 }
 
+#if defined(__x86_64__)
+template<Framing F, typename Core>
+DUCKDB_IFMA_TARGET void WriteSizedColumnIfma(SerializationContext& ctx,
+                                             const RUVF& v, duckdb::idx_t begin,
+                                             duckdb::idx_t end,
+                                             uint8_t** cursors) {
+  WriteSizedColumn<F, Core>(ctx, v, begin, end, cursors);
+}
+#endif
+
 template<Framing F, typename Core>
 ColumnSerializer SizedColumn(const SerializationContext& ctx) {
-  return {
-    .write = WriteSizedColumn<F, Core>,
-    .fixed = std::max(FieldBound<F>(Core::kMaxBytes), NullBound<F>(ctx)),
-  };
+  const auto fixed =
+    std::max(FieldBound<F>(Core::kMaxBytes), NullBound<F>(ctx));
+#if defined(__x86_64__)
+  if constexpr (requires {
+                  typename Core::template WithArch<duckdb::NumberText::Ifma>;
+                }) {
+    if (duckdb::NumberText::HasIfma()) {
+      return {
+        .write = WriteSizedColumnIfma<
+          F, typename Core::template WithArch<duckdb::NumberText::Ifma>>,
+        .fixed = fixed,
+      };
+    }
+  }
+#endif
+  return {.write = WriteSizedColumn<F, Core>, .fixed = fixed};
 }
 
 template<typename TextCore, typename BinaryCore>

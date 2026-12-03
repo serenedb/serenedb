@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
+#include <duckdb/common/number_text.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <utility>
@@ -334,7 +335,7 @@ void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
         *ptr++ = '0';
         *ptr++ = ' ';
       }
-      ptr = absl::numbers_internal::FastIntToBuffer(rows, ptr);
+      ptr = duckdb::NumberText::WriteUnsigned(rows, ptr);
       return static_cast<size_t>(ptr - buf);
     });
   }

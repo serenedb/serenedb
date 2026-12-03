@@ -227,12 +227,13 @@ uint64_t MacaddrFromMacaddr8(uint64_t mac) {
 template<bool kMac8>
 bool MacToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<uint64_t, duckdb::string_t>(
     source, result, count, [&](uint64_t mac) {
       char buffer[kMacaddr8Text];
       const auto size =
         kMac8 ? WriteMacaddr8(mac, buffer) : WriteMacaddr(mac, buffer);
-      return duckdb::StringVector::AddString(result, buffer, size);
+      return heap.AddString( buffer, size);
     });
   return true;
 }

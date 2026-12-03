@@ -39,10 +39,11 @@ constexpr int kOffsetBits = 16;
 
 bool TidToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     source, result, count, [&](int64_t tid) {
       char buffer[kTidBufferSize];
-      return duckdb::StringVector::AddString(result, buffer,
+      return heap.AddString( buffer,
                                              WriteTid(tid, buffer));
     });
   return true;

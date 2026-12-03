@@ -403,6 +403,7 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
   SDB_ASSERT(parameters.local_state);
   auto& parser = parameters.local_state->Cast<XmlInputState>().parser;
   bool converted = true;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count,
     [&](duckdb::string_t text) -> std::optional<duckdb::string_t> {
@@ -411,7 +412,7 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
         converted = false;
         return std::nullopt;
       }
-      return duckdb::StringVector::AddString(result, text);
+      return heap.AddString( text);
     });
   return converted;
 }
@@ -427,11 +428,12 @@ duckdb::BoundCastInfo BindTextToXml(duckdb::BindCastInput& input,
 bool XmlToJson(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
   sdb::utils::JsonBuilder json;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count, [&](duckdb::string_t xml) {
       json.Clear();
       json.AppendQuoted(xml.AsView());
-      return duckdb::StringVector::AddString(result, json.View());
+      return heap.AddString(json.View().data(), json.View().size());
     });
   return true;
 }
@@ -475,6 +477,7 @@ void WellFormedByOptionFunction(duckdb::DataChunk& args,
 
 void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         duckdb::Vector& result) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t value) {
       const auto text = value.AsView();
@@ -482,13 +485,14 @@ void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_XML_COMMENT),
                         ERR_MSG("invalid XML comment"));
       }
-      return duckdb::StringVector::AddString(result,
+      return heap.AddString(
                                              absl::StrCat("<!--", text, "-->"));
     });
 }
 
 void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t value) {
       const std::string text{value.AsView()};
@@ -496,8 +500,8 @@ void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (!escaped) {
         ThrowOutOfMemory();
       }
-      return duckdb::StringVector::AddString(
-        result, std::string{AsView(escaped.get())});
+      return heap.AddString(
+        std::string{AsView(escaped.get())});
     });
 }
 

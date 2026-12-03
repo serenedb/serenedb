@@ -45,11 +45,12 @@ bool FloatToText(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
   const auto extra_float_digits =
     parameters.cast_data->Cast<FloatTextCastData>().extra_float_digits;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
     source, result, count, [&](T value) {
       char buffer[kNumberStrMaxLen];
-      return duckdb::StringVector::AddString(
-        result, buffer, WriteFloat<Precise>(value, extra_float_digits, buffer));
+      return heap.AddString(
+        buffer, WriteFloat<Precise>(value, extra_float_digits, buffer));
     });
   return true;
 }

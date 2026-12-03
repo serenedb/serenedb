@@ -138,6 +138,7 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
                   duckdb::idx_t count, duckdb::CastParameters&) {
   const auto elements = duckdb::ListVector::GetChild(source).Values<T>();
   std::string text;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::list_entry_t, duckdb::string_t>(
     source, result, count, [&](duckdb::list_entry_t list) {
       text.clear();
@@ -145,7 +146,7 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
         absl::StrAppend(&text, i == 0 ? "" : " ",
                         elements[list.offset + i].GetValueUnsafe());
       }
-      return duckdb::StringVector::AddString(result, text);
+      return heap.AddString( text);
     });
   return true;
 }

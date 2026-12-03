@@ -29,6 +29,7 @@ query II
 SELECT (SELECT count(*) FROM (FROM nested_records_src EXCEPT ALL FROM nested_records_dst)),
        (SELECT count(*) FROM (FROM nested_records_dst EXCEPT ALL FROM nested_records_src));
 ----
+count	count
 0	0
 
 statement ok
@@ -44,4 +45,5 @@ query II
 SELECT (SELECT count(*) FROM (FROM nested_records_src EXCEPT ALL FROM nested_records_dst)),
        (SELECT count(*) FROM (FROM nested_records_dst EXCEPT ALL FROM nested_records_src));
 ----
+count	count
 0	0

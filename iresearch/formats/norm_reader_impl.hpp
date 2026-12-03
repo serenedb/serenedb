@@ -153,10 +153,9 @@ inline constexpr uint32_t kNormBitsWords = 16;
 
 #ifdef __AVX2__
 template<uint32_t Bytes>
-IRS_TARGET_AVX512_VBMI2 void ReadNormBitsOf(const byte_type* IRS_RESTRICT base,
-                                            PostingBits bits,
-                                            uint32_t* IRS_RESTRICT
-                                              values) noexcept {
+IRS_TARGET_AVX512_VBMI2 void ReadNormBitsOf(
+  const byte_type* IRS_RESTRICT base, PostingBits bits,
+  uint32_t* IRS_RESTRICT values) noexcept {
   using Live = std::conditional_t<
     Bytes == sizeof(uint8_t), uint64_t,
     std::conditional_t<Bytes == sizeof(uint16_t), uint32_t, uint16_t>>;
@@ -201,15 +200,14 @@ IRS_TARGET_AVX512_VBMI2 void ReadNormBitsOf(const byte_type* IRS_RESTRICT base,
 }
 #endif
 
-IRS_FORCE_INLINE inline bool ReadNormBits(const NormRegion& region,
-                                          PostingBits bits,
-                                          uint32_t* IRS_RESTRICT
-                                            values) noexcept {
+IRS_FORCE_INLINE inline bool ReadNormBits(
+  const NormRegion& region, PostingBits bits,
+  uint32_t* IRS_RESTRICT values) noexcept {
 #ifdef __AVX2__
   if (bits.count == 0 || bits.count > kNormBitsWords || region.bits == 0 ||
       bits.origin < region.first_doc ||
-      bits.origin + static_cast<doc_id_t>(bits.count *
-                                          BitsRequired<uint64_t>()) >
+      bits.origin +
+          static_cast<doc_id_t>(bits.count * BitsRequired<uint64_t>()) >
         region.end_doc ||
       !HasAvx512Vbmi2()) {
     return false;
@@ -592,9 +590,10 @@ class NormReaderBase : public NormReader {
         auto word =
           absl::little_endian::Load64(bits.words + w * sizeof(uint64_t));
         for (; word != 0; word &= word - 1, ++i) {
-          if (i == n || docs[i] != bits.origin + static_cast<doc_id_t>(
-                                                   w * BitsRequired<uint64_t>() +
-                                                   std::countr_zero(word))) {
+          if (i == n ||
+              docs[i] != bits.origin +
+                           static_cast<doc_id_t>(w * BitsRequired<uint64_t>() +
+                                                 std::countr_zero(word))) {
             return false;
           }
         }

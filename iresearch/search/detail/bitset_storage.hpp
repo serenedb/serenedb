@@ -100,6 +100,7 @@ IRS_FORCE_INLINE void ApplyWindow(const BitsetStorage& set, doc_id_t min,
                                   doc_id_t max, uint64_t* IRS_RESTRICT mask,
                                   Apply&& apply) noexcept {
   constexpr auto kBits = BitsetStorage::kBits;
+  SDB_ASSERT(min < max);
   const auto stop = std::min(max, set.End());
   if (min >= stop) {
     return;

@@ -702,10 +702,7 @@ void PutBins(ByteCoder coder, std::span<const Bin> bins,
   auto* word = reinterpret_cast<uint8_t*>(out.data() + start);
   uint64_t acc = 0;
   unsigned fill = 0;
-  for (size_t i = 0; i < latents.size(); ++i) {
-    const auto id = ids[i];
-    const unsigned width = widths[id];
-    const auto value = latents[i] - lowers[id];
+  const auto append = [&](uint64_t value, unsigned width) {
     acc |= value << fill;
     std::memcpy(word, &acc, sizeof(acc));
     const auto spill = fill == 0 ? 0 : (value >> 1) >> (63 - fill);
@@ -713,6 +710,32 @@ void PutBins(ByteCoder coder, std::span<const Bin> bins,
     acc = full ? spill : acc;
     word += full ? sizeof(acc) : 0;
     fill = (fill + width) & 63;
+  };
+  size_t i = 0;
+  for (; i + 4 <= latents.size(); i += 4) {
+    const unsigned w0 = widths[ids[i]];
+    const unsigned w1 = widths[ids[i + 1]];
+    const unsigned w2 = widths[ids[i + 2]];
+    const unsigned w3 = widths[ids[i + 3]];
+    const auto v0 = latents[i] - lowers[ids[i]];
+    const auto v1 = latents[i + 1] - lowers[ids[i + 1]];
+    const auto v2 = latents[i + 2] - lowers[ids[i + 2]];
+    const auto v3 = latents[i + 3] - lowers[ids[i + 3]];
+    const auto s2 = w0 + w1;
+    const auto s3 = s2 + w2;
+    const auto all = s3 + w3;
+    if (all < 64) {
+      append(v0 | (v1 << w0) | (v2 << s2) | (v3 << s3), all);
+      continue;
+    }
+    append(v0, w0);
+    append(v1, w1);
+    append(v2, w2);
+    append(v3, w3);
+  }
+  for (; i < latents.size(); ++i) {
+    const auto id = ids[i];
+    append(latents[i] - lowers[id], widths[id]);
   }
   std::memcpy(word, &acc, sizeof(acc));
   out.resize(start + bytes + kPadding);

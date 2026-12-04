@@ -267,6 +267,7 @@ inline constexpr bool kScoredLeadWindow =
 inline constexpr uint64_t kScoredScanValues = 2;
 inline constexpr uint64_t kWindowPasses = 2;
 inline constexpr uint64_t kMaskWordsPerLeadDoc = 2;
+inline constexpr uint64_t kConsumedWordSteps = 4;
 
 template<typename Family, typename P = NoPins, typename Scoring, typename Ctx>
 Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
@@ -289,7 +290,9 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
   const auto* const doc = DocOf(FieldOf(lead, nullptr));
   const uint64_t windows =
     std::min<uint64_t>(lead_docs, (docs + kWindowDocs - 1) / kWindowDocs);
-  uint64_t scanned = windows * kWindowWords * kWindowPasses;
+  uint64_t scanned =
+    windows * kWindowWords * kWindowPasses +
+    std::min(lead_docs, windows * kWindowWords) * kConsumedWordSteps;
   uint64_t probed = 0;
   for (const auto& term : should) {
     if (DocOf(FieldOf(term, nullptr)) != doc || !ScoresPerDocTerm(term)) {

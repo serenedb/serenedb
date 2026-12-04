@@ -150,6 +150,8 @@ BENCHMARK_CAPTURE(Prepare, prepare_select1, std::string{"SELECT 1"});
 BENCHMARK_CAPTURE(Prepare, prepare_rows, std::string{kRows});
 BENCHMARK_CAPTURE(Prepare, prepare_ints_n64, SelectLiteralsN("1234567", 64));
 BENCHMARK_CAPTURE(Prepare, prepare_hex_n64, SelectLiteralsN("0x7FFF1234", 64));
+BENCHMARK_CAPTURE(Prepare, prepare_hex128_n64,
+                  SelectLiteralsN("0x7FFF1234ABCD5678EF01", 64));
 
 static int Main(int argc, char** argv) {
   const int rc = sdb::bench::RunBenchmarks(argc, argv);

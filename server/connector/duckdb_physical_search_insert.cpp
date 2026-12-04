@@ -35,6 +35,7 @@
 #include <duckdb/execution/physical_plan_generator.hpp>
 #include <duckdb/main/config.hpp>
 #include <duckdb/parser/parsed_data/drop_info.hpp>
+#include <duckdb/planner/binder.hpp>
 #include <duckdb/planner/operator/logical_insert.hpp>
 #include <duckdb/storage/data_table.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -63,6 +64,8 @@ namespace {
 struct SearchInsertGlobalState : duckdb::GlobalSinkState {
   SearchSinkTable table;
   catalog::SessionTransaction* sdb_txn = nullptr;
+  const catalog::SearchTableEntry* created = nullptr;
+  duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> constraints;
 
   absl::Mutex mutex;
   duckdb::idx_t insert_count = 0;
@@ -154,6 +157,9 @@ void SereneDBSearchInsert::InitSinkState(
     auto entry = catalog.CreateTable(catalog.GetCatalogTransaction(context),
                                      _ctas_info->schema, *_ctas_info);
     table = &entry->Cast<catalog::SearchTableEntry>();
+    state.created = table.get();
+    state.constraints =
+      duckdb::Binder::CreateBinder(context)->BindConstraints(*table);
   }
 
   auto& target = state.table;
@@ -204,6 +210,9 @@ duckdb::SinkResultType SereneDBSearchInsert::Sink(
   if (_table) {
     duckdb::DataTable::VerifyRowConstraints(context.client, *_table,
                                             _constraints, chunk);
+  } else if (gstate.created) {
+    duckdb::DataTable::VerifyRowConstraints(context.client, *gstate.created,
+                                            gstate.constraints, chunk);
   }
   AppendRows(context, gstate, lstate, chunk);
   return duckdb::SinkResultType::NEED_MORE_INPUT;

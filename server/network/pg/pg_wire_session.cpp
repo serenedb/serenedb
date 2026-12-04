@@ -33,7 +33,6 @@
 #include <cstring>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/types/timestamp.hpp>
@@ -2019,10 +2018,7 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
                       ERR_MSG("invalid parameter length: ", length));
     }
     const auto format = FormatFor(input_formats, i);
-    // a parameter of a domain is decoded as its base type: binding it casts
-    // it to the domain, which checks it
-    auto type = duckdb::TypeCatalogEntry::StripDomains(
-      ResolveExpectedType(prepared, stmt.TypeHints(), i));
+    auto type = ResolveExpectedType(prepared, stmt.TypeHints(), i);
     const auto field = cursor.substr(0, length);
     duckdb::Value out;
     bool decoded = false;
@@ -2285,8 +2281,8 @@ void PgWireSession<Kind>::DescribeStatement(Statement& stmt) {
       oids.emplace_back(client_oids[i]);
       continue;
     }
-    oids.emplace_back(sdb::pg::ParameterTypeOid(
-      ResolveExpectedType(prepared, stmt.TypeHints(), i)));
+    oids.emplace_back(
+      sdb::pg::Type2Oid(ResolveExpectedType(prepared, stmt.TypeHints(), i)));
   }
   WriteParameterDescription(this->_send, oids);
 

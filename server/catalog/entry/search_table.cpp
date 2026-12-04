@@ -643,12 +643,23 @@ void SearchTableEntry::Rollback(duckdb::CatalogEntry& prev_entry) {
 }
 
 bool SearchTableEntry::PatchesColumns(
+  duckdb::ClientContext& context,
   std::span<const duckdb::PhysicalIndex> columns) const {
   const auto& list = GetColumns();
   if (list.LogicalColumnCount() != list.PhysicalColumnCount() ||
-      absl::c_any_of(GetConstraints(), [](const auto& constraint) {
-        return constraint->type == duckdb::ConstraintType::CHECK;
-      })) {
+      absl::c_any_of(
+        duckdb::Binder::CreateBinder(context)->BindConstraints(*this),
+        [&](const auto& constraint) {
+          if (constraint->type != duckdb::ConstraintType::CHECK) {
+            return false;
+          }
+          const auto& checked =
+            constraint->template Cast<duckdb::BoundCheckConstraint>()
+              .bound_columns;
+          return absl::c_any_of(columns, [&](duckdb::PhysicalIndex index) {
+            return checked.contains(index);
+          });
+        })) {
     return false;
   }
   const auto config = _storage->Config();
@@ -672,7 +683,7 @@ void SearchTableEntry::BindUpdateConstraints(duckdb::Binder&,
   update.update_is_del_and_insert =
     update.capture_old_rows ||
     duckdb::Settings::Get<duckdb::ForceUpdateToDelAndInsertSetting>(context) ||
-    !PatchesColumns(update.columns);
+    !PatchesColumns(context, update.columns);
   if (update.update_is_del_and_insert || update.return_chunk) {
     duckdb::LogicalUpdate::BindAllColumns(*this, get, proj, update);
   }

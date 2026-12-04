@@ -50,11 +50,11 @@ std::vector<uint32_t> ParameterTypes(duckdb::PreparedStatementData& data) {
     }
     duckdb::LogicalType type;
     if (data.TryGetType(identifier, type)) {
-      oids[index - 1] = ParameterTypeOid(type);
+      oids[index - 1] = Type2Oid(type);
     } else if (const auto hint =
                  data.parameter_type_hints.find(identifier.GetIdentifierName());
                hint != data.parameter_type_hints.end()) {
-      oids[index - 1] = ParameterTypeOid(hint->second);
+      oids[index - 1] = Type2Oid(hint->second);
     }
   }
   return oids;
@@ -69,7 +69,7 @@ std::optional<std::vector<uint32_t>> ResultTypes(
   std::vector<uint32_t> oids;
   oids.reserve(data.types.size());
   for (const auto& type : data.types) {
-    oids.push_back(CatalogTypeOid(type));
+    oids.push_back(Type2Oid(type));
   }
   return oids;
 }

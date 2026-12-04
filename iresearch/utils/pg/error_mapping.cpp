@@ -231,8 +231,7 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   }
   if (error.Type() == duckdb::ExceptionType::CONSTRAINT) {
     const std::string_view msg = error.RawMessage();
-    if (absl::StrContainsIgnoreCase(msg, "not null") ||
-        absl::StrContainsIgnoreCase(msg, "does not allow null values")) {
+    if (absl::StrContainsIgnoreCase(msg, "not null")) {
       return ERRCODE_NOT_NULL_VIOLATION;
     }
     if (absl::StrContainsIgnoreCase(msg, "foreign key")) {

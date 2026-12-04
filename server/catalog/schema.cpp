@@ -124,17 +124,6 @@ bool IsMacro(const duckdb::CatalogEntry& entry) {
          entry.type == duckdb::CatalogType::TABLE_MACRO_ENTRY;
 }
 
-const duckdb::MacroFunction& RenamedOverload(
-  const duckdb::MacroCatalogEntry& function,
-  const duckdb::RenameScalarFunctionInfo& info) {
-  const auto overload =
-    absl::c_find_if(function.macros, [&](const auto& macro) {
-      return function.OverloadOid(*macro) == info.overload_oid;
-    });
-  return overload == function.macros.end() ? *function.macros.front()
-                                           : **overload;
-}
-
 bool MoveOverload(Schema& schema, Schema& target_schema,
                   duckdb::CatalogTransaction transaction,
                   duckdb::CatalogEntry& entry, duckdb::idx_t overload_oid,
@@ -1089,13 +1078,6 @@ void Schema::Alter(duckdb::CatalogTransaction transaction,
   const auto new_name = info.GetNewName();
   if (new_name) {
     if (new_name->GetIdentifierName() == entry->name.GetIdentifierName()) {
-      if (rename_function && IsMacro(*entry)) {
-        const auto& function = entry->Cast<duckdb::MacroCatalogEntry>();
-        ThrowFunctionExists(
-          *this, *new_name,
-          RenamedOverload(function,
-                          info.Cast<duckdb::RenameScalarFunctionInfo>()));
-      }
       ThrowEntryExists(entry->type, *new_name);
     }
     if (!set.SameName(*new_name, entry->name)) {

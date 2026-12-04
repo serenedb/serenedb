@@ -1,27 +1,27 @@
 control substitution on
 
 statement ok
-DROP DATABASE IF EXISTS rdo_db;
+DROP DATABASE IF EXISTS rdopt_db;
 
 
 statement ok
-DROP TABLESPACE IF EXISTS rdo_ts_${__DATABASE__};
+DROP TABLESPACE IF EXISTS rdopt_ts_${__DATABASE__};
 
 
 statement ok
-DROP ROLE IF EXISTS rdo_owner;
+DROP ROLE IF EXISTS rdopt_owner;
 
 
 statement ok
-CREATE ROLE rdo_owner;
+CREATE ROLE rdopt_owner;
 
 
 statement ok
-CREATE SCHEMA rdo_s;
+CREATE SCHEMA rdopt_s;
 
 
 statement ok
-CREATE FUNCTION rdo_f(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
+CREATE FUNCTION rdopt_f(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
 
 
 statement ok
@@ -29,26 +29,26 @@ SET SESSION debug_verify_statement = 'REPARSE_STATEMENT';
 
 
 statement ok
-CREATE DATABASE rdo_db OWNER rdo_owner ALLOW_CONNECTIONS false CONNECTION LIMIT 5;
+CREATE DATABASE rdopt_db OWNER rdopt_owner ALLOW_CONNECTIONS false CONNECTION LIMIT 5;
 
 
 statement ok
-CREATE TABLESPACE rdo_ts_${__DATABASE__} OWNER rdo_owner LOCATION '${__TEST_DIR__}';
+CREATE TABLESPACE rdopt_ts_${__DATABASE__} OWNER rdopt_owner LOCATION '${__TEST_DIR__}';
 
 
 statement ok
-ALTER FUNCTION rdo_f(integer) SET SCHEMA rdo_s;
+ALTER FUNCTION rdopt_f(integer) SET SCHEMA rdopt_s;
 
 
 query
-SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.proname = 'rdo_f';
+SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.proname = 'rdopt_f';
 ----
 f
-rdo_s.rdo_f(integer)
+rdopt_s.rdopt_f(integer)
 
 
 statement ok
-DROP ROUTINE rdo_s.rdo_f(integer);
+DROP ROUTINE rdopt_s.rdopt_f(integer);
 
 
 statement ok
@@ -56,37 +56,37 @@ RESET debug_verify_statement;
 
 
 query
-SELECT pg_get_userbyid(datdba) AS owner, datallowconn, datconnlimit FROM pg_database WHERE datname = 'rdo_db';
+SELECT pg_get_userbyid(datdba) AS owner, datallowconn, datconnlimit FROM pg_database WHERE datname = 'rdopt_db';
 ----
 owner	datallowconn	datconnlimit
-rdo_owner	f	5
+rdopt_owner	f	5
 
 
 query
-SELECT pg_get_userbyid(spcowner) AS owner FROM pg_tablespace WHERE spcname = 'rdo_ts_${__DATABASE__}';
+SELECT pg_get_userbyid(spcowner) AS owner FROM pg_tablespace WHERE spcname = 'rdopt_ts_${__DATABASE__}';
 ----
 owner
-rdo_owner
+rdopt_owner
 
 
 query
-SELECT count(*) AS n FROM pg_proc WHERE proname = 'rdo_f';
+SELECT count(*) AS n FROM pg_proc WHERE proname = 'rdopt_f';
 ----
 n
 0
 
 
 statement ok
-DROP TABLESPACE rdo_ts_${__DATABASE__};
+DROP TABLESPACE rdopt_ts_${__DATABASE__};
 
 
 statement ok
-DROP DATABASE rdo_db;
+DROP DATABASE rdopt_db;
 
 
 statement ok
-DROP SCHEMA rdo_s;
+DROP SCHEMA rdopt_s;
 
 
 statement ok
-DROP ROLE rdo_owner;
+DROP ROLE rdopt_owner;

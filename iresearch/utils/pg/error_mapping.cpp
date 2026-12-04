@@ -145,6 +145,9 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   if (subtype == "INVALID_GRANT_OPERATION") {
     return ERRCODE_INVALID_GRANT_OPERATION;
   }
+  if (subtype == "OBJECT_IN_USE") {
+    return ERRCODE_OBJECT_IN_USE;
+  }
   if (subtype == "AMBIGUOUS_FUNCTION") {
     return ERRCODE_AMBIGUOUS_FUNCTION;
   }

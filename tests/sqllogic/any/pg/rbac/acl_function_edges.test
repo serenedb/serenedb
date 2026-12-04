@@ -1,0 +1,60 @@
+statement ok
+DROP SCHEMA IF EXISTS afe_s;
+
+
+statement ok
+CREATE SCHEMA afe_s;
+
+
+query
+SELECT pg_get_acl(NULL, 0, 0) IS NULL AS no_class, pg_get_acl('pg_class'::regclass, NULL, 0) IS NULL AS no_object, pg_get_acl('pg_class'::regclass, 'pg_class'::regclass, NULL) IS NULL AS no_sub;
+----
+no_class	no_object	no_sub
+t	t	t
+
+
+query
+SELECT pg_get_acl('pg_class'::regclass, 'pg_class'::regclass, -1) IS NULL AS negative_column, pg_get_acl('pg_class'::regclass, 0, 0) IS NULL AS missing_relation;
+----
+negative_column	missing_relation
+t	t
+
+
+query
+SELECT has_schema_privilege((SELECT oid FROM pg_namespace WHERE nspname = 'afe_s'), 'USAGE') AS by_oid, has_schema_privilege('afe_s', 'CREATE') AS by_name;
+----
+by_oid	by_name
+t	t
+
+
+query
+SELECT pg_get_acl('pg_namespace'::regclass, (SELECT oid FROM pg_namespace WHERE nspname = 'afe_s'), 0) IS NULL AS default_acl;
+----
+default_acl
+t
+
+
+query
+SHOW password_encryption;
+----
+password_encryption
+scram-sha-256
+
+
+statement ok
+SET password_encryption = 'md5';
+
+
+query
+SHOW password_encryption;
+----
+password_encryption
+md5
+
+
+statement ok
+RESET password_encryption;
+
+
+statement ok
+DROP SCHEMA afe_s;

@@ -692,12 +692,6 @@ void ClusterCatalog::PrepareRoleAlter(duckdb::CatalogTransaction transaction,
   auto& context = transaction.GetContext();
   if (!alter.new_name.empty()) {
     RequireUnreservedRoleName(alter.new_name);
-    const auto& session = ConnectionContext::Get(context);
-    if (role.oid == session.GetRoleId() ||
-        role.oid == session.GetSessionRoleId()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("session user cannot be renamed"));
-    }
     if (role.oid == pg::kRootUser) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_OBJECT_IN_USE),
@@ -852,7 +846,6 @@ void ClusterCatalog::DropRole(duckdb::CatalogTransaction transaction,
   DeclareModified(transaction, *this,
                   duckdb::DatabaseModificationType::DROP_CATALOG_ENTRY);
   auto& context = transaction.GetContext();
-  const auto& session = ConnectionContext::Get(context);
   std::vector<duckdb::idx_t> dropped;
   for (const auto& object : info.objects) {
     const auto& name = object.name.Name();
@@ -864,12 +857,6 @@ void ClusterCatalog::DropRole(duckdb::CatalogTransaction transaction,
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("role \"", name.GetIdentifierName(), "\" does not exist"));
-    }
-    if (role->oid == session.GetRoleId() ||
-        role->oid == session.GetSessionRoleId() ||
-        role->oid == session.GetLoginRoleId()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                      ERR_MSG("current user cannot be dropped"));
     }
     if (role->oid == pg::kRootUser) {
       THROW_SQL_ERROR(

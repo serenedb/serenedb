@@ -256,6 +256,45 @@ t	f
 
 
 statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+GRANT INSERT ON rcgo_t TO rcgo_carol WITH GRANT OPTION;
+
+
+statement ok
+GRANT DELETE ON rcgo_t TO rcgo_reader WITH GRANT OPTION;
+
+
+statement ok
+SET ROLE rcgo_carol;
+
+
+statement ok
+GRANT INSERT ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+REVOKE GRANT OPTION FOR DELETE ON rcgo_t FROM rcgo_reader;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT has_table_privilege('rcgo_bob', 'rcgo_t', 'SELECT WITH GRANT OPTION') AS bob_select, has_table_privilege('rcgo_bob', 'rcgo_t', 'INSERT WITH GRANT OPTION') AS bob_insert, has_table_privilege('rcgo_reader', 'rcgo_t', 'DELETE') AS reader_delete, has_table_privilege('rcgo_reader', 'rcgo_t', 'DELETE WITH GRANT OPTION') AS reader_option;
+----
+bob_select	bob_insert	reader_delete	reader_option
+t	t	t	f
+
+
+statement ok
 GRANT rcgo_group TO rcgo_dropper;
 
 

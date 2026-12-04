@@ -21,5 +21,6 @@ target_sources(
         segment_session.cpp
         segment_view.cpp
         segment_writer.cpp
+        storage_versions.cpp
         table_filter_iterator.cpp
 )

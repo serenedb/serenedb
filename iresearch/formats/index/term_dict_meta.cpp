@@ -27,6 +27,7 @@
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,6 +35,7 @@
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/index/term_dict_block_format.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
+#include "iresearch/formats/index/term_dict_index.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -48,8 +50,10 @@ constexpr duckdb::field_id_t kTermsBlocksEnd = 4;
 constexpr duckdb::field_id_t kTermsFields = 5;
 constexpr duckdb::field_id_t kTermsOrdinalBytes = 6;
 constexpr duckdb::field_id_t kTermsSeparators = 7;
-constexpr duckdb::field_id_t kTermsSections = 8;
+constexpr duckdb::field_id_t kTermsDicts = 8;
 constexpr duckdb::field_id_t kTermsCopies = 9;
+
+constexpr duckdb::field_id_t kDictIndexRoot = 0;
 
 constexpr duckdb::field_id_t kSpanBlock = 0;
 constexpr duckdb::field_id_t kSpanExtraPages = 1;
@@ -91,16 +95,10 @@ constexpr duckdb::field_id_t kDictText = 12;
 constexpr duckdb::field_id_t kDictSingleValued = 13;
 constexpr duckdb::field_id_t kDictFsst = 14;
 constexpr duckdb::field_id_t kDictLevels = 15;
-constexpr duckdb::field_id_t kDictIndex = 16;
-constexpr duckdb::field_id_t kDictIvf = 17;
 
 constexpr duckdb::field_id_t kTextTotalFreq = 0;
 constexpr duckdb::field_id_t kTextScoreBounds = 1;
 constexpr duckdb::field_id_t kTextNorm = 2;
-
-constexpr duckdb::field_id_t kIvfTree = 0;
-constexpr duckdb::field_id_t kIvfStats = 1;
-constexpr duckdb::field_id_t kIvfRoot = 3;
 
 [[noreturn]] void Unsupported(std::string_view what, uint64_t value) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -183,17 +181,6 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
         SDB_ASSERT(head.levels[i].levels.empty());
         WriteKeyed(level, head.levels[i]);
       });
-    });
-  SDB_ASSERT(head.term_count != 1 || head.index.size == 0);
-  out.WritePropertyWithDefault<uint64_t>(kDictIndex, "index", head.index.size,
-                                         0);
-  SDB_ASSERT(!head.ivf || head.member == DictMember::Strings);
-  out.WriteOptionalObject(
-    kDictIvf, "ivf", static_cast<bool>(head.ivf),
-    [&](duckdb::BinarySerializer& ivf) {
-      ivf.WriteProperty<uint64_t>(kIvfTree, "tree", head.ivf->tree);
-      ivf.WriteProperty<uint64_t>(kIvfStats, "stats", head.ivf->stats);
-      WriteBytes(ivf, kIvfRoot, "root", head.ivf->root);
     });
 }
 
@@ -303,25 +290,92 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
         }
       });
     });
-  head.index.size =
-    in.ReadPropertyWithExplicitDefault<uint64_t>(kDictIndex, "index", 0);
-  in.ReadOptionalObject(kDictIvf, "ivf", [&](duckdb::BinaryDeserializer& ivf) {
-    head.ivf = IvfHead{
-      .tree = ivf.ReadProperty<uint64_t>(kIvfTree, "tree"),
-      .stats = ivf.ReadProperty<uint64_t>(kIvfStats, "stats"),
-      .root = ReadBytes(ivf, stream, kIvfRoot, "root"),
-    };
-  });
   const bool ranged =
     IsSubsetOf(IndexFeatures::Ranges, head.features) && head.width != 0;
   if ((!head.levels.empty() && (!ranged || head.term_count == 1 ||
                                 head.member != DictMember::Numbers)) ||
-      (head.term_count == 1 && head.index.size != 0) ||
       (field_limits::valid(head.text.norm) &&
-       !IsSubsetOf(IndexFeatures::Norm, head.features)) ||
-      (head.ivf && head.member != DictMember::Strings)) {
+       !IsSubsetOf(IndexFeatures::Norm, head.features))) {
     Corrupted("dictionary", head.id);
   }
+}
+
+template<typename Visit>
+void ForEachKeyed(std::span<const FieldHead> fields, Visit&& visit) {
+  for (const auto& head : fields) {
+    if (head.term_count == 1) {
+      continue;
+    }
+    visit(head);
+    for (const auto& level : head.levels) {
+      visit(level);
+    }
+  }
+}
+
+std::unique_ptr<const Separators> ReadSeparators(
+  duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
+  auto separators = std::make_unique<Separators>();
+  const auto bytes =
+    ReadOptionalBytes(in, stream, kTermsSeparators, "separators");
+  duckdb::InputFileReader reader{std::span{
+    reinterpret_cast<const duckdb::data_t*>(bytes.data()), bytes.size()}};
+  if (!bytes.empty()) {
+    ReadArray(reader, separators->offsets);
+    ReadArray(reader, separators->arena);
+  }
+  if (reader.Position() != bytes.size()) {
+    Corrupted("separators");
+  }
+  return separators;
+}
+
+std::vector<DictIndex> ReadDicts(duckdb::BinaryDeserializer& in,
+                                 duckdb::InputFileReader& stream,
+                                 const TermsMeta& terms) {
+  std::vector<const FieldHead*> keyed;
+  ForEachKeyed(terms.fields,
+               [&](const FieldHead& head) { keyed.push_back(&head); });
+  std::vector<DictIndex> dicts;
+  dicts.reserve(keyed.size());
+  bstring prefix;
+  in.ReadOptionalList(
+    kTermsDicts, "dicts",
+    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::BinaryDeserializer& object) {
+        const auto ordinal = static_cast<uint32_t>(dicts.size());
+        if (ordinal == keyed.size()) {
+          Corrupted("dictionary index");
+        }
+        const auto& head = *keyed[ordinal];
+        if (head.last_block < head.first_block ||
+            head.last_block >= terms.blocks) {
+          Corrupted("record", head.id);
+        }
+        const uint32_t blocks = head.last_block - head.first_block + 1;
+        if (blocks != 1 &&
+            size_t{head.last_block} >= terms.separators->offsets.size()) {
+          Corrupted("dictionary index", head.id);
+        }
+        const auto bytes =
+          ReadOptionalBytes(object, stream, kDictIndexRoot, "root");
+        if ((blocks == 1) != bytes.empty()) {
+          Corrupted("dictionary index", head.id);
+        }
+        duckdb::InputFileReader reader{std::span{
+          reinterpret_cast<const duckdb::data_t*>(bytes.data()), bytes.size()}};
+        prefix.clear();
+        AppendOrdinal(prefix, ordinal, terms.ordinal_bytes);
+        dicts.emplace_back(head, prefix, blocks, *terms.separators, reader);
+        if (reader.Position() != bytes.size()) {
+          Corrupted("dictionary index", head.id);
+        }
+      });
+    });
+  if (dicts.size() != keyed.size()) {
+    Corrupted("dictionary index");
+  }
+  return dicts;
 }
 
 void ReadField(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
@@ -398,9 +452,24 @@ void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms) {
                 });
   out.WritePropertyWithDefault<uint32_t>(kTermsOrdinalBytes, "ordinal_bytes",
                                          terms.ordinal_bytes, 1);
-  out.WritePropertyWithDefault<uint64_t>(kTermsSeparators, "separators",
-                                         terms.separators.size, 0);
-  WriteOptionalBytes(out, kTermsSections, "sections", terms.sections);
+  SDB_ASSERT(terms.separators);
+  format_utils::WriteEncoded(out, kTermsSeparators, "separators",
+                             [&](duckdb::WriteStream& stream) {
+                               WriteArray(stream, terms.separators->offsets);
+                               WriteArray(stream, terms.separators->arena);
+                             });
+  out.WriteOptionalList(
+    kTermsDicts, "dicts", terms.dicts.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteObject([&](duckdb::BinarySerializer& object) {
+        const auto& dict = terms.dicts[i];
+        if (!dict.Small()) {
+          format_utils::WriteEncoded(
+            object, kDictIndexRoot, "root",
+            [&](duckdb::WriteStream& stream) { dict.Write(stream); });
+        }
+      });
+    });
   out.WriteOptionalList(
     kTermsCopies, "copies", terms.copies.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -444,9 +513,16 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
               });
   terms.ordinal_bytes = in.ReadPropertyWithExplicitDefault<uint32_t>(
     kTermsOrdinalBytes, "ordinal_bytes", 1);
-  terms.separators.size = in.ReadPropertyWithExplicitDefault<uint64_t>(
-    kTermsSeparators, "separators", 0);
-  terms.sections = ReadOptionalBytes(in, stream, kTermsSections, "sections");
+  if (terms.ordinal_bytes == 0 || terms.ordinal_bytes > kMaxOrdinalBytes) {
+    Unsupported("ordinal width", terms.ordinal_bytes);
+  }
+  uint64_t keyed = 0;
+  ForEachKeyed(terms.fields, [&](const FieldHead&) { ++keyed; });
+  if (keyed > OrdinalLimit(terms.ordinal_bytes)) {
+    Corrupted("ordinal width");
+  }
+  terms.separators = ReadSeparators(in, stream);
+  terms.dicts = ReadDicts(in, stream, terms);
   in.ReadOptionalList(
     kTermsCopies, "copies",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -462,50 +538,10 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
         });
       });
     });
-  if (terms.ordinal_bytes == 0 || terms.ordinal_bytes > kMaxOrdinalBytes) {
-    Unsupported("ordinal width", terms.ordinal_bytes);
-  }
-  uint64_t keyed = 0;
-  for (const auto& head : terms.fields) {
-    keyed += head.term_count > 1 ? 1 + head.levels.size() : 0;
-  }
-  if (keyed > OrdinalLimit(terms.ordinal_bytes)) {
-    Corrupted("ordinal width");
-  }
   if (terms.blocks_end > data_size) {
     Corrupted("block directory");
   }
-  if (!PlaceSections(terms)) {
-    Corrupted("sections");
-  }
   return terms;
-}
-
-bool PlaceSections(TermsMeta& terms) noexcept {
-  const uint64_t end = terms.sections.size();
-  uint64_t at = 0;
-  const auto place = [&](Section& section) {
-    if (section.size > end - at) {
-      return false;
-    }
-    section.offset = at;
-    at += section.size;
-    return true;
-  };
-  if (!place(terms.separators)) {
-    return false;
-  }
-  for (auto& head : terms.fields) {
-    if (!place(head.index)) {
-      return false;
-    }
-    for (auto& level : head.levels) {
-      if (!place(level.index)) {
-        return false;
-      }
-    }
-  }
-  return at == end;
 }
 
 }  // namespace irs::term_dict

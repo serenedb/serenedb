@@ -463,54 +463,44 @@ void FieldWriter::end() {
   if (!_heads.empty()) {
     const auto blocks_end = _out ? _out->Position() : 0;
     PadCopies();
-    duckdb::MemoryStream out;
-    WriteArray(out, _separators.offsets);
-    WriteArray(out, _separators.arena);
-    const auto separators_size = out.GetPosition();
-    uint32_t ordinal = 0;
+    auto separators =
+      std::make_unique<const Separators>(std::move(_separators));
+    std::vector<DictIndex> dicts;
     size_t gated = 0;
     bstring prefix;
-    const auto write_index = [&](FieldHead& head) {
+    const auto add_dict = [&](const FieldHead& head) {
       prefix.clear();
-      AppendOrdinal(prefix, ordinal++, _ordinal_bytes);
+      AppendOrdinal(prefix, static_cast<uint32_t>(dicts.size()),
+                    _ordinal_bytes);
       const uint32_t blocks = head.last_block - head.first_block + 1;
-      if (blocks == 1) {
-        return;
-      }
       DictSections sections;
-      if (GatesTerms(head.member, head.width)) {
+      if (blocks != 1 && GatesTerms(head.member, head.width)) {
         sections = std::move(_sections[gated++]);
       }
-      const auto at = out.GetPosition();
-      DictIndex{head, prefix, blocks, _separators, std::move(sections)}.Write(
-        out);
-      head.index.size = out.GetPosition() - at;
+      dicts.emplace_back(head, prefix, blocks, *separators,
+                         std::move(sections));
     };
-    for (auto& head : _heads) {
+    for (const auto& head : _heads) {
       if (head.term_count == 1) {
         continue;
       }
-      write_index(head);
-      for (auto& level : head.levels) {
-        write_index(level);
+      add_dict(head);
+      for (const auto& level : head.levels) {
+        add_dict(level);
       }
     }
     SDB_ASSERT(gated == _sections.size());
-    auto sections = format_utils::Bytes(out);
-    TermsMeta terms{
+    _idx->SetTerms(TermsMeta{
       .blocks = _blocks,
       .first_page = _first_page,
       .spans = std::move(_spans),
       .blocks_end = blocks_end,
       .fields = std::move(_heads),
-      .separators = {.size = separators_size},
       .ordinal_bytes = _ordinal_bytes,
-      .sections = sections,
+      .separators = std::move(separators),
+      .dicts = std::move(dicts),
       .copies = std::move(_copies),
-    };
-    [[maybe_unused]] const bool placed = PlaceSections(terms);
-    SDB_ASSERT(placed);
-    _idx->SetTerms(std::move(terms), std::move(sections));
+    });
   }
   Reset();
   _idx = nullptr;

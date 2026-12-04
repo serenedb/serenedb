@@ -449,6 +449,12 @@ CentroidsTree CentroidsTree::Deserialize(std::string_view root,
   return {std::move(head), std::move(node), next_level_offset};
 }
 
+void CentroidsTree::SerializeRoot(duckdb::WriteStream& out) const {
+  _head.Serialize(out);
+  out.Write<uint64_t>(_root.level);
+  _root.Serialize(out);
+}
+
 void CentroidsTree::Search(std::span<const float> query,
                            duckdb::InputFileReader& in, uint32_t nprobe,
                            std::vector<uint32_t>& out_ids,

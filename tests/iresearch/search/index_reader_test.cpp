@@ -21,6 +21,8 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include <initializer_list>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/file_names.hpp>
@@ -43,6 +45,7 @@
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "postings_cursor.hpp"
+#include "storage_versions.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -113,7 +116,7 @@ TEST(segment_test, open_segment_without_files) {
   const auto id = irs::NextSegmentId(dir.SegmentIds());
   irs::SegmentFiles files{.id = id, .columns = id, .index = id};
   auto& tracker = dir.Tracker(irs::FileName(id));
-  irs::WriteSegment(tracker, files, {});
+  irs::WriteSegment(tracker, files, {}, {});
   files.kinds = irs::kSegFile;
   files.sizes[irs::KindIndex(irs::kSegFile)] =
     tracker.Files()[irs::KindIndex(irs::kSegFile)];
@@ -142,10 +145,6 @@ TEST(segment_test, writes_only_files_with_data) {
             reader[2].Base().Files().kinds);
   EXPECT_EQ(irs::kColFile | irs::kIdxFile | irs::kPosFile | irs::kSegFile,
             reader[3].Base().Files().kinds);
-  EXPECT_EQ(irs::kColumnsPart, reader[0].Base().Files().parts);
-  for (size_t i = 1; i != reader.size(); ++i) {
-    EXPECT_EQ(irs::kSegmentParts, reader[i].Base().Files().parts) << i;
-  }
   size_t written = 0;
   for (const auto& segment : reader) {
     for (const auto& name :
@@ -187,22 +186,32 @@ TEST(segment_test, opens_files_on_first_use) {
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 }
 
-TEST(segment_test, opens_a_part_without_data_without_reading) {
+TEST(segment_test, refuses_a_part_of_an_unreadable_version) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  CommitNames(dir, {"A", "B"}, std::nullopt);
+  {
+    const tests::FakeBuild newer{2, 1, 2};
+    CommitNames(dir, {"A", "B"}, irs::IndexFeatures::None);
+  }
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
   const auto& written = reader[0];
-  ASSERT_EQ(irs::kColumnsPart, written.Base().Files().parts);
 
-  tests::OpenedFiles fs{dir.Fs()};
-  const auto segment = Reopen(dir, fs, written, written.Base().Files());
-  EXPECT_EQ(nullptr, segment.Field(kName));
-  EXPECT_EQ(std::set<std::string>{}, fs.Take());
-
-  ASSERT_NE(nullptr, segment.Column(kName));
-  EXPECT_EQ(tests::FilesOf(written, irs::kSegFile | irs::kColFile), fs.Take());
+  const tests::FakeBuild older{1, 1, 1};
+  const auto segment = Reopen(dir, dir.Fs(), written, written.Base().Files());
+  try {
+    segment.Column(kName);
+    ADD_FAILURE() << "opened a part of a newer storage version";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
+    EXPECT_NE(std::string::npos,
+              std::string_view{e.what()}.find(absl::StrCat(
+                "the columns part of segment file '",
+                *tests::FilesOf(written, irs::kSegFile).begin(),
+                "' has storage version sdb_v2, and this build reads storage "
+                "versions sdb_v1 through sdb_v1")))
+      << e.what();
+  }
 }
 
 TEST(segment_test, reads_its_segment_file_on_first_use) {

@@ -22,8 +22,12 @@
 
 #include <array>
 #include <cstdint>
+#include <duckdb/common/serializer/binary_deserializer.hpp>
+#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/read_stream.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -198,5 +202,22 @@ class DictIndexBuilder {
   uint64_t _terms = 0;
   bool _gated = false;
 };
+
+struct TermsMeta {
+  uint32_t blocks = 0;
+  uint64_t first_page = 0;
+  std::vector<SpanningBlock> spans;
+  uint64_t blocks_end = 0;
+  std::vector<FieldHead> fields;
+  uint32_t ordinal_bytes = 1;
+  std::unique_ptr<const Separators> separators;
+  std::vector<DictIndex> dicts;
+  std::vector<BlockCopy> copies;
+};
+
+void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
+
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
+                    duckdb::InputFileReader& stream, uint64_t data_size);
 
 }  // namespace irs::term_dict

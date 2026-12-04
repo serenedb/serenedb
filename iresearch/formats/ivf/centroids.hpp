@@ -158,6 +158,7 @@ class CentroidsTree {
   CentroidsTree& operator=(CentroidsTree&&) = default;
 
   static CentroidsTree Deserialize(std::string_view root, uint64_t offset);
+  void SerializeRoot(duckdb::WriteStream& out) const;
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,

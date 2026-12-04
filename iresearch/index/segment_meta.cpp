@@ -35,6 +35,7 @@
 #include <span>
 
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/index/storage_versions.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -47,6 +48,7 @@ constexpr duckdb::field_id_t kPartFile = 0;
 constexpr duckdb::field_id_t kPartKinds = 1;
 constexpr duckdb::field_id_t kPartSizes = 2;
 constexpr duckdb::field_id_t kPartMeta = 3;
+constexpr duckdb::field_id_t kPartVersion = 4;
 
 constexpr size_t kChecksumBytes = sizeof(uint32_t);
 
@@ -73,7 +75,8 @@ uint8_t NextKind(uint8_t& kinds) noexcept {
 
 void WritePart(duckdb::BinarySerializer& out, duckdb::field_id_t field,
                const char* tag, const SegmentFiles& files, uint8_t mask,
-               uint64_t file, std::string_view meta) {
+               uint64_t file, std::string_view meta,
+               duckdb::StorageVersion version) {
   const uint8_t kinds = files.kinds & mask;
   out.WriteOptionalObject(
     field, tag, kinds != 0 || !meta.empty(),
@@ -89,12 +92,18 @@ void WritePart(duckdb::BinarySerializer& out, duckdb::field_id_t field,
       if (!meta.empty()) {
         format_utils::WriteBytes(part, kPartMeta, "meta", meta);
       }
+      part.WriteProperty<uint64_t>(
+        kPartVersion, "version",
+        duckdb::StorageVersionToDisk(version == duckdb::StorageVersion::INVALID
+                                       ? BuildVersions().written
+                                       : version));
     });
 }
 
 void ReadPart(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
               duckdb::field_id_t field, const char* tag, uint8_t mask,
-              SegmentFiles& files, uint64_t& file, std::string_view& meta) {
+              SegmentFiles& files, uint64_t& file, std::string_view& meta,
+              duckdb::StorageVersion& version) {
   in.ReadOptionalObject(field, tag, [&](duckdb::BinaryDeserializer& part) {
     file = part.ReadProperty<uint64_t>(kPartFile, "file");
     const auto kinds =
@@ -124,6 +133,10 @@ void ReadPart(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
       Corrupted(files.id,
                 absl::StrCat("lists files but no metadata in its ", tag));
     }
+    version = duckdb::StorageVersionFromDisk(
+      part.ReadProperty<uint64_t>(kPartVersion, "version"));
+    CheckStorageVersion(
+      absl::StrCat("the ", tag, " part of ", SegFile(files.id)), version);
   });
 }
 
@@ -151,21 +164,21 @@ SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes) {
   const auto what = [&] { return SegFile(id); };
   format_utils::Deserialize(what, stream, [&](duckdb::BinaryDeserializer& in) {
     ReadPart(in, stream, kSegmentColumns, "columns", kColumnFiles, files,
-             files.columns, record.meta.columns);
+             files.columns, record.meta.columns, record.versions.columns);
     ReadPart(in, stream, kSegmentIndex, "index", kIndexFiles, files,
-             files.index, record.meta.index);
+             files.index, record.meta.index, record.versions.index);
   });
   return record;
 }
 
 void WriteSegment(FileTracker& tracker, const SegmentFiles& files,
-                  SegmentMetaView meta) {
+                  SegmentMetaView meta, SegmentVersions versions) {
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
   format_utils::Serialize(*out, [&](duckdb::BinarySerializer& serializer) {
     WritePart(serializer, kSegmentColumns, "columns", files, kColumnFiles,
-              files.columns, meta.columns);
+              files.columns, meta.columns, versions.columns);
     WritePart(serializer, kSegmentIndex, "index", files, kIndexFiles,
-              files.index, meta.index);
+              files.index, meta.index, versions.index);
   });
   out->Write(absl::little_endian::FromHost32(out->Checksum()));
   tracker.Closed(kSegFile, out->Position());

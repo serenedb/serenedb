@@ -519,12 +519,6 @@ void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
 
 void WriteStoreDelta(duckdb::BinarySerializer& object,
                      catalog::RecordBuffer& out, const StoreDelta& delta) {
-  const auto build = catalog::BuildVersions().written;
-  const auto written = duckdb::StorageVersionToDisk(build);
-  const auto part_version = [&](duckdb::StorageVersion version) {
-    return duckdb::StorageVersionToDisk(
-      version == duckdb::StorageVersion::INVALID ? build : version);
-  };
   object.WriteOptionalList(
     100, "drop", delta.drop.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -542,10 +536,6 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
         segment.WriteProperty<uint64_t>(101, "index", files.index);
         segment.WriteProperty<uint8_t>(102, "kinds", files.kinds);
         segment.WriteProperty<uint32_t>(103, "rows", added.rows);
-        segment.WritePropertyWithDefault<uint64_t>(
-          105, "columns_version", part_version(files.columns_version), written);
-        segment.WritePropertyWithDefault<uint64_t>(
-          106, "index_version", part_version(files.index_version), written);
         segment.WriteProperty<uint64_t>(107, "segment", files.id);
         size_t kind = 0;
         segment.WriteList(
@@ -556,8 +546,6 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
             }
             sizes.WriteElement<uint64_t>(files.sizes[kind++]);
           });
-        segment.WritePropertyWithDefault<uint8_t>(
-          109, "parts", files.parts, irs::PartsWithFiles(files.kinds));
       });
     });
   object.WriteOptionalList(
@@ -579,8 +567,7 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
 void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                       duckdb::Catalog* catalog,
                       duckdb::BinaryDeserializer& object,
-                      duckdb::MemoryStream& stream,
-                      duckdb::StorageVersion version) {
+                      duckdb::MemoryStream& stream) {
   std::vector<uint64_t> drop;
   object.ReadOptionalList(
     100, "drop", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -600,12 +587,6 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
         files.index = segment.ReadProperty<uint64_t>(101, "index");
         files.kinds = segment.ReadProperty<uint8_t>(102, "kinds");
         added.rows = segment.ReadProperty<uint32_t>(103, "rows");
-        files.columns_version = duckdb::StorageVersionFromDisk(
-          segment.ReadPropertyWithExplicitDefault(
-            105, "columns_version", duckdb::StorageVersionToDisk(version)));
-        files.index_version = duckdb::StorageVersionFromDisk(
-          segment.ReadPropertyWithExplicitDefault(
-            106, "index_version", duckdb::StorageVersionToDisk(version)));
         files.id = segment.ReadProperty<uint64_t>(107, "segment");
         size_t kind = 0;
         segment.ReadList(
@@ -623,26 +604,7 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
         if (files.kinds >= (1U << kind)) {
           Corrupted("fewer files than the kinds of a segment");
         }
-        const auto with_files = irs::PartsWithFiles(files.kinds);
-        files.parts = segment.ReadPropertyWithExplicitDefault<uint8_t>(
-          109, "parts", with_files);
-        if ((files.parts & ~irs::kSegmentParts) != 0 ||
-            (with_files & ~files.parts) != 0) {
-          Corrupted("parts that do not match the kinds of a segment");
-        }
         if (replay) {
-          if ((files.parts & irs::kColumnsPart) != 0) {
-            catalog::CheckStorageVersion(
-              absl::StrCat("the column part of segment ",
-                           irs::FileName(files.columns)),
-              files.columns_version);
-          }
-          if ((files.parts & irs::kIndexPart) != 0) {
-            catalog::CheckStorageVersion(
-              absl::StrCat("the index part of segment ",
-                           irs::FileName(files.index)),
-              files.index_version);
-          }
           replay->Add(added);
         }
       });

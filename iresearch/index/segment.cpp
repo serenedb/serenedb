@@ -113,22 +113,21 @@ std::shared_ptr<const Segment> OpenWritten(
   const bool keep_columns = kept.from && kept.part == SegmentPart::Columns;
   const bool keep_index = kept.from && kept.part == SegmentPart::Index;
   SegmentMetaView written_meta{.columns = meta.columns, .index = meta.index};
+  SegmentVersions versions;
   SegmentRecord base_record;
   if (kept.from) {
     const auto& base = kept.from->Files();
     const auto mask = keep_columns ? kColumnFiles : kIndexFiles;
     SDB_ASSERT((files.kinds & mask) == 0);
-    if ((base.parts & (keep_columns ? kColumnsPart : kIndexPart)) != 0) {
-      base_record = kept.from->ReadRecord();
-    }
+    base_record = kept.from->ReadRecord();
     if (keep_columns) {
       files.columns = base.columns;
-      files.columns_version = base.columns_version;
       written_meta.columns = base_record.meta.columns;
+      versions.columns = base_record.versions.columns;
     } else {
       files.index = base.index;
-      files.index_version = base.index_version;
       written_meta.index = base_record.meta.index;
+      versions.index = base_record.versions.index;
     }
     files.kinds |= base.kinds & mask;
     for (size_t kind = 0; kind != kFileKinds; ++kind) {
@@ -137,11 +136,7 @@ std::shared_ptr<const Segment> OpenWritten(
       }
     }
   }
-  files.parts =
-    static_cast<uint8_t>((written_meta.columns.empty() ? 0 : kColumnsPart) |
-                         (written_meta.index.empty() ? 0 : kIndexPart));
-  SDB_ASSERT((PartsWithFiles(files.kinds) & ~files.parts) == 0);
-  WriteSegment(tracker, files, written_meta);
+  WriteSegment(tracker, files, written_meta, versions);
   const auto written = tracker.Kinds();
   files.kinds |= kSegFile;
   files.sizes[KindIndex(kSegFile)] = tracker.Files()[KindIndex(kSegFile)];
@@ -230,20 +225,13 @@ SegmentRecord Segment::ReadRecord() const {
 
 const SegmentColumns& Segment::Columns() const {
   return _columns.Get([&] {
-    if ((_files.parts & kColumnsPart) == 0) {
-      return OpenColumns(Directory(), _files, {});
-    }
     return OpenColumns(Directory(), _files, ReadRecord().meta.columns);
   });
 }
 
 const SegmentIndex& Segment::Index() const {
-  return _index.Get([&] {
-    if ((_files.parts & kIndexPart) == 0) {
-      return OpenIndex(Directory(), _files, {});
-    }
-    return OpenIndex(Directory(), _files, ReadRecord().meta.index);
-  });
+  return _index.Get(
+    [&] { return OpenIndex(Directory(), _files, ReadRecord().meta.index); });
 }
 
 const TermReader* Segment::Field(field_id field, DictRef dict) const {

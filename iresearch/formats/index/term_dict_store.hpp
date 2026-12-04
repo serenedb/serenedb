@@ -30,7 +30,7 @@
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
+#include "iresearch/formats/index/term_dict_index.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {

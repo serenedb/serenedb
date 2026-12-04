@@ -42,7 +42,7 @@
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
+#include "iresearch/formats/index/term_dict_index.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/parallel_for.hpp"
@@ -62,11 +62,14 @@ class IndexWriter final {
 
   duckdb::WriteStream& BlocksOut();
 
-  void AddIvf(field_id id, term_dict::IvfHead ivf, std::string root);
+#ifndef IRESEARCH_NO_VECTOR
+  void AddIvf(field_id id, uint64_t offset, uint64_t stats,
+              std::string_view root);
+#endif
 
   void AddHnsw(field_id id, HnswMeta meta);
 
-  void SetTerms(term_dict::TermsMeta terms, std::string sections);
+  void SetTerms(term_dict::TermsMeta terms);
 
   bool BuildVectors(const SegmentColumns& columns,
                     const IndexFieldOptions* options,

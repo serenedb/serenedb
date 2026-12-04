@@ -286,6 +286,37 @@ TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
   }
 }
 
+TEST(centroids_builder_test, serialized_root_matches_the_written_root) {
+  constexpr uint32_t d = 4;
+  const auto data = MakeClusters(d, /*n_clusters=*/64, /*per_cluster=*/3);
+  const auto builder = CentroidsBuilder::CreateFromSample(
+    data, d, VectorMetric::L2Sqr, DeepParams());
+  duckdb::MemoryStream file;
+  file.Write<uint8_t>(1);
+  const auto span = builder.Serialize(file);
+  const auto tree = CentroidsTree::Deserialize(span.root, span.offset);
+  ASSERT_LT(1, tree.Levels());
+  duckdb::MemoryStream root;
+  tree.SerializeRoot(root);
+  EXPECT_EQ(span.root,
+            std::string_view(reinterpret_cast<const char*>(root.GetData()),
+                             root.GetPosition()));
+
+  CentroidsNode node{0, d};
+  node.size = 0;
+  const CentroidsTree empty{IVFHeader{.metric = VectorMetric::L2Sqr, .d = d},
+                            std::move(node), 0};
+  duckdb::MemoryStream empty_root;
+  empty.SerializeRoot(empty_root);
+  const auto reread = CentroidsTree::Deserialize(
+    std::string_view(reinterpret_cast<const char*>(empty_root.GetData()),
+                     empty_root.GetPosition()),
+    0);
+  EXPECT_EQ(0, reread.RootSize());
+  EXPECT_EQ(1, reread.Levels());
+  EXPECT_EQ(d, reread.Dim());
+}
+
 // The optional gathered-centroid span returns, per vector, the same centroid
 // Search reports for that vector's leaf.
 TEST(centroids_builder_test, gathered_centroid_matches_search) {

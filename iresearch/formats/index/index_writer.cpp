@@ -109,28 +109,25 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
 
 duckdb::WriteStream& IndexWriter::BlocksOut() { return _out; }
 
-void IndexWriter::AddIvf(field_id id, term_dict::IvfHead ivf,
-                         std::string root) {
-  const auto head = absl::c_find_if(
-    _meta.terms.fields, [id](const term_dict::FieldHead& field) {
-      return field.id == id && field.member == DictMember::Strings;
-    });
-  SDB_ASSERT(head != _meta.terms.fields.end());
-  ivf.root = _meta.owned.emplace_back(std::move(root));
-  head->ivf = ivf;
+#ifndef IRESEARCH_NO_VECTOR
+void IndexWriter::AddIvf(field_id id, uint64_t offset, uint64_t stats,
+                         std::string_view root) {
+  auto tree = CentroidsTree::Deserialize(root, offset);
+  tree.SetQuantStatsOffset(stats);
+  _meta.ivf.push_back({.id = id, .offset = offset, .tree = std::move(tree)});
 }
+#endif
 
 void IndexWriter::AddHnsw(field_id id, HnswMeta meta) {
   _meta.hnsw.push_back(HnswEntry{.id = id, .meta = std::move(meta)});
 }
 
-void IndexWriter::SetTerms(term_dict::TermsMeta terms, std::string sections) {
+void IndexWriter::SetTerms(term_dict::TermsMeta terms) {
   _meta.terms = std::move(terms);
-  _meta.terms.sections = _meta.owned.emplace_back(std::move(sections));
 }
 
 bool IndexWriter::Empty() const noexcept {
-  return _meta.hnsw.empty() && _meta.terms.fields.empty();
+  return _meta.hnsw.empty() && _meta.ivf.empty() && _meta.terms.fields.empty();
 }
 
 IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
@@ -187,6 +184,22 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
             SerializeNormColumn(obj, norms.specs[i]);
           });
         });
+#ifndef IRESEARCH_NO_VECTOR
+      meta.WriteOptionalList(
+        kIdxFieldIvf, "ivf", written.ivf.size(),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          const auto& e = written.ivf[i];
+          list.WriteObject([&](duckdb::BinarySerializer& obj) {
+            obj.WriteProperty<uint64_t>(kIvfFieldId, "id", e.id);
+            obj.WriteProperty<uint64_t>(kIvfFieldOffset, "offset", e.offset);
+            obj.WriteProperty<uint64_t>(kIvfFieldStats, "stats",
+                                        e.tree.QuantStatsOffset());
+            format_utils::WriteEncoded(
+              obj, kIvfFieldRoot, "root",
+              [&](duckdb::WriteStream& root) { e.tree.SerializeRoot(root); });
+          });
+        });
+#endif
     });
   auto file = _out.Opened() ? _out.Close() : nullptr;
   return {

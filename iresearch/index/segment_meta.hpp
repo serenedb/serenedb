@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <duckdb_versions/storage_version.hpp>
 #include <memory>
 #include <string_view>
 
@@ -37,16 +38,22 @@ struct SegmentMetaView {
   std::string_view index;
 };
 
+struct SegmentVersions {
+  duckdb::StorageVersion columns = duckdb::StorageVersion::INVALID;
+  duckdb::StorageVersion index = duckdb::StorageVersion::INVALID;
+};
+
 struct SegmentRecord {
   SegmentFiles files;
   SegmentMetaView meta;
+  SegmentVersions versions;
   std::unique_ptr<char[]> bytes;
 };
 
 SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes);
 
 void WriteSegment(FileTracker& tracker, const SegmentFiles& files,
-                  SegmentMetaView meta);
+                  SegmentMetaView meta, SegmentVersions versions);
 
 SegmentRecord ReadSegment(const SegmentDirectory& directory, uint64_t id,
                           uint64_t size);

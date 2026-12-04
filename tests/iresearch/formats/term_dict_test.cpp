@@ -408,14 +408,19 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   irs::term_dict::TermsMeta TakeTerms() {
     const auto written = dir().Sizes(kSegment, irs::kIdxFile);
     _taken_meta = written.meta;
+    _taken_size = written.file;
+    return RetakeTerms();
+  }
+
+  irs::term_dict::TermsMeta RetakeTerms() const {
     irs::term_dict::TermsMeta terms;
-    _taken_unpacked = irs::format_utils::UnpackMeta(
+    irs::format_utils::UnpackMeta(
       [] { return std::string{"index metadata"}; }, _taken_meta,
       [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
         in.ReadOptionalObject(irs::kIdxFieldTerms, "terms",
                               [&](duckdb::BinaryDeserializer& object) {
                                 terms = irs::term_dict::ReadTerms(
-                                  object, stream, written.file);
+                                  object, stream, _taken_size);
                               });
       });
     return terms;
@@ -927,7 +932,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   std::unique_ptr<irs::SegmentIndex> _reader;
   irs::doc_id_t _docs = 0;
   std::string _taken_meta;
-  std::unique_ptr<irs::byte_type[]> _taken_unpacked;
+  uint64_t _taken_size = 0;
 };
 
 TEST_P(TermDictTest, edge_keys) {
@@ -2297,7 +2302,7 @@ TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
   ASSERT_EQ(1, terms.fields[2].term_count);
 
   const auto refused = [&](auto&& corrupt, int code) {
-    auto copy = terms;
+    auto copy = RetakeTerms();
     corrupt(copy);
     RewriteTerms(copy);
     ASSERT_SQL_ERROR(Open(dir()), code);
@@ -2359,9 +2364,15 @@ TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
   refused(
     [](Terms& t) { t.first_page = t.blocks_end / irs::term_dict::kPage + 1; },
     ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.dicts.pop_back(); }, ERRCODE_INDEX_CORRUPTED);
+  refused(
+    [](Terms& t) {
+      t.separators = std::make_unique<const irs::term_dict::Separators>();
+    },
+    ERRCODE_INDEX_CORRUPTED);
   ASSERT_FALSE(terms.fields[0].levels.empty());
   {
-    auto copy = terms;
+    auto copy = RetakeTerms();
     auto& levels = copy.fields[0].levels;
     while (levels.size() <= irs::term_dict::kMaxRangeLevels) {
       levels.push_back(levels.back());
@@ -2485,13 +2496,6 @@ TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
     member(field, 0, "string", [&](duckdb::BinarySerializer& dict) {
       single_record(dict);
       dict.WriteProperty(14, "fsst_table", std::string{"table"});
-    });
-  });
-  refused_field([&](duckdb::BinarySerializer& field) {
-    field.WriteProperty<uint64_t>(0, "id", 1);
-    member(field, 0, "string", [&](duckdb::BinarySerializer& dict) {
-      single_record(dict);
-      dict.WriteProperty<uint64_t>(16, "index", 6);
     });
   });
   refused_field(

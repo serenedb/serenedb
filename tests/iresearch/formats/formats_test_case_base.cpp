@@ -35,6 +35,7 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/storage/storage_info.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
@@ -58,6 +59,7 @@
 #include <unordered_set>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "storage_versions.hpp"
 #include "utils/write_helpers.hpp"
 
 namespace tests {
@@ -708,10 +710,11 @@ TEST_P(FormatTestCase, format_utils_meta_is_never_larger_packed) {
 namespace {
 
 std::string Written(const IndexDir& dir, const irs::SegmentFiles& files,
-                    const irs::SegmentMeta& meta) {
+                    const irs::SegmentMeta& meta,
+                    irs::SegmentVersions versions = {}) {
   const auto name = irs::FileName(dir.SegmentIds().fetch_add(1) + 1);
   irs::WriteSegment(dir.Tracker(name), files,
-                    {.columns = meta.columns, .index = meta.index});
+                    {.columns = meta.columns, .index = meta.index}, versions);
   const auto bytes = dir.ReadWhole(irs::FileName(name, irs::kSegFile));
   return std::string{irs::ViewCast<char>(irs::bytes_view{bytes})};
 }
@@ -749,6 +752,9 @@ std::string ColumnsPart(uint8_t kinds, uint32_t sizes) {
               list.WriteElement<uint64_t>(10);
             });
           irs::format_utils::WriteBytes(part, 3, "meta", "meta");
+          part.WriteProperty<uint64_t>(
+            4, "version",
+            duckdb::StorageVersionToDisk(irs::BuildVersions().written));
         });
     }));
 }
@@ -774,9 +780,11 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
     .index = "index meta",
   };
 
+  const FakeBuild build{2, 1, 2};
   auto& tracker = dir().Tracker(irs::FileName(kId));
   irs::WriteSegment(tracker, files,
-                    {.columns = meta.columns, .index = meta.index});
+                    {.columns = meta.columns, .index = meta.index},
+                    {.columns = SdbVersion(1)});
   const auto size = tracker.Files()[irs::KindIndex(irs::kSegFile)];
   ASSERT_EQ(
     dir().ReadWhole(irs::FileName(irs::FileName(kId), irs::kSegFile)).size(),
@@ -796,6 +804,8 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   EXPECT_EQ(size, record.files.Size(irs::kSegFile));
   EXPECT_EQ(meta.columns, record.meta.columns);
   EXPECT_EQ(meta.index, record.meta.index);
+  EXPECT_EQ(SdbVersion(1), record.versions.columns);
+  EXPECT_EQ(SdbVersion(2), record.versions.index);
   EXPECT_EQ(3, record.files.Id(irs::kColFile));
   EXPECT_EQ(5, record.files.Id(irs::kPosFile));
   EXPECT_EQ(kId, record.files.Id(irs::kSegFile));
@@ -905,6 +915,40 @@ TEST_P(FormatTestCase, segment_file_rejects_files_without_metadata) {
   EXPECT_NE(std::string::npos,
             message.find("lists files but no metadata in its columns"))
     << message;
+}
+
+TEST_P(FormatTestCase, segment_file_part_is_read_across_builds) {
+  for (const auto& c : kVersionCases) {
+    for (const bool columns : {true, false}) {
+      SCOPED_TRACE(absl::StrCat(c.name, columns ? ", columns" : ", index"));
+      const auto data = SdbVersion(c.data);
+      const auto readable = SdbVersion(c.newest);
+      std::string bytes;
+      {
+        const FakeBuild writer{c.data, c.data, c.data};
+        bytes = Written(dir(), {.id = 1, .columns = 1, .index = 1},
+                        {.columns = "columns", .index = "index"},
+                        columns ? irs::SegmentVersions{.index = readable}
+                                : irs::SegmentVersions{.columns = readable});
+      }
+      const FakeBuild reader{c.written, c.oldest, c.newest};
+      if (!c.reads) {
+        const auto message = Refusal(bytes);
+        EXPECT_NE(std::string::npos,
+                  message.find(absl::StrCat(
+                    "the ", columns ? "columns" : "index",
+                    " part of segment file '0000000000000001.seg' has storage "
+                    "version")))
+          << message;
+        continue;
+      }
+      const auto record = irs::DeserializeSegment(1, bytes);
+      EXPECT_EQ(data,
+                columns ? record.versions.columns : record.versions.index);
+      EXPECT_EQ(readable,
+                columns ? record.versions.index : record.versions.columns);
+    }
+  }
 }
 
 }  // namespace tests

@@ -41,11 +41,6 @@
 
 namespace irs::format_utils {
 
-std::string Bytes(const duckdb::MemoryStream& stream) {
-  return {reinterpret_cast<const char*>(stream.GetData()),
-          static_cast<size_t>(stream.GetPosition())};
-}
-
 void Serialize(duckdb::WriteStream& stream, MetaWriter write) {
   duckdb::BinarySerializer serializer{stream};
   serializer.Begin();
@@ -56,7 +51,8 @@ void Serialize(duckdb::WriteStream& stream, MetaWriter write) {
 std::string Serialize(MetaWriter write) {
   duckdb::MemoryStream raw;
   Serialize(raw, write);
-  return Bytes(raw);
+  return {reinterpret_cast<const char*>(raw.GetData()),
+          static_cast<size_t>(raw.GetPosition())};
 }
 
 void Deserialize(MetaName what, duckdb::InputFileReader& stream,
@@ -92,11 +88,9 @@ std::string PackMeta(MetaWriter write) {
   });
 }
 
-std::unique_ptr<byte_type[]> UnpackMeta(MetaName what, std::string_view meta,
-                                        MetaStreamReader read) {
+void UnpackMeta(MetaName what, std::string_view meta, MetaStreamReader read) {
   duckdb::InputFileReader stream{std::span{
     reinterpret_cast<const duckdb::data_t*>(meta.data()), meta.size()}};
-  std::unique_ptr<byte_type[]> raw;
   Deserialize(what, stream, [&](duckdb::BinaryDeserializer& deserializer) {
     compression::Packed packed;
     const auto present = deserializer.ReadOptionalObject(
@@ -107,7 +101,7 @@ std::unique_ptr<byte_type[]> UnpackMeta(MetaName what, std::string_view meta,
       read(deserializer, stream);
       return;
     }
-    raw = compression::Decompress(packed);
+    const auto raw = compression::Decompress(packed);
     duckdb::InputFileReader unpacked{
       std::span{reinterpret_cast<const duckdb::data_t*>(raw.get()),
                 static_cast<size_t>(packed.frames.raw_bytes)}};
@@ -116,7 +110,6 @@ std::unique_ptr<byte_type[]> UnpackMeta(MetaName what, std::string_view meta,
     read(inner, unpacked);
     inner.End();
   });
-  return raw;
 }
 
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
@@ -131,6 +124,16 @@ void WriteBytes(duckdb::BinarySerializer& out, duckdb::field_id_t field,
   SDB_ENSURE(bytes.size() <= std::numeric_limits<uint32_t>::max(), tag, " of ",
              bytes.size(), " bytes");
   out.WriteProperty(field, tag, duckdb::string_t{bytes});
+}
+
+void WriteEncoded(duckdb::BinarySerializer& out, duckdb::field_id_t field,
+                  const char* tag,
+                  absl::FunctionRef<void(duckdb::WriteStream&)> encode) {
+  duckdb::MemoryStream stream;
+  encode(stream);
+  WriteBytes(out, field, tag,
+             {reinterpret_cast<const char*>(stream.GetData()),
+              static_cast<size_t>(stream.GetPosition())});
 }
 
 namespace {

@@ -65,7 +65,7 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
 IndexMeta ReadIndexMeta(std::string_view meta, std::string_view filename,
                         uint64_t data_size, uint64_t norms_size) {
   IndexMeta result;
-  result.unpacked = format_utils::UnpackMeta(
+  format_utils::UnpackMeta(
     [&] { return absl::StrCat("the index metadata of '", filename, "'"); },
     meta,
     [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
@@ -114,6 +114,25 @@ IndexMeta ReadIndexMeta(std::string_view meta, std::string_view filename,
             result.norms.push_back(DeserializeNormColumn(obj, norms_size));
           });
         });
+#ifndef IRESEARCH_NO_VECTOR
+      in.ReadOptionalList(
+        kIdxFieldIvf, "ivf",
+        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+            const auto id = obj.ReadProperty<uint64_t>(kIvfFieldId, "id");
+            const auto offset =
+              obj.ReadProperty<uint64_t>(kIvfFieldOffset, "offset");
+            const auto stats =
+              obj.ReadProperty<uint64_t>(kIvfFieldStats, "stats");
+            auto tree = CentroidsTree::Deserialize(
+              format_utils::ReadBytes(obj, stream, kIvfFieldRoot, "root"),
+              offset);
+            tree.SetQuantStatsOffset(stats);
+            result.ivf.push_back(
+              {.id = id, .offset = offset, .tree = std::move(tree)});
+          });
+        });
+#endif
     });
   return result;
 }
@@ -173,22 +192,21 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
     _hnsw.emplace(
       id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw, *_file));
   }
+  for (auto& entry : meta.ivf) {
+    missing();
+    _centroids.emplace(entry.id,
+                       std::make_unique<CentroidsTree>(std::move(entry.tree)));
+  }
 #else
-  SDB_ASSERT(meta.hnsw.empty());
+  SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
 #endif
   auto& terms = meta.terms;
   _store.Open(_file.get(), duckdb::BufferManager::GetBufferManager(db));
   const auto& heads = terms.fields;
-  const std::span sections{
-    reinterpret_cast<const duckdb::data_t*>(terms.sections.data()),
-    terms.sections.size()};
-  duckdb::InputFileReader in{sections};
   if (!heads.empty()) {
     _store.Bind(terms);
-    in.Seek(terms.separators.offset);
-    term_dict::ReadArray(in, _separators.offsets);
-    term_dict::ReadArray(in, _separators.arena);
-    _store.Account(term_dict::SeparatorBytes(_separators));
+    _separators = std::move(terms.separators);
+    _store.Account(term_dict::SeparatorBytes(*_separators));
   }
   OpenPostings(std::move(inputs.postings));
   _by_id.reserve(heads.size());
@@ -198,39 +216,21 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
     keyed += head.term_count == 1 ? 0 : 1 + head.levels.size();
   }
   _keyed.reserve(keyed);
-  bstring prefix;
-  uint32_t ordinal = 0;
+  SDB_ASSERT(terms.dicts.size() == keyed);
+  auto dict = terms.dicts.begin();
   for (const auto& head : heads) {
-    if (head.ivf) {
-#ifndef IRESEARCH_NO_VECTOR
-      missing();
-      auto tree = CentroidsTree::Deserialize(head.ivf->root, head.ivf->tree);
-      tree.SetQuantStatsOffset(head.ivf->stats);
-      _centroids.emplace(head.id,
-                         std::make_unique<CentroidsTree>(std::move(tree)));
-#else
-      SDB_ASSERT(false);
-#endif
-    }
     if (head.term_count == 1) {
       AddDict(head.id, _singles.emplace_back(*this, head));
       continue;
     }
-    const uint32_t own = ordinal++;
+    auto& own = *dict++;
     const auto first = _keyed.size();
     for (const auto& level : head.levels) {
-      prefix.clear();
-      term_dict::AppendOrdinal(prefix, ordinal++, terms.ordinal_bytes);
-      in.Seek(level.index.offset);
-      _keyed.emplace_back(*this, level, prefix, _separators, in);
+      _keyed.emplace_back(*this, level, std::move(*dict++));
     }
     const std::span<const term_dict::TermReaderImpl> levels{
       _keyed.data() + first, head.levels.size()};
-    prefix.clear();
-    term_dict::AppendOrdinal(prefix, own, terms.ordinal_bytes);
-    in.Seek(head.index.offset);
-    AddDict(head.id,
-            _keyed.emplace_back(*this, head, prefix, _separators, in, levels));
+    AddDict(head.id, _keyed.emplace_back(*this, head, std::move(own), levels));
   }
   _store.Finish();
 }

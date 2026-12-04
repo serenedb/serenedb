@@ -90,7 +90,7 @@ class SegmentIndex final {
 
   duckdb::shared_ptr<duckdb::InputFile> _file;
   term_dict::BlockStore _store;
-  term_dict::Separators _separators;
+  std::unique_ptr<const term_dict::Separators> _separators;
   PostingsReader _postings;
   SegmentNorms _norms;
   std::vector<term_dict::TermReaderImpl> _keyed;

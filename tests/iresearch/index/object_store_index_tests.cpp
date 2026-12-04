@@ -494,9 +494,6 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
     root_bytes.assign(reinterpret_cast<const char*>(head.GetData()),
                       head.GetPosition());
     auto out = dir.Create("centroids");
-    out->WriteData(
-      reinterpret_cast<duckdb::const_data_ptr_t>(root_bytes.data()),
-      root_bytes.size());
     leaves.Serialize(*out);
     out->Close();
   }

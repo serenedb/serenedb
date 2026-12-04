@@ -21,52 +21,33 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
+#include <duckdb/common/serializer/binary_deserializer.hpp>
+#include <duckdb/common/serializer/binary_serializer.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <memory>
 #include <vector>
 
-#include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/formats/index/term_dict_head.hpp"
+#include "iresearch/formats/index/term_dict_index.hpp"
+#include "iresearch/formats/index/term_dict_root.hpp"
 
 namespace irs::term_dict {
 
-struct TextHead {
-  uint64_t total_freq = 0;
-  field_id norm = field_limits::invalid();
-  bool has_score_bounds = false;
+struct TermsMeta {
+  uint32_t blocks = 0;
+  uint64_t first_page = 0;
+  std::vector<SpanningBlock> spans;
+  uint64_t blocks_end = 0;
+  std::vector<FieldHead> fields;
+  uint32_t ordinal_bytes = 1;
+  std::unique_ptr<const Separators> separators;
+  std::vector<DictIndex> dicts;
+  std::vector<BlockCopy> copies;
 };
 
-struct FieldHead {
-  field_id id = field_limits::invalid();
-  DictLayout layout = DictLayout::String;
-  DictMember member = DictMember::Strings;
-  IndexFeatures features = IndexFeatures::None;
-  uint64_t term_count = 0;
-  uint64_t doc_count = 0;
-  uint32_t width = 0;
-  std::string min;
-  std::string max;
-  std::string record;
-  uint32_t first_block = 0;
-  uint32_t first_entry = 0;
-  uint32_t first_record = 0;
-  uint32_t last_block = 0;
-  uint32_t last_entry = 0;
-  std::string fsst_table;
-  TextHead text;
-  std::vector<FieldHead> levels;
-  bool single_valued = false;
-};
+void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
 
-struct SpanningBlock {
-  uint32_t block;
-  uint32_t extra;
-};
-
-struct BlockCopy {
-  uint32_t block = 0;
-  std::string bytes;
-};
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
+                    duckdb::InputFileReader& stream, uint64_t data_size);
 
 }  // namespace irs::term_dict

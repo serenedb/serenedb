@@ -444,9 +444,7 @@ CentroidsTree CentroidsTree::Deserialize(std::string_view root,
   const size_t n_total = in.Read<uint64_t>();
   in.Seek(n_total_pos);
   auto nodes = CentroidsNode::Deserialize(in, level, head.d, {0}, {n_total});
-  auto node = std::move(nodes.front());
-  const auto next_level_offset = static_cast<size_t>(offset + in.Position());
-  return {std::move(head), std::move(node), next_level_offset};
+  return {std::move(head), std::move(nodes.front()), offset};
 }
 
 void CentroidsTree::SerializeRoot(duckdb::WriteStream& out) const {
@@ -566,24 +564,13 @@ CentroidsBuilder CentroidsBuilder::CreateFromSample(
                          params.max_fanout);
 }
 
-CentroidsSpan CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
+CentroidsTree CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
   LayerLayout::PadBody(out);
-  CentroidsSpan span{.offset = static_cast<size_t>(out.Position())};
-  duckdb::MemoryStream root;
-  duckdb::WriteStream* sink = &root;
-  const auto flush_root = [&] {
-    span.root.assign(reinterpret_cast<const char*>(root.GetData()),
-                     static_cast<size_t>(root.GetPosition()));
-    out.WriteData(root.GetData(), root.GetPosition());
-    sink = &out;
-  };
-  const IVFHeader head{.metric = _metric, .d = _d};
-  head.Serialize(root);
+  const auto offset = static_cast<size_t>(out.Position());
+  CentroidsNode root{0, _d};
+  root.size = 0;
   if (_nodes.empty()) {
-    root.Write<uint64_t>(0);
-    root.Write<uint64_t>(0);
-    flush_root();
-    return span;
+    return {IVFHeader{.metric = _metric, .d = _d}, std::move(root), offset};
   }
 
   std::vector<size_t> depth(_nodes.size(), 0);
@@ -613,19 +600,26 @@ CentroidsSpan CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     layers.emplace_back(layer);
   }
 
-  root.Write<uint64_t>(layers.size() - 1);
+  root.level = layers.size() - 1;
   std::vector<size_t> offsets;
   for (size_t p = 0; p < layers.size(); ++p) {
-    if (p == 1) {
-      flush_root();
-    }
     const auto& layer = layers[p];
-    sink->Write<uint64_t>(layer.rows);
-    LayerLayout::PadBody(*sink);
-    for (size_t j = layer.first; j < layer.last; ++j) {
-      sink->WriteData(
-        reinterpret_cast<const byte_type*>(_nodes[j].centroids.data()),
-        _nodes[j].centroids.size() * sizeof(float));
+    if (p == 0) {
+      root.size = layer.rows;
+      root.centroids.reserve(layer.rows * _d);
+      for (size_t j = layer.first; j < layer.last; ++j) {
+        root.centroids.insert(root.centroids.end(),
+                              _nodes[j].centroids.begin(),
+                              _nodes[j].centroids.end());
+      }
+    } else {
+      out.Write<uint64_t>(layer.rows);
+      LayerLayout::PadBody(out);
+      for (size_t j = layer.first; j < layer.last; ++j) {
+        out.WriteData(
+          reinterpret_cast<const byte_type*>(_nodes[j].centroids.data()),
+          _nodes[j].centroids.size() * sizeof(float));
+      }
     }
     if (p + 1 == layers.size()) {
       break;
@@ -642,13 +636,14 @@ CentroidsSpan CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     }
     SDB_ASSERT(offsets.size() == layer.rows + 1);
     SDB_ASSERT(running == layers[p + 1].rows);
-    sink->WriteData(reinterpret_cast<const byte_type*>(offsets.data()),
+    if (p == 0) {
+      root.child_offsets = offsets;
+    } else {
+      out.WriteData(reinterpret_cast<const byte_type*>(offsets.data()),
                     offsets.size() * sizeof(size_t));
+    }
   }
-  if (sink == &root) {
-    flush_root();
-  }
-  return span;
+  return {IVFHeader{.metric = _metric, .d = _d}, std::move(root), offset};
 }
 
 void CentroidsBuilder::AssignCentroidsImpl(

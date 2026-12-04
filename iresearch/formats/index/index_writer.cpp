@@ -110,17 +110,14 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
 duckdb::WriteStream& IndexWriter::BlocksOut() { return _out; }
 
 #ifndef IRESEARCH_NO_VECTOR
-void IndexWriter::AddIvf(field_id id, uint64_t offset, uint64_t stats,
-                         std::string_view root) {
-  auto tree = CentroidsTree::Deserialize(root, offset);
-  tree.SetQuantStatsOffset(stats);
-  _meta.ivf.push_back({.id = id, .offset = offset, .tree = std::move(tree)});
+void IndexWriter::AddIvf(field_id id, CentroidsTree tree) {
+  _meta.ivf.push_back({.id = id, .tree = std::move(tree)});
 }
-#endif
 
 void IndexWriter::AddHnsw(field_id id, HnswMeta meta) {
   _meta.hnsw.push_back(HnswEntry{.id = id, .meta = std::move(meta)});
 }
+#endif
 
 void IndexWriter::SetTerms(term_dict::TermsMeta terms) {
   _meta.terms = std::move(terms);
@@ -190,12 +187,11 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
         [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
           const auto& e = written.ivf[i];
           list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            obj.WriteProperty<uint64_t>(kIvfFieldId, "id", e.id);
-            obj.WriteProperty<uint64_t>(kIvfFieldOffset, "offset", e.offset);
-            obj.WriteProperty<uint64_t>(kIvfFieldStats, "stats",
-                                        e.tree.QuantStatsOffset());
+            obj.WriteProperty<uint64_t>(0, "id", e.id);
+            obj.WriteProperty<uint64_t>(1, "offset", e.tree.NextLevelOffset());
+            obj.WriteProperty<uint64_t>(2, "stats", e.tree.QuantStatsOffset());
             format_utils::WriteEncoded(
-              obj, kIvfFieldRoot, "root",
+              obj, 3, "root",
               [&](duckdb::WriteStream& root) { e.tree.SerializeRoot(root); });
           });
         });

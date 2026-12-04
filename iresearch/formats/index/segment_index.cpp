@@ -119,17 +119,13 @@ IndexMeta ReadIndexMeta(std::string_view meta, std::string_view filename,
         kIdxFieldIvf, "ivf",
         [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
           list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            const auto id = obj.ReadProperty<uint64_t>(kIvfFieldId, "id");
-            const auto offset =
-              obj.ReadProperty<uint64_t>(kIvfFieldOffset, "offset");
-            const auto stats =
-              obj.ReadProperty<uint64_t>(kIvfFieldStats, "stats");
+            const auto id = obj.ReadProperty<uint64_t>(0, "id");
+            const auto offset = obj.ReadProperty<uint64_t>(1, "offset");
+            const auto stats = obj.ReadProperty<uint64_t>(2, "stats");
             auto tree = CentroidsTree::Deserialize(
-              format_utils::ReadBytes(obj, stream, kIvfFieldRoot, "root"),
-              offset);
+              format_utils::ReadBytes(obj, stream, 3, "root"), offset);
             tree.SetQuantStatsOffset(stats);
-            result.ivf.push_back(
-              {.id = id, .offset = offset, .tree = std::move(tree)});
+            result.ivf.push_back({.id = id, .tree = std::move(tree)});
           });
         });
 #endif

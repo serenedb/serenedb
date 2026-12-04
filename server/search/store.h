@@ -318,9 +318,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   uint64_t CompactionGeneration() const noexcept {
     return _compaction_gen.load(std::memory_order_acquire);
   }
-  uint32_t QueuedMerges() const noexcept {
-    return _queued.load(std::memory_order_acquire);
-  }
 
   CompactionClaims::FloorGuard ArmCompactionFloor(
     duckdb::ClientContext& context);
@@ -446,7 +443,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::atomic<uint64_t> _piece_requests{0};
   std::atomic<uint64_t> _cleanup_requests{0};
   std::atomic<uint32_t> _merges{0};
-  std::atomic<uint32_t> _queued{0};
   StoreReplay _replay;
 
 #ifdef SDB_DEV
@@ -462,7 +458,6 @@ class Store::Merge final {
         const irs::CompactionPolicy& policy, irs::MergeProgress progress,
         std::shared_ptr<const irs::IndexFieldOptions> field_options,
         const irs::Workers& workers);
-  ~Merge();
 
   Merge(const Merge&) = delete;
   Merge& operator=(const Merge&) = delete;
@@ -508,7 +503,6 @@ class Store::Merge final {
 
   static void End(std::shared_ptr<Merge> merge);
   bool Progress();
-  void Dequeue() noexcept;
   MergeOutcome Commit();
 
   Entered _entered;
@@ -527,7 +521,6 @@ class Store::Merge final {
   irs::MergeWriter _merger;
   uint64_t _id = 0;
   absl::Status _error;
-  std::atomic_bool _started{false};
   MergeDone _done;
   std::optional<MergeContexts::Lease> _lease;
   std::unique_ptr<irs::RunningMerge> _running;

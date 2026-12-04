@@ -31,7 +31,9 @@
 #include <duckdb.hpp>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/parallel/task_scheduler.hpp>
 #include <filesystem>
+#include <functional>
 #include <iresearch/formats/column/col_file_writer.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -372,6 +374,85 @@ TEST(ColFileWriterWriterTest,
   writer.join();
   filler.join();
   EXPECT_TRUE(filled.load());
+  const auto footer_size = Close(file);
+  EXPECT_TRUE(ReadData(dir, footer_size) == expected);
+}
+
+class FunctionTask final : public duckdb::Task {
+ public:
+  explicit FunctionTask(std::function<void()> fn) : _fn{std::move(fn)} {}
+
+  duckdb::TaskExecutionResult Execute(duckdb::TaskExecutionMode) final {
+    _fn();
+    return duckdb::TaskExecutionResult::TASK_FINISHED;
+  }
+
+ private:
+  std::function<void()> _fn;
+};
+
+bool WaitFor(const std::function<bool()>& condition) {
+  const auto deadline = absl::Now() + absl::Seconds(10);
+  while (!condition()) {
+    if (absl::Now() >= deadline) {
+      return false;
+    }
+    absl::SleepFor(absl::Milliseconds(1));
+  }
+  return true;
+}
+
+TEST(ColFileWriterWriterTest, AnAppendWaitingForRoomLeavesItsWorkerToOtherTasks) {
+  constexpr std::string_view kPoint = "irs::ColFileWriter::Write";
+  if (!duckdb::FaultPoints::Arm("irs::ColFileWriter::Write")) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  const auto parked = absl::StrCat(kPoint, ":parked");
+  constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
+  constexpr auto kChunks = irs::ColFileWriter::kMaxQueued / kChunk;
+  duckdb::DBConfig config;
+  config.SetOptionByName("threads", duckdb::Value::UBIGINT(1));
+  config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
+  duckdb::DuckDB db{nullptr, &config};
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db.instance);
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  irs::ColFileWriter file{dir.Create(kFile)};
+  const auto first = Content(0, 0, kChunk);
+  std::thread writer{[&] { file.Append(first); }};
+  absl::Cleanup release = [&] {
+    duckdb::FaultPoints::Arm(absl::StrCat(kPoint, ":release"));
+    writer.join();
+    duckdb::FaultPoints::Disarm(kPoint);
+    duckdb::FaultPoints::Disarm(parked);
+  };
+  ASSERT_TRUE(WaitFor([&] { return duckdb::FaultPoints::Armed(parked); }));
+  std::string expected = first;
+  for (size_t i = 1; i != kChunks; ++i) {
+    expected += Content(1, i, kChunk);
+    file.Append(Content(1, i, kChunk));
+  }
+  const auto last = Content(2, 0, kChunk);
+  expected += last;
+  std::atomic_bool waiting = false;
+  std::atomic_bool appended = false;
+  std::atomic_bool other = false;
+  auto appender = scheduler.CreateProducer(
+    scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
+  scheduler.ScheduleTask(*appender, duckdb::make_shared_ptr<FunctionTask>([&] {
+                           waiting = true;
+                           file.Append(last);
+                           appended = true;
+                         }));
+  ASSERT_TRUE(WaitFor([&] { return waiting.load(); }));
+  auto producer = scheduler.CreateProducer(
+    scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
+  scheduler.ScheduleTask(
+    *producer, duckdb::make_shared_ptr<FunctionTask>([&] { other = true; }));
+  EXPECT_TRUE(WaitFor([&] { return other.load(); }));
+  EXPECT_FALSE(appended.load());
+  std::move(release).Invoke();
+  ASSERT_TRUE(WaitFor([&] { return appended.load(); }));
   const auto footer_size = Close(file);
   EXPECT_TRUE(ReadData(dir, footer_size) == expected);
 }

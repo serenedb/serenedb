@@ -892,13 +892,6 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
     return;
   }
   _active.emplace(metrics::Gauge::CompactionActive);
-  store._queued.fetch_add(1, std::memory_order_acq_rel);
-}
-
-Store::Merge::~Merge() {
-  if (!Empty()) {
-    Dequeue();
-  }
 }
 
 void Store::Merge::Submit(std::shared_ptr<Merge> merge,
@@ -938,17 +931,7 @@ void Store::Merge::End(std::shared_ptr<Merge> merge) {
 }
 
 bool Store::Merge::Progress() {
-  Dequeue();
   return !IsBackupActive() && !GetSearchEngine().IsStopping() && _progress();
-}
-
-void Store::Merge::Dequeue() noexcept {
-  if (_started.load(std::memory_order_acquire) ||
-      _started.exchange(true, std::memory_order_acq_rel)) {
-    return;
-  }
-  _store->_queued.fetch_sub(1, std::memory_order_acq_rel);
-  WakeMaintenance();
 }
 
 MergeOutcome Store::Merge::Commit() {

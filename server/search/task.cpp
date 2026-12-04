@@ -97,7 +97,9 @@ struct Target {
   Clock::duration backoff{};
   uint64_t generation = 0;
   Tick last_write = 0;
+  Clock::time_point written_at;
   bool cascade = false;
+  bool merging = false;
 };
 
 struct Due {
@@ -118,13 +120,12 @@ Targets& GetTargets() {
   return targets;
 }
 
-bool SettleIfIdle(Target& target, Store& store) {
-  const auto write = store.LastWrite();
-  const bool idle = write == target.last_write;
+bool SettleIfIdle(const Target& target, Store& store) {
+  const bool idle = Clock::now() - target.written_at >=
+                    ToDuration(target.compaction_interval);
   if (idle && store.Settle()) {
     GetTargets().settle_log.store(true, std::memory_order_release);
   }
-  target.last_write = write;
   return idle;
 }
 
@@ -147,6 +148,7 @@ void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
   }
   {
     absl::MutexLock lock{&GetTargets().mutex};
+    target->merging = false;
     const auto every = ToDuration(target->compaction_interval);
     if (outcome.merged) {
       target->backoff = {};
@@ -176,17 +178,15 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   auto merge = store->Claim(
     ClaimMaintenance(), MakeTierPolicy(settings, SettleIfIdle(*target, *store)),
     [] { return true; }, std::move(options), BuildWorkers());
-  const bool claimed = !merge->Empty();
+  if (!merge->Empty()) {
+    absl::MutexLock lock{&GetTargets().mutex};
+    target->merging = true;
+  }
   Store::Merge::Submit(std::move(merge), GetSearchEngine().BackgroundMerges(),
                        [weak = std::weak_ptr{target},
                         id = store->GetId()](const MergeOutcome& outcome) {
                          Merged(weak, id, outcome);
                        });
-  if (claimed) {
-    absl::MutexLock lock{&GetTargets().mutex};
-    target->backoff = {};
-    target->cascade = true;
-  }
 }
 
 struct Released {
@@ -228,6 +228,8 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   target->compaction_interval = settings.compaction_interval_msec;
   target->compaction_at = now + ToDuration(target->compaction_interval);
   target->generation = store->CompactionGeneration();
+  target->last_write = store->LastWrite();
+  target->written_at = now;
   auto& targets = GetTargets();
   absl::MutexLock lock{&targets.mutex};
   targets.all.push_back(std::move(target));
@@ -284,7 +286,12 @@ yaclib::Future<> MaintenanceLoop() {
             target->cascade = false;
             target->compaction_at = now + ToDuration(compaction_interval);
           }
-          if (compaction_interval == 0 || store->QueuedMerges() != 0) {
+          if (const auto write = store->LastWrite();
+              write != target->last_write) {
+            target->last_write = write;
+            target->written_at = now;
+          }
+          if (compaction_interval == 0 || target->merging) {
             continue;
           }
           const auto generation = store->CompactionGeneration();

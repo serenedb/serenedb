@@ -33,7 +33,7 @@ An inverted index on a table has no storage or background tasks of its own: the 
 
 ## Background compaction
 
-Compaction is on by default, for tables and inverted indexes on views alike: every `compaction_interval` milliseconds a background task merges segments of similar size into larger ones, so a table loaded in many small batches does not keep one segment per batch. A table can run several background merges at once over different segments: the next one starts as soon as the previous one is running, without waiting for it to finish, and memory bounds how many run together (see below). Three more `WITH` options shape each merge:
+Compaction is on by default, for tables and inverted indexes on views alike: every `compaction_interval` milliseconds a background task merges segments of similar size into larger ones, so a table loaded in many small batches does not keep one segment per batch. A table runs one background merge at a time, chosen among all of its segments: segments written while a merge runs wait for it to end and then merge with its result, so a stream of small writes is not merged again and again in small groups. Different tables merge at the same time. Three more `WITH` options shape each merge:
 
 | Option | Default | Controls |
 |---|---|---|
@@ -43,7 +43,7 @@ Compaction is on by default, for tables and inverted indexes on views alike: eve
 
 The session settings of the same names hold the defaults a new table or index takes.
 
-The same background task settles a table that received no writes since its previous run: it writes the rows the table holds in memory to segments and merges them, so a table left alone ends up in a few large segments.
+The same background task settles a table that received no writes for a whole `compaction_interval`: it writes the rows the table holds in memory to segments and merges them, so a table left alone ends up in a few large segments.
 
 Background merges and every write of a table's in-memory rows to its segments, including the one `VACUUM (FLUSH_TABLE)` asks for, belong to no session: `statement_timeout` does not stop them, and while queries run they share the CPU with them as one more session would.
 
@@ -51,7 +51,7 @@ Every merge, in the background or asked for with `VACUUM`, and every write of a 
 
 A table deletes the files of the segments it no longer uses as soon as no running query or statement reads them, whether or not compaction is enabled: those a merge, a rebuild or a write of in-memory rows replaced, and those a rolled-back transaction wrote. While a [backup](../../../operations/backup.md) runs, they stay until it ends.
 
-While a table receives writes, compaction keeps the bytes it rewrites low: a merge never takes a segment larger than all the others it merges together, so small segments merge with each other until they reach the size of the large ones, and a segment is rewritten on its own to drop its deleted rows only once a fifth of its rows are deleted. A steady stream of writes therefore does not keep rewriting large segments. A table left alone merges its segments without these limits and drops all of its deleted rows.
+While a table receives writes, compaction keeps the bytes it rewrites low: a merge never takes a segment larger than all the others it merges together, so small segments merge with each other until they reach the size of the large ones, and a segment is rewritten on its own to drop its deleted rows only once a fifth of its rows are deleted. A steady stream of writes therefore does not keep rewriting large segments, however quickly its merges finish. A table that received no writes for a whole `compaction_interval` merges its segments without these limits and drops all of its deleted rows.
 
 - **Disable** background compaction with `compaction_interval = 0`, in `WITH` at creation or later with [`ALTER TABLE ... SET`](../../statements/alter_table/index.md#set--reset-table-options) for a table and `ALTER INDEX ... SET` for an index on a view. Segments are then merged only when you ask for it, the table is not settled in the background, and the rows it holds in memory reach its segments when they grow to [`segment_memory_max`](#write-memory), at a checkpoint or with `VACUUM (FLUSH_TABLE)`.
 - **Enable** it again, or change how often it runs, the same way with a non-zero interval. `RESET (compaction_interval)` returns to the session default. The change applies to the running background task at once.

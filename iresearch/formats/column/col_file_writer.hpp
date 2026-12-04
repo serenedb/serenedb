@@ -26,6 +26,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <memory>
@@ -68,12 +69,11 @@ class ColFileWriter final {
  private:
   struct Chunk {
     std::unique_ptr<byte_type[]> data;
-    size_t size = 0;
+    uint32_t copying = 0;
   };
 
   uint64_t Write(uint64_t alignment, std::span<const std::string_view> parts);
-  void Stage(std::string_view bytes) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void TakeFull(std::vector<Chunk>& batch)
+  void TakeReady(std::vector<Chunk>& batch)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Drain();
   bool HasRoom() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -81,11 +81,12 @@ class ColFileWriter final {
 
   Output _out;
   absl::Mutex _mutex;
+  uint64_t _base ABSL_GUARDED_BY(_mutex);
   uint64_t _end ABSL_GUARDED_BY(_mutex);
   size_t _queued ABSL_GUARDED_BY(_mutex) = 0;
+  size_t _copying ABSL_GUARDED_BY(_mutex) = 0;
   bool _writing ABSL_GUARDED_BY(_mutex) = false;
-  Chunk _tail ABSL_GUARDED_BY(_mutex);
-  std::vector<Chunk> _full ABSL_GUARDED_BY(_mutex);
+  std::deque<Chunk> _chunks ABSL_GUARDED_BY(_mutex);
 };
 
 }  // namespace irs

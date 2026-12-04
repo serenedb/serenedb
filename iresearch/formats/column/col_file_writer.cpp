@@ -22,10 +22,13 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <cstring>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/parallel/task_scheduler.hpp>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -36,26 +39,21 @@
 namespace irs {
 namespace {
 
-constexpr size_t kPageSize = 4096;
 constexpr char kZeros[8]{};
 
-void FaultIn(std::string_view bytes) noexcept {
-  const volatile char* data = bytes.data();
-  for (size_t at = 0; at < bytes.size(); at += kPageSize) {
-    static_cast<void>(data[at]);
-  }
-}
-
-void WriteOut(duckdb::BufferedFileWriter& out, const auto& chunks) {
-  for (const auto& chunk : chunks) {
-    out.WriteData(chunk.data.get(), chunk.size);
+void WriteOut(duckdb::BufferedFileWriter& out, const auto& chunks,
+              size_t tail) {
+  for (size_t i = 0; i != chunks.size(); ++i) {
+    out.WriteData(chunks[i].data.get(), i + 1 == chunks.size()
+                                          ? tail
+                                          : ColFileWriter::kChunkSize);
   }
 }
 
 }  // namespace
 
 ColFileWriter::ColFileWriter(Output out)
-  : _out{std::move(out)}, _end{_out->Position()} {}
+  : _out{std::move(out)}, _base{_out->Position()}, _end{_base} {}
 
 uint64_t ColFileWriter::Position() {
   absl::MutexLock lock{&_mutex};
@@ -97,92 +95,136 @@ ColFileWriter::Finished ColFileWriter::Finish(
 }
 
 void ColFileWriter::Drain() {
+  const duckdb::TaskScheduler::BlockingScope blocking;
   std::vector<Chunk> rest;
+  size_t tail = 0;
   uint64_t end = 0;
   {
     absl::MutexLock lock{&_mutex};
     _mutex.Await(absl::Condition(this, &ColFileWriter::Idle));
-    rest.swap(_full);
-    if (_tail.size != 0) {
-      rest.emplace_back(std::exchange(_tail, {}));
+    end = _end;
+    if (const auto used = (_end - _base + kChunkSize - 1) / kChunkSize) {
+      tail = _end - _base - (used - 1) * kChunkSize;
+      rest.assign(std::make_move_iterator(_chunks.begin()),
+                  std::make_move_iterator(_chunks.begin() + used));
     }
+    _chunks.clear();
+    _base = _end;
     _queued = 0;
     _writing = true;
-    end = _end;
   }
   absl::Cleanup release = [this] {
     absl::MutexLock lock{&_mutex};
     _writing = false;
   };
-  WriteOut(*_out, rest);
+  WriteOut(*_out, rest, tail);
   SDB_ASSERT(_out->Position() == end);
 }
 
 uint64_t ColFileWriter::Write(uint64_t alignment,
                               std::span<const std::string_view> parts) {
+  uint64_t size = 0;
   for (const auto part : parts) {
-    FaultIn(part);
+    size += part.size();
   }
+  uint64_t start = 0;
   uint64_t offset = 0;
+  uint64_t first = 0;
+  absl::InlinedVector<byte_type*, 4> chunks;
+  {
+    absl::MutexLock lock{&_mutex};
+    if (!HasRoom()) {
+      const duckdb::TaskScheduler::BlockingScope blocking;
+      _mutex.Await(absl::Condition(this, &ColFileWriter::HasRoom));
+    }
+    start = _end;
+    offset = start + (alignment - start % alignment) % alignment;
+    const auto end = offset + size;
+    if (end == start) {
+      return offset;
+    }
+    const auto from = (start - _base) / kChunkSize;
+    const auto to = (end - 1 - _base) / kChunkSize;
+    while (_chunks.size() <= to) {
+      _chunks.emplace_back(
+        std::make_unique_for_overwrite<byte_type[]>(kChunkSize));
+    }
+    chunks.reserve(to - from + 1);
+    for (auto i = from; i <= to; ++i) {
+      chunks.push_back(_chunks[i].data.get());
+      ++_chunks[i].copying;
+    }
+    first = _base + from * kChunkSize;
+    _end = end;
+    _queued += end - start;
+    ++_copying;
+  }
+  size_t chunk = 0;
+  size_t at = start - first;
+  const auto put = [&](std::string_view bytes) {
+    while (!bytes.empty()) {
+      const auto n = std::min(bytes.size(), kChunkSize - at);
+      std::memcpy(chunks[chunk] + at, bytes.data(), n);
+      bytes.remove_prefix(n);
+      at += n;
+      if (at == kChunkSize) {
+        ++chunk;
+        at = 0;
+      }
+    }
+  };
+  put({kZeros, offset - start});
+  for (const auto part : parts) {
+    put(part);
+  }
   std::vector<Chunk> batch;
   {
     absl::MutexLock lock{&_mutex};
-    _mutex.Await(absl::Condition(this, &ColFileWriter::HasRoom));
-    if (const auto misalign = _end % alignment; misalign != 0) {
-      Stage({kZeros, alignment - misalign});
+    const auto from = (first - _base) / kChunkSize;
+    for (size_t i = 0; i != chunks.size(); ++i) {
+      --_chunks[from + i].copying;
     }
-    offset = _end;
-    for (const auto part : parts) {
-      Stage(part);
-    }
+    --_copying;
     if (!_writing) {
-      TakeFull(batch);
+      TakeReady(batch);
     }
   }
+  if (batch.empty()) {
+    return offset;
+  }
+  const duckdb::TaskScheduler::BlockingScope blocking;
   while (!batch.empty()) {
     absl::Cleanup release = [this] {
       absl::MutexLock lock{&_mutex};
       _writing = false;
     };
     SDB_PARK_ONCE_ON_FAILURE("irs::ColFileWriter::Write");
-    WriteOut(*_out, batch);
+    WriteOut(*_out, batch, kChunkSize);
     std::move(release).Cancel();
     const auto written = batch.size() * kChunkSize;
     batch.clear();
     absl::MutexLock lock{&_mutex};
     _queued -= written;
-    TakeFull(batch);
+    TakeReady(batch);
   }
   return offset;
 }
 
-void ColFileWriter::Stage(std::string_view bytes) {
-  _end += bytes.size();
-  _queued += bytes.size();
-  while (!bytes.empty()) {
-    if (!_tail.data) {
-      _tail.data = std::make_unique_for_overwrite<byte_type[]>(kChunkSize);
-    }
-    const auto n = std::min(bytes.size(), kChunkSize - _tail.size);
-    std::memcpy(_tail.data.get() + _tail.size, bytes.data(), n);
-    _tail.size += n;
-    bytes.remove_prefix(n);
-    if (_tail.size == kChunkSize) {
-      _full.emplace_back(std::exchange(_tail, {}));
-    }
-  }
-}
-
-void ColFileWriter::TakeFull(std::vector<Chunk>& batch) {
+void ColFileWriter::TakeReady(std::vector<Chunk>& batch) {
   SDB_ASSERT(batch.empty());
-  batch.swap(_full);
+  while (!_chunks.empty() && _chunks.front().copying == 0 &&
+         _end - _base >= kChunkSize) {
+    batch.push_back(std::move(_chunks.front()));
+    _chunks.pop_front();
+    _base += kChunkSize;
+  }
   _writing = !batch.empty();
 }
 
 bool ColFileWriter::HasRoom() const {
-  return _queued < kMaxQueued || !_writing;
+  return _queued < kMaxQueued || Idle();
 }
 
-bool ColFileWriter::Idle() const { return !_writing; }
+bool ColFileWriter::Idle() const { return !_writing && _copying == 0; }
 
 }  // namespace irs

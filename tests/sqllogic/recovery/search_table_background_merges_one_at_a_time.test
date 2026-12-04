@@ -1,5 +1,5 @@
-# A table runs a new background merge while an earlier one of its merges is
-# still running: the next merge waits only until the previous one has started.
+# A table runs one background merge at a time: segments written while its merge
+# runs wait for it to end, then merge with its result.
 
 statement ok
 SET threads = 1;
@@ -47,11 +47,13 @@ INSERT INTO cbp SELECT i, 'w' || (i % 13) FROM range(15000, 20000) t(i);
 statement ok
 VACUUM (FLUSH_TABLE) cbp;
 
-query ok retry 40 backoff 250ms
+sleep 1s
+
+query
 SELECT count(DISTINCT rowid >> 32) AS segments FROM cbp;
 ----
 segments
-3
+4
 
 statement ok
 SET sdb_faults = 'pause_merge_unit:release';

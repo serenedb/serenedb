@@ -264,10 +264,34 @@ template<typename Family>
 inline constexpr bool kScoredLeadWindow =
   requires { requires Family::kScoredLeadWindow; };
 
-inline constexpr uint64_t kScoredScanValues = 2;
-inline constexpr uint64_t kWindowPasses = 2;
 inline constexpr uint64_t kMaskWordsPerLeadDoc = 2;
-inline constexpr uint64_t kConsumedWordSteps = 4;
+
+struct LeadWindowCosts {
+  uint64_t word;
+  uint64_t consumed_word;
+  uint64_t optional_doc;
+  uint64_t lead_doc;
+  uint64_t lead_doc_per_optional;
+  uint64_t probe;
+};
+
+inline constexpr LeadWindowCosts kPrunedLeadWindowCosts{
+  .word = 2,
+  .consumed_word = 4,
+  .optional_doc = 2,
+  .lead_doc = 0,
+  .lead_doc_per_optional = 1,
+  .probe = kProbeSteps,
+};
+
+inline constexpr LeadWindowCosts kEveryMatchLeadWindowCosts{
+  .word = 3,
+  .consumed_word = 6,
+  .optional_doc = 2,
+  .lead_doc = 4,
+  .lead_doc_per_optional = 0,
+  .probe = 5,
+};
 
 template<typename Family, typename P = NoPins, typename Scoring, typename Ctx>
 Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
@@ -288,19 +312,22 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
     return {};
   }
   const auto* const doc = DocOf(FieldOf(lead, nullptr));
-  const uint64_t windows =
-    std::min<uint64_t>(lead_docs, (docs + kWindowDocs - 1) / kWindowDocs);
+  const auto& costs =
+    ctx.prune ? kPrunedLeadWindowCosts : kEveryMatchLeadWindowCosts;
+  const uint64_t words =
+    std::min<uint64_t>(lead_docs, (docs + kWindowDocs - 1) / kWindowDocs) *
+    kWindowWords;
   uint64_t scanned =
-    windows * kWindowWords * kWindowPasses +
-    std::min(lead_docs, windows * kWindowWords) * kConsumedWordSteps;
-  uint64_t probed = 0;
+    words * costs.word + std::min(lead_docs, words) * costs.consumed_word;
+  uint64_t probed = lead_docs * costs.lead_doc;
   for (const auto& term : should) {
     if (DocOf(FieldOf(term, nullptr)) != doc || !ScoresPerDocTerm(term)) {
       return {};
     }
     const uint64_t docs = CookieOf(term).docs_count;
-    scanned += docs * kScoredScanValues;
-    probed += std::min(lead_docs, docs) * kProbeSteps + lead_docs;
+    scanned += docs * costs.optional_doc;
+    probed += std::min(lead_docs, docs) * costs.probe +
+              lead_docs * costs.lead_doc_per_optional;
   }
   if (scanned >= probed) {
     return {};

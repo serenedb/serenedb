@@ -176,18 +176,6 @@ sdb_add_module(abseil-cpp NO_WARNINGS)
 target_link_libraries(absl_strings PUBLIC simdutf)
 
 ################################################################################
-### zxc library -- lossless compression built for fast decode, an HTTP
-### response content-coding
-################################################################################
-
-set(ZXC_BUILD_CLI OFF CACHE BOOL "" FORCE)
-set(ZXC_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(ZXC_INSTALL OFF CACHE BOOL "" FORCE)
-set(ZXC_NATIVE_ARCH OFF CACHE BOOL "" FORCE)
-set(ZXC_ENABLE_LTO OFF CACHE BOOL "" FORCE)
-sdb_add_module(zxc)
-
-################################################################################
 ### geographiclib-c library -- geodesic computations, used by duckdb_spatial
 ################################################################################
 

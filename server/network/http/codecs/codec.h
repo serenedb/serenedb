@@ -21,12 +21,8 @@
 #pragma once
 
 #include <absl/functional/function_ref.h>
-#include <zxc.h>
 
 #include <cstddef>
-#include <cstdint>
-#include <iresearch/utils/noncopyable.hpp>
-#include <memory>
 #include <string_view>
 
 #include "network/http/compression.h"
@@ -38,7 +34,6 @@ inline constexpr size_t kOutBlock = 16 * 1024;
 inline constexpr LevelRange kZstdLevels{.min = -(1 << 17), .max = 8};
 inline constexpr LevelRange kBrotliLevels{.min = 1, .max = 6};
 inline constexpr LevelRange kDeflateLevels{.min = 1, .max = 9};
-inline constexpr LevelRange kZxcLevels{.min = 1, .max = 7};
 inline constexpr LevelRange kLz4Levels{.min = 0, .max = 9};
 
 [[noreturn]] void ThrowCodecError(std::string_view coding,
@@ -47,32 +42,5 @@ inline constexpr LevelRange kLz4Levels{.min = 0, .max = 9};
                                std::string_view detail);
 
 using DecodeSink = absl::FunctionRef<void(std::string_view)>;
-
-class ZxcEncoder : irs::util::Noncopyable {
- public:
-  explicit ZxcEncoder(int level);
-  ~ZxcEncoder();
-
-  void Encode(std::string_view in, bool finish, message::Writer& out);
-
- private:
-  zxc_cstream* _stream;
-};
-
-class ZxcDecoder : irs::util::Noncopyable {
- public:
-  ZxcDecoder();
-
-  void Decode(std::string_view in, bool finish, DecodeSink sink);
-
- private:
-  struct Deleter {
-    void operator()(zxc_dstream* stream) const noexcept;
-  };
-
-  std::unique_ptr<zxc_dstream, Deleter> _stream;
-  size_t _out_size;
-  std::unique_ptr<uint8_t[]> _out;
-};
 
 }  // namespace sdb::network::http

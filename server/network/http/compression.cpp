@@ -57,7 +57,6 @@ constexpr std::array kContentCodings = {
   CodingInfo{ContentCoding::Brotli, "br", kBrotliLevels},
   CodingInfo{ContentCoding::Gzip, "gzip", kDeflateLevels},
   CodingInfo{ContentCoding::Deflate, "deflate", kDeflateLevels},
-  CodingInfo{ContentCoding::Zxc, "zxc", kZxcLevels},
   CodingInfo{ContentCoding::Lz4, "lz4", kLz4Levels},
   CodingInfo{ContentCoding::Snappy, "snappy", {}},
   CodingInfo{ContentCoding::Unknown, {}, {}},
@@ -204,7 +203,6 @@ duckdb::BlockCodec BlockCodecOf(ContentCoding coding) {
     case ContentCoding::Snappy:
       return duckdb::BlockCodec::SNAPPY;
     case ContentCoding::Identity:
-    case ContentCoding::Zxc:
     case ContentCoding::Unknown:
       break;
   }
@@ -242,28 +240,15 @@ void Encoding(ContentCoding coding, Op op) {
 
 }  // namespace
 
-struct ContentEncoder::Codec {
-  Codec(ContentCoding coding_p, int level) : coding{coding_p} {
-    if (coding == ContentCoding::Zxc) {
-      zxc = std::make_unique<ZxcEncoder>(level);
-    } else {
-      Encoding(coding, [&] {
-        block = std::make_unique<duckdb::BlockStreamEncoder>(
-          BlockCodecOf(coding), EncoderLevel(coding, level));
-      });
-    }
-  }
-
-  ContentCoding coding;
-  std::unique_ptr<ZxcEncoder> zxc;
-  std::unique_ptr<duckdb::BlockStreamEncoder> block;
-};
-
-ContentEncoder::ContentEncoder(ContentCoding coding, int level) {
+ContentEncoder::ContentEncoder(ContentCoding coding, int level)
+  : _coding{coding} {
   SDB_ASSERT(coding != ContentCoding::Identity &&
              coding != ContentCoding::Unknown);
   SDB_ASSERT(ContentCodingLevels(coding).Contains(level));
-  _codec = std::make_unique<Codec>(coding, level);
+  Encoding(coding, [&] {
+    _block = std::make_unique<duckdb::BlockStreamEncoder>(
+      BlockCodecOf(coding), EncoderLevel(coding, level));
+  });
 }
 
 ContentEncoder::ContentEncoder(ContentEncoder&&) noexcept = default;
@@ -272,36 +257,21 @@ ContentEncoder::~ContentEncoder() = default;
 
 void ContentEncoder::Encode(std::string_view in, bool finish,
                             message::Writer& out) {
-  if (_codec->zxc) {
-    _codec->zxc->Encode(in, finish, out);
-    return;
-  }
-  Encoding(_codec->coding,
-           [&] { _codec->block->Encode(Bytes(in), finish, out); });
+  Encoding(_coding, [&] { _block->Encode(Bytes(in), finish, out); });
 }
 
 void ContentEncoder::EncodeAll(std::string_view in, message::Writer& out) {
-  if (_codec->zxc) {
-    _codec->zxc->Encode(in, true, out);
-    return;
-  }
-  Encoding(_codec->coding, [&] { _codec->block->EncodeAll(Bytes(in), out); });
+  Encoding(_coding, [&] { _block->EncodeAll(Bytes(in), out); });
 }
 
 struct ContentDecoder::Codec {
   explicit Codec(ContentCoding coding_p) : coding{coding_p} {
-    switch (coding) {
-      case ContentCoding::Zxc:
-        zxc = std::make_unique<ZxcDecoder>();
-        return;
-      case ContentCoding::Snappy:
-        return;
-      default:
-        block =
-          std::make_unique<duckdb::BlockStreamDecoder>(BlockCodecOf(coding));
-        if (coding == ContentCoding::Zstd) {
-          block->LimitWindow(kZstdMaxWindowLog);
-        }
+    if (coding == ContentCoding::Snappy) {
+      return;
+    }
+    block = std::make_unique<duckdb::BlockStreamDecoder>(BlockCodecOf(coding));
+    if (coding == ContentCoding::Zstd) {
+      block->LimitWindow(kZstdMaxWindowLog);
     }
   }
 
@@ -358,7 +328,6 @@ struct ContentDecoder::Codec {
   }
 
   ContentCoding coding;
-  std::unique_ptr<ZxcDecoder> zxc;
   std::unique_ptr<duckdb::BlockStreamDecoder> block;
   std::string pending;
   std::array<duckdb::data_t, kOutBlock> out;
@@ -376,9 +345,7 @@ ContentDecoder::~ContentDecoder() = default;
 
 void ContentDecoder::Decode(std::string_view in, bool finish,
                             absl::FunctionRef<void(std::string_view)> sink) {
-  if (_codec->zxc) {
-    _codec->zxc->Decode(in, finish, sink);
-  } else if (_codec->block) {
+  if (_codec->block) {
     _codec->Decode(in, finish, sink);
   } else {
     _codec->DecodeSnappy(in, finish, sink);

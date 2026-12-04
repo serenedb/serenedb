@@ -21,7 +21,6 @@
 #include <lz4frame.h>
 #include <zlib.h>
 #include <zstd.h>
-#include <zxc.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -54,7 +53,7 @@ using sdb::network::http::ContentCodingToken;
 using sdb::network::http::ContentEncoder;
 using sdb::network::http::FindContentCoding;
 
-constexpr std::string_view kCodings[] = {"gzip", "zstd", "lz4", "zxc"};
+constexpr std::string_view kCodings[] = {"gzip", "zstd", "lz4"};
 
 struct TextContent {
   std::string type{"text"};
@@ -168,9 +167,6 @@ std::string Decompress(std::string_view token, std::string_view in,
     size_t src = in.size();
     LZ4F_decompress(dctx, out.data(), &dst, in.data(), &src, nullptr);
     LZ4F_freeDecompressionContext(dctx);
-  } else if (token == "zxc") {
-    out.resize(original_size);
-    zxc_decompress(in.data(), in.size(), out.data(), out.size());
   }
   return out;
 }

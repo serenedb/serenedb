@@ -14,7 +14,6 @@ target_link_libraries(
         ZLIB::ZLIB
         zstd::zstd
         lz4_static
-        zxc::zxc_lib
         brotlienc
         brotlidec
         snappy

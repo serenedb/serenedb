@@ -510,13 +510,6 @@
       "license": "BSD-3-Clause OR GPL-2.0-only",
       "files": ["third_party/zstd/LICENSE"],
       "paths": ["third_party/zstd"]
-    },
-    {
-      "name": "ZXC",
-      "url": "https://github.com/serenedb/zxc",
-      "license": "BSD-3-Clause",
-      "files": ["third_party/zxc/LICENSE"],
-      "paths": ["third_party/zxc"]
     }
   ]
 }

@@ -71,8 +71,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <vector>
 #include <utf8proc_wrapper.hpp>
+#include <vector>
 
 namespace {
 
@@ -257,17 +257,6 @@ constexpr ColArm kColArms[] = {
   {"zstd9", COMPRESSION_ZSTD, 9},
   {"zstd12", COMPRESSION_ZSTD, 12},
   {"zstd19", COMPRESSION_ZSTD, 19},
-  {"dict_zxc1", COMPRESSION_DICT_ZXC, 1},
-  {"dict_zxc2", COMPRESSION_DICT_ZXC, 2},
-  {"dict_zxc3", COMPRESSION_DICT_ZXC, 3},
-  {"dict_zxc4", COMPRESSION_DICT_ZXC, 4},
-  {"dict_zxc5", COMPRESSION_DICT_ZXC, 5},
-  {"dict_zxc6", COMPRESSION_DICT_ZXC, 6},
-  {"dict_zxc7", COMPRESSION_DICT_ZXC, 7},
-  {"zxc1", COMPRESSION_ZXC, 1},
-  {"zxc3", COMPRESSION_ZXC, 3},
-  {"zxc5", COMPRESSION_ZXC, 5},
-  {"zxc7", COMPRESSION_ZXC, 7},
   {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
 };
 
@@ -887,8 +876,7 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
   }
   const auto source = ValueAt(Data().rows / 2).GetValue<std::string>();
   const auto continuation = [&](size_t i) {
-    return i < source.size() &&
-           duckdb::Utf8Proc::IsContinuation(source[i]);
+    return i < source.size() && duckdb::Utf8Proc::IsContinuation(source[i]);
   };
   auto begin = source.size() / 3;
   while (continuation(begin)) {

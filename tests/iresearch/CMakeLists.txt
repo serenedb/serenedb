@@ -224,7 +224,6 @@ target_link_libraries(
         iresearch-test-support
         iresearch-test-writer
         search-benchmark-common
-        zxc::zxc_lib
 )
 target_include_directories(
     iresearch-tests

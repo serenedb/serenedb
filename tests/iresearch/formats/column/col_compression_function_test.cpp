@@ -337,9 +337,8 @@ TEST_F(ColCompressionFunctionTest,
   };
   for (const auto tier : {irs::WriteTier::Flush, irs::WriteTier::Merge}) {
     for (const auto named :
-         {COMPRESSION_ZSTD, COMPRESSION_ZXC, COMPRESSION_COL_FSST12,
-          COMPRESSION_COL_FSST_PLUS, COMPRESSION_COL_ONPAIR,
-          COMPRESSION_DICT_ZSTD, COMPRESSION_DICT_ZXC,
+         {COMPRESSION_ZSTD, COMPRESSION_COL_FSST12, COMPRESSION_COL_FSST_PLUS,
+          COMPRESSION_COL_ONPAIR, COMPRESSION_DICT_ZSTD,
           COMPRESSION_COL_DICT_FSST12, COMPRESSION_COL_DICT_FSST_PLUS,
           COMPRESSION_COL_DICT_ONPAIR}) {
       const auto& codec = *irs::codecs::GetCodec(named, type.InternalType());
@@ -559,7 +558,7 @@ TEST_F(ColCompressionFunctionTest,
 }
 
 TEST_F(ColCompressionFunctionTest,
-       PlainZstdAndZxcContestedOnMoreThanASegmentCutTheirTrialAndReadBack) {
+       PlainZstdContestedOnMoreThanASegmentCutsItsTrialAndReadsBack) {
   const duckdb::LogicalType type = duckdb::LogicalType::VARCHAR;
   constexpr uint64_t kDistinct = 40000;
   std::vector<duckdb::Value> values;
@@ -576,23 +575,21 @@ TEST_F(ColCompressionFunctionTest,
   irs::codecs::CodecSet disabled;
   disabled.set(std::to_underlying(COMPRESSION_DICT_FSST));
   disabled.set(std::to_underlying(COMPRESSION_DICT_LZ4));
-  for (const auto named : {COMPRESSION_ZSTD, COMPRESSION_ZXC}) {
-    SCOPED_TRACE(duckdb::CompressionTypeToString(named));
-    const auto& codec = *irs::codecs::GetCodec(named, type.InternalType());
-    const auto& fn = codec.compression.front();
-    FlushedBlocks blocks{type};
-    Checkpoint(type, rows, {}, disabled, true, blocks,
-               [&](ColumnDataCheckpointData& data) {
-                 EXPECT_LT(fn.analyze(data, irs::codecs::kNoScore),
-                           irs::codecs::kNoScore);
-                 EXPECT_TRUE(fn.compress(codec, data));
-               });
-    ASSERT_GT(blocks.Blocks().size(), 1);
-    for (const auto& block : blocks.Blocks()) {
-      EXPECT_EQ(block.codec->type, named);
-    }
-    ASSERT_NO_FATAL_FAILURE(ExpectReadBack(blocks, rows));
+  const auto named = COMPRESSION_ZSTD;
+  const auto& codec = *irs::codecs::GetCodec(named, type.InternalType());
+  const auto& fn = codec.compression.front();
+  FlushedBlocks blocks{type};
+  Checkpoint(type, rows, {}, disabled, true, blocks,
+             [&](ColumnDataCheckpointData& data) {
+               EXPECT_LT(fn.analyze(data, irs::codecs::kNoScore),
+                         irs::codecs::kNoScore);
+               EXPECT_TRUE(fn.compress(codec, data));
+             });
+  ASSERT_GT(blocks.Blocks().size(), 1);
+  for (const auto& block : blocks.Blocks()) {
+    EXPECT_EQ(block.codec->type, named);
   }
+  ASSERT_NO_FATAL_FAILURE(ExpectReadBack(blocks, rows));
 }
 
 TEST_F(ColCompressionFunctionTest,

@@ -21,7 +21,6 @@ target_sources(
         http/mcp/handlers.cpp
         http/compression.cpp
         http/codecs/codec.cpp
-        http/codecs/zxc.cpp
         http/otel/handlers.cpp
         http/otel/schema.cpp
         http/mcp/tools.cpp

@@ -113,3 +113,11 @@ SELECT '\x01'::bytea || 'abc' AS appended, 'abc' || '\x01'::bytea AS prepended,
 ----
 appended	prepended	t
 \\x01616263	\\x61626301	bytea
+
+
+query
+SELECT reverse('\xaabb'::bytea) AS r, reverse(''::bytea) AS empty, reverse('\x01'::bytea) AS one,
+       pg_typeof(reverse('\xaabb'::bytea)) AS t;
+----
+r	empty	one	t
+\\xbbaa	\\x	\\x01	bytea

@@ -47,8 +47,14 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
 using ForkSource =
   absl::FunctionRef<StoreReplay*(uint64_t catalog, uint64_t table)>;
 
-void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
-                      duckdb::Catalog* catalog,
+struct ReplayedTable {
+  uint64_t catalog_id = 0;
+  uint64_t table_id = 0;
+  StoreReplay* replay = nullptr;
+  duckdb::Catalog* catalog = nullptr;
+};
+
+void ReplayStoreDelta(duckdb::ClientContext& context, ReplayedTable table,
                       duckdb::BinaryDeserializer& object,
                       duckdb::MemoryStream& stream,
                       duckdb::StorageVersion version, ForkSource fork_source);

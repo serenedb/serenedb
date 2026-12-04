@@ -265,6 +265,7 @@ struct ReleasedQueue {
   absl::Mutex mutex;
   std::deque<Released> pending ABSL_GUARDED_BY(mutex);
   std::atomic<Tick> next{kAllApplied};
+  std::atomic<Tick> last{0};
 };
 
 ReleasedQueue& GetReleased() {
@@ -378,11 +379,17 @@ void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released) {
     [](Tick tick, const Released& pending) { return tick < pending.tick; });
   queue.pending.insert(at, {.tick = released, .store = store});
   queue.next.store(queue.pending.front().tick, std::memory_order_release);
-  catalog::Transactions::Get().GarbageQueued();
+  if (released > queue.last.load(std::memory_order_relaxed)) {
+    queue.last.store(released, std::memory_order_release);
+  }
 }
 
 bool ReleasedPending() noexcept {
   return GetReleased().next.load(std::memory_order_acquire) != kAllApplied;
+}
+
+bool ReleasedSince(Tick commit) noexcept {
+  return GetReleased().last.load(std::memory_order_acquire) >= commit;
 }
 
 std::vector<std::shared_ptr<Store>> LiveStores() {

@@ -519,9 +519,10 @@ void Transactions::CollectGarbage() {
   }
 }
 
-void Transactions::AfterCommit() noexcept {
+void Transactions::AfterCommit(duckdb::transaction_t commit) noexcept {
   if (_garbage_queued.load(std::memory_order_relaxed) !=
-      _garbage_seen.load(std::memory_order_relaxed)) {
+        _garbage_seen.load(std::memory_order_relaxed) ||
+      search::ReleasedSince(commit)) {
     RequestCollect();
   }
 }
@@ -648,7 +649,7 @@ void Transactions::Commit(SessionTransaction& transaction,
   if (!transaction.Changes().empty()) {
     GarbageQueued();
   }
-  AfterCommit();
+  AfterCommit(commit);
   std::vector<BaseCatalog*> catalogs;
   for (const auto& change : transaction.Changes()) {
     auto* catalog = &change.Subject().ParentCatalog().Cast<BaseCatalog>();
@@ -697,7 +698,7 @@ void Transactions::CommitStorage(
     _log->Sync(range.end);
   }
   Publish(commit, false, false);
-  AfterCommit();
+  AfterCommit(commit);
 }
 
 void Transactions::MaintainLog(Lsn end) {

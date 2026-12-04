@@ -98,6 +98,8 @@ struct StoreDelta {
   std::shared_ptr<const FileManifest> manifest;
   uint64_t fork_catalog = 0;
   uint64_t fork_table = 0;
+  uint64_t fork_version = 0;
+  uint64_t version = 0;
 };
 
 bool Empty(const StoreDelta& delta) noexcept;

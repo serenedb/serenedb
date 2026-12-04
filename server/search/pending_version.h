@@ -31,9 +31,11 @@
 #include <iresearch/index/segment.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "search/store_commit.h"
+#include "search/store_replay.h"
 #include "search/store_version.h"
 
 namespace sdb::search {
@@ -86,7 +88,10 @@ class PendingVersion {
 
   Tick StateTick() const noexcept { return _tick; }
   uint64_t Boundary() const noexcept { return _boundary; }
-  const StoreVersion* Forked() const noexcept { return _forked.get(); }
+  const std::shared_ptr<const StoreVersion>& Forked() const noexcept {
+    return _forked;
+  }
+  std::shared_ptr<Store> Source() const noexcept { return _source.lock(); }
   bool Committed() const noexcept {
     return _committed.load(std::memory_order_acquire);
   }
@@ -136,5 +141,14 @@ void RegisterFork(Store& source, const std::shared_ptr<Store>& copy,
                   const std::shared_ptr<const StoreVersion>& state);
 
 void MaterializeUpTo(const std::shared_ptr<PendingVersion>& version);
+
+struct RecoveredFork {
+  std::shared_ptr<Store> copy;
+  std::shared_ptr<const ReplayVersion> version;
+};
+
+void RebuildVersions(std::span<const std::shared_ptr<Store>> stores,
+                     std::span<const RecoveredFork> forks,
+                     const RecoveryShares& shares);
 
 }  // namespace sdb::search

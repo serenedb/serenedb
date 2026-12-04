@@ -259,7 +259,6 @@ class Transactions final {
     return _oldest.load(std::memory_order_acquire);
   }
   duckdb::transaction_t RefreshOldest() ABSL_LOCKS_EXCLUDED(_walk_mutex);
-  void GarbageQueued() noexcept;
   void CollectGarbage();
 
   struct Running {
@@ -316,7 +315,8 @@ class Transactions final {
   static constexpr int64_t kMinDeadSlots = 64;
 
   void RunCollector() noexcept;
-  void AfterCommit() noexcept;
+  void GarbageQueued() noexcept;
+  void AfterCommit(duckdb::transaction_t commit) noexcept;
   void Collect(duckdb::transaction_t oldest);
   template<typename Fn>
   void WalkSlots(Fn&& fn) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_walk_mutex);

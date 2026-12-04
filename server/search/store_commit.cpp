@@ -482,7 +482,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
 bool Empty(const StoreDelta& delta) noexcept {
   return delta.drop.empty() && delta.drop_memory == 0 && delta.add.empty() &&
          delta.rows.empty() && delta.segments.empty() && delta.pieces.empty() &&
-         !delta.manifest && delta.fork_table == 0;
+         !delta.manifest && delta.fork_table == 0 && delta.version == 0;
 }
 
 std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,

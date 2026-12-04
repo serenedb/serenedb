@@ -329,25 +329,29 @@ class Store final : public std::enable_shared_from_this<Store>,
   StoreReplay* Replay();
   void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
-                        duckdb::TaskExecutor& replays);
+                        duckdb::TaskExecutor& replays, RecoveryShares& shares);
+  void ScheduleInherited(duckdb::ClientContext& context,
+                         duckdb::TaskExecutor& replays,
+                         const RecoveryShares& shares);
   bool FinishReplay();
+  std::shared_ptr<StoreVersion> RecoveredVersion(
+    const ReplayVersion& version, const RecoveryShares& shares,
+    const irs::containers::FlatHashSet<uint64_t>& held) const;
   std::shared_ptr<const StoreVersion> PreloadState() const;
 
   bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   std::shared_ptr<const StoreVersion> SnapshotState(
     Tick snapshot, catalog::WalkCounters& walks);
-  catalog::RecordBuffer SnapshotRecord(const StoreVersion& state,
-                                       irs::Parallel parallel) const;
-  StoreDelta CarryDelta(const Store& source, const StoreVersion& state,
+  StoreDelta CarryDelta(const StoreVersion& state,
                         irs::Parallel parallel) const;
+  std::optional<std::vector<StoreDelta>> SnapshotDeltas(
+    const StoreVersion* base, std::span<const PendingVersion* const> versions,
+    const StoreVersion& state) const;
   irs::CompactingSegments InheritedSegments() const;
+  std::shared_ptr<PendingVersion> Origin() const
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
 
  private:
-  StoreDelta SnapshotDelta(
-    const StoreVersion& state,
-    const irs::containers::FlatHashSet<irs::field_id>& stored,
-    irs::Parallel parallel) const;
-
   template<typename Options>
   void SetTasksSettings(const Options& options) {
     absl::MutexLock lock{&_settings_mutex};
@@ -405,6 +409,8 @@ class Store final : public std::enable_shared_from_this<Store>,
     std::vector<std::shared_ptr<StoreEntry>> added,
     std::vector<irs::DocMap> maps, uint64_t memory_below, bool logged);
   void CommitUnlogged(absl::FunctionRef<void(Tick)> apply);
+  void SchedulePiece(duckdb::ClientContext& context,
+                     duckdb::TaskExecutor& replays, StoreReplay::Piece& piece);
   irs::WrittenSegment ReplayPiece(duckdb::ClientContext& context,
                                   std::span<const StoreReplay::Chunk> chunks);
   void MaintainPieces();
@@ -472,6 +478,11 @@ class Store final : public std::enable_shared_from_this<Store>,
 struct TableSnapshot {
   std::shared_ptr<Store> store;
   std::shared_ptr<const StoreVersion> state;
+  std::shared_ptr<PendingVersion> origin;
 };
+
+std::optional<StoreDelta> DiffStates(
+  const StoreVersion* from, const StoreVersion& to,
+  const irs::containers::FlatHashSet<irs::field_id>& stored);
 
 }  // namespace sdb::search

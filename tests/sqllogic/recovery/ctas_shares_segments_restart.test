@@ -4,10 +4,17 @@ control substitution on
 # replayed from a reference to the source, from the source's state as of an
 # older snapshot, from a checkpoint, and once the source is dropped. No restart
 # removes a file a copy still holds. The rewrite a fork schedules is deferred,
-# so every copy keeps its forked units until the crash.
+# so every copy keeps its forked units until the crash, and the restart
+# rewrites them.
 
 statement ok
 SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE VIEW table_metrics AS
+SELECT c.relname AS t, m.metric, m.value
+FROM sdb_metrics m JOIN pg_class c ON c.oid = m.relation_id;
 
 
 statement ok
@@ -161,12 +168,30 @@ copy_tx	2798	4348689	23027	1086086
 src	2708	4254390	22251	1062546
 
 
+# The restart rewrites each copied state once, into segments the source and
+# the copies of that state adopt. The copy carrying an older state keeps the
+# segment it carried and its rows in memory.
 connection after_log
-query
-SELECT segment_files() = (SELECT n FROM files_before) AS same_files;
+query retry 40 backoff 250ms
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('src', 'copy_ref', 'copy_tx', 'copy_carry', 'copy_copy') ORDER BY t;
 ----
-same_files
-t
+t	buffered
+copy_carry	99
+copy_copy	0
+copy_ref	0
+copy_tx	1
+src	0
+
+
+connection after_log
+statement ok
+CREATE TABLE files_after (n BIGINT) WITH (compaction_interval = 0);
+
+
+connection after_log
+statement ok
+INSERT INTO files_after SELECT segment_files();
 
 
 connection after_log
@@ -235,7 +260,7 @@ src	2708	4254390	22251	1062546
 
 connection after_checkpoint
 query
-SELECT segment_files() = (SELECT n FROM files_before) AS same_files;
+SELECT segment_files() = (SELECT n FROM files_after) AS same_files;
 ----
 same_files
 t
@@ -299,7 +324,7 @@ copy_tx	2798	4348689	23027	1086086
 
 connection after_drop
 query
-SELECT segment_files() = (SELECT n FROM files_before) AS same_files;
+SELECT segment_files() = (SELECT n FROM files_after) AS same_files;
 ----
 same_files
 t
@@ -326,7 +351,7 @@ DROP TABLE copy_tx;
 
 
 connection after_drop
-query
+query retry 40 backoff 250ms
 SELECT segment_files() = (SELECT n FROM files_before) AS held_by_copy_carry;
 ----
 held_by_copy_carry

@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <duckdb/common/fault_points.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
@@ -282,10 +283,14 @@ void PendingVersion::Commit(std::span<const std::shared_ptr<Store>> copies) {
     if (auto source = _source.lock(); source && !source->Dropped()) {
       adopters.push_back({.store = std::move(source), .own = true});
     }
+    bool after = false;
     for (const auto& weak : _lineage->Versions()) {
       auto version = weak.lock();
-      if (!version || version.get() == this || version->StateTick() < _tick ||
-          version->Committed()) {
+      if (version.get() == this) {
+        after = true;
+        continue;
+      }
+      if (!after || !version || version->Committed()) {
         continue;
       }
       for (auto& copy : version->LiveCopies()) {
@@ -425,7 +430,7 @@ void RegisterFork(Store& source, const std::shared_ptr<Store>& copy,
   std::shared_ptr<PendingVersion> joined;
   for (const auto& weak : lineage->Versions()) {
     auto version = weak.lock();
-    if (version && version->Forked() == state.get() && version->Join(copy)) {
+    if (version && version->Forked() == state && version->Join(copy)) {
       joined = std::move(version);
       break;
     }
@@ -443,15 +448,92 @@ void RegisterFork(Store& source, const std::shared_ptr<Store>& copy,
 void MaterializeUpTo(const std::shared_ptr<PendingVersion>& version) {
   for (const auto& weak : version->GetLineage().Versions()) {
     const auto older = weak.lock();
-    if (!older || older == version || older->Committed()) {
-      continue;
-    }
-    if (older->StateTick() > version->StateTick()) {
+    if (older == version) {
       break;
     }
-    older->Materialize();
+    if (older && !older->Committed()) {
+      older->Materialize();
+    }
   }
   version->Materialize();
+}
+
+void RebuildVersions(std::span<const std::shared_ptr<Store>> stores,
+                     std::span<const RecoveredFork> forks,
+                     const RecoveryShares& shares) {
+  irs::containers::FlatHashMap<const ReplayVersion*,
+                               std::vector<std::shared_ptr<Store>>>
+    copies;
+  std::vector<const ReplayVersion*> order;
+  for (const auto& [copy, version] : forks) {
+    auto [it, fresh] = copies.try_emplace(version.get());
+    if (fresh) {
+      order.push_back(version.get());
+    }
+    it->second.push_back(copy);
+  }
+  absl::c_sort(order, [](const ReplayVersion* lhs, const ReplayVersion* rhs) {
+    return lhs->sequence < rhs->sequence;
+  });
+  for (const auto* version : order) {
+    const auto source = absl::c_find_if(stores, [&](const auto& store) {
+      return store->GetDatabaseId() == version->catalog &&
+             store->GetId() == version->table;
+    });
+    if (source == stores.end()) {
+      continue;
+    }
+    irs::containers::FlatHashSet<uint64_t> held;
+    const auto hold = [&](const Store& store) {
+      for (const auto& entry : store.State()->entries) {
+        held.insert(entry->Id());
+      }
+    };
+    hold(**source);
+    for (const auto& copy : copies[version]) {
+      hold(*copy);
+    }
+    const auto state = (*source)->RecoveredVersion(*version, shares, held);
+    if (!state) {
+      continue;
+    }
+    std::erase_if(state->entries, [&](const auto& entry) {
+      return !held.contains(entry->Id());
+    });
+    if (!HasInputs(*state)) {
+      continue;
+    }
+    state->Seal(nullptr);
+    irs::containers::FlatHashSet<uint64_t> inputs;
+    for (const auto& entry : state->entries) {
+      if (entry->piece || Changed(*entry)) {
+        inputs.insert(entry->Id());
+      }
+    }
+    std::vector<std::shared_ptr<Store>> holders;
+    for (auto& copy : copies[version]) {
+      const auto held = copy->State();
+      if (absl::c_any_of(held->entries, [&](const auto& entry) {
+            return inputs.contains(entry->Id());
+          })) {
+        holders.push_back(std::move(copy));
+      }
+    }
+    if (holders.empty()) {
+      continue;
+    }
+    const auto lineage = (*source)->ForkLineage();
+    const auto pending =
+      std::make_shared<PendingVersion>(lineage, *source, state);
+    for (const auto& holder : holders) {
+      [[maybe_unused]] const bool joined = pending->Join(holder);
+      SDB_ASSERT(joined);
+    }
+    lineage->Add(pending);
+    for (const auto& holder : holders) {
+      holder->SetOrigin(pending);
+    }
+  }
 }
 
 }  // namespace sdb::search

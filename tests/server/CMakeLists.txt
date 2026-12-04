@@ -50,6 +50,7 @@ add_executable(
     runtime_test.cpp
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp
+    search_diff_states_test.cpp
     search_engine_test.cpp
     search_log_entry_test.cpp
     search_pending_version_test.cpp

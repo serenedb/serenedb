@@ -69,6 +69,12 @@ struct Replays {
     std::make_shared<const std::vector<sdb::connector::ColumnId>>(
       std::vector<sdb::connector::ColumnId>{1});
   sdb::search::StoreReplay source;
+
+  sdb::search::StoreReplay Fork() {
+    sdb::search::StoreReplay fork;
+    fork.ForkFrom(source.Snapshot(1, 2, 0));
+    return fork;
+  }
 };
 
 }  // namespace
@@ -79,7 +85,7 @@ TEST(SearchStoreReplay, AForkSharesTheDeletesBeforeIt) {
   source.Add(Segment(1, 10));
   constexpr std::array<irs::doc_id_t, 2> kBefore{2, 3};
   source.Delete(1, Mask(kBefore));
-  auto fork = source.Fork();
+  auto fork = replays.Fork();
   constexpr std::array<irs::doc_id_t, 1> kSource{7};
   source.Delete(1, Mask(kSource));
   constexpr std::array<irs::doc_id_t, 1> kFork{5};
@@ -96,25 +102,79 @@ TEST(SearchStoreReplay, AForkSharesTheDeletesBeforeIt) {
   ASSERT_TRUE(fork.Replayed());
 }
 
-TEST(SearchStoreReplay, AForkCopiesTheRowsItHolds) {
+TEST(SearchStoreReplay, AForkSharesTheRowsItHolds) {
   Replays replays;
   auto& source = replays.source;
   source.Append(replays.catalog, 0, replays.columns, Rows(4));
-  auto fork = source.Fork();
+  auto fork = replays.Fork();
   constexpr std::array<irs::doc_id_t, 1> kFirst{irs::doc_limits::min()};
   source.DeleteMemory(0, Mask(kFirst));
   ASSERT_EQ(source.MemoryEnd(), fork.MemoryEnd());
 
-  const auto& mine = source.Cut();
-  const auto& theirs = fork.Cut();
+  const auto& mine = source.Cut({});
+  const auto& theirs = fork.Cut({});
   ASSERT_EQ(1, mine.size());
   ASSERT_EQ(1, theirs.size());
   const auto& mine_chunk = source.Chunks(mine.front()).front();
   const auto& their_chunk = fork.Chunks(theirs.front()).front();
-  ASSERT_NE(mine_chunk.rows.get(), their_chunk.rows.get());
+  ASSERT_EQ(mine_chunk.rows.get(), their_chunk.rows.get());
   ASSERT_EQ(mine_chunk.columns, their_chunk.columns);
-  ASSERT_EQ(4, their_chunk.rows->size());
-  ASSERT_EQ(duckdb::Value::BIGINT(3), their_chunk.rows->GetValue(0, 3));
+  ASSERT_FALSE(mine_chunk.inherited);
+  ASSERT_TRUE(their_chunk.inherited);
   ASSERT_EQ(1, mine_chunk.deleted.Count());
   ASSERT_EQ(0, their_chunk.deleted.Count());
+}
+
+TEST(SearchStoreReplay, ASnapshotIsReusedUntilTheReplayChanges) {
+  Replays replays;
+  auto& source = replays.source;
+  source.Add(Segment(1, 10));
+  const auto first = source.Snapshot(1, 2, 0);
+  ASSERT_EQ(first, source.Snapshot(1, 2, 7));
+  ASSERT_EQ(first, source.Version(7));
+  ASSERT_FALSE(source.Version(8));
+
+  constexpr std::array<irs::doc_id_t, 1> kDoc{4};
+  source.Delete(1, Mask(kDoc));
+  const auto second = source.Snapshot(1, 2, 8);
+  ASSERT_NE(first, second);
+  ASSERT_LT(first->sequence, second->sequence);
+  ASSERT_EQ(second, source.Version(8));
+  ASSERT_EQ(first, source.Version(7));
+  auto before = first->state.Copy(false);
+  auto after = second->state.Copy(false);
+  ASSERT_FALSE(before.Segments().at(1).base);
+  ASSERT_EQ(1, after.Segments().at(1).base->Count());
+}
+
+TEST(SearchStoreReplay, ACutAtTheSharedEndKeepsTheRowsBothSidesShare) {
+  Replays replays;
+  auto& source = replays.source;
+  source.Append(replays.catalog, 0, replays.columns, Rows(4));
+  source.Append(replays.catalog, 4, replays.columns, Rows(4));
+  auto fork = replays.Fork();
+  source.Append(replays.catalog, 8, replays.columns, Rows(4));
+  constexpr std::array<irs::doc_id_t, 4> kFirstChunk{1, 2, 3, 4};
+  source.DeleteMemory(0, Mask(kFirstChunk));
+
+  const auto* end = fork.SharedEnd();
+  ASSERT_TRUE(end);
+  ASSERT_EQ(end, source.Chunks({.begin = 1, .end = 2}).front().rows.get());
+
+  const auto& alone = source.Cut({});
+  ASSERT_EQ(1, alone.size());
+  ASSERT_EQ(1, alone.front().begin);
+  ASSERT_EQ(3, alone.front().end);
+
+  const irs::containers::FlatHashSet<const duckdb::DataChunk*> cuts{end};
+  const auto& mine = source.Cut(cuts);
+  const auto& theirs = fork.Cut(cuts);
+  ASSERT_EQ(2, mine.size());
+  ASSERT_EQ(0, mine[0].begin);
+  ASSERT_EQ(2, mine[0].end);
+  ASSERT_EQ(2, mine[1].begin);
+  ASSERT_EQ(3, mine[1].end);
+  ASSERT_EQ(1, theirs.size());
+  ASSERT_EQ(0, theirs[0].begin);
+  ASSERT_EQ(2, theirs[0].end);
 }

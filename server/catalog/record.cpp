@@ -906,8 +906,14 @@ void ReplaySection(duckdb::ClientContext& context, ReplayTarget target,
   const auto oid = object.ReadProperty<duckdb::idx_t>(101, "table");
   auto* replay = replay_of(id, oid);
   object.ReadObject(102, "delta", [&](duckdb::BinaryDeserializer& delta) {
-    search::ReplayStoreDelta(context, replay, target(id), delta, stream,
-                             version, replay_of);
+    search::ReplayStoreDelta(context,
+                             {
+                               .catalog_id = id,
+                               .table_id = oid,
+                               .replay = replay,
+                               .catalog = target(id),
+                             },
+                             delta, stream, version, replay_of);
   });
 }
 

@@ -1,0 +1,122 @@
+control substitution on
+
+# A checkpoint that logs each copy in full, as it does when a copy's state
+# cannot be logged against the version it forked: the restart replays every
+# copy on its own, with the rows it shared and its own changes.
+
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE TABLE src (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+statement ok
+DELETE FROM src WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE src SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+statement ok
+INSERT INTO src SELECT i, 'late ' || i FROM range(1000, 1100) t(i);
+
+
+statement ok
+CREATE TABLE c1 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c2 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+DELETE FROM c1 WHERE id = 1 OR id = 1001;
+
+
+statement ok
+UPDATE c1 SET body = 'c1' WHERE id = 1002;
+
+
+statement ok
+CREATE TABLE c3 WITH (compaction_interval = 0) AS FROM c1;
+
+
+statement ok
+DELETE FROM src WHERE id = 3 OR id = 1003;
+
+
+statement ok
+SET sdb_faults = 'search_snapshot_full_records';
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE VIEW digests AS
+SELECT 'src' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies FROM src
+UNION ALL SELECT 'c1', count(*), sum(id), sum(length(body)) FROM c1
+UNION ALL SELECT 'c2', count(*), sum(id), sum(length(body)) FROM c2
+UNION ALL SELECT 'c3', count(*), sum(id), sum(length(body)) FROM c3;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	998	553948	7592
+c2	1000	554950	7613
+c3	998	553948	7592
+src	998	553944	7599
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	998	553948	7592
+c2	1000	554950	7613
+c3	998	553948	7592
+src	998	553944	7599
+
+
+connection after_crash
+query
+SELECT id, body FROM c3 WHERE id BETWEEN 0 AND 7 OR id BETWEEN 1000 AND 1003 ORDER BY id;
+----
+id	body
+2	row 2
+3	row 3
+4	row 4
+5	row 5
+6	row 6
+7	patched 7
+1000	late 1000
+1002	c1
+1003	late 1003

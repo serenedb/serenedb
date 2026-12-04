@@ -2184,7 +2184,7 @@ StoreDelta Writes::ForkDelta(duckdb::ClientContext& context,
       .fork_table = source.GetId(),
     };
   }
-  return w.store->CarryDelta(source, *fork.state, irs::On(context));
+  return w.store->CarryDelta(*fork.state, irs::On(context));
 }
 
 bool Writes::CrossTable() const {

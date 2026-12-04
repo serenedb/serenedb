@@ -298,8 +298,8 @@ c4	0
 c5	0
 
 
-# A crash before the rewrite commits leaves the copy as it was forked, and its
-# written files are orphans.
+# A crash before the rewrite commits leaves the copy as it was forked, its
+# written files are orphans, and the restart rewrites the copied state again.
 connection default
 statement ok
 SET sdb_faults = 'search_materialize_deferred';
@@ -346,22 +346,23 @@ SELECT 1;
 
 
 connection after_crash
-query
-SELECT (SELECT count(*) FROM s3) AS s3, (SELECT count(*) FROM e1) AS e1,
-       segment_files() = (SELECT n FROM files_before) AS no_orphans;
+query retry 40 backoff 250ms
+SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered,
+       max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM table_metrics WHERE t IN ('s3', 'e1') GROUP BY t ORDER BY t;
 ----
-s3	e1	no_orphans
-100	100	t
+t	buffered	segments
+e1	0	1
+s3	0	1
 
 
 connection after_crash
-query
-SELECT t, value AS buffered FROM table_metrics
-WHERE metric = 'num_buffered_docs' AND t IN ('s3', 'e1') ORDER BY t;
+query retry 40 backoff 250ms
+SELECT (SELECT count(*) FROM s3) AS s3, (SELECT count(*) FROM e1) AS e1,
+       segment_files() - (SELECT n FROM files_before) = (SELECT value FROM table_metrics WHERE t = 's3' AND metric = 'num_files') AS no_orphans;
 ----
-t	buffered
-e1	100
-s3	100
+s3	e1	no_orphans
+100	100	t
 
 
 # A crash right after the rewrite commits: replay gives the source and the
@@ -369,6 +370,11 @@ s3	100
 connection after_crash
 statement ok
 SET sdb_faults = 'search_materialize_deferred';
+
+
+connection after_crash
+statement ok
+INSERT INTO s3 SELECT i, 'late ' || i FROM range(100, 150) t(i);
 
 
 connection after_crash
@@ -398,9 +404,9 @@ SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered,
 FROM table_metrics WHERE t IN ('s3', 'e1', 'e2') GROUP BY t ORDER BY t;
 ----
 t	buffered	segments
-e1	100	0
-e2	0	1
-s3	0	1
+e1	0	1
+e2	0	2
+s3	0	2
 
 
 connection after_commit
@@ -409,7 +415,7 @@ SELECT (SELECT count(*) FROM s3) AS s3, (SELECT count(*) FROM e1) AS e1, (SELECT
        (SELECT count(*) FROM (SELECT * FROM s3 EXCEPT ALL SELECT * FROM e2)) AS differ;
 ----
 s3	e1	e2	differ
-100	100	100	0
+150	100	150	0
 
 
 connection after_commit

@@ -581,14 +581,18 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
     107, "fork", delta.fork_table != 0, [&](duckdb::BinarySerializer& fork) {
       fork.WriteProperty<uint64_t>(100, "catalog", delta.fork_catalog);
       fork.WriteProperty<uint64_t>(101, "table", delta.fork_table);
+      fork.WritePropertyWithDefault<uint64_t>(102, "version",
+                                              delta.fork_version, 0);
     });
+  object.WritePropertyWithDefault<uint64_t>(108, "version", delta.version, 0);
 }
 
-void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
-                      duckdb::Catalog* catalog,
+void ReplayStoreDelta(duckdb::ClientContext& context, ReplayedTable table,
                       duckdb::BinaryDeserializer& object,
                       duckdb::MemoryStream& stream,
                       duckdb::StorageVersion version, ForkSource fork_source) {
+  auto* replay = table.replay;
+  auto* catalog = table.catalog;
   std::vector<uint64_t> drop;
   object.ReadOptionalList(
     100, "drop", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -691,6 +695,8 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
   object.ReadOptionalObject(107, "fork", [&](duckdb::BinaryDeserializer& fork) {
     const auto source_catalog = fork.ReadProperty<uint64_t>(100, "catalog");
     const auto source_table = fork.ReadProperty<uint64_t>(101, "table");
+    const auto source_version =
+      fork.ReadPropertyWithExplicitDefault<uint64_t>(102, "version", 0);
     if (!replay) {
       return;
     }
@@ -698,8 +704,20 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                " into a table with rows");
     auto* source = fork_source(source_catalog, source_table);
     SDB_ENSURE(source, "the WAL forks a missing table ", source_table);
-    *replay = source->Fork();
+    if (source_version == 0) {
+      replay->ForkFrom(source->Snapshot(source_catalog, source_table, 0));
+      return;
+    }
+    auto forked = source->Version(source_version);
+    SDB_ENSURE(forked, "the WAL forks a missing version ", source_version,
+               " of table ", source_table);
+    replay->ForkFrom(std::move(forked));
   });
+  const auto marked =
+    object.ReadPropertyWithExplicitDefault<uint64_t>(108, "version", 0);
+  if (replay && marked != 0) {
+    replay->Snapshot(table.catalog_id, table.table_id, marked);
+  }
 }
 
 }  // namespace sdb::search

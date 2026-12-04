@@ -18,6 +18,10 @@ CREATE TABLE names_before (file TEXT);
 
 
 statement ok
+CREATE TABLE bytes_before (n BIGINT);
+
+
+statement ok
 SET default_tablespace = 'ctas_share_${__DATABASE__}';
 
 
@@ -49,6 +53,10 @@ statement ok
 INSERT INTO files_before SELECT share_files();
 
 
+statement ok
+INSERT INTO bytes_before SELECT pg_tablespace_size('ctas_share_${__DATABASE__}');
+
+
 # Segments without deletes or updates, and no rows in memory: the copy holds
 # the source's files as they are, and nothing is ever rewritten for it.
 statement count 3000
@@ -60,6 +68,16 @@ SELECT share_files() = (SELECT n FROM files_before) AS no_new_files;
 ----
 no_new_files
 t
+
+
+# Each table counts the files it uses; the tablespace counts them once.
+query
+SELECT pg_relation_size('copy_clean') = pg_relation_size('src') AS same_relation_size,
+       pg_total_relation_size('copy_clean') = pg_total_relation_size('src') AS same_total_size,
+       pg_tablespace_size('ctas_share_${__DATABASE__}') = (SELECT n FROM bytes_before) AS same_tablespace_size;
+----
+same_relation_size	same_total_size	same_tablespace_size
+t	t	t
 
 
 statement ok

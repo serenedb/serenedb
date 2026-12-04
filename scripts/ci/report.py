@@ -219,8 +219,10 @@ def run_options(inputs):
     runs = int(config.get("FLAKY_RUNS", 1))
     if runs > 1:
         opts.append(f"flaky check {runs} runs")
-    if config.get("BENCH"):
-        opts.append("benchmarks")
+    bench = config.get("BENCH")
+    if bench:
+        names = "" if bench is True or bench == "all" else f" {bench}"
+        opts.append(f"benchmarks{names}" + (" large" if config.get("BENCH_SCALE") == "large" else ""))
     return ", ".join(opts) or "default"
 
 

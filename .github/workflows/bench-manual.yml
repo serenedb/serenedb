@@ -1,6 +1,6 @@
 name: serenedb | benchmarks
 
-run-name: "serenedb | benchmarks [${{ inputs.SCALE }}] against ${{ inputs.BASE }}"
+run-name: "serenedb | benchmarks ${{ inputs.BENCHMARKS }} [${{ inputs.SCALE }}] against ${{ inputs.BASE }}"
 
 on:
   workflow_dispatch:
@@ -10,8 +10,13 @@ on:
         type: string
         required: true
         default: 'origin/main'
+      BENCHMARKS:
+        description: 'Benchmarks to run, separated by spaces (all = every benchmark of tests/bench)'
+        type: string
+        required: true
+        default: 'all'
       SCALE:
-        description: 'Scale of every benchmark, or NAME=SCALE pairs separated by spaces, e.g. "ci searchbench=1b" (tests/bench/README.md)'
+        description: 'Scale of every benchmark (ci, large, ...), or NAME=SCALE pairs separated by spaces, e.g. "ci searchbench=1b" (tests/bench/README.md)'
         type: string
         required: true
         default: 'ci'
@@ -31,5 +36,6 @@ jobs:
     uses: ./.github/workflows/bench.yml
     with:
       BASE: ${{ inputs.BASE }}
+      BENCHMARKS: ${{ inputs.BENCHMARKS }}
       SCALE: ${{ inputs.SCALE }}
     secrets: inherit

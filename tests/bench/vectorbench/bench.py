@@ -45,6 +45,7 @@ class VectorInstance(api.SqlInstance):
 class VectorBench(api.SqlBenchmark):
     name = "vectorbench"
     scales = {"smoke": (100_000, 200), "ci": (1_000_000, 1000), "10m": (10_000_000, 1000)}
+    large_scale = "10m"
     cost = {"smoke": 600.0, "ci": 1800.0, "10m": 7200.0}
     disk_gb = {"smoke": (0.2, 1.0), "ci": (1.2, 4.0), "10m": (12.0, 40.0)}
     phases = (("load", ("create.sql", "load.sql")), ("index", ("index.sql",)), ("compact", ("settle.sql",)))

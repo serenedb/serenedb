@@ -183,6 +183,8 @@ inline constexpr uint32_t kBitplaneMaxMatch = 2;
 
 inline constexpr uint64_t kDensityThresholdInverse = 32;
 
+inline constexpr uint64_t kScoreFirstInverse = 256;
+
 inline constexpr uint64_t kBatchThresholdInverse = 4096;
 
 template<typename Result>

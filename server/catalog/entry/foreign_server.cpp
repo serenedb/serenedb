@@ -163,9 +163,6 @@ void FollowOwnerStatus(duckdb::ClientContext& context,
   std::vector<duckdb::reference<ForeignServerCatalogEntry>> servers;
   for (const auto& db :
        SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
-    if (db->IsReadOnly()) {
-      continue;
-    }
     auto& catalog = db->GetCatalog().Cast<SereneDBCatalog>();
     catalog.Servers().Scan(
       catalog.GetCatalogTransaction(context), [&](duckdb::CatalogEntry& entry) {

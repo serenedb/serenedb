@@ -596,9 +596,7 @@ void InitCatalog(const CatalogStart& start) {
   const auto attached =
     SereneDBDatabases(duckdb::DatabaseManager::Get(instance));
   for (const auto& db : attached) {
-    if (!db->IsReadOnly()) {
-      AssignOverloadOids(context, db->GetCatalog().Cast<SereneDBCatalog>());
-    }
+    AssignOverloadOids(context, db->GetCatalog().Cast<SereneDBCatalog>());
   }
   std::vector<LiveStorage> stores;
   for (const auto& db : attached) {

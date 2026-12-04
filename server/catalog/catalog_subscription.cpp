@@ -644,9 +644,6 @@ void SyncSubscriptionsOwnedBy(duckdb::ClientContext& context,
   auto& conn_ctx = ConnectionContext::Get(context);
   for (const auto& db :
        SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
-    if (db->IsReadOnly()) {
-      continue;
-    }
     auto& catalog = db->GetCatalog().Cast<SereneDBCatalog>();
     std::vector<duckdb::idx_t> owned;
     catalog.Subscriptions().Scan(catalog.GetCatalogTransaction(context),

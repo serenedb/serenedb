@@ -614,7 +614,8 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
         GetName(), duckdb::DependencyManager::GetSchemaPath(transaction, entry),
         entry.name);
     };
-    const auto revoke = [&](duckdb::idx_t role, duckdb::idx_t overload) {
+    const auto revoke = [&](duckdb::idx_t role, duckdb::idx_t overload,
+                            const duckdb::Permissions& permissions) {
       auto& alter =
         *revokes.emplace_back(duckdb::make_uniq<duckdb::AlterPermissionsInfo>(
           entry.type == duckdb::CatalogType::VIEW_ENTRY
@@ -630,6 +631,8 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
       alter.grantors = info.grantors;
       alter.best_grantor = true;
       alter.overload_oid = overload;
+      duckdb::RecordInheritance(context, alter, permissions, entry,
+                                GetName().GetIdentifierName());
     };
     if (entry.type != duckdb::CatalogType::MACRO_ENTRY &&
         entry.type != duckdb::CatalogType::TABLE_MACRO_ENTRY) {
@@ -644,7 +647,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
               entry, [&](const duckdb::RoleReference& reference) {
                 return reference.role == role;
               })) {
-          revoke(role, 0);
+          revoke(role, 0, entry.permissions);
         }
       }
       return;
@@ -663,7 +666,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
           if (absl::c_any_of(permissions.acl, [&](const duckdb::AclItem& item) {
                 return item.grantee == role;
               })) {
-            revoke(role, macro.OverloadOid(*overload));
+            revoke(role, macro.OverloadOid(*overload), permissions);
           }
         }
         continue;

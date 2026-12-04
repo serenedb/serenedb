@@ -33,11 +33,15 @@ CREATE TABLE arsr_rows (id INTEGER PRIMARY KEY);
 
 
 statement ok
+SET ROLE arsr_root;
+
+
+statement ok
 CREATE SUBSCRIPTION arsr_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION arsr_pub WITH (copy_data = false);
 
 
 statement ok
-ALTER SUBSCRIPTION arsr_sub OWNER TO arsr_root;
+RESET ROLE;
 
 
 query ok retry 120 backoff 250ms

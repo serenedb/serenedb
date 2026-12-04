@@ -1,0 +1,59 @@
+# Benchmarks
+
+- `micro/`: microbenchmarks of single functions, run through `serenedb-bench-micro` ([.claude/rules/cpp.md](../../.claude/rules/cpp.md), "Performance").
+- `search-benchmark-game/`: the two tools of the search benchmark game, `search-benchmark-game-build` and `search-benchmark-game-query`.
+- Every directory with a `bench.py`: an end-to-end benchmark the `bench` suite of `scripts/ci/test.py` runs. It names a dataset, how to load it and the cases to time: `clickbench`, `searchbench`, `search-benchmark-game` and `vectorbench`.
+
+## Running
+
+```bash
+scripts/ci/test.py --build-dir build_perf --suite bench --bench-baseline ../main/build_perf
+scripts/ci/test.py --build-dir build_perf --suite bench --test 'bench:searchbench:Q4*' --bench-profile
+scripts/ci/test.py --build-dir build_perf --suite bench --bench-scale smoke --bench-scale searchbench=1b
+```
+
+- Both builds are optimized (`cmake --preset perf`); a sanitizer or Debug build is refused. Without `--bench-baseline` a run measures the one build.
+- The baseline runs the SQL files of the commit `--bench-base-rev` names, the merge base with `origin/main` by default, so a change to a benchmark's SQL compares each build with the files it was written for.
+- `--bench-scale` picks the dataset size of every benchmark or of one: `smoke` checks the plumbing in minutes, `ci` is what CI runs, and some benchmarks have larger scales (`searchbench=1b`, `clickbench=full`, `vectorbench=10m`). A scale that needs more disk than the work directory has fails before it loads anything; `--bench-sequential` loads and measures the sides one after the other, which needs room for one copy of the data.
+- Datasets download once into `--bench-data` (`$SDB_BENCH_DATA`, `/mnt/data/bench` when writable, else `~/.cache/serenedb-bench`). `--bench-reuse` keeps each side's loaded data and reuses it while its binary, scale and SQL stay the same.
+- `--bench-arg`, `--bench-base-arg` and `--bench-head-arg` add `serened` flags, so a run can also compare two settings of one build.
+- A run on a shared machine is a lead, not a result: the machine's load and CPU governor are in the report's header. The **Benchmarks** box of a PR runs the same comparison on the quiet bench box ([.claude/rules/ci.md](../../.claude/rules/ci.md)).
+
+## What a run reports
+
+- Each side loads the dataset into its own server and settles it. The load, compaction and index build times and the size on disk are measured once per side; a single sample is called changed only when it moves by 15% and 5 s (5% and 1 MB for sizes).
+- Every case first runs once on each side; their rows and their `EXPLAIN` plans are compared, and the plans of a case whose plan changed are kept under `<benchmark>/plans/`.
+- Then every case runs once per side and round, the sides alternating and the cases shuffled between rounds. A fast case repeats inside one sample until the sample takes 50 ms. A case whose change looks larger than 3% after `--bench-pairs` rounds runs more rounds, up to `--bench-max-pairs` within `--bench-budget` seconds.
+- A sample records the wall time on the client, the server's CPU time and, when the kernel allows (`kernel.perf_event_paranoid` at most 2), the instructions and cycles of its threads.
+- A case is `slower` or `faster` when its median paired change is at least 5% and its 99% interval excludes changes under 3% (signed-rank test, p < 0.01); `same` when the interval stays within ±5%; `noisy` otherwise. A recall is `worse` or `better` when it moves by a point. A case can also be `error` (fails on the build, not on the baseline), `fixed`, `broken` (fails on both), `results differ`, `redefined` (its SQL changed), `new` or `gone`.
+- `--bench-profile` records `perf` profiles of the cases the run measures, `--bench-profile slower` only of the slower ones: `<benchmark>/profiles/<case>/` holds each side's top symbols, folded stacks and `perf.data`, and `diff.txt`, the per-symbol change. The symbol that grew most goes into the case's row.
+- `out/test/bench/diff.md` has every case, changes first, and a command to reproduce one; `diff.csv` has the same rows for tools; `summary.md` is the section of the CI report.
+
+## Adding a benchmark
+
+A benchmark is a directory `tests/bench/<name>/` with a `bench.py` that defines one class derived from `testlib.bench.api.SqlBenchmark`, or from `Benchmark` for a tool that is not a server:
+
+```python
+from testlib.bench import api
+
+
+class ClickBench(api.SqlBenchmark):
+    name = "clickbench"
+    scales = {"smoke": (0,), "ci": tuple(range(0, 100, 10))}
+    cost = {"smoke": 300.0, "ci": 1200.0}
+    disk_gb = {"smoke": (0.2, 1.0), "ci": (1.5, 8.0)}
+
+    def prepare(self, env):
+        for i in env.params:
+            env.download(URL.format(i))
+
+    def substitutions(self, env):
+        return {"files": api.sql_list(env.data / "downloads" / f"hits_{i}.parquet" for i in env.params)}
+```
+
+- `scales` maps each scale to the parameters `prepare` reads as `env.params`; `cost` is the expected seconds of a run, and `disk_gb` the dataset's size and one side's data, both in GB.
+- `prepare(env)` puts the dataset into the cache: `env.download(url, name, first, last)` fetches a file or a byte range once, resuming a broken download, and `env.prepared(name, build)` runs `build(directory)` once and keeps what it wrote; `env.shell(sql, cwd)` runs SQL in `serenedb shell`, which reads and writes Parquet, CSV and JSON, local or over HTTP.
+- `create.sql` and `load.sql` load the data (timed together as `load`), `settle.sql` flushes and compacts it (timed as `compact`); `phases` names other steps, such as `index.sql`. `{{name}}` in them takes the value `substitutions(env)` gives `name`. Disable background compaction in `CREATE TABLE ... WITH (compaction_interval = 0)` and compact in `settle.sql`, so both sides measure the same layout.
+- `queries.sql` holds the cases: the comment line right above a statement names the case, as in `-- Q01 task=count`, and its `key=value` words become the case's tags. Statements between the name and the last one are its setup, such as `SET` statements, run before the case is timed. Other comment lines are ignored.
+- `check=` in a case's name line says how the two sides' results are compared: `sorted` (the default: the same rows in any order), `ordered`, `count` (the number of rows, for a `LIMIT` that cuts through ties) or `none`.
+- A new benchmark lands with an A/A run, the same build as both sides, at its `ci` scale: no case may come out `slower`, `faster` or with `results differ`.

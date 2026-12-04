@@ -5,3 +5,4 @@ self-hosted-runner:
     - lan
     - build
     - test
+    - bench

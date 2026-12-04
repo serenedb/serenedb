@@ -1,0 +1,17 @@
+---
+name: bench
+description: Benchmark a SereneDB change end to end against main (clickbench, searchbench, search-benchmark-game, vectorbench) - compare two builds, profile a slow case, or read a CI Benchmarks report. Use when asked whether a change makes something faster or slower, to profile a query on a real workload, or to look into a benchmark regression.
+---
+
+# Benchmarking a change
+
+Read `tests/bench/README.md` first, and `.claude/rules/ci.md` for a CI run.
+
+- Benchmarks run locally only when the user asks; otherwise tick **Benchmarks** on the PR, which runs on the quiet bench box.
+- Both builds come from the `perf` preset, never `build/` or a sanitizer tree. The baseline is the merge base: build it in a worktree (`git worktree add ../<repo>-base $(git merge-base origin/main HEAD)`, then `cmake --preset perf` there), or reuse a perf build of that commit.
+- Start with `--bench-scale smoke` to check the plumbing, then the default scale. Pick what you need with `--test 'bench:<name>'` or `'bench:<name>:<case glob>'`.
+- Read `out/test/bench/diff.md`: `results differ`, `plan changed` and `error` first, they explain most changes; `slower` and `faster` are confirmed; `noisy` means the machine was too loud to tell, so rerun that case alone with `--bench-pairs 15`. Compare Δ time with Δ cpu and Δ instr: more instructions means more work, flat instructions with more time means waiting, memory or lost parallelism.
+- For a slower case: `--test 'bench:<name>:<case>' --bench-profile`, then `profiles/<case>/diff.txt` (per-symbol change, base to head), each side's `.txt` and `.folded`, and `plans/<case>.diff` when the plan changed.
+- Before trusting a local number, check the header's load and governor and `top -b -n 2 -d 1 -o %CPU`; a lead from a shared machine is confirmed by the PR's Benchmarks run.
+- A CI run: `gh run download <id> -n results-bench-linux-amd64`; `scripts/ci/ci.py bench-history <name> <case>` shows a case over time.
+- Report what ran: both builds, the scale, the diff lines that changed, and where the profile points.

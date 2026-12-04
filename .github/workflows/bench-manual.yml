@@ -1,0 +1,35 @@
+name: serenedb | benchmarks
+
+run-name: "serenedb | benchmarks [${{ inputs.SCALE }}] against ${{ inputs.BASE }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      BASE:
+        description: 'Compare with the merge base of this commit-ish, or with the commit the last nightly benchmarked (last-nightly)'
+        type: string
+        required: true
+        default: 'origin/main'
+      SCALE:
+        description: 'Scale of every benchmark, or NAME=SCALE pairs separated by spaces, e.g. "ci searchbench=1b" (tests/bench/README.md)'
+        type: string
+        required: true
+        default: 'ci'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-manual-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+
+jobs:
+  bench:
+    uses: ./.github/workflows/bench.yml
+    with:
+      BASE: ${{ inputs.BASE }}
+      SCALE: ${{ inputs.SCALE }}
+    secrets: inherit

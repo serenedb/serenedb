@@ -1,0 +1,285 @@
+import csv
+import json
+import os
+import random
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
+
+import ci  # noqa: E402
+import report  # noqa: E402
+from testlib.bench import api, box, pgwire, render, runner, stats  # noqa: E402
+from testlib.suites import bench  # noqa: E402
+
+
+def noisy(values, spread, seed):
+    rng = random.Random(seed)
+    return [v * (1 + rng.uniform(-spread, spread)) for v in values]
+
+
+def test_the_same_timings_are_the_same():
+    base = noisy([0.010] * 20, 0.02, 1)
+    head = noisy([0.010] * 20, 0.02, 2)
+    assert stats.compare(base, head).verdict == "same"
+
+
+def test_a_clear_slowdown_is_slower_with_an_interval_around_it():
+    base = noisy([0.010] * 20, 0.02, 3)
+    head = noisy([0.012] * 20, 0.02, 4)
+    c = stats.compare(base, head)
+    assert c.verdict == "slower"
+    assert 1.15 < c.ratio < 1.25 and c.lo > 1.03 and c.hi > c.ratio > c.lo
+
+
+def test_a_clear_speedup_is_faster_and_a_larger_index_is_larger():
+    assert stats.compare(noisy([1.0] * 20, 0.02, 5), noisy([0.8] * 20, 0.02, 6)).verdict == "faster"
+    assert stats.compare([100e6] * 20, [120e6] * 20, "size").verdict == "larger"
+
+
+def test_a_small_change_with_a_tight_interval_is_the_same():
+    c = stats.compare(noisy([1.0] * 30, 0.005, 7), noisy([1.035] * 30, 0.005, 8))
+    assert c.verdict == "same" and c.p < 0.01
+
+
+def test_a_change_the_rounds_cannot_pin_down_is_noisy():
+    base = [1.0, 1.3, 0.8, 1.2, 0.9]
+    head = [1.2, 1.0, 1.1, 1.5, 1.0]
+    assert stats.compare(base, head).verdict == "noisy"
+
+
+def test_one_sample_needs_a_large_and_absolute_change():
+    assert stats.compare([60.0], [75.0]).verdict == "slower"
+    assert stats.compare([2.0], [3.0]).verdict == "same"
+    assert stats.compare([60.0], [63.0]).verdict == "same"
+    assert stats.compare([100e6], [110e6], "size").verdict == "larger"
+
+
+def test_a_quality_metric_compares_the_difference():
+    assert stats.compare([0.95] * 3, [0.935] * 3, "quality").verdict == "worse"
+    assert stats.compare([0.942] * 3, [0.948] * 3, "quality").verdict == "same"
+
+
+def test_the_signed_rank_test_is_exact_for_few_pairs_and_approximate_with_ties():
+    assert stats.signed_rank_p([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]) == pytest.approx(2 / 256)
+    assert stats.signed_rank_p([0.1, -0.2, 0.3, -0.4, 0.5, -0.6]) == pytest.approx(54 / 64)
+    assert 0.005 < stats.signed_rank_p([0.1] * 3 + [0.2, 0.3, 0.4, 0.5, 0.6]) < 0.02
+    assert stats.signed_rank_p([]) == 1.0
+
+
+def test_confirmation_follows_the_changes_beyond_the_noise():
+    assert stats.needs_confirmation(stats.compare([1.0] * 5, [1.1] * 5))
+    assert not stats.needs_confirmation(stats.compare([1.0] * 5, [1.01] * 5))
+    assert not stats.needs_confirmation(stats.compare([1.0], [1.5]))
+
+
+def test_statements_split_outside_strings_and_comments():
+    text = "SELECT 'a;b' AS x; -- c; d\nSELECT \"e;f\";\n\nSELECT 'it''s';"
+    assert api.split_statements(text) == ["SELECT 'a;b' AS x", 'SELECT "e;f"', "SELECT 'it''s'"]
+
+
+def test_the_comment_above_a_statement_names_its_case():
+    cases = api.parse_cases(
+        "-- notes about the file\n-- more notes\n-- Q01 task=count freq=hi (two words)\nSELECT 1;\n\n"
+        "-- Q02 check=count\nSET a = 1;\nSET b = 2;\nSELECT 2;\n")
+    assert [c.id for c in cases] == ["Q01", "Q02"]
+    assert cases[0].tags == {"task": "count", "freq": "hi"} and cases[0].check == "sorted"
+    assert cases[1].setup == ("SET a = 1", "SET b = 2") and cases[1].sql == "SELECT 2"
+    assert cases[1].check == "count"
+
+
+@pytest.mark.parametrize("text, error", [
+    ("SELECT 1;\n-- Q01\nSELECT 2;", "before the first case"),
+    ("-- Q01\nSELECT 1;\n-- Q01\nSELECT 2;", "defined twice"),
+    ("-- Q01 check=maybe\nSELECT 1;", "check=maybe"),
+])
+def test_a_broken_queries_file_is_refused(text, error):
+    with pytest.raises(ValueError, match=error):
+        api.parse_cases(text)
+
+
+def test_placeholders_need_a_value():
+    assert api.substitute("read_parquet({{files}})", {"files": "['a']"}) == "read_parquet(['a'])"
+    with pytest.raises(KeyError):
+        api.substitute("{{missing}}", {})
+
+
+def test_the_digest_ignores_row_order_and_float_noise_unless_asked():
+    columns = [("a", 23), ("b", 701)]
+    one = pgwire.Result(columns, [(b"1", b"0.1000000000001"), (b"2", None)], "SELECT 2")
+    two = pgwire.Result(columns, [(b"2", None), (b"1", b"0.1")], "SELECT 2")
+    assert api.digest(one, "sorted") == api.digest(two, "sorted")
+    assert api.digest(one, "ordered") != api.digest(two, "ordered")
+    assert api.digest(one, "count") == "2"
+    assert api.digest(one, "none") is None
+
+
+class FakeInstance:
+    def __init__(self, timings, failures, digests, setup):
+        self.timings = timings
+        self.failures = failures
+        self.digests = digests
+        self.setup = setup
+        self.calls = {}
+        self.pid = os.getpid()
+
+    def prepare(self, case):
+        pass
+
+    def run(self, case):
+        n = self.calls[case.id] = self.calls.get(case.id, 0) + 1
+        if case.id in self.failures:
+            raise pgwire.QueryError({"M": self.failures[case.id]})
+        timing = self.timings[case.id] * (1 + 0.004 * ((n * 7919) % 5 - 2))
+        return api.Outcome(self.digests.get(case.id, "same rows"), {"time": timing})
+
+    def explain(self, case):
+        return f"plan of {case.id} with 10 rows"
+
+    def alive(self):
+        return True
+
+    def reset(self):
+        pass
+
+    def log(self):
+        return ""
+
+    def close(self):
+        return ("exit", 0)
+
+
+class FakeBenchmark(api.Benchmark):
+    name = "fake"
+    scales = {"ci": None}
+
+    def __init__(self, sides):
+        super().__init__(ROOT, ROOT)
+        self.sides = sides
+
+    def cases(self, side):
+        return [api.Case(i, sql=sql) for i, sql in self.sides[side.name]["cases"]]
+
+    def open(self, env, side):
+        spec = self.sides[side.name]
+        return FakeInstance(spec["timings"], spec.get("failures", {}), spec.get("digests", {}),
+                            {"load": {"time": spec.get("load", 30.0)}, "size": {"size": 1 << 30}})
+
+
+def run_fake(tmp_path, monkeypatch, base, head, opts=None):
+    monkeypatch.setattr(box, "busy_cpus", lambda seconds=1.0: 0.0)
+    sides = [api.Side("base", None, ROOT), api.Side("head", None, ROOT)]
+    fake = FakeBenchmark({"base": base, "head": head})
+    env = api.Env(ctx=None, run=None, bench=fake, scale="ci", data_root=tmp_path / "data", work=tmp_path / "work",
+                  prep=None, log=lambda msg: None)
+    out = tmp_path / "bench" / "fake"
+    result = runner.run_benchmark(env, fake, sides, lambda case_id: True,
+                                  opts or runner.Options(pairs=5, max_pairs=20, budget=60), out, {})
+    return result, {(r["case"], r["metric"]): r for r in result.rows}
+
+
+def test_a_paired_run_finds_the_slower_case_and_the_broken_one(tmp_path, monkeypatch):
+    cases = [("Q1", "SELECT 1"), ("Q2", "SELECT 2"), ("Q3", "SELECT 3"), ("Q4", "SELECT 4")]
+    base = {"cases": cases, "timings": {"Q1": 0.01, "Q2": 0.02, "Q3": 0.03, "Q4": 0.04}}
+    head = {"cases": cases, "timings": {"Q1": 0.01, "Q2": 0.03, "Q3": 0.03, "Q4": 0.04},
+            "failures": {"Q4": "boom"}, "digests": {"Q3": "other rows"}, "load": 90.0}
+    result, rows = run_fake(tmp_path, monkeypatch, base, head)
+    assert rows[("Q1", "time")]["verdict"] == "same"
+    assert rows[("Q2", "time")]["verdict"] == "slower" and rows[("Q2", "time")]["ratio"] == pytest.approx(1.5, 0.02)
+    assert rows[("Q3", "time")]["results"] == "differ"
+    assert rows[("Q4", "time")]["status"] == "error" and rows[("Q4", "time")]["error"] == "boom"
+    assert rows[("load", "time")]["verdict"] == "slower" and rows[("size", "size")]["verdict"] == "same"
+    assert result.broken == ["Q4: boom"]
+    assert (tmp_path / "bench" / "fake" / "samples.jsonl").stat().st_size > 0
+    meta = json.loads((tmp_path / "bench" / "fake" / "meta.json").read_text())
+    assert meta["sides"] == ["base", "head"] and max(map(int, meta["rounds"])) > 5
+
+
+def test_cases_that_only_one_side_defines_or_that_changed_are_named(tmp_path, monkeypatch):
+    base = {"cases": [("Q1", "SELECT 1"), ("Q2", "SELECT 2"), ("Q3", "SELECT 3")],
+            "timings": {"Q1": 0.01, "Q2": 0.01, "Q3": 0.01}}
+    head = {"cases": [("Q1", "SELECT 1"), ("Q2", "SELECT 2 + 0"), ("Q4", "SELECT 4")],
+            "timings": {"Q1": 0.01, "Q2": 0.01, "Q4": 0.01}}
+    _, rows = run_fake(tmp_path, monkeypatch, base, head)
+    assert rows[("Q2", "time")]["status"] == "redefined"
+    assert rows[("Q3", "time")]["status"] == "gone" and rows[("Q4", "time")]["status"] == "new"
+    assert rows[("Q4", "time")]["n"] == 0
+
+
+def test_a_single_build_is_measured_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(box, "busy_cpus", lambda seconds=1.0: 0.0)
+    fake = FakeBenchmark({"head": {"cases": [("Q1", "SELECT 1")], "timings": {"Q1": 0.02}}})
+    env = api.Env(ctx=None, run=None, bench=fake, scale="ci", data_root=tmp_path, work=tmp_path / "work", prep=None,
+                  log=lambda msg: None)
+    result = runner.run_benchmark(env, fake, [api.Side("head", None, ROOT)], lambda case_id: True,
+                                  runner.Options(pairs=3), tmp_path / "out", {})
+    row = next(r for r in result.rows if r["case"] == "Q1")
+    assert row["head"] == pytest.approx(0.02, 0.02) and row["n"] == 3 and row["verdict"] == ""
+
+
+def test_the_report_lists_changes_first_and_the_csv_every_case(tmp_path, monkeypatch):
+    cases = [("Q1", "SELECT 1"), ("Q2", "SELECT count(*) FROM t WHERE x | y")]
+    base = {"cases": cases, "timings": {"Q1": 0.01, "Q2": 0.02}}
+    head = {"cases": cases, "timings": {"Q1": 0.01, "Q2": 0.04}}
+    run_fake(tmp_path, monkeypatch, base, head)
+    info = {"head": {"label": "abc", "args": ["--cpu_threads=4"]}, "base": {"label": "def"},
+            "box": {"host": "box", "cpu": "cpu", "cpus": 8, "governor": "powersave"}, "repro": "scripts/ci/test.py"}
+    text = render.write(tmp_path / "bench", info)
+    assert "`abc` `--cpu_threads=4` vs `def`" in text and "governor powersave" in text
+    assert "1 slower, 0 faster" in text
+    table = [line for line in text.splitlines() if line.startswith("| fake")]
+    assert len(table) == 1 and "Q2" in table[0] and "x \\| y" in table[0] and "+100.0%" in table[0]
+    with open(tmp_path / "bench" / "diff.csv") as fh:
+        rows = list(csv.DictReader(fh))
+    assert {r["case"] for r in rows} == {"Q1", "Q2", "load", "size"}
+    assert next(r for r in rows if r["case"] == "Q2")["verdict"] == "slower"
+    assert "## Every case" in (tmp_path / "bench" / "diff.md").read_text()
+
+
+def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
+    cases = [("Q1", "SELECT 1")]
+    run_fake(tmp_path, monkeypatch, {"cases": cases, "timings": {"Q1": 0.01}},
+             {"cases": cases, "timings": {"Q1": 0.02}})
+    render.write(tmp_path / "bench", {"head": {"label": "abc"}, "base": {"label": "def"}, "box": {}})
+    benches = report.load_bench(tmp_path)
+    body, summary = report.build_report([], [], {}, "https://example.com/runs/7", bench=benches)
+    assert "**Benchmarks** · `abc` vs `def`" in body and "-n results-bench-linux-amd64" in body
+    assert [r["case"] for r in summary["bench"][0]["changes"]] == ["Q1"]
+    assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": '{"BENCH": true}'}) == "benchmarks"
+    assert report.bench_warnings(benches) == ["fake: 1 worse (Q1 slower +100.0%)"]
+    benches[0]["metas"][0]["fatal"] = "head: serened died during Q1"
+    assert report.bench_warnings(benches) == ["fake: head: serened died during Q1"]
+
+
+def test_every_shipped_benchmark_loads_and_parses_its_cases():
+    head = api.Side("head", None, ROOT)
+    found = {b.name: b for b in bench.discover(ROOT)}
+    assert {"clickbench", "searchbench", "search-benchmark-game", "vectorbench"} <= found.keys()
+    counts = {name: len(b.cases(head)) for name, b in found.items()}
+    assert counts["clickbench"] == 43 and counts["searchbench"] == 92 and counts["vectorbench"] >= 3
+    assert counts["search-benchmark-game"] > 3 * 10
+    for b in found.values():
+        assert b.default_scale in b.scales and set(b.cost) == set(b.scales) == set(b.disk_gb)
+        if isinstance(b, api.SqlBenchmark):
+            for _, files in b.phases:
+                for name in files:
+                    assert (b.dir / name).is_file()
+
+
+def test_case_selection_takes_the_unit_or_its_cases():
+    assert bench.selector("bench:clickbench", [])("Q01")
+    assert bench.selector("bench:clickbench", ["bench:*"])("Q01")
+    pick = bench.selector("bench:clickbench", ["bench:clickbench:Q2*"])
+    assert pick("Q20") and not pick("Q01")
+
+
+def test_benchmark_definitions_are_no_build_input_but_their_tools_are():
+    assert not ci._is_build_input("tests/bench/clickbench/queries.sql")
+    assert not ci._is_build_input("tests/bench/search-benchmark-game/bench.py")
+    assert not ci._is_build_input("tests/bench/README.md")
+    assert not ci._is_build_input("scripts/ci/bench.sh")
+    assert ci._is_build_input("tests/bench/search-benchmark-game/build_index.cpp")
+    assert "bin/search-benchmark-game-query" in ci.BUNDLE_PATHS

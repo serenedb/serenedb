@@ -86,6 +86,14 @@ jobs:
   macos:
     uses: ./.github/workflows/build-macos-reusable.yml
 
+  bench:
+    if: vars.BENCH_RUNNER == 'true'
+    uses: ./.github/workflows/bench.yml
+    with:
+      BASE: last-nightly
+      LATEST: ${{ github.ref == 'refs/heads/main' }}
+    secrets: inherit
+
   coverage:
     name: coverage dev (linux-amd64)
     needs: dev
@@ -157,7 +165,7 @@ jobs:
 
   report:
     name: Report Status
-    needs: [perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, macos, release, timing, coverage]
+    needs: [perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, macos, release, timing, coverage, bench]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -187,10 +195,14 @@ jobs:
             --exclude-run "$GITHUB_RUN_ID" --out coverage/report.md --warnings coverage/warnings.txt
           { echo 'warnings<<EOF'; cat coverage/warnings.txt; echo EOF; } >> "$GITHUB_OUTPUT"
       - name: Write the report
+        id: report
         env:
           NEEDS: ${{ toJSON(needs) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/ci/report.py --results results --whole-coverage coverage/report.md --out report.md
+        run: |
+          python3 scripts/ci/report.py --results results --whole-coverage coverage/report.md \
+            --bench-warnings bench-warnings.txt --out report.md
+          { echo 'bench<<EOF'; cat bench-warnings.txt; echo EOF; } >> "$GITHUB_OUTPUT"
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v7
@@ -215,4 +227,5 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COVERAGE_WARNINGS: ${{ steps.coverage.outputs.warnings }}
+          BENCH_WARNINGS: ${{ steps.report.outputs.bench }}
         run: ./scripts/send_notification.bash

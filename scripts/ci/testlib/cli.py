@@ -17,7 +17,7 @@ from . import report
 from .config import CONFIGS, Build, cpu_count, memory_gb
 from .scheduler import INTERRUPTED_EXIT, Context, Scheduler, install_signal_handlers
 from .suites import load_skips
-from .suites import drivers, duckdb, fuzz, gtest, pg_regress, sqllogic
+from .suites import bench, drivers, duckdb, fuzz, gtest, pg_regress, sqllogic
 from .timing import Timing
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -31,8 +31,8 @@ DUCKDB_DIRS = {d: s for s, d in duckdb.SUITE_DIRS.items() if s != "cpp"}
 DUCKDB_TESTS = (".test", ".test_slow", ".test_coverage")
 CPP_SOURCES = (".cpp", ".cc", ".h", ".hpp")
 SUITES = ("sqllogic", "recovery", "cancellation", "gtest", "iresearch", "iresearch-load", "drivers",
-          "re2", "croaring", "duckdb", "sqlsmith", "stress", "postgres", "pg-regress")
-DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "pg-regress"))
+          "re2", "croaring", "duckdb", "sqlsmith", "stress", "postgres", "pg-regress", "bench")
+DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "pg-regress", "bench"))
 
 
 def parse_args(argv):
@@ -105,6 +105,47 @@ def parse_args(argv):
                          "fails instead of running them")
     ap.add_argument("--keep", action="store_true", help="keep the directories of passed units")
     ap.add_argument("--verbose", action="store_true", help="log every unit")
+    bench_args = ap.add_argument_group("benchmarks (--suite bench, tests/bench/README.md)")
+    bench_args.add_argument("--bench-baseline", metavar="BUILD",
+                            help="the build to compare with: a build directory or a CI bundle; without it the "
+                                 "benchmarks measure --build-dir alone")
+    bench_args.add_argument("--bench-base-rev", default="",
+                            help="commit whose tests/bench files the baseline runs (default: the merge base "
+                                 "with origin/main)")
+    bench_args.add_argument("--bench-scale", action="append", default=[], metavar="SCALE|NAME=SCALE",
+                            help="dataset size of every benchmark or of one (repeatable; default: each "
+                                 "benchmark's ci scale)")
+    bench_args.add_argument("--bench-pairs", type=int, default=5,
+                            help="rounds every case runs on each side before the changes are confirmed")
+    bench_args.add_argument("--bench-max-pairs", type=int, default=30,
+                            help="rounds a case that looks changed runs at most")
+    bench_args.add_argument("--bench-budget", type=float, default=900.0,
+                            help="seconds each benchmark may spend confirming changes")
+    bench_args.add_argument("--bench-profile", nargs="?", const="cases", choices=("cases", "slower"),
+                            help="record perf profiles: of every case the run measures (pick them with "
+                                 "--test), or only of the slower ones")
+    bench_args.add_argument("--bench-profile-seconds", type=float, default=10.0,
+                            help="seconds each side repeats a case under perf record")
+    bench_args.add_argument("--bench-sequential", action="store_true",
+                            help="load and measure the sides one after the other, when the disk holds one "
+                                 "copy of the data only")
+    bench_args.add_argument("--bench-reuse", action="store_true",
+                            help="keep each side's loaded data and reuse it while its binary, scale and "
+                                 "SQL stay the same")
+    bench_args.add_argument("--bench-data", default="",
+                            help="dataset cache (default: $SDB_BENCH_DATA, /mnt/data/bench when writable, "
+                                 "else ~/.cache/serenedb-bench)")
+    bench_args.add_argument("--bench-work", default="",
+                            help="where the servers keep their data (default: the unit's directory)")
+    bench_args.add_argument("--bench-quiet", type=float, default=None,
+                            help="seconds to wait for other load on the box to stop (default: 600 in CI, "
+                                 "0 elsewhere)")
+    bench_args.add_argument("--bench-arg", action="append", default=[], metavar="FLAG",
+                            help="serened flag for both sides (repeatable)")
+    bench_args.add_argument("--bench-base-arg", action="append", default=[], metavar="FLAG",
+                            help="serened flag for the baseline only (repeatable)")
+    bench_args.add_argument("--bench-head-arg", action="append", default=[], metavar="FLAG",
+                            help="serened flag for --build-dir only (repeatable)")
     return ap.parse_args(argv)
 
 
@@ -141,6 +182,8 @@ def build_units(ctx, args, suites, skips):
         units += fuzz.stress_harness_units(ctx, args, skips)
     if "iresearch-load" in suites:
         units += fuzz.iresearch_load_units(ctx, args, skips)
+    if "bench" in suites:
+        units += bench.bench_units(ctx, args, skips)
     if args.test:
         units = [u for u in units if any(fnmatch.fnmatchcase(u.id, p) for p in args.test)
                  or any(fnmatch.fnmatchcase(m, p) for m in u.members for p in args.test)]
@@ -339,6 +382,8 @@ def main(argv):
     if args.server and "pg-regress" in suites:
         raise SystemExit("pg-regress units start a server per file: run them without --server, or "
                          "tests/pg_regress/regress.py against your server")
+    if "bench" not in suites and any(getattr(args, a) for a in ("bench_baseline", "bench_profile", "bench_reuse")):
+        raise SystemExit("the --bench-* options apply to --suite bench")
     needs_build = [s for s in suites if s != "postgres" and not (s == "sqllogic" and args.server)]
     if args.build_dir:
         build_dir = args.build_dir if args.build_dir.is_absolute() else ROOT / args.build_dir
@@ -428,6 +473,8 @@ def main(argv):
                 sched.repeat(changed, args.repeat, args.repeat_budget)
     finally:
         sched.stop_fixtures()
+    if "bench" in suites:
+        bench.finish(ctx)
     if args.override:
         sqllogic.generated_tests(ctx, "record", only=generated_sources(units),
                                  engine="postgres" if "postgres" in suites else "serenedb")

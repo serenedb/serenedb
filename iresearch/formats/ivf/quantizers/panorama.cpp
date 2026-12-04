@@ -372,7 +372,7 @@ PanoramaQuantizerStats<M>::MakeCodebook(std::span<const float> query) const {
 std::shared_ptr<const QuantizerStats> MakePanoramaStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> blob) {
   std::shared_ptr<const QuantizerStats> stats;
-  Resolve<KernelMetricAxis>(metric, [&]<VectorMetric M> {
+  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M> {
     stats = std::make_shared<const PanoramaQuantizerStats<M>>(d, blob);
   });
   return stats;

@@ -97,8 +97,7 @@ QUERY PLAN
 ╰─────────────────────────┬─────────────────────────╯
 ╭─ PROJECTION ────────────┴─────────────────────────╮
 │ Projections:                                      │
-│ sdb_inverted_index_term$w,                        │
-│ sdb_inverted_index_term_score$w,                  │
+│ t, s,                                             │
 │ CAST(sdb_inverted_index_term_count$w AS INTEGER)  │
 │ ~0 rows                                           │
 ╰─────────────────────────┬─────────────────────────╯

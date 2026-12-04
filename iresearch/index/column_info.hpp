@@ -127,7 +127,7 @@ struct QuantMetricAxis : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct> {
   }
 };
 
-struct KernelMetricAxis
+struct RawMetricAxis
   : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct, VectorMetric::L1> {
   static constexpr VectorMetric Of(VectorMetric metric) noexcept {
     return EffectiveQuantMetric(metric);

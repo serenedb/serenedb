@@ -65,7 +65,7 @@ EXPLAIN SELECT epoch_ms(d::TIMESTAMP) // 86400000 AS k, count(*) AS c FROM g GRO
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────╮
 │ Projections: CAST(#0 AS BIGINT), │
-│              #1                  │
+│              c                   │
 │ ~25,000 rows                     │
 ╰─────────────────┬────────────────╯
 ╭─ PERFECT_HASH_GROUP_BY ──────────╮

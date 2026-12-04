@@ -87,8 +87,8 @@ class MergeWriter : public util::Noncopyable {
  private:
   std::shared_ptr<const SegmentDirectory> _directory;
   TrackedAllocator<> _alloc;
-  OwnedArena _arena;
-  std::span<ReaderCtx> _readers;
+  TrackedVector<ReaderCtx> _readers;
+  TrackedUniquePtr<doc_id_t[]> _id_maps;
   ScorerPtr _scorer;
   const IndexFieldOptions* _field_options;
 };

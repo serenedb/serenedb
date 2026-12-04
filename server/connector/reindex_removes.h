@@ -37,6 +37,9 @@ struct RemovedRows {
   explicit RemovedRows(irs::MemoryBudget& session)
     : budget{session}, rows{irs::TrackedAllocator<>{budget}} {}
 
+  RemovedRows(const RemovedRows&) = delete;
+  RemovedRows& operator=(const RemovedRows&) = delete;
+
   irs::LocalBudget budget;
   irs::TrackedVector<std::pair<uint64_t, int64_t>> rows;
 };

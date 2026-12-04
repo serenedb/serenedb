@@ -268,25 +268,22 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
   }
 
   const auto alloc = output.Allocator();
-  OwnedArena arena{alloc};
-  const std::span<ReadContext*> source_ctxs{
-    arena.Allocate<ReadContext*>(sources.size()), sources.size()};
-  const std::span<size_t> first_window{
-    arena.Allocate<size_t>(sources.size() + 1), sources.size() + 1};
+  MemoryArena arena{alloc.Budget()};
+  std::vector<std::optional<ReadContext>> source_ctxs(sources.size());
+  TrackedVector<size_t> first_window(sources.size() + 1, alloc);
   first_window[0] = 0;
   for (size_t i = 0; i < sources.size(); ++i) {
     const auto& s = sources[i];
-    source_ctxs[i] =
-      s.col_reader ? arena.Make<ReadContext>(*s.col_reader, alloc) : nullptr;
+    if (s.col_reader) {
+      source_ctxs[i].emplace(*s.col_reader, alloc);
+    }
     const uint64_t windows =
       s.col_reader && s.reader->HasDeletes()
         ? (s.reader->Docs() + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE
         : 0;
     first_window[i + 1] = first_window[i] + windows;
   }
-  const std::span<KeptWindow> kept_cache{
-    arena.Allocate<KeptWindow>(first_window.back()), first_window.back()};
-  std::uninitialized_fill(kept_cache.begin(), kept_cache.end(), KeptWindow{});
+  TrackedVector<KeptWindow> kept_cache(first_window.back(), alloc);
 
   DistinctMerger distinct_merger{alloc};
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};

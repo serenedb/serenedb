@@ -458,8 +458,10 @@ EqRows ParseEqRows(
     return pos;
   };
   EqRows rows{alloc};
-  irs::OwnedArena arena{alloc};
-  irs::ArenaFlatHashSet<duckdb::string_t> seen_null_rows{arena};
+  irs::MemoryArena arena{alloc.Budget()};
+  irs::containers::TrackedFlatHashSet<duckdb::string_t, irs::StringKeyHash,
+                                      irs::StringKeyEq>
+    seen_null_rows{irs::TrackedAllocator<duckdb::string_t>{alloc}};
   std::string row_key;
   for (const auto& delete_file : delete_files) {
     const auto& file = delete_file.get();
@@ -530,7 +532,7 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
     return duckdb::make_uniq<duckdb::ColumnRefExpression>(view_info.names[pos]);
   };
   duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> branches;
-  irs::TrackedVector<EqRow> in_rows{rows.ends.get_allocator()};
+  irs::TrackedVector<size_t> in_rows{rows.ends.get_allocator()};
   in_rows.reserve(rows.ends.size());
   for (size_t i = 0; i < rows.ends.size(); ++i) {
     const auto row = RowAt(rows, i);
@@ -554,7 +556,7 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
                                       std::move(conjuncts)));
       continue;
     }
-    in_rows.push_back(row);
+    in_rows.push_back(i);
   }
   // A row's column set IS its position sequence: stable-sort brings equal
   // sets together, every consecutive run becomes one IN branch.
@@ -566,13 +568,15 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
       lhs, rhs,
       [](const EqConjunct& l, const EqConjunct& r) { return l.pos == r.pos; });
   };
-  absl::c_stable_sort(in_rows, [&](EqRow lhs, EqRow rhs) {
-    return absl::c_lexicographical_compare(lhs, rhs, pos_less);
+  absl::c_stable_sort(in_rows, [&](size_t lhs, size_t rhs) {
+    return absl::c_lexicographical_compare(RowAt(rows, lhs), RowAt(rows, rhs),
+                                           pos_less);
   });
   for (size_t begin = 0; begin < in_rows.size();) {
-    const auto head = in_rows[begin];
+    const auto head = RowAt(rows, in_rows[begin]);
     size_t end = begin + 1;
-    while (end < in_rows.size() && same_columns(head, in_rows[end])) {
+    while (end < in_rows.size() &&
+           same_columns(head, RowAt(rows, in_rows[end]))) {
       ++end;
     }
     duckdb::vector<duckdb::LogicalType> types;
@@ -591,8 +595,9 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
     chunk.Initialize(allocator, types);
     for (; begin < end; ++begin) {
       const auto row_idx = chunk.size();
+      const auto row = RowAt(rows, in_rows[begin]);
       for (size_t c = 0; c < head.size(); ++c) {
-        const auto& value = in_rows[begin][c].value;
+        const auto& value = row[c].value;
         chunk.SetValue(
           c, row_idx,
           value.type() == types[c] ? value : value.DefaultCastAs(types[c]));

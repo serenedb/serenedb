@@ -234,7 +234,7 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   CompoundTermIterator(const MergeWriter::FlushProgress& progress,
                        TrackedAllocator<> alloc)
-    : _arena{alloc},
+    : _arena{alloc.Budget()},
       _term_iterator_mask{alloc},
       _term_iterators{alloc},
       _doc_itr{progress, alloc},
@@ -274,7 +274,7 @@ class CompoundTermIterator : public TermOnlyIterator {
     const DocRemap* remap;
   };
 
-  OwnedArena _arena;
+  MemoryArena _arena;
   bytes_view _current_term;
   const FieldMeta* _meta{};
   TrackedVector<size_t> _term_iterator_mask;
@@ -566,13 +566,8 @@ uint64_t KeyedDicts(const FieldMetaMapT& field_meta_map) noexcept {
 }
 
 doc_id_t ComputeDocIds(std::span<doc_id_t>& doc_id_map,
-                       const SegmentView& reader, doc_id_t next_id,
-                       MemoryArena& arena) {
-  const size_t size = reader.Docs() + doc_limits::min();
-  if (doc_id_map.size() != size) {
-    doc_id_map = {arena.Allocate<doc_id_t>(size), size};
-    absl::c_fill(doc_id_map, doc_limits::eof());
-  }
+                       const SegmentView& reader, doc_id_t next_id) {
+  SDB_ASSERT(doc_id_map.size() == reader.Docs() + doc_limits::min());
   auto mask = MakeGenericDocsMask(reader);
   uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
   const auto end = LiveEnd(reader);
@@ -759,12 +754,40 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
   return !field_itr.Aborted();
 }
 
+void CarveIdMaps(std::span<MergeWriter::ReaderCtx> readers,
+                 TrackedUniquePtr<doc_id_t[]>& pool, TrackedAllocator<> alloc) {
+  if (pool) {
+    return;
+  }
+  size_t total = 0;
+  for (const auto& ctx : readers) {
+    if (ctx.reader->LiveDocs() != ctx.reader->Docs()) {
+      total += ctx.reader->Docs() + doc_limits::min();
+    }
+  }
+  if (total == 0) {
+    return;
+  }
+  pool = MakeTrackedUniqueForOverwrite<doc_id_t[]>(alloc, total);
+  absl::c_fill(std::span{pool.get(), total}, doc_limits::eof());
+  size_t offset = 0;
+  for (auto& ctx : readers) {
+    if (ctx.reader->LiveDocs() != ctx.reader->Docs()) {
+      const size_t size = ctx.reader->Docs() + doc_limits::min();
+      ctx.remap.id_map = {pool.get() + offset, size};
+      offset += size;
+    }
+  }
+}
+
 bool ComputeDocMappingsAndFieldMeta(std::span<MergeWriter::ReaderCtx> readers,
-                                    MemoryArena& arena, doc_id_t& docs,
+                                    TrackedUniquePtr<doc_id_t[]>& id_maps,
+                                    TrackedAllocator<> alloc, doc_id_t& docs,
                                     FieldMetaMapT& field_meta_map,
                                     CompoundFieldIterator& fields_itr,
                                     IndexFeatures& index_features,
                                     const IndexFieldOptions* field_options) {
+  CarveIdMaps(readers, id_maps, alloc);
   doc_id_t base_id = doc_limits::min();
   for (auto& reader_ctx : readers) {
     SDB_ASSERT(reader_ctx.reader);
@@ -778,7 +801,7 @@ bool ComputeDocMappingsAndFieldMeta(std::span<MergeWriter::ReaderCtx> readers,
     if (reader.LiveDocs() == docs_count) {
       base_id += static_cast<doc_id_t>(docs_count);
     } else {
-      base_id = ComputeDocIds(reader_ctx.remap.id_map, reader, base_id, arena);
+      base_id = ComputeDocIds(reader_ctx.remap.id_map, reader, base_id);
     }
     if (!doc_limits::valid(base_id)) {
       return false;
@@ -814,19 +837,19 @@ MergeWriter::MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
                          TrackedAllocator<> alloc)
   : _directory{std::move(directory)},
     _alloc{alloc},
-    _arena{alloc},
+    _readers{alloc},
     _scorer{options.scorer},
     _field_options{options.field_options} {}
 
 void MergeWriter::Reset(std::span<const SegmentView> sources) {
-  const auto size = _readers.size();
-  auto* readers = static_cast<ReaderCtx*>(_arena.Reallocate(
-    _readers.data(), _readers.size_bytes(),
-    (size + sources.size()) * sizeof(ReaderCtx), alignof(ReaderCtx)));
-  for (size_t i = 0; i != sources.size(); ++i) {
-    std::construct_at(readers + size + i, ReaderCtx{.reader = &sources[i]});
+  for (auto& ctx : _readers) {
+    ctx.remap.id_map = {};
   }
-  _readers = {readers, size + sources.size()};
+  _id_maps.reset();
+  _readers.reserve(_readers.size() + sources.size());
+  for (const auto& source : sources) {
+    _readers.push_back(ReaderCtx{.reader = &source});
+  }
 }
 
 WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
@@ -851,9 +874,9 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
                                    _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
   doc_id_t docs = 0;
-  if (!ComputeDocMappingsAndFieldMeta(_readers, _arena, docs, field_meta_map,
-                                      fields_itr, index_features,
-                                      _field_options) ||
+  if (!ComputeDocMappingsAndFieldMeta(_readers, _id_maps, _alloc, docs,
+                                      field_meta_map, fields_itr,
+                                      index_features, _field_options) ||
       !progress_callback()) {
     return {};
   }
@@ -886,9 +909,10 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
 
   PostingsInputs postings;
   if (docs != 0) {
+    const SegmentNorms readable{_alloc, norms.file, norms.specs};
     const FlushState state{
       .tracker = tracker,
-      .norms = &norms.norms,
+      .norms = &readable,
       .scorer = _scorer,
       .doc_count = docs,
       .index_features = index_features,
@@ -896,13 +920,12 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
       .clusters = idx.Clusters(),
       .alloc = _alloc,
     };
-    auto field_writer = MakeTrackedUnique<term_dict::FieldWriter>(
-      _alloc, /*compaction=*/true, _alloc);
-    if (!WriteFields(*field_writer, state, fields_itr, merged_norm_ids,
+    term_dict::FieldWriter field_writer{/*compaction=*/true, _alloc};
+    if (!WriteFields(field_writer, state, fields_itr, merged_norm_ids,
                      KeyedDicts(field_meta_map))) {
       return {};
     }
-    postings = field_writer->TakePostings();
+    postings = field_writer.TakePostings();
   }
   auto inputs = idx.Commit(std::move(postings), std::move(norms));
   if (!progress_callback() || docs == 0) {
@@ -924,9 +947,9 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
                                    _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
   doc_id_t docs = 0;
-  if (!ComputeDocMappingsAndFieldMeta(_readers, _arena, docs, field_meta_map,
-                                      fields_itr, index_features,
-                                      _field_options) ||
+  if (!ComputeDocMappingsAndFieldMeta(_readers, _id_maps, _alloc, docs,
+                                      field_meta_map, fields_itr,
+                                      index_features, _field_options) ||
       docs == 0) {
     return {};
   }
@@ -952,9 +975,8 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
                    KeyedDicts(field_meta_map))) {
     return {};
   }
-  return MakePiece(*_directory, tracker, id, docs, std::move(columns),
-                   std::move(norms.norms), std::move(index),
-                   field_writer.TakePostings(), nullptr);
+  return MakePiece(*_directory, tracker, id, docs, std::move(columns), norms,
+                   std::move(index), field_writer.TakePostings(), nullptr);
 }
 
 }  // namespace irs

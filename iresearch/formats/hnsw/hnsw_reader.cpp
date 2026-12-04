@@ -32,20 +32,20 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/memory_arena.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
 
-std::span<const float> NormalizedQuery(MemoryArena& arena,
+std::span<const float> NormalizedQuery(TrackedVector<float>& normalized,
                                        std::span<const float> query,
                                        VectorMetric metric, uint32_t d) {
   if (metric != VectorMetric::Cosine) {
     return query;
   }
-  auto* normalized = arena.Allocate<float>(query.size());
-  duckdb::L2NormalizeOp::Operation(query.data(), normalized, d);
-  return {normalized, query.size()};
+  normalized.resize(query.size());
+  duckdb::L2NormalizeOp::Operation(query.data(), normalized.data(), d);
+  return normalized;
 }
 
 }  // namespace
@@ -68,11 +68,12 @@ std::shared_ptr<const HnswData> HnswIndex::Load(Parallel parallel) const {
       }
     };
     const auto read_rotation = [&] {
-      auto rotation = MakeBasis(
-        size_t{_meta.header.d} * _meta.header.d, [&](std::span<float> out) {
-          in.ReadOnce(reinterpret_cast<byte_type*>(out.data()),
-                      out.size() * sizeof(float));
-        });
+      auto rotation = MakeBasis([&](TrackedAllocator<> box) {
+        TrackedVector<float> out(size_t{_meta.header.d} * _meta.header.d, box);
+        in.ReadOnce(reinterpret_cast<byte_type*>(out.data()),
+                    out.size() * sizeof(float));
+        return out;
+      });
       data->rotation = _bases.Share(_field, std::move(rotation));
     };
     if (_meta.header.quant == VectorQuantization::None) {
@@ -145,7 +146,7 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
   if (!data || data->graph.Empty()) {
     return QueryBuilder::Empty();
   }
-  QueryBuilder::ptr inner;
+  QueryBuilder::ptr inner = nullptr;
   if (!PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
     return QueryBuilder::Empty();
   }
@@ -175,12 +176,14 @@ AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
   if (!data || !data->stats || data->codes.empty()) {
     return {};
   }
-  auto local = ctx.memory.Local();
-  const auto normalized = NormalizedQuery(local, query, metric, _meta.header.d);
-  const auto panorama =
-    data->rotation
-      ? RotateQuery(nullptr, data->rotation, data->byte_rotation, normalized)
-      : nullptr;
+  const auto account = ctx.memory.Arena().Account();
+  TrackedVector<float> normalized_query{account};
+  const auto normalized =
+    NormalizedQuery(normalized_query, query, metric, _meta.header.d);
+  const auto panorama = data->rotation
+                          ? RotateQuery(account, nullptr, data->rotation,
+                                        data->byte_rotation, normalized)
+                          : nullptr;
   auto bound = data->stats->MakeCodeBound(
     panorama ? panorama->rotated : normalized, metric);
   if (!bound) {

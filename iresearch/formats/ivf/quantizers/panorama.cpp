@@ -239,7 +239,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
   }
 
   QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
+  std::unique_ptr<QuantizerReader> MakeReader(
     TrackedAllocator<> alloc) const final;
 
   uint32_t Dim() const noexcept { return _stats->Dim(); }
@@ -380,7 +380,7 @@ QuantizerReader::ptr PanoramaQuantizerCodebook<M>::MakeReader(
 }
 
 template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader(
+std::unique_ptr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader(
   TrackedAllocator<> alloc) const {
   return MakeReaderT<PanoramaQuantizerCodebook<M>, PanoramaQuantizerReader<M>>(
     this, alloc);
@@ -407,10 +407,10 @@ std::shared_ptr<const QuantizerStats> MakePanoramaStats(VectorMetric metric,
   return stats;
 }
 
-TrackedUniquePtr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
-                                                     uint32_t d,
-                                                     VectorMetric metric) {
-  return MakeTrackedUnique<PanoramaQuantizerWriter>(alloc, d, metric, alloc);
+std::unique_ptr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
+                                                    uint32_t d,
+                                                    VectorMetric metric) {
+  return std::make_unique<PanoramaQuantizerWriter>(d, metric, alloc);
 }
 
 }  // namespace irs::quantizers

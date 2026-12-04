@@ -178,8 +178,8 @@ struct BuildSettings {
   }
 };
 
-size_t RemoveEmptyCentroids(TrackedVector<float>& centroids,
-                            std::span<size_t> ids, size_t d) {
+size_t RemoveEmptyCentroids(TrainedCentroids& centroids, std::span<size_t> ids,
+                            size_t d) {
   size_t kept = 0;
   size_t prev = std::numeric_limits<size_t>::max();
   for (auto& id : ids) {
@@ -249,66 +249,87 @@ void Build(CentroidsBuilder::Nodes& nodes, std::span<float> data, size_t d,
     std::span<float> sample;
     std::span<size_t> ids;
   };
+  const auto reserve_level = [&](std::span<const CentroidsEntry> level) {
+    size_t rows = 0;
+    size_t splits = 0;
+    for (const auto& entry : level) {
+      const size_t sample_size = entry.sample.size() / d;
+      if (!settings.IsLeaf(sample_size)) {
+        rows += settings.Fanout(sample_size);
+        ++splits;
+      } else if (entry.slot == kRootSlot && sample_size > 0) {
+        ++rows;
+        ++splits;
+      }
+    }
+    nodes.centroids.reserve(nodes.centroids.size() + rows * d);
+    nodes.children.reserve(nodes.children.size() + rows);
+    nodes.row_bases.reserve(nodes.row_bases.size() + splits);
+  };
   nodes.row_bases.assign(1, 0);
-  TrackedVector<CentroidsEntry> centroids_build{alloc};
-  centroids_build.push_back(CentroidsEntry{
+  TrackedVector<CentroidsEntry> level{alloc};
+  TrackedVector<CentroidsEntry> next{alloc};
+  level.push_back(CentroidsEntry{
     .slot = kRootSlot,
     .sample = data,
     .ids = ids,
   });
 
-  for (size_t head = 0; head < centroids_build.size();) {
-    const auto entry = centroids_build[head++];
-    const size_t sample_size = entry.sample.size() / d;
-    if (settings.IsLeaf(sample_size)) {
-      if (entry.slot == kRootSlot && sample_size > 0) {
-        add_node(TrainCentroids(
-          alloc, settings.metric, entry.sample.data(), sample_size,
-          /*k=*/1, static_cast<uint32_t>(d), kTrainSeed,
-          static_cast<uint32_t>(kLeafClusterIters),
-          static_cast<uint32_t>(kClusterRedos), ClusteringAlgo::Auto,
-          rotation_for(sample_size, 1)));
+  for (; !level.empty(); level.swap(next), next.clear()) {
+    reserve_level(level);
+    for (const auto& entry : level) {
+      const size_t sample_size = entry.sample.size() / d;
+      if (settings.IsLeaf(sample_size)) {
+        if (entry.slot == kRootSlot && sample_size > 0) {
+          add_node(TrainCentroids(
+            alloc, settings.metric, entry.sample.data(), sample_size,
+            /*k=*/1, static_cast<uint32_t>(d), kTrainSeed,
+            static_cast<uint32_t>(kLeafClusterIters),
+            static_cast<uint32_t>(kClusterRedos), ClusteringAlgo::Auto,
+            rotation_for(sample_size, 1)));
+        }
+        // centroid from parent will route to this posting
+        continue;
       }
-      // centroid from parent will route to this posting
-      continue;
-    }
-    const size_t n_clusters = settings.Fanout(sample_size);
-    auto centroids = BuildAndSplit(
-      entry.sample, d, entry.ids, n_clusters, settings.metric, settings.niter,
-      rotation_for(sample_size, n_clusters), alloc);
-    size_t n_built = centroids.size() / d;
+      const size_t n_clusters = settings.Fanout(sample_size);
+      auto centroids = BuildAndSplit(
+        entry.sample, d, entry.ids, n_clusters, settings.metric, settings.niter,
+        rotation_for(sample_size, n_clusters), alloc);
+      size_t n_built = centroids.size() / d;
 
-    if (n_built == 1) {
-      centroids.resize(d * n_clusters);
-      const auto c = std::span{centroids}.first(d);
-      for (size_t c_id = 1; c_id < n_clusters; ++c_id) {
-        absl::c_copy(c, centroids.begin() + c_id * d);
+      if (n_built == 1) {
+        centroids.resize(d * n_clusters);
+        const auto c = std::span{centroids}.first(d);
+        for (size_t c_id = 1; c_id < n_clusters; ++c_id) {
+          absl::c_copy(c, centroids.begin() + c_id * d);
+        }
+        auto chunk = (sample_size + n_clusters - 1) / n_clusters;
+        for (size_t i = 0; i < sample_size; ++i) {
+          entry.ids[i] = i / chunk;
+        }
+        n_built = n_clusters;
       }
-      auto chunk = (sample_size + n_clusters - 1) / n_clusters;
-      for (size_t i = 0; i < sample_size; ++i) {
-        entry.ids[i] = i / chunk;
-      }
-      n_built = n_clusters;
-    }
 
 #ifdef SDB_DEV
-    ForEachGroup(entry.ids, n_built, [&](size_t g, size_t, size_t count) {
-      SDB_ASSERT(count < sample_size);
-    });
+      ForEachGroup(entry.ids, n_built, [&](size_t g, size_t, size_t count) {
+        SDB_ASSERT(count < sample_size);
+      });
 #endif
 
-    if (entry.slot != kRootSlot) {
-      nodes.children[entry.slot] = nodes.row_bases.size() - 1;
+      if (entry.slot != kRootSlot) {
+        nodes.children[entry.slot] = nodes.row_bases.size() - 1;
+      }
+      const size_t first_row = nodes.row_bases.back();
+      add_node(centroids);
+      ForEachGroup(entry.ids, n_built,
+                   [&](size_t i, size_t start, size_t count) {
+                     next.push_back(CentroidsEntry{
+                       .slot = first_row + i,
+                       .sample = entry.sample.subspan(start * d, count * d),
+                       .ids = entry.ids.subspan(start, count),
+                     });
+                   });
     }
-    const size_t first_row = nodes.row_bases.back();
-    add_node(centroids);
-    ForEachGroup(entry.ids, n_built, [&](size_t i, size_t start, size_t count) {
-      centroids_build.push_back(CentroidsEntry{
-        .slot = first_row + i,
-        .sample = entry.sample.subspan(start * d, count * d),
-        .ids = entry.ids.subspan(start, count),
-      });
-    });
   }
 }
 

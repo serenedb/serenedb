@@ -83,8 +83,7 @@ float ByteDot(const int8_t* row, const int16_t* q, uint32_t d) noexcept {
 }
 
 struct BasisBox {
-  explicit BasisBox(size_t size)
-    : values(size, TrackedAllocator<float>{budget}) {}
+  BasisBox() : values{TrackedAllocator<float>{budget}} {}
 
   LocalBudget budget;
   TrackedVector<float> values;
@@ -92,10 +91,10 @@ struct BasisBox {
 
 }  // namespace
 
-HnswBases::Basis MakeBasis(size_t size,
-                           absl::FunctionRef<void(std::span<float>)> fill) {
-  auto box = std::make_shared<BasisBox>(size);
-  fill(box->values);
+HnswBases::Basis MakeBasis(
+  absl::FunctionRef<TrackedVector<float>(TrackedAllocator<>)> make) {
+  auto box = std::make_shared<BasisBox>();
+  box->values = make(TrackedAllocator<>{box->budget});
   return {box, &box->values};
 }
 
@@ -172,52 +171,74 @@ HnswBases::Basis HnswBases::Share(field_id field, Basis basis) {
   return basis;
 }
 
-std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(
-  const Basis& basis, const ByteBasis& bytes, std::span<const float> query) {
+std::shared_ptr<AnnQueryCache::Rotation> AnnQueryCache::Start(
+  TrackedAllocator<> account, const ByteBasis& bytes,
+  std::span<const float> query) {
+  const auto d = static_cast<uint32_t>(query.size());
+  auto rotation =
+    std::make_shared<Rotation>(account, d, HnswPanoramaLevels(d) + 1);
+  if (bytes) {
+    rotation->unit = NarrowQuery(query, rotation->narrow);
+  }
+  return rotation;
+}
+
+void AnnQueryCache::Fill(Rotation& rotation, const Basis& basis,
+                         const ByteBasis& bytes, std::span<const float> query) {
   const auto d = static_cast<uint32_t>(query.size());
   SDB_ASSERT(basis->size() == size_t{d} * d);
-  Entry* entry = nullptr;
-  {
-    absl::MutexLock lock{&_mutex};
-    for (auto* cached = _entries; cached; cached = cached->older) {
-      if (cached->basis == basis) {
-        entry = cached;
-        break;
-      }
-    }
-    if (!entry) {
-      entry = _arena.Make<Entry>(
-        basis, std::make_shared<PanoramaQuery>(d, HnswPanoramaLevels(d) + 1));
-      if (bytes) {
-        entry->unit = NarrowQuery(query, entry->narrow);
-      }
-      entry->older = std::exchange(_entries, entry);
-    }
-  }
-  const bool narrow = bytes && !entry->narrow.empty();
-  auto& out = *entry->query;
+  const bool narrow = bytes && !rotation.narrow.empty();
   const uint32_t slices = HnswPanoramaLevels(d);
-  for (auto slice = entry->next.fetch_add(1, std::memory_order_relaxed);
+  for (auto slice = rotation.next.fetch_add(1, std::memory_order_relaxed);
        slice < slices;
-       slice = entry->next.fetch_add(1, std::memory_order_relaxed)) {
+       slice = rotation.next.fetch_add(1, std::memory_order_relaxed)) {
     const uint32_t first = slice * kHnswPanoramaLevel;
     const uint32_t last = std::min(d, first + kHnswPanoramaLevel);
     for (uint32_t row = first; row < last; ++row) {
-      out.rotated[row] =
-        narrow ? bytes->scales[row] * entry->unit *
+      rotation.rotated[row] =
+        narrow ? bytes->scales[row] * rotation.unit *
                    ByteDot(bytes->codes.data() + size_t{row} * d,
-                           entry->narrow.data(), d)
+                           rotation.narrow.data(), d)
                : faiss::fvec_inner_product(basis->data() + size_t{row} * d,
                                            query.data(), d);
     }
-    if (entry->done.fetch_add(1, std::memory_order_acq_rel) + 1 == slices) {
-      HnswPanoramaTails(out.rotated.data(), d, out.tails.data());
-      entry->ready.store(true, std::memory_order_release);
-      entry->ready.notify_all();
+    if (rotation.done.fetch_add(1, std::memory_order_acq_rel) + 1 == slices) {
+      HnswPanoramaTails(rotation.rotated.data(), d, rotation.tails.data());
+      rotation.ready.store(true, std::memory_order_release);
+      rotation.ready.notify_all();
     }
   }
-  entry->ready.wait(false, std::memory_order_acquire);
-  return entry->query;
+  rotation.ready.wait(false, std::memory_order_acquire);
+}
+
+std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(
+  const Basis& basis, const ByteBasis& bytes, std::span<const float> query) {
+  std::shared_ptr<Rotation> rotation;
+  {
+    absl::MutexLock lock{&_mutex};
+    for (const auto& entry : _entries) {
+      if (entry.basis == basis) {
+        rotation = entry.rotation;
+        break;
+      }
+    }
+    if (!rotation) {
+      rotation = Start(TrackedAllocator<>{_budget}, bytes, query);
+      _entries.push_back({.basis = basis, .rotation = rotation});
+    }
+  }
+  Fill(*rotation, basis, bytes, query);
+  return rotation;
+}
+
+std::shared_ptr<const PanoramaQuery> AnnQueryCache::Rotate(
+  TrackedAllocator<> account, const Basis& basis, const ByteBasis& bytes,
+  std::span<const float> query) {
+  auto rotation = Start(account, bytes, query);
+  Fill(*rotation, basis, bytes, query);
+  rotation->narrow.clear();
+  rotation->narrow.shrink_to_fit();
+  return rotation;
 }
 
 std::shared_ptr<const QuantizerCodebook> AnnQueryCache::Codebook(
@@ -228,24 +249,23 @@ std::shared_ptr<const QuantizerCodebook> AnnQueryCache::Codebook(
     return stats.MakeCodebook(alloc, query);
   }
   absl::MutexLock lock{&_mutex};
-  for (const auto* shared = _codebooks; shared; shared = shared->older) {
-    if (absl::c_equal(shared->key, key)) {
-      return shared->codebook;
+  for (const auto& shared : _codebooks) {
+    if (absl::c_equal(shared.stats->CodebookKey(), key)) {
+      return shared.codebook;
     }
   }
   auto codebook = stats.MakeCodebook(TrackedAllocator<>{_budget}, query);
-  auto* stored = _arena.Allocate<byte_type>(key.size());
-  absl::c_copy(key, stored);
-  _codebooks = _arena.Make<SharedCodebook>(
-    std::span<const byte_type>{stored, key.size()}, codebook, _codebooks);
+  _codebooks.push_back(
+    {.stats = stats.shared_from_this(), .codebook = codebook});
   return codebook;
 }
 
 std::shared_ptr<const PanoramaQuery> RotateQuery(
-  AnnQueryCache* cache, const HnswBases::Basis& basis,
-  const HnswBases::ByteBasis& bytes, std::span<const float> query) {
+  TrackedAllocator<> account, AnnQueryCache* cache,
+  const HnswBases::Basis& basis, const HnswBases::ByteBasis& bytes,
+  std::span<const float> query) {
   return cache ? cache->Get(basis, bytes, query)
-               : AnnQueryCache{}.Get(basis, bytes, query);
+               : AnnQueryCache::Rotate(account, basis, bytes, query);
 }
 
 std::shared_ptr<const QuantizerCodebook> QueryCodebook(

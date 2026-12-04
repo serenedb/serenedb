@@ -72,15 +72,13 @@ class ExactChain final : public Root {
       _codes{query.Codes()},
       _fetcher{route.ctx.fetcher},
       _table{route.ctx.table},
+      _arena{&route.ctx.memory.Arena()},
       _boost{score.boost},
       _k{route.ctx.k},
       _ranked{_codes.bound && !_table && score.boost > 0.f && _k != 0 &&
               _k < query.Segment().LiveDocs()} {
     _score = irs::detail::PrepareBlockScorer(
       score, query.Segment(), irs::detail::NoField(), _provider, _block);
-    if (_ranked) {
-      _floor = {route.ctx.memory.Arena().Allocate<score_t>(_k), _k};
-    }
   }
 
   void Run(Collector& collector) final {
@@ -185,6 +183,9 @@ class ExactChain final : public Root {
 
   void Offer(score_t lower) {
     if (_offered < _k) {
+      if (_floor.empty()) {
+        _floor = {_arena->Allocate<score_t>(_k), _k};
+      }
       _floor[_offered++] = lower;
       std::push_heap(_floor.begin(), _floor.begin() + _offered,
                      std::greater<>{});
@@ -202,6 +203,7 @@ class ExactChain final : public Root {
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
   irs::detail::TableFilter* _table;
+  MemoryArena* _arena;
   std::span<score_t> _floor;
   score_t _boost;
   uint32_t _k;

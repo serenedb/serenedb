@@ -199,9 +199,9 @@ std::vector<irs::doc_id_t> RunKnn(const tests::Reader& reader,
                                   irs::ByVectorSimilarity& filter,
                                   size_t k = 128) {
   irs::VectorSimilarityScorer scorer;
-  irs::StatsArena stats_arena;
+  irs::StatsArena stats_arena{TestAlloc().Budget()};
   irs::PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
-  irs::QueryMemory query_memory;
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
   for (auto& segment : reader) {
@@ -216,7 +216,7 @@ std::vector<irs::doc_id_t> RunKnn(const tests::Reader& reader,
     std::numeric_limits<irs::score_t>::lowest()};
   irs::LoserScoreCollector collector{score_threshold, std::span{hits},
                                      TestAlloc()};
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   TestFetcher fetcher;
   uint32_t seg_idx = 0;
   for (auto& query : queries) {
@@ -993,8 +993,8 @@ void AppendBatch(const tests::IndexDir& dir, irs::SegmentSession& writer,
 }
 
 irs::HnswBases::Basis TestBasis(std::span<const float> values) {
-  return irs::MakeBasis(values.size(), [&](std::span<float> out) {
-    absl::c_copy(values, out.begin());
+  return irs::MakeBasis([&](irs::TrackedAllocator<> box) {
+    return irs::TrackedVector<float>(values.begin(), values.end(), box);
   });
 }
 
@@ -1145,6 +1145,24 @@ TEST(AnnQueryCacheTest, RotatedQueryIsChargedToTheRootAndGivenBack) {
     EXPECT_LT(base, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(AnnQueryCacheTest, UncachedRotationIsChargedToTheCallerAndGivenBack) {
+  constexpr uint32_t kD = irs::kHnswPanoramaMinDim;
+  const auto basis = TestBasis(std::vector<float>(size_t{kD} * kD, 1.f));
+  const std::vector<float> query(kD, 1.f);
+  irs::MemoryBudget session;
+  irs::AnnQueryCache cache;
+  const auto cached = cache.Get(basis, nullptr, query);
+  {
+    irs::LocalBudget budget{session};
+    const auto uncached = irs::RotateQuery(irs::TrackedAllocator<>{budget},
+                                           nullptr, basis, nullptr, query);
+    EXPECT_LT(0U, session.Used());
+    EXPECT_EQ(cached->rotated, uncached->rotated);
+    EXPECT_EQ(cached->tails, uncached->tails);
+  }
+  EXPECT_EQ(0U, session.Used());
 }
 
 TEST(HnswStripeSyncTest, StripesAreRefusedOverTheLimit) {
@@ -1547,22 +1565,21 @@ void CheckWalkAsksPerHop() {
     std::partial_sort(truth.begin(), truth.begin() + kK, truth.end(),
                       std::greater<>{});
     truth.resize(kK);
-    const auto hits =
-      [&](irs::TrackedHnswScratchVector<irs::HnswCandidate> nearest) {
-        std::ranges::sort(nearest, [](const auto& l, const auto& r) {
-          return l.score > r.score;
-        });
-        nearest.resize(std::min(nearest.size(), kK));
-        size_t hit = 0;
-        for (const auto& c : nearest) {
-          EXPECT_NE(admitted[c.node], 0) << "node " << c.node;
-          hit += std::ranges::any_of(
-                   truth, [&](const auto& t) { return t.second == c.node; })
-                   ? 1
-                   : 0;
-        }
-        return hit;
-      };
+    const auto hits = [&](irs::TrackedVector<irs::HnswCandidate> nearest) {
+      std::ranges::sort(nearest, [](const auto& l, const auto& r) {
+        return l.score > r.score;
+      });
+      nearest.resize(std::min(nearest.size(), kK));
+      size_t hit = 0;
+      for (const auto& c : nearest) {
+        EXPECT_NE(admitted[c.node], 0) << "node " << c.node;
+        hit += std::ranges::any_of(
+                 truth, [&](const auto& t) { return t.second == c.node; })
+                 ? 1
+                 : 0;
+      }
+      return hit;
+    };
     irs::HnswSearchTopK<Walk>(graph, dist, kEf, s,
                               [&](uint32_t n) { return admitted[n] != 0; });
     found_plain += hits(s.nearest);

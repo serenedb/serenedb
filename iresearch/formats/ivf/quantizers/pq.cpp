@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/random/distributions.h>
 #include <faiss/impl/ProductQuantizer.h>
 #include <faiss/utils/distances.h>
@@ -26,6 +27,7 @@
 
 #include <core_functions/array_kernels.hpp>
 #include <limits>
+#include <optional>
 #include <pcg_random.hpp>
 
 #include "iresearch/formats/ivf/clustering.hpp"
@@ -57,7 +59,7 @@ struct PqStatsHeader {
 };
 
 void ReleaseCentroids(faiss::ProductQuantizer& pq) noexcept {
-  pq.centroids = std::vector<float>{};
+  pq.centroids = decltype(pq.centroids){pq.centroids.get_allocator()};
 }
 
 void InnerProductTable(const faiss::ProductQuantizer& pq,
@@ -146,7 +148,7 @@ class ProductQuantizerWriter final : public QuantizerWriter {
                          TrackedAllocator<> alloc)
     : _alloc{alloc},
       _d{d},
-      _pq{d, m == 0 ? 1 : m, kPqNbits},
+      _pq{d, m == 0 ? 1 : m, kPqNbits, ClusteringMemory(alloc)},
       _centroid{alloc},
       _res_tile{alloc},
       _codes_tile{alloc},
@@ -158,7 +160,6 @@ class ProductQuantizerWriter final : public QuantizerWriter {
       _pq.cp.niter = static_cast<int>(niter);
     }
     _pq.cp.check_input_data_for_NaNs = false;
-    _pq.cp.allocator = ClusteringMemory(_alloc);
     _packed.resize(kFastScanBbs * FastScanNsq(_pq.M) / 2);
     _res_tile.resize(kFastScanBbs * size_t{_d});
     _codes_tile.resize(kFastScanBbs * _pq.code_size);
@@ -180,6 +181,9 @@ class ProductQuantizerWriter final : public QuantizerWriter {
     vecs = rows.data();
     n = rows.size() / _d;
     const size_t ksub = _pq.ksub;
+    TrackedFlatIndex assign{_alloc, _pq.dsub, faiss::METRIC_L2};
+    _pq.assign_index = &assign;
+    absl::Cleanup detach = [&] { _pq.assign_index = nullptr; };
     if (n >= ksub) {
       _pq.train(n, vecs);
     } else {
@@ -310,6 +314,7 @@ class ProductQuantizerStats final : public QuantizerStats {
   ProductQuantizerStats(uint32_t d, std::span<const byte_type> stats,
                         TrackedAllocator<> alloc)
     : _budget{alloc},
+      _pq{0, 1, 0, ClusteringMemory(TrackedAllocator<>{_budget})},
       _centroids{TrackedAllocator<>{_budget}},
       _errors{TrackedAllocator<>{_budget}} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
@@ -375,7 +380,7 @@ class ProductQuantizerCodebook final : public QuantizerCodebook {
   }
 
   QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
+  std::unique_ptr<QuantizerReader> MakeReader(
     TrackedAllocator<> alloc) const final;
 
   const faiss::ProductQuantizer& Pq() const noexcept { return _stats->Pq(); }
@@ -481,7 +486,7 @@ QuantizerReader::ptr ProductQuantizerCodebook<M>::MakeReader(
 }
 
 template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> ProductQuantizerCodebook<M>::MakeReader(
+std::unique_ptr<QuantizerReader> ProductQuantizerCodebook<M>::MakeReader(
   TrackedAllocator<> alloc) const {
   return MakeReaderT<ProductQuantizerCodebook<M>, ProductQuantizerReader<M>>(
     this, alloc);
@@ -801,7 +806,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
                           TrackedAllocator<> alloc)
     : _alloc{alloc},
       _d{d},
-      _pq{d, m == 0 ? 1 : m, kPq8Nbits},
+      _pq{d, m == 0 ? 1 : m, kPq8Nbits, ClusteringMemory(alloc)},
       _centroids{alloc},
       _cent_t{alloc},
       _cnorm{alloc},
@@ -884,10 +889,9 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     return true;
   }
 
-  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+  std::unique_ptr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> alloc) const final {
-    auto out =
-      MakeTrackedUnique<ProductQuantizer8Writer>(alloc, _d, 0, 0, alloc);
+    auto out = std::make_unique<ProductQuantizer8Writer>(_d, 0, 0, alloc);
     out->_pq = _pq;
     out->_centroids = _centroids;
     out->_cent_t = _cent_t;
@@ -1018,6 +1022,7 @@ class ProductQuantizer8Stats final : public QuantizerStats {
   ProductQuantizer8Stats(uint32_t d, std::span<const byte_type> stats,
                          TrackedAllocator<> alloc)
     : _budget{alloc},
+      _pq{0, 1, 0, ClusteringMemory(TrackedAllocator<>{_budget})},
       _centroids{TrackedAllocator<>{_budget}},
       _norms{TrackedAllocator<>{_budget}},
       _cent_t{TrackedAllocator<>{_budget}},
@@ -1142,7 +1147,7 @@ class ProductQuantizer8Codebook final : public QuantizerCodebook {
   }
 
   QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
+  std::unique_ptr<QuantizerReader> MakeReader(
     TrackedAllocator<> alloc) const final;
 
   const std::shared_ptr<const ProductQuantizer8Stats<M>>& StatsPtr()
@@ -1250,9 +1255,8 @@ class ProductQuantizer8Reader final : public QuantizerReader {
 
   bool SetQuery(std::span<const float> query) final {
     if (!_own) {
-      _own = MakeTrackedUnique<ProductQuantizer8Codebook<M>>(
-        Allocator(), Allocator(), _cb->StatsPtr(), query);
-      _cur = _own.get();
+      _own.emplace(Allocator(), _cb->StatsPtr(), query);
+      _cur = &*_own;
     } else {
       _own->Rekey(query);
     }
@@ -1564,7 +1568,7 @@ class ProductQuantizer8Reader final : public QuantizerReader {
 
   std::shared_ptr<const ProductQuantizer8Codebook<M>> _cb;
   const ProductQuantizer8Codebook<M>* _cur;
-  TrackedUniquePtr<ProductQuantizer8Codebook<M>> _own;
+  std::optional<ProductQuantizer8Codebook<M>> _own;
   size_t _m;
   size_t _dsub;
   size_t _kernel;
@@ -1580,7 +1584,7 @@ QuantizerReader::ptr ProductQuantizer8Codebook<M>::MakeReader(
 }
 
 template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> ProductQuantizer8Codebook<M>::MakeReader(
+std::unique_ptr<QuantizerReader> ProductQuantizer8Codebook<M>::MakeReader(
   TrackedAllocator<> alloc) const {
   return MakeReaderT<ProductQuantizer8Codebook<M>, ProductQuantizer8Reader<M>>(
     this, alloc);
@@ -1596,10 +1600,10 @@ ProductQuantizer8Stats<M>::MakeCodebook(TrackedAllocator<> alloc,
 
 }  // namespace
 
-TrackedUniquePtr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
-                                               VectorMetric metric, uint32_t d,
-                                               uint32_t pq_m, uint32_t pq_niter,
-                                               bool row_major) {
+std::unique_ptr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
+                                              VectorMetric metric, uint32_t d,
+                                              uint32_t pq_m, uint32_t pq_niter,
+                                              bool row_major) {
   if (row_major) {
     return MakeWriterWithMetric<ProductQuantizer8Writer>(alloc, metric, d, pq_m,
                                                          pq_niter);

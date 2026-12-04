@@ -70,11 +70,10 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 
   void ScanColumn(PlanMemory& memory, HnswSearchScratch& scratch) const;
 
-  std::span<score_t> Widen(MemoryArena& arena, QuantizerReader& reader,
+  std::span<score_t> Widen(QuantizerReader& reader,
                            HnswSearchScratch& scratch) const;
 
   std::shared_ptr<const HnswData> _data;
-  LocalBudget _budget;
   std::shared_ptr<const PanoramaQuery> _panorama;
   std::shared_ptr<const QuantizerCodebook> _codebook;
   QueryBuilder::ptr _inner;

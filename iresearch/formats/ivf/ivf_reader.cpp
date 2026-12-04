@@ -113,7 +113,7 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
                                 const VectorFilterOptions& opts,
                                 uint32_t effort) {
   VectorState state;
-  QueryBuilder::ptr inner;
+  QueryBuilder::ptr inner = nullptr;
   const auto nprobe =
     effort != 0 ? effort
                 : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
@@ -142,7 +142,7 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
                                   const VectorFilterOptions& opts, float radius,
                                   bool inclusive) {
   VectorState state;
-  QueryBuilder::ptr inner;
+  QueryBuilder::ptr inner = nullptr;
   if (!PrepareVectorState(tree, segment.Base().Index().File(), segment, ctx,
                           opts, std::numeric_limits<uint32_t>::max(), state,
                           inner, CodebookUse::Range)) {

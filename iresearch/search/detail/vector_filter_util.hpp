@@ -92,18 +92,16 @@ inline bool PrepareVectorState(
     query = {normalized, d};
   }
 
-  auto codebook = ReadQuantizerCodebook(
-    TrackedAllocator<>{
-      *ctx.memory.Make<LocalBudget>(ctx.memory.Arena().Account())},
-    ivf, idx_in, opts.quant, d, opts.metric, query, use);
+  const auto account = ctx.memory.Arena().Account();
+  auto codebook = ReadQuantizerCodebook(account, ivf, idx_in, opts.quant, d,
+                                        opts.metric, query, use);
   if (!codebook) {
     return false;
   }
   const bool needs_centroids = QuantizerNeedsCentroid(opts.quant);
 
-  LocalBudget probe_budget{ctx.memory.Arena().Account()};
-  TrackedVector<uint32_t> fine_ids{TrackedAllocator<>{probe_budget}};
-  TrackedVector<float> probed_centroids{TrackedAllocator<>{probe_budget}};
+  TrackedVector<uint32_t> fine_ids{account};
+  TrackedVector<float> probed_centroids{account};
   ivf.Search(query, idx_in, nprobe, fine_ids,
              needs_centroids ? &probed_centroids : nullptr, beam);
   if (fine_ids.empty()) {

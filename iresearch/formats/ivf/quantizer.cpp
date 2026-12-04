@@ -76,7 +76,7 @@ bool PanoramaApplies(VectorMetric metric, uint32_t d) noexcept {
   return metric != VectorMetric::L1 && d >= kPanoramaMinDim;
 }
 
-TrackedUniquePtr<QuantizerWriter> MakeQuantizerWriter(
+std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
   TrackedAllocator<> alloc, const AnnInfo::Quantizer& quant, uint32_t d,
   VectorMetric metric, uint32_t pq_niter, bool row_major) {
   switch (quant.kind) {
@@ -142,7 +142,7 @@ QuantizerReader::ptr MakeQuantizerReader(
   return codebook ? codebook->MakeReader(*plan) : nullptr;
 }
 
-TrackedUniquePtr<QuantizerReader> MakeQuantizerReader(
+std::unique_ptr<QuantizerReader> MakeQuantizerReader(
   TrackedAllocator<> alloc,
   const std::shared_ptr<const QuantizerCodebook>& codebook) {
   return codebook ? codebook->MakeReader(alloc) : nullptr;

@@ -147,7 +147,7 @@ class IvfWriter final {
 
  private:
   struct Result {
-    TrackedUniquePtr<QuantizerWriter> qw;
+    std::unique_ptr<QuantizerWriter> qw;
     BuiltIvf data;
   };
 

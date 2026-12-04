@@ -40,7 +40,7 @@ QueryBuilder::ptr PrepareExactVectors(
       column->RowCount() == 0) {
     return QueryBuilder::Empty();
   }
-  QueryBuilder::ptr inner;
+  QueryBuilder::ptr inner = nullptr;
   if (!PrepareInnerFilter(inner_filter, segment, ctx, inner)) {
     return QueryBuilder::Empty();
   }

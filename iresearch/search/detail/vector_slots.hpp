@@ -696,8 +696,7 @@ class VectorSlots {
  private:
   static auto RawAccount(PlanMemory& memory) {
     if constexpr (Rescore) {
-      return TrackedAllocator<>{
-        *memory.Make<LocalBudget>(memory.Arena().Account())};
+      return memory.Arena().Account();
     } else {
       return utils::Empty{};
     }

@@ -51,8 +51,12 @@ VectorScorerOptions Options(irs::VectorMetric metric, ScoreEmit emit) {
 }
 
 irs::MemoryArena& TestArena() {
-  static absl::NoDestructor<irs::OwnedArena> arena{TestAlloc()};
-  return *arena;
+  struct Owned {
+    irs::LocalBudget budget{TestAlloc()};
+    irs::MemoryArena arena{budget};
+  };
+  static absl::NoDestructor<Owned> owned;
+  return owned->arena;
 }
 
 irs::score_t ValueOf(const irs::explain::Node& node) {

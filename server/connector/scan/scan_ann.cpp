@@ -50,12 +50,12 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
     if (!column) {
       return nullptr;
     }
-    reader = l.rescore_arena.Make<irs::detail::RawVectorReader>(
+    reader = std::make_unique<irs::detail::RawVectorReader>(
       *column, sub.Base().Columns(),
       static_cast<uint32_t>(vs.query_vector.size()), l.Account());
     reader->SetQuery(vs.query_vector, vs.metric);
   }
-  return reader;
+  return reader.get();
 }
 
 void RescoreUnit(const ScanGlobalState& g, AnnLocalState& l,
@@ -253,13 +253,12 @@ void Merge(ScanGlobalState& g, AnnLocalState& l) {
   }
   {
     absl::MutexLock lock{&a.best_mutex};
-    t.hits = std::move(a.rescored);
+    absl::c_sort(a.rescored, BetterScore{});
+    t.ranked = a.rescored;
+    t.answer.assign(
+      a.rescored.begin(),
+      a.rescored.begin() + std::min<size_t>(a.rescored.size(), t.verify_first));
   }
-  absl::c_sort(t.hits, BetterScore{});
-  t.ranked = t.hits;
-  t.answer.assign(
-    t.hits.begin(),
-    t.hits.begin() + std::min<size_t>(t.hits.size(), t.verify_first));
   PlanFetch(g, l);
 }
 
@@ -272,9 +271,9 @@ irs::TrackedVector<irs::ScoreDoc> RankExactly(ScanGlobalState& g,
   const auto filter =
     MakeVectorFilter(vs, g.ClaimedWhere(), vs.EffectiveRadius());
   irs::TrackedVector<irs::ScoreDoc> ranked{alloc};
-  irs::QueryMemory query_memory{g.Account()};
-  irs::PlanMemory plan_memory{g.Account()};
-  absl::Cleanup clear_fetcher = [&] { l.score_fetcher.Clear(); };
+  l.ReleasePlans();
+  irs::QueryMemory query_memory{l.budget};
+  absl::Cleanup release_plans = [&] { l.ReleasePlans(); };
   for (const auto seg : g.segment_order) {
     l.Classify(g, seg);
     if (l.seg_cls.segment_dead) {
@@ -286,19 +285,18 @@ irs::TrackedVector<irs::ScoreDoc> RankExactly(ScanGlobalState& g,
     if (slots == 0) {
       continue;
     }
-    l.score_fetcher.Clear();
+    l.ReleasePlans();
     query_memory.Rewind();
-    plan_memory.Rewind();
     const auto query =
       filter->PrepareSegment(segment, {.memory = query_memory});
     if (g.profile && !irs::QueryBuilder::IsEmpty(*query)) {
       query->SetProfile(g.profile->Query(), 0);
     }
     irs::ann::SharedFloor floor{
-      slots, std::numeric_limits<irs::score_t>::lowest(), alloc};
-    irs::ann::Collector collector{floor, slots, alloc};
+      slots, std::numeric_limits<irs::score_t>::lowest(), l.Account()};
+    irs::ann::Collector collector{floor, slots, l.Account()};
     auto root = irs::ann::MakeRoot(
-      *query, {.memory = plan_memory,
+      *query, {.memory = l.plan_memory,
                .scorer = *g.scorer_obj,
                .fetcher = l.score_fetcher,
                .table = BeginVerify(l.col_verify, segment, g, l),
@@ -348,8 +346,7 @@ void VerifyMore(duckdb::ClientContext& ctx, ScanGlobalState& g,
   bool widened =
     g.vector_scorer->exact || ranked.size() >= g.view.version->LiveDocs();
   irs::TrackedVector<irs::ScoreDoc> exact{l.Account()};
-  auto local = l.plan_memory.Local();
-  irs::ArenaAppender<irs::ScoreDoc> hits{local};
+  irs::TrackedVector<irs::ScoreDoc> hits{l.Account()};
   duckdb::DataChunk batch;
   batch.Initialize(ctx, g.projected_types);
   while (row_hits.size() < want) {
@@ -369,12 +366,10 @@ void VerifyMore(duckdb::ClientContext& ctx, ScanGlobalState& g,
     }
     step *= 4;
     const auto take = std::min(ranked.size() - verified, step);
-    hits.clear();
-    for (const auto& hit : ranked.subspan(verified, take)) {
-      hits.push_back(hit);
-    }
+    const auto batch_hits = ranked.subspan(verified, take);
+    hits.assign(batch_hits.begin(), batch_hits.end());
     verified += take;
-    const auto taken = hits.View();
+    const std::span<irs::ScoreDoc> taken{hits};
     SortByAddress(taken);
     const auto units = FetchUnitsOf(g, taken, l.Account());
     PrefetchColumns(g, l, taken, units);

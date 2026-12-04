@@ -132,18 +132,16 @@ inline constexpr uint32_t kTurboQuantLutChunk = 256;
 
 template<typename Codebook, typename Reader>
 QuantizerReader::ptr MakeReaderT(const Codebook* self, PlanMemory& plan) {
-  auto& budget = *plan.Make<LocalBudget>(plan.Arena().Account());
   return plan.Make<QuantizerReader, Reader>(
-    TrackedAllocator<>{budget},
+    plan.Arena().Account(),
     std::static_pointer_cast<const Codebook>(self->shared_from_this()));
 }
 
 template<typename Codebook, typename Reader>
-TrackedUniquePtr<QuantizerReader> MakeReaderT(const Codebook* self,
-                                              TrackedAllocator<> alloc) {
-  return MakeTrackedUnique<Reader>(
-    alloc, alloc,
-    std::static_pointer_cast<const Codebook>(self->shared_from_this()));
+std::unique_ptr<QuantizerReader> MakeReaderT(const Codebook* self,
+                                             TrackedAllocator<> alloc) {
+  return std::make_unique<Reader>(
+    alloc, std::static_pointer_cast<const Codebook>(self->shared_from_this()));
 }
 
 template<typename Stats, typename Codebook>
@@ -468,13 +466,12 @@ inline bool BqBit(const uint8_t* bits, uint32_t i) noexcept {
 }
 
 template<template<VectorMetric> typename Writer, typename... Args>
-TrackedUniquePtr<QuantizerWriter> MakeWriterWithMetric(TrackedAllocator<> alloc,
-                                                       VectorMetric metric,
-                                                       Args&&... args) {
+std::unique_ptr<QuantizerWriter> MakeWriterWithMetric(TrackedAllocator<> alloc,
+                                                      VectorMetric metric,
+                                                      Args&&... args) {
   return Resolve<QuantMetricAxis>(
-    metric, [&]<VectorMetric M> -> TrackedUniquePtr<QuantizerWriter> {
-      return MakeTrackedUnique<Writer<M>>(alloc, std::forward<Args>(args)...,
-                                          alloc);
+    metric, [&]<VectorMetric M> -> std::unique_ptr<QuantizerWriter> {
+      return std::make_unique<Writer<M>>(std::forward<Args>(args)..., alloc);
     });
 }
 
@@ -487,56 +484,56 @@ std::shared_ptr<const QuantizerStats> MakeStatsWithMetric(VectorMetric metric,
     });
 }
 
-TrackedUniquePtr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
-                                                     uint32_t d,
-                                                     VectorMetric metric);
+std::unique_ptr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
+                                                    uint32_t d,
+                                                    VectorMetric metric);
 std::shared_ptr<const QuantizerStats> MakePanoramaStats(VectorMetric metric,
                                                         uint32_t d,
                                                         duckdb::FilePin blob);
 
-TrackedUniquePtr<QuantizerWriter> MakeScalarWriter(TrackedAllocator<> alloc,
-                                                   uint32_t d,
-                                                   VectorQuantization quant);
+std::unique_ptr<QuantizerWriter> MakeScalarWriter(TrackedAllocator<> alloc,
+                                                  uint32_t d,
+                                                  VectorQuantization quant);
 std::shared_ptr<const QuantizerStats> MakeScalarStats(
   VectorMetric metric, uint32_t d, VectorQuantization quant,
   std::span<const byte_type> stats);
 
-TrackedUniquePtr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
-                                               VectorMetric metric, uint32_t d,
-                                               uint32_t pq_m, uint32_t pq_niter,
-                                               bool row_major);
+std::unique_ptr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
+                                              VectorMetric metric, uint32_t d,
+                                              uint32_t pq_m, uint32_t pq_niter,
+                                              bool row_major);
 std::shared_ptr<const QuantizerStats> MakePqStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
   bool row_major, TrackedAllocator<> alloc);
 
-TrackedUniquePtr<QuantizerWriter> MakeTurboQuantWriter(
+std::unique_ptr<QuantizerWriter> MakeTurboQuantWriter(
   TrackedAllocator<> alloc, VectorMetric metric, uint32_t d, uint32_t nb_bits,
   bool half_bit, bool row_major);
 std::shared_ptr<const QuantizerStats> MakeTurboQuantStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
   bool row_major, TrackedAllocator<> alloc);
 
-TrackedUniquePtr<QuantizerWriter> MakeRaBitQWriter(TrackedAllocator<> alloc,
-                                                   VectorMetric metric,
-                                                   uint32_t d, uint32_t nb_bits,
-                                                   bool row_major);
+std::unique_ptr<QuantizerWriter> MakeRaBitQWriter(TrackedAllocator<> alloc,
+                                                  VectorMetric metric,
+                                                  uint32_t d, uint32_t nb_bits,
+                                                  bool row_major);
 std::shared_ptr<const QuantizerStats> MakeRaBitQStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
   bool row_major, TrackedAllocator<> alloc);
 
-TrackedUniquePtr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
-                                                   VectorMetric metric,
-                                                   uint32_t d, uint32_t nb_bits,
-                                                   bool half_bit,
-                                                   uint32_t query_bits);
+std::unique_ptr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
+                                                  VectorMetric metric,
+                                                  uint32_t d, uint32_t nb_bits,
+                                                  bool half_bit,
+                                                  uint32_t query_bits);
 std::shared_ptr<const QuantizerStats> MakeBinaryStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
   TrackedAllocator<> alloc);
 
-TrackedUniquePtr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
-                                                VectorMetric metric, uint32_t d,
-                                                uint32_t nb_bits,
-                                                uint32_t query_bits);
+std::unique_ptr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
+                                               VectorMetric metric, uint32_t d,
+                                               uint32_t nb_bits,
+                                               uint32_t query_bits);
 std::shared_ptr<const QuantizerStats> MakeOsqStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats);
 

@@ -18,12 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <faiss/Clustering.h>
+#include <faiss/SuperKMeans.h>
+#include <faiss/impl/MemoryAllocator.h>
+#include <faiss/impl/ProductQuantizer.h>
+#include <faiss/utils/distances.h>
 #include <faiss/utils/utils.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <duckdb.hpp>
+#include <duckdb/common/exception.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
@@ -1397,4 +1403,225 @@ TEST(ivf_search_beam, follows_nprobe_within_the_bounds) {
   EXPECT_EQ(IvfSearchBeam(41, 0, 100), 41u);
   EXPECT_EQ(IvfSearchBeam(41, 32, 32), 32u);
   EXPECT_EQ(IvfSearchBeam(41, 64, 16), 16u);
+}
+
+namespace {
+
+constexpr size_t kMiB = size_t{1} << 20;
+
+struct CountedMemory {
+  faiss::MemoryAllocator inner;
+  size_t live = 0;
+  size_t peak = 0;
+};
+
+faiss::MemoryAllocator Counting(CountedMemory& counted) {
+  return {
+    .allocate = [](void* opaque, size_t size) -> void* {
+      auto& c = *static_cast<CountedMemory*>(opaque);
+      void* p = c.inner.allocate(c.inner.opaque, size);
+      c.live += size;
+      c.peak = std::max(c.peak, c.live);
+      return p;
+    },
+    .deallocate =
+      [](void* opaque, void* p, size_t size) {
+        auto& c = *static_cast<CountedMemory*>(opaque);
+        c.inner.deallocate(c.inner.opaque, p, size);
+        c.live -= size;
+      },
+    .opaque = &counted,
+  };
+}
+
+std::vector<float> RandomRows(size_t n, size_t d, uint32_t seed) {
+  std::mt19937 rng{seed};
+  std::uniform_real_distribution<float> value{-1.f, 1.f};
+  std::vector<float> rows(n * d);
+  for (auto& v : rows) {
+    v = value(rng);
+  }
+  return rows;
+}
+
+}  // namespace
+
+TEST(faiss_memory_test, nearest_search_charges_transposed_centroids) {
+  constexpr size_t d = 8;
+  constexpr size_t nx = 16384;
+  constexpr size_t ny = 2048;
+  const auto x = RandomRows(nx, d, 1);
+  const auto y = RandomRows(ny, d, 2);
+  std::vector<float> expected_distances(nx);
+  std::vector<faiss::idx_t> expected_labels(nx);
+  faiss::knn_L2sqr(x.data(), y.data(), d, nx, ny, 1, expected_distances.data(),
+                   expected_labels.data());
+  LocalBudget budget;
+  CountedMemory counted{.inner = ClusteringMemory(TrackedAllocator<>{budget})};
+  const auto memory = Counting(counted);
+  std::vector<float> distances(nx);
+  std::vector<faiss::idx_t> labels(nx);
+  faiss::knn_L2sqr(x.data(), y.data(), d, nx, ny, 1, distances.data(),
+                   labels.data(), nullptr, nullptr, &memory);
+  EXPECT_EQ(expected_labels, labels);
+  EXPECT_GE(counted.peak, (d + 1) * ny * sizeof(float));
+  EXPECT_EQ(0u, counted.live);
+}
+
+TEST(faiss_memory_test, clustering_charges_its_centroids) {
+  constexpr size_t d = 16;
+  constexpr size_t k = 32;
+  constexpr size_t n = 1024;
+  const auto data = RandomRows(n, d, 3);
+  LocalBudget budget;
+  CountedMemory counted{.inner = ClusteringMemory(TrackedAllocator<>{budget})};
+  faiss::ClusteringParameters cp;
+  cp.niter = 3;
+  cp.allocator = Counting(counted);
+  {
+    faiss::Clustering clus(d, k, cp);
+    TrackedFlatIndex index{TrackedAllocator<>{budget}, d, faiss::METRIC_L2};
+    clus.train(n, data.data(), index);
+    ASSERT_EQ(k * d, clus.centroids.size());
+    EXPECT_GE(counted.live,
+              k * d * sizeof(float) + clus.iteration_stats.size() *
+                                        sizeof(faiss::ClusteringIterationStats));
+    EXPECT_GE(counted.peak,
+              counted.live + n * (sizeof(faiss::idx_t) + sizeof(float)));
+  }
+  EXPECT_EQ(0u, counted.live);
+}
+
+TEST(faiss_memory_test, superkmeans_charges_its_rotation_and_centroids) {
+  constexpr uint32_t d = 64;
+  constexpr uint32_t k = 8;
+  constexpr size_t n = 256;
+  const auto data = RandomRows(n, d, 4);
+  const auto rotation = MakeRotation(TestAlloc(), d, 7);
+  const auto train = [&](const float* injected) {
+    LocalBudget budget;
+    CountedMemory counted{.inner =
+                            ClusteringMemory(TrackedAllocator<>{budget})};
+    faiss::SuperKMeansParameters cp;
+    cp.niter = 2;
+    cp.seed = 7;
+    cp.min_points_per_centroid = 1;
+    cp.rotation = injected;
+    cp.allocator = Counting(counted);
+    {
+      faiss::SuperKMeans kmeans(d, k, cp);
+      kmeans.train(n, data.data());
+      EXPECT_GE(counted.live, size_t{k} * d * sizeof(float));
+    }
+    EXPECT_EQ(0u, counted.live);
+    return counted.peak;
+  };
+  EXPECT_GE(train(nullptr),
+            train(rotation.data()) + size_t{d} * d * sizeof(float));
+}
+
+TEST(faiss_memory_test, matrix_qr_charges_its_working_buffers) {
+  constexpr int m = 256;
+  constexpr int n = 128;
+  auto a = RandomRows(m, n, 5);
+  LocalBudget budget;
+  CountedMemory counted{.inner = ClusteringMemory(TrackedAllocator<>{budget})};
+  const auto memory = Counting(counted);
+  faiss::matrix_qr(m, n, a.data(), &memory);
+  EXPECT_GE(counted.peak, size_t{m} * n * sizeof(float));
+  EXPECT_EQ(0u, counted.live);
+}
+
+TEST(faiss_memory_test, product_quantizer_charges_table_and_working_buffers) {
+  constexpr size_t d = 64;
+  constexpr size_t m = 4;
+  constexpr size_t n = 1024;
+  const auto data = RandomRows(n, d, 6);
+  LocalBudget budget;
+  CountedMemory counted{.inner = ClusteringMemory(TrackedAllocator<>{budget})};
+  {
+    faiss::ProductQuantizer pq{d, m, 4, Counting(counted)};
+    pq.cp.niter = 4;
+    const size_t table = d * pq.ksub * sizeof(float);
+    EXPECT_EQ(table, counted.live);
+    pq.train(n, data.data());
+    EXPECT_EQ(table, counted.live);
+    EXPECT_GE(counted.peak, table + n * pq.dsub * sizeof(float));
+    std::vector<uint8_t> codes(n * pq.code_size);
+    counted.peak = counted.live;
+    pq.compute_codes(data.data(), codes.data(), n);
+    EXPECT_GE(counted.peak, table + n * pq.ksub * pq.M * sizeof(float));
+  }
+  EXPECT_EQ(0u, counted.live);
+}
+
+TEST(clustering_test, nearest_centroid_transpose_over_the_budget_throws) {
+  constexpr size_t d = 16;
+  constexpr size_t k = 32768;
+  constexpr size_t n = 8192;
+  const auto centroids = RandomRows(k, d, 7);
+  auto data = RandomRows(n, d, 8);
+  std::vector<size_t> ids(n);
+  MemoryBudget account{3 * kMiB / 2};
+  {
+    LocalBudget budget{account};
+    EXPECT_THROW(AssignNearestGrouped(TrackedAllocator<>{budget},
+                                      VectorMetric::L2Sqr, centroids, d, data,
+                                      ids),
+                 duckdb::OutOfMemoryException);
+  }
+  EXPECT_EQ(0u, account.Used());
+}
+
+TEST(clustering_test, lloyd_centroids_and_index_over_the_budget_throw) {
+  constexpr uint32_t d = 1024;
+  constexpr uint32_t k = 64;
+  constexpr size_t n = 96;
+  const auto data = RandomRows(n, d, 9);
+  const auto train = [&](MemoryBudget& account) {
+    LocalBudget budget{account};
+    return TrainCentroids(TrackedAllocator<>{budget}, VectorMetric::L2Sqr,
+                          data.data(), n, k, d, /*seed=*/1, /*niter=*/2,
+                          /*nredo=*/2, ClusteringAlgo::Lloyd)
+      .size();
+  };
+  MemoryBudget roomy{4 * kMiB};
+  EXPECT_EQ(size_t{k} * d, train(roomy));
+  MemoryBudget tight{640 * 1024};
+  EXPECT_THROW(train(tight), duckdb::OutOfMemoryException);
+  EXPECT_EQ(0u, tight.Used());
+}
+
+TEST(clustering_test, superkmeans_random_rotation_over_the_budget_throws) {
+  constexpr uint32_t d = 1024;
+  constexpr uint32_t k = 8;
+  constexpr size_t n = 64;
+  const auto data = RandomRows(n, d, 10);
+  const auto rotation = MakeRotation(TestAlloc(), d, 11);
+  MemoryBudget account{2 * kMiB};
+  {
+    LocalBudget budget{account};
+    const TrackedAllocator<> alloc{budget};
+    EXPECT_EQ(size_t{k} * d,
+              TrainCentroids(alloc, VectorMetric::L2Sqr, data.data(), n, k, d,
+                             /*seed=*/11, /*niter=*/2, /*nredo=*/1,
+                             ClusteringAlgo::FlatSuperKMeans, rotation.data())
+                .size());
+    EXPECT_THROW(TrainCentroids(alloc, VectorMetric::L2Sqr, data.data(), n, k,
+                                d, /*seed=*/11, /*niter=*/2, /*nredo=*/1,
+                                ClusteringAlgo::FlatSuperKMeans),
+                 duckdb::OutOfMemoryException);
+  }
+  EXPECT_EQ(0u, account.Used());
+}
+
+TEST(matrix_qr_test, rotation_over_the_budget_throws) {
+  constexpr uint32_t d = 512;
+  MemoryBudget account{3 * kMiB / 2};
+  {
+    LocalBudget budget{account};
+    EXPECT_THROW(MakeRotation(TrackedAllocator<>{budget}, d, /*seed=*/1),
+                 duckdb::OutOfMemoryException);
+  }
+  EXPECT_EQ(0u, account.Used());
 }

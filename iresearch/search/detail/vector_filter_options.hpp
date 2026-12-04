@@ -85,8 +85,8 @@ inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
 }
 
 struct VectorPrefilter {
-  QueryBuilder::ptr inner;
-  QueryBuilder::ptr index_part;
+  QueryBuilder::ptr inner = nullptr;
+  QueryBuilder::ptr index_part = nullptr;
   bool has_column_part = false;
 };
 

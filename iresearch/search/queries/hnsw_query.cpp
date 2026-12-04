@@ -191,8 +191,9 @@ std::span<ScoreDoc> CollectHits(MemoryArena& arena,
                                 std::span<const score_t> spreads,
                                 std::span<score_t>& spread_out) {
   SDB_ASSERT(spreads.size() == found.size());
-  const std::span<uint32_t> order{arena.Allocate<uint32_t>(found.size()),
-                                  found.size()};
+  const auto order_buf =
+    MakeTrackedUniqueForOverwrite<uint32_t[]>(arena.Account(), found.size());
+  const std::span<uint32_t> order{order_buf.get(), found.size()};
   absl::c_iota(order, 0);
   absl::c_sort(order, [&](uint32_t l, uint32_t r) {
     return found[l].node < found[r].node;
@@ -218,13 +219,13 @@ std::span<ScoreDoc> CollectHits(MemoryArena& arena,
 }
 
 struct WalkFilterScratch {
-  explicit WalkFilterScratch(MemoryArena& arena)
-    : known{arena}, pass{arena}, ask{arena}, keep{arena} {}
+  explicit WalkFilterScratch(TrackedAllocator<> alloc) noexcept
+    : known{alloc}, pass{alloc}, ask{alloc}, keep{alloc} {}
 
   HnswVisited known;
   HnswVisited pass;
-  ArenaAppender<doc_id_t> ask;
-  ArenaAppender<uint32_t> keep;
+  TrackedVector<doc_id_t> ask;
+  TrackedVector<uint32_t> keep;
   uint64_t asked = 0;
   uint64_t admitted = 0;
 };
@@ -267,7 +268,7 @@ class WalkFilter {
     if (ask.empty()) {
       return;
     }
-    const auto all = ask.View();
+    const std::span<doc_id_t> all{ask};
     absl::c_sort(all);
     const std::span<doc_id_t> asked{all.begin(),
                                     std::ranges::unique(all).begin()};
@@ -320,7 +321,7 @@ class InnerAndTableFilter {
         keep.push_back(node);
       }
     }
-    _table->Prepare(keep.View());
+    _table->Prepare(keep);
   }
 
   bool operator()(uint32_t node) const {
@@ -516,11 +517,10 @@ void HnswAdmit(Dist& dist, uint32_t ef, HnswSearchScratch& s) {
   s.batch.clear();
 }
 
-std::span<const uint32_t> AdmittedSeeds(MemoryArena& arena,
-                                        detail::LazyBitset& set,
-                                        const HnswGraph& graph, uint32_t want) {
-  auto* seeds = arena.Allocate<uint32_t>(want);
-  size_t count = 0;
+TrackedVector<uint32_t> AdmittedSeeds(TrackedAllocator<> alloc,
+                                      detail::LazyBitset& set,
+                                      const HnswGraph& graph, uint32_t want) {
+  TrackedVector<uint32_t> seeds{alloc};
   const auto size = static_cast<uint64_t>(graph.Size());
   for (uint32_t k = 0; k < want; ++k) {
     const auto from =
@@ -532,14 +532,14 @@ std::span<const uint32_t> AdmittedSeeds(MemoryArena& arena,
         break;
       }
       if (graph.LevelOf(node) != 0) {
-        if (count == 0 || seeds[count - 1] != node) {
-          seeds[count++] = node;
+        if (seeds.empty() || seeds.back() != node) {
+          seeds.push_back(node);
         }
         break;
       }
     }
   }
-  return {seeds, count};
+  return seeds;
 }
 
 auto SetDocs(detail::LazyBitset& set) {
@@ -577,8 +577,6 @@ void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
                   HnswSearchScratch& s) {
   s.nearest.clear();
   s.batch.clear();
-  s.nearest.reserve(size_t{ef} + 1);
-  s.batch.reserve(kHnswScanBatch);
   size_t limit = std::min<size_t>(kHnswScanBatch, ef);
   docs([&](doc_id_t doc) {
     const auto node = static_cast<uint32_t>(doc - doc_limits::min());
@@ -607,7 +605,6 @@ HnswQuery::HnswQuery(QueryMemory& memory, const SegmentView& segment,
   : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                      QueryKind::Ann},
     _data{std::move(data)},
-    _budget{memory.Arena().Account()},
     _inner{inner},
     _index_part{index_part},
     _index_part_postings{
@@ -634,14 +631,14 @@ HnswQuery::HnswQuery(QueryMemory& memory, const SegmentView& segment,
   if (_metric == VectorMetric::Cosine) {
     duckdb::L2NormalizeOp::Operation(_query.data(), _query.data(), _d);
   }
+  const auto account = memory.Arena().Account();
   std::span<const float> query = _query;
   if (_data->rotation) {
-    _panorama =
-      RotateQuery(cache, _data->rotation, _data->byte_rotation, _query);
+    _panorama = RotateQuery(account, cache, _data->rotation,
+                            _data->byte_rotation, _query);
     query = _panorama->rotated;
   }
   if (_data->stats) {
-    const TrackedAllocator<> account{_budget};
     _codebook = _ef == 0 ? _data->stats->MakeRangeCodebook(account, query)
                          : QueryCodebook(account, cache, *_data->stats, query);
     SDB_ASSERT(_codebook);
@@ -745,8 +742,7 @@ void HnswQuery::RunFiltered(PlanMemory& memory, Dist& dist,
     return done;
   };
   if (plan.ask_per_hop) {
-    auto local = memory.Local();
-    WalkFilterScratch walk_scratch{local};
+    WalkFilterScratch walk_scratch{memory.Arena().Account()};
     const WalkFilter walk_filter{
       *table, docs_count, HnswWalkVisits(_ef, graph.M0()),
       by_columns && _column_filter == HnswColumnFilter::Auto
@@ -774,8 +770,8 @@ void HnswQuery::RunFiltered(PlanMemory& memory, Dist& dist,
               plan.walk == HnswWalk::Adaptive) &&
              scratch.scored < budget) {
     budget -= scratch.scored;
-    auto local = memory.Local();
-    const auto seeds = AdmittedSeeds(local, set, graph, 2 * _ef);
+    const auto seeds =
+      AdmittedSeeds(memory.Arena().Account(), set, graph, 2 * _ef);
     if (walked(HnswSearchTopKFrom<HnswWalk::TwoHop>(graph, dist, _ef, scratch,
                                                     seeds, admit, budget))) {
       return;
@@ -816,20 +812,21 @@ bool HnswQuery::ScansByColumn() const {
 void HnswQuery::ScanColumn(PlanMemory& memory, HnswSearchScratch& s) const {
   SDB_ASSERT(_inner);
   const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
-  LocalBudget budget{memory.Arena().Account()};
+  const auto account = memory.Arena().Account();
   detail::RawVectorReader reader{*_exact, _segment.Base().Columns(), _d,
-                                 TrackedAllocator<>{budget}};
+                                 account};
   reader.SetQuery(_query, _metric);
-  auto local = memory.Local();
+  const auto docs =
+    MakeTrackedUniqueForOverwrite<doc_id_t[]>(account, kHnswScanBatch);
   HnswColumnDist dist{
     .reader = &reader,
-    .docs = {local.Allocate<doc_id_t>(kHnswScanBatch), kHnswScanBatch},
+    .docs = {docs.get(), kHnswScanBatch},
   };
   HnswScanTopK(IndexDocs(memory, *_inner, nullptr, docs_count), _data->graph,
                dist, _ef, s);
 }
 
-std::span<score_t> HnswQuery::Widen(MemoryArena& arena, QuantizerReader& reader,
+std::span<score_t> HnswQuery::Widen(QuantizerReader& reader,
                                     HnswSearchScratch& scratch) const {
   auto& nearest = scratch.nearest;
   const size_t n = nearest.size();
@@ -858,7 +855,7 @@ std::span<score_t> HnswQuery::Widen(MemoryArena& arena, QuantizerReader& reader,
     absl::c_nth_element(lower, kth, std::greater{});
     floor = *kth;
   }
-  auto* spreads = arena.Allocate<score_t>(n);
+  auto* spreads = scores.data() + 2 * n;
   size_t kept = 0;
   for (size_t i = 0; i < n; ++i) {
     const auto spread = z * errors[i];
@@ -877,8 +874,7 @@ std::span<ScoreDoc> HnswQuery::RunSearch(PlanMemory& memory,
                                          detail::TableFilter* table,
                                          detail::TableFilter* columns,
                                          std::span<score_t>* spreads) const {
-  auto local = memory.Local();
-  HnswSearchScratch scratch{local};
+  HnswSearchScratch scratch{memory.Arena().Account()};
   std::span<score_t> widened;
   bool wide = false;
   if (table && !table->Foldable()) {
@@ -902,7 +898,7 @@ std::span<ScoreDoc> HnswQuery::RunSearch(PlanMemory& memory,
                  }
                  if constexpr (requires { dist.qr; }) {
                    if (spreads && _ef != 0 && _rescore_width > 0.f) {
-                     widened = Widen(local, *dist.qr, scratch);
+                     widened = Widen(*dist.qr, scratch);
                      wide = true;
                    }
                  }

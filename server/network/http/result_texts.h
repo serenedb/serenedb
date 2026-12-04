@@ -35,7 +35,6 @@ class QueryResult;
 class Vector;
 
 }  // namespace duckdb
-
 namespace sdb::network::http {
 
 enum class CellText : uint8_t {

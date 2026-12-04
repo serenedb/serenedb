@@ -1484,13 +1484,12 @@ class IndexInfoHandler final : public HttpHandler {
       co_return {};
     }
     const ColumnTexts mappings{*result, 0, CellText::kSqlText};
-    WriteJson(
-      writer, HttpStatus::Ok,
-      absl::StrCat(R"({")", index, R"(":{"aliases":{},"mappings":)",
-                   mappings[0],
-                   R"(,"settings":{"index":{"number_of_shards":"1",)"
-                   R"("number_of_replicas":"0","provided_name":")",
-                   index, R"("}}}})"));
+    WriteJson(writer, HttpStatus::Ok,
+              absl::StrCat(R"({")", index, R"(":{"aliases":{},"mappings":)",
+                           mappings[0],
+                           R"(,"settings":{"index":{"number_of_shards":"1",)"
+                           R"("number_of_replicas":"0","provided_name":")",
+                           index, R"("}}}})"));
     co_return {};
   }
 };

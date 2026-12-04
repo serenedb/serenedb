@@ -200,8 +200,7 @@ void ColumnTexts::AppendEpochMillis(const duckdb::Vector& vector,
 }
 
 template<typename T>
-std::vector<T> ColumnValues(duckdb::QueryResult& result,
-                            duckdb::idx_t column) {
+std::vector<T> ColumnValues(duckdb::QueryResult& result, duckdb::idx_t column) {
   auto& rows = result.Collection();
   std::vector<T> values;
   values.reserve(rows.Count());

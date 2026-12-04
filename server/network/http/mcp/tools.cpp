@@ -133,8 +133,7 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
     absl::StrAppend(&text, "in: ", breadcrumb[0], "\n");
   }
   absl::StrAppend(&text, "\n", Column(*result, "heading")[0], "\n");
-  auto content =
-    connector::AbsoluteLinks(Column(*result, "content")[0], path);
+  auto content = connector::AbsoluteLinks(Column(*result, "content")[0], path);
   if (content.size() > kMaxDocChars) {
     const auto cut = content.rfind('\n', kMaxDocChars);
     const auto total = content.size();

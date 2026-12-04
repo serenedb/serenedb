@@ -1120,11 +1120,11 @@ struct TimestampNsTextCore {
   static constexpr absl::CharSet kCopyDelims = kTimestampCopyDelims;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
                                       Value timestamp) {
-    duckdb::StringHeap heap{duckdb::Allocator::DefaultAllocator()};
-    const auto str = duckdb::StringCast::Operation(timestamp, heap);
-    WithWrapIfNested<InContainer>(ctx, timestamp.IsFinite(), [&] {
-      WriteText<kCopyDelim>(ctx, str.AsView());
-    });
+    char buf[duckdb::TimestampToStringCast::MAX_LENGTH];
+    const std::string_view text{
+      buf, duckdb::TimestampToStringCast::Write(timestamp, buf)};
+    WithWrapIfNested<InContainer>(ctx, timestamp.IsFinite(),
+                                  [&] { WriteText<kCopyDelim>(ctx, text); });
   }
 };
 

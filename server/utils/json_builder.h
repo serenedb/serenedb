@@ -81,7 +81,6 @@ class JsonBuilder {
   size_t Size() const { return _text.size(); }
   void Clear() { _text.clear(); }
 
- private:
   template<typename Writer>
   void Write(size_t bound, Writer&& writer) {
     const auto at = _text.size();
@@ -90,6 +89,7 @@ class JsonBuilder {
     _text.resize(static_cast<size_t>(end - _text.data()));
   }
 
+ private:
   std::string _text;
 };
 

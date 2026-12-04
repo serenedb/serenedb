@@ -14,6 +14,7 @@ target_sources(
         http/h1_codec.cpp
         http/response_writer.cpp
         http/copy_response.cpp
+        http/result_texts.cpp
         http/es/common.cpp
         http/es/dsl.cpp
         http/es/handlers.cpp

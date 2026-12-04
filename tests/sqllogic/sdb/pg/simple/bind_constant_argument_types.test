@@ -43,11 +43,12 @@ l
 a\\%
 
 
-query
+query error
 SELECT acldefault('r'::bcat_fmt, 10) AS a;
 ----
-a
-{10=arwdDxtm/10}
+db error: ERROR: No function matches the given name and argument types 'acldefault(bcat_fmt, INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	acldefault(col0 char, col1 oid, /) -> aclitem[]
 
 
 query

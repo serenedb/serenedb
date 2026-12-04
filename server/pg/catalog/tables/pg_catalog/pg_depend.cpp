@@ -218,15 +218,30 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       }
     });
     for (auto* relation : relations) {
-      RuleRelation(view, *relation, scopes, relations);
+      if (Shows(*relation)) {
+        RuleRelation(view, *relation, scopes, relations);
+      }
     }
   }
 
   void Row(duckdb::MacroCatalogEntry& macro) {
-    Namespace(macro);
-    if (Allows<"deptype">('n')) {
-      References(kPgProcTable, macro);
+    for (const auto& overload : macro.macros) {
+      if (ShowsOverload(macro, *overload)) {
+        Depend(kPgProcTable, macro.OverloadOid(*overload), 0, kPgNamespaceTable,
+               macro.ParentSchemaOid(), 0, 'n');
+      }
     }
+    if (!Allows<"deptype">('n')) {
+      return;
+    }
+    ScanSubjects(macro, [&](duckdb::CatalogEntry& object,
+                            const duckdb::DependencyDependentFlags&) {
+      for (const auto& overload : macro.macros) {
+        if (ShowsOverload(macro, *overload)) {
+          Reference(kPgProcTable, macro.OverloadOid(*overload), object, 'n');
+        }
+      }
+    });
   }
 
   void Row(duckdb::IndexCatalogEntry& index) {
@@ -286,7 +301,8 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       return;
     }
     const auto owner = catalog::OwnerOf(Transaction(), sequence);
-    if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY) {
+    if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY ||
+        !Shows(*owner)) {
       return;
     }
     const auto& table = owner->Cast<duckdb::TableCatalogEntry>();
@@ -323,8 +339,8 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
   }
 
   void Namespace(const duckdb::CatalogEntry& entry) {
-    Depend(CatalogClassOid(entry.type), entry.oid, 0, kPgNamespaceTable,
-           entry.ParentSchemaOid(), 0, 'n');
+    Depend(duckdb::ObjectKindOf(entry.type).pg_class, entry.oid, 0,
+           kPgNamespaceTable, entry.ParentSchemaOid(), 0, 'n');
   }
 
   void RowType(const duckdb::CatalogEntry& relation) {
@@ -337,19 +353,22 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
   void Reference(duckdb::idx_t classid, duckdb::idx_t objid,
                  const duckdb::CatalogEntry& object, char deptype) {
     using enum duckdb::CatalogType;
-    if (object.type == SCHEMA_ENTRY || object.type == ROLE_ENTRY ||
-        object.type == DATABASE_ENTRY) {
+    if (object.type == SCHEMA_ENTRY || object.type == DATABASE_ENTRY ||
+        !Shows(object)) {
       return;
     }
-    Depend(classid, objid, 0, CatalogClassOid(object.type), object.oid, 0,
-           deptype);
-  }
-
-  void References(duckdb::idx_t classid, duckdb::CatalogEntry& dependent) {
-    ScanSubjects(dependent, [&](duckdb::CatalogEntry& object,
-                                const duckdb::DependencyDependentFlags&) {
-      Reference(classid, dependent.oid, object, 'n');
-    });
+    if (object.type == MACRO_ENTRY || object.type == TABLE_MACRO_ENTRY) {
+      const auto& macro = object.Cast<duckdb::MacroCatalogEntry>();
+      for (const auto& overload : macro.macros) {
+        if (ShowsOverload(macro, *overload)) {
+          Depend(classid, objid, 0, kPgProcTable, macro.OverloadOid(*overload),
+                 0, deptype);
+        }
+      }
+      return;
+    }
+    Depend(classid, objid, 0, duckdb::ObjectKindOf(object.type).pg_class,
+           object.oid, 0, deptype);
   }
 
   void Trigger(const duckdb::TableCatalogEntry& table,
@@ -546,6 +565,9 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       return;
     }
     const auto& target = ReferencedTable(Transaction(), table, fk);
+    if (!Shows(target)) {
+      return;
+    }
     const auto referenced = Attnums(target.GetColumns(), fk.info.pk_keys);
     if (const auto* key = ReferencedKey(target, referenced)) {
       Depend(kPgConstraintTable, fk.oid, 0, kPgClassTable, key->index_oid, 0,
@@ -575,6 +597,9 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
 
   void ColumnTypes(const duckdb::TableCatalogEntry& table,
                    const duckdb::CatalogEntry& type) {
+    if (!Shows(type)) {
+      return;
+    }
     for (const auto& column : table.GetColumns().Logical()) {
       const auto oid = CatalogTypeOid(column.Type());
       if (oid == type.oid || oid == TypeArrayOid(type.oid)) {
@@ -586,6 +611,9 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
 
   void Sequence(const duckdb::TableCatalogEntry& table,
                 const duckdb::CatalogEntry& sequence) {
+    if (!Shows(sequence)) {
+      return;
+    }
     for (const auto& column : table.GetColumns().Logical()) {
       if ((HasDefault(column) || column.Generated()) && HasAttrdef(column) &&
           NamesSequence(DefaultExpression(column), sequence.name)) {

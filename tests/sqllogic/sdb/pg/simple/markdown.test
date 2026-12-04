@@ -63,8 +63,8 @@ CREATE TEMPORARY MACRO md_stats_doc() AS (E'# Title\nInline [a](http://a) and im
 # The scanner counts the image, a code span and two fenced links; cmark does not.
 
 query
-SELECT (md_stats(md_stats_doc())).link_count AS scanned,
-       (md_stats(md_stats_doc(), true)).link_count AS exact;
+SELECT (md_stats(pg_temp.md_stats_doc())).link_count AS scanned,
+       (md_stats(pg_temp.md_stats_doc(), true)).link_count AS exact;
 ----
 scanned	exact
 5	3
@@ -73,10 +73,10 @@ scanned	exact
 # Exact mode agrees with the extractors; the scanner's surplus is the image.
 
 query
-SELECT (md_stats(md_stats_doc(), true)).link_count = len(md_extract_links(md_stats_doc())) AS links_agree,
-       (md_stats(md_stats_doc(), true)).code_block_count = len(md_extract_code_blocks(md_stats_doc())) AS blocks_agree,
-       (md_stats(md_stats_doc())).link_count - (md_stats(md_stats_doc(), true)).link_count
-         >= len(md_extract_images(md_stats_doc())) AS image_surplus;
+SELECT (md_stats(pg_temp.md_stats_doc(), true)).link_count = len(md_extract_links(pg_temp.md_stats_doc())) AS links_agree,
+       (md_stats(pg_temp.md_stats_doc(), true)).code_block_count = len(md_extract_code_blocks(pg_temp.md_stats_doc())) AS blocks_agree,
+       (md_stats(pg_temp.md_stats_doc())).link_count - (md_stats(pg_temp.md_stats_doc(), true)).link_count
+         >= len(md_extract_images(pg_temp.md_stats_doc())) AS image_surplus;
 ----
 links_agree	blocks_agree	image_surplus
 t	t	t
@@ -98,10 +98,10 @@ unterminated_scanned	unterminated_exact	tilde_exact	setext_exact	indented_exact
 # exact only moves the structural counts.
 
 query
-SELECT (md_stats(md_stats_doc())).word_count = (md_stats(md_stats_doc(), true)).word_count
-   AND (md_stats(md_stats_doc())).char_count = (md_stats(md_stats_doc(), true)).char_count
-   AND (md_stats(md_stats_doc())).line_count = (md_stats(md_stats_doc(), true)).line_count AS text_fields_same,
-       md_stats(md_stats_doc(), false) = md_stats(md_stats_doc()) AS false_is_one_arg;
+SELECT (md_stats(pg_temp.md_stats_doc())).word_count = (md_stats(pg_temp.md_stats_doc(), true)).word_count
+   AND (md_stats(pg_temp.md_stats_doc())).char_count = (md_stats(pg_temp.md_stats_doc(), true)).char_count
+   AND (md_stats(pg_temp.md_stats_doc())).line_count = (md_stats(pg_temp.md_stats_doc(), true)).line_count AS text_fields_same,
+       md_stats(pg_temp.md_stats_doc(), false) = md_stats(pg_temp.md_stats_doc()) AS false_is_one_arg;
 ----
 text_fields_same	false_is_one_arg
 t	t
@@ -118,7 +118,7 @@ t	0
 # The flag is read per row.
 
 query
-SELECT f AS exact, (md_stats(md_stats_doc(), f)).link_count AS links
+SELECT f AS exact, (md_stats(pg_temp.md_stats_doc(), f)).link_count AS links
 FROM (VALUES (false), (true)) t(f)
 ORDER BY f;
 ----

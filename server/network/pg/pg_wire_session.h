@@ -83,6 +83,7 @@
 #include "network/gate.h"
 #include "network/io_executor.h"
 #include "network/pg/frame_reader.h"
+#include "network/pg/hba.h"
 #include "network/pg/pg_frame_codec.h"
 #include "network/pg/protocol_state.h"
 #include "network/pg/startup_request.h"
@@ -103,8 +104,6 @@ namespace sdb::network::pg {
 
 // `ssl` is non-null when TLS is configured; then the pg endpoint runs as
 // SocketKind::MaybeTls and answers SSLRequest with 'S' + an in-band upgrade.
-// `credentials` is the role-decoupled auth seam (null => trust everyone, as
-// today); a future RBAC layer supplies a real provider.
 enum class AuthMethod : uint8_t {
   Scram,
   Md5,
@@ -131,6 +130,7 @@ struct PgServerContext {
   std::chrono::milliseconds auth_timeout{0};
   // HAProxy PROXY-protocol preface policy (off / optional / require).
   ProxyMode proxy = ProxyMode::Off;
+  std::vector<hba::AddrMatcher> proxy_from;
 };
 
 // COPY wire format, from info->format (the lowercased copy-function name).
@@ -184,6 +184,7 @@ class PgWireSession
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
   PgWireSession(PgServerContext& ctx, IoExecutor& exec)
@@ -202,6 +203,7 @@ class PgWireSession
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
   PgWireSession(PgServerContext& ctx, IoExecutor& exec)
@@ -220,6 +222,7 @@ class PgWireSession
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
   // Run is the session's sole owner: it grabs the one shared_from_this, starts
@@ -311,7 +314,6 @@ class PgWireSession
   void AfterTxnStatement();
 
   yaclib::Task<bool> Authenticate();
-  void CapturePeerAddress();
   yaclib::Task<bool> AuthenticateCleartext(const Credential& credential);
   yaclib::Task<bool> AuthenticateMd5(std::string stored_md5);
   yaclib::Task<bool> AuthenticateScram(ScramVerifier verifier, bool doomed);
@@ -453,12 +455,7 @@ class PgWireSession
   uint32_t _max_conn = 0;
   std::chrono::milliseconds _auth_timeout{0};
   ProxyMode _proxy = ProxyMode::Off;
-  // Client peer IP, captured once from the socket before auth. Unspecified
-  // (the default) for a unix socket or a capture failure -- both no-IP, so the
-  // gate falls back to is_local / fails closed. Normalized so a v4-mapped-v6
-  // loopback reads as IPv4. Feeds HBA CIDR matching and the passwordless-trust
-  // gate (via asio's address::is_loopback()).
-  asio_ns::ip::address _peer_addr;
+  std::span<const hba::AddrMatcher> _proxy_from;
   std::string _system_user;
   FrameReader _frames;
   // The current command frame's pending _recv consume. Normally the command

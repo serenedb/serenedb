@@ -160,9 +160,11 @@ duckdb::unique_ptr<duckdb::Expression> BindInputExpression(
   } catch (const std::exception& e) {
     irs::pg::ThrowWithContext(owner, e);
   }
-  if (bound->IsVolatile()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
-                    ERR_MSG(owner, ": volatile expressions are not allowed"));
+  if (!bound->IsConsistent() ||
+      binder->GetStatementProperties().always_require_rebind) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+      ERR_MSG(owner, ": functions in the expression must be immutable"));
   }
   return bound;
 }

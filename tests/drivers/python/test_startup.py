@@ -232,6 +232,78 @@ SEARCH_FAULT = "search_start_throws"
 SUBSCRIPTIONS_FAULT = "subscriptions_start_throws"
 JOBS_FAULT = "jobs_start_throws"
 LISTENERS_FAULT = "listeners_start_throws"
+CHMOD_FAULT = "server_directory_chmod_fails"
+
+
+def test_a_directory_open_to_other_users_is_made_private(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o755)
+    datadir.chmod(0o755)
+    _run_until_ready(datadir)
+    assert datadir.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.faults
+def test_a_directory_the_server_cannot_make_private_still_starts(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o775)
+    datadir.chmod(0o775)
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.stop()
+    assert f"directory '{datadir}' stays accessible to other users" in \
+        server.output(), server.output()
+    assert datadir.stat().st_mode & 0o777 == 0o775
+
+
+@pytest.mark.faults
+def test_a_directory_every_user_can_write_stops_the_start(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o777)
+    datadir.chmod(0o777)
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.proc.wait(timeout=60) == 1, server.output()
+    finally:
+        server.stop()
+    assert "which every user can write to, private to the server's user" in \
+        server.output(), server.output()
+    assert "ready for business" not in server.output(), server.output()
+
+
+@pytest.mark.faults
+def test_a_planted_pg_version_does_not_count_as_a_server(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o777)
+    datadir.chmod(0o777)
+    (datadir / "PG_VERSION").symlink_to("/proc/self/environ")
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.proc.wait(timeout=60) == 1, server.output()
+    finally:
+        server.stop()
+    assert "which every user can write to, private to the server's user" in \
+        server.output(), server.output()
+
+
+@pytest.mark.faults
+def test_a_server_already_in_a_directory_every_user_can_write_starts(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir)
+    datadir.chmod(0o777)
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.stop()
+    assert f"directory '{datadir}' stays accessible to other users" in \
+        server.output(), server.output()
 
 
 @pytest.mark.faults
@@ -436,6 +508,31 @@ def test_unknown_unix_socket_group(tmp_path: Path, socket_dir: Path) -> None:
                 in server.output()), server.output()
     finally:
         server.stop()
+
+
+@pytest.mark.parametrize(("listen", "message"), [
+    ("postgres://127.0.0.1:{port}?proxy_from=10.0.0.0/8",
+     "'proxy_from' needs proxy_protocol in endpoint"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require",
+     "needs proxy_from: the addresses of the proxies trusted to send a "
+     "client's address"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require&proxy_from=nowhere",
+     "invalid proxy_from in endpoint"),
+    ("postgres://{socket_dir}?proxy_protocol=optional&proxy_from=10.0.0.1",
+     "'proxy_from' is not valid on a unix endpoint"),
+])
+def test_a_proxy_listener_without_trusted_proxies_is_refused(
+        tmp_path: Path, socket_dir: Path, listen: str, message: str) -> None:
+    reserved = reserve_port()
+    server = _Server(tmp_path / "data",
+                     listen.format(port=reserved.getsockname()[1],
+                                   socket_dir=socket_dir))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert message in server.output(), server.output()
+    finally:
+        server.stop()
+        reserved.close()
 
 
 @pytest.mark.parametrize("port", ["0", "65536", "70000"])

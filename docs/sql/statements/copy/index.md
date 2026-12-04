@@ -55,6 +55,10 @@ Copy only the schema (catalog elements) but not any data:
 
 `COPY` moves data between SereneDB and external files. `COPY ... FROM` imports data into SereneDB from an external file. `COPY ... TO` writes data from SereneDB to an external file. The `COPY` command can be used for files in the `text` and `binary` formats and for `CSV`, `PARQUET` and `JSON` files.
 
+Copying from a file on the server requires a superuser or a member of `pg_read_server_files`, and copying to one a superuser or a member of `pg_write_server_files`; `COPY ... FROM STDIN` and `COPY ... TO STDOUT` work for every role with the table privileges they need.
+
+A file `COPY ... TO` writes on the server is readable by every user (mode `0644`) and a directory it creates also lets every user list it (mode `0755`), as are the files and directories `EXPORT DATABASE` writes. `COPY ... TO` replaces a file that already exists with a new one, of mode `0644` whatever the old file's mode was; with `USE_TMP_FILE false` it writes into the existing file, which keeps its mode. The server's own files are accessible to the server's user only.
+
 ## `COPY ... FROM`
 
 `COPY ... FROM` imports data from an external file into an existing table. The data is appended to whatever data is in the table already. The amount of columns inside the file must match the amount of columns in the table `tbl`, and the contents of the columns must be convertible to the column types of the table. In case this is not possible, an error will be thrown.

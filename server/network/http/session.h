@@ -46,7 +46,9 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
+#include <vector>
 #include <yaclib/algo/wait_group.hpp>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/await.hpp>
@@ -54,7 +56,6 @@
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "catalog/cluster.h"
 #include "network/cancel_registry.h"
 #include "network/connection.h"
 #include "network/cpu_resumer.h"
@@ -66,6 +67,7 @@
 #include "network/http/response_writer.h"
 #include "network/http/router.h"
 #include "network/io_executor.h"
+#include "network/pg/hba.h"
 #include "network/socket.h"
 #include "pg/connection_context.h"
 #include "server/utils/asio_ns.h"
@@ -102,6 +104,7 @@ struct HttpServerContext {
   // HAProxy PROXY-protocol preface policy (off / optional / require); never
   // set on an https listener (the header precedes the TLS handshake).
   ProxyMode proxy = ProxyMode::Off;
+  std::vector<pg::hba::AddrMatcher> proxy_from;
 };
 
 // The v2 session model (the pg-wire shape): RecvLoop and SendWriter are
@@ -136,6 +139,7 @@ class HttpSession final
       _database{ctx.database},
       _schema{ctx.schema},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   HttpSession(HttpServerContext& ctx, IoExecutor& exec)
@@ -154,6 +158,7 @@ class HttpSession final
       _database{ctx.database},
       _schema{ctx.schema},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   // Run is the session's sole owner: it grabs the one shared_from_this, starts
@@ -187,23 +192,14 @@ class HttpSession final
       }
       const std::string_view dbname =
         _database.empty() ? irs::StaticStrings::kDefaultDatabase : _database;
-      duckdb::idx_t database_id = 0;
-      duckdb::Permissions permissions;
-      if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
-            dbname, [&](const catalog::DatabaseCatalogEntry& database) {
-              database_id = database.oid;
-              permissions = database.permissions;
-            })) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CATALOG_NAME),
-                        ERR_MSG("database \"", dbname, "\" does not exist"));
-      }
       const std::string_view user =
         _user.empty() ? irs::StaticStrings::kDefaultUser : _user;
-      auto login = sdb::pg::RequireLoginRole(user, dbname, permissions);
+      auto login = sdb::pg::RequireLoginRole(user, dbname);
       if (!login.role) {
         THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
       }
       const auto& role = login.role;
+      const auto database_id = login.database;
 
       _conn =
         MakeConnection(irs::DuckDBEngine::Instance().instance(),
@@ -224,6 +220,12 @@ class HttpSession final
       }
       _progress =
         sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
+      if (auto error = sdb::pg::ConnectionLimitError(login, dbname)) {
+        ReleaseConnection();
+        THROW_SQL_ERROR_FROM_DATA(std::move(*error));
+      }
+      _conn->context->RunFunctionInTransaction(
+        [&] { _connection_ctx->ApplyRoleSettings(); });
       _conn_user = _user;
     }
     return *_conn;
@@ -409,6 +411,7 @@ class HttpSession final
   std::string_view _database;
   std::string_view _schema;
   ProxyMode _proxy = ProxyMode::Off;
+  std::span<const pg::hba::AddrMatcher> _proxy_from;
   H1Codec _codec;
 
   message::Buffer _dechunk{kReadBlock, kWireChunkMax};
@@ -433,7 +436,7 @@ class HttpSession final
 
 template<SocketKind Kind>
 yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
-  if (!co_await this->ReadProxyPreface(_proxy)) {
+  if (!co_await this->ReadProxyPreface(_proxy, _proxy_from)) {
     co_return false;
   }
   if constexpr (Kind == SocketKind::Ssl) {
@@ -480,9 +483,7 @@ yaclib::Task<> HttpSession<Kind>::Run() {
   auto writer = this->SendWriter();
   yaclib::Future<> cpu;
   if (co_await Negotiate()) {
-    const auto client = this->ClientAddress();
-    _peer = {.address = client ? *client : asio_ns::ip::address{},
-             .is_ssl = _socket.IsTls()};
+    _peer = this->Peer();
     cpu = SessionMain();
     _handed_off = true;
     _task->Start();
@@ -727,8 +728,6 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           break;
         }
 
-        // CORS: echo an allowed Origin (credentials-safe), answer preflight
-        // here.
         std::string cors_headers;
         if (const std::string_view origin = request.Header(HttpHeader::Origin);
             !origin.empty() && !_cors_origins.empty()) {
@@ -743,9 +742,12 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
             }
           }
           if (allowed) {
-            cors_headers = absl::StrCat(
-              "Access-Control-Allow-Origin: ", origin,
-              "\r\nAccess-Control-Allow-Credentials: true\r\nVary: Origin\r\n");
+            cors_headers =
+              _cors_origins == "*"
+                ? std::string{"Access-Control-Allow-Origin: *\r\n"}
+                : absl::StrCat("Access-Control-Allow-Origin: ", origin,
+                               "\r\nAccess-Control-Allow-Credentials: "
+                               "true\r\nVary: Origin\r\n");
             if (request.method == HttpMethod::Options) {
               writer.Fixed(
                 http::HttpStatus::NoContent, "text/plain", "",
@@ -783,6 +785,11 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
               writer.Error(http::HttpStatus::InternalError, "internal");
             }
           }
+          if (_connection_ctx) {
+            _connection_ctx->ConsumeNotices(
+              [](const irs::pg::SqlErrorData&) {});
+            _connection_ctx->ReportIdle();
+          }
           if (writer.HeadWritten() && !writer.Finished()) {
             // The head promised a body that never fully materialized; a clean
             // HTTP error is no longer possible -- drop the connection so the
@@ -793,15 +800,8 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           if (!writer.HeadWritten()) {
             writer.Error(http::HttpStatus::InternalError, "internal");
           }
-          if (_connection_ctx) {
-            // No NoticeResponse equivalent on this protocol (and the
-            // ConnectionContext dtor asserts the queue is empty).
-            _connection_ctx->ConsumeNotices(
-              [](const irs::pg::SqlErrorData&) {});
-            _connection_ctx->ReportIdle();
-            if (route.session == SessionScope::Request) {
-              ReleaseConnection();
-            }
+          if (_connection_ctx && route.session == SessionScope::Request) {
+            ReleaseConnection();
           }
         } else {
           writer.Error(http::HttpStatus::NotFound, "not_found");

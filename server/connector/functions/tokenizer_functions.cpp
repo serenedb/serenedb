@@ -32,6 +32,8 @@
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
+#include <duckdb/catalog/permissions.hpp>
+#include <duckdb/catalog/role_graph.hpp>
 #include <duckdb/catalog/standard_entry.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
@@ -346,9 +348,10 @@ struct GivenOption {
   bool defaulted;
 };
 
-std::vector<GivenOption> GatherOptions(
-  const duckdb::BindScalarFunctionInput& input, std::string_view name,
-  std::span<const pg::OptionInfo> flat, duckdb::idx_t first) {
+std::vector<GivenOption> GatherOptions(duckdb::BindScalarFunctionInput& input,
+                                       std::string_view name,
+                                       std::span<const pg::OptionInfo> flat,
+                                       duckdb::idx_t first) {
   std::vector<GivenOption> given;
   for (size_t i = 0; i < flat.size(); ++i) {
     auto& arg = *input.GetArguments()[first + i];
@@ -369,6 +372,23 @@ std::vector<GivenOption> GatherOptions(
     auto value = std::move(*read);
     if (value.type().id() == duckdb::LogicalTypeId::UNION && !value.IsNull()) {
       value = duckdb::UnionValue::GetValue(value);
+    }
+    const bool names_server_file =
+      flat[i].name == pg::tokenizer_options::kStopwordsPath.name ||
+      flat[i].name == pg::tokenizer_options::kModelLocation.name;
+    if (names_server_file && !value.IsNull() &&
+        !duckdb::StringValue::Get(value).empty() &&
+        !duckdb::Check<duckdb::AclMode::Usage>(
+          input.GetClientContext(),
+          input.HasBinder() ? input.GetBinder().ActsAs() : input.Role(),
+          duckdb::PrivilegeTarget::Role(
+            duckdb::RoleCapability::ReadServerFiles))) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG("permission denied to use option \"", flat[i].name, "\""),
+        ERR_DETAIL("Only roles with privileges of the "
+                   "\"pg_read_server_files\" role may reference server "
+                   "files."));
     }
     if (flat[i].IsRequired()) {
       if (!value.IsNull()) {
@@ -752,6 +772,7 @@ void QualifyType(duckdb::ClientContext& context,
   duckdb::CatalogEntryRetriever session{context};
   auto& retriever = binder ? binder->EntryRetriever() : session;
   const auto entry = retriever.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{
       duckdb::CatalogType::TYPE_ENTRY,
       duckdb::Binder::BindTableName(retriever, type.GetQualifiedName())},
@@ -927,7 +948,7 @@ bool CastTokenizerList(duckdb::Vector& source, duckdb::Vector& result,
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> MakeValue(
-  const duckdb::BindScalarFunctionInput& input, const pg::OptionGroup& group,
+  duckdb::BindScalarFunctionInput& input, const pg::OptionGroup& group,
   duckdb::idx_t first, TokenizerValue* base) {
   const auto name = ConstructorName(group);
   const auto operation = absl::StrCat(name, "()");
@@ -1359,15 +1380,17 @@ bool FunctionExists(duckdb::ClientContext& context,
                     const duckdb::Identifier& name) {
   const duckdb::EntryLookupInfo lookup{
     duckdb::CatalogType::SCALAR_FUNCTION_ENTRY, duckdb::QualifiedName{name}};
-  return duckdb::Catalog::GetEntry(context, lookup,
-                                   duckdb::OnEntryNotFound::RETURN_NULL);
+  return duckdb::CatalogEntryRetriever{context}.GetEntry(
+    duckdb::AclMode::NoRights, lookup, duckdb::OnEntryNotFound::RETURN_NULL);
 }
 
 bool DictionaryExists(duckdb::ClientContext& context,
                       const duckdb::Identifier& name) {
-  return duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
-    context,
-    duckdb::QualifiedName{duckdb::Identifier{}, duckdb::Identifier{}, name},
+  return duckdb::CatalogEntryRetriever{context}.GetEntry(
+    duckdb::AclMode::NoRights,
+    duckdb::EntryLookupInfo{
+      duckdb::CatalogType::TOKENIZER_ENTRY,
+      duckdb::QualifiedName{duckdb::Identifier{}, duckdb::Identifier{}, name}},
     duckdb::OnEntryNotFound::RETURN_NULL);
 }
 
@@ -1576,7 +1599,8 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
  public:
   DictionaryBinder(duckdb::Binder& binder, duckdb::ClientContext& context,
                    std::string_view operation)
-    : duckdb::ConstantBinder{binder, context, std::string{operation}} {}
+    : duckdb::ConstantBinder{binder, context, std::string{operation}},
+      _operation{operation} {}
 
  protected:
   duckdb::BindResult BindExpression(
@@ -1605,7 +1629,7 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
                             names.size() == 2 ? names[0] : duckdb::Identifier{},
                             names.back()}};
     const auto entry = binder.EntryRetriever().GetEntry(
-      lookup, duckdb::OnEntryNotFound::RETURN_NULL);
+      duckdb::AclMode::NoRights, lookup, duckdb::OnEntryNotFound::RETURN_NULL);
     if (!entry) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -1615,12 +1639,23 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
         duckdb::DatabaseManager::GetDefaultDatabase(context)) {
       catalog::ThrowCrossDatabaseReference(context, *entry);
     }
+    auto stored = duckdb::Binder::CreateBinder(context, &binder);
+    stored->acting.privileges = &duckdb::RoleAccess::System();
+    auto bind = duckdb::make_uniq<TokenizerValueBindData>();
+    bind->value = BindDefinition(
+      context, stored.get(),
+      entry->Cast<catalog::TokenizerCatalogEntry>().Definition(), _operation);
+    duckdb::BoundScalarFunction constructor{ConstructorFunction({}, nullptr)};
+    constructor.SetName(entry->name);
     return duckdb::BindResult{
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
-        duckdb::Value{
-          entry->Cast<catalog::TokenizerCatalogEntry>().Definition()}
-          .WithType(TokenizerType()))};
+      duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+        std::move(constructor),
+        duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>{},
+        std::move(bind))};
   }
+
+ private:
+  std::string_view _operation;
 };
 
 TokenizerValue BindTokenizer(

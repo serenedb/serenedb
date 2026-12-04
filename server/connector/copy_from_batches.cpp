@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/async_memory_governor.hpp>
@@ -495,11 +494,8 @@ void ScanRanges(duckdb::ClientContext& context,
 
 bool BindCopyFrom(duckdb::ClientContext& context,
                   duckdb::CopyFromFunctionBindInput& input) {
-  const auto table = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-    context, input.info.GetQualifiedName(),
-    duckdb::OnEntryNotFound::RETURN_NULL);
   const bool ordered =
-    table && table->IsDuckTable() &&
+    input.table.IsDuckTable() &&
     duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context);
   if (ordered) {
     input.tf.get_partition_data = CopyFromPartitionData;

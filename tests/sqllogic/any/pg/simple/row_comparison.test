@@ -327,8 +327,23 @@ sub_between	sub_above
 t	f
 
 
+skipif serenedb
+statement error
+SELECT ROW(1, 2) = (SELECT ROW(1, 2)) AS sub_eq;
+----
+db error: ERROR: subquery has too few columns
+
+
+onlyif serenedb
 query
 SELECT ROW(1, 2) = (SELECT ROW(1, 2)) AS sub_eq;
 ----
 sub_eq
+t
+
+
+query
+SELECT r = ROW(1, NULL::int) AS value_eq FROM (SELECT ROW(1, NULL::int) AS r) t;
+----
+value_eq
 t

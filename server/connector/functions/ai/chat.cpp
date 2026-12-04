@@ -124,17 +124,20 @@ ChatTemplate MakeChatTemplate(std::string_view model, const ChatConfig& cfg,
   };
 }
 
-std::string BuildChatBody(const ChatTemplate& chat, std::string_view user) {
+irs::TrackedScratchVector<char> BuildChatBody(const ChatTemplate& chat,
+                                              std::string_view user,
+                                              irs::TrackedAllocator<> alloc) {
   simdjson::builder::string_builder builder(
     chat.prefix.size() + chat.suffix.size() + user.size() + 16);
   builder.append_raw(chat.prefix);
   builder.escape_and_append_with_quotes(user);
   builder.append_raw(chat.suffix);
-  return std::string{builder.view().value()};
+  const auto body = builder.view().value();
+  return {body.begin(), body.end(), alloc};
 }
 
-std::string Chat(std::string_view fn, simdjson::ondemand::object& reply,
-                 std::string_view raw, int32_t max_tokens) {
+std::string_view Chat(std::string_view fn, simdjson::ondemand::object& reply,
+                      std::string_view raw, int32_t max_tokens) {
   simdjson::ondemand::object choice;
   if (reply["choices"].at(0).get_object().get(choice) != simdjson::SUCCESS) {
     ThrowBadReply(fn, "chat completion response has no 'choices'", raw);
@@ -169,7 +172,7 @@ std::string Chat(std::string_view fn, simdjson::ondemand::object& reply,
                                "finish_reason '", finish,
                                "') instead of answering"));
   }
-  return std::string{absl::StripAsciiWhitespace(content)};
+  return absl::StripAsciiWhitespace(content);
 }
 
 }  // namespace sdb::connector::ai

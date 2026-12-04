@@ -20,12 +20,17 @@
 
 #include "wordnet_synonyms_tokenizer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <duckdb/common/crypto/md5.hpp>
+#include <limits>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -74,15 +79,12 @@ std::vector<std::string_view> ParseParams(const std::string_view line,
   return outputs;
 }
 
-}  // namespace
-
-WordnetSynonymsTokenizer::SynonymsMap WordnetSynonymsTokenizer::Parse(
-  std::string& input) {
+template<typename Visit>
+void ForEachEntry(std::span<char> input, Visit&& visit) {
   size_t line_number{};
 
-  SynonymsMap mapping;
-
-  for (std::string_view line : absl::StrSplit(std::string_view{input}, '\n')) {
+  for (std::string_view line :
+       absl::StrSplit(std::string_view{input.data(), input.size()}, '\n')) {
     line_number++;
     if (line.ends_with('\r')) {
       line.remove_suffix(1);
@@ -122,17 +124,17 @@ WordnetSynonymsTokenizer::SynonymsMap WordnetSynonymsTokenizer::Parse(
       synonym = {dst, size};
     }
 
-    mapping[synonym].emplace_back(syn_set_id);
+    visit(synonym, syn_set_id);
   }
-
-  mapping.ForEachMapped([](SynonymsGroups& synset) {
-    absl::c_sort(synset);
-    synset.erase(std::unique(synset.begin(), synset.end()), synset.end());
-    synset.shrink_to_fit();
-  });
-
-  return mapping;
 }
+
+struct Entry {
+  uint32_t key;
+  uint32_t id_begin;
+  uint32_t id_size;
+};
+
+}  // namespace
 
 WordnetSynonymsTokenizer::WordnetSynonymsTokenizer(
   duckdb::shared_ptr<const State> state) noexcept
@@ -141,11 +143,78 @@ WordnetSynonymsTokenizer::WordnetSynonymsTokenizer(
 }
 
 duckdb::unique_ptr<WordnetSynonymsTokenizer::State>
-WordnetSynonymsTokenizer::MakeState(std::string text) {
+WordnetSynonymsTokenizer::MakeState(std::string_view text) {
+  if (text.size() > std::numeric_limits<uint32_t>::max()) [[unlikely]] {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("expand_wordnet_synonyms: the synonyms text "
+                            "exceeds the limit of ",
+                            std::numeric_limits<uint32_t>::max(), " bytes"));
+  }
   auto state = duckdb::make_uniq<State>();
+  if (text.empty()) {
+    return state;
+  }
+  const TrackedAllocator<> alloc{state->budget};
+  state->text = MakeTrackedUniqueForOverwrite<char[]>(alloc, text.size());
+  auto* const base = state->text.get();
+  std::memcpy(base, text.data(), text.size());
 
-  state->text = std::move(text);
-  state->mapping = Parse(state->text);
+  TrackedVector<Entry> entries{alloc};
+  entries.reserve(absl::c_count(text, '\n') + 1);
+  TrackedVector<uint32_t> bounds{alloc};
+  ForEachEntry({base, text.size()},
+               [&](std::string_view synonym, std::string_view id) {
+                 auto& group = state->mapping[synonym];
+                 if (group.size == 0) {
+                   group.begin = static_cast<uint32_t>(bounds.size());
+                   bounds.push_back(0);
+                 }
+                 ++group.size;
+                 ++bounds[group.begin];
+                 entries.push_back({
+                   .key = group.begin,
+                   .id_begin = static_cast<uint32_t>(id.data() - base),
+                   .id_size = static_cast<uint32_t>(id.size()),
+                 });
+               });
+  if (entries.empty()) {
+    return state;
+  }
+
+  uint32_t total = 0;
+  for (auto& bound : bounds) {
+    total += std::exchange(bound, total);
+  }
+  bounds.push_back(total);
+  state->ids =
+    MakeTrackedUniqueForOverwrite<std::string_view[]>(alloc, entries.size());
+  auto* const ids = state->ids.get();
+  for (const auto& entry : entries) {
+    ids[bounds[entry.key]++] = {base + entry.id_begin, entry.id_size};
+  }
+  entries = TrackedVector<Entry>{alloc};
+
+  uint32_t begin = 0;
+  uint32_t out = 0;
+  for (size_t key = 0; key + 1 < bounds.size(); ++key) {
+    const std::span range{ids + begin, ids + bounds[key]};
+    absl::c_sort(range);
+    const auto unique = range.first(
+      static_cast<size_t>(std::ranges::unique(range).begin() - range.begin()));
+    if (out != begin) {
+      absl::c_move(unique, ids + out);
+    }
+    begin = bounds[key];
+    bounds[key] = out;
+    out += static_cast<uint32_t>(unique.size());
+  }
+  bounds.back() = out;
+  state->mapping.ForEachMapped([&](Group& group) {
+    group = {
+      .begin = bounds[group.begin],
+      .size = bounds[group.begin + 1] - bounds[group.begin],
+    };
+  });
 
   return state;
 }
@@ -158,16 +227,16 @@ Tokenizer::ptr WordnetSynonymsTokenizer::Make(
   digest.FinishHex(hex);
   const auto key =
     absl::StrCat(State::ObjectType(), ":", std::string_view{hex, sizeof(hex)});
-  auto state = cache.GetOrBuild<State>(
-    key, [&] { return MakeState(std::move(opts.synonyms_text)); });
+  auto state =
+    cache.GetOrBuild<State>(key, [&] { return MakeState(opts.synonyms_text); });
   return std::make_unique<WordnetSynonymsTokenizer>(std::move(state));
 }
 
 template<TokenLayout Layout, typename Sink>
 bool WordnetSynonymsTokenizer::DoFill(const duckdb::string_t& raw, Sink& sink) {
-  if (const auto* groups = _state->mapping.Find(raw); groups) {
-    for (const std::string_view group : *groups) {
-      sink.template Emit<Layout>(MakeTermView(group), 1);
+  if (const auto* group = _state->mapping.Find(raw)) {
+    for (const std::string_view id : _state->Ids(*group)) {
+      sink.template Emit<Layout>(MakeTermView(id), 1);
     }
   } else {
     sink.template Emit<Layout>(raw, 1);

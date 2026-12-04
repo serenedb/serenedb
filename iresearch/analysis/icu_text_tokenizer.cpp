@@ -40,9 +40,10 @@ class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
  public:
   explicit IcuTextAnalyzerImpl(const Options& opts)
     : _accept{opts.accept},
+      _scratch_allocator{DuckAllocator(this->Scratch())},
       _break{S == Options::Separate::Word ? duckdb::text::BreakKind::WORD
                                           : duckdb::text::BreakKind::SENTENCE,
-             opts.locale, duckdb::text::BreakUnits::UTF16},
+             opts.locale, duckdb::text::BreakUnits::UTF16, _scratch_allocator},
       _scan_ascii{!_break.IsTailored()} {}
 
   BlockTraits WantedBlockTraits() const noexcept final {
@@ -61,7 +62,9 @@ class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
     return {.offsets = true, .stable = true};
   }
 
-  size_t MemoryUsage() const noexcept final { return 0; }
+  size_t MemoryUsage() const noexcept final {
+    return _break.AllocationSize();
+  }
 
   bool Scan(const duckdb::string_t& value, ScanSink& sink,
             BlockTraits known) final {
@@ -117,6 +120,7 @@ class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
   }
 
   Accept _accept;
+  duckdb::Allocator _scratch_allocator;
   duckdb::text::BreakIterator _break;
   bool _scan_ascii;
 };

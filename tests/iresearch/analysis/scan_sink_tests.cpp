@@ -123,7 +123,7 @@ struct Run {
 };
 
 Run Fill(Tokenizer& tokenizer, std::string_view value) {
-  irs::ValueAnalyzer analyzer;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
   Collect out{std::numeric_limits<size_t>::max(),
               tokenizer.Traits().explicit_pos};
   if (!analyzer.Analyze(tokenizer, tests::ToStringT(value), out)) {
@@ -133,7 +133,7 @@ Run Fill(Tokenizer& tokenizer, std::string_view value) {
 }
 
 Run Scan(Tokenizer& tokenizer, std::string_view value, size_t limit) {
-  irs::ScanAnalyzer analyzer;
+  irs::ScanAnalyzer analyzer{TestAlloc()};
   Collect out{limit, tokenizer.Traits().explicit_pos};
   if (!analyzer.Scan(tokenizer, tests::ToStringT(value), out)) {
     return {};
@@ -544,7 +544,7 @@ TEST(scan_sink_test, scan_rebinds_a_sink_bound_for_another_fill) {
         terms.emplace_back(batch.terms[i].GetData(), batch.terms[i].GetSize());
       }
     }};
-  irs::ScanSink writer;
+  irs::ScanSink writer{TestAlloc()};
   writer.Bind(sink, nullptr);
   const auto scan = [&] {
     terms.clear();

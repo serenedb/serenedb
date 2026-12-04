@@ -53,9 +53,15 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
   }
 
   size_t MemoryUsage() const noexcept final {
-    return _buffer.text.capacity() * sizeof(uint32_t) +
+    size_t levels = 0;
+    for (const auto& level : _buffer.levels) {
+      levels += level.capacity();
+    }
+    return (_buffer.text.capacity() + _buffer.scratch.capacity()) *
+             sizeof(uint32_t) +
            _buffer.elements.capacity() * sizeof(uint64_t) +
-           _buffer.key.capacity();
+           _buffer.skipped.capacity() * sizeof(duckdb::idx_t) +
+           _buffer.key.capacity() + levels;
   }
 
   template<TokenLayout Layout, typename Sink>
@@ -63,6 +69,7 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
 
  private:
   duckdb::collation::Collator _collator;
+  duckdb::Allocator _scratch_allocator;
   duckdb::collation::CollationBuffer _buffer;
 };
 

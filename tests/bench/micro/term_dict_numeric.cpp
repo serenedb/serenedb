@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
 #include <fcntl.h>
@@ -144,7 +145,7 @@ class ValuesIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -176,22 +177,18 @@ class ValuesIterator : public irs::TermOnlyIterator {
 class ValuesReader final : public irs::BasicTermReader {
  public:
   ValuesReader(std::span<const bstring> keys, Postings postings) noexcept
-    : _keys{keys}, _postings{postings} {
+    : _it{keys, postings} {
     key_width = static_cast<uint32_t>(keys.front().size());
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, ValuesIterator>(
-      _keys, _postings);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final {
     return {.index_features = irs::IndexFeatures::Ranges};
   }
 
  private:
-  std::span<const bstring> _keys;
-  Postings _postings;
+  mutable ValuesIterator _it;
 };
 
 struct Data {
@@ -220,15 +217,17 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
+  irs::LocalBudget budget;
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, "segment"};
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = data.doc_count,
+    .alloc = irs::TrackedAllocator<>{budget},
   };
-  irs::IndexWriter idx{tracker};
-  irs::term_dict::FieldWriter writer{false};
+  irs::IndexWriter idx{tracker, state.alloc};
+  irs::term_dict::FieldWriter writer{false, state.alloc};
   state.index = &idx;
   writer.prepare(state, 1);
   writer.write(
@@ -295,8 +294,9 @@ void ListDocs(Data& data, std::mt19937_64& rng) {
   data.doc_count = doc - 1;
 }
 
+std::unique_ptr<Data> gData;
+
 const Data& Load(Variant variant) {
-  static std::unique_ptr<Data> gData;
   if (gData && gData->variant == variant) {
     return *gData;
   }
@@ -366,12 +366,12 @@ void Layout(benchmark::State& state, const Data& data) {
   uint64_t level_index_bytes = 0;
   uint64_t level_blocks = 0;
   for (const auto& level : levels) {
-    level_index_bytes += index_bytes(level);
-    level_blocks += level.Blocks();
+    level_index_bytes += index_bytes(*level);
+    level_blocks += level->Blocks();
   }
   state.counters["levels"] = static_cast<double>(levels.size());
   state.counters["level0_entries"] =
-    static_cast<double>(levels.empty() ? 0 : levels.front().size());
+    static_cast<double>(levels.empty() ? 0 : levels.front()->size());
   state.counters["level_blocks"] = static_cast<double>(level_blocks);
   state.counters["index_bytes"] = static_cast<double>(index_bytes(field));
   state.counters["level_index_bytes"] = static_cast<double>(level_index_bytes);
@@ -475,7 +475,9 @@ void LookupBatch(benchmark::State& state, Variant variant) {
 
 void Seek(benchmark::State& state, Variant variant) {
   const auto& data = Load(variant);
-  auto it = data.field->iterator();
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
+  auto* it = data.field->iterator(arena);
   Probes(state, data.hits.size(), [&](size_t i) {
     return static_cast<uint64_t>(it->seek_ge(data.hits[i]));
   });
@@ -483,11 +485,14 @@ void Seek(benchmark::State& state, Variant variant) {
 
 void Scan(benchmark::State& state, Variant variant, bool meta) {
   const auto& data = Load(variant);
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
   Probes(state, 1, [&](size_t) {
     uint64_t sum = 0;
-    for (auto it = data.field->iterator(); it->next();) {
+    for (auto* it = data.field->iterator(arena); it->next();) {
       sum += meta ? it->cookie().docs_count : it->value().back();
     }
+    arena.Rewind();
     return sum;
   });
   state.counters["ns_per_item"] = benchmark::Counter(
@@ -652,7 +657,12 @@ void Register(Variant v) {
 }
 
 int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  auto& engine = irs::DuckDBEngine::Instance();
+  engine.Initialize();
+  absl::Cleanup shutdown = [&] {
+    gData.reset();
+    engine.Shutdown();
+  };
 
   for (const auto lists : {Lists::Singles, Lists::Clustered}) {
     for (size_t s = 0; s != std::size(kShapeNames); ++s) {

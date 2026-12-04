@@ -45,6 +45,7 @@
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/probe/bitset_docs.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace {
@@ -235,8 +236,9 @@ class HashSetMask {
   absl::flat_hash_set<doc_id_t> _set;
 };
 
-irs::detail::BitsetStorage MakeStorage(std::span<const doc_id_t> deleted) {
-  irs::detail::BitsetStorage set{kDocs};
+irs::detail::BitsetStorage MakeStorage(irs::MemoryArena& arena,
+                                       std::span<const doc_id_t> deleted) {
+  irs::detail::BitsetStorage set{arena, kDocs};
   auto* const words = set.Words();
   for (const auto doc : deleted) {
     const auto offset =
@@ -250,7 +252,7 @@ class BitsetProbeMask {
  public:
   explicit BitsetProbeMask(std::span<const doc_id_t> deleted)
     : _bytes{size_t{(kDocs + kBits - 1) / kBits} * sizeof(uint64_t)},
-      _docs{MakeStorage(deleted)} {}
+      _docs{MakeStorage(_arena, deleted)} {}
 
   class Cursor {
    public:
@@ -287,6 +289,8 @@ class BitsetProbeMask {
 
  private:
   size_t _bytes;
+  irs::LocalBudget _budget;
+  irs::MemoryArena _arena{_budget};
   mutable irs::probe::BitsetDocs _docs;
 };
 
@@ -826,14 +830,18 @@ BENCHMARK(BmMergeHashSet)->Name("Merge/hashset")->Apply(RatioShape);
 
 void BmMergeBitset(benchmark::State& state) {
   const auto parts = SplitChain(Deleted(state.range(0), state.range(1)));
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
   std::vector<irs::detail::BitsetStorage> links;
   links.reserve(kChainLinks);
   for (const auto& part : parts) {
-    links.emplace_back(MakeStorage(part));
+    links.emplace_back(MakeStorage(arena, part));
   }
 
+  irs::MemoryArena scratch{budget};
   for (auto _ : state) {
-    irs::detail::BitsetStorage mask{kDocs};
+    scratch.Rewind();
+    irs::detail::BitsetStorage mask{scratch, kDocs};
     auto* const words = mask.Words();
     for (const auto& link : links) {
       const auto* const src = link.Words();

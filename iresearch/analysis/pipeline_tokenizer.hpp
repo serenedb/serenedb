@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <duckdb/storage/arena_allocator.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -29,6 +28,7 @@
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -82,6 +82,9 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
   void Unbind() noexcept final {
     _bound_sink = nullptr;
+    for (auto& link : _links) {
+      link->Discard();
+    }
     for (auto& sub : _pipeline) {
       sub->Unbind();
     }
@@ -117,10 +120,12 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
  private:
   class ChainSink final : public TokenConsumer {
    public:
-    ChainSink(TokenExpander* expander, Tokenizer* terminal, bool dense,
-              bool stable)
-      : _expander{expander},
+    ChainSink(TrackedAllocator<> alloc, TokenExpander* expander,
+              Tokenizer* terminal, bool dense, bool stable)
+      : writer{alloc},
+        _expander{expander},
         _terminal{terminal},
+        _arena{alloc.Budget()},
         _in_dense{dense},
         _child_dense{terminal && !terminal->Traits().explicit_pos},
         _stable{stable} {
@@ -137,15 +142,23 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _out_layout = out_layout;
       _brackets = brackets;
       if (_terminal && !_scratch) {
-        _scratch = std::make_unique<TokenSink>();
+        _scratch = std::make_unique<TokenSink>(_arena.Account());
         _scratch->Bind(_rebase, nullptr);
+      }
+    }
+
+    void Discard() {
+      writer.Discard();
+      if (_scratch) {
+        _scratch->Discard();
       }
     }
 
     void SetThrough(TokenConsumer* through) {
       _through = through;
       if (through && !_cruns) {
-        _cruns = std::make_unique<DocRun[]>(TokenBatch::kCapacity + 1);
+        _cruns = MakeTrackedUniqueForOverwrite<DocRun[]>(
+          _arena.Account(), TokenBatch::kCapacity + 1);
       }
     }
 
@@ -248,7 +261,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
     std::span<TokenStage* const> _filters;
     TokenConsumer* _through = nullptr;
-    std::unique_ptr<DocRun[]> _cruns;
+    TrackedUniquePtr<DocRun[]> _cruns;
     TokenExpander* _expander;
     Tokenizer* _terminal;
     TokenSink* _out = nullptr;
@@ -262,7 +275,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     ChildPos _cp;
     std::unique_ptr<TokenSink> _scratch;
     Rebase _rebase;
-    duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+    MemoryArena _arena;
     TokenLayout _out_layout{};
     doc_id_t _open_doc = 0;
     uint32_t _cur_parent = 0;

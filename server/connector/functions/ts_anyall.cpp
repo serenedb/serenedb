@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <duckdb/main/client_context.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -25,6 +26,7 @@
 #include <iresearch/utils/string.hpp>
 
 #include "connector/functions/ts_query_codec.h"
+#include "pg/connection_context.h"
 #include "search.h"
 #include "ts_common.hpp"
 
@@ -129,8 +131,10 @@ void FromTokenizeListInAnyAllOf(
                     ERR_HINT(kSyntaxHint));
   }
   TokenGroups groups;
-  irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens<irs::TokenLayout::TermsPos> value_tokens{analyzer->Traits()};
+  irs::LocalBudget budget{SessionMemory(ctx.client_context)};
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
+  irs::ValueTokens<irs::TokenLayout::TermsPos> value_tokens{
+    analyzer->Traits(), irs::TrackedAllocator<>{budget}};
   const auto& elems = ListOrArrayChildren(*list_const);
   for (const auto& elem : elems) {
     if (elem.IsNull()) {

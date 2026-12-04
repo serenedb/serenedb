@@ -28,6 +28,7 @@
 #include <iresearch/utils/string.hpp>
 
 #include "index_dir.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -72,7 +73,7 @@ class SeekTermIterator : public irs::SeekTermIterator {
 
   irs::bytes_view value() const noexcept final { return _value.value; }
 
-  irs::TermPostings::ptr postings(irs::IndexFeatures /*features*/) const final {
+  irs::TermPostings& postings(irs::IndexFeatures /*features*/) final {
     return irs::TermPostings::empty();
   }
 
@@ -96,7 +97,8 @@ struct State {
 
 void BmTopTermCollector(benchmark::State& state) {
   using collector_type = irs::TopTermsSelector<irs::TopTermState<int>>;
-  collector_type collector(64);  // same as collector(1)
+  irs::MemoryArena arena{TestAlloc().Budget()};
+  collector_type collector(64, arena);
   irs::EmptyTermReader term_reader(42);
   tests::EmptySegment segment(100);
 

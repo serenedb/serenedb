@@ -173,8 +173,8 @@ RowTokens AnalyzeEachElement(irs::analysis::WildcardTokenizer& stream,
   RowTokens out;
   irs::bstring store;
   for (const auto& e : elements) {
-    irs::ValueAnalyzer analyzer;
-    irs::ValueTokens tokens;
+    irs::ValueAnalyzer analyzer{TestAlloc()};
+    irs::ValueTokens tokens{TestAlloc()};
     if (!analyzer.Analyze(stream, tests::ToStringT(e), tokens)) {
       continue;
     }
@@ -274,15 +274,15 @@ TEST(wildcard_tokenizer_tests, fill_flushes_across_batches) {
 TEST(wildcard_tokenizer_tests, store_survives_fill_reset) {
   auto stream = MakeWildcard(3);
   ASSERT_TRUE(stream->Traits().store);
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens sink;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
+  irs::ValueTokens sink{TestAlloc()};
   ASSERT_TRUE(analyzer.Analyze(*stream, "hello", sink));
   const irs::bstring stored{sink.store()};
   ASSERT_FALSE(stored.empty());
 
   auto other_stream = MakeWildcard(3);
-  irs::ValueAnalyzer other_analyzer;
-  irs::ValueTokens other_sink;
+  irs::ValueAnalyzer other_analyzer{TestAlloc()};
+  irs::ValueTokens other_sink{TestAlloc()};
   ASSERT_TRUE(other_analyzer.Analyze(*other_stream, "hello", other_sink));
   ASSERT_EQ(other_sink.store(), stored);
 }
@@ -331,8 +331,8 @@ TEST(wildcard_tokenizer_tests, column_fill_matches_per_value) {
 TEST(wildcard_tokenizer_tests, base_fill_failure_leaves_no_residue) {
   irs::analysis::WildcardTokenizer stream{
     std::make_unique<FlakyBaseTokenizer>(), 3};
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens sink;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
+  irs::ValueTokens sink{TestAlloc()};
   ASSERT_FALSE(analyzer.Analyze(stream, "fail", sink));
   ASSERT_TRUE(sink.terms().empty());
   ASSERT_TRUE(sink.store().empty());
@@ -341,8 +341,8 @@ TEST(wildcard_tokenizer_tests, base_fill_failure_leaves_no_residue) {
 
   irs::analysis::WildcardTokenizer fresh{std::make_unique<FlakyBaseTokenizer>(),
                                          3};
-  irs::ValueAnalyzer expected_analyzer;
-  irs::ValueTokens expected;
+  irs::ValueAnalyzer expected_analyzer{TestAlloc()};
+  irs::ValueTokens expected{TestAlloc()};
   ASSERT_TRUE(expected_analyzer.Analyze(fresh, "okey", expected));
 
   ASSERT_EQ(expected.terms().size(), sink.terms().size());
@@ -401,8 +401,8 @@ TEST(wildcard_tokenizer_tests, memory_usage_accounts_scratch) {
 TEST(wildcard_tokenizer_tests, base_without_tokens_is_not_a_failure) {
   irs::analysis::WildcardTokenizer stream{
     std::make_unique<SilentBaseTokenizer>(), 3};
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens sink;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
+  irs::ValueTokens sink{TestAlloc()};
   ASSERT_TRUE(analyzer.Analyze(stream, "quick", sink));
   ASSERT_TRUE(sink.terms().empty());
   ASSERT_TRUE(sink.store().empty());

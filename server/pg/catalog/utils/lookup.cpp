@@ -480,7 +480,7 @@ catalog::CatalogKey FindKeyIndex(duckdb::ClientContext& context,
     schema.Scan(context, duckdb::CatalogType::TABLE_ENTRY, match);
     return found;
   }
-  const auto& keys = snapshot->keys.Get([&](auto& keys) {
+  const auto& keys = snapshot->keys.Get([&](auto& keys, auto&) {
     for (auto* entry : snapshot->entries) {
       if (entry->type != duckdb::CatalogType::TABLE_ENTRY) {
         continue;

@@ -18,9 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/substitute.h>
+#include <absl/synchronization/mutex.h>
 #include <simdjson.h>
 
 #include <duckdb/common/types/value.hpp>
@@ -29,17 +31,21 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/function/aggregate_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/utils/default_init_allocator.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
+#include "connector/functions/aggregate_box.h"
 #include "connector/functions/ai/chat.h"
 #include "connector/functions/ai/common.h"
+#include "pg/connection_context.h"
 
 namespace sdb::connector::ai {
 namespace {
@@ -70,9 +76,11 @@ constexpr std::string_view kAggPrompt =
   "Instruction: $0.$1 Respond with the answer only.";
 
 struct AggBindData final : public duckdb::FunctionData {
-  explicit AggBindData(duckdb::ClientContext& context) : context{context} {}
+  explicit AggBindData(duckdb::ClientContext& context)
+    : context{context}, session{ConnectionContext::Get(context).Memory()} {}
 
   duckdb::ClientContext& context;
+  irs::MemoryBudget& session;
   EndpointRef endpoint;
   ChatConfig chat;
   std::string final_system;
@@ -91,23 +99,57 @@ struct AggBindData final : public duckdb::FunctionData {
   }
 };
 
-struct AggState {
-  std::vector<std::string>* values;
+struct Values {
+  explicit Values(irs::TrackedAllocator<> alloc) : bytes{alloc}, ends{alloc} {}
+
+  void Add(std::string_view value) {
+    bytes.insert(bytes.end(), value.begin(), value.end());
+    ends.push_back(bytes.size());
+  }
+
+  void Append(const Values& other) {
+    const auto base = bytes.size();
+    bytes.insert(bytes.end(), other.bytes.begin(), other.bytes.end());
+    for (const auto end : other.ends) {
+      ends.push_back(base + end);
+    }
+  }
+
+  size_t Size() const noexcept { return ends.size(); }
+
+  std::string_view At(size_t i) const noexcept {
+    const auto begin = i == 0 ? 0 : ends[i - 1];
+    return {bytes.data() + begin, ends[i] - begin};
+  }
+
+  irs::TrackedScratchVector<char> bytes;
+  irs::TrackedVector<size_t> ends;
 };
+
+using ValuesBox = AggregateBox<Values>;
+
+struct AggState {
+  mutable ValuesBox* box;
+};
+
+ValuesBox* NewValues(duckdb::AggregateInputData& input) {
+  return MakeBox<Values>(input.bind_data->Cast<AggBindData>().session,
+                         input.allocator);
+}
 
 struct AggOperation {
   template<class STATE>
   static void Initialize(STATE& state) {
-    state.values = nullptr;
+    state.box = nullptr;
   }
 
   template<class INPUT_TYPE, class STATE, class OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
-                        duckdb::AggregateUnaryInput&) {
-    if (state.values == nullptr) {
-      state.values = new std::vector<std::string>();
+                        duckdb::AggregateUnaryInput& unary) {
+    if (!state.box) {
+      state.box = NewValues(unary.input);
     }
-    state.values->emplace_back(input.GetData(), input.GetSize());
+    state.box->data.Add(input.AsView());
   }
 
   template<class INPUT_TYPE, class STATE, class OP>
@@ -122,25 +164,30 @@ struct AggOperation {
   template<class STATE, class OP>
   static void Combine(const STATE& source, STATE& target,
                       duckdb::AggregateInputData& input) {
-    if (source.values == nullptr) {
+    if (!source.box) {
       return;
     }
-    if (target.values == nullptr) {
-      target.values = new std::vector<std::string>();
+    const bool steal =
+      input.combine_type == duckdb::AggregateCombineType::ALLOW_DESTRUCTIVE &&
+      !input.combine_multiplicities;
+    if (!target.box) {
+      if (steal) {
+        target.box = std::exchange(source.box, nullptr);
+        return;
+      }
+      target.box = NewValues(input);
     }
-    auto& values = *source.values;
-    if (input.combine_type == duckdb::AggregateCombineType::ALLOW_DESTRUCTIVE) {
-      target.values->insert(target.values->end(),
-                            std::make_move_iterator(values.begin()),
-                            std::make_move_iterator(values.end()));
-    } else {
-      target.values->insert(target.values->end(), values.begin(), values.end());
+    target.box->data.Append(source.box->data);
+    if (steal) {
+      std::destroy_at(std::exchange(source.box, nullptr));
     }
   }
 
   template<class STATE>
   static void Destroy(STATE& state, duckdb::AggregateInputData&) {
-    delete state.values;
+    if (state.box) {
+      std::destroy_at(state.box);
+    }
   }
 
   static bool IgnoreNull() { return true; }
@@ -200,7 +247,7 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> AggInitLocal(
   return duckdb::make_uniq<AILocalState>(bind.context, bind.endpoint);
 }
 
-using Part = std::vector<std::string_view>;
+using Part = std::span<const std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
   auto continues = [&](size_t i) {
@@ -219,15 +266,15 @@ size_t Utf8Cut(std::string_view text, size_t limit) {
   return end;
 }
 
-std::vector<Part> Pack(std::span<const std::string_view> values,
-                       size_t budget) {
-  std::vector<Part> parts;
-  Part current;
+template<typename Emit>
+void Pack(std::span<const std::string_view> values, size_t budget,
+          irs::TrackedVector<std::string_view>& pieces, Emit&& emit) {
+  auto begin = pieces.size();
   size_t size = 0;
   auto flush = [&] {
-    if (!current.empty()) {
-      parts.push_back(std::move(current));
-      current.clear();
+    if (pieces.size() != begin) {
+      emit(begin, pieces.size());
+      begin = pieces.size();
       size = 0;
     }
   };
@@ -238,113 +285,165 @@ std::vector<Part> Pack(std::span<const std::string_view> values,
       if (cut == value.size()) {
         break;
       }
-      parts.push_back({value.substr(0, cut)});
+      pieces.push_back(value.substr(0, cut));
+      flush();
       value.remove_prefix(cut);
     }
-    if (!current.empty() && size + value.size() > budget) {
+    if (pieces.size() != begin && size + value.size() > budget) {
       flush();
     }
-    current.push_back(value);
+    pieces.push_back(value);
     size += value.size();
   }
   flush();
-  return parts;
 }
 
-std::string Message(size_t group_size, const Part& values) {
+std::string Message(size_t group_size, Part values) {
   return absl::StrCat(R"({"group_size":)", group_size, R"(,"values":)",
                       JsonArray(values), "}");
 }
 
 struct Group {
   size_t size = 0;
-  std::vector<std::string> notes;
-  std::vector<std::string_view> values;
-  std::optional<std::string> answer;
+  Part values;
+  bool answered = false;
 };
 
 struct Task {
   size_t group;
   bool final;
-  Part part;
-  std::optional<std::string> output;
+  size_t begin;
+  size_t end;
+  size_t output_begin;
+  size_t output_size;
+  bool decoded;
 };
+
+struct Outcome {
+  size_t begin = 0;
+  size_t end = 0;
+  bool failed = false;
+};
+
+using Answer = absl::FunctionRef<void(size_t group, std::string_view answer)>;
 
 class AggWork final : public AIWork {
  public:
-  AggWork(const AggBindData& bind, const AIExecution& exec)
+  AggWork(const AggBindData& bind, const AIExecution& exec,
+          std::span<AggState* const> states, Answer answer)
     : _bind{bind},
       _final{MakeChatTemplate(exec.target.endpoint.model, bind.chat,
                               bind.final_system)},
       _partial{MakeChatTemplate(exec.target.endpoint.model, bind.chat,
-                                bind.partial_system)} {}
-
-  void Plan() {
-    for (size_t g = 0; g != groups.size(); ++g) {
-      auto& group = groups[g];
-      if (group.values.empty()) {
+                                bind.partial_system)},
+      _answer{answer},
+      _budget{bind.session},
+      _groups{irs::MakeTrackedUniqueForOverwrite<Group[]>(
+        irs::TrackedAllocator<>{_budget}, states.size())},
+      _values{irs::TrackedAllocator<>{_budget}},
+      _pieces{irs::TrackedAllocator<>{_budget}},
+      _tasks{irs::TrackedAllocator<>{_budget}},
+      _outcomes{irs::TrackedAllocator<>{_budget}},
+      _notes_even{irs::TrackedAllocator<>{_budget}},
+      _notes_odd{irs::TrackedAllocator<>{_budget}},
+      _output_budget{bind.session},
+      _outputs_even{irs::TrackedAllocator<>{_output_budget}},
+      _outputs_odd{irs::TrackedAllocator<>{_output_budget}} {
+    size_t total = 0;
+    for (const auto* state : states) {
+      total += state->box ? state->box->data.Size() : 0;
+    }
+    _values.reserve(total);
+    for (size_t g = 0; g != states.size(); ++g) {
+      const auto* box = states[g]->box;
+      if (!box) {
         continue;
       }
-      auto parts = Pack(group.values, _bind.max_context);
-      const bool final = parts.size() <= 1;
-      for (auto& part : parts) {
-        _tasks.push_back({
-          .group = g,
-          .final = final,
-          .part = std::move(part),
-        });
+      const auto begin = _values.size();
+      for (size_t i = 0; i != box->data.Size(); ++i) {
+        _values.push_back(box->data.At(i));
       }
+      _groups[g].size = box->data.Size();
+      _groups[g].values = std::span{_values}.subspan(begin);
     }
+    Plan();
   }
+
+  bool Answered(size_t g) const noexcept { return _groups[g].answered; }
 
   size_t Size() const final { return _tasks.size(); }
 
-  std::string Body(size_t k) const final {
+  irs::TrackedScratchVector<char> Body(
+    size_t k, irs::TrackedAllocator<> alloc) const final {
     const auto& task = _tasks[k];
-    return BuildChatBody(task.final ? _final : _partial,
-                         Message(groups[task.group].size, task.part));
+    return BuildChatBody(
+      task.final ? _final : _partial,
+      Message(_groups[task.group].size,
+              std::span{_pieces}.subspan(task.begin, task.end - task.begin)),
+      alloc);
   }
 
   void Decode(size_t k, simdjson::ondemand::object& reply,
               std::string_view raw) final {
-    _tasks[k].output =
+    const auto text =
       Chat(_bind.endpoint.fn, reply, raw, _bind.chat.max_tokens);
+    auto& task = _tasks[k];
+    absl::MutexLock lock{&_output_mutex};
+    auto& outputs = Outputs(_level);
+    task.output_begin = outputs.size();
+    task.output_size = text.size();
+    outputs.insert(outputs.end(), text.begin(), text.end());
+    task.decoded = true;
   }
 
   void Advance(const Replies& replies) final {
     replies.ForEach([&](size_t k) { replies.Ok(k); });
 
-    std::vector<std::vector<std::string>> notes(groups.size());
-    std::vector<bool> failed(groups.size());
-    for (auto& task : _tasks) {
-      auto& group = groups[task.group];
-      if (!task.output) {
-        failed[task.group] = true;
-      } else if (task.final) {
-        group.answer = std::move(task.output);
+    const auto& outputs = Outputs(_level);
+    auto& notes = Notes(_level);
+    notes.clear();
+    _outcomes.assign(GroupCount(), Outcome{});
+    for (const auto& task : _tasks) {
+      auto& outcome = _outcomes[task.group];
+      if (!task.decoded) {
+        outcome.failed = true;
+        continue;
+      }
+      const std::string_view text{outputs.data() + task.output_begin,
+                                  task.output_size};
+      if (task.final) {
+        _answer(task.group, text);
+        _groups[task.group].answered = true;
       } else {
-        notes[task.group].push_back(std::move(*task.output));
+        if (outcome.begin == outcome.end) {
+          outcome.begin = notes.size();
+        }
+        notes.push_back(text);
+        outcome.end = notes.size();
       }
     }
-    for (size_t g = 0; g != groups.size(); ++g) {
-      auto& group = groups[g];
+    for (size_t g = 0; g != GroupCount(); ++g) {
+      auto& group = _groups[g];
       if (group.values.empty()) {
         continue;
       }
-      if (failed[g] || group.answer) {
-        group.values.clear();
+      const auto& outcome = _outcomes[g];
+      if (outcome.failed || group.answered) {
+        group.values = {};
         continue;
       }
       size_t before = 0;
       for (const auto value : group.values) {
         before += value.size();
       }
+      const auto group_notes =
+        std::span{notes}.subspan(outcome.begin, outcome.end - outcome.begin);
       size_t after = 0;
-      for (const auto& note : notes[g]) {
+      for (const auto note : group_notes) {
         after += note.size();
       }
       if (after >= before || _level + 1 >= kMaxLevels) {
-        group.values.clear();
+        group.values = {};
         if (replies.ThrowOnError()) {
           ThrowRowError(
             absl::StrCat(_bind.endpoint.fn,
@@ -353,21 +452,67 @@ class AggWork final : public AIWork {
         }
         continue;
       }
-      group.notes = std::move(notes[g]);
-      group.values.assign(group.notes.begin(), group.notes.end());
+      group.values = group_notes;
     }
     ++_level;
-    _tasks.clear();
+    Outputs(_level).clear();
     Plan();
   }
 
-  std::vector<Group> groups;
-
  private:
+  size_t GroupCount() const noexcept { return _groups.get_deleter().count; }
+
+  irs::TrackedVector<std::string_view>& Notes(size_t level) noexcept {
+    return level % 2 == 0 ? _notes_even : _notes_odd;
+  }
+
+  irs::TrackedScratchVector<char>& Outputs(size_t level) noexcept {
+    return level % 2 == 0 ? _outputs_even : _outputs_odd;
+  }
+
+  void Plan() {
+    _tasks.clear();
+    _pieces.clear();
+    for (size_t g = 0; g != GroupCount(); ++g) {
+      const auto& group = _groups[g];
+      if (group.values.empty()) {
+        continue;
+      }
+      const auto first = _tasks.size();
+      Pack(group.values, _bind.max_context, _pieces,
+           [&](size_t begin, size_t end) {
+             _tasks.push_back({
+               .group = g,
+               .final = false,
+               .begin = begin,
+               .end = end,
+               .output_begin = 0,
+               .output_size = 0,
+               .decoded = false,
+             });
+           });
+      if (_tasks.size() - first == 1) {
+        _tasks.back().final = true;
+      }
+    }
+  }
+
   const AggBindData& _bind;
   ChatTemplate _final;
   ChatTemplate _partial;
-  std::vector<Task> _tasks;
+  Answer _answer;
+  irs::LocalBudget _budget;
+  irs::TrackedUniquePtr<Group[]> _groups;
+  irs::TrackedVector<std::string_view> _values;
+  irs::TrackedVector<std::string_view> _pieces;
+  irs::TrackedVector<Task> _tasks;
+  irs::TrackedVector<Outcome> _outcomes;
+  irs::TrackedVector<std::string_view> _notes_even;
+  irs::TrackedVector<std::string_view> _notes_odd;
+  irs::LocalBudget _output_budget;
+  absl::Mutex _output_mutex;
+  irs::TrackedScratchVector<char> _outputs_even;
+  irs::TrackedScratchVector<char> _outputs_odd;
   size_t _level = 0;
 };
 
@@ -383,18 +528,6 @@ void AggFinalize(duckdb::Vector& states,
                         ? duckdb::ConstantVector::GetData<AggState*>(states)
                         : duckdb::FlatVector::GetData<AggState*>(states);
 
-  AggWork work{bind, exec};
-  auto& groups = work.groups;
-  groups.resize(constant ? 1 : count);
-  for (size_t g = 0; g != groups.size(); ++g) {
-    if (const auto* values = data[g]->values) {
-      groups[g].size = values->size();
-      groups[g].values.assign(values->begin(), values->end());
-    }
-  }
-  work.Plan();
-  RunWork(exec, work);
-
   if (constant) {
     result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
     duckdb::FlatVector::SetSize(result, count);
@@ -405,14 +538,19 @@ void AggFinalize(duckdb::Vector& states,
                 ? duckdb::ConstantVector::GetData<duckdb::string_t>(result)
                 : duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   duckdb::AggregateFinalizeData finalize{result, input, count};
+  const auto answer = [&](size_t g, std::string_view text) {
+    out[constant ? 0 : g + offset] =
+      finalize.ReturnString(duckdb::string_t{text});
+  };
+  const std::span<AggState* const> groups{data, constant ? 1 : count};
+  AggWork work{bind, exec, groups, answer};
+  RunWork(exec, work);
+
   for (size_t g = 0; g != groups.size(); ++g) {
-    finalize.result_idx = constant ? 0 : g + offset;
-    if (!groups[g].answer) {
+    if (!work.Answered(g)) {
+      finalize.result_idx = constant ? 0 : g + offset;
       finalize.ReturnNull();
-      continue;
     }
-    out[finalize.result_idx] =
-      finalize.ReturnString(duckdb::string_t{*groups[g].answer});
   }
 }
 

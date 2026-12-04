@@ -62,6 +62,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -1221,12 +1222,13 @@ duckdb::LogicalType InputType(duckdb::ClientContext& context,
 
 class InputCheck final : public duckdb::FunctionLocalState {
  public:
-  explicit InputCheck(duckdb::ClientContext& context) : _context{context} {}
+  explicit InputCheck(duckdb::ClientContext& context)
+    : _context{context}, _budget{SessionMemory(context)} {}
 
   TextInput& Input(duckdb::string_t type) {
     const auto name = type.AsView();
     if (!_input || name != _type) {
-      _input.emplace(_context, InputType(_context, name));
+      _input.emplace(_context, InputType(_context, name), _buffers);
       _type = name;
     }
     return *_input;
@@ -1234,6 +1236,9 @@ class InputCheck final : public duckdb::FunctionLocalState {
 
  private:
   duckdb::ClientContext& _context;
+  irs::LocalBudget _budget;
+  duckdb::Allocator _buffers =
+    irs::DuckAllocator(irs::TrackedAllocator<>{_budget});
   std::string _type;
   std::optional<TextInput> _input;
 };

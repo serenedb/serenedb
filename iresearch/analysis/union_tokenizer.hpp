@@ -22,8 +22,10 @@
 
 #include <tuple>
 
+#include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -77,7 +79,10 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   }
 
   size_t MemoryUsage() const noexcept final {
-    size_t size = 0;
+    size_t size = _analyzer.MemoryUsage() + _tokens.MemoryUsage();
+    if (_state) {
+      size += _subs.size() * sizeof(Sub);
+    }
     for (const auto& sub : _subs) {
       size += sub->MemoryUsage();
     }
@@ -101,15 +106,83 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   }
 
  private:
-  void Prepare();
+  struct Sub {
+    uint32_t next;
+    uint32_t end;
+    bool dense;
+    bool interned;
+  };
+
+  class SubTokens final : public TokenConsumer {
+   public:
+    static constexpr TokenLayout kLayout = TokenLayout::TermsPos;
+
+    explicit SubTokens(TrackedAllocator<> alloc)
+      : terms{alloc},
+        pos{alloc},
+        _arena{alloc.Budget(), {.keep = kMaxRetainedArenaBytes}} {}
+
+    void Reset() noexcept {
+      terms.clear();
+      pos.clear();
+      if (_interned) {
+        _arena.Rewind();
+        _interned = false;
+      }
+    }
+
+    void Begin(bool dense) noexcept {
+      _dense = dense;
+      _sub_interned = false;
+    }
+
+    bool Interned() const noexcept { return _sub_interned; }
+
+    void Prepare(duckdb::string_t value) noexcept {
+      _first = terms.size();
+      _dense_pos = 0;
+      const auto size = value.GetSize();
+      _val_begin =
+        size > duckdb::string_t::INLINE_LENGTH ? value.GetData() : nullptr;
+      _val_end = _val_begin ? _val_begin + size : nullptr;
+    }
+
+    void Discard() noexcept {
+      terms.resize(_first);
+      pos.resize(_first);
+    }
+
+    void Consume(TokenBatch& batch, DocRuns runs) final;
+
+    size_t MemoryUsage() const noexcept {
+      return terms.capacity() * sizeof(duckdb::string_t) +
+             pos.capacity() * sizeof(uint32_t) + _arena.AllocationSize();
+    }
+
+    TrackedVector<duckdb::string_t> terms;
+    TrackedVector<uint32_t> pos;
+
+   private:
+    static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
+
+    MemoryArena _arena;
+    const char* _val_begin = nullptr;
+    const char* _val_end = nullptr;
+    size_t _first = 0;
+    uint32_t _dense_pos = 0;
+    bool _dense = true;
+    bool _interned = false;
+    bool _sub_interned = false;
+  };
+
   void CollectSubs(duckdb::string_t data);
   template<TokenLayout Layout>
   void EmitMerged(TokenSink& sink, duckdb::string_t raw);
 
-  struct SubSink;
-
   std::vector<Tokenizer::ptr> _subs;
-  std::unique_ptr<SubSink> _sub_sink;
+  ValueAnalyzer _analyzer{Scratch()};
+  SubTokens _tokens{Scratch()};
+  TrackedUniquePtr<Sub[]> _state;
   duckdb::LogicalTypeId _output = duckdb::LogicalTypeId::VARCHAR;
 };
 

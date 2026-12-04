@@ -23,7 +23,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
@@ -38,6 +37,7 @@
 #include <iresearch/search/hits/root.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <map>
@@ -156,10 +156,13 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& segment = index.reader[0];
   const auto filter = Either(lhs, rhs);
-  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  irs::LocalBudget budget;
+  irs::StatsArena stats{budget};
   irs::PreparedCollector collector{*filter, kScorer, stats, 1};
-  const auto query =
-    filter->PrepareSegment(segment, {.collector = collector.Get()});
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
+  const auto query = filter->PrepareSegment(
+    segment, {.memory = query_memory, .collector = collector.Get()});
   collector.Finish();
 
   constexpr uint32_t kCapacity = irs::doc_limits::kMinCapacity;
@@ -169,8 +172,10 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
     irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
   uint64_t hits = 0;
   for (auto _ : state) {
-    irs::ColumnArgsFetcher fetcher;
-    auto plan = query->PlanScored({.scorer = kScorer, .fetcher = fetcher});
+    plan_memory.Rewind();
+    irs::ColumnArgsFetcher fetcher{plan_memory.Arena()};
+    auto plan = query->PlanScored(
+      {.memory = plan_memory, .scorer = kScorer, .fetcher = fetcher});
     for (auto window = irs::doc_limits::min(); window < end;
          window += irs::detail::kWindowDocs) {
       const auto stop = std::min<irs::doc_id_t>(window + take, end);

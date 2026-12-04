@@ -110,9 +110,10 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
 
   Options _options;
   duckdb::text::Transform _transform;
+  duckdb::Allocator _scratch_allocator;
   duckdb::text::TransformBuffer _transform_buf;
-  std::string _norm_buf;
-  std::string _decompose_buf;
+  TrackedString _norm_buf;
+  TrackedString _decompose_buf;
   CasePath _case_path = CasePath::Fast;
 };
 

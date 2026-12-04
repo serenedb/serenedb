@@ -22,18 +22,44 @@
 
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/vector.hpp>
+#include <duckdb/execution/expression_executor_state.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
+#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/tracked.hpp>
+#include <optional>
 
 #include "connector/constraint_keys.h"
+#include "pg/connection_context.h"
 
 namespace sdb::connector {
 namespace {
 
+struct EncodeKeyState final : duckdb::FunctionLocalState {
+  explicit EncodeKeyState(irs::MemoryBudget& session) : budget{session} {}
+
+  irs::LocalBudget budget;
+  duckdb::Allocator buffers =
+    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+  std::optional<KeyEncoder> encoder;
+};
+
+duckdb::unique_ptr<duckdb::FunctionLocalState> EncodeKeyInit(
+  duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
+  duckdb::FunctionData*) {
+  return duckdb::make_uniq<EncodeKeyState>(
+    state.HasContext() ? SessionMemory(state.GetContext()) : irs::gRootBudget);
+}
+
 void EncodeKeyFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
-  KeyEncoder{duckdb::Allocator::Get(state.GetContext()), args.GetTypes()}
-    .Encode(args, result);
+  auto& local = duckdb::ExecuteFunctionState::GetFunctionState(state)
+                  ->Cast<EncodeKeyState>();
+  if (!local.encoder) {
+    local.encoder.emplace(local.buffers, irs::TrackedAllocator<>{local.budget},
+                          args.GetTypes());
+  }
+  local.encoder->Encode(args, result);
 }
 
 }  // namespace
@@ -48,6 +74,7 @@ void RegisterKeyEncodingFunctions(duckdb::DatabaseInstance& db) {
     .AddArgs("args", duckdb::LogicalType::ANY)
     .AddKwargs("kwargs", duckdb::LogicalType::ANY);
   func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+  func.SetInitStateCallback(EncodeKeyInit);
   loader.RegisterFunction(func);
 }
 

@@ -155,9 +155,13 @@ struct PoolDeleter {
 using PooledTokenizer = std::unique_ptr<irs::analysis::Tokenizer, PoolDeleter>;
 
 struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
+  explicit TokenizerFunctionLocalState(irs::MemoryBudget& account)
+    : budget{account} {}
+
   PooledTokenizer wrapper;
-  irs::TokenSink writer;
-  std::vector<duckdb::string_t> tokens;
+  irs::LocalBudget budget;
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
+  irs::TrackedVector<duckdb::string_t> tokens{irs::TrackedAllocator<>{budget}};
 };
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitLocalState(
@@ -170,7 +174,9 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitLocalState(
       irs::analysis::Clone(data.config),
       irs::DuckDBEngine::Instance().instance().GetSharedObjectCache());
   }
-  auto local = duckdb::make_uniq<TokenizerFunctionLocalState>();
+  auto local = duckdb::make_uniq<TokenizerFunctionLocalState>(
+    state.HasContext() ? ConnectionContext::Get(state.GetContext()).Memory()
+                       : irs::gRootBudget);
   local->wrapper = PooledTokenizer{analyzer.release(), PoolDeleter{data.pool}};
   if (state.HasContext()) {
     local->wrapper->Bind(state.GetContext());
@@ -192,8 +198,9 @@ void TokenizeValues(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void TokenizeLists(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                    duckdb::Vector& result) {
   auto& local = LocalState(state);
-  TokenizeListRows(*local.wrapper, local.writer, args.data[0], args.size(),
-                   result);
+  TokenizeListRows(*local.wrapper, local.writer,
+                   irs::TrackedAllocator<>{local.budget}, args.data[0],
+                   args.size(), result);
 }
 
 void TokenizeTokenLists(duckdb::DataChunk& args, duckdb::ExpressionState& state,

@@ -50,7 +50,7 @@ class TermOutput final : public duckdb::text::TransformOutput {
 };
 
 template<sz_normal_form_t Form>
-void ComposeInto(std::string_view in, std::string& out) {
+void ComposeInto(std::string_view in, TrackedString& out) {
   out.resize_and_overwrite(normalize::Bound<Form>(in.size()),
                            [&](char* p, size_t) IRS_FORCE_INLINE {
                              return normalize::Compose<Form>(in, p);
@@ -124,7 +124,11 @@ duckdb::text::TransformOptions MakeTransformOptions(
 NormalizingTokenizer::NormalizingTokenizer(Options options,
                                            duckdb::SharedObjectCache& cache)
   : _options{std::move(options)},
-    _transform{MakeTransformOptions(_options), cache} {
+    _transform{MakeTransformOptions(_options), cache},
+    _scratch_allocator{DuckAllocator(Scratch())},
+    _transform_buf{_scratch_allocator},
+    _norm_buf{Scratch()},
+    _decompose_buf{Scratch()} {
   const char* locale_name = _options.locale.GetName().c_str();
   if (_options.fold) {
     _options.case_convert = Case::Lower;

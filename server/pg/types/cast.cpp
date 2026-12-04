@@ -156,10 +156,11 @@ bool StorageCast(duckdb::Vector& source, duckdb::Vector& result,
 }  // namespace
 
 TextInput::TextInput(duckdb::ClientContext& context,
-                     const duckdb::LogicalType& type)
+                     const duckdb::LogicalType& type,
+                     duckdb::Allocator& buffers)
   : _reports{ReportsInputErrors(type)},
     _cast{TextCast(context, type)},
-    _cache{duckdb::Allocator::Get(context), type, 1},
+    _cache{buffers, type, 1},
     _source{duckdb::LogicalType::VARCHAR, 1},
     _result{_cache} {
   duckdb::FlatVector::SetSize(_source, 1);

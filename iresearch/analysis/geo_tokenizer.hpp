@@ -73,10 +73,12 @@ class GeoTokenizer : private util::Noncopyable {
 #endif
 
  protected:
-  explicit GeoTokenizer(const S2RegionTermIndexer::Options& options);
+  explicit GeoTokenizer(const S2RegionTermIndexer::Options& options,
+                        TrackedAllocator<> alloc);
 
   size_t ScratchMemoryUsage() const noexcept {
-    return _json_cap + _covering.capacity() * sizeof(S2CellId);
+    return _json_buf.get_deleter().count +
+           _covering.capacity() * sizeof(S2CellId);
   }
 
   void ClearStaged() noexcept {
@@ -106,8 +108,8 @@ class GeoTokenizer : private util::Noncopyable {
   std::vector<S2CellId> _covering;
   S2CellId _point_id = S2CellId::None();
   simdjson::ondemand::parser _json_parser;
-  std::unique_ptr<char[]> _json_buf;
-  size_t _json_cap = 0;
+  TrackedAllocator<> _alloc;
+  TrackedUniquePtr<char[]> _json_buf;
   bool _wkb_input = false;
 };
 

@@ -39,15 +39,15 @@ duckdb::shared_ptr<const SolrSynonymsTokenizer::State> StateFromMap(
   SynonymsEntries entries) {
   auto state = duckdb::make_shared_ptr<SolrSynonymsTokenizer::State>();
   for (const auto& [word, terms] : entries) {
-    state->synonyms[word] = terms;
+    state->synonyms[word] = irs::analysis::dict::TermList{*terms};
   }
   return state;
 }
 
 SolrSynonymsTokenizer::SynonymsMap MakeMap(SynonymsEntries entries) {
-  SolrSynonymsTokenizer::SynonymsMap map;
+  SolrSynonymsTokenizer::SynonymsMap map{TestAlloc()};
   for (const auto& [word, terms] : entries) {
-    map[word] = terms;
+    map[word] = irs::analysis::dict::TermList{*terms};
   }
   return map;
 }
@@ -131,7 +131,8 @@ TEST(solr_synonyms_tests, parsing) {
     }
 
     {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
+      const auto state = SolrSynonymsTokenizer::MakeState(data0);
+      const auto& actual = state->synonyms;
 
       const auto expected = MakeMap({{"foo", &synonyms_lines.back().out},
                                      {"bar", &synonyms_lines.back().out}});
@@ -150,7 +151,8 @@ TEST(solr_synonyms_tests, parsing) {
       ASSERT_EQ(expected, synonyms_lines);
     }
     {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
+      const auto state = SolrSynonymsTokenizer::MakeState(data0);
+      const auto& actual = state->synonyms;
 
       const auto expected = MakeMap({{"foo", &synonyms_lines.back().out},
                                      {"bar", &synonyms_lines.back().out}});
@@ -169,7 +171,8 @@ TEST(solr_synonyms_tests, parsing) {
     }
 
     {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
+      const auto state = SolrSynonymsTokenizer::MakeState(data0);
+      const auto& actual = state->synonyms;
 
       const auto expected = MakeMap({{"foo", &synonyms_lines.back().out},
                                      {"bar", &synonyms_lines.back().out}});
@@ -189,7 +192,8 @@ TEST(solr_synonyms_tests, parsing) {
     }
 
     {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
+      const auto state = SolrSynonymsTokenizer::MakeState(data0);
+      const auto& actual = state->synonyms;
 
       const auto expected = MakeMap({{"foo", &synonyms_lines[0].out},
                                      {"bar", &synonyms_lines[0].out},
@@ -214,7 +218,8 @@ TEST(solr_synonyms_tests, parsing) {
     }
 
     {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
+      const auto state = SolrSynonymsTokenizer::MakeState(data0);
+      const auto& actual = state->synonyms;
 
       const auto expected = MakeMap({{"foo", &synonyms_lines[0].out},
                                      {"bar", &synonyms_lines[0].out},
@@ -231,9 +236,10 @@ TEST(solr_synonyms_tests, parsing) {
     const auto synonyms_lines =
       SolrSynonymsTokenizer::ParseSynonymsLines(data0);
     {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
+      const auto state = SolrSynonymsTokenizer::MakeState(data0);
+      const auto& actual = state->synonyms;
 
-      const SolrSynonymsTokenizer::SynonymsMap expected;
+      const SolrSynonymsTokenizer::SynonymsMap expected{TestAlloc()};
 
       ASSERT_EQ(expected, actual);
     }
@@ -380,6 +386,20 @@ TEST(solr_synonyms_tests, make_state_owning_storage) {
     ASSERT_TRUE(terms.has_value());
     ASSERT_EQ((std::vector<std::string>{"baz"}), *terms);
   }
+}
+
+TEST(solr_synonyms_tests, state_bytes_are_counted_through_root) {
+  const auto before = TrackedMemory();
+  auto state = duckdb::shared_ptr<const SolrSynonymsTokenizer::State>{
+    SolrSynonymsTokenizer::MakeState("ipod, i-pod, i pod\nfoo => bar")};
+  EXPECT_TRUE(state->IsMemoryCounted());
+  EXPECT_GT(TrackedMemory(), before);
+  EXPECT_GT(state->GetEstimatedCacheMemory().GetIndex(), 0u);
+  auto other = state;
+  state.reset();
+  EXPECT_GT(TrackedMemory(), before);
+  other.reset();
+  EXPECT_EQ(before, TrackedMemory());
 }
 
 TEST(solr_synonyms_tests, make_state_invalid_input) {

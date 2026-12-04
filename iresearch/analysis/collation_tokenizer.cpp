@@ -42,7 +42,9 @@ std::string CollationName(const duckdb::text::Locale& locale) {
 }  // namespace
 
 CollationTokenizer::CollationTokenizer(const Options& options)
-  : _collator{CollationName(options.locale)} {}
+  : _collator{CollationName(options.locale)},
+    _scratch_allocator{DuckAllocator(Scratch())},
+    _buffer{_scratch_allocator} {}
 
 Tokenizer::ptr CollationTokenizer::Make(Options opts) {
   return std::make_unique<CollationTokenizer>(opts);

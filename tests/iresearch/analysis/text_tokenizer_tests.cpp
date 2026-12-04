@@ -26,6 +26,7 @@
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/utf8_character_tables.hpp>
 #include <memory>
 #include <text_break_iterator.hpp>
@@ -1303,6 +1304,33 @@ TEST(IcuTextTokenizerTest, locale_required) {
                irs::SqlException);
   ASSERT_NE(nullptr, IcuTextTokenizer::Make(IcuTextTokenizer::Options{
                        .locale = duckdb::text::Locale::FromName("de_DE")}));
+}
+
+TEST(IcuTextTokenizerTest, dictionary_buffers_count_against_the_budget) {
+  std::string thai;
+  std::string cjk;
+  for (size_t i = 0; i < 4096; ++i) {
+    thai += "ภาษาไทยทดสอบ";
+    cjk += "日本語のテキスト";
+  }
+  for (const std::string_view text :
+       {std::string_view{thai}, std::string_view{cjk}}) {
+    auto stream = IcuTextTokenizer::Make(IcuOptions("en_US", IcuMode::Word));
+    const auto held = [&] {
+      const auto before = irs::gRootBudget.Used();
+      {
+        tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs,
+                                [](irs::TokenBatch&, irs::DocRuns) {}};
+        EXPECT_TRUE(stream->Fill(tests::ToStringT(text), irs::doc_limits::min(),
+                                 sink.writer, {sink.layout}));
+        sink.writer.Finish();
+      }
+      return irs::gRootBudget.Used() - before;
+    };
+    EXPECT_GE(held(), text.size());
+    EXPECT_EQ(0, held());
+    EXPECT_GE(stream->MemoryUsage(), text.size());
+  }
 }
 
 TEST(grapheme_tokenizer_test, goldens) {

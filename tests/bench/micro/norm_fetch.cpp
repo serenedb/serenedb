@@ -45,6 +45,7 @@
 #include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/type_limits.hpp"
 #include "memory_output.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -91,7 +92,9 @@ const std::vector<uint32_t>& IndexNorms() {
         if (terms == nullptr || !irs::field_limits::valid(terms->meta().norm)) {
           continue;
         }
-        auto norms = segment.Norms(terms->meta().norm);
+        irs::LocalBudget budget;
+        auto norms =
+          segment.Norms(terms->meta().norm, irs::TrackedAllocator<>{budget});
         if (!norms) {
           continue;
         }
@@ -255,13 +258,14 @@ struct PackedColumn {
   duckdb::MemoryStream file;
   irs::bstring data;
   duckdb::shared_ptr<duckdb::InputFile> in;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   std::unique_ptr<irs::NormColumnReader> column;
-  irs::NormReader::ptr reader;
+  irs::TrackedUniquePtr<irs::NormReader> reader;
   size_t bytes = 0;
 
   void Build(const std::vector<uint32_t>& values) {
     irs::NormColumnWriter writer{
-      1, kRgRows, [&]() -> duckdb::WriteStream& { return file; }};
+      1, kRgRows, [&]() -> duckdb::WriteStream& { return file; }, arena};
     for (size_t i = 0; i != values.size(); ++i) {
       writer.Append(i, values[i]);
     }
@@ -272,9 +276,9 @@ struct PackedColumn {
     }
     data = tests::Bytes(file);
     in = tests::OpenBytes(data);
-    column =
-      std::make_unique<irs::NormColumnReader>(1, writer.Meta(), in.get());
-    reader = irs::MakePersistedNormReader(*column);
+    column = std::make_unique<irs::NormColumnReader>(1, writer.Meta(), in.get(),
+                                                     arena);
+    reader = irs::MakePersistedNormReader(*column, TestAlloc());
   }
 
   size_t Bytes() const noexcept { return bytes; }

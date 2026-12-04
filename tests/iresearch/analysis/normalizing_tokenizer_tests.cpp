@@ -254,8 +254,8 @@ TEST_F(NormalizingTokenizerTests, native_fills_match_pull) {
   }
 
   {
-    irs::ValueAnalyzer analyzer;
-    irs::ValueTokens tokens;
+    irs::ValueAnalyzer analyzer{TestAlloc()};
+    irs::ValueTokens tokens{TestAlloc()};
     ASSERT_TRUE(analyzer.Analyze(stream, values[0], tokens));
     ASSERT_EQ(1, tokens.terms().size());
     ASSERT_EQ(expected[0], tokens.terms()[0].AsBytesView());
@@ -412,8 +412,9 @@ std::string ReferenceNorm(
   const auto form = ReferenceForm(opts.form);
   const auto renormalize =
     opts.form == NormForm::NfkcCf ? NormalizationForm::NFKC : form;
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> token;
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  duckdb::text::CodePoints chars{allocator};
+  duckdb::text::CodePoints token{allocator};
   duckdb::text::DecodeUtf8(value, chars);
   Normalizer::Normalize(form, chars.data(), chars.size(), token);
   const auto language = opts.locale.GetLanguage();

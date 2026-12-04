@@ -52,7 +52,7 @@ Kernel KernelFor(const Options& options) noexcept {
 }  // namespace
 
 NGramTokenizer::NGramTokenizer(Options&& options)
-  : _options(std::move(options)) {
+  : _options(std::move(options)), _fill_bounds{Scratch()} {
   _options.min_gram = std::max<size_t>(_options.min_gram, 1);
   _options.max_gram = std::max(_options.max_gram, _options.min_gram);
   _kernel = KernelFor(_options);

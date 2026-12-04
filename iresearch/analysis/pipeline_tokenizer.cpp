@@ -103,8 +103,8 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
         const bool first = _links.empty();
         offsets.push_back(segment_first);
         _links.push_back(std::make_unique<ChainSink>(
-          expander, expander ? nullptr : &child, first && producer_dense,
-          first && producer_stable && segment_stable));
+          Scratch(), expander, expander ? nullptr : &child,
+          first && producer_dense, first && producer_stable && segment_stable));
         segment_first = static_cast<uint32_t>(_filters.size());
         segment_stable = true;
       }
@@ -116,9 +116,9 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
   if (_interpose) {
     const bool first = _links.empty();
     offsets.push_back(segment_first);
-    _links.push_back(
-      std::make_unique<ChainSink>(nullptr, nullptr, first && producer_dense,
-                                  first && producer_stable && segment_stable));
+    _links.push_back(std::make_unique<ChainSink>(
+      Scratch(), nullptr, nullptr, first && producer_dense,
+      first && producer_stable && segment_stable));
   }
   SDB_ASSERT(!_links.empty());
   for (size_t i = 0, n = _links.size(); i < n; ++i) {
@@ -176,7 +176,7 @@ void PipelineTokenizer::ChainSink::Consume(TokenBatch& batch, DocRuns runs) {
     DeliverBatch(batch, runs, valid);
   }
   if (!_filters.empty()) {
-    _arena.Reset();
+    _arena.Rewind();
   }
 }
 

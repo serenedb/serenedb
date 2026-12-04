@@ -1,0 +1,40 @@
+# Splitting a document into sentences and words for ts_highlight counts against
+# the session's memory_limit; after RESET the same calls pass.
+
+statement ok
+SET memory_limit = '1MiB';
+
+statement error
+SELECT count(*) AS n
+FROM range(1) t(i)
+WHERE ts_highlight(repeat('ภาษาไทยทดสอบ', 10000 + i), ARRAY[]::INTEGER[], 'MaxWords=1') <> '';
+----
+db error: ERROR: failed to allocate data of size <slt:ignore> (the session's memory limit: <slt:ignore> used)
+
+
+statement error
+SELECT count(*) AS n
+FROM range(1) t(i)
+WHERE ts_highlight(repeat('ภาษาไทยทดสอบ', 10000 + i), ARRAY[0, 3], 'MaxWords=1') <> '';
+----
+db error: ERROR: failed to allocate data of size <slt:ignore> (the session's memory limit: <slt:ignore> used)
+
+
+statement ok
+RESET memory_limit;
+
+query
+SELECT count(*) AS n
+FROM range(1) t(i)
+WHERE ts_highlight(repeat('ภาษาไทยทดสอบ', 10000 + i), ARRAY[]::INTEGER[], 'MaxWords=1') <> '';
+----
+n
+1
+
+query
+SELECT count(*) AS n
+FROM range(1) t(i)
+WHERE ts_highlight(repeat('ภาษาไทยทดสอบ', 10000 + i), ARRAY[0, 3], 'MaxWords=1') <> '';
+----
+n
+1

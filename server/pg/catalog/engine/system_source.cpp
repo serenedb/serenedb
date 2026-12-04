@@ -27,7 +27,11 @@
 #include <duckdb/catalog/catalog_set.hpp>
 #include <duckdb/catalog/duck_catalog.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/memory_arena.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
+#include <memory>
+#include <span>
 
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
@@ -271,27 +275,40 @@ SystemSet SystemScan::MemberSet(duckdb::SchemaCatalogEntry& schema,
 
 std::span<const catalog::CatalogEdge> SystemScan::WalkedSubjects(
   duckdb::CatalogEntry& entry) const {
-  const auto collect = [&](duckdb::CatalogEntry& member) {
-    std::vector<catalog::CatalogEdge> edges;
+  const auto collect = [&](duckdb::CatalogEntry& member,
+                           irs::TrackedVector<catalog::CatalogEdge>& edges) {
     catalog::ScanSubjects(Transaction(), member,
                           [&](duckdb::CatalogEntry& subject,
                               const duckdb::DependencyDependentFlags& flags) {
                             edges.emplace_back(&subject, flags);
                           });
-    return edges;
   };
-  const auto& subjects = _walked->subjects.Get([&](auto& subjects) {
-    for (auto* member : _walked->entries) {
-      if (auto edges = collect(*member); !edges.empty()) {
-        subjects.emplace(member, std::move(edges));
+  const auto& subjects =
+    _walked->subjects.Get([&](auto& subjects, irs::MemoryArena& arena) {
+      irs::TrackedVector<catalog::CatalogEdge> edges{subjects.get_allocator()};
+      for (auto* member : _walked->entries) {
+        edges.clear();
+        collect(*member, edges);
+        if (edges.empty()) {
+          continue;
+        }
+        const std::span stored{
+          arena.Allocate<catalog::CatalogEdge>(edges.size()), edges.size()};
+        std::ranges::uninitialized_copy(edges, stored);
+        subjects.emplace(member, stored);
       }
-    }
-  });
+    });
   std::span<const catalog::CatalogEdge> edges;
   if (const auto it = subjects.find(&entry); it != subjects.end()) {
     edges = it->second;
   }
-  SDB_ASSERT(absl::c_equal(edges, collect(entry)));
+  SDB_ASSERT([&] {
+    irs::LocalBudget check;
+    irs::TrackedVector<catalog::CatalogEdge> expected{
+      irs::TrackedAllocator<>{check}};
+    collect(entry, expected);
+    return absl::c_equal(edges, expected);
+  }());
   return edges;
 }
 
@@ -303,7 +320,7 @@ bool SystemScan::Indexed(duckdb::CatalogEntry& relation) const {
       return entry->Cast<duckdb::IndexCatalogEntry>().table_oid == relation.oid;
     });
   }
-  const auto& indexed = _walked->indexed.Get([&](auto& indexed) {
+  const auto& indexed = _walked->indexed.Get([&](auto& indexed, auto&) {
     const auto indexes = MemberSet(relation.ParentSchema(Transaction()),
                                    duckdb::CatalogType::INDEX_ENTRY, nullptr);
     for (auto* entry : indexes.entries) {
@@ -325,7 +342,7 @@ bool SystemScan::Triggered(const duckdb::TableCatalogEntry& table) const {
   if (!_walked) {
     return any(table);
   }
-  const auto& triggered = _walked->triggered.Get([&](auto& triggered) {
+  const auto& triggered = _walked->triggered.Get([&](auto& triggered, auto&) {
     for (auto* entry : _walked->entries) {
       if (entry->type == duckdb::CatalogType::TABLE_ENTRY &&
           any(entry->Cast<duckdb::TableCatalogEntry>())) {

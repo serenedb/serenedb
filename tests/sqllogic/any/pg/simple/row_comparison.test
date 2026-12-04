@@ -294,3 +294,33 @@ SELECT ROW('a' COLLATE NOCASE, 2) > ROW('A', 1) AS gt, ROW('a' COLLATE NOCASE, 1
 ----
 gt	ge
 t	t
+
+
+query
+SELECT ROW(ROW(1, NULL), 3) = ROW(ROW(1, NULL), 3) AS nested_eq,
+       ROW(ROW(1, NULL), 3) <> ROW(ROW(1, NULL), 3) AS nested_ne,
+       ROW(ROW(1, NULL)) = ROW(ROW(1, NULL)) AS nested_one;
+----
+nested_eq	nested_ne	nested_one
+t	f	t
+
+
+query
+SELECT ROW(1, NULL) IN (ROW(1, NULL)) IS NULL AS in_null,
+       ROW(1, 2) IN (ROW(3, NULL), ROW(1, 2)) AS in_match,
+       ROW(2, 2) IN (ROW(1, 2), ROW(3, NULL)) AS in_none,
+       ROW(1, 2) NOT IN (ROW(1, NULL)) IS NULL AS not_in_null,
+       ROW(1, 2) NOT IN (ROW(1, 3), ROW(2, 2)) AS not_in_true;
+----
+in_null	in_match	in_none	not_in_null	not_in_true
+t	t	f	t	t
+
+
+query
+SELECT ROW(1, NULL) BETWEEN ROW(0, 0) AND ROW(2, 0) AS decided,
+       ROW(1, NULL) BETWEEN ROW(1, 0) AND ROW(2, 0) IS NULL AS tied_null,
+       ROW(1, NULL) NOT BETWEEN ROW(1, 0) AND ROW(2, 0) IS NULL AS not_tied_null,
+       ROW(3, 1) BETWEEN ROW(1, 0) AND ROW(2, 9) AS above;
+----
+decided	tied_null	not_tied_null	above
+t	t	t	f

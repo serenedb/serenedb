@@ -292,6 +292,8 @@ class HoldingCursor {
     return _next <= hi;
   }
 
+  uint32_t Next() const noexcept { return _next; }
+
  private:
   uint32_t _from = 1;
   uint32_t _next = 0;

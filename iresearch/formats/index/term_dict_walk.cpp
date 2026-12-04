@@ -215,10 +215,11 @@ class ColdPlan final : public ColdBlocks {
       return;
     }
     uint32_t gap = 0;
+    const auto run = _trie->RunOf(node, seps);
     for (auto it = _trie->ChildrenOf(node, open ? 0 : live.lo); !_full;) {
       const uint32_t label = it.Label();
       if (open && gap < label && gap <= live.hi && label - 1 >= live.lo) {
-        Add(label != kNoLabel ? _trie->Seps(it.Node(), seps) : end);
+        Add(label != kNoLabel ? _trie->SpanOf(run, it.Node()).seps : end);
       }
       if (label == kNoLabel || label > live.hi) {
         return;
@@ -233,8 +234,8 @@ class ColdPlan final : public ColdBlocks {
       if (!A::Alive(next)) {
         continue;
       }
-      PlanChild(child, next, _trie->Seps(child, seps),
-                it.Label() != kNoLabel ? _trie->Seps(it.Node(), seps) : end);
+      const auto span = _trie->SpanOf(run, child);
+      PlanChild(child, next, span.seps, span.end);
     }
   }
 
@@ -401,6 +402,7 @@ class AcceptorIterator : public SeekTermIterator {
     bool open;
     bool bounded;
     bool head;
+    PrefixTrie::Run run;
   };
 
   bool End() noexcept {
@@ -739,6 +741,7 @@ class AcceptorIterator : public SeekTermIterator {
       .open = false,
       .bounded = bounded,
       .head = false,
+      .run = {.first = 0, .base = _trie->Separator(0) ? 1U : 0U},
     };
     Init(root);
     _frames.push_back(root);
@@ -751,10 +754,6 @@ class AcceptorIterator : public SeekTermIterator {
     frame.stage = Stage::kStart;
   }
 
-  uint32_t BlockAt(uint32_t node, uint32_t seps) const noexcept {
-    return seps + (_trie->Separator(node) ? 1 : 0);
-  }
-
   Frame& Slot(uint32_t level) {
     if (_frames.size() <= level) {
       _frames.resize(level + 1);
@@ -763,7 +762,8 @@ class AcceptorIterator : public SeekTermIterator {
   }
 
   void Park(uint32_t level, uint32_t node, uint32_t seps, uint32_t depth,
-            uint32_t end, const PrefixTrie::Children& it, LabelRange live) {
+            uint32_t end, const PrefixTrie::Children& it, LabelRange live,
+            PrefixTrie::Run run) {
     Slot(level) = Frame{
       .it = it,
       .live = live,
@@ -780,52 +780,111 @@ class AcceptorIterator : public SeekTermIterator {
       .open = false,
       .bounded = false,
       .head = false,
+      .run = run,
     };
   }
 
-  IRS_NO_INLINE bool Probe(uint32_t level, uint32_t node, uint32_t seps,
-                           uint32_t depth, uint32_t end,
-                           PrefixTrie::Children it, LabelRange live) {
+  struct Level {
+    Level* up;
+    uint32_t node;
+    PrefixTrie::Run run;
+    uint32_t seps;
+    uint32_t end;
+    bool known;
+  };
+
+  void Resolve(Level& level) const noexcept {
+    if (level.known) {
+      return;
+    }
+    const auto spot = SpotIn(*level.up, level.node);
+    level.seps = spot.seps;
+    level.end = spot.end;
+    level.run.base = spot.seps + (_trie->Separator(spot) ? 1 : 0);
+    level.known = true;
+  }
+
+  IRS_FORCE_INLINE PrefixTrie::Spot SpotIn(Level& here,
+                                           uint32_t child) const noexcept {
+    Resolve(here);
+    if (here.seps == here.end) {
+      return {.seps = here.seps, .end = here.seps, .route = 0, .routed = false};
+    }
+    return _trie->SpotOf(here.run, child);
+  }
+
+  void Park(uint32_t level, uint32_t depth, const PrefixTrie::Children& it,
+            LabelRange live, Level& here) {
+    Resolve(here);
+    Park(level, here.node, here.seps, depth, here.end, it, live, here.run);
+  }
+
+  IRS_NO_INLINE bool Probe(uint32_t level, uint32_t depth,
+                           PrefixTrie::Children& it, LabelRange live,
+                           Level& here) {
     const State state = _targets.StateAt(depth);
     while (it.Label() <= live.hi) {
       const uint32_t label = it.Label();
       const uint32_t child = it.Node();
       it.Next();
-      if (Pruned(child, it, seps, end)) {
-        continue;
+      PrefixTrie::Spot spot{.seps = 0, .end = 0, .route = 0, .routed = false};
+      bool located = false;
+      if (_prunes) {
+        spot = SpotIn(here, child);
+        located = true;
+        if (!_holding.Any(_masks, spot.seps, spot.end)) {
+          if (_holding.Next() > here.end) {
+            return false;
+          }
+          continue;
+        }
       }
       const auto next = _a->Step(state, static_cast<byte_type>(label));
       if (!A::Alive(next)) {
         continue;
       }
       const uint32_t base = depth + 1;
-      const uint32_t child_seps = _trie->Seps(child, seps);
-      const uint32_t child_end = EndOf(it, seps, end);
       _targets.SetState(base, next);
       _path.resize(depth);
       _path.push_back(static_cast<byte_type>(label));
       const bool edge = _trie->Edged(child);
       const bool leaf = _trie->Leaf(child);
-      if (!edge && (leaf || InOneBlock(child_seps, child_end))) {
-        if ((!leaf || _trie->Open(child) ||
-             (_trie->Terminal(child) && MayAccept(next))) &&
-            EnterRegion(
-              {.block = BlockAt(child, child_seps), .base = base, .hi = -1},
-              PathTo(base), base)) {
-          Park(level, node, seps, depth, end, it, live);
-          return true;
+      if (!edge && !leaf && _filter.Active() && !located) {
+        spot = SpotIn(here, child);
+        located = true;
+      }
+      if (!edge && (leaf || (located && InOneBlock(spot.seps, spot.end)))) {
+        if (!leaf || _trie->Open(child) ||
+            (_trie->Terminal(child) && MayAccept(next))) {
+          if (!located) {
+            spot = SpotIn(here, child);
+            located = true;
+          }
+          if (EnterRegion(
+                {
+                  .block = spot.seps + (_trie->Separator(spot) ? 1 : 0),
+                  .base = base,
+                  .hi = -1,
+                },
+                PathTo(base), base)) {
+            Park(level, depth, it, live, here);
+            return true;
+          }
         }
         continue;
       }
       if (edge || _trie->Open(child)) {
-        Park(level, node, seps, depth, end, it, live);
+        if (!located) {
+          spot = SpotIn(here, child);
+        }
+        Park(level, depth, it, live, here);
         auto& frame = Slot(level + 1);
         frame = Frame{
           .node = child,
-          .seps = child_seps,
+          .seps = spot.seps,
           .base = base,
           .depth = base,
-          .end = child_end,
+          .end = spot.end,
           .first = 0,
           .from = 0,
           .stage = Stage::kEdge,
@@ -834,6 +893,8 @@ class AcceptorIterator : public SeekTermIterator {
           .open = false,
           .bounded = false,
           .head = false,
+          .run = {.first = 0,
+                  .base = spot.seps + (_trie->Separator(spot) ? 1 : 0)},
         };
         if (!edge) {
           Init(frame);
@@ -841,22 +902,37 @@ class AcceptorIterator : public SeekTermIterator {
         return true;
       }
       const auto child_live = LiveRangeOf(*_a, next);
-      if (_trie->Terminal(child) && MayAccept(next) &&
-          EnterRegion(
-            {
-              .block = BlockAt(child, child_seps),
-              .base = base,
-              .hi = static_cast<int32_t>(_trie->ChildrenOf(child, 0).Label()),
-            },
-            PathTo(base), base)) {
-        Park(level, node, seps, depth, end, it, live);
-        Park(level + 1, child, child_seps, base, child_end,
-             _trie->ChildrenOf(child, child_live.lo), child_live);
-        return true;
+      Level below{
+        .up = &here,
+        .node = child,
+        .run = {.first = 0, .base = 0},
+        .seps = 0,
+        .end = 0,
+        .known = false,
+      };
+      auto children = _trie->ChildrenOf(child, child_live.lo, below.run.first);
+      if (located) {
+        below.seps = spot.seps;
+        below.end = spot.end;
+        below.run.base = spot.seps + (_trie->Separator(spot) ? 1 : 0);
+        below.known = true;
       }
-      if (Probe(level + 1, child, child_seps, base, child_end,
-                _trie->ChildrenOf(child, child_live.lo), child_live)) {
-        Park(level, node, seps, depth, end, it, live);
+      if (_trie->Terminal(child) && MayAccept(next)) {
+        Resolve(below);
+        if (EnterRegion(
+              {
+                .block = below.run.base,
+                .base = base,
+                .hi = static_cast<int32_t>(_trie->ChildrenOf(child, 0).Label()),
+              },
+              PathTo(base), base)) {
+          Park(level, depth, it, live, here);
+          Park(level + 1, base, children, child_live, below);
+          return true;
+        }
+      }
+      if (Probe(level + 1, base, children, child_live, below)) {
+        Park(level, depth, it, live, here);
         return true;
       }
     }
@@ -867,19 +943,12 @@ class AcceptorIterator : public SeekTermIterator {
     return bytes_view{_path}.substr(0, depth);
   }
 
-  uint32_t EndOf(const PrefixTrie::Children& next, uint32_t seps,
-                 uint32_t end) const noexcept {
-    return next.Label() != kNoLabel ? _trie->Seps(next.Node(), seps) : end;
-  }
-
   bool InOneBlock(uint32_t seps, uint32_t end) const noexcept {
     return seps == end && _filter.Active();
   }
 
-  IRS_FORCE_INLINE bool Pruned(uint32_t child, const PrefixTrie::Children& next,
-                               uint32_t seps, uint32_t end) {
-    return _prunes && !_holding.Any(_masks, _trie->Seps(child, seps),
-                                    EndOf(next, seps, end));
+  IRS_FORCE_INLINE bool Pruned(uint32_t seps, uint32_t end) {
+    return _prunes && !_holding.Any(_masks, seps, end);
   }
 
   IRS_NO_INLINE bool StepTrie() {
@@ -945,7 +1014,7 @@ class AcceptorIterator : public SeekTermIterator {
             if (f.open ||
                 (self && _trie->Terminal(f.node) && MayAccept(state))) {
               const Region region{
-                .block = BlockAt(f.node, f.seps),
+                .block = f.run.base,
                 .base = f.depth,
                 .hi = -1,
               };
@@ -971,13 +1040,13 @@ class AcceptorIterator : public SeekTermIterator {
             }
           }
           f.bounded = exact;
-          f.it = _trie->ChildrenOf(f.node, from);
+          f.it = _trie->ChildrenOf(f.node, from, f.run.first);
           f.from = from;
           if (!f.open) {
             f.stage = Stage::kChild;
             if (self && _trie->Terminal(f.node) && MayAccept(state)) {
               const Region region{
-                .block = BlockAt(f.node, f.seps),
+                .block = f.run.base,
                 .base = f.depth,
                 .hi =
                   static_cast<int32_t>(_trie->ChildrenOf(f.node, 0).Label()),
@@ -993,7 +1062,7 @@ class AcceptorIterator : public SeekTermIterator {
           f.head = self && f.it.Node() == f.first;
           if (self && !f.head && MayAccept(state)) {
             const Region region{
-              .block = _trie->Seps(f.first, f.seps),
+              .block = f.run.base,
               .base = f.depth,
               .hi = static_cast<int32_t>(_trie->ChildrenOf(f.node, 0).Label()),
             };
@@ -1015,8 +1084,8 @@ class AcceptorIterator : public SeekTermIterator {
             continue;
           }
           const Region region{
-            .block =
-              label != kNoLabel ? _trie->Seps(f.it.Node(), f.seps) : f.end,
+            .block = label != kNoLabel ? _trie->SpanOf(f.run, f.it.Node()).seps
+                                       : f.end,
             .base = f.depth,
             .hi = label != kNoLabel ? static_cast<int32_t>(label) : -1,
           };
@@ -1039,7 +1108,16 @@ class AcceptorIterator : public SeekTermIterator {
         case Stage::kChild: {
           if (!f.open && !f.bounded) {
             const auto level = static_cast<uint32_t>(_frames.size() - 1);
-            if (Probe(level, f.node, f.seps, f.depth, f.end, f.it, f.live)) {
+            Level top{
+              .up = nullptr,
+              .node = f.node,
+              .run = f.run,
+              .seps = f.seps,
+              .end = f.end,
+              .known = true,
+            };
+            auto it = f.it;
+            if (Probe(level, f.depth, it, f.live, top)) {
               if (_in_region) {
                 return true;
               }
@@ -1060,7 +1138,12 @@ class AcceptorIterator : public SeekTermIterator {
           f.it.Next();
           f.from = label + 1;
           f.stage = f.open ? Stage::kGap : Stage::kChild;
-          if (Pruned(child, f.it, f.seps, f.end)) {
+          const auto spot = _trie->SpotOf(f.run, child);
+          const uint32_t seps = spot.seps;
+          const uint32_t end = spot.end;
+          const uint32_t block = seps + (_trie->Separator(spot) ? 1 : 0);
+          SDB_ASSERT(f.it.Label() != kNoLabel || end == f.end);
+          if (Pruned(seps, end)) {
             continue;
           }
           const auto next =
@@ -1070,8 +1153,6 @@ class AcceptorIterator : public SeekTermIterator {
           }
           const uint32_t depth = f.depth;
           const uint32_t base = depth + 1;
-          const uint32_t seps = _trie->Seps(child, f.seps);
-          const uint32_t end = EndOf(f.it, f.seps, f.end);
           const bool bounded = exact && _bound.size() > base;
           _targets.SetState(base, next);
           _path.resize(depth);
@@ -1082,7 +1163,7 @@ class AcceptorIterator : public SeekTermIterator {
             if (!leaf || _trie->Open(child) ||
                 (!bounded && _trie->Terminal(child) && MayAccept(next))) {
               const Region region{
-                .block = BlockAt(child, seps),
+                .block = block,
                 .base = base,
                 .hi = -1,
               };
@@ -1108,6 +1189,7 @@ class AcceptorIterator : public SeekTermIterator {
             .open = false,
             .bounded = bounded,
             .head = false,
+            .run = {.first = 0, .base = block},
           };
           if (!edge) {
             Init(frame);

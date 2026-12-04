@@ -4137,6 +4137,7 @@ void DescribeNode(const irs::term_dict::PrefixTrie& trie, uint32_t node,
     .separator = trie.Separator(node),
     .leaf = trie.Leaf(node),
   });
+  const auto run = trie.RunOf(node, seps);
   for (auto child = trie.ChildrenOf(node, 0);
        child.Label() != irs::term_dict::kNoLabel; child.Next()) {
     const auto label = static_cast<irs::byte_type>(child.Label());
@@ -4144,8 +4145,8 @@ void DescribeNode(const irs::term_dict::PrefixTrie& trie, uint32_t node,
     const size_t size = path.size();
     path.push_back(label);
     path.append(trie.Edge(child.Node()));
-    DescribeNode(trie, child.Node(), trie.Seps(child.Node(), seps), path,
-                 nodes);
+    const uint32_t child_seps = trie.SpanOf(run, child.Node()).seps;
+    DescribeNode(trie, child.Node(), child_seps, path, nodes);
     path.resize(size);
   }
 }

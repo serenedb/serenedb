@@ -22,17 +22,36 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <cstring>
 #include <duckdb/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "iresearch/analysis/text/dict/string_table.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis {
 
-struct StopwordSet final : duckdb::ObjectCacheEntry,
-                           dict::StringSet<std::string> {
+struct StopwordMemory {
+  explicit StopwordMemory(size_t long_bytes) : long_bytes{long_bytes} {
+    if (long_bytes != 0) {
+      long_words = MakeTrackedUniqueForOverwrite<char[]>(
+        TrackedAllocator<>{budget}, long_bytes);
+    }
+  }
+
+  LocalBudget budget;
+  size_t long_bytes;
+  TrackedUniquePtr<char[]> long_words;
+};
+
+struct StopwordSet final
+  : duckdb::ObjectCacheEntry,
+    private StopwordMemory,
+    dict::StringSet<std::string_view, containers::TrackedFlatHashSet> {
+  using Set = dict::StringSet<std::string_view, containers::TrackedFlatHashSet>;
+
   static constexpr std::string_view ObjectType() { return "stopword_set"; }
 
   std::string GetObjectType() final { return std::string{ObjectType()}; }
@@ -46,14 +65,37 @@ struct StopwordSet final : duckdb::ObjectCacheEntry,
     return cache.GetOrBuild<StopwordSet>(key, [&] { return std::move(set); });
   }
 
-  explicit StopwordSet(std::vector<std::string> mask) {
-    for (auto& word : mask) {
-      Insert(std::move(word));
+  explicit StopwordSet(const std::vector<std::string>& mask)
+    : StopwordMemory{LongBytes(mask)}, Set{TrackedAllocator<>{budget}} {
+    auto* next = long_words.get();
+    for (const auto& word : mask) {
+      std::string_view key = word;
+      if (dict::detail::TableOf(key) == dict::detail::kFixedClasses) {
+        if (Contains(key)) {
+          continue;
+        }
+        std::memcpy(next, key.data(), key.size());
+        key = {next, key.size()};
+        next += key.size();
+      }
+      Insert(key);
     }
   }
 
+  bool IsMemoryCounted() const final { return true; }
+
   duckdb::optional_idx GetEstimatedCacheMemory() const final {
-    return MemoryBytes();
+    return long_bytes + MemoryBytes();
+  }
+
+  static size_t LongBytes(const std::vector<std::string>& mask) noexcept {
+    size_t bytes = 0;
+    for (const auto& word : mask) {
+      if (dict::detail::TableOf(word) == dict::detail::kFixedClasses) {
+        bytes += word.size();
+      }
+    }
+    return bytes;
   }
 };
 

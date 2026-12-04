@@ -289,7 +289,8 @@ class BitsetProbeMask {
 
  private:
   size_t _bytes;
-  irs::OwnedArena _arena;
+  irs::LocalBudget _budget;
+  irs::MemoryArena _arena{_budget};
   mutable irs::probe::BitsetDocs _docs;
 };
 
@@ -829,14 +830,15 @@ BENCHMARK(BmMergeHashSet)->Name("Merge/hashset")->Apply(RatioShape);
 
 void BmMergeBitset(benchmark::State& state) {
   const auto parts = SplitChain(Deleted(state.range(0), state.range(1)));
-  irs::OwnedArena arena;
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
   std::vector<irs::detail::BitsetStorage> links;
   links.reserve(kChainLinks);
   for (const auto& part : parts) {
     links.emplace_back(MakeStorage(arena, part));
   }
 
-  irs::OwnedArena scratch;
+  irs::MemoryArena scratch{budget};
   for (auto _ : state) {
     scratch.Rewind();
     irs::detail::BitsetStorage mask{scratch, kDocs};

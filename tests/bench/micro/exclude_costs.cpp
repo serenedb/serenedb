@@ -265,7 +265,8 @@ void BmExclude(benchmark::State& state) {
   const auto p = PointOf(state);
   const auto form = static_cast<ExcludeForm>(state.range(4));
   const auto s = SetupOf(p);
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   uint64_t kept = 0;
   for (auto _ : state) {
     memory.Rewind();
@@ -283,7 +284,8 @@ void BmExclude(benchmark::State& state) {
 }
 
 void BmCheck(benchmark::State& state) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   for (const auto use : {ExcludeUse::PerDoc, ExcludeUse::PerBlock}) {
     for (const auto excluded : kExcluded) {
       for (const int64_t lead : {8, 16}) {

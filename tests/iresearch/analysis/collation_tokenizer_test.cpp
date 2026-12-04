@@ -24,6 +24,7 @@
 #include <iresearch/analysis/collation_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <span>
 #include <string>
 #include <text_locale.hpp>
@@ -374,4 +375,16 @@ TEST(collation_token_stream_test, memory_usage_accounts_scratch) {
   EXPECT_EQ(0, stream->MemoryUsage());
   ASSERT_FALSE(BlockTerm(*stream, "quick brown fox").empty());
   EXPECT_GT(stream->MemoryUsage(), 0);
+}
+
+TEST(collation_token_stream_test, sort_key_buffers_count_against_the_budget) {
+  auto stream = MakeCollation("en");
+  std::string text;
+  for (size_t i = 0; i < 2048; ++i) {
+    text += "한국어 텍스트";
+  }
+  const auto before = irs::gRootBudget.Used();
+  ASSERT_FALSE(BlockTerm(*stream, text).empty());
+  EXPECT_GE(irs::gRootBudget.Used() - before, text.size());
+  EXPECT_GE(stream->MemoryUsage(), text.size());
 }

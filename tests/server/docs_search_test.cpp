@@ -57,7 +57,7 @@ class DocsIndex : public ::testing::Test {
     return irs::DuckDBEngine::Instance().instance();
   }
 
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
 };
 
 TEST_F(DocsIndex, FindsExactPath) {

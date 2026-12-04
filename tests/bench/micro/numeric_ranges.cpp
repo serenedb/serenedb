@@ -422,7 +422,8 @@ void VisitQuery(const Data& data, const Query& query, Visit& visit) {
   if (data.ladder == Ladder::Adaptive) {
     VisitAdaptive(*data.field, query.lo, query.hi, visit);
   } else {
-    irs::OwnedArena arena;
+    irs::LocalBudget budget;
+    irs::MemoryArena arena{budget};
     auto* it = data.field->iterator(arena);
     VisitShifts(*it, data.shifts, query.lo, query.hi, visit);
   }
@@ -450,7 +451,8 @@ uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
   if (meta.docs_count == 1) {
     return 1;
   }
-  irs::OwnedArena arena;
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
   irs::PostingsSlot slot{.arena = &arena};
   auto& it = OpenDocs(data, meta, slot);
   uint64_t count = 0;
@@ -562,13 +564,15 @@ uint64_t WideRows() {
 irs::detail::BitsetStorage Fold(
   irs::PlanMemory& memory, const Data& data,
   std::span<const irs::MultiTermState::Entry> terms) {
-  auto buckets = irs::detail::DisjunctionBuckets(memory, terms, data.field);
+  auto local = memory.Local();
+  auto buckets = irs::detail::DisjunctionBuckets(local, terms, data.field);
   return irs::detail::BuildBitset(memory, buckets, data.field->Handles().doc,
                                   static_cast<irs::doc_id_t>(data.rows));
 }
 
 std::string ValidateFold(const Data& data) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   std::vector<irs::MultiTermState::Entry> terms;
   for (const auto& set : data.sets) {
     for (const auto& query : set.queries) {
@@ -702,7 +706,8 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
     return;
   }
   const auto& queries = data.sets[kind].queries;
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   std::vector<irs::MultiTermState::Entry> terms;
   irs::doc_id_t buffer[irs::doc_limits::kBlockSize];
   uint64_t lists = 0;
@@ -720,7 +725,7 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
             break;
           case Phase::Open:
             if (meta.docs_count > 1) {
-              irs::OwnedArena arena;
+              irs::MemoryArena arena{budget};
               irs::PostingsSlot slot{.arena = &arena};
               auto& docs = OpenDocs(data, meta, slot);
               benchmark::DoNotOptimize(&docs);

@@ -143,7 +143,8 @@ void CollectKeys(const SegmentView& segment, std::map<doc_id_t, size_t>& out) {
   const auto* mask = segment.Deleted();
   const auto* reader = segment.Field(kKey);
   ASSERT_NE(nullptr, reader) << "the row-key field must exist in every segment";
-  OwnedArena arena;
+  LocalBudget budget;
+  MemoryArena arena{budget};
   auto* terms = reader->iterator(arena);
   ASSERT_TRUE(terms);
   while (terms->next()) {
@@ -178,7 +179,8 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
   const bool want_pos = Has(field.features, IndexFeatures::Pos);
   const bool want_offs = Has(field.features, IndexFeatures::Offs);
 
-  OwnedArena arena;
+  LocalBudget budget;
+  MemoryArena arena{budget};
   auto* terms = reader->iterator(arena);
   ASSERT_TRUE(terms);
   std::string previous;
@@ -250,7 +252,7 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
       const auto meta = reader->Lookup(to_bytes(term));
       ASSERT_EQ(docs_seen, meta.docs_count)
         << "Lookup disagrees with the postings for " << Describe(term);
-      OwnedArena probe_arena;
+      MemoryArena probe_arena{budget};
       auto* probe = reader->iterator(probe_arena);
       ASSERT_TRUE(probe);
       ASSERT_TRUE(probe->seek(to_bytes(term)))

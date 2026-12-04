@@ -489,7 +489,7 @@ void BM_ColumnarKeyword(benchmark::State& state) {
 
 template<bool Batch, typename C>
 void RunDictResolve(benchmark::State& state, const C& corpus) {
-  OwnedArena arena;
+  MemoryArena arena{TestAlloc().Budget()};
   duckdb::string_t terms[TokenBatch::kCapacity];
   uint32_t ids[TokenBatch::kCapacity];
   for (auto _ : state) {
@@ -787,7 +787,7 @@ size_t BenchTermHash(duckdb::string_t term) noexcept {
 
 template<typename C>
 void RunDictRef(benchmark::State& state, const C& corpus, size_t reserve = 0) {
-  OwnedArena arena;
+  MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     TermDictionary dict{arena, TestAlloc()};
@@ -1228,7 +1228,7 @@ std::vector<field_id> FieldIdSequence(size_t nfields) {
 void BM_FieldsMapNode(benchmark::State& state) {
   const auto nfields = static_cast<size_t>(state.range(0));
   const auto ids = FieldIdSequence(nfields);
-  OwnedArena arena;
+  MemoryArena arena{TestAlloc().Budget()};
   std::array<uint32_t, TokenBatch::kCapacity> term_ids;
   irs::containers::NodeHashMap<field_id, FieldInverter> map;
   for (size_t i = 0; i < nfields; ++i) {
@@ -1249,7 +1249,7 @@ void BM_FieldsMapNode(benchmark::State& state) {
 void BM_FieldsMapFlatDeque(benchmark::State& state) {
   const auto nfields = static_cast<size_t>(state.range(0));
   const auto ids = FieldIdSequence(nfields);
-  OwnedArena arena;
+  MemoryArena arena{TestAlloc().Budget()};
   std::array<uint32_t, TokenBatch::kCapacity> term_ids;
   std::deque<FieldInverter> fields;
   absl::flat_hash_map<field_id, FieldInverter*> map;

@@ -412,9 +412,9 @@ std::string ReferenceNorm(
   const auto form = ReferenceForm(opts.form);
   const auto renormalize =
     opts.form == NormForm::NfkcCf ? NormalizationForm::NFKC : form;
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  duckdb::text::CodePoints chars{arena};
-  duckdb::text::CodePoints token{arena};
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  duckdb::text::CodePoints chars{allocator};
+  duckdb::text::CodePoints token{allocator};
   duckdb::text::DecodeUtf8(value, chars);
   Normalizer::Normalize(form, chars.data(), chars.size(), token);
   const auto language = opts.locale.GetLanguage();

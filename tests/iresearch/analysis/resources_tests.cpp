@@ -29,6 +29,8 @@
 #include <iresearch/analysis/stopword_set.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 using irs::analysis::StopwordSet;
@@ -69,15 +71,19 @@ TEST_F(SharedResourcesTest, stopwords_digest_distinguishes_word_boundaries) {
 
 TEST_F(SharedResourcesTest, resource_dies_with_last_user_and_is_accounted) {
   const auto before = pool.GetUsedMemory();
+  const auto tracked = TrackedMemory();
   auto a = Stopwords({"aaaaaaaaaa", "bbbbbbbbbb"});
-  const auto bytes = a->GetEstimatedCacheMemory().GetIndex();
-  ASSERT_GT(bytes, 0u);
-  EXPECT_EQ(before + bytes, pool.GetUsedMemory());
-  EXPECT_EQ(bytes, cache.GetMemoryUsage());
+  ASSERT_GT(a->GetEstimatedCacheMemory().GetIndex(), 0u);
+  EXPECT_TRUE(a->IsMemoryCounted());
+  EXPECT_GT(TrackedMemory(), tracked);
+  EXPECT_EQ(before, pool.GetUsedMemory());
+  EXPECT_EQ(0u, cache.GetMemoryUsage());
   auto b = a;
   a.reset();
-  EXPECT_EQ(before + bytes, pool.GetUsedMemory());
+  EXPECT_GT(TrackedMemory(), tracked);
+  EXPECT_EQ(before, pool.GetUsedMemory());
   b.reset();
+  EXPECT_EQ(tracked, TrackedMemory());
   EXPECT_EQ(before, pool.GetUsedMemory());
   EXPECT_EQ(0u, cache.GetEntryCount());
   EXPECT_EQ(0u, cache.GetMemoryUsage());

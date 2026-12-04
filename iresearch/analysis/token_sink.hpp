@@ -205,7 +205,7 @@ class ArenaTerm final : util::Noncopyable {
 class TokenSink : util::Noncopyable {
  public:
   explicit TokenSink(TrackedAllocator<> alloc)
-    : _arena{alloc, kMaxRetainedArenaBytes} {}
+    : _arena{alloc.Budget(), {.keep = kMaxRetainedArenaBytes}} {}
 
   const TokenBatch& Batch() const noexcept { return _batch; }
 
@@ -699,7 +699,7 @@ class TokenSink : util::Noncopyable {
 
   TokenBatch _batch;
   DocRun _runs[kMaxRuns];
-  OwnedArena _arena;
+  MemoryArena _arena;
   TokenConsumer* _consumer = &Noop();
   StoreSink* _store_consumer = nullptr;
   RejectSink* _rejects = nullptr;

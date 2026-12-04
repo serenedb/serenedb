@@ -159,7 +159,8 @@ class FilterPrepareFixture : public benchmark::Fixture {
   irs::TFIDF _tfidf;
 
   std::vector<std::string> _term_pool;
-  irs::QueryMemory _memory;
+  irs::LocalBudget _budget;
+  irs::QueryMemory _memory{_budget};
 };
 
 template<typename Filter, void (*Configure)(Filter&), bool Scored = false,
@@ -339,7 +340,7 @@ void RunPrepare(irs::QueryMemory& memory, const irs::Filter::ptr& filter,
   std::optional<irs::StatsArena> stats;
   std::optional<irs::PreparedCollector> collector;
   if (scorer != nullptr) {
-    stats.emplace();
+    stats.emplace(memory.Arena().Account().Budget());
     collector.emplace(*filter, *scorer, *stats, 1);
   }
   std::vector<irs::QueryBuilder::ptr> queries;

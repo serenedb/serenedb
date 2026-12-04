@@ -487,8 +487,8 @@ template<typename MakeFetcher, typename Fn>
 void ForEachMatchIn(const search::StoreVersion& reader,
                     const irs::Filter& filter, irs::TrackedAllocator<> account,
                     MakeFetcher&& make, Fn&& fn) {
-  irs::QueryMemory query_memory{account};
-  irs::PlanMemory plan_memory{account};
+  irs::QueryMemory query_memory{account.Budget()};
+  irs::PlanMemory plan_memory{account.Budget()};
   for (const auto& segment : reader.Segments()) {
     query_memory.Rewind();
     plan_memory.Rewind();

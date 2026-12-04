@@ -32,7 +32,6 @@
 #include <tuple>
 
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/geo/coding.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
 #include "iresearch/utils/noncopyable.hpp"
@@ -78,7 +77,8 @@ class GeoTokenizer : private util::Noncopyable {
                         TrackedAllocator<> alloc);
 
   size_t ScratchMemoryUsage() const noexcept {
-    return _json_buf.capacity() + _covering.capacity() * sizeof(S2CellId);
+    return _json_buf.get_deleter().count +
+           _covering.capacity() * sizeof(S2CellId);
   }
 
   void ClearStaged() noexcept {
@@ -108,7 +108,8 @@ class GeoTokenizer : private util::Noncopyable {
   std::vector<S2CellId> _covering;
   S2CellId _point_id = S2CellId::None();
   simdjson::ondemand::parser _json_parser;
-  TrackedScratchVector<char> _json_buf;
+  TrackedAllocator<> _alloc;
+  TrackedUniquePtr<char[]> _json_buf;
   bool _wkb_input = false;
 };
 

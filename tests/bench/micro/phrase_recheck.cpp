@@ -329,8 +329,9 @@ irs::Filter::ptr MakeFilter(size_t dictionary,
 }
 
 uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
-  irs::QueryMemory query_memory;
-  irs::PlanMemory plan_memory;
+  irs::LocalBudget budget;
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   uint64_t hits = 0;
   for (const auto& segment : reader) {
     plan_memory.Rewind();
@@ -347,10 +348,11 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
 
 double Scored(const tests::Reader& reader, const irs::Filter& filter,
               uint64_t& hits) {
-  irs::StatsArena stats;
+  irs::LocalBudget budget;
+  irs::StatsArena stats{budget};
   irs::PreparedCollector collector{filter, Bm25(), stats, 1};
-  irs::QueryMemory query_memory;
-  irs::PlanMemory plan_memory;
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   std::vector<irs::QueryBuilder::ptr> queries;
   for (const auto& segment : reader) {
     queries.emplace_back(filter.PrepareSegment(

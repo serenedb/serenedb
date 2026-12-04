@@ -859,7 +859,7 @@ void BM_FillColumn(benchmark::State& state, Factory make, CorpusFn corpus_fn) {
 void BM_FillResolve(benchmark::State& state, Factory make, CorpusFn corpus_fn) {
   auto stream = MakeBound(make);
   const auto values = AsValues(corpus_fn());
-  OwnedArena arena;
+  MemoryArena arena{TestAlloc().Budget()};
   TermDictionary dict{arena, TestAlloc()};
   size_t consumed = 0;
   struct ResolveSink final : TokenConsumer, StoreSink {

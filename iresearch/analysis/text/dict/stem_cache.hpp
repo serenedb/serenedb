@@ -52,7 +52,8 @@ using StemTable = typename StemTableOf<K, V>::Type;
 
 class StemCache {
  public:
-  explicit StemCache(TrackedAllocator<> alloc) : _stems{alloc}, _arena{alloc} {}
+  explicit StemCache(TrackedAllocator<> alloc)
+    : _stems{alloc}, _arena{alloc.Budget()}, _spare{alloc.Budget()} {}
 
   IRS_FORCE_INLINE const duckdb::string_t* Find(
     const duckdb::string_t& word) const noexcept {
@@ -75,8 +76,8 @@ class StemCache {
   void Compact();
 
   StringMap<duckdb::string_t, duckdb::string_t, detail::StemTable> _stems;
-  OwnedArena _arena;
-  MemoryArena _spare{_arena.Local()};
+  MemoryArena _arena;
+  MemoryArena _spare;
   MemoryArena* _live = &_arena;
   MemoryArena* _idle = &_spare;
 };

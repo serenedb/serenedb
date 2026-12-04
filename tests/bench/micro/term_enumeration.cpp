@@ -181,7 +181,7 @@ const irs::TermReader& FieldOf(const CachedIndex& index) {
 
 template<typename Acceptor>
 size_t DrainAcceptor(const irs::TermReader& field, const Acceptor& acceptor) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   auto* it = field.iterator(acceptor, arena);
   size_t n = 0;
   while (it->next()) {
@@ -193,7 +193,7 @@ size_t DrainAcceptor(const irs::TermReader& field, const Acceptor& acceptor) {
 
 size_t DrainSource(const irs::TermReader& field,
                    const irs::TermAcceptorSource& source) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   auto* it = source.Iterator(field, arena);
   size_t n = 0;
   while (it->next()) {
@@ -242,7 +242,7 @@ void ExactSeekRandomOnly(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto targets = SampleTerms(index, 1000);
   size_t i = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = field.iterator(arena);
@@ -257,7 +257,7 @@ void ExactSeekNormal(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto targets = SampleTerms(index, 1000);
   size_t i = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = field.iterator(arena);
@@ -320,7 +320,7 @@ void PrefixSeekScan(benchmark::State& state) {
   const std::string prefix = PrefixOf(static_cast<size_t>(state.range(1)));
   const auto target = AsBytes(prefix);
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = field.iterator(arena);
@@ -396,7 +396,7 @@ void RangeSeekScan(benchmark::State& state) {
   const auto min_bytes = AsBytes(min);
   const auto max_bytes = AsBytes(max);
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = field.iterator(arena);
@@ -420,7 +420,7 @@ void RangeBoundedWalk(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto [min, max] = RangeBoundsOf(static_cast<int>(state.range(1)));
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     const auto predicate = irs::MakeTermPredicate(irs::AcceptAllTerms{});
@@ -447,7 +447,7 @@ void RangeIteratorScan(benchmark::State& state) {
   range.max = AsBytes(max);
   range.max_type = irs::BoundType::Exclusive;
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = filter.CompileTermIterator(field, arena);
@@ -462,7 +462,7 @@ void InSeeks(benchmark::State& state) {
   const auto candidates =
     SampleTerms(index, static_cast<size_t>(state.range(1)));
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = field.iterator(arena);
@@ -612,7 +612,7 @@ void FusedDriverPlusPredicate(benchmark::State& state) {
   const auto target = AsBytes(prefix);
   const auto& predicate = RegexpAcceptorFor();
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = field.iterator(arena);
@@ -639,7 +639,7 @@ void FusedSeparateWalks(benchmark::State& state) {
   const auto driver = WildcardAcceptorOf(PrefixOf(1) + '%');
   const auto& residual = RegexpAcceptorFor();
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     std::vector<irs::bstring> lhs;
@@ -702,7 +702,7 @@ void FullWalk(benchmark::State& state) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& field = FieldOf(index);
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = field.iterator(arena);
@@ -721,7 +721,7 @@ void FullWalkPredicate(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto& predicate = RegexpAcceptorFor();
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = field.iterator(arena);
@@ -742,7 +742,7 @@ void ExactIterator(benchmark::State& state) {
   const auto targets = SampleTerms(index, 1000);
   irs::ByTerm filter;
   size_t i = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     filter.mutable_options()->term = AsBytes(targets[i++ % targets.size()]);
@@ -759,7 +759,7 @@ void PrefixIteratorScan(benchmark::State& state) {
   irs::ByPrefix prefix_filter;
   prefix_filter.mutable_options()->term = AsBytes(prefix);
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     auto* it = prefix_filter.CompileTermIterator(field, arena);
@@ -773,7 +773,7 @@ void FullWalkFilteredIterator(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto& predicate = RegexpAcceptorFor();
   size_t produced = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
     irs::FilteredTermIterator it{
@@ -840,7 +840,7 @@ void OrPrefixesSeparateSeekScans(benchmark::State& state) {
   const auto prefixes = DisjointPrefixes(static_cast<size_t>(state.range(1)));
   size_t produced = 0;
   irs::ByPrefix prefix_filter;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     size_t n = 0;
     for (const auto& prefix : prefixes) {

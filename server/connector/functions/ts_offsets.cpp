@@ -248,22 +248,24 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   });
 
   const auto view = segment.View();
-  irs::QueryMemory query_memory{account};
+  irs::QueryMemory query_memory{session};
   auto& leaves = local_state.leaves;
   absl::Cleanup clear_leaves = [&] { leaves.clear(); };
   irs::PreparePositiveLeaves(
     *bind.filter, view, {.memory = query_memory, .needs_terms = true},
     [&](irs::QueryBuilder::ptr query) { leaves.push_back(query); });
-  FieldEntry entry{.id = field.Id(), .state = FieldState{account}};
-  OffsetsCollector visitor{std::span{&entry, 1}};
+  OffsetsState offsets_state{session};
+  offsets_state.Add(0, field.Id(), bind.limit);
+  OffsetsCollector visitor{offsets_state};
   for (const auto& query : leaves) {
     query->Visit(visitor, irs::kNoBoost);
   }
 
+  auto& entry = offsets_state.fields.front();
   irs::TrackedVector<highlight::HitRange> offsets{account};
   for (duckdb::idx_t r = 0; r < count; ++r) {
     const auto target = static_cast<irs::doc_id_t>(irs::doc_limits::min() + r);
-    FillRowOffsets(entry.state, target, bind.limit, offsets);
+    FillRowOffsets(offsets_state, entry, target, bind.limit, offsets);
     WriteRowOffsets(result, r, offsets);
   }
 }

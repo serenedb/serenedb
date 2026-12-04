@@ -636,7 +636,8 @@ class Session {
 
   std::vector<duckdb_shell::DocsCompletion> Complete(
     duckdb::DatabaseInstance& db, std::string_view argument) const {
-    irs::OwnedArena arena;
+    irs::LocalBudget budget;
+    irs::MemoryArena arena{budget};
     const std::vector<std::string_view> words =
       absl::StrSplit(argument, ' ', absl::SkipEmpty());
     const bool typing = !argument.empty() && argument.back() != ' ';
@@ -839,7 +840,8 @@ class Session {
     return items;
   }
 
-  irs::OwnedArena _arena;
+  irs::LocalBudget _budget;
+  irs::MemoryArena _arena{_budget};
   std::vector<Choice> _list;
   bool _offered = false;
 };

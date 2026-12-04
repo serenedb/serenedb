@@ -30,6 +30,7 @@
 #include <iterator>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -224,6 +225,8 @@ class StringTable {
     ForEachTable([](auto& table) { table.clear(); });
   }
 
+  void ClearLong() { std::get<kFixedClasses>(_tables).clear(); }
+
   void EraseHalf() {
     size_t remove = Size() / 2;
     ForEachTable([&](auto& table) {
@@ -256,7 +259,7 @@ class StringTable {
       size += table.capacity() *
               sizeof(typename std::decay_t<decltype(table)>::value_type);
     });
-    if constexpr (!std::is_same_v<LongKey, duckdb::string_t>) {
+    if constexpr (std::is_same_v<LongKey, std::string>) {
       for (const auto& entry : std::get<kFixedClasses>(_tables)) {
         size += KeyOf(entry).size();
       }
@@ -321,10 +324,26 @@ class StringTable {
 
 }  // namespace detail
 
-template<typename LongKey>
-class StringSet
-  : public detail::StringTable<irs::containers::FlatHashSet, LongKey> {
+struct TermList {
+  std::span<const std::string_view> terms;
+
+  auto begin() const noexcept { return terms.begin(); }
+  auto end() const noexcept { return terms.end(); }
+
+  bool operator==(const TermList& rhs) const noexcept {
+    return absl::c_equal(terms, rhs.terms);
+  }
+};
+
+template<typename LongKey,
+         template<typename...> typename Table = irs::containers::FlatHashSet>
+class StringSet : public detail::StringTable<Table, LongKey> {
  public:
+  StringSet() = default;
+  template<typename Alloc>
+  explicit StringSet(const Alloc& alloc)
+    : detail::StringTable<Table, LongKey>{alloc} {}
+
   void Insert(const auto& word) {
     detail::Dispatch(detail::TermOf(word), [&](const auto& key) {
       this->TableFor(key).emplace(key);
@@ -386,16 +405,6 @@ class StringMap final : public detail::StringTable<Table, LongKey, Mapped> {
         visit(mapped);
       }
     });
-  }
-
-  void RekeyLong(auto&& rekey) {
-    auto& table = std::get<detail::kFixedClasses>(this->_tables);
-    std::decay_t<decltype(table)> rebuilt{table.get_allocator()};
-    rebuilt.reserve(table.size());
-    for (auto& [key, mapped] : table) {
-      rebuilt.emplace(rekey(key), std::move(mapped));
-    }
-    table = std::move(rebuilt);
   }
 };
 

@@ -156,10 +156,11 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& segment = index.reader[0];
   const auto filter = Either(lhs, rhs);
-  irs::StatsArena stats;
+  irs::LocalBudget budget;
+  irs::StatsArena stats{budget};
   irs::PreparedCollector collector{*filter, kScorer, stats, 1};
-  irs::QueryMemory query_memory;
-  irs::PlanMemory plan_memory;
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   const auto query = filter->PrepareSegment(
     segment, {.memory = query_memory, .collector = collector.Get()});
   collector.Finish();

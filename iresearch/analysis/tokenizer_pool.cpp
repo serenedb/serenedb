@@ -65,6 +65,8 @@ class TokenizerPool::ShrinkHandle final : public duckdb::ObjectCacheEntry {
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
 
+  bool IsMemoryCounted() const final { return true; }
+
  private:
   duckdb::weak_ptr<Core> _core;
   size_t _bytes;

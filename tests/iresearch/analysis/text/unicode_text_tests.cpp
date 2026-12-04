@@ -80,9 +80,9 @@ std::vector<int64_t> Positions(BreakIterator& it, std::string_view text) {
 
 template<typename Map>
 std::string MapCodePoints(std::string_view text, Map map) {
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  CodePoints chars{arena};
-  CodePoints mapped{arena};
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  CodePoints chars{allocator};
+  CodePoints mapped{allocator};
   duckdb::text::DecodeUtf8(text, chars);
   map(chars, mapped);
   std::string out;
@@ -483,9 +483,9 @@ TEST(UnicodeNormalizerTest, normalization_test_conformance) {
   const auto cases = LoadNormalizationTestCases(part1);
   ASSERT_EQ(20034u, cases.size());
   size_t failures = 0;
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  CodePoints chars{arena};
-  CodePoints scratch{arena};
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  CodePoints chars{allocator};
+  CodePoints scratch{allocator};
   const auto check = [&](const std::string& expected, const std::string& input,
                          NormalizationForm form,
                          const NormalizationTestCase& c) {
@@ -546,11 +546,11 @@ TEST(UnicodeNormalizerTest, part1_unlisted_code_points_are_inert) {
 TEST(UnicodeNormalizerTest, nfkc_casefold_is_canonically_closed) {
   const std::vector<std::vector<uint32_t>> tails{
     {}, {0x301}, {0x323, 0x301}, {0x308, 0x301}, {0x1161}, {0x11A8}, {0x3099}};
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  CodePoints text{arena};
-  CodePoints decomposed{arena};
-  CodePoints expected{arena};
-  CodePoints actual{arena};
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  CodePoints text{allocator};
+  CodePoints decomposed{allocator};
+  CodePoints expected{allocator};
+  CodePoints actual{allocator};
   size_t failures = 0;
   for (uint32_t c = 0; c < 0x110000 && failures <= 20; ++c) {
     if (c >= 0xD800 && c <= 0xDFFF) {
@@ -584,9 +584,9 @@ TEST(UnicodeNormalizerTest, utf8_matches_code_points) {
     NormalizationForm::NFKD, NormalizationForm::NFKC_CF};
   const std::vector<std::vector<uint32_t>> tails{{}, {0x301}, {0x11A8}};
   std::vector<uint32_t> text;
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  CodePoints chars{arena};
-  CodePoints normalized{arena};
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  CodePoints chars{allocator};
+  CodePoints normalized{allocator};
   std::string input;
   std::string expected;
   size_t failures = 0;
@@ -643,9 +643,9 @@ std::vector<uint32_t> ReferenceTransform(const TransformOptions& options,
                          options.form == NormalizationForm::NFD;
   const bool composes = options.form != NormalizationForm::NFD &&
                         options.form != NormalizationForm::NFKD;
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  CodePoints text{chars.begin(), chars.end(), arena};
-  CodePoints scratch{arena};
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  CodePoints text{chars.begin(), chars.end(), allocator};
+  CodePoints scratch{allocator};
   const auto normalize = [&](NormalizationForm form) {
     Normalizer::Normalize(form, text.data(), text.size(), scratch);
     text.swap(scratch);
@@ -901,8 +901,8 @@ TEST(UnicodeTransformTest, keep_marks_tables_live_while_used) {
 }
 
 TEST(UnicodeTransformTest, invalid_utf8_becomes_replacement) {
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  CodePoints chars{arena};
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  CodePoints chars{allocator};
   duckdb::text::TransformBuffer buffer;
   size_t failures = 0;
   for (const auto& options : AllTransformOptions()) {
@@ -934,11 +934,11 @@ TEST(UnicodeNormalizerTest, nfkc_boundaries_split_normalization) {
   const auto cases = LoadNormalizationTestCases(part1);
   ASSERT_FALSE(cases.empty());
   size_t failures = 0;
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
-  CodePoints chars{arena};
-  CodePoints whole{arena};
-  CodePoints head{arena};
-  CodePoints tail{arena};
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  CodePoints chars{allocator};
+  CodePoints whole{allocator};
+  CodePoints head{allocator};
+  CodePoints tail{allocator};
   for (const auto& c : cases) {
     for (const auto& column : c.columns) {
       duckdb::text::DecodeUtf8(column, chars);

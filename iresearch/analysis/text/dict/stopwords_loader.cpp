@@ -36,24 +36,25 @@ namespace irs::analysis::dict {
 namespace {
 
 void LoadStopwordsFile(duckdb::FileSystem& fs, const std::string& file,
-                       StringSet<std::string>& buf) {
+                       absl::FunctionRef<void(std::string_view)> add) {
   const auto text = ReadWhole<std::string>(duckdb::QueryContext{}, fs, file);
   for (const std::string_view line : absl::StrSplit(text, '\n')) {
     const auto end =
       absl::c_find_if(line, [](char c) { return absl::ascii_isspace(c); });
     if (end != line.begin()) {
-      buf.Insert(std::string_view{line.begin(), end});
+      add(std::string_view{line.begin(), end});
     }
   }
 }
 
 }  // namespace
 
-void LoadStopwords(StringSet<std::string>& buf, std::string_view path) {
+void LoadStopwords(std::string_view path,
+                   absl::FunctionRef<void(std::string_view)> add) {
   const std::string root{path};
   auto fs = duckdb::FileSystem::CreateLocal();
   if (fs->FileExists(root)) {
-    LoadStopwordsFile(*fs, root, buf);
+    LoadStopwordsFile(*fs, root, add);
     return;
   }
   if (!fs->DirectoryExists(root)) {
@@ -64,7 +65,7 @@ void LoadStopwords(StringSet<std::string>& buf, std::string_view path) {
   fs->ListFiles(root,
                 [&](duckdb::OpenFileInfo& info) {
                   if (!duckdb::FileSystem::IsDirectory(info)) {
-                    LoadStopwordsFile(*fs, fs->JoinPath(root, info.path), buf);
+                    LoadStopwordsFile(*fs, fs->JoinPath(root, info.path), add);
                   }
                 },
                 nullptr, {.strict = true});

@@ -20,10 +20,12 @@
 
 #include "solr_synonyms_tokenizer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
+#include <cstring>
 #include <duckdb/common/crypto/md5.hpp>
 #include <string_view>
 #include <utility>
@@ -55,12 +57,8 @@ SolrSynonymsTokenizer::SynonymsList SplitLine(const std::string_view line,
   return outputs;
 }
 
-}  // namespace
-
-SolrSynonymsTokenizer::SynonymsLines SolrSynonymsTokenizer::ParseSynonymsLines(
-  std::string_view input) {
-  SynonymsLines synonyms_lines;
-
+template<typename Visit>
+void ForEachLine(std::string_view input, Visit&& visit) {
   size_t line_number{};
   for (std::string_view line : absl::StrSplit(input, '\n')) {
     line_number++;
@@ -72,7 +70,7 @@ SolrSynonymsTokenizer::SynonymsLines SolrSynonymsTokenizer::ParseSynonymsLines(
     }
     std::vector<std::string_view> sides = absl::StrSplit(line, "=>");
 
-    SynonymsLine synonyms_line;
+    SolrSynonymsTokenizer::SynonymsLine synonyms_line;
 
     if (sides.size() > 1) {
       if (sides.size() != 2) {
@@ -90,30 +88,24 @@ SolrSynonymsTokenizer::SynonymsLines SolrSynonymsTokenizer::ParseSynonymsLines(
       synonyms_line.out = SplitLine(sides[0], line_number);
     }
 
-    synonyms_lines.push_back(std::move(synonyms_line));
+    visit(std::move(synonyms_line));
   }
-
-  return synonyms_lines;
 }
 
-SolrSynonymsTokenizer::SynonymsMap SolrSynonymsTokenizer::Parse(
-  const SynonymsLines& lines) {
-  auto visit = [&](auto&& visitor) -> void {
-    for (const auto& line : lines) {
-      auto& list = line.in.empty() ? line.out : line.in;
-      for (const std::string_view synonym : list) {
-        visitor(synonym, line.out);
-      }
-    }
-  };
-  size_t keys = 0;
-  visit([&](const std::string_view, const auto&) { ++keys; });
-  SynonymsMap result;
-  result.Reserve(keys);
-  visit([&](const std::string_view synonym, const auto& list) {
-    result[synonym] = &list;
+const SolrSynonymsTokenizer::SynonymsList& KeysOf(
+  const SolrSynonymsTokenizer::SynonymsLine& line) noexcept {
+  return line.in.empty() ? line.out : line.in;
+}
+
+}  // namespace
+
+SolrSynonymsTokenizer::SynonymsLines SolrSynonymsTokenizer::ParseSynonymsLines(
+  std::string_view input) {
+  SynonymsLines synonyms_lines;
+  ForEachLine(input, [&](SynonymsLine line) {
+    synonyms_lines.push_back(std::move(line));
   });
-  return result;
+  return synonyms_lines;
 }
 
 SolrSynonymsTokenizer::SolrSynonymsTokenizer(
@@ -123,12 +115,37 @@ SolrSynonymsTokenizer::SolrSynonymsTokenizer(
 }
 
 duckdb::unique_ptr<SolrSynonymsTokenizer::State>
-SolrSynonymsTokenizer::MakeState(std::string text) {
+SolrSynonymsTokenizer::MakeState(std::string_view text) {
   auto state = duckdb::make_uniq<State>();
+  const TrackedAllocator<> alloc{state->budget};
 
-  state->text = std::move(text);
-  state->lines = ParseSynonymsLines(state->text);
-  state->synonyms = Parse(state->lines);
+  std::string_view input;
+  if (!text.empty()) {
+    state->text = MakeTrackedUniqueForOverwrite<char[]>(alloc, text.size());
+    std::memcpy(state->text.get(), text.data(), text.size());
+    input = {state->text.get(), text.size()};
+  }
+
+  size_t keys = 0;
+  size_t words = 0;
+  ForEachLine(input, [&](const SynonymsLine& line) {
+    keys += KeysOf(line).size();
+    words += line.out.size();
+  });
+  if (words != 0) {
+    state->words =
+      MakeTrackedUniqueForOverwrite<std::string_view[]>(alloc, words);
+  }
+  state->synonyms.Reserve(keys);
+
+  auto* next = state->words.get();
+  ForEachLine(input, [&](const SynonymsLine& line) {
+    const dict::TermList list{{next, line.out.size()}};
+    next = absl::c_copy(line.out, next);
+    for (const std::string_view synonym : KeysOf(line)) {
+      state->synonyms[synonym] = list;
+    }
+  });
 
   return state;
 }
@@ -141,15 +158,15 @@ Tokenizer::ptr SolrSynonymsTokenizer::Make(Options opts,
   digest.FinishHex(hex);
   const auto key =
     absl::StrCat(State::ObjectType(), ":", std::string_view{hex, sizeof(hex)});
-  auto state = cache.GetOrBuild<State>(
-    key, [&] { return MakeState(std::move(opts.synonyms_text)); });
+  auto state =
+    cache.GetOrBuild<State>(key, [&] { return MakeState(opts.synonyms_text); });
   return std::make_unique<SolrSynonymsTokenizer>(std::move(state));
 }
 
 template<TokenLayout Layout, typename Sink>
 bool SolrSynonymsTokenizer::DoFill(const duckdb::string_t& raw, Sink& sink) {
-  if (const auto* list = _state->synonyms.Find(raw); list && *list) {
-    for (const std::string_view synonym : **list) {
+  if (const auto* list = _state->synonyms.Find(raw)) {
+    for (const std::string_view synonym : *list) {
       sink.template Emit<Layout>(MakeTermView(synonym), 1);
     }
   } else {

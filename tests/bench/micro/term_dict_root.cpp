@@ -332,7 +332,7 @@ void Seek(benchmark::State& state, const std::string& base) {
     return;
   }
   const auto views = Views(data.seek);
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   auto* it = data.field->iterator(arena);
   for (auto _ : state) {
     size_t sum = 0;
@@ -409,7 +409,7 @@ void Patterns(benchmark::State& state, const std::string& base) {
         absl::StrCat(word.substr(0, 1), ".", word.substr(2), ".*")})));
   }
   size_t terms = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
       auto* it = data.field->iterator(*acceptor, arena);
@@ -463,7 +463,7 @@ void Fuzzy(benchmark::State& state, const std::string& base, uint8_t distance,
         fuzzy.back()));
   }
   size_t terms = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     for (size_t i = 0; i != targets.size(); ++i) {
       auto* it = dfas[i] ? data.field->iterator(*dfas[i], arena)
@@ -494,7 +494,7 @@ void Wildcards(benchmark::State& state, const std::string& base,
       irs::ViewCast<irs::byte_type>(pattern)));
   }
   size_t terms = 0;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
       auto* it = data.field->iterator(*acceptor, arena);

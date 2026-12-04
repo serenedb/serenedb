@@ -475,7 +475,8 @@ void LookupBatch(benchmark::State& state, Variant variant) {
 
 void Seek(benchmark::State& state, Variant variant) {
   const auto& data = Load(variant);
-  irs::OwnedArena arena;
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
   auto* it = data.field->iterator(arena);
   Probes(state, data.hits.size(), [&](size_t i) {
     return static_cast<uint64_t>(it->seek_ge(data.hits[i]));
@@ -484,7 +485,8 @@ void Seek(benchmark::State& state, Variant variant) {
 
 void Scan(benchmark::State& state, Variant variant, bool meta) {
   const auto& data = Load(variant);
-  irs::OwnedArena arena;
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
   Probes(state, 1, [&](size_t) {
     uint64_t sum = 0;
     for (auto* it = data.field->iterator(arena); it->next();) {

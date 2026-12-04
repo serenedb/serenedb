@@ -28,7 +28,6 @@
 #include <vector>
 
 #include "iresearch/analysis/process_tokens.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/locale_serde.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "tokenizer.hpp"
@@ -78,7 +77,9 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
 
   size_t MemoryUsage() const noexcept final {
     return _norm_buf.capacity() + _decompose_buf.capacity() +
-           _transform_buf.arena.AllocationSize();
+           (_transform_buf.text.capacity() +
+            _transform_buf.scratch.capacity()) *
+             sizeof(uint32_t);
   }
 
   template<TokenLayout Layout, Case C, bool Accent, bool KnownAscii,
@@ -111,8 +112,8 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
   duckdb::text::Transform _transform;
   duckdb::Allocator _scratch_allocator;
   duckdb::text::TransformBuffer _transform_buf;
-  TrackedScratchVector<char> _norm_buf;
-  TrackedScratchVector<char> _decompose_buf;
+  TrackedString _norm_buf;
+  TrackedString _decompose_buf;
   CasePath _case_path = CasePath::Fast;
 };
 

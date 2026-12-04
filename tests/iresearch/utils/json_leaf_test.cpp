@@ -34,7 +34,8 @@ using irs::JsonLeafReader;
 
 class JsonLeafReaderTest : public ::testing::Test {
  protected:
-  irs::OwnedArena _strings;
+  irs::LocalBudget _budget;
+  irs::MemoryArena _strings{_budget};
   JsonLeafReader _reader{_strings};
 };
 

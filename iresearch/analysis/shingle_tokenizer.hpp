@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -95,7 +96,7 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
 
   auto PrepareBatch(BlockTraits) {
     if (!_sub) {
-      _sub = MakeTrackedUnique<Sub>(Scratch(), _producer, Scratch());
+      _sub.emplace(_producer, Scratch());
     }
     return std::tuple{_output_unigrams, HasFrequentWords()};
   }
@@ -134,7 +135,7 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
     ValueTokens<TokenLayout::TermsPosOffs> offs_tokens;
   };
 
-  TrackedUniquePtr<Sub> _sub;
+  std::optional<Sub> _sub;
   TrackedVector<uint8_t> _freq;
   TrackedVector<uint32_t> _shingle_sizes;
   TrackedVector<uint32_t> _tok_psum;

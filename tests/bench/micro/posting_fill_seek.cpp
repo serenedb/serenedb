@@ -293,8 +293,9 @@ irs::Filter::ptr Both(std::string_view lhs, std::string_view rhs) {
 // Prepared once per benchmark, outside the timed loop: what is being measured
 // is posting iteration, not filter preparation.
 struct Prepared {
-  irs::QueryMemory query_memory;
-  irs::PlanMemory plan_memory;
+  irs::LocalBudget budget;
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   irs::QueryBuilder::ptr query;
 
   Prepared(const irs::SegmentView& segment, const irs::Filter& filter)
@@ -513,8 +514,9 @@ void BmText(benchmark::State& state, uint32_t lhs, uint32_t rhs) {
   const auto rhs_term = ZipfTerm(rhs);
   const auto filter = Both(lhs_term, rhs_term);
 
-  irs::QueryMemory query_memory;
-  irs::PlanMemory plan_memory;
+  irs::LocalBudget budget;
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   size_t docs = 0;
   for (auto _ : state) {
     query_memory.Rewind();

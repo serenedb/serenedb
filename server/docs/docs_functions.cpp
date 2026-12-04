@@ -278,11 +278,11 @@ struct BindData final : duckdb::TableFunctionData {
 };
 
 struct State final : duckdb::GlobalTableFunctionState {
-  explicit State(irs::MemoryBudget& session)
-    : arena{session}, scratch{session} {}
+  explicit State(irs::MemoryBudget& session) : budget{session} {}
 
-  irs::OwnedArena arena;
-  irs::OwnedArena scratch;
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
+  irs::MemoryArena scratch{budget};
   std::vector<Column> columns;
   Rows rows;
   size_t offset = 0;

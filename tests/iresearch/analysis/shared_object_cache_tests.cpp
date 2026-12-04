@@ -25,6 +25,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <duckdb.hpp>
+#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/storage/buffer/buffer_pool.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
@@ -195,6 +196,33 @@ TEST_F(SharedObjectCacheTest, failed_build_hands_key_to_next_waiter) {
   ASSERT_NE(nullptr, result.get());
   EXPECT_EQ(42, result->value);
   EXPECT_EQ(1, SharedTestObject::builds.load());
+}
+
+struct CountedTestObject final : duckdb::ObjectCacheEntry {
+  CountedTestObject(duckdb::Allocator& allocator, duckdb::idx_t size)
+    : data{allocator.Allocate(size)} {}
+
+  static constexpr std::string_view ObjectType() { return "CountedTestObject"; }
+  std::string GetObjectType() final { return std::string{ObjectType()}; }
+  duckdb::optional_idx GetEstimatedCacheMemory() const final {
+    return data.GetSize();
+  }
+  bool IsMemoryCounted() const final { return true; }
+
+  duckdb::AllocatedData data;
+};
+
+TEST_F(SharedObjectCacheTest, counted_entry_reserves_nothing) {
+  auto& allocator = duckdb::BufferAllocator::Get(*db.instance);
+  auto a = cache.GetOrBuild<CountedTestObject>("counted", [&] {
+    return duckdb::make_uniq<CountedTestObject>(allocator, kObjectSize);
+  });
+  EXPECT_EQ(1u, cache.GetEntryCount());
+  EXPECT_EQ(0u, cache.GetMemoryUsage());
+  EXPECT_EQ(initial_memory + kObjectSize, pool.GetUsedMemory());
+  a.reset();
+  EXPECT_EQ(0u, cache.GetEntryCount());
+  EXPECT_EQ(initial_memory, pool.GetUsedMemory());
 }
 
 }  // namespace

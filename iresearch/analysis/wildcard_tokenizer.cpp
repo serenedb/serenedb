@@ -94,29 +94,18 @@ struct EncodeConsumer final : TokenConsumer {
 
 }  // namespace
 
-struct WildcardTokenizer::SubSink {
-  explicit SubSink(TrackedScratchVector<byte_type>& terms)
-    : consumer{terms}, analyzer{terms.get_allocator()} {}
-
-  EncodeConsumer consumer;
-  ValueAnalyzer analyzer;
-};
-
 WildcardTokenizer::~WildcardTokenizer() = default;
 
 std::tuple<bool> WildcardTokenizer::PrepareBatch(BlockTraits traits) {
-  if (!_sub_sink) {
-    _sub_sink = MakeTrackedUnique<SubSink>(Scratch(), _terms);
-  }
   return {traits.ascii};
 }
 
 template<TokenLayout Layout, bool KnownAscii>
 bool WildcardTokenizer::AppendValue(duckdb::string_t raw, TokenSink& out) {
-  auto& consumer = _sub_sink->consumer;
+  EncodeConsumer consumer{_terms};
   consumer.track_ascii = !(KnownAscii && _base_stable);
-  if (!_sub_sink->analyzer.Analyze(*_analyzer, raw, consumer,
-                                   BlockTraits{.ascii = KnownAscii})) {
+  if (!_sub_analyzer.Analyze(*_analyzer, raw, consumer,
+                             BlockTraits{.ascii = KnownAscii})) {
     return false;
   }
   EmitEncoded<Layout>(out, consumer.from, consumer.ascii);

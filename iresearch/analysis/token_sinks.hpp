@@ -31,7 +31,6 @@
 
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -55,7 +54,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   ValueTokens& operator=(const ValueTokens&) = delete;
 
   std::span<const duckdb::string_t> terms() const noexcept { return _terms; }
-  bytes_view store() const noexcept { return {_store.data(), _store.size()}; }
+  bytes_view store() const noexcept { return _store; }
   bool interned() const noexcept { return _interned; }
 
   std::span<const uint32_t> pos() const noexcept
@@ -161,14 +160,14 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   }
 
   void OnStore(doc_id_t, bytes_view blob) final {
-    _store.assign(blob.begin(), blob.end());
+    _store.assign(blob.data(), blob.size());
   }
 
  private:
   static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
 
   ValueTokens(TrackedAllocator<> alloc, TokenTraits producer)
-    : _arena{alloc, kMaxRetainedArenaBytes},
+    : _arena{alloc.Budget(), {.keep = kMaxRetainedArenaBytes}},
       _terms{alloc},
       _pos{alloc},
       _offs_start{alloc},
@@ -182,7 +181,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
     return _arena.String(std::string_view{data, size});
   }
 
-  OwnedArena _arena;
+  MemoryArena _arena;
   TrackedVector<duckdb::string_t> _terms;
   [[no_unique_address]] utils::Need<L != TokenLayout::Terms,
                                     TrackedVector<uint32_t>> _pos;
@@ -190,7 +189,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
                                     TrackedVector<uint32_t>> _offs_start;
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
                                     TrackedVector<uint32_t>> _offs_end;
-  TrackedScratchVector<byte_type> _store;
+  TrackedBstring _store;
   const char* _val_begin = nullptr;
   const char* _val_end = nullptr;
   uint32_t _dense_pos = 0;

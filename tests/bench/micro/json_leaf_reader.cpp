@@ -104,7 +104,8 @@ std::vector<std::string> Numbers() {
 }
 
 void Read(benchmark::State& state, const std::vector<std::string>& values) {
-  irs::OwnedArena strings;
+  irs::LocalBudget budget;
+  irs::MemoryArena strings{budget};
   irs::JsonLeafReader reader{strings};
   Instructions counter;
   const auto before = counter.Read();

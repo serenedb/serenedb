@@ -45,6 +45,7 @@
 #include "connector/functions/markdown_render.h"
 #include "docs/docs_search.h"
 #include "network/http/common.h"
+#include "pg/connection_context.h"
 
 namespace sdb::network::http::mcp {
 namespace {
@@ -114,7 +115,9 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
     co_return Error("read_doc: path is required");
   }
   auto& db = duckdb::DatabaseInstance::GetDatabase(*ctx.Connection().context);
-  irs::OwnedArena arena;
+  irs::LocalBudget budget{
+    ConnectionContext::Get(*ctx.Connection().context).Memory()};
+  irs::MemoryArena arena{budget};
   const auto resolved = docs::ResolveLink(db, arena, *args.path);
   if (!resolved) {
     co_return Error(absl::StrCat("No documentation at path: ", *args.path,

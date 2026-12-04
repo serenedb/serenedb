@@ -40,6 +40,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <span>
 #include <text_break_iterator.hpp>
 
@@ -48,6 +49,7 @@
 #include "connector/functions/ts_common.hpp"
 #include "connector/highlight/highlight_options.h"
 #include "connector/highlight/highlight_types.h"
+#include "pg/connection_context.h"
 
 namespace sdb::connector {
 namespace {
@@ -70,21 +72,34 @@ struct TsHighlightBindData final : public duckdb::FunctionData {
 };
 
 struct HighlightState {
-  BreakIterator sentence_iter{BreakKind::SENTENCE, Locale{}, BreakUnits::UTF8};
-  BreakIterator word_iter{BreakKind::WORD, Locale{}, BreakUnits::UTF8};
-  std::vector<highlight::DocToken> tokens;
-  std::vector<highlight::Passage> passages;
+  explicit HighlightState(irs::MemoryBudget& session) : budget{session} {}
+
+  irs::LocalBudget budget;
+  duckdb::Allocator buffers =
+    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+  BreakIterator sentence_iter{BreakKind::SENTENCE, Locale{}, BreakUnits::UTF8,
+                              buffers};
+  BreakIterator word_iter{BreakKind::WORD, Locale{}, BreakUnits::UTF8,
+                          buffers};
+  irs::TrackedVector<highlight::DocToken> tokens{
+    irs::TrackedAllocator<>{budget}};
+  irs::TrackedVector<highlight::Passage> passages{
+    irs::TrackedAllocator<>{budget}};
 };
 
 struct TsHighlightLocalState final : public duckdb::FunctionLocalState {
+  explicit TsHighlightLocalState(irs::MemoryBudget& session)
+    : state{session} {}
+
   HighlightState state;
 };
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitTsHighlightLocalState(
-  duckdb::ExpressionState& /*state*/,
+  duckdb::ExpressionState& state,
   const duckdb::BoundFunctionExpression& /*expr*/,
   duckdb::FunctionData* /*bind_data*/) {
-  return duckdb::make_uniq<TsHighlightLocalState>();
+  return duckdb::make_uniq<TsHighlightLocalState>(
+    state.HasContext() ? SessionMemory(state.GetContext()) : irs::gRootBudget);
 }
 
 const TsHighlightBindData& GetBindData(duckdb::ExpressionState& state) {
@@ -233,7 +248,7 @@ std::string_view DiscoverPrefix(std::string_view doc, BreakIterator& bi,
   return doc.substr(first_start, last_end - first_start);
 }
 
-void TokenizeSentence(std::vector<highlight::DocToken>& out,
+void TokenizeSentence(irs::TrackedVector<highlight::DocToken>& out,
                       BreakIterator& word_iter, std::string_view doc,
                       highlight::SentenceRange sentence, HitsView hits,
                       size_t hit_lo, size_t hit_hi) {
@@ -311,7 +326,7 @@ double SloppyWeight(uint32_t hit_offset_in_passage) noexcept {
 
 std::span<const highlight::Passage> GetPassages(
   BreakIterator& sentence_iter, std::string_view doc, HitsView view,
-  size_t max_fragments, std::vector<highlight::Passage>& passages) {
+  size_t max_fragments, irs::TrackedVector<highlight::Passage>& passages) {
   passages.clear();
   if (view.empty()) {
     return {};

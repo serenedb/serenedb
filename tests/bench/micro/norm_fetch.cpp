@@ -258,7 +258,7 @@ struct PackedColumn {
   duckdb::MemoryStream file;
   irs::bstring data;
   duckdb::shared_ptr<duckdb::InputFile> in;
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   std::unique_ptr<irs::NormColumnReader> column;
   irs::TrackedUniquePtr<irs::NormReader> reader;
   size_t bytes = 0;

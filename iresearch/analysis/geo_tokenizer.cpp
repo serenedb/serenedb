@@ -71,7 +71,7 @@ bool ParseWkbPoint(duckdb::string_t wkb, S2LatLng& out) noexcept {
 
 GeoTokenizer::GeoTokenizer(const S2RegionTermIndexer::Options& options,
                            TrackedAllocator<> alloc)
-  : _options{options}, _json_buf{alloc} {
+  : _options{options}, _alloc{alloc} {
   *_coverer.mutable_options() = options;
 }
 
@@ -142,13 +142,13 @@ bool GeoTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
   } else {
     const size_t size = raw.GetSize();
     const size_t needed = size + simdjson::SIMDJSON_PADDING;
-    if (needed > _json_buf.size()) {
-      _json_buf.resize(needed);
+    if (needed > _json_buf.get_deleter().count) {
+      _json_buf = MakeTrackedUniqueForOverwrite<char[]>(_alloc, needed);
     }
-    std::memcpy(_json_buf.data(), raw.GetData(), size);
-    std::memset(_json_buf.data() + size, 0, simdjson::SIMDJSON_PADDING);
-    simdjson::padded_string_view padded_view{_json_buf.data(), size,
-                                             _json_buf.size()};
+    std::memcpy(_json_buf.get(), raw.GetData(), size);
+    std::memset(_json_buf.get() + size, 0, simdjson::SIMDJSON_PADDING);
+    simdjson::padded_string_view padded_view{_json_buf.get(), size,
+                                             _json_buf.get_deleter().count};
     simdjson::ondemand::document doc;
     if (_json_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
       return false;

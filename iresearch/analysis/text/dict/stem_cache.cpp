@@ -44,16 +44,14 @@ void StemCache::Compact() {
   auto& survivors = *_idle;
   absl::Cleanup forget = [&] {
     _stems.Clear();
-    survivors.Rewind();
-    _live->Rewind();
+    survivors.Release();
+    _live->Release();
   };
-  _stems.RekeyLong([&](const duckdb::string_t& word) {
-    return survivors.String(word.AsView());
-  });
+  _stems.ClearLong();
   _stems.ForEachMapped(
     [&](duckdb::string_t& stem) { stem = survivors.String(stem.AsView()); });
   std::move(forget).Cancel();
-  _live->Rewind();
+  _live->Release();
   std::swap(_live, _idle);
 }
 
@@ -64,10 +62,10 @@ const duckdb::string_t& StemCache::Insert(const duckdb::string_t& word,
     Compact();
   }
   const auto stored = _live->String(stem);
-  auto& entry =
-    detail::TableOf(word.AsView()) == detail::kTableOf<std::string_view>
-      ? _stems[_live->String(word.AsView())]
-      : _stems[word];
+  const auto key = detail::TableOf(word.AsView()) == detail::kFixedClasses
+                     ? _live->String(word.AsView())
+                     : word;
+  auto& entry = _stems[key];
   entry = stored;
   return entry;
 }

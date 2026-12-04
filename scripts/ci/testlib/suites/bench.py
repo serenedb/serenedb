@@ -58,6 +58,8 @@ def scale_for(args, bench):
 
 
 def _checked(bench, scale):
+    if scale == "large":
+        scale = bench.large_scale or bench.default_scale
     if scale not in bench.scales:
         raise SystemExit(f"{bench.name} has no scale {scale!r}: {', '.join(bench.scales)}")
     return scale

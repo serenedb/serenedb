@@ -328,6 +328,7 @@ class Benchmark:
     name = ""
     scales = {}
     default_scale = "ci"
+    large_scale = ""
     cost = {}
     disk_gb = {}
 

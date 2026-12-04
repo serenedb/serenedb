@@ -8,8 +8,13 @@ on:
         type: string
         required: false
         default: "origin/main"
+      BENCHMARKS:
+        description: "Benchmarks to run, separated by spaces (all = every benchmark of tests/bench)"
+        type: string
+        required: false
+        default: "all"
       SCALE:
-        description: "Dataset scale of every benchmark, or NAME=SCALE pairs separated by spaces (tests/bench/README.md)"
+        description: "Dataset scale of every benchmark (ci, large, ...), or NAME=SCALE pairs separated by spaces (tests/bench/README.md)"
         type: string
         required: false
         default: "ci"
@@ -78,6 +83,7 @@ jobs:
       - name: Benchmark the build against its base
         env:
           BASE: ${{ inputs.BASE }}
+          BENCH_NAMES: ${{ inputs.BENCHMARKS }}
           BENCH_SCALES: ${{ inputs.SCALE }}
           SDB_BENCH_LATEST: ${{ inputs.LATEST }}
           SEARCHBENCH_S3_KEY_ID: ${{ secrets.SEARCHBENCH_S3_KEY_ID }}
@@ -87,6 +93,9 @@ jobs:
           args=()
           for item in $BENCH_SCALES; do
             args+=(--bench-scale "$item")
+          done
+          for name in $BENCH_NAMES; do
+            [[ "$name" == all || "$name" == true ]] || args+=(--test "bench:$name")
           done
           ./scripts/ci/bench.sh "$BASE" "${args[@]}" --bench-profile slower
 

@@ -7,6 +7,7 @@ TIED = ("top_k", "recent")
 class SearchBench(api.SqlBenchmark):
     name = "searchbench"
     scales = {"smoke": 10_000_000, "ci": 100_000_000, "1b": None}
+    large_scale = "1b"
     cost = {"smoke": 600.0, "ci": 1800.0, "1b": 7200.0}
     disk_gb = {"smoke": (0.5, 3.0), "ci": (4.5, 15.0), "1b": (42.0, 125.0)}
 

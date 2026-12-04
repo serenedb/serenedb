@@ -4,6 +4,7 @@ import os
 import random
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -248,7 +249,12 @@ def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
     body, summary = report.build_report([], [], {}, "https://example.com/runs/7", bench=benches)
     assert "**Benchmarks** · `abc` vs `def`" in body and "-n results-bench-linux-amd64" in body
     assert [r["case"] for r in summary["bench"][0]["changes"]] == ["Q1"]
-    assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": '{"BENCH": true}'}) == "benchmarks"
+    assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": '{"BENCH": "all"}'}) == "benchmarks"
+    assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG":
+                               '{"BENCH": "searchbench vectorbench", "BENCH_SCALE": "large"}'}) == (
+        "benchmarks searchbench vectorbench large")
+    assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": '{"BENCH": "", "BENCH_SCALE": "ci"}'}) == (
+        "default")
     assert report.bench_warnings(benches) == ["fake: 1 worse (Q1 slower +100.0%)"]
     benches[0]["metas"][0]["fatal"] = "head: serened died during Q1"
     assert report.bench_warnings(benches) == ["fake: head: serened died during Q1"]
@@ -263,10 +269,30 @@ def test_every_shipped_benchmark_loads_and_parses_its_cases():
     assert counts["search-benchmark-game"] > 3 * 10
     for b in found.values():
         assert b.default_scale in b.scales and set(b.cost) == set(b.scales) == set(b.disk_gb)
+        assert not b.large_scale or b.large_scale in b.scales
         if isinstance(b, api.SqlBenchmark):
             for _, files in b.phases:
                 for name in files:
                     assert (b.dir / name).is_file()
+
+
+def test_the_large_scale_is_each_benchmarks_own():
+    found = {b.name: b for b in bench.discover(ROOT)}
+    scale = {name: bench.scale_for(SimpleNamespace(bench_scale=["large"]), b) for name, b in found.items()}
+    assert scale["searchbench"] == "1b" and scale["clickbench"] == "full" and scale["vectorbench"] == "10m"
+    assert scale["search-benchmark-game"] == "ci"
+    pinned = SimpleNamespace(bench_scale=["large", "searchbench=smoke"])
+    assert bench.scale_for(pinned, found["searchbench"]) == "smoke"
+    assert bench.scale_for(pinned, found["clickbench"]) == "full"
+    with pytest.raises(SystemExit, match="no scale 'huge'"):
+        bench.scale_for(SimpleNamespace(bench_scale=["huge"]), found["clickbench"])
+
+
+def test_the_trigger_offers_a_box_per_benchmark():
+    workflow = (ROOT / ".github" / "workflows" / "pr-build-trigger.yml").read_text()
+    listed = next(line.split(":", 1)[1].split() for line in workflow.splitlines()
+                  if line.strip().startswith("BENCHMARKS:"))
+    assert sorted(listed) == sorted(b.name for b in bench.discover(ROOT))
 
 
 def test_case_selection_takes_the_unit_or_its_cases():

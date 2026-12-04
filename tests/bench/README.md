@@ -14,7 +14,7 @@ scripts/ci/test.py --build-dir build_perf --suite bench --bench-scale smoke --be
 
 - Both builds are optimized (`cmake --preset perf`); a sanitizer or Debug build is refused. Without `--bench-baseline` a run measures the one build.
 - The baseline runs the SQL files of the commit `--bench-base-rev` names, the merge base with `origin/main` by default, so a change to a benchmark's SQL compares each build with the files it was written for.
-- `--bench-scale` picks the dataset size of every benchmark or of one: `smoke` checks the plumbing in minutes, `ci` is what CI runs, and some benchmarks have larger scales (`searchbench=1b`, `clickbench=full`, `vectorbench=10m`). A scale that needs more disk than the work directory has fails before it loads anything; `--bench-sequential` loads and measures the sides one after the other, which needs room for one copy of the data.
+- `--bench-scale` picks the dataset size of every benchmark or of one: `smoke` checks the plumbing in minutes, `ci` is what CI runs, and `large` is each benchmark's largest (`searchbench=1b`, `clickbench=full`, `vectorbench=10m`). A scale that needs more disk than the work directory has fails before it loads anything; `--bench-sequential` loads and measures the sides one after the other, which needs room for one copy of the data.
 - Datasets download once into `--bench-data` (`$SDB_BENCH_DATA`, `/mnt/data/bench` when writable, else `~/.cache/serenedb-bench`). `--bench-reuse` keeps each side's loaded data and reuses it while its binary, scale and SQL stay the same.
 - `--bench-arg`, `--bench-base-arg` and `--bench-head-arg` add `serened` flags, so a run can also compare two settings of one build.
 - A run on a shared machine is a lead, not a result: the machine's load and CPU governor are in the report's header. The **Benchmarks** box of a PR runs the same comparison on the quiet bench box ([.claude/rules/ci.md](../../.claude/rules/ci.md)).
@@ -51,7 +51,8 @@ class ClickBench(api.SqlBenchmark):
         return {"files": api.sql_list(env.data / "downloads" / f"hits_{i}.parquet" for i in env.params)}
 ```
 
-- `scales` maps each scale to the parameters `prepare` reads as `env.params`; `cost` is the expected seconds of a run, and `disk_gb` the dataset's size and one side's data, both in GB.
+- `scales` maps each scale to the parameters `prepare` reads as `env.params`, and `large_scale` names the one `large` stands for; `cost` is the expected seconds of a run, and `disk_gb` the dataset's size and one side's data, both in GB.
+- The benchmark's name goes into `BENCHMARKS` of `.github/workflows/pr-build-trigger.yml`, which gives it a box in the trigger comment.
 - `prepare(env)` puts the dataset into the cache: `env.download(url, name, first, last)` fetches a file or a byte range once, resuming a broken download, and `env.prepared(name, build)` runs `build(directory)` once and keeps what it wrote; `env.shell(sql, cwd)` runs SQL in `serenedb shell`, which reads and writes Parquet, CSV and JSON, local or over HTTP.
 - `create.sql` and `load.sql` load the data (timed together as `load`), `settle.sql` flushes and compacts it (timed as `compact`); `phases` names other steps, such as `index.sql`. `{{name}}` in them takes the value `substitutions(env)` gives `name`. Disable background compaction in `CREATE TABLE ... WITH (compaction_interval = 0)` and compact in `settle.sql`, so both sides measure the same layout.
 - `queries.sql` holds the cases: the comment line right above a statement names the case, as in `-- Q01 task=count`, and its `key=value` words become the case's tags. Statements between the name and the last one are its setup, such as `SET` statements, run before the case is timed. Other comment lines are ignored.

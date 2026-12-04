@@ -22,7 +22,9 @@
 
 #include <duckdb/common/identifier.hpp>
 #include <duckdb/formats/copy_options.hpp>
+#include <duckdb/formats/copy_rows_writer.hpp>
 #include <duckdb/main/database.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -32,13 +34,39 @@
 
 namespace sdb::connector {
 
+class PgCopyEncoder final : public duckdb::CopyRowsEncoder {
+ public:
+  PgCopyEncoder(sdb::pg::SerializationContext context,
+                std::span<const duckdb::LogicalType> types,
+                std::span<const sdb::pg::VarFormat> formats,
+                sdb::pg::RowShape shape,
+                std::optional<bool> newline_before = std::nullopt)
+    : _ctx{std::move(context)},
+      _serializer{types, formats, _ctx},
+      _shape{shape} {
+    if (newline_before) {
+      (*newline_before ? _shape.before : _shape.after) = _ctx.copy_newline;
+    }
+  }
+
+  void Encode(duckdb::DataChunk& chunk, message::Buffer& out) final {
+    _serializer.Write(out, _ctx, chunk, 0, chunk.size(), _shape);
+  }
+
+ private:
+  sdb::pg::SerializationContext _ctx;
+  sdb::pg::ChunkSerializer _serializer;
+  sdb::pg::RowShape _shape;
+};
+
 void RegisterPgTextCopyFunctions(duckdb::DatabaseInstance& db);
 
 void SetCopyFormat(sdb::pg::SerializationContext& context,
                    const duckdb::CopyFormatOptions& options, size_t columns);
 
 std::vector<sdb::pg::VarFormat> CopyFieldFormats(
-  const duckdb::CopyFormatOptions& options, std::span<const std::string> names);
+  const duckdb::CopyFormatOptions& options,
+  const duckdb::vector<duckdb::Identifier>& names);
 
 void SerializeCopyHeader(sdb::pg::SerializationContext& context,
                          const duckdb::CopyFormatOptions& options,

@@ -300,7 +300,7 @@ std::string RenderTokenized(std::string operand, std::string_view tokenizer) {
 
 }  // namespace
 
-std::string RenderTSQueryPartsSQL(const TSQueryParts& parts) {
+std::string RenderTSQueryPartsSQL(const TSQueryRowView& parts) {
   std::string out;
   if (IsStructuredText(parts.text)) {
     out = absl::StrCat("(", parts.text, ")");
@@ -334,11 +334,13 @@ std::string RenderTSQueryPartsSQL(const TSQueryParts& parts) {
   return out;
 }
 
-std::string RenderTSQueryValueText(const TSQueryParts& parts) {
+std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
+                                        std::string& scratch) {
   if (!HasModifiers(parts)) {
     return parts.text;
   }
-  return RenderTSQueryPartsSQL(parts);
+  scratch = RenderTSQueryPartsSQL(parts);
+  return scratch;
 }
 
 namespace {
@@ -348,7 +350,15 @@ std::string RenderTSQueryValueConstant(const duckdb::Value& value) {
   if (!parts) {
     return "NULL";
   }
-  return RenderTSQueryPartsSQL(*parts);
+  return RenderTSQueryPartsSQL({
+    .text = parts->text,
+    .tokenizer = parts->tokenizer,
+    .scorer = parts->scorer,
+    .slop = parts->slop,
+    .boost = parts->boost,
+    .merge = parts->merge,
+    .min_match = parts->min_match,
+  });
 }
 
 std::optional<std::string> RenderConstant(const duckdb::Value& value) {

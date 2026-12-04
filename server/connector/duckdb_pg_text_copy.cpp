@@ -56,28 +56,6 @@ sdb::pg::SerializationContext TextCopyContext(
   return ctx;
 }
 
-class PgTextCopyEncoder final : public duckdb::CopyRowsEncoder {
- public:
-  PgTextCopyEncoder(duckdb::ClientContext& context,
-                    std::span<const duckdb::LogicalType> types,
-                    const duckdb::CopyFormatOptions& options,
-                    std::span<const sdb::pg::VarFormat> formats)
-    : _ctx{TextCopyContext(context, options, types.size())},
-      _serializer{types, formats, _ctx},
-      _shape{.delimited = true} {
-    (options.suffix.empty() ? _shape.after : _shape.before) = _ctx.copy_newline;
-  }
-
-  void Encode(duckdb::DataChunk& chunk, message::Buffer& out) final {
-    _serializer.Write(out, _ctx, chunk, 0, chunk.size(), _shape);
-  }
-
- private:
-  sdb::pg::SerializationContext _ctx;
-  sdb::pg::ChunkSerializer _serializer;
-  sdb::pg::RowShape _shape;
-};
-
 class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
  public:
   PgTextCopyBindData(duckdb::vector<duckdb::LogicalType> types,
@@ -91,8 +69,10 @@ class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
 
   duckdb::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
     duckdb::ClientContext& context) const final {
-    return duckdb::make_uniq<PgTextCopyEncoder>(context, _sql_types, _options,
-                                                _formats);
+    return duckdb::make_uniq<PgCopyEncoder>(
+      TextCopyContext(context, _options, _sql_types.size()), _sql_types,
+      _formats, sdb::pg::RowShape{.delimited = true},
+      !_options.suffix.empty());
   }
 
   void WriteHeader(duckdb::ClientContext& context,
@@ -145,7 +125,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
     duckdb::ParseCopyFormatOptions(Format, false, input.info.options);
   duckdb::CheckCopyFormatOptions(options, false);
   duckdb::AppendCompressionExtension(input.file_extension, options.compression);
-  auto formats = CopyFieldFormats(options, CopyNames(names));
+  auto formats = CopyFieldFormats(options, names);
   return duckdb::make_uniq<PgTextCopyBindData>(
     sql_types, std::move(options), input.query_names, std::move(formats));
 }
@@ -195,13 +175,14 @@ void SetCopyFormat(sdb::pg::SerializationContext& context,
 
 std::vector<sdb::pg::VarFormat> CopyFieldFormats(
   const duckdb::CopyFormatOptions& options,
-  std::span<const std::string> names) {
+  const duckdb::vector<duckdb::Identifier>& names) {
   if (options.format == duckdb::CopyFormat::TEXT) {
     return std::vector<sdb::pg::VarFormat>(names.size(),
                                            sdb::pg::VarFormat::CopyText);
   }
-  const auto quoted = duckdb::CopyColumnMask(
-    options.force_quote, {names.begin(), names.end()}, "FORCE_QUOTE");
+  const auto quoted =
+    duckdb::CopyColumnMask(options.force_quote, names, "FORCE_QUOTE",
+                           duckdb::CopyDialectKind::PG_COPY);
   std::vector<sdb::pg::VarFormat> formats(names.size(),
                                           sdb::pg::VarFormat::CopyCsv);
   for (size_t column = 0; column < quoted.size(); ++column) {

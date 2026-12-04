@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <duckdb/common/typedefs.hpp>
 #include <duckdb/common/types.hpp>
+#include <duckdb/formats/value_text.hpp>
 #include <string_view>
 #include <vector>
 
@@ -59,6 +60,7 @@ class ColumnTexts {
  private:
   void AppendChunk(duckdb::Vector& vector, duckdb::idx_t count);
   void AppendStrings(const duckdb::Vector& vector, duckdb::idx_t count);
+  template<typename Form>
   void AppendValueTexts(const duckdb::Vector& vector, duckdb::idx_t count);
   void AppendEpochMillis(const duckdb::Vector& vector, duckdb::idx_t count);
   void AppendCast(duckdb::Vector& vector, duckdb::idx_t count,
@@ -69,6 +71,9 @@ class ColumnTexts {
   utils::JsonBuilder _text;
   std::vector<size_t> _offsets{0};
   std::vector<bool> _nulls;
+  duckdb::ValueTextColumn _writer;
+  std::vector<uint32_t> _sizes;
+  std::vector<char*> _cursors;
 };
 
 template<typename T>

@@ -26,6 +26,7 @@
 #include <random>
 #include <string>
 #include <vector>
+#include <utf8proc_wrapper.hpp>
 
 #include "bound_config.hpp"
 #include "gtest/gtest.h"
@@ -62,7 +63,7 @@ bool Passes(Options opts, std::string_view value) {
 size_t RefChars(std::string_view value) {
   size_t n = 0;
   for (const char c : value) {
-    n += (static_cast<uint8_t>(c) & 0xC0) != 0x80;
+    n += !duckdb::Utf8Proc::IsContinuation(static_cast<uint8_t>(c));
   }
   return n;
 }

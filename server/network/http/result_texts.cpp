@@ -98,6 +98,9 @@ void ColumnTexts::AppendChunk(duckdb::Vector& vector, duckdb::idx_t count) {
   if (_kind != CellText::kEsJson) {
     if (id == duckdb::LogicalTypeId::VARCHAR) {
       AppendStrings(vector, count);
+    } else if (duckdb::ValueTextColumn::Supports<duckdb::TextForm::DuckDB>(
+                 vector.GetType())) {
+      AppendValueTexts<duckdb::TextForm::DuckDB>(vector, count);
     } else {
       AppendCast(vector, count, duckdb::LogicalType::VARCHAR);
     }
@@ -112,7 +115,7 @@ void ColumnTexts::AppendChunk(duckdb::Vector& vector, duckdb::idx_t count) {
     case duckdb::LogicalTypeId::BIGINT:
     case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
-      AppendValueTexts(vector, count);
+      AppendValueTexts<duckdb::TextForm::Json>(vector, count);
       return;
     case duckdb::LogicalTypeId::TIMESTAMP:
       AppendEpochMillis(vector, count);
@@ -149,33 +152,32 @@ void ColumnTexts::AppendStrings(const duckdb::Vector& vector,
   }
 }
 
+template<typename Form>
 void ColumnTexts::AppendValueTexts(const duckdb::Vector& vector,
                                    duckdb::idx_t count) {
   duckdb::UnifiedVectorFormat data;
   vector.ToUnifiedFormat(data);
-  duckdb::ValueTextColumn writer;
   duckdb::ValueTextFraming framing;
   framing.null_text = NullText(_kind);
-  const auto column =
-    writer.Bind<duckdb::TextForm::Json>(vector.GetType(), data, framing);
-  std::vector<uint32_t> sizes(count);
-  column.size(column, 0, count, sizes.data());
+  const auto column = _writer.Bind<Form>(vector.GetType(), data, framing);
+  _sizes.resize(count);
+  column.size(column, 0, count, _sizes.data());
   size_t total = 0;
-  for (const auto size : sizes) {
-    total += size;
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    total += _sizes[row];
   }
-  std::vector<char*> cursors(count);
+  _cursors.resize(count);
   auto at = _text.Size();
   _text.Write(total + duckdb::STRING_COPY_SLACK, [&](char* out) {
     for (duckdb::idx_t row = 0; row < count; ++row) {
-      cursors[row] = out;
-      out += sizes[row];
+      _cursors[row] = out;
+      out += _sizes[row];
     }
-    column.write(column, 0, count, cursors.data());
+    column.write(column, 0, count, _cursors.data());
     return out;
   });
   for (duckdb::idx_t row = 0; row < count; ++row) {
-    at += sizes[row];
+    at += _sizes[row];
     _offsets.push_back(at);
     _nulls.push_back(!data.validity.RowIsValid(data.sel->get_index(row)));
   }

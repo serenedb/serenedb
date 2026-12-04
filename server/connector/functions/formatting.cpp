@@ -58,6 +58,7 @@
 #include <system_error>
 #include <type_traits>
 #include <vector>
+#include <utf8proc_wrapper.hpp>
 
 #include "connector/common.h"
 
@@ -3648,7 +3649,7 @@ std::string UnitName(std::string_view text) {
   auto name = absl::AsciiStrToLower(text);
   if (name.size() > kUnitNameMaxBytes) {
     auto size = kUnitNameMaxBytes;
-    while (size > 0 && (static_cast<uint8_t>(name[size]) & 0xC0) == 0x80) {
+    while (size > 0 && duckdb::Utf8Proc::IsContinuation(name[size])) {
       --size;
     }
     name.resize(size);

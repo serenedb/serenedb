@@ -21,8 +21,8 @@
 #include "pg/types/float.h"
 
 #include <cstdlib>
-#include <duckdb/common/number_text.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
+#include <duckdb/formats/value_text.hpp>
 
 #include "query/config.h"
 
@@ -30,27 +30,31 @@ namespace sdb::pg {
 namespace {
 
 struct FloatTextCastData final : duckdb::BoundCastData {
-  explicit FloatTextCastData(int8_t extra_float_digits)
-    : extra_float_digits{extra_float_digits} {}
+  explicit FloatTextCastData(int digits) : digits{digits} {}
 
   duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<FloatTextCastData>(extra_float_digits);
+    return duckdb::make_uniq<FloatTextCastData>(digits);
   }
 
-  int8_t extra_float_digits;
+  int digits;
 };
 
-template<typename T, bool Precise>
+template<typename T, bool kShortest>
 bool FloatToText(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto extra_float_digits =
-    parameters.cast_data->Cast<FloatTextCastData>().extra_float_digits;
+  const auto digits = parameters.cast_data->Cast<FloatTextCastData>().digits;
   auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
     source, result, count, [&](T value) {
       char buffer[kNumberStrMaxLen];
-      return heap.AddString(
-        buffer, WriteFloat<Precise>(value, extra_float_digits, buffer));
+      const char* end;
+      if constexpr (kShortest) {
+        end = duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(
+          value, buffer);
+      } else {
+        end = duckdb::WritePostgresFloatDigits(value, digits, buffer);
+      }
+      return heap.AddString(buffer, static_cast<size_t>(end - buffer));
     });
   return true;
 }
@@ -61,8 +65,12 @@ duckdb::BoundCastInfo BindFloatToText(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&) {
   const auto extra_float_digits = static_cast<int8_t>(
     GetSignedIntSetting(*input.context, "extra_float_digits"));
-  return {extra_float_digits > 0 ? FloatToText<T, true> : FloatToText<T, false>,
-          duckdb::make_uniq<FloatTextCastData>(extra_float_digits)};
+  auto data = duckdb::make_uniq<FloatTextCastData>(
+    duckdb::PostgresFloatDigits<T>(extra_float_digits));
+  if (duckdb::PostgresFloatShortest(extra_float_digits)) {
+    return {FloatToText<T, true>, std::move(data)};
+  }
+  return {FloatToText<T, false>, std::move(data)};
 }
 
 }  // namespace
@@ -75,16 +83,6 @@ void RegisterFloat(duckdb::CastFunctionSet& casts) {
                              casts.ImplicitCastCost(nullptr, real, text));
   casts.RegisterCastFunction(precise, text, BindFloatToText<double>,
                              casts.ImplicitCastCost(nullptr, precise, text));
-}
-
-char* WriteShortestFloat(float value, char* buffer) {
-  return duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value,
-                                                                      buffer);
-}
-
-char* WriteShortestFloat(double value, char* buffer) {
-  return duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value,
-                                                                      buffer);
 }
 
 }  // namespace sdb::pg

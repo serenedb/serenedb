@@ -70,25 +70,6 @@ sdb::pg::SerializationContext BinaryCopyContext(
   return ctx;
 }
 
-class PgBinaryCopyEncoder final : public duckdb::CopyRowsEncoder {
- public:
-  PgBinaryCopyEncoder(duckdb::ClientContext& context,
-                      std::span<const duckdb::LogicalType> types)
-    : _ctx{BinaryCopyContext(context)},
-      _serializer{types,
-                  std::vector<sdb::pg::VarFormat>(types.size(),
-                                                  sdb::pg::VarFormat::Binary),
-                  _ctx} {}
-
-  void Encode(duckdb::DataChunk& chunk, message::Buffer& out) final {
-    _serializer.Write(out, _ctx, chunk, 0, chunk.size(), {.field_count = true});
-  }
-
- private:
-  sdb::pg::SerializationContext _ctx;
-  sdb::pg::ChunkSerializer _serializer;
-};
-
 class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
  public:
   PgBinaryCopyBindData(duckdb::vector<duckdb::LogicalType> types,
@@ -101,7 +82,11 @@ class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
 
   duckdb::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
     duckdb::ClientContext& context) const final {
-    return duckdb::make_uniq<PgBinaryCopyEncoder>(context, _sql_types);
+    return duckdb::make_uniq<PgCopyEncoder>(
+      BinaryCopyContext(context), _sql_types,
+      std::vector<sdb::pg::VarFormat>(_sql_types.size(),
+                                      sdb::pg::VarFormat::Binary),
+      sdb::pg::RowShape{.field_count = true});
   }
 
   void WriteHeader(duckdb::ClientContext&, message::Buffer& out) const final {

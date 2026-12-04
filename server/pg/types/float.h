@@ -37,38 +37,6 @@ namespace sdb::pg {
 
 inline constexpr size_t kNumberStrMaxLen = duckdb::NumberText::SLACK;
 
-char* WriteShortestFloat(float value, char* buffer);
-char* WriteShortestFloat(double value, char* buffer);
-
-template<bool Precise, typename T>
-size_t WriteFloat(T value, int8_t extra_float_digits, char* buffer) {
-  static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>);
-  if (std::isnan(value)) [[unlikely]] {
-    std::memcpy(buffer, "NaN", 3);
-    return 3;
-  }
-  if (std::isinf(value)) [[unlikely]] {
-    const std::string_view text =
-      std::signbit(value) ? "-Infinity" : "Infinity";
-    std::memcpy(buffer, text.data(), text.size());
-    return text.size();
-  }
-  if constexpr (Precise) {
-    return static_cast<size_t>(WriteShortestFloat(value, buffer) - buffer);
-  } else {
-    int digits = std::numeric_limits<T>::digits10 + extra_float_digits;
-    if constexpr (std::is_same_v<float, T>) {
-      digits = std::max(0, digits);
-    } else {
-      SDB_ASSERT(digits >= 0);
-    }
-    const auto result = std::to_chars(buffer, buffer + kNumberStrMaxLen, value,
-                                      std::chars_format::general, digits);
-    SDB_ASSERT(result);
-    return static_cast<size_t>(result.ptr - buffer);
-  }
-}
-
 void RegisterFloat(duckdb::CastFunctionSet& casts);
 
 }  // namespace sdb::pg

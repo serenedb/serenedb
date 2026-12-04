@@ -244,7 +244,9 @@ class Emitter {
       return;
     }
     char buffer[pg::kNumberStrMaxLen];
-    const auto* end = pg::WriteShortestFloat(score, buffer);
+    const auto* end =
+      duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score,
+                                                                   buffer);
     const std::string_view text{buffer, static_cast<size_t>(end - buffer)};
     if (text.find_first_of(".eE") != std::string_view::npos) {
       Parsed<double>(text, VariantLogicalType::DOUBLE);
@@ -573,7 +575,8 @@ void AppendReal(Builder& out, T value) {
     return;
   }
   char buffer[pg::kNumberStrMaxLen];
-  const auto* end = pg::WriteShortestFloat(value, buffer);
+  const auto* end =
+    duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
   out.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
 }
 

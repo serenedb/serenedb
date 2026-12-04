@@ -475,6 +475,14 @@ COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.bin' (FORMAT binary, FREEZE);
 db error: ERROR: COPY FREEZE cannot be used with COPY TO
 
 
+statement ok
+COPY ccsv_src TO '${__TEST_DIR__}/ccsv_unfrozen.bin' (FORMAT binary, FREEZE false);
+
+
+statement ok
+COPY ccsv_src TO '${__TEST_DIR__}/ccsv_unfrozen.csv' (FORMAT csv, FREEZE false);
+
+
 statement error option "bogus" not recognized
 COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, BOGUS 1);
 

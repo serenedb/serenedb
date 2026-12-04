@@ -72,6 +72,7 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+#include <utf8proc_wrapper.hpp>
 
 namespace {
 
@@ -887,7 +888,7 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
   const auto source = ValueAt(Data().rows / 2).GetValue<std::string>();
   const auto continuation = [&](size_t i) {
     return i < source.size() &&
-           (static_cast<unsigned char>(source[i]) & 0xC0) == 0x80;
+           duckdb::Utf8Proc::IsContinuation(source[i]);
   };
   auto begin = source.size() / 3;
   while (continuation(begin)) {

@@ -562,7 +562,9 @@ std::string NodeToXml(xmlNode* node) {
 
 std::string NumberToXml(double value) {
   char buffer[kNumberStrMaxLen];
-  return std::string{buffer, WriteFloat<true>(value, 1, buffer)};
+  const auto* end =
+    duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
+  return std::string{buffer, static_cast<size_t>(end - buffer)};
 }
 
 struct XmlNamespace {

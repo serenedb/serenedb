@@ -115,9 +115,10 @@ void WriteTSQueryRow(duckdb::Vector& result, duckdb::idx_t row,
 duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
                                std::string_view text);
 
-std::string RenderTSQueryPartsSQL(const TSQueryParts& parts);
+std::string RenderTSQueryPartsSQL(const TSQueryRowView& parts);
 
-std::string RenderTSQueryValueText(const TSQueryParts& parts);
+std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
+                                        std::string& scratch);
 
 std::optional<duckdb::Value> TryFoldTSQueryCall(
   duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call);

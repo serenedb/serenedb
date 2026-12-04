@@ -40,6 +40,7 @@
 #include <duckdb/common/types/blob.hpp>
 #include <duckdb/common/vector_operations/generic_executor.hpp>
 #include <duckdb/execution/expression_executor_state.hpp>
+#include <duckdb/formats/copy_fields.hpp>
 #include <duckdb/function/scalar/regexp.hpp>
 #include <duckdb/function/scalar/string_common.hpp>
 #include <duckdb/function/scalar_function.hpp>
@@ -53,6 +54,7 @@
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
 #include <optional>
+#include <utf8proc_wrapper.hpp>
 
 #include "connector/common.h"
 #include "pg/catalog/oids.h"
@@ -270,27 +272,19 @@ std::string ByteSequence(std::string_view bytes, size_t length) {
   return sequence;
 }
 
-size_t Utf8SequenceLength(char lead) {
-  return std::max<size_t>(
-    irs::utf8_utils::LengthFromChar8<0>(static_cast<irs::byte_type>(lead)), 1);
-}
-
 void CheckEncoding(int32_t encoding, std::string_view bytes) {
-  auto end = std::min(bytes.find('\0'), bytes.size());
-  size_t length = 1;
   if (encoding == pg::kUtf8Encoding) {
-    if (const auto checked =
-          simdutf::validate_utf8_with_errors(bytes.data(), end);
-        checked.error != simdutf::error_code::SUCCESS) {
-      end = checked.count;
-      length = Utf8SequenceLength(bytes[end]);
+    if (!duckdb::CopyValidText(bytes)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG(duckdb::CopyInvalidUtf8(bytes)));
     }
+    return;
   }
-  if (end != bytes.size()) {
+  if (const auto end = bytes.find('\0'); end != std::string_view::npos) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                     ERR_MSG("invalid byte sequence for encoding \"",
                             pg_encoding_to_char(encoding),
-                            "\": ", ByteSequence(bytes.substr(end), length)));
+                            "\": ", ByteSequence(bytes.substr(end), 1)));
   }
 }
 
@@ -351,7 +345,9 @@ void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
               ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
               ERR_MSG("character with byte sequence ",
                       ByteSequence(text.substr(converted.count),
-                                   Utf8SequenceLength(text[converted.count])),
+                                   duckdb::Utf8Proc::ClassifyLead(
+                                     static_cast<uint8_t>(text[converted.count]))
+                                     .claimed),
                       " in encoding \"UTF8\" has no equivalent in encoding "
                       "\"LATIN1\""));
           }
@@ -668,7 +664,10 @@ std::vector<FormatPiece> ParseFormat(std::string_view fmt,
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("unrecognized format() type specifier \"",
-                  fmt.substr(i - 1, Utf8SequenceLength(piece.type)), "\""),
+                  fmt.substr(i - 1, duckdb::Utf8Proc::ClassifyLead(
+                                      static_cast<uint8_t>(piece.type))
+                                      .claimed),
+                  "\""),
           ERR_HINT("For a single \"%\" use \"%%\"."));
       }
       if (width_from_argument) {
@@ -1159,7 +1158,7 @@ void RegexpInstrFunction(duckdb::DataChunk& args,
 }
 
 bool IsCharBoundary(const char* it, const char* end) {
-  return it == end || (static_cast<irs::byte_type>(*it) & 0xC0) != 0x80;
+  return it == end || !duckdb::Utf8Proc::IsContinuation(*it);
 }
 
 void VerifyWholeCharacters(re2::StringPiece part, re2::StringPiece input) {

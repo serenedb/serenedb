@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/json_document.hpp>
+#include <duckdb/common/number_text.hpp>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -57,12 +58,12 @@ class JsonBuilder {
           duckdb::JSONWriteFlags::ALLOW_INF_AND_NAN);
       });
     } else if constexpr (std::is_signed_v<T>) {
-      Write(20, [&](char* out) {
+      Write(duckdb::NumberText::SLACK, [&](char* out) {
         return duckdb::JSONStringWriter::WriteSignedInteger(
           out, static_cast<int64_t>(value));
       });
     } else {
-      Write(20, [&](char* out) {
+      Write(duckdb::NumberText::SLACK, [&](char* out) {
         return duckdb::JSONStringWriter::WriteUnsignedInteger(
           out, static_cast<uint64_t>(value));
       });

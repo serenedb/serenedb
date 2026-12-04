@@ -1,0 +1,60 @@
+# A commit that adds segments of its own wakes background compaction once the
+# table holds them: the merge it wakes sees them, even when nothing else would
+# wake compaction for an hour.
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE cwc (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 3600000, compaction_floor_segment_bytes = 16384);
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+INSERT INTO cwc SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
+
+connection writer
+statement ok
+INSERT INTO cwc SELECT i, 'w' || (i % 13) FROM range(2000, 4000) t(i);
+
+connection writer
+query
+SELECT count(DISTINCT rowid >> 32) AS units FROM cwc;
+----
+units
+2
+
+statement ok
+SET sdb_faults = 'pause_search_commit_apply';
+
+connection writer
+statement async ok
+COMMIT;
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_commit_apply:parked';
+
+statement ok
+SET sdb_faults = 'pause_search_commit_apply:release';
+
+connection writer
+wait
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM cwc;
+----
+segments
+1
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT count(*) AS docs, count(*) FILTER (WHERE body = 'w3') AS w3 FROM cwc;
+----
+docs	w3
+4000	308

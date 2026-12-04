@@ -2179,11 +2179,13 @@ void Writes::Apply(duckdb::ClientContext& context, Tick tick,
     if (w.prepared) {
       try {
         auto& table = *w.store;
-        if (!w.commit.segments.empty()) {
-          w.store->NudgeCompaction();
-        }
+        const bool added = !w.commit.segments.empty();
+        SDB_PARK_ONCE_ON_FAILURE("pause_search_commit_apply");
         if (table.Apply(context, tick, std::move(w.commit))) {
           QueueReleaseCleanup(w.store, tick);
+        }
+        if (added) {
+          table.NudgeCompaction();
         }
       } catch (const std::exception& e) {
         SDB_FATAL(

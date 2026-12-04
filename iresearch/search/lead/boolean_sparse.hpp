@@ -143,6 +143,20 @@ class BooleanSparse {
     }
   }
 
+  void DeferScoreArgs() noexcept
+    requires(kTracksDoc &&
+             requires(Optional& optional) { optional.DeferScoreArgs(); })
+  {
+    _optional.DeferScoreArgs();
+  }
+
+  void GatherScoreArgs()
+    requires(kTracksDoc &&
+             requires(Optional& optional) { optional.GatherScoreArgs(); })
+  {
+    _optional.GatherScoreArgs();
+  }
+
   ScoreFunction PrepareScore()
     requires(kScored || kInherited)
   {

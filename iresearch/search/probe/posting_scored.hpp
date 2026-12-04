@@ -29,6 +29,7 @@
 #include "iresearch/search/detail/masked_leaf.hpp"
 #include "iresearch/search/detail/posting_leaf.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -91,6 +92,30 @@ class PostingProbeScored : public PostingLeaf<InputType, kProbeScoredShape> {
     }
 
     return _doc = _leaf.Find(std::begin(_docs), _cursor.base, target);
+  }
+
+  ScoreMask Hits(const doc_id_t* IRS_RESTRICT targets, uint32_t n) {
+    SDB_ASSERT(n != 0 && n <= kScoreBlock);
+    SDB_ASSERT(std::is_sorted(targets, targets + kScoreBlock));
+    ScoreMask hits = 0;
+    uint32_t index[kScoreBlock];
+    for (auto i = CountLess<kScoreBlock>(targets, _doc); i < n;) {
+      if (_last < targets[i] && !ReadTo(targets[i])) [[unlikely]] {
+        _doc = doc_limits::kEOF;
+        break;
+      }
+      const auto end = CountLess<kScoreBlock>(targets, _last + 1);
+      SDB_ASSERT(i < end && end <= n);
+      ScoreMask found = 0;
+      _doc = _leaf.template Match<kScoreBlock>(std::begin(_docs), _cursor.base,
+                                               targets, i, end, found, index);
+      ForEachSetBit(found, [&](uint32_t j) IRS_FORCE_INLINE {
+        _gather.data[j] = _freqs.data[index[j]];
+      });
+      hits |= found;
+      i = end;
+    }
+    return hits;
   }
 
  private:

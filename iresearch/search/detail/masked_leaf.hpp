@@ -112,14 +112,9 @@ class MaskedLeaf {
                                   const doc_id_t* targets, uint32_t first,
                                   uint32_t end, Mask& hits,
                                   uint32_t* index) noexcept {
-    if (!block_io::IsDocs(_kind)) [[unlikely]] {
-      doc_id_t doc = 0;
-      for (auto i = first; i != end; ++i) {
-        doc = FindMasked(base, targets[i]);
-        hits |= static_cast<Mask>(doc == targets[i]) << i;
-        index[i] = _index;
-      }
-      return doc;
+    if (!block_io::IsDocs(_kind)) {
+      MatchMasked(base, targets, first, end, hits, index);
+      return FindMasked(base, targets[end - 1]);
     }
     const auto from = LowerBound(docs, _at, targets[first]);
     const auto to = LowerBound(docs, from, targets[end - 1] + 1);
@@ -143,6 +138,36 @@ class MaskedLeaf {
 
  private:
   static constexpr auto kBits = BitsRequired<uint64_t>();
+
+  template<typename Mask>
+  IRS_FORCE_INLINE void MatchMasked(doc_id_t base, const doc_id_t* targets,
+                                    uint32_t first, uint32_t end, Mask& hits,
+                                    uint32_t* index) const noexcept {
+    SDB_ASSERT(first < end);
+    const auto lowest = base + 1;
+    if (_kind == Kind::Run) {
+      const auto rank = kBlock - _len;
+      for (auto i = first; i != end; ++i) {
+        const auto offset = std::max(targets[i], lowest) - lowest;
+        hits |= static_cast<Mask>(targets[i] >= lowest) << i;
+        index[i] = rank + static_cast<uint32_t>(offset);
+      }
+      return;
+    }
+    SDB_ASSERT(_kind == Kind::Bitset);
+    const auto origin = block_codec::BitsetBase(base);
+    for (auto i = first; i != end; ++i) {
+      const auto bit =
+        static_cast<uint32_t>(std::max(targets[i], lowest) - origin);
+      SDB_ASSERT(bit / kBits < _words);
+      const uint64_t word = _bitset[bit / kBits];
+      const auto shift = bit % kBits;
+      const auto member = (word >> shift) & uint64_t{targets[i] >= lowest};
+      hits |= static_cast<Mask>(member & 1) << i;
+      index[i] = _ranks[bit / kBits] + static_cast<uint32_t>(std::popcount(
+                                         word & ((uint64_t{1} << shift) - 1)));
+    }
+  }
 
   IRS_FORCE_INLINE uint32_t LowerBound(const doc_id_t* docs, uint32_t from,
                                        doc_id_t target) const noexcept {

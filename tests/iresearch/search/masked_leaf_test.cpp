@@ -120,6 +120,30 @@ TEST(masked_leaf_test, run_leaves_find_every_target) {
   }
 }
 
+TEST(masked_leaf_test, run_leaves_match_batches) {
+  constexpr uint32_t kBatch = 32;
+  MaskedLeaf leaf;
+  for (const uint32_t len : {1U, 2U, 63U, 64U, 65U, kBlock}) {
+    std::vector<doc_id_t> docs(len);
+    std::iota(docs.begin(), docs.end(), kPrev + 1);
+    std::vector<doc_id_t> targets{kPrev - 1, kPrev};
+    for (uint32_t i = 0; i < len && targets.size() != kBatch; i += 1 + i % 3) {
+      targets.push_back(docs[i]);
+    }
+    const auto n = static_cast<uint32_t>(targets.size());
+    uint32_t hits = 0;
+    uint32_t index[kBatch];
+    leaf.Reset({nullptr, 0, docs.back(), FillLeaf::Kind::Run}, nullptr, len);
+    const auto doc =
+      leaf.Match<kBatch>(kPacked, kPrev, targets.data(), 0, n, hits, index);
+    for (uint32_t i = 0; i != n; ++i) {
+      EXPECT_EQ(targets[i] > kPrev, ((hits >> i) & 1) != 0) << targets[i];
+      EXPECT_EQ(Rank(docs, targets[i]), index[i]) << targets[i];
+    }
+    EXPECT_EQ(targets[n - 1], doc);
+  }
+}
+
 TEST(masked_leaf_test, bitset_leaves_match_batches) {
   constexpr uint32_t kBatch = 32;
   std::mt19937 rng{7};
@@ -132,7 +156,9 @@ TEST(masked_leaf_test, bitset_leaves_match_batches) {
     std::vector<doc_id_t> targets(fill.max - kPrev);
     std::iota(targets.begin(), targets.end(), kPrev + 1);
     std::shuffle(targets.begin(), targets.end(), rng);
-    targets.resize(std::min<size_t>(targets.size(), kBatch));
+    targets.resize(std::min<size_t>(targets.size(), kBatch - 2));
+    targets.push_back(kPrev - 1);
+    targets.push_back(kPrev);
     std::sort(targets.begin(), targets.end());
     const auto n = static_cast<uint32_t>(targets.size());
     uint32_t hits = 0;

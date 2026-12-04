@@ -41,6 +41,7 @@ class Walk : public Root {
   explicit Walk(ColumnArgsFetcher& fetcher, Args&&... args)
     : _fetcher{fetcher}, _node{std::forward<Args>(args)...} {
     _score = _node.PrepareScore();
+    lead::DeferScoreArgs(_node);
   }
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out,
@@ -88,6 +89,7 @@ class Walk : public Root {
     if (batch == 0) {
       return;
     }
+    lead::GatherScoreArgs(_node);
     if (batch == kBatch) {
       FetchAndScoreBlock(_fetcher, _score, _batch, _batch_scores);
     } else {

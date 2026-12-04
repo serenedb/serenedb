@@ -21,6 +21,8 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <concepts>
 #include <cstdint>
 #include <tuple>
 #include <utility>
@@ -280,6 +282,10 @@ template<Type Leaf, size_t N = 0>
 class BoostLeaves {
  public:
   static constexpr bool kDecides = false;
+  static constexpr bool kDefers =
+    requires(Leaf& leaf, const doc_id_t* targets, uint32_t n) {
+      { leaf.Hits(targets, n) } -> std::same_as<ScoreMask>;
+    };
 
   template<typename Init>
   BoostLeaves(size_t size, Init&& init)
@@ -301,7 +307,34 @@ class BoostLeaves {
 
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t slot, doc_id_t doc) {
     SDB_ASSERT(slot < kScoreBlock);
+    if constexpr (kDefers) {
+      if (_deferred) {
+        SDB_ASSERT(slot == _pending_size);
+        _pending[slot] = doc;
+        _pending_size = slot + 1;
+        return;
+      }
+    }
     GatherHeld(_leaves, _held, 0, doc, slot);
+  }
+
+  void DeferScoreArgs() noexcept
+    requires kDefers
+  {
+    _deferred = true;
+  }
+
+  void GatherScoreArgs()
+    requires kDefers
+  {
+    const auto n = std::exchange(_pending_size, 0);
+    if (n == 0) {
+      return;
+    }
+    std::fill(_pending.begin() + n, _pending.end(), doc_limits::kEOF);
+    for (size_t i = 0, count = _leaves.size(); i != count; ++i) {
+      _held[i] = _leaves[i].Hits(_pending.data(), n);
+    }
   }
 
   ScoreFunction PrepareScore(ScoreMergeType inner) {
@@ -322,7 +355,11 @@ class BoostLeaves {
  private:
   containers::Fixed<Leaf, N> _leaves;
   containers::Fixed<ScoreMask, N> _held;
+  [[no_unique_address]] utils::Need<kDefers, std::array<doc_id_t, kScoreBlock>>
+    _pending;
+  [[no_unique_address]] utils::Need<kDefers, uint32_t> _pending_size{};
   doc_id_t _doc = doc_limits::kInvalid;
+  [[no_unique_address]] utils::Need<kDefers, bool> _deferred{};
 };
 
 class NoLeaves {

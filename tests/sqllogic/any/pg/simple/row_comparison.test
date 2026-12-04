@@ -297,9 +297,9 @@ t	t
 
 
 query
-SELECT ROW(ROW(1, NULL), 3) = ROW(ROW(1, NULL), 3) AS nested_eq,
-       ROW(ROW(1, NULL), 3) <> ROW(ROW(1, NULL), 3) AS nested_ne,
-       ROW(ROW(1, NULL)) = ROW(ROW(1, NULL)) AS nested_one;
+SELECT ROW(ROW(1, NULL::int), 3) = ROW(ROW(1, NULL::int), 3) AS nested_eq,
+       ROW(ROW(1, NULL::int), 3) <> ROW(ROW(1, NULL::int), 3) AS nested_ne,
+       ROW(ROW(1, NULL::int)) = ROW(ROW(1, NULL::int)) AS nested_one;
 ----
 nested_eq	nested_ne	nested_one
 t	f	t

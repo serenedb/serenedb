@@ -127,6 +127,13 @@ struct QuantMetricAxis : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct> {
   }
 };
 
+struct KernelMetricAxis
+  : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct, VectorMetric::L1> {
+  static constexpr VectorMetric Of(VectorMetric metric) noexcept {
+    return EffectiveQuantMetric(metric);
+  }
+};
+
 enum class FieldKind : uint8_t {
   None = 0,
   Index,

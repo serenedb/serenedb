@@ -97,6 +97,8 @@ class ContentDecoder {
 
   void Decode(std::string_view in, bool finish,
               absl::FunctionRef<void(std::string_view)> sink);
+  void Decode(const message::SequenceView& body,
+              absl::FunctionRef<void(std::string_view)> sink);
 
  private:
   struct Codec;

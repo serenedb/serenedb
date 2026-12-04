@@ -25,9 +25,8 @@
 #include <duckdb/common/types/column/column_data_collection.hpp>
 #include <duckdb/formats/copy_encoding.hpp>
 #include <duckdb/formats/copy_file_writer.hpp>
-#include <duckdb/function/function_binder.hpp>
+#include <duckdb/formats/copy_options.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <span>
 #include <string>
@@ -55,18 +54,9 @@ duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> CopyToSelect(
       changed = true;
       continue;
     }
-    const bool timestamp = type.id() == duckdb::LogicalTypeId::TIMESTAMP ||
-                           type.id() == duckdb::LogicalTypeId::TIMESTAMP_TZ;
-    const auto format = type.id() == duckdb::LogicalTypeId::DATE ? date_format
-                        : timestamp ? timestamp_format
-                                    : std::string_view{};
-    if (!format.empty()) {
-      duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> children;
-      children.push_back(std::move(expr));
-      children.push_back(duckdb::make_uniq<duckdb::BoundConstantExpression>(
-        duckdb::Value{std::string{format}}));
-      expr = duckdb::FunctionBinder{input.context}.BindScalarFunction(
-        duckdb::Identifier::DefaultSchema(), "strftime", std::move(children));
+    if (auto formatted = duckdb::BindCopyTimeFormat(
+          input.context, expr, date_format, timestamp_format)) {
+      expr = std::move(formatted);
       changed = true;
     } else if (optimizer::NeedsClientCast(type)) {
       expr = duckdb::BoundCastExpression::AddCastToType(

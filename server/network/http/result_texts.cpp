@@ -96,15 +96,17 @@ void ColumnTexts::AppendCast(duckdb::Vector& vector, duckdb::idx_t count,
 void ColumnTexts::AppendChunk(duckdb::Vector& vector, duckdb::idx_t count) {
   const auto id = vector.GetType().id();
   if (_kind != CellText::kEsJson) {
-    if (id == duckdb::LogicalTypeId::VARCHAR) {
-      AppendStrings(vector, count);
-    } else if (duckdb::ValueTextColumn::Supports<duckdb::TextForm::DuckDB>(
-                 vector.GetType())) {
-      AppendValueTexts<duckdb::TextForm::DuckDB>(vector, count);
-    } else {
-      AppendCast(vector, count, duckdb::LogicalType::VARCHAR);
+    switch (duckdb::ValueTextColumn::Source(vector.GetType())) {
+      case duckdb::ValueTextSource::STRING:
+        AppendStrings(vector, count);
+        return;
+      case duckdb::ValueTextSource::VALUE:
+        AppendValueTexts<duckdb::TextForm::DuckDB>(vector, count);
+        return;
+      case duckdb::ValueTextSource::CAST:
+        AppendCast(vector, count, duckdb::LogicalType::VARCHAR);
+        return;
     }
-    return;
   }
   switch (id) {
     case duckdb::LogicalTypeId::VARCHAR:

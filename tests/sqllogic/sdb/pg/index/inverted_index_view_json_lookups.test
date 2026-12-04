@@ -110,7 +110,7 @@ CREATE VIEW vjlk_bad AS SELECT * FROM read_json('${__TEST_DIR__}/vjlk_bad.json',
 statement ok
 CREATE INDEX vjlk_bad_idx ON vjlk_bad USING inverted (name vjlk_en) INCLUDE (id);
 
-statement error Failed to cast value to numerical: "abc"
+statement error Could not convert string '"abc"' to INTEGER
 SELECT id, qty FROM vjlk_bad_idx WHERE name @@ ts_phrase('fox') ORDER BY id;
 
 # A record that no longer parses fails the lookup as it fails a scan, instead of being left out.

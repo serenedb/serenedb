@@ -5,25 +5,17 @@ o	a	n
 {"a": 1}	[1,{"b":null}]	null
 
 
-statement error
+statement error invalid input syntax for type json
 SELECT jsonin('nope');
-----
-db error: ERROR: Invalid input syntax for type json: nope
 
 
-statement error
+statement error invalid input syntax for type json
 SELECT jsonin('nul');
-----
-db error: ERROR: Invalid input syntax for type json: nul
 
 
-statement error
+statement error invalid input syntax for type json
 SELECT jsonin('[1,nope]');
-----
-db error: ERROR: Invalid input syntax for type json: [1,nope]
 
 
-statement error
+statement error invalid input syntax for type json
 SELECT jsonin('1 2');
-----
-db error: ERROR: Invalid input syntax for type json: 1 2

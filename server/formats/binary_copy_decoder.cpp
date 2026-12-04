@@ -26,9 +26,6 @@
 #include <bit>
 #include <duckdb/formats/copy_fields.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <source_location>
 #include <utility>
 
 #include "pg/copy_batch_builder.h"
@@ -39,13 +36,6 @@ namespace sdb::formats {
 namespace {
 
 constexpr size_t kWords = STANDARD_VECTOR_SIZE / 64;
-
-template<typename... Args>
-std::exception_ptr CopyError(int code, Args&&... message) {
-  return std::make_exception_ptr(irs::SqlException{
-    SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(std::forward<Args>(message)...)),
-    std::source_location::current()});
-}
 
 size_t FirstSet(const uint64_t* words, size_t count) {
   for (size_t word = 0; word < count; ++word) {
@@ -189,8 +179,8 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
   }
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
-                      : CopyError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                  "incorrect binary data format"),
+                      : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
+                                    "incorrect binary data format"),
           first_column);
   return 0;
 }
@@ -251,8 +241,8 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
   }
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
-                      : CopyError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                  "incorrect binary data format"),
+                      : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
+                                    "incorrect binary data format"),
           first_column);
   return 0;
 }
@@ -296,10 +286,7 @@ duckdb::idx_t BinaryCopyDecoder::Parse(duckdb::DataChunk& output,
       _lines += rows;
     }
     if (bad_column != kNoColumn) {
-      FailRow(_lines,
-              CopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
-                        duckdb::CopyInvalidUtf8(bad_field)),
-              bad_column);
+      FailRow(_lines, pg::InvalidUtf8Error(bad_field), bad_column);
       break;
     }
     if (_walk_error) {

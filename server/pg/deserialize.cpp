@@ -77,6 +77,7 @@
 #include "pg/types/char.h"
 #include "pg/types/geometric.h"
 #include "pg/types/inet.h"
+#include "pg/input_error.h"
 #include "pg/types/json.h"
 #include "pg/types/logical.h"
 #include "pg/types/mac.h"
@@ -192,10 +193,7 @@ struct JsonText {
   template<typename Sink>
   static bool Decode(DeserializeContext& context, std::string_view data,
                      Sink& sink) {
-    duckdb::JSONParseError error;
-    if (!context.json.IsValid(data.data(), data.size(), error)) {
-      ThrowInvalidJson(error.message);
-    }
+    ValidateJson(context.json, data);
     sink.Varchar(data);
     return true;
   }
@@ -1241,17 +1239,9 @@ template<typename Core>
 bool DecodeColumnValue(DeserializeContext& ctx, std::string_view field,
                        duckdb::Vector& vec, duckdb::idx_t row, bool first) {
   VectorSink sink{vec, row};
-  try {
-    return Core::template Decode<VectorSink>(ctx, field, sink);
-  } catch (const duckdb::ConversionException&) {
-  } catch (const duckdb::InvalidInputException&) {
-  } catch (const duckdb::OutOfRangeException&) {
-  } catch (const irs::SqlException&) {
-    if (first) {
-      ctx.column_error = std::current_exception();
-    }
-  }
-  return false;
+  return TryDecodeInput(
+    [&] { return Core::template Decode<VectorSink>(ctx, field, sink); },
+    first ? &ctx.column_error : nullptr);
 }
 
 template<typename Core>

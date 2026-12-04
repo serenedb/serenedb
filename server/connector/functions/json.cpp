@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 // PG-compatible JSON functions for the DuckDB connector.
-// Ported from server/pg/functions/json.cpp + json.tpp (Velox path).
 // Uses simdjson to preserve original whitespace (PG json semantics).
 
 #include "connector/functions/json.h"
@@ -67,10 +66,6 @@
 namespace sdb::connector {
 namespace {
 
-// ---------------------------------------------------------------------------
-// JsonParser -- ported from server/pg/functions/json.tpp
-// ---------------------------------------------------------------------------
-
 enum class JsonOutputType {
   JSON,
   TEXT,
@@ -96,18 +91,27 @@ std::string_view RawToken(simdjson::ondemand::value& value) {
 }
 
 std::string_view RawToken(simdjson::ondemand::document& doc) {
-  return Unwrap(doc.raw_json_token());
+  std::string_view token;
+  if (doc.raw_json_token().get(token) != simdjson::SUCCESS) {
+    return {};
+  }
+  return token;
 }
 
 template<typename T>
-simdjson::ondemand::json_type TypeOf(T& value) {
-  const auto type = Unwrap(value.type());
+simdjson::ondemand::json_type NumberIfNanOrInfinity(
+  T& value, simdjson::ondemand::json_type type) {
   if ((type == simdjson::ondemand::json_type::null ||
        type == simdjson::ondemand::json_type::unknown) &&
       IsNanOrInfinity(RawToken(value))) {
     return simdjson::ondemand::json_type::number;
   }
   return type;
+}
+
+template<typename T>
+simdjson::ondemand::json_type TypeOf(T& value) {
+  return NumberIfNanOrInfinity(value, Unwrap(value.type()));
 }
 
 class JsonParser {
@@ -125,21 +129,13 @@ class JsonParser {
     return _reader.Token(token);
   }
 
-  simdjson::simdjson_result<simdjson::ondemand::document> Iterate() {
-    return _reader.Iterate();
-  }
-
   simdjson::ondemand::document GetJsonDocument() {
     simdjson::ondemand::document doc;
-    auto ec = _reader.Iterate().get(doc);
-    if (ec != simdjson::SUCCESS) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-        ERR_MSG("Invalid JSON input: ", simdjson::error_message(ec)));
+    if (const auto ec = _reader.Iterate().get(doc); ec != simdjson::SUCCESS) {
+      pg::ThrowInvalidJson(ec);
     }
-    if (doc.type().error()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                      ERR_MSG("Invalid JSON input: tape error"));
+    if (const auto ec = doc.type().error(); ec != simdjson::SUCCESS) {
+      pg::ThrowInvalidJson(ec);
     }
     return doc;
   }
@@ -277,16 +273,9 @@ class JsonParser {
   duckdb::JSONRawReader _reader;
 };
 
-template<typename Read>
-decltype(auto) ReadJson(JsonParser& parser, std::string_view json,
-                        Read&& read) {
-  return parser.Read(json, std::forward<Read>(read));
-}
-
 void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
   duckdb::JSONTreeParser parser{duckdb::JSON_TYPE_READ_FLAGS};
-  duckdb::JSONParseError error;
   duckdb::UnifiedVectorFormat input;
   args.data[0].ToUnifiedFormat(input);
   const auto* values =
@@ -296,11 +285,7 @@ void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     if (!input.validity.RowIsValid(index)) {
       continue;
     }
-    const auto sv = values[index].AsView();
-    if (!parser.IsValid(sv.data(), sv.size(), error)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                      ERR_MSG("Invalid input syntax for type json: ", sv));
-    }
+    pg::ValidateJson(parser, values[index].AsView());
   }
   result.Reinterpret(args.data[0]);
 }
@@ -321,7 +306,7 @@ void JsonExtractIndexFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t json,
         int64_t index) -> duckdb::optional<duckdb::string_t> {
-      return ExtractedJson(result, ReadJson(parser, json.AsView(), [&] {
+      return ExtractedJson(result, parser.Read(json.AsView(), [&] {
                              return parser.ExtractByIndex<Output>(index);
                            }));
     });
@@ -337,7 +322,7 @@ void JsonExtractFieldFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [&](duckdb::string_t json,
         duckdb::string_t field) -> duckdb::optional<duckdb::string_t> {
       return ExtractedJson(
-        result, ReadJson(parser, json.AsView(), [&] {
+        result, parser.Read(json.AsView(), [&] {
           return parser.ExtractByField<Output>(field.AsView());
         }));
     });
@@ -418,7 +403,7 @@ void JsonExtractPathImpl(duckdb::DataChunk& args, duckdb::ExpressionState&,
     }
 
     {
-      auto str = ReadJson(parser, json.AsView(),
+      auto str = parser.Read(json.AsView(),
                           [&] { return parser.ExtractByPath<Output>(path); });
       if (str.empty() && !str.data()) {
         result_validity.SetInvalid(row);
@@ -455,19 +440,13 @@ void JsonTypeofFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], result, args.size(),
     [&](duckdb::string_t input) -> duckdb::string_t {
       auto sv = input.AsView();
-      auto doc = parser.iterate(duckdb::PadJSON(sv, buffer));
-      auto tp = doc.type();
-      std::string_view token;
-      if (!tp.error() &&
-          (tp.value() == simdjson::ondemand::json_type::null ||
-           tp.value() == simdjson::ondemand::json_type::unknown) &&
-          doc.raw_json_token().get(token) == simdjson::SUCCESS &&
-          IsNanOrInfinity(token)) {
-        tp = simdjson::ondemand::json_type::number;
-      }
+      simdjson::ondemand::document doc;
+      simdjson::ondemand::json_type type;
       const char* name = "null";
-      if (!tp.error()) {
-        switch (tp.value()) {
+      if (parser.iterate(duckdb::PadJSON(sv, buffer)).get(doc) ==
+            simdjson::SUCCESS &&
+          doc.type().get(type) == simdjson::SUCCESS) {
+        switch (NumberIfNanOrInfinity(doc, type)) {
           case simdjson::ondemand::json_type::object:
             name = "object";
             break;
@@ -556,13 +535,9 @@ void JsonStripNullsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t input) -> duckdb::string_t {
-      ReadJson(parser, input.AsView(), [&] {
+      parser.Read(input.AsView(), [&] {
         out.clear();
-        simdjson::ondemand::document doc;
-        if (parser.Iterate().get(doc) != simdjson::SUCCESS) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                          ERR_MSG("invalid JSON"));
-        }
+        auto doc = parser.GetJsonDocument();
         switch (TypeOf(doc)) {
           case simdjson::ondemand::json_type::object:
             WriteObject(parser, Unwrap(doc.get_object()), out);
@@ -789,7 +764,7 @@ duckdb::OperatorResultType JsonSetFunctionImpl(duckdb::ExecutionContext&,
     if (!json.validity.RowIsValid(row)) {
       continue;
     }
-    ReadJson(state.parser, jsons[row].AsView(), [&] {
+    state.parser.Read(jsons[row].AsView(), [&] {
       state.items.clear();
       auto doc = state.parser.GetJsonDocument();
       ExtractItems<Function>(state.parser, doc, state.items);
@@ -1097,7 +1072,7 @@ class RecordWriter {
     if (kind == FieldKind::Struct && value.kind != JsonKind::Object) {
       ThrowCompositeMismatch(value.kind);
     }
-    ReadJson(_nested, value.text, [&] {
+    _nested.Read(value.text, [&] {
       auto doc = _nested.GetJsonDocument();
       if (kind == FieldKind::List) {
         WriteList(id, Unwrap(doc.get_array()), name, row);
@@ -1324,7 +1299,7 @@ duckdb::OperatorResultType JsonPopulateRecordsetFunction(
     if (!json.validity.RowIsValid(index)) {
       continue;
     }
-    ReadJson(state.parser, jsons[index].AsView(), [&] {
+    state.parser.Read(jsons[index].AsView(), [&] {
       state.fields.clear();
       state.records = 0;
       auto doc = state.parser.GetJsonDocument();
@@ -1428,7 +1403,7 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
     const auto index = json.sel->get_index(row);
     const bool has_json = json.validity.RowIsValid(index);
     if (has_json) {
-      ReadJson(local.parser, jsons[index].AsView(), [&] {
+      local.parser.Read(jsons[index].AsView(), [&] {
         absl::c_fill(local.record, std::nullopt);
         auto doc = local.parser.GetJsonDocument();
         const auto kind = KindOf(TypeOf(doc));

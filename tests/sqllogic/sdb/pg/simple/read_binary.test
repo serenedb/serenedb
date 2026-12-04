@@ -97,3 +97,28 @@ SELECT count(DISTINCT file_row_number) AS distinct_rows FROM read_single_binary_
 ----
 distinct_rows
 5
+
+
+statement count 200000
+COPY (SELECT i::BIGINT AS id, 'n' || i AS name FROM range(200000) t(i)) TO '${__TEST_DIR__}/read_binary_stream.bin' (FORMAT binary);
+
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/read_binary_stream.bin')) TO '${__TEST_DIR__}/read_binary_stream.bin.gz' (FORMAT blob, COMPRESSION gzip);
+
+
+query
+SELECT id, name FROM read_binary('${__TEST_DIR__}/read_binary_stream.bin.gz', columns := {'id': 'BIGINT', 'name': 'TEXT'}) ORDER BY id DESC LIMIT 3;
+----
+id	name
+199999	n199999
+199998	n199998
+199997	n199997
+
+
+query
+SELECT id, name FROM read_binary('${__TEST_DIR__}/read_binary_stream.bin.gz', columns := {'id': 'BIGINT', 'name': 'TEXT'}) ORDER BY id LIMIT 2;
+----
+id	name
+0	n0
+1	n1

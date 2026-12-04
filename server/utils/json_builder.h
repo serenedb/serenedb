@@ -85,9 +85,10 @@ class JsonBuilder {
   template<typename Writer>
   void Write(size_t bound, Writer&& writer) {
     const auto at = _text.size();
-    _text.resize(at + bound);
-    const char* end = writer(_text.data() + at);
-    _text.resize(static_cast<size_t>(end - _text.data()));
+    _text.resize_and_overwrite(at + bound, [&](char* data, size_t) {
+      const char* end = writer(data + at);
+      return static_cast<size_t>(end - data);
+    });
   }
 
  private:

@@ -471,10 +471,13 @@ constexpr std::array<std::string_view, 6> kCodings{"gzip", "deflate", "zstd",
                                                    "lz4",  "br",      "snappy"};
 
 std::string DecodeAll(std::string_view body, std::string_view field,
-                      size_t max_bytes = size_t{64} << 20) {
-  message::Buffer buffer{1024, 1 << 20};
+                      size_t max_bytes = size_t{64} << 20,
+                      size_t max_chunk = size_t{1} << 20) {
+  message::Buffer buffer{std::min<size_t>(1024, max_chunk), max_chunk};
   message::Writer writer{buffer};
-  writer.Write(body);
+  for (size_t pos = 0; pos < body.size(); pos += max_chunk) {
+    writer.Write(body.substr(pos, max_chunk));
+  }
   writer.Commit(false);
   const auto codings = ParseContentEncoding(field);
   EXPECT_TRUE(codings.has_value()) << field;
@@ -692,6 +695,20 @@ TEST(NetworkHttpCompression, DecodeContentEveryCoding) {
   for (const auto coding : kCodings) {
     EXPECT_EQ(DecodeAll(Encode(coding, kLarge), coding), kLarge) << coding;
   }
+}
+
+TEST(NetworkHttpCompression, DecodeContentScatteredBody) {
+  for (const auto coding : kCodings) {
+    const auto encoded = Encode(coding, kLarge);
+    EXPECT_EQ(DecodeAll(encoded, coding, size_t{64} << 20, 7), kLarge)
+      << coding;
+  }
+  EXPECT_EQ(
+    DecodeAll(Gzip(Snappy(kLarge)), "snappy, gzip", size_t{64} << 20, 7),
+    kLarge);
+  EXPECT_EQ(
+    DecodeAll(Snappy(Gzip(kLarge)), "gzip, snappy", size_t{64} << 20, 7),
+    kLarge);
 }
 
 TEST(NetworkHttpCompression, DecodeContentStackedCodings) {

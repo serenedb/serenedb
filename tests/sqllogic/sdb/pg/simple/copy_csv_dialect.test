@@ -248,6 +248,18 @@ content
 
 
 statement count 1
+COPY (SELECT '2024-01-02 03:04:05.123456789'::TIMESTAMP_NS AS ns, TIMESTAMP '2024-01-02 03:04:05' AS t)
+TO '${__TEST_DIR__}/beast_formats_ns.csv' (FORMAT csv, timestamp_format '%Y%m%d %H%M%S');
+
+
+query
+SELECT replace(content, chr(10), '|') AS content FROM read_text('${__TEST_DIR__}/beast_formats_ns.csv');
+----
+content
+20240102 030405,20240102 030405|
+
+
+statement count 1
 COPY (SELECT 1.5::REAL AS r, true AS b, 'xy' AS s, TIME '01:02:03' AS tm)
 TO '${__TEST_DIR__}/beast_unquoted.csv' (FORMAT csv, QUOTE '', FORCE_QUOTE *);
 

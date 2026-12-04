@@ -84,7 +84,7 @@ COPY (SELECT ('1' || chr(9) || 'x' || chr(10) || '\\N' || chr(9) || 'y' || chr(1
 TO '${__TEST_DIR__}/rendered_ints.txt' (FORMAT BLOB);
 
 
-statement error (Could not convert string "abc" to 'INTEGER'|invalid input syntax for type integer: "abc")
+statement error (Could not convert string 'abc' to INTEGER|invalid input syntax for type integer: "abc")
 COPY rendered_ints FROM '${__TEST_DIR__}/rendered_ints.txt' (FORMAT text, RENDERING duckdb);
 
 
@@ -157,7 +157,7 @@ n
 query error
 SELECT b FROM read_json('${__TEST_DIR__}/rendered.json', columns = {'b': 'BOOLEAN'});
 ----
-db error: ERROR: JSON transform error in file "<slt:ignore>/rendered.json", in line 1: Failed to cast value to numerical: "on"
+db error: ERROR: JSON transform error in file "<slt:ignore>/rendered.json", in line 1: Could not convert string '"on"' to BOOLEAN
 Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 
 

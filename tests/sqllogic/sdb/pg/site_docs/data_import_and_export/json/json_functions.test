@@ -595,7 +595,7 @@ json_transform
 query error
 SELECT json_transform_strict(j, '{"family": "TINYINT", "coolness": "DOUBLE"}') FROM example;
 ----
-db error: ERROR: Failed to cast value to numerical: "terrestrial"
+db error: ERROR: Could not convert string '"terrestrial"' to TINYINT
 
 
 # DOCS_TEST: example_048

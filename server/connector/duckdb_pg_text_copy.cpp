@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "connector/copy_to_file.h"
+#include "connector/duckdb_copy_filesystem.h"
 #include "pg/connection_context.h"
 #include "server/utils/message_buffer.h"
 
@@ -144,8 +145,12 @@ duckdb::unique_ptr<duckdb::FunctionData> BindCopyFrom(
   duckdb::ClientContext& context, duckdb::CopyFromFunctionBindInput& input,
   duckdb::vector<duckdb::Identifier>& expected_names,
   duckdb::vector<duckdb::LogicalType>& expected_types) {
+  const bool end_marker_stripped =
+    input.info.file_path == kDevStdin &&
+    ConnectionContext::Get(context).GetSideChannel<pg::CopyInBatches>();
   return duckdb::PostgresCopyFromBind(context, input, expected_names,
-                                      expected_types, Format);
+                                      expected_types, Format,
+                                      end_marker_stripped);
 }
 
 template<duckdb::CopyFormat Format>

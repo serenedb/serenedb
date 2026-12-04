@@ -112,14 +112,14 @@ orange	navel	142.1
 # DOCS_TEST: example_007
 
 # DOCS_TEST_RAW
-#| SELECT value AS codec
+#| SELECT convert_from(value, 'UTF8') AS codec
 #| FROM avro_metadata('heavy.avro')
 #| WHERE key = 'avro.codec';
 
 # DOCS_TEST_BODY
 
 query
-SELECT value AS codec
+SELECT convert_from(value, 'UTF8') AS codec
 FROM avro_metadata('${__TEST_DIR__}/heavy.avro')
 WHERE key = 'avro.codec';
 ----
@@ -411,7 +411,7 @@ unit_x20price
 #| COPY (SELECT 1 AS id, 'gala' AS variety)
 #|     TO 'ids.avro' (ROOT_NAME 'fruit', FIELD_IDS {id: {__duckdb_field_id: 1, __duckdb_nullable: false}, variety: 2});
 #|
-#| SELECT value AS schema
+#| SELECT convert_from(value, 'UTF8') AS schema
 #| FROM avro_metadata('ids.avro')
 #| WHERE key = 'avro.schema';
 
@@ -422,7 +422,7 @@ COPY (SELECT 1 AS id, 'gala' AS variety)
     TO '${__TEST_DIR__}/ids.avro' (ROOT_NAME 'fruit', FIELD_IDS {id: {__duckdb_field_id: 1, __duckdb_nullable: false}, variety: 2});
 
 query
-SELECT value AS schema
+SELECT convert_from(value, 'UTF8') AS schema
 FROM avro_metadata('${__TEST_DIR__}/ids.avro')
 WHERE key = 'avro.schema';
 ----
@@ -449,9 +449,9 @@ db error: ERROR: Cannot insert NULL to non-nullable field of type INTEGER
 # DOCS_TEST_RAW
 #| COPY fruit TO 'fruit_meta.avro' (METADATA {'source': 'orchard', 'season': 'autumn'});
 #|
-#| SELECT key, value
+#| SELECT convert_from(key, 'UTF8') AS key, convert_from(value, 'UTF8') AS value
 #| FROM avro_metadata('fruit_meta.avro')
-#| WHERE key NOT LIKE 'avro.%'
+#| WHERE convert_from(key, 'UTF8') NOT LIKE 'avro.%'
 #| ORDER BY key;
 
 # DOCS_TEST_BODY
@@ -460,9 +460,9 @@ statement ok
 COPY fruit TO '${__TEST_DIR__}/fruit_meta.avro' (METADATA {'source': 'orchard', 'season': 'autumn'});
 
 query
-SELECT key, value
+SELECT convert_from(key, 'UTF8') AS key, convert_from(value, 'UTF8') AS value
 FROM avro_metadata('${__TEST_DIR__}/fruit_meta.avro')
-WHERE key NOT LIKE 'avro.%'
+WHERE convert_from(key, 'UTF8') NOT LIKE 'avro.%'
 ORDER BY key;
 ----
 key	value

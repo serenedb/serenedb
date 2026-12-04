@@ -23,15 +23,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/functional/function_ref.h>
-#include <lz4.h>
-#include <lz4hc.h>
-#include <zstd.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
 #include <duckdb/common/bitpacking.hpp>
+#include <duckdb/formats/block_codecs.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
 
@@ -261,33 +258,19 @@ bool DecodeStrip(bytes_view in, std::span<byte_type> out) noexcept {
   return ids.AtEnd();
 }
 
-size_t Encode(Method method, bytes_view in, byte_type* out) noexcept {
-  const auto capacity = in.size() - 1;
-  size_t size = 0;
-  switch (method.codec) {
-    case Codec::Strip:
-      size =
-        EncodeStrip(static_cast<uint32_t>(method.level), in, out, capacity);
-      break;
-    case Codec::Lz4: {
-      const auto* src = reinterpret_cast<const char*>(in.data());
-      auto* dst = reinterpret_cast<char*>(out);
-      const auto src_size = static_cast<int>(in.size());
-      const auto dst_capacity = static_cast<int>(capacity);
-      const auto written =
-        method.level > 0
-          ? LZ4_compress_HC(src, dst, src_size, dst_capacity, method.level)
-          : LZ4_compress_default(src, dst, src_size, dst_capacity);
-      size = written > 0 ? static_cast<size_t>(written) : 0;
-      break;
-    }
-    case Codec::Zstd: {
-      const auto written =
-        ZSTD_compress(out, capacity, in.data(), in.size(), method.level);
-      size = ZSTD_isError(written) ? 0 : written;
-      break;
-    }
+duckdb::BlockCodec ToBlockCodec(Codec codec) noexcept {
+  return codec == Codec::Zstd ? duckdb::BlockCodec::ZSTD
+                              : duckdb::BlockCodec::LZ4;
+}
+
+size_t Encode(Method method, bytes_view in, byte_type* out,
+              duckdb::BlockCompressorPool& compressors) {
+  if (method.codec != Codec::Strip) {
+    return compressors.Take()->CompressOrStore(in.data(), in.size(), out,
+                                               in.size());
   }
+  const auto size =
+    EncodeStrip(static_cast<uint32_t>(method.level), in, out, in.size() - 1);
   if (size == 0) {
     std::memcpy(out, in.data(), in.size());
     return in.size();
@@ -295,29 +278,19 @@ size_t Encode(Method method, bytes_view in, byte_type* out) noexcept {
   return size;
 }
 
-void Decode(Codec codec, bytes_view in, std::span<byte_type> out) {
+void Decode(Codec codec, bytes_view in, std::span<byte_type> out,
+            duckdb::BlockDecompressorPool& decompressors) {
   if (in.size() == out.size()) {
     std::memcpy(out.data(), in.data(), in.size());
     return;
   }
   bool decoded = false;
-  switch (codec) {
-    case Codec::Lz4:
-      decoded = LZ4_decompress_safe(reinterpret_cast<const char*>(in.data()),
-                                    reinterpret_cast<char*>(out.data()),
-                                    static_cast<int>(in.size()),
-                                    static_cast<int>(out.size())) ==
-                static_cast<int>(out.size());
-      break;
-    case Codec::Zstd: {
-      const auto size =
-        ZSTD_decompress(out.data(), out.size(), in.data(), in.size());
-      decoded = !ZSTD_isError(size) && size == out.size();
-      break;
-    }
-    case Codec::Strip:
-      decoded = DecodeStrip(in, out);
-      break;
+  if (codec == Codec::Strip) {
+    decoded = DecodeStrip(in, out);
+  } else {
+    std::string error;
+    decoded = decompressors.Take()->TryDecompress(
+      ToBlockCodec(codec), in.data(), in.size(), out.data(), out.size(), error);
   }
   if (!decoded) {
     Corrupted("a frame does not decode to its size");
@@ -446,21 +419,23 @@ Plan PlanFrames(Method method, uint32_t frame_bytes,
   return plan;
 }
 
-void EncodeFrame(Method method, Plan& plan, size_t frame) noexcept {
-  plan.frames.sizes[frame] = static_cast<uint32_t>(
-    Encode(method, plan.raws[frame], plan.slots + plan.offsets[frame]));
-}
-
 struct FrameRef {
   size_t plan = 0;
   size_t frame = 0;
 };
 
 void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
+  duckdb::BlockCompressorPool compressors{ToBlockCodec(method.codec),
+                                          method.level};
+  const auto encode_frame = [&](Plan& plan, size_t frame) {
+    plan.frames.sizes[frame] = static_cast<uint32_t>(
+      Encode(method, plan.raws[frame], plan.slots + plan.offsets[frame],
+             compressors));
+  };
   if (plans.size() == 1) {
     auto& plan = plans.front();
     parallel(plan.raws.size(),
-             [&](size_t frame) { EncodeFrame(method, plan, frame); });
+             [&](size_t frame) { encode_frame(plan, frame); });
     return;
   }
   std::vector<FrameRef> refs;
@@ -470,7 +445,7 @@ void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
     }
   }
   parallel(refs.size(), [&](size_t i) {
-    EncodeFrame(method, plans[refs[i].plan], refs[i].frame);
+    encode_frame(plans[refs[i].plan], refs[i].frame);
   });
 }
 
@@ -595,10 +570,12 @@ void Decompress(const Frames& frames, size_t first, size_t last,
       raw.size() != starts.back().raw) {
     Corrupted("its sizes do not match its frames");
   }
+  duckdb::BlockDecompressorPool decompressors;
   parallel(last - first, [&](size_t i) {
     const auto frame = first + i;
     Decode(frames.codec, stored.substr(starts[i].stored, frames.sizes[frame]),
-           raw.subspan(starts[i].raw, FrameRawBytes(frames, frame)));
+           raw.subspan(starts[i].raw, FrameRawBytes(frames, frame)),
+           decompressors);
   });
 }
 

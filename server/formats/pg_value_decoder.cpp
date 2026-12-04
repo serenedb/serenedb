@@ -23,6 +23,7 @@
 #include <bit>
 #include <cstdint>
 #include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/formats/copy_options.hpp>
 #include <exception>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <string>
@@ -42,18 +43,13 @@ duckdb::ErrorData DecodeError(const std::exception_ptr& error) {
     std::rethrow_exception(error);
   } catch (const std::exception& e) {
     const auto sql = irs::pg::ToSqlError(e);
-    std::string sqlstate(pg::kSqlStateSize, '\0');
-    pg::UnpackSqlState(sqlstate, sql.errcode);
-    duckdb::unordered_map<std::string, std::string> extra_info{
-      {"sqlstate", std::move(sqlstate)}};
-    if (!sql.errdetail.empty()) {
-      extra_info.emplace("detail", sql.errdetail);
-    }
-    if (!sql.errhint.empty()) {
-      extra_info.emplace("hint", sql.errhint);
-    }
-    return duckdb::ErrorData{
-      duckdb::InvalidInputException{extra_info, sql.errmsg}};
+    std::string sqlstate;
+    sqlstate.resize_and_overwrite(pg::kSqlStateSize, [&](char* out, size_t) {
+      pg::UnpackSqlState(out, sql.errcode);
+      return pg::kSqlStateSize;
+    });
+    return duckdb::ErrorData{duckdb::CopyError(sqlstate, sql.errmsg, {},
+                                               sql.errdetail, sql.errhint)};
   }
 }
 

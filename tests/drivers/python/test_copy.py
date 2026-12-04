@@ -586,6 +586,23 @@ def test_copy_from_stdin_crlf_end_marker(conn: psycopg.Connection,
         _drop(conn, table_name)
 
 
+def test_copy_from_stdin_ignores_data_after_end_marker_in_parallel(
+        conn: psycopg.Connection, table_name: str) -> None:
+    conn.execute("SET threads = 8")
+    rows = _split_rows(200_000)
+    head = _split_payload("text", rows, False)
+    tail = _split_payload("text", _split_rows(200_000), False)
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur:
+            with cur.copy(f'COPY public."{table_name}" FROM STDIN') as cp:
+                cp.write(head + b"\\.\n" + tail + b"not\tan int\n")
+            cur.execute(f'SELECT count(*), sum(x) FROM public."{table_name}"')
+            assert cur.fetchone() == (200_000, 200_000 * 199_999 // 2)
+    finally:
+        _drop(conn, table_name)
+
+
 def test_copy_from_stdin_bare_keyword(conn: psycopg.Connection,
                                        table_name: str) -> None:
     _create_int_varchar(conn, table_name)

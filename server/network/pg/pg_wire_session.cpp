@@ -1685,10 +1685,8 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
   bool closed = false;
   const auto fail = [&](int code, auto&&... msg) {
     closed = true;
-    batches.Fail(std::make_exception_ptr(irs::SqlException{
-      SQL_ERROR_DATA(ERR_CODE(code),
-                     ERR_MSG(std::forward<decltype(msg)>(msg)...)),
-      std::source_location::current()}));
+    batches.Fail(sdb::pg::SqlError(
+      code, absl::StrCat(std::forward<decltype(msg)>(msg)...)));
   };
   absl::Cleanup close_guard = [&] {
     if (!closed) {
@@ -2094,36 +2092,29 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
     if ((format == sdb::pg::VarFormat::Text ||
          (sdb::pg::ReceivesText(type) && !IsDeclaredNumeric(stmt, i))) &&
         !duckdb::CopyValidText(field)) {
-      error = std::make_exception_ptr(irs::SqlException{
-        SQL_ERROR_DATA(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
-                       ERR_MSG(duckdb::CopyInvalidUtf8(field))),
-        std::source_location::current()});
+      error = sdb::pg::InvalidUtf8Error(field);
     } else {
-      try {
-        if (!IsDeclaredNumeric(stmt, i) ||
-            sdb::pg::DeclaredNumericType(
-              field, format, stmt.ParamOids()[i] == sdb::pg::kNumericArray,
-              type)) {
+      decoded = sdb::pg::TryDecodeInput(
+        [&] {
+          if (IsDeclaredNumeric(stmt, i) &&
+              !sdb::pg::DeclaredNumericType(
+                field, format, stmt.ParamOids()[i] == sdb::pg::kNumericArray,
+                type)) {
+            return false;
+          }
           sdb::pg::ValueSink sink{type, out};
-          decoded = sdb::pg::GetDeserialization<sdb::pg::ValueSink>(
+          return sdb::pg::GetDeserialization<sdb::pg::ValueSink>(
             type, format)(dctx, field, sink);
-        }
-      } catch (const duckdb::ConversionException&) {
-      } catch (const duckdb::InvalidInputException&) {
-      } catch (const duckdb::OutOfRangeException&) {
-      } catch (const irs::SqlException&) {
-        error = std::current_exception();
-      }
+        },
+        &error);
     }
     if (!decoded && !error) {
       error =
         format == sdb::pg::VarFormat::Binary
-          ? std::make_exception_ptr(irs::SqlException{
-              SQL_ERROR_DATA(
-                ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                ERR_MSG("incorrect binary data format in bind parameter ",
-                        i + 1)),
-              std::source_location::current()})
+          ? sdb::pg::SqlError(
+              ERRCODE_INVALID_BINARY_REPRESENTATION,
+              absl::StrCat("incorrect binary data format in bind parameter ",
+                           i + 1))
           : sdb::pg::InputError(*_connection_ctx, type, field, dctx.failure);
     }
     if (error) {

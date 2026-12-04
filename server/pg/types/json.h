@@ -22,8 +22,7 @@
 
 #include <simdjson.h>
 
-#include <cstring>
-#include <string>
+#include <duckdb/common/json_document.hpp>
 #include <string_view>
 
 namespace sdb::pg {
@@ -31,5 +30,7 @@ namespace sdb::pg {
 [[noreturn]] void ThrowInvalidJson(std::string_view detail);
 
 [[noreturn]] void ThrowInvalidJson(simdjson::error_code error);
+
+void ValidateJson(duckdb::JSONTreeParser& parser, std::string_view text);
 
 }  // namespace sdb::pg

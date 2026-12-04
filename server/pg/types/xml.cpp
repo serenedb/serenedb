@@ -35,6 +35,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <duckdb/common/vector/vector_iterator.hpp>
 #include <duckdb/common/vector/vector_writer.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
@@ -485,7 +486,16 @@ void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_XML_COMMENT),
                         ERR_MSG("invalid XML comment"));
       }
-      return heap.AddString(absl::StrCat("<!--", text, "-->"));
+      constexpr std::string_view kOpen = "<!--";
+      constexpr std::string_view kClose = "-->";
+      auto out = heap.EmptyString(kOpen.size() + text.size() + kClose.size());
+      auto* data = out.GetDataWriteable();
+      std::memcpy(data, kOpen.data(), kOpen.size());
+      std::memcpy(data + kOpen.size(), text.data(), text.size());
+      std::memcpy(data + kOpen.size() + text.size(), kClose.data(),
+                  kClose.size());
+      out.Finalize();
+      return out;
     });
 }
 
@@ -499,7 +509,8 @@ void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (!escaped) {
         ThrowOutOfMemory();
       }
-      return heap.AddString(std::string{AsView(escaped.get())});
+      const auto view = AsView(escaped.get());
+      return heap.AddString(view.data(), view.size());
     });
 }
 

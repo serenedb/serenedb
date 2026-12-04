@@ -38,8 +38,6 @@
 namespace sdb::connector {
 namespace {
 
-constexpr std::string_view kDevStdin = "/dev/stdin";
-
 ConnectionContext& GetConnection(duckdb::FileOpener* opener,
                                  std::string_view path) {
   auto client_context = duckdb::FileOpener::TryGetClientContext(opener);

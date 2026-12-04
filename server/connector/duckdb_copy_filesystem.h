@@ -28,6 +28,7 @@
 
 namespace sdb::connector {
 
+inline constexpr std::string_view kDevStdin = "/dev/stdin";
 inline constexpr std::string_view kDevStdout = "/dev/stdout";
 
 class CopyOutput {

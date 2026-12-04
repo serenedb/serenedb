@@ -35,4 +35,11 @@ void ThrowInvalidJson(simdjson::error_code error) {
   ThrowInvalidJson(simdjson::error_message(error));
 }
 
+void ValidateJson(duckdb::JSONTreeParser& parser, std::string_view text) {
+  duckdb::JSONParseError error;
+  if (!parser.IsValid(text.data(), text.size(), error)) [[unlikely]] {
+    ThrowInvalidJson(error.message);
+  }
+}
+
 }  // namespace sdb::pg

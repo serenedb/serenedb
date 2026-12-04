@@ -26,6 +26,8 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <snappy-sinksource.h>
+#include <snappy.h>
 
 #include <algorithm>
 #include <array>
@@ -264,6 +266,71 @@ void ContentEncoder::EncodeAll(std::string_view in, message::Writer& out) {
   Encoding(_coding, [&] { _block->EncodeAll(Bytes(in), out); });
 }
 
+namespace {
+
+class ChunkSource final : public snappy::Source {
+ public:
+  explicit ChunkSource(const message::SequenceView& body)
+    : _it{body.begin()}, _end{body.end()} {
+    for (const auto chunk : body) {
+      _left += chunk.size();
+    }
+    Settle();
+  }
+
+  size_t Available() const final { return _left; }
+
+  const char* Peek(size_t* len) final {
+    *len = _chunk.size();
+    return _chunk.data();
+  }
+
+  void Skip(size_t n) final {
+    _left -= n;
+    while (n > _chunk.size()) {
+      n -= _chunk.size();
+      _chunk = {};
+      Settle();
+    }
+    _chunk.remove_prefix(n);
+    Settle();
+  }
+
+ private:
+  void Settle() {
+    while (_chunk.empty() && _it != _end) {
+      const auto bytes = *_it++;
+      _chunk = {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+    }
+  }
+
+  message::SequenceView::ConstIterator _it;
+  message::SequenceView::ConstIterator _end;
+  std::string_view _chunk;
+  size_t _left = 0;
+};
+
+template<typename MakeSource>
+void Snappy(MakeSource make_source, DecodeSink sink) {
+  auto probe = make_source();
+  const auto compressed = probe.Available();
+  uint32_t length = 0;
+  if (!snappy::GetUncompressedLength(&probe, &length) ||
+      length > duckdb::SnappyMaxUncompressedLength(compressed)) {
+    ThrowCorrupt("snappy", "corrupt or truncated body");
+  }
+  const auto decoded = std::make_unique_for_overwrite<char[]>(length);
+  auto source = make_source();
+  if (!snappy::RawUncompress(&source, decoded.get())) {
+    ThrowCorrupt("snappy", "corrupt or truncated body");
+  }
+  if (length != 0) {
+    sink({decoded.get(), length});
+  }
+}
+
+}  // namespace
+
 struct ContentDecoder::Codec {
   explicit Codec(ContentCoding coding_p) : coding{coding_p} {
     if (coding == ContentCoding::Snappy) {
@@ -306,25 +373,16 @@ struct ContentDecoder::Codec {
   }
 
   void DecodeSnappy(std::string_view in, bool finish, DecodeSink sink) {
-    pending.append(in);
     if (!finish) {
+      pending.append(in);
       return;
     }
-    duckdb::BlockDecompressor decompressor;
-    duckdb::AllocatedData decoded;
-    duckdb::idx_t size = 0;
-    std::string error;
-    if (!decompressor.TryDecompress(
-          duckdb::BlockCodec::SNAPPY,
-          reinterpret_cast<const duckdb::data_t*>(pending.data()),
-          pending.size(), duckdb::Allocator::DefaultAllocator(), 0, decoded,
-          size, error)) {
-      ThrowCorrupt("snappy", "corrupt or truncated body");
+    if (!pending.empty()) {
+      pending.append(in);
+      in = pending;
     }
+    Snappy([&] { return snappy::ByteArraySource{in.data(), in.size()}; }, sink);
     pending.clear();
-    if (size != 0) {
-      sink({reinterpret_cast<const char*>(decoded.get()), size});
-    }
   }
 
   ContentCoding coding;
@@ -350,6 +408,19 @@ void ContentDecoder::Decode(std::string_view in, bool finish,
   } else {
     _codec->DecodeSnappy(in, finish, sink);
   }
+}
+
+void ContentDecoder::Decode(const message::SequenceView& body,
+                            absl::FunctionRef<void(std::string_view)> sink) {
+  if (!_codec->block) {
+    Snappy([&] { return ChunkSource{body}; }, sink);
+    return;
+  }
+  for (const auto chunk : body) {
+    _codec->Decode({reinterpret_cast<const char*>(chunk.data()), chunk.size()},
+                   false, sink);
+  }
+  _codec->Decode({}, true, sink);
 }
 
 Negotiation NegotiateContentCoding(std::string_view accept_encoding) {
@@ -482,12 +553,7 @@ void DecodeContent(const message::SequenceView& body,
     };
     ContentDecoder decoder{codings[stage]};
     if (stage + 1 == codings.size()) {
-      for (const auto chunk : body) {
-        decoder.Decode(
-          {reinterpret_cast<const char*>(chunk.data()), chunk.size()}, false,
-          emit);
-      }
-      decoder.Decode({}, true, emit);
+      decoder.Decode(body, emit);
     } else {
       decoder.Decode(staged, true, emit);
     }

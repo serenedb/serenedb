@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/common/unique_ptr.hpp>
@@ -115,7 +117,9 @@ void WriteTSQueryRow(duckdb::Vector& result, duckdb::idx_t row,
 duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
                                std::string_view text);
 
-std::string RenderTSQueryPartsSQL(const TSQueryRowView& parts);
+using TSQueryTextWrite = absl::FunctionRef<void(std::string_view)>;
+
+void WriteTSQueryValueText(const TSQueryRowView& parts, TSQueryTextWrite write);
 
 std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
                                         std::string& scratch);

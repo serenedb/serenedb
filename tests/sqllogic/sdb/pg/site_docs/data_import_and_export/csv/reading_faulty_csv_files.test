@@ -110,7 +110,7 @@ COPY (SELECT * FROM (VALUES ('Maria', '1990-01-01'), ('Pedro', 'The 90s')) AS t(
 
 # DOCS_TEST_BODY
 
-statement error Could not convert string "The 90s" to 'DATE'
+statement error Could not convert string 'The 90s' to DATE
 FROM read_csv('${__TEST_DIR__}/reading_faulty_csv_files_example_008_people.csv', columns = {'name': 'VARCHAR', 'birth_date': 'DATE'});
 
 

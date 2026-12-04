@@ -319,27 +319,6 @@ duckdb::ByteSet ByteaSpecials() {
 
 const duckdb::ByteSet kByteaSpecials = ByteaSpecials();
 
-size_t ByteaEscapedSize(std::string_view value) {
-  return duckdb::EscapedSize(value, kByteaSpecials, [](char c) {
-    return c == '\\' ? size_t{1} : size_t{3};
-  });
-}
-
-char* ByteaEscapeTo(char* out, std::string_view value) {
-  return duckdb::WriteEscaped(out, value, kByteaSpecials, [](char* to, char c) {
-    to[0] = '\\';
-    if (c == '\\') {
-      to[1] = '\\';
-      return to + 2;
-    }
-    const auto byte = static_cast<unsigned char>(c);
-    to[1] = static_cast<char>('0' + (byte >> 6));
-    to[2] = static_cast<char>('0' + ((byte >> 3) & 07));
-    to[3] = static_cast<char>('0' + (byte & 07));
-    return to + 4;
-  });
-}
-
 struct BoolBinCore {
   using Value = bool;
   static constexpr uint32_t kMaxBytes = 1;
@@ -663,8 +642,8 @@ IRS_FORCE_INLINE void ReadInet(const RUVF& vdata, duckdb::idx_t row,
   inet.mask = mask;
 }
 
-std::string_view RenderTsqueryRow(const RUVF& vdata, duckdb::idx_t row,
-                                  std::string& scratch) {
+connector::TSQueryRowView TsqueryRowParts(const RUVF& vdata,
+                                          duckdb::idx_t row) {
   const auto read_string = [&](duckdb::idx_t child) -> std::string_view {
     const auto& unified = vdata.children[child].unified;
     const auto idx = unified.sel->get_index(row);
@@ -693,14 +672,15 @@ std::string_view RenderTsqueryRow(const RUVF& vdata, duckdb::idx_t row,
     connector::kTSQueryMergeChild, static_cast<uint8_t>(parts.merge)));
   parts.min_match =
     read_flat(connector::kTSQueryMinMatchChild, parts.min_match);
-  return connector::RenderTSQueryValueText(parts, scratch);
+  return parts;
 }
 
 struct TsqueryBinCore {
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
                                       const RUVF& vdata, duckdb::idx_t idx) {
-    std::string scratch;
-    ctx.writer->Write(RenderTsqueryRow(vdata, idx, scratch));
+    connector::WriteTSQueryValueText(
+      TsqueryRowParts(vdata, idx),
+      [&](std::string_view text) { ctx.writer->Write(text); });
   }
 };
 
@@ -920,6 +900,12 @@ IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& type) {
   }
 }
 
+const duckdb::LogicalType& ChildOf(const duckdb::LogicalType& type) {
+  return type.id() == duckdb::LogicalTypeId::ARRAY
+           ? duckdb::ArrayType::GetChildType(type)
+           : duckdb::ListType::GetChildType(type);
+}
+
 template<typename Core>
 void FlattenArray(SerializationContext& context, const RUVF& vdata,
                   duckdb::idx_t source_row, uint64_t& leaf_oid, bool& has_null,
@@ -936,9 +922,7 @@ void FlattenArray(SerializationContext& context, const RUVF& vdata,
       absl::big_endian::Store32(dim_sizes_data + deeper * 8, 0);
       absl::big_endian::Store32(dim_sizes_data + deeper * 8 + 4, 1);
       ++deeper;
-      leaf = leaf->id() == duckdb::LogicalTypeId::ARRAY
-               ? &duckdb::ArrayType::GetChildType(*leaf)
-               : &duckdb::ListType::GetChildType(*leaf);
+      leaf = &ChildOf(*leaf);
     }
     leaf_oid = Type2Oid(*leaf);
     return;
@@ -980,9 +964,7 @@ struct MultiDimArrayCore {
     int32_t ndim = 0;
     while (IsDimensionOf<Core>(*t)) {
       ++ndim;
-      t = t->id() == duckdb::LogicalTypeId::ARRAY
-            ? &duckdb::ArrayType::GetChildType(*t)
-            : &duckdb::ListType::GetChildType(*t);
+      t = &ChildOf(*t);
     }
     if (GetSliceResolved(vdata, row).size == 0) {
       // PG sends an empty array as ndim=0 with no dimension descriptors.
@@ -1695,9 +1677,11 @@ struct ByteaHexRender : StringRender {
 
 struct ByteaEscapeRender : StringRender {
   using StringRender::StringRender;
-  size_t Size(duckdb::idx_t idx) const { return ByteaEscapedSize(At(idx)); }
+  size_t Size(duckdb::idx_t idx) const {
+    return ByteaOutEscapeLength(At(idx));
+  }
   char* Write(duckdb::idx_t idx, char* out) const {
-    return ByteaEscapeTo(out, At(idx));
+    return ByteaOutEscape(out, At(idx));
   }
 };
 
@@ -1812,8 +1796,9 @@ struct RegRender {
 struct TsqueryRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
-    std::string scratch;
-    out.append(RenderTsqueryRow(*args.data, idx, scratch));
+    connector::WriteTSQueryValueText(
+      TsqueryRowParts(*args.data, idx),
+      [&](std::string_view text) { out.append(text); });
   }
 };
 
@@ -1961,20 +1946,16 @@ bool HasOwnText(const duckdb::LogicalType& type) {
 
 std::optional<duckdb::LogicalType> ValueTypeOf(
   const duckdb::LogicalType& type) {
-  if (!type.HasAlias()) {
-    if (duckdb::ValueTextColumn::Supports<duckdb::TextForm::Postgres>(type)) {
-      return type;
-    }
+  if (!duckdb::ValueTextColumn::HasText(type.id())) {
     return std::nullopt;
+  }
+  if (!type.HasAlias()) {
+    return type;
   }
   if (HasOwnText(type)) {
     return std::nullopt;
   }
-  auto base = Unaliased(type);
-  if (duckdb::ValueTextColumn::Supports<duckdb::TextForm::Postgres>(base)) {
-    return base;
-  }
-  return std::nullopt;
+  return Unaliased(type);
 }
 
 char SeparatorOf(const duckdb::LogicalType& element) {
@@ -1985,12 +1966,6 @@ char SeparatorOf(const duckdb::LogicalType& element) {
                            ? GeometricOf(element)
                            : std::nullopt;
   return geometric == Geometric::Box ? ';' : ',';
-}
-
-const duckdb::LogicalType& ChildOf(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::ARRAY
-           ? duckdb::ArrayType::GetChildType(type)
-           : duckdb::ListType::GetChildType(type);
 }
 
 class TextBuilder {
@@ -2268,11 +2243,24 @@ void ByteaOutHex(char* buf, std::string_view value) {
 }
 
 size_t ByteaOutEscapeLength(std::string_view value) {
-  return ByteaEscapedSize(value);
+  return duckdb::EscapedSize(value, kByteaSpecials, [](char c) {
+    return c == '\\' ? size_t{1} : size_t{3};
+  });
 }
 
-void ByteaOutEscape(char* buf, std::string_view value) {
-  ByteaEscapeTo(buf, value);
+char* ByteaOutEscape(char* out, std::string_view value) {
+  return duckdb::WriteEscaped(out, value, kByteaSpecials, [](char* to, char c) {
+    to[0] = '\\';
+    if (c == '\\') {
+      to[1] = '\\';
+      return to + 2;
+    }
+    const auto byte = static_cast<unsigned char>(c);
+    to[1] = static_cast<char>('0' + (byte >> 6));
+    to[2] = static_cast<char>('0' + ((byte >> 3) & 07));
+    to[3] = static_cast<char>('0' + (byte & 07));
+    return to + 4;
+  });
 }
 
 void FillContext(duckdb::ClientContext& client, SerializationContext& context) {
@@ -2406,11 +2394,7 @@ void ChunkSerializer::ExactSize(const duckdb::TextColumn& column,
 void ChunkSerializer::ExactWrite(const duckdb::TextColumn& column,
                                  duckdb::idx_t begin, duckdb::idx_t count,
                                  char** cursors) {
-  const auto& binding = *static_cast<const Binding*>(column.state);
-  auto& context = *binding.context;
-  binding.self->_columns[binding.column].write(
-    context, context.decoded[binding.column], begin, begin + count,
-    reinterpret_cast<uint8_t**>(cursors));
+  BoundedRender(column.state, begin, count, cursors);
 }
 
 void ChunkSerializer::BoundedRender(const void* state, duckdb::idx_t begin,

@@ -25,6 +25,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -330,13 +331,10 @@ class BinaryRanges {
   }
 
   bool NextPiece(BinaryRangeScan& scan, duckdb::idx_t range) {
-    if (!scan.window) {
-      scan.window = std::make_unique<duckdb::RowWindow>(*_ranges);
-    }
+    auto& window = Window(scan);
     if (_views) {
       return NextViews(scan, range);
     }
-    auto& window = *scan.window;
     duckdb::RowIntake intake{window};
     if (!intake.Start(range, _stream_bytes)) {
       return false;
@@ -375,7 +373,7 @@ class BinaryRanges {
     for (const auto& type : types) {
       _widths.push_back(BinaryWidth(type));
     }
-    std::string header(pg::kPgCopyHeader.size(), '\0');
+    std::array<char, pg::kPgCopyHeader.size()> header;
     const auto size = _file->Size();
     const auto got = _file->Rows().ReadFully(header.data(), header.size(), 0);
     _start =

@@ -122,6 +122,7 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
   duckdb::vector<duckdb::LogicalType> types;
   std::vector<std::string> names;
   duckdb::idx_t file_size = 0;
+  bool seekable = false;
 
   std::unique_ptr<duckdb::ScanFile> TakeFile() const {
     std::lock_guard guard{file_lock};
@@ -135,6 +136,7 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
     result->types = types;
     result->names = names;
     result->file_size = file_size;
+    result->seekable = seekable;
     return result;
   }
 
@@ -179,6 +181,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindRead(
                      : absl::StrCat("read_binary '", result->path, "'");
   auto file = OpenCopyFromFile(context, result->path);
   result->file_size = file->FileSize();
+  result->seekable = !file->Stream();
   if (!file_input.schema_only || file->Stream()) {
     result->file = std::move(file);
   }
@@ -232,7 +235,9 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
   settings.claim_batch = ClaimCopyFromRange;
   settings.lookup = LookupCopyFrom;
   settings.supports_lookup =
-    [](duckdb::optional_ptr<const duckdb::FunctionData>) { return true; };
+    [](duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
+      return bind_data && bind_data->Cast<ReadPgBinaryBindData>().seekable;
+    };
   settings.row_storage = true;
   settings.row_id_names = {"file_index", "file_offset"};
   return duckdb::TableFunctionMultiFileWrapper::CreateFunctionSet(

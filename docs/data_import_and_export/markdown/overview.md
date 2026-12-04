@@ -53,7 +53,7 @@ A path that ends in `.md` or `.markdown` can be queried as a table, which `read_
 
 | Column         | Type       | Description                                                                                                                                                                                      |
 | :------------- | :--------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `section_id`   | `VARCHAR`  | The heading text in lower case, with each run of characters other than ASCII letters, digits, `-` and `_` turned into one `-`, and no `-` at either end. An id that repeats an earlier one gets a numeric suffix, such as `intro-1`. |
+| `section_id`   | `VARCHAR`  | The heading text in lower case, with each run of characters other than ASCII letters, digits, `-` and `_` turned into one `-`, and no `-` at either end. An id that repeats one of an earlier heading of the file gets a numeric suffix, such as `intro-1`, counting every heading, also those `min_level` and `max_level` leave out, so the id is the heading's anchor on GitHub and the `id` of the heading in `read_markdown_blocks`. |
 | `section_path` | `VARCHAR`  | The ids of the enclosing sections and of the section, joined by `/`.                                                                                                                             |
 | `level`        | `INTEGER`  | The heading level: `1` for `#`, `6` for `######`.                                                                                                                                                |
 | `title`        | `VARCHAR`  | The heading text, without formatting.                                                                                                                                                            |
@@ -106,7 +106,7 @@ A section's `content` is its Markdown as written in the file, from its first blo
 | `content`       | `VARCHAR`               | The text of the block: the text of a heading, of a paragraph without formatting or of an inline part, the code of a code block, a table as JSON, the frontmatter as written. `NULL` for a block whose text is in the rows inside it, such as a list. |
 | `level`         | `INTEGER`               | The nesting depth: `1` at the top of the document, one more inside each enclosing block.                                                                                                           |
 | `encoding`      | `VARCHAR`               | `text`, `json` for a table, `yaml` or `toml` for the frontmatter.                                                                                                                                   |
-| `attributes`    | `MAP(VARCHAR, VARCHAR)` | `heading_level` and `id` of a heading, `language` of a code block, `list_type` (`bullet` or `ordered`) of a list, `role` (`frontmatter`) of the frontmatter.                                         |
+| `attributes`    | `MAP(VARCHAR, VARCHAR)` | `heading_level` and `id` (as `section_id` of `read_markdown_sections`) of a heading, `language` of a code block and its whole `info_string` when it goes on past the language, `list_type` (`bullet` or `ordered`) of a list, `role` (`frontmatter`) of the frontmatter.                                         |
 | `element_order` | `INTEGER`               | The position of the row in its file, counted from 0.                                                                                                                                                |
 
 With this `blocks.md`:
@@ -165,7 +165,7 @@ A path that matches no file, a file that does not end in `.md` or `.markdown` an
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_008" />
 
-`markdown_mode = 'document'` writes a section per row: a heading of `level` `#` characters with the `title` text, then the `content`. A row with `level` 0 writes its `content` as frontmatter:
+`markdown_mode = 'document'` writes a section per row: a heading of `level` `#` characters, at most 6, with the `title` text, then the `content`. A row with `level` 0 writes its `content` as frontmatter:
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_009" />
 

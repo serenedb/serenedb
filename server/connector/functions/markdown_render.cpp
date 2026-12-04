@@ -25,7 +25,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
-#include <cmark-gfm-core-extensions.h>
 #include <cmark-gfm-extension_api.h>
 #include <cmark-gfm.h>
 
@@ -476,10 +475,8 @@ std::string WithoutBlankLines(std::string_view body) {
 using Document = std::unique_ptr<cmark_node, decltype(&cmark_node_free)>;
 
 Document Parse(std::string_view markdown) {
-  static auto* const kTable = [] {
-    cmark_gfm_core_extensions_ensure_registered();
-    return cmark_find_syntax_extension("table");
-  }();
+  static auto* const kTable =
+    duckdb::markdown_utils::FindCmarkExtension("table");
   const auto body = duckdb::markdown_utils::StripFrontmatter(markdown);
   auto* parser = cmark_parser_new(CMARK_OPT_DEFAULT);
   if (kTable) {

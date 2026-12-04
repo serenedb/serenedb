@@ -20,15 +20,37 @@
 
 #pragma once
 
+#include <duckdb/common/exception.hpp>
+#include <duckdb/common/exception/conversion_exception.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <exception>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <string>
 #include <string_view>
 
 namespace sdb::pg {
 
 struct InputFailure;
+
+std::exception_ptr SqlError(int code, std::string message);
+
+std::exception_ptr InvalidUtf8Error(std::string_view field);
+
+template<typename Decode>
+bool TryDecodeInput(Decode&& decode, std::exception_ptr* error) {
+  try {
+    return decode();
+  } catch (const duckdb::ConversionException&) {
+  } catch (const duckdb::InvalidInputException&) {
+  } catch (const duckdb::OutOfRangeException&) {
+  } catch (const irs::SqlException&) {
+    if (error) {
+      *error = std::current_exception();
+    }
+  }
+  return false;
+}
 
 std::exception_ptr InputError(duckdb::ClientContext& context,
                               const duckdb::LogicalType& type,

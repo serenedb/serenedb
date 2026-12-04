@@ -182,7 +182,7 @@ The names of the columns and of their nested fields must be valid Avro names, wh
 
 ### Field IDs
 
-`FIELD_IDS` writes Iceberg field ids into the schema: the id of a column, or of a field nested in one, becomes the `field-id` of its field, and the id of the items of a `LIST` the `element-id` of its array. `FIELD_IDS` is a struct from column names to ids. In place of an id, it takes a struct that holds the id under `__duckdb_field_id`, optionally `__duckdb_nullable: false` to write the field as not nullable, and the ids of the nested fields by the same rules: the fields of a `STRUCT` by their names, the items of a `LIST` as `list`, and the keys and values of a `MAP` as `key` and `value`:
+`FIELD_IDS` writes Iceberg field ids into the schema: the id of a column, or of a field nested in one, becomes the `field-id` of its field, and the id of the items of a `LIST` the `element-id` of its array. `FIELD_IDS` is a struct from column names to ids. In place of an id, it takes a struct that holds the id under `__duckdb_field_id`, optionally `__duckdb_nullable: false` to write the field as not nullable, and the ids of the nested fields by the same rules: the fields of a `STRUCT` by their names, the items of a `LIST` as `element`, and the keys and values of a `MAP` as `key` and `value`. `FIELD_IDS 'auto'` numbers the columns and their nested fields in order, from 0:
 
 <SqlLogicTest id="data_import_and_export/avro/overview/field_ids" />
 
@@ -192,6 +192,6 @@ A `NULL` in a field written as not nullable fails the `COPY`:
 
 ## Metadata
 
-`avro_metadata` returns the key-value metadata in the header of one Avro file, a row per key, in the columns `key` and `value`. It holds the schema of the file as JSON under `avro.schema`, its codec under `avro.codec`, and the other keys that the writer of the file added, such as those of the `METADATA` option of `COPY ... TO`:
+`avro_metadata` returns the key-value metadata in the header of one Avro file, a row per key, in the `bytea` columns `key` and `value`, as `arrow_kv_metadata` does for Arrow files: Avro metadata values are bytes, and need not be text. `convert_from(value, 'UTF8')` reads one as text. It holds the schema of the file as JSON under `avro.schema`, its codec under `avro.codec`, and the other keys that the writer of the file added, such as those of the `METADATA` option of `COPY ... TO`:
 
 <SqlLogicTest id="data_import_and_export/avro/overview/metadata" />

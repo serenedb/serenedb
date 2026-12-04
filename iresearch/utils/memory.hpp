@@ -24,11 +24,13 @@
 #pragma once
 
 #include <memory>
+#include <type_traits>
+#include <utility>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/resource_manager.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::memory {
 
@@ -72,135 +74,11 @@ class AllocatorArrayDeallocator {
   size_t _size;
 };
 
-struct Managed {
- protected:
-  virtual ~Managed() = default;
-
- private:
-  friend struct ManagedDeleter;
-
-  // Const because we can allocate and then delete const object
-  virtual void Destroy() const noexcept {}
+struct ArenaOnly {
+  static void* operator new(size_t) = delete;
+  static void* operator new(size_t, std::align_val_t) = delete;
+  static void* operator new(size_t, void* p) noexcept { return p; }
 };
-
-template<typename Base>
-struct OnHeap final : Base {
-  static_assert(std::is_base_of_v<Managed, Base>);
-
-  template<typename... Args>
-  OnHeap(Args&&... args) : Base{std::forward<Args>(args)...} {}
-
- private:
-  void Destroy() const noexcept final { delete this; }
-};
-
-template<typename Base>
-struct Tracked final : Base {
-  static_assert(std::is_base_of_v<Managed, Base>);
-
-  template<typename... Args>
-  Tracked(IResourceManager& rm, Args&&... args)
-    : Base{std::forward<Args>(args)...}, _rm{rm} {
-    rm.Increase(sizeof(*this));
-  }
-
- private:
-  void Destroy() const noexcept final {
-    auto& rm = _rm;
-    delete this;
-    rm.Decrease(sizeof(*this));
-  }
-
-  IResourceManager& _rm;
-};
-
-struct ManagedDeleter {
-  void operator()(const Managed* p) noexcept {
-    SDB_ASSERT(p);  // std::unique_ptr doesn't call dtor on nullptr
-    p->Destroy();
-  }
-};
-
-// NOLINTBEGIN
-template<typename T>
-class [[clang::trivial_abi]] managed_ptr final
-  : std::unique_ptr<T, ManagedDeleter> {
- private:
-  using Ptr = std::unique_ptr<T, ManagedDeleter>;
-
-  template<typename U>
-  friend class managed_ptr;
-
-  template<typename Base, typename Derived>
-  friend constexpr managed_ptr<Base> to_managed(Derived& p) noexcept;
-
-  template<typename Base, typename Derived, typename... Args>
-  friend managed_ptr<Base> make_managed(Args&&... args);
-  template<typename Base, typename Derived, typename... Args>
-  friend managed_ptr<Base> make_tracked(IResourceManager&, Args&&... args);
-
-  constexpr explicit managed_ptr(T* p) noexcept : Ptr{p} {}
-
- public:
-  using typename Ptr::element_type;
-  using typename Ptr::pointer;
-
-  static_assert(!std::is_array_v<T>);
-
-  constexpr managed_ptr() noexcept = default;
-  constexpr managed_ptr(managed_ptr&& u) noexcept = default;
-  constexpr managed_ptr(std::nullptr_t) noexcept : Ptr{nullptr} {}
-  template<typename U>
-    requires std::is_convertible_v<U*, T*>
-  constexpr managed_ptr(managed_ptr<U>&& u) noexcept : Ptr{std::move(u)} {}
-
-  constexpr managed_ptr& operator=(managed_ptr&& t) noexcept = default;
-  constexpr managed_ptr& operator=(std::nullptr_t) noexcept {
-    Ptr::operator=(nullptr);
-    return *this;
-  }
-  template<typename U>
-    requires std::is_convertible_v<U*, T*>
-  constexpr managed_ptr& operator=(managed_ptr<U>&& u) noexcept {
-    Ptr::operator=(std::move(u));
-    return *this;
-  }
-
-  constexpr void reset(std::nullptr_t = nullptr) noexcept { Ptr::reset(); }
-  constexpr void swap(managed_ptr& t) noexcept { Ptr::swap(t); }
-
-  using Ptr::get;
-  using Ptr::operator bool;
-  using Ptr::operator*;
-  using Ptr::operator->;
-};
-
-template<typename T, typename U>
-constexpr bool operator==(const managed_ptr<T>& t, const managed_ptr<U>& u) {
-  return t.get() == u.get();
-}
-
-template<typename T>
-constexpr bool operator==(const managed_ptr<T>& t, std::nullptr_t) noexcept {
-  return !t;
-}
-
-template<typename Base, typename Derived = Base>
-constexpr managed_ptr<Base> to_managed(Derived& p) noexcept {
-  return managed_ptr<Base>{&p};
-}
-
-template<typename Base, typename Derived = Base, typename... Args>
-managed_ptr<Base> make_managed(Args&&... args) {
-  return managed_ptr<Base>{new OnHeap<Derived>{std::forward<Args>(args)...}};
-}
-
-template<typename Base, typename Derived = Base, typename... Args>
-managed_ptr<Base> make_tracked(IResourceManager& rm, Args&&... args) {
-  return managed_ptr<Base>{
-    new Tracked<Derived>{rm, std::forward<Args>(args)...}};
-}
-// NOLINTEND
 
 // do not construct objects in a block
 struct AllocateOnlyTag final {};

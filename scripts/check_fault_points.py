@@ -47,6 +47,8 @@ DUCKDB_PARK_FAULTS = frozenset(
         "attached_database_close",
         "block_load_before_loaded",
         "block_unload_before_temporary_write",
+        "buffer_pool_account_evicted",
+        "buffer_pool_account_evicted_beside_parked",
         "catalog_all_schemas_listed",
         "duckdb_databases_listed",
         "read_duckdb_reader_attached",
@@ -96,6 +98,7 @@ PARK_DEF = re.compile(
     r'\s*\(\s*"([^"]+)"'
 )
 PARK_SUFFIXES = (":parked", ":release")
+COUNTDOWN = re.compile(r"@\d+$")
 # Names referenced by C++/python tests (string literal in any of these calls,
 # or a SET sdb_faults activation).
 TESTNET_LITERAL = re.compile(
@@ -253,7 +256,7 @@ def main():
                         "(move this test to the recovery folder)"
                     )
             for m in SET_FAULT.finditer(text):
-                name = m.group(2)
+                name = COUNTDOWN.sub("", m.group(2))
                 if not name:  # RESET-like empty activation
                     continue
                 exercised.add(name)

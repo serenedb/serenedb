@@ -23,6 +23,10 @@
 
 #include <absl/container/flat_hash_map.h>
 
+#include <utility>
+
+#include "iresearch/utils/tracked.hpp"
+
 namespace irs::containers {
 namespace detail {
 
@@ -59,5 +63,11 @@ template<typename K, typename V,
 #endif
          >
 using FlatHashMap = absl::flat_hash_map<K, V, Hash, Eq, Allocator>;
+
+template<typename K, typename V,
+         typename Hash = typename FlatHashMap<K, V>::hasher,
+         typename Eq = typename FlatHashMap<K, V, Hash>::key_equal>
+using TrackedFlatHashMap =
+  FlatHashMap<K, V, Hash, Eq, TrackedAllocator<std::pair<const K, V>>>;
 
 }  // namespace irs::containers

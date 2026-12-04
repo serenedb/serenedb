@@ -20,7 +20,7 @@ target_sources(
         regexp_ngram.cpp
         regexp_utils.cpp
         remap_executable.cpp
-        resource_manager.cpp
+        tracked.cpp
         wildcard_utils.cpp
 )
 

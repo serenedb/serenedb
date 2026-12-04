@@ -18,13 +18,45 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/resource_manager.hpp"
+#pragma once
+
+#include <cstdint>
+#include <utility>
+
+#include "iresearch/utils/memory_arena.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
-#ifdef SDB_DEV
-IResourceManager IResourceManager::gForbidden;
-#endif
-IResourceManager IResourceManager::gNoop;
+enum class ArenaKind : uint8_t {
+  Query,
+  Plan,
+};
+
+template<ArenaKind>
+class ArenaMemory {
+ public:
+  explicit ArenaMemory(LocalBudget& budget) noexcept : _arena{budget} {}
+
+  ArenaMemory(const ArenaMemory&) = delete;
+  ArenaMemory& operator=(const ArenaMemory&) = delete;
+
+  template<typename Base, typename Derived = Base, typename... Args>
+  Base* Make(Args&&... args) {
+    return _arena.Make<Base, Derived>(std::forward<Args>(args)...);
+  }
+
+  MemoryArena& Arena() noexcept { return _arena; }
+
+  MemoryArena Local() noexcept { return _arena.Local(); }
+
+  void Rewind() noexcept { _arena.Rewind(); }
+
+ private:
+  MemoryArena _arena;
+};
+
+using QueryMemory = ArenaMemory<ArenaKind::Query>;
+using PlanMemory = ArenaMemory<ArenaKind::Plan>;
 
 }  // namespace irs

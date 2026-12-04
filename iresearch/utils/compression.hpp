@@ -34,8 +34,11 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::compression {
 
@@ -71,8 +74,14 @@ struct Frames {
 };
 
 struct Compressed {
+  Compressed() = default;
+  Compressed(TrackedAllocator<> account, size_t bytes);
+  Compressed(Compressed&& other) noexcept;
+  Compressed& operator=(Compressed&& other) noexcept;
+
   Frames frames;
-  std::unique_ptr<byte_type[]> slots;
+  LocalBudget budget;
+  TrackedUniquePtr<byte_type[]> slots;
 };
 
 struct Packed {
@@ -92,14 +101,14 @@ absl::InlinedVector<FrameStart, 1> FrameStarts(const Frames& frames);
 using FrameVisitor = absl::FunctionRef<void(bytes_view)>;
 using FrameSource = absl::FunctionRef<void(FrameVisitor)>;
 
-Compressed Compress(Method method, bytes_view raw,
+Compressed Compress(Method method, bytes_view raw, TrackedAllocator<> alloc,
                     uint32_t frame_bytes = kFrameBytes,
                     Parallel parallel = Serial);
 
 std::vector<Compressed> Compress(
   Method method, uint32_t frame_bytes, size_t blobs,
   absl::FunctionRef<void(size_t blob, FrameVisitor visit)> frames,
-  Parallel parallel = Serial);
+  TrackedAllocator<> alloc, Parallel parallel = Serial);
 
 Frames Compress(Method method, bytes_view raw, uint32_t frame_bytes,
                 std::span<byte_type> slots, Parallel parallel = Serial);
@@ -114,7 +123,8 @@ void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
                 Parallel parallel = Serial);
 
-std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
+containers::Fixed<byte_type> Decompress(const Packed& packed,
+                                        MemoryArena& arena,
                                         Parallel parallel = Serial);
 
 void WriteFrames(duckdb::BinarySerializer& serializer, const Frames& frames);

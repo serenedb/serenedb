@@ -21,6 +21,7 @@
 #pragma once
 
 #include <duckdb.hpp>
+#include <duckdb/storage/buffer/buffer_pool.hpp>
 #include <memory>
 
 namespace irs {
@@ -28,6 +29,8 @@ namespace irs {
 class DuckDBEngine {
  public:
   static DuckDBEngine& Instance();
+
+  ~DuckDBEngine() { Shutdown(); }
 
   using DBConfigMutator = void (*)(duckdb::DBConfig&);
   static void NoopMutator(duckdb::DBConfig&) noexcept {}
@@ -49,10 +52,19 @@ class DuckDBEngine {
   duckdb::DatabaseInstance& instance();
   duckdb::unique_ptr<duckdb::Connection> CreateConnection();
 
+  static duckdb::BufferPool& TrackingPool() noexcept { return *gBufferPool; }
+
+  static duckdb::Allocator& TrackingAllocator() noexcept {
+    return *gBufferAllocator;
+  }
+
  private:
   DuckDBEngine() = default;
 
+  duckdb::shared_ptr<duckdb::BufferPool> _buffer_pool;
   duckdb::shared_ptr<duckdb::DatabaseInstance> _instance;
+  inline static constinit duckdb::BufferPool* gBufferPool = nullptr;
+  inline static constinit duckdb::Allocator* gBufferAllocator = nullptr;
 };
 
 }  // namespace irs

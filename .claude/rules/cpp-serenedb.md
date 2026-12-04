@@ -54,6 +54,21 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 - One lookup per key: `try_emplace` or `operator[]`, never `find` and then insert.
 - Hash containers are absl's (`irs::containers::FlatHashMap`/`FlatHashSet`, `NodeHashMap` when references must survive inserts), never `std::unordered_*` (`check-banned-calls`) or `std::hash`; `absl::btree_*` over `std::map`/`std::set` unless iterators must survive changes.
 
+## Memory
+
+- Memory is counted through the allocator that obtains it, never charged as an estimate. A statement charges its session, shared and background objects the root.
+- Budgets form a tree as short as possible. The root and the sessions are atomic `irs::MemoryBudget`s; an `irs::LocalBudget` is made from one for each piece of work that allocates concurrently with others (a scan worker, a task, a cache, a writer), is used by one thread at a time, and everything that work allocates shares it: arenas, `QueryMemory`/`PlanMemory` and tracked allocators borrow it by reference and never own one. An object several threads fill under its own lock, or one that outlives the work that fills it, gets its own `LocalBudget` from the atomic budget; a `LocalBudget` made from another `LocalBudget` only caps a part at a fixed size.
+- Owned bytes and arrays, by what they hold:
+  - many values with one lifetime (pushed, frozen, dropped together): an `irs::MemoryArena` over the owner's budget, with `duckdb::string_t` strings and `std::span` arrays (`ArenaAppender` while the count is unknown). Query and plan objects live on their `QueryMemory`/`PlanMemory` and take what they keep from its `Arena()`; what a function needs only while it runs comes from a scope's `auto local = memory.Local();`, which gives its memory back when the scope ends;
+  - one term, key or name that is reassigned: `TrackedString`/`TrackedBstring`, whose inline storage keeps short values off the heap;
+  - a byte buffer written through `data()` after a resize, or holding large data: `TrackedScratchVector`;
+  - any other growable array: `TrackedVector`; a size fixed once allocated: `TrackedUniquePtr<T[]>`.
+- Storage is chosen in this order, taking the first that fits: a `TrackedVector` (or `TrackedUniquePtr<T[]>`) of trivially copyable values; an arena with the default `ArenaChunks`; an arena with other `ArenaChunks`; a small untracked heap object only where nothing else works.
+- Never a container whose elements carry their own allocator (vectors or maps of tracked strings, vectors of vectors, a vector of tracked pointers): an arena, or one flat array plus offsets.
+- No nested allocations: an object that allocates again is held by value in one stable owner (`std::optional`/`std::variant` emplaced in place), never behind a tracked pointer or made in an arena; an arena never holds another arena, nor only one or two values.
+- Counting memory never raises it over main: an arena gives memory back only at `Rewind`/`Release`, so what main frees or replaces during its owner's life (a regrown buffer, per-batch scratch, per-segment state, an evicted entry) stays out of long-lived arenas, and an arena's first chunk counts once per arena (per worker, column, segment or block).
+- A map or set whose key or value holds a string keeps its strings in an arena (`EmplaceString`). Its table is an arena one (`ArenaFlatHashMap`, `ArenaFlatHashSet`) only when it is filled once and dropped with that arena; one that is cleared or keeps growing while the arena lives takes a tracked table (`containers::TrackedFlatHashMap`), and its strings' arena rewinds when it is cleared.
+
 ## Concurrency
 
 - Async code is C++20 coroutines over `yaclib::Future`; no raw threads or callbacks in database logic.

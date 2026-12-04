@@ -829,7 +829,8 @@ constexpr std::pair<std::string_view, VariableDescription>
       {
         LogicalTypeId::VARCHAR,
         "Fault injection control. SET sdb_faults = 'name' to add a failure "
-        "point, SET sdb_faults = '-name' to remove one, RESET sdb_faults to "
+        "point, 'name@N' to fire a point that counts its hits once, on the "
+        "Nth, SET sdb_faults = '-name' to remove one, RESET sdb_faults to "
         "clear all and release parked threads. Superuser only: the "
         "failure-point registry is "
         "process-global, so an armed point fires for every session.",

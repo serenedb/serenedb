@@ -45,16 +45,11 @@ QUERY PLAN
 │ ~36 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~36 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -158,16 +153,11 @@ QUERY PLAN
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -287,16 +277,11 @@ QUERY PLAN
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -420,16 +405,11 @@ QUERY PLAN
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -555,16 +535,11 @@ QUERY PLAN
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -687,16 +662,11 @@ QUERY PLAN
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -817,16 +787,11 @@ QUERY PLAN
 │ ~36 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~36 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -946,16 +911,11 @@ QUERY PLAN
 │ ~36 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~36 rows                                             │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~36 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -1082,16 +1042,11 @@ QUERY PLAN
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -1223,16 +1178,11 @@ QUERY PLAN
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections: term, raw, docs, freq, score            │
-│ ~7 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_raw$body,                    │
+│ term, raw,                                           │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT),   │
-│ sdb_inverted_index_term_score$body                   │
+│ score                                                │
 │ ~7 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
@@ -1373,6 +1323,44 @@ melon	\\x6d656c6f6e	3333	3333	1
 orange	\\x6f72616e6765	3333	3333	1
 papaya	\\x706170617961	3332	3332	1
 
+
+query TI
+SELECT unnest(ts_dict_agg(body)) AS term, (SELECT max(id) FROM agg) AS m FROM agg_idx ORDER BY term LIMIT 3
+----
+term	m
+aple	40000
+appl	40000
+apple	40000
+
+query
+EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, (SELECT max(id) FROM agg) AS m FROM agg_idx ORDER BY term LIMIT 3
+----
+QUERY PLAN
+╭─ TOP_N ─────────────────────────────────────────────────────╮
+│ Top: 3                                                      │
+│ Order By: term ASC                                          │
+│ ~3 rows                                                     │
+╰──────────────────────────────┬──────────────────────────────╯
+╭─ CROSS_PRODUCT ──────────────┴──────────────────────────────╮
+╰──────────────────────────────┬──────────────────────────────╯
+                               ├────────────────────────────────────────────╮
+╭─ HASH_GROUP_BY ──────────────┴──────────────────────────────╮  ╭─ COLUMN_DATA_SCAN ─╮
+│ Groups: #0                                                  │  │ ~1 row             │
+│ ~36 rows                                                    │  ╰────────────────────╯
+╰──────────────────────────────┬──────────────────────────────╯
+╭─ FILTER ─────────────────────┴──────────────────────────────╮
+│ Expression:                                                 │
+│ optional: Dynamic Filter (sdb_inverted_index_term$body < ?) │
+│ ~72 rows                                                    │
+╰──────────────────────────────┬──────────────────────────────╯
+╭─ IRESEARCH_SCAN ─────────────┴──────────────────────────────╮
+│ Index: agg_idx                                              │
+│ Lookup: search                                              │
+│ TsDict: body                                                │
+│ Projections:                                                │
+│ sdb_inverted_index_term$body                                │
+│ ~72 rows                                                    │
+╰─────────────────────────────────────────────────────────────╯
 
 statement ok
 DROP TABLE agg

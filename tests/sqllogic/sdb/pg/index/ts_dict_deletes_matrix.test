@@ -79,7 +79,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
 │ CAST(sdb_inverted_index_term_freq$body AS BIGINT)    │
 │ ~3 rows                                              │

@@ -150,61 +150,48 @@ query
 EXPLAIN SELECT y, m, count(*) FROM (SELECT year(ts) AS y, month(ts) AS m FROM g) GROUP BY y, m;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────╮
-│ Projections: y, m, #1                         │
-│ ~60,000 rows                                  │
-╰───────────────────────┬───────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ───────────────────────╮
-│ Groups: #0                                    │
-│ Aggregates: count_star()                      │
-│ ~60,000 rows                                  │
-╰───────────────────────┬───────────────────────╯
-╭─ PROJECTION ──────────┴───────────────────────╮
-│ Projections: #0                               │
-│ ~60,001 rows                                  │
-╰───────────────────────┬───────────────────────╯
-╭─ PROJECTION ──────────┴───────────────────────╮
-│ Projections: #0, CAST(#1 AS TINYINT)          │
-│ ~60,001 rows                                  │
-╰───────────────────────┬───────────────────────╯
-╭─ PROJECTION ──────────┴───────────────────────╮
-│ Projections:                                  │
-│ __internal_date_trunc_month_bucket(ts, 1, 0), │
-│ NULL::BIGINT                                  │
-│ ~60,001 rows                                  │
-╰───────────────────────┬───────────────────────╯
-╭─ IRESEARCH_SCAN ──────┴───────────────────────╮
-│ Table: g                                      │
-│ Projections: ts                               │
-│ ~60,001 rows                                  │
-╰───────────────────────────────────────────────╯
+╭─ PROJECTION ─────────────────────────────────╮
+│ Projections: y, m, #1                        │
+│ ~60,000 rows                                 │
+╰───────────────────────┬──────────────────────╯
+╭─ PERFECT_HASH_GROUP_BY ──────────────────────╮
+│ Groups: #0                                   │
+│ Aggregates: count_star()                     │
+│ ~60,000 rows                                 │
+╰───────────────────────┬──────────────────────╯
+╭─ PROJECTION ──────────┴──────────────────────╮
+│ Projections:                                 │
+│ __internal_date_trunc_month_bucket(ts, 1, 0) │
+│ ~60,001 rows                                 │
+╰───────────────────────┬──────────────────────╯
+╭─ IRESEARCH_SCAN ──────┴──────────────────────╮
+│ Table: g                                     │
+│ Projections: ts                              │
+│ ~60,001 rows                                 │
+╰──────────────────────────────────────────────╯
 
 query
 EXPLAIN SELECT DISTINCT year(d), quarter(d) FROM g;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────╮
-│ Projections:                                     │
-│ __internal_decompress_integral_bigint(#0, 2023), │
-│ CAST(#1 AS BIGINT)                               │
-│ ~60,001 rows                                     │
-╰─────────────────────────┬────────────────────────╯
-╭─ HASH_GROUP_BY ─────────┴────────────────────────╮
-│ Groups: #0, #1                                   │
-│ ~60,001 rows                                     │
-╰─────────────────────────┬────────────────────────╯
-╭─ PROJECTION ────────────┴────────────────────────╮
-│ Projections:                                     │
-│ __internal_compress_integral_utinyint(#0, 2023), │
-│ CAST(#1 AS TINYINT)                              │
-│ ~60,001 rows                                     │
-╰─────────────────────────┬────────────────────────╯
-╭─ PROJECTION ────────────┴────────────────────────╮
-│ Projections: "year"(d), "quarter"(d)             │
-│ ~60,001 rows                                     │
-╰─────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴────────────────────────╮
-│ Table: g                                         │
-│ Projections: d                                   │
-│ ~60,001 rows                                     │
-╰──────────────────────────────────────────────────╯
+╭─ PROJECTION ────────────────────────────────────────────╮
+│ Projections:                                            │
+│ __internal_decompress_integral_bigint(#0, 2023),        │
+│ CAST(#1 AS BIGINT)                                      │
+│ ~60,001 rows                                            │
+╰────────────────────────────┬────────────────────────────╯
+╭─ HASH_GROUP_BY ────────────┴────────────────────────────╮
+│ Groups: #0, #1                                          │
+│ ~60,001 rows                                            │
+╰────────────────────────────┬────────────────────────────╯
+╭─ PROJECTION ───────────────┴────────────────────────────╮
+│ Projections:                                            │
+│ __internal_compress_integral_utinyint("year"(d), 2023), │
+│ CAST("quarter"(d) AS TINYINT)                           │
+│ ~60,001 rows                                            │
+╰────────────────────────────┬────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮
+│ Table: g                                                │
+│ Projections: d                                          │
+│ ~60,001 rows                                            │
+╰─────────────────────────────────────────────────────────╯

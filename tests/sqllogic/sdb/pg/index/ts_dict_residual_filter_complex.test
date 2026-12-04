@@ -70,27 +70,27 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE amount >= 80 AND amount < 200 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter:                            │
-│ (amount >= 80) AND (amount < 200)         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter:                     │
+│ (amount >= 80) AND (amount < 200)  │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -114,27 +114,27 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE amount BETWEEN 80 AND 200 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter:                            │
-│ (amount >= 80) AND (amount <= 200)        │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter:                     │
+│ (amount >= 80) AND (amount <= 200) │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -160,26 +160,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE amount IS NULL GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: amount IS NULL             │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: amount IS NULL      │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -206,7 +206,7 @@ WHERE ts::DATE = DATE '2026-01-01' GROUP BY sev
 ----
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, CAST(#1 AS BIGINT)                         │
+│ Projections: sev, CAST(#1 AS BIGINT)                                                 │
 │ ~1 row                                                                               │
 ╰───────────────────────────────────────────┬──────────────────────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────────────────────┴──────────────────────────────────────────╮
@@ -246,7 +246,7 @@ WHERE ts >= TIMESTAMP '2026-01-02' AND ts < TIMESTAMP '2026-01-03' GROUP BY sev
 ----
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, CAST(#1 AS BIGINT)                         │
+│ Projections: sev, CAST(#1 AS BIGINT)                                                 │
 │ ~1 row                                                                               │
 ╰───────────────────────────────────────────┬──────────────────────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────────────────────┴──────────────────────────────────────────╮
@@ -288,7 +288,7 @@ WHERE date_trunc('day', ts) = TIMESTAMP '2026-01-02' GROUP BY sev
 ----
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, CAST(#1 AS BIGINT)                         │
+│ Projections: sev, CAST(#1 AS BIGINT)                                                 │
 │ ~1 row                                                                               │
 ╰───────────────────────────────────────────┬──────────────────────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────────────────────┴──────────────────────────────────────────╮
@@ -333,26 +333,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE abs(amount) >= 120 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: abs(amount) >= 120         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: abs(amount) >= 120  │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -378,26 +378,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE amount % 100 = 0 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: (amount % 100) = 0         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: (amount % 100) = 0  │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -421,26 +421,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE length(svc) > 7 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: length(svc) > 7            │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: length(svc) > 7     │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -466,27 +466,27 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE coalesce(amount, 0) >= 100 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter:                            │
-│ COALESCE(amount, 0) >= 100                │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter:                     │
+│ COALESCE(amount, 0) >= 100         │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -512,26 +512,25 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE upper(svc) = 'FRONTEND' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: upper(svc) = 'FRONTEND'    │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────────╮
+│ Projections: sev, CAST(#1 AS BIGINT)   │
+│ ~1 row                                 │
+╰────────────────────┬───────────────────╯
+╭─ HASH_GROUP_BY ────┴───────────────────╮
+│ Groups: #0                             │
+│ Aggregates: sum(#1)                    │
+│ ~1 row                                 │
+╰────────────────────┬───────────────────╯
+╭─ IRESEARCH_SCAN ───┴───────────────────╮
+│ Index: cev_idx                         │
+│ Lookup: search                         │
+│ TsDict: sev                            │
+│ Projections:                           │
+│ sdb_inverted_index_term$sev,           │
+│ sdb_inverted_index_term_count$sev      │
+│ Column Filter: upper(svc) = 'FRONTEND' │
+│ ~1 row                                 │
+╰────────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -557,26 +556,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE substr(svc, 1, 5) = 'front' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc >= 'front'             │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: svc >= 'front'      │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -602,26 +601,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE amount * 2 > 200 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: amount > 100               │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: amount > 100        │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -651,27 +650,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE amount = 100.0 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter:                            │
-│ CAST(amount AS DECIMAL(11,1)) = 100.0     │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ──────────────────────────╮
+│ Projections: sev, CAST(#1 AS BIGINT)  │
+│ ~1 row                                │
+╰───────────────────┬───────────────────╯
+╭─ HASH_GROUP_BY ───┴───────────────────╮
+│ Groups: #0                            │
+│ Aggregates: sum(#1)                   │
+│ ~1 row                                │
+╰───────────────────┬───────────────────╯
+╭─ IRESEARCH_SCAN ──┴───────────────────╮
+│ Index: cev_idx                        │
+│ Lookup: search                        │
+│ TsDict: sev                           │
+│ Projections:                          │
+│ sdb_inverted_index_term$sev,          │
+│ sdb_inverted_index_term_count$sev     │
+│ Column Filter:                        │
+│ CAST(amount AS DECIMAL(11,1)) = 100.0 │
+│ ~1 row                                │
+╰───────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -697,26 +695,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE starts_with(svc, 'front') GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc >= 'front'             │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: svc >= 'front'      │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -742,26 +740,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE contains(svc, 'end') GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: contains(svc, 'end')       │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ────────────────────────╮
+│ Projections: sev,                   │
+│              CAST(#1 AS BIGINT)     │
+│ ~1 row                              │
+╰──────────────────┬──────────────────╯
+╭─ HASH_GROUP_BY ──┴──────────────────╮
+│ Groups: #0                          │
+│ Aggregates: sum(#1)                 │
+│ ~1 row                              │
+╰──────────────────┬──────────────────╯
+╭─ IRESEARCH_SCAN ─┴──────────────────╮
+│ Index: cev_idx                      │
+│ Lookup: search                      │
+│ TsDict: sev                         │
+│ Projections:                        │
+│ sdb_inverted_index_term$sev,        │
+│ sdb_inverted_index_term_count$sev   │
+│ Column Filter: contains(svc, 'end') │
+│ ~1 row                              │
+╰─────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -787,26 +785,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE svc ~ '^front' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc >= 'front'             │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: svc >= 'front'      │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -832,27 +830,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE svc SIMILAR TO 'front%' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter:                            │
-│ regexp_full_match(svc, '^(?:front.*)$')   │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ────────────────────────────╮
+│ Projections: sev, CAST(#1 AS BIGINT)    │
+│ ~1 row                                  │
+╰────────────────────┬────────────────────╯
+╭─ HASH_GROUP_BY ────┴────────────────────╮
+│ Groups: #0                              │
+│ Aggregates: sum(#1)                     │
+│ ~1 row                                  │
+╰────────────────────┬────────────────────╯
+╭─ IRESEARCH_SCAN ───┴────────────────────╮
+│ Index: cev_idx                          │
+│ Lookup: search                          │
+│ TsDict: sev                             │
+│ Projections:                            │
+│ sdb_inverted_index_term$sev,            │
+│ sdb_inverted_index_term_count$sev       │
+│ Column Filter:                          │
+│ regexp_full_match(svc, '^(?:front.*)$') │
+│ ~1 row                                  │
+╰─────────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -878,26 +875,25 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE svc NOT LIKE 'back%' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: NOT prefix(svc, 'back')    │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────────╮
+│ Projections: sev, CAST(#1 AS BIGINT)   │
+│ ~1 row                                 │
+╰────────────────────┬───────────────────╯
+╭─ HASH_GROUP_BY ────┴───────────────────╮
+│ Groups: #0                             │
+│ Aggregates: sum(#1)                    │
+│ ~1 row                                 │
+╰────────────────────┬───────────────────╯
+╭─ IRESEARCH_SCAN ───┴───────────────────╮
+│ Index: cev_idx                         │
+│ Lookup: search                         │
+│ TsDict: sev                            │
+│ Projections:                           │
+│ sdb_inverted_index_term$sev,           │
+│ sdb_inverted_index_term_count$sev      │
+│ Column Filter: NOT prefix(svc, 'back') │
+│ ~1 row                                 │
+╰────────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -927,26 +923,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE flag = true GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: flag = true                │
-│ ~2 rows                                   │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: flag = true         │
+│ ~2 rows                            │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -968,26 +964,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE NOT flag GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: NOT flag                   │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: NOT flag            │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1011,26 +1007,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE svc LIKE 'front%' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc >= 'front'             │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: svc >= 'front'      │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1060,32 +1056,33 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE lower(svc) = 'frontend' AND amount >= 100 AND flag = true AND body @@ 'failed' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Term ──────────────╮                   │
-│ │ Field: body(string) │                   │
-│ │ Value: failed       │                   │
-│ ╰─────────────────────╯                   │
-│ Column Filter: svc ~~* 'frontend',        │
-│                amount >= 100, flag = true │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ ~2 rows                                   │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ Index Filter:                      │
+│ ╭─ Term ──────────────╮            │
+│ │ Field: body(string) │            │
+│ │ Value: failed       │            │
+│ ╰─────────────────────╯            │
+│ Column Filter: svc ~~* 'frontend', │
+│                amount >= 100,      │
+│                flag = true         │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ ~2 rows                            │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1107,32 +1104,33 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE svc = 'frontend' AND amount >= 100 AND flag = true AND body @@ 'failed' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Term ──────────────╮                   │
-│ │ Field: body(string) │                   │
-│ │ Value: failed       │                   │
-│ ╰─────────────────────╯                   │
-│ Column Filter: svc = 'frontend',          │
-│                amount >= 100, flag = true │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ ~2 rows                                   │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ Index Filter:                      │
+│ ╭─ Term ──────────────╮            │
+│ │ Field: body(string) │            │
+│ │ Value: failed       │            │
+│ ╰─────────────────────╯            │
+│ Column Filter: svc = 'frontend',   │
+│                amount >= 100,      │
+│                flag = true         │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ ~2 rows                            │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1372,26 +1370,26 @@ EXPLAIN SELECT Sev, count(*) FROM cvw_idx
 WHERE Amount >= 80 AND Amount < 200 GROUP BY Sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cvw_idx                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter:                            │
-│ (amount >= 80) AND (amount < 200)         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cvw_idx                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter:                     │
+│ (amount >= 80) AND (amount < 200)  │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT Sev, count(*) AS n FROM cvw_idx
@@ -1416,7 +1414,7 @@ WHERE Ts::DATE = DATE '2026-01-01' AND Body @@ 'failed' GROUP BY Sev
 ----
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, CAST(#1 AS BIGINT)                         │
+│ Projections: sev, CAST(#1 AS BIGINT)                                                 │
 │ ~1 row                                                                               │
 ╰───────────────────────────────────────────┬──────────────────────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────────────────────┴──────────────────────────────────────────╮
@@ -1459,25 +1457,25 @@ EXPLAIN SELECT Sev, count(*) FROM cvw_idx
 WHERE Flag = true GROUP BY Sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cvw_idx                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: flag = true                │
-│ ~2 rows                                   │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cvw_idx                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: flag = true         │
+│ ~2 rows                            │
+╰────────────────────────────────────╯
 
 query TI
 SELECT Sev, count(*) AS n FROM cvw_idx
@@ -1506,26 +1504,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE abs(amount) >= 120 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: abs(amount) >= 120         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: abs(amount) >= 120  │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1550,7 +1548,7 @@ WHERE ts::DATE = DATE '2026-01-02' GROUP BY sev
 ----
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, CAST(#1 AS BIGINT)                         │
+│ Projections: sev, CAST(#1 AS BIGINT)                                                 │
 │ ~1 row                                                                               │
 ╰───────────────────────────────────────────┬──────────────────────────────────────────╯
 ╭─ HASH_GROUP_BY ───────────────────────────┴──────────────────────────────────────────╮
@@ -1591,27 +1589,27 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE amount >= 80 AND amount < 200 GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter:                            │
-│ (amount >= 80) AND (amount < 200)         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter:                     │
+│ (amount >= 80) AND (amount < 200)  │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1635,26 +1633,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE svc LIKE 'front%' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc >= 'front'             │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: svc >= 'front'      │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1680,26 +1678,26 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE amount IS NULL GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: amount IS NULL             │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ Column Filter: amount IS NULL      │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1721,31 +1719,31 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE abs(amount) >= 100 AND body @@ 'failed' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Term ──────────────╮                   │
-│ │ Field: body(string) │                   │
-│ │ Value: failed       │                   │
-│ ╰─────────────────────╯                   │
-│ Column Filter: abs(amount) >= 100         │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ Index Filter:                      │
+│ ╭─ Term ──────────────╮            │
+│ │ Field: body(string) │            │
+│ │ Value: failed       │            │
+│ ╰─────────────────────╯            │
+│ Column Filter: abs(amount) >= 100  │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1771,31 +1769,31 @@ EXPLAIN SELECT sev, count(*) FROM cev_idx
 WHERE svc = 'frontend' AND body @@ 'failed' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: cev_idx                            │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Term ──────────────╮                   │
-│ │ Field: body(string) │                   │
-│ │ Value: failed       │                   │
-│ ╰─────────────────────╯                   │
-│ Column Filter: svc = 'frontend'           │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: sev,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Index: cev_idx                     │
+│ Lookup: search                     │
+│ Index Filter:                      │
+│ ╭─ Term ──────────────╮            │
+│ │ Field: body(string) │            │
+│ │ Value: failed       │            │
+│ ╰─────────────────────╯            │
+│ Column Filter: svc = 'frontend'    │
+│ TsDict: sev                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$sev,       │
+│ sdb_inverted_index_term_count$sev  │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx

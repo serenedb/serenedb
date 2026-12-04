@@ -323,7 +323,7 @@ QUERY PLAN
 │ 2 rows                        0µs │
 ╰─────────────────┒┎────────────────╯
 ╭─ PROJECTION ────┚┖────────────────╮
-│ Projections: CAST(#0 AS SMALLINT) │
+│ Projections: CAST(id AS SMALLINT) │
 │ 2 rows                        0µs │
 ╰─────────────────┒┎────────────────╯
 ╭─ TABLE_SCAN ────┚┖────────────────╮

@@ -83,3 +83,17 @@ SELECT count(*) AS n, sum(i) AS s FROM read_single_binary_file('${__TEST_DIR__}/
 ----
 n	s
 3	3000021
+
+
+query
+SELECT count(*) AS mismatched FROM (SELECT file_row_number, i FROM read_single_binary_file('${__TEST_DIR__}/read_binary_single.bin', columns := {'i': 'BIGINT'}) WHERE i < 5 EXCEPT SELECT file_row_number, i FROM read_binary('${__TEST_DIR__}/read_binary_single.bin', columns := {'i': 'BIGINT'}) WHERE i < 5);
+----
+mismatched
+0
+
+
+query
+SELECT count(DISTINCT file_row_number) AS distinct_rows FROM read_single_binary_file('${__TEST_DIR__}/read_binary_single.bin', columns := {'i': 'BIGINT'}) WHERE i < 5;
+----
+distinct_rows
+5

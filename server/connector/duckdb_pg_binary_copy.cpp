@@ -227,14 +227,7 @@ duckdb::TableFunction ReadPgBinarySingleFunction() {
     });
   single.projection_pushdown = true;
   single.filter_pushdown = true;
-  single.get_virtual_columns = [](duckdb::ClientContext&,
-                                  duckdb::optional_ptr<duckdb::FunctionData>) {
-    duckdb::virtual_column_map_t result;
-    result.emplace(
-      duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER,
-      duckdb::TableColumn("file_row_number", duckdb::LogicalType::BIGINT));
-    return result;
-  };
+  single.get_virtual_columns = duckdb::MultiFileReader::FileRowNumberColumns;
   single.cardinality = [](duckdb::ClientContext&,
                           const duckdb::FunctionData* bind_data) {
     const auto& bind = bind_data->Cast<ReadPgBinaryBindData>();

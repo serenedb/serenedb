@@ -590,15 +590,11 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
   duckdb::GlobalTableFunctionState* global) {
   auto result = duckdb::make_uniq<CopyFromLocalState>();
   result->outputs.assign(input.column_ids.begin(), input.column_ids.end());
-  if (const auto& virtuals =
-        duckdb::TableFunctionFileInitInput::Get(input).virtual_columns) {
-    for (size_t i = 0; i < result->outputs.size(); ++i) {
-      const auto entry = virtuals->find(result->outputs[i]);
-      if (entry != virtuals->end() &&
-          entry->second ==
-            duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-        result->row_number = i;
-      }
+  const auto& file_input = duckdb::TableFunctionFileInitInput::Get(input);
+  for (size_t i = 0; i < result->outputs.size(); ++i) {
+    if (file_input.VirtualColumn(result->outputs[i]) ==
+        duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
+      result->row_number = i;
     }
   }
   result->filters.Initialize(context.client, input.filters.get());

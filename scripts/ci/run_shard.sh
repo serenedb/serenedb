@@ -59,7 +59,9 @@ mkdir -p "$SDB_BENCH_DATA" 2>/dev/null || true
 if [[ -d "$SDB_BENCH_DATA" ]]; then
 	bench+=(-v "$SDB_BENCH_DATA:$SDB_BENCH_DATA" -e "SDB_BENCH_DATA=$SDB_BENCH_DATA")
 fi
+machine=shared
 if [[ "$SDB_CHECK" == bench ]]; then
+	machine=exclusive
 	bench+=(--cap-add=PERFMON -e SDB_BENCH_BASE_SHA="${SDB_BENCH_BASE_SHA:-}")
 fi
 out="out/test-$run_name"
@@ -85,7 +87,7 @@ done
 mkdir -p /mnt/data/searchbench 2>/dev/null || true
 
 docker rm -fv "$name" >/dev/null 2>&1 || true
-docker run --rm --name "$name" \
+./scripts/ci/machine.sh "$machine" docker run --rm --name "$name" \
 	--label "serenedb.owner=$SDB_DOCKER_OWNER" \
 	--user "$(id -u):$(id -g)" \
 	--group-add "$(stat -c '%g' /var/run/docker.sock)" \

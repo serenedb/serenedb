@@ -2,7 +2,9 @@ import csv
 import json
 import os
 import random
+import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -300,6 +302,31 @@ def test_case_selection_takes_the_unit_or_its_cases():
     assert bench.selector("bench:clickbench", ["bench:*"])("Q01")
     pick = bench.selector("bench:clickbench", ["bench:clickbench:Q2*"])
     assert pick("Q20") and not pick("Q01")
+
+
+def _locked(tmp_path, mode, name, seconds):
+    script = (f'python3 -c "import time; print(time.time())" > {tmp_path}/{name}.start; sleep {seconds}; '
+              f'python3 -c "import time; print(time.time())" > {tmp_path}/{name}.end')
+    return subprocess.Popen([str(ROOT / "scripts" / "ci" / "machine.sh"), mode, "bash", "-c", script],
+                            env={**os.environ, "SDB_MACHINE_LOCKS": str(tmp_path / "locks")})
+
+
+def _stamp(tmp_path, name, edge):
+    return float((tmp_path / f"{name}.{edge}").read_text())
+
+
+def test_a_benchmark_has_the_machine_to_itself_while_builds_and_tests_share_it(tmp_path):
+    first = _locked(tmp_path, "shared", "build", 1.0)
+    second = _locked(tmp_path, "shared", "test", 1.0)
+    time.sleep(0.3)
+    bench = _locked(tmp_path, "exclusive", "bench", 1.0)
+    time.sleep(0.3)
+    late = _locked(tmp_path, "shared", "late", 0.1)
+    for p in (first, second, bench, late):
+        assert p.wait(timeout=30) == 0
+    assert abs(_stamp(tmp_path, "build", "start") - _stamp(tmp_path, "test", "start")) < 0.5
+    assert _stamp(tmp_path, "bench", "start") >= max(_stamp(tmp_path, n, "end") for n in ("build", "test"))
+    assert _stamp(tmp_path, "late", "start") >= _stamp(tmp_path, "bench", "end")
 
 
 def test_benchmark_definitions_are_no_build_input_but_their_tools_are():

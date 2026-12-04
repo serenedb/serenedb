@@ -55,7 +55,7 @@ jobs:
               '- [ ] BigLake tests (sqllogic + recovery + stress against the real catalog)',
               '- Flaky check runs: 1 (the tests the diff changes run this many times in every config; any failing run makes the test flaky)',
               '',
-              '#### Benchmarks (the perf build against its merge base on the quiet bench box; the report shows the changes, only a benchmark that breaks fails)',
+              '#### Benchmarks (the perf build against its merge base, on a build machine the job has to itself while it measures; the report shows the changes, only a benchmark that breaks fails)',
               ...BENCHMARKS.map(name => `- [ ] ${name}`),
               '- [ ] Large scale (searchbench 1b, clickbench full, vectorbench 10m; every benchmark when none is ticked)',
               '',

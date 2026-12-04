@@ -130,6 +130,15 @@ b	n
 NULL	one
 
 
+query
+SELECT a, (SELECT CASE 1 WHEN t.a THEN 'one' WHEN t.a - 1 THEN 'two' END) AS r FROM (VALUES (1), (2), (3)) t(a) ORDER BY a;
+----
+a	r
+1	one
+2	two
+3	NULL
+
+
 statement error must appear in the GROUP BY clause
 SELECT CASE a WHEN 1 THEN 'x' END FROM case_operand_rows GROUP BY CASE b WHEN 1 THEN 'x' END;
 
@@ -142,7 +151,7 @@ statement ok
 INSERT INTO case_operand_checked VALUES (1);
 
 
-statement error check constraint
+statement error (?i)check constraint
 INSERT INTO case_operand_checked VALUES (0);
 
 

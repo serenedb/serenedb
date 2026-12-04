@@ -806,15 +806,19 @@ void Log::PrepareNext() {
   ready = true;
 }
 
-RecordBuffer::RecordBuffer()
-  : _buffer{std::make_unique<message::Buffer>(kRecordMinGrowth,
-                                              kRecordMaxGrowth)},
-    _writer{std::make_unique<message::Writer>(*_buffer)},
-    _frame{_writer->Alloc(kFrameBytes)} {}
+RecordBuffer::Parts::Parts(irs::MemoryBudget& account)
+  : budget{account},
+    buffer{kRecordMinGrowth, kRecordMaxGrowth,
+           std::numeric_limits<size_t>::max(), nullptr, &budget},
+    writer{buffer} {}
+
+RecordBuffer::RecordBuffer(irs::MemoryBudget& account)
+  : _parts{std::make_unique<Parts>(account)},
+    _frame{_parts->writer.Alloc(kFrameBytes)} {}
 
 RecordBuffer::~RecordBuffer() {
-  if (_writer) {
-    _writer->Commit(false);
+  if (_parts) {
+    _parts->writer.Commit(false);
   }
 }
 

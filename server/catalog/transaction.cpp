@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
+#include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/sql_identifier.hpp>
 #include <duckdb/main/attached_database.hpp>
@@ -35,6 +36,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <string>
 
@@ -578,6 +580,7 @@ void Transactions::Commit(SessionTransaction& transaction,
       CheckDependencies(transaction);
     }
     record = WriteRecord(context, transaction, writes);
+    writes.MergeAhead(context);
     const bool logged = record && _log && !_replaying;
     if (logged) {
       SDB_IF_FAILURE("crash_before_catalog_commit") { SDB_IMMEDIATE_ABORT(); }
@@ -629,6 +632,10 @@ void Transactions::Commit(SessionTransaction& transaction,
         SDB_IMMEDIATE_ABORT();
       }
       SDB_IF_FAILURE("crash_on_drop") { SDB_IMMEDIATE_ABORT(); }
+      SDB_IF_FAILURE("commit_oom_after_log") {
+        irs::ThrowAllocationFailure(
+          "failed to allocate memory after the commit was logged (fault point)");
+      }
       SDB_WAIT_ON_FAILURE("pause_after_catalog_decision");
       MaintainLog(range.end);
     } else if (end != 0) {

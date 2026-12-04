@@ -45,6 +45,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -53,7 +54,7 @@ class IvfWriter;
 
 class IndexWriter final {
  public:
-  explicit IndexWriter(FileTracker& tracker);
+  explicit IndexWriter(FileTracker& tracker, TrackedAllocator<> alloc);
   ~IndexWriter();
 
   IndexWriter(const IndexWriter&) = delete;
@@ -83,6 +84,7 @@ class IndexWriter final {
   bool Empty() const noexcept;
 
   FileTracker& _tracker;
+  TrackedAllocator<> _alloc;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   IdxFooter _footer;
 #ifndef IRESEARCH_NO_VECTOR

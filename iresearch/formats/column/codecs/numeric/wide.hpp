@@ -40,7 +40,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -56,6 +55,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -174,6 +174,7 @@ struct WidePart {
             values.size()},
       data{
         .type = type,
+        .alloc = outer.alloc,
         .flush = keep,
         .params = outer.params,
         .tuning = tuning,
@@ -195,7 +196,11 @@ template<typename W>
 struct WideValues final : State {
   static constexpr StateId kId = StateId::WideValues;
 
-  explicit WideValues(ColumnDataCheckpointData&) {}
+  explicit WideValues(ColumnDataCheckpointData& data)
+    : sample{data.alloc},
+      lows{data.alloc},
+      highs{data.alloc},
+      out{data.alloc} {}
 
   void Sample(ColumnDataCheckpointData& data) {
     if (!started) {
@@ -206,9 +211,9 @@ struct WideValues final : State {
 
   bool FewInSample(double cap, const ColumnDataCheckpointData& data) {
     if (sample_distinct == 0) {
-      sample_distinct =
-        containers::FlatHashSet<absl::uint128>(sample.begin(), sample.end())
-          .size();
+      containers::TrackedFlatHashSet<absl::uint128> distinct{data.alloc};
+      distinct.insert(sample.begin(), sample.end());
+      sample_distinct = distinct.size();
     }
     const auto most = std::min(static_cast<double>(data.rows.count) / 2, cap);
     return static_cast<double>(sample_distinct) <=
@@ -252,12 +257,12 @@ struct WideValues final : State {
   absl::uint128 base = 0;
   absl::uint128 least = 0;
   absl::uint128 most = 0;
-  ScratchVector<absl::uint128> sample;
-  ScratchVector<uint64_t> lows;
-  ScratchVector<uint64_t> highs;
+  TrackedScratchVector<absl::uint128> sample;
+  TrackedScratchVector<uint64_t> lows;
+  TrackedScratchVector<uint64_t> highs;
   std::optional<WidePart> low;
   std::optional<WidePart> high;
-  std::string out;
+  TrackedScratchVector<char> out;
 
   bool WithoutRuns(ColumnDataCheckpointData& data) {
     if (!runs_checked) {
@@ -285,8 +290,8 @@ struct WideValues final : State {
 
   bool ReadRuns(ColumnDataCheckpointData& data) {
     const size_t limit = data.rows.count / kWideRunRows * 2;
-    ScratchVector<absl::uint128> keys(limit);
-    ScratchVector<uint32_t> rows(limit);
+    TrackedScratchVector<absl::uint128> keys(limit, data.alloc);
+    TrackedScratchVector<uint32_t> rows(limit, data.alloc);
     absl::uint128 last = 0;
     size_t count = 0;
     size_t row = 0;
@@ -325,7 +330,7 @@ struct WideValues final : State {
              : least;
     lows.resize(data.rows.count);
     low.emplace(data, lows);
-    ScratchVector<uint64_t> values(count);
+    TrackedScratchVector<uint64_t> values(count, data.alloc);
     rows.resize(count);
     for (size_t r = 0; r < count; ++r) {
       const uint64_t value = absl::Uint128Low64(keys[r] - base);
@@ -585,9 +590,10 @@ template<typename W>
 struct WideEntries final : State {
   static constexpr StateId kId = StateId::WideEntries;
 
-  explicit WideEntries(ColumnDataCheckpointData& data) {
+  explicit WideEntries(ColumnDataCheckpointData& data)
+    : values{data.alloc}, out{data.alloc} {
     SDB_IF_FAILURE("irs::WideDictionaryOfHalves") { return; }
-    ScratchVector<uint32_t> codes;
+    TrackedScratchVector<uint32_t> codes{data.alloc};
     if (Few(data) && Collect(data, codes)) {
       Pack(codes);
     }
@@ -598,8 +604,8 @@ struct WideEntries final : State {
   }
 
   bool has_null = false;
-  std::vector<W> values;
-  std::string out;
+  TrackedVector<W> values;
+  TrackedScratchVector<char> out;
 
  private:
   static uint32_t Cap(const ColumnDataCheckpointData& data) noexcept {
@@ -615,10 +621,10 @@ struct WideEntries final : State {
   }
 
   bool Collect(const ColumnDataCheckpointData& data,
-               ScratchVector<uint32_t>& codes) {
+               TrackedScratchVector<uint32_t>& codes) {
     const auto cap = Cap(data);
-    containers::FlatHashMap<absl::uint128, uint32_t> index;
-    std::vector<absl::uint128> keys;
+    containers::TrackedFlatHashMap<absl::uint128, uint32_t> index{data.alloc};
+    TrackedVector<absl::uint128> keys{data.alloc};
     codes.resize(data.rows.count);
     uint64_t at = 0;
     absl::uint128 last = 0;
@@ -656,17 +662,17 @@ struct WideEntries final : State {
     return true;
   }
 
-  void Pack(ScratchVector<uint32_t>& codes) {
+  void Pack(TrackedScratchVector<uint32_t>& codes) {
     WideHeader header{
       .form = WideForm::Entries,
       .entries = static_cast<uint32_t>(values.size()),
     };
     out.resize(sizeof(WideHeader) + values.size() * sizeof(W));
     CompressAutoCodes(
-      {codes.data(), codes.size()},
+      codes.get_allocator(), {codes.data(), codes.size()},
       [&](duckdb::CompressionType codec, std::string_view bytes) {
         header.codes = codec;
-        out.append(bytes);
+        out.insert(out.end(), bytes.begin(), bytes.end());
       });
     SDB_ASSERT(CodesCodec(header.codes));
     std::memcpy(out.data(), &header, sizeof(WideHeader));

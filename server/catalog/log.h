@@ -34,6 +34,7 @@
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb_versions/storage_version.hpp>
 #include <iresearch/utils/group_commit.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -61,17 +62,17 @@ class RecordBuffer final : public duckdb::WriteStream {
  public:
   static constexpr size_t kFrameBytes = 2 * sizeof(uint32_t);
 
-  RecordBuffer();
+  explicit RecordBuffer(irs::MemoryBudget& account = irs::gRootBudget);
   RecordBuffer(RecordBuffer&&) noexcept = default;
   RecordBuffer& operator=(RecordBuffer&&) noexcept = default;
   ~RecordBuffer() final;
 
   [[nodiscard]] duckdb::data_ptr_t Alloc(duckdb::idx_t size) final {
-    return _writer->Alloc(size);
+    return _parts->writer.Alloc(size);
   }
 
   size_t PayloadBytes() const noexcept {
-    return _writer->Written() - kFrameBytes;
+    return _parts->writer.Written() - kFrameBytes;
   }
 
   void MarkCatalog(size_t begin, size_t size) noexcept {
@@ -102,7 +103,9 @@ class RecordBuffer final : public duckdb::WriteStream {
     std::memcpy(_frame, frame.data(), kFrameBytes);
   }
 
-  message::SequenceView Framed() const noexcept { return _buffer->Written(); }
+  message::SequenceView Framed() const noexcept {
+    return _parts->buffer.Written();
+  }
 
   template<typename Visit>
   void ForEachPayload(const Visit& visit) const {
@@ -119,12 +122,19 @@ class RecordBuffer final : public duckdb::WriteStream {
 
  protected:
   void Overflow(duckdb::const_data_ptr_t data, duckdb::idx_t size) final {
-    _writer->Write({reinterpret_cast<const char*>(data), size});
+    _parts->writer.Write({reinterpret_cast<const char*>(data), size});
   }
 
  private:
-  std::unique_ptr<message::Buffer> _buffer;
-  std::unique_ptr<message::Writer> _writer;
+  struct Parts {
+    explicit Parts(irs::MemoryBudget& account);
+
+    irs::LocalBudget budget;
+    message::Buffer buffer;
+    message::Writer writer;
+  };
+
+  std::unique_ptr<Parts> _parts;
   uint8_t* _frame = nullptr;
   size_t _catalog_begin = 0;
   size_t _catalog_size = 0;

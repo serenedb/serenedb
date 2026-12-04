@@ -26,16 +26,17 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/common/types/string_heap.hpp>
 #include <duckdb/common/types/string_type.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/memory_arena.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <string_view>
 
 namespace sdb::search {
 
 struct HashedKey {
-  mutable duckdb::string_t key;
+  duckdb::string_t key;
   size_t hash = 0;
 };
 
@@ -68,17 +69,54 @@ class HotKeys {
                absl::FunctionRef<bool(irs::doc_id_t)> visit) const;
 
  private:
-  struct Field {
-    irs::containers::FlatHashMap<HashedKey, irs::doc_id_t, HashedKeyHash,
-                                 HashedKeyEq>
-      newest;
-    irs::containers::FlatHashMap<irs::doc_id_t, irs::doc_id_t> previous;
+  struct FieldKey {
+    irs::field_id field = 0;
+    duckdb::string_t key;
+    size_t hash = 0;
   };
 
+  struct FieldKeyHash {
+    size_t operator()(const FieldKey& key) const noexcept { return key.hash; }
+  };
+
+  struct FieldKeyEq {
+    bool operator()(const FieldKey& lhs, const FieldKey& rhs) const noexcept {
+      return lhs.hash == rhs.hash && lhs.field == rhs.field &&
+             lhs.key == rhs.key;
+    }
+  };
+
+  struct FieldDoc {
+    irs::field_id field = 0;
+    irs::doc_id_t doc = 0;
+
+    bool operator==(const FieldDoc&) const = default;
+  };
+
+  struct FieldDocHash {
+    size_t operator()(const FieldDoc& key) const noexcept {
+      return absl::HashOf(key.field, key.doc);
+    }
+  };
+
+  static FieldKey MakeFieldKey(irs::field_id field, std::string_view key) {
+    return {
+      .field = field,
+      .key = duckdb::string_t{key},
+      .hash = absl::HashOf(field, key),
+    };
+  }
+
+  using Newest = irs::containers::TrackedFlatHashMap<FieldKey, irs::doc_id_t,
+                                                     FieldKeyHash, FieldKeyEq>;
+  using Previous =
+    irs::containers::TrackedFlatHashMap<FieldDoc, irs::doc_id_t, FieldDocHash>;
+
   mutable absl::Mutex _mutex;
-  irs::containers::FlatHashMap<irs::field_id, Field> _fields
-    ABSL_GUARDED_BY(_mutex);
-  duckdb::StringHeap _keys ABSL_GUARDED_BY(_mutex);
+  irs::LocalBudget _budget;
+  irs::MemoryArena _arena ABSL_GUARDED_BY(_mutex){_budget};
+  Newest _newest ABSL_GUARDED_BY(_mutex){irs::TrackedAllocator<>{_budget}};
+  Previous _previous ABSL_GUARDED_BY(_mutex){irs::TrackedAllocator<>{_budget}};
 };
 
 }  // namespace sdb::search

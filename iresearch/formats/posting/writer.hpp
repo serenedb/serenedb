@@ -40,6 +40,7 @@
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -112,6 +113,8 @@ struct PayBuffer {
 
 class BlockGroup {
  public:
+  explicit BlockGroup(TrackedAllocator<> alloc) : _data{alloc} {}
+
   bool Empty() const noexcept { return _blocks == 0; }
 
   uint32_t Blocks() const noexcept { return _blocks; }
@@ -151,7 +154,7 @@ class BlockGroup {
   }
 
  private:
-  std::vector<byte_type> _data;
+  TrackedVector<byte_type> _data;
   uint16_t _ends[PosGroup::kBlocks]{};
   uint32_t _blocks = 0;
 };
@@ -165,7 +168,7 @@ inline ScoreBoundWriter::ptr PrepareScoreBoundWriter(ScorerPtr scorer) {
 }
 
 struct DocTee {
-  std::vector<doc_id_t>* docs = nullptr;
+  TrackedVector<doc_id_t>* docs = nullptr;
   size_t limit = 0;
 };
 
@@ -179,6 +182,13 @@ class PostingsWriter final {
     bool has_score_bounds;
     doc_id_t docs_count;
   };
+
+  explicit PostingsWriter(TrackedAllocator<> alloc)
+    : _index{alloc},
+      _docs{alloc},
+      _pos_group{alloc},
+      _pay_group{alloc},
+      _term_docs{alloc} {}
 
   void Prepare(const FlushState& state);
   void BeginField(const FieldProperties& meta);
@@ -205,7 +215,10 @@ class PostingsWriter final {
         _term_pay->PendingLanes() != 0) {
       _term_pay->Finish(_pay_out.Get());
     }
-    const auto count = _docs.count(_docs_first_word, _docs_end_word);
+    const auto count = _docs_first_word < _docs_end_word
+                         ? CountBits(_docs.data() + _docs_first_word,
+                                     _docs_end_word - _docs_first_word)
+                         : 0;
     SDB_ASSERT(count < doc_limits::eof());
     return {.has_score_bounds = _valid_writer != nullptr,
             .docs_count = static_cast<doc_id_t>(count)};
@@ -272,9 +285,15 @@ class PostingsWriter final {
     _docs_end_word = 0;
   }
 
+  void AddDoc(doc_id_t doc) noexcept {
+    SDB_ASSERT(bitset::word(doc) < _docs.size());
+    SetBit(_docs[bitset::word(doc)], bitset::bit(doc));
+  }
+
   BlockIndexWriter _index;
   PostingMeta _last_state;  // Last final term state
-  bitset _docs;             // Set of all processed documents
+  // Set of all processed documents
+  TrackedVector<uint64_t> _docs;
   size_t _docs_first_word = std::numeric_limits<size_t>::max();
   size_t _docs_end_word = 0;
   format_utils::LazyOutput _doc_out{kDocFile};  // Postings (doc+freq)
@@ -294,7 +313,7 @@ class PostingsWriter final {
   TermPayloadWriter* _term_pay{};
   // Scratch list of the current term's document ids (collected when
   // HasVector).
-  std::vector<doc_id_t> _term_docs;
+  TrackedVector<doc_id_t> _term_docs;
 };
 
 inline void PostingsWriter::PrepareWriters(const FieldProperties& meta) {
@@ -305,7 +324,8 @@ inline void PostingsWriter::PrepareWriters(const FieldProperties& meta) {
   }
 
   if (_writer && _writer->Prepare(*_norms, meta,
-                                  IsSubsetOf(IndexFeatures::Freq, _features))) {
+                                  IsSubsetOf(IndexFeatures::Freq, _features),
+                                  _term_docs.get_allocator())) {
     _valid_writer = _writer.get();
   }
 }
@@ -350,7 +370,7 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
   _norms = state.norms;
 
   // Prepare documents bitset
-  _docs.reset(doc_limits::min() + state.doc_count);
+  _docs.assign(bitset::bits_to_words(doc_limits::min() + state.doc_count), 0);
   ForgetDocs();
 }
 
@@ -570,7 +590,10 @@ inline void PostingsWriter::WritePayBlock() {
 inline void PostingsWriter::BeginField(const FieldProperties& meta) {
   _features = meta.index_features;
   PrepareWriters(meta);
-  _docs.clear(_docs_first_word, _docs_end_word);
+  if (_docs_first_word < _docs_end_word) {
+    std::fill_n(_docs.begin() + _docs_first_word,
+                _docs_end_word - _docs_first_word, 0);
+  }
   ForgetDocs();
   _last_state.clear();
 
@@ -767,7 +790,7 @@ IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(doc_id_t doc,
     _doc.Push(doc);
   }
 
-  _docs.set(doc);
+  AddDoc(doc);
 
   // First position offsets now is format dependent
   _pos.last = pos_limits::invalid();
@@ -819,7 +842,7 @@ inline void PostingsWriter::Write(TermPostings& docs, PostingMeta& meta,
       auto* docs_out = _doc.docs + _doc.size;
       std::copy_n(run_docs + k, take, docs_out);
       for (uint32_t i = 0; i != take; ++i) {
-        _docs.set(docs_out[i]);
+        AddDoc(docs_out[i]);
       }
       uint64_t positions = 0;
       if (has_freq) {

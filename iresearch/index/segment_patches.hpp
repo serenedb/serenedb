@@ -31,13 +31,15 @@
 #include "iresearch/index/segment.hpp"
 #include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class SegmentPatches {
  public:
-  explicit SegmentPatches(std::vector<FieldPatch> fields)
-    : _fields{std::move(fields)} {
+  explicit SegmentPatches(std::span<const FieldPatch> fields)
+    : _fields{fields.begin(), fields.end(), Allocator()} {
     for (const auto& [field, patch] : _fields) {
       _docs = std::max(_docs, static_cast<doc_id_t>(patch->Count()));
     }
@@ -47,6 +49,8 @@ class SegmentPatches {
 
   std::span<const FieldPatch> Fields() const noexcept { return _fields; }
   doc_id_t Docs() const noexcept { return _docs; }
+
+  void Prepare(const Segment& segment) const { Get(segment); }
 
   std::span<const ColumnReader* const> Columns(const Segment& segment) const {
     return Get(segment).columns;
@@ -59,14 +63,22 @@ class SegmentPatches {
 
  private:
   struct Overlay {
-    std::vector<std::unique_ptr<const ColumnReader>> patched;
-    std::vector<const ColumnReader*> columns;
-    containers::FlatHashMap<field_id, const ColumnReader*> by_field;
+    explicit Overlay(TrackedAllocator<> alloc)
+      : arena{alloc.Budget()}, columns{alloc}, by_field{alloc} {}
+
+    MemoryArena arena;
+    std::span<const ColumnReader*> patched;
+    TrackedVector<const ColumnReader*> columns;
+    containers::TrackedFlatHashMap<field_id, const ColumnReader*> by_field;
   };
 
+  TrackedAllocator<> Allocator() const noexcept {
+    return TrackedAllocator<>{_budget};
+  }
   const Overlay& Get(const Segment& segment) const;
 
-  std::vector<FieldPatch> _fields;
+  mutable LocalBudget _budget;
+  TrackedVector<FieldPatch> _fields;
   doc_id_t _docs = 0;
   mutable BlockingOnce _built;
   mutable std::optional<Overlay> _overlay;

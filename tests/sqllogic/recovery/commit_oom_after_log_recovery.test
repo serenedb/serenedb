@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+CREATE TABLE commit_oom_rows (a INTEGER);
+
+
+statement ok
+INSERT INTO commit_oom_rows VALUES (1);
+
+
+statement ok
+SET sdb_faults = 'fatal_exit_planned';
+
+
+statement ok
+SET sdb_faults = 'commit_oom_after_log';
+
+
+statement error connection closed
+INSERT INTO commit_oom_rows VALUES (2);
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT a FROM commit_oom_rows ORDER BY a;
+----
+a
+1
+2
+
+
+connection after_crash
+statement ok
+INSERT INTO commit_oom_rows VALUES (3);
+
+
+connection after_crash
+query
+SELECT count(*) AS n FROM commit_oom_rows;
+----
+n
+3

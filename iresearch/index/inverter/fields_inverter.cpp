@@ -37,8 +37,7 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
   IndexFeatures index_features{IndexFeatures::None};
   uint64_t keyed_dicts = 0;
 
-  ManagedVector<const FieldsMap::value_type*> sorted{
-    ManagedTypedAllocator<const FieldsMap::value_type*>{_mem.rm}};
+  TrackedVector<const FieldsMap::value_type*> sorted{state.alloc};
   sorted.reserve(_fields_map.size());
   for (const auto& item : _fields_map) {
     const auto& entry = item.second;
@@ -67,8 +66,8 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
     return lhs->first < rhs->first;
   });
 
-  ScatterScratch scratch{_mem.rm};
-  ScatteredField scattered{_mem, scratch};
+  ScatterScratch scratch{state.alloc};
+  ScatteredField scattered{scratch};
   ColumnarTermReader terms;
 
   fw.prepare(state, keyed_dicts);
@@ -78,9 +77,10 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
     for (const auto member : LayoutMembers(entry.layout)) {
       const DictRef dict{.layout = entry.layout, .member = member};
       if (!IsTermMember(member)) {
-        if (const auto& docs = _docs[entry.docs + DocIndex(member)];
+        if (const std::span<const doc_id_t> docs =
+              _docs[entry.docs + DocIndex(member)];
             !docs.empty()) {
-          fw.WriteSlot(id, dict, {docs.data(), docs.size()});
+          fw.WriteSlot(id, dict, docs);
         }
         continue;
       }

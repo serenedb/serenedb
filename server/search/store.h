@@ -45,6 +45,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -164,11 +165,10 @@ class Store final : public std::enable_shared_from_this<Store>,
   VersionChain<StoreVersion>& Versions() noexcept { return *_versions; }
 
   std::unique_ptr<const StoreVersion> View(const StoreVersion& state,
-                                           const OwnWrites& own) const;
-  StoreRead Read(const OwnWrites& own) const;
-  std::unique_ptr<const StoreVersion> ColdView() const {
-    return Build(*State(), {}, Scope::Cold);
-  }
+                                           const OwnWrites& own,
+                                           irs::TrackedAllocator<> alloc) const;
+  StoreRead Read(const OwnWrites& own, irs::TrackedAllocator<> alloc) const;
+  std::unique_ptr<const StoreVersion> ColdView() const;
   static std::vector<irs::SegmentView> PieceView(
     std::span<const std::shared_ptr<const StoreEntry>> pieces,
     bool keep_deleted);
@@ -187,8 +187,9 @@ class Store final : public std::enable_shared_from_this<Store>,
   }
 
   std::shared_ptr<const irs::DocRemoval> Resolve(
-    const std::shared_ptr<const irs::DocRemoval>& removal) const;
-  std::vector<SegmentPatch> Resolve(std::vector<SegmentPatch>&& patches) const;
+    const std::shared_ptr<const irs::DocRemoval>& removal,
+    irs::TrackedAllocator<> alloc) const;
+  SegmentPatchList Resolve(SegmentPatchList&& patches) const;
   Tick Conflict(const irs::DocRemoval& removal, Tick snapshot) const;
   Tick LastWrite() const noexcept {
     return _last_write.load(std::memory_order_acquire);
@@ -200,7 +201,9 @@ class Store final : public std::enable_shared_from_this<Store>,
     _last_rewrite.store(tick, std::memory_order_release);
   }
 
-  StoreDelta CommitDelta(const StoreCommit& commit, LoggedRows&& rows) const;
+  StoreDelta CommitDelta(const StoreCommit& commit, LoggedRows&& rows,
+                         irs::TrackedAllocator<> alloc) const;
+  void MergeAhead(duckdb::ClientContext& context, StoreCommit& commit) const;
   [[nodiscard]] bool Apply(duckdb::ClientContext& context, Tick tick,
                            StoreCommit&& commit);
 
@@ -343,9 +346,9 @@ class Store final : public std::enable_shared_from_this<Store>,
   const search::Version<StoreVersion>& Head() const noexcept {
     return _versions->Head();
   }
-  std::unique_ptr<const StoreVersion> Build(const StoreVersion& state,
-                                            const OwnWrites& own,
-                                            Scope scope) const;
+  std::unique_ptr<const StoreVersion> Build(
+    const StoreVersion& state, const OwnWrites& own, Scope scope,
+    irs::TrackedAllocator<> alloc) const;
   std::shared_ptr<StoreVersion> SameEntries() const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
   void Publish(std::shared_ptr<StoreVersion> state, Tick tick, Tick layout)

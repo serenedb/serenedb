@@ -28,6 +28,8 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/memory_arena.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -77,7 +79,7 @@ struct NormRegionMeta {
 
 struct NormColumnMeta {
   uint64_t row_count = 0;
-  std::vector<NormRegionMeta> regions;
+  std::span<const NormRegionMeta> regions;
 };
 
 struct NormColumnSpec {
@@ -105,7 +107,8 @@ class NormColumnWriter final {
  public:
   using Open = std::function<duckdb::WriteStream&()>;
 
-  NormColumnWriter(field_id id, uint32_t row_group_size, Open open);
+  NormColumnWriter(field_id id, uint32_t row_group_size, Open open,
+                   MemoryArena& arena);
 
   NormColumnWriter(const NormColumnWriter&) = delete;
   NormColumnWriter& operator=(const NormColumnWriter&) = delete;
@@ -125,11 +128,12 @@ class NormColumnWriter final {
   field_id Id() const noexcept { return _id; }
 
   uint64_t RowCount() const noexcept {
-    return _meta.row_count + _values.size() + _region.stats.rows;
+    return _row_count + _values.size() + _region.stats.rows;
   }
 
-  const NormColumnMeta& Meta() const noexcept { return _meta; }
-  NormColumnMeta TakeMeta() noexcept { return std::move(_meta); }
+  NormColumnMeta Meta() const noexcept {
+    return {.row_count = _row_count, .regions = _regions.View()};
+  }
 
  private:
   void FlushRowGroup();
@@ -144,15 +148,16 @@ class NormColumnWriter final {
   duckdb::WriteStream* _out = nullptr;
   Open _open;
   uint32_t _row_group_size;
-  NormColumnMeta _meta;
-  std::vector<uint32_t> _values;
+  uint64_t _row_count = 0;
+  ArenaAppender<NormRegionMeta> _regions;
+  TrackedVector<uint32_t> _values;
   NormRegionMeta _region;
   bool _open_region = false;
-  std::vector<uint32_t> _bases;
-  std::vector<uint32_t> _direct;
-  std::vector<uint32_t> _overflow_rows;
-  std::vector<uint32_t> _overflow_values;
-  std::vector<byte_type> _staging;
+  TrackedVector<uint32_t> _bases;
+  TrackedVector<uint32_t> _direct;
+  TrackedVector<uint32_t> _overflow_rows;
+  TrackedVector<uint32_t> _overflow_values;
+  TrackedVector<byte_type> _staging;
 };
 
 }  // namespace irs

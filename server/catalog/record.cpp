@@ -60,6 +60,7 @@
 #include "catalog/entry/search_table.h"
 #include "catalog/entry_set.h"
 #include "catalog/secret_store.h"
+#include "pg/connection_context.h"
 #include "search/log_entry.h"
 
 namespace sdb::catalog {
@@ -1338,7 +1339,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
   if (record.Empty() && sections.empty()) {
     return std::nullopt;
   }
-  std::optional<RecordBuffer> out{std::in_place};
+  std::optional<RecordBuffer> out{std::in_place, SessionMemory(context)};
   WriteCatalogPart(
     *out, !record.Empty(), [&](duckdb::BinarySerializer& serializer) {
       WriteCatalogRecord(

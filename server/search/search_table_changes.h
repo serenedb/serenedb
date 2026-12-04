@@ -30,6 +30,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -107,6 +108,9 @@ inline void AppendRows(std::unique_ptr<duckdb::ColumnDataCollection>& into,
 
 // Per-search-table, per-transaction write buffer.
 struct LocalTableChangesEntry {
+  explicit LocalTableChangesEntry(irs::TrackedAllocator<> alloc)
+    : patches{alloc} {}
+
   std::unique_ptr<duckdb::ColumnDataCollection> collection;
   uint64_t bytes = 0;
   // The shard's stored columns, in chunk order, and the catalog its sink is
@@ -117,7 +121,7 @@ struct LocalTableChangesEntry {
   duckdb::Catalog* catalog = nullptr;
 
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
-  std::vector<SegmentPatch> patches;
+  SegmentPatchList patches;
   bool truncate = false;
 
   void AppendInsertRows(std::unique_ptr<duckdb::ColumnDataCollection> rows,

@@ -22,6 +22,7 @@
 
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/formats/column/norm_writer.hpp"
@@ -29,20 +30,17 @@
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 void SerializeNormColumn(duckdb::BinarySerializer& out,
                          const NormColumnSpec& norm);
 
-struct WrittenNorms {
-  SegmentNorms norms;
-  std::vector<NormColumnSpec> specs;
-};
-
 class SegmentNormsWriter final {
  public:
-  explicit SegmentNormsWriter(FileTracker& tracker);
+  SegmentNormsWriter(FileTracker& tracker, TrackedAllocator<> alloc);
   SegmentNormsWriter(const SegmentNormsWriter&) = delete;
   SegmentNormsWriter& operator=(const SegmentNormsWriter&) = delete;
 
@@ -54,6 +52,7 @@ class SegmentNormsWriter final {
   NormColumnWriter& Add(field_id id, uint32_t row_group_size);
 
   format_utils::LazyOutput _out{kNrmFile};
+  MemoryArena _arena;
   std::vector<std::unique_ptr<NormColumnWriter>> _writers;
   containers::FlatHashMap<field_id, NormColumnWriter*> _by_id;
 };

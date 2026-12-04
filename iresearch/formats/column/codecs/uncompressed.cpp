@@ -63,7 +63,7 @@ duckdb::block_id_t WriteOverflowString(duckdb::WriteStream& out,
 template<typename Appender>
 bool CompressChunks(const Codec& codec,
                     ColumnDataCheckpointData& checkpoint_data) {
-  CompressedSegment segment{codec, checkpoint_data.type};
+  CompressedSegment segment{codec, checkpoint_data.type, checkpoint_data.alloc};
   Appender::Begin(segment);
   for (const auto& chunk : checkpoint_data.rows.chunks) {
     duckdb::UnifiedVectorFormat data;
@@ -108,8 +108,9 @@ struct PinnedScan final : SegmentScanState {
   duckdb::BufferHandle handle;
 };
 
-std::unique_ptr<SegmentScanState> InitPinnedScan(const ColumnSegment& segment) {
-  return std::make_unique<PinnedScan>(segment.Pin());
+SegmentScanState* InitPinnedScan(const ColumnSegment& segment,
+                                 MemoryArena& arena) {
+  return arena.Make<SegmentScanState, PinnedScan>(segment.Pin());
 }
 
 const_data_ptr_t ScanBase(ColumnScanState& state) {

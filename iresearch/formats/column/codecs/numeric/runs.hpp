@@ -26,7 +26,6 @@
 #include <cstring>
 #include <functional>
 #include <span>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -35,6 +34,7 @@
 #include "iresearch/formats/column/codecs/numeric/numeric_writer.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -163,7 +163,8 @@ struct Runs final : State {
 
   using U = Bits<sizeof(T)>;
 
-  explicit Runs(ColumnDataCheckpointData& data) {
+  explicit Runs(ColumnDataCheckpointData& data)
+    : values{data.alloc}, lengths{data.alloc}, rows{data.alloc} {
     if constexpr (!std::is_integral_v<T>) {
       if (!data.Find<Values<T>>() && EveryRowDiffers<T>(data.rows.chunks)) {
         return;
@@ -177,15 +178,17 @@ struct Runs final : State {
     MeasureRuns(input, *this);
   }
 
-  Runs(ColumnDataCheckpointData& data, ScratchVector<U>&& located,
-       ScratchVector<uint32_t>&& located_rows)
-    : values{std::move(located)}, rows{std::move(located_rows)} {
+  Runs(ColumnDataCheckpointData& data, TrackedScratchVector<U>&& located,
+       TrackedScratchVector<uint32_t>&& located_rows)
+    : values{std::move(located)},
+      lengths{data.alloc},
+      rows{std::move(located_rows)} {
     MeasureRuns(data.Get<Values<T>>(), *this);
   }
 
-  ScratchVector<U> values;
-  ScratchVector<uint32_t> lengths;
-  ScratchVector<uint32_t> rows;
+  TrackedScratchVector<U> values;
+  TrackedScratchVector<uint32_t> lengths;
+  TrackedScratchVector<uint32_t> rows;
 };
 
 template<typename T>
@@ -219,7 +222,7 @@ class Rle {
   }
 
   std::span<const uint8_t> Frame(uint32_t begin, uint32_t count,
-                                 ScratchVector<uint8_t>& scratch) {
+                                 TrackedScratchVector<uint8_t>& scratch) {
     scratch.resize(size_t{count} * (_stored + _run_width));
     Narrow<sizeof(T)>(count, _stored, scratch.data(),
                       [v = _runs.values.data() + begin, lo = _lo](size_t r) {
@@ -258,7 +261,9 @@ class RleBitpacking {
   using U = Bits<sizeof(T)>;
 
   RleBitpacking(ColumnDataCheckpointData& data, double)
-    : _runs{data.Get<Runs<T>>()} {
+    : _runs{data.Get<Runs<T>>()},
+      _value_blocks{data.alloc},
+      _length_blocks{data.alloc} {
     if (_runs.lengths.empty()) {
       return;
     }
@@ -288,7 +293,7 @@ class RleBitpacking {
   }
 
   void Append(NumericFrameMeta& m, uint32_t begin, uint32_t count,
-              std::string& out) {
+              TrackedScratchVector<char>& out) {
     const size_t first = begin / kBlockValues;
     const size_t blocks = (size_t{count} + kBlockValues - 1) / kBlockValues;
     m.frame.first_entry = _runs.rows[begin];
@@ -331,12 +336,14 @@ class RunsReader final : public FrameReader<T> {
 
  public:
   RunsReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-             duckdb::CompressionType codec,
+             duckdb::CompressionType codec, TrackedAllocator<> alloc,
              const ReadContext::CacheSlot& slot = {})
-    : Base{base, frames, codec, slot},
+    : Base{base, frames, codec, alloc, slot},
       _own{this->Packed()
              ? RunsHeader{}
-             : duckdb::Load<RunsHeader>(base + OwnHeaderOffset(frames.flags))} {
+             : duckdb::Load<RunsHeader>(base + OwnHeaderOffset(frames.flags))},
+      _values{alloc},
+      _ends{alloc} {
     if (!(this->Packed() ||
           (NumericWidth(_own.run_width) && _own.run_width <= sizeof(uint32_t))))
       [[unlikely]] {
@@ -597,8 +604,8 @@ class RunsReader final : public FrameReader<T> {
   }
 
   RunsHeader _own;
-  ScratchVector<U> _values;
-  ScratchVector<uint32_t> _ends;
+  TrackedScratchVector<U> _values;
+  TrackedScratchVector<uint32_t> _ends;
   uint64_t _length_bound = 0;
   uint32_t _hint = 0;
   bool _long_runs = false;

@@ -41,13 +41,15 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class ColWriter final {
  public:
   ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
-            WriteTier tier = WriteTier::Flush);
+            TrackedAllocator<> alloc, WriteTier tier = WriteTier::Flush);
   ~ColWriter();
 
   ColWriter(const ColWriter&) = delete;
@@ -55,19 +57,23 @@ class ColWriter final {
 
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept;
 
+  TrackedAllocator<> Allocator() const noexcept { return _alloc; }
+  MemoryArena& Arena() noexcept { return _arena; }
+
   void SetDeferredSeal(bool deferred) noexcept {
     SDB_ASSERT(_columns.empty());
     _deferred = deferred;
   }
 
-  void SetRowGroupStarts(std::vector<uint64_t> starts) noexcept {
+  void SetRowGroupStarts(std::span<const uint64_t> starts) {
     SDB_ASSERT(_columns.empty());
-    _row_group_starts = std::move(starts);
+    _row_group_starts.assign(starts.begin(), starts.end());
   }
 
   uint64_t RowGroupRows(uint64_t row, uint64_t uniform) const noexcept;
 
-  std::vector<StagedColumn> Snapshot(uint64_t rows) const;
+  containers::Fixed<StagedColumn> Snapshot(uint64_t rows,
+                                           MemoryArena& arena) const;
   size_t StagedBytes() const noexcept;
 
   ColumnWriter& OpenColumn(field_id id, duckdb::LogicalType type);
@@ -89,12 +95,7 @@ class ColWriter final {
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
 
  private:
-  struct ColumnEntry {
-    std::unique_ptr<ColumnWriter> writer;
-    ColumnMeta meta;
-  };
-
-  static void Close(ColumnEntry& entry);
+  static ColumnMeta Close(std::unique_ptr<ColumnWriter>& writer);
 
   void EnsureOut();
 
@@ -102,12 +103,14 @@ class ColWriter final {
   duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
+  TrackedAllocator<> _alloc;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   std::shared_ptr<const SegmentColumns> _reader;
   std::unique_ptr<WriteContext> _write_ctx;
-  std::vector<ColumnEntry> _columns;
-  irs::containers::FlatHashMap<field_id, size_t> _by_id;
-  std::vector<uint64_t> _row_group_starts;
+  MemoryArena _arena{_alloc.Budget()};
+  std::vector<std::unique_ptr<ColumnWriter>> _columns;
+  containers::TrackedFlatHashMap<field_id, size_t> _by_id{_alloc};
+  TrackedVector<uint64_t> _row_group_starts{_alloc};
   bool _committed = false;
   bool _deferred = false;
 };

@@ -539,7 +539,7 @@ void WalkIResearchColumn(irs::ReadContext* read, const irs::ColumnReader& node,
 }  // namespace
 
 duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
-  const duckdb::QueryContext&, const search::StoreVersion& reader,
+  const duckdb::QueryContext& context, const search::StoreVersion& reader,
   const duckdb::TableCatalogEntry& table, duckdb::column_t key_column,
   bool segment_info) {
   duckdb::vector<duckdb::ColumnSegmentInfo> result;
@@ -555,13 +555,17 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
     return std::nullopt;
   };
   const auto virtual_columns = table.GetVirtualColumns();
+  irs::LocalBudget budget{
+    context.Valid()
+      ? ConnectionContext::Get(*context.GetClientContext()).Memory()
+      : irs::gRootBudget};
   uint64_t start = 0;
   const auto segments = reader.Segments();
   for (size_t segment = 0; segment != segments.size(); ++segment) {
     const auto& sub = segments[segment];
     std::optional<irs::ReadContext> read;
     if (segment_info) {
-      read.emplace(sub.Base().Columns());
+      read.emplace(sub.Base().Columns(), irs::TrackedAllocator<>{budget});
     }
     for (const auto* column : sub.Columns()) {
       const auto column_id = locate(column->Id());
@@ -1778,9 +1782,11 @@ void SearchTableEntry::VerifyExistingRows(
   duckdb::ClientContext& context,
   const duckdb::BoundConstraint& constraint) const {
   const auto projections = ConstrainedColumns(_columns, constraint);
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+  auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{session});
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::Get(context), GetTypes());
-  irs::ColFilterStateCache filter_states;
+  chunk.Initialize(allocator, GetTypes());
+  irs::ColFilterStateCache filter_states{session};
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};
   const auto rows = RowsWithOwn(context);

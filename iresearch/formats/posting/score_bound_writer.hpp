@@ -25,9 +25,12 @@
 #include <algorithm>
 #include <array>
 #include <duckdb/common/serializer/write_stream.hpp>
+#include <optional>
+#include <variant>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/norm_reader_impl.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/norm.hpp"
@@ -49,8 +52,8 @@ class ScoreBoundWriterImpl final : public ScoreBoundWriter {
     : _producer{std::forward<Args>(args)...} {}
 
   bool Prepare(const SegmentNorms& norms, const FieldProperties& meta,
-               bool has_freq) final {
-    return _producer.Prepare(norms, meta, has_freq);
+               bool has_freq, TrackedAllocator<> alloc) final {
+    return _producer.Prepare(norms, meta, has_freq, alloc);
   }
 
   void Reset() noexcept final {
@@ -209,15 +212,24 @@ class FreqNormProducer {
   explicit FreqNormProducer(score_t b = 0.f) : _b{b} {}
 
   bool Prepare(const SegmentNorms& norms, const FieldProperties& meta,
-               bool has_freq) {
+               bool has_freq, TrackedAllocator<> alloc) {
     if (!has_freq) [[unlikely]] {
       return false;
     }
     if constexpr (kNorm) {
-      _norm_it = norms.Reader(meta.norm);
-      if (!_norm_it) [[unlikely]] {
+      _norm_it = nullptr;
+      _norm_reader.template emplace<std::monostate>();
+      const auto* column = norms.Column(meta.norm);
+      if (!column) [[unlikely]] {
         return false;
       }
+      if (_norm_arena && _norm_arena->Account() == alloc) {
+        _norm_arena->Rewind();
+      } else {
+        _norm_arena.emplace(alloc.Budget());
+      }
+      _norm_it =
+        &EmplacePersistedNormReader(_norm_reader, *column, *_norm_arena);
       if constexpr (kAvgDL) {
         _avg_dl = _norm_it->GetAvg();
       }
@@ -295,7 +307,10 @@ class FreqNormProducer {
   }
 
   [[no_unique_address]]
-  utils::Need<kNorm, NormReader::ptr> _norm_it;
+  utils::Need<kNorm, std::optional<MemoryArena>> _norm_arena;
+  [[no_unique_address]]
+  utils::Need<kNorm, PersistedNormReaders> _norm_reader;
+  [[no_unique_address]] utils::Need<kNorm, NormReader*> _norm_it{};
   [[no_unique_address]]
   utils::Need<kNorm, std::array<uint32_t, doc_limits::kBlockSize>> _norms;
   [[no_unique_address]] utils::Need<kBm25, score_t> _b;

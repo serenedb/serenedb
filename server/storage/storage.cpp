@@ -21,9 +21,12 @@
 
 #include "storage/storage.h"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/flags/flag.h>
 
+#include <cstdint>
 #include <duckdb/common/error_data.hpp>
+#include <duckdb/common/exception.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
 #include <duckdb/main/database.hpp>
@@ -31,6 +34,7 @@
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 #include <utility>
 
@@ -148,6 +152,7 @@ Storage::Storage(Runtime& runtime, const StorageConfig& config)
     Lock(config.layout);
     network::pg::hba::SetHbaConfig(config.hba_config);
   }
+  absl::Cleanup close = [&] { Close(); };
   try {
     catalog::InitCatalog({.default_database = config.default_database,
                           .require_existing = config.require_existing,
@@ -155,10 +160,14 @@ Storage::Storage(Runtime& runtime, const StorageConfig& config)
                           .wal_owner = _wal_owner ? &*_wal_owner : nullptr,
                           .temp_owner = _temp_owner ? &*_temp_owner : nullptr});
     _search.Start();
-  } catch (...) {
-    Close();
-    throw;
+  } catch (const duckdb::OutOfMemoryException& e) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG("replaying the logs at startup does not fit in memory_limit: ",
+              duckdb::ErrorData{e}.RawMessage()),
+      ERR_HINT("Raise memory_limit in the server configuration."));
   }
+  std::move(close).Cancel();
   _state = State::kRunning;
 }
 

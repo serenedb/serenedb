@@ -22,19 +22,44 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/optional_idx.hpp>
+#include <duckdb/common/types/size.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
+#include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/storage/object_cache.hpp>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 
 namespace irs::codecs {
+
+inline duckdb::buffer_ptr<duckdb::DictionaryEntry> ScanDictionary(
+  const duckdb::LogicalType& type, duckdb::idx_t size) {
+  SDB_ASSERT(!type.IsNested());
+  auto& allocator = DuckDBEngine::TrackingAllocator();
+  const duckdb::capacity_t capacity{size};
+  const auto physical = type.InternalType();
+  duckdb::buffer_ptr<duckdb::VectorBuffer> buffer;
+  if (physical == duckdb::PhysicalType::VARCHAR) {
+    buffer =
+      duckdb::make_buffer<duckdb::VectorStringBuffer>(allocator, capacity);
+  } else {
+    buffer = duckdb::make_buffer<duckdb::StandardVectorBuffer>(
+      allocator, capacity, duckdb::GetTypeIdSize(physical));
+  }
+  auto entry = duckdb::make_buffer<duckdb::DictionaryEntry>(
+    duckdb::Vector{type, std::move(buffer)});
+  duckdb::FlatVector::SetSize(entry->data, size);
+  return entry;
+}
 
 class DecodedDictionary final : public duckdb::ObjectCacheEntry {
  public:
@@ -47,6 +72,8 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
   std::string GetObjectType() final { return ObjectType(); }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
+
+  bool IsMemoryCounted() const final { return true; }
 
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Dictionary()
     const noexcept {
@@ -62,19 +89,25 @@ class DecodedFrame final : public duckdb::ObjectCacheEntry {
  public:
   static std::string ObjectType() { return "col-frame"; }
 
-  explicit DecodedFrame(ScratchVector<uint8_t> bytes) noexcept
-    : _bytes{std::move(bytes)} {}
+  explicit DecodedFrame(size_t size)
+    : _bytes{DuckDBEngine::TrackingAllocator().Allocate(size)} {}
 
   std::string GetObjectType() final { return ObjectType(); }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final {
-    return _bytes.size();
+    return _bytes.GetSize();
   }
 
-  std::span<const uint8_t> Bytes() const noexcept { return _bytes; }
+  bool IsMemoryCounted() const final { return true; }
+
+  std::span<const uint8_t> Bytes() const noexcept {
+    return {_bytes.get(), _bytes.GetSize()};
+  }
+
+  uint8_t* Data() noexcept { return _bytes.get(); }
 
  private:
-  ScratchVector<uint8_t> _bytes;
+  duckdb::AllocatedData _bytes;
 };
 
 template<typename Entry>

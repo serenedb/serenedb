@@ -24,7 +24,6 @@
 #include <limits>
 #include <memory>
 #include <span>
-#include <string>
 #include <vector>
 
 #include "iresearch/formats/basic_term_reader.hpp"
@@ -38,12 +37,15 @@
 #include "iresearch/formats/index/term_dict_records.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/memory_arena.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
 class FieldWriter final : public FieldSink {
  public:
-  explicit FieldWriter(bool compaction) noexcept : _compaction{compaction} {}
+  explicit FieldWriter(bool compaction, TrackedAllocator<> alloc);
 
   FieldWriter(const FieldWriter&) = delete;
   FieldWriter& operator=(const FieldWriter&) = delete;
@@ -77,19 +79,22 @@ class FieldWriter final : public FieldSink {
   void WriteLevels(FieldHead& head);
   void ResetField() noexcept;
   void Reset() noexcept;
+  bytes_view Min() const noexcept { return _min; }
 
+  TrackedAllocator<> _alloc;
   PostingsWriter _pw;
   BlockEncoder _encoder;
   BlockRecords _records;
   RangeWriter _ranges;
-  std::vector<SpanningBlock> _spans;
-  std::vector<FieldHead> _heads;
+  TermsMeta _meta;
+  ArenaAppender<FieldHead> _heads;
   DictIndexBuilder _index;
-  bstring _key_prefix;
-  bstring _min;
-  bstring _last;
+  OrdinalPrefix _key_prefix;
+  TrackedBstring _min;
+  TrackedBstring _last;
   Separators _separators;
-  std::vector<DictSections> _sections;
+  MemoryArena _scratch;
+  TrackedVector<DictSections> _sections;
   std::vector<const BasicTermReader*> _clusters;
   size_t _next_cluster = 0;
   PostingMeta _single;

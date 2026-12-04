@@ -31,6 +31,7 @@
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs {
 
@@ -52,7 +53,7 @@ struct Zxc {
 
   class Compressor final : public DictionaryCompressor {
    public:
-    explicit Compressor(uint8_t level);
+    explicit Compressor(TrackedAllocator<> alloc, uint8_t level);
 
     size_t Compress(const char* src, size_t size, char* dst, size_t capacity);
 
@@ -73,12 +74,11 @@ struct Zxc {
 
   class Decompressor final : public DictionaryDecompressor {
    public:
-    Decompressor();
+    explicit Decompressor(TrackedAllocator<> alloc);
 
-    bool Decompress(const char* src, size_t size, char* dst,
-                    size_t raw_size) noexcept;
+    bool Decompress(const char* src, size_t size, char* dst, size_t raw_size);
     bool DecompressStored(const char* src, size_t size, char* dst,
-                          size_t raw_size) noexcept {
+                          size_t raw_size) {
       return Decompress(src, size, dst, raw_size);
     }
 

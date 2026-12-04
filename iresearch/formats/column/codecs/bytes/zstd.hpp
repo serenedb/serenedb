@@ -54,7 +54,7 @@ struct Zstd {
 
   class Compressor final : public DictionaryCompressor {
    public:
-    explicit Compressor(uint8_t level);
+    explicit Compressor(TrackedAllocator<> alloc, uint8_t level);
 
     size_t Compress(const char* src, size_t size, char* dst, size_t capacity);
 
@@ -73,7 +73,7 @@ struct Zstd {
 
   class Decompressor final : public DictionaryDecompressor {
    public:
-    Decompressor();
+    explicit Decompressor(TrackedAllocator<> alloc);
 
     bool Decompress(const char* src, size_t size, char* dst, size_t raw_size);
 
@@ -85,7 +85,7 @@ struct Zstd {
 
    private:
     bool Run(const char* src, size_t size, char* dst, size_t raw_size,
-             const ZSTD_DDict* dictionary) noexcept;
+             const ZSTD_DDict* dictionary);
     const ZSTD_DDict* Attached();
 
     std::unique_ptr<ZSTD_DCtx, ZstdFree> _ctx;

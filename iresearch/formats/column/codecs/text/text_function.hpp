@@ -39,6 +39,7 @@
 #include "iresearch/formats/column/codecs/text/values.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text {
 
@@ -102,12 +103,13 @@ struct CodecState final : State {
     TextState(Compression::kShape, Compression::kCodec);
 
   explicit CodecState(ColumnDataCheckpointData& data)
-    : buffers{data.ctx->BufferManager()},
+    : alloc{data.alloc},
       type{data.type},
+      dedup{alloc},
       builder{data, dedup},
-      segment{buffers, type} {}
+      segment{alloc, type} {}
 
-  duckdb::BufferManager& buffers;
+  TrackedAllocator<> alloc;
   const duckdb::LogicalType& type;
   DedupScratch dedup;
   Compression builder;
@@ -207,7 +209,7 @@ Segment& Trial(CodecState<Compression>& state, const Config& config,
     return *found;
   }
   auto& seg = *state.trials.emplace_back(
-    std::make_unique<Segment>(state.buffers, state.type));
+    std::make_unique<Segment>(state.alloc, state.type));
   if (window.rows != 0) {
     CutRows(state.builder, config, values, 0, window.rows, kNoCut, seg);
   } else {

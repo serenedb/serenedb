@@ -74,6 +74,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -104,8 +105,9 @@ using enum duckdb::CompressionType;
 
 class ColumnReaderTest : public ::testing::Test {
  protected:
-  duckdb::DatabaseInstance& Db() { return *_db.instance; }
-  duckdb::DuckDB _db;
+  duckdb::DatabaseInstance& Db() {
+    return irs::DuckDBEngine::Instance().instance();
+  }
 };
 
 std::vector<uint8_t> BlockBytes(irs::ReadContext& ctx,
@@ -133,8 +135,8 @@ bool SameBlocks(std::span<const irs::ColumnBlockMeta> from,
 
 bool CopiedVerbatim(const irs::SegmentColumns& source,
                     const irs::SegmentColumns& target, irs::field_id id) {
-  irs::ReadContext from_ctx{source};
-  irs::ReadContext to_ctx{target};
+  irs::ReadContext from_ctx{source, TestAlloc()};
+  irs::ReadContext to_ctx{target, TestAlloc()};
   return SameBlocks(source.Column(id)->DataBlocks(), from_ctx,
                     target.Column(id)->DataBlocks(), to_ctx);
 }
@@ -182,7 +184,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripMultiColumnMultiRowGroup) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwA = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                              {.row_group_size = kRgSize});
     auto& cwB = w.OpenColumn(kB, duckdb::LogicalType::BIGINT,
@@ -250,7 +252,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripVarcharOverflow) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwS = w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
                              {.row_group_size = kRgSize});
     uint64_t pos = 0;
@@ -344,7 +346,7 @@ TEST_F(ColumnReaderTest, CopiedBlocksReadBackBetweenAppendedRows) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("src")};
+    irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
     append(w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                         {.row_group_size = kRgSize}),
            kRows, source_valid, source_value);
@@ -354,9 +356,10 @@ TEST_F(ColumnReaderTest, CopiedBlocksReadBackBetweenAppendedRows) {
   const auto* source = src.Column(kA);
   ASSERT_NE(source, nullptr);
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
-    w.SetRowGroupStarts(
-      {0, kBefore, kBefore + kRgSize, kBefore + 2 * kRgSize, kBefore + kRows});
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
+    const uint64_t starts[]{0, kBefore, kBefore + kRgSize,
+                            kBefore + 2 * kRgSize, kBefore + kRows};
+    w.SetRowGroupStarts(starts);
     auto& cw = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                             {.row_group_size = kRgSize});
     append(cw, kBefore, always, before_value);
@@ -398,7 +401,7 @@ TEST_F(ColumnReaderTest, MergeStopsCopyingBlocksOnceProgressFails) {
   constexpr irs::field_id kA = 1;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("src")};
+    irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
     auto& cw = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                             {.row_group_size = DEFAULT_ROW_GROUP_SIZE});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -425,7 +428,7 @@ TEST_F(ColumnReaderTest, MergeStopsCopyingBlocksOnceProgressFails) {
     irs::MergeSource{
       .reader = &segment, .col_reader = &src, .alive_count = kRows},
   };
-  irs::ColWriter out{Db(), dir.Tracker("dst")};
+  irs::ColWriter out{Db(), dir.Tracker("dst"), TestAlloc()};
   uint64_t checks = 0;
   EXPECT_FALSE(
     irs::MergeInto(sources, out, nullptr, [&checks] { return ++checks == 1; }));
@@ -440,7 +443,7 @@ TEST_F(ColumnReaderTest, MergeCopiesArrayColumnBlocks) {
     duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, kWidth);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("src")};
+    irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
     auto& cw = w.OpenColumn(kId, type,
                             {.row_group_size = DEFAULT_ROW_GROUP_SIZE,
                              .compression = COMPRESSION_UNCOMPRESSED});
@@ -463,7 +466,7 @@ TEST_F(ColumnReaderTest, MergeCopiesArrayColumnBlocks) {
   const std::array sources{irs::MergeSource{
     .reader = &segment, .col_reader = &src, .alive_count = kRows}};
   {
-    irs::ColWriter out{Db(), dir.Tracker("dst")};
+    irs::ColWriter out{Db(), dir.Tracker("dst"), TestAlloc()};
     ASSERT_TRUE(irs::MergeInto(sources, out, nullptr, [] { return true; }));
     out.Commit(kRows);
   }
@@ -471,7 +474,7 @@ TEST_F(ColumnReaderTest, MergeCopiesArrayColumnBlocks) {
   const auto* merged = dst.Column(kId);
   ASSERT_NE(merged, nullptr);
   ASSERT_EQ(merged->RowCount(), kRows);
-  irs::ReadContext from_ctx{src};
+  irs::ReadContext from_ctx{src, TestAlloc()};
   EXPECT_TRUE(SameBlocks(src.Column(kId)->Child()->DataBlocks(), from_ctx,
                          merged->Child()->DataBlocks(), dst.Ctx()));
 }
@@ -483,7 +486,7 @@ TEST_F(ColumnReaderTest, MergeCopiesFullyLiveRowGroupsOfSourcesWithDeletes) {
   constexpr irs::field_id kA = 1;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("src")};
+    irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kA, duckdb::LogicalType::BIGINT,
       {.row_group_size = kGroup, .compression = COMPRESSION_UNCOMPRESSED});
@@ -505,7 +508,7 @@ TEST_F(ColumnReaderTest, MergeCopiesFullyLiveRowGroupsOfSourcesWithDeletes) {
   const std::array sources{irs::MergeSource{
     .reader = &segment, .col_reader = &src, .alive_count = kRows - kDeleted}};
   {
-    irs::ColWriter out{Db(), dir.Tracker("dst")};
+    irs::ColWriter out{Db(), dir.Tracker("dst"), TestAlloc()};
     ASSERT_TRUE(irs::MergeInto(sources, out, nullptr, [] { return true; }));
     out.Commit(kRows - kDeleted);
   }
@@ -525,7 +528,7 @@ TEST_F(ColumnReaderTest, MergeCopiesFullyLiveRowGroupsOfSourcesWithDeletes) {
   };
   const auto copied = from(*merged, kGroup - kDeleted);
   ASSERT_FALSE(copied.empty());
-  irs::ReadContext from_ctx{src};
+  irs::ReadContext from_ctx{src, TestAlloc()};
   EXPECT_TRUE(
     SameBlocks(from(*src.Column(kA), kGroup), from_ctx, copied, dst.Ctx()));
 }
@@ -536,7 +539,7 @@ TEST_F(ColumnReaderTest, CopiedUncompressedOverflowStringsReadBack) {
   constexpr irs::field_id kS = 5;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("src")};
+    irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kS, duckdb::LogicalType::VARCHAR,
       {.row_group_size = kRgSize, .compression = COMPRESSION_UNCOMPRESSED});
@@ -559,7 +562,7 @@ TEST_F(ColumnReaderTest, CopiedUncompressedOverflowStringsReadBack) {
   const auto* source = src.Column(kS);
   ASSERT_NE(source, nullptr);
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
     auto& cw = w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
                             {.row_group_size = kRgSize});
     irs::ColumnSource from{*source, src.Ctx()};
@@ -588,25 +591,33 @@ TEST_F(ColumnReaderTest, CopiedUncompressedOverflowStringsReadBack) {
 TEST_F(ColumnReaderTest, CopiedInMemoryColumnsReadBack) {
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kA = 6;
-  irs::StagedColumn staged{.id = kA, .type = duckdb::LogicalType::BIGINT};
-  for (uint64_t first = 0; first < 3 * kRgSize; first += STANDARD_VECTOR_SIZE) {
-    duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
-    auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(v);
-    for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
-      data[k] = static_cast<int64_t>(first + k);
-    }
-    staged.chunks.push_back(
-      irs::WriteChunk{std::move(v), STANDARD_VECTOR_SIZE});
-  }
-  const auto hot = irs::HotColumnReader::Make(Db(), std::move(staged), nullptr);
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
+  irs::StagedColumn staged{
+    .id = kA,
+    .type = duckdb::LogicalType::BIGINT,
+    .chunks = irs::MakeChunks(
+      arena, (3 * kRgSize + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE,
+      [&](size_t i) {
+        const uint64_t first = i * STANDARD_VECTOR_SIZE;
+        duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+        auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(v);
+        for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
+          data[k] = static_cast<int64_t>(first + k);
+        }
+        return irs::WriteChunk{std::move(v), STANDARD_VECTOR_SIZE};
+      }),
+  };
+  const auto* hot =
+    irs::HotColumnReader::Make(Db(), std::move(staged), nullptr, arena);
   const auto rows = hot->RowCount();
   ASSERT_GE(rows, kRgSize);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
     auto& cw = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                             {.row_group_size = kRgSize});
-    irs::ReadContext context{Db()};
+    irs::ReadContext context{Db(), TestAlloc()};
     irs::ColumnSource from{*hot, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, rows, [] { return true; }));
     w.Commit(0);
@@ -658,7 +669,7 @@ TEST_F(ColumnReaderTest, CopiedRowsReadBackLikeTheirSource) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("src")};
+    irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
     for (const auto& c : cases) {
       auto& cw =
         w.OpenColumn(c.id, c.type,
@@ -697,12 +708,12 @@ TEST_F(ColumnReaderTest, CopiedRowsReadBackLikeTheirSource) {
     }
   }
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
     for (const auto& c : cases) {
       auto& cw =
         w.OpenColumn(c.id, c.type,
                      {.row_group_size = kRgSize, .compression = c.compression});
-      irs::ReadContext context{src};
+      irs::ReadContext context{src, TestAlloc()};
       uint64_t row = 0;
       for (const auto& run : runs) {
         irs::ColumnSource from{*src.Column(c.id), context};
@@ -759,7 +770,7 @@ TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
     const auto type = duckdb::LogicalType::ARRAY(element, kWidth);
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker("src")};
+      irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
       auto& cw = w.OpenColumn(
         kId, type,
         {.row_group_size = kRgSize,
@@ -781,9 +792,9 @@ TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
     ASSERT_NE(source, nullptr);
     ASSERT_NE(source->Child(), nullptr);
     {
-      irs::ColWriter w{Db(), dir.Tracker("dst")};
+      irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
       auto& cw = w.OpenColumn(kId, type, {.row_group_size = kRgSize});
-      irs::ReadContext context{src};
+      irs::ReadContext context{src, TestAlloc()};
       irs::ColumnSource from{*source, context};
       ASSERT_TRUE(cw.CopyRows(1, from, 1, kRows - 2, [] { return true; }));
       w.Commit(0);
@@ -851,7 +862,7 @@ TEST_F(ColumnReaderTest, CopiesOnlyBlocksInTheForcedCodec) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("src")};
+    irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::VARCHAR,
                             {.row_group_size = kRgSize});
     for (uint64_t pos = 0; pos < kRows;) {
@@ -874,7 +885,7 @@ TEST_F(ColumnReaderTest, CopiesOnlyBlocksInTheForcedCodec) {
   }));
 
   {
-    irs::ColWriter w{Db(), dir.Tracker("probe")};
+    irs::ColWriter w{Db(), dir.Tracker("probe"), TestAlloc()};
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::VARCHAR,
                             {.row_group_size = kRgSize});
     irs::ColumnSource from{source, src.Ctx()};
@@ -884,11 +895,11 @@ TEST_F(ColumnReaderTest, CopiesOnlyBlocksInTheForcedCodec) {
   EXPECT_TRUE(
     CopiedVerbatim(src, irs::tests::OpenColReader(dir, "probe"), kId));
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kId, duckdb::LogicalType::VARCHAR,
       {.row_group_size = kRgSize, .compression = COMPRESSION_ZSTD});
-    irs::ReadContext context{src};
+    irs::ReadContext context{src, TestAlloc()};
     irs::ColumnSource from{source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
@@ -926,7 +937,7 @@ TEST_F(ColumnReaderTest, ForcedCodecTheTypeCannotUseKeepsBlocksCopyable) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("src")};
+    irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::BIGINT,
                             {.row_group_size = kRgSize});
     for (uint64_t pos = 0; pos < kRows;) {
@@ -949,11 +960,11 @@ TEST_F(ColumnReaderTest, ForcedCodecTheTypeCannotUseKeepsBlocksCopyable) {
   }));
 
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kId, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize, .compression = COMPRESSION_FSST});
-    irs::ReadContext context{src};
+    irs::ReadContext context{src, TestAlloc()};
     irs::ColumnSource from{source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
@@ -1021,7 +1032,7 @@ TEST_F(ColumnReaderTest, CopiesBlocksOfAnyTierAtItsLevel) {
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   const auto write = [&](std::string_view name, irs::WriteTier tier,
                          const irs::ColumnWriterOptions& options) {
-    irs::ColWriter w{Db(), dir.Tracker(name), tier};
+    irs::ColWriter w{Db(), dir.Tracker(name), TestAlloc(), tier};
     append(w.OpenColumn(kId, type, options), 0, kRows);
     w.Commit(0);
   };
@@ -1039,9 +1050,9 @@ TEST_F(ColumnReaderTest, CopiesBlocksOfAnyTierAtItsLevel) {
                           const irs::ColumnWriterOptions& options,
                           const irs::SegmentColumns& source) {
     {
-      irs::ColWriter w{Db(), dir.Tracker(name), tier};
+      irs::ColWriter w{Db(), dir.Tracker(name), TestAlloc(), tier};
       auto& cw = w.OpenColumn(kId, type, options);
-      irs::ReadContext context{source};
+      irs::ReadContext context{source, TestAlloc()};
       irs::ColumnSource from{*source.Column(kId), context};
       EXPECT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
       w.Commit(0);
@@ -1064,7 +1075,7 @@ TEST_F(ColumnReaderTest, CopiesBlocksOfAnyTierAtItsLevel) {
     const auto* column = reader.Column(kId);
     ASSERT_NE(nullptr, column);
     ASSERT_EQ(rows, column->RowCount());
-    irs::ReadContext context{reader};
+    irs::ReadContext context{reader, TestAlloc()};
     auto state = column->InitScan(context);
     for (uint64_t pos = 0; pos < rows;) {
       const auto take =
@@ -1080,34 +1091,38 @@ TEST_F(ColumnReaderTest, CopiesBlocksOfAnyTierAtItsLevel) {
     }
   };
   {
-    irs::ColWriter w{Db(), dir.Tracker("copied"), irs::WriteTier::Flush};
+    irs::ColWriter w{Db(), dir.Tracker("copied"), TestAlloc(),
+                     irs::WriteTier::Flush};
     auto& cw = w.OpenColumn(kId, type, plain);
-    irs::ReadContext context{merge};
+    irs::ReadContext context{merge, TestAlloc()};
     irs::ColumnSource from{*merge.Column(kId), context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
   }
   {
-    irs::ColWriter w{Db(), dir.Tracker("mixed"), irs::WriteTier::Flush};
+    irs::ColWriter w{Db(), dir.Tracker("mixed"), TestAlloc(),
+                     irs::WriteTier::Flush};
     auto& cw = w.OpenColumn(kId, type, plain);
     append(cw, 0, 100);
-    irs::ReadContext context{merge};
+    irs::ReadContext context{merge, TestAlloc()};
     irs::ColumnSource from{*merge.Column(kId), context};
     ASSERT_TRUE(cw.CopyRows(100, from, 0, kRows, [] { return true; }));
     w.Commit(0);
   }
   {
-    irs::ColWriter w{Db(), dir.Tracker("merged"), irs::WriteTier::Merge};
+    irs::ColWriter w{Db(), dir.Tracker("merged"), TestAlloc(),
+                     irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kId, type, plain);
-    irs::ReadContext context{flush};
+    irs::ReadContext context{flush, TestAlloc()};
     irs::ColumnSource from{*flush.Column(kId), context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
   }
   {
-    irs::ColWriter w{Db(), dir.Tracker("reencoded"), irs::WriteTier::Merge};
+    irs::ColWriter w{Db(), dir.Tracker("reencoded"), TestAlloc(),
+                     irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kId, type, zstd9);
-    irs::ReadContext context{merge_zstd};
+    irs::ReadContext context{merge_zstd, TestAlloc()};
     irs::ColumnSource from{*merge_zstd.Column(kId), context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
@@ -1153,17 +1168,16 @@ void ExpectConcatReadsItsParts(
     {.chunks = {7, 3}, .rows = 10},
   };
   std::vector<duckdb::Value> expected;
-  std::vector<std::unique_ptr<irs::ColumnReader>> sources;
+  irs::LocalBudget sources_budget{TestAlloc()};
+  irs::MemoryArena sources{sources_budget};
   std::vector<irs::HotColumnPart> parts;
-  irs::StagedColumn all{
-    .id = kId, .type = type, .distinct = irs::DistinctStats::Exact};
-  irs::HotChunkStats stats;
+  std::vector<irs::WriteChunk> all;
+  irs::HotChunkStats stats{TestAlloc()};
   for (const auto& layout : layouts) {
     const auto first = expected.size();
     const irs::ColumnReader* column = nullptr;
     if (!layout.chunks.empty()) {
-      irs::StagedColumn staged{
-        .id = kId, .type = type, .distinct = irs::DistinctStats::Exact};
+      std::vector<irs::WriteChunk> staged;
       for (const auto count : layout.chunks) {
         duckdb::Vector v{type, count};
         for (duckdb::idx_t k = 0; k < count; ++k) {
@@ -1171,25 +1185,43 @@ void ExpectConcatReadsItsParts(
           v.SetValue(k, expected.back());
         }
         duckdb::FlatVector::SetSize(v, count);
-        all.chunks.push_back(irs::WriteChunk{duckdb::Vector::Ref(v), count});
-        staged.chunks.push_back(irs::WriteChunk{std::move(v), count});
+        all.push_back(irs::WriteChunk{duckdb::Vector::Ref(v), count});
+        staged.push_back(irs::WriteChunk{std::move(v), count});
       }
-      column = sources
-                 .emplace_back(
-                   irs::HotColumnReader::Make(db, std::move(staged), &stats))
-                 .get();
+      column = irs::HotColumnReader::Make(
+        db,
+        irs::StagedColumn{
+          .id = kId,
+          .type = type,
+          .chunks =
+            irs::MakeChunks(sources, staged.size(),
+                            [&](size_t i) { return std::move(staged[i]); }),
+          .distinct = irs::DistinctStats::Exact,
+        },
+        &stats, sources);
     }
     expected.resize(first + layout.rows, duckdb::Value{type});
     parts.push_back({.column = column, .rows = layout.rows});
   }
-  irs::HotChunkStats all_stats;
-  const auto reference =
-    irs::HotColumnReader::Make(db, std::move(all), &all_stats);
+  irs::HotChunkStats all_stats{TestAlloc()};
+  const auto* reference = irs::HotColumnReader::Make(
+    db,
+    irs::StagedColumn{
+      .id = kId,
+      .type = type,
+      .chunks = irs::MakeChunks(sources, all.size(),
+                                [&](size_t i) { return std::move(all[i]); }),
+      .distinct = irs::DistinctStats::Exact,
+    },
+    &all_stats, sources);
 
-  std::vector<std::unique_ptr<irs::ColumnReader>> columns;
-  columns.push_back(irs::HotColumnReader::Concat(
-    db, kId, type, irs::DistinctStats::Exact, parts));
-  irs::SegmentColumns reader{db, std::move(columns)};
+  irs::SegmentColumns reader{
+    db, [&](irs::MemoryArena& arena) {
+      auto** columns = arena.Allocate<const irs::ColumnReader*>(1);
+      columns[0] = irs::HotColumnReader::Concat(
+        db, kId, type, irs::DistinctStats::Exact, parts, arena);
+      return std::span<const irs::ColumnReader* const>{columns, 1};
+    }};
   const auto* concat = reader.Column(kId);
   ASSERT_NE(nullptr, concat);
   ASSERT_EQ(expected.size(), concat->RowCount());
@@ -1277,7 +1309,7 @@ TEST_F(ColumnReaderTest, DictFsstValidityAbsorbed) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwS = w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
                              {.row_group_size = kRgSize});
     uint64_t pos = 0;
@@ -1343,7 +1375,7 @@ TEST_F(ColumnReaderTest, AllNullColumnMergedStatsHasNoNullFalse) {
   constexpr irs::field_id kA = 1;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwA = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                              {.row_group_size = kRgSize});
     uint64_t pos = 0;
@@ -1380,7 +1412,7 @@ TEST_F(ColumnReaderTest, DictFsstReusedBatchAcrossChunks) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cw = w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
                             {.row_group_size = kRgSize});
     uint64_t pos = 0;
@@ -1446,7 +1478,7 @@ TEST_F(ColumnReaderTest, GatherSparseAndDenseAcrossRowGroups) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwA = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                              {.row_group_size = kRgSize});
     uint64_t pos = 0;
@@ -1499,7 +1531,7 @@ using ValueOf = std::function<duckdb::Value(uint64_t)>;
 void WriteColumn(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
                  irs::field_id id, const duckdb::LogicalType& type,
                  uint64_t rows, uint32_t rg_size, const ValueOf& value_of) {
-  irs::ColWriter w{db, dir.Tracker("seg")};
+  irs::ColWriter w{db, dir.Tracker("seg"), TestAlloc()};
   auto& cw = w.OpenColumn(id, type, {.row_group_size = rg_size});
   for (uint64_t pos = 0; pos < rows;) {
     const auto take = std::min<duckdb::idx_t>(rows - pos, STANDARD_VECTOR_SIZE);
@@ -1604,6 +1636,23 @@ void CheckGathers(const irs::ColumnReader& col, irs::ReadContext& ctx,
     anchor += span + rng() % 3000;
   }
   verify();
+}
+
+using SeenBlocks = std::vector<duckdb::weak_ptr<duckdb::BlockHandle>>;
+
+void SeeSegment(SeenBlocks& seen, const irs::ColumnReader::ScanState& s) {
+  if (!s.segment || !s.segment->block) {
+    return;
+  }
+  const auto* block = s.segment->block.get();
+  if (absl::c_none_of(
+        seen, [&](const auto& one) { return one.lock().get() == block; })) {
+    seen.emplace_back(s.segment->block);
+  }
+}
+
+size_t LiveBlocks(const SeenBlocks& seen) {
+  return absl::c_count_if(seen, [](const auto& one) { return !one.expired(); });
 }
 
 void ScanRuns(const irs::ColumnReader& col, irs::ColumnReader::ScanState& state,
@@ -1992,6 +2041,7 @@ TEST_F(ColumnReaderTest, GatherFilterReleasesPassedBlocks) {
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   auto state = col->InitScan(r.Ctx());
+  SeenBlocks seen;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
   for (uint64_t anchor = 0; anchor < kRows; anchor += STANDARD_VECTOR_SIZE) {
     const auto span = std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
@@ -2012,8 +2062,8 @@ TEST_F(ColumnReaderTest, GatherFilterReleasesPassedBlocks) {
     for (duckdb::idx_t i = 0; i < approved; ++i) {
       ASSERT_EQ(sel.get_index(i), want[i]) << "span at " << anchor;
     }
-    ASSERT_LE(state.segments.size(), 2u) << "span at " << anchor;
-    ASSERT_LE(state.st.previous_states.size(), 1u) << "span at " << anchor;
+    SeeSegment(seen, state);
+    ASSERT_LE(LiveBlocks(seen), 2u) << "span at " << anchor;
   }
 }
 
@@ -2123,7 +2173,9 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
       WriteColumn(Db(), dir, kId, c.type, kRows, 4096, c.base);
       con.Query("SET force_compression = 'auto'");
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
-      const irs::NullColumnReader absent{Db(), kId, c.type, kRows};
+      irs::LocalBudget arena_budget{TestAlloc()};
+      irs::MemoryArena arena{arena_budget};
+      const irs::NullColumnReader absent{Db(), kId, c.type, kRows, arena};
       const auto* col = missing ? &absent : r.Column(kId);
       ASSERT_NE(col, nullptr);
       const ValueOf base =
@@ -2156,7 +2208,7 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
       ASSERT_EQ(first->Count(), first_rows.size());
       ASSERT_EQ(patch->Count(), both.size());
 
-      const irs::PatchedColumnReader patched{*col, patch};
+      const irs::PatchedColumnReader patched{*col, patch, arena};
       ASSERT_EQ(patched.RowCount(), kRows);
       {
         auto state = patched.InitScan(r.Ctx());
@@ -2198,7 +2250,7 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
         std::vector<uint64_t> order(kRows);
         std::iota(order.begin(), order.end(), uint64_t{0});
         std::shuffle(order.begin(), order.end(), std::mt19937_64{7});
-        irs::ColumnReader::PointReader reader{r, patched};
+        irs::ColumnReader::PointReader reader{r, patched, TestAlloc()};
         duckdb::Vector out{c.type, 1};
         for (const auto g : order) {
           duckdb::FlatVector::ValidityMutable(out).Reset();
@@ -2370,7 +2422,7 @@ TEST_F(ColumnReaderTest, PointFetchRow) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwA = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                              {.row_group_size = kRgSize});
     auto& cwS = w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
@@ -2418,8 +2470,8 @@ TEST_F(ColumnReaderTest, PointFetchRow) {
   const uint64_t probes[] = {0, 1, 30, 100, 4095, 4096, 4097, 5999};
   duckdb::Vector outa{duckdb::LogicalType::BIGINT, 1};
   duckdb::Vector outs{duckdb::LogicalType::VARCHAR, 1};
-  irs::ColumnReader::PointReader pa{r, *ca};
-  irs::ColumnReader::PointReader ps{r, *cs};
+  irs::ColumnReader::PointReader pa{r, *ca, TestAlloc()};
+  irs::ColumnReader::PointReader ps{r, *cs, TestAlloc()};
   for (const auto g : probes) {
     duckdb::FlatVector::ValidityMutable(outa).Reset();
     pa.FetchRow(g, outa, 0);
@@ -2459,7 +2511,7 @@ void CheckPointFetch(duckdb::DatabaseInstance& db, const PointCodecCase& c) {
   constexpr irs::field_id kField = 1;
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("seg")};
+    irs::ColWriter w{db, dir.Tracker("seg"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kField, c.type, {.row_group_size = kRgSize, .compression = c.codec});
     for (uint64_t pos = 0; pos < kRows;) {
@@ -2512,7 +2564,7 @@ void CheckPointFetch(duckdb::DatabaseInstance& db, const PointCodecCase& c) {
   for (uint64_t g = 0; g < kRows; ++g) {
     order.push_back(g);
   }
-  irs::ColumnReader::PointReader reader{r, *col};
+  irs::ColumnReader::PointReader reader{r, *col, TestAlloc()};
   duckdb::Vector out{c.type, 1};
   for (const auto g : order) {
     duckdb::FlatVector::ValidityMutable(out).Reset();
@@ -2543,7 +2595,9 @@ TEST_F(ColumnReaderTest, ReopenedBlockKeepsItsId) {
   const auto blocks = col->DataBlocks().size();
   ASSERT_GT(blocks, 1);
   const auto last = [](const irs::codecs::ColumnSegment& segment) {
-    irs::codecs::ColumnFetchState state;
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::MemoryArena arena{arena_budget};
+    irs::codecs::ColumnFetchState state{.arena = &arena};
     duckdb::Vector out{duckdb::LogicalType::BIGINT, 1};
     const duckdb::idx_t row = segment.count - 1;
     segment.function.fetch_rows(
@@ -2551,7 +2605,7 @@ TEST_F(ColumnReaderTest, ReopenedBlockKeepsItsId) {
       *duckdb::FlatVector::IncrementalSelectionVector(), 0);
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };
-  irs::ReadContext ctx{r, /*random_access=*/true};
+  irs::ReadContext ctx{r, TestAlloc(), /*random_access=*/true};
   std::set<duckdb::block_id_t> ids;
   for (int round = 0; round < 3; ++round) {
     for (size_t block = 0; block != blocks; ++block) {
@@ -2733,7 +2787,7 @@ TEST_F(ColumnReaderTest, BlobPointReaderHoldsOnlyTheLastValue) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cw =
       w.OpenColumn(kS, duckdb::LogicalType::VARCHAR, {.row_group_size = 4096});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -2751,7 +2805,7 @@ TEST_F(ColumnReaderTest, BlobPointReaderHoldsOnlyTheLastValue) {
   }
 
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
-  irs::ColumnReader::BlobPointReader reader{r, *r.Column(kS)};
+  irs::ColumnReader::BlobPointReader reader{r, *r.Column(kS), TestAlloc()};
   const auto walk = [&] {
     for (uint64_t g = 0; g != kRows; ++g) {
       const auto got = reader.FetchRow(g);
@@ -2775,7 +2829,7 @@ TEST_F(ColumnReaderTest, PointReadsPrefetchTheirBlockUnlessRandomAccess) {
   constexpr irs::field_id kS = 1;
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc()};
     auto& cw =
       w.OpenColumn(kS, duckdb::LogicalType::VARCHAR, {.row_group_size = 4096});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -2812,14 +2866,14 @@ TEST_F(ColumnReaderTest, PointReadsPrefetchTheirBlockUnlessRandomAccess) {
 
   prefetched.clear();
   {
-    irs::ColumnReader::PointReader reader{r, col, true};
+    irs::ColumnReader::PointReader reader{r, col, TestAlloc(), true};
     ASSERT_TRUE(reader.FetchRow(kRows - 1, out, 0));
   }
   EXPECT_TRUE(absl::c_none_of(prefetched, covers_block));
 
   prefetched.clear();
   ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
-  irs::ColumnReader::PointReader reader{r, col};
+  irs::ColumnReader::PointReader reader{r, col, TestAlloc()};
   ASSERT_TRUE(reader.FetchRow(kRows - 1, out, 0));
   EXPECT_TRUE(absl::c_any_of(prefetched, covers_block));
 }
@@ -2830,7 +2884,8 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
   constexpr irs::field_id kS = 1;
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), mem.Tracker("seg"), irs::WriteTier::Merge};
+    irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc(),
+                     irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
                             {.row_group_size = kRgSize,
                              .compression = COMPRESSION_COL_FSST12,
@@ -2876,7 +2931,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
   ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
   {
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
-    irs::ColumnReader::PointReader reader{r, col};
+    irs::ColumnReader::PointReader reader{r, col, TestAlloc()};
     ASSERT_TRUE(reader.FetchRow(kRows - 1, out, 0));
   }
   EXPECT_EQ(prefetches(blocks.back()), 1);
@@ -2909,7 +2964,8 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
   };
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), mem.Tracker("seg"), irs::WriteTier::Merge};
+    irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc(),
+                     irs::WriteTier::Merge};
     auto& plain_writer = w.OpenColumn(
       kPlain, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize, .compression = COMPRESSION_UNCOMPRESSED});
@@ -3080,7 +3136,8 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   };
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), mem.Tracker("seg"), irs::WriteTier::Merge};
+    irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc(),
+                     irs::WriteTier::Merge};
     auto& writer = w.OpenColumn(
       kWide, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize, .compression = COMPRESSION_BITPACKING});
@@ -3157,7 +3214,7 @@ TEST_F(ColumnReaderTest, PointReaderReopensBlocksItClosed) {
   };
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kS, duckdb::LogicalType::VARCHAR,
       {.row_group_size = kRgSize, .compression = COMPRESSION_UNCOMPRESSED});
@@ -3185,7 +3242,7 @@ TEST_F(ColumnReaderTest, PointReaderReopensBlocksItClosed) {
   }
   ASSERT_EQ(rows, kRows);
   ASSERT_GT(stored, uint64_t{64} << 20);
-  irs::ColumnReader::PointReader reader{r, col};
+  irs::ColumnReader::PointReader reader{r, col, TestAlloc()};
   duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
   for (const uint64_t pass : {uint64_t{0}, uint64_t{1}}) {
     for (const auto first : first_rows) {
@@ -3207,7 +3264,7 @@ TEST_F(ColumnReaderTest, SameColumnsGiveTheSameFileSize) {
   for (int file = 0; file != 16; ++file) {
     const auto name = absl::StrCat("seg", file);
     {
-      irs::ColWriter w{Db(), mem.Tracker(name)};
+      irs::ColWriter w{Db(), mem.Tracker(name), TestAlloc()};
       auto& cw = w.OpenColumn(
         kS, duckdb::LogicalType::BIGINT,
         {.row_group_size = 2048, .compression = COMPRESSION_UNCOMPRESSED});
@@ -3245,7 +3302,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripStruct) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwT = w.OpenColumn(kT, stype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -3340,7 +3397,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripTuple) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwT = w.OpenColumn(kT, ttype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -3428,7 +3485,7 @@ TEST_F(ColumnReaderTest, GatherStructAcrossRowGroups) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwT = w.OpenColumn(kT, stype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -3509,7 +3566,7 @@ TEST_F(ColumnReaderTest, GatherStructDenseKeepsFieldsOnOneRow) {
       auto s_valid = [&](uint64_t g) { return !nulls || g % 7 != 0; };
       tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
       {
-        irs::ColWriter w{Db(), dir.Tracker("seg")};
+        irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
         auto& cw = w.OpenColumn(kT, stype, {.row_group_size = 4096});
         for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
           duckdb::Vector v{stype, STANDARD_VECTOR_SIZE};
@@ -3583,7 +3640,7 @@ TEST_F(ColumnReaderTest, ScanStructAfterNullBlockKeepsFieldsOnOneRow) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cw = w.OpenColumn(kT, stype, {.row_group_size = 4096});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector v{stype, STANDARD_VECTOR_SIZE};
@@ -3648,7 +3705,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripArray) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwArr = w.OpenColumn(kArr, atype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -3733,7 +3790,7 @@ TEST_F(ColumnReaderTest, GatherArrayAcrossRowGroups) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwArr = w.OpenColumn(kArr, atype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -3793,7 +3850,7 @@ TEST_F(ColumnReaderTest, SkipLandsOnItsRowFromAnywhere) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cw = w.OpenColumn(kField, duckdb::LogicalType::BIGINT,
                             {.row_group_size = kRgSize});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -3856,7 +3913,7 @@ TEST_F(ColumnReaderTest, VectorReadsInRandomOrderLandOnTheirRows) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kField, vtype,
       {.row_group_size = kRgSize, .compression = COMPRESSION_ALPRD});
@@ -3881,7 +3938,7 @@ TEST_F(ColumnReaderTest, VectorReadsInRandomOrderLandOnTheirRows) {
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
   ASSERT_GT(col->Child()->DataBlocks().size(), 4U);
-  irs::ReadContext ctx{r, /*random_access=*/true};
+  irs::ReadContext ctx{r, TestAlloc(), /*random_access=*/true};
   irs::IvfVectorReader reader{*col, ctx};
   std::vector<uint64_t> rows(kRows);
   std::iota(rows.begin(), rows.end(), uint64_t{0});
@@ -3911,7 +3968,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripList) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwL = w.OpenColumn(kL, ltype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -4012,7 +4069,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedList) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwL = w.OpenColumn(kL, ltype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -4062,7 +4119,7 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveInUnevenChunksReadBack) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kL, ltype,
       {.row_group_size = kRows, .distinct = irs::DistinctStats::Exact});
@@ -4112,7 +4169,7 @@ TEST_F(ColumnReaderTest, ListsUnderANamedDeltaReadBackARowGroupOfEmptyLists) {
     };
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker("seg")};
+      irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
       auto& cw = w.OpenColumn(kL, ltype,
                               {.row_group_size = STANDARD_VECTOR_SIZE,
                                .compression = COMPRESSION_COL_DELTA});
@@ -4171,7 +4228,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedArray) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwL = w.OpenColumn(kL, ltype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -4222,7 +4279,7 @@ TEST_F(ColumnReaderTest, ListGatherSparse) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("lseg")};
+    irs::ColWriter w{Db(), dir.Tracker("lseg"), TestAlloc()};
     auto& cwL = w.OpenColumn(kL, ltype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -4314,7 +4371,7 @@ TEST_F(ColumnReaderTest, PointReadsAfterASpreadVectorReturnTheirOwnLists) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("pseg")};
+    irs::ColWriter w{Db(), dir.Tracker("pseg"), TestAlloc()};
     auto& cw =
       w.OpenColumn(kL, ltype, {.row_group_size = static_cast<uint32_t>(kRows)});
     for (uint64_t pos = 0; pos < kRows;) {
@@ -4378,7 +4435,8 @@ void WriteVariantViaSql(duckdb::DatabaseInstance& db,
                         irs::field_id id, const std::string& sql,
                         uint32_t rg_size,
                         std::vector<duckdb::Value>& expected) {
-  irs::ColWriter w{db, dir.Tracker(segment), irs::WriteTier::Merge};
+  irs::ColWriter w{db, dir.Tracker(segment), TestAlloc(),
+                   irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(id, duckdb::LogicalType::VARIANT(),
                           {.row_group_size = rg_size});
   duckdb::Connection con{db};
@@ -4441,7 +4499,8 @@ void WriteViaSql(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
                  const duckdb::LogicalType& type, const std::string& sql,
                  uint32_t rg_size, std::vector<duckdb::Value>& expected,
                  irs::ColumnWriterOptions options = {}) {
-  irs::ColWriter w{db, dir.Tracker(segment), options.codec_params.tier};
+  irs::ColWriter w{db, dir.Tracker(segment), TestAlloc(),
+                   options.codec_params.tier};
   options.row_group_size = rg_size;
   auto& cw = w.OpenColumn(id, type, options);
   duckdb::Connection con{db};
@@ -4465,7 +4524,7 @@ void WriteSparseViaSql(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
                        const duckdb::LogicalType& type, const std::string& sql,
                        uint32_t rg_size, uint64_t gap,
                        std::vector<duckdb::Value>& expected) {
-  irs::ColWriter w{db, dir.Tracker(segment)};
+  irs::ColWriter w{db, dir.Tracker(segment), TestAlloc()};
   auto& cw = w.OpenColumn(id, type, {.row_group_size = rg_size});
   duckdb::Connection con{db};
   auto result = con.Query(sql);
@@ -4669,7 +4728,7 @@ void ExpectDoubleBitsRoundTrip(duckdb::DatabaseInstance& db,
                                const std::vector<duckdb::Value>& rows) {
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("zseg")};
+    irs::ColWriter w{db, dir.Tracker("zseg"), TestAlloc()};
     auto& cw = w.OpenColumn(60, type, {.row_group_size = 4096});
     duckdb::Vector vec{type, rows.size()};
     for (size_t i = 0; i < rows.size(); ++i) {
@@ -4833,7 +4892,7 @@ TEST_F(ColumnReaderTest, RewrittenRepeatedListsKeepTheirValues) {
     const std::string segment = sliced ? "rdst_sliced" : "rdst";
     std::vector<duckdb::Value> expected;
     {
-      irs::ColWriter w{Db(), dir.Tracker(segment)};
+      irs::ColWriter w{Db(), dir.Tracker(segment), TestAlloc()};
       auto& cw = w.OpenColumn(52, type, {.row_group_size = 8192});
       auto state = col->InitScan(src.Ctx());
       duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -4907,7 +4966,7 @@ TEST_F(ColumnReaderTest, RewrittenStructsKeepTheirListFieldsDeduplicated) {
     const std::string segment = sliced ? "sdst_sliced" : "sdst";
     std::vector<duckdb::Value> expected;
     {
-      irs::ColWriter w{Db(), dir.Tracker(segment)};
+      irs::ColWriter w{Db(), dir.Tracker(segment), TestAlloc()};
       auto& cw = w.OpenColumn(52, type, {.row_group_size = 8192});
       auto state = col->InitScan(src.Ctx());
       duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -4980,7 +5039,7 @@ TEST_F(ColumnReaderTest, ListDictionariesKeepTheirValuesAcrossAppends) {
     const std::string segment = reusable ? "reused" : "refilled";
     std::vector<duckdb::Value> expected;
     {
-      irs::ColWriter w{Db(), dir.Tracker(segment)};
+      irs::ColWriter w{Db(), dir.Tracker(segment), TestAlloc()};
       auto& cw = w.OpenColumn(51, type, {.row_group_size = 8192});
       const duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
                                       type};
@@ -5039,9 +5098,10 @@ TEST_F(ColumnReaderTest,
   const auto* col = src.Column(51);
   ASSERT_NE(col, nullptr);
   {
-    irs::ColWriter w{Db(), dir.Tracker("plain")};
+    irs::ColWriter w{Db(), dir.Tracker("plain"), TestAlloc()};
     auto& cw = w.OpenColumn(52, type, {.row_group_size = 8192});
-    auto state = col->InitScan(std::make_shared<irs::ReadContext>(src));
+    auto state =
+      col->InitScan(std::make_shared<irs::ReadContext>(src, TestAlloc()));
     uint64_t pos = 0;
     while (pos < col->RowCount()) {
       const auto take =
@@ -5230,7 +5290,7 @@ TEST_F(ColumnReaderTest, ListRowGroupsOfRunsRunLengthEncodeTheirCodes) {
 
 TEST_F(ColumnReaderTest, ListCodesStayConsecutiveOnceDedupTurnsOff) {
   const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
-  irs::ListIngest ingest{type, /*borrow=*/false};
+  irs::ListIngest ingest{TestAlloc(), type, /*borrow=*/false};
   duckdb::Connection con{Db()};
   auto result = con.Query(
     "SELECT CASE WHEN i % 7 = 0 THEN NULL WHEN i % 13 = 0 THEN "
@@ -5261,7 +5321,7 @@ TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
     Nullable,
   };
   const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
-  irs::ListIngest ingest{type, /*borrow=*/false};
+  irs::ListIngest ingest{TestAlloc(), type, /*borrow=*/false};
   const auto add = [&](Form form) {
     const bool reversed = form == Form::Selected;
     const duckdb::idx_t rows = kRows + (form == Form::Nullable);
@@ -5395,7 +5455,7 @@ void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
   constexpr duckdb::idx_t kRows = 100;
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("fseg")};
+    irs::ColWriter w{db, dir.Tracker("fseg"), TestAlloc()};
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::BIGINT);
     duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(v);
@@ -5408,18 +5468,20 @@ void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
   }
   const auto file = irs::FileName("fseg", irs::kColFile);
   std::string bytes;
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   std::vector<irs::ColumnMeta> metas;
   {
     const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
     const auto stored = irs::format_utils::ReadFooter(
-      *in, file, dir.Sizes("fseg", irs::kColFile),
+      *in, file, dir.Sizes("fseg", irs::kColFile), TestAlloc(),
       [&](duckdb::BinaryDeserializer& footer, uint64_t) {
         footer.Set<duckdb::DatabaseInstance&>(db);
         footer.ReadOptionalList(
           irs::kColFieldColumns, "columns",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
             list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-              metas.emplace_back(irs::DeserializeColumnMeta(obj));
+              metas.push_back(irs::DeserializeColumnMeta(obj, arena, arena));
             });
           });
         footer.Unset<duckdb::DatabaseInstance>();
@@ -5436,7 +5498,7 @@ void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
     out->WriteData(reinterpret_cast<const irs::byte_type*>(bytes.data()),
                    bytes.size());
     const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
+      *out, TestAlloc(), [&](duckdb::BinarySerializer& footer) {
         footer.WriteList(
           irs::kColFieldColumns, "columns", metas.size(),
           [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -5469,7 +5531,7 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
   constexpr duckdb::idx_t kRows = STANDARD_VECTOR_SIZE;
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("cseg")};
+    irs::ColWriter w{db, dir.Tracker("cseg"), TestAlloc()};
     auto& cw = w.OpenColumn(kId, type, {.compression = codec});
     duckdb::Vector v{type, STANDARD_VECTOR_SIZE};
     for (duckdb::idx_t i = 0; i < kRows; ++i) {
@@ -5495,18 +5557,20 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
   }
   const auto file = irs::FileName("cseg", irs::kColFile);
   std::string bytes;
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   std::vector<irs::ColumnMeta> metas;
   {
     const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
     const auto stored = irs::format_utils::ReadFooter(
-      *in, file, dir.Sizes("cseg", irs::kColFile),
+      *in, file, dir.Sizes("cseg", irs::kColFile), TestAlloc(),
       [&](duckdb::BinaryDeserializer& footer, uint64_t) {
         footer.Set<duckdb::DatabaseInstance&>(db);
         footer.ReadOptionalList(
           irs::kColFieldColumns, "columns",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
             list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-              metas.emplace_back(irs::DeserializeColumnMeta(obj));
+              metas.push_back(irs::DeserializeColumnMeta(obj, arena, arena));
             });
           });
         footer.Unset<duckdb::DatabaseInstance>();
@@ -5527,7 +5591,7 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
     out->WriteData(reinterpret_cast<const irs::byte_type*>(bytes.data()),
                    bytes.size());
     const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
+      *out, TestAlloc(), [&](duckdb::BinarySerializer& footer) {
         footer.WriteList(
           irs::kColFieldColumns, "columns", metas.size(),
           [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -5544,7 +5608,7 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   try {
-    irs::ColumnReader::PointReader cursor{r, *col};
+    irs::ColumnReader::PointReader cursor{r, *col, TestAlloc()};
     duckdb::Vector out{type, 1};
     cursor.FetchRow(row, out, 0);
     ADD_FAILURE() << "the point read accepted a corrupted footer";
@@ -5644,7 +5708,7 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     out->WriteData(reinterpret_cast<const irs::byte_type*>(data.data()),
                    data.size());
     const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
+      *out, TestAlloc(), [&](duckdb::BinarySerializer& footer) {
         footer.WriteOptionalList(
           irs::kColFieldRowGroupStarts, "row_group_starts", starts.size(),
           [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -5665,7 +5729,7 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
   {
     auto out = dir.Create(irs::FileName("nseg", irs::kIdxFormatExt));
     const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
+      *out, TestAlloc(), [&](duckdb::BinarySerializer& footer) {
         footer.WriteOptionalList(
           irs::kIdxFieldNorms, "norms", norms.size(),
           [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -5722,13 +5786,18 @@ TEST_F(ColumnReaderTest, FooterNormsAndRowGroupStartsOutOfShapeAreCorrupted) {
     r.table_offset = 1024;
     return r;
   };
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   const auto norm = [&](std::vector<irs::NormRegionMeta> regions) {
     irs::NormColumnSpec spec{.id = kId};
     for (const auto& r : regions) {
       spec.meta.row_count += r.stats.rows;
     }
-    spec.meta.regions = std::move(regions);
-    return std::vector<irs::NormColumnSpec>{std::move(spec)};
+    const std::span<irs::NormRegionMeta> stored{
+      arena.Allocate<irs::NormRegionMeta>(regions.size()), regions.size()};
+    absl::c_copy(regions, stored.begin());
+    spec.meta.regions = stored;
+    return std::vector<irs::NormColumnSpec>{spec};
   };
   for (const uint8_t bits : {0, 8, 16, 32}) {
     SCOPED_TRACE(static_cast<int>(bits));
@@ -5935,7 +6004,7 @@ TEST_F(ColumnReaderTest,
       Db(), dir, "vtune", kId,
       absl::StrCat("SELECT (CASE WHEN i < ", kRowGroup, " THEN ", first,
                    " ELSE ", then, " END)::VARIANT FROM range(",
-                   groups * kRowGroup, ") t(i)"),
+                   groups * kRowGroup, ") t(i) ORDER BY i"),
       kRowGroup, expected);
     EXPECT_EQ(expected.size(), groups * kRowGroup);
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, "vtune");
@@ -5962,7 +6031,8 @@ TEST_F(ColumnReaderTest,
 TEST_F(ColumnReaderTest, VariantRowGroupsOfOneShapeShredOnOneType) {
   SetShreddingSize(Db(), 0);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  irs::ColWriter w{Db(), dir.Tracker("vshape"), irs::WriteTier::Merge};
+  irs::ColWriter w{Db(), dir.Tracker("vshape"), TestAlloc(),
+                   irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(/*id=*/36, duckdb::LogicalType::VARIANT(),
                           {.row_group_size = 256});
   duckdb::Connection con{Db()};
@@ -5973,7 +6043,7 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfOneShapeShredOnOneType) {
   while (auto chunk = result->Fetch()) {
     cw.Append(chunk->data[0], chunk->size());
   }
-  const auto& rgs = cw.Meta().variant_rgs;
+  const auto rgs = cw.Meta().variant_rgs;
   ASSERT_GT(rgs.size(), 16u);
   for (const auto& rg : rgs) {
     ASSERT_TRUE(rg.shredded);
@@ -6079,22 +6149,20 @@ TEST_F(ColumnReaderTest, VariantGatherSparse) {
   }
 }
 
-size_t PinnedSegments(const irs::ColumnReader::ScanState& s) {
-  auto n = s.segments.size();
+void SeeSegments(SeenBlocks& seen, const irs::ColumnReader::ScanState& s) {
+  SeeSegment(seen, s);
   for (const auto& child : s.child_states) {
-    n += PinnedSegments(child);
+    SeeSegments(seen, child);
   }
-  if (s.variant) {
-    for (const auto& rg : s.variant->rgs) {
-      for (const auto* state :
-           {rg.unshredded.get(), rg.shredded.get(), rg.leaf.get()}) {
+  if (const auto* variant = irs::VariantOf(s)) {
+    for (const auto& rg : variant->rgs) {
+      for (const auto* state : {rg.unshredded, rg.shredded, rg.leaf}) {
         if (state) {
-          n += PinnedSegments(*state);
+          SeeSegments(seen, *state);
         }
       }
     }
   }
-  return n;
 }
 
 TEST_F(ColumnReaderTest, VariantGathersReleaseBlocks) {
@@ -6112,6 +6180,7 @@ TEST_F(ColumnReaderTest, VariantGathersReleaseBlocks) {
   ASSERT_NE(col, nullptr);
 
   auto state = col->InitScan(r.Ctx());
+  SeenBlocks seen;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
   sel.set_index(0, 0);
   constexpr uint64_t kRowGroup = 8192;
@@ -6121,7 +6190,8 @@ TEST_F(ColumnReaderTest, VariantGathersReleaseBlocks) {
     col->GatherScatter(state, row, sel, 1, out, 0);
     ASSERT_EQ(out.GetValue(0).ToString(), expected[row].ToString())
       << "row=" << row;
-    const auto pinned = PinnedSegments(state);
+    SeeSegments(seen, state);
+    const auto pinned = LiveBlocks(seen);
     if (row == 0) {
       first = pinned;
     }
@@ -6180,7 +6250,7 @@ TEST_F(ColumnReaderTest, DistinctStatistics) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& exact = w.OpenColumn(kExact, duckdb::LogicalType::BIGINT,
                                {.skip_validity = true,
                                 .row_group_size = kRgSize,
@@ -6245,7 +6315,7 @@ TEST_F(ColumnReaderTest, NormColumnRoundTrip) {
   auto norm_val = [](uint64_t d) { return static_cast<uint32_t>(d * 13 + 1); };
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  irs::SegmentNormsWriter w{dir.Tracker("seg")};
+  irs::SegmentNormsWriter w{dir.Tracker("seg"), TestAlloc()};
   auto& nw = w.Open(kN, kRgSize);
   for (uint64_t d = 0; d < kDocs; ++d) {
     if (has_norm(d)) {
@@ -6257,7 +6327,7 @@ TEST_F(ColumnReaderTest, NormColumnRoundTrip) {
   const auto* nr = index->Norms().Column(kN);
   ASSERT_NE(nr, nullptr);
   ASSERT_EQ(nr->RowCount(), kDocs);
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
   for (uint64_t d = 0; d < kDocs; ++d) {
     const auto expected = has_norm(d) ? norm_val(d) : 0u;
     EXPECT_EQ(
@@ -6279,7 +6349,7 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
   };
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
-  irs::SegmentNormsWriter w{mem.Tracker("seg")};
+  irs::SegmentNormsWriter w{mem.Tracker("seg"), TestAlloc()};
   auto& nw = w.Open(kN, kRgSize);
   for (uint64_t d = 0; d < kDocs; ++d) {
     nw.Append(d, norm_val(d));
@@ -6301,7 +6371,7 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
 
   reader->Hint(doc(30000), doc(30127));
   EXPECT_EQ(prefetched.size(), 1);
@@ -6327,7 +6397,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
   };
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
-  irs::SegmentNormsWriter w{mem.Tracker("seg")};
+  irs::SegmentNormsWriter w{mem.Tracker("seg"), TestAlloc()};
   auto& nw = w.Open(kN, kRgSize);
   for (uint64_t d = 0; d < kDocs; ++d) {
     nw.Append(d, norm_val(d));
@@ -6350,7 +6420,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
 
   reader->Hint(doc(30000), doc(30127));
   EXPECT_TRUE(prefetched.empty());
@@ -6377,7 +6447,7 @@ TEST_F(ColumnReaderTest, HintsToANormReaderOfAnUnpagedColumnChangeNothing) {
 
   for (const uint32_t row_group_size : {65536U, 16384U}) {
     tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
-    irs::SegmentNormsWriter w{mem.Tracker("seg")};
+    irs::SegmentNormsWriter w{mem.Tracker("seg"), TestAlloc()};
     auto& nw = w.Open(kN, row_group_size);
     for (uint64_t d = 0; d < kDocs; ++d) {
       nw.Append(d, norm_val(d));
@@ -6386,7 +6456,7 @@ TEST_F(ColumnReaderTest, HintsToANormReaderOfAnUnpagedColumnChangeNothing) {
     const auto* nr = index->Norms().Column(kN);
     ASSERT_NE(nr, nullptr);
     ASSERT_FALSE(nr->Paged());
-    const auto reader = irs::MakePersistedNormReader(*nr);
+    const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
     reader->Hint(doc(1000), doc(1127));
     reader->Hint(doc(30000), doc(30127));
     for (uint64_t d = 1000; d != 1128; ++d) {
@@ -6406,7 +6476,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
   };
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
-  irs::SegmentNormsWriter w{mem.Tracker("seg")};
+  irs::SegmentNormsWriter w{mem.Tracker("seg"), TestAlloc()};
   auto& nw = w.Open(kN, kRgSize);
   auto& varying = w.Open(kVarying, kRgSize);
   for (uint64_t d = 0; d < kDocs; ++d) {
@@ -6430,7 +6500,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
 
   reader->Hint(doc(30000), doc(30127));
   EXPECT_TRUE(prefetched.empty());
@@ -6452,7 +6522,7 @@ TEST_F(ColumnReaderTest,
   };
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
-  irs::SegmentNormsWriter w{mem.Tracker("seg")};
+  irs::SegmentNormsWriter w{mem.Tracker("seg"), TestAlloc()};
   auto& nw = w.Open(kN, kRgSize);
   for (uint64_t d = 0; d < kDocs; ++d) {
     nw.Append(d, norm_val(d));
@@ -6474,7 +6544,7 @@ TEST_F(ColumnReaderTest,
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
 
   fs.mapped->on_prefetch = [&] {
     duckdb::PageResidency::Invalidate();
@@ -6505,7 +6575,7 @@ TEST_F(ColumnReaderTest, BlobPointReaderFetch) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwB =
       w.OpenColumn(kB, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     uint64_t pos = 0;
@@ -6534,7 +6604,7 @@ TEST_F(ColumnReaderTest, BlobPointReaderFetch) {
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
   const auto* cb = r.Column(kB);
   ASSERT_NE(cb, nullptr);
-  irs::ColumnReader::BlobPointReader pr{r, *cb};
+  irs::ColumnReader::BlobPointReader pr{r, *cb, TestAlloc()};
   const uint64_t probes[] = {0, 1, 9, 18, 1023, 1024, 2500, 3999};
   for (const auto g : probes) {
     if (!is_valid(g)) {
@@ -6556,7 +6626,7 @@ TEST_F(ColumnReaderTest, ReproSparseTinyPointRead) {
   constexpr irs::field_id kB = 71;     // sparse column
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto append_blob = [&](irs::ColumnWriter& cw, uint64_t row,
                            std::string_view s, bool valid) {
       duckdb::Vector v{duckdb::LogicalType::BLOB, 1};
@@ -6590,12 +6660,13 @@ TEST_F(ColumnReaderTest, ReproSparseTinyPointRead) {
   ASSERT_NE(cb, nullptr);
   EXPECT_EQ(cb->RowCount(), 4u);
   auto fetch = [&](uint64_t row) {
-    irs::ColumnReader::BlobPointReader pr{r, *cb};  // fresh reader per probe
+    irs::ColumnReader::BlobPointReader pr{
+      r, *cb, TestAlloc()};  // fresh reader per probe
     const auto b = pr.FetchRow(row);
     return std::string{reinterpret_cast<const char*>(b.data()), b.size()};
   };
   auto is_null = [&](uint64_t row) {
-    irs::ColumnReader::BlobPointReader pr{r, *cb};
+    irs::ColumnReader::BlobPointReader pr{r, *cb, TestAlloc()};
     return pr.IsNullRow(row);
   };
   EXPECT_EQ(fetch(0), "abcd");
@@ -6613,7 +6684,7 @@ TEST_F(ColumnReaderTest, ReproMultiRowSparseAppend) {
   constexpr irs::field_id kPk = 91;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     // VARCHAR column read back through a (BLOB-buffer) BlobPointReader
     // exercises the VARCHAR-vs-BLOB physical-type-equal copy path.
     auto& cw_val = w.OpenColumn(kVal, duckdb::LogicalType::VARCHAR);
@@ -6647,12 +6718,12 @@ TEST_F(ColumnReaderTest, ReproMultiRowSparseAppend) {
   ASSERT_NE(cval, nullptr);
   ASSERT_NE(cpk, nullptr);
   auto fetch_val = [&](uint64_t row) {
-    irs::ColumnReader::BlobPointReader pr{r, *cval};
+    irs::ColumnReader::BlobPointReader pr{r, *cval, TestAlloc()};
     const auto b = pr.FetchRow(row);
     return std::string{reinterpret_cast<const char*>(b.data()), b.size()};
   };
   auto null_val = [&](uint64_t row) {
-    irs::ColumnReader::BlobPointReader pr{r, *cval};
+    irs::ColumnReader::BlobPointReader pr{r, *cval, TestAlloc()};
     return pr.IsNullRow(row);
   };
   EXPECT_EQ(fetch_val(0), "foo");
@@ -6661,7 +6732,7 @@ TEST_F(ColumnReaderTest, ReproMultiRowSparseAppend) {
   EXPECT_TRUE(null_val(3));
   const std::vector<std::string> pks = {"pk1", "pk2", "pk3", "pk4"};
   for (size_t i = 0; i < pks.size(); ++i) {
-    irs::ColumnReader::BlobPointReader pr{r, *cpk};
+    irs::ColumnReader::BlobPointReader pr{r, *cpk, TestAlloc()};
     const auto b = pr.FetchRow(i);
     EXPECT_EQ((std::string{reinterpret_cast<const char*>(b.data()), b.size()}),
               pks[i])
@@ -6677,7 +6748,7 @@ TEST_F(ColumnReaderTest, ReproDensePkWithSparseSibling) {
   const std::vector<std::string> pks = {"pk1", "pk2", "pk3", "pk4"};
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto put = [&](irs::ColumnWriter& cw, uint64_t row, std::string_view s,
                    bool valid) {
       duckdb::Vector v{duckdb::LogicalType::BLOB, 1};
@@ -6707,7 +6778,7 @@ TEST_F(ColumnReaderTest, ReproDensePkWithSparseSibling) {
   const auto* cpk = r.Column(kPk);
   ASSERT_NE(cpk, nullptr);
   for (size_t i = 0; i < pks.size(); ++i) {
-    irs::ColumnReader::BlobPointReader pr{r, *cpk};
+    irs::ColumnReader::BlobPointReader pr{r, *cpk, TestAlloc()};
     const auto b = pr.FetchRow(i);
     EXPECT_EQ((std::string{reinterpret_cast<const char*>(b.data()), b.size()}),
               pks[i])
@@ -6729,7 +6800,7 @@ TEST_F(ColumnReaderTest, ReproShortPkPointRead) {
   constexpr irs::field_id kInt = 73;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     // A BIGINT column written FIRST, so the BLOB column's bytes land at a
     // non-zero file offset (mirrors columns_rw_typed).
     auto& cw_int = w.OpenColumn(kInt, duckdb::LogicalType::BIGINT);
@@ -6768,7 +6839,7 @@ TEST_F(ColumnReaderTest, ReproShortPkPointRead) {
   // corruption.
   for (const uint64_t i : {uint64_t{0}, uint64_t{5}, uint64_t{17}, uint64_t{99},
                            uint64_t{250}, uint64_t{499}}) {
-    irs::ColumnReader::BlobPointReader pr{r, *cb};
+    irs::ColumnReader::BlobPointReader pr{r, *cb, TestAlloc()};
     const auto b = pr.FetchRow(i);
     EXPECT_EQ((std::string{reinterpret_cast<const char*>(b.data()), b.size()}),
               key(i))
@@ -6781,7 +6852,7 @@ TEST_F(ColumnReaderTest, ReproShortPkPointRead) {
 TEST_F(ColumnReaderTest, ReproEmptyColumnsAroundData) {
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     w.OpenColumn(0, duckdb::LogicalType::BLOB);
     auto& cw1 = w.OpenColumn(1, duckdb::LogicalType::BLOB);
     w.OpenColumn(2, duckdb::LogicalType::BLOB);
@@ -6823,7 +6894,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripStructAllNullRowGroup) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwT = w.OpenColumn(kT, stype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
     while (pos < kRows) {
@@ -7075,7 +7146,7 @@ TEST_F(ColumnReaderTest, VariantGatherKeepsLeafOfPassedRowGroup) {
   irs::column_internal::GatherRows(col, state, irs::IotaRange{384, 116},
                                    variant, 0, /*whole_output=*/true);
 
-  ASSERT_NE(state.variant->rgs[2].leaf, nullptr);
+  ASSERT_NE(irs::VariantOf(state)->rgs[2].leaf, nullptr);
   for (duckdb::idx_t k = 0; k < 128; ++k) {
     EXPECT_EQ(out.GetValue(k).ToString(), prefix + std::to_string(256 + k))
       << "row=" << k;
@@ -7109,9 +7180,9 @@ TEST_F(ColumnReaderTest, VariantLeavesBeforeARowAreReleased) {
                                      out, 0);
   }
   col.ReleaseLeavesBefore(state, 300);
-  EXPECT_EQ(state.variant->rgs[0].leaf, nullptr);
-  EXPECT_EQ(state.variant->rgs[1].leaf, nullptr);
-  ASSERT_NE(state.variant->rgs[2].leaf, nullptr);
+  EXPECT_EQ(irs::VariantOf(state)->rgs[0].leaf, nullptr);
+  EXPECT_EQ(irs::VariantOf(state)->rgs[1].leaf, nullptr);
+  ASSERT_NE(irs::VariantOf(state)->rgs[2].leaf, nullptr);
 
   duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   const auto [leaf, leaf_scan] = col.ShreddedLeafScan(state, 0, path);
@@ -7148,7 +7219,7 @@ TEST_F(ColumnReaderTest, SparseAppendNullPadding) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwA = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                              {.row_group_size = kRgSize});
     for (const auto& r : runs) {
@@ -7196,7 +7267,7 @@ TEST_F(ColumnReaderTest, SparseArrayNullPaddingNullsChildren) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwArr = w.OpenColumn(kArr, atype, {.row_group_size = kRgSize});
     for (const auto& r : runs) {
       duckdb::Vector v{atype, STANDARD_VECTOR_SIZE};
@@ -7255,7 +7326,7 @@ TEST_F(ColumnReaderTest, DictFsstShortRepeatedStrings) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwS = w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
                              {.row_group_size = kRgSize});
     uint64_t pos = 0;
@@ -7295,7 +7366,7 @@ TEST_F(ColumnReaderTest, DictFsstShortRepeatedStrings) {
   // Point reads.
   for (const uint64_t g : {uint64_t{0}, uint64_t{1}, uint64_t{2}, uint64_t{3},
                            uint64_t{1023}, uint64_t{1024}, uint64_t{2999}}) {
-    irs::ColumnReader::BlobPointReader pr{r, *cs};
+    irs::ColumnReader::BlobPointReader pr{r, *cs, TestAlloc()};
     const auto b = pr.FetchRow(g);
     EXPECT_EQ((std::string{reinterpret_cast<const char*>(b.data()), b.size()}),
               val(g))
@@ -7310,7 +7381,7 @@ TEST_F(ColumnReaderTest, SparseDictFsstTinyRepro) {
   constexpr irs::field_id kS = 91;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwS =
       w.OpenColumn(kS, duckdb::LogicalType::VARCHAR, {.row_group_size = 1024});
     auto put = [&](uint64_t row, const std::string& s) {
@@ -7347,11 +7418,11 @@ TEST_F(ColumnReaderTest, SparseDictFsstTinyRepro) {
   EXPECT_EQ(rd[3].GetString(), "abcde") << "scan row 3";
 
   // Point reads.
-  irs::ColumnReader::BlobPointReader p0{r, *cs};
+  irs::ColumnReader::BlobPointReader p0{r, *cs, TestAlloc()};
   EXPECT_EQ((std::string{reinterpret_cast<const char*>(p0.FetchRow(0).data()),
                          p0.FetchRow(0).size()}),
             "abcd");
-  irs::ColumnReader::BlobPointReader p3{r, *cs};
+  irs::ColumnReader::BlobPointReader p3{r, *cs, TestAlloc()};
   EXPECT_EQ((std::string{reinterpret_cast<const char*>(p3.FetchRow(3).data()),
                          p3.FetchRow(3).size()}),
             "abcde");
@@ -7364,7 +7435,7 @@ TEST_F(ColumnReaderTest, ScanCountDictFsstNulls) {
   constexpr irs::field_id kS = 93;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwS = w.OpenColumn(
       kS, duckdb::LogicalType::VARCHAR,
       {.row_group_size = 1024, .compression = COMPRESSION_DICT_FSST});
@@ -7405,7 +7476,7 @@ TEST_F(ColumnReaderTest, SparseGarbageNullAppendRepro) {
   constexpr irs::field_id kS = 92;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwS =
       w.OpenColumn(kS, duckdb::LogicalType::BLOB, {.row_group_size = 1024});
     auto put = [&](uint64_t row, const std::string& s) {
@@ -7432,11 +7503,11 @@ TEST_F(ColumnReaderTest, SparseGarbageNullAppendRepro) {
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
   const auto* cs = r.Column(kS);
   ASSERT_NE(cs, nullptr);
-  irs::ColumnReader::BlobPointReader p0{r, *cs};
+  irs::ColumnReader::BlobPointReader p0{r, *cs, TestAlloc()};
   EXPECT_EQ((std::string{reinterpret_cast<const char*>(p0.FetchRow(0).data()),
                          p0.FetchRow(0).size()}),
             "abcd");
-  irs::ColumnReader::BlobPointReader p3{r, *cs};
+  irs::ColumnReader::BlobPointReader p3{r, *cs, TestAlloc()};
   EXPECT_EQ((std::string{reinterpret_cast<const char*>(p3.FetchRow(3).data()),
                          p3.FetchRow(3).size()}),
             "abcde");
@@ -7463,7 +7534,7 @@ TEST_F(ColumnReaderTest, TwoColumnSparsePrefixRepro) {
     cw.Append(row, v, 1);
   };
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cwName =
       w.OpenColumn(kName, duckdb::LogicalType::BLOB, {.row_group_size = 1024});
     const char* names[] = {"A", "B", "C", "D"};
@@ -7482,11 +7553,11 @@ TEST_F(ColumnReaderTest, TwoColumnSparsePrefixRepro) {
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
   const auto* pc = r.Column(kPrefix);
   ASSERT_NE(pc, nullptr);
-  irs::ColumnReader::BlobPointReader p0{r, *pc};
+  irs::ColumnReader::BlobPointReader p0{r, *pc, TestAlloc()};
   EXPECT_EQ((std::string{reinterpret_cast<const char*>(p0.FetchRow(0).data()),
                          p0.FetchRow(0).size()}),
             "abcd");
-  irs::ColumnReader::BlobPointReader p3{r, *pc};
+  irs::ColumnReader::BlobPointReader p3{r, *pc, TestAlloc()};
   EXPECT_EQ((std::string{reinterpret_cast<const char*>(p3.FetchRow(3).data()),
                          p3.FetchRow(3).size()}),
             "abcde");
@@ -7501,7 +7572,7 @@ TEST_F(ColumnReaderTest, SparsePrefixEngineDbRepro) {
   constexpr irs::field_id kPrefix = 1;
   tests::IndexDir dir{edb, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{edb, dir.Tracker("seg")};
+    irs::ColWriter w{edb, dir.Tracker("seg"), TestAlloc()};
     auto& cw0 =
       w.OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = 1024});
     const char* names[] = {"A", "B", "C", "D"};
@@ -7538,11 +7609,11 @@ TEST_F(ColumnReaderTest, SparsePrefixEngineDbRepro) {
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
   const auto* pc = r.Column(kPrefix);
   ASSERT_NE(pc, nullptr);
-  irs::ColumnReader::BlobPointReader p0{r, *pc};
+  irs::ColumnReader::BlobPointReader p0{r, *pc, TestAlloc()};
   EXPECT_EQ((std::string{reinterpret_cast<const char*>(p0.FetchRow(0).data()),
                          p0.FetchRow(0).size()}),
             "abcd");
-  irs::ColumnReader::BlobPointReader p3{r, *pc};
+  irs::ColumnReader::BlobPointReader p3{r, *pc, TestAlloc()};
   EXPECT_EQ((std::string{reinterpret_cast<const char*>(p3.FetchRow(3).data()),
                          p3.FetchRow(3).size()}),
             "abcde");
@@ -7568,7 +7639,7 @@ TEST_F(ColumnReaderTest, VectorColumnAutoPicksFloatCodec) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     // Default compression arg == COMPRESSION_AUTO (the analyze tournament).
     auto& cw = w.OpenColumn(kV, vtype, {.row_group_size = kRgSize});
     uint64_t pos = 0;
@@ -7630,7 +7701,7 @@ TEST_F(ColumnReaderTest, VectorColumnForcedUncompressed) {
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kV, vtype,
       {.row_group_size = kRgSize, .compression = COMPRESSION_UNCOMPRESSED});
@@ -7702,15 +7773,19 @@ TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
                                           duckdb::PhysicalType::INT64);
     unknown.type = type;
 
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::MemoryArena arena{arena_budget};
     irs::ColumnMeta meta;
     meta.id = 7;
     meta.type = duckdb::LogicalType::BIGINT;
-    meta.data.push_back(irs::ColumnBlockMeta{
-      .statistics =
-        duckdb::BaseStatistics::CreateEmpty(duckdb::LogicalType::BIGINT),
-      .tuple_count = 1,
-      .byte_size = sizeof(int64_t),
-      .codec = &unknown,
+    meta.data = irs::MakeArray<irs::ColumnBlockMeta>(arena, 1, [&](size_t) {
+      return irs::ColumnBlockMeta{
+        .statistics =
+          duckdb::BaseStatistics::CreateEmpty(duckdb::LogicalType::BIGINT),
+        .tuple_count = 1,
+        .byte_size = sizeof(int64_t),
+        .codec = &unknown,
+      };
     });
 
     duckdb::MemoryStream stream;
@@ -7725,7 +7800,7 @@ TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
     deserializer.Begin();
     std::string message;
     try {
-      irs::DeserializeColumnMeta(deserializer);
+      irs::DeserializeColumnMeta(deserializer, arena, arena);
     } catch (const irs::SqlException& e) {
       EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
       message = e.what();
@@ -7759,10 +7834,12 @@ TEST_F(ColumnReaderTest, PointReadersReportWhichRowsHoldValues) {
     const auto patch = MergePatch(
       nullptr, duckdb::LogicalType::BIGINT, patched_rows,
       [](uint64_t) { return duckdb::Value{duckdb::LogicalType::BIGINT}; });
-    const irs::PatchedColumnReader patched{*col, patch};
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::MemoryArena arena{arena_budget};
+    const irs::PatchedColumnReader patched{*col, patch, arena};
     duckdb::Vector scratch{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
-    irs::ColumnReader::PointReader stored{r, *col};
-    irs::ColumnReader::PointReader through{r, patched};
+    irs::ColumnReader::PointReader stored{r, *col, TestAlloc()};
+    irs::ColumnReader::PointReader through{r, patched, TestAlloc()};
     for (const uint64_t g : {0, 1, 5, 10, 4095, 4096, 4097, 5999}) {
       const bool holds = !value_of(g).IsNull();
       EXPECT_EQ(stored.ValidRow(g, scratch), holds) << "row " << g;
@@ -8007,7 +8084,7 @@ TEST_F(ColumnReaderTest, DeferredWritersSealTheirRowsAtCommit) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     w.SetDeferredSeal(true);
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::BIGINT,
                             {.row_group_size = kRgSize});
@@ -8058,7 +8135,7 @@ TEST_F(ColumnReaderTest, BlobPointReadersReturnNothingForNullRows) {
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
-  irs::ColumnReader::BlobPointReader reader{r, *col};
+  irs::ColumnReader::BlobPointReader reader{r, *col, TestAlloc()};
   for (const uint64_t g : {0, 1, 7, 13, 14, 4095, 4096, 4097, 4998, 4999}) {
     const auto value = value_of(g);
     const auto got = reader.FetchRow(g);
@@ -8105,7 +8182,7 @@ TEST_F(ColumnReaderTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
         std::pair<uint64_t, uint64_t>{kRgSize + 5, 2 * kRgSize + 5},
         std::pair<uint64_t, uint64_t>{kRows - 1, kRows - 1}}) {
     SCOPED_TRACE(absl::StrCat("rows ", first, "..", last));
-    std::vector<duckdb::FileRange> ranges;
+    irs::TrackedVector<duckdb::FileRange> ranges{TestAlloc()};
     col.CollectBlocks(first, last, ranges);
     std::vector<size_t> read;
     for (size_t b = 0; b != blocks.size(); ++b) {
@@ -8165,9 +8242,10 @@ TEST_F(ColumnReaderTest, UncompressedStringsScannedForARewriteKeepTheirValues) {
     return block.codec->type == COMPRESSION_UNCOMPRESSED;
   }));
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
     auto& cw = w.OpenColumn(kS, type, {.row_group_size = kRgSize});
-    auto state = col->InitScan(std::make_shared<irs::ReadContext>(src));
+    auto state =
+      col->InitScan(std::make_shared<irs::ReadContext>(src, TestAlloc()));
     for (uint64_t pos = 0; pos < col->RowCount();) {
       const auto take =
         std::min<uint64_t>(col->RowCount() - pos, STANDARD_VECTOR_SIZE);
@@ -8307,7 +8385,7 @@ TEST_F(ColumnReaderTest, SelectionsOfDictionaryBlocksIgnoreTheColumnValidity) {
   irs::SegmentColumns dict = irs::tests::OpenColReader(dir, "dict");
   irs::SegmentColumns plain = irs::tests::OpenColReader(dir, "plain");
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
     auto& cw = w.OpenColumn(kS, type, {.row_group_size = kRgSize});
     irs::ColumnSource from_dict{*dict.Column(kS), dict.Ctx()};
     ASSERT_TRUE(cw.CopyRows(0, from_dict, 0, kRows, [] { return true; }));
@@ -8369,7 +8447,8 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfChangingShapesShredEachOnItsType) {
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
   {
-    irs::ColWriter w{Db(), dir.Tracker("vshapes"), irs::WriteTier::Merge};
+    irs::ColWriter w{Db(), dir.Tracker("vshapes"), TestAlloc(),
+                     irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::VARIANT(),
                             {.row_group_size = kRowGroup});
     duckdb::Connection con{Db()};
@@ -8385,7 +8464,7 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfChangingShapesShredEachOnItsType) {
         expected.emplace_back(chunk->GetValue(0, k));
       }
     }
-    const auto& rgs = cw.Meta().variant_rgs;
+    const auto rgs = cw.Meta().variant_rgs;
     ASSERT_EQ(rgs.size(), 3u);
     ASSERT_TRUE(rgs[0].shredded);
     ASSERT_TRUE(rgs[1].shredded);
@@ -8416,11 +8495,11 @@ TEST_F(ColumnReaderTest, DeferredWritersCopyRowsByDecodingThem) {
   const auto* source = src.Column(kId);
   ASSERT_NE(source, nullptr);
   {
-    irs::ColWriter w{Db(), dir.Tracker("hot")};
+    irs::ColWriter w{Db(), dir.Tracker("hot"), TestAlloc()};
     w.SetDeferredSeal(true);
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::BIGINT,
                             {.row_group_size = kRgSize});
-    irs::ReadContext context{src};
+    irs::ReadContext context{src, TestAlloc()};
     irs::ColumnSource from{*source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
@@ -8453,10 +8532,10 @@ TEST_F(ColumnReaderTest, ColumnsWithoutValidityCopyTheirBlocksWithoutIt) {
   ASSERT_NE(source, nullptr);
   ASSERT_FALSE(source->HasValidity());
   {
-    irs::ColWriter w{Db(), dir.Tracker("rows")};
+    irs::ColWriter w{Db(), dir.Tracker("rows"), TestAlloc()};
     auto& cw = w.OpenColumn(kId, type,
                             {.skip_validity = true, .row_group_size = kRgSize});
-    irs::ReadContext context{src};
+    irs::ReadContext context{src, TestAlloc()};
     irs::ColumnSource from{*source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
@@ -8480,7 +8559,7 @@ TEST_F(ColumnReaderTest, MergesDecodeColumnsShorterThanARowGroup) {
   constexpr irs::field_id kSparse = 2;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("src")};
+    irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
     auto& full = w.OpenColumn(kFull, duckdb::LogicalType::BIGINT,
                               {.row_group_size = DEFAULT_ROW_GROUP_SIZE});
     auto& sparse = w.OpenColumn(kSparse, duckdb::LogicalType::BIGINT,
@@ -8510,7 +8589,7 @@ TEST_F(ColumnReaderTest, MergesDecodeColumnsShorterThanARowGroup) {
       .reader = &segment, .col_reader = &src, .alive_count = kRows},
   };
   {
-    irs::ColWriter out{Db(), dir.Tracker("dst")};
+    irs::ColWriter out{Db(), dir.Tracker("dst"), TestAlloc()};
     ASSERT_TRUE(irs::MergeInto(sources, out, nullptr, [] { return true; }));
     ASSERT_TRUE(out.Commit(kRows));
   }
@@ -8551,11 +8630,11 @@ TEST_F(ColumnReaderTest, TextColumnsDeclaredUncompressedDecodeCopiedRows) {
     return block.codec->type == COMPRESSION_UNCOMPRESSED;
   }));
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kId, type,
       {.row_group_size = kRgSize, .compression = COMPRESSION_UNCOMPRESSED});
-    irs::ReadContext context{src};
+    irs::ReadContext context{src, TestAlloc()};
     irs::ColumnSource from{source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
@@ -8582,17 +8661,17 @@ TEST_F(ColumnReaderTest, CopiedRowsOfAColumnWithDistinctStatisticsAreCounted) {
   irs::SegmentColumns src = irs::tests::OpenColReader(dir, "seg");
   const auto& source = *src.Column(kId);
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kId, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize, .distinct = irs::DistinctStats::Exact});
-    irs::ReadContext context{src};
+    irs::ReadContext context{src, TestAlloc()};
     irs::ColumnSource from{source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
   }
   {
-    irs::ColWriter w{Db(), dir.Tracker("ref")};
+    irs::ColWriter w{Db(), dir.Tracker("ref"), TestAlloc()};
     auto& cw = w.OpenColumn(
       kId, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize, .distinct = irs::DistinctStats::Exact});
@@ -8650,7 +8729,8 @@ std::string ReadWithCorruptedFooter(
   constexpr uint64_t kRows = 2 * STANDARD_VECTOR_SIZE;
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("fseg"), options.codec_params.tier};
+    irs::ColWriter w{db, dir.Tracker("fseg"), TestAlloc(),
+                     options.codec_params.tier};
     options.row_group_size = kRows;
     auto& cw = w.OpenColumn(kId, type, options);
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -8665,18 +8745,20 @@ std::string ReadWithCorruptedFooter(
   }
   const auto file = irs::FileName("fseg", irs::kColFile);
   std::string bytes;
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   std::vector<irs::ColumnMeta> metas;
   {
     const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
     const auto stored = irs::format_utils::ReadFooter(
-      *in, file, dir.Sizes("fseg", irs::kColFile),
+      *in, file, dir.Sizes("fseg", irs::kColFile), TestAlloc(),
       [&](duckdb::BinaryDeserializer& footer, uint64_t) {
         footer.Set<duckdb::DatabaseInstance&>(db);
         footer.ReadOptionalList(
           irs::kColFieldColumns, "columns",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
             list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-              metas.emplace_back(irs::DeserializeColumnMeta(obj));
+              metas.push_back(irs::DeserializeColumnMeta(obj, arena, arena));
             });
           });
         footer.Unset<duckdb::DatabaseInstance>();
@@ -8696,7 +8778,7 @@ std::string ReadWithCorruptedFooter(
     out->WriteData(reinterpret_cast<const irs::byte_type*>(bytes.data()),
                    bytes.size());
     const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
+      *out, TestAlloc(), [&](duckdb::BinarySerializer& footer) {
         footer.WriteList(
           irs::kColFieldColumns, "columns", metas.size(),
           [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -8726,7 +8808,7 @@ std::string ReadWithCorruptedFooter(
 
 TEST_F(ColumnReaderTest, FooterBlocksSmallerThanTheirCodecNeedsAreRejected) {
   const auto fetch = [](irs::SegmentColumns& r, const irs::ColumnReader& col) {
-    irs::ColumnReader::PointReader reader{r, col};
+    irs::ColumnReader::PointReader reader{r, col, TestAlloc()};
     duckdb::Vector out{col.Type(), 1};
     reader.FetchRow(1000, out, 0);
   };
@@ -8810,20 +8892,21 @@ TEST_F(ColumnReaderTest, FooterBlocksSmallerThanTheirCodecNeedsAreRejected) {
   duckdb::Connection con{Db()};
   auto set = con.Query("SET force_compression = 'uncompressed'");
   ASSERT_FALSE(set->HasError()) << set->GetError();
-  EXPECT_EQ(
-    ReadWithCorruptedFooter(
-      Db(), duckdb::LogicalType::BIGINT, {},
-      [](uint64_t g) {
-        return g % 3 == 0 ? duckdb::Value{duckdb::LogicalType::BIGINT}
-                          : duckdb::Value::BIGINT(static_cast<int64_t>(g));
-      },
-      [](irs::ColumnMeta& meta) {
-        ASSERT_FALSE(meta.validity.empty());
-        ASSERT_EQ(meta.validity.front().codec->type, COMPRESSION_UNCOMPRESSED);
-        meta.validity.front().byte_size = 8;
-      },
-      fetch),
-    "Corrupted validity segment: rows exceed the segment size");
+  EXPECT_EQ(ReadWithCorruptedFooter(
+              Db(), duckdb::LogicalType::BIGINT, {},
+              [](uint64_t g) {
+                return g % 3 == 0
+                         ? duckdb::Value{duckdb::LogicalType::BIGINT}
+                         : duckdb::Value::BIGINT(static_cast<int64_t>(g));
+              },
+              [](irs::ColumnMeta& meta) {
+                ASSERT_FALSE(meta.validity.empty());
+                auto& validity = meta.validity.front();
+                ASSERT_EQ(validity.codec->type, COMPRESSION_UNCOMPRESSED);
+                validity.byte_size = 8;
+              },
+              fetch),
+            "Corrupted validity segment: rows exceed the segment size");
   con.Query("SET force_compression = 'auto'");
 }
 
@@ -8851,7 +8934,7 @@ TEST_F(ColumnReaderTest, Fsst12BlocksWithoutTheirSharedSymbolTableAreRejected) {
   EXPECT_EQ(ReadWithCorruptedFooter(
               Db(), duckdb::LogicalType::VARCHAR, fsst12, urls, lost,
               [](irs::SegmentColumns& r, const irs::ColumnReader& col) {
-                irs::ColumnReader::PointReader reader{r, col};
+                irs::ColumnReader::PointReader reader{r, col, TestAlloc()};
                 duckdb::Vector out{col.Type(), 1};
                 reader.FetchRow(3, out, 0);
               }),
@@ -8859,7 +8942,7 @@ TEST_F(ColumnReaderTest, Fsst12BlocksWithoutTheirSharedSymbolTableAreRejected) {
   EXPECT_EQ(ReadWithCorruptedFooter(
               Db(), duckdb::LogicalType::VARCHAR, fsst12, urls, lost,
               [](irs::SegmentColumns& r, const irs::ColumnReader& col) {
-                irs::ColumnReader::PointReader reader{r, col};
+                irs::ColumnReader::PointReader reader{r, col, TestAlloc()};
                 duckdb::Vector out{col.Type(), 1};
                 reader.FetchRow(0, out, 0);
               }),
@@ -8879,11 +8962,12 @@ TEST_F(ColumnReaderTest,
   EXPECT_EQ(ReadWithCorruptedFooter(
               Db(), duckdb::LogicalType::VARCHAR, fsst12, urls,
               [](irs::ColumnMeta& meta) {
-                ASSERT_GE(meta.data.size(), 2);
-                auto& second = meta.data[1];
+                const auto blocks = meta.data;
+                ASSERT_GE(blocks.size(), 2);
+                auto& second = blocks[1];
                 ASSERT_NE(second.shared_size, 0);
-                ASSERT_EQ(second.shared_offset, meta.data[0].shared_offset);
-                ASSERT_EQ(second.shared_size, meta.data[0].shared_size);
+                ASSERT_EQ(second.shared_offset, blocks[0].shared_offset);
+                ASSERT_EQ(second.shared_size, blocks[0].shared_size);
                 --second.shared_size;
               },
               [](irs::SegmentColumns& r, const irs::ColumnReader& col) {
@@ -9158,9 +9242,10 @@ TEST_F(ColumnReaderTest,
   ASSERT_NE(source.Validity(), nullptr);
   ASSERT_LT(source.Validity()->DataBlocks().size(), source.DataBlocks().size());
   {
-    irs::ColWriter w{Db(), dir.Tracker("dst"), irs::WriteTier::Merge};
+    irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc(),
+                     irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kS, type, options);
-    irs::ReadContext context{src};
+    irs::ReadContext context{src, TestAlloc()};
     irs::ColumnSource from{source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
@@ -9181,7 +9266,7 @@ TEST_F(ColumnReaderTest, FooterTextBlocksSmallerThanTheirHeaderAreRejected) {
       },
       [](irs::ColumnMeta& meta) { meta.data.front().byte_size = 16; },
       [](irs::SegmentColumns& r, const irs::ColumnReader& col) {
-        irs::ColumnReader::PointReader reader{r, col};
+        irs::ColumnReader::PointReader reader{r, col, TestAlloc()};
         duckdb::Vector out{col.Type(), 1};
         reader.FetchRow(10, out, 0);
       }),
@@ -9325,19 +9410,20 @@ TEST_F(ColumnReaderTest, ListGathersAcrossDictionariesOfSeveralEndsBlocks) {
 
 std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
                                              const tests::IndexDir& dir,
-                                             std::string_view segment) {
+                                             std::string_view segment,
+                                             irs::MemoryArena& arena) {
   const auto file = irs::FileName(segment, irs::kColFile);
   std::vector<irs::ColumnMeta> metas;
   const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
   irs::format_utils::ReadFooter(
-    *in, file, dir.Sizes(segment, irs::kColFile),
+    *in, file, dir.Sizes(segment, irs::kColFile), TestAlloc(),
     [&](duckdb::BinaryDeserializer& footer, uint64_t) {
       footer.Set<duckdb::DatabaseInstance&>(db);
       footer.ReadOptionalList(
         irs::kColFieldColumns, "columns",
         [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
           list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            metas.emplace_back(irs::DeserializeColumnMeta(obj));
+            metas.push_back(irs::DeserializeColumnMeta(obj, arena, arena));
           });
         });
       footer.Unset<duckdb::DatabaseInstance>();
@@ -9366,7 +9452,9 @@ TEST_F(ColumnReaderTest, GathersOfACodecWithoutASelectFunctionScanTheirWindow) {
   ASSERT_NO_FATAL_FAILURE(WriteForced(Db(), dir, "bitpacking", kId,
                                       duckdb::LogicalType::BIGINT, kRows, kRows,
                                       value_of));
-  auto metas = ReadColumnMetas(Db(), dir, "seg");
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
+  auto metas = ReadColumnMetas(Db(), dir, "seg", arena);
   ASSERT_EQ(metas.size(), 1);
   const auto& stored = *metas.front().data.front().codec;
   ASSERT_EQ(stored.type, COMPRESSION_BITPACKING);
@@ -9384,7 +9472,7 @@ TEST_F(ColumnReaderTest, GathersOfACodecWithoutASelectFunctionScanTheirWindow) {
   irs::SegmentColumns r{Db(),
                         dir.Open(irs::FileName("seg", irs::kColFile),
                                  duckdb::MappedFileAccess::SEQUENTIAL),
-                        irs::ColFooter{.columns = std::move(metas)}};
+                        irs::ColFooter{.columns = metas}};
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   auto state = col->InitScan(r.Ctx());
@@ -9418,26 +9506,33 @@ TEST_F(ColumnReaderTest, FiltersAcrossTheEndOfAValidityBlockReadTheirRows) {
   ASSERT_NO_FATAL_FAILURE(WriteForced(Db(), dir, "bitpacking", kId,
                                       duckdb::LogicalType::BIGINT, kRows, kRg,
                                       value_of));
-  auto metas = ReadColumnMetas(Db(), dir, "seg");
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
+  auto metas = ReadColumnMetas(Db(), dir, "seg", arena);
   ASSERT_EQ(metas.size(), 1);
-  auto& validity = metas.front().validity;
+  const auto validity = metas.front().validity;
   ASSERT_EQ(validity.size(), 2);
   ASSERT_EQ(validity.front().codec->type, COMPRESSION_EMPTY);
   ASSERT_EQ(validity.front().tuple_count, kRg);
   ASSERT_NE(validity.back().codec->type, COMPRESSION_EMPTY);
   const auto* empty = validity.front().codec;
   validity.front().tuple_count = kRg - kSplit;
-  validity.insert(validity.begin(),
-                  irs::ColumnBlockMeta{
-                    .statistics = duckdb::BaseStatistics::CreateEmpty(
-                      duckdb::LogicalType{duckdb::LogicalTypeId::VALIDITY}),
-                    .tuple_count = kSplit,
-                    .codec = empty,
-                  });
+  metas.front().validity = irs::MakeArray<irs::ColumnBlockMeta>(
+    arena, validity.size() + 1, [&](size_t i) {
+      if (i != 0) {
+        return std::move(validity[i - 1]);
+      }
+      return irs::ColumnBlockMeta{
+        .statistics = duckdb::BaseStatistics::CreateEmpty(
+          duckdb::LogicalType{duckdb::LogicalTypeId::VALIDITY}),
+        .tuple_count = kSplit,
+        .codec = empty,
+      };
+    });
   irs::SegmentColumns r{Db(),
                         dir.Open(irs::FileName("seg", irs::kColFile),
                                  duckdb::MappedFileAccess::SEQUENTIAL),
-                        irs::ColFooter{.columns = std::move(metas)}};
+                        irs::ColFooter{.columns = metas}};
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->DataBlocks().size(), 2);
@@ -9483,22 +9578,25 @@ TEST_F(ColumnReaderTest, AFieldlessStructKeepsTheRowsOfItsValidityOnly) {
   const auto type =
     duckdb::LogicalType::STRUCT(duckdb::child_list_t<duckdb::LogicalType>{});
   const auto open = [&](uint64_t rows) {
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::MemoryArena arena{arena_budget};
     irs::ColumnMeta meta;
     meta.id = 9;
     meta.type = type;
     if (rows != 0) {
       const duckdb::LogicalType validity{duckdb::LogicalTypeId::VALIDITY};
-      meta.validity.push_back(irs::ColumnBlockMeta{
-        .statistics = duckdb::BaseStatistics::CreateEmpty(validity),
-        .tuple_count = rows,
-        .codec =
-          irs::codecs::GetCodec(COMPRESSION_EMPTY, validity.InternalType()),
-      });
+      meta.validity =
+        irs::MakeArray<irs::ColumnBlockMeta>(arena, 1, [&](size_t) {
+          return irs::ColumnBlockMeta{
+            .statistics = duckdb::BaseStatistics::CreateEmpty(validity),
+            .tuple_count = rows,
+            .codec =
+              irs::codecs::GetCodec(COMPRESSION_EMPTY, validity.InternalType()),
+          };
+        });
     }
-    irs::ColFooter footer;
-    footer.columns.push_back(std::move(meta));
-    return std::make_unique<irs::SegmentColumns>(Db(), nullptr,
-                                                 std::move(footer));
+    return std::make_unique<irs::SegmentColumns>(
+      Db(), nullptr, irs::ColFooter{.columns = {&meta, 1}});
   };
   const auto with = open(100);
   ASSERT_NE(with->Column(9), nullptr);
@@ -9563,10 +9661,10 @@ TEST_F(ColumnReaderTest, ColumnsWithoutValidityDecodeASourceThatHasIt) {
   ASSERT_NE(source, nullptr);
   ASSERT_TRUE(source->HasValidity());
   {
-    irs::ColWriter w{Db(), dir.Tracker("rows")};
+    irs::ColWriter w{Db(), dir.Tracker("rows"), TestAlloc()};
     auto& cw = w.OpenColumn(kId, type,
                             {.skip_validity = true, .row_group_size = kRgSize});
-    irs::ReadContext context{src};
+    irs::ReadContext context{src, TestAlloc()};
     irs::ColumnSource from{*source, context};
     ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
@@ -9597,7 +9695,7 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveAsADictionaryKeepTheirValues) {
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
   {
-    irs::ColWriter w{Db(), dir.Tracker("seg")};
+    irs::ColWriter w{Db(), dir.Tracker("seg"), TestAlloc()};
     auto& cw = w.OpenColumn(kId, type, {.row_group_size = kRows});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector lists{type, STANDARD_VECTOR_SIZE};
@@ -9642,7 +9740,8 @@ TEST_F(ColumnReaderTest,
   SetShreddingSize(Db(), 0);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker("vpath"), irs::WriteTier::Merge};
+    irs::ColWriter w{Db(), dir.Tracker("vpath"), TestAlloc(),
+                     irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::VARIANT(),
                             {.row_group_size = kRowGroup});
     duckdb::Connection con{Db()};
@@ -9660,7 +9759,7 @@ TEST_F(ColumnReaderTest,
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), kRows);
   duckdb::Connection con{Db()};
-  irs::ReadContext ctx{r};
+  irs::ReadContext ctx{r, TestAlloc()};
   const std::string_view path[] = {"a"};
   irs::ExtractBinding binding;
   binding.Bind(*col, ctx, path, duckdb::LogicalType::BIGINT, con.context.get());

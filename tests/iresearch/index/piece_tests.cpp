@@ -212,15 +212,17 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
     EXPECT_EQ(expected_freq->value, actual_freq->value);
   }
   const auto features = expected.meta().index_features;
-  auto e = expected.iterator();
-  auto a = actual.iterator();
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
+  auto* e = expected.iterator(arena);
+  auto* a = actual.iterator(arena);
   while (e->next()) {
     ASSERT_TRUE(a->next());
     ASSERT_EQ(e->value(), a->value());
     EXPECT_EQ(e->cookie().docs_count, a->cookie().docs_count);
     EXPECT_EQ(e->cookie().freq, a->cookie().freq);
-    EXPECT_EQ(ReadPostings(*e->postings(features), features),
-              ReadPostings(*a->postings(features), features));
+    EXPECT_EQ(ReadPostings(e->postings(features), features),
+              ReadPostings(a->postings(features), features));
     EXPECT_EQ(expected.Lookup(e->value()).docs_count,
               actual.Lookup(e->value()).docs_count);
     std::vector<doc_id_t> expected_docs;
@@ -258,8 +260,8 @@ void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual) {
   }
   const auto norm = expected.Fields(kText).front()->meta().norm;
   ASSERT_TRUE(field_limits::valid(norm));
-  auto expected_norms = expected.Norms(norm);
-  auto actual_norms = actual.Norms(norm);
+  auto expected_norms = expected.Norms(norm, TestAlloc());
+  auto actual_norms = actual.Norms(norm, TestAlloc());
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
   for (doc_id_t doc = doc_limits::min();
@@ -302,7 +304,7 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   ::tests::IndexDir written_dir{DuckDBEngine::Instance().instance(),
                                 TestEnv::MemoryRoot()};
   const ::tests::IndexOptions options;
-  MergeWriter writer{written_dir.Directory(), options.Writer()};
+  MergeWriter writer{written_dir.Directory(), options.Writer(), TestAlloc()};
   writer.Reset(source);
   const auto written =
     writer.Flush(NextSegmentId(written_dir.SegmentIds()), [] { return true; });
@@ -345,7 +347,7 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   ::tests::IndexDir merged_dir{DuckDBEngine::Instance().instance(),
                                TestEnv::MemoryRoot()};
   const ::tests::IndexOptions options;
-  MergeWriter writer{merged_dir.Directory(), options.Writer()};
+  MergeWriter writer{merged_dir.Directory(), options.Writer(), TestAlloc()};
   writer.Reset(source);
   const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
   ASSERT_NE(nullptr, merged.segment);
@@ -400,13 +402,49 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
 
   const auto norm = expected.Fields(kText).front()->meta().norm;
   ASSERT_TRUE(field_limits::valid(norm));
-  auto expected_norms = expected.Norms(norm);
-  auto actual_norms = piece->Norms(norm);
+  auto expected_norms = expected.Norms(norm, TestAlloc());
+  auto actual_norms = piece->Norms(norm, TestAlloc());
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
   for (doc_id_t doc = doc_limits::min(); doc != doc_limits::min() + kDocs;
        ++doc) {
     EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
+  }
+}
+
+TEST(PieceTest, ASealedPieceOutlivesItsWriter) {
+  constexpr uint32_t kDocs = uint32_t{STANDARD_VECTOR_SIZE} + 300;
+  constexpr field_id kStored = 4;
+  ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+  WrittenSegment sealed;
+  {
+    auto trx = dir.Session();
+    trx.SetHot(7);
+    ReplayStream keyword;
+    for (uint32_t d = 0; d < kDocs; ++d) {
+      auto doc = trx.Insert();
+      const std::vector<ReplayToken> kw = {
+        {"cat" + std::to_string(d % 17), 1, 0, 0}};
+      keyword.Reset(&kw);
+      ASSERT_TRUE(::tests::InsertField(
+        doc, ReplayField{kKeyword, kKeywordFeatures, &keyword}));
+      const auto value = std::to_string(d);
+      irs::tests::AppendBlob(
+        irs::tests::OpenBlobColumn(*doc.Columns(), kStored), doc.DocId(),
+        ViewCast<byte_type>(std::string_view{value}));
+    }
+    sealed = trx.Seal();
+    trx.Abort();
+  }
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto piece = sealed.View();
+  const auto* column = piece.Column(kStored);
+  ASSERT_NE(nullptr, column);
+  irs::tests::BlobPointReader reader{piece, *column};
+  for (uint32_t d = 0; d < kDocs; ++d) {
+    EXPECT_EQ(std::to_string(d),
+              ViewCast<char>(reader.Get(doc_limits::min() + d)));
   }
 }
 
@@ -448,10 +486,11 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
     const auto fields = piece.Fields(kText);
     ASSERT_EQ(1, fields.size());
     const auto norm = fields.front()->meta().norm;
-    auto norms = piece.Norms(norm);
+    auto norms = piece.Norms(norm, TestAlloc());
     ASSERT_NE(nullptr, norms);
     EXPECT_EQ(3, norms->Get(doc_limits::min()));
-    const ReadContext context{piece.Base().Columns(), /*random_access=*/false};
+    const ReadContext context{piece.Base().Columns(), TestAlloc(),
+                              /*random_access=*/false};
     EXPECT_EQ(DEFAULT_BLOCK_ALLOC_SIZE, context.GetBlockAllocSize());
   }
 }
@@ -482,7 +521,9 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
   const auto description = MakeParametricDescription(1, false);
   const auto walk = [&](const TermReader& field, const auto& acceptor) {
     std::vector<std::pair<std::string, byte_type>> terms;
-    auto it = field.iterator(acceptor);
+    LocalBudget arena_budget;
+    MemoryArena arena{arena_budget};
+    auto* it = field.iterator(acceptor, arena);
     const auto* payload = irs::get<PayAttr>(*it);
     EXPECT_NE(nullptr, payload);
     if (!payload) {
@@ -521,14 +562,16 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   const auto fields = sealed.View().Fields(kKeyword);
   ASSERT_EQ(1, fields.size());
   const auto& field = *fields.front();
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   std::vector<std::string> terms;
-  for (auto it = field.iterator(); it->next();) {
+  for (auto* it = field.iterator(arena); it->next();) {
     terms.emplace_back(ViewCast<char>(it->value()));
   }
   ASSERT_EQ(17, terms.size());
   ASSERT_TRUE(absl::c_is_sorted(terms));
 
-  auto it = field.iterator();
+  auto* it = field.iterator(arena);
   EXPECT_EQ(SeekResult::Found,
             it->seek_ge(ViewCast<byte_type>(std::string_view{terms[5]})));
   EXPECT_EQ(terms[5], ViewCast<char>(it->value()));

@@ -87,8 +87,17 @@ NormLayout PickNormLayout(const NormStats& stats) noexcept {
 }
 
 NormColumnWriter::NormColumnWriter(field_id id, uint32_t row_group_size,
-                                   Open open)
-  : _id{id}, _open{std::move(open)}, _row_group_size{row_group_size} {}
+                                   Open open, MemoryArena& arena)
+  : _id{id},
+    _open{std::move(open)},
+    _row_group_size{row_group_size},
+    _regions{arena},
+    _values{arena.Account()},
+    _bases{arena.Account()},
+    _direct{arena.Account()},
+    _overflow_rows{arena.Account()},
+    _overflow_values{arena.Account()},
+    _staging{arena.Account()} {}
 
 void NormColumnWriter::Append(uint64_t target_row, uint32_t value) {
   SDB_ASSERT(target_row >= RowCount(),
@@ -103,7 +112,7 @@ void NormColumnWriter::Append(uint64_t target_row, uint32_t value) {
 
 void NormColumnWriter::PadTo(uint64_t target) {
   while (RowCount() < target) {
-    SDB_ENSURE(_row_group_size != 0 || _meta.row_count == 0,
+    SDB_ENSURE(_row_group_size != 0 || _row_count == 0,
                "NormColumnWriter: streamed column ", _id, " holds ", RowCount(),
                " rows, cannot pad to ", target);
     const auto room = _row_group_size == 0 ? target - RowCount()
@@ -184,8 +193,8 @@ void NormColumnWriter::CloseRegion() {
     _out->Write<uint32_t>(0);
     SDB_ASSERT(_out->Position() - region.table_offset == NormTableSize(region));
   }
-  _meta.row_count += region.stats.rows;
-  _meta.regions.push_back(region);
+  _row_count += region.stats.rows;
+  _regions.push_back(region);
 }
 
 void NormColumnWriter::Begin(const NormStats& planned) {

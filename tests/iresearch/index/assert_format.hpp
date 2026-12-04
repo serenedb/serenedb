@@ -111,7 +111,7 @@ struct Field : public irs::FieldMeta {
   uint64_t total_freq() const;
   uint64_t total_doc_freq() const;
 
-  irs::SeekTermIterator::ptr iterator() const;
+  irs::SeekTermIterator* iterator(irs::MemoryArena& arena) const;
 
   std::vector<FeatureInfo> feature_infos;
   std::set<Term> terms;

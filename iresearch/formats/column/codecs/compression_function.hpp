@@ -49,8 +49,11 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs {
 
@@ -100,8 +103,7 @@ struct ColumnSegment {
 struct ColumnScanState {
   uint64_t GetPositionInSegment() const noexcept { return offset_in_column; }
 
-  std::unique_ptr<SegmentScanState> scan_state;
-  std::vector<std::unique_ptr<SegmentScanState>> previous_states;
+  SegmentScanState* scan_state = nullptr;
   uint64_t offset_in_column = 0;
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
@@ -114,13 +116,15 @@ struct ColumnFetchState {
   template<typename T, typename Create>
   IRS_FORCE_INLINE T& GetOrCreateSegmentState(Create&& create) {
     if (!segment_state) {
-      segment_state = create();
+      SDB_ASSERT(arena);
+      segment_state = create(*arena);
     }
     return segment_state->template Cast<T>();
   }
 
+  MemoryArena* arena = nullptr;
   duckdb::BufferHandle handle;
-  std::unique_ptr<SegmentScanState> segment_state;
+  SegmentScanState* segment_state = nullptr;
 };
 
 using FlushSegmentFn = absl::FunctionRef<void(
@@ -217,6 +221,7 @@ struct ColumnDataCheckpointData {
 
   const duckdb::LogicalType& type;
   WriteContext* ctx = nullptr;
+  TrackedAllocator<> alloc;
   FlushSegmentFn flush;
   ColCodecParams params;
   ColumnTuning& tuning;
@@ -247,11 +252,12 @@ inline constexpr duckdb::idx_t kSparseRows = 64;
 
 class CompressedSegment {
  public:
-  CompressedSegment(const Codec& codec, const duckdb::LogicalType& type);
+  CompressedSegment(const Codec& codec, const duckdb::LogicalType& type,
+                    TrackedAllocator<> alloc);
 
   void Reset();
 
-  duckdb::data_ptr_t Data() noexcept { return _buffer.get(); }
+  duckdb::data_ptr_t Data() noexcept { return _buffer.data(); }
 
   void Flush(ColumnDataCheckpointData& checkpoint_data, uint64_t size);
 
@@ -262,12 +268,12 @@ class CompressedSegment {
  private:
   const Codec& _codec;
   duckdb::LogicalType _type;
-  std::unique_ptr<duckdb::data_t[]> _buffer;
+  TrackedScratchVector<duckdb::data_t> _buffer;
 };
 
 struct DecompressionFunction {
-  std::unique_ptr<SegmentScanState> (*init_scan)(const ColumnSegment& segment) =
-    nullptr;
+  SegmentScanState* (*init_scan)(const ColumnSegment& segment,
+                                 MemoryArena& arena) = nullptr;
   void (*scan)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t scan_count, duckdb::Vector& result,
                duckdb::idx_t result_offset,
@@ -314,7 +320,7 @@ constexpr bool CodesCodec(duckdb::CompressionType type) noexcept {
 }
 
 void CompressAutoCodes(
-  std::span<uint32_t> codes,
+  TrackedAllocator<> alloc, std::span<uint32_t> codes,
   absl::FunctionRef<void(duckdb::CompressionType codec, std::string_view bytes)>
     write);
 

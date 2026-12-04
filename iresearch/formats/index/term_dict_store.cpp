@@ -41,12 +41,6 @@ void BlockStore::Open(const duckdb::InputFile* in,
   }
 }
 
-void BlockStore::Finish() {
-  if (!_base && _block_count != 0) {
-    _in->Prefetch(BlockOffset(0), BlockOffset(_block_count) - BlockOffset(0));
-  }
-}
-
 void BlockStore::Bind(const TermsMeta& terms) {
   _block_count = terms.blocks;
   _first_page = terms.first_page;

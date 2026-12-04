@@ -71,6 +71,20 @@ g	t
 2	aa
 
 
+onlyif postgres
+statement error
+ALTER FUNCTION rof_g(text) RENAME TO rof_g;
+----
+db error: ERROR: function rof_g(text) already exists in schema "public"
+
+
+skipif postgres
+statement error
+ALTER FUNCTION rof_g(text) RENAME TO rof_g;
+----
+db error: ERROR: function rof_g(VARCHAR) already exists in schema "public"
+
+
 statement ok
 ALTER FUNCTION rof_g(text) RENAME TO rof_t;
 
@@ -85,6 +99,20 @@ SELECT oid::regprocedure::text AS f FROM pg_proc WHERE proname IN ('rof_g', 'rof
 f
 rof_g(integer)
 rof_u(text)
+
+
+onlyif postgres
+statement error
+ALTER FUNCTION rof_u RENAME TO rof_u;
+----
+db error: ERROR: function rof_u(text) already exists in schema "public"
+
+
+skipif postgres
+statement error
+ALTER FUNCTION rof_u RENAME TO rof_u;
+----
+db error: ERROR: function rof_u(VARCHAR) already exists in schema "public"
 
 
 statement ok

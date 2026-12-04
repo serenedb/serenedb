@@ -143,6 +143,10 @@ statement error must appear in the GROUP BY clause
 SELECT CASE a WHEN 1 THEN 'x' END FROM case_operand_rows GROUP BY CASE b WHEN 1 THEN 'x' END;
 
 
+statement error must appear in the GROUP BY clause
+SELECT CASE b WHEN a THEN 'x' END FROM case_operand_rows GROUP BY b;
+
+
 statement ok
 CREATE TABLE case_operand_checked (a int CHECK (CASE a WHEN 0 THEN false ELSE true END));
 

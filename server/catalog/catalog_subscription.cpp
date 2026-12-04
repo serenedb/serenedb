@@ -639,6 +639,28 @@ void CheckPublicationNames(const std::vector<std::string>& publications) {
 
 }  // namespace
 
+void SyncSubscriptionsOwnedBy(duckdb::ClientContext& context,
+                              duckdb::idx_t owner) {
+  auto& conn_ctx = ConnectionContext::Get(context);
+  for (const auto& db :
+       SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
+    if (db->IsReadOnly()) {
+      continue;
+    }
+    auto& catalog = db->GetCatalog().Cast<SereneDBCatalog>();
+    std::vector<duckdb::idx_t> owned;
+    catalog.Subscriptions().Scan(catalog.GetCatalogTransaction(context),
+                                 [&](duckdb::CatalogEntry& entry) {
+                                   if (entry.permissions.owner == owner) {
+                                     owned.push_back(entry.oid);
+                                   }
+                                 });
+    for (const auto oid : owned) {
+      SyncAfterCommit(conn_ctx, catalog, oid);
+    }
+  }
+}
+
 void SereneDBCatalog::RequireSubscription(
   duckdb::ClientContext&, const duckdb::RoleAccess& role,
   const duckdb::CreateSubscriptionInfo& info) {

@@ -524,6 +524,7 @@ void ClusterCatalog::AlterRole(duckdb::CatalogTransaction transaction,
   if (role.IsSuperuser() != was_superuser) {
     const auto security = duckdb::SecuritySnapshot::Build(*this, transaction);
     FollowOwnerStatus(transaction.GetContext(), *security->Access(role.oid));
+    SyncSubscriptionsOwnedBy(transaction.GetContext(), role.oid);
   }
 }
 

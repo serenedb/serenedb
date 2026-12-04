@@ -255,6 +255,9 @@ class SereneDBCatalog final : public BaseCatalog {
 duckdb::vector<duckdb::shared_ptr<duckdb::AttachedDatabase>> SereneDBDatabases(
   duckdb::DatabaseManager& manager);
 
+void SyncSubscriptionsOwnedBy(duckdb::ClientContext& context,
+                              duckdb::idx_t owner);
+
 void ForEachSearchStorage(
   SereneDBCatalog& catalog, absl::FunctionRef<void(SearchTableEntry&)> table,
   std::optional<absl::FunctionRef<void(InvertedIndexEntry&)>> index);

@@ -36,7 +36,6 @@
 #include <duckdb/main/attached_database.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/settings.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/expression/bound_lambda_expression.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
@@ -980,11 +979,8 @@ duckdb::optional_ptr<TokenizerCatalogEntry> ResolveOpclassTokenizer(
   duckdb::CatalogEntryRetriever retriever{context};
   retriever.SetSearchPath({{schema.ParentCatalog().GetName(), schema.name}});
   auto dict = retriever.GetEntry(
-    duckdb::EntryLookupInfo{
-      duckdb::CatalogType::TOKENIZER_ENTRY,
-      duckdb::QualifiedName::Parse(
-        name,
-        duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(context))},
+    duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
+                            duckdb::QualifiedName::Parse(name)},
     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!dict) {
     return nullptr;
@@ -1175,7 +1171,6 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
   InvertedIndexFields entries;
   irs::containers::FlatHashMap<std::string, irs::field_id> expression_fields;
   irs::containers::FlatHashMap<connector::ColumnId, irs::field_id> term_fields;
-  irs::containers::FlatHashMap<irs::field_id, size_t> field_keys;
   auto& db_manager = duckdb::DatabaseManager::Get(context);
 
   for (size_t i = 0; i < count; ++i) {
@@ -1236,18 +1231,6 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
 
     ValidateInvertedIndexKey(label, value_type, opclass);
 
-    if (const auto [it, first] = field_keys.try_emplace(record.field_id, i);
-        !first && entry.column_opclasses[it->second].empty() &&
-        entry.column_opclasses[i].empty() &&
-        !duckdb::TypeVisitor::Contains(
-          value_type, [](const duckdb::LogicalType& type) {
-            return type.id() == duckdb::LogicalTypeId::VARCHAR ||
-                   type.id() == duckdb::LogicalTypeId::BLOB;
-          })) {
-      keys.emplace_back(std::move(record));
-      continue;
-    }
-
     // A built-in is only a built-in in the parenthesised form, so a bare name
     // is looked up as a dictionary first and may shadow one.
     duckdb::optional_ptr<const TokenizerCatalogEntry> dict;
@@ -1262,7 +1245,8 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
     const std::string_view title = bare_column ? "Column" : "Expression";
     const std::string_view kind = bare_column ? "column" : "expression";
     if (opclass.IsTokenizer()) {
-      if (!fresh && field.indexed_term_dict) {
+      if (!fresh && field.indexed_term_dict &&
+          (!opclass.name.empty() || field.HasTextDictionary())) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG(title, " '", label,

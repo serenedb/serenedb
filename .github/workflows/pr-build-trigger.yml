@@ -30,7 +30,7 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - name: Post build triggers comment
+      - name: Post the CI comments and the fork notice
         if: github.event_name == 'pull_request_target'
         uses: actions/github-script@v9
         with:
@@ -72,6 +72,23 @@ jobs:
               }
             }
             await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+            const pr = context.payload.pull_request;
+            if (context.payload.action === 'opened' && pr.head.repo?.full_name !== pr.base.repo.full_name) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['from-fork'] });
+              await github.rest.issues.createComment({
+                owner, repo, issue_number,
+                body: [
+                  '👋 Thank you for your contribution!',
+                  '',
+                  'This PR is from a fork and requires maintainer approval before CI workflows will run.',
+                  '',
+                  'A maintainer will review your changes and approve the workflow run if everything looks good.',
+                  '',
+                  'Before we can merge your PR, you need to sign our Contributor License Agreement. If you haven\'t signed it yet, [request the CLA](https://serenedb.com/cla#form) and we will send it to you for e-signature. You only sign it once.',
+                ].join('\n'),
+              });
+            }
 
             if (context.payload.action === 'labeled') {
               await github.rest.issues.removeLabel({

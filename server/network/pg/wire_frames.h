@@ -38,7 +38,6 @@
 namespace duckdb {
 
 class ClientContext;
-class PreparedStatement;
 
 }  // namespace duckdb
 namespace sdb::network::pg {
@@ -90,7 +89,7 @@ void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first);
 // CopyOutResponse for a COPY TO STDOUT: overall format 0 (text) or 1 (binary),
 // the column count, and one per-column format code (each equal to the overall
 // format, as PG does). Sent by the session before the first CopyData.
-void WriteCopyOutResponse(message::Buffer& out, bool binary, int16_t columns);
+void WriteCopyOutResponse(message::Buffer& out, bool binary, size_t columns);
 
 // A CopyData frame carrying the COPY TO STDOUT (text) header line: the column
 // names, delimiter-separated and newline-terminated, with PG text escaping.
@@ -110,15 +109,11 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
                          std::span<const duckdb::Identifier> names,
                          std::span<const sdb::pg::VarFormat> formats);
 
-// CommandComplete built straight from the prepared statement: writes the PG
-// verb (BuildCommandTag) and, for row-returning/affecting tags, the count --
-// "INSERT 0 N" / "UPDATE N" / "SELECT N" / "COPY N" / ... -- directly into
-// `out` with no intermediate tag string. `rows` is the affected/returned count
-// (ignored for tags without a row count, e.g. DDL / BEGIN / SET).
-void WriteCommandComplete(message::Buffer& out,
-                          const duckdb::PreparedStatement& prepared,
-                          uint64_t rows);
-
+// CommandComplete: writes the PG verb and, for row-returning/affecting tags,
+// the count -- "INSERT 0 N" / "UPDATE N" / "SELECT N" / "COPY N" / ... --
+// directly into `out` with no intermediate tag string. `rows` is the
+// affected/returned count (ignored for tags without a row count, e.g. DDL /
+// BEGIN / SET).
 void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
                           uint64_t rows);
 
@@ -165,7 +160,9 @@ void WriteNegotiateProtocolVersion(
 // CopyInResponse for a COPY FROM STDIN: overall format 0 (text) or 1 (binary),
 // the column count, and one per-column format code (each equal to the overall
 // format, as PG does). Sent by the session before it reads CopyData.
-void WriteCopyInResponse(message::Buffer& out, bool binary, int16_t columns);
+void WriteCopyInResponse(message::Buffer& out, bool binary, size_t columns);
+
+void CheckCopyColumns(size_t columns);
 
 // An AuthenticationRequest ('R' + Int32 code + payload), e.g. code 3
 // (CleartextPassword), 10 (SASL), 11 (SASLContinue), 12 (SASLFinal).

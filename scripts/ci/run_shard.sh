@@ -20,7 +20,7 @@ shift 4
 
 : "${SDB_RUN_ID:=local-$$}"
 : "${SDB_STORE_RESULTS:=${GITHUB_ACTIONS:-false}}"
-: "${SDB_DOCKER_OWNER:=test-$(id -un)-$$}"
+: "${SDB_DOCKER_OWNER:=local-$(hostname)-$$}"
 : "${SDB_CHECK:=}"
 export SDB_DOCKER_OWNER SDB_CHECK
 run_name="${CONFIG}${SDB_CHECK:+-$SDB_CHECK}-${SHARD/\//of}"

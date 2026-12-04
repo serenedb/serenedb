@@ -504,6 +504,16 @@ def test_execute_in_a_named_statement_runs_the_statement_as_it_is_now(conn):
     assert run_named() == [b"ONE"]
     assert run_named() == [b"ONE"]
     assert executions("named_exec_byk") == b"2"
+    conn.run_ok("DEALLOCATE named_exec_byk")
+    conn.run_ok(
+        "PREPARE named_exec_byk(INT) AS "
+        "UPDATE named_exec_kv SET v = 'uno' WHERE k = $1")
+    conn.bind("", "named_exec_s1")
+    conn.execute("")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    assert tags(msgs) == [b"UPDATE 1\x00"], tags(msgs)
 
     conn.run_ok("PREPARE named_exec_now AS SELECT now() IS NOT NULL AS ok")
     assert all_fields(_run_with(conn, "EXECUTE named_exec_now")) == [b"t"]
@@ -555,6 +565,12 @@ def test_untyped_parameters_compared_with_a_column_take_its_type(conn):
         conn, "SELECT price = $1::numeric FROM untyped_scale",
         (b"100.001",))) == [b"f"]
     conn.run_ok("DROP TABLE untyped_scale")
+
+
+def test_an_untyped_token_list_parameter_is_text(conn):
+    assert all_fields(_run_with(
+        conn, "SELECT filter_tokens($1, lambda x: length(x) > 1)",
+        (b"{a,bb}",))) == [b"{bb}"]
 
 
 def test_empty_query_extended(conn):
@@ -3272,6 +3288,7 @@ def _assert_pivot_result(msgs):
     assert names == ["Q1", "Q2", "Q3"], names
     vals = [f.decode() for f in all_fields(msgs)]
     assert vals == ["15", "20", "30"], vals
+    assert tags(msgs) == [b"SELECT 1\x00"], tags(msgs)
 
 
 def test_pivot_simple_protocol(conn):

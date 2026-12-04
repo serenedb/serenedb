@@ -1158,18 +1158,23 @@ CREATE INDEX dup_tok_same_idx ON dup_tok USING inverted(id, txt tok_kw, txt tok_
 db error: ERROR: Column 'txt' is listed more than once with a tokenizer opclass; the catalog stores a single tokenizer per indexed column. Stack `included(...)` on the same column instead, or remove the duplicate.
 
 
-# A bare column (no opclass) implicitly binds the default tokenizer, so it
-# counts as a tokenizer entry too. Listing the same bare column twice or a
-# bare column alongside an explicit tokenizer opclass on the same column must
-# also be rejected by the dedup path in `IsTokenizerOpclass`.
-statement error
+# A bare column (no opclass) asks for the column's default term index, so the
+# same bare column listed twice adds nothing and is accepted, while a bare
+# column next to a tokenizer opclass on the same column is rejected.
+statement ok
 CREATE INDEX dup_tok_bare_idx ON dup_tok USING inverted(id, txt, txt);
+
+statement ok
+DROP INDEX dup_tok_bare_idx;
+
+statement error
+CREATE INDEX dup_tok_bare_mix_idx ON dup_tok USING inverted(id, txt, txt tok_kw);
 ----
 db error: ERROR: Column 'txt' is listed more than once with a tokenizer opclass; the catalog stores a single tokenizer per indexed column. Stack `included(...)` on the same column instead, or remove the duplicate.
 
 
 statement error
-CREATE INDEX dup_tok_bare_mix_idx ON dup_tok USING inverted(id, txt, txt tok_kw);
+CREATE INDEX dup_tok_mix_bare_idx ON dup_tok USING inverted(id, txt tok_kw, txt);
 ----
 db error: ERROR: Column 'txt' is listed more than once with a tokenizer opclass; the catalog stores a single tokenizer per indexed column. Stack `included(...)` on the same column instead, or remove the duplicate.
 

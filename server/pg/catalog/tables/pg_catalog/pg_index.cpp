@@ -80,8 +80,11 @@ struct IndexRow {
   }
 
   size_t Keys() const {
-    return Attnums().size() -
-           absl::c_count(index.column_opclasses, catalog::kIncludedKind);
+    size_t included = 0;
+    for (size_t i = 0; i < index.column_opclasses.size(); ++i) {
+      included += catalog::IsIncluded(index, i);
+    }
+    return Attnums().size() - included;
   }
 };
 

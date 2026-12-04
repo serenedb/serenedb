@@ -930,3 +930,51 @@ SELECT format('hello %q world', 'x');
 ----
 db error: ERROR: unrecognized format() type specifier "q"
 HINT: For a single "%" use "%%".
+
+
+query
+SELECT E'dat\U00000061' AS data, E'\u00e9' AS e_acute, E'\uD83D\uDE00' AS pair, E'\U0001F600' AS long_form,
+       E'\uD83D\U0000DE00' AS mixed_pair;
+----
+data	e_acute	pair	long_form	mixed_pair
+data	é	😀	😀	😀
+
+
+statement error invalid Unicode escape
+SELECT E'\u00e';
+
+
+statement error invalid Unicode escape
+SELECT E'\u00zz';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83Dxyz';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D\x41';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D\u0041';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D\uE000';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uDE00';
+
+
+statement error invalid Unicode escape value
+SELECT E'\U00110000';
+
+
+statement error invalid Unicode escape value
+SELECT E'\u0000';

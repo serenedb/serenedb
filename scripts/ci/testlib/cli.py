@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -273,6 +274,40 @@ def shard(units, index, count, startup=lambda fixture: 0.0):
     return picked
 
 
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def dead_local_owners(owners, host, alive=_alive):
+    prefix = f"local-{host}-"
+    dead = set()
+    for owner in owners:
+        pid = owner.removeprefix(prefix)
+        if pid != owner and pid.isdigit() and not alive(int(pid)):
+            dead.add(owner)
+    return sorted(dead)
+
+
+def reap_dead_local_owners():
+    if not shutil.which("docker"):
+        return
+    owners = []
+    for listing in (["ps", "-a"], ["network", "ls"], ["volume", "ls"]):
+        out = subprocess.run(["docker", *listing, "--filter", "label=serenedb.owner",
+                              "--format", '{{.Label "serenedb.owner"}}'],
+                             capture_output=True, text=True, check=False)
+        if out.returncode == 0:
+            owners += out.stdout.split()
+    for owner in dead_local_owners(owners, socket.gethostname()):
+        subprocess.run([str(ROOT / "scripts" / "ci" / "reap_owned_docker.sh"), owner], check=False)
+
+
 def main(argv):
     args = parse_args(argv)
     budget_end = time.monotonic() + args.budget if args.budget else math.inf
@@ -315,8 +350,10 @@ def main(argv):
         base_env["SDB_DRV_SERENED_BIN"] = str(build.bin("serened"))
         base_env["SDB_DRV_SERENEDB_BIN"] = str(build.bin("serenedb"))
         base_env["SDB_FAULT_INJECTION"] = "1" if build.fault_injection else "0"
-    base_env.setdefault("SDB_DOCKER_OWNER", f"test-py-{os.getpid()}")
+    base_env.setdefault("SDB_DOCKER_OWNER", f"local-{socket.gethostname()}-{os.getpid()}")
     os.environ["SDB_DOCKER_OWNER"] = base_env["SDB_DOCKER_OWNER"]
+    if not args.list:
+        reap_dead_local_owners()
     base_env.update(build.coverage_env(out / "profiles"))
     os.environ.update(build.coverage_env(out / "profiles"))
     ctx = Context(root=ROOT, build=build, config=config, out_dir=out,

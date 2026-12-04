@@ -46,13 +46,12 @@ namespace irs {
 
 struct ArenaChunks {
   size_t first = size_t{4} << 10;
-  size_t keep = size_t{16} << 20;
+  size_t keep = size_t{256} << 10;
+  size_t largest = size_t{16} << 20;
 };
 
 class MemoryArena {
  public:
-  static constexpr size_t kMaxChunk = size_t{16} << 20;
-
   explicit MemoryArena(LocalBudget& budget, ArenaChunks chunks = {}) noexcept
     : _budget{&budget}, _next{chunks.first}, _chunks{chunks} {}
 
@@ -226,10 +225,12 @@ class MemoryArena {
   }
 
   Chunk* TakeChunk(size_t size) {
-    if (_spare && _spare->size >= size) {
-      auto* chunk = std::exchange(_spare, nullptr);
+    if (auto* chunk = std::exchange(_spare, nullptr)) {
       ASAN_UNPOISON_MEMORY_REGION(chunk + 1, chunk->size - sizeof(Chunk));
-      return chunk;
+      if (chunk->size >= size) {
+        return chunk;
+      }
+      FreeChunk(chunk);
     }
     return ::new (TrackedAllocator<byte_type>{*_budget}.allocate(size))
       Chunk{.prev = nullptr, .size = size, .used = 0};
@@ -262,7 +263,7 @@ class MemoryArena {
     _head = chunk;
     _pos = used;
     _end = end;
-    _next = std::min(2 * chunk->size, kMaxChunk);
+    _next = std::min(2 * chunk->size, _chunks.largest);
     return p;
   }
 
@@ -434,16 +435,6 @@ auto EmplaceString(Map& map, MemoryArena& arena, Key key, Args&&... args) {
     arena.Forget(stored);
   }
   return result;
-}
-
-inline duckdb::Allocator& DuckAllocator(MemoryArena& arena) {
-  struct Bridge {
-    explicit Bridge(TrackedAllocator<> account)
-      : allocator{DuckAllocator(account)} {}
-
-    duckdb::Allocator allocator;
-  };
-  return arena.Make<Bridge>(arena.Account())->allocator;
 }
 
 }  // namespace irs

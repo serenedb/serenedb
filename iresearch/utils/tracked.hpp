@@ -95,7 +95,7 @@ class LocalBudget {
   void Trim() noexcept;
 
  private:
-  static constexpr size_t kMaxReserveStep = size_t{8} << 20;
+  static constexpr size_t kMaxReserveStep = size_t{1} << 20;
   static constexpr size_t kMaxSpare = 2 * kMaxReserveStep;
 
   size_t Available() const noexcept { return _held - _used; }

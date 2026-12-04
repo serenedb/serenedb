@@ -74,7 +74,13 @@ struct Frames {
 };
 
 struct Compressed {
+  Compressed() = default;
+  Compressed(TrackedAllocator<> account, size_t bytes);
+  Compressed(Compressed&& other) noexcept;
+  Compressed& operator=(Compressed&& other) noexcept;
+
   Frames frames;
+  LocalBudget budget;
   TrackedUniquePtr<byte_type[]> slots;
 };
 

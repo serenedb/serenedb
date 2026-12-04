@@ -63,8 +63,11 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
   - one term, key or name that is reassigned: `TrackedString`/`TrackedBstring`, whose inline storage keeps short values off the heap;
   - a byte buffer written through `data()` after a resize, or holding large data: `TrackedScratchVector`;
   - any other growable array: `TrackedVector`; a size fixed once allocated: `TrackedUniquePtr<T[]>`.
-- Never a container whose elements carry their own allocator (vectors or maps of tracked strings, vectors of vectors): an arena, or one flat array plus offsets.
-- A map or set whose key or value holds a string is an arena one (`ArenaFlatHashMap`, `ArenaFlatHashSet`), with its strings in the same arena (`EmplaceString`).
+- Storage is chosen in this order, taking the first that fits: a `TrackedVector` (or `TrackedUniquePtr<T[]>`) of trivially copyable values; an arena with the default `ArenaChunks`; an arena with other `ArenaChunks`; a small untracked heap object only where nothing else works.
+- Never a container whose elements carry their own allocator (vectors or maps of tracked strings, vectors of vectors, a vector of tracked pointers): an arena, or one flat array plus offsets.
+- No nested allocations: an object that allocates again is held by value in one stable owner (`std::optional`/`std::variant` emplaced in place), never behind a tracked pointer or made in an arena; an arena never holds another arena, nor only one or two values.
+- Counting memory never raises it over main: an arena gives memory back only at `Rewind`/`Release`, so what main frees or replaces during its owner's life (a regrown buffer, per-batch scratch, per-segment state, an evicted entry) stays out of long-lived arenas, and an arena's first chunk counts once per arena (per worker, column, segment or block).
+- A map or set whose key or value holds a string keeps its strings in an arena (`EmplaceString`). Its table is an arena one (`ArenaFlatHashMap`, `ArenaFlatHashSet`) only when it is filled once and dropped with that arena; one that is cleared or keeps growing while the arena lives takes a tracked table (`containers::TrackedFlatHashMap`), and its strings' arena rewinds when it is cleared.
 
 ## Concurrency
 

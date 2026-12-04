@@ -1,0 +1,51 @@
+statement ok
+SET sdb_faults = 'buffer_pool_account_evicted';
+
+
+statement ok
+SET sdb_faults = 'buffer_pool_account_evicted_beside_parked';
+
+
+connection evictor
+statement ok
+SET threads = 2;
+
+
+connection evictor
+statement ok
+SET memory_limit = '32MiB';
+
+
+connection evictor
+query async
+SELECT count(*) AS n FROM (SELECT DISTINCT range FROM range(10000000));
+----
+n
+10000000
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-buffer_pool_account_evicted:parked';
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-buffer_pool_account_evicted_beside_parked:parked';
+
+
+connection default
+statement ok
+RESET sdb_faults;
+
+
+connection evictor
+wait
+
+
+connection evictor
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT range FROM range(10000000));
+----
+n
+10000000

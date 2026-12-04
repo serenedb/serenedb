@@ -512,14 +512,39 @@ uint64_t StoredBytes(const Frames& frames) noexcept {
   return absl::c_accumulate(frames.sizes, uint64_t{0});
 }
 
+Compressed::Compressed(TrackedAllocator<> account, size_t bytes)
+  : budget{account},
+    slots{MakeTrackedUniqueForOverwrite<byte_type[]>(TrackedAllocator<>{budget},
+                                                     bytes)} {}
+
+Compressed::Compressed(Compressed&& other) noexcept
+  : frames{std::move(other.frames)},
+    budget{std::move(other.budget)},
+    slots{nullptr,
+          TrackedArrayDelete{.budget = &budget,
+                             .count = other.slots.get_deleter().count}} {
+  slots.reset(other.slots.release());
+}
+
+Compressed& Compressed::operator=(Compressed&& other) noexcept {
+  if (this != &other) {
+    slots.reset();
+    frames = std::move(other.frames);
+    budget = std::move(other.budget);
+    slots.get_deleter() = TrackedArrayDelete{
+      .budget = &budget, .count = other.slots.get_deleter().count};
+    slots.reset(other.slots.release());
+  }
+  return *this;
+}
+
 Compressed Compress(Method method, bytes_view raw, TrackedAllocator<> alloc,
                     uint32_t frame_bytes, Parallel parallel) {
   auto plan = PlanFrames(method, frame_bytes,
                          [&](absl::FunctionRef<void(bytes_view)> visit) {
                            SplitFrames(raw, frame_bytes, visit);
                          });
-  Compressed out{
-    .slots = MakeTrackedUniqueForOverwrite<byte_type[]>(alloc, raw.size())};
+  Compressed out{alloc, raw.size()};
   plan.slots = out.slots.get();
   EncodePlans(method, {&plan, 1}, parallel);
   out.frames = std::move(plan.frames);
@@ -537,9 +562,7 @@ std::vector<Compressed> Compress(
   for (size_t i = 0; i != blobs; ++i) {
     auto& plan = plans.emplace_back(PlanFrames(
       method, frame_bytes, [&](FrameVisitor visit) { frames(i, visit); }));
-    auto& blob = out.emplace_back(
-      Compressed{.slots = MakeTrackedUniqueForOverwrite<byte_type[]>(
-                   alloc, plan.frames.raw_bytes)});
+    auto& blob = out.emplace_back(alloc, plan.frames.raw_bytes);
     plan.slots = blob.slots.get();
   }
   EncodePlans(method, plans, parallel);

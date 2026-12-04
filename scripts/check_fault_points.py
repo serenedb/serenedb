@@ -47,6 +47,8 @@ DUCKDB_PARK_FAULTS = frozenset(
         "attached_database_close",
         "block_load_before_loaded",
         "block_unload_before_temporary_write",
+        "buffer_pool_account_evicted",
+        "buffer_pool_account_evicted_beside_parked",
         "catalog_all_schemas_listed",
         "duckdb_databases_listed",
         "read_duckdb_reader_attached",

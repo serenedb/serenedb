@@ -188,7 +188,8 @@ TEST(TrackedTest, ReplanningAfterRewindChargesNothing) {
   *filter.mutable_field_id() = kName;
   filter.mutable_options()->term =
     irs::ViewCast<irs::byte_type>(std::string_view{"a"});
-  irs::StatsArena stats;
+  irs::LocalBudget stats_budget;
+  irs::StatsArena stats{stats_budget};
   irs::PreparedCollector collector{filter, scorer, stats, 1};
   irs::LocalBudget memory_budget;
   irs::QueryMemory query_memory{memory_budget};
@@ -607,13 +608,13 @@ TEST(TrackedTest, DuckAllocatorChargesItsAllocations) {
   {
     irs::LocalBudget budget;
     auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-    auto* data = allocator.AllocateData(kMiB);
-    EXPECT_EQ(base + kMiB, TrackedMemory());
-    data = allocator.ReallocateData(data, kMiB, 4 * kMiB);
-    EXPECT_EQ(base + 4 * kMiB, TrackedMemory());
-    data = allocator.ReallocateData(data, 4 * kMiB, kMiB / 2);
-    allocator.FreeData(data, kMiB / 2);
-    EXPECT_EQ(base + 4 * kMiB, TrackedMemory());
+    auto* data = allocator.AllocateData(kMiB / 2);
+    EXPECT_EQ(base + kMiB / 2, TrackedMemory());
+    data = allocator.ReallocateData(data, kMiB / 2, 2 * kMiB);
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
+    data = allocator.ReallocateData(data, 2 * kMiB, kMiB / 4);
+    allocator.FreeData(data, kMiB / 4);
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
 }
@@ -666,18 +667,18 @@ TEST(TrackedTest, FreeGivesBackTheReserveOnlyPastTwoSteps) {
   {
     irs::LocalBudget budget;
     irs::TrackedVector<uint8_t> kept{irs::TrackedAllocator<>{budget}};
-    kept.reserve(kMiB);
+    kept.reserve(kMiB / 8);
     {
       irs::TrackedVector<uint8_t> large{irs::TrackedAllocator<>{budget}};
-      large.reserve(16 * kMiB);
+      large.reserve(2 * kMiB);
     }
-    EXPECT_EQ(base + 17 * kMiB, TrackedMemory());
+    EXPECT_EQ(base + 2 * kMiB + kMiB / 8, TrackedMemory());
     {
       irs::TrackedVector<uint8_t> larger{irs::TrackedAllocator<>{budget}};
-      larger.reserve(16 * kMiB + 1);
-      EXPECT_EQ(base + 25 * kMiB, TrackedMemory());
+      larger.reserve(2 * kMiB + 1);
+      EXPECT_EQ(base + 3 * kMiB + kMiB / 8, TrackedMemory());
     }
-    EXPECT_EQ(base + kMiB, TrackedMemory());
+    EXPECT_EQ(base + kMiB / 8, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
 }
@@ -690,9 +691,9 @@ TEST(TrackedTest, TrimGivesBackTheSpare) {
     kept.reserve(kMiB);
     {
       irs::TrackedVector<uint8_t> large{irs::TrackedAllocator<>{budget}};
-      large.reserve(4 * kMiB);
+      large.reserve(2 * kMiB);
     }
-    EXPECT_EQ(base + 5 * kMiB, TrackedMemory());
+    EXPECT_EQ(base + 3 * kMiB, TrackedMemory());
     budget.Trim();
     EXPECT_EQ(base + kMiB, TrackedMemory());
     budget.Trim();
@@ -706,7 +707,8 @@ TEST(TrackedTest, MultiTermCollectorChargesItsTerms) {
   const auto base = TrackedMemory();
   {
     const irs::BM25 scorer;
-    irs::StatsArena stats;
+    irs::LocalBudget stats_budget;
+    irs::StatsArena stats{stats_budget};
     irs::MultiTermCollector collector{&scorer, stats, 2};
     const auto empty = TrackedMemory();
     for (uint32_t i = 0; i != kTerms; ++i) {
@@ -727,7 +729,8 @@ TEST(TrackedTest, MultiTermCollectorOverTheLimitKeepsWhatItCollected) {
   const auto base = TrackedMemory();
   {
     const irs::BM25 scorer;
-    irs::StatsArena stats;
+    irs::LocalBudget stats_budget;
+    irs::StatsArena stats{stats_budget};
     irs::MultiTermCollector collector{&scorer, stats, 1};
     const std::string prefix(1024, 'x');
     uint32_t collected = 0;
@@ -789,20 +792,20 @@ TEST(TrackedTest, BudgetedVectorDrawsFromItsBudget) {
     irs::LocalBudget budget;
     {
       irs::TrackedVector<uint8_t> warm{irs::TrackedAllocator<>{budget}};
-      warm.reserve(8 * kMiB);
+      warm.reserve(2 * kMiB);
     }
-    EXPECT_EQ(base + 8 * kMiB, TrackedMemory());
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
     {
       irs::TrackedVector<uint64_t> values{
         irs::TrackedAllocator<uint64_t>{budget}};
-      values.reserve(kMiB / 2);
-      EXPECT_EQ(base + 8 * kMiB, TrackedMemory());
+      values.reserve(kMiB / 8);
+      EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
       irs::TrackedVector<uint64_t> moved{std::move(values)};
       EXPECT_EQ(&budget, &moved.get_allocator().Budget());
       irs::TrackedVector<uint64_t> copied{moved};
       EXPECT_EQ(&budget, &copied.get_allocator().Budget());
     }
-    EXPECT_EQ(base + 8 * kMiB, TrackedMemory());
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
 }
@@ -811,10 +814,10 @@ TEST(TrackedTest, BudgetOverflowChargesThePool) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget;
-    budget.Charge(4 * kMiB);
-    EXPECT_EQ(base + 4 * kMiB, TrackedMemory());
-    budget.Free(4 * kMiB);
-    EXPECT_EQ(base + 4 * kMiB, TrackedMemory());
+    budget.Charge(2 * kMiB);
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
+    budget.Free(2 * kMiB);
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
 }
@@ -824,11 +827,11 @@ TEST(TrackedTest, BudgetChargesItsSessionOnlyForWhatItHolds) {
   irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
-    budget.Charge(3 * kMiB);
-    EXPECT_EQ(3 * kMiB, session.Used());
-    EXPECT_EQ(base + 3 * kMiB, TrackedMemory());
-    budget.Free(3 * kMiB);
-    EXPECT_EQ(3 * kMiB, session.Used());
+    budget.Charge(2 * kMiB);
+    EXPECT_EQ(2 * kMiB, session.Used());
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
+    budget.Free(2 * kMiB);
+    EXPECT_EQ(2 * kMiB, session.Used());
     budget.Charge(20 * kMiB);
     budget.Free(20 * kMiB);
     EXPECT_EQ(0, session.Used());
@@ -911,15 +914,15 @@ TEST(TrackedTest, BudgetGrowsItsReserveByWhatItHoldsUpToAStep) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget;
-    budget.Charge(kMiB);
-    EXPECT_EQ(base + kMiB, TrackedMemory());
+    budget.Charge(kMiB / 8);
+    EXPECT_EQ(base + kMiB / 8, TrackedMemory());
     budget.Charge(1);
-    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
-    budget.Charge(31 * kMiB);
-    EXPECT_EQ(base + 32 * kMiB + 1, TrackedMemory());
+    EXPECT_EQ(base + kMiB / 4, TrackedMemory());
+    budget.Charge(31 * kMiB / 8);
+    EXPECT_EQ(base + 4 * kMiB + 1, TrackedMemory());
     budget.Charge(1);
-    EXPECT_EQ(base + 40 * kMiB + 1, TrackedMemory());
-    budget.Free(32 * kMiB + 2);
+    EXPECT_EQ(base + 5 * kMiB + 1, TrackedMemory());
+    budget.Free(4 * kMiB + 2);
   }
   EXPECT_EQ(base, TrackedMemory());
 }
@@ -967,18 +970,18 @@ TEST(TrackedTest, BudgetedAllocationPassesAtTheLimit) {
     irs::LocalBudget empty;
     {
       irs::TrackedVector<uint8_t> warm{irs::TrackedAllocator<>{budget}};
-      warm.reserve(8 * kMiB);
+      warm.reserve(2 * kMiB);
     }
     MemoryLimit limit{0};
     EXPECT_THROW(empty.Charge(kMiB), duckdb::OutOfMemoryException);
     EXPECT_THROW(budget.Charge(16 * kMiB), duckdb::OutOfMemoryException);
-    EXPECT_EQ(base + 8 * kMiB, TrackedMemory());
-    irs::TrackedVector<uint64_t> array(kMiB / 2,
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
+    irs::TrackedVector<uint64_t> array(kMiB / 8,
                                        irs::TrackedAllocator<uint64_t>{budget});
     auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-    auto* data = allocator.AllocateData(2 * kMiB);
-    allocator.FreeData(data, 2 * kMiB);
-    EXPECT_EQ(base + 8 * kMiB, TrackedMemory());
+    auto* data = allocator.AllocateData(kMiB / 2);
+    allocator.FreeData(data, kMiB / 2);
+    EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
 }

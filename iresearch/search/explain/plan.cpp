@@ -115,6 +115,7 @@ struct Constant {
   const TermReader* field = nullptr;
   uint32_t freq = 0;
   score_t scale = 1;
+  std::optional<score_t> score;
 };
 
 uint32_t ConstantFreq(const SegmentView& segment, const TermReader& field,
@@ -153,26 +154,24 @@ Planner PlannerOn(MemoryArena& arena, Fn fn) {
 }
 
 struct Cursor {
-  bool Seek(doc_id_t doc) {
-    const bool planned = !node || doc < last;
-    if (planned) {
-      node = plan();
-      SDB_ASSERT(node);
+  bool EnsurePlanned() {
+    if (node) {
+      return false;
     }
-    last = doc;
-    return planned;
+    node = plan();
+    SDB_ASSERT(node);
+    return true;
   }
 
   bool Matches(doc_id_t doc) { return node->Probe(doc) == doc; }
 
   Planner plan;
   probe::Node::ptr node = nullptr;
-  doc_id_t last = doc_limits::invalid();
 };
 
 class LeafPart {
  public:
-  LeafPart(Planner plan, const SegmentView& segment,
+  LeafPart(MemoryArena& arena, Planner plan, const SegmentView& segment,
            const detail::ScoreArgs& args, const SlotStats* stats,
            SubjectView subject, Constant constant)
     : _cursor{.plan = std::move(plan)},
@@ -182,12 +181,12 @@ class LeafPart {
       _subject{subject},
       _constant{constant} {
     if (Scored()) {
-      _scorer = _args.memory->Arena().String(_args.scorer->ToString());
+      _scorer = arena.String(_args.scorer->ToString());
     }
   }
 
   Outcome Explain(doc_id_t doc, Node& out) {
-    if (_cursor.Seek(doc) && Scored()) {
+    if (_cursor.EnsurePlanned() && Scored()) {
       _score = _cursor.node->PrepareScore();
     }
     if (!_cursor.Matches(doc)) {
@@ -223,6 +222,8 @@ class LeafPart {
     return Outcome::Scored;
   }
 
+  void Unplan() noexcept { _cursor.node = nullptr; }
+
  private:
   bool Scored() const noexcept { return _args.stats != nullptr; }
 
@@ -249,12 +250,10 @@ class LeafPart {
       Describe(ctx, out);
       return;
     }
-    SDB_ASSERT(_constant.field);
-    const auto score = detail::ConstantOf(_segment, *_constant.field, _args);
-    SDB_ASSERT(score);
+    SDB_ASSERT(_constant.field && _constant.score);
     out.expression = "scale * score";
     AddDetail(out, "scale", _constant.scale);
-    Describe(ctx, AddDetail(out, "score", *score));
+    Describe(ctx, AddDetail(out, "score", *_constant.score));
   }
 
   Cursor _cursor;
@@ -284,6 +283,8 @@ class GroupPart {
 
   Outcome Explain(doc_id_t doc, Node& out);
 
+  void Unplan();
+
  private:
   Cursor _cursor;
   ArenaAppender<Part*> _parts;
@@ -296,9 +297,20 @@ Outcome ExplainPart(Part& part, doc_id_t doc, Node& out) {
     [&](auto& alternative) { return alternative.Explain(doc, out); }, part);
 }
 
+void UnplanPart(Part& part) {
+  std::visit([](auto& alternative) { alternative.Unplan(); }, part);
+}
+
+void GroupPart::Unplan() {
+  _cursor.node = nullptr;
+  for (auto* part : _parts.View()) {
+    UnplanPart(*part);
+  }
+}
+
 Outcome GroupPart::Explain(doc_id_t doc, Node& out) {
   if (_cursor.plan) {
-    _cursor.Seek(doc);
+    _cursor.EnsurePlanned();
     if (!_cursor.Matches(doc)) {
       return Outcome::None;
     }
@@ -334,10 +346,11 @@ Outcome GroupPart::Explain(doc_id_t doc, Node& out) {
 
 class Builder {
  public:
-  Builder(PlanMemory& memory, const Scorer& scorer, const StatsIndex& stats,
-          const Filter& filter, const SegmentView& segment,
-          ColumnArgsFetcher& fetcher) noexcept
+  Builder(PlanMemory& memory, PlanMemory& probes, const Scorer& scorer,
+          const StatsIndex& stats, const Filter& filter,
+          const SegmentView& segment, ColumnArgsFetcher& fetcher) noexcept
     : _memory{memory},
+      _probes{probes},
       _scorer{scorer},
       _stats{stats},
       _filter{filter},
@@ -365,7 +378,7 @@ class Builder {
 
  private:
   detail::ScoredCtx Scoring() const noexcept {
-    return {.memory = _memory, .scorer = &_scorer, .fetcher = &_fetcher};
+    return {.memory = _probes, .scorer = &_scorer, .fetcher = &_fetcher};
   }
 
   const TermNames& Names() {
@@ -379,7 +392,7 @@ class Builder {
   LeafPart MakeClause(const detail::PostingClause& clause) {
     SDB_ASSERT(clause.state.reader);
     const auto& field = *clause.state.reader;
-    const auto args = clause.Args(_memory, &_fetcher);
+    const auto args = clause.Args(_probes, &_fetcher);
     const bool scored = args.stats != nullptr;
     const auto* stats = _stats.Find(args.stats);
     auto subject = SubjectOf(_memory.Arena(), stats, &field);
@@ -389,6 +402,7 @@ class Builder {
       }
     }
     return LeafPart{
+      _memory.Arena(),
       PlannerOn(_memory.Arena(),
                 [clause, segment = &_segment, scoring = Scoring(),
                  scored]() -> probe::Node::ptr {
@@ -415,7 +429,7 @@ class Builder {
   LeafPart MakeLeaf(const QueryBuilder& query) {
     const auto record = query.Stats(Scoring());
     const detail::ScoreArgs args{
-      .memory = &_memory,
+      .memory = &_probes,
       .scorer = record.scorer,
       .stats = record.stats,
       .fetcher = &_fetcher,
@@ -461,8 +475,12 @@ class Builder {
       constant = {.field = reader,
                   .freq = ConstantFreq(_segment, *reader, args),
                   .scale = scale};
+      if (scale != 1) {
+        constant.score = detail::ConstantOf(_segment, *reader, args);
+      }
     }
     return LeafPart{
+      _memory.Arena(),
       PlannerOn(
         _memory.Arena(),
         [&query, scoring = Scoring(), scored] {
@@ -497,10 +515,10 @@ class Builder {
     std::optional<score_t> absorbed;
     if (scores_all(query.Bucket(Occur::Must)) ||
         scores_all(query.Bucket(Occur::Should))) {
-      absorbed = query.Absorbed(_memory, _fetcher);
+      absorbed = query.Absorbed(_probes, _fetcher);
     }
     GroupPart group{_memory.Arena(),
-                    [&query, &memory = _memory] {
+                    [&query, &memory = _probes] {
                       return query.PlanProbe(
                         detail::ScoredCtx{.memory = memory}, 1);
                     },
@@ -518,6 +536,7 @@ class Builder {
   }
 
   PlanMemory& _memory;
+  PlanMemory& _probes;
   const Scorer& _scorer;
   const StatsIndex& _stats;
   const Filter& _filter;
@@ -531,11 +550,11 @@ class Plan final : public Explainer {
   explicit Plan(TrackedAllocator<> account, const QueryBuilder& query,
                 const Scorer& scorer, const StatsIndex& stats,
                 const Filter& filter)
-    : _memory{account} {
+    : _memory{account.Budget()}, _probes{account.Budget()} {
     if (!QueryBuilder::IsEmpty(query)) {
-      _root.emplace(
-        Builder{_memory, scorer, stats, filter, query.Segment(), _fetcher}.Make(
-          query));
+      _root.emplace(Builder{_memory, _probes, scorer, stats, filter,
+                            query.Segment(), _fetcher}
+                      .Make(query));
     }
   }
 
@@ -545,6 +564,12 @@ class Plan final : public Explainer {
   Node Explain(MemoryArena& arena, doc_id_t doc,
                std::optional<score_t> executed) final {
     SDB_ASSERT(_root);
+    if (doc < _last) {
+      UnplanPart(*_root);
+      _fetcher.Clear();
+      _probes.Rewind();
+    }
+    _last = doc;
     Node root{.arena = &arena};
     [[maybe_unused]] const auto outcome = ExplainPart(*_root, doc, root);
     SDB_ASSERT(outcome != Outcome::None);
@@ -556,8 +581,10 @@ class Plan final : public Explainer {
 
  private:
   PlanMemory _memory;
+  PlanMemory _probes;
   ColumnArgsFetcher _fetcher{_memory.Arena()};
   std::optional<Part> _root;
+  doc_id_t _last = doc_limits::invalid();
 };
 
 }  // namespace

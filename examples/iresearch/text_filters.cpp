@@ -138,14 +138,15 @@ std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
   irs::Optimize(filter, {.scored = false});
 
   // Nothing here scores, so there is no collector and no statistics.
-  irs::QueryMemory query_memory;
+  irs::LocalBudget budget;
+  irs::QueryMemory query_memory{budget};
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
   for (auto& segment : reader) {
     queries.emplace_back(
       filter->PrepareSegment(segment, {.memory = query_memory}));
   }
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{budget};
   std::vector<std::string> hits;
   for (size_t seg = 0; seg != queries.size(); ++seg) {
     plan_memory.Rewind();

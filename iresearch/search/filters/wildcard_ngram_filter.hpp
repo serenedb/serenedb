@@ -162,10 +162,12 @@ struct ByWildcardNGramOptions {
 
   ByWildcardNGramOptions(std::string_view like,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes = false);
+                         bool has_positions, bool bytes,
+                         MemoryBudget& session);
   ByWildcardNGramOptions(bytes_view regexp, RegexpSyntax regexp_syntax,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes = false);
+                         bool has_positions, bool bytes,
+                         MemoryBudget& session);
 };
 
 class ByWildcardNGram final : public FilterWithField<ByWildcardNGramOptions> {

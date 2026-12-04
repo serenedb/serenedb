@@ -24,27 +24,10 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/scan_memory.hpp"
 #include "iresearch/utils/memory_arena.hpp"
 
 namespace irs {
-
-struct VariantRgScan {
-  std::unique_ptr<ColumnReader::ScanState> unshredded;
-  std::unique_ptr<ColumnReader::ScanState> shredded;
-  TrackedUniquePtr<ColumnReader::VectorScratch> intermediate;
-  uint64_t local_pos = 0;
-  std::unique_ptr<ColumnReader::ScanState> leaf;
-  const ColumnReader* leaf_reader = nullptr;
-};
-
-struct VariantScanState {
-  std::vector<VariantRgScan> rgs;
-  uint64_t cursor = 0;
-  TrackedUniquePtr<ColumnReader::VectorScratch> scratch;
-  int8_t leaf_resolved = -1;
-  duckdb::LogicalType leaf_type;
-  std::vector<bool> rg_leaf;
-};
 
 class VariantColumnReader final : public ColumnReader {
  public:
@@ -54,7 +37,8 @@ class VariantColumnReader final : public ColumnReader {
                       MemoryArena& arena);
 
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
-    return s.variant ? s.variant->cursor : 0;
+    const auto* vs = VariantOf(s);
+    return vs ? vs->cursor : 0;
   }
 
   duckdb::idx_t Scan(ScanState& s, duckdb::Vector& result,
@@ -125,16 +109,16 @@ class VariantColumnReader final : public ColumnReader {
   };
 
   VariantScanState& VariantState(ScanState& s) const {
-    if (!s.variant) {
-      s.variant = std::make_unique<VariantScanState>();
-      s.variant->rgs.resize(_variant_rgs.size());
+    if (auto* vs = VariantOf(s)) [[likely]] {
+      return *vs;
     }
-    return *s.variant;
+    return s.memory->nested.emplace<VariantScanState>(s.ctx->Allocator(),
+                                                      _variant_rgs.size());
   }
 
   bool ResolveUniformShreddedLeaf(std::span<const std::string_view> path,
                                   duckdb::LogicalType& leaf_type,
-                                  std::vector<bool>& rg_leaf) const;
+                                  std::span<bool> rg_leaf) const;
   void SeekVariantRg(ScanState& s, size_t rg, duckdb::idx_t target_local) const;
   void ReconstructVariantRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
                              duckdb::idx_t run, duckdb::Vector& result,

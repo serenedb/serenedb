@@ -1162,7 +1162,7 @@ void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
                       ? WildcardTree(pattern, false)
                       : RegexpTree(pattern, syntax, false, _arena, _error);
   if (re) {
-    OwnedArena scratch;
+    auto scratch = _arena.Local();
     _suffixes = Stored(_arena, NormalizeSuffixes(SuffixesOf(re, scratch)));
     if (_suffixes.empty()) {
       _infix = _arena.String(InfixOf(re, scratch).AsView());
@@ -1186,7 +1186,7 @@ void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
 
 void RegexpAcceptor::CompileParts(std::span<const Part> parts,
                                   int64_t max_mem) {
-  OwnedArena scratch;
+  auto scratch = _arena.Local();
   std::vector<re2::Regexp*> text;
   std::vector<re2::Regexp*> bytes;
   Strings suffixes{scratch};

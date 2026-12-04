@@ -207,15 +207,15 @@ TEST(GeoFilterTest, equal) {
 
 TEST(GeoFilterTest, empty_shapes_plan_nothing) {
   GeoFilterOptions options;
-  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.shape.reset(std::make_unique<S2Polygon>(),
                       irs::geo::ShapeContainer::Type::S2Polygon);
-  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 }
 
 TEST(GeoFilterTest, parser_of_stored_type) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   GeoFilterOptions options;
   EXPECT_TRUE(std::holds_alternative<SourceJsonParser>(
     ParserOf(options, arena, TestAlloc())));

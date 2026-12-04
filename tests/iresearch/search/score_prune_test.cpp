@@ -288,7 +288,7 @@ void ScorePruneTestCase::AssertTermFilter(const irs::Scorer& scorer,
     // TODO(mbkkt) enable this!
     // ASSERT_EQ(can_prune, field->HasScoreBounds());
 
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     for (auto* terms = field->iterator(arena); terms->next();) {
       filter.mutable_options()->term = terms->value();
 
@@ -312,7 +312,7 @@ void ScorePruneTestCase::AssertConjunctionFilter(const irs::Scorer& scorer,
     // TODO(mbkkt) enable this!
     // ASSERT_EQ(can_prune, field->HasScoreBounds());
 
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto* terms = field->iterator(arena);
     irs::BooleanFilter conjunction;
     ASSERT_TRUE(terms->next());
@@ -343,7 +343,7 @@ void ScorePruneTestCase::AssertDisjunctionFilter(const irs::Scorer& scorer,
     // TODO(mbkkt) enable this!
     // ASSERT_EQ(can_prune, field->HasScoreBounds());
 
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto* terms = field->iterator(arena);
     irs::BooleanFilter disjunction;
     for (size_t i = 0; i != 3; ++i) {

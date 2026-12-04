@@ -764,7 +764,7 @@ TEST(PhrasePositionsTest, slop_agrees_with_engine_sweep) {
        {std::pair{"a", 0}, std::pair{"b", 1}, std::pair{"a", 2}}) {
     slots[slot] = doc.Positions(word);
   }
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::detail::slop::MatchScratch scratch{arena, slots.size()};
   const auto expected =
     irs::detail::slop::Run(slots, 2, {1, 1}, scratch, false, {0, 1, 0});
@@ -851,7 +851,7 @@ TEST(PhrasePositionsTest, repeated_terms_agree_with_reference_across_docs) {
         static_cast<uint32_t>(absl::c_find(words, word) - words.begin()));
     }
     const std::vector<irs::PosAttr::value_t> steps(words.size() - 1, 1);
-    irs::OwnedArena arena{TestAlloc()};
+    irs::MemoryArena arena{TestAlloc().Budget()};
     irs::detail::slop::MatchScratch scratch{arena, words.size()};
     SCOPED_TRACE(absl::StrCat(text, " slop ", slop));
     check(phrase, [&](std::span<const std::string_view> doc) {

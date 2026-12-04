@@ -180,9 +180,13 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
           return windowed;
         }
       } else {
+        auto local = ctx.memory.Local();
         return detail::MakeBitsetNode<Node::ptr>(
-          ctx.memory, detail::DisjunctionBuckets(ctx.memory, terms, field), doc,
-          docs_count, nullptr);
+          ctx.memory,
+          detail::DisjunctionBuckets(
+            detail::BucketsArena<typename Node::ptr>(ctx.memory, local), terms,
+            field),
+          doc, docs_count, nullptr);
       }
     }
   }

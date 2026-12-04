@@ -818,30 +818,30 @@ void FetchLocalState::EnsureHitBatcher(const ScanGlobalState& g) {
 void WriteChunkOffsets(FetchLocalState& f, const ScanGlobalState& g,
                        uint32_t seg, std::span<const irs::doc_id_t> docs,
                        duckdb::DataChunk& output) {
-  if (f.offsets_entries.empty()) {
+  auto& offsets = f.offsets;
+  if (offsets.fields.empty()) {
     return;
   }
-  for (const auto& entry : f.offsets_entries) {
-    auto& list_vec = output.data[entry.output_idx];
+  for (const auto& field : offsets.fields) {
+    auto& list_vec = output.data[field.output_idx];
     list_vec.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
     duckdb::ListVector::SetListSize(list_vec, 0);
     auto& child = duckdb::ListVector::GetChildMutable(list_vec);
     child.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   }
   if (seg != f.offsets_prepped_seg) {
-    for (auto& entry : f.offsets_entries) {
-      entry.state.Clear();
-    }
-    OffsetsCollector visitor{f.offsets_entries};
+    offsets.Clear();
+    OffsetsCollector visitor{offsets};
     const auto& seg_query = g.queries[seg];
     SDB_ASSERT(seg_query);
     seg_query->Visit(visitor, irs::kNoBoost);
     f.offsets_prepped_seg = seg;
   }
   for (size_t i = 0; i < docs.size(); ++i) {
-    for (auto& entry : f.offsets_entries) {
-      FillRowOffsets(entry.state, docs[i], entry.limit, f.offsets_doc_scratch);
-      WriteRowOffsets(output.data[entry.output_idx],
+    for (auto& field : offsets.fields) {
+      FillRowOffsets(offsets, field, docs[i], field.limit,
+                     f.offsets_doc_scratch);
+      WriteRowOffsets(output.data[field.output_idx],
                       static_cast<duckdb::idx_t>(i), f.offsets_doc_scratch);
     }
   }
@@ -902,14 +902,9 @@ void BuildOffsetsOutputs(ScanGlobalState& g) {
 }
 
 void FetchLocalState::BindOffsets(const ScanGlobalState& g) {
-  offsets_entries.reserve(g.offsets_outputs.size());
+  offsets.fields.reserve(g.offsets_outputs.size());
   for (const auto& output : g.offsets_outputs) {
-    offsets_entries.push_back({
-      .output_idx = output.slot,
-      .id = output.field,
-      .limit = output.limit,
-      .state = FieldState{g.Account()},
-    });
+    offsets.Add(output.slot, output.field, output.limit);
   }
 }
 

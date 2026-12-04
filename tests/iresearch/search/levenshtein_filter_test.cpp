@@ -1003,7 +1003,7 @@ TEST_P(ByEditDistanceTestCase, visit) {
       irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*lowered);
 
     tests::EmptyFilterVisitor visitor;
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto field_visitor =
       irs::LevenshteinAutomatonFilter::visitor(filter.options(), arena);
     ASSERT_TRUE(field_visitor);
@@ -1038,7 +1038,7 @@ TEST_P(ByEditDistanceTestCase, visit) {
       irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*lowered);
 
     tests::EmptyFilterVisitor visitor;
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto field_visitor =
       irs::LevenshteinAutomatonFilter::visitor(filter.options(), arena);
     ASSERT_TRUE(field_visitor);
@@ -1386,7 +1386,7 @@ TEST_P(ByEditDistanceTestCase, top_terms_are_the_ranked_oracle) {
 
             const auto* field = rdr[0].Field(kTitleId);
             ASSERT_NE(nullptr, field);
-            irs::OwnedArena arena;
+            irs::MemoryArena arena{TestAlloc().Budget()};
             auto* cursor = filter->CompileTermIterator(*field, arena);
             ASSERT_NE(nullptr, cursor);
             const auto* boost = irs::get<irs::TermBoost>(*cursor);

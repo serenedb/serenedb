@@ -383,7 +383,7 @@ TEST_P(PrefixFilterTestCase, by_prefixes_terms) {
       const auto* reader = segment.Field(field);
       ASSERT_NE(nullptr, reader);
       for (const auto& prefixes : cases) {
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         std::vector<irs::bstring> expected;
         for (auto* it = reader->iterator(arena); it->next();) {
           const irs::bytes_view term = it->value();
@@ -470,7 +470,7 @@ TEST_P(PrefixFilterTestCase, visit) {
   ASSERT_NE(nullptr, reader);
   irs::ByPrefixOptions options;
   options.term = irs::bstring{term};
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::ByPrefix::visit(segment, *reader, options, visitor, arena);
   ASSERT_EQ(1, visitor.prepare_calls_counter());
   ASSERT_EQ(6, visitor.visit_calls_counter());
@@ -770,7 +770,7 @@ TEST_P(PrefixFilterTestCase, seek_ge_after_seek_ge_lands_on_the_lower_bound) {
     if (to < from) {
       std::swap(from, to);
     }
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto* it = field->iterator(arena);
     for (const auto& target : {from, to}) {
       const auto expected = std::lower_bound(all.begin(), all.end(), target);

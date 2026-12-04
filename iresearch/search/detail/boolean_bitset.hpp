@@ -78,7 +78,8 @@ Result MakeConjunctionBitset(PlanMemory& memory, std::span<const Term> terms,
                              const SegmentView& segment, TableFilter* table) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   const auto* const doc = SegmentDoc(segment);
-  BitsetBuckets buckets{memory};
+  auto local = memory.Local();
+  BitsetBuckets buckets{BucketsArena<Result>(memory, local)};
   if (!CollectConjunctionBuckets(terms, filters, field, buckets)) {
     return {};
   }
@@ -176,6 +177,8 @@ Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
   if (span < docs_count) {
     return {};
   }
+  auto local = memory.Local();
+  auto& arena = BucketsArena<Result>(memory, local);
   if (groups.must.empty() && groups.must_filters.empty()) {
     if (groups.should.empty() || !groups.must_not.empty() ||
         !groups.must_not_filters.empty() ||
@@ -186,7 +189,7 @@ Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
     if (!TakeBitset<Result>(groups.should, doc, docs_count)) {
       return {};
     }
-    auto buckets = DisjunctionBuckets(memory, groups.should, nullptr);
+    auto buckets = DisjunctionBuckets(arena, groups.should, nullptr);
     if (groups.should_fills != nullptr) {
       buckets.fills = std::exchange(
         *groups.should_fills, ArenaAppender<FillNode::ptr>{memory.Arena()});
@@ -200,7 +203,7 @@ Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
   SDB_ASSERT(groups.must.size() + groups.must_filters.size() > 1 ||
              !groups.must_not.empty() || !groups.must_not_filters.empty());
   const auto* const doc = SegmentDoc(segment);
-  BitsetBuckets buckets{memory};
+  BitsetBuckets buckets{arena};
   if (!CollectConjunctionBuckets(groups.must, groups.must_filters, nullptr,
                                  buckets)) {
     return {};
@@ -216,7 +219,6 @@ Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
   const auto candidates =
     IncludeCandidates(groups.must, groups.must_filters, segment);
   const auto split = SplitMask(groups.must_not_filters);
-  auto local = memory.Local();
   ExcludeFills fills{local};
   CollectExcludeBuckets(groups.must_not, split.rest, nullptr, docs_count,
                         buckets, fills);

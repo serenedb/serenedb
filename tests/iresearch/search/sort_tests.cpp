@@ -68,7 +68,8 @@ class AlignedScorer final
 }  // namespace
 
 TEST(ScoreFunctionTest, Noop) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   irs::score_t value{42.f};
 
   {
@@ -97,7 +98,8 @@ TEST(ScoreFunctionTest, Default) {
 }
 
 TEST(ScoreFunctionTest, Constant) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   std::array<irs::score_t, 7> values;
   std::fill_n(std::begin(values), values.size(), 42.f);
 
@@ -150,7 +152,8 @@ struct Impl final : irs::ScoreOperator {
 };
 
 TEST(ScoreFunctionTest, construct) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   {
     irs::ScoreFunction func;
     irs::score_t tmp{1};
@@ -174,7 +177,8 @@ TEST(ScoreFunctionTest, construct) {
 }
 
 TEST(ScoreFunctionTest, reset) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   irs::ScoreFunction func;
 
   {
@@ -200,7 +204,8 @@ TEST(ScoreFunctionTest, reset) {
 
 TEST(ScoreFunctionTest, copy) {
   static_assert(std::is_trivially_copyable_v<irs::ScoreFunction>);
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   {
     float tmp{1};
     const auto func = irs::ScoreFunction::Make<Impl>(memory);
@@ -229,7 +234,8 @@ TEST(ScoreFunctionTest, copy) {
 }
 
 TEST(ScoreFunctionTest, equality) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   irs::ScoreFunction func0;
   auto func1 = irs::ScoreFunction::Constant(memory, 42.f);
   auto func2 = irs::ScoreFunction::Constant(memory, 43.f);

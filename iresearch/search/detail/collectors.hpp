@@ -27,8 +27,10 @@
 #include <absl/hash/hash.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <vector>
@@ -86,7 +88,9 @@ template<typename T, typename Make>
 T& Intern(TermMap<T>& terms, MemoryArena& keys, bytes_view term, size_t prefix,
           Make&& make) {
   const auto bytes = prefix + term.size();
-  auto* const mem = keys.Allocate<byte_type>(bytes);
+  auto* const mem = static_cast<byte_type*>(
+    prefix == 0 ? keys.Allocate(bytes)
+                : keys.AllocateAligned(bytes, alignof(std::max_align_t)));
   bool inserted = false;
   const auto it = terms.lazy_emplace(term, [&](const auto& ctor) noexcept {
     if (!term.empty()) {
@@ -314,13 +318,16 @@ class ExpandedSlotsCollector final : public SlotsCollector {
     : SlotsCollector{scorer, terms, stats, threads},
       _account{stats.Allocator()},
       _expanded_size{expanded},
-      _threads{stats.Arena(), threads, std::piecewise_construct,
-               [&](size_t) { return std::tuple{_account, expanded}; }} {}
+      _threads(threads) {
+    for (auto& own : _threads) {
+      own.emplace(_account);
+    }
+  }
 
-  template<typename Self>
-  auto& Expanded(this Self& self, uint32_t thread, size_t i) noexcept {
-    SDB_ASSERT(i < self._expanded_size);
-    return self._threads[thread].terms[i];
+  void CollectExpanded(uint32_t thread, size_t slot, bytes_view term,
+                       const PostingMeta& meta) {
+    SDB_ASSERT(slot < _expanded_size);
+    _threads[thread]->Collect(static_cast<uint32_t>(slot), term, meta);
   }
 
   void VisitExpanded(
@@ -334,17 +341,27 @@ class ExpandedSlotsCollector final : public SlotsCollector {
 
  private:
   struct Thread {
-    Thread(TrackedAllocator<> account, size_t expanded)
+    explicit Thread(TrackedAllocator<> account)
       : budget{account},
-        keys{TrackedAllocator<>{budget}},
-        terms{keys, expanded, std::piecewise_construct, [&](size_t) {
-                return std::tuple<MemoryArena&, TrackedAllocator<>>{
-                  keys, TrackedAllocator<>{budget}};
-              }} {}
+        keys{budget},
+        terms{TrackedAllocator<>{budget}},
+        key{TrackedAllocator<byte_type>{budget}} {}
+
+    void Collect(uint32_t slot, bytes_view term, const PostingMeta& meta) {
+      key.resize(sizeof(slot) + term.size());
+      std::memcpy(key.data(), &slot, sizeof(slot));
+      if (!term.empty()) {
+        std::memcpy(key.data() + sizeof(slot), term.data(), term.size());
+      }
+      Intern(terms, keys, key, 0, [](byte_type*) noexcept {
+        return TermCollector{};
+      }).Collect(meta);
+    }
 
     LocalBudget budget;
-    OwnedArena keys;
-    containers::Fixed<TermCounts> terms;
+    MemoryArena keys;
+    TermMap<TermCollector> terms;
+    TrackedBstring key;
   };
 
   template<typename Visitor>
@@ -352,7 +369,7 @@ class ExpandedSlotsCollector final : public SlotsCollector {
 
   TrackedAllocator<> _account;
   size_t _expanded_size;
-  containers::Fixed<Thread> _threads;
+  std::vector<std::optional<Thread>> _threads;
 };
 
 class AllCollector final : public PrepareCollector {

@@ -83,9 +83,11 @@ struct SpanningBlock {
 };
 
 struct TermsMeta {
-  explicit TermsMeta(TrackedAllocator<> alloc) : arena{alloc}, spans{alloc} {}
+  explicit TermsMeta(TrackedAllocator<> alloc)
+    : arena{MakeTrackedUnique<MemoryArena>(alloc, alloc.Budget())},
+      spans{alloc} {}
 
-  OwnedArena arena;
+  TrackedUniquePtr<MemoryArena> arena;
   uint32_t blocks = 0;
   uint64_t first_page = 0;
   TrackedVector<SpanningBlock> spans;

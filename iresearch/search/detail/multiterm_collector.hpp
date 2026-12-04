@@ -25,7 +25,9 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <tuple>
+#include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -50,13 +52,16 @@ class MultiTermCollector final : public FieldPrepareCollector {
     : FieldPrepareCollector{scorer, stats, threads, 0, false},
       _account{stats.Allocator()},
       _slot{StatsSlot(scorer)},
-      _threads{stats.Arena(), threads, std::piecewise_construct,
-               [&](size_t) { return std::tuple{_account}; }} {}
+      _threads(threads) {
+    for (auto& own : _threads) {
+      own.emplace(_account);
+    }
+  }
 
   const byte_type* Collect(uint32_t thread, bytes_view term,
                            const PostingMeta& meta) {
     SDB_ASSERT(thread < _threads.size());
-    auto& own = _threads[thread];
+    auto& own = *_threads[thread];
     auto& slot =
       Intern(own.terms, own.keys, term, _slot, [&](byte_type* stats) noexcept {
         std::memset(stats, 0, _slot);
@@ -80,7 +85,7 @@ class MultiTermCollector final : public FieldPrepareCollector {
     auto local = stats.Arena().Local();
     TermMap<Merged> merged{_account};
     for (auto& own : _threads) {
-      for (auto& [term, slot] : own.terms) {
+      for (auto& [term, slot] : own->terms) {
         auto& one = merged[term];
         one.counter.docs_with_term += slot.counter.docs_with_term;
         one.counter.total_term_freq += slot.counter.total_term_freq;
@@ -106,12 +111,12 @@ class MultiTermCollector final : public FieldPrepareCollector {
   void VisitTerms(Visitor&& visitor) const {
     TermMap<TermCollector> merged{_account};
     for (const auto& own : _threads) {
-      for (const auto& [term, slot] : own.terms) {
+      for (const auto& [term, slot] : own->terms) {
         Accumulate(merged[term], slot.counter);
       }
     }
     for (const auto& own : _threads) {
-      for (const auto& [term, slot] : own.terms) {
+      for (const auto& [term, slot] : own->terms) {
         visitor(term, merged.find(term)->second, slot.stats);
       }
     }
@@ -125,18 +130,16 @@ class MultiTermCollector final : public FieldPrepareCollector {
 
   struct Thread {
     explicit Thread(TrackedAllocator<> account)
-      : budget{account},
-        keys{TrackedAllocator<>{budget}},
-        terms{TrackedAllocator<>{budget}} {}
+      : budget{account}, keys{budget}, terms{TrackedAllocator<>{budget}} {}
 
     LocalBudget budget;
-    OwnedArena keys;
+    MemoryArena keys;
     TermMap<Slot> terms;
   };
 
   TrackedAllocator<> _account;
   size_t _slot;
-  containers::Fixed<Thread> _threads;
+  std::vector<std::optional<Thread>> _threads;
 };
 
 class BlendedTermsCollector final : public FieldPrepareCollector {
@@ -145,12 +148,15 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
                         uint32_t threads)
     : FieldPrepareCollector{scorer, stats, threads},
       _account{stats.Allocator()},
-      _threads{stats.Arena(), threads, std::piecewise_construct,
-               [&](size_t) { return std::tuple{_account}; }} {}
+      _threads(threads) {
+    for (auto& own : _threads) {
+      own.emplace(_account);
+    }
+  }
 
   void Collect(uint32_t thread, bytes_view term, const PostingMeta& meta) {
     SDB_ASSERT(thread < _threads.size());
-    _threads[thread].terms.Collect(term, meta);
+    _threads[thread]->terms.Collect(term, meta);
   }
 
   void Finish(StatsArena& stats) final {
@@ -165,7 +171,7 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
   TermCollector Blended() const {
     TermMap<TermCollector> merged{_account};
     for (const auto& own : _threads) {
-      for (const auto& [term, counter] : own.terms.Terms()) {
+      for (const auto& [term, counter] : own->terms.Terms()) {
         Accumulate(merged[term], counter);
       }
     }
@@ -182,16 +188,16 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
   struct Thread {
     explicit Thread(TrackedAllocator<> account)
       : budget{account},
-        keys{TrackedAllocator<>{budget}},
+        keys{budget},
         terms{keys, TrackedAllocator<>{budget}} {}
 
     LocalBudget budget;
-    OwnedArena keys;
+    MemoryArena keys;
     TermCounts terms;
   };
 
   TrackedAllocator<> _account;
-  containers::Fixed<Thread> _threads;
+  std::vector<std::optional<Thread>> _threads;
 };
 
 class MultiTermVisitor : util::Noncopyable {

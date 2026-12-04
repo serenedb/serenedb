@@ -56,7 +56,8 @@ void PrepareFilterEntry(irs::PlanMemory& memory, FilterEntry& entry,
   entry.absent = entry.root == nullptr;
 }
 
-void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
+void FillRowOffsets(OffsetsState& offsets, FieldEntry& field,
+                    irs::doc_id_t doc_id, size_t max_pairs,
                     irs::TrackedVector<highlight::HitRange>& hits) {
   hits.clear();
   if (max_pairs == 0) {
@@ -66,9 +67,11 @@ void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
   // is what the row is allowed to show and an absent one arrives as SIZE_MAX,
   // which is not a buffer size. A full chunk is what says to ask again.
   static constexpr size_t kChunk = 256;
-  state.scratch.resize(std::min(kChunk, max_pairs));
-  for (auto& entry : state.entries) {
-    PrepareFilterEntry(state.memory->plan, entry, state.reader);
+  auto& scratch = offsets.scratch;
+  scratch.resize(std::min(kChunk, max_pairs));
+  const auto entries = field.entries.View();
+  for (auto& entry : entries) {
+    PrepareFilterEntry(offsets.memory, entry, field.reader);
     if (!entry.root) {
       continue;
     }
@@ -76,8 +79,8 @@ void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
     // be the only one that matched. Asking again with the same document is
     // what continues it, so the loop needs no state of its own.
     for (size_t taken = 0; taken < max_pairs;) {
-      const std::span chunk{state.scratch.data(),
-                            std::min(state.scratch.size(), max_pairs - taken)};
+      const std::span chunk{scratch.data(),
+                            std::min(scratch.size(), max_pairs - taken)};
       const auto count = entry.root->Run(doc_id, chunk);
       for (uint32_t i = 0; i != count; ++i) {
         hits.emplace_back(chunk[i].start, chunk[i].end);
@@ -88,7 +91,7 @@ void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
       }
     }
   }
-  if (state.entries.size() > 1) {
+  if (entries.size() > 1) {
     absl::c_sort(hits);
     hits.erase(std::unique(hits.begin(), hits.end()), hits.end());
   }
@@ -97,25 +100,26 @@ void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
   }
 }
 
-FieldState* OffsetsCollector::FindFieldState(
+FieldEntry* OffsetsCollector::FindField(
   const irs::TermReader* reader) noexcept {
   if (!reader) {
     return nullptr;
   }
   const auto id = reader->meta().id;
   auto it = absl::c_find_if(
-    _entries, [&](const FieldEntry& entry) { return entry.id == id; });
-  return it == _entries.end() ? nullptr : &it->state;
+    _offsets.fields, [&](const FieldEntry& field) { return field.id == id; });
+  return it == _offsets.fields.end() ? nullptr : &*it;
 }
 
 namespace {
 
-void RecordCookie(FieldState& field, const irs::TermReader* reader,
+void RecordCookie(OffsetsState& offsets, FieldEntry& field,
+                  const irs::TermReader* reader,
                   const irs::PostingMeta& cookie) {
   if (cookie.docs_count == 0) {
     return;
   }
-  if (field.seen_cookies.insert(&cookie).second) {
+  if (offsets.seen_cookies.insert(&cookie).second) {
     field.reader = reader;
     field.entries.emplace_back(&cookie);
   }
@@ -124,15 +128,15 @@ void RecordCookie(FieldState& field, const irs::TermReader* reader,
 }  // namespace
 
 bool OffsetsCollector::Visit(const irs::TermState& state, irs::score_t) {
-  if (auto* field = FindFieldState(state.reader)) {
-    RecordCookie(*field, state.reader, state.cookie);
+  if (auto* field = FindField(state.reader)) {
+    RecordCookie(_offsets, *field, state.reader, state.cookie);
   }
   return true;
 }
 
 bool OffsetsCollector::Visit(const irs::MultiTermQuery&,
                              const irs::MultiTermState& state, irs::score_t) {
-  auto* field = FindFieldState(state.Reader());
+  auto* field = FindField(state.Reader());
   if (!field) {
     return true;
   }
@@ -140,7 +144,7 @@ bool OffsetsCollector::Visit(const irs::MultiTermQuery&,
   // of its terms is a leaf of its own and the dedup is what keeps a term
   // reached twice from reporting twice.
   for (const auto& entry : state.Terms()) {
-    RecordCookie(*field, state.Reader(), entry.cookie);
+    RecordCookie(_offsets, *field, state.Reader(), entry.cookie);
   }
   return true;
 }
@@ -151,7 +155,7 @@ bool OffsetsCollector::Visit(const irs::MultiTermQuery&,
 template<typename Q>
 void OffsetsCollector::RecordQuery(const Q& query,
                                    const irs::TermReader* reader) {
-  if (auto* field = FindFieldState(reader)) {
+  if (auto* field = FindField(reader)) {
     field->reader = reader;
     field->entries.emplace_back(&query);
   }

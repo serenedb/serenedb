@@ -457,12 +457,12 @@ class PrunedTopTest : public tests::IndexTestBase {
   absl::flat_hash_map<doc_id_t, irs::score_t> Matches(
     const irs::Filter& filter) {
     absl::flat_hash_map<doc_id_t, irs::score_t> out;
-    irs::QueryMemory query_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
     const auto queries = Prepare(query_memory, filter);
     if (!queries[0] || irs::QueryBuilder::IsEmpty(*queries[0])) {
       return out;
     }
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     if (_cold) {
       DropCaches();
     }
@@ -508,13 +508,13 @@ class PrunedTopTest : public tests::IndexTestBase {
     for (const auto& [doc, score] : matches) {
       expected += InKeptSpan(doc) ? 1 : 0;
     }
-    irs::QueryMemory query_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
     const auto queries = Prepare(query_memory, filter);
     if (!queries[0] || irs::QueryBuilder::IsEmpty(*queries[0])) {
       ASSERT_EQ(0, expected);
       return;
     }
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     const auto end = irs::doc_limits::min() + _docs;
     const auto kept_end = [&](doc_id_t from) {
       return static_cast<doc_id_t>(
@@ -563,7 +563,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   std::vector<irs::ScoreDoc> Top(const irs::Filter& filter, size_t k,
                                  doc_id_t span, bool prune, bool bounds,
                                  bool reuse, uint64_t& total) {
-    irs::QueryMemory query_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
     const auto queries = Prepare(query_memory, filter);
     DropCaches();
     std::vector<irs::ScoreDoc> hits(k);
@@ -573,7 +573,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     collector.SetSegment(0);
     if (queries[0] && !irs::QueryBuilder::IsEmpty(*queries[0])) {
       const auto end = irs::doc_limits::min() + _docs;
-      irs::PlanMemory plan_memory;
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
       const auto plan_top = [&](irs::ColumnArgsFetcher& fetcher) {
         return queries[0]->PlanTop({.memory = plan_memory,
                                     .scorer = *_ranking,
@@ -879,7 +879,7 @@ class PrunedTopTest : public tests::IndexTestBase {
 
   irs::BM25 _scorer;
   const irs::Scorer* _ranking = &_scorer;
-  irs::StatsArena _stats;
+  irs::StatsArena _stats{TestAlloc().Budget()};
   tests::Reader _reader;
   irs::QueryProfile* _profile = nullptr;
   AlternateRuns* _table = nullptr;

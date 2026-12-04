@@ -87,7 +87,8 @@ QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
   const auto node = query->ProfileNode();
   QueryBuilder::ptr result;
   if (ctx.collector != nullptr && query->Kind() == QueryKind::Boolean) {
-    const auto& nested = irs::utils::downCast<BooleanQuery>(*query);
+    auto& nested =
+      const_cast<BooleanQuery&>(irs::utils::downCast<BooleanQuery>(*query));
     const auto stats = nested.Stats();
     BooleanBuilder builder{memory,
                            segment,
@@ -97,6 +98,7 @@ QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
                            ctx.collector,
                            ctx.needs_terms};
     builder.Inherit(nested);
+    nested.Release();
     builder.Add(std::move(mask), Occur::MustNot);
     result = builder.Finish();
     if (result && result->Kind() == QueryKind::Boolean) {

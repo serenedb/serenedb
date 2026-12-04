@@ -85,9 +85,7 @@ inline AnchorFreqs::ptr MakeAnchorFreqs(PlanMemory& memory,
 class PhraseRows {
  public:
   PhraseRows(const TokenPhraseQuery& query, bool count, PlanMemory& memory)
-    : PhraseRows{query, count, memory.Arena(),
-                 TrackedAllocator<>{
-                   *memory.Make<LocalBudget>(memory.Arena().Account())}} {}
+    : PhraseRows{query, count, memory.Arena(), memory.Arena().Account()} {}
 
   PhraseRows(PhraseRows&&) = delete;
   PhraseRows& operator=(PhraseRows&&) = delete;

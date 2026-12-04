@@ -1870,7 +1870,7 @@ TEST(boolean_conjunction, max_merge_is_the_same_in_lead_and_fill) {
     EXPECT_EQ(expected, lead);
 
     std::map<irs::doc_id_t, irs::score_t> fill;
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     TestFetcher fill_fetcher;
     auto node = prep.Query(0)->PlanFill(
       {.memory = plan_memory, .scorer = &sort, .fetcher = &fill_fetcher},
@@ -1932,7 +1932,7 @@ TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
   EXPECT_EQ(expected, lead);
 
   std::map<irs::doc_id_t, irs::score_t> probe;
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   TestFetcher probe_fetcher;
   auto node = prep.Query(0)->PlanProbe(
     {.memory = plan_memory, .scorer = &sort, .fetcher = &probe_fetcher}, 16);

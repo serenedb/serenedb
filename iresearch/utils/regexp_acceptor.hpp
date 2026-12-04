@@ -43,6 +43,8 @@
 
 namespace irs {
 
+inline constexpr ArenaChunks kDfaChunks{.largest = size_t{64} << 10};
+
 class RegexpAcceptor {
  public:
   using PayloadType = byte_type;
@@ -247,7 +249,7 @@ class RegexpAcceptor {
   bool Simulate(State from, bytes_view rest) const;
 
   mutable LocalBudget _budget;
-  mutable OwnedArena _arena;
+  mutable MemoryArena _arena{_budget, kDfaChunks};
   std::unique_ptr<re2::Prog> _prog;
   std::array<uint8_t, kMaxLabel + 1> _bytemap{};
   std::array<uint8_t, kMaxLabel + 1> _representative{};

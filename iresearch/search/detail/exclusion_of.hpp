@@ -522,7 +522,7 @@ Result BuildExcludeBitset(PlanMemory& memory, std::span<const Term> metas,
                           const TermReader* field, const SegmentView& segment,
                           const duckdb::InputFile* doc, Make&& make) {
   auto local = memory.Local();
-  BitsetBuckets buckets{memory};
+  BitsetBuckets buckets{local};
   if (!metas.empty()) {
     buckets.must.emplace_back(ClausesOf(local, metas, field));
   }

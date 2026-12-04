@@ -23,6 +23,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <duckdb/common/allocator.hpp>
@@ -35,6 +36,7 @@
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -47,6 +49,7 @@
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -134,8 +137,60 @@ std::span<ColumnMeta> DeserializeColumnMetas(
   MemoryArena& arena, MemoryArena& data_arena,
   absl::FunctionRef<void(const ColumnMeta&)> check);
 
-struct VariantScanState;
-struct ListScanState;
+inline constexpr ArenaChunks kBlockChunks{.first = 512};
+
+class BlockArenas {
+ public:
+  explicit BlockArenas(LocalBudget& budget) noexcept
+    : _arenas{MemoryArena{budget, kBlockChunks},
+              MemoryArena{budget, kBlockChunks}} {}
+
+  static uint8_t Bit(uint8_t index) noexcept {
+    return static_cast<uint8_t>(1U << index);
+  }
+
+  uint8_t ActiveIndex() const noexcept { return _active; }
+  MemoryArena& Active() noexcept { return At(_active); }
+
+  MemoryArena& At(uint8_t index) noexcept {
+    _used = static_cast<uint8_t>(_used | Bit(index));
+    return _arenas[index];
+  }
+
+  MemoryArena& NextBlock() noexcept {
+    _shared = static_cast<uint8_t>(_shared | (_used & Bit(_active)));
+    return Active();
+  }
+
+  bool Shared(uint8_t index) const noexcept {
+    return (_shared & Bit(index)) != 0;
+  }
+
+  bool Stale(uint8_t held) const noexcept {
+    return (_used & ~held) != 0 || held == Bit(_active);
+  }
+
+  void Drop(uint8_t held) noexcept {
+    for (uint8_t i = 0; i != _arenas.size(); ++i) {
+      if ((_used & ~held & Bit(i)) != 0) {
+        _arenas[i].Release();
+        _used = static_cast<uint8_t>(_used & ~Bit(i));
+        _shared = static_cast<uint8_t>(_shared & ~Bit(i));
+      }
+    }
+    if (held == Bit(_active)) {
+      _active = static_cast<uint8_t>(_active ^ 1U);
+    }
+  }
+
+ private:
+  std::array<MemoryArena, 2> _arenas;
+  uint8_t _active = 0;
+  uint8_t _used = 0;
+  uint8_t _shared = 0;
+};
+
+struct ScanMemory;
 
 class ColumnReader {
  public:
@@ -155,33 +210,32 @@ class ColumnReader {
   };
 
   struct ScanState {
+    struct Fetch {
+      codecs::ColumnSegment* segment = nullptr;
+      codecs::ColumnFetchState* state = nullptr;
+    };
+
     ScanState();
-    ScanState(ScanState&&);
-    ScanState& operator=(ScanState&&);
+    explicit ScanState(std::shared_ptr<ReadContext> context);
+    ScanState(ScanState&&) noexcept;
+    ScanState& operator=(ScanState&&) noexcept;
     ~ScanState();
 
     std::shared_ptr<ReadContext> ctx;
+    std::unique_ptr<ScanMemory> memory;
     codecs::ColumnScanState st;
     BlockWindow window{};
-    std::unique_ptr<codecs::SharedScanState> shared_state;
-    std::vector<std::unique_ptr<codecs::ColumnSegment>> segments;
-    std::vector<ScanState> child_states;
-    std::unique_ptr<VariantScanState> variant;
+    codecs::ColumnSegment* segment = nullptr;
+    std::span<ScanState> child_states;
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
-    TrackedUniquePtr<VectorScratch> scanned;
-    TrackedUniquePtr<ListScanState> list;
-    struct Fetch {
-      std::unique_ptr<codecs::ColumnSegment> segment;
-      codecs::ColumnFetchState state;
-    };
     Fetch fetch;
     BlockWindow fetch_window{};
-    std::vector<Fetch> retired_fetches;
-    std::vector<ScanState> retired_states;
+    uint8_t segment_arena = 0;
+    uint8_t fetch_arena = 0;
   };
 
   struct SubColumn {
@@ -269,10 +323,8 @@ class ColumnReader {
     return false;
   }
 
-  std::unique_ptr<codecs::ColumnSegment> OpenSegment(size_t block,
-                                                     ReadContext& ctx) const {
-    return Open(block, ctx);
-  }
+  TrackedUniquePtr<codecs::ColumnSegment> OpenSegment(size_t block,
+                                                      ReadContext& ctx) const;
 
   ScanState InitScan(ReadContext& ctx) const {
     return InitScan(
@@ -353,19 +405,17 @@ class ColumnReader {
 
    protected:
     struct OpenBlock {
-      std::unique_ptr<codecs::ColumnSegment> segment;
-      codecs::ColumnFetchState state;
-      uint64_t bytes = 0;
-      uint64_t last_use = 0;
+      codecs::ColumnSegment* segment;
+      codecs::ColumnFetchState* state;
+      OpenBlock** slot;
+      OpenBlock* next;
     };
 
     struct Blocks {
-      Blocks(const ColumnReader* reader, TrackedAllocator<> alloc)
-        : reader{reader},
-          open(reader ? reader->DataBlocks().size() : 0, alloc) {}
+      Blocks(const ColumnReader* reader, TrackedAllocator<> alloc);
 
       const ColumnReader* reader;
-      TrackedVector<OpenBlock> open;
+      TrackedUniquePtr<OpenBlock*[]> open;
       BlockWindow window{};
     };
 
@@ -388,9 +438,9 @@ class ColumnReader {
     bool _stored;
     Blocks _data;
     Blocks _validity;
-    TrackedVector<OpenBlock*> _open;
-    uint64_t _open_bytes = 0;
-    uint64_t _uses = 0;
+    BlockArenas _arenas;
+    std::array<OpenBlock*, 2> _opened{};
+    std::array<uint64_t, 2> _opened_bytes{};
     TrackedVector<duckdb::idx_t> _local;
     TrackedVector<duckdb::idx_t> _fetched;
     duckdb::SelectionVector _sel;
@@ -420,8 +470,7 @@ class ColumnReader {
     void FetchDocs(std::span<const doc_id_t> docs) {
       SDB_ASSERT(docs.size() <= STANDARD_VECTOR_SIZE);
       if (!_batch) {
-        _batch = MakeTrackedUnique<VectorScratch>(Allocator(),
-                                                  duckdb::LogicalType::BLOB);
+        _batch.emplace(duckdb::LogicalType::BLOB);
       }
       PointReader::FetchRows(docs, doc_limits::min(), _batch->Reset(), 0);
     }
@@ -439,7 +488,7 @@ class ColumnReader {
     }
 
     VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
-    TrackedUniquePtr<VectorScratch> _batch;
+    std::optional<VectorScratch> _batch;
   };
 
  protected:
@@ -479,8 +528,9 @@ class ColumnReader {
                            duckdb::ScanVectorType scan_type,
                            duckdb::idx_t result_offset) const;
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
-  std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
-                                              ScanState* s = nullptr) const;
+  codecs::ColumnSegment Segment(size_t block, ReadContext& ctx) const;
+  codecs::ColumnSegment& Open(size_t block, ReadContext& ctx,
+                              MemoryArena& arena, ScanState* s = nullptr) const;
   bool NextSegment(BlockWindow& w) const noexcept;
   bool FetchSparse(ScanState& s, uint64_t anchor,
                    const duckdb::SelectionVector& sel, duckdb::idx_t hits,
@@ -537,11 +587,10 @@ class ColumnReader {
 };
 
 inline duckdb::Vector& ResetScratch(
-  TrackedUniquePtr<ColumnReader::VectorScratch>& slot, const auto& type,
-  TrackedAllocator<> alloc, duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
+  std::optional<ColumnReader::VectorScratch>& slot, const auto& type,
+  duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
   if (!slot || slot->cache.GetCapacity().GetIndex() < capacity) {
-    slot = MakeTrackedUnique<ColumnReader::VectorScratch>(
-      alloc, type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
+    slot.emplace(type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
   }
   return slot->Reset();
 }

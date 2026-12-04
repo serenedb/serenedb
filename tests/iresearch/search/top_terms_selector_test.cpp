@@ -151,7 +151,7 @@ using CollectorType = irs::TopTermsSelector<SelectedState>;
 }  // namespace
 
 TEST(TopTermsSelector_test, test_top_k) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   CollectorType collector(5, arena);
 
   // segment 0
@@ -213,7 +213,7 @@ TEST(TopTermsSelector_test, test_top_k) {
 }
 
 TEST(TopTermsSelector_test, test_top_0) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   CollectorType collector(0, arena);
 
   // segment 0
@@ -272,7 +272,8 @@ TEST(TopTermsSelector_test, charges_its_heap) {
   constexpr size_t kLimit = 4096;
   const auto base = TrackedMemory();
   {
-    irs::OwnedArena arena;
+    irs::LocalBudget budget;
+    irs::MemoryArena arena{budget};
     CollectorType collector(kLimit, arena);
     EXPECT_LE(base + static_cast<int64_t>(2 * kLimit * sizeof(SelectedState)),
               TrackedMemory());
@@ -283,7 +284,8 @@ TEST(TopTermsSelector_test, charges_its_heap) {
 TEST(TopTermsSelector_test, over_the_limit_throws) {
   const auto base = TrackedMemory();
   {
-    irs::OwnedArena arena;
+    irs::LocalBudget budget;
+    irs::MemoryArena arena{budget};
     MemoryLimit limit{size_t{16} << 20};
     EXPECT_THROW(CollectorType(size_t{1} << 30, arena),
                  duckdb::OutOfMemoryException);
@@ -316,7 +318,7 @@ std::vector<std::pair<int, std::string>> Select(
 }  // namespace
 
 TEST(TopTermsSelector_test, reuses_evicted_slots) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::TopTermsSelector<irs::TopTerm<int>> selector{2, arena};
   const std::pair<std::string_view, TestPostingMeta> terms[]{
     {"a", {}},
@@ -338,7 +340,7 @@ TEST(TopTermsSelector_test, reuses_evicted_slots) {
 }
 
 TEST(TiedTermsSelector_test, keeps_every_tie_of_the_top_keys) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::TiedTermsSelector<irs::TopTerm<int>> selector{2, arena};
   const std::pair<std::string_view, TestPostingMeta> terms[]{
     {"a", {}}, {"b", {}}, {"c", {}},

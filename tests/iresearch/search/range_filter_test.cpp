@@ -1321,7 +1321,7 @@ TEST_P(RangeFilterTestCase, visit) {
   ASSERT_NE(nullptr, reader);
   irs::ByRangeOptions options;
   options.range = range;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::ByRange::visit(segment, *reader, options, visitor, arena);
   ASSERT_EQ(1, visitor.prepare_calls_counter());
   ASSERT_EQ(2, visitor.visit_calls_counter());

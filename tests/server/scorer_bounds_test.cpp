@@ -49,7 +49,8 @@ void CheckAlternative() {
 
   const bool bounded = irs::BoundTypeOf(own) != BoundType::None;
 
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   EXPECT_EQ(bounded, static_cast<bool>(scorer->PrepareScoreBoundWriter()));
   EXPECT_EQ(bounded,
             static_cast<bool>(scorer->PrepareScoreBoundSource(memory)));

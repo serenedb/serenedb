@@ -80,6 +80,7 @@ QueryBuilder::ptr MultiTermQuery::Finish(MultiTermQuery* query,
     sum += entry.cookie.docs_count;
   }
   if (sum == 0) {
+    query->_state.Release();
     return QueryBuilder::Empty();
   }
   query->_estimate_min = terms.front().cookie.docs_count;
@@ -92,7 +93,8 @@ QueryBuilder::ptr MultiTermQuery::Finish(MultiTermQuery* query,
   }
 
   if (terms.size() == 1) {
-    const auto& entry = terms.front();
+    const auto entry = terms.front();
+    query->_state.Release();
     if (!ctx.KeepsTerms() &&
         entry.cookie.docs_count == query->_segment.Docs()) {
       return ctx.memory.Make<AllQuery>(query->_segment,

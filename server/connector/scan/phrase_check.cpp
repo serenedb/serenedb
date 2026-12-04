@@ -51,7 +51,8 @@ struct PhraseCheckData {
                                     PhraseOf(*source).dict())} {}
 
   irs::Filter::ptr source;
-  irs::OwnedArena arena;
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
   irs::CompiledPhrase compiled;
 };
 

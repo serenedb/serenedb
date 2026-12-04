@@ -169,7 +169,7 @@ class FamilyIndex {
           continue;
         }
         const auto end = End(i);
-        irs::PlanMemory plan_memory;
+        irs::PlanMemory plan_memory{TestAlloc().Budget()};
         out.count += query->PlanCount({.memory = plan_memory})
                        ->Run(irs::doc_limits::min(), end);
 
@@ -210,7 +210,7 @@ class FamilyIndex {
         continue;
       }
       const auto end = End(i);
-      irs::PlanMemory plan_memory;
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
       {
         TestFetcher fetcher;
         auto hits = query->PlanScored(

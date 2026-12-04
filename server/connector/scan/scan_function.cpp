@@ -120,7 +120,7 @@ void ClassifySegments(ScanGlobalState& g) {
     }
     return;
   }
-  irs::ColFilterStateCache init_states{g.Account()};
+  irs::ColFilterStateCache init_states{g.shared_budget};
   irs::ColFilterClassification cls;
   for (uint32_t si = 0; si < g.total_segments; ++si) {
     ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls,
@@ -464,7 +464,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 
   if (state->scorer_obj && (!ss.score.vector || !ss.score.text)) {
     state->collect_threads = std::max<uint32_t>(1, state->workers);
-    state->stats_arena.emplace(state->Account());
+    state->stats_arena.emplace(state->shared_budget);
     state->collector.emplace(*state->filter, *state->scorer_obj,
                              *state->stats_arena, state->collect_threads);
     state->stats_scorer = state->collector->GetScorer();
@@ -489,37 +489,37 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
   duckdb::GlobalTableFunctionState* state) {
   auto& g = state->Cast<ScanGlobalState>();
   const auto worker = g.worker_count.fetch_add(1, std::memory_order_relaxed);
-  const auto account = g.Account();
+  auto& memory = *g.worker_memories[worker];
   duckdb::unique_ptr<duckdb::LocalTableFunctionState> result;
   switch (g.shape) {
     case ScanShape::TsDict: {
-      result = MakeTsDictLocal(g);
+      result = MakeTsDictLocal(g, memory);
       break;
     }
     case ScanShape::Count: {
-      result = duckdb::make_uniq<CountLocalState>(account);
+      result = duckdb::make_uniq<CountLocalState>(memory);
       break;
     }
     case ScanShape::TopK: {
-      auto l = duckdb::make_uniq<TopKLocalState>(account);
+      auto l = duckdb::make_uniq<TopKLocalState>(memory);
       l->worker = worker;
       InitTopKLocal(g, *l);
       result = std::move(l);
       break;
     }
     case ScanShape::Ann: {
-      auto l = duckdb::make_uniq<AnnLocalState>(account);
+      auto l = duckdb::make_uniq<AnnLocalState>(memory);
       l->worker = worker;
       InitAnnLocal(g, *l);
       result = std::move(l);
       break;
     }
     case ScanShape::ColScan: {
-      result = duckdb::make_uniq<ColScanLocalState>(account);
+      result = duckdb::make_uniq<ColScanLocalState>(memory);
       break;
     }
     case ScanShape::Stream: {
-      auto l = duckdb::make_uniq<StreamLocalState>(account);
+      auto l = duckdb::make_uniq<StreamLocalState>(memory);
       l->BindOffsets(g);
       result = std::move(l);
       break;

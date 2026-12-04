@@ -271,7 +271,7 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
   if (!filter) {
     return {};
   }
-  irs::StatsArena stats;
+  irs::StatsArena stats{_budget};
   irs::PreparedCollector collector{*filter, *_scorer_ptr, stats, 1};
   _query_memory.Rewind();
   std::vector<irs::QueryBuilder::ptr> queries;
@@ -283,7 +283,7 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
   }
   collector.Finish();
 
-  irs::OwnedArena fetcher_arena;
+  irs::MemoryArena fetcher_arena{_budget};
   irs::ColumnArgsFetcher fetcher{fetcher_arena};
   EmitResult result;
   uint32_t seg_idx = 0;

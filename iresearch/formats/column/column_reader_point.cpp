@@ -49,9 +49,20 @@ ColumnReader::PointReader::PointReader(const SegmentColumns& col_reader,
     _stored{!col.InMemory() && !col.Patched()},
     _data{col.Patched() ? col.PatchBase() : &col, alloc},
     _validity{col.Validity(), alloc},
-    _open{alloc},
+    _arenas{alloc.Budget()},
     _local{alloc},
     _fetched{alloc} {}
+
+ColumnReader::PointReader::Blocks::Blocks(const ColumnReader* reader,
+                                          TrackedAllocator<> alloc)
+  : reader{reader} {
+  const size_t count = reader ? reader->DataBlocks().size() : 0;
+  if (count == 0) {
+    return;
+  }
+  open = MakeTrackedUniqueForOverwrite<OpenBlock*[]>(alloc, count);
+  absl::c_fill(std::span{open.get(), count}, nullptr);
+}
 
 ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   Blocks& blocks, uint64_t row) {
@@ -59,41 +70,42 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   if (row < window.begin || row >= window.end) {
     window = blocks.reader->Locate(row, window);
   }
-  auto& block = blocks.open[window.block];
-  block.last_use = ++_uses;
-  if (!block.segment) {
+  auto*& block = blocks.open[window.block];
+  if (!block) {
     const auto bytes = blocks.reader->_segments[window.block].byte_size;
     Evict(bytes);
-    block.segment = blocks.reader->Open(window.block, _ctx);
-    block.bytes = bytes;
-    _open_bytes += bytes;
-    _open.push_back(&block);
+    const auto active = _arenas.ActiveIndex();
+    auto& arena = _arenas.Active();
+    auto* segment = &blocks.reader->Open(window.block, _ctx, arena);
+    auto* state = arena.Make<codecs::ColumnFetchState>(&arena);
+    block = arena.Make<OpenBlock>(segment, state, &block, _opened[active]);
+    _opened[active] = block;
+    _opened_bytes[active] += bytes;
   }
-  return block;
+  return *block;
 }
 
 void ColumnReader::PointReader::Evict(uint64_t incoming) {
-  constexpr uint64_t kOpenBytes = uint64_t{64} << 20;
-  while (!_open.empty() && _open_bytes + incoming > kOpenBytes) {
-    const auto oldest =
-      absl::c_min_element(_open, [](const OpenBlock* l, const OpenBlock* r) {
-        return l->last_use < r->last_use;
-      });
-    auto& block = **oldest;
-    block.state = codecs::ColumnFetchState{};
-    block.segment.reset();
-    _open_bytes -= block.bytes;
-    block.bytes = 0;
-    *oldest = _open.back();
-    _open.pop_back();
+  constexpr uint64_t kGenerationBytes = uint64_t{32} << 20;
+  const auto active = _arenas.ActiveIndex();
+  if (_opened_bytes[active] == 0 ||
+      _opened_bytes[active] + incoming <= kGenerationBytes) {
+    return;
   }
+  const auto older = active ^ 1U;
+  for (auto* block = _opened[older]; block; block = block->next) {
+    *block->slot = nullptr;
+  }
+  _opened[older] = nullptr;
+  _opened_bytes[older] = 0;
+  _arenas.Drop(BlockArenas::Bit(active));
 }
 
 IRS_FORCE_INLINE void ColumnReader::PointReader::FetchOne(
   Blocks& blocks, uint64_t row, duckdb::Vector& out, duckdb::idx_t out_offset) {
   auto& block = Block(blocks, row);
   const duckdb::idx_t local = row - blocks.window.begin;
-  FetchSegmentRows(*block.segment, block.state, &local, 1, out,
+  FetchSegmentRows(*block.segment, *block.state, &local, 1, out,
                    *duckdb::FlatVector::IncrementalSelectionVector(),
                    out_offset);
 }
@@ -151,13 +163,14 @@ void ColumnReader::PointReader::FetchBlock(OpenBlock& block,
                                            duckdb::Vector& out,
                                            const duckdb::SelectionVector& sel,
                                            duckdb::idx_t offset) {
-  FetchSegmentRows(*block.segment, block.state, _local.data(), _local.size(),
+  const std::span<const duckdb::idx_t> local = _local;
+  FetchSegmentRows(*block.segment, *block.state, local.data(), local.size(),
                    out, sel, offset);
   if (!BorrowsBlockStrings(*block.segment)) {
     return;
   }
   auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out);
-  for (size_t k = 0; k < _local.size(); ++k) {
+  for (size_t k = 0; k < local.size(); ++k) {
     auto& value = data[offset + sel.get_index(k)];
     if (!value.IsInlined()) {
       value = duckdb::StringVector::AddStringOrBlob(out, value);
@@ -213,20 +226,21 @@ void ColumnReader::PointReader::FetchStoredRows(std::span<const uint32_t> ids,
       _fetched.push_back(i);
     }
   }
-  if (_fetched.size() == count) {
+  const std::span<const duckdb::idx_t> fetched = _fetched;
+  if (fetched.size() == count) {
     FetchBlocks(_data, ids, first_id, out, out_offset);
     return;
   }
   auto& sel = column_internal::Allocated(_sel);
-  for (size_t i = 0; i < _fetched.size();) {
-    auto& block = Block(_data, ids[_fetched[i]] - first_id);
+  for (size_t i = 0; i < fetched.size();) {
+    auto& block = Block(_data, ids[fetched[i]] - first_id);
     const uint64_t begin = _data.window.begin + first_id;
     const uint64_t end = _data.window.end + first_id;
     _local.clear();
     auto j = i;
-    for (; j < _fetched.size() && ids[_fetched[j]] < end; ++j) {
-      sel.set_index(_local.size(), out_offset + _fetched[j]);
-      _local.push_back(ids[_fetched[j]] - begin);
+    for (; j < fetched.size() && ids[fetched[j]] < end; ++j) {
+      sel.set_index(_local.size(), out_offset + fetched[j]);
+      _local.push_back(ids[fetched[j]] - begin);
     }
     FetchBlock(block, out, sel, 0);
     i = j;

@@ -39,8 +39,8 @@ namespace irs::term_dict {
 
 class BlockStore {
  public:
-  explicit BlockStore(TrackedAllocator<> alloc)
-    : _copied{alloc}, _pages{alloc}, _copies{alloc}, _pending{alloc} {}
+  BlockStore(MemoryArena& copied, TrackedAllocator<> alloc)
+    : _copied{copied}, _pages{alloc}, _copies{alloc}, _pending{alloc} {}
 
   BlockStore(const BlockStore&) = delete;
   BlockStore& operator=(const BlockStore&) = delete;
@@ -73,7 +73,7 @@ class BlockStore {
 
   const duckdb::InputFile* _in = nullptr;
   const byte_type* _base = nullptr;
-  OwnedArena _copied;
+  MemoryArena& _copied;
   TrackedVector<uint32_t> _pages;
   containers::TrackedFlatHashMap<uint64_t, byte_type*, absl::Hash<uint64_t>,
                                  std::equal_to<uint64_t>>

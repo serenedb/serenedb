@@ -115,7 +115,7 @@ irs::ColumnReader::VectorScratch& ColFilterStateCache::Scratch(
   const duckdb::TableFilter& filter, const duckdb::LogicalType& type) {
   auto& e = Find(filter);
   if (!e.scratch) {
-    e.scratch = _arena.Make<irs::ColumnReader::VectorScratch>(type);
+    e.scratch = std::make_unique<irs::ColumnReader::VectorScratch>(type);
   }
   SDB_ASSERT(e.scratch->vector.GetType() == type,
              "one pushed filter evaluates one column, whose type is fixed");
@@ -127,12 +127,11 @@ duckdb::DataChunk& ColFilterStateCache::Chunk(
   std::span<const duckdb::LogicalType> types) {
   auto& e = Find(filter);
   if (!e.chunk) {
-    if (!_chunk_allocator) {
-      _chunk_allocator = &DuckAllocator(_arena);
+    if (!_buffers) {
+      _buffers.emplace(Allocator());
     }
-    auto* chunk = _arena.Make<duckdb::DataChunk>();
-    chunk->Initialize(*_chunk_allocator, types);
-    e.chunk = chunk;
+    e.chunk = std::make_unique<duckdb::DataChunk>();
+    e.chunk->Initialize(_buffers->allocator, types);
   }
   return *e.chunk;
 }
@@ -155,13 +154,12 @@ std::span<ColFilterLeaf> ColFilterStateCache::Leaves(
 
 ColFilterStateCache::Entry& ColFilterStateCache::Find(
   const duckdb::TableFilter& filter) {
-  for (auto* e = _entries; e; e = e->next) {
-    if (e->filter == &filter) {
-      return *e;
+  for (auto& e : _entries) {
+    if (e.filter == &filter) {
+      return e;
     }
   }
-  _entries = _arena.Make<Entry>(&filter, _entries);
-  return *_entries;
+  return _entries.emplace_back(&filter);
 }
 
 void ColFilterChain::Bind(const irs::SegmentView& segment,
@@ -174,7 +172,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   _col_reader = &segment.Base().Columns();
   _read_ctx = &ctx;
   if (!_bound) {
-    _bound.emplace(ctx.Allocator());
+    _bound.emplace(ctx.Allocator().Budget());
   }
   Clear();
   auto& arena = _bound->arena;

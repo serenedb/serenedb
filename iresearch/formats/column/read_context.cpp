@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/column/read_context.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
 #include <cstring>
@@ -91,7 +92,12 @@ ReadContext::ReadContext(duckdb::DatabaseInstance& db,
   ResetFile(file);
 }
 
-ReadContext::~ReadContext() = default;
+ReadContext::~ReadContext() {
+  SDB_ASSERT(absl::c_none_of(_sizes, [&](const auto& range) {
+    return static_cast<bool>(
+      TryGetBlock(static_cast<duckdb::block_id_t>(range.first)));
+  }));
+}
 
 void ReadContext::Reset(const SegmentColumns& reader) {
   SDB_ASSERT(_db == &reader.Database(),

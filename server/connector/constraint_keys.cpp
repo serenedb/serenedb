@@ -37,6 +37,8 @@
 #include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/tracked.hpp>
+#include <tuple>
+#include <utility>
 
 #include "connector/index_expression.hpp"
 #include "pg/connection_context.h"
@@ -82,22 +84,36 @@ void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads) {
     expr, [&](const duckdb::Expression& child) { CollectReads(child, reads); });
 }
 
-ConstraintKeyEncoder::ConstraintKeyEncoder(duckdb::ClientContext& context,
+ConstraintKeyEncoder::ConstraintKeyEncoder(irs::MemoryArena& arena,
+                                           duckdb::ClientContext& context,
                                            duckdb::idx_t table_id,
                                            const catalog::ConstraintKey& key)
-  : _context{&context}, _table_id{table_id}, _key{key} {
-  _expressions.resize(key.expressions.size());
-  for (size_t i = 0; i != key.expressions.size(); ++i) {
-    if (!key.expressions[i].empty()) {
-      _expressions[i] = DeserializeBoundExpression(key.expressions[i], context);
-    }
-  }
-}
+  : _arena{&arena},
+    _context{&context},
+    _table_id{table_id},
+    _key{key},
+    _expressions{arena, key.expressions.size(),
+                 [&](duckdb::unique_ptr<duckdb::Expression>& expr, size_t i) {
+                   if (!key.expressions[i].empty()) {
+                     expr =
+                       DeserializeBoundExpression(key.expressions[i], context);
+                   }
+                 }} {}
 
-ConstraintKeyEncoder::Prepared::Prepared(duckdb::ClientContext& context)
+ConstraintKeyEncoder::Prepared::Prepared(duckdb::ClientContext& context,
+                                         Expressions&& parts)
   : budget{SessionMemory(context)},
     buffers{irs::DuckAllocator(irs::TrackedAllocator<>{budget})},
+    parts{std::move(parts)},
     executor{context} {}
+
+irs::containers::Fixed<ConstraintKeyEncoder> MakeConstraintKeyEncoders(
+  irs::MemoryArena& arena, const ConstraintKeySource& source) {
+  return {arena, source.keys.size(), std::piecewise_construct, [&](size_t k) {
+            return std::forward_as_tuple(arena, *source.context,
+                                         source.table_id, source.keys[k]);
+          }};
+}
 
 std::vector<KeyRead> ConstraintKeyEncoder::ExpressionReads() const {
   std::vector<KeyRead> reads;
@@ -111,36 +127,36 @@ std::vector<KeyRead> ConstraintKeyEncoder::ExpressionReads() const {
 
 void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
                                    std::span<const ColumnId> column_ids) {
-  _prepared = std::make_unique<Prepared>(*_context);
-  auto& prepared = *_prepared;
-  const auto parts = _key.columns.size();
   duckdb::vector<duckdb::LogicalType> types;
-  for (size_t i = 0; i != parts; ++i) {
-    duckdb::unique_ptr<duckdb::Expression> part;
-    if (i < _expressions.size() && _expressions[i]) {
-      part = ResolveOverChunk(*_expressions[i], chunk, _table_id, column_ids);
-    } else {
-      const auto slot =
-        absl::c_find(column_ids, _key.columns[i]) - column_ids.begin();
-      SDB_ASSERT(static_cast<size_t>(slot) < column_ids.size());
-      part = duckdb::make_uniq<duckdb::BoundReferenceExpression>(
-        chunk.data[slot].GetType(), static_cast<duckdb::idx_t>(slot));
-    }
-    if (!_key.types.empty() && part->GetReturnType() != _key.types[i]) {
-      part = duckdb::BoundCastExpression::AddDefaultCastToType(std::move(part),
-                                                               _key.types[i]);
-    }
-    const auto type =
-      _key.types.empty() ? part->GetReturnType() : _key.types[i];
-    if (type.id() == duckdb::LogicalTypeId::VARCHAR &&
-        !duckdb::StringType::GetCollation(type).empty()) {
-      duckdb::ExpressionBinder::PushCollation(
-        *_context, part, type, duckdb::CollationType::EQUALITY_COLLATIONS);
-      SDB_ASSERT(part->GetReturnType().InternalType() == type.InternalType());
-    }
-    types.push_back(part->GetReturnType());
+  Expressions parts{
+    *_arena, _key.columns.size(),
+    [&](duckdb::unique_ptr<duckdb::Expression>& part, size_t i) {
+      if (i < _expressions.size() && _expressions[i]) {
+        part = ResolveOverChunk(*_expressions[i], chunk, _table_id, column_ids);
+      } else {
+        const auto slot =
+          absl::c_find(column_ids, _key.columns[i]) - column_ids.begin();
+        SDB_ASSERT(static_cast<size_t>(slot) < column_ids.size());
+        part = duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+          chunk.data[slot].GetType(), static_cast<duckdb::idx_t>(slot));
+      }
+      if (!_key.types.empty() && part->GetReturnType() != _key.types[i]) {
+        part = duckdb::BoundCastExpression::AddDefaultCastToType(
+          std::move(part), _key.types[i]);
+      }
+      const auto type =
+        _key.types.empty() ? part->GetReturnType() : _key.types[i];
+      if (type.id() == duckdb::LogicalTypeId::VARCHAR &&
+          !duckdb::StringType::GetCollation(type).empty()) {
+        duckdb::ExpressionBinder::PushCollation(
+          *_context, part, type, duckdb::CollationType::EQUALITY_COLLATIONS);
+        SDB_ASSERT(part->GetReturnType().InternalType() == type.InternalType());
+      }
+      types.push_back(part->GetReturnType());
+    }};
+  auto& prepared = _prepared.emplace(*_context, std::move(parts));
+  for (const auto& part : prepared.parts) {
     prepared.executor.AddExpression(*part);
-    prepared.parts.push_back(std::move(part));
   }
   prepared.input.Initialize(prepared.buffers, types);
   prepared.encoder.emplace(prepared.buffers,

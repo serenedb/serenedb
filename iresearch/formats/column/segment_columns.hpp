@@ -90,7 +90,8 @@ class SegmentColumns final {
 
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  OwnedArena _arena;
+  LocalBudget _budget;
+  MemoryArena _arena{_budget};
   ReadContext _ctx;
   std::span<const ColumnReader* const> _columns;
   containers::TrackedFlatHashMap<field_id, const ColumnReader*> _by_id{

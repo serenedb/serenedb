@@ -104,7 +104,7 @@ std::vector<OffsetMatch> CollectOffsets(const tests::PreparedFilter& prepared,
     if (!phrase_query) {
       continue;
     }
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto docs = phrase_query->PlanLead({.memory = plan_memory});
     auto offsets = irs::offsets::Make(plan_memory, *phrase_query);
     if (!docs || !offsets) {
@@ -576,7 +576,7 @@ INSTANTIATE_TEST_SUITE_P(phrase_slop_matcher_test, PhraseSlopMatcherTestCase,
 // postings too).
 
 TEST(SlopOverlapMatcher, n3_distinct_terms_share_position) {
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   spm::MatchScratch scratch{arena, 3};
   const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
     {0}, {0}, {1}};
@@ -600,7 +600,7 @@ TEST(SlopOverlapMatcher, n3_distinct_terms_share_position) {
 }
 
 TEST(SlopOverlapMatcher, n3_repeated_term_never_matches) {
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   spm::MatchScratch scratch{arena, 3};
   const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
     {0}, {0}, {1}};
@@ -619,7 +619,7 @@ TEST(SlopOverlapMatcher, n3_repeated_term_never_matches) {
 // spans 130 positions, so the DFS prunes over a much larger window volume.
 
 TEST(SlopOverlapMatcher, n3_wide_slot_distinct_terms_share_position) {
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   spm::MatchScratch scratch{arena, 3};
   std::vector<irs::PosAttr::value_t> qux;
   for (irs::PosAttr::value_t p = 1; p <= 130; ++p) {
@@ -637,7 +637,7 @@ TEST(SlopOverlapMatcher, n3_wide_slot_distinct_terms_share_position) {
 }
 
 TEST(SlopOverlapMatcher, n3_wide_slot_repeated_term_never_matches) {
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   spm::MatchScratch scratch{arena, 3};
   std::vector<irs::PosAttr::value_t> qux;
   for (irs::PosAttr::value_t p = 1; p <= 130; ++p) {
@@ -657,7 +657,7 @@ TEST(SlopOverlapMatcher, n3_wide_slot_repeated_term_never_matches) {
 // two slots cannot share a position.
 
 TEST(SlopOverlapMatcher, n3_empty_groups_enforces_position_uniqueness) {
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   spm::MatchScratch scratch{arena, 3};
   const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
     {0}, {0}, {1}};

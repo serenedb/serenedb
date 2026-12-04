@@ -66,7 +66,7 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
         return segments;
     }
   }();
-  _stats.emplace();
+  _stats.emplace(TestAlloc().Budget());
   _collector.emplace(filter, *scorer, *_stats, threads);
   uint32_t seg = 0;
   for (const auto& sub : index) {

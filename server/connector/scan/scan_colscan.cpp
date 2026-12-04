@@ -30,23 +30,18 @@ namespace sdb::connector {
 namespace {
 
 void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
-  const auto& reader = g.reader;
-  if (l.full_scanners.size() < reader.size()) {
-    l.full_scanners.resize(reader.size());
-  }
-  auto& slot = l.full_scanners[l.unit.seg];
-  if (slot && l.doc_cursor < slot->ScannedEnd()) {
+  auto& slot = l.scanner_slot;
+  if (!slot || l.scanner_seg != l.unit.seg ||
+      l.doc_cursor < slot->ScannedEnd()) {
     slot.reset();
-  }
-  if (!slot) {
-    const auto& segment = reader[l.unit.seg];
+    const auto& segment = g.reader[l.unit.seg];
     std::vector<MultiColumnCheck> multi;
     BuildMultiColumnChecks(g, segment, multi);
-    slot = std::make_unique<FullScanner>(
-      segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
-      l.filter_states, g.Bind().share_payloads);
+    slot.emplace(segment, g.cs_projections, l.seg_cls.active, multi,
+                 g.client_context, l.filter_states, g.Bind().share_payloads);
+    l.scanner_seg = l.unit.seg;
   }
-  l.scanner = slot.get();
+  l.scanner = &*slot;
 }
 
 duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,

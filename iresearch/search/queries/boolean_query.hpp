@@ -34,6 +34,7 @@
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -57,12 +58,18 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 
   using Clauses = std::array<PreparedBucket, kNumOccur>;
 
-  BooleanQuery(const SegmentView& segment, const Clauses& clauses,
+  struct PreparedClauses {
+    Clauses clauses;
+    TrackedUniquePtr<byte_type[]> storage;
+  };
+
+  BooleanQuery(const SegmentView& segment, PreparedClauses prepared,
                uint32_t declared_msm, uint32_t min_should_match, score_t boost,
                uint32_t estimate_min, uint32_t estimate_matches,
                uint32_t estimate, ScoreMergeType merge_type)
     : QueryBuilderImpl{segment, estimate, QueryKind::Boolean},
-      _clauses{clauses},
+      _clauses{prepared.clauses},
+      _storage{std::move(prepared.storage)},
       _declared_msm{declared_msm},
       _min_should_match{min_should_match},
       _boost{boost},
@@ -113,6 +120,11 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 
   ScoreMergeType MergeType() const noexcept { return _merge_type; }
 
+  void Release() noexcept {
+    _clauses = {};
+    _storage.reset();
+  }
+
   template<typename TermCb, typename QueryCb>
   bool VisitHead(Occur occur, TermCb&& term_cb, QueryCb&& query_cb) const {
     const auto& bucket = _clauses[OccurIndex(occur)];
@@ -123,6 +135,7 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 
  private:
   Clauses _clauses;
+  TrackedUniquePtr<byte_type[]> _storage;
   uint32_t _declared_msm;
   uint32_t _min_should_match;
   score_t _boost;

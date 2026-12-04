@@ -160,11 +160,11 @@ class CountSingleValuedTest : public tests::IndexTestBase {
     auto reader = open_reader();
     ASSERT_EQ(1, reader.size());
     const auto& segment = reader[0];
-    irs::QueryMemory query_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
     auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
     ASSERT_NE(nullptr, query);
 
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto whole = query->PlanCount({.memory = plan_memory});
     ASSERT_NE(nullptr, whole);
     ASSERT_EQ(expected,
@@ -231,7 +231,7 @@ TEST_P(CountSingleValuedTest, prepared_queries_keep_disjoint_clauses) {
   filter.SetMinShouldMatch(1);
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
-  irs::QueryMemory query_memory;
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
   const auto query =
     irs::PrepareMasked(filter, reader[0], {.memory = query_memory});
   ASSERT_NE(nullptr, query);
@@ -394,7 +394,7 @@ TEST_P(CountSingleValuedTest, dense_ranges_estimate_their_exact_count) {
   constexpr std::pair<int64_t, int64_t> kRanges[]{{10, 8990}, {3000, 9000}};
   for (const auto [lo, hi] : kRanges) {
     SCOPED_TRACE(absl::StrCat(lo, "..", hi));
-    irs::QueryMemory query_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
     auto query = irs::PrepareMasked(*Range(kSingle, lo, hi), reader[0],
                                     {.memory = query_memory});
     ASSERT_NE(nullptr, query);
@@ -423,7 +423,7 @@ TEST_P(CountSingleValuedTest,
   for (const auto& [lo, kind] : kRanges) {
     SCOPED_TRACE(lo);
     const auto range = Range(kSingle, lo, kValues - 1);
-    irs::QueryMemory query_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
     auto query =
       irs::PrepareMasked(*range, reader[0], {.memory = query_memory});
     ASSERT_NE(nullptr, query);
@@ -448,12 +448,12 @@ TEST_P(CountSingleValuedTest, split_counts_fill_their_range_of_many_terms) {
   };
   for (const auto& [lo, hi] : kRanges) {
     SCOPED_TRACE(absl::StrCat(lo, "..", hi));
-    irs::QueryMemory query_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
     auto query = irs::PrepareMasked(*Range(kMulti, lo, hi), reader[0],
                                     {.memory = query_memory});
     ASSERT_NE(nullptr, query);
     ASSERT_EQ(irs::QueryKind::Terms, query->Kind());
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto count = irs::count::MakeRoot(
       *query, {.memory = plan_memory, .span = 10000, .partial = true});
     ASSERT_NE(nullptr, count);

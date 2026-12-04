@@ -95,7 +95,7 @@ PhraseCheck::PhraseCheck(TrackedAllocator<> alloc, const CompiledPhrase& phrase,
                          const ByPhraseOptions::TokenizerFactory& tokenizer,
                          bool count)
   : _tokenizer{tokenizer()},
-    _arena{alloc},
+    _arena{alloc.Budget()},
     _analyzer{alloc},
     _rows{_arena},
     _anchor{_analyzer.Batch(), alloc, _arena},

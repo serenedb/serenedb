@@ -76,10 +76,12 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
 
 IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
                         std::string_view filename, FileSizes sizes,
-                        uint64_t norms_size, TrackedAllocator<> alloc) {
+                        uint64_t norms_size, TrackedAllocator<> alloc,
+                        MemoryArena& regions) {
   IdxFooter footer;
+  ArenaAppender<NormColumnSpec> norms{regions};
   format_utils::ReadFooter(
-    file, filename, sizes,
+    file, filename, sizes, alloc,
     [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
 #ifndef IRESEARCH_NO_VECTOR
       in.ReadOptionalList(
@@ -123,11 +125,11 @@ IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
         kIdxFieldNorms, "norms",
         [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
           list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            footer.norms.push_back(
-              DeserializeNormColumn(obj, norms_size, footer.norm_regions));
+            norms.push_back(DeserializeNormColumn(obj, norms_size, regions));
           });
         });
     });
+  footer.norms = norms.Finish();
   return footer;
 }
 
@@ -151,11 +153,12 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
         .pay = open(kPayFile),
       },
   };
+  MemoryArena regions{_budget};
   if (inputs.file) {
-    inputs.footer = ReadIdxFooter(*inputs.file, FileName(segment, kIdxFile),
-                                  sizes[KindIndex(kIdxFile)],
-                                  sizes[KindIndex(kNrmFile)].file, Allocator());
-    inputs.norms = SegmentNorms{open(kNrmFile), inputs.footer.norms};
+    inputs.footer = ReadIdxFooter(
+      *inputs.file, FileName(segment, kIdxFile), sizes[KindIndex(kIdxFile)],
+      sizes[KindIndex(kNrmFile)].file, Allocator(), regions);
+    inputs.norms = {.file = open(kNrmFile), .specs = inputs.footer.norms};
   }
   Adopt(std::move(inputs), hnsw);
 }
@@ -171,7 +174,7 @@ SegmentIndex::~SegmentIndex() = default;
 
 void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
   _file = std::move(inputs.file);
-  OpenNorms(std::move(inputs.norms));
+  OpenNorms(inputs.norms);
   auto& footer = inputs.footer;
 #ifndef IRESEARCH_NO_VECTOR
   for (auto& [id, meta] : footer.hnsw) {
@@ -209,7 +212,8 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
       auto tree =
         CentroidsTree::Deserialize(body, head.ivf->root_size, Allocator());
       tree.SetQuantStatsOffset(head.ivf->stats);
-      _centroids.emplace(head.id, _arena.Make<CentroidsTree>(std::move(tree)));
+      _centroids.emplace(head.id,
+                         std::make_unique<CentroidsTree>(std::move(tree)));
 #else
       SDB_ASSERT(false);
 #endif
@@ -275,7 +279,7 @@ const CentroidsTree* SegmentIndex::Centroids(
   return nullptr;
 #else
   const auto it = _centroids.find(field);
-  return it == _centroids.end() ? nullptr : it->second;
+  return it == _centroids.end() ? nullptr : it->second.get();
 #endif
 }
 

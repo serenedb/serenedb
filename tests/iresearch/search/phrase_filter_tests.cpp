@@ -155,14 +155,14 @@ TEST(ExpandedSlotsCollectorTest, CollectsExpandedTermsInTermOrder) {
   constexpr size_t kTerms = 64;
   constexpr uint32_t kThreads = 2;
   TermOrderScorer scorer;
-  irs::StatsArena arena;
+  irs::StatsArena arena{TestAlloc().Budget()};
   irs::ExpandedSlotsCollector collector{&scorer, 0, 1, arena, kThreads};
 
   for (size_t i = kTerms; i-- != 0;) {
     const auto term = absl::StrCat("term", 100 + i);
-    collector.Expanded(i % kThreads, 0)
-      .Collect(irs::ViewCast<irs::byte_type>(std::string_view{term}),
-               irs::PostingMeta{.docs_count = static_cast<uint32_t>(i + 1)});
+    collector.CollectExpanded(
+      i % kThreads, 0, irs::ViewCast<irs::byte_type>(std::string_view{term}),
+      irs::PostingMeta{.docs_count = static_cast<uint32_t>(i + 1)});
   }
   collector.Finish(arena);
 
@@ -188,7 +188,8 @@ TEST(ExpandedSlotsCollectorTest, ChargesItsCountersToTheStatsArena) {
   const irs::BM25 scorer;
   const auto base = TrackedMemory();
   {
-    irs::StatsArena stats;
+    irs::LocalBudget budget;
+    irs::StatsArena stats{budget};
     const auto collector = filter.MakeCollector(scorer, stats, kThreads);
     ASSERT_NE(nullptr, collector);
     constexpr auto kCounters = kThreads * kBlocks * sizeof(irs::CounterBlock);
@@ -196,7 +197,8 @@ TEST(ExpandedSlotsCollectorTest, ChargesItsCountersToTheStatsArena) {
   }
   EXPECT_EQ(base, TrackedMemory());
   {
-    irs::StatsArena stats;
+    irs::LocalBudget budget;
+    irs::StatsArena stats{budget};
     MemoryLimit limit{kMiB};
     EXPECT_THROW(filter.MakeCollector(scorer, stats, kThreads),
                  duckdb::OutOfMemoryException);
@@ -8660,7 +8662,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_count) {
 
     const auto* query = prepared.Query(0);
     ASSERT_NE(nullptr, query);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto count = query->PlanCount({.memory = plan_memory});
     ASSERT_NE(nullptr, count);
     ASSERT_EQ(5, count->Run(irs::doc_limits::min(), irs::doc_limits::eof()));
@@ -8913,7 +8915,7 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     ASSERT_NE(nullptr, query);
 
     if (c.entry == Entry::kOffsets) {
-      irs::PlanMemory plan_memory;
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
       irs::offsets::Root::ptr offs = nullptr;
       if (const auto* fixed =
             dynamic_cast<const irs::FixedPhraseQuery*>(query)) {
@@ -9004,7 +9006,7 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9042,7 +9044,7 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9089,7 +9091,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9166,7 +9168,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9393,7 +9395,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_overlap_same_position_with_offsets) {
 
   auto docs = prepared.Execute(0);
   ASSERT_NE(nullptr, docs);
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   auto offs = irs::offsets::Make(plan_memory, *phrase_query);
   ASSERT_NE(nullptr, offs);
 
@@ -9607,7 +9609,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_repeat_same_position_with_offsets) {
 
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9906,7 +9908,7 @@ TEST_P(PhraseFilterTestCase,
 
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = variadic ? irs::offsets::Make(plan_memory, *variadic)
                          : irs::offsets::Make(plan_memory, *fixed);
     ASSERT_NE(nullptr, offs);

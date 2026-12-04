@@ -77,6 +77,8 @@ class PatternCache {
 
   static PatternCache& Instance();
 
+  ~PatternCache();
+
   std::shared_ptr<const RegexpAcceptor> Get(bytes_view pattern,
                                             PatternKind kind);
 
@@ -87,26 +89,32 @@ class PatternCache {
   void Clear();
 
  private:
-  using KeyStorage =
-    std::unique_ptr<char[],
-                    memory::AllocatorArrayDeallocator<TrackedAllocator<char>>>;
-
   struct Entry {
-    KeyStorage storage;
-    std::string_view key;
+    std::string_view Key() const noexcept {
+      return {reinterpret_cast<const char*>(this + 1), key_size};
+    }
+
+    Entry* prev;
+    Entry* next;
     std::shared_ptr<const RegexpAcceptor> acceptor;
     size_t bytes;
+    size_t key_size;
   };
 
-  using Entries = std::list<Entry, TrackedAllocator<Entry>>;
-
-  std::shared_ptr<const RegexpAcceptor> TouchLocked(Entries::iterator entry);
+  Entry* NewEntry(std::string_view key,
+                  std::shared_ptr<const RegexpAcceptor> acceptor, size_t bytes);
+  void DeleteEntry(Entry* entry) noexcept;
+  void Unlink(Entry* entry) noexcept;
+  void PushFront(Entry* entry) noexcept;
+  std::shared_ptr<const RegexpAcceptor> TouchLocked(Entry* entry);
   void EvictLocked();
+  void ClearLocked() noexcept;
 
   mutable std::mutex _mutex;
   LocalBudget _budget;
-  Entries _entries{TrackedAllocator<>{_budget}};
-  containers::TrackedFlatHashMap<std::string_view, Entries::iterator> _index{
+  Entry* _head = nullptr;
+  Entry* _tail = nullptr;
+  containers::TrackedFlatHashMap<std::string_view, Entry*> _index{
     TrackedAllocator<>{_budget}};
   std::atomic_size_t _capacity{kDefaultCapacity};
   size_t _bytes{0};

@@ -155,7 +155,7 @@ class RegexpConjunction {
   KeyBytes _bytes;
   size_t _max_mem;
   mutable absl::Mutex _mutex;
-  mutable OwnedArena _arena;
+  mutable MemoryArena _arena{_budget, kDfaChunks};
   mutable size_t _row_bytes{0};
   mutable containers::TrackedFlatHashMap<Parts, Row*> _rows{
     TrackedAllocator<>{_budget}};
@@ -289,7 +289,7 @@ class FuzzyConjunction {
   bytes_view _infix;
   KeyBytes _bytes;
   size_t _max_mem;
-  mutable OwnedArena _arena;
+  mutable MemoryArena _arena{_budget, kDfaChunks};
   mutable size_t _row_bytes{0};
 };
 

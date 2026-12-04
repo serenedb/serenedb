@@ -80,7 +80,9 @@ class SegmentIndex final {
   void OpenPostings(PostingsInputs postings) {
     _postings.Open(std::move(postings));
   }
-  void OpenNorms(SegmentNorms norms) noexcept { _norms = std::move(norms); }
+  void OpenNorms(const WrittenNorms& norms) {
+    _norms = SegmentNorms{Allocator(), norms.file, norms.specs};
+  }
 
  private:
   struct FieldDicts {
@@ -92,9 +94,9 @@ class SegmentIndex final {
   void AddDict(field_id field, const TermReader& dict);
 
   LocalBudget _budget;
-  OwnedArena _arena;
+  MemoryArena _arena{_budget};
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  term_dict::BlockStore _store{Allocator()};
+  term_dict::BlockStore _store{_arena, Allocator()};
   term_dict::SeparatorsView _separators;
   PostingsReader _postings;
   SegmentNorms _norms;
@@ -103,8 +105,8 @@ class SegmentIndex final {
   TrackedVector<field_id> _ids{Allocator()};
 #ifndef IRESEARCH_NO_VECTOR
   containers::TrackedFlatHashMap<field_id, const HnswIndex*> _hnsw{Allocator()};
-  containers::TrackedFlatHashMap<field_id, const CentroidsTree*> _centroids{
-    Allocator()};
+  containers::TrackedFlatHashMap<field_id, std::unique_ptr<CentroidsTree>>
+    _centroids{Allocator()};
 #endif
 };
 

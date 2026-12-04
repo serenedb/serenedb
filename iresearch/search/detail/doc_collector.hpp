@@ -49,9 +49,10 @@ inline uint64_t ExecuteTopK(std::span<const SegmentView> reader,
                             std::span<ScoreDoc> hits) {
   SDB_ASSERT(k == hits.size());
 
-  StatsArena stats_arena;
+  LocalBudget budget;
+  StatsArena stats_arena{budget};
   PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
-  QueryMemory query_memory;
+  QueryMemory query_memory{budget};
   const std::span<QueryBuilder::ptr> queries{
     query_memory.Arena().Allocate<QueryBuilder::ptr>(reader.size()),
     reader.size()};
@@ -63,11 +64,10 @@ inline uint64_t ExecuteTopK(std::span<const SegmentView> reader,
   collector_tree.Finish();
 
   std::atomic<score_t> score_threshold{std::numeric_limits<score_t>::lowest()};
-  LocalBudget budget;
   LoserScoreCollector collector{score_threshold, hits,
                                 TrackedAllocator<>{budget}};
-  PlanMemory plan_memory;
-  OwnedArena fetcher_arena;
+  PlanMemory plan_memory{budget};
+  MemoryArena fetcher_arena{budget};
   ColumnArgsFetcher fetcher{fetcher_arena};
   for (uint32_t seg_idx = 0; seg_idx != queries.size(); ++seg_idx) {
     fetcher.Clear();

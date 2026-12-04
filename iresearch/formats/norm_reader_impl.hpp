@@ -29,6 +29,7 @@
 #include <limits>
 #include <span>
 #include <utility>
+#include <variant>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
@@ -580,7 +581,7 @@ template<bool Multi, bool Paged>
 class OwnedNormReader final : public NormReader {
  public:
   OwnedNormReader(const NormColumnReader& column, TrackedAllocator<> alloc)
-    : _arena{alloc}, _reader{column, _arena} {}
+    : _arena{alloc.Budget()}, _reader{column, _arena} {}
 
   void Get(std::span<const doc_id_t> docs, std::span<uint32_t> values) final {
     _reader.Get(docs, values);
@@ -606,7 +607,7 @@ class OwnedNormReader final : public NormReader {
   score_t GetAvg() const noexcept final { return _reader.GetAvg(); }
 
  private:
-  OwnedArena _arena;
+  MemoryArena _arena;
   PersistedNormReader<Multi, Paged> _reader;
 };
 
@@ -620,6 +621,28 @@ inline TrackedUniquePtr<NormReader> MakePersistedNormReader(
     }
     return MakeTrackedUnique<OwnedNormReader<true, Paged>>(alloc, column,
                                                            alloc);
+  };
+  return column.Paged() ? make.template operator()<true>()
+                        : make.template operator()<false>();
+}
+
+using PersistedNormReaders =
+  std::variant<std::monostate, PersistedNormReader<false, false>,
+               PersistedNormReader<false, true>,
+               PersistedNormReader<true, false>,
+               PersistedNormReader<true, true>>;
+
+inline NormReader& EmplacePersistedNormReader(PersistedNormReaders& readers,
+                                              const NormColumnReader& column,
+                                              MemoryArena& arena) {
+  SDB_ASSERT(column.RegionCount() > 0);
+  const auto make = [&]<bool Paged> -> NormReader& {
+    if (column.RegionCount() == 1) {
+      return readers.template emplace<PersistedNormReader<false, Paged>>(column,
+                                                                         arena);
+    }
+    return readers.template emplace<PersistedNormReader<true, Paged>>(column,
+                                                                      arena);
   };
   return column.Paged() ? make.template operator()<true>()
                         : make.template operator()<false>();

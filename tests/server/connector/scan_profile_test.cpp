@@ -131,7 +131,7 @@ TEST(scan_profile, a_filter_never_prepared_shows_no_counts) {
   tree.boxes.push_back({.filter = &root});
   tree.boxes.push_back({.filter = &inner, .parent = 0, .node = 1});
   ScanProfile profile{TestAlloc(), std::move(tree), {}, "", false, 0};
-  irs::QueryMemory memory;
+  irs::QueryMemory memory{TestAlloc().Budget()};
   profile.Query().Prepare(root, irs::SegmentView::Empty(), {.memory = memory});
 
   duckdb::OperatorMetrics metrics;
@@ -158,13 +158,14 @@ TEST(scan_profile, column_filter_shows_what_its_checks_saw) {
                       0};
   EvenDocs even;
   irs::detail::TableFilter* table = &even;
-  auto wrapper = profile.Query().WrapTableChecks(table);
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  profile.Query().WrapTableChecks(memory, table);
   std::array<irs::doc_id_t, 4> docs{1, 2, 3, 4};
   EXPECT_EQ(2, table->Narrow(docs.data(), nullptr, 4));
   const uint64_t in = 0b1111111;
   uint64_t out = 0;
   EXPECT_EQ(4, table->Narrow(0, &in, &out, nullptr, 1));
-  wrapper.reset();
+  memory.Rewind();
 
   duckdb::OperatorMetrics metrics;
   profile.Report(metrics);

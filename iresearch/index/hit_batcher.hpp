@@ -26,6 +26,7 @@
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -169,9 +170,9 @@ class HitBatcher {
   const bool _prefetch;
   irs::TrackedAllocator<> _alloc;
 
-  irs::TrackedUniquePtr<irs::ReadContext> _ctx;
+  std::optional<irs::ReadContext> _ctx;
   const irs::SegmentColumns* _col_reader = nullptr;
-  irs::OwnedArena _arena{_alloc};
+  irs::MemoryArena _arena{_alloc.Budget()};
   std::span<Column> _columns;
   irs::TrackedVector<duckdb::FileRange> _extents{_alloc};
   std::span<duckdb::idx_t> _absent;
@@ -184,8 +185,7 @@ class HitBatcher {
   // Score staging IS the output: the emitted batch's chunk References the
   // staged vector (no copy), so batches ping-pong between two cache-backed
   // buffers -- Compact() flips and carries the leftover tail across.
-  std::array<irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>, 2>
-    _score_bufs;
+  std::array<std::optional<irs::ColumnReader::VectorScratch>, 2> _score_bufs;
   uint8_t _score_idx = 0;
   duckdb::idx_t _len = 0;
   duckdb::idx_t _group = 0;
@@ -197,7 +197,7 @@ class HitBatcher {
   // Codec scans may zero-copy the output (e.g. FixedSizeScan SetData's the
   // vector straight at the pinned block), so every batch goes through
   // VectorScratch::Reset() -- a stale pointer outlives the segment's pins.
-  irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch> _pk_out;
+  std::optional<irs::ColumnReader::VectorScratch> _pk_out;
 
   // Pushed table filters: the per-segment chain rebuilt by BeginSegment from
   // the segment's active specs. `_score_filter` is the (computed) score-column

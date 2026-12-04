@@ -45,10 +45,9 @@ class ExactScanner {
 
   ExactScanner(PlanMemory& memory, const ExactVectorQuery& query,
                const QueryBuilder* prefilter, bool admits_missing)
-    : _budget{memory.Make<LocalBudget>(memory.Arena().Account())},
-      _reader{query.Column(), query.Columns(),
+    : _reader{query.Column(), query.Columns(),
               static_cast<uint32_t>(query.Column().ArraySize()),
-              TrackedAllocator<>{*_budget}},
+              memory.Arena().Account()},
       _threshold{query.Threshold()},
       _inclusive{query.Inclusive()},
       _keep_missing{admits_missing && !_threshold} {
@@ -61,7 +60,7 @@ class ExactScanner {
       _matches = docs::MakeRoot(*prefilter, {.memory = memory});
     }
     if (const auto& column = query.Column(); MayHaveNullRows(column)) {
-      _validity.emplace(query.Columns(), column, TrackedAllocator<>{*_budget});
+      _validity.emplace(query.Columns(), column, memory.Arena().Account());
     }
   }
 
@@ -198,7 +197,6 @@ class ExactScanner {
     return n;
   }
 
-  LocalBudget* _budget;
   RawVectorReader _reader;
   docs::Root::ptr _matches = nullptr;
   SlackBuf<doc_id_t, kWindowDocs, doc_limits::kDocsSlack> _window;

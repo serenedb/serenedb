@@ -42,7 +42,7 @@ struct GeoCheckData {
       acceptor{options.plan->acceptor} {}
 
   irs::LocalBudget budget;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{budget};
   irs::GeoParser parser;
   irs::GeoAcceptor acceptor;
 };

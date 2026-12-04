@@ -195,7 +195,8 @@ UnionMember::ptr MakeConstantMember(const QueryBuilder& query,
   const auto docs_count = static_cast<doc_id_t>(multi.Segment().Docs());
   if (irs::detail::TakeBitset<irs::detail::LeadNode::ptr>(terms, doc,
                                                           docs_count)) {
-    auto buckets = irs::detail::DisjunctionBuckets(ctx.memory, terms, field);
+    auto local = ctx.memory.Local();
+    auto buckets = irs::detail::DisjunctionBuckets(local, terms, field);
     return ctx.memory.Make<ConstantUnionMember<lead::BitsetDocs>>(
       score, irs::detail::BuildBitset(ctx.memory, buckets, doc, docs_count));
   }

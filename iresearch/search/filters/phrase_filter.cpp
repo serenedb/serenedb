@@ -329,7 +329,7 @@ class PhraseTermVisitor final : public FilterVisitor,
     const auto& meta = _terms->cookie();
     const auto term = _terms->value();
     if (_expanded) {
-      _expanded->Collect(term, meta);
+      _expanded->CollectExpanded(_thread, _slot, term, meta);
     }
     _has_boosts |= (boost != kNoBoost);
 
@@ -343,9 +343,12 @@ class PhraseTermVisitor final : public FilterVisitor,
     return true;
   }
 
-  void Reset(TermCounts* expanded, VisitedTerms visited) noexcept {
+  void Reset(ExpandedSlotsCollector* expanded, uint32_t thread, size_t slot,
+             VisitedTerms visited) noexcept {
     _terms = nullptr;
     _expanded = expanded;
+    _thread = thread;
+    _slot = slot;
     _visited = visited;
   }
 
@@ -353,7 +356,9 @@ class PhraseTermVisitor final : public FilterVisitor,
 
  private:
   PhraseTerms& _state;
-  TermCounts* _expanded = nullptr;
+  ExpandedSlotsCollector* _expanded = nullptr;
+  uint32_t _thread = 0;
+  size_t _slot = 0;
   VisitedTerms _visited;
   TermIterator* _terms = nullptr;
   bool _boosted;
@@ -664,8 +669,8 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
       case SlotKind::Expansion: {
         ptv.Reset(collector
                     ? &irs::utils::downCast<ExpandedSlotsCollector>(*collector)
-                         .Expanded(ctx.thread, expanded_idx)
                     : nullptr,
+                  ctx.thread, expanded_idx,
                   part_terms.empty()
                     ? VisitedTerms{}
                     : VisitedTerms{.terms = &visited, .bytes = &visited_bytes});

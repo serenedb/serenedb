@@ -48,7 +48,7 @@ struct SlotStats {
 
 class StatsIndex {
  public:
-  explicit StatsIndex(TrackedAllocator<> account) : _arena{account} {}
+  explicit StatsIndex(LocalBudget& budget) : _arena{budget} {}
 
   MemoryArena& Arena() noexcept { return _arena; }
 
@@ -62,7 +62,7 @@ class StatsIndex {
   }
 
  private:
-  OwnedArena _arena;
+  MemoryArena _arena;
   ArenaFlatHashMap<const byte_type*, SlotStats> _slots{_arena};
 };
 

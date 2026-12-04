@@ -263,19 +263,19 @@ TEST(GeoDistanceFilterTest, plan_kinds) {
   using Kind = GeoPlan::Kind;
   GeoDistanceFilterOptions options;
   options.origin = S2LatLng::FromDegrees(55.70, 37.61).ToPoint();
-  EXPECT_EQ(Kind::All, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::All, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.range.max = -1.;
   options.range.max_type = BoundType::Inclusive;
-  EXPECT_EQ(Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::Empty, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.range.max = 0.;
   options.range.max_type = BoundType::Exclusive;
-  EXPECT_EQ(Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::Empty, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.range.max = 1000.;
   options.range.max_type = BoundType::Inclusive;
-  const auto within = PlanGeo(options);
+  const auto within = PlanGeo(options, LocalBudget{gRootBudget});
   EXPECT_EQ(Kind::Cells, within->kind);
   EXPECT_FALSE(within->terms.empty());
   EXPECT_TRUE(
@@ -283,20 +283,20 @@ TEST(GeoDistanceFilterTest, plan_kinds) {
 
   options.range.min = 0.;
   options.range.min_type = BoundType::Inclusive;
-  const auto ring = PlanGeo(options);
+  const auto ring = PlanGeo(options, LocalBudget{gRootBudget});
   EXPECT_EQ(Kind::Cells, ring->kind);
   EXPECT_TRUE((std::holds_alternative<GeoDistanceRangeAcceptor<true, true>>(
     ring->acceptor)));
 
   options.range.max_type = BoundType::Unbounded;
   options.range.min_type = BoundType::Exclusive;
-  EXPECT_EQ(Kind::AllButCentre, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::AllButCentre, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.range.min_type = BoundType::Inclusive;
-  EXPECT_EQ(Kind::All, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::All, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.plan = within;
-  EXPECT_EQ(within, PlanGeo(options));
+  EXPECT_EQ(within, PlanGeo(options, LocalBudget{gRootBudget}));
 }
 
 TEST(GeoDistanceFilterTest, plan_charges_its_terms) {
@@ -306,7 +306,7 @@ TEST(GeoDistanceFilterTest, plan_charges_its_terms) {
   options.range.max_type = BoundType::Inclusive;
   const auto base = TrackedMemory();
   {
-    const auto plan = PlanGeo(options);
+    const auto plan = PlanGeo(options, LocalBudget{gRootBudget});
     ASSERT_FALSE(plan->terms.empty());
     EXPECT_LE(base + static_cast<int64_t>(plan->terms.size() *
                                           sizeof(duckdb::string_t)),

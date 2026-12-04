@@ -291,7 +291,7 @@ template<typename Words>
 Outcome Check(const irs::ByPhraseOptions& phrase, std::string_view text,
               bool count, std::optional<PhraseMatch> match,
               std::span<const std::vector<irs::bstring>> expanded) {
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::CompiledPhrase compiled{arena, phrase, Expanded(arena, expanded), {}};
   Force(compiled, match);
   irs::PhraseCheck check{TestAlloc(), compiled, TextOf<Words>(), count};
@@ -503,7 +503,7 @@ TEST(PhraseCheckTest, slop_agrees_with_engine_sweep) {
 
   const std::vector<std::vector<irs::PosAttr::value_t>> slots{
     {1, 4, 6}, {3, 5}, {1, 4, 6}};
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::detail::slop::MatchScratch scratch{arena, slots.size()};
   const auto expected =
     irs::detail::slop::Run(slots, 2, {1, 1}, scratch, false, {0, 1, 0});
@@ -585,7 +585,7 @@ TEST(PhraseCheckTest, empty_value_matches_nothing) {
 TEST(PhraseCheckTest, routes) {
   const auto mode = [&](const irs::ByPhraseOptions& phrase,
                         std::optional<PhraseMatch> match = {}) {
-    irs::OwnedArena arena{TestAlloc()};
+    irs::MemoryArena arena{TestAlloc().Budget()};
     irs::CompiledPhrase compiled{arena, phrase, {}, {}};
     Force(compiled, match);
     return RouteOf(compiled);
@@ -607,7 +607,7 @@ TEST(PhraseCheckTest, routes) {
   PushTerm(wide, "a", 0, 0);
   PushTerm(wide, "b", 1, 70);
   EXPECT_EQ(PhraseMatch::Anchor, mode(wide));
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{arena, wide, {}, {}};
   EXPECT_FALSE(compiled.automaton);
 }
@@ -617,7 +617,7 @@ TEST(PhraseCheckTest, anchor_is_the_rarest_word) {
   const irs::PhraseWordStat stats[] = {{.docs = 10, .freq = 50},
                                        {.docs = 10, .freq = 12},
                                        {.docs = 4, .freq = 40}};
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{arena, phrase, {}, stats};
   ASSERT_TRUE(compiled.anchor);
   EXPECT_EQ(1U, compiled.anchor->slot);
@@ -667,7 +667,7 @@ TEST(PhraseCheckTest, stacked_parts_check_positions) {
   irs::ByPhraseOptions phrase;
   PushTerm(phrase, "red", 0, 0);
   PushTerm(phrase, "car", 0, 0);
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{arena, phrase, {}, {}};
   EXPECT_EQ(PhraseMatch::Positions, RouteOf(compiled));
   EXPECT_EQ(1U, Verify<StackedWords>(phrase, "a red|car b").freq);
@@ -677,7 +677,7 @@ TEST(PhraseCheckTest, stacked_parts_check_positions) {
 TEST(PhraseCheckTest, shingle_parts_check_the_words_they_add) {
   const auto phrase = QuickBrownFoxShingles();
   EXPECT_TRUE(irs::IsStandalone(phrase));
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{arena, phrase, {}, {}};
   EXPECT_EQ(PhraseMatch::Anchor, RouteOf(compiled));
   ASSERT_EQ(3U, compiled.slots.size());
@@ -722,7 +722,7 @@ TEST(PhraseCheckTest, duplicate_expanded_terms_list_their_slot_once) {
   phrase.push_back<irs::ByPrefixOptions>().term = Bytes("br");
   const std::vector<std::vector<irs::bstring>> expanded{
     {}, {irs::bstring{Bytes("brown")}, irs::bstring{Bytes("brown")}}};
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{
     arena, phrase, Expanded(arena, expanded), {}};
   ASSERT_EQ(2U, compiled.accept.Size());
@@ -736,7 +736,7 @@ TEST(PhraseCheckTest, sloppy_patterns_skip_separated_words) {
   phrase.push_back<irs::ByPrefixOptions>().term = Bytes("br");
   phrase.set_slop(1);
   phrase.set_word_separator(Bytes("_"));
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{arena, phrase, {}, {}};
   EXPECT_EQ(PhraseMatch::Positions, RouteOf(compiled));
   irs::PhraseCheck phrase_check{TestAlloc(), compiled, TextOf<DenseWords>(),
@@ -762,7 +762,7 @@ TEST(PhraseCheckTest, anchor_carries_long_terms_across_batches) {
 
 TEST(PhraseCheckTest, buffers_are_charged_to_its_budget) {
   constexpr size_t kBatch = irs::TokenBatch::kCapacity;
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{
     arena, Phrase("internationalization standardization"), {}, {}};
   const auto text = absl::StrCat(Repeat("x", kBatch - 1),
@@ -782,7 +782,7 @@ TEST(PhraseCheckTest, buffers_are_charged_to_its_budget) {
 }
 
 TEST(PhraseCheckTest, json_values_check_the_text_of_strings) {
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{arena, Phrase("quick brown"), {}, {}};
   irs::PhraseCheck check{TestAlloc(), compiled, TextOf<DenseWords>(), true};
   irs::PhraseVerdict verdict;
@@ -799,7 +799,7 @@ TEST(PhraseCheckTest, json_values_check_the_text_of_strings) {
 }
 
 TEST(PhraseCheckTest, only_json_typed_values_are_decoded) {
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{arena, Phrase("quick brown"), {}, {}};
   const auto tokens = TextOf<DenseWords>();
   irs::PhraseCheck text{TestAlloc(), compiled, tokens, true};
@@ -842,7 +842,7 @@ TEST(PhraseCheckTest, json_rows_of_every_kind) {
     data[i] = {kRows[i].data(), static_cast<uint32_t>(kRows[i].size())};
   }
   duckdb::FlatVector::ValidityMutable(rows).SetInvalid(kSqlNull);
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{arena, Phrase("quick brown"), {}, {}};
   irs::PhraseCheck check{TestAlloc(), compiled, TextOf<DenseWords>(), true};
   check.Bind(rows, std::size(kRows));
@@ -866,7 +866,7 @@ TEST(PhraseCheckTest, array_rows_skip_null_rows_and_elements) {
   rows.SetValue(
     2, pair(duckdb::Value{duckdb::LogicalType::VARCHAR}, "a quick brown"));
   rows.SetValue(3, duckdb::Value{type});
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{arena, Phrase("quick brown"), {}, {}};
   irs::PhraseCheck check{TestAlloc(), compiled, TextOf<DenseWords>(), true};
   check.Bind(rows, 4);
@@ -1239,7 +1239,7 @@ void ExpectDeferredLikeInline(const Index& index,
   const auto candidates = index.Docs(*conjunction);
   ASSERT_LE(candidates.size(), STANDARD_VECTOR_SIZE);
   EXPECT_TRUE(std::ranges::includes(candidates, expected));
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const auto stats = irs::PhraseWordStats(
     arena, options, index.Reader(), kPlainId, irs::StringLayout::kStrings);
   for (const auto match : kMatches) {
@@ -1722,7 +1722,7 @@ TEST(TokenPhraseIndexTest, standalone_patterns_skip_shingles) {
   auto phrase = Phrase("quick");
   phrase.push_back<irs::ByPrefixOptions>().term = Bytes("br");
   phrase.set_word_separator(Bytes("_"));
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const irs::CompiledPhrase compiled{
     arena,
     phrase,
@@ -1786,7 +1786,7 @@ TEST(TokenPhraseIndexTest, word_stats_sum_every_segment) {
     docs, std::type_identity<DenseWords>{}, {.segment_docs = 2}};
   ASSERT_EQ(10U, index.Reader().size());
   ASSERT_EQ(nullptr, index.Reader()[0].Field(kPlainId));
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const auto stats =
     irs::PhraseWordStats(arena, Phrase("quick brown"), index.Reader(), kPlainId,
                          irs::StringLayout::kStrings);
@@ -1800,7 +1800,7 @@ TEST(TokenPhraseIndexTest, word_stats_sum_every_segment) {
 TEST(TokenPhraseIndexTest, word_stats_follow_the_shingle_words) {
   const std::vector<std::string> docs{"quick brown fox", "quick fox", "fox"};
   const Index index{docs, std::type_identity<DenseWords>{}};
-  irs::OwnedArena arena{TestAlloc()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const auto stats =
     irs::PhraseWordStats(arena, QuickBrownFoxShingles(), index.Reader(),
                          kPlainId, irs::StringLayout::kStrings);
@@ -1872,7 +1872,7 @@ TEST(TokenPhraseIndexTest, table_filters_narrow_count_and_top) {
     const auto* query = prepared.Query(0);
     ASSERT_NE(nullptr, query);
     DeadRange table{kFirst, kFirst + 3};
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     EXPECT_EQ(2U, query->PlanCount({.memory = plan_memory, .table = &table})
                     ->Run(kFirst, end));
     TestFetcher fetcher;
@@ -1911,7 +1911,7 @@ Top TopOf(const Index& index, const irs::Filter& filter,
       continue;
     }
     collector.SetSegment(static_cast<uint32_t>(i));
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     TestFetcher fetcher;
     auto top = query->PlanTop({.memory = plan_memory,
                                .scorer = scorer,

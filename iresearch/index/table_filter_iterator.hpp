@@ -106,10 +106,15 @@ struct ColFilterSpec {
 // every use goes through Reset(), so one per filter is enough.
 class ColFilterStateCache {
  public:
-  explicit ColFilterStateCache(TrackedAllocator<> account)
-    : _arena{account}, _query{_arena}, _plan{_arena} {}
+  explicit ColFilterStateCache(LocalBudget& budget) noexcept
+    : _budget{budget},
+      _entries{TrackedAllocator<>{budget}},
+      _query{budget},
+      _plan{budget} {}
 
-  TrackedAllocator<> Allocator() noexcept { return _arena.Account(); }
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
 
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
@@ -127,18 +132,24 @@ class ColFilterStateCache {
  private:
   struct Entry {
     const duckdb::TableFilter* filter = nullptr;
-    Entry* next = nullptr;
     duckdb::unique_ptr<duckdb::TableFilterState> state;
-    irs::ColumnReader::VectorScratch* scratch = nullptr;
-    duckdb::DataChunk* chunk = nullptr;
+    std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
+    std::unique_ptr<duckdb::DataChunk> chunk;
     std::optional<bool> admits_null;
+  };
+
+  struct Buffers {
+    explicit Buffers(TrackedAllocator<> account)
+      : allocator{DuckAllocator(account)} {}
+
+    duckdb::Allocator allocator;
   };
 
   Entry& Find(const duckdb::TableFilter& filter);
 
-  OwnedArena _arena;
-  duckdb::Allocator* _chunk_allocator = nullptr;
-  Entry* _entries = nullptr;
+  LocalBudget& _budget;
+  std::optional<Buffers> _buffers;
+  TrackedVector<Entry> _entries;
   QueryMemory _query;
   PlanMemory _plan;
   const SegmentView* _leaves_segment = nullptr;
@@ -347,9 +358,9 @@ class ColFilterChain {
   };
 
   struct Bound {
-    explicit Bound(TrackedAllocator<> alloc) : arena{alloc} {}
+    explicit Bound(LocalBudget& budget) noexcept : arena{budget} {}
 
-    OwnedArena arena;
+    MemoryArena arena;
     std::span<Col> cols;
     std::span<Row> rows;
   };

@@ -180,8 +180,10 @@ class GeoDistanceFilter final
                                           uint32_t threads) const final;
 };
 
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options);
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options,
+                                       LocalBudget budget);
 
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoDistanceFilterOptions& options);
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoDistanceFilterOptions& options,
+                                       LocalBudget budget);
 
 }  // namespace irs

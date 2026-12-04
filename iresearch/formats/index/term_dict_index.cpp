@@ -47,14 +47,9 @@ duckdb::string_t JoinKey(MemoryArena& arena, bytes_view prefix,
 }  // namespace
 
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                     MemoryArena& keys, TrackedAllocator<> alloc)
+                     MemoryArena& keys)
   : _min_key{JoinKey(keys, prefix, head.min.AsBytesView())},
     _max_key{JoinKey(keys, prefix, head.max.AsBytesView())},
-    _root{alloc},
-    _trie{alloc},
-    _link_nodes{alloc},
-    _link_depths{alloc},
-    _masks{alloc},
     _prefix_size{static_cast<uint32_t>(prefix.size())},
     _blocks{blocks},
     _gated{GatesTerms(head.member, head.width)} {
@@ -65,19 +60,19 @@ DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
 
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
                      SeparatorsView separators, duckdb::ReadStream& in,
-                     MemoryArena& keys, TrackedAllocator<> alloc)
-  : DictIndex{head, prefix, blocks, keys, alloc} {
+                     MemoryArena& keys)
+  : DictIndex{head, prefix, blocks, keys} {
   if (blocks == 1) {
     return;
   }
-  _root = Root{Slice(separators, head.first_block, blocks - 1), in, alloc};
+  _root = Root{Slice(separators, head.first_block, blocks - 1), in, keys};
   if (!_gated) {
     return;
   }
-  _trie = PrefixTrie{in, alloc};
-  ReadArray(in, _link_nodes);
-  ReadArray(in, _link_depths);
-  ReadArray(in, _masks);
+  _trie = PrefixTrie{in, keys};
+  _link_nodes = ReadSpan<uint32_t>(in, keys);
+  _link_depths = ReadSpan<uint8_t>(in, keys);
+  _masks = ReadSpan<uint64_t>(in, keys);
   in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(_held.words.data()),
               sizeof(_held.words));
   in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(_masked.words.data()),
@@ -104,22 +99,22 @@ void DictIndex::Write(duckdb::WriteStream& out) const {
 }
 
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                     SeparatorsView separators, DictSections sections,
+                     SeparatorsView separators, const DictSections& sections,
                      MemoryArena& keys, TrackedAllocator<> alloc)
-  : DictIndex{head, prefix, blocks, keys, alloc} {
+  : DictIndex{head, prefix, blocks, keys} {
   if (blocks == 1) {
     return;
   }
   SDB_ASSERT(size_t{head.first_block} + blocks <= separators.offsets.size());
   _root = Root{Slice(separators, head.first_block, blocks - 1), head.width != 0,
-               alloc};
+               keys};
   if (!_gated) {
     return;
   }
-  _trie = std::move(sections.trie);
+  _trie = sections.trie;
   SDB_ASSERT(!_trie.Empty());
-  _link_nodes.reserve(blocks);
-  _link_depths.reserve(blocks);
+  const std::span<uint32_t> link_nodes{keys.Allocate<uint32_t>(blocks), blocks};
+  const std::span<uint8_t> link_depths{keys.Allocate<uint8_t>(blocks), blocks};
   const size_t chain = _trie.Chain().size();
   TrackedVector<uint32_t> path{alloc};
   path.push_back(_trie.Root());
@@ -140,9 +135,11 @@ DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
     }
     SDB_ASSERT(path.size() > chain);
     previous = term;
-    _link_nodes.push_back(path.back());
-    _link_depths.push_back(static_cast<uint8_t>(path.size() - 1 - chain));
+    link_nodes[block] = path.back();
+    link_depths[block] = static_cast<uint8_t>(path.size() - 1 - chain);
   }
+  _link_nodes = link_nodes;
+  _link_depths = link_depths;
   _held = sections.held;
   for (size_t bit = 0; bit != sections.selected.size(); ++bit) {
     const byte_type b = sections.selected[bit];
@@ -151,7 +148,7 @@ DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
   }
   SDB_ASSERT(sections.masks.size() ==
              (sections.selected.empty() ? 0 : size_t{blocks}));
-  _masks = std::move(sections.masks);
+  _masks = sections.masks;
 }
 
 BlockNeed DictIndex::NeedOf(const ByteSet& bytes) const noexcept {
@@ -179,9 +176,13 @@ BlockNeed DictIndex::NeedOf(const ByteSet& bytes) const noexcept {
 }
 
 size_t DictIndex::MemoryBytes() const noexcept {
-  return (Small() ? 0 : _root.MemoryBytes() + _trie.MemoryBytes()) +
-         _link_nodes.capacity() * sizeof(uint32_t) + _link_depths.capacity() +
-         _masks.capacity() * sizeof(uint64_t);
+  const auto key_bytes = [](const duckdb::string_t& key) -> size_t {
+    return key.IsInlined() ? 0 : key.GetSize();
+  };
+  return key_bytes(_min_key) + key_bytes(_max_key) +
+         (Small() ? 0 : _root.MemoryBytes() + _trie.MemoryBytes()) +
+         _link_nodes.size_bytes() + _link_depths.size_bytes() +
+         _masks.size_bytes();
 }
 
 uint32_t DictIndex::BlockEnd(bytes_view upper) const {
@@ -192,7 +193,8 @@ uint32_t DictIndex::BlockEnd(bytes_view upper) const {
   return BlockOf(key.Assign(KeyPrefix(), upper)) + 1;
 }
 
-void DictIndexBuilder::FinishMasks(DictSections& sections) const {
+void DictIndexBuilder::FinishMasks(DictSections& sections,
+                                   MemoryArena& arena) const {
   SDB_ASSERT(!_seen.empty());
   std::array<uint64_t, 256> present{};
   for (const auto& seen : _seen) {
@@ -203,41 +205,42 @@ void DictIndexBuilder::FinishMasks(DictSections& sections) const {
       }
     }
   }
-  auto& selected = sections.selected;
+  std::array<byte_type, 256> candidates{};
+  size_t count = 0;
   for (size_t b = 0; b != present.size(); ++b) {
     if (present[b] != 0 && present[b] != _seen.size()) {
-      selected.push_back(static_cast<byte_type>(b));
+      candidates[count++] = static_cast<byte_type>(b);
     }
   }
-  absl::c_stable_sort(selected, [&](byte_type lhs, byte_type rhs) {
+  const std::span<byte_type> varying{candidates.data(), count};
+  absl::c_stable_sort(varying, [&](byte_type lhs, byte_type rhs) {
     return present[lhs] < present[rhs];
   });
-  selected.resize(std::min(selected.size(), kMaskBits));
-  absl::c_sort(selected);
-  if (selected.empty()) {
+  const auto kept = varying.first(std::min(count, kMaskBits));
+  absl::c_sort(kept);
+  if (kept.empty()) {
     return;
   }
-  sections.masks.resize(_seen.size());
+  auto* selected = arena.Allocate<byte_type>(kept.size());
+  absl::c_copy(kept, selected);
+  auto* masks = arena.Allocate<uint64_t>(_seen.size());
   for (size_t block = 0; block != _seen.size(); ++block) {
     uint64_t mask = 0;
-    for (size_t bit = 0; bit != selected.size(); ++bit) {
-      if (_seen[block].Contains(selected[bit])) {
+    for (size_t bit = 0; bit != kept.size(); ++bit) {
+      if (_seen[block].Contains(kept[bit])) {
         mask |= uint64_t{1} << bit;
       }
     }
-    sections.masks[block] = mask;
+    masks[block] = mask;
   }
+  sections.selected = {selected, kept.size()};
+  sections.masks = {masks, _seen.size()};
 }
 
-DictSections DictIndexBuilder::Finish() {
+DictSections DictIndexBuilder::Finish(MemoryArena& arena) {
   SDB_ASSERT(_gated);
-  const TrackedAllocator<> alloc = _seen.get_allocator();
-  DictSections sections{
-    .trie = _trie.Finish(),
-    .selected = TrackedVector<byte_type>{alloc},
-    .masks = TrackedVector<uint64_t>{alloc},
-  };
-  FinishMasks(sections);
+  DictSections sections{.trie = _trie.Finish(arena)};
+  FinishMasks(sections, arena);
   _seen.clear();
   return sections;
 }

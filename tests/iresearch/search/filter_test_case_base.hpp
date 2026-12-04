@@ -50,7 +50,7 @@ namespace tests {
 inline void VisitTerm(const irs::SegmentView& segment,
                       const irs::TermReader& field, irs::bytes_view term,
                       irs::FilterVisitor& visitor) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::ByTermIterator itr{arena, field, term};
   if (!itr.next()) {
     return;
@@ -62,7 +62,7 @@ inline void VisitTerm(const irs::SegmentView& segment,
 template<typename Range>
 void VisitTermSet(const irs::SegmentView& segment, const irs::TermReader& field,
                   const Range& terms, irs::FilterVisitor& visitor) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::SeekTermsIterator<decltype(std::begin(terms))> itr{
     arena, field, std::begin(terms), std::end(terms)};
   visitor.Prepare(segment, field, itr.GetImpl());
@@ -551,8 +551,8 @@ class PreparedFilter {
 
  private:
   const irs::Scorer* _scorer;
-  irs::QueryMemory _query_memory;
-  mutable irs::PlanMemory _plan_memory;
+  irs::QueryMemory _query_memory{TestAlloc().Budget()};
+  mutable irs::PlanMemory _plan_memory{TestAlloc().Budget()};
   std::optional<irs::StatsArena> _stats;
   std::optional<irs::PreparedCollector> _collector;
   std::vector<irs::QueryBuilder::ptr> _queries;

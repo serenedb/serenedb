@@ -25,6 +25,7 @@
 #include <duckdb/common/serializer/read_stream.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/common/types/string_type.hpp>
+#include <span>
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_key.hpp"
@@ -54,26 +55,18 @@ constexpr bool GatesTerms(DictMember member, uint32_t width) noexcept {
 struct DictSections {
   PrefixTrie trie;
   ByteSet held;
-  TrackedVector<byte_type> selected;
-  TrackedVector<uint64_t> masks;
+  std::span<const byte_type> selected;
+  std::span<const uint64_t> masks;
 };
-
-inline DictSections EmptySections(TrackedAllocator<> alloc) {
-  return {
-    .trie = PrefixTrie{alloc},
-    .selected = TrackedVector<byte_type>{alloc},
-    .masks = TrackedVector<uint64_t>{alloc},
-  };
-}
 
 class DictIndex {
  public:
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            SeparatorsView separators, DictSections sections, MemoryArena& keys,
-            TrackedAllocator<> alloc);
+            SeparatorsView separators, const DictSections& sections,
+            MemoryArena& keys, TrackedAllocator<> alloc);
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
             SeparatorsView separators, duckdb::ReadStream& in,
-            MemoryArena& keys, TrackedAllocator<> alloc);
+            MemoryArena& keys);
 
   void Write(duckdb::WriteStream& out) const;
 
@@ -151,15 +144,15 @@ class DictIndex {
 
  private:
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            MemoryArena& keys, TrackedAllocator<> alloc);
+            MemoryArena& keys);
 
   duckdb::string_t _min_key;
   duckdb::string_t _max_key;
   Root _root;
   PrefixTrie _trie;
-  TrackedVector<uint32_t> _link_nodes;
-  TrackedVector<uint8_t> _link_depths;
-  TrackedVector<uint64_t> _masks;
+  std::span<const uint32_t> _link_nodes;
+  std::span<const uint8_t> _link_depths;
+  std::span<const uint64_t> _masks;
   ByteSet _held{
     .words = {~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}}};
   ByteSet _masked;
@@ -200,10 +193,10 @@ class DictIndexBuilder {
 
   bool Gated() const noexcept { return _gated; }
 
-  DictSections Finish();
+  DictSections Finish(MemoryArena& arena);
 
  private:
-  void FinishMasks(DictSections& sections) const;
+  void FinishMasks(DictSections& sections, MemoryArena& arena) const;
 
   PrefixTrieBuilder _trie;
   TrackedVector<ByteSet> _seen;

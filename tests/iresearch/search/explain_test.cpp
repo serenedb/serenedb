@@ -232,8 +232,8 @@ class ExplainTest : public IndexTestBase {
   struct ExplainRun {
     tests::Reader index;
     std::optional<tests::PreparedFilter> prepared;
-    irs::explain::StatsIndex stats{TestAlloc()};
-    irs::OwnedArena arena{TestAlloc()};
+    irs::explain::StatsIndex stats{TestAlloc().Budget()};
+    irs::MemoryArena arena{TestAlloc().Budget()};
     std::vector<irs::TrackedUniquePtr<irs::explain::Explainer>> plans;
     std::vector<irs::explain::Node> rows;
   };
@@ -613,8 +613,8 @@ TEST_P(ExplainTest, rows_in_any_order_are_explained) {
   const auto filter = AnyOf({"quick", "fox"});
   auto index = open_reader();
   tests::PreparedFilter prepared{*filter, index, &bm25};
-  irs::explain::StatsIndex stats{TestAlloc()};
-  irs::OwnedArena arena{TestAlloc()};
+  irs::explain::StatsIndex stats{TestAlloc().Budget()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
   filter->ExplainStats(prepared.Collector(), stats);
   const auto rows = Execute(prepared);
   for (size_t segment = 0; segment != prepared.size(); ++segment) {
@@ -631,6 +631,94 @@ TEST_P(ExplainTest, rows_in_any_order_are_explained) {
   }
 }
 
+TEST_P(ExplainTest, rows_explained_backwards_reuse_the_plan_memory) {
+  BuildFixture();
+  irs::BM25 bm25;
+  const auto filter = AnyOf({"quick", "fox"});
+  auto index = open_reader();
+  tests::PreparedFilter prepared{*filter, index, &bm25};
+  irs::explain::StatsIndex stats{TestAlloc().Budget()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
+  filter->ExplainStats(prepared.Collector(), stats);
+  const auto rows = Execute(prepared);
+  const auto backwards = [&](size_t segment) {
+    std::vector<irs::doc_id_t> docs;
+    for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+      if (it->segment == segment) {
+        docs.push_back(it->doc);
+      }
+    }
+    return docs;
+  };
+  size_t segment = 0;
+  while (segment != prepared.size() && backwards(segment).size() < 2) {
+    ++segment;
+  }
+  ASSERT_NE(prepared.size(), segment);
+  const auto docs = backwards(segment);
+  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
+  {
+    irs::LocalBudget budget{session};
+    const auto plan =
+      irs::explain::MakePlan(irs::TrackedAllocator<>{budget},
+                             *prepared.Query(segment), bm25, stats, *filter);
+    const auto explain = [&](size_t passes) {
+      for (size_t pass = 0; pass != passes; ++pass) {
+        for (const auto doc : docs) {
+          arena.Rewind();
+          plan->Explain(arena, doc, std::nullopt);
+        }
+      }
+    };
+    explain(8);
+    const auto used = session.Used();
+    explain(1024);
+    EXPECT_EQ(used, session.Used());
+  }
+  EXPECT_EQ(0, session.Used());
+}
+
+TEST_P(ExplainTest, a_scaled_constant_is_explained_without_growing_the_plan) {
+  BuildFixture();
+  irs::BM25 bm1{0.f, irs::BM25::B()};
+  irs::ByNGramSimilarity filter;
+  *filter.mutable_field_id() = kBodyId;
+  filter.mutable_options()->ngrams = {Bytes("quick"), Bytes("fox"),
+                                      Bytes("zebra")};
+  filter.mutable_options()->threshold = 0.5f;
+  const auto& explained = Explain(filter, bm1, 0);
+  ASSERT_FALSE(explained.empty());
+  for (const auto& row : explained) {
+    EXPECT_EQ("scale * score", row.expression);
+  }
+  auto index = open_reader();
+  tests::PreparedFilter prepared{filter, index, &bm1};
+  irs::explain::StatsIndex stats{TestAlloc().Budget()};
+  irs::MemoryArena arena{TestAlloc().Budget()};
+  filter.ExplainStats(prepared.Collector(), stats);
+  const auto rows = Execute(prepared);
+  ASSERT_FALSE(rows.empty());
+  const auto& row = rows.front();
+  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
+  {
+    irs::LocalBudget budget{session};
+    const auto plan =
+      irs::explain::MakePlan(irs::TrackedAllocator<>{budget},
+                             *prepared.Query(row.segment), bm1, stats, filter);
+    const auto explain = [&](size_t times) {
+      for (size_t i = 0; i != times; ++i) {
+        arena.Rewind();
+        plan->Explain(arena, row.doc, std::nullopt);
+      }
+    };
+    explain(8);
+    const auto used = session.Used();
+    explain(size_t{1} << 16);
+    EXPECT_EQ(used, session.Used());
+  }
+  EXPECT_EQ(0, session.Used());
+}
+
 TEST_P(ExplainTest, plans_and_rows_are_charged_to_their_account) {
   BuildFixture();
   irs::BM25 bm25;
@@ -643,8 +731,8 @@ TEST_P(ExplainTest, plans_and_rows_are_charged_to_their_account) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget;
-    irs::explain::StatsIndex stats{irs::TrackedAllocator<>{budget}};
-    irs::OwnedArena arena{irs::TrackedAllocator<>{budget}};
+    irs::explain::StatsIndex stats{budget};
+    irs::MemoryArena arena{budget};
     filter->ExplainStats(prepared.Collector(), stats);
     const auto plan = irs::explain::MakePlan(irs::TrackedAllocator<>{budget},
                                              *prepared.Query(row.segment), bm25,

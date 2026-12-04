@@ -106,11 +106,11 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
     Adopt({});
     return;
   }
-  OwnedArena footer{_arena.Account()};
+  auto footer = _arena.Local();
   std::span<ColumnMeta> columns;
   ArenaAppender<uint64_t> row_group_starts{footer};
   format_utils::ReadFooter(
-    *_file, FileName(segment_name, kColFile), sizes,
+    *_file, FileName(segment_name, kColFile), sizes, _arena.Account(),
     [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
       in.Set<duckdb::DatabaseInstance&>(db);
       columns = DeserializeColumnMetas(in, kColFieldColumns, "columns", footer,

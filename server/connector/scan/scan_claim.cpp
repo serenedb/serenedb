@@ -103,9 +103,9 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
 void ScanUnits::Order(irs::TrackedVector<duckdb::RowGroupOrderKey> keys) {
   SDB_ASSERT(keys.size() == _runs.size());
   _run_keys = std::move(keys);
-  _orders = {_order_arena.Allocate<RunOrder*>(_runs.size()), _runs.size()};
+  _orders = {_arena.Allocate<RunOrder*>(_runs.size()), _runs.size()};
   for (auto& order : _orders) {
-    order = _order_arena.Make<RunOrder>(_runs.get_allocator());
+    order = _arena.Make<RunOrder>(_runs.get_allocator());
   }
   absl::MutexLock lock{&_order_mutex};
   _run_next.assign(_runs.size(), kUnsorted);
@@ -537,7 +537,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
                               ConstantCount(*where);
   const auto unique = UniqueBound(g, where.get());
   const bool single = unique && *unique <= STANDARD_VECTOR_SIZE;
-  irs::ColFilterStateCache states{g.Account()};
+  irs::ColFilterStateCache states{g.shared_budget};
   irs::ColFilterClassification cls;
   irs::TrackedVector<duckdb::RowGroupOrderKey> keys{g.Account()};
   if (ordered) {
@@ -592,6 +592,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   if (g.sampling.do_system_sample && g.sampling.is_percentage &&
       g.sample_seed.IsValid()) {
     g.workers = 1;
+  }
+  g.worker_memories = std::vector<std::optional<WorkerMemory>>(g.workers);
+  for (auto& memory : g.worker_memories) {
+    memory.emplace(g.Account());
   }
   g.units.Seal(g.total_segments, g.workers);
   if (ordered) {

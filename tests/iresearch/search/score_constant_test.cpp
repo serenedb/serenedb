@@ -232,7 +232,7 @@ TEST_P(ScoreConstantTest, folds_only_what_reads_nothing_per_document) {
       ASSERT_NE(nullptr, reader);
       ASSERT_NE(nullptr, irs::detail::DocOf(*reader));
 
-      irs::PlanMemory memory;
+      irs::PlanMemory memory{TestAlloc().Budget()};
       TestFetcher fetcher;
       const irs::detail::ScoreArgs args{.memory = &memory,
                                         .scorer = scorer.get(),
@@ -317,7 +317,7 @@ TEST_P(ScoreConstantTest, every_root_answers_every_combination) {
                     irs::doc_limits::kScoresSlack>
         scores;
       {
-        irs::PlanMemory plan_memory;
+        irs::PlanMemory plan_memory{TestAlloc().Budget()};
         TestFetcher fetcher;
         auto plan = query->PlanScored(
           {.memory = plan_memory, .scorer = *scorer, .fetcher = fetcher});
@@ -338,7 +338,7 @@ TEST_P(ScoreConstantTest, every_root_answers_every_combination) {
         EXPECT_EQ(2, seen);
       }
       {
-        irs::PlanMemory plan_memory;
+        irs::PlanMemory plan_memory{TestAlloc().Budget()};
         TestFetcher fetcher;
         auto plan = query->PlanTop({.memory = plan_memory,
                                     .scorer = *scorer,
@@ -420,7 +420,7 @@ TEST_P(ScoreConstantTest, bm25_degrades_to_freq_one_norm_one) {
   ASSERT_NE(nullptr, reader);
   ASSERT_NE(nullptr, irs::detail::DocOf(*reader));
 
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   TestFetcher fetcher;
   const irs::detail::ScoreArgs args{.memory = &memory,
                                     .scorer = scorer.get(),

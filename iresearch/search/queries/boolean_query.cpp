@@ -26,6 +26,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/search/count/disjoint.hpp"
@@ -139,29 +140,46 @@ void Append(ArenaAppender<T>& to, ArenaAppender<T>& from) {
 }
 
 template<typename T>
-std::span<const T> Exact(MemoryArena& arena, const ArenaAppender<T>& from) {
+std::span<const T> Exact(byte_type*& at, const ArenaAppender<T>& from) {
+  static_assert(std::is_trivially_copyable_v<T> &&
+                std::is_trivially_destructible_v<T>);
   const auto items = from.View();
-  std::span<T> out{arena.Allocate<T>(items.size()), items.size()};
-  absl::c_copy(items, out.begin());
-  return out;
+  auto* out = reinterpret_cast<T*>(at);
+  absl::c_copy(items, out);
+  at += items.size_bytes();
+  return {out, items.size()};
 }
 
-BooleanQuery::PreparedBucket ExactBucket(MemoryArena& arena,
-                                         const BooleanBuilder::Bucket& from) {
-  return {
-    .postings = Exact(arena, from.postings),
-    .all_docs = Exact(arena, from.all_docs),
-    .filters = Exact(arena, from.filters),
-    .uniformity = Classify(from.postings.View()),
-    .disjoint = from.disjoint,
-  };
-}
-
-BooleanQuery::Clauses ExactClauses(
-  MemoryArena& arena,
+BooleanQuery::PreparedClauses ExactClauses(
+  TrackedAllocator<> alloc,
   const std::array<BooleanBuilder::Bucket, kNumOccur>& from) {
-  return {ExactBucket(arena, from[0]), ExactBucket(arena, from[1]),
-          ExactBucket(arena, from[2])};
+  static_assert(
+    alignof(detail::PostingClause) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__ &&
+    alignof(detail::AllDocsClause) <= alignof(detail::PostingClause) &&
+    alignof(QueryBuilder::ptr) <= alignof(detail::AllDocsClause));
+  size_t bytes = 0;
+  for (const auto& bucket : from) {
+    bytes += bucket.postings.View().size_bytes() +
+             bucket.all_docs.View().size_bytes() +
+             bucket.filters.View().size_bytes();
+  }
+  BooleanQuery::PreparedClauses out;
+  if (bytes != 0) {
+    out.storage = MakeTrackedUniqueForOverwrite<byte_type[]>(alloc, bytes);
+  }
+  auto* at = out.storage.get();
+  for (size_t i = 0; i != kNumOccur; ++i) {
+    out.clauses[i].postings = Exact(at, from[i].postings);
+  }
+  for (size_t i = 0; i != kNumOccur; ++i) {
+    out.clauses[i].all_docs = Exact(at, from[i].all_docs);
+  }
+  for (size_t i = 0; i != kNumOccur; ++i) {
+    out.clauses[i].filters = Exact(at, from[i].filters);
+    out.clauses[i].uniformity = Classify(from[i].postings.View());
+    out.clauses[i].disjoint = from[i].disjoint;
+  }
+  return out;
 }
 
 struct Expected {
@@ -273,18 +291,20 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
     return;
   }
   if (kind == QueryKind::Terms && SplicesTerms(occur)) {
-    const auto& multi = irs::utils::downCast<MultiTermQuery>(*query);
+    auto& multi =
+      const_cast<MultiTermQuery&>(irs::utils::downCast<MultiTermQuery>(*query));
     if (Scores(*query, occur) && multi.MergeType() != _merge_type) {
       bucket.filters.emplace_back(std::move(query));
       return;
     }
-    const auto& state = multi.State();
+    auto& state = multi.State();
     const auto boost = multi.Boost();
     const uint32_t group = state.HasRangePostings() ? ++_groups : 0;
     if (occur == Occur::MustNot) {
       for (const auto& entry : state.Terms()) {
         Push(bucket, state.Reader(), entry.cookie, kNoBoost, {}, group);
       }
+      state.Release();
       return;
     }
     const auto* const scorer = multi.Stats().scorer;
@@ -293,6 +313,7 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
            detail::StatsRecord{entry.stats, entry.stats ? scorer : nullptr},
            group);
     }
+    state.Release();
     return;
   }
   bucket.filters.emplace_back(std::move(query));
@@ -333,7 +354,10 @@ void BooleanBuilder::FlattenAll() {
           continue;
         }
         filters.View()[i] = nullptr;
-        Merge(irs::utils::downCast<BooleanQuery>(*child), occur);
+        auto& nested =
+          const_cast<BooleanQuery&>(irs::utils::downCast<BooleanQuery>(*child));
+        Merge(nested, occur);
+        nested.Release();
         changed = true;
       }
       const auto view = filters.View();
@@ -484,10 +508,9 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
   if (Dedup(msm) && _empty) {
     return QueryBuilder::Empty();
   }
-  LocalBudget disjoint_keys{_memory.Arena().Account()};
   for (auto& bucket : _clauses) {
-    bucket.disjoint = count::Disjoint(TrackedAllocator<>{disjoint_keys},
-                                      bucket.postings.View());
+    bucket.disjoint =
+      count::Disjoint(_memory.Arena().Account(), bucket.postings.View());
   }
   if (must.postings.size() >= 2 && must.disjoint) {
     return QueryBuilder::Empty();
@@ -579,8 +602,8 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
                  std::llround(expected.share * static_cast<double>(docs))),
                least, estimate);
   auto query = _memory.Make<BooleanQuery>(
-    _segment, ExactClauses(_memory.Arena(), _clauses), msm, matching_msm,
-    _boost, least, matches, estimate, _merge_type);
+    _segment, ExactClauses(_memory.Arena().Account(), _clauses), msm,
+    matching_msm, _boost, least, matches, estimate, _merge_type);
   query->SetStats(_collector != nullptr ? _collector->Record()
                                         : detail::StatsRecord{});
   return query;

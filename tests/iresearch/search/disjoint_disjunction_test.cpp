@@ -130,7 +130,7 @@ TEST(disjoint_disjunction_test, next_walks_the_merged_lists) {
   for (const auto& lists : Cases()) {
     SCOPED_TRACE(lists.size());
     const auto expected = Merged(lists);
-    irs::PlanMemory memory;
+    irs::PlanMemory memory{TestAlloc().Budget()};
     Union docs{memory, lists};
     for (const auto doc : expected) {
       ASSERT_EQ(doc, docs.Next());
@@ -148,7 +148,7 @@ TEST(disjoint_disjunction_test,
     const auto expected = Merged(lists);
     for (const doc_id_t step : {1, 3, 97, 4096}) {
       SCOPED_TRACE(testing::Message() << lists.size() << ' ' << step);
-      irs::PlanMemory memory;
+      irs::PlanMemory memory{TestAlloc().Budget()};
       Union docs{memory, lists};
       doc_id_t current = doc_limits::invalid();
       for (doc_id_t target = 1; target < 21000; target += 1 + rng() % step) {
@@ -181,7 +181,7 @@ TEST(disjoint_disjunction_test, gather_fills_each_window) {
     const auto expected = Merged(lists);
     for (const doc_id_t window : {1, 7, 64, 4096}) {
       SCOPED_TRACE(testing::Message() << lists.size() << ' ' << window);
-      irs::PlanMemory memory;
+      irs::PlanMemory memory{TestAlloc().Budget()};
       Union docs{memory, lists};
       std::vector<doc_id_t> buf(window);
       std::vector<doc_id_t> actual;

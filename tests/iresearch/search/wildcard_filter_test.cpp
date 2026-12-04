@@ -445,7 +445,7 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
     tests::EmptyFilterVisitor visitor;
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto field_visitor = irs::AutomatonFilter::visitor(
       irs::MakePatternSource(term, irs::PatternKind::Wildcard), arena);
     ASSERT_TRUE(field_visitor);
@@ -463,7 +463,7 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto prefix = irs::ViewCast<irs::byte_type>(std::string_view("ab%"));
     tests::EmptyFilterVisitor visitor;
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto field_visitor = irs::AutomatonFilter::visitor(
       irs::MakePatternSource(prefix, irs::PatternKind::Wildcard), arena);
     ASSERT_TRUE(field_visitor);
@@ -485,7 +485,7 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto wildcard = irs::ViewCast<irs::byte_type>(std::string_view("a_c%"));
     tests::EmptyFilterVisitor visitor;
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto field_visitor = irs::AutomatonFilter::visitor(
       irs::MakePatternSource(wildcard, irs::PatternKind::Wildcard), arena);
     ASSERT_TRUE(field_visitor);

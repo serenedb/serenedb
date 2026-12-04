@@ -245,15 +245,14 @@ class FetchTask final : public duckdb::BaseExecutorTask {
  public:
   FetchTask(duckdb::TaskExecutor& executor, duckdb::ClientContext& ctx,
             ScanGlobalState& g, std::span<const FieldEntry> offsets)
-    : BaseExecutorTask{executor}, _ctx{ctx}, _g{g}, _fetch{g.Account()} {
-    _fetch.offsets_entries.reserve(offsets.size());
-    for (const auto& entry : offsets) {
-      _fetch.offsets_entries.push_back({
-        .output_idx = entry.output_idx,
-        .id = entry.id,
-        .limit = entry.limit,
-        .state = FieldState{g.Account()},
-      });
+    : BaseExecutorTask{executor},
+      _ctx{ctx},
+      _g{g},
+      _budget{g.Account()},
+      _fetch{_budget} {
+    _fetch.offsets.fields.reserve(offsets.size());
+    for (const auto& field : offsets) {
+      _fetch.offsets.Add(field.output_idx, field.id, field.limit);
     }
   }
 
@@ -267,6 +266,7 @@ class FetchTask final : public duckdb::BaseExecutorTask {
  private:
   duckdb::ClientContext& _ctx;
   ScanGlobalState& _g;
+  irs::LocalBudget _budget;
   FetchLocalState _fetch;
   duckdb::DataChunk _tmp;
 };
@@ -281,7 +281,7 @@ void FetchAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
   duckdb::TaskExecutor executor{ctx};
   for (size_t i = 1; i < fetchers; ++i) {
     executor.ScheduleTask(
-      duckdb::make_uniq<FetchTask>(executor, ctx, g, l.offsets_entries));
+      duckdb::make_uniq<FetchTask>(executor, ctx, g, l.offsets.fields));
   }
   FetchUnits(ctx, g, l, l.fetch_tmp);
   executor.WorkOnTasks();
@@ -445,7 +445,7 @@ void PlanFetch(ScanGlobalState& g, FetchLocalState& l) {
   SortByAddress(t.answer);
   t.fetch_units = FetchUnitsOf(g, t.answer, g.Account());
   t.fetched =
-    irs::containers::Fixed<FetchedHits>{t.fetch_arena, t.fetch_units.size()};
+    irs::containers::Fixed<FetchedHits>{t.arena, t.fetch_units.size()};
   PrefetchColumns(g, l, t.answer, t.fetch_units);
 }
 

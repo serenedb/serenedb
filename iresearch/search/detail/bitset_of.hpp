@@ -302,6 +302,18 @@ inline constexpr FoldEmit kFoldEmit{0.0, 1.0, true};
 template<>
 inline constexpr FoldEmit kFoldEmit<FillNode::ptr>{0.5, 6.0, false};
 
+template<typename Result>
+inline constexpr bool kKeepsBuckets = false;
+
+template<typename Result>
+MemoryArena& BucketsArena(PlanMemory& memory, MemoryArena& local) noexcept {
+  if constexpr (kKeepsBuckets<Result>) {
+    return memory.Arena();
+  } else {
+    return local;
+  }
+}
+
 template<typename Terms>
 uint64_t SumDocs(Terms terms) noexcept {
   uint64_t docs = 0;
@@ -484,11 +496,11 @@ Clauses ClausesOf(MemoryArena& arena, std::span<const Term> terms,
 }
 
 template<typename Term>
-BitsetBuckets DisjunctionBuckets(PlanMemory& memory,
+BitsetBuckets DisjunctionBuckets(MemoryArena& arena,
                                  std::span<const Term> terms,
                                  const TermReader* field) {
-  BitsetBuckets buckets{memory};
-  buckets.must.emplace_back(ClausesOf(memory.Arena(), terms, field));
+  BitsetBuckets buckets{arena};
+  buckets.must.emplace_back(ClausesOf(arena, terms, field));
   return buckets;
 }
 
@@ -499,8 +511,10 @@ Result MakeBitsetOf(PlanMemory& memory, std::span<const Term> terms,
   if (!TakeBitset<Result>(terms, doc, docs_count)) {
     return {};
   }
+  auto local = memory.Local();
   return MakeBitsetNode<Result, P>(
-    memory, DisjunctionBuckets(memory, terms, field), doc, docs_count, table);
+    memory, DisjunctionBuckets(BucketsArena<Result>(memory, local), terms, field),
+    doc, docs_count, table);
 }
 
 template<typename Result>

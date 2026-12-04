@@ -104,6 +104,9 @@ template<>
 inline constexpr FoldEmit kFoldEmit<count::Root::ptr>{0.3, 1.0, false};
 
 template<>
+inline constexpr bool kKeepsBuckets<count::Root::ptr> = true;
+
+template<>
 struct BitsetNode<count::Root::ptr> {
   template<typename P>
   static count::Root::ptr Make(PlanMemory& memory, BitsetBuckets&& buckets,

@@ -117,9 +117,10 @@ typename Family::Result MakeConstantBitset(
     return {};
   }
   auto& memory = Family::MemoryOf(ctx);
+  auto local = memory.Local();
   return MakeConstantBitsetNode<Result>(
-    memory, DisjunctionBuckets(memory, terms, &field), doc, docs_count,
-    AllDocsScoreOf(query, Family::Scoring(ctx)));
+    memory, DisjunctionBuckets(BucketsArena<Result>(memory, local), terms, &field),
+    doc, docs_count, AllDocsScoreOf(query, Family::Scoring(ctx)));
 }
 
 template<typename Family, typename Ctx>

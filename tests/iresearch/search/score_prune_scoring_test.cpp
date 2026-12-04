@@ -125,9 +125,9 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
   duckdb::Connection con{irs::DuckDBEngine::Instance().instance()};
   duckdb::ClientContext& ctx = *con.context;
 
-  irs::StatsArena stats_arena;
+  irs::StatsArena stats_arena{TestAlloc().Budget()};
   irs::PreparedCollector prepare_collector{filter, scorer, stats_arena, 1};
-  irs::QueryMemory query_memory;
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
   for (auto& segment : reader) {
@@ -136,13 +136,13 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
   }
   prepare_collector.Finish();
 
-  irs::ColFilterStateCache filter_states{TestAlloc()};
+  irs::ColFilterStateCache filter_states{TestAlloc().Budget()};
   auto& score_state = filter_states.State(ctx, *score_filter);
 
   std::atomic<irs::score_t> score_threshold{
     std::numeric_limits<irs::score_t>::lowest()};
   irs::LoserScoreCollector collector{score_threshold, hits, TestAlloc()};
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   TestFetcher fetcher;
 
   constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
@@ -303,8 +303,8 @@ std::vector<irs::score_t> FilteredRanking(const tests::Reader& reader,
                                           const irs::Scorer& scorer,
                                           irs::doc_id_t run,
                                           const ScoreBound* bound, size_t k) {
-  irs::StatsArena stats;
-  irs::QueryMemory query_memory;
+  irs::StatsArena stats{TestAlloc().Budget()};
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
   const auto queries =
     PrepareScored(query_memory, reader, filter, scorer, stats);
   const RowRuns rows{run, bound};
@@ -316,7 +316,7 @@ std::vector<irs::score_t> FilteredRanking(const tests::Reader& reader,
     if (!queries[i] || irs::QueryBuilder::IsEmpty(*queries[i])) {
       continue;
     }
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     TestFetcher fetcher;
     auto plan = queries[i]->PlanScored(
       {.memory = plan_memory, .scorer = scorer, .fetcher = fetcher});
@@ -346,7 +346,7 @@ std::vector<irs::score_t> ScoresOverRanges(const irs::QueryBuilder& query,
                                            const irs::Scorer& scorer,
                                            std::span<const DocRange> ranges,
                                            irs::doc_id_t end) {
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   TestFetcher fetcher;
   auto plan = query.PlanScored(
     {.memory = plan_memory, .scorer = scorer, .fetcher = fetcher});
@@ -374,8 +374,8 @@ struct TableTop {
 TableTop TopThroughTable(const tests::Reader& reader, const irs::Filter& filter,
                          const irs::Scorer& scorer, irs::doc_id_t run,
                          const ScoreBound* bound, size_t k, bool prune) {
-  irs::StatsArena stats;
-  irs::QueryMemory query_memory;
+  irs::StatsArena stats{TestAlloc().Budget()};
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
   const auto queries =
     PrepareScored(query_memory, reader, filter, scorer, stats);
   std::vector<irs::ScoreDoc> hits(k);
@@ -388,7 +388,7 @@ TableTop TopThroughTable(const tests::Reader& reader, const irs::Filter& filter,
       continue;
     }
     collector.SetSegment(static_cast<uint32_t>(i));
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     TestFetcher fetcher;
     RowRuns rows{run, bound};
     auto plan = queries[i]->PlanTop({.memory = plan_memory,
@@ -751,7 +751,7 @@ TEST_P(ScorePruneScoringTestCase, PruningIsTakenForBoundedScorers) {
 // needs a fix for negative scores first.
 TEST_P(ScorePruneScoringTestCase, IndriDirichletClaimsNoBounds) {
   const irs::IndriDirichlet scorer{2000.f};
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter());
   EXPECT_EQ(nullptr, scorer.PrepareScoreBoundSource(memory));
 
@@ -789,7 +789,7 @@ TEST(score_prune_bound_type_test, reported_bound_types) {
     EXPECT_EQ(expected == BT::MinNorm && param_free,
               scorer.Compatible(min_norm));
     EXPECT_FALSE(scorer.Compatible(none));
-    irs::PlanMemory memory;
+    irs::PlanMemory memory{TestAlloc().Budget()};
     if (expected == irs::Scorer::ScoreBoundType::None) {
       EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter());
       EXPECT_EQ(nullptr, scorer.PrepareScoreBoundSource(memory));
@@ -1129,8 +1129,8 @@ TEST_P(ScorePruneScoringTestCase, ScoredRunPastAGapMatchesAContiguousRun) {
       irs::Filter::ptr filter = std::move(root);
       irs::Optimize(filter);
 
-      irs::StatsArena stats;
-      irs::QueryMemory query_memory;
+      irs::StatsArena stats{TestAlloc().Budget()};
+      irs::QueryMemory query_memory{TestAlloc().Budget()};
       const auto queries =
         PrepareScored(query_memory, reader, *filter, scorer, stats);
       ASSERT_NE(nullptr, queries[0]);
@@ -1329,7 +1329,7 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
       }
     }
     std::vector<std::unique_ptr<duckdb::ExpressionFilter>> below;
-    irs::ColFilterStateCache states{TestAlloc()};
+    irs::ColFilterStateCache states{TestAlloc().Budget()};
     std::vector<ScoreBound> bounds;
     for (const auto value : values) {
       const auto& score_filter = *below.emplace_back(ScoreBelow(value));
@@ -1421,7 +1421,7 @@ irs::bstring MakeStats(const Scorer& scorer) {
   term.total_term_freq = 2048;
 
   irs::bstring stats(scorer.stats_size(), 0);
-  irs::StatsArena arena;
+  irs::StatsArena arena{TestAlloc().Budget()};
   scorer.collect(stats.data(), &field, &term, arena);
   return stats;
 }
@@ -1432,7 +1432,7 @@ irs::score_t ScoreAt(const Scorer& scorer, const irs::byte_type* stats,
   attrs.freq = tf;
   attrs.norm.value = dl;
   const auto& segment = irs::SegmentView::Empty();
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   TestFetcher fetcher;
   auto fn = scorer.PrepareScorer({.memory = memory,
                                   .segment = segment,

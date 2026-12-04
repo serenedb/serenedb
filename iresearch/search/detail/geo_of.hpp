@@ -55,8 +55,7 @@ Result Build(PlanMemory& memory, GeoKind,
   using Recipe = typename GeoQuery<Parser, Acceptor>::Recipe;
   return f.template operator()<VerifiedSlots<Cells, Recipe, !kProbed>>(
     std::piecewise_construct, std::forward_as_tuple(std::move(node)),
-    query.MakeRecipe(
-      TrackedAllocator<>{*memory.Make<LocalBudget>(memory.Arena().Account())}));
+    query.MakeRecipe(memory.Arena().Account()));
 }
 
 }  // namespace irs::detail

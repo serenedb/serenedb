@@ -187,7 +187,7 @@ class PhraseCheck final : public TokenConsumer {
   void Start(bool anchored, uint32_t anchors = 0);
 
   std::shared_ptr<analysis::Tokenizer> _tokenizer;
-  OwnedArena _arena;
+  MemoryArena _arena;
   ScanAnalyzer _analyzer;
   RowValues _rows;
   AnchorMatch _anchor;

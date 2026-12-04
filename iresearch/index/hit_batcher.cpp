@@ -87,8 +87,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   if (_ctx) {
     _ctx->Reset(*_col_reader);
   } else {
-    _ctx =
-      irs::MakeTrackedUnique<irs::ReadContext>(_alloc, *_col_reader, _alloc);
+    _ctx.emplace(*_col_reader, _alloc);
   }
 
   // This segment's active pushed filters (applied in EmitFiltered). The score
@@ -126,8 +125,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.is_pk = true;
     bind(c, *pk);
     if (!_pk_out) {
-      _pk_out = irs::MakeTrackedUnique<irs::ColumnReader::VectorScratch>(
-        _alloc, pk->Type());
+      _pk_out.emplace(pk->Type());
     }
   }
   for (const auto& p : _projections) {
@@ -269,9 +267,8 @@ void HitBatcher::Finalize() {
 float* HitBatcher::ScoreData() {
   auto& s = _score_bufs[_score_idx];
   if (!s) {
-    s = irs::MakeTrackedUnique<irs::ColumnReader::VectorScratch>(
-      _alloc, duckdb::LogicalType::FLOAT,
-      STANDARD_VECTOR_SIZE + irs::doc_limits::kScoresSlack);
+    s.emplace(duckdb::LogicalType::FLOAT,
+              STANDARD_VECTOR_SIZE + irs::doc_limits::kScoresSlack);
   }
   return duckdb::FlatVector::GetDataMutable<float>(s->vector);
 }

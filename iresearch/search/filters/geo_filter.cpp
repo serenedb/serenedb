@@ -82,7 +82,11 @@ inline S2Cap FromPoint(S2Point origin, double distance) noexcept {
 }
 
 struct GeoPlanBox {
-  OwnedArena arena;
+  explicit GeoPlanBox(LocalBudget&& owner) noexcept
+    : budget{std::move(owner)} {}
+
+  LocalBudget budget;
+  MemoryArena arena{budget};
   GeoPlan plan;
 };
 
@@ -92,7 +96,7 @@ template<typename Region>
 GeoTerms PlanTerms(MemoryArena& arena,
                    const S2RegionTermIndexer::Options& options,
                    const Region& region, std::string_view prefix) {
-  OwnedArena scratch;
+  auto scratch = arena.Local();
   ArenaAppender<duckdb::string_t> terms{scratch};
   const char marker = options.marker_character();
   geo_terms::VisitQueryCells(options, region, [&](S2CellId id, bool covering) {
@@ -190,9 +194,7 @@ QueryBuilder::ptr MakeQuery(const SegmentView& segment,
       query->SetStats(ctx.Record());
       return query;
     },
-    ParserOf(options, ctx.memory.Arena(),
-             TrackedAllocator<>{
-               *ctx.memory.Make<LocalBudget>(ctx.memory.Arena().Account())}),
+    ParserOf(options, ctx.memory.Arena(), ctx.memory.Arena().Account()),
     plan.acceptor);
 }
 
@@ -392,11 +394,12 @@ void PlanDistance(const GeoDistanceFilterOptions& options, MemoryArena& arena,
   PlanOpenInterval(options, lower_bound, arena, plan);
 }
 
-std::shared_ptr<const GeoPlan> PlanOnce(const auto& options, auto make) {
+std::shared_ptr<const GeoPlan> PlanOnce(const auto& options, auto make,
+                                        LocalBudget&& budget) {
   if (options.plan) {
     return options.plan;
   }
-  auto box = std::make_shared<GeoPlanBox>();
+  auto box = std::make_shared<GeoPlanBox>(std::move(budget));
   make(options, box->arena, box->plan);
   auto* plan = &box->plan;
   return std::shared_ptr<const GeoPlan>{std::move(box), plan};
@@ -427,19 +430,21 @@ GeoParser ParserOf(const GeoFilterOptionsBase& options, MemoryArena& arena,
   return GeoParser{std::in_place_type<SourceJsonParser>, alloc};
 }
 
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options) {
-  return PlanOnce(options, PlanShape);
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options,
+                                       LocalBudget budget) {
+  return PlanOnce(options, PlanShape, std::move(budget));
 }
 
-std::shared_ptr<const GeoPlan> PlanGeo(
-  const GeoDistanceFilterOptions& options) {
-  return PlanOnce(options, PlanDistance);
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoDistanceFilterOptions& options,
+                                       LocalBudget budget) {
+  return PlanOnce(options, PlanDistance, std::move(budget));
 }
 
 QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
                                             const PrepareContext& ctx) const {
-  return MakeQuery(segment, ctx, segment.Field(field_id(), dict()),
-                   ctx.boost * GetBoost(), options(), *PlanGeo(options()));
+  return MakeQuery(
+    segment, ctx, segment.Field(field_id(), dict()), ctx.boost * GetBoost(),
+    options(), *PlanGeo(options(), LocalBudget{ctx.memory.Arena().Account()}));
 }
 
 PrepareCollector::ptr GeoFilter::MakeCollectorImpl(const Scorer* scorer,
@@ -452,7 +457,8 @@ QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());
-  const auto plan = PlanGeo(options());
+  const auto plan =
+    PlanGeo(options(), LocalBudget{ctx.memory.Arena().Account()});
   switch (plan->kind) {
     case GeoPlan::Kind::All:
       return MatchAll(segment, sub_ctx);

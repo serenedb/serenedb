@@ -349,12 +349,12 @@ inline void ReadFill(FillNode& node, doc_id_t end,
 using Clauses = std::span<const PostingClause>;
 
 struct BitsetBuckets {
-  explicit BitsetBuckets(PlanMemory& memory)
-    : arena{&memory.Arena()},
-      must{memory.Arena()},
-      must_not{memory.Arena()},
-      fills{memory.Arena()},
-      exclude_fills{memory.Arena()} {}
+  explicit BitsetBuckets(MemoryArena& arena)
+    : arena{&arena},
+      must{arena},
+      must_not{arena},
+      fills{arena},
+      exclude_fills{arena} {}
 
   MemoryArena* arena;
   ArenaAppender<Clauses> must;

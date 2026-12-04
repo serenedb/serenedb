@@ -149,7 +149,7 @@ class WindowFill final : public irs::fill::Node {
 }  // namespace
 
 TEST(bitset_docs_test, walk_lead_first_window) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   const std::vector<irs::doc_id_t> expected{5, 10, 4100};
   irs::docs::BooleanWindow<irs::fill::WalkDocs<irs::lead::BitsetDocs>,
                            irs::utils::Empty, irs::utils::Empty,
@@ -162,7 +162,7 @@ TEST(bitset_docs_test, walk_lead_first_window) {
 }
 
 TEST(bitset_lead_test, advance) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   // empty segment
   {
     auto set = MakeSet(arena, 0, {});
@@ -261,7 +261,7 @@ TEST(bitset_lead_test, advance) {
 }
 
 TEST(bitset_lead_test, seek) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   // empty segment
   {
     Cursor it{MakeSet(arena, 0, {})};
@@ -429,7 +429,7 @@ TEST(bitset_lead_test, seek) {
 }
 
 TEST(bitset_lead_test, seek_advance) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   constexpr irs::doc_id_t kSteps = 5;
 
   // dense
@@ -502,7 +502,7 @@ TEST(bitset_lead_test, seek_advance) {
 // above the target is a bound and not necessarily a match -- what it
 // guarantees is that nothing between the two is held.
 TEST(bitset_probe_test, probe) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   // empty segment
   {
     irs::probe::BitsetDocs it{MakeSet(arena, 0, {})};
@@ -620,7 +620,7 @@ TEST(bitset_probe_test, probe) {
 // it never stands below the target, and it never stands above the document
 // the node would have walked to.
 TEST(bitset_probe_test, never_skips_a_document) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   constexpr irs::doc_id_t kDocs = 192;
   const std::vector<irs::doc_id_t> docs{1,  5,   9,   13,  64,
                                         68, 100, 127, 130, 180};
@@ -644,7 +644,7 @@ TEST(bitset_probe_test, never_skips_a_document) {
 }
 
 TEST(bitset_fill_test, fill_or) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::fill::BitsetDocs it{MakeSet(arena, 192, {3, 70, 130})};
 
   uint64_t mask[2]{};
@@ -661,7 +661,7 @@ TEST(bitset_fill_test, fill_or) {
 }
 
 TEST(bitset_fill_test, fill_and_not) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   irs::fill::BitsetDocs it{MakeSet(arena, 192, {3, 70, 130})};
 
   uint64_t mask[2]{~uint64_t{0}, ~uint64_t{0}};
@@ -672,7 +672,7 @@ TEST(bitset_fill_test, fill_and_not) {
 }
 
 TEST(bitset_docs_test, run) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   // one batch, and then nothing
   {
     const std::vector<irs::doc_id_t> expected{3, 70, 130, 4095};
@@ -696,7 +696,7 @@ TEST(bitset_docs_test, run) {
 
 // What a count's root reduces to once its buckets are folded.
 TEST(bitset_count_test, count) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   ASSERT_EQ(0, CountSet(MakeSet(arena, 0, {})));
   ASSERT_EQ(0, CountSet(MakeSet(arena, 13, {})));
   ASSERT_EQ(73, CountSet(MakeSet(arena, 73, Range(1, 73))));
@@ -709,12 +709,12 @@ TEST(bitset_count_test, count) {
 // question that needs it, and the windows the clause holds nothing in are
 // never opened.
 TEST(lazy_bitset_test, fills_only_as_far_as_asked) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   constexpr irs::doc_id_t kDocs = 10000;
   const std::vector<irs::doc_id_t> docs{3, 5000, 9000};
 
   size_t windows = 0;
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   irs::detail::LazyBitset set{
     memory, memory.Make<WindowFill>(MakeSet(arena, kDocs, docs), windows),
     kDocs, irs::MakeGenericDocsMask(nullptr)};
@@ -750,12 +750,12 @@ TEST(lazy_bitset_test, fills_only_as_far_as_asked) {
 // A window the clause holds nothing in is never opened: the fill says where
 // it stands next, and the fold starts again there.
 TEST(lazy_bitset_test, skips_the_windows_it_holds_nothing_in) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   constexpr irs::doc_id_t kDocs = 10000;
   const std::vector<irs::doc_id_t> docs{3, 9000};
 
   size_t windows = 0;
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   irs::detail::LazyBitset set{
     memory, memory.Make<WindowFill>(MakeSet(arena, kDocs, docs), windows),
     kDocs, irs::MakeGenericDocsMask(nullptr)};
@@ -773,12 +773,12 @@ TEST(lazy_bitset_test, skips_the_windows_it_holds_nothing_in) {
 }
 
 TEST(lazy_bitset_test, unfilled_windows_read_empty_over_reused_memory) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   constexpr irs::doc_id_t kDocs = 100000;
   const std::vector<irs::doc_id_t> docs{3, 60000};
 
   size_t windows = 0;
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   {
     irs::detail::BitsetStorage dirty{memory.Arena(), 2 * kDocs,
                                      irs::memory::kAllocateOnly};
@@ -797,12 +797,12 @@ TEST(lazy_bitset_test, unfilled_windows_read_empty_over_reused_memory) {
 }
 
 TEST(lazy_bitset_test, skipped_windows_read_empty_over_reused_memory) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   constexpr irs::doc_id_t kDocs = 100000;
   const std::vector<irs::doc_id_t> docs{3, 20000, 70000};
 
   size_t windows = 0;
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   {
     irs::detail::BitsetStorage dirty{memory.Arena(), 2 * kDocs,
                                      irs::memory::kAllocateOnly};
@@ -1221,7 +1221,7 @@ TEST(docs_mask_test, mask_round_trips_and_mutates) {
 // past its end has to stop at the end rather than reach for one. CountAgainst
 // asks exactly that of the last leaf of a bounded scan.
 TEST(lazy_bitset_test, reaching_past_the_end_of_a_folded_set) {
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   constexpr irs::doc_id_t kDocs = 300;
   irs::detail::LazyBitset set{MakeSet(arena, kDocs, {3, 100, 299}),
                               irs::MakeGenericDocsMask(nullptr)};

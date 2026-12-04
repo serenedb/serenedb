@@ -32,8 +32,7 @@ namespace irs {
 
 class StatsArena {
  public:
-  StatsArena() = default;
-  explicit StatsArena(TrackedAllocator<> account) : _arena{account} {}
+  explicit StatsArena(LocalBudget& budget) : _arena{budget} {}
 
   StatsArena(const StatsArena&) = delete;
   StatsArena& operator=(const StatsArena&) = delete;
@@ -51,7 +50,7 @@ class StatsArena {
   MemoryArena& Arena() noexcept { return _arena; }
 
  private:
-  OwnedArena _arena;
+  MemoryArena _arena;
 };
 
 }  // namespace irs

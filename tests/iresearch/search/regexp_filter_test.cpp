@@ -1110,7 +1110,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_literal) {
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
     tests::EmptyFilterVisitor v;
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto fv = irs::AutomatonFilter::visitor(
       irs::MakePatternSource(term, irs::PatternKind::RegexpPerl), arena);
     ASSERT_TRUE(fv);
@@ -1132,7 +1132,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_prefix) {
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("ab.*"));
     tests::EmptyFilterVisitor v;
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto fv = irs::AutomatonFilter::visitor(
       irs::MakePatternSource(p, irs::PatternKind::RegexpPerl), arena);
     fv(segment, *reader, v);
@@ -1153,7 +1153,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_wildcard_like) {
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("a.c.*"));
     tests::EmptyFilterVisitor v;
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto fv = irs::AutomatonFilter::visitor(
       irs::MakePatternSource(p, irs::PatternKind::RegexpPerl), arena);
     ASSERT_TRUE(fv);
@@ -1652,7 +1652,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_with_syntax) {
 
   auto p = irs::ViewCast<irs::byte_type>(std::string_view("\\d+"));
   {
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto fv = irs::AutomatonFilter::visitor(
       irs::MakePatternSource(p, irs::PatternKind::RegexpPerl), arena);
     ASSERT_TRUE(fv);

@@ -28,6 +28,8 @@
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/planner/expression.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/utils/containers/fixed.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
@@ -68,8 +70,11 @@ class KeyEncoder {
 
 class ConstraintKeyEncoder {
  public:
-  ConstraintKeyEncoder(duckdb::ClientContext& context, duckdb::idx_t table_id,
+  ConstraintKeyEncoder(irs::MemoryArena& arena, duckdb::ClientContext& context,
+                       duckdb::idx_t table_id,
                        const catalog::ConstraintKey& key);
+  ConstraintKeyEncoder(const ConstraintKeyEncoder&) = delete;
+  ConstraintKeyEncoder& operator=(const ConstraintKeyEncoder&) = delete;
 
   const catalog::ConstraintKey& Key() const noexcept { return _key; }
 
@@ -79,12 +84,15 @@ class ConstraintKeyEncoder {
                                std::span<const ColumnId> column_ids);
 
  private:
+  using Expressions =
+    irs::containers::Fixed<duckdb::unique_ptr<duckdb::Expression>>;
+
   struct Prepared {
-    explicit Prepared(duckdb::ClientContext& context);
+    Prepared(duckdb::ClientContext& context, Expressions&& parts);
 
     irs::LocalBudget budget;
     duckdb::Allocator buffers;
-    std::vector<duckdb::unique_ptr<duckdb::Expression>> parts;
+    Expressions parts;
     duckdb::ExpressionExecutor executor;
     duckdb::DataChunk input;
     std::optional<KeyEncoder> encoder;
@@ -94,12 +102,22 @@ class ConstraintKeyEncoder {
   void Prepare(const duckdb::DataChunk& chunk,
                std::span<const ColumnId> column_ids);
 
+  irs::MemoryArena* _arena;
   duckdb::ClientContext* _context;
   duckdb::idx_t _table_id;
   catalog::ConstraintKey _key;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> _expressions;
-  std::unique_ptr<Prepared> _prepared;
+  Expressions _expressions;
+  std::optional<Prepared> _prepared;
 };
+
+struct ConstraintKeySource {
+  duckdb::ClientContext* context = nullptr;
+  duckdb::idx_t table_id = 0;
+  std::span<const catalog::ConstraintKey> keys;
+};
+
+irs::containers::Fixed<ConstraintKeyEncoder> MakeConstraintKeyEncoders(
+  irs::MemoryArena& arena, const ConstraintKeySource& source);
 
 // The key's values as PostgreSQL shows them in a DETAIL: `(a, b)=(1, x)`.
 std::string ConstraintKeyText(duckdb::ClientContext& context,

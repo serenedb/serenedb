@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/storage/table/row_group_reorderer.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <span>
 #include <utility>
@@ -46,8 +47,9 @@ TEST(ScanUnitsTest, ClaimPlanIsChargedToItsAccount) {
   irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
+    irs::MemoryArena arena{budget};
     const auto groups = Groups();
-    ScanUnits units{irs::TrackedAllocator<>{budget}};
+    ScanUnits units{arena};
     units.Reserve(kSegments);
     for (uint32_t seg = 0; seg != kSegments; ++seg) {
       units.AddSegment(seg, groups, {}, false);
@@ -63,7 +65,8 @@ TEST(ScanUnitsTest, ClaimPlanIsChargedToItsAccount) {
 TEST(ScanUnitsTest, ClaimPlanIsRefusedPastItsAccountLimit) {
   irs::MemoryBudget session{1024};
   irs::LocalBudget budget{session};
-  ScanUnits units{irs::TrackedAllocator<>{budget}};
+  irs::MemoryArena arena{budget};
+  ScanUnits units{arena};
   EXPECT_THROW(units.Reserve(size_t{kSegments} * 1024),
                duckdb::OutOfMemoryException);
 }
@@ -74,8 +77,9 @@ TEST(ScanUnitsTest, OrderedClaimChargesScratchToWorkerAndOrderToSession) {
   {
     irs::LocalBudget shared{session};
     irs::LocalBudget scratch{worker};
+    irs::MemoryArena arena{shared};
     const auto groups = Groups();
-    ScanUnits units{irs::TrackedAllocator<>{shared}};
+    ScanUnits units{arena};
     units.AddSegment(0, groups, {}, false);
     units.Seal(1, 1);
     irs::TrackedVector<duckdb::RowGroupOrderKey> keys{

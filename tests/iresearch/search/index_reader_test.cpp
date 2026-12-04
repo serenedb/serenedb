@@ -228,7 +228,7 @@ TEST(segment_test, open) {
     const auto opened =
       Reopen(dir, dir.Fs(), reader[0], reader[0].Base().Files());
     const irs::SegmentView segment{opened, nullptr, nullptr, 0};
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     ASSERT_EQ(5, segment.Docs());
     ASSERT_EQ(5, segment.LiveDocs());
 
@@ -255,7 +255,7 @@ TEST(segment_test, open) {
 
     // check live docs
     {
-      irs::PlanMemory memory;
+      irs::PlanMemory memory{TestAlloc().Budget()};
       auto it = segment.DocsIterator(memory);
       ASSERT_EQ(1, it->Next());
       ASSERT_EQ(2, it->Next());

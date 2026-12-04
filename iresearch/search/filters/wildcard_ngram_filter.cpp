@@ -265,14 +265,19 @@ QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
 
 ByWildcardNGramOptions::ByWildcardNGramOptions(
   std::string_view like, analysis::WildcardTokenizer& analyzer,
-  bool has_positions, bool bytes)
+  bool has_positions, bool bytes, MemoryBudget& session)
   : ByWildcardNGramOptions{
       ViewCast<byte_type>(std::string_view{LikeRegexp(like, false)}),
-      RegexpSyntax::Perl, analyzer, has_positions, bytes} {}
+      RegexpSyntax::Perl,
+      analyzer,
+      has_positions,
+      bytes,
+      session} {}
 
 ByWildcardNGramOptions::ByWildcardNGramOptions(
   bytes_view regexp, RegexpSyntax regexp_syntax,
-  analysis::WildcardTokenizer& analyzer, bool has_positions, bool bytes)
+  analysis::WildcardTokenizer& analyzer, bool has_positions, bool bytes,
+  MemoryBudget& session)
   : pattern{regexp},
     syntax{regexp_syntax},
     has_pos{has_positions},
@@ -295,7 +300,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
       {},
     });
   }
-  LocalBudget budget;
+  LocalBudget budget{session};
   ValueAnalyzer value_analyzer{TrackedAllocator<>{budget}};
   ValueTokens tokens{TrackedAllocator<>{budget}};
   const bool decided =

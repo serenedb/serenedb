@@ -52,16 +52,17 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   return state;
 }
 
-struct LookupLocalState final : duckdb::LocalTableFunctionState,
-                                FetchLocalState {
-  using FetchLocalState::FetchLocalState;
+struct LookupLocalState final : duckdb::LocalTableFunctionState {
+  explicit LookupLocalState(irs::TrackedAllocator<> account)
+    : budget{account} {}
 
+  irs::LocalBudget budget;
+  FetchLocalState fetch{budget};
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;
   std::optional<duckdb::Vector> pk;
-  irs::TrackedVector<duckdb::idx_t> order{
-    irs::TrackedAllocator<>{fetch_budget}};
-  irs::TrackedVector<irs::ScoreDoc> hits{irs::TrackedAllocator<>{fetch_budget}};
+  irs::TrackedVector<duckdb::idx_t> order{irs::TrackedAllocator<>{budget}};
+  irs::TrackedVector<irs::ScoreDoc> hits{irs::TrackedAllocator<>{budget}};
 };
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
@@ -95,7 +96,7 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
       .segment_idx = RowPositionIndex(static_cast<uint64_t>(address))};
   }
   if (g.remote) {
-    PrefetchColumns(g, l, l.hits,
+    PrefetchColumns(g, l.fetch, l.hits,
                     FetchUnitsOf(g, l.hits, l.hits.get_allocator()));
   }
   l.fetched.Reset();
@@ -107,16 +108,16 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
       absl::c_find_if(hits,
                       [&](const auto& hit) { return hit.segment_idx != seg; }) -
       hits.begin());
-    AppendHits(context.client, g, l, l.tmp, seg, hits.first(in_segment), true,
-               l.fetched, l.pk, appended);
+    AppendHits(context.client, g, l.fetch, l.tmp, seg, hits.first(in_segment),
+               true, l.fetched, l.pk, appended);
     hits = hits.subspan(in_segment);
   }
   auto found = count;
   if (g.needs_lookup) {
-    EnsureIndexSource(context.client, g, l);
-    found =
-      l.index_source->Materialize(context.client, *l.pk, count, l.fetched);
-    const auto survivors = l.index_source->Survivors();
+    EnsureIndexSource(context.client, g, l.fetch);
+    found = l.fetch.index_source->Materialize(context.client, *l.pk, count,
+                                              l.fetched);
+    const auto survivors = l.fetch.index_source->Survivors();
     for (duckdb::idx_t r = 0; r < found; ++r) {
       data.pk_survivors[r] = l.order[survivors[r]];
     }

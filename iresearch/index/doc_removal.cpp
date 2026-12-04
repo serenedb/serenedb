@@ -106,7 +106,8 @@ DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
     uint32_t index = 0;
     DocumentMaskBuilder* docs = nullptr;
   };
-  OwnedArena arena;
+  LocalBudget budget;
+  MemoryArena arena{budget};
   size_t total = 0;
   for (const auto& part : parts) {
     total += part._groups.size();
@@ -150,7 +151,8 @@ std::shared_ptr<const DocRemoval> DocRemovalBuilder::Finish(
   std::span<const SegmentView> segments, Parallel parallel) && {
   std::erase_if(_groups,
                 [](const auto& group) { return group.second.Empty(); });
-  OwnedArena arena;
+  LocalBudget budget;
+  MemoryArena arena{budget};
   containers::Fixed<std::optional<DocumentMask>> masks{arena, _groups.size()};
   parallel(_groups.size(), [&](size_t i) {
     masks[i].emplace(

@@ -40,10 +40,16 @@ inline constexpr std::string_view kNormExt = "nrm";
 NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
                                      uint64_t file_size, MemoryArena& arena);
 
+struct WrittenNorms {
+  duckdb::shared_ptr<duckdb::InputFile> file;
+  std::span<const NormColumnSpec> specs;
+};
+
 class SegmentNorms final {
  public:
   SegmentNorms() = default;
-  SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
+  SegmentNorms(TrackedAllocator<> alloc,
+               duckdb::shared_ptr<duckdb::InputFile> file,
                std::span<const NormColumnSpec> specs);
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
@@ -55,7 +61,7 @@ class SegmentNorms final {
 
  private:
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  OwnedArena _arena;
+  TrackedUniquePtr<MemoryArena> _arena;
   containers::FlatHashMap<field_id, const NormColumnReader*> _by_id;
 };
 

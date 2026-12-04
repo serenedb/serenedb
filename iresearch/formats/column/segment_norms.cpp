@@ -112,13 +112,18 @@ NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
   return spec;
 }
 
-SegmentNorms::SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
+SegmentNorms::SegmentNorms(TrackedAllocator<> alloc,
+                           duckdb::shared_ptr<duckdb::InputFile> file,
                            std::span<const NormColumnSpec> specs)
   : _file{std::move(file)} {
+  if (specs.empty()) {
+    return;
+  }
+  _arena = MakeTrackedUnique<MemoryArena>(alloc, alloc.Budget());
   _by_id.reserve(specs.size());
   for (const auto& spec : specs) {
     const auto* column =
-      _arena.Make<NormColumnReader>(spec.id, spec.meta, _file.get(), _arena);
+      _arena->Make<NormColumnReader>(spec.id, spec.meta, _file.get(), *_arena);
     if (!_by_id.emplace(spec.id, column).second) [[unlikely]] {
       ThrowCorrupted(".nrm reader: duplicate norms of field id ", spec.id);
     }

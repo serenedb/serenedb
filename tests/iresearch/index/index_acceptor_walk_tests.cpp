@@ -63,7 +63,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   static std::vector<std::pair<irs::bstring, irs::byte_type>> BruteForce(
     const Acceptor& acceptor, const irs::TermReader& field) {
     std::vector<std::pair<irs::bstring, irs::byte_type>> accepted;
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto* terms = field.iterator(arena);
     EXPECT_NE(nullptr, terms);
     while (terms->next()) {
@@ -133,7 +133,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
         const auto expected = BruteForce(acceptor, *field);
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         auto* walk = field->iterator(acceptor, arena);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, expect_payload);
@@ -154,7 +154,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
           continue;
         }
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         std::vector<irs::bstring> walked;
         for (auto* it = field->iterator(acceptor, arena); it->next();) {
           walked.emplace_back(it->value());
@@ -293,7 +293,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         }
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         auto* expected_terms = field->iterator(arena);
         ASSERT_NE(nullptr, expected_terms);
         auto* actual_terms = field->iterator(acceptor, arena);
@@ -408,7 +408,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         }
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         std::vector<std::pair<irs::bstring, irs::byte_type>> expected;
         for (auto* terms = field->iterator(arena); terms->next();) {
           const auto term = terms->value();
@@ -461,7 +461,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         if (!field) {
           continue;
         }
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         std::vector<std::pair<irs::bstring, irs::byte_type>> expected;
         for (auto* terms = field->iterator(arena); terms->next();) {
           const auto distance = oracle(terms->value());
@@ -560,7 +560,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         }
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         std::vector<irs::bstring> expected;
         auto* terms = field->iterator(arena);
         ASSERT_NE(nullptr, terms);
@@ -641,7 +641,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
       if (!field) {
         continue;
       }
-      irs::OwnedArena arena;
+      irs::MemoryArena arena{TestAlloc().Budget()};
       auto* walk = field->iterator(*dfa, arena);
       ASSERT_NE(nullptr, walk);
       const auto* payload = irs::get<irs::PayAttr>(*walk);
@@ -752,7 +752,7 @@ TEST_P(AcceptorWalkIndexTestCase, regexp_walk_past_the_row_budget) {
           if (!field) {
             continue;
           }
-          irs::OwnedArena arena;
+          irs::MemoryArena arena{TestAlloc().Budget()};
           auto* bounded_walk = field->iterator(bounded, arena);
           auto* unbounded_walk = field->iterator(unbounded, arena);
           ASSERT_NE(nullptr, bounded_walk);
@@ -921,7 +921,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
                               irs::ViewCast<irs::byte_type>(kResidual)));
       ASSERT_TRUE(source->ok());
 
-      irs::OwnedArena arena;
+      irs::MemoryArena arena{TestAlloc().Budget()};
       auto* walk = source->Iterator(*field, arena);
       ASSERT_NE(nullptr, walk);
       AssertSameWalk(expected, *walk, false);
@@ -982,7 +982,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
           irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
                                 irs::ViewCast<irs::byte_type>(kResidual)));
         ASSERT_TRUE(source->ok());
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         auto* walk = source->Iterator(*field, arena);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, false);
@@ -996,7 +996,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
           irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
                                 irs::ViewCast<irs::byte_type>(kResidual)));
         ASSERT_TRUE(source->ok());
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         auto* walk = source->Iterator(*field, arena);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, false);
@@ -1136,7 +1136,7 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_source_walks_the_parametric_language) {
         if (!field) {
           continue;
         }
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         std::vector<std::pair<irs::bstring, irs::byte_type>> walked;
         auto* walk = field->iterator(*fuzzy, arena);
         const auto* walk_payload = irs::get<irs::PayAttr>(*walk);
@@ -1200,7 +1200,7 @@ TEST_P(AcceptorWalkIndexTestCase,
         if (!field) {
           continue;
         }
-        irs::OwnedArena arena;
+        irs::MemoryArena arena{TestAlloc().Budget()};
         std::vector<std::pair<irs::bstring, irs::byte_type>> walked;
         auto* walk = field->iterator(acceptor, arena);
         const auto* walk_payload = irs::get<irs::PayAttr>(*walk);
@@ -1434,7 +1434,7 @@ TEST(empty_term_reader_test, prefix_walk_is_empty) {
     std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
       description, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("abc"sv))};
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   auto* walk = reader.iterator(acceptor, arena);
   ASSERT_NE(nullptr, walk);
   ASSERT_FALSE(walk->next());

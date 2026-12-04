@@ -615,7 +615,7 @@ std::vector<irs::bstring> DrainTerms(irs::TermIterator& it) {
 std::vector<irs::bstring> AcceptedTerms(const irs::TermReader& reader,
                                         const irs::TermPredicate& pred) {
   std::vector<irs::bstring> terms;
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   auto* it = reader.iterator(arena);
   while (it->next()) {
     if (pred.Accepts(it->value())) {
@@ -638,7 +638,7 @@ TEST_P(TermsFilterTestCase, compile_term_iterator_matches_predicate) {
     const auto pred = filter.CompileTermPredicate();
     ASSERT_NE(nullptr, pred);
     const auto expected = AcceptedTerms(*reader, *pred);
-    irs::OwnedArena arena;
+    irs::MemoryArena arena{TestAlloc().Budget()};
     auto* cursor = filter.CompileTermIterator(*reader, arena);
     ASSERT_NE(nullptr, cursor);
     EXPECT_EQ(expected, DrainTerms(*cursor));
@@ -706,7 +706,7 @@ TEST_P(TermsFilterTestCase, levenshtein_iterator_boosts) {
   const auto expected = AcceptedTerms(*reader, *pred);
   EXPECT_FALSE(expected.empty());
 
-  irs::OwnedArena arena;
+  irs::MemoryArena arena{TestAlloc().Budget()};
   auto* cursor = lowered->CompileTermIterator(*reader, arena);
   ASSERT_NE(nullptr, cursor);
   const auto* boost = irs::get<irs::TermBoost>(*cursor);

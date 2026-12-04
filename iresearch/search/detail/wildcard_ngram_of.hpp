@@ -63,8 +63,7 @@ Result Build(PlanMemory& memory, WildcardNGramKind,
   const auto kind = ngrams.Kind();
   SDB_ASSERT(kind != QueryKind::Empty);
 
-  const auto recipe = query.MakeRecipe(
-    TrackedAllocator<>{*memory.Make<LocalBudget>(memory.Arena().Account())});
+  const auto recipe = query.MakeRecipe(memory.Arena().Account());
   const auto make = [&]<typename Approx>(auto&&... args) -> Result {
     using Slots = VerifiedSlots<Approx, WildcardNGramQuery::Recipe, !kProbed>;
     return f.template operator()<Slots>(

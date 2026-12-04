@@ -62,3 +62,20 @@ QUERY PLAN
 
 statement ok
 RESET explain_output
+
+query
+EXPLAIN (SQL) SELECT CASE x WHEN 1 THEN 'one' WHEN 2 THEN 'two' ELSE 'other' END AS c FROM (SELECT 1 AS x) t
+----
+QUERY PLAN
+SELECT CASE r1.c0 WHEN (CAST(1 AS INTEGER)) THEN ('one') WHEN (CAST(2 AS INTEGER)) THEN ('two') ELSE 'other' END AS c FROM (SELECT CAST(1 AS INTEGER) AS c0) AS r1(c0)
+
+query
+EXPLAIN (SQL) SELECT ROW(x, 2) < ROW(1, 3) AS lt FROM (SELECT 1 AS x) t
+----
+QUERY PLAN
+SELECT (row(r1.c0, CAST(2 AS INTEGER)) < row(CAST(1 AS INTEGER), CAST(3 AS INTEGER))) AS lt FROM (SELECT CAST(1 AS INTEGER) AS c0) AS r1(c0)
+
+statement error
+EXPLAIN (SQL) SELECT CASE x WHEN 1 THEN 'one' WHEN 2.5 THEN 'half' END AS c FROM (SELECT 1 AS x) t
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The WHEN clauses no longer compare one form of the CASE operand

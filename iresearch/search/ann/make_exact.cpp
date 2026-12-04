@@ -23,7 +23,7 @@
 #include <duckdb/common/fault_points.hpp>
 #include <functional>
 #include <limits>
-#include <vector>
+#include <span>
 
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/search/ann/family.hpp"
@@ -64,14 +64,15 @@ Route ExactRouteOf(const ExactVectorQuery& query, const Context& ctx) {
     });
 }
 
-class ExactChain : public Root {
+class ExactChain final : public Root {
  public:
   ExactChain(const ExactVectorQuery& query, const irs::detail::ScoreArgs& score,
              const Route& route)
-    : _scanner{query, route.prefilter, false},
+    : _scanner{route.ctx.memory, query, route.prefilter, false},
       _codes{query.Codes()},
       _fetcher{route.ctx.fetcher},
       _table{route.ctx.table},
+      _arena{&route.ctx.memory.Arena()},
       _boost{score.boost},
       _k{route.ctx.k},
       _ranked{_codes.bound && !_table && score.boost > 0.f && _k != 0 &&
@@ -164,7 +165,7 @@ class ExactChain : public Root {
       }
     }
     const auto bar = Bar(collector);
-    const auto floor = _floor.size() == _k
+    const auto floor = _ranked && _offered == _k
                          ? _floor.front()
                          : std::numeric_limits<score_t>::lowest();
     uint32_t kept = 0;
@@ -181,9 +182,13 @@ class ExactChain : public Root {
   }
 
   void Offer(score_t lower) {
-    if (_floor.size() < _k) {
-      _floor.push_back(lower);
-      std::push_heap(_floor.begin(), _floor.end(), std::greater<>{});
+    if (_offered < _k) {
+      if (_floor.empty()) {
+        _floor = {_arena->Allocate<score_t>(_k), _k};
+      }
+      _floor[_offered++] = lower;
+      std::push_heap(_floor.begin(), _floor.begin() + _offered,
+                     std::greater<>{});
     } else if (lower > _floor.front()) {
       std::pop_heap(_floor.begin(), _floor.end(), std::greater<>{});
       _floor.back() = lower;
@@ -198,9 +203,11 @@ class ExactChain : public Root {
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
   irs::detail::TableFilter* _table;
-  std::vector<score_t> _floor;
+  MemoryArena* _arena;
+  std::span<score_t> _floor;
   score_t _boost;
   uint32_t _k;
+  uint32_t _offered = 0;
   bool _ranked;
 };
 
@@ -210,12 +217,13 @@ namespace irs {
 
 ann::Root::ptr ExactVectorQuery::PlanAnn(const ann::Context& ctx) const {
   const auto record = Stats(ann::ScoredOf(ctx));
-  const detail::ScoreArgs score{.scorer = record.scorer,
+  const detail::ScoreArgs score{.memory = &ctx.memory,
+                                .scorer = record.scorer,
                                 .stats = record.stats,
                                 .fetcher = &ctx.fetcher,
                                 .boost = Boost()};
-  return memory::make_managed<ann::ExactChain>(*this, score,
-                                               ann::ExactRouteOf(*this, ctx));
+  return ctx.memory.Make<ann::ExactChain>(*this, score,
+                                          ann::ExactRouteOf(*this, ctx));
 }
 
 }  // namespace irs

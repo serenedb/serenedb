@@ -41,13 +41,14 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::quantizers {
 
-inline std::span<const byte_type> FloatSpan(
-  const std::vector<float>& v) noexcept {
+inline std::span<const byte_type> FloatSpan(std::span<const float> v) noexcept {
   return {reinterpret_cast<const byte_type*>(v.data()),
           v.size() * sizeof(float)};
 }
@@ -130,16 +131,25 @@ H ReadPodHeader(std::span<const byte_type> in) noexcept {
 inline constexpr uint32_t kTurboQuantLutChunk = 256;
 
 template<typename Codebook, typename Reader>
-std::unique_ptr<QuantizerReader> MakeReaderT(const Codebook* self) {
-  return std::make_unique<Reader>(
+QuantizerReader::ptr MakeReaderT(const Codebook* self, PlanMemory& plan) {
+  return plan.Make<QuantizerReader, Reader>(
+    plan.Arena().Account(),
     std::static_pointer_cast<const Codebook>(self->shared_from_this()));
+}
+
+template<typename Codebook, typename Reader>
+std::unique_ptr<QuantizerReader> MakeReaderT(const Codebook* self,
+                                             TrackedAllocator<> alloc) {
+  return std::make_unique<Reader>(
+    alloc, std::static_pointer_cast<const Codebook>(self->shared_from_this()));
 }
 
 template<typename Stats, typename Codebook>
 std::shared_ptr<const QuantizerCodebook> MakeCodebookT(
-  const Stats* self, std::span<const float> query) {
+  const Stats* self, TrackedAllocator<> alloc, std::span<const float> query) {
   return std::make_shared<const Codebook>(
-    std::static_pointer_cast<const Stats>(self->shared_from_this()), query);
+    alloc, std::static_pointer_cast<const Stats>(self->shared_from_this()),
+    query);
 }
 
 struct FastScanChunk {
@@ -149,8 +159,9 @@ struct FastScanChunk {
   uint32_t lut_off;
 };
 
-inline std::vector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
-  std::vector<FastScanChunk> out;
+inline TrackedVector<FastScanChunk> MakeFastScanChunks(TrackedAllocator<> alloc,
+                                                       uint32_t m) {
+  TrackedVector<FastScanChunk> out{alloc};
   uint32_t code_off = 0;
   uint32_t lut_off = 0;
   for (uint32_t off = 0; off < m; off += kTurboQuantLutChunk) {
@@ -166,18 +177,26 @@ inline std::vector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
   return out;
 }
 
+struct alignas(32) FastScanLutBlock {
+  std::array<uint8_t, 32> bytes;
+};
+
 class FastScanLut {
  public:
+  explicit FastScanLut(TrackedAllocator<> alloc)
+    : _packed{alloc}, _step{alloc}, _bias{alloc} {}
+
   void Build(const float* table, std::span<const FastScanChunk> chunks,
              size_t ksub) {
     size_t total = 0;
     for (const auto& c : chunks) {
       total += size_t{c.nsq} * ksub;
     }
-    _packed.resize(total);
+    _packed.resize(faiss::AlignedTable<uint8_t>::round_capacity(total) /
+                   sizeof(FastScanLutBlock));
     _step.resize(chunks.size());
     _bias.resize(chunks.size());
-    std::vector<uint8_t> codes;
+    TrackedVector<uint8_t> codes{_step.get_allocator()};
     size_t moff = 0;
     for (size_t i = 0; i != chunks.size(); ++i) {
       const FastScanChunk& c = chunks[i];
@@ -187,8 +206,9 @@ class FastScanLut {
         1, c.m, ksub, false, table + moff * ksub, nullptr, codes.data(), c.nsq,
         nullptr, &a, &_bias[i]);
       _step[i] = (std::isfinite(a) && a > 0.f) ? 1.f / a : 0.f;
-      faiss::pq4_pack_LUT(1, static_cast<int>(c.nsq), codes.data(),
-                          _packed.data() + c.lut_off);
+      faiss::pq4_pack_LUT(
+        1, static_cast<int>(c.nsq), codes.data(),
+        reinterpret_cast<uint8_t*>(_packed.data()) + c.lut_off);
       moff += c.m;
     }
   }
@@ -201,7 +221,9 @@ class FastScanLut {
     Build(table, {&c, 1}, ksub);
   }
 
-  const uint8_t* Packed() const noexcept { return _packed.data(); }
+  const uint8_t* Packed() const noexcept {
+    return reinterpret_cast<const uint8_t*>(_packed.data());
+  }
 
   float Decode(size_t c, uint16_t accu) const noexcept {
     return static_cast<float>(accu) * _step[c] + _bias[c];
@@ -211,9 +233,9 @@ class FastScanLut {
   float Step(size_t c) const noexcept { return _step[c]; }
 
  private:
-  faiss::AlignedTable<uint8_t> _packed;
-  std::vector<float> _step;
-  std::vector<float> _bias;
+  TrackedScratchVector<FastScanLutBlock> _packed;
+  TrackedVector<float> _step;
+  TrackedVector<float> _bias;
 };
 
 inline constexpr size_t kGatherAhead = 4;
@@ -430,7 +452,7 @@ inline uint8_t GetNibble(const uint8_t* code, uint32_t sq) noexcept {
 
 inline void RotateBack(const float* signs, const float* in, float* out,
                        uint32_t d, uint32_t rotated_d,
-                       std::vector<float>& scratch) {
+                       TrackedVector<float>& scratch) {
   scratch.assign(in, in + rotated_d);
   Fwht(scratch.data(), rotated_d);
   const float scale = 1.f / std::sqrt(static_cast<float>(rotated_d));
@@ -444,11 +466,12 @@ inline bool BqBit(const uint8_t* bits, uint32_t i) noexcept {
 }
 
 template<template<VectorMetric> typename Writer, typename... Args>
-std::unique_ptr<QuantizerWriter> MakeWriterWithMetric(VectorMetric metric,
+std::unique_ptr<QuantizerWriter> MakeWriterWithMetric(TrackedAllocator<> alloc,
+                                                      VectorMetric metric,
                                                       Args&&... args) {
   return Resolve<QuantMetricAxis>(
     metric, [&]<VectorMetric M> -> std::unique_ptr<QuantizerWriter> {
-      return std::make_unique<Writer<M>>(std::forward<Args>(args)...);
+      return std::make_unique<Writer<M>>(std::forward<Args>(args)..., alloc);
     });
 }
 
@@ -461,48 +484,54 @@ std::shared_ptr<const QuantizerStats> MakeStatsWithMetric(VectorMetric metric,
     });
 }
 
-std::unique_ptr<QuantizerWriter> MakePanoramaWriter(uint32_t d,
+std::unique_ptr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
+                                                    uint32_t d,
                                                     VectorMetric metric);
-std::shared_ptr<const QuantizerStats> MakePanoramaStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> blob);
+std::shared_ptr<const QuantizerStats> MakePanoramaStats(VectorMetric metric,
+                                                        uint32_t d,
+                                                        duckdb::FilePin blob);
 
-std::unique_ptr<QuantizerWriter> MakeScalarWriter(uint32_t d,
+std::unique_ptr<QuantizerWriter> MakeScalarWriter(TrackedAllocator<> alloc,
+                                                  uint32_t d,
                                                   VectorQuantization quant);
 std::shared_ptr<const QuantizerStats> MakeScalarStats(
   VectorMetric metric, uint32_t d, VectorQuantization quant,
   std::span<const byte_type> stats);
 
-std::unique_ptr<QuantizerWriter> MakePqWriter(VectorMetric metric, uint32_t d,
+std::unique_ptr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
+                                              VectorMetric metric, uint32_t d,
                                               uint32_t pq_m, uint32_t pq_niter,
                                               bool row_major);
 std::shared_ptr<const QuantizerStats> MakePqStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
-  bool row_major);
+  bool row_major, TrackedAllocator<> alloc);
 
-std::unique_ptr<QuantizerWriter> MakeTurboQuantWriter(VectorMetric metric,
-                                                      uint32_t d,
-                                                      uint32_t nb_bits,
-                                                      bool half_bit,
-                                                      bool row_major);
+std::unique_ptr<QuantizerWriter> MakeTurboQuantWriter(
+  TrackedAllocator<> alloc, VectorMetric metric, uint32_t d, uint32_t nb_bits,
+  bool half_bit, bool row_major);
 std::shared_ptr<const QuantizerStats> MakeTurboQuantStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
-  bool row_major);
+  bool row_major, TrackedAllocator<> alloc);
 
-std::unique_ptr<QuantizerWriter> MakeRaBitQWriter(VectorMetric metric,
+std::unique_ptr<QuantizerWriter> MakeRaBitQWriter(TrackedAllocator<> alloc,
+                                                  VectorMetric metric,
                                                   uint32_t d, uint32_t nb_bits,
                                                   bool row_major);
 std::shared_ptr<const QuantizerStats> MakeRaBitQStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
-  bool row_major);
+  bool row_major, TrackedAllocator<> alloc);
 
-std::unique_ptr<QuantizerWriter> MakeBinaryWriter(VectorMetric metric,
+std::unique_ptr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
+                                                  VectorMetric metric,
                                                   uint32_t d, uint32_t nb_bits,
                                                   bool half_bit,
                                                   uint32_t query_bits);
 std::shared_ptr<const QuantizerStats> MakeBinaryStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> stats);
+  VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
+  TrackedAllocator<> alloc);
 
-std::unique_ptr<QuantizerWriter> MakeOsqWriter(VectorMetric metric, uint32_t d,
+std::unique_ptr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
+                                               VectorMetric metric, uint32_t d,
                                                uint32_t nb_bits,
                                                uint32_t query_bits);
 std::shared_ptr<const QuantizerStats> MakeOsqStats(

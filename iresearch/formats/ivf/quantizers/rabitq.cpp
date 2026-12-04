@@ -22,6 +22,8 @@
 #include <faiss/impl/RaBitQUtils.h>
 #include <faiss/impl/RaBitQuantizerMultiBit.h>
 
+#include <optional>
+
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/index/vector_distance.hpp"
 
@@ -32,8 +34,9 @@ constexpr size_t SignBytes(uint32_t rotated_d) noexcept {
   return (static_cast<size_t>(rotated_d) + 7) / 8;
 }
 
-std::vector<byte_type> PackSigns(const std::vector<float>& signs) {
-  std::vector<byte_type> out(SignBytes(static_cast<uint32_t>(signs.size())), 0);
+TrackedVector<byte_type> PackSigns(const TrackedVector<float>& signs) {
+  TrackedVector<byte_type> out(SignBytes(static_cast<uint32_t>(signs.size())),
+                               0, signs.get_allocator());
   for (size_t i = 0; i < signs.size(); ++i) {
     if (signs[i] > 0.f) {
       out[i / 8] = static_cast<byte_type>(out[i / 8] | (1U << (i % 8)));
@@ -43,7 +46,7 @@ std::vector<byte_type> PackSigns(const std::vector<float>& signs) {
 }
 
 void LoadSigns(std::span<const byte_type> stats, size_t offset, uint32_t rd,
-               std::vector<float>& signs) {
+               TrackedVector<float>& signs) {
   SDB_ASSERT(stats.size() >= offset + SignBytes(rd));
   const byte_type* p = stats.data() + offset;
   signs.resize(rd);
@@ -119,9 +122,17 @@ RaBitQLayout MakeRaBitQLayout(uint32_t d, uint32_t nb_bits,
 template<VectorMetric M>
 class RaBitQuantizerWriter final : public QuantizerWriter {
  public:
-  RaBitQuantizerWriter(uint32_t d, uint32_t nb_bits, bool row_major)
+  RaBitQuantizerWriter(uint32_t d, uint32_t nb_bits, bool row_major,
+                       TrackedAllocator<> alloc)
     : _lay{MakeRaBitQLayout(d, nb_bits, row_major)},
-      _inv_rd_sqrt{1.f / std::sqrt(static_cast<float>(_lay.rd))} {
+      _inv_rd_sqrt{1.f / std::sqrt(static_cast<float>(_lay.rd))},
+      _signs{alloc},
+      _centroid{alloc},
+      _rotated{alloc},
+      _residual{alloc},
+      _packed{alloc},
+      _aux{alloc},
+      _row{alloc} {
     GenerateSigns(_lay.rd, kIvfRotationSeed, _signs);
     _rotated.resize(_lay.rd);
     _residual.resize(_lay.rd);
@@ -176,12 +187,13 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode() const final {
+  std::unique_ptr<QuantizerWriter> CloneForEncode(
+    TrackedAllocator<> alloc) const final {
     if (!_lay.row_major) {
       return nullptr;
     }
     auto clone = std::make_unique<RaBitQuantizerWriter>(_lay.d, _lay.nb_bits,
-                                                        _lay.row_major);
+                                                        _lay.row_major, alloc);
     clone->_centroid = _centroid;
     clone->_centroid_sum = _centroid_sum;
     return clone;
@@ -297,21 +309,22 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
   float _inv_rd_sqrt;
   float _centroid_sum = 0.f;
   size_t _lane = 0;
-  std::vector<float> _signs;
-  std::vector<float> _centroid;
-  std::vector<float> _rotated;
-  std::vector<float> _residual;
-  std::vector<uint8_t> _packed;
-  std::vector<uint8_t> _aux;
+  TrackedVector<float> _signs;
+  TrackedVector<float> _centroid;
+  TrackedVector<float> _rotated;
+  TrackedVector<float> _residual;
+  TrackedVector<uint8_t> _packed;
+  TrackedVector<uint8_t> _aux;
   std::array<float, kFastScanBbs> _cs{};
-  std::vector<byte_type> _row;
+  TrackedVector<byte_type> _row;
 };
 
 template<VectorMetric M>
 class RaBitQuantizerStats final : public QuantizerStats {
  public:
   RaBitQuantizerStats(uint32_t d, std::span<const byte_type> stats,
-                      bool row_major) {
+                      bool row_major, TrackedAllocator<> alloc)
+    : _budget{alloc}, _signs{TrackedAllocator<>{_budget}} {
     const RaBitQStatsHeader hdr = ReadPodHeader<RaBitQStatsHeader>(stats);
     SDB_ASSERT(hdr.nb_bits >= kRaBitQMinBits);
     SDB_ASSERT(hdr.nb_bits <= kRaBitQMaxBits);
@@ -329,23 +342,29 @@ class RaBitQuantizerStats final : public QuantizerStats {
   }
 
   std::shared_ptr<const QuantizerCodebook> MakeCodebook(
-    std::span<const float> query) const final;
+    TrackedAllocator<> alloc, std::span<const float> query) const final;
 
-  const std::vector<float>& Signs() const noexcept { return _signs; }
+  std::span<const float> Signs() const noexcept { return _signs; }
   uint32_t SrcDim() const noexcept { return _lay.d; }
   uint32_t RotDim() const noexcept { return _lay.rd; }
 
  private:
+  LocalBudget _budget;
   RaBitQLayout _lay;
-  std::vector<float> _signs;
+  TrackedVector<float> _signs;
 };
 
 template<VectorMetric M>
 class RaBitQuantizerCodebook final : public QuantizerCodebook {
  public:
-  RaBitQuantizerCodebook(std::shared_ptr<const RaBitQuantizerStats<M>> stats,
+  RaBitQuantizerCodebook(TrackedAllocator<> account,
+                         std::shared_ptr<const RaBitQuantizerStats<M>> stats,
                          std::span<const float> query)
-    : _stats{std::move(stats)} {
+    : _budget{account},
+      _stats{std::move(stats)},
+      _query{TrackedAllocator<>{_budget}},
+      _rotated_query{TrackedAllocator<>{_budget}},
+      _lut{TrackedAllocator<>{_budget}} {
     Rekey(query);
   }
 
@@ -367,7 +386,7 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
       tmp_q, qq);
 
     const size_t m = rd / kFastScanBits;
-    std::vector<float> lut(m * kFastScanKsub);
+    TrackedVector<float> lut(m * kFastScanKsub, TrackedAllocator<>{_budget});
     for (size_t mi = 0; mi < m; ++mi) {
       const size_t dim_start = mi * kFastScanBits;
       for (size_t code = 0; code < kFastScanKsub; ++code) {
@@ -386,14 +405,16 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
     _lut.Build(lut.data(), m, kFastScanKsub);
   }
 
-  std::unique_ptr<QuantizerReader> MakeReader() const final;
+  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
+  std::unique_ptr<QuantizerReader> MakeReader(
+    TrackedAllocator<> alloc) const final;
 
   const std::shared_ptr<const RaBitQuantizerStats<M>>& StatsPtr()
     const noexcept {
     return _stats;
   }
-  const std::vector<float>& Signs() const noexcept { return _stats->Signs(); }
-  const std::vector<float>& RotatedQuery() const noexcept {
+  std::span<const float> Signs() const noexcept { return _stats->Signs(); }
+  std::span<const float> RotatedQuery() const noexcept {
     return _rotated_query;
   }
   std::span<const float> Query() const noexcept { return _query; }
@@ -407,9 +428,10 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
   const FastScanLut& Lut() const noexcept { return _lut; }
 
  private:
+  LocalBudget _budget;
   std::shared_ptr<const RaBitQuantizerStats<M>> _stats;
-  std::vector<float> _query;
-  std::vector<float> _rotated_query;
+  TrackedVector<float> _query;
+  TrackedVector<float> _rotated_query;
   faiss::rabitq_utils::QueryFactorsData _qf;
   FastScanLut _lut;
 };
@@ -417,9 +439,19 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
 template<VectorMetric M>
 class RaBitQuantizerReader final : public QuantizerReader {
  public:
-  explicit RaBitQuantizerReader(
-    std::shared_ptr<const RaBitQuantizerCodebook<M>> cb)
-    : _cb{std::move(cb)}, _cur{_cb.get()}, _lay{_cb->Layout()}, _rd{_lay.rd} {
+  RaBitQuantizerReader(TrackedAllocator<> alloc,
+                       std::shared_ptr<const RaBitQuantizerCodebook<M>> cb)
+    : QuantizerReader{alloc},
+      _cb{std::move(cb)},
+      _cur{_cb.get()},
+      _lay{_cb->Layout()},
+      _rd{_lay.rd},
+      _rot_centroid{alloc},
+      _q_res{alloc},
+      _sign_bits{alloc},
+      _packed{alloc},
+      _dec_scratch{alloc},
+      _fwht_scratch{alloc} {
     if (_lay.ex_bits > 0) {
       _sign_bits.resize((_rd + 7) / 8);
     }
@@ -438,9 +470,8 @@ class RaBitQuantizerReader final : public QuantizerReader {
   bool SetQuery(std::span<const float> query) final {
     SDB_ASSERT(query.size() == _lay.d);
     if (!_own) {
-      _own =
-        std::make_unique<RaBitQuantizerCodebook<M>>(_cb->StatsPtr(), query);
-      _cur = _own.get();
+      _own.emplace(Allocator(), _cb->StatsPtr(), query);
+      _cur = &*_own;
     } else {
       _own->Rekey(query);
     }
@@ -488,7 +519,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
     if (_lay.ex_bits == 0) {
       return;
     }
-    const std::vector<float>& rq = _cur->RotatedQuery();
+    const std::span<const float> rq = _cur->RotatedQuery();
     _q_res.resize(_rd);
     for (size_t j = 0; j < _rd; ++j) {
       _q_res[j] = rq[j] - _rot_centroid[j];
@@ -701,46 +732,57 @@ class RaBitQuantizerReader final : public QuantizerReader {
 
   std::shared_ptr<const RaBitQuantizerCodebook<M>> _cb;
   const RaBitQuantizerCodebook<M>* _cur;
-  std::unique_ptr<RaBitQuantizerCodebook<M>> _own;
+  std::optional<RaBitQuantizerCodebook<M>> _own;
   RaBitQLayout _lay;
   size_t _rd;
   const float* _cluster = nullptr;
   faiss::rabitq_utils::QueryFactorsData _qf;
-  std::vector<float> _rot_centroid;
-  std::vector<float> _q_res;
-  std::vector<uint8_t> _sign_bits;
-  std::vector<uint8_t> _packed;
-  mutable std::vector<float> _dec_scratch;
-  mutable std::vector<float> _fwht_scratch;
+  TrackedVector<float> _rot_centroid;
+  TrackedVector<float> _q_res;
+  TrackedVector<uint8_t> _sign_bits;
+  TrackedVector<uint8_t> _packed;
+  mutable TrackedVector<float> _dec_scratch;
+  mutable TrackedVector<float> _fwht_scratch;
   std::array<float, kFastScanBbs> _rm_cs{};
   std::array<uint16_t, kFastScanBbs> _accu;
 };
 
 template<VectorMetric M>
-std::unique_ptr<QuantizerReader> RaBitQuantizerCodebook<M>::MakeReader() const {
-  return MakeReaderT<RaBitQuantizerCodebook<M>, RaBitQuantizerReader<M>>(this);
+QuantizerReader::ptr RaBitQuantizerCodebook<M>::MakeReader(
+  PlanMemory& plan) const {
+  return MakeReaderT<RaBitQuantizerCodebook<M>, RaBitQuantizerReader<M>>(this,
+                                                                         plan);
+}
+
+template<VectorMetric M>
+std::unique_ptr<QuantizerReader> RaBitQuantizerCodebook<M>::MakeReader(
+  TrackedAllocator<> alloc) const {
+  return MakeReaderT<RaBitQuantizerCodebook<M>, RaBitQuantizerReader<M>>(this,
+                                                                         alloc);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook> RaBitQuantizerStats<M>::MakeCodebook(
-  std::span<const float> query) const {
+  TrackedAllocator<> alloc, std::span<const float> query) const {
   return MakeCodebookT<RaBitQuantizerStats<M>, RaBitQuantizerCodebook<M>>(
-    this, query);
+    this, alloc, query);
 }
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeRaBitQWriter(VectorMetric metric,
+std::unique_ptr<QuantizerWriter> MakeRaBitQWriter(TrackedAllocator<> alloc,
+                                                  VectorMetric metric,
                                                   uint32_t d, uint32_t nb_bits,
                                                   bool row_major) {
-  return MakeWriterWithMetric<RaBitQuantizerWriter>(metric, d, nb_bits,
+  return MakeWriterWithMetric<RaBitQuantizerWriter>(alloc, metric, d, nb_bits,
                                                     row_major);
 }
 
 std::shared_ptr<const QuantizerStats> MakeRaBitQStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
-  bool row_major) {
-  return MakeStatsWithMetric<RaBitQuantizerStats>(metric, d, stats, row_major);
+  bool row_major, TrackedAllocator<> alloc) {
+  return MakeStatsWithMetric<RaBitQuantizerStats>(metric, d, stats, row_major,
+                                                  alloc);
 }
 
 }  // namespace irs::quantizers

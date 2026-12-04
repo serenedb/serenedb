@@ -49,7 +49,7 @@ QueryBuilder::ptr ByRadius::PrepareSegment(const SegmentView& segment,
 PrepareCollector::ptr ByRadius::MakeCollectorImpl(const Scorer* scorer,
                                                   StatsArena& stats,
                                                   uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+  return stats.Arena().Make<AllCollector>(scorer, stats);
 }
 
 }  // namespace irs

@@ -39,6 +39,7 @@
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -52,13 +53,21 @@ class ReadContext;
 class IndexWriter;
 class IvfTermIterator;
 
+using ClusterCentroids =
+  containers::TrackedFlatHashMap<uint32_t, std::span<const float>>;
+
 struct BuiltIvf {
+  explicit BuiltIvf(TrackedAllocator<> alloc)
+    : cluster_docs{alloc},
+      cluster_offsets{alloc},
+      cluster_centroids{alloc},
+      centroids{alloc} {}
+
   bool empty = true;
   uint32_t d = 0;
-  std::vector<doc_id_t> cluster_docs;
-  std::vector<uint64_t> cluster_offsets;
-  irs::containers::FlatHashMap<uint32_t, std::span<const float>>
-    cluster_centroids;
+  TrackedVector<doc_id_t> cluster_docs;
+  TrackedVector<uint64_t> cluster_offsets;
+  ClusterCentroids cluster_centroids;
   CentroidsBuilder centroids;
 };
 
@@ -66,27 +75,26 @@ class QuantizerWriter;
 
 class IvfBuilder {
  public:
-  explicit IvfBuilder(AnnInfo info) : _info{std::move(info)} {}
+  IvfBuilder(AnnInfo info, TrackedAllocator<> alloc)
+    : _info{std::move(info)}, _alloc{alloc} {}
 
   BuiltIvf Compute(const ColumnReader& vector_column, ReadContext& ctx,
                    QuantizerWriter* qw) const;
 
  private:
   AnnInfo _info;
+  TrackedAllocator<> _alloc;
 };
 
 class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
  public:
-  IvfTermReader(
-    field_id postings_id, std::span<const doc_id_t> cluster_docs,
-    std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
-    const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
-    const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
-      cluster_centroids,
-    bool normalize);
+  IvfTermReader(field_id postings_id, std::span<const doc_id_t> cluster_docs,
+                std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
+                const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
+                const ClusterCentroids* cluster_centroids, bool normalize);
   ~IvfTermReader() final;
 
-  TermOnlyIterator::ptr iterator() const final;
+  TermOnlyIterator& iterator() const final;
   field_id id() const final { return _meta.id; }
   FieldProperties properties() const final { return _meta; }
 
@@ -116,8 +124,7 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   const ColumnReader* _vectors;
   ReadContext* _ctx;
   uint32_t _d;
-  const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
-    _cluster_centroids;
+  const ClusterCentroids* _cluster_centroids;
   bool _normalize;
   size_t _count;
   size_t _term_idx = 0;
@@ -127,7 +134,7 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
 
 class IvfWriter final {
  public:
-  explicit IvfWriter(AnnInfo info);
+  IvfWriter(AnnInfo info, TrackedAllocator<> alloc);
 
   ~IvfWriter();
 
@@ -144,6 +151,7 @@ class IvfWriter final {
     BuiltIvf data;
   };
 
+  TrackedAllocator<> _alloc;
   AnnInfo _info;
   Result _result;
   bool _built = false;

@@ -20,16 +20,18 @@
 
 #pragma once
 
+#include <faiss/Index.h>
+#include <faiss/impl/MemoryAllocator.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <span>
-#include <vector>
 
-#include "faiss/VectorTransform.h"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -38,9 +40,9 @@ class ReadContext;
 void NormalizeRows(float* data, size_t n, uint32_t d);
 
 std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
-                                     std::vector<float>& kept);
+                                     TrackedVector<float>& kept);
 
-void KeepTrainableRows(std::vector<float>& rows, size_t d);
+void KeepTrainableRows(TrackedVector<float>& rows, size_t d);
 
 enum class ClusteringAlgo {
   Auto,
@@ -48,26 +50,60 @@ enum class ClusteringAlgo {
   FlatSuperKMeans,
 };
 
-std::vector<float> MakeRotation(uint32_t d, uint32_t seed);
+TrackedVector<float> MakeRotation(TrackedAllocator<> alloc, uint32_t d,
+                                  uint32_t seed);
 
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo = ClusteringAlgo::Auto);
 
-faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d);
+TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
+                                      TrackedAllocator<> out, const float* data,
+                                      size_t n, uint32_t d);
+
+inline TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
+                                             const float* data, size_t n,
+                                             uint32_t d) {
+  return TrainPcaRotation(alloc, alloc, data, n, d);
+}
 
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d);
 
-std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
-                                  size_t n, uint32_t k, uint32_t d,
-                                  uint32_t seed, uint32_t niter = 8,
-                                  uint32_t nredo = 1,
-                                  ClusteringAlgo algo = ClusteringAlgo::Auto,
-                                  const float* rotation = nullptr);
+void ApplyRotation(std::span<const float> rotation, uint32_t d, const float* in,
+                   size_t n, float* out);
 
-void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
-                          size_t d, std::span<float> data,
-                          std::span<size_t> ids, std::span<size_t> perm = {},
+faiss::MemoryAllocator ClusteringMemory(TrackedAllocator<> alloc) noexcept;
+
+class TrackedFlatIndex final : public faiss::Index {
+ public:
+  TrackedFlatIndex(TrackedAllocator<> alloc, size_t d,
+                   faiss::MetricType metric);
+
+  void add(faiss::idx_t n, const float* x) final;
+
+  void search(faiss::idx_t n, const float* x, faiss::idx_t k, float* distances,
+              faiss::idx_t* labels,
+              const faiss::SearchParameters* params) const final;
+
+  void reset() final;
+
+ private:
+  TrackedVector<float> _vectors;
+};
+
+using TrainedCentroids = faiss::detail::AllocatedVector<float>;
+
+TrainedCentroids TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
+                                const float* data, size_t n, uint32_t k,
+                                uint32_t d, uint32_t seed, uint32_t niter = 8,
+                                uint32_t nredo = 1,
+                                ClusteringAlgo algo = ClusteringAlgo::Auto,
+                                const float* rotation = nullptr);
+
+void AssignNearestGrouped(TrackedAllocator<> alloc, VectorMetric metric,
+                          std::span<const float> centroids, size_t d,
+                          std::span<float> data, std::span<size_t> ids,
+                          std::span<size_t> perm = {},
                           std::span<std::span<const float>> gathered = {});
 
 // Streams the vector column row-batch by row-batch. `vector_column` is the

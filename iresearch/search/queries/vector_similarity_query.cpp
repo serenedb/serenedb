@@ -21,21 +21,27 @@
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 
 #include <span>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
-void RerankExactDistances(const SegmentView& segment,
+void RerankExactDistances(PlanMemory& memory, const SegmentView& segment,
                           const ColumnReader& vector_column, uint32_t d,
                           std::span<const float> query, VectorMetric metric,
                           std::span<ScoreDoc> hits) {
-  detail::RawVectorReader reader{vector_column, segment.Base().Columns(), d};
+  const auto account = memory.Arena().Account();
+  detail::RawVectorReader reader{vector_column, segment.Base().Columns(), d,
+                                 account};
   reader.SetQuery(query, metric);
-  std::vector<doc_id_t> docs(hits.size());
-  std::vector<score_t> scores(hits.size());
+  const auto doc_buf =
+    MakeTrackedUniqueForOverwrite<doc_id_t[]>(account, hits.size());
+  const auto score_buf =
+    MakeTrackedUniqueForOverwrite<score_t[]>(account, hits.size());
+  const std::span<doc_id_t> docs{doc_buf.get(), hits.size()};
+  const std::span<score_t> scores{score_buf.get(), hits.size()};
   for (size_t i = 0; i < hits.size(); ++i) {
     docs[i] = hits[i].doc;
   }

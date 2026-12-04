@@ -1,0 +1,112 @@
+control substitution on
+
+# ============================================================================
+# Quantized HNSW radius and kNN searches over several segments, scanned by
+# several workers, return the same rows on every run.
+#
+# 250 rows a segment give sq8 a level per row, so quantized distances stay
+# within 0.5 of the exact ones and every radius below sits 0.5 off the lattice.
+# ============================================================================
+
+statement ok
+CREATE TABLE hnsw_cw (pk INTEGER PRIMARY KEY, emb FLOAT[4], tag VARCHAR)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX hnsw_cw_idx ON hnsw_cw
+  USING inverted(pk, tag, emb hnsw (metric = 'l2', quant = 'sq8'));
+
+statement ok
+INSERT INTO hnsw_cw SELECT i, [i::FLOAT, 0, 0, 0]::FLOAT[4],
+  CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END FROM range(0, 250) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) hnsw_cw;
+
+statement ok
+INSERT INTO hnsw_cw SELECT i, [i::FLOAT, 0, 0, 0]::FLOAT[4],
+  CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END FROM range(250, 500) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) hnsw_cw;
+
+statement ok
+INSERT INTO hnsw_cw SELECT i, [i::FLOAT, 0, 0, 0]::FLOAT[4],
+  CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END FROM range(500, 750) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) hnsw_cw;
+
+statement ok
+INSERT INTO hnsw_cw SELECT i, [i::FLOAT, 0, 0, 0]::FLOAT[4],
+  CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END FROM range(750, 1000) t(i);
+
+statement ok
+SET threads = 4;
+
+
+# Radius searches.
+query
+SELECT count(*) FROM hnsw_cw_idx
+  WHERE emb <-> [400, 0, 0, 0]::FLOAT[4] < 10.5;
+----
+count
+21
+
+query
+SELECT pk FROM hnsw_cw_idx
+  WHERE emb <-> [251, 0, 0, 0]::FLOAT[4] < 3.5 ORDER BY pk;
+----
+pk
+248
+249
+250
+251
+252
+253
+254
+
+query
+SELECT count(*) FROM hnsw_cw_idx
+  WHERE emb <-> [500, 0, 0, 0]::FLOAT[4] < 100000;
+----
+count
+1000
+
+
+# kNN searches, plain and filtered.
+query
+SELECT pk FROM hnsw_cw_idx
+  ORDER BY emb <-> [600.4, 0, 0, 0]::FLOAT[4] LIMIT 3;
+----
+pk
+600
+601
+599
+
+query
+SELECT pk FROM hnsw_cw_idx WHERE tag = 'odd'
+  ORDER BY emb <-> [600.4, 0, 0, 0]::FLOAT[4] LIMIT 3;
+----
+pk
+601
+599
+603
+
+
+# The same statements again.
+query
+SELECT count(*) FROM hnsw_cw_idx
+  WHERE emb <-> [400, 0, 0, 0]::FLOAT[4] < 10.5;
+----
+count
+21
+
+query
+SELECT pk FROM hnsw_cw_idx
+  ORDER BY emb <-> [600.4, 0, 0, 0]::FLOAT[4] LIMIT 3;
+----
+pk
+600
+601
+599

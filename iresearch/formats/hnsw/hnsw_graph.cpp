@@ -31,6 +31,7 @@
 #include <string_view>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -109,8 +110,7 @@ void ReadPacked(duckdb::InputFileReader& in, const compression::Frames& frames,
   const auto count = frames.sizes.size();
   auto batch_bytes = kPackBatchBytes;
   SDB_IF_FAILURE("irs::HnswGraphReadsFrameByFrame") { batch_bytes = 0; }
-  std::unique_ptr<byte_type[]> stored;
-  uint64_t capacity = 0;
+  TrackedScratchVector<byte_type> stored{v.get_allocator()};
   for (size_t first = 0, last = 0; first != count; first = last) {
     last = first + 1;
     while (last != count &&
@@ -118,13 +118,12 @@ void ReadPacked(duckdb::InputFileReader& in, const compression::Frames& frames,
       ++last;
     }
     const auto size = starts[last].stored - starts[first].stored;
-    if (size > capacity) {
-      stored = std::make_unique_for_overwrite<byte_type[]>(size);
-      capacity = size;
+    if (size > stored.size()) {
+      stored = TrackedScratchVector<byte_type>(size, stored.get_allocator());
     }
-    in.ReadOnce(stored.get(), size);
+    in.ReadOnce(stored.data(), size);
     compression::Decompress(
-      frames, first, last, {stored.get(), size},
+      frames, first, last, {stored.data(), size},
       raw.subspan(starts[first].raw, starts[last].raw - starts[first].raw),
       parallel);
   }
@@ -196,8 +195,8 @@ HnswGraphFrames HnswGraph::SerializePacked(duckdb::WriteStream& out,
     PackBatchBytes(base, base_frame),
     PackBatchBytes(upper, upper_frame),
   });
-  const auto buffer = std::make_unique_for_overwrite<byte_type[]>(size);
-  const std::span slots{buffer.get(), size};
+  TrackedScratchVector<byte_type> buffer(size, _levels.get_allocator());
+  const std::span<byte_type> slots{buffer};
   HnswGraphFrames frames;
   frames.levels = WritePacked(out, compression::kLz4Hc9, levels,
                               compression::kFrameBytes, slots, parallel);
@@ -208,8 +207,9 @@ HnswGraphFrames HnswGraph::SerializePacked(duckdb::WriteStream& out,
   return frames;
 }
 
-HnswGraph HnswGraph::Deserialize(duckdb::InputFileReader& in) {
-  HnswGraph g;
+HnswGraph HnswGraph::Deserialize(duckdb::InputFileReader& in,
+                                 TrackedAllocator<> alloc) {
+  HnswGraph g{alloc};
   g._m = in.Read<uint32_t>();
   g._m0 = 2 * g._m;
   g._entry = in.Read<uint32_t>();
@@ -223,8 +223,9 @@ HnswGraph HnswGraph::Deserialize(duckdb::InputFileReader& in) {
 
 HnswGraph HnswGraph::DeserializePacked(duckdb::InputFileReader& in,
                                        const HnswGraphFrames& frames,
-                                       Parallel parallel) {
-  HnswGraph g;
+                                       Parallel parallel,
+                                       TrackedAllocator<> alloc) {
+  HnswGraph g{alloc};
   g._m = in.Read<uint32_t>();
   g._m0 = 2 * g._m;
   g._entry = in.Read<uint32_t>();

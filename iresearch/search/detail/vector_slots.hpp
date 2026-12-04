@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -52,8 +54,9 @@
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -123,15 +126,18 @@ struct RawRecipe {
 class RawVectorReader {
  public:
   RawVectorReader(const ColumnReader& vector_column,
-                  const SegmentColumns& col_reader, uint32_t d)
-    : _read_ctx{col_reader, true},
+                  const SegmentColumns& col_reader, uint32_t d,
+                  TrackedAllocator<> alloc)
+    : _read_ctx{col_reader, alloc, true},
       _vreader{vector_column, _read_ctx},
       _column{&vector_column},
+      _buf{alloc},
+      _query{alloc},
       _d{d},
       _in_memory{vector_column.InMemory()} {}
 
-  explicit RawVectorReader(const RawRecipe& recipe)
-    : RawVectorReader{*recipe.column, *recipe.reader, recipe.d} {
+  RawVectorReader(const RawRecipe& recipe, TrackedAllocator<> alloc)
+    : RawVectorReader{*recipe.column, *recipe.reader, recipe.d, alloc} {
     SetQuery(recipe.query, recipe.metric);
   }
 
@@ -312,9 +318,9 @@ class RawVectorReader {
   irs::BlockWindow _win{};
   IvfVectorReader _vreader;
   const ColumnReader* _column;
-  std::vector<byte_type> _buf;
+  TrackedScratchVector<byte_type> _buf;
   VectorDistanceFn _dist = nullptr;
-  std::vector<float> _query;
+  TrackedVector<float> _query;
   uint32_t _d;
   bool _in_memory;
 };
@@ -343,17 +349,19 @@ class VectorCluster {
  public:
   static constexpr uint32_t kRun = doc_limits::kBlockSize;
 
-  VectorCluster(const PostingMeta& meta, const duckdb::InputFile* doc_in,
-                std::unique_ptr<QuantizerReader>&& quantizer,
+  VectorCluster(PlanMemory& memory, const PostingMeta& meta,
+                const duckdb::InputFile* doc_in, QuantizerReader::ptr quantizer,
                 VectorBlockReader&& payload, uint32_t lane)
-    : _quantizer{std::move(quantizer)},
+    : _quantizer{quantizer},
       _pay{std::move(payload)},
       _total{meta.docs_count},
       _lane{lane} {
     SDB_ASSERT(_quantizer);
     _setting = _quantizer->BlockSetting();
     SDB_ASSERT(_setting.group_size != 0);
-    _cache.resize(2 * size_t{_setting.group_size});
+    const auto cache = 2 * size_t{_setting.group_size};
+    _cache = {memory.Arena().Allocate<score_t>(cache), cache};
+    absl::c_fill(_cache, score_t{0});
     SDB_ASSERT(_lane < std::max<uint32_t>(1, _setting.group_size));
     _end = _lane + _total;
     _records = static_cast<uint32_t>(_setting.RecordCount(_end));
@@ -515,13 +523,13 @@ class VectorCluster {
     ServeGroup(lane, len, out, err);
   }
 
-  std::unique_ptr<QuantizerReader> _quantizer;
+  QuantizerReader::ptr _quantizer = nullptr;
   VectorBlockReader _pay;
   detail::PostingLead<InputType> _list;
   std::array<doc_id_t, kRun> _docs;
   std::array<score_t, kRun> _dist;
   std::array<score_t, kRun> _err;
-  std::vector<score_t> _cache;
+  std::span<score_t> _cache;
   PayloadBlockSetting _setting;
   score_t _threshold = std::numeric_limits<score_t>::lowest();
   bool _errors = false;
@@ -540,10 +548,13 @@ template<typename Cluster>
 class VectorClusters {
  public:
   template<typename Args>
-  VectorClusters(size_t count, Args&& args)
-    : _clusters{count, std::piecewise_construct, std::forward<Args>(args)},
-      _order{count, [](uint32_t& slot,
-                       size_t i) noexcept { slot = static_cast<uint32_t>(i); }},
+  VectorClusters(PlanMemory& memory, size_t count, Args&& args)
+    : _clusters{memory.Arena(), count, std::piecewise_construct,
+                std::forward<Args>(args)},
+      _order{memory.Arena(), count,
+             [](uint32_t& slot, size_t i) noexcept {
+               slot = static_cast<uint32_t>(i);
+             }},
       _live{count} {}
 
   VectorClusters(VectorClusters&&) = delete;
@@ -635,11 +646,11 @@ template<typename Cluster, typename Gate, bool HasInner, bool Rescore>
 class VectorSlots {
  public:
   template<typename Args>
-  VectorSlots(size_t count, Args&& args, score_t edge, probe::Node::ptr&& inner,
-              const RawRecipe& raw)
-    : _clusters{count, std::forward<Args>(args)},
-      _inner{std::move(inner)},
-      _raw{raw},
+  VectorSlots(PlanMemory& memory, size_t count, Args&& args, score_t edge,
+              probe::Node::ptr inner, const RawRecipe& raw)
+    : _clusters{memory, count, std::forward<Args>(args)},
+      _inner{inner},
+      _raw{raw, RawAccount(memory)},
       _edge{edge} {
     _clusters.SetThreshold(edge);
     if (!Rescore && raw.rescore_width > 0.f) {
@@ -683,6 +694,14 @@ class VectorSlots {
   score_t Spread() const noexcept { return _spread; }
 
  private:
+  static auto RawAccount(PlanMemory& memory) {
+    if constexpr (Rescore) {
+      return memory.Arena().Account();
+    } else {
+      return utils::Empty{};
+    }
+  }
+
   VectorClusters<Cluster> _clusters;
   [[no_unique_address]] utils::Need<HasInner, probe::Erased> _inner;
   [[no_unique_address]] utils::Need<Rescore, RawVectorReader> _raw;

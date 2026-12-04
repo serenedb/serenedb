@@ -74,26 +74,26 @@ inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
   inner_ctx.collector = nullptr;
   if (inner) {
     out = PrepareFilter(*inner, segment, inner_ctx);
-    if (out == nullptr || QueryBuilder::IsEmpty(*out)) {
+    if (!out || QueryBuilder::IsEmpty(*out)) {
       return false;
     }
   } else if (segment.HasDeletes()) {
     out = MakeAllQuery(segment, {.memory = ctx.memory}, kNoBoost);
   }
-  out = WithDocsMask(std::move(out), segment, inner_ctx);
+  out = WithDocsMask(out, segment, inner_ctx);
   return true;
 }
 
 struct VectorPrefilter {
-  QueryBuilder::ptr inner;
-  QueryBuilder::ptr index_part;
+  QueryBuilder::ptr inner = nullptr;
+  QueryBuilder::ptr index_part = nullptr;
   bool has_column_part = false;
 };
 
 inline VectorPrefilter PrefilterOf(
-  QueryBuilder::ptr&& inner, const std::shared_ptr<const Filter>& index_part,
+  QueryBuilder::ptr inner, const std::shared_ptr<const Filter>& index_part,
   bool has_column_part, const SegmentView& segment, const PrepareContext& ctx) {
-  VectorPrefilter prefilter{.inner = std::move(inner)};
+  VectorPrefilter prefilter{.inner = inner};
   prefilter.has_column_part =
     has_column_part &&
     PrepareInnerFilter(index_part, segment, ctx, prefilter.index_part);

@@ -25,6 +25,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/vector_slots.hpp>
 #include <iresearch/search/explain/explanation.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -43,22 +44,25 @@ struct DistanceText {
 DistanceText DistanceTextOf(const VectorScorerOptions& vs,
                             std::string_view column);
 
-irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
+irs::explain::Node ExplainDistance(irs::MemoryArena& arena,
+                                   const VectorScorerOptions& vs,
                                    const DistanceText& text,
                                    std::optional<irs::score_t> returned,
                                    std::optional<irs::score_t> stored);
 
 class DistanceExplainer final : public irs::explain::Explainer {
  public:
-  DistanceExplainer(const irs::SegmentView& segment,
+  DistanceExplainer(irs::TrackedAllocator<> account,
+                    const irs::SegmentView& segment,
                     const VectorScorerOptions& vs, std::string_view column);
 
-  irs::explain::Node Explain(irs::doc_id_t doc,
+  irs::explain::Node Explain(irs::MemoryArena& arena, irs::doc_id_t doc,
                              std::optional<irs::score_t> returned) final;
 
  private:
   std::optional<irs::score_t> Stored(irs::doc_id_t doc);
 
+  irs::LocalBudget _budget;
   const VectorScorerOptions& _vs;
   DistanceText _text;
   irs::detail::RawVectorReader _reader;

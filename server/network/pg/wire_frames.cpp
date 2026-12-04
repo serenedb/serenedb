@@ -324,12 +324,6 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
   w.Commit(false);
 }
 
-void WriteCommandComplete(message::Buffer& out,
-                          const duckdb::PreparedStatement& prepared,
-                          uint64_t rows) {
-  WriteCommandComplete(out, sdb::pg::BuildCommandTag(prepared), rows);
-}
-
 void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
                           uint64_t rows) {
   message::Writer w{out};

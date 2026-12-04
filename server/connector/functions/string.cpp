@@ -1388,6 +1388,17 @@ void ByteaBitLengthFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
+void ByteaReverseFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                          duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
+    args.data[0], result, args.size(), [&](duckdb::string_t data) {
+      auto target = duckdb::StringVector::EmptyString(result, data.GetSize());
+      absl::c_reverse_copy(data.AsView(), target.GetDataWriteable());
+      target.Finalize();
+      return target;
+    });
+}
+
 void Crc32Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
                    duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
@@ -1944,6 +1955,8 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
   }
   loader.RegisterFunction(duckdb::ScalarFunction{
     "bit_length", {blob}, bigint, ByteaBitLengthFunction});
+  loader.RegisterFunction(
+    duckdb::ScalarFunction{"reverse", {blob}, blob, ByteaReverseFunction});
 
   struct OperatorAlias {
     std::string_view name;

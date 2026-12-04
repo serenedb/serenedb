@@ -120,8 +120,7 @@ std::vector<T> MapIndexExpressions(const duckdb::IndexCatalogEntry& index,
   result.reserve(index.parsed_expressions.size());
   for (const bool included : {false, true}) {
     for (size_t i = 0; i < index.parsed_expressions.size(); ++i) {
-      if ((i < index.column_opclasses.size() &&
-           index.column_opclasses[i] == catalog::kIncludedKind) == included) {
+      if (catalog::IsIncluded(index, i) == included) {
         result.emplace_back(map(*index.parsed_expressions[i]));
       }
     }

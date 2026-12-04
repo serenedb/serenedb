@@ -328,9 +328,7 @@ class BoostLeaves {
     requires kDefers
   {
     const auto n = std::exchange(_pending_size, 0);
-    if (n == 0) {
-      return;
-    }
+    SDB_ASSERT(n != 0);
     std::fill(_pending.begin() + n, _pending.end(), doc_limits::kEOF);
     for (size_t i = 0, count = _leaves.size(); i != count; ++i) {
       _held[i] = _leaves[i].Hits(_pending.data(), n);

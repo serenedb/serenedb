@@ -335,6 +335,18 @@ def test_pset_unknown_format_lists_duckdb_modes(shell):
                         "line, list, markdown, quote, table, tabs, tcl, trash)")
 
 
+def test_quote_flag_keeps_separator(shell):
+    result = ShellTest(shell).add_argument("-separator", ";", "-quote", "-noheader", "-c", "SELECT 1 AS a, 'x' AS b").run()
+    result.check_stdout("1;'x'")
+
+
+def test_list_flag_keeps_separators(shell):
+    result = ShellTest(shell).add_argument(
+        "-separator", ";", "-newline", "#", "-list", "-noheader", "-c",
+        "SELECT 1 AS a, 'x' AS b UNION ALL SELECT 2, 'y' ORDER BY a").run()
+    result.check_stdout("1;x#2;y#")
+
+
 def test_list_databases_flag(shell):
     result = ShellTest(shell).add_argument("-l").run()
     result.check_stdout("database_name")

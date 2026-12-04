@@ -297,8 +297,6 @@ CollectMaintainTargets(
     const auto view = retriever.View(tables);
     tables.Scan(context, duckdb::CatalogType::TABLE_ENTRY,
                 [&](duckdb::CatalogEntry& entry) {
-                  // Tables and views share one set, so the scan hands
-                  // back both.
                   if (entry.type != duckdb::CatalogType::TABLE_ENTRY ||
                       entry.internal || !retriever.Shows(entry, view)) {
                     return;

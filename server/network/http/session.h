@@ -786,8 +786,6 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
             }
           }
           if (_connection_ctx) {
-            // No NoticeResponse equivalent on this protocol (and the
-            // ConnectionContext dtor asserts the queue is empty).
             _connection_ctx->ConsumeNotices(
               [](const irs::pg::SqlErrorData&) {});
             _connection_ctx->ReportIdle();

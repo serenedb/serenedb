@@ -2556,22 +2556,12 @@ struct NumericTextOperation {
   }
 
   template<typename T, bool Negative>
-  static bool HandleHexDigit(T&, uint8_t) {
-    return false;
-  }
-
-  template<typename T, bool Negative>
-  static bool HandleBinaryDigit(T&, uint8_t) {
-    return false;
-  }
-
-  template<typename T, bool Negative>
   static bool HandleExponent(T& state, int32_t exponent) {
     state.exponent = exponent;
     return true;
   }
 
-  template<typename T, bool Negative, bool AllowExponent>
+  template<typename T, bool Negative>
   static bool HandleDecimal(T& state, uint8_t digit) {
     if (digit != 0 && state.first_fraction < 0) {
       state.first_fraction = state.fraction_digits;
@@ -2588,8 +2578,8 @@ struct NumericTextOperation {
 
 void TextNumericShape(std::string_view data, NumericShape& shape) {
   NumericText text;
-  if (!duckdb::TryIntegerCast<NumericText, true, true, NumericTextOperation,
-                              false>(data.data(), data.size(), text, false)) {
+  if (!duckdb::TextParse::ScanNumberText<NumericTextOperation>(
+        data.data(), data.size(), '.', true, text)) {
     shape = {.decimal = false};
     return;
   }

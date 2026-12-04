@@ -315,6 +315,26 @@ def test_unknown_mode_lists_psql(shell):
     assert result.stderr.count(message) == 2, result.stderr
 
 
+def test_mode_prefixes(shell):
+    prefixes = ["t", "tab", "tabl", "tr", "l", "lin", "lis", "c", "cs", "j", "jsonl", "d", "b"]
+    result = run_script(shell, *[line for prefix in prefixes for line in (".mode " + prefix, ".mode")])
+    modes = ["tcl", "list", "table", "trash", "latex", "line", "list", "column", "csv", "json", "jsonlines",
+             "duckbox", "box"]
+    result.check_stdout("\n".join("current output mode: " + mode for mode in modes))
+
+
+def test_mode_too_short_prefix(shell):
+    result = run_script(shell, ".mode li")
+    result.check_stderr("Error: mode should be one of: ascii box column csv duckbox html insert json jsonlines latex "
+                        "line list markdown psql quote table tabs tcl trash")
+
+
+def test_pset_unknown_format_lists_duckdb_modes(shell):
+    result = run_script(shell, "\\pset format nosuch")
+    result.check_stderr("or a duckdb mode (ascii, box, column, csv, duckbox, html, insert, json, jsonlines, latex, "
+                        "line, list, markdown, quote, table, tabs, tcl, trash)")
+
+
 def test_list_databases_flag(shell):
     result = ShellTest(shell).add_argument("-l").run()
     result.check_stdout("database_name")

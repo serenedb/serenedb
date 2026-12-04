@@ -51,9 +51,11 @@
 #include "iresearch/search/scorers/unscored.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/resource_manager.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -61,8 +63,8 @@ struct PreparedStateVisitor;
 class QueryProfile;
 
 struct PrepareContext {
+  QueryMemory& memory;
   PrepareCollector* collector = nullptr;
-  IResourceManager& memory = IResourceManager::gNoop;
   const AttributeProvider* ctx = nullptr;
   score_t boost = kNoBoost;
   uint32_t thread = 0;
@@ -94,9 +96,9 @@ enum class QueryKind : uint32_t {
   Ann,
 };
 
-class QueryBuilder : public memory::Managed {
+class QueryBuilder : public memory::ArenaOnly {
  public:
-  using ptr = memory::managed_ptr<const QueryBuilder>;
+  using ptr = const QueryBuilder*;
 
   QueryBuilder(const SegmentView& segment) noexcept
     : _segment{segment},
@@ -146,7 +148,7 @@ class QueryBuilder : public memory::Managed {
 
   uint32_t ProfileNode() const noexcept { return _profile_node; }
 
-  ~QueryBuilder() override = default;
+  virtual ~QueryBuilder() = default;
 
   static QueryBuilder::ptr Empty();
 
@@ -237,7 +239,8 @@ class Filter {
 
   virtual TermPredicate::ptr CompileTermPredicate() const { return nullptr; }
 
-  virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
+  virtual TermIterator* CompileTermIterator(const TermReader& reader,
+                                            MemoryArena& arena) const;
 
   static Filter::ptr empty();
 
@@ -261,14 +264,14 @@ class PreparedCollector {
                     StatsArena& stats, uint32_t threads)
     : _stats{stats}, _root{filter.MakeCollector(scorer, stats, threads)} {}
 
-  PrepareCollector* Get() const noexcept { return _root.get(); }
+  PrepareCollector* Get() const noexcept { return _root; }
 
   const Scorer* GetScorer() const noexcept {
-    return _root != nullptr ? _root->GetScorer() : nullptr;
+    return _root ? _root->GetScorer() : nullptr;
   }
 
   void Finish() {
-    if (_root != nullptr) {
+    if (_root) {
       _root->Finish(_stats);
     }
   }
@@ -331,7 +334,8 @@ class FilterWithField : public FilterWithOptions<Options> {
     if (!reader) {
       return;
     }
-    if (auto terms = this->CompileTermIterator(*reader)) {
+    auto local = out.Arena().Local();
+    if (auto* terms = this->CompileTermIterator(*reader, local)) {
       out.AddAll(*reader, *terms);
     }
   }

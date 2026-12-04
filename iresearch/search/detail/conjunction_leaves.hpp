@@ -29,6 +29,7 @@
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -79,18 +80,23 @@ class ConjunctionLeaves {
 
  public:
   template<typename Estimate, typename Make, typename Emit>
-  ConjunctionLeaves(size_t size, Estimate&& estimate, Make&& make, Emit&& emit)
-    : ConjunctionLeaves{
-        size, [](size_t i) noexcept { return static_cast<uint32_t>(i); },
-        estimate, make, emit} {}
+  ConjunctionLeaves(PlanMemory& memory, size_t size, Estimate&& estimate,
+                    Make&& make, Emit&& emit)
+    : ConjunctionLeaves{memory,
+                        size,
+                        [](size_t i) noexcept { return static_cast<uint32_t>(i); },
+                        estimate,
+                        make,
+                        emit} {}
 
   template<typename Index, typename Estimate, typename Make, typename Emit>
-  ConjunctionLeaves(size_t size, Index&& index, Estimate&& estimate,
-                    Make&& make, Emit&& emit)
+  ConjunctionLeaves(PlanMemory& memory, size_t size, Index&& index,
+                    Estimate&& estimate, Make&& make, Emit&& emit)
     : ConjunctionLeaves{
-        SortBy(
-          Order{size, [&](uint32_t& j, size_t i) noexcept { j = index(i); }},
-          estimate),
+        memory,
+        SortBy(Order{memory.Arena(), size,
+                     [&](uint32_t& j, size_t i) noexcept { j = index(i); }},
+               estimate),
         make, emit} {}
 
   ConjunctionLeaves(ConjunctionLeaves&&) = delete;
@@ -142,8 +148,9 @@ class ConjunctionLeaves {
   }
 
   template<typename Make, typename Emit>
-  ConjunctionLeaves(const Order& order, Make& make, Emit& emit)
-    : _leaves{order.size(), std::piecewise_construct,
+  ConjunctionLeaves(PlanMemory& memory, const Order& order, Make& make,
+                    Emit& emit)
+    : _leaves{memory.Arena(), order.size(), std::piecewise_construct,
               [&](size_t i) { return make(order[i]); }} {
     SDB_ASSERT(!_leaves.empty());
     for (size_t i = 0; i != _leaves.size(); ++i) {

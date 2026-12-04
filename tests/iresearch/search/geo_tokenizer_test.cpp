@@ -103,7 +103,8 @@ class CollectFnSink final : public irs::TokenConsumer, public irs::StoreSink {
     store.assign(blob.data(), blob.size());
   }
 
-  irs::TokenSink writer;
+  irs::LocalBudget budget;
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   irs::bstring store;
 
  private:
@@ -180,8 +181,8 @@ TEST(GeoBench, sizes) {
   auto s2_analyzer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
 
   auto store_size = [](irs::analysis::Tokenizer& a, std::string_view json) {
-    irs::ValueAnalyzer analyzer;
-    irs::ValueTokens tokens;
+    irs::ValueAnalyzer analyzer{TestAlloc()};
+    irs::ValueTokens tokens{TestAlloc()};
     return analyzer.Analyze(
              a,
              duckdb::string_t{json.data(), static_cast<uint32_t>(json.size())},

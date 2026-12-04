@@ -25,6 +25,10 @@
 #include <iresearch/search/offsets/root.hpp>
 #include <iresearch/search/queries/prepared_state_visitor.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/memory_arena.hpp>
+#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/tracked.hpp>
+#include <memory>
 #include <span>
 #include <variant>
 #include <vector>
@@ -47,40 +51,60 @@ struct FilterEntry {
     filter;
 
   // Lazy: null until first use in a segment, then reused for all docs.
-  irs::offsets::Root::ptr root;
+  irs::offsets::Root::ptr root = nullptr;
   bool absent = false;
-};
-
-// Per-field state, rebuilt on each segment transition.
-struct FieldState {
-  const irs::TermReader* reader = nullptr;
-  std::vector<FilterEntry> entries;
-  irs::containers::FlatHashSet<const irs::PostingMeta*> seen_cookies;
-  std::vector<irs::offsets::Range> scratch;
-
-  void Clear() noexcept {
-    reader = nullptr;
-    entries.clear();
-    seen_cookies.clear();
-  }
 };
 
 struct FieldEntry {
   duckdb::idx_t output_idx = 0;
   irs::field_id id{irs::field_limits::invalid()};
   size_t limit = 0;
-  FieldState state;
+  const irs::TermReader* reader = nullptr;
+  irs::ArenaAppender<FilterEntry> entries;
 };
 
-void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader);
+struct OffsetsState {
+  explicit OffsetsState(irs::LocalBudget& budget)
+    : memory{budget},
+      fields{irs::TrackedAllocator<>{budget}},
+      seen_cookies{irs::TrackedAllocator<>{budget}},
+      scratch{irs::TrackedAllocator<>{budget}} {}
 
-void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits);
+  void Add(duckdb::idx_t output_idx, irs::field_id id, size_t limit) {
+    fields.push_back({
+      .output_idx = output_idx,
+      .id = id,
+      .limit = limit,
+      .entries = irs::ArenaAppender<FilterEntry>{memory.Arena()},
+    });
+  }
+
+  void Clear() noexcept {
+    memory.Rewind();
+    seen_cookies.clear();
+    for (auto& field : fields) {
+      field.reader = nullptr;
+      field.entries = irs::ArenaAppender<FilterEntry>{memory.Arena()};
+    }
+  }
+
+  irs::PlanMemory memory;
+  irs::TrackedVector<FieldEntry> fields;
+  irs::containers::TrackedFlatHashSet<const irs::PostingMeta*> seen_cookies;
+  irs::TrackedVector<irs::offsets::Range> scratch;
+};
+
+void PrepareFilterEntry(irs::PlanMemory& memory, FilterEntry& entry,
+                        const irs::TermReader* reader);
+
+void FillRowOffsets(OffsetsState& offsets, FieldEntry& field,
+                    irs::doc_id_t doc_id, size_t max_pairs,
+                    irs::TrackedVector<highlight::HitRange>& hits);
 
 class OffsetsCollector final : public irs::PreparedStateVisitor {
  public:
-  explicit OffsetsCollector(std::span<FieldEntry> entries) noexcept
-    : _entries{entries} {}
+  explicit OffsetsCollector(OffsetsState& offsets) noexcept
+    : _offsets{offsets} {}
 
   bool Visit(const irs::BooleanQuery&, irs::score_t) final { return true; }
   bool Visit(const irs::ByNestedQuery&, irs::score_t) final { return false; }
@@ -95,12 +119,12 @@ class OffsetsCollector final : public irs::PreparedStateVisitor {
              const irs::NGramState& state, irs::score_t) final;
 
  private:
-  FieldState* FindFieldState(const irs::TermReader* reader) noexcept;
+  FieldEntry* FindField(const irs::TermReader* reader) noexcept;
 
   template<typename Q>
   void RecordQuery(const Q& query, const irs::TermReader* reader);
 
-  std::span<FieldEntry> _entries;
+  OffsetsState& _offsets;
 };
 
 }  // namespace sdb::connector

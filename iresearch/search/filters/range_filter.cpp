@@ -43,11 +43,12 @@ bool IsEmptyRange(const ByRangeOptions::range_type& rng) noexcept {
 
 class ByRangeIterator : public SeekFirstTermIterator<ByRangeIterator> {
  public:
-  ByRangeIterator(const TermReader& reader,
+  ByRangeIterator(MemoryArena& arena, const TermReader& reader,
                   const ByRangeFilterOptions::range_type& range)
     : SeekFirstTermIterator{reader.IteratorUntil(
         range.max_type == BoundType::Unbounded ? bytes_view{}
-                                               : bytes_view{range.max})},
+                                               : bytes_view{range.max},
+        arena)},
       _range{&range} {}
 
   bool Start() {
@@ -87,15 +88,16 @@ QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
   if (IsEmptyRange(options.range) || !reader) {
     return QueryBuilder::Empty();
   }
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, options.merge);
+  auto query = ctx.memory.Make<MultiTermQuery>(ctx.memory, segment, ctx.boost,
+                                               options.merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  ByRangeIterator terms{*reader, options.range};
+  auto local = ctx.memory.Local();
+  ByRangeIterator terms{local, *reader, options.range};
   if (!terms.next()) {
     return QueryBuilder::Empty();
   }
   VisitTerms(terms, mtv);
-  return MultiTermQuery::Finish(std::move(query), ctx);
+  return MultiTermQuery::Finish(query, ctx);
 }
 
 PrepareCollector::ptr ByRange::MakeCollectorImpl(const Scorer* scorer,
@@ -105,8 +107,9 @@ PrepareCollector::ptr ByRange::MakeCollectorImpl(const Scorer* scorer,
 }
 
 void ByRange::visit(const SegmentView& segment, const TermReader& reader,
-                    const ByRangeOptions& options, FilterVisitor& visitor) {
-  ByRangeIterator terms{reader, options.range};
+                    const ByRangeOptions& options, FilterVisitor& visitor,
+                    MemoryArena& arena) {
+  ByRangeIterator terms{arena, reader, options.range};
   if (!terms.next()) {
     return;
   }
@@ -119,8 +122,10 @@ TermPredicate::ptr ByRange::CompileTermPredicate() const {
   return MakeTermPredicate(RangeAcceptor{{&range}, {&range}});
 }
 
-TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader) const {
-  return memory::make_managed<ByRangeIterator>(reader, options().range);
+TermIterator* ByRange::CompileTermIterator(const TermReader& reader,
+                                           MemoryArena& arena) const {
+  return arena.Make<TermIterator, ByRangeIterator>(arena, reader,
+                                                   options().range);
 }
 
 }  // namespace irs

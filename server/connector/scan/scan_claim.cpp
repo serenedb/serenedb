@@ -88,7 +88,9 @@ irs::doc_id_t ScanGlobalState::UnitSpan(const ScanUnit& unit) const noexcept {
 
 void ScanUnits::Seal(size_t segments, uint32_t workers) {
   _workers = std::max(workers, 1U);
-  _left = std::make_unique<std::atomic_uint32_t[]>(segments);
+  irs::TrackedVector<std::atomic_uint32_t> left(segments,
+                                                _runs.get_allocator());
+  _left.swap(left);
   _run_groups.reserve(_runs.size() + 1);
   _run_groups.push_back(0);
   for (const auto& run : _runs) {
@@ -98,10 +100,13 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
   }
 }
 
-void ScanUnits::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
+void ScanUnits::Order(irs::TrackedVector<duckdb::RowGroupOrderKey> keys) {
   SDB_ASSERT(keys.size() == _runs.size());
   _run_keys = std::move(keys);
-  _orders = std::make_unique<RunOrder[]>(_runs.size());
+  _orders = {_arena.Allocate<RunOrder*>(_runs.size()), _runs.size()};
+  for (auto& order : _orders) {
+    order = _arena.Make<RunOrder>(_runs.get_allocator());
+  }
   absl::MutexLock lock{&_order_mutex};
   _run_next.assign(_runs.size(), kUnsorted);
   _heap.reserve(_runs.size());
@@ -118,7 +123,7 @@ void ScanUnits::SortRun(std::span<const ScanUnit> units, RunOrder& order) {
     return std::tie(order.keys[l], units[l].rg_begin) <
            std::tie(order.keys[r], units[r].rg_begin);
   });
-  std::vector<duckdb::RowGroupOrderKey> keys;
+  irs::TrackedVector<duckdb::RowGroupOrderKey> keys{order.keys.get_allocator()};
   keys.reserve(units.size());
   for (const auto i : order.offsets) {
     keys.push_back(order.keys[i]);
@@ -167,7 +172,8 @@ void ScanUnits::Slice() {
     }
   }
   _slices.push_back(_size);
-  _slots = std::make_unique<SlotCell[]>(_workers);
+  irs::TrackedVector<SlotCell> slots(_workers, _runs.get_allocator());
+  _slots.swap(slots);
 }
 
 bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
@@ -348,7 +354,7 @@ bool OrderPruned(const ScanGlobalState& g,
 }
 
 void OrderUnits(ScanGlobalState& g,
-                std::vector<duckdb::RowGroupOrderKey> keys) {
+                irs::TrackedVector<duckdb::RowGroupOrderKey> keys) {
   g.order_dynamic_filter = FindOrderDynamicFilter(g);
   if (g.order_dynamic_filter) {
     const auto cmp = g.order_dynamic_filter->comparison_type;
@@ -461,7 +467,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   const auto threads =
     static_cast<uint64_t>(duckdb::TaskScheduler::QueryThreads(context));
 
-  g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
+  irs::TrackedVector<ScanSegment> segments(g.total_segments, g.Account());
+  g.segments.swap(segments);
   size_t row_groups = 0;
   uint64_t rows = 0;
   for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
@@ -475,8 +482,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
   const bool order_prunes =
     ordered && (bind.scan_order->Skips() || limit_prunes);
-  std::vector<uint32_t> live;
-  std::vector<std::span<const uint32_t>> live_rgs;
+  irs::TrackedVector<uint32_t> live{g.Account()};
+  irs::TrackedVector<std::span<const uint32_t>> live_rgs{g.Account()};
   if (order_prunes || bind.partitions_to_scan) {
     live.reserve(row_groups);
     live_rgs.resize(g.total_segments);
@@ -530,9 +537,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
                               ConstantCount(*where);
   const auto unique = UniqueBound(g, where.get());
   const bool single = unique && *unique <= STANDARD_VECTOR_SIZE;
-  irs::ColFilterStateCache states;
+  irs::ColFilterStateCache states{g.shared_budget};
   irs::ColFilterClassification cls;
-  std::vector<duckdb::RowGroupOrderKey> keys;
+  irs::TrackedVector<duckdb::RowGroupOrderKey> keys{g.Account()};
   if (ordered) {
     keys.reserve(g.segment_order.size());
   }
@@ -586,6 +593,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       g.sample_seed.IsValid()) {
     g.workers = 1;
   }
+  g.worker_memories = std::vector<std::optional<WorkerMemory>>(g.workers);
+  for (auto& memory : g.worker_memories) {
+    memory.emplace(g.Account());
+  }
   g.units.Seal(g.total_segments, g.workers);
   if (ordered) {
     OrderUnits(g, std::move(keys));
@@ -613,7 +624,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
       g.units.Finished(std::exchange(l.finished, 0));
       const auto* bound = OrderBound(g, l);
       more = g.units.ClaimOrdered(
-        claimed, l.claimed_run,
+        claimed, l.claimed_run, l.Account(),
         [&](const duckdb::RowGroupOrderKey& segment_key,
             std::span<const ScanUnit> run,
             std::span<duckdb::RowGroupOrderKey> keys) {

@@ -75,6 +75,21 @@ void CheckColumnMetaRanges(const ColumnMeta& meta, uint64_t footer_offset) {
   }
 }
 
+void MoveDataBlocks(ColumnMeta& meta, MemoryArena& arena) {
+  const auto blocks = meta.data;
+  meta.data = MakeArray<ColumnBlockMeta>(
+    arena, blocks.size(), [&](size_t i) { return std::move(blocks[i]); });
+  for (auto& child : meta.children) {
+    MoveDataBlocks(child, arena);
+  }
+  for (const auto& rg : meta.variant_rgs) {
+    MoveDataBlocks(*rg.unshredded, arena);
+    if (rg.shredded) {
+      MoveDataBlocks(*rg.shredded, arena);
+    }
+  }
+}
+
 }  // namespace
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
@@ -86,71 +101,83 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
             ? fs.OpenInputFile(
                 fs.JoinPath(root, FileName(segment_name, kColFile)), access)
             : nullptr},
-    _ctx{db, _file.get()} {
-  ColFooter footer;
+    _ctx{db, _file.get(), _arena.Account()} {
   if (!_file) {
-    Adopt(std::move(footer));
+    Adopt({});
     return;
   }
+  auto footer = _arena.Local();
+  std::span<ColumnMeta> columns;
+  ArenaAppender<uint64_t> row_group_starts{footer};
   format_utils::ReadFooter(
-    *_file, FileName(segment_name, kColFile), sizes,
+    *_file, FileName(segment_name, kColFile), sizes, _arena.Account(),
     [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
       in.Set<duckdb::DatabaseInstance&>(db);
-      in.ReadOptionalList(
-        kColFieldColumns, "columns",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            auto& meta =
-              footer.columns.emplace_back(DeserializeColumnMeta(obj));
-            CheckColumnMetaRanges(meta, data_size);
-          });
-        });
+      columns = DeserializeColumnMetas(in, kColFieldColumns, "columns", footer,
+                                       _arena, [&](const ColumnMeta& meta) {
+                                         CheckColumnMetaRanges(meta, data_size);
+                                       });
       in.ReadOptionalList(
         kColFieldRowGroupStarts, "row_group_starts",
         [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
           const auto start = list.ReadElement<uint64_t>();
-          if (!(footer.row_group_starts.empty()
-                  ? start == 0
-                  : start > footer.row_group_starts.back())) [[unlikely]] {
+          if (!(row_group_starts.empty() ? start == 0
+                                         : start > row_group_starts.back()))
+            [[unlikely]] {
             ThrowCorruptedFooter(
               ".col footer: row group starts are not increasing from 0");
           }
-          footer.row_group_starts.push_back(start);
+          row_group_starts.push_back(start);
         });
       in.Unset<duckdb::DatabaseInstance>();
     });
-  Adopt(std::move(footer));
+  Adopt({
+    .columns = columns,
+    .row_group_starts = row_group_starts.View(),
+  });
 }
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                duckdb::shared_ptr<duckdb::InputFile> file,
                                ColFooter footer)
-  : _db{&db}, _file{std::move(file)}, _ctx{db, _file.get()} {
-  Adopt(std::move(footer));
+  : _db{&db}, _file{std::move(file)}, _ctx{db, _file.get(), _arena.Account()} {
+  for (auto& meta : footer.columns) {
+    MoveDataBlocks(meta, _arena);
+  }
+  Adopt(footer);
 }
 
 void SegmentColumns::Adopt(ColFooter footer) {
   const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
-  _owned.reserve(footer.columns.size());
-  for (auto& meta : footer.columns) {
-    Index(*_owned.emplace_back(ColumnReader::Make(std::move(meta), file_id)));
+  if (!footer.columns.empty()) {
+    const std::span<const ColumnReader*> columns{
+      _arena.Allocate<const ColumnReader*>(footer.columns.size()),
+      footer.columns.size()};
+    for (size_t i = 0; i != columns.size(); ++i) {
+      columns[i] =
+        ColumnReader::Make(std::move(footer.columns[i]), file_id, _arena);
+    }
+    Index(columns);
   }
-  _row_group_starts = std::move(footer.row_group_starts);
+  const std::span<uint64_t> starts{
+    _arena.Allocate<uint64_t>(footer.row_group_starts.size()),
+    footer.row_group_starts.size()};
+  absl::c_copy(footer.row_group_starts, starts.begin());
+  _row_group_starts = starts;
 }
 
-SegmentColumns::SegmentColumns(
-  duckdb::DatabaseInstance& db,
-  std::vector<std::unique_ptr<ColumnReader>> columns)
-  : _db{&db}, _ctx{db, nullptr}, _owned{std::move(columns)} {
-  for (const auto& col : _owned) {
-    Index(*col);
-  }
+SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db, Build build)
+  : _db{&db}, _ctx{db, nullptr, _arena.Account()} {
+  Index(build(_arena));
 }
 
-void SegmentColumns::Index(const ColumnReader& column) {
-  const bool ok = _by_id.emplace(column.Id(), &column).second;
-  SDB_ENSURE(ok, "columns: duplicate column field_id ", column.Id());
-  _columns.push_back(&column);
+void SegmentColumns::Index(std::span<const ColumnReader* const> columns) {
+  _by_id.reserve(columns.size());
+  for (const auto* column : columns) {
+    const bool ok = _by_id.emplace(column->Id(), column).second;
+    SDB_ENSURE(ok, "columns: duplicate column field_id ", column->Id());
+  }
+  _columns = columns;
 }
 
 const ColumnReader* SegmentColumns::Column(field_id id) const noexcept {

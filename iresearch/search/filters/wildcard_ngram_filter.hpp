@@ -55,8 +55,9 @@ class WildcardNGramVerifier {
  public:
   WildcardNGramVerifier(std::shared_ptr<const re2::RE2> matcher,
                         const ColumnReader& stored_field,
-                        const SegmentColumns& col_reader) noexcept
-    : _matcher{std::move(matcher)}, _cursor{col_reader, stored_field} {
+                        const SegmentColumns& col_reader,
+                        TrackedAllocator<> alloc)
+    : _matcher{std::move(matcher)}, _cursor{col_reader, stored_field, alloc} {
     SDB_ASSERT(_matcher);
   }
 
@@ -82,11 +83,11 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
  public:
   WildcardNGramQuery(const SegmentView& segment,
                      std::shared_ptr<const re2::RE2> matcher,
-                     QueryBuilder::ptr&& approx, field_id store_field_id,
+                     QueryBuilder::ptr approx, field_id store_field_id,
                      score_t boost)
     : QueryBuilderImpl{segment, approx->EstimateMax(), QueryKind::Other},
       _matcher{std::move(matcher)},
-      _approx{std::move(approx)},
+      _approx{approx},
       _store_field_id{store_field_id},
       _boost{boost} {
     SDB_ASSERT(_matcher);
@@ -98,19 +99,25 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
     std::shared_ptr<const re2::RE2> matcher;
     const ColumnReader* column = nullptr;
     const SegmentColumns* col_reader = nullptr;
+    TrackedAllocator<> alloc;
 
     WildcardNGramVerifier Make() const {
-      return WildcardNGramVerifier{matcher, *column, *col_reader};
+      return WildcardNGramVerifier{matcher, *column, *col_reader, alloc};
     }
   };
 
   const QueryBuilder& NGrams() const noexcept { return *_approx; }
 
-  Recipe MakeRecipe() const {
+  Recipe MakeRecipe(TrackedAllocator<> alloc) const {
     SDB_ASSERT(irs::field_limits::valid(_store_field_id));
     const auto* column = _segment.Column(_store_field_id);
     SDB_ASSERT(column != nullptr);
-    return Recipe{_matcher, column, &_segment.Base().Columns()};
+    return Recipe{
+      .matcher = _matcher,
+      .column = column,
+      .col_reader = &_segment.Base().Columns(),
+      .alloc = alloc,
+    };
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}
@@ -155,10 +162,12 @@ struct ByWildcardNGramOptions {
 
   ByWildcardNGramOptions(std::string_view like,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes = false);
+                         bool has_positions, bool bytes,
+                         MemoryBudget& session);
   ByWildcardNGramOptions(bytes_view regexp, RegexpSyntax regexp_syntax,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes = false);
+                         bool has_positions, bool bytes,
+                         MemoryBudget& session);
 };
 
 class ByWildcardNGram final : public FilterWithField<ByWildcardNGramOptions> {

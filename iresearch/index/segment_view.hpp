@@ -27,6 +27,7 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/index/segment_patches.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
@@ -63,8 +64,12 @@ class SegmentView {
     return _patches ? _patches->Column(*_segment, field)
                     : _segment->Column(field);
   }
-  NormReader::ptr Norms(field_id field) const {
-    return _segment->Index().Norms().Reader(field);
+  TrackedUniquePtr<NormReader> Norms(field_id field,
+                                     TrackedAllocator<> alloc) const {
+    return _segment->Index().Norms().Reader(field, alloc);
+  }
+  NormReader::ptr Norms(PlanMemory& memory, field_id field) const {
+    return _segment->Index().Norms().Reader(memory, field);
   }
   std::span<const field_id> FieldIds() const { return _segment->FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {
@@ -77,7 +82,7 @@ class SegmentView {
   const CentroidsTree* Centroids(field_id field) const {
     return _segment->Centroids(field);
   }
-  lead::Node::ptr DocsIterator() const;
+  lead::Node::ptr DocsIterator(PlanMemory& memory) const;
 
  private:
   const Segment* _segment;

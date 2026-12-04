@@ -27,12 +27,13 @@
 #include "iresearch/types.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::probe {
 
-struct Node : memory::Managed {
-  using ptr = memory::managed_ptr<Node>;
+struct Node : memory::ArenaOnly {
+  using ptr = Node*;
 
   virtual doc_id_t Probe(doc_id_t target) = 0;
 
@@ -41,6 +42,9 @@ struct Node : memory::Managed {
   virtual ScoreFunction PrepareScore() { return ScoreFunction::Default(); }
 
   virtual const detail::ScoreInputs* Inputs() const { return nullptr; }
+
+ protected:
+  ~Node() = default;
 };
 
 }  // namespace irs::probe

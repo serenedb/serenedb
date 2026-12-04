@@ -28,11 +28,14 @@
 
 namespace irs::hits {
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root : memory::ArenaOnly {
+  using ptr = Root*;
 
   virtual uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* docs,
                        score_t* scores) = 0;
+
+ protected:
+  ~Root() = default;
 };
 
 }  // namespace irs::hits

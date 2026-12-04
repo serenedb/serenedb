@@ -57,7 +57,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
     return "custom_sort";
   }
 
-  struct Scorer : public irs::ScoreOperator {
+  struct Scorer final : public irs::ScoreOperator {
     Scorer(const CustomSort& sort, const irs::ScoreContext& ctx)
       : document_attrs(ctx.doc_attrs),
         stats(ctx.stats),
@@ -106,7 +106,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
       _prepare_scorer(ctx);
     }
 
-    return irs::ScoreFunction::Make<CustomSort::Scorer>(*this, ctx);
+    return irs::ScoreFunction::Make<CustomSort::Scorer>(ctx.memory, *this, ctx);
   }
 
   std::function<void(irs::byte_type*, const irs::FieldCollector*,
@@ -263,19 +263,19 @@ TEST(GeoDistanceFilterTest, plan_kinds) {
   using Kind = GeoPlan::Kind;
   GeoDistanceFilterOptions options;
   options.origin = S2LatLng::FromDegrees(55.70, 37.61).ToPoint();
-  EXPECT_EQ(Kind::All, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::All, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.range.max = -1.;
   options.range.max_type = BoundType::Inclusive;
-  EXPECT_EQ(Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::Empty, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.range.max = 0.;
   options.range.max_type = BoundType::Exclusive;
-  EXPECT_EQ(Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::Empty, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.range.max = 1000.;
   options.range.max_type = BoundType::Inclusive;
-  const auto within = PlanGeo(options);
+  const auto within = PlanGeo(options, LocalBudget{gRootBudget});
   EXPECT_EQ(Kind::Cells, within->kind);
   EXPECT_FALSE(within->terms.empty());
   EXPECT_TRUE(
@@ -283,20 +283,36 @@ TEST(GeoDistanceFilterTest, plan_kinds) {
 
   options.range.min = 0.;
   options.range.min_type = BoundType::Inclusive;
-  const auto ring = PlanGeo(options);
+  const auto ring = PlanGeo(options, LocalBudget{gRootBudget});
   EXPECT_EQ(Kind::Cells, ring->kind);
   EXPECT_TRUE((std::holds_alternative<GeoDistanceRangeAcceptor<true, true>>(
     ring->acceptor)));
 
   options.range.max_type = BoundType::Unbounded;
   options.range.min_type = BoundType::Exclusive;
-  EXPECT_EQ(Kind::AllButCentre, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::AllButCentre, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.range.min_type = BoundType::Inclusive;
-  EXPECT_EQ(Kind::All, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::All, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.plan = within;
-  EXPECT_EQ(within, PlanGeo(options));
+  EXPECT_EQ(within, PlanGeo(options, LocalBudget{gRootBudget}));
+}
+
+TEST(GeoDistanceFilterTest, plan_charges_its_terms) {
+  GeoDistanceFilterOptions options;
+  options.origin = S2LatLng::FromDegrees(55.70, 37.61).ToPoint();
+  options.range.max = 1000.;
+  options.range.max_type = BoundType::Inclusive;
+  const auto base = TrackedMemory();
+  {
+    const auto plan = PlanGeo(options, LocalBudget{gRootBudget});
+    ASSERT_FALSE(plan->terms.empty());
+    EXPECT_LE(base + static_cast<int64_t>(plan->terms.size() *
+                                          sizeof(duckdb::string_t)),
+              TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
 }
 
 TEST(GeoDistanceFilterTest, boost) {
@@ -450,32 +466,13 @@ TEST(GeoDistanceFilterTest, query) {
   ASSERT_EQ(docs.size(), reader.LiveDocs());
 
   auto execute_query = [&reader](GeoDistanceFilter q,
-                                 const std::vector<uint64_t>& costs,
-                                 size_t at_least = 0) {
+                                 const std::vector<uint64_t>& costs) {
     std::set<std::string> actual_results;
 
     auto optimized = ::tests::Optimized(std::move(q));
 
-    struct MaxMemoryCounter final : irs::IResourceManager {
-      void Reset() noexcept {
-        current = 0;
-        max = 0;
-      }
-
-      void Increase(size_t value) final {
-        current += value;
-        max = std::max(max, current);
-      }
-
-      void Decrease(size_t value) noexcept final { current -= value; }
-
-      size_t current{0};
-      size_t max{0};
-    };
-
-    MaxMemoryCounter counter;
     std::optional<::tests::PreparedFilter> prepared{std::in_place, *optimized,
-                                                    reader, nullptr, counter};
+                                                    reader, nullptr};
     auto expected_cost = costs.begin();
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kName);
@@ -533,8 +530,6 @@ TEST(GeoDistanceFilterTest, query) {
     EXPECT_EQ(expected_cost, costs.end());
 
     prepared.reset();
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GE(counter.max, at_least);
 
     return actual_results;
   };
@@ -551,7 +546,7 @@ TEST(GeoDistanceFilterTest, query) {
     range.max_type = irs::BoundType::Inclusive;
     range.max = 300;
 
-    ASSERT_EQ(expected, execute_query(q, {1, 1}, 1));
+    ASSERT_EQ(expected, execute_query(q, {1, 1}));
   }
 
   {
@@ -963,8 +958,8 @@ TEST(GeoDistanceFilterTest, checkScorer) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
-      irs::ColumnArgsFetcher seek_fetcher;
+      TestFetcher fetcher;
+      TestFetcher seek_fetcher;
       auto it = prepared.ExecuteScored(i, fetcher);
       EXPECT_NE(nullptr, it);
       auto seek_it = prepared.ExecuteScored(i, seek_fetcher);

@@ -62,7 +62,8 @@ class All : public Filter {
     return MakeTermPredicate(AcceptAllTerms{});
   }
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator* CompileTermIterator(const TermReader& reader,
+                                    MemoryArena& arena) const final;
 };
 
 QueryBuilder::ptr MakeAllQuery(const SegmentView& segment,

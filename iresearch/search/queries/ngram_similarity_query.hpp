@@ -39,12 +39,12 @@ class NGramSimilarityQuery : public QueryBuilderImpl<NGramSimilarityQuery> {
     IndexFeatures::Freq | IndexFeatures::Pos;
 
   NGramSimilarityQuery(const SegmentView& segment, size_t min_match_count,
-                       size_t total_terms, NGramState&& state,
+                       size_t total_terms, const NGramState& state,
                        score_t boost = kNoBoost)
     : QueryBuilderImpl{segment},
       _min_match_count{min_match_count},
       _total_terms{total_terms},
-      _state{std::move(state)},
+      _state{state},
       _boost{boost} {
     SDB_ASSERT(_state.metas.size() >= _min_match_count);
     uint64_t sum = 0;

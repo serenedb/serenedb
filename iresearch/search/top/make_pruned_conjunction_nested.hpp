@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -27,7 +29,6 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
@@ -117,7 +118,8 @@ inline bool ConstantTerms(const QueryBuilder& child, const SegmentView& segment,
     }
     const auto score = irs::detail::ConstantTermOf(
       segment, *field,
-      irs::detail::ScoreArgs{.scorer = scorer,
+      irs::detail::ScoreArgs{.memory = &ctx.memory,
+                             .scorer = scorer,
                              .stats = entry.stats,
                              .fetcher = &ctx.fetcher,
                              .boost = entry.boost * boost});
@@ -147,26 +149,33 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
   if (merge != ScoreMergeType::Sum || terms.size() + filters.size() < 2) {
     return {};
   }
-  std::vector<NestedClause> clauses;
-  clauses.reserve(terms.size() + filters.size());
+  auto scratch = ctx.memory.Local();
+  const auto capacity = terms.size() + filters.size();
+  auto* const slots = scratch.Allocate<NestedClause>(capacity);
+  size_t visited = 0;
+  const auto next = [&]() -> NestedClause& {
+    SDB_ASSERT(visited != capacity);
+    return slots[visited++] = {};
+  };
   if (!irs::detail::VisitOrderedOf(
         terms, filters, true, 0, std::numeric_limits<size_t>::max(),
         [&](const irs::detail::PostingClause& term) {
           if (!BoundedPosting(term)) {
             return false;
           }
-          clauses.push_back({.terms = std::span{&term, 1},
-                             .docs = term.state.cookie.docs_count});
+          next() = {.terms = std::span{&term, 1},
+                    .docs = term.state.cookie.docs_count};
           return true;
         },
         [&](const QueryBuilder& child) {
-          auto& clause = clauses.emplace_back();
+          auto& clause = next();
           return BoundedDisjunction(child, clause) ||
                  ConstantTerms(child, segment, ctx, clause) ||
                  PhraseOf(child, clause);
         })) {
     return {};
   }
+  const std::span clauses{slots, visited};
   const auto lead = std::find_if(
     clauses.begin(), clauses.end(), [](const NestedClause& clause) {
       return clause.constant == nullptr && clause.phrase == nullptr;
@@ -205,8 +214,12 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
   if (matches < static_cast<double>(ctx.k) * kNestedMatchesPerHit) {
     return {};
   }
-  std::vector<fill::Node::ptr> fills(clauses.size());
-  std::vector<PrunedClause::ptr> phrase_clauses(clauses.size());
+  const std::span fills{scratch.Allocate<fill::Node::ptr>(clauses.size()),
+                        clauses.size()};
+  absl::c_fill(fills, nullptr);
+  const std::span phrase_clauses{
+    scratch.Allocate<PrunedClause::ptr>(clauses.size()), clauses.size()};
+  absl::c_fill(phrase_clauses, nullptr);
   for (size_t i = 1; i != clauses.size(); ++i) {
     if (clauses[i].phrase != nullptr) {
       phrase_clauses[i] = MakeConjunctionClause(*clauses[i].phrase, ctx);
@@ -238,7 +251,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
       const auto& own = *posting.state.reader;
       SDB_ASSERT(irs::detail::DocOf(own) == doc);
       leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                   segment, own, posting.Args(&ctx.fetcher));
+                   segment, own, posting.Args(ctx.memory, &ctx.fetcher));
     };
     const auto each = [&](const NestedClause& clause) {
       return [&clause, &prepare](auto& one, size_t j) {
@@ -248,43 +261,42 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     const auto erased = [&](size_t i) -> PrunedClause::ptr {
       const auto& clause = clauses[i];
       if (clause.phrase != nullptr) {
-        return std::move(phrase_clauses[i]);
+        return phrase_clauses[i];
       }
       if (clause.constant != nullptr) {
-        return memory::make_managed<PrunedClauseImpl<Window>>(
+        return ctx.memory.Make<PrunedClauseImpl<Window>>(
           std::piecewise_construct,
-          std::forward_as_tuple(size_t{1},
-                                [&](fill::Erased& leaf, size_t) {
-                                  leaf = fill::Erased{std::move(fills[i])};
-                                }),
-          irs::detail::Scored{merge, 0}, clause.bound);
+          std::forward_as_tuple(
+            ctx.memory, size_t{1},
+            [&](fill::Erased& leaf, size_t) { leaf = fill::Erased{fills[i]}; }),
+          irs::detail::Scored{&ctx.memory, merge, 0}, clause.bound);
       }
       if (clause.terms.size() == 1) {
         const auto& posting = clause.terms.front();
         const auto& own = *posting.state.reader;
-        return memory::make_managed<PrunedClauseImpl<Leaf>>(
+        return ctx.memory.Make<PrunedClauseImpl<Leaf>>(
           posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
-          posting.Args(&ctx.fetcher));
+          posting.Args(ctx.memory, &ctx.fetcher));
       }
-      return memory::make_managed<PrunedClauseImpl<Group>>(clause.terms.size(),
-                                                           each(clause));
+      return ctx.memory.Make<PrunedClauseImpl<Group>>(
+        ctx.memory, clause.terms.size(), each(clause));
     };
     const auto build = [&]<typename Lead, typename Others>(
                          auto&& lead, auto&& others_args) -> Root::ptr {
       if (excludes.empty() && exclude_filters.empty()) {
         return MakeShape<PrunedConjunction, Lead, Others, utils::Empty,
-                         utils::Empty>(ctx, ctx.fetcher, size,
+                         utils::Empty>(ctx, ctx.memory, ctx.fetcher, size,
                                        std::piecewise_construct,
                                        std::forward<decltype(lead)>(lead),
                                        others_args, std::forward_as_tuple());
       }
       const uint64_t lead_docs = clauses.front().docs;
       return irs::detail::BuildBlockExcludes<Root::ptr, P>(
-        excludes, exclude_filters, nullptr, segment, lead_docs, lead_docs,
-        [&]<typename Exclude>(auto&& negated) -> Root::ptr {
+        ctx.memory, excludes, exclude_filters, nullptr, segment, lead_docs,
+        lead_docs, [&]<typename Exclude>(auto&& negated) -> Root::ptr {
           return MakeShape<PrunedConjunction, Lead, Others, utils::Empty,
                            Exclude>(
-            ctx, ctx.fetcher, size, std::piecewise_construct,
+            ctx, ctx.memory, ctx.fetcher, size, std::piecewise_construct,
             std::forward<decltype(lead)>(lead), others_args,
             std::forward<decltype(negated)>(negated));
         });
@@ -305,7 +317,8 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
       return build.template operator()<Lead, Others>(
         std::forward<decltype(lead)>(lead), [&](size_t i) {
           const auto& clause = clauses[i + 1];
-          return std::make_tuple(clause.terms.size(), each(clause));
+          return std::make_tuple(std::ref(ctx.memory), clause.terms.size(),
+                                 each(clause));
         });
     };
     const auto& first = clauses.front();
@@ -316,10 +329,10 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
       return make.template operator()<PostingPrunedLead<Input>>(
         std::forward_as_tuple(posting.state.cookie, doc,
                               irs::detail::LayoutOf(own), segment, own,
-                              posting.Args(&ctx.fetcher)));
+                              posting.Args(ctx.memory, &ctx.fetcher)));
     }
     return make.template operator()<DisjunctionLead<Input>>(
-      std::forward_as_tuple(first.terms.size(), each(first)));
+      std::forward_as_tuple(ctx.memory, first.terms.size(), each(first)));
   });
 }
 

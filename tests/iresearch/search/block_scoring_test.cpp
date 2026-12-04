@@ -422,7 +422,7 @@ TEST(LoserScoreCollectorPredicate, FiltersAndPreservesThreshold) {
   std::vector<irs::ScoreDoc> hits(kTopK);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector(threshold, std::span{hits});
+  irs::LoserScoreCollector collector(threshold, std::span{hits}, TestAlloc());
 
   for (irs::doc_id_t doc = 1; doc <= 20; ++doc) {
     if (accept(doc)) {
@@ -454,7 +454,7 @@ TEST(LoserScoreCollectorPredicate, FiltersBatchedAddDocsAcrossChunks) {
   std::vector<irs::ScoreDoc> hits(kTopK);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector(threshold, std::span{hits});
+  irs::LoserScoreCollector collector(threshold, std::span{hits}, TestAlloc());
 
   // A batch of survivors spanning more than kScoreBlock (32) docs in a single
   // AddDocs call exercises the batched collection path across chunk boundaries.
@@ -503,7 +503,7 @@ TEST(LoserScoreCollectorWindow, MatchesBruteForceTopK) {
     std::vector<irs::ScoreDoc> hits(kTopK);
     std::atomic<irs::score_t> threshold{
       std::numeric_limits<irs::score_t>::lowest()};
-    irs::LoserScoreCollector collector(threshold, std::span{hits});
+    irs::LoserScoreCollector collector(threshold, std::span{hits}, TestAlloc());
     std::vector<irs::ScoreDoc> expected;
     std::vector<irs::score_t> scores(kWindowDocs);
     std::vector<uint64_t> mask(kWords);
@@ -570,7 +570,8 @@ TEST(LoserScoreCollectorSort, MatchesBruteForceTopK) {
       std::vector<irs::ScoreDoc> hits(k);
       std::atomic<irs::score_t> threshold{
         std::numeric_limits<irs::score_t>::lowest()};
-      irs::LoserScoreCollector collector{threshold, std::span{hits}};
+      irs::LoserScoreCollector collector{threshold, std::span{hits},
+                                         TestAlloc()};
       for (const auto& candidate : candidates) {
         collector.SetSegment(candidate.segment_idx);
         collector.Add(candidate.score, candidate.doc);

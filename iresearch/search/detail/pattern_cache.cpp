@@ -20,9 +20,14 @@
 
 #include "iresearch/search/detail/pattern_cache.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/base/no_destructor.h>
+#include <absl/cleanup/cleanup.h>
+
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/memory.hpp"
 
 namespace irs {
 namespace {
@@ -137,8 +142,8 @@ std::string DescribeUnion(bytes_view key) {
 }
 
 PatternCache& PatternCache::Instance() {
-  static PatternCache cache;
-  return cache;
+  static absl::NoDestructor<PatternCache> cache;
+  return *cache;
 }
 
 std::shared_ptr<const RegexpAcceptor> PatternCache::Get(bytes_view pattern,
@@ -164,17 +169,58 @@ std::shared_ptr<const RegexpAcceptor> PatternCache::Get(bytes_view pattern,
   if (_capacity.load(std::memory_order_relaxed) == 0) {
     return acceptor;
   }
-  _entries.push_front(Entry{std::move(key), acceptor, bytes});
-  _index.emplace(_entries.front().key, _entries.begin());
+  auto* entry = NewEntry(key, acceptor, bytes);
+  absl::Cleanup drop = [&] { DeleteEntry(entry); };
+  _index.emplace(entry->Key(), entry);
+  std::move(drop).Cancel();
+  PushFront(entry);
   _bytes += bytes;
   EvictLocked();
   return acceptor;
 }
 
-std::shared_ptr<const RegexpAcceptor> PatternCache::TouchLocked(
-  Entries::iterator entry) {
-  _entries.splice(_entries.begin(), _entries, entry);
-  const size_t bytes = entry->acceptor->MemoryUsage() + entry->key.size();
+PatternCache::~PatternCache() { ClearLocked(); }
+
+PatternCache::Entry* PatternCache::NewEntry(
+  std::string_view key, std::shared_ptr<const RegexpAcceptor> acceptor,
+  size_t bytes) {
+  auto* mem =
+    TrackedAllocator<char>{_budget}.allocate(sizeof(Entry) + key.size());
+  auto* entry = ::new (mem) Entry{
+    .prev = nullptr,
+    .next = nullptr,
+    .acceptor = std::move(acceptor),
+    .bytes = bytes,
+    .key_size = key.size(),
+  };
+  absl::c_copy(key, mem + sizeof(Entry));
+  return entry;
+}
+
+void PatternCache::DeleteEntry(Entry* entry) noexcept {
+  const auto size = sizeof(Entry) + entry->key_size;
+  std::destroy_at(entry);
+  TrackedAllocator<char>{_budget}.deallocate(reinterpret_cast<char*>(entry),
+                                             size);
+}
+
+void PatternCache::Unlink(Entry* entry) noexcept {
+  (entry->prev ? entry->prev->next : _head) = entry->next;
+  (entry->next ? entry->next->prev : _tail) = entry->prev;
+  entry->prev = nullptr;
+  entry->next = nullptr;
+}
+
+void PatternCache::PushFront(Entry* entry) noexcept {
+  entry->next = _head;
+  (_head ? _head->prev : _tail) = entry;
+  _head = entry;
+}
+
+std::shared_ptr<const RegexpAcceptor> PatternCache::TouchLocked(Entry* entry) {
+  Unlink(entry);
+  PushFront(entry);
+  const size_t bytes = entry->acceptor->MemoryUsage() + entry->key_size;
   _bytes = _bytes - entry->bytes + bytes;
   entry->bytes = bytes;
   auto acceptor = entry->acceptor;
@@ -183,13 +229,23 @@ std::shared_ptr<const RegexpAcceptor> PatternCache::TouchLocked(
 }
 
 void PatternCache::EvictLocked() {
-  while (_bytes > _capacity.load(std::memory_order_relaxed) &&
-         !_entries.empty()) {
-    auto& victim = _entries.back();
-    _index.erase(victim.key);
-    _bytes -= victim.bytes;
-    _entries.pop_back();
+  while (_bytes > _capacity.load(std::memory_order_relaxed) && _tail) {
+    auto* victim = _tail;
+    _index.erase(victim->Key());
+    _bytes -= victim->bytes;
+    Unlink(victim);
+    DeleteEntry(victim);
   }
+}
+
+void PatternCache::ClearLocked() noexcept {
+  _index.clear();
+  while (_head) {
+    auto* entry = _head;
+    Unlink(entry);
+    DeleteEntry(entry);
+  }
+  _bytes = 0;
 }
 
 void PatternCache::SetCapacity(size_t bytes) {
@@ -209,14 +265,12 @@ size_t PatternCache::Bytes() const {
 
 size_t PatternCache::Size() const {
   std::lock_guard lock{_mutex};
-  return _entries.size();
+  return _index.size();
 }
 
 void PatternCache::Clear() {
   std::lock_guard lock{_mutex};
-  _index.clear();
-  _entries.clear();
-  _bytes = 0;
+  ClearLocked();
 }
 
 }  // namespace irs

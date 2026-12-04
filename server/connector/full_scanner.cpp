@@ -47,7 +47,8 @@ FullScanner::FullScanner(
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads)
-  : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Columns())},
+  : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Columns(),
+                                            states.Allocator())},
     _context{context} {
   _sel_data = duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
@@ -98,9 +99,8 @@ FullScanner::FullScanner(
     const auto type_id = column_reader->Type().id();
     b.is_list_like = type_id == duckdb::LogicalTypeId::LIST ||
                      type_id == duckdb::LogicalTypeId::MAP;
-    b.state = std::make_unique<irs::ColumnReader::ScanState>(
-      share_payloads ? column_reader->InitScan(_ctx)
-                     : column_reader->InitScan(*_ctx));
+    b.state = share_payloads ? column_reader->InitScan(_ctx)
+                             : column_reader->InitScan(*_ctx);
   }
 
   _filters.FinishBind();
@@ -164,16 +164,16 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
       if (b.is_list_like) {
         duckdb::ListVector::SetListSize(out, 0);
       }
-      const auto cursor = b.reader->GatherCursor(*b.state);
+      const auto cursor = b.reader->GatherCursor(b.state);
       if (cursor != start_row) {
         SDB_ASSERT(cursor <= start_row);
-        b.reader->Skip(*b.state, start_row - cursor);
+        b.reader->Skip(b.state, start_row - cursor);
       }
       SDB_ASSERT(
         duckdb::FlatVector::Validity(out).CheckAllValid(count, 0),
         "columnstore Scan requires an all-valid target; validity codec "
         "AND-combines into out_vec");
-      b.reader->Scan(*b.state, out, count);
+      b.reader->Scan(b.state, out, count);
     }
     FillAbsent(output);
     return;
@@ -191,7 +191,7 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
     if (b.is_list_like) {
       duckdb::ListVector::SetListSize(out, 0);
     }
-    b.reader->GatherDense(*b.state, start_row, *_selection, survivors, count,
+    b.reader->GatherDense(b.state, start_row, *_selection, survivors, count,
                           out);
   }
   FillAbsent(output);

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/base/no_destructor.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <s2/s2latlng.h>
@@ -155,20 +156,23 @@ struct ColumnSpec {
 using AnalyzerProvider = std::function<catalog::ColumnTokenizer(uint64_t)>;
 
 catalog::ColumnTokenizer IdentityAnalyzerProvider(uint64_t) {
-  static auto gKeywordTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{},
-    irs::analysis::TokenizerConfig{.config = irs::KeywordTokenizer::Options{}});
-  auto tokenizer = gKeywordTokenizer->Acquire(sdb::test::EngineContext());
+  static const absl::NoDestructor<std::shared_ptr<catalog::Tokenizer>>
+    gKeywordTokenizer{std::make_shared<catalog::Tokenizer>(
+      search::Features{}, irs::analysis::TokenizerConfig{
+                            .config = irs::KeywordTokenizer::Options{}})};
+  auto tokenizer = (*gKeywordTokenizer)->Acquire(sdb::test::EngineContext());
   return {.analyzer = std::move(tokenizer),
           .features = irs::IndexFeatures::None};
 }
 
 template<irs::IndexFeatures Features>
 catalog::ColumnTokenizer SegmentationAnalyzerProviderBase(uint64_t) {
-  static auto gKeywordTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{}, irs::analysis::TokenizerConfig{
-                          .config = irs::analysis::TextTokenizer::Options{}});
-  auto tokenizer = gKeywordTokenizer->Acquire(sdb::test::EngineContext());
+  static const absl::NoDestructor<std::shared_ptr<catalog::Tokenizer>>
+    gKeywordTokenizer{std::make_shared<catalog::Tokenizer>(
+      search::Features{},
+      irs::analysis::TokenizerConfig{
+        .config = irs::analysis::TextTokenizer::Options{}})};
+  auto tokenizer = (*gKeywordTokenizer)->Acquire(sdb::test::EngineContext());
   return {.analyzer = std::move(tokenizer), .features = Features};
 }
 
@@ -184,10 +188,11 @@ catalog::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
     .preserve_original = false,
     .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8,
   };
-  static auto gNGramTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{},
-    irs::analysis::TokenizerConfig{.config = std::move(ngram_opts)});
-  auto tokenizer = gNGramTokenizer->Acquire(sdb::test::EngineContext());
+  static const absl::NoDestructor<std::shared_ptr<catalog::Tokenizer>>
+    gNGramTokenizer{std::make_shared<catalog::Tokenizer>(
+      search::Features{},
+      irs::analysis::TokenizerConfig{.config = std::move(ngram_opts)})};
+  auto tokenizer = (*gNGramTokenizer)->Acquire(sdb::test::EngineContext());
   return {.analyzer = std::move(tokenizer),
           .features = irs::IndexFeatures::Pos | irs::IndexFeatures::Freq};
 }
@@ -199,10 +204,11 @@ catalog::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
                                        irs::KeywordTokenizer::Options{}}),
     .ngram_size = 3,
   };
-  static auto gWildcardTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{},
-    irs::analysis::TokenizerConfig{.config = std::move(wildcard_opts)});
-  auto tokenizer = gWildcardTokenizer->Acquire(sdb::test::EngineContext());
+  static const absl::NoDestructor<std::shared_ptr<catalog::Tokenizer>>
+    gWildcardTokenizer{std::make_shared<catalog::Tokenizer>(
+      search::Features{},
+      irs::analysis::TokenizerConfig{.config = std::move(wildcard_opts)})};
+  auto tokenizer = (*gWildcardTokenizer)->Acquire(sdb::test::EngineContext());
   return {
     .analyzer = std::move(tokenizer),
     .features = irs::IndexFeatures::Pos | irs::IndexFeatures::Freq,
@@ -211,11 +217,12 @@ catalog::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
 }
 
 [[maybe_unused]] catalog::ColumnTokenizer GeoJsonTokenizerProvider(uint64_t) {
-  static auto gGeoTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{},
-    irs::analysis::TokenizerConfig{
-      .config = irs::analysis::GeoJsonTokenizer::Options{}});
-  auto tokenizer = gGeoTokenizer->Acquire(sdb::test::EngineContext());
+  static const absl::NoDestructor<std::shared_ptr<catalog::Tokenizer>>
+    gGeoTokenizer{std::make_shared<catalog::Tokenizer>(
+      search::Features{},
+      irs::analysis::TokenizerConfig{
+        .config = irs::analysis::GeoJsonTokenizer::Options{}})};
+  auto tokenizer = (*gGeoTokenizer)->Acquire(sdb::test::EngineContext());
   return {
     .analyzer = std::move(tokenizer),
     .features = irs::IndexFeatures::None,
@@ -587,7 +594,9 @@ irs::ByWildcardNGram& AddWildcardNGramFilter(Filter&& root, uint64_t column,
   *opts = {pattern,
            irs::utils::downCast<irs::analysis::WildcardTokenizer>(
              *column_analyzer.analyzer.get()),
-           has_positions};
+           has_positions,
+           false,
+           irs::gRootBudget};
   SDB_ASSERT(irs::field_limits::valid(column_analyzer.tokenizer_column));
   opts->store_field_id = column_analyzer.tokenizer_column;
   return wf;
@@ -608,6 +617,8 @@ irs::ByWildcardNGram& AddRegexpNGramFilter(
       *column_analyzer.analyzer.get()),
     (column_analyzer.features & irs::IndexFeatures::Pos) ==
       irs::IndexFeatures::Pos,
+    false,
+    irs::gRootBudget,
   };
   SDB_ASSERT(irs::field_limits::valid(column_analyzer.tokenizer_column));
   opts->store_field_id = column_analyzer.tokenizer_column;
@@ -7682,7 +7693,8 @@ TEST(DeferredCheckTest, wildcard_check_copies_and_compares) {
   auto wildcard = std::make_unique<irs::ByWildcardNGram>();
   *wildcard->mutable_field_id() = 2;
   *wildcard->mutable_options() =
-    irs::ByWildcardNGramOptions{"foo%bar", analyzer, false};
+    irs::ByWildcardNGramOptions{"foo%bar", analyzer, false, false,
+                                irs::gRootBudget};
   wildcard->mutable_options()->store_field_id = 1;
   ASSERT_NE(nullptr, wildcard->options().matcher);
   const auto check =

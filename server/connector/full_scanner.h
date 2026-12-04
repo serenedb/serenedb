@@ -107,7 +107,7 @@ class FullScanner {
     const irs::ColumnReader* reader = nullptr;
     duckdb::idx_t output_slot = 0;
     bool is_list_like = false;
-    std::unique_ptr<irs::ColumnReader::ScanState> state;
+    irs::ColumnReader::ScanState state;
     std::unique_ptr<irs::ExtractBinding> extract;
   };
 

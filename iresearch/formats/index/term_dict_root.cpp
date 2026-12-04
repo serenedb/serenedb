@@ -175,24 +175,123 @@ bytes_view PrefixOf(SeparatorsView separators, uint32_t size) noexcept {
            : SeparatorAt(separators, 0).substr(0, size);
 }
 
-}  // namespace
-
-EytzingerRoot::Node* EytzingerRoot::Place() {
-  constexpr size_t kLine = 64 / sizeof(Node);
-  _storage.resize(_count + 1 + kLine);
-  const auto misaligned =
-    reinterpret_cast<uintptr_t>(_storage.data()) % 64 / sizeof(Node);
-  auto* nodes = _storage.data() + (kLine - misaligned) % kLine;
-  _nodes = nodes;
-  return nodes;
+EytzingerRoot::Node* PlaceEytzinger(MemoryArena& arena, size_t count) {
+  constexpr size_t kLine = 64;
+  return static_cast<EytzingerRoot::Node*>(
+    arena.AllocateAligned((count + 1) * sizeof(EytzingerRoot::Node), kLine));
 }
 
-EytzingerRoot::EytzingerRoot(SeparatorsView separators)
+struct ArtWords {
+  TrackedVector<uint64_t> words;
+  uint64_t visits = 0;
+};
+
+ArtWords BuildArt(SeparatorsView separators, TrackedAllocator<> alloc) {
+  ArtWords art{.words = TrackedVector<uint64_t>{alloc}};
+  auto& words = art.words;
+  const size_t count = SeparatorCount(separators);
+  if (count < 2) {
+    return art;
+  }
+  const auto build = [&](this auto& self, size_t lo, size_t hi, size_t from,
+                         size_t level) -> std::array<uint64_t, 2> {
+    if (hi - lo == 1) {
+      art.visits += level;
+      const auto separator = SeparatorAt(separators, lo);
+      const size_t rest = separator.size() - from;
+      return {
+        lo | uint64_t{kArtLeaf | std::min<uint32_t>(rest, kArtLongRest)} << 32,
+        LoadHead(separator.data() + from, std::min(rest, kArtInline)),
+      };
+    }
+    const auto first = SeparatorAt(separators, lo);
+    const size_t depth =
+      CommonPrefixLength(first, SeparatorAt(separators, hi - 1));
+    const bool terminal = first.size() == depth;
+    art.visits += terminal ? level + 1 : 0;
+    std::array<uint32_t, 257> starts{};
+    std::array<byte_type, 256> labels{};
+    size_t fanout = 0;
+    for (size_t i = lo + terminal; i != hi; ++fanout) {
+      const byte_type label = SeparatorAt(separators, i)[depth];
+      labels[fanout] = label;
+      starts[fanout] = static_cast<uint32_t>(i);
+      while (i != hi && SeparatorAt(separators, i)[depth] == label) {
+        ++i;
+      }
+    }
+    starts[fanout] = static_cast<uint32_t>(hi);
+    const auto kind = static_cast<uint32_t>(
+      absl::c_lower_bound(kArtCapacities, fanout) - kArtCapacities.begin());
+    const uint32_t capacity = kArtCapacities[kind];
+    const size_t table = ArtLabelWords(capacity);
+    const size_t slots = capacity == kArtDirect ? 256 : fanout;
+    const size_t at = words.size();
+    const size_t children = at + kArtHeader + table;
+    words.resize(children + 2 * slots);
+    const size_t path = depth - from;
+    words[at] = lo | uint64_t{hi} << 32;
+    words[at + 1] = PackArtMeta({
+      .depth = static_cast<uint32_t>(depth),
+      .fanout = static_cast<uint32_t>(fanout),
+      .kind = kind,
+      .terminal = terminal,
+      .path = static_cast<uint8_t>(path <= kArtInline ? path : kArtLongPath),
+    });
+    words[at + 2] =
+      path <= kArtInline ? LoadHead(first.data() + from, path) : 0;
+    auto* map = reinterpret_cast<byte_type*>(words.data() + at + kArtHeader);
+    if (capacity <= kArtSortedMax) {
+      std::memset(map, 0xFF, table * sizeof(uint64_t));
+      std::memcpy(map, labels.data(), fanout);
+    } else if (capacity != kArtDirect) {
+      for (size_t label = 0, rank = 0; label != 256; ++label) {
+        const bool present = rank != fanout && labels[rank] == label;
+        map[label] = static_cast<byte_type>(present ? rank : rank | kArtAbsent);
+        rank += present;
+      }
+    }
+    for (size_t k = 0; k != fanout; ++k) {
+      const auto child = self(starts[k], starts[k + 1], depth + 1, level + 1);
+      const size_t slot = capacity == kArtDirect ? labels[k] : k;
+      words[children + 2 * slot] = child[0];
+      words[children + 2 * slot + 1] = child[1];
+    }
+    if (capacity == kArtDirect) {
+      uint64_t next = hi;
+      for (size_t label = 256, rank = fanout; label-- != 0;) {
+        if (rank != 0 && labels[rank - 1] == label) {
+          next = starts[--rank];
+          continue;
+        }
+        words[children + 2 * label] = next | uint64_t{kArtMissing} << 32;
+      }
+    }
+    return {lo | uint64_t{at} << 32, 0};
+  };
+  build(0, count, 0, 0);
+  return art;
+}
+
+std::span<const uint64_t> Kept(MemoryArena& arena,
+                               std::span<const uint64_t> words) {
+  if (words.empty()) {
+    return {};
+  }
+  auto* kept = arena.Allocate<uint64_t>(words.size());
+  absl::c_copy(words, kept);
+  return {kept, words.size()};
+}
+
+}  // namespace
+
+EytzingerRoot::EytzingerRoot(SeparatorsView separators, MemoryArena& arena)
   : SeparatorRoot{separators},
     _prefix{SharedPrefix(_separators)},
     _count{SeparatorCount(_separators)} {
   const size_t count = _count;
-  auto* nodes = Place();
+  auto* nodes = PlaceEytzinger(arena, count);
+  _nodes = nodes;
   size_t next = 0;
   const auto fill = [&](this auto& self,
                         size_t k) -> std::pair<size_t, size_t> {
@@ -221,12 +320,15 @@ EytzingerRoot::EytzingerRoot(SeparatorsView separators)
   SDB_ASSERT(next == count);
 }
 
-EytzingerRoot::EytzingerRoot(SeparatorsView separators, duckdb::ReadStream& in)
+EytzingerRoot::EytzingerRoot(SeparatorsView separators, duckdb::ReadStream& in,
+                             MemoryArena& arena)
   : SeparatorRoot{separators},
     _prefix{PrefixOf(separators, in.Read<uint32_t>())},
     _count{SeparatorCount(separators)} {
-  in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(Place()),
+  auto* nodes = PlaceEytzinger(arena, _count);
+  in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(nodes),
               (_count + 1) * sizeof(Node));
+  _nodes = nodes;
 }
 
 void EytzingerRoot::Write(duckdb::WriteStream& out) const {
@@ -284,43 +386,46 @@ std::vector<size_t> TreeRoot::LevelSizes(size_t count) {
   return sizes;
 }
 
-TreeRoot::TreeRoot(SeparatorsView separators)
+TreeRoot::TreeRoot(SeparatorsView separators, MemoryArena& arena)
   : SeparatorRoot{separators},
     _prefix{SharedPrefix(_separators)},
     _count{SeparatorCount(_separators)} {
   const auto sizes = LevelSizes(_count);
   const size_t height = sizes.size();
-  _levels.resize(height);
+  const std::span<size_t> levels{arena.Allocate<size_t>(height), height};
   size_t total = 0;
   for (size_t level = 0; level != height; ++level) {
-    _levels[level] = total;
+    levels[level] = total;
     total += sizes[height - 1 - level];
   }
-  _leaves = _levels.back();
-  _nodes.resize(total + 1);
-  for (auto& node : _nodes) {
+  _leaves = levels.back();
+  const std::span<Node> nodes{arena.Allocate<Node>(total + 1), total + 1};
+  for (auto& node : nodes) {
     std::fill_n(node.heads, kFanout, kMaxHead);
   }
-  auto* heads = reinterpret_cast<uint64_t*>(_nodes.data() + _leaves);
+  auto* heads = reinterpret_cast<uint64_t*>(nodes.data() + _leaves);
   for (size_t i = 0; i != _count; ++i) {
     heads[i] = HeadAt(SeparatorAt(_separators, i), _prefix.size());
   }
   for (size_t level = height - 1; level != 0; --level) {
     const size_t children = sizes[height - 1 - level];
     for (size_t child = 0; child != children; ++child) {
-      _nodes[_levels[level - 1] + child / kFanout].heads[child % kFanout] =
-        _nodes[_levels[level] + child].heads[0];
+      nodes[levels[level - 1] + child / kFanout].heads[child % kFanout] =
+        nodes[levels[level] + child].heads[0];
     }
   }
+  _nodes = nodes;
+  _levels = levels;
 }
 
-TreeRoot::TreeRoot(SeparatorsView separators, duckdb::ReadStream& in)
+TreeRoot::TreeRoot(SeparatorsView separators, duckdb::ReadStream& in,
+                   MemoryArena& arena)
   : SeparatorRoot{separators},
     _prefix{PrefixOf(separators, in.Read<uint32_t>())},
     _count{SeparatorCount(separators)} {
   static_assert(sizeof(size_t) == sizeof(uint64_t));
-  ReadArray(in, _nodes);
-  ReadArray(in, _levels);
+  _nodes = ReadSpan<Node>(in, arena);
+  _levels = ReadSpan<size_t>(in, arena);
   _leaves = _levels.back();
 }
 
@@ -421,95 +526,13 @@ bool TreeRoot::NotAfter(size_t block, Probe probe) const noexcept {
   return SeparatorAt(_separators, block - 1) <= key;
 }
 
-ArtRoot::ArtRoot(SeparatorsView separators) : SeparatorRoot{separators} {
-  const size_t count = SeparatorCount(_separators);
-  if (count < 2) {
-    return;
-  }
-  const auto build = [&](this auto& self, size_t lo, size_t hi, size_t from,
-                         size_t level) -> std::array<uint64_t, 2> {
-    if (hi - lo == 1) {
-      _visits += level;
-      const auto separator = SeparatorAt(_separators, lo);
-      const size_t rest = separator.size() - from;
-      return {
-        lo | uint64_t{kArtLeaf | std::min<uint32_t>(rest, kArtLongRest)} << 32,
-        LoadHead(separator.data() + from, std::min(rest, kArtInline)),
-      };
-    }
-    const auto first = SeparatorAt(_separators, lo);
-    const size_t depth =
-      CommonPrefixLength(first, SeparatorAt(_separators, hi - 1));
-    const bool terminal = first.size() == depth;
-    _visits += terminal ? level + 1 : 0;
-    std::array<uint32_t, 257> starts{};
-    std::array<byte_type, 256> labels{};
-    size_t fanout = 0;
-    for (size_t i = lo + terminal; i != hi; ++fanout) {
-      const byte_type label = SeparatorAt(_separators, i)[depth];
-      labels[fanout] = label;
-      starts[fanout] = static_cast<uint32_t>(i);
-      while (i != hi && SeparatorAt(_separators, i)[depth] == label) {
-        ++i;
-      }
-    }
-    starts[fanout] = static_cast<uint32_t>(hi);
-    const auto kind = static_cast<uint32_t>(
-      absl::c_lower_bound(kArtCapacities, fanout) - kArtCapacities.begin());
-    const uint32_t capacity = kArtCapacities[kind];
-    const size_t table = ArtLabelWords(capacity);
-    const size_t slots = capacity == kArtDirect ? 256 : fanout;
-    const size_t at = _words.size();
-    const size_t children = at + kArtHeader + table;
-    _words.resize(children + 2 * slots);
-    const size_t path = depth - from;
-    _words[at] = lo | uint64_t{hi} << 32;
-    _words[at + 1] = PackArtMeta({
-      .depth = static_cast<uint32_t>(depth),
-      .fanout = static_cast<uint32_t>(fanout),
-      .kind = kind,
-      .terminal = terminal,
-      .path = static_cast<uint8_t>(path <= kArtInline ? path : kArtLongPath),
-    });
-    _words[at + 2] =
-      path <= kArtInline ? LoadHead(first.data() + from, path) : 0;
-    auto* map = reinterpret_cast<byte_type*>(_words.data() + at + kArtHeader);
-    if (capacity <= kArtSortedMax) {
-      std::memset(map, 0xFF, table * sizeof(uint64_t));
-      std::memcpy(map, labels.data(), fanout);
-    } else if (capacity != kArtDirect) {
-      for (size_t label = 0, rank = 0; label != 256; ++label) {
-        const bool present = rank != fanout && labels[rank] == label;
-        map[label] = static_cast<byte_type>(present ? rank : rank | kArtAbsent);
-        rank += present;
-      }
-    }
-    for (size_t k = 0; k != fanout; ++k) {
-      const auto child = self(starts[k], starts[k + 1], depth + 1, level + 1);
-      const size_t slot = capacity == kArtDirect ? labels[k] : k;
-      _words[children + 2 * slot] = child[0];
-      _words[children + 2 * slot + 1] = child[1];
-    }
-    if (capacity == kArtDirect) {
-      uint64_t next = hi;
-      for (size_t label = 256, rank = fanout; label-- != 0;) {
-        if (rank != 0 && labels[rank - 1] == label) {
-          next = starts[--rank];
-          continue;
-        }
-        _words[children + 2 * label] = next | uint64_t{kArtMissing} << 32;
-      }
-    }
-    return {lo | uint64_t{at} << 32, 0};
-  };
-  build(0, count, 0, 0);
-  _words.shrink_to_fit();
-}
+ArtRoot::ArtRoot(SeparatorsView separators, MemoryArena& arena)
+  : ArtRoot{separators,
+            Kept(arena, BuildArt(separators, arena.Account()).words)} {}
 
-ArtRoot::ArtRoot(SeparatorsView separators, duckdb::ReadStream& in)
-  : SeparatorRoot{separators} {
-  ReadArray(in, _words);
-}
+ArtRoot::ArtRoot(SeparatorsView separators, duckdb::ReadStream& in,
+                 MemoryArena& arena)
+  : SeparatorRoot{separators}, _words{ReadSpan<uint64_t>(in, arena)} {}
 
 void ArtRoot::Write(duckdb::WriteStream& out) const { WriteArray(out, _words); }
 
@@ -598,12 +621,12 @@ size_t ArtRoot::Find(Probe probe) const noexcept {
   }
 }
 
-Root::Root(SeparatorsView separators, bool fixed) {
+Root::Root(SeparatorsView separators, bool fixed, MemoryArena& arena) {
   const size_t count = SeparatorCount(separators);
   if (fixed) {
-    if (ArtRoot art{separators};
-        2 * art.Visits() <= TreeRoot::Height(count) * count) {
-      _root.emplace<ArtRoot>(std::move(art));
+    if (const auto art = BuildArt(separators, arena.Account());
+        2 * art.visits <= TreeRoot::Height(count) * count) {
+      _root.emplace<ArtRoot>(separators, Kept(arena, art.words));
       return;
     }
   }
@@ -618,22 +641,23 @@ Root::Root(SeparatorsView separators, bool fixed) {
     }
   }
   if (2 * ties > count) {
-    _root.emplace<EytzingerRoot>(separators);
+    _root.emplace<EytzingerRoot>(separators, arena);
   } else {
-    _root.emplace<TreeRoot>(separators);
+    _root.emplace<TreeRoot>(separators, arena);
   }
 }
 
-Root::Root(SeparatorsView separators, duckdb::ReadStream& in) {
+Root::Root(SeparatorsView separators, duckdb::ReadStream& in,
+           MemoryArena& arena) {
   switch (in.Read<uint8_t>()) {
     case 0:
-      _root.emplace<TreeRoot>(separators, in);
+      _root.emplace<TreeRoot>(separators, in, arena);
       break;
     case 1:
-      _root.emplace<EytzingerRoot>(separators, in);
+      _root.emplace<EytzingerRoot>(separators, in, arena);
       break;
     default:
-      _root.emplace<ArtRoot>(separators, in);
+      _root.emplace<ArtRoot>(separators, in, arena);
       break;
   }
 }

@@ -48,8 +48,8 @@ struct WildcardField final {
   std::string_view Value() const noexcept { return value; }
 
   bool Write(duckdb::WriteStream& out) const {
-    irs::ValueAnalyzer value_analyzer;
-    irs::ValueTokens tokens;
+    irs::ValueAnalyzer value_analyzer{TestAlloc()};
+    irs::ValueTokens tokens{TestAlloc()};
     if (value_analyzer.Analyze(*analyzer, tests::ToStringT(value), tokens) &&
         !tokens.store().empty()) {
       out.WriteData(tokens.store().data(), tokens.store().size());
@@ -80,8 +80,8 @@ irs::ByWildcardNGram MakeFilter(irs::field_id field, std::string_view pattern,
                                 bool has_positions = true) {
   irs::ByWildcardNGram filter;
   *filter.mutable_field_id() = field;
-  *filter.mutable_options() =
-    irs::ByWildcardNGramOptions{pattern, analyzer, has_positions};
+  *filter.mutable_options() = irs::ByWildcardNGramOptions{
+    pattern, analyzer, has_positions, false, irs::gRootBudget};
   filter.mutable_options()->store_field_id = kStoreId;
   return filter;
 }
@@ -95,6 +95,8 @@ irs::ByWildcardNGramOptions MakeRegexpOptions(
     syntax,
     analyzer,
     has_positions,
+    false,
+    irs::gRootBudget,
   };
 }
 
@@ -159,10 +161,12 @@ TEST(WildcardNGramFilterOptionsTest, default_ctor) {
 TEST(WildcardNGramFilterOptionsTest, like_is_a_regexp) {
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
-  EXPECT_TRUE(irs::ByWildcardNGramOptions("a\\%b%c_", analyzer, true) ==
+  EXPECT_TRUE(irs::ByWildcardNGramOptions("a\\%b%c_", analyzer, true, false,
+                                          irs::gRootBudget) ==
               MakeRegexpOptions(R"((?s)\Aa%b.*c.\z)", analyzer));
 
-  const irs::ByWildcardNGramOptions prefix{"abc%", analyzer, false};
+  const irs::ByWildcardNGramOptions prefix{"abc%", analyzer, false, false,
+                                           irs::gRootBudget};
   EXPECT_EQ(R"("\xffabc")", irs::ToString(prefix.query));
   EXPECT_NE(nullptr, prefix.matcher);
   EXPECT_EQ(prefix.query, MakeRegexpOptions("abc.*", analyzer, false).query);
@@ -172,7 +176,8 @@ TEST(WildcardNGramFilterOptionsTest, short_pieces) {
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
   const auto part = [&](std::string_view like) {
-    const irs::ByWildcardNGramOptions opts{like, analyzer, false};
+    const irs::ByWildcardNGramOptions opts{like, analyzer, false, false,
+                                           irs::gRootBudget};
     EXPECT_EQ(nullptr, opts.matcher) << like;
     EXPECT_EQ(1U, opts.grams.size()) << like;
     EXPECT_EQ(1U, opts.grams.front().size()) << like;
@@ -200,7 +205,8 @@ TEST(WildcardNGramFilterOptionsTest, short_pieces) {
                 std::string_view{"\xFF\xFF"})}}},
             part(""));
 
-  const irs::ByWildcardNGramOptions any{"_%", analyzer, true};
+  const irs::ByWildcardNGramOptions any{"_%", analyzer, true, false,
+                                        irs::gRootBudget};
   EXPECT_EQ(irs::GramQuery{}, any.query);
   EXPECT_NE(nullptr, any.matcher);
 
@@ -223,28 +229,41 @@ TEST(WildcardNGramFilterOptionsTest, short_pieces) {
     part("%bc%"));
 
   for (const std::string_view like : {"bcd%", "%bcd", "%bcde%", "bc"}) {
-    EXPECT_NE(nullptr,
-              irs::ByWildcardNGramOptions(like, analyzer, false).matcher)
+    EXPECT_NE(nullptr, irs::ByWildcardNGramOptions(like, analyzer, false, false,
+                                                   irs::gRootBudget)
+                         .matcher)
       << like;
-    EXPECT_EQ(nullptr,
-              irs::ByWildcardNGramOptions(like, analyzer, true).matcher)
+    EXPECT_EQ(nullptr, irs::ByWildcardNGramOptions(like, analyzer, true, false,
+                                                   irs::gRootBudget)
+                         .matcher)
       << like;
   }
   for (const std::string_view like : {"%b%c%", "b_d"}) {
-    EXPECT_NE(nullptr,
-              irs::ByWildcardNGramOptions(like, analyzer, false).matcher)
+    EXPECT_NE(nullptr, irs::ByWildcardNGramOptions(like, analyzer, false, false,
+                                                   irs::gRootBudget)
+                         .matcher)
       << like;
-    EXPECT_NE(nullptr,
-              irs::ByWildcardNGramOptions(like, analyzer, true).matcher)
+    EXPECT_NE(nullptr, irs::ByWildcardNGramOptions(like, analyzer, true, false,
+                                                   irs::gRootBudget)
+                         .matcher)
       << like;
   }
 
+  auto& root = irs::gRootBudget;
   irs::analysis::WildcardTokenizer two{nullptr, 2};
-  EXPECT_EQ(nullptr, irs::ByWildcardNGramOptions("%bc%", two, false).matcher);
-  EXPECT_NE(nullptr, irs::ByWildcardNGramOptions("bc%", two, false).matcher);
+  EXPECT_EQ(
+    nullptr,
+    irs::ByWildcardNGramOptions("%bc%", two, false, false, root).matcher);
+  EXPECT_NE(
+    nullptr,
+    irs::ByWildcardNGramOptions("bc%", two, false, false, root).matcher);
   irs::analysis::WildcardTokenizer four{nullptr, 4};
-  EXPECT_EQ(nullptr, irs::ByWildcardNGramOptions("bcd%", four, false).matcher);
-  EXPECT_NE(nullptr, irs::ByWildcardNGramOptions("bcde%", four, false).matcher);
+  EXPECT_EQ(
+    nullptr,
+    irs::ByWildcardNGramOptions("bcd%", four, false, false, root).matcher);
+  EXPECT_NE(
+    nullptr,
+    irs::ByWildcardNGramOptions("bcde%", four, false, false, root).matcher);
 }
 
 TEST(WildcardNGramFilterOptionsTest, equality_empty) {
@@ -256,27 +275,34 @@ TEST(WildcardNGramFilterOptionsTest, equality_empty) {
 TEST(WildcardNGramFilterOptionsTest, equality_with_matcher) {
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
-  irs::ByWildcardNGramOptions a{"foo%bar", analyzer, true};
-  irs::ByWildcardNGramOptions b{"foo%bar", analyzer, true};
+  irs::ByWildcardNGramOptions a{"foo%bar", analyzer, true, false,
+                                irs::gRootBudget};
+  irs::ByWildcardNGramOptions b{"foo%bar", analyzer, true, false,
+                                irs::gRootBudget};
   EXPECT_TRUE(a == b);
 
-  irs::ByWildcardNGramOptions c{"foo%baz", analyzer, true};
+  irs::ByWildcardNGramOptions c{"foo%baz", analyzer, true, false,
+                                irs::gRootBudget};
   EXPECT_FALSE(a == c);
 }
 
 TEST(WildcardNGramFilterOptionsTest, equality_different_has_pos) {
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
-  irs::ByWildcardNGramOptions a{"foo_bar", analyzer, true};
-  irs::ByWildcardNGramOptions b{"foo_bar", analyzer, false};
+  irs::ByWildcardNGramOptions a{"foo_bar", analyzer, true, false,
+                                irs::gRootBudget};
+  irs::ByWildcardNGramOptions b{"foo_bar", analyzer, false, false,
+                                irs::gRootBudget};
   EXPECT_FALSE(a == b);
 }
 
 TEST(WildcardNGramFilterOptionsTest, equality_different_bytes) {
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
-  irs::ByWildcardNGramOptions text{"foo%bar", analyzer, true};
-  irs::ByWildcardNGramOptions bytes{"foo%bar", analyzer, true, true};
+  irs::ByWildcardNGramOptions text{"foo%bar", analyzer, true, false,
+                                   irs::gRootBudget};
+  irs::ByWildcardNGramOptions bytes{"foo%bar", analyzer, true, true,
+                                    irs::gRootBudget};
   ASSERT_EQ(text.pattern, bytes.pattern);
   EXPECT_FALSE(text == bytes);
 }
@@ -284,8 +310,10 @@ TEST(WildcardNGramFilterOptionsTest, equality_different_bytes) {
 TEST(WildcardNGramFilterOptionsTest, equality_different_store_field) {
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
-  irs::ByWildcardNGramOptions a{"foo%bar", analyzer, true};
-  irs::ByWildcardNGramOptions b{"foo%bar", analyzer, true};
+  irs::ByWildcardNGramOptions a{"foo%bar", analyzer, true, false,
+                                irs::gRootBudget};
+  irs::ByWildcardNGramOptions b{"foo%bar", analyzer, true, false,
+                                irs::gRootBudget};
   b.store_field_id = 7;
   EXPECT_FALSE(a == b);
 }
@@ -294,8 +322,10 @@ TEST(WildcardNGramFilterOptionsTest, equality_different_gram_size) {
   irs::analysis::WildcardTokenizer trigrams{nullptr, 3};
   irs::analysis::WildcardTokenizer pentagrams{nullptr, 5};
 
-  irs::ByWildcardNGramOptions a{"foo%bar", trigrams, true};
-  irs::ByWildcardNGramOptions b{"foo%bar", pentagrams, true};
+  irs::ByWildcardNGramOptions a{"foo%bar", trigrams, true, false,
+                                irs::gRootBudget};
+  irs::ByWildcardNGramOptions b{"foo%bar", pentagrams, true, false,
+                                irs::gRootBudget};
   ASSERT_EQ(a.pattern, b.pattern);
   ASSERT_NE(a.query, b.query);
   EXPECT_FALSE(a == b);
@@ -306,8 +336,10 @@ TEST(WildcardNGramFilterOptionsTest, one_null_matcher) {
   // (pure prefix) -- they must not be equal.
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
-  irs::ByWildcardNGramOptions with_matcher{"a_c", analyzer, true};
-  irs::ByWildcardNGramOptions no_matcher{"abc%", analyzer, true};
+  irs::ByWildcardNGramOptions with_matcher{"a_c", analyzer, true, false,
+                                           irs::gRootBudget};
+  irs::ByWildcardNGramOptions no_matcher{"abc%", analyzer, true, false,
+                                         irs::gRootBudget};
 
   EXPECT_NE(with_matcher.matcher, nullptr);
   EXPECT_EQ(no_matcher.matcher, nullptr);
@@ -321,7 +353,8 @@ TEST(WildcardNGramFilterOptionsTest, pattern_past_default_budget_is_verified) {
   pattern.append(kUnits, '_');
   pattern += "xyz";
 
-  irs::ByWildcardNGramOptions opts{pattern, analyzer, true};
+  irs::ByWildcardNGramOptions opts{pattern, analyzer, true, false,
+                                   irs::gRootBudget};
   ASSERT_NE(nullptr, opts.matcher);
 
   re2::RE2::Options small;
@@ -408,12 +441,9 @@ TEST(WildcardNGramFilterTest, query) {
   auto reader = dir.Read();
   ASSERT_EQ(std::size(kValues), reader.LiveDocs());
 
-  MaxMemoryCounter counter;
-
   // Execute a filter and return matched doc_ids across all segments.
   auto execute = [&](const irs::ByWildcardNGram& q) {
-    tests::PreparedFilter prepared{q, reader, nullptr, counter};
-    counter.Reset();
+    tests::PreparedFilter prepared{q, reader, nullptr};
 
     std::vector<irs::doc_id_t> result;
     std::vector<irs::doc_id_t> probed;
@@ -428,7 +458,9 @@ TEST(WildcardNGramFilterTest, query) {
       }
       const auto end =
         static_cast<irs::doc_id_t>(irs::doc_limits::min() + reader[i].Docs());
-      auto probe = query->PlanProbe({}, end - irs::doc_limits::min());
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
+      auto probe =
+        query->PlanProbe({.memory = plan_memory}, end - irs::doc_limits::min());
       if (!probe) {
         continue;
       }
@@ -493,8 +525,7 @@ TEST(WildcardNGramFilterTest, query) {
   {
     tests::sort::Boost sort;
     const auto scored = [&](const irs::ByWildcardNGram& q) {
-      tests::PreparedFilter prepared{q, reader, &sort, counter};
-      counter.Reset();
+      tests::PreparedFilter prepared{q, reader, &sort};
       std::vector<irs::doc_id_t> result;
       for (size_t i = 0, n = prepared.size(); i < n; ++i) {
         auto docs = prepared.Execute(i);
@@ -540,9 +571,8 @@ TEST(WildcardNGramFilterTest, without_matcher_returns_candidates) {
   }
   auto reader = dir.Read();
 
-  MaxMemoryCounter counter;
   const auto execute = [&](const irs::Filter& q) {
-    tests::PreparedFilter prepared{q, reader, nullptr, counter};
+    tests::PreparedFilter prepared{q, reader, nullptr};
     std::vector<irs::doc_id_t> result;
     for (size_t i = 0, n = prepared.size(); i < n; ++i) {
       auto docs = prepared.Execute(i);
@@ -642,8 +672,8 @@ TEST(WildcardNGramFilterTest, match_stored_terms) {
   const auto stored = [&](std::span<const std::string_view> values) {
     irs::bstring blob;
     for (const auto v : values) {
-      irs::ValueAnalyzer value_analyzer;
-      irs::ValueTokens tokens;
+      irs::ValueAnalyzer value_analyzer{TestAlloc()};
+      irs::ValueTokens tokens{TestAlloc()};
       EXPECT_TRUE(
         value_analyzer.Analyze(analyzer, tests::ToStringT(v), tokens));
       blob += tokens.store();
@@ -651,8 +681,9 @@ TEST(WildcardNGramFilterTest, match_stored_terms) {
     return blob;
   };
   const auto like = [&](std::string_view pattern) {
-    auto matcher =
-      irs::ByWildcardNGramOptions{pattern, analyzer, false}.matcher;
+    auto matcher = irs::ByWildcardNGramOptions{pattern, analyzer, false, false,
+                                               irs::gRootBudget}
+                     .matcher;
     EXPECT_NE(nullptr, matcher) << pattern;
     return matcher;
   };
@@ -866,10 +897,8 @@ TEST(WildcardNGramFilterTest, query_matches_re2) {
     ASSERT_EQ(2U, reader.size());
     ASSERT_EQ(std::size(kValues), reader.LiveDocs());
 
-    MaxMemoryCounter counter;
     const auto execute = [&](const irs::Filter& q, const irs::Scorer* sort) {
-      tests::PreparedFilter prepared{q, reader, sort, counter};
-      counter.Reset();
+      tests::PreparedFilter prepared{q, reader, sort};
       std::vector<irs::doc_id_t> result;
       irs::doc_id_t offset = 0;
       for (size_t i = 0, size = prepared.size(); i < size; ++i) {

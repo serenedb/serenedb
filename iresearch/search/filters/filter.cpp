@@ -40,7 +40,7 @@ struct EmptyQueryBuilder : public QueryBuilderImpl<EmptyQueryBuilder> {
 
 QueryBuilder::ptr QueryBuilder::Empty() {
   static EmptyQueryBuilder query;
-  return memory::to_managed<QueryBuilder>(query);
+  return &query;
 }
 
 bool QueryBuilder::IsEmpty(const QueryBuilder& query) noexcept {
@@ -54,15 +54,14 @@ PrepareCollector::ptr Filter::MakeCollectorImpl(const Scorer*, StatsArena&,
 
 Filter::ptr Filter::empty() { return std::make_unique<Empty>(); }
 
-TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader) const {
+TermIterator* Filter::CompileTermIterator(const TermReader& reader,
+                                          MemoryArena& arena) const {
   auto predicate = CompileTermPredicate();
   if (!predicate) {
     return nullptr;
   }
-  auto it = reader.iterator();
-  SDB_ASSERT(it);
-  return memory::make_managed<FilteredTermIterator>(std::move(it),
-                                                    std::move(predicate));
+  return arena.Make<TermIterator, FilteredTermIterator>(reader.iterator(arena),
+                                                        std::move(predicate));
 }
 
 QueryBuilder::ptr Empty::PrepareSegment(const SegmentView&,

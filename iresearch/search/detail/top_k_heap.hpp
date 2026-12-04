@@ -20,87 +20,84 @@
 
 #pragma once
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
 #include <cstddef>
 #include <functional>
-#include <iterator>
+#include <limits>
+#include <memory>
+#include <span>
+#include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 
 namespace irs {
 
 template<typename T, typename Less = std::less<T>>
 class TopKHeap : private util::Noncopyable {
+  static_assert(std::is_trivially_copyable_v<T>);
+
  public:
-  explicit TopKHeap(size_t capacity, Less less = {})
-    : _less{std::move(less)}, _capacity{capacity} {
-    _items.reserve(2 * capacity);
+  TopKHeap(size_t capacity, MemoryArena& arena, Less less = {})
+    : _less{std::move(less)},
+      _items{arena.Allocate<T>(2 * capacity), 2 * capacity},
+      _capacity{capacity} {
+    SDB_ASSERT(capacity != 0);
+    std::ranges::uninitialized_value_construct(_items);
   }
 
   size_t Capacity() const noexcept { return _capacity; }
-  size_t Size() const noexcept { return _items.size(); }
-  bool Empty() const noexcept { return _items.empty(); }
-  bool Full() const noexcept { return _items.size() >= _capacity; }
+  size_t Size() const noexcept { return _size; }
+  bool Empty() const noexcept { return _size == 0; }
+  bool Full() const noexcept { return _size >= _capacity; }
 
-  const auto& Min() const noexcept {
-    SDB_ASSERT(_min_offset < _items.size());
+  const T& Min() const noexcept {
+    SDB_ASSERT(_min_offset < _size);
     return _items[_min_offset];
   }
 
-  template<typename U>
-  void Push(U&& item) {
-    if (_capacity == 0) {
-      return;
+  T& Slot() noexcept {
+    SDB_ASSERT(_size < _items.size());
+    return _items[_size];
+  }
+
+  void Push() {
+    const auto last = _size++;
+    if (_min_offset == kNone || _less(_items[last], _items[_min_offset])) {
+      _min_offset = last;
     }
-    _items.emplace_back(std::forward<U>(item));
-    if (_min_offset == std::numeric_limits<size_t>::max()) {
-      _min_offset = _items.size() - 1;
-    } else {
-      SDB_ASSERT(_min_offset < _items.size());
-      _min_offset = _less(_items.back(), _items[_min_offset])
-                      ? _items.size() - 1
-                      : _min_offset;
-    }
-    if (_items.size() == 2 * _capacity) {
+    if (_size == _items.size()) {
       Trim();
     }
   }
 
-  void Merge(TopKHeap&& other) {
-    for (auto& item : other._items) {
-      Push(std::move(item));
-    }
-    other.Clear();
-  }
-
-  std::vector<T>& Finalize() {
+  std::span<T> Finalize() {
     Trim();
-    return _items;
-  }
-
-  void Clear() noexcept {
-    _items.clear();
-    _min_offset = std::numeric_limits<size_t>::max();
+    return _items.first(_size);
   }
 
  private:
+  static constexpr size_t kNone = std::numeric_limits<size_t>::max();
+
   void Trim() {
-    if (_capacity == 0 || _items.size() < _capacity) {
+    if (_size < _capacity) {
       return;
     }
-    std::nth_element(
-      _items.begin(), _items.begin() + (_capacity - 1), _items.end(),
+    auto items = _items.first(_size);
+    absl::c_nth_element(
+      items, items.begin() + (_capacity - 1),
       [this](const T& lhs, const T& rhs) { return _less(rhs, lhs); });
-    _items.erase(_items.begin() + _capacity, _items.end());
+    _size = _capacity;
     _min_offset = _capacity - 1;
   }
 
   [[no_unique_address]] Less _less;
-  std::vector<T> _items;
-  size_t _min_offset = std::numeric_limits<size_t>::max();
+  std::span<T> _items;
+  size_t _size = 0;
+  size_t _min_offset = kNone;
   size_t _capacity;
 };
 

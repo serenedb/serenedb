@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/index/term_dict_prefixes.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <bit>
 #include <iterator>
 #include <utility>
@@ -33,9 +35,28 @@ namespace {
 
 constexpr size_t kWindow = kTrieMaxSpan + 1;
 
+template<typename T>
+std::span<T> Placed(MemoryArena& arena, size_t count) {
+  return {arena.Allocate<T>(count), count};
+}
+
+template<typename T>
+std::span<T> Zeroed(MemoryArena& arena, size_t count) {
+  const auto values = Placed<T>(arena, count);
+  absl::c_fill(values, T{});
+  return values;
+}
+
+template<typename T>
+std::span<const T> Copied(MemoryArena& arena, std::span<const T> from) {
+  const auto values = Placed<T>(arena, from.size());
+  absl::c_copy(from, values.begin());
+  return values;
+}
+
 }  // namespace
 
-PrefixTrie::PrefixTrie(const TrieShape& shape) {
+PrefixTrie::PrefixTrie(const TrieShape& shape, MemoryArena& arena) {
   const auto nodes = static_cast<uint32_t>(shape.flags.size());
   SDB_ASSERT(nodes != 0 && shape.labels.size() == nodes &&
              shape.depths.size() == nodes &&
@@ -44,7 +65,7 @@ PrefixTrie::PrefixTrie(const TrieShape& shape) {
   const auto labels = shape.labels;
   const auto depths = shape.depths;
   const auto first = shape.first;
-  _chain.assign(shape.chain);
+  _chain = Copied<byte_type>(arena, shape.chain);
 
   uint32_t dense = 0;
   while (dense != nodes) {
@@ -62,56 +83,71 @@ PrefixTrie::PrefixTrie(const TrieShape& shape) {
 
   _nodes = nodes;
   _dense = dense;
-  _dense_words.assign(4 * size_t{dense}, 0);
-  _dense_first.resize(dense);
+  const auto dense_words = Zeroed<uint64_t>(arena, 4 * size_t{dense});
+  const auto dense_first = Placed<uint32_t>(arena, dense);
   for (uint32_t node = 0; node != dense; ++node) {
-    _dense_first[node] = first[node];
-    auto* words = _dense_words.data() + 4 * size_t{node};
+    dense_first[node] = first[node];
+    auto* words = dense_words.data() + 4 * size_t{node};
     for (auto child = first[node]; child != first[node + 1]; ++child) {
       words[labels[child] / 64] |= uint64_t{1} << (labels[child] % 64);
     }
   }
+  _dense_words = dense_words;
+  _dense_first = dense_first;
   const uint32_t sparse = nodes - dense;
-  _labels.assign(labels.data() + dense, sparse);
-  _inner.assign((size_t{sparse} + 63) / 64, 0);
-  _inner_rank.resize(_inner.size());
+  _labels = Copied<byte_type>(arena, labels.subspan(dense));
+  const auto inner = Zeroed<uint64_t>(arena, (size_t{sparse} + 63) / 64);
+  const auto inner_rank = Placed<uint32_t>(arena, inner.size());
   for (uint32_t at = 0; at != sparse; ++at) {
     const uint32_t node = dense + at;
     if (first[node + 1] != first[node]) {
-      _inner[at / 64] |= uint64_t{1} << (at % 64);
-      _first.push_back(first[node]);
+      inner[at / 64] |= uint64_t{1} << (at % 64);
     }
   }
-  _first.push_back(nodes);
   uint32_t rank = 0;
-  for (size_t word = 0; word != _inner.size(); ++word) {
-    _inner_rank[word] = rank;
-    rank += static_cast<uint32_t>(std::popcount(_inner[word]));
+  for (size_t word = 0; word != inner.size(); ++word) {
+    inner_rank[word] = rank;
+    rank += static_cast<uint32_t>(std::popcount(inner[word]));
   }
-  _terminal.assign((size_t{nodes} + _chain.size() + 63) / 64, 0);
-  _open.assign(_terminal.size(), 0);
+  _inner = inner;
+  _inner_rank = inner_rank;
+  const auto firsts = Placed<uint32_t>(arena, size_t{rank} + 1);
+  size_t next = 0;
+  for (uint32_t at = 0; at != sparse; ++at) {
+    const uint32_t node = dense + at;
+    if (first[node + 1] != first[node]) {
+      firsts[next++] = first[node];
+    }
+  }
+  firsts[next] = nodes;
+  _first = firsts;
+  const auto terminal =
+    Zeroed<uint64_t>(arena, (size_t{nodes} + _chain.size() + 63) / 64);
+  const auto open = Zeroed<uint64_t>(arena, terminal.size());
   for (uint32_t node = 0; node != nodes; ++node) {
     if ((flags[node] & kTrieTerminal) != 0) {
-      _terminal[node / 64] |= uint64_t{1} << (node % 64);
+      terminal[node / 64] |= uint64_t{1} << (node % 64);
     }
     if ((flags[node] & kTrieOpen) != 0) {
-      _open[node / 64] |= uint64_t{1} << (node % 64);
+      open[node / 64] |= uint64_t{1} << (node % 64);
     }
   }
+  _terminal = terminal;
+  _open = open;
 }
 
-PrefixTrie::PrefixTrie(duckdb::ReadStream& in) {
+PrefixTrie::PrefixTrie(duckdb::ReadStream& in, MemoryArena& arena) {
   _nodes = in.Read<uint32_t>();
   _dense = in.Read<uint32_t>();
-  ReadArray(in, _dense_words);
-  ReadArray(in, _dense_first);
-  ReadArray(in, _chain);
-  ReadArray(in, _labels);
-  ReadArray(in, _inner);
-  ReadArray(in, _inner_rank);
-  ReadArray(in, _first);
-  ReadArray(in, _terminal);
-  ReadArray(in, _open);
+  _dense_words = ReadSpan<uint64_t>(in, arena);
+  _dense_first = ReadSpan<uint32_t>(in, arena);
+  _chain = ReadSpan<byte_type>(in, arena);
+  _labels = ReadSpan<byte_type>(in, arena);
+  _inner = ReadSpan<uint64_t>(in, arena);
+  _inner_rank = ReadSpan<uint32_t>(in, arena);
+  _first = ReadSpan<uint32_t>(in, arena);
+  _terminal = ReadSpan<uint64_t>(in, arena);
+  _open = ReadSpan<uint64_t>(in, arena);
 }
 
 void PrefixTrie::Write(duckdb::WriteStream& out) const {
@@ -159,23 +195,57 @@ void PrefixTrieBuilder::Expand(uint32_t node, size_t from, size_t to) {
     }
   };
   for (size_t i = from; i != to; ++i) {
-    const bytes_view term = _window[i % kWindow];
-    if (term.size() == depth) {
+    const size_t slot = i % kWindow;
+    const size_t size = _window[slot].size;
+    if (size == depth) {
       _nodes[node].terminal = true;
       continue;
     }
-    const byte_type label = term[depth];
+    const byte_type label = LabelAt(slot, depth);
     if (child == kNoNode || _nodes[child].label != label) {
       close(i);
       child = AppendChild(node, label);
       child_from = i;
     }
     ++_nodes[child].count;
-    if (term.size() == depth + 1) {
+    if (size == depth + 1) {
       _nodes[child].terminal = true;
     }
   }
   close(to);
+}
+
+bytes_view PrefixTrieBuilder::Stored(size_t slot) const noexcept {
+  const auto& recent = _window[slot];
+  return {_window_bytes.data() + slot * kTrieDepth,
+          std::min(recent.size - recent.origin, size_t{kTrieDepth})};
+}
+
+byte_type PrefixTrieBuilder::LabelAt(size_t slot, size_t depth) const noexcept {
+  const size_t origin = _window[slot].origin;
+  if (depth < origin) {
+    return _first[depth];
+  }
+  SDB_ASSERT(depth - origin < kTrieDepth && depth < _window[slot].size);
+  return _window_bytes[slot * kTrieDepth + depth - origin];
+}
+
+size_t PrefixTrieBuilder::SharedWithLast(bytes_view term,
+                                         size_t shared) const noexcept {
+  const size_t slot = (_added - 1) % kWindow;
+  const size_t origin = _window[slot].origin;
+  if (shared < origin) {
+    return shared;
+  }
+  return origin + CommonPrefixLength(Stored(slot), term.substr(origin));
+}
+
+void PrefixTrieBuilder::Remember(bytes_view term) {
+  const size_t slot = _added % kWindow;
+  SDB_ASSERT(_origin <= term.size());
+  _window[slot] = {.origin = _origin, .size = term.size()};
+  const auto stored = term.substr(_origin, kTrieDepth);
+  absl::c_copy(stored, _window_bytes.begin() + slot * kTrieDepth);
 }
 
 void PrefixTrieBuilder::Descend(bytes_view term) {
@@ -203,16 +273,19 @@ void PrefixTrieBuilder::Add(bytes_view term) {
     _nodes.push_back({.expanded = true});
     _open.assign(1, 0);
     _window.resize(kWindow);
+    _window_bytes.resize(kWindow * kTrieDepth);
   }
   size_t lcp = 0;
   if (_added != 0) {
-    lcp = CommonPrefixLength(bytes_view{_window[(_added - 1) % kWindow]}, term);
-    _origin = std::min(_origin, CommonPrefixLength(bytes_view{_first}, term));
+    const size_t shared =
+      CommonPrefixLength(bytes_view{_first.data(), _first.size()}, term);
+    lcp = SharedWithLast(term, shared);
+    _origin = std::min(_origin, shared);
   } else {
-    _first.assign(term);
+    _first.assign(term.begin(), term.end());
     _origin = term.size();
   }
-  _window[_added % kWindow].assign(term);
+  Remember(term);
   ++_added;
   _open.resize(std::min(_open.size(), lcp + 1));
   Descend(term);
@@ -229,11 +302,11 @@ void PrefixTrieBuilder::Add(bytes_view term) {
   }
 }
 
-PrefixTrie PrefixTrieBuilder::Finish() {
+PrefixTrie PrefixTrieBuilder::Finish(MemoryArena& arena) {
   if (_nodes.empty()) {
     return {};
   }
-  const auto chain = bytes_view{_first}.substr(0, _origin);
+  const bytes_view chain{_first.data(), _origin};
   uint32_t root = 0;
   for (const auto label : chain) {
     root = _nodes[root].first;
@@ -246,8 +319,10 @@ PrefixTrie PrefixTrieBuilder::Finish() {
            (depth < kTrieFull ||
             (node.count > kTrieSpan && depth < kTrieDepth));
   };
-  std::vector<uint32_t> queue{root};
+  const TrackedAllocator<> alloc = _nodes.get_allocator();
+  TrackedVector<uint32_t> queue{alloc};
   queue.reserve(_nodes.size());
+  queue.push_back(root);
   for (size_t at = 0; at != queue.size(); ++at) {
     const auto& node = _nodes[queue[at]];
     if (inner(node)) {
@@ -258,10 +333,10 @@ PrefixTrie PrefixTrieBuilder::Finish() {
     }
   }
   const size_t count = queue.size();
-  std::vector<byte_type> flags(count);
-  std::vector<byte_type> labels(count);
-  std::vector<uint32_t> depths(count);
-  std::vector<uint32_t> first(count + 1);
+  TrackedVector<byte_type> flags(count, alloc);
+  TrackedVector<byte_type> labels(count, alloc);
+  TrackedVector<uint32_t> depths(count, alloc);
+  TrackedVector<uint32_t> first(count + 1, alloc);
   uint32_t next = 1;
   for (size_t at = 0; at != count; ++at) {
     const auto& node = _nodes[queue[at]];
@@ -284,13 +359,16 @@ PrefixTrie PrefixTrieBuilder::Finish() {
   }
   first[count] = next;
   SDB_ASSERT(next == count);
-  PrefixTrie trie{TrieShape{
-    .chain = chain,
-    .flags = flags,
-    .labels = labels,
-    .depths = depths,
-    .first = first,
-  }};
+  PrefixTrie trie{
+    TrieShape{
+      .chain = chain,
+      .flags = flags,
+      .labels = labels,
+      .depths = depths,
+      .first = first,
+    },
+    arena,
+  };
   Reset();
   return trie;
 }
@@ -299,6 +377,7 @@ void PrefixTrieBuilder::Reset() noexcept {
   _nodes.clear();
   _open.clear();
   _window.clear();
+  _window_bytes.clear();
   _first.clear();
   _origin = 0;
   _added = 0;

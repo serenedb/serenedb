@@ -30,7 +30,6 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/page_residency.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
@@ -442,12 +441,14 @@ class PrunedTopTest : public tests::IndexTestBase {
     }
   }
 
-  std::vector<irs::QueryBuilder::ptr> Prepare(const irs::Filter& filter) {
+  std::vector<irs::QueryBuilder::ptr> Prepare(irs::QueryMemory& memory,
+                                              const irs::Filter& filter) {
     irs::PreparedCollector collector{filter, *_ranking, _stats, 1};
     std::vector<irs::QueryBuilder::ptr> queries;
     for (const auto& segment : _reader) {
       queries.emplace_back(irs::PrepareMasked(
-        filter, segment, {.collector = collector.Get(), .profile = _profile}));
+        filter, segment,
+        {.memory = memory, .collector = collector.Get(), .profile = _profile}));
     }
     collector.Finish();
     return queries;
@@ -456,16 +457,18 @@ class PrunedTopTest : public tests::IndexTestBase {
   absl::flat_hash_map<doc_id_t, irs::score_t> Matches(
     const irs::Filter& filter) {
     absl::flat_hash_map<doc_id_t, irs::score_t> out;
-    const auto queries = Prepare(filter);
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    const auto queries = Prepare(query_memory, filter);
     if (!queries[0] || irs::QueryBuilder::IsEmpty(*queries[0])) {
       return out;
     }
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     if (_cold) {
       DropCaches();
     }
-    irs::ColumnArgsFetcher fetcher;
-    auto plan =
-      queries[0]->PlanScored({.scorer = *_ranking, .fetcher = fetcher});
+    TestFetcher fetcher;
+    auto plan = queries[0]->PlanScored(
+      {.memory = plan_memory, .scorer = *_ranking, .fetcher = fetcher});
     constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<doc_id_t, kBatch, irs::doc_limits::kDocsSlack> docs;
     irs::SlackBuf<irs::score_t, kBatch, irs::doc_limits::kScoresSlack> scores;
@@ -505,19 +508,23 @@ class PrunedTopTest : public tests::IndexTestBase {
     for (const auto& [doc, score] : matches) {
       expected += InKeptSpan(doc) ? 1 : 0;
     }
-    const auto queries = Prepare(filter);
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    const auto queries = Prepare(query_memory, filter);
     if (!queries[0] || irs::QueryBuilder::IsEmpty(*queries[0])) {
       ASSERT_EQ(0, expected);
       return;
     }
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     const auto end = irs::doc_limits::min() + _docs;
     const auto kept_end = [&](doc_id_t from) {
       return static_cast<doc_id_t>(
         std::min<uint64_t>(uint64_t{from} + kGapSpan, end));
     };
     DropCaches();
-    auto count = queries[0]->PlanCount(
-      {.table = _table, .span = kGapSpan, .partial = true});
+    auto count = queries[0]->PlanCount({.memory = plan_memory,
+                                        .table = _table,
+                                        .span = kGapSpan,
+                                        .partial = true});
     ASSERT_NE(nullptr, count);
     uint64_t counted = 0;
     for (auto from = irs::doc_limits::min(); from < end; from += 2 * kGapSpan) {
@@ -526,9 +533,9 @@ class PrunedTopTest : public tests::IndexTestBase {
     counted += count->Finish();
     ASSERT_EQ(expected, counted);
     DropCaches();
-    irs::ColumnArgsFetcher fetcher;
-    auto plan =
-      queries[0]->PlanScored({.scorer = *_ranking, .fetcher = fetcher});
+    TestFetcher fetcher;
+    auto plan = queries[0]->PlanScored(
+      {.memory = plan_memory, .scorer = *_ranking, .fetcher = fetcher});
     constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<doc_id_t, kBatch, irs::doc_limits::kDocsSlack> docs;
     irs::SlackBuf<irs::score_t, kBatch, irs::doc_limits::kScoresSlack> scores;
@@ -556,29 +563,32 @@ class PrunedTopTest : public tests::IndexTestBase {
   std::vector<irs::ScoreDoc> Top(const irs::Filter& filter, size_t k,
                                  doc_id_t span, bool prune, bool bounds,
                                  bool reuse, uint64_t& total) {
-    const auto queries = Prepare(filter);
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    const auto queries = Prepare(query_memory, filter);
     DropCaches();
     std::vector<irs::ScoreDoc> hits(k);
     std::atomic<irs::score_t> threshold{
       std::numeric_limits<irs::score_t>::lowest()};
-    irs::LoserScoreCollector collector{threshold, hits};
+    irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
     collector.SetSegment(0);
     if (queries[0] && !irs::QueryBuilder::IsEmpty(*queries[0])) {
       const auto end = irs::doc_limits::min() + _docs;
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
       const auto plan_top = [&](irs::ColumnArgsFetcher& fetcher) {
-        return queries[0]->PlanTop({.scorer = *_ranking,
+        return queries[0]->PlanTop({.memory = plan_memory,
+                                    .scorer = *_ranking,
                                     .fetcher = fetcher,
                                     .table = _table,
                                     .prune = prune,
                                     .bounds = bounds,
                                     .k = static_cast<uint32_t>(k)});
       };
-      irs::ColumnArgsFetcher shared;
+      TestFetcher shared;
       auto reused = reuse ? plan_top(shared) : nullptr;
       for (auto from = irs::doc_limits::min(); from < end; from += span) {
-        irs::ColumnArgsFetcher fetcher;
+        TestFetcher fetcher;
         auto own = reuse ? nullptr : plan_top(fetcher);
-        auto* const plan = reuse ? reused.get() : own.get();
+        auto* const plan = reuse ? reused : own;
         if (!plan) {
           break;
         }
@@ -869,7 +879,7 @@ class PrunedTopTest : public tests::IndexTestBase {
 
   irs::BM25 _scorer;
   const irs::Scorer* _ranking = &_scorer;
-  irs::StatsArena _stats{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena _stats{TestAlloc().Budget()};
   tests::Reader _reader;
   irs::QueryProfile* _profile = nullptr;
   AlternateRuns* _table = nullptr;
@@ -1517,7 +1527,7 @@ TEST_P(PrunedTopTest, profiled_phrase_parts_rank_the_same) {
     if (occur == irs::Occur::Should) {
       filter.SetMinShouldMatch(1);
     }
-    irs::QueryProfile profile{filters, true};
+    irs::QueryProfile profile{TestAlloc(), filters, true};
     _profile = &profile;
     CheckRanking(filter);
     _profile = nullptr;

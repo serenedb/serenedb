@@ -25,6 +25,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/docs/root.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <memory>
 #include <typeinfo>
 #include <utility>
@@ -32,11 +33,12 @@
 
 #include "connector/scan/scan_profile.h"
 #include "gtest/gtest.h"
+#include "test_alloc.hpp"
 
 namespace sdb::connector {
 namespace {
 
-class FakeDocs : public irs::docs::Root {
+class FakeDocs final : public irs::docs::Root {
  public:
   uint32_t Run(irs::doc_id_t, irs::doc_id_t, irs::doc_id_t*) final { return 0; }
 };
@@ -96,7 +98,7 @@ TEST(scan_profile, each_report_renders_the_plans_made_so_far) {
   tree.root.children.emplace_back("Phrase");
   tree.boxes.push_back({.filter = &root});
   tree.boxes.push_back({.filter = &part, .parent = 0, .node = 1});
-  ScanProfile profile{std::move(tree), {}, "", true, 0};
+  ScanProfile profile{TestAlloc(), std::move(tree), {}, "", true, 0};
   profile.FinishInit();
 
   duckdb::OperatorMetrics first;
@@ -128,8 +130,9 @@ TEST(scan_profile, a_filter_never_prepared_shows_no_counts) {
   tree.root.children.emplace_back("Term");
   tree.boxes.push_back({.filter = &root});
   tree.boxes.push_back({.filter = &inner, .parent = 0, .node = 1});
-  ScanProfile profile{std::move(tree), {}, "", false, 0};
-  profile.Query().Prepare(root, irs::SegmentView::Empty(), {});
+  ScanProfile profile{TestAlloc(), std::move(tree), {}, "", false, 0};
+  irs::QueryMemory memory{TestAlloc().Budget()};
+  profile.Query().Prepare(root, irs::SegmentView::Empty(), {.memory = memory});
 
   duckdb::OperatorMetrics metrics;
   profile.Report(metrics);
@@ -147,17 +150,22 @@ TEST(scan_profile, a_filter_never_prepared_shows_no_counts) {
 TEST(scan_profile, column_filter_shows_what_its_checks_saw) {
   ScanChecks checks;
   checks.nodes.emplace_back("Column");
-  ScanProfile profile{irs::FilterTree{duckdb::ExplainNode{}}, std::move(checks),
-                      "", false, 0};
+  ScanProfile profile{TestAlloc(),
+                      irs::FilterTree{duckdb::ExplainNode{}},
+                      std::move(checks),
+                      "",
+                      false,
+                      0};
   EvenDocs even;
   irs::detail::TableFilter* table = &even;
-  auto wrapper = profile.Query().WrapTableChecks(table);
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  profile.Query().WrapTableChecks(memory, table);
   std::array<irs::doc_id_t, 4> docs{1, 2, 3, 4};
   EXPECT_EQ(2, table->Narrow(docs.data(), nullptr, 4));
   const uint64_t in = 0b1111111;
   uint64_t out = 0;
   EXPECT_EQ(4, table->Narrow(0, &in, &out, nullptr, 1));
-  wrapper.reset();
+  memory.Rewind();
 
   duckdb::OperatorMetrics metrics;
   profile.Report(metrics);

@@ -1,0 +1,43 @@
+# An ordered scan visits a segment's row groups by key, so with ORDER BY id DESC
+# one worker explains each row group's rows before the rows it explained last.
+# Every row's explanation still reads its own frequency and length.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY explain_replan_en AS split_text(case := 'lower') WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE explain_replan (id INTEGER PRIMARY KEY, body VARCHAR) WITH (compaction_interval = 0, row_group_size = 2048);
+
+statement ok
+CREATE INDEX explain_replan_idx ON explain_replan USING inverted (id, body explain_replan_en);
+
+statement ok
+INSERT INTO explain_replan
+SELECT i, repeat('fox ', i % 3 + 1) || repeat('dog ', i % 5)
+FROM range(8192) t(i);
+
+statement ok
+SET threads = 1;
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE value <> score) AS wrong_value,
+       count(*) FILTER (WHERE freq <> id % 3 + 1) AS wrong_freq,
+       count(*) FILTER (WHERE dl <> id % 3 + 1 + id % 5) AS wrong_dl
+FROM (
+    SELECT id,
+           BM25(explain_replan_idx.tableoid) AS score,
+           ts_explain(explain_replan_idx.tableoid).value::FLOAT AS value,
+           ts_explain(explain_replan_idx.tableoid).inputs.tf.inputs.freq.value::INTEGER AS freq,
+           ts_explain(explain_replan_idx.tableoid).inputs.tf.inputs.dl.value::INTEGER AS dl
+    FROM explain_replan_idx
+    WHERE body @@ 'fox'
+    ORDER BY id DESC
+    LIMIT 10000
+) t;
+----
+n	wrong_value	wrong_freq	wrong_dl
+8192	0	0	0
+
+statement ok
+RESET threads;

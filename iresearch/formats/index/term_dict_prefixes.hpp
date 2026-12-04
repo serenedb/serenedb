@@ -31,7 +31,9 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -104,14 +106,14 @@ class PrefixTrie {
   };
 
   PrefixTrie() = default;
-  explicit PrefixTrie(const TrieShape& shape);
-  explicit PrefixTrie(duckdb::ReadStream& in);
+  explicit PrefixTrie(const TrieShape& shape, MemoryArena& arena);
+  PrefixTrie(duckdb::ReadStream& in, MemoryArena& arena);
 
   void Write(duckdb::WriteStream& out) const;
 
   bool Empty() const noexcept { return _nodes == 0; }
   uint32_t Nodes() const noexcept { return _nodes; }
-  bytes_view Chain() const noexcept { return _chain; }
+  bytes_view Chain() const noexcept { return {_chain.data(), _chain.size()}; }
   uint32_t Root() const noexcept { return _chain.empty() ? 0 : _nodes; }
   bool Terminal(uint32_t node) const noexcept { return Bit(_terminal, node); }
   bool Open(uint32_t node) const noexcept { return Bit(_open, node); }
@@ -178,17 +180,14 @@ class PrefixTrie {
   }
 
   size_t MemoryBytes() const noexcept {
-    return (_dense_words.capacity() + _inner.capacity() + _terminal.capacity() +
-            _open.capacity()) *
-             sizeof(uint64_t) +
-           (_dense_first.capacity() + _inner_rank.capacity() +
-            _first.capacity()) *
-             sizeof(uint32_t) +
-           _labels.capacity() + _chain.capacity();
+    return _dense_words.size_bytes() + _dense_first.size_bytes() +
+           _chain.size_bytes() + _labels.size_bytes() + _inner.size_bytes() +
+           _inner_rank.size_bytes() + _first.size_bytes() +
+           _terminal.size_bytes() + _open.size_bytes();
   }
 
  private:
-  static bool Bit(const std::vector<uint64_t>& bits, uint32_t at) noexcept {
+  static bool Bit(std::span<const uint64_t> bits, uint32_t at) noexcept {
     return (bits[at / 64] >> (at % 64) & 1) != 0;
   }
   const uint64_t* DenseWords(uint32_t node) const noexcept {
@@ -210,24 +209,31 @@ class PrefixTrie {
            static_cast<uint32_t>(std::popcount(_inner[sparse / 64] & mask));
   }
 
-  std::vector<uint64_t> _dense_words;
-  std::vector<uint32_t> _dense_first;
-  bstring _chain;
-  bstring _labels;
-  std::vector<uint64_t> _inner;
-  std::vector<uint32_t> _inner_rank;
-  std::vector<uint32_t> _first;
-  std::vector<uint64_t> _terminal;
-  std::vector<uint64_t> _open;
+  std::span<const uint64_t> _dense_words;
+  std::span<const uint32_t> _dense_first;
+  std::span<const byte_type> _chain;
+  std::span<const byte_type> _labels;
+  std::span<const uint64_t> _inner;
+  std::span<const uint32_t> _inner_rank;
+  std::span<const uint32_t> _first;
+  std::span<const uint64_t> _terminal;
+  std::span<const uint64_t> _open;
   uint32_t _nodes = 0;
   uint32_t _dense = 0;
 };
 
 class PrefixTrieBuilder {
  public:
+  explicit PrefixTrieBuilder(TrackedAllocator<> alloc)
+    : _nodes{alloc},
+      _open{alloc},
+      _window{alloc},
+      _window_bytes{alloc},
+      _first{alloc} {}
+
   void Add(bytes_view term);
   void SetSpan(uint32_t span) noexcept { _span = span; }
-  PrefixTrie Finish();
+  PrefixTrie Finish(MemoryArena& arena);
   void Reset() noexcept;
 
  private:
@@ -242,17 +248,27 @@ class PrefixTrieBuilder {
     bool expanded = false;
   };
 
+  struct Recent {
+    size_t origin = 0;
+    size_t size = 0;
+  };
+
   uint32_t AppendChild(uint32_t parent, byte_type label);
   void Expand(uint32_t node, size_t from, size_t to);
   void Descend(bytes_view term);
   bool Expands(const Node& node) const noexcept {
     return node.expanded || node.depth < _origin + kTrieFull;
   }
+  bytes_view Stored(size_t slot) const noexcept;
+  byte_type LabelAt(size_t slot, size_t depth) const noexcept;
+  size_t SharedWithLast(bytes_view term, size_t shared) const noexcept;
+  void Remember(bytes_view term);
 
-  std::vector<Node> _nodes;
-  std::vector<uint32_t> _open;
-  std::vector<bstring> _window;
-  bstring _first;
+  TrackedVector<Node> _nodes;
+  TrackedVector<uint32_t> _open;
+  TrackedVector<Recent> _window;
+  TrackedVector<byte_type> _window_bytes;
+  TrackedBstring _first;
   size_t _origin = 0;
   size_t _added = 0;
   uint32_t _span = kTrieSpan;

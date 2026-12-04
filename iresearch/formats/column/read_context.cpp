@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/column/read_context.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
 #include <cstring>
@@ -72,23 +73,31 @@ uint64_t SectorAligned(uint64_t size) noexcept {
 
 }  // namespace
 
-ReadContext::ReadContext(duckdb::DatabaseInstance& db)
+ReadContext::ReadContext(duckdb::DatabaseInstance& db, TrackedAllocator<> alloc)
   : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, /*block_header_size=*/0},
+    _alloc{alloc},
     _cache{&db.GetObjectCache()} {}
 
-ReadContext::ReadContext(const SegmentColumns& reader, bool random_access)
-  : ReadContext{reader.Database()} {
+ReadContext::ReadContext(const SegmentColumns& reader, TrackedAllocator<> alloc,
+                         bool random_access)
+  : ReadContext{reader.Database(), alloc} {
   ResetFile(reader.File());
   _random_access = random_access;
 }
 
 ReadContext::ReadContext(duckdb::DatabaseInstance& db,
-                         const duckdb::InputFile* file)
-  : ReadContext{db} {
+                         const duckdb::InputFile* file,
+                         TrackedAllocator<> alloc)
+  : ReadContext{db, alloc} {
   ResetFile(file);
 }
 
-ReadContext::~ReadContext() = default;
+ReadContext::~ReadContext() {
+  SDB_ASSERT(absl::c_none_of(_sizes, [&](const auto& range) {
+    return static_cast<bool>(
+      TryGetBlock(static_cast<duckdb::block_id_t>(range.first)));
+  }));
+}
 
 void ReadContext::Reset(const SegmentColumns& reader) {
   SDB_ASSERT(_db == &reader.Database(),

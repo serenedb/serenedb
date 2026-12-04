@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <duckdb/common/types/string_type.hpp>
 #include <memory>
 #include <span>
 
@@ -35,13 +36,17 @@ class SingleTermReader final : public TermReader {
  public:
   SingleTermReader(SegmentIndex& owner, const FieldHead& head);
 
-  SeekTermIterator::ptr iterator() const final;
-  SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const RegexpConjunction& a) const final;
-  SeekTermIterator::ptr iterator(const FuzzyConjunction& a) const final;
+  SeekTermIterator* iterator(MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const RegexpAcceptor& a,
+                             MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const LevenshteinAcceptor& a,
+                             MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const LevenshteinPrefixAcceptor& a,
+                             MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const RegexpConjunction& a,
+                             MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const FuzzyConjunction& a,
+                             MemoryArena& arena) const final;
 
   PostingMeta Lookup(bytes_view term) const final {
     return term == min() ? _single : PostingMeta{};
@@ -61,8 +66,8 @@ class SingleTermReader final : public TermReader {
   const FieldMeta& meta() const noexcept final { return _meta; }
   size_t size() const noexcept final { return 1; }
   uint64_t docs_count() const noexcept final { return _single.docs_count; }
-  bytes_view min() const noexcept final { return _term; }
-  bytes_view max() const noexcept final { return _term; }
+  bytes_view min() const noexcept final { return _term.AsBytesView(); }
+  bytes_view max() const noexcept final { return _term.AsBytesView(); }
   void SampleTerms(
     uint64_t,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final {
@@ -72,15 +77,17 @@ class SingleTermReader final : public TermReader {
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               TermPostings::ptr reuse) const;
+  TermPostings& PostingsOf(IndexFeatures features, const PostingMeta& meta,
+                           PostingsSlot& slot) const;
+  void VisitPostings(IndexFeatures features, const PostingMeta& meta,
+                     absl::FunctionRef<void(TermPostings&)> visit) const;
   const PostingMeta& SingleMeta() const noexcept { return _single; }
 
  private:
   const SegmentIndex* _owner;
   FieldMeta _meta;
   PostingMeta _single;
-  bstring _term;
+  duckdb::string_t _term;
   FreqAttr _freq;
   bool _has_score_bounds;
 };

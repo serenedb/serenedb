@@ -29,6 +29,7 @@
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -184,13 +185,14 @@ class Targeter {
 
   static constexpr size_t kNoGate = std::numeric_limits<size_t>::max();
 
-  Targeter(const DictIndex& index, const A& a)
+  Targeter(const DictIndex& index, const A& a, TrackedAllocator<> alloc)
     : _a{&a},
       _trie{UsesPrefixes(index, a) ? &index.Trie() : nullptr},
       _k{index.KeyPrefix().size()},
       _states(_k + 1, a.Start()),
       _ranges(_k + 1),
-      _nodes(1, _trie ? _trie->Root() : 0) {}
+      _nodes(1, _trie ? _trie->Root() : 0),
+      _node_path{alloc} {}
 
   size_t GateOf(const DictIndex& index, uint32_t block) const noexcept {
     return _trie ? _k + index.Link(block).depth : kNoGate;
@@ -335,7 +337,7 @@ class Targeter {
   containers::SmallVector<State, 64> _states;
   containers::SmallVector<LabelRange, 64> _ranges;
   containers::SmallVector<uint32_t, 64> _nodes;
-  bstring _node_path;
+  TrackedBstring _node_path;
   PaddedKey _target;
 };
 
@@ -344,10 +346,12 @@ class BlockFilter {
  public:
   using State = typename A::State;
 
-  BlockFilter(const DictIndex& index, const A& a) noexcept
+  BlockFilter(const DictIndex& index, const A& a,
+              TrackedAllocator<> alloc) noexcept
     : _index{&index},
       _a{&a},
       _trie{UsesPrefixes(index, a) ? &index.Trie() : nullptr},
+      _path{alloc},
       _states(1, a.Start()) {}
 
   bool Live(uint32_t block) {
@@ -481,7 +485,7 @@ class BlockFilter {
   uint32_t _last = std::numeric_limits<uint32_t>::max();
   bool _needed = false;
   bool _live = false;
-  bstring _path;
+  TrackedBstring _path;
   containers::SmallVector<State, 32> _states;
 };
 

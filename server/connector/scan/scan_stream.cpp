@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/overload.h>
+
 #include <algorithm>
 #include <duckdb/common/fault_points.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -25,6 +27,7 @@
 #include <iresearch/search/hits/make.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <variant>
 
 #include "connector/column_id.h"
 #include "connector/scan/scan_plan.h"
@@ -58,12 +61,13 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
     l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
                                 &l.filter_states, l.seg_cls.active);
   } else if (!g.remote) {
-    l.unit_done = !l.root;
+    l.unit_done =
+      std::visit([](const auto* root) -> bool { return !root; }, l.root);
     return;
   }
+  l.ReleasePlans();
   const auto& seg_query = EnsureSegmentQuery(g, &l, seg_idx);
   if (irs::QueryBuilder::IsEmpty(seg_query)) {
-    l.root.reset();
     l.unit_done = true;
     return;
   }
@@ -72,16 +76,17 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
   if (l.scored) {
     SDB_ENSURE(g.scorer_obj != nullptr,
                "a scan that emits a score has a scorer to compute it with");
-    l.score_fetcher.Clear();
-    auto root = irs::hits::MakeRoot(
-      seg_query,
-      {.scorer = *g.scorer_obj, .fetcher = l.score_fetcher, .span = span});
+    auto* root = irs::hits::MakeRoot(seg_query, {.memory = l.plan_memory,
+                                                 .scorer = *g.scorer_obj,
+                                                 .fetcher = l.score_fetcher,
+                                                 .span = span});
     EnsurePlanned(root != nullptr);
-    l.root = std::move(root);
+    l.root = root;
   } else {
-    auto root = irs::docs::MakeRoot(seg_query, {.span = span});
+    auto* root =
+      irs::docs::MakeRoot(seg_query, {.memory = l.plan_memory, .span = span});
     EnsurePlanned(root != nullptr);
-    l.root = std::move(root);
+    l.root = root;
   }
 }
 
@@ -165,11 +170,16 @@ void PushHits(const ScanGlobalState& g, StreamLocalState& l) {
       static_cast<irs::doc_id_t>(std::min<uint64_t>(span, end - row));
     const auto min = irs::doc_limits::min() + static_cast<irs::doc_id_t>(row);
     const auto max = min + width;
-    auto n = l.scored
-               ? irs::utils::downCast<irs::hits::Root>(l.root.get())
-                   ->Run(min, max, batcher.WindowHead(), batcher.ScoreHead())
-               : irs::utils::downCast<irs::docs::Root>(l.root.get())
-                   ->Run(min, max, batcher.WindowHead());
+    auto n = std::visit(absl::Overload{
+                          [&](irs::hits::Root* root) {
+                            return root->Run(min, max, batcher.WindowHead(),
+                                             batcher.ScoreHead());
+                          },
+                          [&](irs::docs::Root* root) {
+                            return root->Run(min, max, batcher.WindowHead());
+                          },
+                        },
+                        l.root);
     if (sample_rows) {
       n = KeepSampledHits(g, l, n);
     }

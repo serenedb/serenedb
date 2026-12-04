@@ -22,32 +22,27 @@
 
 #pragma once
 
+#include <span>
+#include <type_traits>
+
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/resource_manager.hpp"
 
 namespace irs {
 
 struct TermReader;
 
 struct PostingsState {
-  explicit PostingsState(IResourceManager& memory) noexcept : metas{{memory}} {}
-
-  ManagedVector<PostingMeta> metas;
-  const TermReader* reader{};
+  std::span<const PostingMeta> metas;
+  const TermReader* reader = nullptr;
   detail::PhraseHandles handles;
 };
 
-struct NGramState : PostingsState {
-  using PostingsState::PostingsState;
-};
+struct NGramState : PostingsState {};
 
 struct PhraseState : PostingsState {
-  explicit PhraseState(IResourceManager& memory) noexcept
-    : PostingsState{memory}, boosts{{memory}}, offsets{{memory}} {}
-
   size_t Slots() const noexcept {
     SDB_ASSERT(!offsets.empty());
     return offsets.size() - 1;
@@ -57,13 +52,11 @@ struct PhraseState : PostingsState {
     return metas.size() == Slots() && boosts.empty();
   }
 
-  ManagedVector<score_t> boosts;
-  ManagedVector<uint32_t> offsets;
+  std::span<const score_t> boosts;
+  std::span<const uint32_t> offsets;
 };
 
-static_assert(std::is_nothrow_move_constructible_v<NGramState>);
-static_assert(std::is_nothrow_move_assignable_v<NGramState>);
-static_assert(std::is_nothrow_move_constructible_v<PhraseState>);
-static_assert(std::is_nothrow_move_assignable_v<PhraseState>);
+static_assert(std::is_trivially_copyable_v<NGramState>);
+static_assert(std::is_trivially_copyable_v<PhraseState>);
 
 }  // namespace irs

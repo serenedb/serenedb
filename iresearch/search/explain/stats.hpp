@@ -21,17 +21,19 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
+#include <duckdb/common/types/string_type.hpp>
+#include <span>
 
 #include "iresearch/types.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::explain {
 
 struct TermStats {
-  bstring term;
+  duckdb::string_t term;
   uint64_t docs_with_term = 0;
   uint64_t total_term_freq = 0;
 };
@@ -40,10 +42,28 @@ struct SlotStats {
   field_id field = field_limits::invalid();
   uint64_t docs_with_field = 0;
   uint64_t total_term_freq = 0;
-  std::vector<TermStats> terms;
+  std::span<const TermStats> terms;
   bool blended = false;
 };
 
-using StatsIndex = containers::FlatHashMap<const byte_type*, SlotStats>;
+class StatsIndex {
+ public:
+  explicit StatsIndex(LocalBudget& budget) : _arena{budget} {}
+
+  MemoryArena& Arena() noexcept { return _arena; }
+
+  void Set(const byte_type* slot, const SlotStats& stats) {
+    _slots.insert_or_assign(slot, stats);
+  }
+
+  const SlotStats* Find(const byte_type* slot) const {
+    const auto it = _slots.find(slot);
+    return it == _slots.end() ? nullptr : &it->second;
+  }
+
+ private:
+  MemoryArena _arena;
+  ArenaFlatHashMap<const byte_type*, SlotStats> _slots{_arena};
+};
 
 }  // namespace irs::explain

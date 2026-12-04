@@ -34,10 +34,13 @@ struct Range {
   uint32_t end;
 };
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root : memory::ArenaOnly {
+  using ptr = Root*;
 
   virtual uint32_t Run(doc_id_t doc, std::span<Range> out) = 0;
+
+ protected:
+  ~Root() = default;
 };
 
 }  // namespace irs::offsets

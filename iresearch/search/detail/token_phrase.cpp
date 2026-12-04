@@ -23,8 +23,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <cstring>
 #include <limits>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -35,7 +35,7 @@ void PhraseCheck::AnchorMatch::Reset(uint32_t anchors) {
   _end = 0;
   _carry_base = 0;
   _carry.clear();
-  _arena.Reset();
+  _arena.Rewind();
   _pending.clear();
   _last = 0;
   _anchors = anchors;
@@ -55,10 +55,7 @@ void PhraseCheck::AnchorMatch::Carry(uint64_t left) {
   for (auto at = std::max(from, _batch_base); at != _end; ++at) {
     auto term = _batch_terms[at - _batch_base];
     if (!term.IsInlined()) {
-      const auto size = static_cast<uint32_t>(term.GetSize());
-      auto* data = _arena.Allocate(size);
-      std::memcpy(data, term.GetData(), size);
-      term = {reinterpret_cast<const char*>(data), size};
+      term = _arena.String(term.AsView());
     }
     _carry.emplace_back(term, _batch_pos[at - _batch_base]);
   }
@@ -78,18 +75,31 @@ void PhraseCheck::AutomatonMatch::Reset() {
   _at = 0;
 }
 
-void PhraseCheck::PositionsMatch::Reset(size_t n) {
-  _slots.resize(n);
+PhraseCheck::PositionsMatch::PositionsMatch(MemoryArena& arena, size_t n)
+  : _slots{arena.Allocate<ArenaAppender<PosAttr::value_t>>(n), n},
+    _views{arena.Allocate<std::span<const PosAttr::value_t>>(n), n},
+    _valid{arena},
+    _next{arena},
+    _scratch{arena, n} {
+  std::uninitialized_fill_n(_slots.data(), n,
+                            ArenaAppender<PosAttr::value_t>{arena});
+}
+
+void PhraseCheck::PositionsMatch::Reset() {
   for (auto& slot : _slots) {
     slot.clear();
   }
 }
 
-PhraseCheck::PhraseCheck(const CompiledPhrase& phrase,
+PhraseCheck::PhraseCheck(TrackedAllocator<> alloc, const CompiledPhrase& phrase,
                          const ByPhraseOptions::TokenizerFactory& tokenizer,
                          bool count)
   : _tokenizer{tokenizer()},
-    _anchor{_analyzer.Batch()},
+    _arena{alloc.Budget()},
+    _analyzer{alloc},
+    _rows{_arena},
+    _anchor{_analyzer.Batch(), alloc, _arena},
+    _positions{_arena, phrase.slots.size()},
     _state{.phrase = &phrase, .count = count},
     _dense{!_tokenizer->Traits().explicit_pos} {}
 
@@ -127,7 +137,7 @@ void PhraseCheck::Start(bool anchored, uint32_t anchors) {
     _automaton.Reset();
   } else {
     _route = Route::Positions;
-    _positions.Reset(phrase.slots.size());
+    _positions.Reset();
   }
 }
 
@@ -357,7 +367,10 @@ PhraseVerdict PhraseCheck::PositionsMatch::Finish(State& state) {
     return {};
   }
   if (n > 1 && phrase.slop.max != 0) {
-    detail::slop::SpanCursors cursors{_slots, _scratch};
+    for (size_t i = 0; i != n; ++i) {
+      _views[i] = _slots[i].View();
+    }
+    detail::slop::SpanCursors cursors{_views, _scratch};
     const auto res =
       detail::slop::Sweep<0>(cursors, phrase.slop.offsets, phrase.slop.max,
                              phrase.slop.pairs, _scratch, !state.count, [] {});
@@ -374,23 +387,24 @@ PhraseVerdict PhraseCheck::PositionsMatch::Finish(State& state) {
   }
 
   _valid.clear();
-  for (const auto p : _slots.back()) {
+  for (const auto p : _slots.back().View()) {
     _valid.emplace_back(p, 1);
   }
   for (size_t i = n - 1; i != 0; --i) {
     const auto& slot = phrase.slots[i];
     _next.clear();
+    const auto valid = _valid.View();
     size_t lo = 0;
     size_t hi = 0;
     uint64_t window = 0;
-    for (const auto p : _slots[i - 1]) {
+    for (const auto p : _slots[i - 1].View()) {
       const uint64_t min = uint64_t{p} + slot.offs_min;
       const uint64_t max = uint64_t{p} + slot.offs_max;
-      for (; hi != _valid.size() && _valid[hi].pos <= max; ++hi) {
-        window += _valid[hi].ways;
+      for (; hi != valid.size() && valid[hi].pos <= max; ++hi) {
+        window += valid[hi].ways;
       }
-      for (; lo != hi && _valid[lo].pos < min; ++lo) {
-        window -= _valid[lo].ways;
+      for (; lo != hi && valid[lo].pos < min; ++lo) {
+        window -= valid[lo].ways;
       }
       if (window != 0) {
         _next.emplace_back(
@@ -402,7 +416,7 @@ PhraseVerdict PhraseCheck::PositionsMatch::Finish(State& state) {
       return {};
     }
   }
-  for (const auto& way : _valid) {
+  for (const auto& way : _valid.View()) {
     state.freq += way.ways;
   }
   return Verdict(state);

@@ -190,7 +190,7 @@ void CollectSegment(const tests::PreparedFilter& prepared, size_t i,
   cost = prepared.Estimate(i);
 
   if (prepared.Scorer() != nullptr) {
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(i, fetcher);
     ASSERT_NE(nullptr, docs);
     auto score = docs->PrepareScore();
@@ -238,14 +238,11 @@ void AssertSameAsSingle(const tests::PreparedFilter& single,
 void AssertMergeConsistent(const irs::Filter& filter,
                            std::span<const irs::SegmentView> index,
                            const irs::Scorer* scorer) {
-  tests::PreparedFilter single{
-    filter, index, scorer, irs::IResourceManager::gNoop, nullptr, Mode::Single};
-  tests::PreparedFilter paired{filter,  index,
-                               scorer,  irs::IResourceManager::gNoop,
-                               nullptr, Mode::PairThreads};
-  tests::PreparedFilter per_segment{filter,  index,
-                                    scorer,  irs::IResourceManager::gNoop,
-                                    nullptr, Mode::PerSegment};
+  tests::PreparedFilter single{filter, index, scorer, nullptr, Mode::Single};
+  tests::PreparedFilter paired{filter, index, scorer, nullptr,
+                               Mode::PairThreads};
+  tests::PreparedFilter per_segment{filter, index, scorer, nullptr,
+                                    Mode::PerSegment};
 
   {
     SCOPED_TRACE("two counter blocks");

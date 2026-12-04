@@ -30,6 +30,7 @@
 namespace irs::top {
 
 struct Context {
+  PlanMemory& memory;
   const Scorer& scorer;
   ColumnArgsFetcher& fetcher;
   detail::TableFilter* table = nullptr;
@@ -45,16 +46,20 @@ inline bool PruneByBounds(const Context& ctx) noexcept {
 
 inline detail::ScoredCtx ScoredOf(const Context& ctx) noexcept {
   return {
+    .memory = ctx.memory,
     .scorer = &ctx.scorer,
     .fetcher = &ctx.fetcher,
   };
 }
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root : memory::ArenaOnly {
+  using ptr = Root*;
 
   virtual void Run(doc_id_t min, doc_id_t max,
                    LoserScoreCollector& collector) = 0;
+
+ protected:
+  ~Root() = default;
 };
 
 }  // namespace irs::top

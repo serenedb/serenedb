@@ -56,7 +56,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
     return "custom_sort";
   }
 
-  struct Scorer : public irs::ScoreOperator {
+  struct Scorer final : public irs::ScoreOperator {
     Scorer(const CustomSort& sort, const irs::ScoreContext& ctx)
       : document_attrs(ctx.doc_attrs),
         stats(ctx.stats),
@@ -105,7 +105,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
       _prepare_scorer(ctx);
     }
 
-    return irs::ScoreFunction::Make<CustomSort::Scorer>(*this, ctx);
+    return irs::ScoreFunction::Make<CustomSort::Scorer>(ctx.memory, *this, ctx);
   }
 
   std::function<void(irs::byte_type*, const irs::FieldCollector*,
@@ -207,22 +207,40 @@ TEST(GeoFilterTest, equal) {
 
 TEST(GeoFilterTest, empty_shapes_plan_nothing) {
   GeoFilterOptions options;
-  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 
   options.shape.reset(std::make_unique<S2Polygon>(),
                       irs::geo::ShapeContainer::Type::S2Polygon);
-  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options, LocalBudget{gRootBudget})->kind);
 }
 
 TEST(GeoFilterTest, parser_of_stored_type) {
+  irs::MemoryArena arena{TestAlloc().Budget()};
   GeoFilterOptions options;
-  EXPECT_TRUE(std::holds_alternative<SourceJsonParser>(ParserOf(options)));
+  EXPECT_TRUE(std::holds_alternative<SourceJsonParser>(
+    ParserOf(options, arena, TestAlloc())));
+  options.source_is_point = true;
+  options.point_latitude = {"location_of_the_point", "lat"};
+  options.point_longitude = {"lng"};
+  {
+    const auto parser = ParserOf(options, arena, TestAlloc());
+    ASSERT_TRUE(std::holds_alternative<SourcePointParser>(parser));
+    const auto& point = std::get<SourcePointParser>(parser);
+    ASSERT_EQ(2, point.latitude.size());
+    EXPECT_EQ("location_of_the_point", point.latitude[0].AsView());
+    EXPECT_EQ("lat", point.latitude[1].AsView());
+    ASSERT_EQ(1, point.longitude.size());
+    EXPECT_EQ("lng", point.longitude[0].AsView());
+  }
   options.stored = StoredType::S2Region;
-  EXPECT_TRUE(std::holds_alternative<S2ShapeParser>(ParserOf(options)));
+  EXPECT_TRUE(std::holds_alternative<S2ShapeParser>(
+    ParserOf(options, arena, TestAlloc())));
   options.stored = StoredType::S2Point;
-  EXPECT_TRUE(std::holds_alternative<S2PointParser>(ParserOf(options)));
+  EXPECT_TRUE(std::holds_alternative<S2PointParser>(
+    ParserOf(options, arena, TestAlloc())));
   options.stored = StoredType::S2Centroid;
-  EXPECT_TRUE(std::holds_alternative<S2PointParser>(ParserOf(options)));
+  EXPECT_TRUE(std::holds_alternative<S2PointParser>(
+    ParserOf(options, arena, TestAlloc())));
 }
 
 TEST(GeoFilterTest, check_reads_the_stored_shape) {
@@ -432,26 +450,8 @@ TEST(GeoFilterTest, query) {
                                  const std::vector<uint64_t>& costs) {
     std::set<std::string> actual_results;
 
-    struct MaxMemoryCounter final : irs::IResourceManager {
-      void Reset() noexcept {
-        current = 0;
-        max = 0;
-      }
-
-      void Increase(size_t value) final {
-        current += value;
-        max = std::max(max, current);
-      }
-
-      void Decrease(size_t value) noexcept final { current -= value; }
-
-      size_t current{0};
-      size_t max{0};
-    };
-
-    MaxMemoryCounter counter;
     std::optional<::tests::PreparedFilter> prepared{std::in_place, q, reader,
-                                                    nullptr, counter};
+                                                    nullptr};
     auto expected_cost = costs.begin();
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kName);
@@ -509,8 +509,6 @@ TEST(GeoFilterTest, query) {
     EXPECT_EQ(expected_cost, costs.end());
 
     prepared.reset();
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
 
     return actual_results;
   };
@@ -809,8 +807,8 @@ TEST(GeoFilterTest, checkScorer) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
-      irs::ColumnArgsFetcher seek_fetcher;
+      TestFetcher fetcher;
+      TestFetcher seek_fetcher;
       auto it = prepared.ExecuteScored(i, fetcher);
       EXPECT_NE(nullptr, it);
       auto seek_it = prepared.ExecuteScored(i, seek_fetcher);
@@ -1051,7 +1049,7 @@ TEST(GeoFilterTest, per_node_scorer_override) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto it = prepared.ExecuteScored(i++, fetcher);
       EXPECT_NE(nullptr, it);
       const auto score = it->PrepareScore();

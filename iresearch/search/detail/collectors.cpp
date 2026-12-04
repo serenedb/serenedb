@@ -22,6 +22,7 @@
 
 #include "collectors.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
 #include "iresearch/analysis/token_attributes.hpp"
@@ -38,6 +39,16 @@ uint64_t TermOrderKey(bytes_view term) noexcept {
   byte_type key[sizeof(uint64_t)]{};
   std::memcpy(key, term.data(), std::min(term.size(), sizeof(key)));
   return absl::big_endian::Load64(key);
+}
+
+uint32_t SlotOf(bytes_view key) noexcept {
+  uint32_t slot;
+  std::memcpy(&slot, key.data(), sizeof(slot));
+  return slot;
+}
+
+bytes_view SlotTerm(bytes_view key) noexcept {
+  return key.substr(sizeof(uint32_t));
 }
 
 }  // namespace
@@ -80,24 +91,29 @@ void SlotsCollector::Finish(StatsArena& stats) {
 
 template<typename Visitor>
 void ExpandedSlotsCollector::WalkExpanded(Visitor&& visitor) const {
-  const auto threads = _counters.Threads();
-  Terms merged;
-  std::vector<std::pair<uint64_t, const Terms::value_type*>> ordered;
-  for (size_t i = 0; i != _expanded_size; ++i) {
-    const Terms* terms = &Expanded(0, i);
-    if (threads > 1) {
+  TermMap<TermCollector> merged{_account};
+  TrackedVector<std::pair<uint64_t, const TermMap<TermCollector>::value_type*>>
+    ordered{_account};
+  for (uint32_t i = 0; i != _expanded_size; ++i) {
+    const auto* terms = &_threads.front()->terms;
+    if (_threads.size() > 1) {
       merged.clear();
-      for (uint32_t t = 0; t != threads; ++t) {
-        for (const auto& [term, counter] : Expanded(t, i)) {
-          Accumulate(merged[term], counter);
+      for (const auto& thread : _threads) {
+        for (const auto& [key, counter] : thread->terms) {
+          if (SlotOf(key) == i) {
+            Accumulate(merged[key], counter);
+          }
         }
       }
       terms = &merged;
     }
     ordered.clear();
-    ordered.reserve(terms->size());
+    ordered.reserve(absl::c_count_if(
+      *terms, [&](const auto& entry) { return SlotOf(entry.first) == i; }));
     for (const auto& entry : *terms) {
-      ordered.emplace_back(TermOrderKey(entry.first), &entry);
+      if (SlotOf(entry.first) == i) {
+        ordered.emplace_back(TermOrderKey(SlotTerm(entry.first)), &entry);
+      }
     }
     absl::c_sort(ordered, [](const auto& lhs, const auto& rhs) {
       if (lhs.first != rhs.first) {
@@ -105,8 +121,8 @@ void ExpandedSlotsCollector::WalkExpanded(Visitor&& visitor) const {
       }
       return lhs.second->first < rhs.second->first;
     });
-    for (const auto& [key, entry] : ordered) {
-      visitor(entry->first, entry->second);
+    for (const auto& [order, entry] : ordered) {
+      visitor(SlotTerm(entry->first), entry->second);
     }
   }
 }
@@ -131,8 +147,8 @@ void AllCollector::Finish(StatsArena& stats) {
 }
 
 void CompoundCollector::Finish(StatsArena& stats) {
-  for (auto& child : _children) {
-    if (child != nullptr) {
+  for (auto* child : _children) {
+    if (child) {
       child->Finish(stats);
     }
   }

@@ -29,6 +29,7 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::column_internal {
@@ -42,7 +43,7 @@ inline duckdb::SelectionVector& Allocated(duckdb::SelectionVector& sel) {
   return sel;
 }
 
-inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
+inline bool FetchSparse(ColumnReader::PointReader*& point, MemoryArena& arena,
                         const SegmentColumns& col_reader,
                         const ColumnReader& column,
                         std::span<const doc_id_t> docs, duckdb::idx_t span,
@@ -52,7 +53,8 @@ inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
     return false;
   }
   if (!point) {
-    point = std::make_unique<ColumnReader::PointReader>(col_reader, column);
+    point = arena.Make<ColumnReader::PointReader>(col_reader, column,
+                                                  arena.Account());
   }
   point->FetchRows(docs, doc_limits::min(), out, at);
   return true;

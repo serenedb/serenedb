@@ -35,20 +35,20 @@ namespace irs {
 class TokenPhraseQuery : public QueryBuilderImpl<TokenPhraseQuery> {
  public:
   TokenPhraseQuery(const SegmentView& segment, const TermReader& reader,
-                   QueryBuilder::ptr&& approx,
+                   QueryBuilder::ptr approx,
                    ByPhraseOptions::TokenizerFactory tokenizer,
                    const ColumnReader& column, const ByPhraseOptions& phrase,
-                   std::vector<std::vector<bstring>> expanded,
+                   ExpandedTerms expanded,
                    std::span<const PhraseWordStat> words,
                    std::span<const PostingMeta* const> word_metas,
-                   score_t boost)
+                   score_t boost, MemoryArena& arena)
     : QueryBuilderImpl{segment, approx->EstimateMax(), QueryKind::Other},
-      _approx{std::move(approx)},
+      _approx{approx},
       _reader{&reader},
       _tokenizer{std::move(tokenizer)},
       _explicit_pos{phrase.explicit_pos()},
       _column{&column},
-      _compiled{phrase, std::move(expanded), words},
+      _compiled{arena, phrase, expanded, words},
       _boost{boost} {
     _estimate_matches = _approx->EstimateMatches();
     _postings = _approx->Postings();

@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/allocator.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -127,10 +126,9 @@ std::map<irs::doc_id_t, irs::score_t> PerNodeScorerTest::Score(
   auto index = open_reader();
   EXPECT_EQ(1, index.size());
 
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index, &root, counter};
+  tests::PreparedFilter prepared{filter, index, &root};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 
@@ -187,8 +185,7 @@ TEST_P(PerNodeScorerTest, an_unscored_node_keeps_the_callers_scorer_out) {
   auto term = ScoredTerm("cat", raw_boost);
   ASSERT_EQ(&raw_boost, term->GetScorer());
 
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  irs::StatsArena stats_arena{allocator};
+  irs::StatsArena stats_arena{TestAlloc().Budget()};
 
   // The node's own scorer wins for its whole subtree.
   auto scored = term->MakeCollector(raw_tf, stats_arena, 1);

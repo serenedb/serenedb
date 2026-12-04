@@ -32,6 +32,7 @@
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/tracked.hpp>
 
 namespace tests {
 namespace {
@@ -65,8 +66,7 @@ irs::WrittenSegment MakeSegment(
   SDB_ASSERT(live <= docs);
   if (!columns) {
     columns = std::make_unique<const irs::SegmentColumns>(
-      irs::DuckDBEngine::Instance().instance(),
-      std::vector<std::unique_ptr<irs::ColumnReader>>{});
+      irs::DuckDBEngine::Instance().instance(), nullptr, irs::ColFooter{});
   }
   irs::WrittenSegment written{
     .segment = std::make_shared<const irs::Segment>(
@@ -171,7 +171,8 @@ size_t Reader::Merge(
   for (const auto* candidate : candidates) {
     sources.push_back(*candidate);
   }
-  irs::MergeWriter merger{directory, options};
+  irs::LocalBudget budget;
+  irs::MergeWriter merger{directory, options, irs::TrackedAllocator<>{budget}};
   merger.Reset(sources);
   auto merged = merger.Flush(id, progress);
   if (!merged.segment) {
@@ -313,7 +314,8 @@ std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(
   std::string_view segment, irs::WrittenNorms norms) const {
-  irs::IndexWriter idx{Tracker(segment)};
+  irs::LocalBudget budget;
+  irs::IndexWriter idx{Tracker(segment), irs::TrackedAllocator<>{budget}};
   idx.Commit({}, std::move(norms));
   return OpenIndex(segment);
 }

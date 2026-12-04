@@ -24,8 +24,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <iterator>
 #include <vector>
@@ -33,27 +31,23 @@
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
 class BlockStore {
  public:
-  BlockStore() = default;
-  ~BlockStore();
+  BlockStore(MemoryArena& copied, TrackedAllocator<> alloc)
+    : _copied{copied}, _pages{alloc}, _copies{alloc}, _pending{alloc} {}
 
   BlockStore(const BlockStore&) = delete;
   BlockStore& operator=(const BlockStore&) = delete;
 
-  void Open(const duckdb::InputFile* in, duckdb::BufferManager& buffers);
+  void Open(const duckdb::InputFile* in);
   void Bind(const TermsMeta& terms);
   void Finish();
-  void Account(uint64_t bytes) {
-    if (bytes != 0) {
-      _buffers->ReserveMemory(bytes);
-      _reserved += bytes;
-    }
-  }
 
   bool Opened() const noexcept { return _in; }
   bool Mapped() const noexcept { return _base; }
@@ -78,14 +72,15 @@ class BlockStore {
   };
 
   const duckdb::InputFile* _in = nullptr;
-  duckdb::BufferManager* _buffers = nullptr;
   const byte_type* _base = nullptr;
-  std::vector<uint32_t> _pages;
-  containers::FlatHashMap<uint64_t, duckdb::AllocatedData> _copies;
-  std::vector<PendingCopy> _pending;
+  MemoryArena& _copied;
+  TrackedVector<uint32_t> _pages;
+  containers::TrackedFlatHashMap<uint64_t, byte_type*, absl::Hash<uint64_t>,
+                                 std::equal_to<uint64_t>>
+    _copies;
+  TrackedVector<PendingCopy> _pending;
   uint64_t _first_page = 0;
   uint64_t _blocks_end = 0;
-  uint64_t _reserved = 0;
   uint32_t _block_count = 0;
 };
 

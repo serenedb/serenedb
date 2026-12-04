@@ -66,7 +66,7 @@ struct Bm15Formula {
 };
 
 template<bool HasScale>
-struct Bm15Score : public ScoreOperatorOf<Bm15Score<HasScale>> {
+struct Bm15Score final : public ScoreOperatorOf<Bm15Score<HasScale>> {
   Bm15Score(score_t boost, const BM25Stats& stats, const FreqBlockAttr* freq,
             const score_t* scale) noexcept
     : scale{scale},
@@ -100,7 +100,7 @@ struct Bm25Formula {
 };
 
 template<bool HasScale>
-struct Bm25Score : public ScoreOperatorOf<Bm25Score<HasScale>> {
+struct Bm25Score final : public ScoreOperatorOf<Bm25Score<HasScale>> {
   Bm25Score(score_t boost, const BM25Stats& stats, const FreqBlockAttr* freq,
             const uint32_t* norm, const score_t* scale) noexcept
     : scale{scale},
@@ -163,7 +163,7 @@ ScoreFunction BM25::PrepareScorer(const ScoreContext& ctx) const {
       return ScoreFunction::Default();
     }
 
-    return ScoreFunction::Constant(ctx.boost);
+    return ScoreFunction::Constant(ctx.memory, ctx.boost);
   }
 
   auto* stats = stats_cast(ctx.stats);
@@ -171,14 +171,14 @@ ScoreFunction BM25::PrepareScorer(const ScoreContext& ctx) const {
 
   return Resolve(scale != nullptr, [&]<bool HasScale>() {
     if (IsBM15()) {
-      return ScoreFunction::Make<Bm15Score<HasScale>>(ctx.boost, *stats, freq,
-                                                      scale);
+      return ScoreFunction::Make<Bm15Score<HasScale>>(ctx.memory, ctx.boost,
+                                                      *stats, freq, scale);
     }
 
     const uint32_t* norm = NormsOf(ctx);
 
-    return ScoreFunction::Make<Bm25Score<HasScale>>(ctx.boost, *stats, freq,
-                                                    norm, scale);
+    return ScoreFunction::Make<Bm25Score<HasScale>>(ctx.memory, ctx.boost,
+                                                    *stats, freq, norm, scale);
   });
 }
 
@@ -239,17 +239,17 @@ ScoreBoundWriter::ptr BM25::PrepareScoreBoundWriter() const {
   return std::make_unique<FreqNormWriter<kScoreBoundBM25>>(_b);
 }
 
-ScoreBoundSource::ptr BM25::PrepareScoreBoundSource() const {
+ScoreBoundSource::ptr BM25::PrepareScoreBoundSource(PlanMemory& memory) const {
   if (IsBM1()) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::None);
     return {};
   }
   if (IsBM15()) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MaxFreq);
-    return std::make_unique<FreqNormSource<kScoreBoundFreq>>();
+    return memory.Make<FreqNormSource<kScoreBoundFreq>>();
   }
   SDB_ASSERT(BoundTypeOf(GetOptions()) != ScoreBoundType::None);
-  return std::make_unique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
+  return memory.Make<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
 }
 
 bool BM25::Compatible(const ScorerOptions& persisted) const noexcept {

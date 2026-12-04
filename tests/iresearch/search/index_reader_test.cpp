@@ -228,6 +228,7 @@ TEST(segment_test, open) {
     const auto opened =
       Reopen(dir, dir.Fs(), reader[0], reader[0].Base().Files());
     const irs::SegmentView segment{opened, nullptr, nullptr, 0};
+    irs::MemoryArena arena{TestAlloc().Budget()};
     ASSERT_EQ(5, segment.Docs());
     ASSERT_EQ(5, segment.LiveDocs());
 
@@ -254,7 +255,8 @@ TEST(segment_test, open) {
 
     // check live docs
     {
-      auto it = segment.DocsIterator();
+      irs::PlanMemory memory{TestAlloc().Budget()};
+      auto it = segment.DocsIterator(memory);
       ASSERT_EQ(1, it->Next());
       ASSERT_EQ(2, it->Next());
       ASSERT_EQ(3, it->Next());
@@ -287,7 +289,7 @@ TEST(segment_test, open) {
         ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("E")),
                   (terms->max)());
 
-        auto term = terms->iterator();
+        auto* term = terms->iterator(arena);
 
         // check term: A
         {
@@ -400,7 +402,7 @@ TEST(segment_test, open) {
         ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("xyz")),
                   (terms->max)());
 
-        auto term = terms->iterator();
+        auto* term = terms->iterator(arena);
 
         // check term: xyz
         {
@@ -445,7 +447,7 @@ TEST(segment_test, open) {
         ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("vczc")),
                   (terms->max)());
 
-        auto term = terms->iterator();
+        auto* term = terms->iterator(arena);
 
         // check term: abcd
         {
@@ -502,7 +504,7 @@ TEST(segment_test, open) {
         ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("abcde")),
                   (terms->max)());
 
-        auto term = terms->iterator();
+        auto* term = terms->iterator(arena);
 
         // check term: abcd
         {

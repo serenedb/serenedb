@@ -95,7 +95,7 @@ void RunPass(Filter::ptr& root, const OptimizeContext& ctx) {
 template<typename GeoType>
 void PlanOnce(Filter& filter) {
   auto& options = *utils::downCast<GeoType>(filter).mutable_options();
-  options.plan = PlanGeo(options);
+  options.plan = PlanGeo(options, LocalBudget{gRootBudget});
 }
 
 void PlanGeoFilters(Filter::ptr& root) {

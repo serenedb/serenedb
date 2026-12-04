@@ -20,13 +20,11 @@
 
 #pragma once
 
-#include <deque>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/main/database.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/idx_footer.hpp"
@@ -39,6 +37,8 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -64,18 +64,25 @@ class SegmentIndex final {
   const duckdb::InputFile& File() const noexcept { return *_file; }
   const PostingsReader& Postings() const noexcept { return _postings; }
   const SegmentNorms& Norms() const noexcept { return _norms; }
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
+  MemoryArena& Arena() noexcept { return _arena; }
   template<typename Self>
   auto&& Store(this Self&& self) noexcept {
     return std::forward<Self>(self)._store;
   }
 
-  PieceTermReader& AddPiece(FieldMeta meta, uint32_t width);
-  void SealPiece(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
+  void AddPiece(FieldMeta meta, uint32_t width, bytes_view terms,
+                std::span<const PieceTermReader::Entry> entries, uint64_t docs,
+                uint64_t total_freq);
   size_t PieceBytes() const noexcept;
   void OpenPostings(PostingsInputs postings) {
     _postings.Open(std::move(postings));
   }
-  void OpenNorms(SegmentNorms norms) noexcept { _norms = std::move(norms); }
+  void OpenNorms(const WrittenNorms& norms) {
+    _norms = SegmentNorms{Allocator(), norms.file, norms.specs};
+  }
 
  private:
   struct FieldDicts {
@@ -83,33 +90,40 @@ class SegmentIndex final {
     uint32_t count = 0;
   };
 
-  void Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs, HnswBases& hnsw);
+  void Adopt(IndexInputs inputs, HnswBases& hnsw);
   void AddDict(field_id field, const TermReader& dict);
 
+  LocalBudget _budget;
+  MemoryArena _arena{_budget};
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  term_dict::BlockStore _store;
-  term_dict::Separators _separators;
+  term_dict::BlockStore _store{_arena, Allocator()};
+  term_dict::SeparatorsView _separators;
   PostingsReader _postings;
   SegmentNorms _norms;
-  std::vector<term_dict::TermReaderImpl> _keyed;
-  std::deque<term_dict::SingleTermReader> _singles;
-  std::deque<PieceTermReader> _pieces;
-  std::vector<const TermReader*> _dicts;
-  containers::FlatHashMap<field_id, FieldDicts> _by_id;
-  std::vector<field_id> _ids;
+  TrackedVector<const TermReader*> _dicts{Allocator()};
+  containers::TrackedFlatHashMap<field_id, FieldDicts> _by_id{Allocator()};
+  TrackedVector<field_id> _ids{Allocator()};
 #ifndef IRESEARCH_NO_VECTOR
-  containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
-  containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
+  containers::TrackedFlatHashMap<field_id, const HnswIndex*> _hnsw{Allocator()};
+  containers::TrackedFlatHashMap<field_id, std::unique_ptr<CentroidsTree>>
+    _centroids{Allocator()};
 #endif
 };
 
 namespace term_dict {
 
-inline TermPostings::ptr TermReaderImpl::PostingsOf(
-  IndexFeatures features, const PostingMeta& meta,
-  TermPostings::ptr reuse) const {
+inline TermPostings& TermReaderImpl::PostingsOf(IndexFeatures features,
+                                                const PostingMeta& meta,
+                                                PostingsSlot& slot) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, std::move(reuse));
+                                     _has_score_bounds, slot);
+}
+
+inline void TermReaderImpl::VisitPostings(
+  IndexFeatures features, const PostingMeta& meta,
+  absl::FunctionRef<void(TermPostings&)> visit) const {
+  _owner->Postings().VisitPostings(_meta.index_features, features, meta,
+                                   _has_score_bounds, visit);
 }
 
 inline const BlockStore& TermReaderImpl::Store() const noexcept {

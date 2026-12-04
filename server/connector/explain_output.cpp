@@ -262,18 +262,19 @@ class Emitter {
     return it->second;
   }
 
-  void Term(const irs::explain::SubjectView& subject, irs::bytes_view term) {
+  void Term(const irs::explain::SubjectView& subject,
+            const duckdb::string_t& term) {
     auto [it, added] =
       _types.try_emplace(std::pair{subject.field, subject.dict});
     if (added) {
       it->second = _bind.FieldType(subject.field, subject.dict);
     }
-    const auto text = irs::ViewCast<char>(term);
+    const auto text = term.AsView();
     if (it->second.id() == duckdb::LogicalTypeId::VARCHAR &&
         simdutf::validate_utf8(text.data(), text.size())) {
       String(text);
     } else {
-      String(irs::DictTermValue(subject.dict, term, it->second));
+      String(irs::DictTermValue(subject.dict, term.AsBytesView(), it->second));
     }
   }
 

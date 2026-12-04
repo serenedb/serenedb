@@ -28,6 +28,8 @@
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -41,8 +43,8 @@ class MultiTermState {
     const byte_type* stats = nullptr;
   };
 
-  explicit MultiTermState(IResourceManager& memory) noexcept
-    : _terms{{memory}} {}
+  explicit MultiTermState(QueryMemory& memory)
+    : _terms{memory.Arena().Account()} {}
 
   void Prepare(const TermReader* reader) {
     SDB_ASSERT(reader);
@@ -61,14 +63,20 @@ class MultiTermState {
     _terms.emplace_back(cookie, boost, stats);
   }
 
-  auto& Terms() noexcept { return _terms; }
-  const auto& Terms() const noexcept { return _terms; }
+  std::span<Entry> Walked() noexcept { return _terms; }
+
+  void Seal() { _terms.shrink_to_fit(); }
+
+  void Release() noexcept {
+    TrackedVector<Entry>{_terms.get_allocator()}.swap(_terms);
+  }
+
+  std::span<const Entry> Terms() const noexcept { return _terms; }
   auto TermsSize() const { return _terms.size(); }
 
  private:
   const TermReader* _reader = nullptr;
-
-  ManagedVector<Entry> _terms;
+  TrackedVector<Entry> _terms;
   bool _range_postings = false;
 };
 

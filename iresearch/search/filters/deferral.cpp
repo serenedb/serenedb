@@ -124,7 +124,7 @@ bool DeferGeo(Filter::ptr& slot, const OptimizeContext& ctx) {
   if (type.InternalType() != duckdb::PhysicalType::VARCHAR) {
     return false;
   }
-  auto plan = PlanGeo(options);
+  auto plan = PlanGeo(options, LocalBudget{gRootBudget});
   if (plan->kind != GeoPlan::Kind::Cells) {
     return false;
   }

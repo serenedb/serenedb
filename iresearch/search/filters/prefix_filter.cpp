@@ -43,8 +43,9 @@ namespace {
 
 class ByPrefixIterator : public SeekFirstTermIterator<ByPrefixIterator> {
  public:
-  ByPrefixIterator(const TermReader& reader, bytes_view prefix)
-    : SeekFirstTermIterator{reader.IteratorUntil(UpperBoundOf(prefix))},
+  ByPrefixIterator(MemoryArena& arena, const TermReader& reader,
+                   bytes_view prefix)
+    : SeekFirstTermIterator{reader.IteratorUntil(UpperBoundOf(prefix), arena)},
       _prefix{prefix} {}
 
   bool Start() { return SeekResult::End != _impl->seek_ge(_prefix); }
@@ -59,9 +60,9 @@ class ByPrefixIterator : public SeekFirstTermIterator<ByPrefixIterator> {
 
 class ByPrefixesIterator : public SeekFirstTermIterator<ByPrefixesIterator> {
  public:
-  ByPrefixesIterator(const TermReader& reader,
+  ByPrefixesIterator(MemoryArena& arena, const TermReader& reader,
                      std::span<const bstring> prefixes)
-    : SeekFirstTermIterator{reader.iterator()}, _prefixes{prefixes} {}
+    : SeekFirstTermIterator{reader.iterator(arena)}, _prefixes{prefixes} {}
 
   bool Start() {
     return !_prefixes.empty() &&
@@ -136,15 +137,16 @@ QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
   if (!reader) {
     return QueryBuilder::Empty();
   }
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, options.merge);
+  auto query = ctx.memory.Make<MultiTermQuery>(ctx.memory, segment, ctx.boost,
+                                               options.merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  ByPrefixIterator terms{*reader, options.term};
+  auto local = ctx.memory.Local();
+  ByPrefixIterator terms{local, *reader, options.term};
   if (!terms.next()) {
     return QueryBuilder::Empty();
   }
   VisitTerms(terms, mtv);
-  return MultiTermQuery::Finish(std::move(query), ctx);
+  return MultiTermQuery::Finish(query, ctx);
 }
 
 PrepareCollector::ptr ByPrefix::MakeCollectorImpl(const Scorer* scorer,
@@ -154,8 +156,9 @@ PrepareCollector::ptr ByPrefix::MakeCollectorImpl(const Scorer* scorer,
 }
 
 void ByPrefix::visit(const SegmentView& segment, const TermReader& reader,
-                     const ByPrefixOptions& options, FilterVisitor& visitor) {
-  ByPrefixIterator terms{reader, options.term};
+                     const ByPrefixOptions& options, FilterVisitor& visitor,
+                     MemoryArena& arena) {
+  ByPrefixIterator terms{arena, reader, options.term};
   if (!terms.next()) {
     return;
   }
@@ -167,9 +170,10 @@ TermPredicate::ptr ByPrefix::CompileTermPredicate() const {
   return MakeTermPredicate(PrefixAcceptor{options().term});
 }
 
-TermIterator::ptr ByPrefix::CompileTermIterator(
-  const TermReader& reader) const {
-  return memory::make_managed<ByPrefixIterator>(reader, options().term);
+TermIterator* ByPrefix::CompileTermIterator(const TermReader& reader,
+                                            MemoryArena& arena) const {
+  return arena.Make<TermIterator, ByPrefixIterator>(arena, reader,
+                                                    options().term);
 }
 
 QueryBuilder::ptr ByPrefixes::PrepareSegment(const SegmentView& segment,
@@ -180,16 +184,16 @@ QueryBuilder::ptr ByPrefixes::PrepareSegment(const SegmentView& segment,
   }
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  auto query = memory::make_tracked<MultiTermQuery>(
-    sub_ctx.memory, segment, sub_ctx.memory, sub_ctx.boost,
-    ScoreMergeType::Max);
+  auto query = ctx.memory.Make<MultiTermQuery>(
+    ctx.memory, segment, sub_ctx.boost, ScoreMergeType::Max);
   MultiTermVisitor mtv{sub_ctx, query->State(), *reader};
-  ByPrefixesIterator terms{*reader, options().Prefixes()};
+  auto local = ctx.memory.Local();
+  ByPrefixesIterator terms{local, *reader, options().Prefixes()};
   if (!terms.next()) {
     return QueryBuilder::Empty();
   }
   VisitTerms(terms, mtv);
-  return MultiTermQuery::Finish(std::move(query), sub_ctx);
+  return MultiTermQuery::Finish(query, sub_ctx);
 }
 
 PrepareCollector::ptr ByPrefixes::MakeCollectorImpl(const Scorer* scorer,
@@ -202,9 +206,10 @@ TermPredicate::ptr ByPrefixes::CompileTermPredicate() const {
   return MakeTermPredicate(PrefixesAcceptor{options().Prefixes()});
 }
 
-TermIterator::ptr ByPrefixes::CompileTermIterator(
-  const TermReader& reader) const {
-  return memory::make_managed<ByPrefixesIterator>(reader, options().Prefixes());
+TermIterator* ByPrefixes::CompileTermIterator(const TermReader& reader,
+                                              MemoryArena& arena) const {
+  return arena.Make<TermIterator, ByPrefixesIterator>(arena, reader,
+                                                      options().Prefixes());
 }
 
 }  // namespace irs

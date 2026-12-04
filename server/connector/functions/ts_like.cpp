@@ -28,6 +28,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 
+#include "pg/connection_context.h"
 #include "string.h"
 #include "ts_common.hpp"
 
@@ -73,6 +74,7 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
       (column_info.tokenizer.features & irs::IndexFeatures::Pos) ==
         irs::IndexFeatures::Pos,
       bytes,
+      SessionMemory(ctx.client_context),
     };
     SDB_ASSERT(
       irs::field_limits::valid(column_info.tokenizer.tokenizer_column));

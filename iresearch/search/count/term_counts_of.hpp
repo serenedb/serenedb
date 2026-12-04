@@ -20,9 +20,6 @@
 
 #pragma once
 
-#include <memory>
-#include <vector>
-
 #include "iresearch/search/count/term_counts.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
@@ -32,11 +29,17 @@
 namespace irs::count {
 
 template<typename Input>
-class TermCountsOf : public TermCounts {
+class TermCountsOf final : public TermCounts {
  public:
-  TermCountsOf(detail::LazyBitset& set, const duckdb::InputFile* doc,
-               IndexFeatures layout, bool bounds) noexcept
-    : _set{set}, _reader{doc}, _doc{doc}, _layout{layout}, _bounds{bounds} {}
+  TermCountsOf(PlanMemory& memory, detail::LazyBitset& set,
+               const duckdb::InputFile* doc, IndexFeatures layout, bool bounds)
+    : _set{set},
+      _scratch{memory.Arena()},
+      _probes{memory.Arena()},
+      _reader{doc},
+      _doc{doc},
+      _layout{layout},
+      _bounds{bounds} {}
 
   uint64_t Count(const PostingMeta& term, doc_id_t min, doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
@@ -60,13 +63,13 @@ class TermCountsOf : public TermCounts {
       detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
       return Scan(posting, min, max);
     }
-    if (_probes.size() <= ordinal) {
-      _probes.resize(ordinal + 1);
+    while (_probes.size() <= ordinal) {
+      _probes.emplace_back(nullptr);
     }
-    auto& slot = _probes[ordinal];
+    auto*& slot = _probes.View()[ordinal];
     if (!slot) {
-      slot = std::make_unique<detail::PostingProbe<Input>>(term, _doc, _layout,
-                                                           _bounds);
+      slot = _scratch.Make<detail::PostingProbe<Input>>(term, _doc, _layout,
+                                                        _bounds);
     }
     return Scan(*slot, min, max);
   }
@@ -115,7 +118,8 @@ class TermCountsOf : public TermCounts {
   }
 
   detail::LazyBitset& _set;
-  std::vector<std::unique_ptr<detail::PostingProbe<Input>>> _probes;
+  MemoryArena& _scratch;
+  ArenaAppender<detail::PostingProbe<Input>*> _probes;
   detail::PostingReader<Input> _reader;
   const duckdb::InputFile* _doc;
   IndexFeatures _layout;

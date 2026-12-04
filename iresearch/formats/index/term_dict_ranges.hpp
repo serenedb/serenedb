@@ -23,10 +23,13 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -37,7 +40,8 @@ class RangeWriter final {
     PostingMeta meta;
   };
 
-  RangeWriter() = default;
+  explicit RangeWriter(TrackedAllocator<> alloc)
+    : _levels{MakeLevels(alloc, std::make_index_sequence<kMaxRangeLevels>{})} {}
   RangeWriter(const RangeWriter&) = delete;
   RangeWriter& operator=(const RangeWriter&) = delete;
 
@@ -50,19 +54,25 @@ class RangeWriter final {
   uint32_t Count(size_t level) const noexcept { return _levels[level].count; }
   Entry At(size_t level, uint32_t i) const noexcept;
   void Clear() noexcept;
+  void Shrink() noexcept;
 
  private:
   struct RangePosting {
-    bstring key;
-    std::vector<doc_id_t> docs;
+    explicit RangePosting(TrackedAllocator<> alloc) : key{alloc}, docs{alloc} {}
+
+    TrackedBstring key;
+    TrackedVector<doc_id_t> docs;
     PostingMeta meta;
     uint64_t docs_count = 0;
     bool join = false;
   };
 
   struct Level {
-    bstring starts;
-    std::vector<PostingMeta> metas;
+    explicit Level(TrackedAllocator<> alloc)
+      : starts{alloc}, metas{alloc}, group{alloc}, held{alloc} {}
+
+    TrackedScratchVector<byte_type> starts;
+    TrackedVector<PostingMeta> metas;
     RangePosting group;
     RangePosting held;
     uint32_t count = 0;
@@ -76,6 +86,12 @@ class RangeWriter final {
     std::span<const doc_id_t> docs;
     uint64_t docs_count;
   };
+
+  template<size_t... I>
+  static std::array<Level, kMaxRangeLevels> MakeLevels(
+    TrackedAllocator<> alloc, std::index_sequence<I...>) {
+    return {((void)I, Level{alloc})...};
+  }
 
   void Push(size_t level, const Child& child);
   void Close(size_t level);

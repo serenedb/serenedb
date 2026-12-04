@@ -24,7 +24,8 @@
 #include <cstdint>
 #include <duckdb/common/serializer/read_stream.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
-#include <string>
+#include <duckdb/common/types/string_type.hpp>
+#include <span>
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_key.hpp"
@@ -33,7 +34,9 @@
 #include "iresearch/formats/index/term_dict_root.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/byte_set.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -52,16 +55,18 @@ constexpr bool GatesTerms(DictMember member, uint32_t width) noexcept {
 struct DictSections {
   PrefixTrie trie;
   ByteSet held;
-  std::vector<byte_type> selected;
-  std::vector<uint64_t> masks;
+  std::span<const byte_type> selected;
+  std::span<const uint64_t> masks;
 };
 
 class DictIndex {
  public:
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            const Separators& separators, DictSections sections);
+            SeparatorsView separators, const DictSections& sections,
+            MemoryArena& keys, TrackedAllocator<> alloc);
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            const Separators& separators, duckdb::ReadStream& in);
+            SeparatorsView separators, duckdb::ReadStream& in,
+            MemoryArena& keys);
 
   void Write(duckdb::WriteStream& out) const;
 
@@ -70,16 +75,12 @@ class DictIndex {
   size_t MemoryBytes() const noexcept;
 
   bytes_view KeyPrefix() const noexcept {
-    return bytes_view{_min_key}.substr(0, _prefix_size);
+    return MinKey().substr(0, _prefix_size);
   }
-  bytes_view MinKey() const noexcept { return _min_key; }
-  bytes_view MaxKey() const noexcept { return _max_key; }
-  bytes_view MinTerm() const noexcept {
-    return bytes_view{_min_key}.substr(_prefix_size);
-  }
-  bytes_view MaxTerm() const noexcept {
-    return bytes_view{_max_key}.substr(_prefix_size);
-  }
+  bytes_view MinKey() const noexcept { return _min_key.AsBytesView(); }
+  bytes_view MaxKey() const noexcept { return _max_key.AsBytesView(); }
+  bytes_view MinTerm() const noexcept { return MinKey().substr(_prefix_size); }
+  bytes_view MaxTerm() const noexcept { return MaxKey().substr(_prefix_size); }
 
   uint32_t BlockOf(Probe key) const noexcept {
     return Small() ? 0 : static_cast<uint32_t>(_root.Find(key));
@@ -103,8 +104,8 @@ class DictIndex {
   BlockBounds Bounds(uint32_t block) const noexcept {
     const bool last = block + 1 == _blocks;
     return {
-      .lower = block == 0 ? bytes_view{_min_key} : _root.Separator(block),
-      .upper = last ? bytes_view{_max_key} : _root.Separator(block + 1),
+      .lower = block == 0 ? MinKey() : _root.Separator(block),
+      .upper = last ? MaxKey() : _root.Separator(block + 1),
       .last = last,
     };
   }
@@ -142,15 +143,16 @@ class DictIndex {
   }
 
  private:
-  DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks);
+  DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
+            MemoryArena& keys);
 
-  bstring _min_key;
-  bstring _max_key;
+  duckdb::string_t _min_key;
+  duckdb::string_t _max_key;
   Root _root;
   PrefixTrie _trie;
-  std::vector<uint32_t> _link_nodes;
-  std::vector<uint8_t> _link_depths;
-  std::vector<uint64_t> _masks;
+  std::span<const uint32_t> _link_nodes;
+  std::span<const uint8_t> _link_depths;
+  std::span<const uint64_t> _masks;
   ByteSet _held{
     .words = {~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}}};
   ByteSet _masked;
@@ -162,6 +164,9 @@ class DictIndex {
 
 class DictIndexBuilder {
  public:
+  explicit DictIndexBuilder(TrackedAllocator<> alloc)
+    : _trie{alloc}, _seen{alloc} {}
+
   void Reset(bool gated) noexcept {
     _trie.Reset();
     _seen.clear();
@@ -188,13 +193,13 @@ class DictIndexBuilder {
 
   bool Gated() const noexcept { return _gated; }
 
-  DictSections Finish();
+  DictSections Finish(MemoryArena& arena);
 
  private:
-  void FinishMasks(DictSections& sections) const;
+  void FinishMasks(DictSections& sections, MemoryArena& arena) const;
 
   PrefixTrieBuilder _trie;
-  std::vector<ByteSet> _seen;
+  TrackedVector<ByteSet> _seen;
   uint64_t _terms = 0;
   bool _gated = false;
 };

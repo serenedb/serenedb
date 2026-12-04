@@ -53,17 +53,22 @@ struct PinnedRange {
 class TermReaderImpl final : public TermReader {
  public:
   TermReaderImpl(SegmentIndex& owner, const FieldHead& head, bytes_view prefix,
-                 const Separators& separators, duckdb::ReadStream& in,
-                 std::span<const TermReaderImpl> levels = {});
+                 SeparatorsView separators, duckdb::ReadStream& in,
+                 std::span<const TermReaderImpl* const> levels = {});
 
-  SeekTermIterator::ptr iterator() const final;
-  SeekTermIterator::ptr IteratorUntil(bytes_view upper) const final;
-  SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const RegexpConjunction& a) const final;
-  SeekTermIterator::ptr iterator(const FuzzyConjunction& a) const final;
+  SeekTermIterator* iterator(MemoryArena& arena) const final;
+  SeekTermIterator* IteratorUntil(bytes_view upper,
+                                  MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const RegexpAcceptor& a,
+                             MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const LevenshteinAcceptor& a,
+                             MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const LevenshteinPrefixAcceptor& a,
+                             MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const RegexpConjunction& a,
+                             MemoryArena& arena) const final;
+  SeekTermIterator* iterator(const FuzzyConjunction& a,
+                             MemoryArena& arena) const final;
 
   PostingMeta Lookup(bytes_view term) const final;
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
@@ -91,20 +96,22 @@ class TermReaderImpl final : public TermReader {
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
   const BlockStore& Store() const noexcept;
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               TermPostings::ptr reuse) const;
+  TermPostings& PostingsOf(IndexFeatures features, const PostingMeta& meta,
+                           PostingsSlot& slot) const;
+  void VisitPostings(IndexFeatures features, const PostingMeta& meta,
+                     absl::FunctionRef<void(TermPostings&)> visit) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
   bool Small() const noexcept { return _index.Small(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }
-  const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst.get(); }
+  const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst; }
   uint32_t FirstEntry() const noexcept { return _first_entry; }
   uint32_t FirstRecord() const noexcept { return _first_record; }
   uint32_t LastEntry() const noexcept { return _last_entry; }
   bytes_view Block(size_t block, PinnedRange& pinned) const;
   void HintBlock(uint32_t block) const noexcept;
   uint64_t BlockOffset(size_t block) const noexcept;
-  std::span<const TermReaderImpl> RangeLevels() const noexcept {
+  std::span<const TermReaderImpl* const> RangeLevels() const noexcept {
     return _range_levels;
   }
 
@@ -124,8 +131,8 @@ class TermReaderImpl final : public TermReader {
   uint32_t _last_entry = 0;
   bool _has_score_bounds;
   FreqAttr _freq;
-  std::span<const TermReaderImpl> _range_levels;
-  std::unique_ptr<duckdb_fsst_decoder_t> _fsst;
+  std::span<const TermReaderImpl* const> _range_levels;
+  const duckdb_fsst_decoder_t* _fsst = nullptr;
 };
 
 }  // namespace irs::term_dict

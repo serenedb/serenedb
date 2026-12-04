@@ -51,7 +51,9 @@ add_executable(
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp
     search_engine_test.cpp
+    search_hot_keys_test.cpp
     search_log_entry_test.cpp
+    search_segment_patches_test.cpp
     search_store_version_test.cpp
     search_table_changes_test.cpp
     serializer_binary_test.cpp
@@ -61,6 +63,7 @@ add_executable(
     striped_counters_test.cpp
     catalog/log_test.cpp
     catalog/pins_test.cpp
+    catalog/snapshot_test.cpp
     catalog/entry/tokenizer_test.cpp
     catalog/entry/inverted_index_config_test.cpp
     connector/ai_functions_test.cpp
@@ -78,6 +81,7 @@ add_executable(
     connector/row_position_deduplicator_test.cpp
     connector/row_position_test.cpp
     connector/scan_profile_test.cpp
+    connector/scan_units_test.cpp
     connector/scram_client_test.cpp
     connector/search_filter_printer_test.cpp
     connector/subscription_lsn_test.cpp

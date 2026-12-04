@@ -775,7 +775,8 @@ inline FixedBound FixedLowerBound(const BlockView& view, Probe probe,
 inline constexpr size_t kInlineKey = 64;
 using KeyBuffer = containers::SmallVector<byte_type, kInlineKey>;
 
-inline byte_type* Grow(KeyBuffer& buffer, size_t size) {
+template<typename Buffer>
+byte_type* Grow(Buffer& buffer, size_t size) {
   if (buffer.size() < size) {
     buffer.resize(size, boost::container::default_init);
   }

@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <duckdb/common/allocator.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -38,6 +37,7 @@
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -49,28 +49,36 @@ inline uint64_t ExecuteTopK(std::span<const SegmentView> reader,
                             std::span<ScoreDoc> hits) {
   SDB_ASSERT(k == hits.size());
 
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  StatsArena stats_arena{allocator};
+  LocalBudget budget;
+  StatsArena stats_arena{budget};
   PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
-  std::vector<QueryBuilder::ptr> queries;
-  queries.reserve(reader.size());
-  for (auto& segment : reader) {
-    queries.emplace_back(
-      PrepareMasked(filter, segment, {.collector = collector_tree.Get()}));
+  QueryMemory query_memory{budget};
+  const std::span<QueryBuilder::ptr> queries{
+    query_memory.Arena().Allocate<QueryBuilder::ptr>(reader.size()),
+    reader.size()};
+  for (size_t i = 0; i != reader.size(); ++i) {
+    queries[i] = PrepareMasked(
+      filter, reader[i],
+      {.memory = query_memory, .collector = collector_tree.Get()});
   }
   collector_tree.Finish();
 
   std::atomic<score_t> score_threshold{std::numeric_limits<score_t>::lowest()};
-  LoserScoreCollector collector{score_threshold, hits};
-  ColumnArgsFetcher fetcher;
+  LoserScoreCollector collector{score_threshold, hits,
+                                TrackedAllocator<>{budget}};
+  PlanMemory plan_memory{budget};
+  MemoryArena fetcher_arena{budget};
+  ColumnArgsFetcher fetcher{fetcher_arena};
   for (uint32_t seg_idx = 0; seg_idx != queries.size(); ++seg_idx) {
     fetcher.Clear();
-    auto& query = queries[seg_idx];
+    plan_memory.Rewind();
+    const auto* query = queries[seg_idx];
     collector.SetSegment(seg_idx);
     if (!query) {
       continue;
     }
     auto plan = top::MakeRoot(*query, {
+                                        .memory = plan_memory,
                                         .scorer = scorer,
                                         .fetcher = fetcher,
                                         .prune = score_prune,

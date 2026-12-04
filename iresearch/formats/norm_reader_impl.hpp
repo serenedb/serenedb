@@ -20,20 +20,24 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
 #include <limits>
+#include <span>
 #include <utility>
-#include <vector>
+#include <variant>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -104,8 +108,9 @@ class NormReaderBase : public NormReader {
   score_t GetAvg() const noexcept final { return _avg; }
 
  protected:
-  explicit NormReaderBase(const NormColumnReader& column) noexcept
+  NormReaderBase(const NormColumnReader& column, MemoryArena& arena) noexcept
     : _column{&column},
+      _arena{&arena},
       _avg{
         column.NonZeroCount() == 0
           ? score_t{}
@@ -167,7 +172,7 @@ class NormReaderBase : public NormReader {
     }
   }
 
-  IRS_FORCE_INLINE void Touched(const doc_id_t* docs, size_t n) noexcept {
+  IRS_FORCE_INLINE void Touched(const doc_id_t* docs, size_t n) {
     SDB_ASSERT(docs[0] >= _region->first_doc && docs[n - 1] < _region->end_doc);
     if (_bytes == 0) {
       return;
@@ -181,7 +186,7 @@ class NormReaderBase : public NormReader {
     Cold(docs, n);
   }
 
-  IRS_NO_INLINE void Cold(const doc_id_t* docs, size_t n) noexcept {
+  IRS_NO_INLINE void Cold(const doc_id_t* docs, size_t n) {
     if (_seen.empty()) {
       Init();
     }
@@ -377,7 +382,9 @@ class NormReaderBase : public NormReader {
     const auto windows = _column->WindowCount();
     _probed_at = (windows + kBits - 1) / kBits * kBits;
     _seen_at = 2 * _probed_at;
-    _seen.assign((_seen_at + _column->PageCount() + kBits - 1) / kBits, 0);
+    const auto words = (_seen_at + _column->PageCount() + kBits - 1) / kBits;
+    _seen = {_arena->Allocate<uint64_t>(words), words};
+    absl::c_fill(_seen, uint64_t{0});
   }
 
   IRS_FORCE_INLINE bool Test(size_t bit) const noexcept {
@@ -451,6 +458,7 @@ class NormReaderBase : public NormReader {
   }
 
   const NormColumnReader* _column;
+  MemoryArena* _arena;
   const NormRegion* _region = nullptr;
   uint32_t _bytes = 0;
   bool _window_done = false;
@@ -464,15 +472,16 @@ class NormReaderBase : public NormReader {
   size_t _seen_at = 0;
   uint64_t _fresh = 0;
   std::array<std::pair<uint64_t, uint64_t>, kCalls> _recent{};
-  std::vector<uint64_t> _seen;
   score_t _avg;
+  std::span<uint64_t> _seen;
 };
 
 template<bool Multi, bool Paged>
-class PersistedNormReader : public NormReaderBase {
+class PersistedNormReader final : public NormReaderBase {
  public:
-  explicit PersistedNormReader(const NormColumnReader& column) noexcept
-    : NormReaderBase{column} {
+  PersistedNormReader(const NormColumnReader& column,
+                      MemoryArena& arena) noexcept
+    : NormReaderBase{column, arena} {
     SDB_ASSERT(Multi || column.RegionCount() == 1);
     SDB_ASSERT(Paged == column.Paged());
     Position(column.Region(0));
@@ -531,7 +540,7 @@ class PersistedNormReader : public NormReaderBase {
   }
 
  private:
-  IRS_FORCE_INLINE void Track(const doc_id_t* docs, size_t n) noexcept {
+  IRS_FORCE_INLINE void Track(const doc_id_t* docs, size_t n) {
     if constexpr (Paged) {
       Touched(docs, n);
     }
@@ -568,14 +577,87 @@ class PersistedNormReader : public NormReaderBase {
   }
 };
 
-inline memory::managed_ptr<NormReader> MakePersistedNormReader(
-  const NormColumnReader& column) {
+template<bool Multi, bool Paged>
+class OwnedNormReader final : public NormReader {
+ public:
+  OwnedNormReader(const NormColumnReader& column, TrackedAllocator<> alloc)
+    : _arena{alloc.Budget()}, _reader{column, _arena} {}
+
+  void Get(std::span<const doc_id_t> docs, std::span<uint32_t> values) final {
+    _reader.Get(docs, values);
+  }
+
+  uint32_t Get(doc_id_t doc) final { return _reader.Get(doc); }
+
+  void GetScoreBlock(std::span<const doc_id_t, kScoreBlock> docs,
+                     std::span<uint32_t, kScoreBlock> values) final {
+    _reader.GetScoreBlock(docs, values);
+  }
+
+  void GetPostingBlock(std::span<const doc_id_t, kPostingBlock> docs,
+                       std::span<uint32_t, kPostingBlock> values,
+                       doc_id_t next_last) final {
+    _reader.GetPostingBlock(docs, values, next_last);
+  }
+
+  void Hint(doc_id_t first, doc_id_t last) noexcept final {
+    _reader.Hint(first, last);
+  }
+
+  score_t GetAvg() const noexcept final { return _reader.GetAvg(); }
+
+ private:
+  MemoryArena _arena;
+  PersistedNormReader<Multi, Paged> _reader;
+};
+
+inline TrackedUniquePtr<NormReader> MakePersistedNormReader(
+  const NormColumnReader& column, TrackedAllocator<> alloc) {
   SDB_ASSERT(column.RegionCount() > 0);
-  const auto make = [&]<bool Paged> -> memory::managed_ptr<NormReader> {
+  const auto make = [&]<bool Paged> -> TrackedUniquePtr<NormReader> {
     if (column.RegionCount() == 1) {
-      return memory::make_managed<PersistedNormReader<false, Paged>>(column);
+      return MakeTrackedUnique<OwnedNormReader<false, Paged>>(alloc, column,
+                                                              alloc);
     }
-    return memory::make_managed<PersistedNormReader<true, Paged>>(column);
+    return MakeTrackedUnique<OwnedNormReader<true, Paged>>(alloc, column,
+                                                           alloc);
+  };
+  return column.Paged() ? make.template operator()<true>()
+                        : make.template operator()<false>();
+}
+
+using PersistedNormReaders =
+  std::variant<std::monostate, PersistedNormReader<false, false>,
+               PersistedNormReader<false, true>,
+               PersistedNormReader<true, false>,
+               PersistedNormReader<true, true>>;
+
+inline NormReader& EmplacePersistedNormReader(PersistedNormReaders& readers,
+                                              const NormColumnReader& column,
+                                              MemoryArena& arena) {
+  SDB_ASSERT(column.RegionCount() > 0);
+  const auto make = [&]<bool Paged> -> NormReader& {
+    if (column.RegionCount() == 1) {
+      return readers.template emplace<PersistedNormReader<false, Paged>>(column,
+                                                                         arena);
+    }
+    return readers.template emplace<PersistedNormReader<true, Paged>>(column,
+                                                                      arena);
+  };
+  return column.Paged() ? make.template operator()<true>()
+                        : make.template operator()<false>();
+}
+
+inline NormReader::ptr MakePersistedNormReader(PlanMemory& memory,
+                                               const NormColumnReader& column) {
+  SDB_ASSERT(column.RegionCount() > 0);
+  const auto make = [&]<bool Paged> -> NormReader::ptr {
+    if (column.RegionCount() == 1) {
+      return memory.Make<NormReader, PersistedNormReader<false, Paged>>(
+        column, memory.Arena());
+    }
+    return memory.Make<NormReader, PersistedNormReader<true, Paged>>(
+      column, memory.Arena());
   };
   return column.Paged() ? make.template operator()<true>()
                         : make.template operator()<false>();

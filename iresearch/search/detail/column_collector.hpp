@@ -20,62 +20,58 @@
 
 #pragma once
 
-#include <memory>
+#include <absl/cleanup/cleanup.h>
+
 #include <span>
+#include <utility>
 
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
 class ColumnArgsFetcher {
  public:
-  ColumnArgsFetcher() = default;
-  ColumnArgsFetcher(ColumnArgsFetcher&&) noexcept = default;
-  ColumnArgsFetcher& operator=(ColumnArgsFetcher&& rhs) noexcept {
-    if (this != &rhs) {
-      std::swap(_columns, rhs._columns);
-      std::swap(_index, rhs._index);
-    }
-    return *this;
-  }
-  ~ColumnArgsFetcher() { Free(); }
+  explicit ColumnArgsFetcher(MemoryArena& arena)
+    : _columns{arena}, _index{arena} {}
 
-  const uint32_t* AddNorms(const SegmentView& segment, field_id field) {
+  const uint32_t* AddNorms(PlanMemory& memory, const SegmentView& segment,
+                           field_id field) {
     auto [it, emplaced] = _index.try_emplace(field, nullptr);
     if (!emplaced) {
       return it->second;
     }
-    auto reader = segment.Norms(field);
+    absl::Cleanup forget = [&] { _index.erase(it); };
+    auto reader = segment.Norms(memory, field);
     if (!reader) {
+      std::move(forget).Cancel();
       return nullptr;
     }
-    auto& entry = _columns.emplace_back(std::move(reader), nullptr);
-    auto* norms = std::allocator<uint32_t>{}.allocate(kPostingBlock);
-    entry.norms = norms;
+    auto* norms = memory.Arena().Allocate<uint32_t>(kPostingBlock);
+    _columns.emplace_back(std::move(reader), norms);
+    std::move(forget).Cancel();
     it->second = norms;
     return norms;
   }
 
   void Clear() noexcept {
-    Free();
     _columns.clear();
     _index.clear();
   }
 
   void Fetch(const doc_id_t* docs, scores_size_t n) {
     SDB_ASSERT(n <= kPostingBlock);
-    for (auto& entry : _columns) {
+    for (auto& entry : _columns.View()) {
       entry.reader->Get(std::span<const doc_id_t>{docs, n},
                         std::span<uint32_t>{entry.norms, kPostingBlock});
     }
   }
 
   void FetchBlock(const doc_id_t* docs) {
-    for (auto& entry : _columns) {
+    for (auto& entry : _columns.View()) {
       entry.reader->GetScoreBlock(
         std::span<const doc_id_t, kScoreBlock>{docs, kScoreBlock},
         std::span<uint32_t, kScoreBlock>{entry.norms, kScoreBlock});
@@ -83,13 +79,13 @@ class ColumnArgsFetcher {
   }
 
   void Hint(doc_id_t first, doc_id_t last) noexcept {
-    for (auto& entry : _columns) {
+    for (auto& entry : _columns.View()) {
       entry.reader->Hint(first, last);
     }
   }
 
   void FetchPostingBlock(const doc_id_t* docs, doc_id_t next_last) {
-    for (auto& entry : _columns) {
+    for (auto& entry : _columns.View()) {
       entry.reader->GetPostingBlock(
         std::span<const doc_id_t, kPostingBlock>{docs, kPostingBlock},
         std::span<uint32_t, kPostingBlock>{entry.norms, kPostingBlock},
@@ -98,25 +94,19 @@ class ColumnArgsFetcher {
   }
 
   void Fetch(doc_id_t doc) {
-    for (auto& entry : _columns) {
+    for (auto& entry : _columns.View()) {
       entry.norms[0] = entry.reader->Get(doc);
     }
   }
 
  private:
-  void Free() noexcept {
-    for (auto& entry : _columns) {
-      std::allocator<uint32_t>{}.deallocate(entry.norms, kPostingBlock);
-    }
-  }
-
   struct Entry {
-    NormReader::ptr reader;
+    NormReader::ptr reader = nullptr;
     uint32_t* norms = nullptr;
   };
 
-  std::vector<Entry> _columns;
-  irs::containers::FlatHashMap<field_id, uint32_t*> _index;
+  ArenaAppender<Entry> _columns;
+  ArenaFlatHashMap<field_id, uint32_t*> _index;
 };
 
 inline IRS_FORCE_INLINE void FetchAndScore(ColumnArgsFetcher& fetcher,

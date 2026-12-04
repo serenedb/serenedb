@@ -66,11 +66,11 @@ PrepareCollector::ptr ByNestedFilter::MakeCollectorImpl(
     return nullptr;
   }
 
-  auto compound = std::make_unique<CompoundCollector>(scorer);
+  auto& arena = stats.Arena();
+  auto* const children = arena.Allocate<PrepareCollector*>(1);
   const auto* const order = GetOrder(match, scorer);
-  compound->Add(order != nullptr ? child->MakeCollector(*order, stats, threads)
-                                 : nullptr);
-  return compound;
+  children[0] = order ? child->MakeCollector(*order, stats, threads) : nullptr;
+  return arena.Make<CompoundCollector>(scorer, std::span{children, 1});
 }
 
 QueryBuilder::ptr ByNestedFilter::PrepareSegment(
@@ -97,9 +97,8 @@ QueryBuilder::ptr ByNestedFilter::PrepareSegment(
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<ByNestedQuery>(
-    ctx.memory, segment, parent, std::move(prepared_child), merge_type, match,
-    sub_boost);
+  auto query = ctx.memory.Make<ByNestedQuery>(
+    segment, parent, std::move(prepared_child), merge_type, match, sub_boost);
   query->SetStats(ctx.Record());
   return query;
 }

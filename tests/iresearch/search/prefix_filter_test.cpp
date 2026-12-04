@@ -324,20 +324,16 @@ TEST(by_prefix_test, equal) {
 
 TEST(by_prefix_test, boost) {
   constexpr irs::field_id kField = 1;
-  MaxMemoryCounter counter;
 
   // no boost
   {
     irs::ByPrefix q = MakeFilter(kField, "term");
     ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 
-    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 
   // with boost
   {
@@ -348,13 +344,10 @@ TEST(by_prefix_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 }
 
 TEST_P(PrefixFilterTestCase, by_prefix) {
@@ -390,8 +383,9 @@ TEST_P(PrefixFilterTestCase, by_prefixes_terms) {
       const auto* reader = segment.Field(field);
       ASSERT_NE(nullptr, reader);
       for (const auto& prefixes : cases) {
+        irs::MemoryArena arena{TestAlloc().Budget()};
         std::vector<irs::bstring> expected;
-        for (auto it = reader->iterator(); it->next();) {
+        for (auto* it = reader->iterator(arena); it->next();) {
           const irs::bytes_view term = it->value();
           if (std::ranges::any_of(prefixes, [&](std::string_view prefix) {
                 return term.starts_with(irs::ViewCast<irs::byte_type>(prefix));
@@ -401,7 +395,7 @@ TEST_P(PrefixFilterTestCase, by_prefixes_terms) {
         }
         const auto filter = MakePrefixesFilter(field, prefixes);
         std::vector<irs::bstring> iterated;
-        for (auto cursor = filter.CompileTermIterator(*reader);
+        for (auto* cursor = filter.CompileTermIterator(*reader, arena);
              cursor->next();) {
           iterated.emplace_back(cursor->value());
         }
@@ -409,7 +403,7 @@ TEST_P(PrefixFilterTestCase, by_prefixes_terms) {
         const auto pred = filter.CompileTermPredicate();
         ASSERT_NE(nullptr, pred);
         std::vector<irs::bstring> accepted;
-        for (auto it = reader->iterator(); it->next();) {
+        for (auto* it = reader->iterator(arena); it->next();) {
           if (pred->Accepts(it->value())) {
             accepted.emplace_back(it->value());
           }
@@ -476,7 +470,8 @@ TEST_P(PrefixFilterTestCase, visit) {
   ASSERT_NE(nullptr, reader);
   irs::ByPrefixOptions options;
   options.term = irs::bstring{term};
-  irs::ByPrefix::visit(segment, *reader, options, visitor);
+  irs::MemoryArena arena{TestAlloc().Budget()};
+  irs::ByPrefix::visit(segment, *reader, options, visitor, arena);
   ASSERT_EQ(1, visitor.prepare_calls_counter());
   ASSERT_EQ(6, visitor.visit_calls_counter());
   ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{
@@ -601,8 +596,7 @@ TEST_P(PrefixFilterTestCase, by_prefix_no_collector) {
   const irs::ByPrefix q = MakeFilter(kPrefixId, "ab");
 
   const auto collect = [&](tests::PreparedFilter::CollectMode mode) {
-    tests::PreparedFilter prepared{
-      q, rdr, nullptr, irs::IResourceManager::gNoop, nullptr, mode};
+    tests::PreparedFilter prepared{q, rdr, nullptr, nullptr, mode};
     Docs docs;
     for (size_t i = 0, n = prepared.size(); i < n; ++i) {
       auto it = prepared.Execute(i);
@@ -776,7 +770,8 @@ TEST_P(PrefixFilterTestCase, seek_ge_after_seek_ge_lands_on_the_lower_bound) {
     if (to < from) {
       std::swap(from, to);
     }
-    auto it = field->iterator();
+    irs::MemoryArena arena{TestAlloc().Budget()};
+    auto* it = field->iterator(arena);
     for (const auto& target : {from, to}) {
       const auto expected = std::lower_bound(all.begin(), all.end(), target);
       const auto result = it->seek_ge(target);

@@ -49,6 +49,7 @@ jobs:
               '- [ ] Bugfix check (the changed tests must fail on the merge base)',
               '- [ ] sqlite corpus (tests/sqllogic/any/pg/sqlite)',
               '- [ ] BigLake tests (sqllogic + recovery + stress against the real catalog)',
+              '- [ ] Benchmarks (the perf build against its merge base on the quiet bench box; the report shows the changes, only broken benchmarks fail)',
               '- Flaky check runs: 1 (the tests the diff changes run this many times in every config; any failing run makes the test flaky)',
               '',
               '---',
@@ -143,6 +144,7 @@ jobs:
             const duckdbSanitizers = isChecked('DuckDB sanitizers');
             const iresearchSanitizers = isChecked('iresearch sanitizers');
             const devOnly = isChecked('Dev only');
+            const bench = isChecked('Benchmarks');
             const flakyRuns = Math.min(10, Math.max(1, Number(body.match(/Flaky check runs:\s*(\d+)/)?.[1] ?? 1)));
 
             const { owner, repo } = context.repo;
@@ -185,6 +187,7 @@ jobs:
                   PR_BRANCH: branch,
                   PR_STATUS_CONTEXT: statusContext,
                   FLAKY_RUNS: flakyRuns,
+                  BENCH: bench,
                 }),
               },
             });
@@ -214,6 +217,7 @@ jobs:
 
             const opts = [
               allArch && 'all architectures',
+              bench && 'benchmarks',
               biglake && 'biglake',
               bugfix && 'bugfix',
               corpus && 'corpus',

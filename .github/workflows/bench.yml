@@ -1,0 +1,122 @@
+name: task | serenedb benchmarks
+
+on:
+  workflow_call:
+    inputs:
+      BASE:
+        description: "What the build is compared with: a commit-ish whose merge base with the build is benchmarked, or last-nightly for the commit the previous nightly benchmarked"
+        type: string
+        required: false
+        default: "origin/main"
+      SCALE:
+        description: "Dataset scale of every benchmark, or NAME=SCALE pairs separated by spaces (tests/bench/README.md)"
+        type: string
+        required: false
+        default: "ci"
+      LATEST:
+        description: "Record the benchmarked commit as the baseline of the next nightly"
+        type: boolean
+        required: false
+        default: false
+      PR_SHA:
+        description: "Commit SHA to check out (empty = workflow ref)"
+        type: string
+        required: false
+        default: ""
+      PR_NUMBER:
+        description: "PR number, recorded with the results"
+        type: string
+        required: false
+        default: ""
+
+env:
+  SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+  SDB_SHA: ${{ inputs.PR_SHA || github.sha }}
+  SDB_PR: ${{ inputs.PR_NUMBER }}
+  SDB_BRANCH: ${{ inputs.PR_NUMBER == '' && github.ref_name || '' }}
+
+jobs:
+  bench:
+    name: benchmarks (linux-amd64)
+    runs-on:
+      - linux-amd64
+      - bench
+    timeout-minutes: 600
+    steps:
+      - name: Reap the containers and git locks left on this runner
+        run: |
+          echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
+          filter="label=serenedb.owner=ci-${RUNNER_NAME}"
+          docker ps -a --filter "$filter" --format '{{.Names}}' | xargs -r docker rm -fv || true
+          docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
+          docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
+          [ ! -d .git ] || find .git -name '*.lock' -type f -delete
+          git config --global --add safe.directory '*'
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.PR_SHA || github.sha }}
+          fetch-depth: 1
+          submodules: true
+          clean: false
+
+      - name: Clean the checkout
+        run: |
+          docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+          git clean -ffdxq
+          git submodule foreach --quiet --recursive 'git clean -ffdxq'
+
+      - name: Build and push the images this architecture lacks
+        working-directory: ./scripts/ci
+        env:
+          DOCKER_USERNAME: serenedb
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_HUB_TOKEN }}
+        run: ./build_images.sh arch
+
+      - name: Benchmark the build against its base
+        env:
+          BASE: ${{ inputs.BASE }}
+          BENCH_SCALES: ${{ inputs.SCALE }}
+          SDB_BENCH_LATEST: ${{ inputs.LATEST }}
+          SEARCHBENCH_S3_KEY_ID: ${{ secrets.SEARCHBENCH_S3_KEY_ID }}
+          SEARCHBENCH_S3_SECRET: ${{ secrets.SEARCHBENCH_S3_SECRET }}
+        run: |
+          set -f
+          args=()
+          for item in $BENCH_SCALES; do
+            args+=(--bench-scale "$item")
+          done
+          ./scripts/ci/bench.sh "$BASE" "${args[@]}" --bench-profile slower
+
+      - name: Summary
+        if: always()
+        run: cat out/test-*/bench/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: results-bench-linux-amd64
+          path: |
+            out/test-*/results.jsonl
+            out/test-*/summary.txt
+            out/test-*/meta.json
+            out/test-*/bench/
+            !out/test-*/bench/**/*.perf.data
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload what failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failure-bench-linux-amd64
+          path: out/failure-*.tar.zst
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Reap containers of this job
+        if: always()
+        run: ./scripts/ci/reap_owned_docker.sh "$SDB_DOCKER_OWNER"

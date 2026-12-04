@@ -43,6 +43,25 @@ else
 	build=(-v "$bundle:$bundle")
 	test_args=(--build-dir "$bundle")
 fi
+bench=()
+if [[ -n "${SDB_BENCH_BASELINE:-}" ]]; then
+	if [[ -d "$SDB_BENCH_BASELINE" ]]; then
+		baseline=$(realpath "$SDB_BENCH_BASELINE")
+	else
+		baseline=$(python3 scripts/ci/ci.py fetch --config "$CONFIG" --arch "$ARCH" --digest "$SDB_BENCH_BASELINE") || exit 1
+		exec {baseline_lock}<"$baseline/.complete" && flock -s "$baseline_lock" || exit 1
+	fi
+	bench+=(-v "$baseline:$baseline")
+	test_args+=(--bench-baseline "$baseline")
+fi
+: "${SDB_BENCH_DATA:=/mnt/data/bench}"
+mkdir -p "$SDB_BENCH_DATA" 2>/dev/null || true
+if [[ -d "$SDB_BENCH_DATA" ]]; then
+	bench+=(-v "$SDB_BENCH_DATA:$SDB_BENCH_DATA" -e "SDB_BENCH_DATA=$SDB_BENCH_DATA")
+fi
+if [[ "$SDB_CHECK" == bench ]]; then
+	bench+=(--cap-add=PERFMON -e SDB_BENCH_BASE_SHA="${SDB_BENCH_BASE_SHA:-}")
+fi
 out="out/test-$run_name"
 rm -rf "$out"
 mkdir -p "$out" out/home out/sockets out/tmp
@@ -83,6 +102,7 @@ docker run --rm --name "$name" \
 	-v "$WORKSPACE:$WORKSPACE" -w "$WORKSPACE" \
 	-v "$WORKSPACE/out/passwd:/etc/passwd:ro" -v "$WORKSPACE/out/group:/etc/group:ro" \
 	"${build[@]}" \
+	"${bench[@]}" \
 	"${timing_mount[@]}" \
 	-v /var/run/docker.sock:/var/run/docker.sock \
 	-v /mnt/data/searchbench:/mnt/data/searchbench \

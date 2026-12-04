@@ -16,8 +16,9 @@ START_TIMEOUT = 300
 
 class Server:
     def __init__(self, ctx, home, *, threads=0, listen_ssl=False, http_listeners=(), hba=None,
-                 extra_args=(), extra_env=None, profile_dir=None):
+                 extra_args=(), extra_env=None, profile_dir=None, binary=None):
         self.ctx = ctx
+        self.binary = Path(binary) if binary else ctx.build.bin("serened")
         self.home = Path(home)
         self.profile_dir = profile_dir or ctx.out_dir / "profiles"
         self.threads = threads
@@ -52,8 +53,7 @@ class Server:
             listen += f",postgres://127.0.0.1:{self.ssl_port}?sslmode=require&cert={ca}&key={ca}"
         for apis, port in zip(self.http_listeners, self.http_ports):
             listen += f",http://127.0.0.1:{port}?" + "&".join(f"api={a}" for a in apis)
-        args = [str(self.ctx.build.bin("serened")), str(self.datadir), f"--listen={listen}",
-                "--auth_timeout=600s"]
+        args = [str(self.binary), str(self.datadir), f"--listen={listen}", "--auth_timeout=600s"]
         if self.threads:
             args.append(f"--cpu_threads={self.threads}")
         return args + self.extra_args

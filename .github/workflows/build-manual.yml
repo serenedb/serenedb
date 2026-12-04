@@ -49,7 +49,7 @@ on:
         required: false
         default: ''
       BUILD_CONFIG:
-        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config'
+        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config; BENCH (true) benchmarks the build against its merge base'
         type: string
         required: false
         default: '{}'
@@ -258,6 +258,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  bench:
+    needs: prepare
+    if: fromJSON(inputs.BUILD_CONFIG).BENCH == true
+    uses: ./.github/workflows/bench.yml
+    with:
+      PR_SHA: ${{ inputs.PR_SHA }}
+      PR_NUMBER: ${{ inputs.PR_NUMBER }}
+    secrets: inherit
+
   bugfix:
     name: bugfix check
     needs: prepare
@@ -318,7 +327,7 @@ jobs:
 
   report:
     name: Report Status
-    needs: [prepare, perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, coverage, bugfix]
+    needs: [prepare, perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, coverage, bugfix, bench]
     if: always()
     runs-on: ubuntu-latest
     steps:

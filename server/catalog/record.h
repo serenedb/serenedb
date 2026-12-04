@@ -64,6 +64,8 @@ RecordBuffer StartupRecord();
 
 std::span<uint8_t> CatalogPart(std::span<uint8_t> payload);
 
+bool ChangesNothing(std::span<uint8_t> payload);
+
 std::vector<std::vector<uint8_t>> CompactHistory(
   std::span<const std::span<uint8_t>> parts);
 

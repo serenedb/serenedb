@@ -434,22 +434,16 @@ struct Scanned {
 using ApplyAt =
   absl::FunctionRef<void(Lsn, Lsn, std::span<uint8_t>, duckdb::StorageVersion)>;
 
-Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
-                const std::string& snapshot_path, Log::Apply snapshot_record,
+Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
+                const SnapshotHeader& snapshot, bool exists,
                 ApplyAt log_record) {
-  auto past = ReadSnapshot(fs, snapshot_path);
-  const auto& snapshot = past.header;
-  for (const auto record : past.records) {
-    snapshot_record(record, duckdb::StorageVersionFromDisk(snapshot.version));
-  }
   Scanned scanned{
     .first = snapshot.number,
     .first_begin = snapshot.begin,
     .end = snapshot.covered,
     .covered = snapshot.covered,
-    .snapshot = past.exists,
+    .snapshot = exists,
     .identity = IdentityOf(snapshot),
-    .snapshot_bytes = past.bytes.size(),
     .oids = snapshot.oids,
   };
   std::vector<uint8_t> last;
@@ -464,7 +458,7 @@ Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
     if (!version) {
       bytes.reset();
     }
-    if (first && !bytes && past.exists && snapshot.clean == 0) {
+    if (first && !bytes && exists && snapshot.clean == 0) {
       ThrowDamaged(dir,
                    absl::StrCat("the snapshot continues in WAL file ", number,
                                 ", which is missing: the commits after "
@@ -509,6 +503,19 @@ Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
   return scanned;
 }
 
+Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
+                const std::string& snapshot_path, Log::Apply snapshot_record,
+                ApplyAt log_record) {
+  auto past = ReadSnapshot(fs, snapshot_path);
+  for (const auto record : past.records) {
+    snapshot_record(record,
+                    duckdb::StorageVersionFromDisk(past.header.version));
+  }
+  auto scanned = ScanWal(fs, dir, past.header, past.exists, log_record);
+  scanned.snapshot_bytes = past.bytes.size();
+  return scanned;
+}
+
 }  // namespace
 
 StorageVersions& BuildVersions() {
@@ -543,7 +550,28 @@ std::optional<Log::Head> Log::ReadHead(duckdb::FileSystem& fs,
   }
   const auto header = CheckHeader(
     snapshot, ReadRecordAt(*file, snapshot, 0, file->GetFileSize()));
-  return Head{.identity = IdentityOf(header), .clean = header.clean != 0};
+  return Head{
+    .identity = IdentityOf(header),
+    .clean = header.clean != 0,
+    .number = header.number,
+    .begin = header.begin,
+    .covered = header.covered,
+  };
+}
+
+bool Log::HoldsPast(duckdb::FileSystem& fs, const std::string& dir,
+                    const Head& head, Inert inert) {
+  bool past = false;
+  ScanWal(fs, dir,
+          {.covered = head.covered,
+           .number = head.number,
+           .begin = head.begin,
+           .clean = head.clean},
+          true,
+          [&](Lsn, Lsn, std::span<uint8_t> payload, duckdb::StorageVersion) {
+            past = past || !inert(payload);
+          });
+  return past;
 }
 
 std::vector<uint64_t> Log::ReadSegments(duckdb::FileSystem& fs,
@@ -1032,6 +1060,10 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
   }
   auto history = compact(parts);
   const auto index = SegmentsRecord(segments);
+  SDB_IF_FAILURE("fail_log_snapshot_write") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("could not write the log snapshot"));
+  }
   uint64_t size = 0;
   irs::WriteWhole(
     _fs, _snapshot_path,

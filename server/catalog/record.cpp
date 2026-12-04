@@ -1048,6 +1048,15 @@ std::span<uint8_t> CatalogPart(std::span<uint8_t> payload) {
   return payload.subspan(sizeof(uint32_t), CatalogSize(payload));
 }
 
+bool ChangesNothing(std::span<uint8_t> payload) {
+  const auto size = CatalogSize(payload);
+  if (payload.size() != sizeof(uint32_t) + size) {
+    return false;
+  }
+  return size == 0 ||
+         ReadCatalogRecord(payload.subspan(sizeof(uint32_t), size)).Empty();
+}
+
 std::vector<std::vector<uint8_t>> CompactHistory(
   std::span<const std::span<uint8_t>> parts) {
   std::vector<CatalogRecord> records;

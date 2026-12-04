@@ -28,9 +28,9 @@ namespace irs {
 
 const SegmentPatches::Overlay& SegmentPatches::Get(
   const Segment& segment) const {
-  _built.Call([&] {
+  const auto& built = _overlay.Get([&] {
     const auto& base = segment.Columns();
-    auto& overlay = _overlay.emplace();
+    Overlay overlay;
     overlay.segment = &segment;
     overlay.patched.reserve(_fields.size());
     for (const auto& [field, patch] : _fields) {
@@ -61,9 +61,10 @@ const SegmentPatches::Overlay& SegmentPatches::Get(
         index(*column);
       }
     }
+    return overlay;
   });
-  SDB_ASSERT(_overlay->segment == &segment);
-  return *_overlay;
+  SDB_ASSERT(built.segment == &segment);
+  return built;
 }
 
 }  // namespace irs

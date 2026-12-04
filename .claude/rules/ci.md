@@ -16,7 +16,7 @@ paths:
 
 ## Containers
 
-- Every container, network and volume a CI job or a test runner starts carries the label `serenedb.owner=$SDB_DOCKER_OWNER` when that variable is set: `labels: *owner` in compose files, and a service that starts more through the docker socket gets `SDB_DOCKER_OWNER` in its environment. Each job removes its owner's leftovers before checkout and at its end; an unlabelled one outlives a cancelled job and keeps writing into the next job's workspace. Before checkout a job also deletes the git locks under the workspace's `.git`: a job cancelled mid-fetch leaves them, and actions/checkout deletes only the top-level repository's `index.lock` and `shallow.lock`, not a submodule's.
+- Every container, network and volume a CI job or a test runner starts carries the label `serenedb.owner=$SDB_DOCKER_OWNER` when that variable is set: `labels: *owner` in compose files, and a service that starts more through the docker socket gets `SDB_DOCKER_OWNER` in its environment. Each job removes its owner's leftovers before checkout and at its end; an unlabelled one outlives a cancelled job and keeps writing into the next job's workspace. A local `test.py` or `run_shard.sh` run is owned by `local-<host>-<pid>`, and `test.py` removes, when it starts, the leftovers of every such owner of its host whose process is gone: a run killed before its teardown leaves its fixtures and networks, and those networks use up the address pools of a docker daemon that a runner shares. Before checkout a job also deletes the git locks under the workspace's `.git`: a job cancelled mid-fetch leaves them, and actions/checkout deletes only the top-level repository's `index.lock` and `shallow.lock`, not a submodule's.
 
 ## What a run covers
 
@@ -41,6 +41,7 @@ paths:
 
 - The store holds the build bundles, results (and an index of the failures), timings and coverage profiles under `/store/`, and the shared ccache under `/ccache/`; only the CI and dev machines reach it. Bundles, coverage profiles and artifacts go after 3 days, and the oldest of them earlier while the store's disk has less than 200 GB free; results stay 120 days. Results and timings are Parquet, read and written with the release image's `serened shell` (`scripts/ci/ci.py`).
 - Its address is the `SDB_STORE_HOST` secret, which every CI job gets as an environment variable; on a dev machine, export it yourself. Without it, a local run uses no store. An infrastructure address never goes into the repository: it is public.
+- Only CI writes to the store: its secret carries the write credential as `http://<user>:<password>@<host>:<port>`, and an address without one only reads.
 
 ## CI images
 

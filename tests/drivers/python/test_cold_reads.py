@@ -258,8 +258,11 @@ def test_a_cold_column_scan_skips_the_row_groups_its_filter_rules_out(tmp_path: 
 def test_a_cold_filtered_scan_asks_for_the_projected_columns_of_a_row_group_together(
         tmp_path: Path) -> None:
     location = f"s3://bucket/projected-{tmp_path.name}"
-    query = ("SELECT sum(a % 7), sum(b % 7), sum(c % 7), sum(d % 7) FROM cols "
-             "WHERE k > 9223372036854775807")
+    queries = ["SELECT sum(a % 7) FROM cols WHERE k > 9223372036854775807",
+               "SELECT sum(a % 7), sum(b % 7), sum(c % 7), sum(d % 7) FROM cols "
+               "WHERE k > 9223372036854775807"]
+    rows = []
+    logs = []
     with FakeS3() as fake:
         server = _Server(tmp_path / "data")
         try:
@@ -274,21 +277,22 @@ def test_a_cold_filtered_scan_asks_for_the_projected_columns_of_a_row_group_toge
                     "hash(i + 3) AS c, hash(i + 4) AS d FROM range(1500000) t(i)")
                 conn.execute("VACUUM (FLUSH_TABLE) cols")
                 conn.execute("SET threads = 2")
-                expected = conn.execute(query).fetchall()
-                conn.execute("SET GLOBAL enable_external_file_cache = false")
-                conn.execute("SET GLOBAL enable_external_file_cache = true")
-                fake.latency = 0.05
-                fake.log = []
-                rows = conn.execute(query).fetchall()
-                log, fake.log = fake.log, None
+                expected = [conn.execute(query).fetchall() for query in queries]
+                for query in queries:
+                    conn.execute("SET GLOBAL enable_external_file_cache = false")
+                    conn.execute("SET GLOBAL enable_external_file_cache = true")
+                    fake.latency = 0.05
+                    fake.log = []
+                    rows.append(conn.execute(query).fetchall())
+                    logs.append(fake.log)
+                    fake.log = None
         finally:
             server.stop()
     assert rows == expected
-    reads = sorted((entry for entry in log if entry["key"].endswith(".col")),
-                   key=lambda entry: entry["began"])
-    assert len({entry["key"] for entry in reads}) == 1, reads
-    assert 0 < len(reads) <= 140, len(reads)
-    assert _rounds(reads) <= 5, _rounds(reads)
+    one, four = ([entry for entry in log if entry["key"].endswith(".col")]
+                 for log in logs)
+    assert len({entry["key"] for entry in four}) == 1, four
+    assert 0 < len(one) == len(four), (one, four)
 
 
 def test_a_cold_filtered_scan_asks_ahead_only_for_the_rows_its_filter_leaves(
@@ -438,3 +442,47 @@ def test_cold_count_reads_its_postings_in_one_round(tmp_path: Path) -> None:
         assert {entry["key"].rsplit(".", 1)[-1] for entry in reads} == {"doc", "pos"}, reads
         assert max(entry["began"] for entry in reads) < min(
             entry["ended"] for entry in reads), reads
+
+
+def test_after_a_restart_only_a_ranked_query_reads_norms(tmp_path: Path) -> None:
+    location = f"s3://bucket/restart-{tmp_path.name}"
+    datadir = tmp_path / "data"
+    with FakeS3() as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                           location)
+            with server.connect() as conn:
+                conn.execute(
+                    "CREATE TEXT SEARCH DICTIONARY words AS "
+                    "split_by_non_alpha(case := 'lower') "
+                    "WITH (frequency, position, norm)")
+                conn.execute(
+                    "CREATE TABLE logs WITH (compaction_interval = 0) "
+                    "TABLESPACE idx AS SELECT 0 AS id, '' AS body WHERE false")
+                conn.execute("CREATE INDEX logs_body ON logs USING inverted(body words)")
+                conn.execute(
+                    "INSERT INTO logs SELECT i, concat_ws(' ', 'w' || (hash(i) % 300000), "
+                    "CASE WHEN i % 100 = 0 THEN 'cache' END) FROM range(1000000) t(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) logs")
+        finally:
+            server.stop()
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                fake.log = []
+                count = conn.execute(
+                    "SELECT count(*) FROM logs WHERE body @@ 'cache'").fetchone()[0]
+                counted, fake.log = fake.log, []
+                ranked = conn.execute(
+                    "SELECT id FROM logs WHERE body @@ 'cache' "
+                    "ORDER BY BM25(logs.tableoid) DESC, id LIMIT 10").fetchall()
+                scored, fake.log = fake.log, None
+        finally:
+            server.stop()
+    assert count == 10000
+    assert len(ranked) == 10
+    assert not [entry for entry in counted if entry["key"].endswith(".nrm")], counted
+    assert [entry for entry in scored if entry["key"].endswith(".nrm")], scored

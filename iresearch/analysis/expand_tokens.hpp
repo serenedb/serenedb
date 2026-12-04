@@ -20,11 +20,32 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
+#include <duckdb/common/crypto/md5.hpp>
+#include <memory>
+#include <string_view>
+#include <utility>
+
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 
 namespace irs::analysis {
+
+template<typename Owner>
+Tokenizer::ptr MakeSynonyms(const typename Owner::Options& options,
+                            const MakeContext& ctx) {
+  duckdb::MD5Context digest;
+  digest.Add(options.synonyms_text);
+  char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
+  digest.FinishHex(hex);
+  const auto key = absl::StrCat(Owner::State::ObjectType(), ":",
+                                std::string_view{hex, sizeof(hex)});
+  auto state = ctx.cache.GetOrBuild<typename Owner::State>(
+    key, [&] { return Owner::MakeState(options.synonyms_text); });
+  return std::make_unique<Owner>(std::move(state));
+}
 
 class ChainPos {
  public:

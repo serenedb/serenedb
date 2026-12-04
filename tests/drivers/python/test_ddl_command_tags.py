@@ -62,6 +62,89 @@ def test_ddl_command_tags():
         c.close()
 
 
+def test_add_column_with_a_volatile_default_command_tag():
+    prefix = f"cmdtag_add_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f"CREATE TABLE {prefix}_t (i INT)")
+            cur.execute(f"INSERT INTO {prefix}_t VALUES (1), (2)")
+            cur.execute(f"CREATE SEQUENCE {prefix}_s")
+            for column, definition, prepare in (
+                ("simple_next", f"INT DEFAULT nextval('{prefix}_s')", False),
+                ("simple_serial", "SERIAL", False),
+                ("extended_next", f"INT DEFAULT nextval('{prefix}_s')", True),
+                ("extended_serial", "SERIAL", True),
+            ):
+                cur.execute(f"ALTER TABLE {prefix}_t ADD COLUMN {column} {definition}", prepare=prepare)
+                assert (cur.statusmessage, cur.rowcount) == ("ALTER TABLE", -1), (column, cur.statusmessage)
+                assert cur.description is None
+            cur.execute(
+                f"SELECT min(simple_next), max(simple_next), min(extended_next), max(extended_next) FROM {prefix}_t"
+            )
+            assert cur.fetchone() == (1, 2, 3, 4)
+            cur.execute(f"DROP TABLE {prefix}_t")
+            cur.execute(f"DROP SEQUENCE {prefix}_s")
+    finally:
+        c.close()
+
+
+def test_checkpoint_export_and_import_command_tags(tmp_path):
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for prepare in (False, True):
+                database = f"cmdtag_io_{os.getpid()}_{int(prepare)}"
+                empty = tmp_path / f"empty_{int(prepare)}"
+                view = tmp_path / f"view_{int(prepare)}"
+                cur.execute(f"CREATE DATABASE {database}")
+                with psycopg.connect(**{**conn_kwargs(), "dbname": database}, autocommit=True) as d, d.cursor() as dcur:
+                    for statement, tag in (
+                        ("CHECKPOINT", "CHECKPOINT"),
+                        (f"EXPORT DATABASE '{empty}'", "EXPORT DATABASE"),
+                        (f"IMPORT DATABASE '{empty}'", "IMPORT DATABASE"),
+                        ("CREATE VIEW cmdtag_v AS SELECT 1 AS x", "CREATE VIEW"),
+                        (f"EXPORT DATABASE '{view}'", "EXPORT DATABASE"),
+                        ("DROP VIEW cmdtag_v", "DROP VIEW"),
+                        (f"IMPORT DATABASE '{view}'", "IMPORT DATABASE"),
+                    ):
+                        dcur.execute(statement, prepare=prepare)
+                        assert dcur.statusmessage == tag, (prepare, statement, dcur.statusmessage)
+                    dcur.execute("SELECT x FROM cmdtag_v")
+                    assert dcur.fetchone() == (1,)
+                    dcur.execute("CREATE MACRO checkpoint() AS TABLE SELECT 42 AS x")
+                    dcur.execute("CALL checkpoint()", prepare=prepare)
+                    assert (dcur.statusmessage, dcur.fetchone()) == ("CALL", (42,)), prepare
+                    dcur.execute("CHECKPOINT", prepare=prepare)
+                    assert dcur.statusmessage == "CHECKPOINT", prepare
+                cur.execute(f"DROP DATABASE {database}")
+    finally:
+        c.close()
+
+
+def test_create_table_as_pivot_command_tag():
+    prefix = f"cmdtag_pivot_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f"CREATE TABLE {prefix}_src (k TEXT, v INT)")
+            cur.execute(f"INSERT INTO {prefix}_src VALUES ('a', 1), ('b', 2), ('a', 3)")
+            for name, temporary, prepare in (
+                (f"{prefix}_simple", "", False),
+                (f"{prefix}_extended", "", True),
+                (f"{prefix}_temp_simple", "TEMP ", False),
+                (f"{prefix}_temp_extended", "TEMP ", True),
+            ):
+                cur.execute(f"CREATE {temporary}TABLE {name} AS PIVOT {prefix}_src ON k USING sum(v)", prepare=prepare)
+                assert (cur.statusmessage, cur.rowcount) == ("SELECT 1", 1), (name, cur.statusmessage)
+                cur.execute(f"SELECT a, b FROM {name}")
+                assert cur.fetchone() == (4, 2)
+                cur.execute(f"DROP TABLE {name}")
+            cur.execute(f"DROP TABLE {prefix}_src")
+    finally:
+        c.close()
+
+
 def test_permission_command_tags():
     prefix = f"cmdtag_priv_{os.getpid()}"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)

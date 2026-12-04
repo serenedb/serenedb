@@ -469,7 +469,6 @@ void TsHighlightOffsets(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 duckdb::unique_ptr<duckdb::FunctionData> TsHighlightBind(
   duckdb::BindScalarFunctionInput& input) {
-  auto& context = input.GetClientContext();
   auto bind = duckdb::make_uniq<TsHighlightBindData>();
   auto& args = input.GetArguments();
 
@@ -479,7 +478,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TsHighlightBind(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight: options must be a constant expression"));
     }
-    auto val = duckdb::ExpressionExecutor::EvaluateScalar(context, *args[2]);
+    auto val = input.GetConstant(2);
     if (!val.IsNull()) {
       bind->options =
         highlight::ParseHighlightOptions(duckdb::StringValue::Get(val));

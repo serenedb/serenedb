@@ -72,8 +72,10 @@ inline constexpr irs::field_id kBodyColumnId = 2;
 struct TextField {
   irs::field_id id;
   std::string_view text;
-  irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
-    irs::analysis::TextTokenizer::Options{})};
+  irs::analysis::Tokenizer::ptr tokenizer{
+    irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{},
+                                       {.input = duckdb::LogicalTypeId::VARCHAR,
+                                        .cache = Db().GetSharedObjectCache()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -422,7 +424,9 @@ int BasicMain() {
   {
     auto scorer = irs::BM25::Make(irs::BM25::Options{});
     auto tokenizer = irs::analysis::TextTokenizer::Make(
-      irs::analysis::TextTokenizer::Options{});
+      irs::analysis::TextTokenizer::Options{},
+      {.input = duckdb::LogicalTypeId::VARCHAR,
+       .cache = Db().GetSharedObjectCache()});
 
     examples::Segments segments{Db(), "memory://basic"};
 

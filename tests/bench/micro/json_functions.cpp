@@ -28,11 +28,12 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/json.tpp"
+#include "connector/functions/json_parser.h"
 
 namespace {
 
-using sdb::pg::functions::JsonParser;
+using sdb::connector::JsonOutputType;
+using sdb::connector::JsonParser;
 
 // Very simple JSON quoting(handles only double quotes) for test data
 // generation.
@@ -109,9 +110,9 @@ BENCHMARK_DEFINE_F(JsonArrayFixture,
 
   for (auto _ : state) {
     JsonParser parser;
-    parser.PrepareJson(json);
     const int64_t index = GetNextIndex();
-    auto r = parser.ExtractByIndex<JsonParser::OutputType::TEXT>(index);
+    auto r = parser.Read(
+      json, [&] { return parser.ExtractByIndex<JsonOutputType::TEXT>(index); });
     benchmark::DoNotOptimize(r);
   }
 }
@@ -122,9 +123,9 @@ BENCHMARK_DEFINE_F(JsonArrayFixture,
 
   for (auto _ : state) {
     JsonParser parser;
-    parser.PrepareJson(json);
     const int64_t index = GetNextIndex();
-    auto r = parser.ExtractByIndex<JsonParser::OutputType::JSON>(index);
+    auto r = parser.Read(
+      json, [&] { return parser.ExtractByIndex<JsonOutputType::JSON>(index); });
     benchmark::DoNotOptimize(r);
   }
 }
@@ -170,9 +171,9 @@ BENCHMARK_DEFINE_F(JsonObjectFixture,
 
   for (auto _ : state) {
     JsonParser parser;
-    parser.PrepareJson(json);
     const std::string& field = GetNextField();
-    auto r = parser.ExtractByField<JsonParser::OutputType::TEXT>(field);
+    auto r = parser.Read(
+      json, [&] { return parser.ExtractByField<JsonOutputType::TEXT>(field); });
     benchmark::DoNotOptimize(r);
   }
 }
@@ -183,9 +184,9 @@ BENCHMARK_DEFINE_F(JsonObjectFixture,
 
   for (auto _ : state) {
     JsonParser parser;
-    parser.PrepareJson(json);
     const std::string& field = GetNextField();
-    auto r = parser.ExtractByField<JsonParser::OutputType::JSON>(field);
+    auto r = parser.Read(
+      json, [&] { return parser.ExtractByField<JsonOutputType::JSON>(field); });
     benchmark::DoNotOptimize(r);
   }
 }
@@ -226,15 +227,9 @@ BENCHMARK_DEFINE_F(JsonPathFixture,
 
   for (auto _ : state) {
     JsonParser parser;
-    parser.PrepareJson(json);
     const std::vector<std::string>& path = GetNextPath();
-    std::vector<std::optional<duckdb::string_t>> path_views;
-    path_views.reserve(path.size());
-    for (const auto& p : path) {
-      path_views.emplace_back(
-        std::make_optional<duckdb::string_t>(p.data(), p.size()));
-    }
-    auto r = parser.Extract<JsonParser::OutputType::TEXT>(path_views);
+    auto r = parser.Read(
+      json, [&] { return parser.ExtractByPath<JsonOutputType::TEXT>(path); });
     benchmark::DoNotOptimize(r);
   }
 }
@@ -245,15 +240,9 @@ BENCHMARK_DEFINE_F(JsonPathFixture,
 
   for (auto _ : state) {
     JsonParser parser;
-    parser.PrepareJson(json);
     const std::vector<std::string>& path = GetNextPath();
-    std::vector<std::optional<duckdb::string_t>> path_views;
-    path_views.reserve(path.size());
-    for (const auto& p : path) {
-      path_views.emplace_back(
-        std::make_optional<duckdb::string_t>(p.data(), p.size()));
-    }
-    auto r = parser.Extract<JsonParser::OutputType::JSON>(path_views);
+    auto r = parser.Read(
+      json, [&] { return parser.ExtractByPath<JsonOutputType::JSON>(path); });
     benchmark::DoNotOptimize(r);
   }
 }

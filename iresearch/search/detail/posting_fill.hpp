@@ -169,6 +169,8 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   }
 
  private:
+  static constexpr uint32_t kScatterRun = 16;
+
   IRS_FORCE_INLINE bool Reach(doc_id_t target, doc_id_t end) {
     if (target <= _last) [[likely]] {
       return true;
@@ -319,14 +321,39 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   template<typename Mark>
   IRS_FORCE_INLINE uint32_t MarkUntil(uint32_t at, doc_id_t min, doc_id_t max,
                                       Mark& mark) const noexcept {
+    if (at + kScatterRun <= kBlock && _docs[at + kScatterRun - 1] < max) {
+      return MarkRun(at, min, max, mark);
+    }
+    for (auto doc = _docs[at]; doc < max; doc = _docs[++at]) {
+      mark(static_cast<uint32_t>(doc - min));
+    }
+    return at;
+  }
+
+  template<typename Mark>
+  IRS_NO_INLINE uint32_t MarkRun(uint32_t at, doc_id_t min, doc_id_t max,
+                                 Mark& mark) const noexcept {
     const auto end = SeekIn(at, max);
-    SDB_ASSERT(at <= end && (at == end || _docs[end - 1] < max));
-    Scatter(_docs.data() + at, end - at, min, mark);
+    SDB_ASSERT(at + kScatterRun <= end && _docs[end - 1] < max);
+    Interleave(_docs.data() + at, end - at, min, mark);
     return end;
   }
 
   template<typename Mark>
   IRS_FORCE_INLINE static void Scatter(const doc_id_t* IRS_RESTRICT docs,
+                                       uint32_t n, doc_id_t min,
+                                       Mark& mark) noexcept {
+    if (n >= kScatterRun) {
+      Interleave(docs, n, min, mark);
+      return;
+    }
+    for (uint32_t i = 0; i != n; ++i) {
+      mark(static_cast<uint32_t>(docs[i] - min));
+    }
+  }
+
+  template<typename Mark>
+  IRS_NO_INLINE static void Interleave(const doc_id_t* IRS_RESTRICT docs,
                                        uint32_t n, doc_id_t min,
                                        Mark& mark) noexcept {
     constexpr uint32_t kStreams = 4;

@@ -320,6 +320,14 @@ SELECT ROW(1, 2) BETWEEN ROW(1, 1) AND ROW(2);
 
 
 query
+SELECT ROW((SELECT 1), 2) BETWEEN ROW(0, 0) AND ROW(5, 5) AS sub_between,
+       ROW((SELECT 3), 2) BETWEEN ROW(0, 0) AND ROW(2, 9) AS sub_above;
+----
+sub_between	sub_above
+t	f
+
+
+query
 SELECT ROW(1, 2) = (SELECT ROW(1, 2)) AS sub_eq;
 ----
 sub_eq

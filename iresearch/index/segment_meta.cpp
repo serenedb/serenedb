@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <bit>
+#include <cstring>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
@@ -72,7 +73,7 @@ uint8_t NextKind(uint8_t& kinds) noexcept {
 
 void WritePart(duckdb::BinarySerializer& out, duckdb::field_id_t field,
                const char* tag, const SegmentFiles& files, uint8_t mask,
-               uint64_t file, const std::string& meta) {
+               uint64_t file, std::string_view meta) {
   const uint8_t kinds = files.kinds & mask;
   out.WriteOptionalObject(
     field, tag, kinds != 0 || !meta.empty(),
@@ -85,28 +86,15 @@ void WritePart(duckdb::BinarySerializer& out, duckdb::field_id_t field,
         [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
           list.WriteElement<uint64_t>(files.sizes[NextKind(rest)]);
         });
-      part.WritePropertyWithDefault(kPartMeta, "meta", meta);
+      if (!meta.empty()) {
+        format_utils::WriteBytes(part, kPartMeta, "meta", meta);
+      }
     });
-}
-
-void ReadMeta(duckdb::BinaryDeserializer& part, duckdb::InputFileReader& stream,
-              uint64_t id, const char* tag, std::string& meta) {
-  const bool present = part.OnOptionalPropertyBegin(kPartMeta, "meta");
-  if (present) {
-    const auto size = part.ReadUnsignedInt32();
-    const auto* bytes = stream.Peek(size);
-    if (!bytes) {
-      Corrupted(id, absl::StrCat("ends inside its ", tag, " metadata"));
-    }
-    meta.assign(reinterpret_cast<const char*>(bytes), size);
-    stream.Consume(size);
-  }
-  part.OnOptionalPropertyEnd(present);
 }
 
 void ReadPart(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
               duckdb::field_id_t field, const char* tag, uint8_t mask,
-              SegmentFiles& files, uint64_t& file, std::string& meta) {
+              SegmentFiles& files, uint64_t& file, std::string_view& meta) {
   in.ReadOptionalObject(field, tag, [&](duckdb::BinaryDeserializer& part) {
     file = part.ReadProperty<uint64_t>(kPartFile, "file");
     const auto kinds =
@@ -131,17 +119,21 @@ void ReadPart(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
       SizesMismatch(files.id, tag);
     }
     files.kinds |= kinds;
-    ReadMeta(part, stream, files.id, tag, meta);
+    meta = format_utils::ReadOptionalBytes(part, stream, kPartMeta, "meta");
+    if (kinds != 0 && meta.empty()) {
+      Corrupted(files.id,
+                absl::StrCat("lists files but no metadata in its ", tag));
+    }
   });
 }
-
-}  // namespace
 
 SegmentFiles SegFileOnly(uint64_t id, uint64_t size) {
   SegmentFiles files{.id = id, .columns = 0, .index = 0, .kinds = kSegFile};
   files.sizes[KindIndex(kSegFile)] = size;
   return files;
 }
+
+}  // namespace
 
 SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes) {
   if (bytes.size() < kChecksumBytes) {
@@ -167,7 +159,7 @@ SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes) {
 }
 
 void WriteSegment(FileTracker& tracker, const SegmentFiles& files,
-                  const SegmentMeta& meta) {
+                  SegmentMetaView meta) {
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
   format_utils::Serialize(*out, [&](duckdb::BinarySerializer& serializer) {
     WritePart(serializer, kSegmentColumns, "columns", files, kColumnFiles,
@@ -186,26 +178,27 @@ SegmentRecord ReadSegment(const SegmentDirectory& directory, uint64_t id,
   const auto path = fs.JoinPath(directory.Root(), SegFileName(id));
   const auto check = [&](uint64_t found) {
     if (found != size) {
-      Corrupted(
-        id, absl::StrCat("is ", found, " bytes, but the WAL recorded it as ",
-                         size, " bytes"));
+      Corrupted(id, absl::StrCat("is ", found, " bytes, but its segment ",
+                                 "recorded it as ", size, " bytes"));
     }
   };
+  auto bytes = std::make_unique_for_overwrite<char[]>(size);
   if (const auto blocks = fs.OpenBlockFile(path)) {
     check(blocks->GetSize());
-    const auto pin = blocks->Pin(0, size);
-    return DeserializeSegment(
-      id, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()});
+    blocks->ReadOnce(0, reinterpret_cast<duckdb::data_ptr_t>(bytes.get()),
+                     size);
+  } else {
+    const auto handle = fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
+    check(handle->GetFileSize());
+    handle->Read(duckdb::QueryContext{}, bytes.get(), size, 0);
   }
-  const auto handle = fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
-  check(handle->GetFileSize());
-  const auto bytes = std::make_unique_for_overwrite<char[]>(size);
-  handle->Read(duckdb::QueryContext{}, bytes.get(), size, 0);
-  return DeserializeSegment(id, {bytes.get(), size});
+  auto record = DeserializeSegment(id, {bytes.get(), size});
+  record.bytes = std::move(bytes);
+  return record;
 }
 
-SegmentMeta ReadSegmentMeta(const SegmentDirectory& directory,
-                            const SegmentFiles& files) {
+SegmentRecord ReadSegment(const SegmentDirectory& directory,
+                          const SegmentFiles& files) {
   auto record = ReadSegment(directory, files.id, files.Size(kSegFile));
   const auto& listed = record.files;
   const auto same_file = [&](uint8_t part, uint64_t a, uint64_t b) {
@@ -216,7 +209,7 @@ SegmentMeta ReadSegmentMeta(const SegmentDirectory& directory,
       !same_file(kIndexFiles, listed.index, files.index)) {
     Corrupted(files.id, "does not list the files its segment records");
   }
-  return std::move(record.meta);
+  return record;
 }
 
 }  // namespace irs

@@ -61,6 +61,7 @@ std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
       ThrowMalformed(line);
     }
     segment.files.kinds = static_cast<uint8_t>(kinds);
+    segment.files.parts = kSegmentParts;
     size_t at = 5;
     for (size_t kind = 0; kind != kFileKinds; ++kind) {
       if ((kinds & (1U << kind)) == 0) {

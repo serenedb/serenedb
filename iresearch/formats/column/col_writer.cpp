@@ -43,7 +43,7 @@ ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
   : _tracker{tracker},
     _db{&db},
     _tier{tier},
-    _write_ctx{std::make_unique<WriteContext>(db.GetBufferManager(), _out)} {
+    _write_ctx{db.GetBufferManager(), _out} {
   _out.Prepare(tracker);
 }
 

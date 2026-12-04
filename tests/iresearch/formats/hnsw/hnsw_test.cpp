@@ -604,12 +604,14 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   }
   irs::SegmentFileSizes files{};
   files[irs::KindIndex(irs::kIdxFile)] = size;
+  const auto record =
+    irs::ReadSegment(*dir.Directory(), segment.Base().Files());
   const irs::SegmentIndex idx{zeroed.Db(),
                               zeroed.Fs(),
                               zeroed.Root(),
                               irs::FileName(segment.Id()),
                               files,
-                              segment.Base().ReadMeta().index,
+                              record.meta.index,
                               zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);

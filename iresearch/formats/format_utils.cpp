@@ -24,6 +24,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <cstring>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/fault_points.hpp>
@@ -31,6 +32,8 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <limits>
+#include <span>
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/compression.hpp"
@@ -56,8 +59,8 @@ std::string Serialize(MetaWriter write) {
   return Bytes(raw);
 }
 
-void Deserialize(absl::FunctionRef<std::string()> what,
-                 duckdb::ReadStream& stream, MetaReader read) {
+void Deserialize(MetaName what, duckdb::InputFileReader& stream,
+                 MetaReader read) {
   duckdb::BinaryDeserializer deserializer{stream};
   try {
     deserializer.Begin();
@@ -89,27 +92,85 @@ std::string PackMeta(MetaWriter write) {
   });
 }
 
-void UnpackMeta(std::string_view what, std::string_view meta, MetaReader read) {
+std::unique_ptr<byte_type[]> UnpackMeta(MetaName what, std::string_view meta,
+                                        MetaStreamReader read) {
   duckdb::InputFileReader stream{std::span{
     reinterpret_cast<const duckdb::data_t*>(meta.data()), meta.size()}};
-  const auto name = [&] { return std::string{what}; };
-  Deserialize(name, stream, [&](duckdb::BinaryDeserializer& deserializer) {
+  std::unique_ptr<byte_type[]> raw;
+  Deserialize(what, stream, [&](duckdb::BinaryDeserializer& deserializer) {
     compression::Packed packed;
     const auto present = deserializer.ReadOptionalObject(
       kMetaFieldPacked, "packed", [&](duckdb::BinaryDeserializer& object) {
         packed = compression::ReadPacked(object, stream);
       });
     if (!present) {
-      read(deserializer);
+      read(deserializer, stream);
       return;
     }
-    const auto raw = compression::Decompress(packed);
-    duckdb::MemoryStream unpacked{raw.get(), packed.frames.raw_bytes};
+    raw = compression::Decompress(packed);
+    duckdb::InputFileReader unpacked{
+      std::span{reinterpret_cast<const duckdb::data_t*>(raw.get()),
+                static_cast<size_t>(packed.frames.raw_bytes)}};
     duckdb::BinaryDeserializer inner{unpacked};
     inner.Begin();
-    read(inner);
+    read(inner, unpacked);
     inner.End();
   });
+  return raw;
+}
+
+void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
+  UnpackMeta(what, meta,
+             [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
+               read(in);
+             });
+}
+
+void WriteBytes(duckdb::BinarySerializer& out, duckdb::field_id_t field,
+                const char* tag, std::string_view bytes) {
+  SDB_ENSURE(bytes.size() <= std::numeric_limits<uint32_t>::max(), tag, " of ",
+             bytes.size(), " bytes");
+  out.WriteProperty(field, tag, duckdb::string_t{bytes});
+}
+
+namespace {
+
+constexpr duckdb::idx_t kStreamWindow =
+  duckdb::BufferedFileWriter::DIRECT_WRITE_SIZE;
+
+std::string_view TakeBytes(duckdb::BinaryDeserializer& in,
+                           duckdb::InputFileReader& stream, const char* tag) {
+  const auto size = in.ReadUnsignedInt32();
+  const auto* bytes = stream.Peek(size);
+  if (!bytes) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                    ERR_MSG("metadata ends inside its ", tag));
+  }
+  stream.Consume(size);
+  return {reinterpret_cast<const char*>(bytes), size};
+}
+
+}  // namespace
+
+std::string_view ReadBytes(duckdb::BinaryDeserializer& in,
+                           duckdb::InputFileReader& stream,
+                           duckdb::field_id_t field, const char* tag) {
+  in.OnPropertyBegin(field, tag);
+  const auto bytes = TakeBytes(in, stream, tag);
+  in.OnPropertyEnd();
+  return bytes;
+}
+
+std::string_view ReadOptionalBytes(duckdb::BinaryDeserializer& in,
+                                   duckdb::InputFileReader& stream,
+                                   duckdb::field_id_t field, const char* tag) {
+  std::string_view bytes;
+  const bool present = in.OnOptionalPropertyBegin(field, tag);
+  if (present) {
+    bytes = TakeBytes(in, stream, tag);
+  }
+  in.OnOptionalPropertyEnd(present);
+  return bytes;
 }
 
 void CheckSize(const duckdb::InputFile& file, std::string_view name,
@@ -175,16 +236,46 @@ duckdb::shared_ptr<duckdb::InputFile> LazyOutput::Close() {
   return file;
 }
 
-void LazyOutput::Reset() noexcept {
-  _out.reset();
-  write_offset = 0;
+duckdb::shared_ptr<duckdb::InputFile> LazyStream::Close() {
+  SDB_ASSERT(_out);
+  Flush();
+  auto file = CloseOutput(*_out, *_tracker, _kind);
+  Reset();
+  return file;
 }
 
-void LazyOutput::Overflow(duckdb::const_data_ptr_t buffer,
+void LazyStream::Reset() noexcept {
+  _out.reset();
+  _window.reset();
+  write_offset = 0;
+  CloseWindow();
+}
+
+void LazyStream::Flush() {
+  if (const auto size = WindowSize(); size != 0) {
+    _out->WriteData(write_begin, size);
+    write_offset += size;
+  }
+  SetWindow(_window.get(), kStreamWindow);
+}
+
+void LazyStream::Overflow(duckdb::const_data_ptr_t buffer,
                           duckdb::idx_t write_size) {
-  auto& out = Get();
-  out.WriteData(buffer, write_size);
-  write_offset = out.Position();
+  if (_out) {
+    Flush();
+  } else {
+    SDB_ASSERT(_tracker);
+    _out = PrepareOutput(*_tracker, _kind);
+    _window = std::make_unique_for_overwrite<duckdb::data_t[]>(kStreamWindow);
+    SetWindow(_window.get(), kStreamWindow);
+  }
+  if (write_size >= kStreamWindow) {
+    _out->WriteData(buffer, write_size);
+    write_offset += write_size;
+    return;
+  }
+  std::memcpy(write_pos, buffer, write_size);
+  write_pos += write_size;
 }
 
 }  // namespace irs::format_utils

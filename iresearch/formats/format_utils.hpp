@@ -30,6 +30,8 @@
 #include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/serializer/serialization_traits.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -42,6 +44,9 @@ inline constexpr duckdb::field_id_t kMetaFieldPacked =
 
 using MetaWriter = absl::FunctionRef<void(duckdb::BinarySerializer&)>;
 using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&)>;
+using MetaStreamReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&,
+                                                duckdb::InputFileReader&)>;
+using MetaName = absl::FunctionRef<std::string()>;
 
 std::string Bytes(const duckdb::MemoryStream& stream);
 
@@ -49,12 +54,26 @@ void Serialize(duckdb::WriteStream& stream, MetaWriter write);
 
 std::string Serialize(MetaWriter write);
 
-void Deserialize(absl::FunctionRef<std::string()> what,
-                 duckdb::ReadStream& stream, MetaReader read);
+void Deserialize(MetaName what, duckdb::InputFileReader& stream,
+                 MetaReader read);
 
 std::string PackMeta(MetaWriter write);
 
-void UnpackMeta(std::string_view what, std::string_view meta, MetaReader read);
+std::unique_ptr<byte_type[]> UnpackMeta(MetaName what, std::string_view meta,
+                                        MetaStreamReader read);
+
+void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
+
+void WriteBytes(duckdb::BinarySerializer& out, duckdb::field_id_t field,
+                const char* tag, std::string_view bytes);
+
+std::string_view ReadBytes(duckdb::BinaryDeserializer& in,
+                           duckdb::InputFileReader& stream,
+                           duckdb::field_id_t field, const char* tag);
+
+std::string_view ReadOptionalBytes(duckdb::BinaryDeserializer& in,
+                                   duckdb::InputFileReader& stream,
+                                   duckdb::field_id_t field, const char* tag);
 
 void CheckSize(const duckdb::InputFile& file, std::string_view name,
                uint64_t size);
@@ -76,7 +95,7 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind);
 
-class LazyOutput final : public duckdb::WriteStream {
+class LazyOutput {
  public:
   explicit LazyOutput(uint8_t kind) noexcept : _kind{kind} {}
 
@@ -96,16 +115,40 @@ class LazyOutput final : public duckdb::WriteStream {
   }
 
   duckdb::shared_ptr<duckdb::InputFile> Close();
-  void Reset() noexcept;
 
  private:
-  void Overflow(duckdb::const_data_ptr_t buffer,
-                duckdb::idx_t write_size) final;
   void Open();
 
   uint8_t _kind;
   FileTracker* _tracker = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
+};
+
+class LazyStream final : public duckdb::WriteStream {
+ public:
+  explicit LazyStream(uint8_t kind) noexcept : _kind{kind} {}
+  LazyStream(const LazyStream&) = delete;
+  LazyStream& operator=(const LazyStream&) = delete;
+
+  void Prepare(FileTracker& tracker) noexcept {
+    SDB_ASSERT(!_out);
+    _tracker = &tracker;
+  }
+
+  bool Opened() const noexcept { return static_cast<bool>(_out); }
+
+  duckdb::shared_ptr<duckdb::InputFile> Close();
+  void Reset() noexcept;
+
+ private:
+  void Overflow(duckdb::const_data_ptr_t buffer,
+                duckdb::idx_t write_size) final;
+  void Flush();
+
+  uint8_t _kind;
+  FileTracker* _tracker = nullptr;
+  std::unique_ptr<duckdb::BufferedFileWriter> _out;
+  std::unique_ptr<duckdb::data_t[]> _window;
 };
 
 }  // namespace irs::format_utils

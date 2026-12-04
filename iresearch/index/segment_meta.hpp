@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
+#include <memory>
 #include <string_view>
 
 #include "iresearch/index/file_names.hpp"
@@ -32,22 +32,26 @@ namespace irs {
 
 inline constexpr std::string_view kSegExt = "seg";
 
-struct SegmentRecord {
-  SegmentFiles files;
-  SegmentMeta meta;
+struct SegmentMetaView {
+  std::string_view columns;
+  std::string_view index;
 };
 
-SegmentFiles SegFileOnly(uint64_t id, uint64_t size);
+struct SegmentRecord {
+  SegmentFiles files;
+  SegmentMetaView meta;
+  std::unique_ptr<char[]> bytes;
+};
 
 SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes);
 
 void WriteSegment(FileTracker& tracker, const SegmentFiles& files,
-                  const SegmentMeta& meta);
+                  SegmentMetaView meta);
 
 SegmentRecord ReadSegment(const SegmentDirectory& directory, uint64_t id,
                           uint64_t size);
 
-SegmentMeta ReadSegmentMeta(const SegmentDirectory& directory,
-                            const SegmentFiles& files);
+SegmentRecord ReadSegment(const SegmentDirectory& directory,
+                          const SegmentFiles& files);
 
 }  // namespace irs

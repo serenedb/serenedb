@@ -65,9 +65,10 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
 IndexMeta ReadIndexMeta(std::string_view meta, std::string_view filename,
                         uint64_t data_size, uint64_t norms_size) {
   IndexMeta result;
-  format_utils::UnpackMeta(
-    absl::StrCat("the index metadata of '", filename, "'"), meta,
-    [&](duckdb::BinaryDeserializer& in) {
+  result.unpacked = format_utils::UnpackMeta(
+    [&] { return absl::StrCat("the index metadata of '", filename, "'"); },
+    meta,
+    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
 #ifndef IRESEARCH_NO_VECTOR
       in.ReadOptionalList(
         kIdxFieldHnsw, "hnsw",
@@ -104,7 +105,7 @@ IndexMeta ReadIndexMeta(std::string_view meta, std::string_view filename,
 #endif
       in.ReadOptionalObject(
         kIdxFieldTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
-          result.terms = term_dict::ReadTerms(terms, data_size);
+          result.terms = term_dict::ReadTerms(terms, stream, data_size);
         });
       in.ReadOptionalList(
         kIdxFieldNorms, "norms",
@@ -142,12 +143,12 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                                 size(kNrmFile));
     inputs.norms = SegmentNorms{open(kNrmFile), inputs.meta.norms};
   }
-  Adopt(db, std::move(inputs), hnsw);
+  Adopt(db, std::move(inputs), hnsw, name);
 }
 
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                            HnswBases& hnsw) {
-  Adopt(db, std::move(inputs), hnsw);
+  Adopt(db, std::move(inputs), hnsw, {});
 }
 
 SegmentIndex::SegmentIndex() = default;
@@ -155,15 +156,15 @@ SegmentIndex::SegmentIndex() = default;
 SegmentIndex::~SegmentIndex() = default;
 
 void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
-                         HnswBases& hnsw) {
+                         HnswBases& hnsw, std::string_view name) {
   _file = std::move(inputs.file);
   OpenNorms(std::move(inputs.norms));
   auto& meta = inputs.meta;
   const auto missing = [&] {
     if (!_file) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-        ERR_MSG("index metadata refers to a missing `.idx` file"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                      ERR_MSG("the index metadata of segment '", name,
+                              "' refers to a missing `.idx` file"));
     }
   };
 #ifndef IRESEARCH_NO_VECTOR

@@ -276,8 +276,8 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
 constexpr auto kThisBuild = duckdb::StorageVersion::INVALID;
 
 StoreDelta Added(duckdb::StorageVersion columns, duckdb::StorageVersion index,
-                 uint8_t kinds = irs::kColFile | irs::kIdxFile |
-                                 irs::kSegFile) {
+                 uint8_t kinds = irs::kColFile | irs::kIdxFile | irs::kSegFile,
+                 uint8_t parts = irs::kSegmentParts) {
   StoreDelta delta;
   auto& added = delta.add.emplace_back();
   added.files = {.id = 3,
@@ -285,7 +285,8 @@ StoreDelta Added(duckdb::StorageVersion columns, duckdb::StorageVersion index,
                  .index = 2,
                  .columns_version = columns,
                  .index_version = index,
-                 .kinds = kinds};
+                 .kinds = kinds,
+                 .parts = parts};
   added.files.sizes[irs::KindIndex(irs::kColFile)] = 100;
   added.files.sizes[irs::KindIndex(irs::kIdxFile)] = 200;
   added.files.sizes[irs::KindIndex(irs::kSegFile)] = 300;
@@ -420,23 +421,45 @@ TEST(SearchLogEntry, APartIsReadAcrossBuilds) {
   }
 }
 
-TEST(SearchLogEntry, APartWithoutFilesIsNeverRefused) {
+TEST(SearchLogEntry, APartWithMetadataButNoFilesIsChecked) {
   const auto v1 = sdb::test::SdbVersion(1);
   const auto v2 = sdb::test::SdbVersion(2);
-  std::string without;
-  std::string with;
+  std::string record;
   {
     const sdb::test::FakeBuild writer{2, 1, 2};
-    without = Record(Added(v2, v1, irs::kColFile | irs::kSegFile));
-    with = Record(Added(v2, v1));
+    record = Record(Added(v2, v1, irs::kColFile | irs::kSegFile));
   }
   const sdb::test::FakeBuild reader{2, 2, 2};
-  const auto files = Replayed(without, v2);
-  ASSERT_TRUE(files);
-  EXPECT_EQ(files->index_version, v1);
-  const auto refusal = Refusal(with, v2);
+  const auto refusal = Refusal(record, v2);
   EXPECT_NE(refusal.find("the index part of segment 0000000000000002 has "
                          "storage version"),
+            std::string::npos)
+    << refusal;
+}
+
+TEST(SearchLogEntry, APartWithoutDataIsNeverRefused) {
+  const auto v1 = sdb::test::SdbVersion(1);
+  const auto v2 = sdb::test::SdbVersion(2);
+  std::string record;
+  {
+    const sdb::test::FakeBuild writer{2, 1, 2};
+    record =
+      Record(Added(v2, v1, irs::kColFile | irs::kSegFile, irs::kColumnsPart));
+  }
+  const sdb::test::FakeBuild reader{2, 2, 2};
+  const auto files = Replayed(record, v2);
+  ASSERT_TRUE(files);
+  EXPECT_EQ(files->parts, irs::kColumnsPart);
+  EXPECT_EQ(files->index_version, v1);
+}
+
+TEST(SearchLogEntry, APartWithFilesHasData) {
+  const auto build = sdb::catalog::BuildVersions().written;
+  const auto refusal = Refusal(
+    Record(Added(build, build, irs::kColFile | irs::kIdxFile | irs::kSegFile,
+                 irs::kColumnsPart)),
+    build);
+  EXPECT_NE(refusal.find("parts that do not match the kinds of a segment"),
             std::string::npos)
     << refusal;
 }

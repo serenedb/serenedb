@@ -84,7 +84,8 @@ class SegmentIndex final {
     uint32_t count = 0;
   };
 
-  void Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs, HnswBases& hnsw);
+  void Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs, HnswBases& hnsw,
+             std::string_view name);
   void AddDict(field_id field, const TermReader& dict);
 
   duckdb::shared_ptr<duckdb::InputFile> _file;

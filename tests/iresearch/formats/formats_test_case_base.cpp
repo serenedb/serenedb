@@ -541,13 +541,19 @@ TEST_P(FormatTestCase, fields_read_write) {
   }  // namespace tests
 }
 
+namespace {
+
+std::string MetaTag() { return "meta"; }
+
+}  // namespace
+
 TEST_P(FormatTestCase, format_utils_meta) {
   const auto meta =
     irs::format_utils::PackMeta([](duckdb::BinarySerializer& out) {
       out.WriteProperty<uint32_t>(0, "value", 42);
     });
   uint32_t value = 0;
-  irs::format_utils::UnpackMeta("meta", meta,
+  irs::format_utils::UnpackMeta(MetaTag, meta,
                                 [&](duckdb::BinaryDeserializer& in) {
                                   value = in.ReadProperty<uint32_t>(0, "value");
                                 });
@@ -566,7 +572,7 @@ TEST_P(FormatTestCase, format_utils_meta_rejects_an_unknown_field) {
     std::string message;
     try {
       irs::format_utils::UnpackMeta(
-        "meta", meta, [](duckdb::BinaryDeserializer& in) {
+        MetaTag, meta, [](duckdb::BinaryDeserializer& in) {
           EXPECT_EQ(42, in.ReadProperty<uint32_t>(0, "value"));
         });
     } catch (const irs::SqlException& e) {
@@ -596,7 +602,7 @@ TEST_P(FormatTestCase, format_utils_meta_packs) {
   const auto read = [&](const std::string& meta) {
     std::vector<uint32_t> values;
     irs::format_utils::UnpackMeta(
-      "meta", meta, [&](duckdb::BinaryDeserializer& in) {
+      MetaTag, meta, [&](duckdb::BinaryDeserializer& in) {
         in.ReadList(0, "values",
                     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
                       values.push_back(list.ReadElement<uint32_t>());
@@ -632,7 +638,7 @@ TEST_P(FormatTestCase, format_utils_meta_keeps_a_small_meta_plain) {
   const auto read = [](const std::string& meta) {
     uint32_t value = 0;
     irs::format_utils::UnpackMeta(
-      "meta", meta, [&](duckdb::BinaryDeserializer& in) {
+      MetaTag, meta, [&](duckdb::BinaryDeserializer& in) {
         value = in.ReadProperty<uint32_t>(0, "value");
       });
     EXPECT_EQ(value, 42U);
@@ -672,7 +678,7 @@ TEST_P(FormatTestCase, format_utils_meta_is_never_larger_packed) {
                        uint32_t period) {
     std::vector<uint32_t> values;
     irs::format_utils::UnpackMeta(
-      "meta", meta, [&](duckdb::BinaryDeserializer& in) {
+      MetaTag, meta, [&](duckdb::BinaryDeserializer& in) {
         in.ReadList(0, "values",
                     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
                       values.push_back(list.ReadElement<uint32_t>());
@@ -704,19 +710,47 @@ namespace {
 std::string Written(const IndexDir& dir, const irs::SegmentFiles& files,
                     const irs::SegmentMeta& meta) {
   const auto name = irs::FileName(dir.SegmentIds().fetch_add(1) + 1);
-  irs::WriteSegment(dir.Tracker(name), files, meta);
+  irs::WriteSegment(dir.Tracker(name), files,
+                    {.columns = meta.columns, .index = meta.index});
   const auto bytes = dir.ReadWhole(irs::FileName(name, irs::kSegFile));
   return std::string{irs::ViewCast<char>(irs::bytes_view{bytes})};
 }
 
-std::string Refusal(std::string_view bytes) {
+std::string Refusal(std::string_view bytes,
+                    int errcode = ERRCODE_FEATURE_NOT_SUPPORTED) {
   try {
     irs::DeserializeSegment(1, bytes);
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+    EXPECT_EQ(e.error().errcode, errcode);
     return e.what();
   }
+  ADD_FAILURE() << "read a damaged segment file";
   return {};
+}
+
+std::string Sealed(std::string body) {
+  const auto checksum = static_cast<uint32_t>(absl::ComputeCrc32c(body));
+  body.resize(body.size() + sizeof(checksum));
+  absl::little_endian::Store32(body.data() + body.size() - sizeof(checksum),
+                               checksum);
+  return body;
+}
+
+std::string ColumnsPart(uint8_t kinds, uint32_t sizes) {
+  return Sealed(
+    irs::format_utils::Serialize([&](duckdb::BinarySerializer& out) {
+      out.WriteOptionalObject(
+        0, "columns", true, [&](duckdb::BinarySerializer& part) {
+          part.WriteProperty<uint64_t>(0, "file", 1);
+          part.WriteProperty<uint8_t>(1, "kinds", kinds);
+          part.WriteOptionalList(
+            2, "sizes", sizes,
+            [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+              list.WriteElement<uint64_t>(10);
+            });
+          irs::format_utils::WriteBytes(part, 3, "meta", "meta");
+        });
+    }));
 }
 
 }  // namespace
@@ -741,7 +775,8 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   };
 
   auto& tracker = dir().Tracker(irs::FileName(kId));
-  irs::WriteSegment(tracker, files, meta);
+  irs::WriteSegment(tracker, files,
+                    {.columns = meta.columns, .index = meta.index});
   const auto size = tracker.Files()[irs::KindIndex(irs::kSegFile)];
   ASSERT_EQ(
     dir().ReadWhole(irs::FileName(irs::FileName(kId), irs::kSegFile)).size(),
@@ -839,15 +874,36 @@ TEST_P(FormatTestCase, segment_file_rejects_an_empty_file) {
 }
 
 TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {
-  auto body = irs::format_utils::Serialize([](duckdb::BinarySerializer& out) {
-    out.WriteProperty<uint32_t>(2, "layout", 1);
-  });
-  const auto checksum = static_cast<uint32_t>(absl::ComputeCrc32c(body));
-  body.resize(body.size() + sizeof(checksum));
-  absl::little_endian::Store32(body.data() + body.size() - sizeof(checksum),
-                               checksum);
-  const auto message = Refusal(body);
+  const auto message = Refusal(
+    Sealed(irs::format_utils::Serialize([](duckdb::BinarySerializer& out) {
+      out.WriteProperty<uint32_t>(2, "layout", 1);
+    })));
   EXPECT_NE(std::string::npos, message.find("written by a newer release"))
+    << message;
+}
+
+TEST_P(FormatTestCase, segment_file_rejects_a_damaged_file_list) {
+  irs::DeserializeSegment(1, ColumnsPart(irs::kColFile, 1));
+  for (const auto& [bytes, expected] :
+       std::initializer_list<std::pair<std::string, std::string_view>>{
+         {ColumnsPart(irs::kIdxFile, 1), "lists unknown files in its columns"},
+         {ColumnsPart(irs::kColFile, 0),
+          "lists sizes that do not match its columns"},
+         {ColumnsPart(irs::kColFile, 2),
+          "lists sizes that do not match its columns"},
+       }) {
+    const auto message = Refusal(bytes, ERRCODE_INDEX_CORRUPTED);
+    EXPECT_NE(std::string::npos, message.find(expected)) << message;
+  }
+}
+
+TEST_P(FormatTestCase, segment_file_rejects_files_without_metadata) {
+  irs::SegmentFiles files{.id = 1, .columns = 1, .kinds = irs::kColFile};
+  files.sizes[irs::KindIndex(irs::kColFile)] = 10;
+  const auto message =
+    Refusal(Written(dir(), files, {}), ERRCODE_INDEX_CORRUPTED);
+  EXPECT_NE(std::string::npos,
+            message.find("lists files but no metadata in its columns"))
     << message;
 }
 

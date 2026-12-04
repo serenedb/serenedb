@@ -556,6 +556,8 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
             }
             sizes.WriteElement<uint64_t>(files.sizes[kind++]);
           });
+        segment.WritePropertyWithDefault<uint8_t>(
+          109, "parts", files.parts, irs::PartsWithFiles(files.kinds));
       });
     });
   object.WriteOptionalList(
@@ -621,14 +623,21 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
         if (files.kinds >= (1U << kind)) {
           Corrupted("fewer files than the kinds of a segment");
         }
+        const auto with_files = irs::PartsWithFiles(files.kinds);
+        files.parts = segment.ReadPropertyWithExplicitDefault<uint8_t>(
+          109, "parts", with_files);
+        if ((files.parts & ~irs::kSegmentParts) != 0 ||
+            (with_files & ~files.parts) != 0) {
+          Corrupted("parts that do not match the kinds of a segment");
+        }
         if (replay) {
-          if ((files.kinds & irs::kColumnFiles) != 0) {
+          if ((files.parts & irs::kColumnsPart) != 0) {
             catalog::CheckStorageVersion(
               absl::StrCat("the column part of segment ",
                            irs::FileName(files.columns)),
               files.columns_version);
           }
-          if ((files.kinds & irs::kIndexFiles) != 0) {
+          if ((files.parts & irs::kIndexPart) != 0) {
             catalog::CheckStorageVersion(
               absl::StrCat("the index part of segment ",
                            irs::FileName(files.index)),

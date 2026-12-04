@@ -21,10 +21,12 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/serialization_traits.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -86,6 +88,8 @@ struct IndexMeta {
   std::vector<HnswEntry> hnsw;
   term_dict::TermsMeta terms;
   std::vector<NormColumnSpec> norms;
+  std::unique_ptr<byte_type[]> unpacked;
+  std::deque<std::string> owned;
 };
 
 struct PostingsInputs {

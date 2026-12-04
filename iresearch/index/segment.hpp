@@ -21,9 +21,7 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 #include <span>
-#include <string>
 #include <utility>
 
 #include "iresearch/formats/column/segment_columns.hpp"
@@ -39,22 +37,14 @@ template<typename Reader>
 class LazyPart {
  public:
   explicit LazyPart(std::shared_ptr<const SegmentFileHold> hold,
-                    std::shared_ptr<const Reader> reader = nullptr,
-                    std::optional<std::string> meta = std::nullopt) noexcept
-    : _hold{std::move(hold)},
-      _reader{std::move(reader)},
-      _meta{std::move(meta)} {
+                    std::shared_ptr<const Reader> reader = nullptr) noexcept
+    : _hold{std::move(hold)}, _reader{std::move(reader)} {
     if (_reader) {
-      _meta.reset();
       _once.Call([] {});
     }
   }
   LazyPart(const LazyPart& other) noexcept
     : LazyPart{other._hold, other.Opened() ? other._reader : nullptr} {}
-  LazyPart(LazyPart&& other) noexcept
-    : LazyPart{std::move(other._hold),
-               other.Opened() ? std::move(other._reader) : nullptr,
-               std::move(other._meta)} {}
   LazyPart& operator=(const LazyPart&) = delete;
 
   const std::shared_ptr<const SegmentFileHold>& Hold() const noexcept {
@@ -64,8 +54,7 @@ class LazyPart {
 
   template<typename Open>
   const Reader& Get(Open&& open) const {
-    _once.Call(
-      [&] { _reader = std::forward<Open>(open)(std::exchange(_meta, {})); });
+    _once.Call([&] { _reader = std::forward<Open>(open)(); });
     return *_reader;
   }
 
@@ -73,7 +62,6 @@ class LazyPart {
   std::shared_ptr<const SegmentFileHold> _hold;
   mutable BlockingOnce _once;
   mutable std::shared_ptr<const Reader> _reader;
-  mutable std::optional<std::string> _meta;
 };
 
 enum class SegmentPart : uint8_t {
@@ -98,9 +86,7 @@ class Segment {
   using IndexPart = LazyPart<SegmentIndex>;
 
   Segment(std::shared_ptr<const SegmentDirectory> directory, doc_id_t docs,
-          SegmentRecord record);
-  Segment(std::shared_ptr<const SegmentDirectory> directory, doc_id_t docs,
-          const SegmentFiles& files);
+          SegmentFiles files);
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
           std::shared_ptr<const SegmentColumns> columns,
           std::shared_ptr<const SegmentIndex> index);
@@ -126,7 +112,6 @@ class Segment {
   const SegmentDirectory& Directory() const noexcept {
     return *_hold->Directory();
   }
-  SegmentMeta ReadMeta() const;
 
   const SegmentColumns& Columns() const;
   const SegmentIndex& Index() const;
@@ -152,7 +137,7 @@ class Segment {
     uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
     IndexInputs index, KeptPart kept);
 
-  std::string PartMeta(SegmentPart part) const;
+  SegmentRecord ReadRecord() const;
 
   std::shared_ptr<const SegmentFileHold> _hold;
   ColumnsPart _columns;
@@ -160,8 +145,6 @@ class Segment {
   SegmentFiles _files;
   uint64_t _bytes;
   doc_id_t _docs;
-  mutable BlockingOnce _read;
-  mutable SegmentMeta _unread;
 };
 
 std::shared_ptr<const Segment> OpenWritten(

@@ -62,11 +62,11 @@ class IndexWriter final {
 
   duckdb::WriteStream& BlocksOut();
 
-  void AddIvf(field_id id, term_dict::IvfHead ivf);
+  void AddIvf(field_id id, term_dict::IvfHead ivf, std::string root);
 
   void AddHnsw(field_id id, HnswMeta meta);
 
-  void SetTerms(term_dict::TermsMeta terms) noexcept;
+  void SetTerms(term_dict::TermsMeta terms, std::string sections);
 
   bool BuildVectors(const SegmentColumns& columns,
                     const IndexFieldOptions* options,
@@ -83,7 +83,7 @@ class IndexWriter final {
   bool Empty() const noexcept;
 
   FileTracker& _tracker;
-  format_utils::LazyOutput _out{kIdxFile};
+  format_utils::LazyStream _out{kIdxFile};
   IndexMeta _meta;
 #ifndef IRESEARCH_NO_VECTOR
   std::vector<std::unique_ptr<IvfWriter>> _ivf;

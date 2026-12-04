@@ -181,7 +181,7 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
   if (Small()) {
     _small = store.CopyBlock(_first_block);
     if (!_small) {
-      corrupted();
+      Corrupted("block copy", head.id);
     }
   }
   store.Account(bytes);

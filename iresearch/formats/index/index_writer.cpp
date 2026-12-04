@@ -109,21 +109,24 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
 
 duckdb::WriteStream& IndexWriter::BlocksOut() { return _out; }
 
-void IndexWriter::AddIvf(field_id id, term_dict::IvfHead ivf) {
+void IndexWriter::AddIvf(field_id id, term_dict::IvfHead ivf,
+                         std::string root) {
   const auto head = absl::c_find_if(
     _meta.terms.fields, [id](const term_dict::FieldHead& field) {
       return field.id == id && field.member == DictMember::Strings;
     });
   SDB_ASSERT(head != _meta.terms.fields.end());
-  head->ivf = std::move(ivf);
+  ivf.root = _meta.owned.emplace_back(std::move(root));
+  head->ivf = ivf;
 }
 
 void IndexWriter::AddHnsw(field_id id, HnswMeta meta) {
   _meta.hnsw.push_back(HnswEntry{.id = id, .meta = std::move(meta)});
 }
 
-void IndexWriter::SetTerms(term_dict::TermsMeta terms) noexcept {
+void IndexWriter::SetTerms(term_dict::TermsMeta terms, std::string sections) {
   _meta.terms = std::move(terms);
+  _meta.terms.sections = _meta.owned.emplace_back(std::move(sections));
 }
 
 bool IndexWriter::Empty() const noexcept {

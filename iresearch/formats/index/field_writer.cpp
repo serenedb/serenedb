@@ -336,10 +336,16 @@ void FieldWriter::WriteBlock(uint64_t size) {
     _spans.push_back({.block = _blocks, .extra = pages - 1});
   }
   if (!_copies.empty() && _copies.back().block == _blocks) {
-    duckdb::MemoryStream block{duckdb::NextPowerOfTwo(size)};
-    _encoder.Serialize(block, _records);
-    out.WriteData(block.GetData(), block.GetPosition());
-    _copies.back().bytes = format_utils::Bytes(block);
+    auto& bytes = _copies.back().bytes;
+    bytes.reserve(size_t{pages} * kPage);
+    bytes.resize_and_overwrite(size, [&](char* data, size_t capacity) {
+      duckdb::MemoryStream block{reinterpret_cast<duckdb::data_ptr_t>(data),
+                                 capacity};
+      _encoder.Serialize(block, _records);
+      return static_cast<size_t>(block.GetPosition());
+    });
+    out.WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(bytes.data()),
+                  bytes.size());
   } else {
     _encoder.Serialize(out, _records);
   }
@@ -490,6 +496,7 @@ void FieldWriter::end() {
       }
     }
     SDB_ASSERT(gated == _sections.size());
+    auto sections = format_utils::Bytes(out);
     TermsMeta terms{
       .blocks = _blocks,
       .first_page = _first_page,
@@ -498,12 +505,12 @@ void FieldWriter::end() {
       .fields = std::move(_heads),
       .separators = {.size = separators_size},
       .ordinal_bytes = _ordinal_bytes,
-      .sections = format_utils::Bytes(out),
+      .sections = sections,
       .copies = std::move(_copies),
     };
     [[maybe_unused]] const bool placed = PlaceSections(terms);
     SDB_ASSERT(placed);
-    _idx->SetTerms(std::move(terms));
+    _idx->SetTerms(std::move(terms), std::move(sections));
   }
   Reset();
   _idx = nullptr;

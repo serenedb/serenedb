@@ -22,8 +22,10 @@
 
 #include <cstdint>
 #include <duckdb/common/constants.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/index/field_meta.hpp"
@@ -47,7 +49,7 @@ struct TextHead {
 struct IvfHead {
   uint64_t tree = 0;
   uint64_t stats = 0;
-  std::string root;
+  std::string_view root;
 };
 
 struct FieldHead {
@@ -92,16 +94,15 @@ struct TermsMeta {
   std::vector<FieldHead> fields;
   Section separators;
   uint32_t ordinal_bytes = 1;
-  std::string sections;
+  std::string_view sections;
   std::vector<BlockCopy> copies;
 };
 
 void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
 
-TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size);
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
+                    duckdb::InputFileReader& stream, uint64_t data_size);
 
 bool PlaceSections(TermsMeta& terms) noexcept;
-
-bool OneBlock(const FieldHead& head) noexcept;
 
 }  // namespace irs::term_dict

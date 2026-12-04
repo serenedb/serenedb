@@ -47,8 +47,17 @@ inline constexpr uint8_t kColumnFiles = kColFile;
 inline constexpr uint8_t kIndexFiles =
   kIdxFile | kDocFile | kPosFile | kPayFile | kNrmFile;
 
+inline constexpr uint8_t kColumnsPart = 1 << 0;
+inline constexpr uint8_t kIndexPart = 1 << 1;
+inline constexpr uint8_t kSegmentParts = kColumnsPart | kIndexPart;
+
 constexpr size_t KindIndex(uint8_t kind) noexcept {
   return static_cast<size_t>(std::countr_zero(kind));
+}
+
+constexpr uint8_t PartsWithFiles(uint8_t kinds) noexcept {
+  return static_cast<uint8_t>(((kinds & kColumnFiles) != 0 ? kColumnsPart : 0) |
+                              ((kinds & kIndexFiles) != 0 ? kIndexPart : 0));
 }
 
 using SegmentFileSizes = std::array<uint64_t, kFileKinds>;
@@ -70,6 +79,7 @@ struct SegmentFiles {
   duckdb::StorageVersion columns_version = duckdb::StorageVersion::INVALID;
   duckdb::StorageVersion index_version = duckdb::StorageVersion::INVALID;
   uint8_t kinds = 0;
+  uint8_t parts = 0;
   SegmentFileSizes sizes{};
 };
 

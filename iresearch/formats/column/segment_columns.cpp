@@ -111,9 +111,12 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
     return;
   }
   format_utils::UnpackMeta(
-    absl::StrCat("the column metadata of '", FileName(segment_name, kColFile),
-                 "'"),
-    meta, [&](duckdb::BinaryDeserializer& in) {
+    [&] {
+      return absl::StrCat("the column metadata of '",
+                          FileName(segment_name, kColFile), "'");
+    },
+    meta,
+    [&](duckdb::BinaryDeserializer& in) {
       in.Set<duckdb::DatabaseInstance&>(db);
       in.ReadOptionalList(
         kColFieldColumns, "columns",

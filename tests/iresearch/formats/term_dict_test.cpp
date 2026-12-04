@@ -407,13 +407,15 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
 
   irs::term_dict::TermsMeta TakeTerms() {
     const auto written = dir().Sizes(kSegment, irs::kIdxFile);
+    _taken_meta = written.meta;
     irs::term_dict::TermsMeta terms;
-    irs::format_utils::UnpackMeta(
-      "index metadata", written.meta, [&](duckdb::BinaryDeserializer& in) {
+    _taken_unpacked = irs::format_utils::UnpackMeta(
+      [] { return std::string{"index metadata"}; }, _taken_meta,
+      [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
         in.ReadOptionalObject(irs::kIdxFieldTerms, "terms",
                               [&](duckdb::BinaryDeserializer& object) {
-                                terms = irs::term_dict::ReadTerms(object,
-                                                                  written.file);
+                                terms = irs::term_dict::ReadTerms(
+                                  object, stream, written.file);
                               });
       });
     return terms;
@@ -924,6 +926,8 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
 
   std::unique_ptr<irs::SegmentIndex> _reader;
   irs::doc_id_t _docs = 0;
+  std::string _taken_meta;
+  std::unique_ptr<irs::byte_type[]> _taken_unpacked;
 };
 
 TEST_P(TermDictTest, edge_keys) {
@@ -2367,11 +2371,13 @@ TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
     serializer.Begin();
     irs::term_dict::WriteTerms(serializer, copy);
     serializer.End();
-    stream.Rewind();
-    duckdb::BinaryDeserializer deserializer{stream};
+    duckdb::InputFileReader reader{
+      std::span{stream.GetData(), static_cast<size_t>(stream.GetPosition())}};
+    duckdb::BinaryDeserializer deserializer{reader};
     deserializer.Begin();
-    ASSERT_SQL_ERROR(irs::term_dict::ReadTerms(deserializer, copy.blocks_end),
-                     ERRCODE_INDEX_CORRUPTED);
+    ASSERT_SQL_ERROR(
+      irs::term_dict::ReadTerms(deserializer, reader, copy.blocks_end),
+      ERRCODE_INDEX_CORRUPTED);
   }
 
   const auto refused_field = [&](auto&& write_field,

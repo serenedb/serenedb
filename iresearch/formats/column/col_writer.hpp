@@ -85,7 +85,7 @@ class ColWriter final {
 
   void Rollback() noexcept;
 
-  WriteContext& WriteCtx() const noexcept { return *_write_ctx; }
+  WriteContext& WriteCtx() noexcept { return _write_ctx; }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
 
  private:
@@ -100,9 +100,9 @@ class ColWriter final {
   duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
-  format_utils::LazyOutput _out{kColFile};
+  format_utils::LazyStream _out{kColFile};
   std::shared_ptr<const SegmentColumns> _reader;
-  std::unique_ptr<WriteContext> _write_ctx;
+  WriteContext _write_ctx;
   std::vector<ColumnEntry> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
   std::vector<uint64_t> _row_group_starts;

@@ -5399,7 +5399,8 @@ std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
                                              std::string_view segment) {
   std::vector<irs::ColumnMeta> metas;
   irs::format_utils::UnpackMeta(
-    "column metadata", dir.Sizes(segment, irs::kColFile).meta,
+    [] { return std::string{"column metadata"}; },
+    dir.Sizes(segment, irs::kColFile).meta,
     [&](duckdb::BinaryDeserializer& meta) {
       meta.Set<duckdb::DatabaseInstance&>(db);
       meta.ReadOptionalList(

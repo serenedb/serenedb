@@ -382,11 +382,9 @@ void IvfWriter::Flush(IndexWriter& index) {
   auto tree = _result.data.centroids.Serialize(out);
   const uint64_t stats_offset = out.Position();
   _result.qw->Serialize(out);
-  index.AddIvf(_info.index_id, term_dict::IvfHead{
-                                 .tree = tree.offset,
-                                 .stats = stats_offset,
-                                 .root = std::move(tree.root),
-                               });
+  index.AddIvf(_info.index_id,
+               term_dict::IvfHead{.tree = tree.offset, .stats = stats_offset},
+               std::move(tree.root));
 }
 
 const BasicTermReader* IvfWriter::ClusterReader(

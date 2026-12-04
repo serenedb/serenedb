@@ -80,6 +80,22 @@ void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
   }
 }
 
+std::shared_ptr<const SegmentColumns> OpenColumns(
+  const SegmentDirectory& directory, const SegmentFiles& files,
+  std::string_view meta) {
+  return std::make_shared<const SegmentColumns>(
+    directory.Db(), directory.Fs(), directory.Root(), FileName(files.columns),
+    files.Size(kColFile), meta, duckdb::MappedFileAccess::RANDOM);
+}
+
+std::shared_ptr<const SegmentIndex> OpenIndex(const SegmentDirectory& directory,
+                                              const SegmentFiles& files,
+                                              std::string_view meta) {
+  return std::make_shared<const SegmentIndex>(
+    directory.Db(), directory.Fs(), directory.Root(), FileName(files.index),
+    files.sizes, meta, directory.Hnsw());
+}
+
 }  // namespace
 
 std::shared_ptr<const Segment> OpenWritten(
@@ -96,19 +112,23 @@ std::shared_ptr<const Segment> OpenWritten(
   auto& meta = tracker.Meta();
   const bool keep_columns = kept.from && kept.part == SegmentPart::Columns;
   const bool keep_index = kept.from && kept.part == SegmentPart::Index;
+  SegmentMetaView written_meta{.columns = meta.columns, .index = meta.index};
+  SegmentRecord base_record;
   if (kept.from) {
     const auto& base = kept.from->Files();
     const auto mask = keep_columns ? kColumnFiles : kIndexFiles;
     SDB_ASSERT((files.kinds & mask) == 0);
-    auto base_meta = kept.from->ReadMeta();
+    if ((base.parts & (keep_columns ? kColumnsPart : kIndexPart)) != 0) {
+      base_record = kept.from->ReadRecord();
+    }
     if (keep_columns) {
       files.columns = base.columns;
       files.columns_version = base.columns_version;
-      meta.columns = std::move(base_meta.columns);
+      written_meta.columns = base_record.meta.columns;
     } else {
       files.index = base.index;
       files.index_version = base.index_version;
-      meta.index = std::move(base_meta.index);
+      written_meta.index = base_record.meta.index;
     }
     files.kinds |= base.kinds & mask;
     for (size_t kind = 0; kind != kFileKinds; ++kind) {
@@ -117,7 +137,11 @@ std::shared_ptr<const Segment> OpenWritten(
       }
     }
   }
-  WriteSegment(tracker, files, meta);
+  files.parts =
+    static_cast<uint8_t>((written_meta.columns.empty() ? 0 : kColumnsPart) |
+                         (written_meta.index.empty() ? 0 : kIndexPart));
+  SDB_ASSERT((PartsWithFiles(files.kinds) & ~files.parts) == 0);
+  WriteSegment(tracker, files, written_meta);
   const auto written = tracker.Kinds();
   files.kinds |= kSegFile;
   files.sizes[KindIndex(kSegFile)] = tracker.Files()[KindIndex(kSegFile)];
@@ -130,22 +154,21 @@ std::shared_ptr<const Segment> OpenWritten(
     columns.reset();
     index = {};
     CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
+    if (!keep_columns) {
+      columns = OpenColumns(*directory, files, meta.columns);
+    }
   }
-  const auto opened = [&](std::string& part) {
-    return pack ? std::optional{std::move(part)} : std::nullopt;
-  };
   auto segment = std::make_shared<const Segment>(
     Segment::Private{}, hold(kSegFile),
     keep_columns ? kept.from->_columns
-                 : Segment::ColumnsPart{hold(kColumnFiles), std::move(columns),
-                                        opened(meta.columns)},
-    keep_index ? kept.from->_index
-               : Segment::IndexPart{hold(kIndexFiles),
-                                    pack ? nullptr
-                                         : std::make_shared<const SegmentIndex>(
-                                             directory->Db(), std::move(index),
-                                             directory->Hnsw()),
-                                    opened(meta.index)},
+                 : Segment::ColumnsPart{hold(kColumnFiles), std::move(columns)},
+    keep_index
+      ? kept.from->_index
+      : Segment::IndexPart{hold(kIndexFiles),
+                           pack ? OpenIndex(*directory, files, meta.index)
+                                : std::make_shared<const SegmentIndex>(
+                                    directory->Db(), std::move(index),
+                                    directory->Hnsw())},
     docs, files, SegmentBytes(files.sizes));
   tracker.Disown();
   if (pack) {
@@ -171,24 +194,7 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
 }
 
 Segment::Segment(std::shared_ptr<const SegmentDirectory> directory,
-                 doc_id_t docs, SegmentRecord record)
-  : Segment{Private{},
-            std::make_shared<const SegmentFileHold>(
-              directory, record.files.id, record.files.kinds & kSegFile),
-            ColumnsPart{std::make_shared<const SegmentFileHold>(
-                          directory, record.files.columns,
-                          record.files.kinds & kColumnFiles),
-                        nullptr, std::move(record.meta.columns)},
-            IndexPart{std::make_shared<const SegmentFileHold>(
-                        std::move(directory), record.files.index,
-                        record.files.kinds & kIndexFiles),
-                      nullptr, std::move(record.meta.index)},
-            docs,
-            record.files,
-            SegmentBytes(record.files.sizes)} {}
-
-Segment::Segment(std::shared_ptr<const SegmentDirectory> directory,
-                 doc_id_t docs, const SegmentFiles& files)
+                 doc_id_t docs, SegmentFiles files)
   : Segment{Private{},
             std::make_shared<const SegmentFileHold>(directory, files.id,
                                                     files.kinds & kSegFile),
@@ -218,38 +224,25 @@ std::shared_ptr<const Segment> Segment::Reopen() const {
     _docs, _files, _bytes);
 }
 
-SegmentMeta Segment::ReadMeta() const {
-  return ReadSegmentMeta(Directory(), _files);
-}
-
-std::string Segment::PartMeta(SegmentPart part) const {
-  _read.Call([&] { _unread = ReadMeta(); });
-  return std::exchange(
-    part == SegmentPart::Columns ? _unread.columns : _unread.index, {});
+SegmentRecord Segment::ReadRecord() const {
+  return ReadSegment(Directory(), _files);
 }
 
 const SegmentColumns& Segment::Columns() const {
-  return _columns.Get([&](std::optional<std::string> meta) {
-    if (!meta) {
-      meta = PartMeta(SegmentPart::Columns);
+  return _columns.Get([&] {
+    if ((_files.parts & kColumnsPart) == 0) {
+      return OpenColumns(Directory(), _files, {});
     }
-    const auto& directory = Directory();
-    return std::make_shared<const SegmentColumns>(
-      directory.Db(), directory.Fs(), directory.Root(),
-      FileName(_files.columns), _files.Size(kColFile), *meta,
-      duckdb::MappedFileAccess::RANDOM);
+    return OpenColumns(Directory(), _files, ReadRecord().meta.columns);
   });
 }
 
 const SegmentIndex& Segment::Index() const {
-  return _index.Get([&](std::optional<std::string> meta) {
-    if (!meta) {
-      meta = PartMeta(SegmentPart::Index);
+  return _index.Get([&] {
+    if ((_files.parts & kIndexPart) == 0) {
+      return OpenIndex(Directory(), _files, {});
     }
-    const auto& directory = Directory();
-    return std::make_shared<const SegmentIndex>(
-      directory.Db(), directory.Fs(), directory.Root(), FileName(_files.index),
-      _files.sizes, *meta, directory.Hnsw());
+    return OpenIndex(Directory(), _files, ReadRecord().meta.index);
   });
 }
 

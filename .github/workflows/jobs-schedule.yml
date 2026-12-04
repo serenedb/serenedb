@@ -83,7 +83,6 @@ jobs:
     uses: ./.github/workflows/build-macos-reusable.yml
 
   bench:
-    if: vars.BENCH_RUNNER == 'true'
     uses: ./.github/workflows/bench.yml
     with:
       BASE: last-nightly

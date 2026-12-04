@@ -27,7 +27,7 @@ DIGEST_VERSION = "3"
 NOT_BUILD_INPUTS = (
     ".github/*", ".claude/*", "packages/*", "serene-ui/*", "apps/*",
     "tests/drivers/*", "tests/duckdb/*", "scripts/ci/testlib/*", "scripts/ci/skips/*",
-    "tests/bench/*/bench.py", "tests/bench/*/*.sql", "scripts/ci/bench.sh",
+    "tests/bench/*/bench.py", "tests/bench/*/*.sql", "scripts/ci/bench.sh", "scripts/ci/machine.sh",
     "scripts/ci/test.py", "scripts/ci/ci.py", "scripts/ci/steps/*", "scripts/gtest-parallel/*",
     "scripts/ci/run_shard.sh", "scripts/ci/bugfix_check.sh", "scripts/ci/report.py",
     "scripts/ci/classify-changes.sh", "scripts/ci/config.sh",
@@ -45,6 +45,7 @@ BUNDLE_PATHS = (
 )
 BENCH_LATEST = "bench/main-latest.json"
 BUNDLE_CACHE = Path(os.environ.get("SDB_BUNDLE_CACHE", "/mnt/data/sdb-ci/bundles"))
+MACHINE = ROOT / "scripts" / "ci" / "machine.sh"
 BUNDLE_MIN_FREE = 200 << 30
 ARCHES = ("x86_64", "aarch64")
 DOCKER_ARCHES = {"x86_64": "amd64", "aarch64": "arm64"}
@@ -172,7 +173,8 @@ def cmd_publish(args):
     try:
         archive = tmp_dir / "bundle.tar.zst"
         owner = os.environ.get("SDB_DOCKER_OWNER")
-        subprocess.run(["docker", "run", "--rm", *(["--label", f"serenedb.owner={owner}"] if owner else []),
+        subprocess.run([str(MACHINE), "shared", "docker", "run", "--rm",
+                        *(["--label", f"serenedb.owner={owner}"] if owner else []),
                         "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{BUNDLE_CACHE}:{BUNDLE_CACHE}",
                         image_name(), "tar", "-C", str(src), "--exclude=./.complete",
                         "-I", "zstd -T0 -3", "-cf", str(archive), "."], check=True)
@@ -210,7 +212,8 @@ def fetch_bundle(config, arch, dig, dest):
         unpacked.mkdir()
         owner = os.environ.get("SDB_DOCKER_OWNER")
         start = time.monotonic()
-        subprocess.run(["docker", "run", "--rm", *(["--label", f"serenedb.owner={owner}"] if owner else []),
+        subprocess.run([str(MACHINE), "shared", "docker", "run", "--rm",
+                        *(["--label", f"serenedb.owner={owner}"] if owner else []),
                         "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{BUNDLE_CACHE}:{BUNDLE_CACHE}",
                         image_name(), "tar", "-C", str(unpacked), "-I", "zstd -T0",
                         "-xf", str(archive)], check=True)
@@ -483,9 +486,9 @@ def run_profiles(config, arch, run, profiles):
 
 
 def in_build_image(bundle, *cmd):
-    subprocess.run(["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
-                    "-v", f"{ROOT}:{ROOT}", "-w", str(ROOT), "-v", f"{bundle}:{bundle}", image_name(), *cmd],
-                   check=True)
+    subprocess.run([str(MACHINE), "shared", "docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
+                    "-e", "HOME=/tmp", "-v", f"{ROOT}:{ROOT}", "-w", str(ROOT), "-v", f"{bundle}:{bundle}",
+                    image_name(), *cmd], check=True)
 
 
 def cmd_coverage_report(args):

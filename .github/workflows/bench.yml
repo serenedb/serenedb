@@ -46,7 +46,7 @@ jobs:
     name: benchmarks (linux-amd64)
     runs-on:
       - linux-amd64
-      - bench
+      - build
     timeout-minutes: 600
     steps:
       - name: Reap the containers and git locks left on this runner

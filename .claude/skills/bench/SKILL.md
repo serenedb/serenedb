@@ -7,7 +7,7 @@ description: Benchmark a SereneDB change end to end against main (clickbench, se
 
 Read `tests/bench/README.md` first, and `.claude/rules/ci.md` for a CI run.
 
-- Benchmarks run locally only when the user asks; otherwise tick **Benchmarks** on the PR, which runs on the quiet bench box.
+- Benchmarks run locally only when the user asks; otherwise tick the **Benchmarks** boxes on the PR, whose run has a CI machine to itself while it measures.
 - Both builds come from the `perf` preset, never `build/` or a sanitizer tree. The baseline is the merge base: build it in a worktree (`git worktree add ../<repo>-base $(git merge-base origin/main HEAD)`, then `cmake --preset perf` there), or reuse a perf build of that commit.
 - Start with `--bench-scale smoke` to check the plumbing, then the default scale. Pick what you need with `--test 'bench:<name>'` or `'bench:<name>:<case glob>'`.
 - Read `out/test/bench/diff.md`: `results differ`, `plan changed` and `error` first, they explain most changes; `slower` and `faster` are confirmed; `noisy` means the machine was too loud to tell, so rerun that case alone with `--bench-pairs 15`. Compare Δ time with Δ cpu and Δ instr: more instructions means more work, flat instructions with more time means waiting, memory or lost parallelism.

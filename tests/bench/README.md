@@ -17,7 +17,7 @@ scripts/ci/test.py --build-dir build_perf --suite bench --bench-scale smoke --be
 - `--bench-scale` picks the dataset size of every benchmark or of one: `smoke` checks the plumbing in minutes, `ci` is what CI runs, and `large` is each benchmark's largest (`searchbench=1b`, `clickbench=full`, `vectorbench=10m`). A scale that needs more disk than the work directory has fails before it loads anything; `--bench-sequential` loads and measures the sides one after the other, which needs room for one copy of the data.
 - Datasets download once into `--bench-data` (`$SDB_BENCH_DATA`, `/mnt/data/bench` when writable, else `~/.cache/serenedb-bench`). `--bench-reuse` keeps each side's loaded data and reuses it while its binary, scale and SQL stay the same.
 - `--bench-arg`, `--bench-base-arg` and `--bench-head-arg` add `serened` flags, so a run can also compare two settings of one build.
-- A run on a shared machine is a lead, not a result: the machine's load and CPU governor are in the report's header. The **Benchmarks** box of a PR runs the same comparison on the quiet bench box ([.claude/rules/ci.md](../../.claude/rules/ci.md)).
+- A run on a shared machine is a lead, not a result: the machine's load and CPU governor are in the report's header. The **Benchmarks** boxes of a PR run the same comparison on a CI machine the run has to itself while it measures ([.claude/rules/ci.md](../../.claude/rules/ci.md)).
 
 ## What a run reports
 

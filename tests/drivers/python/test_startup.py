@@ -510,6 +510,31 @@ def test_unknown_unix_socket_group(tmp_path: Path, socket_dir: Path) -> None:
         server.stop()
 
 
+@pytest.mark.parametrize(("listen", "message"), [
+    ("postgres://127.0.0.1:{port}?proxy_from=10.0.0.0/8",
+     "'proxy_from' needs proxy_protocol in endpoint"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require",
+     "needs proxy_from: the addresses of the proxies trusted to send a "
+     "client's address"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require&proxy_from=nowhere",
+     "invalid proxy_from in endpoint"),
+    ("postgres://{socket_dir}?proxy_protocol=optional&proxy_from=10.0.0.1",
+     "'proxy_from' is not valid on a unix endpoint"),
+])
+def test_a_proxy_listener_without_trusted_proxies_is_refused(
+        tmp_path: Path, socket_dir: Path, listen: str, message: str) -> None:
+    reserved = reserve_port()
+    server = _Server(tmp_path / "data",
+                     listen.format(port=reserved.getsockname()[1],
+                                   socket_dir=socket_dir))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert message in server.output(), server.output()
+    finally:
+        server.stop()
+        reserved.close()
+
+
 @pytest.mark.parametrize("port", ["0", "65536", "70000"])
 def test_unix_socket_port_out_of_range(tmp_path: Path, socket_dir: Path,
                                        port: str) -> None:

@@ -49,8 +49,9 @@ class ColumnPatch final {
 
   struct Chunk {
     Chunk(const duckdb::LogicalType& type, duckdb::idx_t capacity);
+    Chunk(Chunk&&) = delete;
 
-    LocalBudget budget;
+    LocalBudget budget{gRootBudget};
     duckdb::Allocator buffers;
     TrackedVector<uint16_t> offsets;
     duckdb::Vector values;

@@ -165,8 +165,10 @@ class Codec {
 
   static constexpr size_t kPairLengths = size_t{1} << 16;
 
-  OwnedArena _arena;
-  ArenaFlatHashMap<duckdb::string_t, uint32_t> _ids{_arena};
+  MemoryArena _arena;
+  containers::TrackedFlatHashMap<duckdb::string_t, uint32_t, StringKeyHash,
+                                 StringKeyEq>
+    _ids;
   TrackedVector<uint16_t> _lengths;
   TrackedVector<duckdb::string_t> _tokens;
   TrackedVector<uint32_t> _order;

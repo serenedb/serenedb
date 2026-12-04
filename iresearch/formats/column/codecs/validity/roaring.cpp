@@ -1738,8 +1738,8 @@ constexpr CompressionFunction kFunction{
     },
 };
 
-SegmentScanStatePtr InitScan(const ColumnSegment& segment) {
-  return MakeScanState<RoaringScanState>(segment.ctx.Allocator(), segment);
+SegmentScanState* InitScan(const ColumnSegment& segment, MemoryArena& arena) {
+  return arena.Make<SegmentScanState, RoaringScanState>(segment);
 }
 
 void ScanValidity(const ColumnSegment&, ColumnScanState& state,
@@ -1769,9 +1769,8 @@ RoaringScanState& FetchScanState(const ColumnSegment& segment,
                                  ColumnFetchState& state, const idx_t* rows,
                                  idx_t count) {
   SDB_ASSERT(count == 0 || rows[count - 1] < segment.count);
-  return state.GetOrCreateSegmentState<RoaringScanState>([&] {
-    return MakeScanState<RoaringScanState>(segment.ctx.Allocator(), segment);
-  });
+  return state.GetOrCreateSegmentState<RoaringScanState>(
+    [&](MemoryArena& arena) { return arena.Make<RoaringScanState>(segment); });
 }
 
 void FetchRowsValidity(const ColumnSegment& segment, ColumnFetchState& state,

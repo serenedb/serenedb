@@ -688,30 +688,29 @@ void AlpSample(AlpAnalyzeState<T>& analyze_state, const duckdb::Vector& input) {
 }
 
 template<typename T>
-TrackedUniquePtr<AlpAnalyzeState<T>> AlpSampleRowGroup(
-  TrackedAllocator<> alloc, std::span<const WriteChunk> chunks) {
-  auto analyze_state = MakeTrackedUnique<AlpAnalyzeState<T>>(alloc, alloc);
+void AlpSampleRowGroup(AlpAnalyzeState<T>& analyze_state,
+                       std::span<const WriteChunk> chunks) {
   for (const auto& chunk : chunks) {
-    AlpSample(*analyze_state, chunk.data);
+    AlpSample(analyze_state, chunk.data);
   }
-  FindTopKCombinations<T>(analyze_state->rowgroup_sample,
-                          analyze_state->compression_data);
-  return analyze_state;
+  FindTopKCombinations<T>(analyze_state.rowgroup_sample,
+                          analyze_state.compression_data);
 }
 
 template<typename T>
 struct RowGroupSample final : State {
   static constexpr StateId kId = StateId::AlpSample;
 
-  explicit RowGroupSample(ColumnDataCheckpointData& data)
-    : state{AlpSampleRowGroup<T>(data.alloc, data.rows.chunks)} {}
+  explicit RowGroupSample(ColumnDataCheckpointData& data) : state{data.alloc} {
+    AlpSampleRowGroup(state, data.rows.chunks);
+  }
 
-  TrackedUniquePtr<AlpAnalyzeState<T>> state;
+  AlpAnalyzeState<T> state;
 };
 
 template<typename T>
 idx_t AlpAnalyzeChunks(ColumnDataCheckpointData& data) {
-  auto& analyze_state = *data.template Get<RowGroupSample<T>>().state;
+  auto& analyze_state = data.template Get<RowGroupSample<T>>().state;
 
   idx_t total_bytes_used = 0;
   idx_t current_bytes_used_in_segment = 0;
@@ -952,7 +951,7 @@ uint64_t AlpCompressChunks(const Codec& codec,
                            ColumnDataCheckpointData& checkpoint_data) {
   AlpCompressionState<T> state{
     codec, checkpoint_data,
-    *checkpoint_data.template Get<RowGroupSample<T>>().state};
+    checkpoint_data.template Get<RowGroupSample<T>>().state};
   for (const auto& chunk : checkpoint_data.rows.chunks) {
     state.Append(chunk.data);
   }
@@ -1036,19 +1035,19 @@ struct AlpScanState final : SegmentScanState {
   using VectorState = AlpVectorState<T>;
 
   AlpScanState(duckdb::BufferHandle handle_p, const ColumnSegment& segment,
-               TrackedUniquePtr<VectorState> vector_state_p = nullptr)
-    : alloc{segment.ctx.Allocator()},
+               MemoryArena& arena_p, VectorState* vector_state_p = nullptr)
+    : arena{&arena_p},
       handle{std::move(handle_p)},
       count{segment.count},
       layout{ReadAlpSegmentLayout(handle.Ptr(), segment.size, count)},
-      vector_state{std::move(vector_state_p)} {}
+      vector_state{vector_state_p} {}
 
-  TrackedAllocator<> alloc;
+  MemoryArena* arena;
   duckdb::BufferHandle handle;
   idx_t count = 0;
   alp::SegmentLayout layout;
   idx_t total_value_count = 0;
-  TrackedUniquePtr<VectorState> vector_state;
+  VectorState* vector_state;
   duckdb::unique_ptr<duckdb::BaseStatistics> filter_group_stats;
 };
 

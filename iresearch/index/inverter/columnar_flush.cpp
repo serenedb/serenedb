@@ -276,8 +276,8 @@ uint32_t** ScatteredField::AssignBlocks(TrackedVector<uint32_t*>& col,
   col.resize(nblocks);
   for (auto& block : col) {
     if (next == pool.size()) {
-      pool.push_back(
-        _s->arena.Allocate<uint32_t>(ScatterScratch::kBlockValues));
+      pool.push_back(static_cast<uint32_t*>(_s->arena.AllocateAligned(
+        ScatterScratch::kBlockBytes, ScatterScratch::kBlockAlignment)));
     }
     block = pool[next++];
   }

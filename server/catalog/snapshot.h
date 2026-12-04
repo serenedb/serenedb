@@ -58,8 +58,8 @@ class Derived final {
 
  private:
   mutable std::once_flag _once;
-  mutable irs::LocalBudget _budget;
-  mutable irs::OwnedArena _arena{irs::TrackedAllocator<>{_budget}};
+  mutable irs::LocalBudget _budget{irs::gRootBudget};
+  mutable irs::MemoryArena _arena{_budget};
   mutable T _value{irs::TrackedAllocator<>{_budget}};
 };
 

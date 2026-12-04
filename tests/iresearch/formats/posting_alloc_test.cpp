@@ -103,7 +103,8 @@ TEST_P(PostingAllocTestCase, doc_iterator_construction_bytes) {
 
   // The densest term in the field: the most block machinery any single term
   // makes the iterator set up, which is the worst case worth counting.
-  irs::OwnedArena arena;
+  irs::LocalBudget arena_budget;
+  irs::MemoryArena arena{arena_budget};
   auto* terms = field->iterator(arena);
   ASSERT_NE(nullptr, terms);
   irs::PostingMeta chosen_storage;
@@ -123,7 +124,7 @@ TEST_P(PostingAllocTestCase, doc_iterator_construction_bytes) {
 
   // Warm up so first-touch growth of any pooled structure is not attributed to
   // the measured rounds.
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{arena_budget};
   for (size_t i = 0; i != kWarmup; ++i) {
     memory.Rewind();
     auto docs = irs::lead::MakePostingDocs(memory, posting, *found_segment);

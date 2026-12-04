@@ -36,6 +36,8 @@
 namespace irs {
 namespace {
 
+constexpr byte_type kNoTermBytes = 0;
+
 enum class Position : uint8_t {
   Before,
   At,
@@ -177,7 +179,7 @@ PieceTermReader::PieceTermReader(const SegmentIndex& owner, FieldMeta meta,
                                  uint64_t total_freq)
   : _owner{&owner},
     _meta{std::move(meta)},
-    _terms{terms},
+    _terms{IsNull(terms) ? bytes_view{&kNoTermBytes, 0} : terms},
     _entries{entries},
     _docs{docs} {
   SDB_ASSERT(!_entries.empty());

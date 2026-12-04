@@ -355,7 +355,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
 
     irs::byte_type num_buf[irs::numeric_utils::kNumericTermMaxSize];
     SCOPED_TRACE(absl::StrCat("validating pk=", pk));
-    irs::OwnedArena arena;
+    irs::LocalBudget arena_budget;
+    irs::MemoryArena arena{arena_budget};
     auto* varchar_term_itr = varchar_terms->iterator(arena);
     ASSERT_TRUE(varchar_term_itr->seek(irs::ViewCast<irs::byte_type>(col2)));
     auto varchar_postings = MaskPostings(
@@ -518,7 +519,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
   ASSERT_NE(nullptr, unknown_terms);
   // SQLNULL kind: no value terms, only the SQL NULL slot.
   ASSERT_EQ(nullptr, segment.Field(connector::ColumnId{2}));
-  irs::OwnedArena arena;
+  irs::LocalBudget arena_budget;
+  irs::MemoryArena arena{arena_budget};
 
   // Row 1   foo, NULL
   {
@@ -664,7 +666,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
     if (!dict) {
       return pks;
     }
-    irs::OwnedArena arena;
+    irs::LocalBudget arena_budget;
+    irs::MemoryArena arena{arena_budget};
     auto* it = dict->iterator(arena);
     if (term.empty() ? !it->next()
                      : !it->seek(irs::ViewCast<irs::byte_type>(term))) {
@@ -742,7 +745,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
     if (!dict) {
       return pks;
     }
-    irs::OwnedArena arena;
+    irs::LocalBudget arena_budget;
+    irs::MemoryArena arena{arena_budget};
     auto* it = dict->iterator(arena);
     if (term.empty() ? !it->next() : !it->seek(term)) {
       return pks;
@@ -824,7 +828,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
 
   auto varchar_terms = segment.Field(connector::ColumnId{1});
   ASSERT_NE(nullptr, varchar_terms);
-  irs::OwnedArena arena;
+  irs::LocalBudget arena_budget;
+  irs::MemoryArena arena{arena_budget};
   auto* varchar_terms_itr = varchar_terms->iterator(arena);
   ASSERT_NE(nullptr, varchar_terms_itr);
   ASSERT_TRUE(varchar_terms_itr->seek(

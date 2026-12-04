@@ -428,8 +428,7 @@ duckdb::SinkCombineResultType SereneDBSearchUpsert::Combine(
                           std::move(lstate.replaced));
   }
   if (lstate.patches && !lstate.patches->Empty()) {
-    search_txn.AddPatches(gstate.table.store,
-                          std::move(*lstate.patches).Finish());
+    search_txn.AddPatches(gstate.table.store, std::move(*lstate.patches));
   }
   return SereneDBSearchInsert::Combine(context, input);
 }

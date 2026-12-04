@@ -27,6 +27,7 @@
 #include <duckdb/parser/constraints/foreign_key_constraint.hpp>
 #include <duckdb/parser/constraints/unique_constraint.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <numeric>
 
@@ -446,7 +447,7 @@ void ForEachSegmentKey(
     const irs::DocumentMask* gone = nullptr;
     irs::SeekTermIterator* terms = nullptr;
   };
-  irs::OwnedArena arena{account};
+  irs::MemoryArena arena{account.Budget()};
   std::vector<Cursor> cursors;
   cursors.reserve(segments.size());
   std::vector<size_t> heap;

@@ -25,6 +25,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <duckdb/common/fault_points.hpp>
 
 #include "iresearch/utils/log.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -47,6 +48,7 @@ void FlushCoverage() noexcept {
 [[noreturn]] void FatalErrorExit() noexcept {
   log::Flush();
   std::fflush(nullptr);
+  SDB_IF_FAILURE("fatal_exit_planned") { PlannedCrashExit(); }
   FlushCoverage();
   std::_Exit(EXIT_FAILURE);
 }

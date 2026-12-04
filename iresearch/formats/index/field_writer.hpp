@@ -93,8 +93,8 @@ class FieldWriter final : public FieldSink {
   TrackedBstring _min;
   TrackedBstring _last;
   Separators _separators;
-  OwnedArena _scratch;
-  ArenaAppender<DictSections*> _sections;
+  MemoryArena _scratch;
+  TrackedVector<DictSections> _sections;
   std::vector<const BasicTermReader*> _clusters;
   size_t _next_cluster = 0;
   PostingMeta _single;

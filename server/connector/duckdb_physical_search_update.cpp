@@ -322,8 +322,7 @@ duckdb::SinkCombineResultType SereneDBSearchUpdate::Combine(
   auto& lstate = input.local_state.Cast<SearchUpdateLocalState>();
   auto& search_txn = gstate.sdb_txn->SearchTxn();
   if (lstate.patches && !lstate.patches->Empty()) {
-    search_txn.AddPatches(gstate.table.store,
-                          std::move(*lstate.patches).Finish());
+    search_txn.AddPatches(gstate.table.store, std::move(*lstate.patches));
   }
   lstate.rows.Combine(context.client, gstate.table, search_txn);
   absl::MutexLock lock{&gstate.mutex};

@@ -100,21 +100,10 @@ struct ColumnSegment {
   SharedScanState* shared_state = nullptr;
 };
 
-using SegmentScanStatePtr = TrackedUniquePtr<SegmentScanState>;
-
-template<typename T, typename... Args>
-TrackedUniquePtr<T> MakeScanState(TrackedAllocator<> alloc, Args&&... args) {
-  auto state = MakeTrackedUnique<T>(alloc, std::forward<Args>(args)...);
-  SDB_ASSERT(static_cast<void*>(static_cast<SegmentScanState*>(state.get())) ==
-             static_cast<void*>(state.get()));
-  return state;
-}
-
 struct ColumnScanState {
   uint64_t GetPositionInSegment() const noexcept { return offset_in_column; }
 
-  SegmentScanStatePtr scan_state;
-  std::vector<SegmentScanStatePtr> previous_states;
+  SegmentScanState* scan_state = nullptr;
   uint64_t offset_in_column = 0;
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
@@ -127,13 +116,15 @@ struct ColumnFetchState {
   template<typename T, typename Create>
   IRS_FORCE_INLINE T& GetOrCreateSegmentState(Create&& create) {
     if (!segment_state) {
-      segment_state = create();
+      SDB_ASSERT(arena);
+      segment_state = create(*arena);
     }
     return segment_state->template Cast<T>();
   }
 
+  MemoryArena* arena = nullptr;
   duckdb::BufferHandle handle;
-  SegmentScanStatePtr segment_state;
+  SegmentScanState* segment_state = nullptr;
 };
 
 using FlushSegmentFn = absl::FunctionRef<void(
@@ -218,14 +209,14 @@ struct ColumnDataCheckpointData {
   S& Get(Args&&... args) {
     auto& state = states[std::to_underlying(S::kId)];
     if (!state) {
-      state = arena.Make<State, S>(*this, std::forward<Args>(args)...);
+      state = std::make_unique<S>(*this, std::forward<Args>(args)...);
     }
     return static_cast<S&>(*state);
   }
 
   template<typename S>
   S* Find() noexcept {
-    return static_cast<S*>(states[std::to_underlying(S::kId)]);
+    return static_cast<S*>(states[std::to_underlying(S::kId)].get());
   }
 
   const duckdb::LogicalType& type;
@@ -238,8 +229,7 @@ struct ColumnDataCheckpointData {
   bool contested = false;
   uint8_t option = 0;
   WriteRows rows;
-  std::array<State*, magic_enum::enum_count<StateId>()> states{};
-  OwnedArena arena{alloc};
+  std::array<std::unique_ptr<State>, magic_enum::enum_count<StateId>()> states;
 };
 
 inline double ScoreOfBytes(uint64_t bytes,
@@ -282,7 +272,8 @@ class CompressedSegment {
 };
 
 struct DecompressionFunction {
-  SegmentScanStatePtr (*init_scan)(const ColumnSegment& segment) = nullptr;
+  SegmentScanState* (*init_scan)(const ColumnSegment& segment,
+                                 MemoryArena& arena) = nullptr;
   void (*scan)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t scan_count, duckdb::Vector& result,
                duckdb::idx_t result_offset,

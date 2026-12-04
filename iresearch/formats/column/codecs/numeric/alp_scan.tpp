@@ -184,11 +184,16 @@ void SkipValues(State& state, duckdb::idx_t skip_count) {
 }
 
 template<typename State>
-SegmentScanStatePtr InitScan(const ColumnSegment& segment) {
-  const auto alloc = segment.ctx.Allocator();
-  return MakeScanState<State>(
-    alloc, segment.Pin(), segment,
-    MakeTrackedUniqueForOverwrite<typename State::VectorState>(alloc));
+typename State::VectorState* NewVectorState(MemoryArena& arena) {
+  using VectorState = typename State::VectorState;
+  static_assert(std::is_trivially_destructible_v<VectorState>);
+  return ::new (arena.Allocate<VectorState>(1)) VectorState;
+}
+
+template<typename State>
+SegmentScanState* InitScan(const ColumnSegment& segment, MemoryArena& arena) {
+  return arena.Make<SegmentScanState, State>(segment.Pin(), segment, arena,
+                                             NewVectorState<State>(arena));
 }
 
 template<typename State>
@@ -266,8 +271,9 @@ void Select(const ColumnSegment&, ColumnScanState& state,
 
 template<typename State>
 struct FetchState final : SegmentScanState {
-  FetchState(duckdb::BufferHandle handle, const ColumnSegment& segment)
-    : scan_state{std::move(handle), segment} {}
+  FetchState(duckdb::BufferHandle handle, const ColumnSegment& segment,
+             MemoryArena& arena)
+    : scan_state{std::move(handle), segment, arena} {}
 
   State scan_state;
   typename State::Vector opened;
@@ -324,8 +330,7 @@ IRS_NO_INLINE void DecodeVector(FetchState<State>& fetch_state,
                                 duckdb::idx_t vector_index) {
   auto& state = fetch_state.scan_state;
   if (!state.vector_state) {
-    state.vector_state =
-      MakeTrackedUniqueForOverwrite<typename State::VectorState>(state.alloc);
+    state.vector_state = NewVectorState<State>(*state.arena);
   }
   state.total_value_count = vector_index * kVectorSize;
   LoadVector(state, state.vector_state->decoded_values);
@@ -378,10 +383,10 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const duckdb::SelectionVector& result_sel,
                duckdb::idx_t result_offset) {
   SDB_ASSERT(count != 0 && rows[count - 1] < segment.count);
-  auto& fetch_state = state.GetOrCreateSegmentState<FetchState<State>>([&] {
-    return MakeScanState<FetchState<State>>(segment.ctx.Allocator(),
-                                            segment.Pin(), segment);
-  });
+  auto& fetch_state =
+    state.GetOrCreateSegmentState<FetchState<State>>([&](MemoryArena& arena) {
+      return arena.Make<FetchState<State>>(segment.Pin(), segment, arena);
+    });
   auto* result_data =
     duckdb::FlatVector::GetDataMutableUnsafe<typename State::Value>(result) +
     result_offset;

@@ -731,7 +731,9 @@ TEST_F(ColNumericCodecTest,
       irs::ReadContext ctx{r, TestAlloc()};
       const auto segment = col->OpenSegment(0, ctx);
       ASSERT_EQ(segment->count, kRows);
-      irs::codecs::ColumnFetchState state;
+      irs::LocalBudget arena_budget{TestAlloc()};
+      irs::MemoryArena arena{arena_budget};
+      irs::codecs::ColumnFetchState state{.arena = &arena};
       duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
       const auto fetch = [&](std::span<const duckdb::idx_t> rows) {
         segment->function.fetch_rows(
@@ -5914,8 +5916,9 @@ TEST_F(ColNumericCodecTest, AFrameCachedAtAnotherSizeIsDecodedAgain) {
   std::vector<std::string> keys(frames);
   for (uint32_t f = 0; f < frames; ++f) {
     irs::codecs::FrameCacheKey(segment, f, keys[f]);
-    cache.Put(keys[f], duckdb::make_shared_ptr<irs::codecs::DecodedFrame>(
-                         irs::ScratchVector<uint8_t>(3, 0x5a)));
+    auto stale = duckdb::make_shared_ptr<irs::codecs::DecodedFrame>(3);
+    std::memset(stale->Data(), 0x5a, 3);
+    cache.Put(keys[f], std::move(stale));
   }
   const auto scan = [&] {
     auto state = col->InitScan(r.Ctx());

@@ -114,7 +114,7 @@ class SearchSinkInsertBaseImpl {
     catalog::PkColumnKind pk = catalog::PkColumnKind::Has,
     std::vector<IndexedExpression>&& indexed_exprs = {},
     const catalog::InvertedIndexConfig* config = nullptr,
-    std::vector<ConstraintKeyEncoder>&& constraint_keys = {});
+    const ConstraintKeySource& constraint_keys = {});
 
   void InitImpl(size_t batch_size, const duckdb::Vector* pk = nullptr);
 
@@ -275,7 +275,7 @@ class SearchSinkInsertBaseImpl {
   catalog::PkColumnKind _pk;
 
   irs::LocalBudget _budget;
-  irs::OwnedArena _json_strings{irs::TrackedAllocator<>{_budget}};
+  irs::MemoryArena _json_strings{_budget};
   irs::JsonLeafReader _json_reader{_json_strings};
 
   class StoreAppender final : public irs::StoreSink {
@@ -313,7 +313,8 @@ class SearchSinkInsertBaseImpl {
   irs::TrackedUniquePtr<InetBatch> _inet_batch;
   StoreAppender _store_appender;
   std::vector<IndexedExpression> _indexed_expressions;
-  std::vector<ConstraintKeyEncoder> _constraint_keys;
+  irs::MemoryArena _key_arena{_budget};
+  irs::containers::Fixed<ConstraintKeyEncoder> _constraint_keys;
   irs::containers::FlatHashMap<ColumnId, std::vector<irs::field_id>>
     _terms_by_column;
 

@@ -68,7 +68,7 @@ void WritePackedMeta(duckdb::BinarySerializer& meta, duckdb::WriteStream& out,
 }
 
 void ReadMeta(duckdb::BinaryDeserializer& meta, duckdb::InputFileReader& stream,
-              FooterReader read, uint64_t data_len) {
+              TrackedAllocator<> alloc, FooterReader read, uint64_t data_len) {
   compression::Packed packed;
   const auto present = meta.ReadOptionalObject(
     kMetaFieldPacked, "packed", [&](duckdb::BinaryDeserializer& object) {
@@ -78,9 +78,10 @@ void ReadMeta(duckdb::BinaryDeserializer& meta, duckdb::InputFileReader& stream,
     read(meta, data_len);
     return;
   }
-  OwnedArena arena;
-  auto raw = compression::Decompress(packed, arena);
-  duckdb::MemoryStream unpacked{raw.data(), packed.frames.raw_bytes};
+  const auto size = packed.frames.raw_bytes;
+  auto raw = MakeTrackedUniqueForOverwrite<byte_type[]>(alloc, size);
+  compression::Decompress(packed.frames, packed.stored, {raw.get(), size});
+  duckdb::MemoryStream unpacked{raw.get(), size};
   duckdb::BinaryDeserializer deserializer{unpacked};
   deserializer.Begin();
   read(deserializer, data_len);
@@ -124,7 +125,8 @@ uint32_t WriteFooter(duckdb::BufferedFileWriter& out, TrackedAllocator<> alloc,
 }
 
 Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
-                  FileSizes sizes, FooterReader read) {
+                  FileSizes sizes, TrackedAllocator<> alloc,
+                  FooterReader read) {
   CheckSize(file, name, sizes);
   const auto length = file.GetSize();
   const uint64_t footer_len = sizes.footer;
@@ -156,10 +158,10 @@ Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
     footer.data_expected_crc32c =
       deserializer.ReadPropertyWithExplicitDefault<uint32_t>(kFieldDataCrc32c,
                                                              "data_crc32c", 0);
-    deserializer.ReadObject(kFieldMeta, "meta",
-                            [&](duckdb::BinaryDeserializer& meta) {
-                              ReadMeta(meta, stream, read, footer.data_len);
-                            });
+    deserializer.ReadObject(
+      kFieldMeta, "meta", [&](duckdb::BinaryDeserializer& meta) {
+        ReadMeta(meta, stream, alloc, read, footer.data_len);
+      });
     deserializer.End();
   } catch (const duckdb::SerializationException& e) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

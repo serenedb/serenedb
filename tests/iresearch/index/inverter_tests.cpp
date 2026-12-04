@@ -186,7 +186,8 @@ TEST(TermViewTest, CaseConvertTermViewAsciiMatchesAbsl) {
 }
 
 TEST(InverterTermDictionaryTest, ResolveDedupIntern) {
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   TermDictionary dict{arena, TestAlloc()};
 
   const auto id0 = dict.Insert(MakeTermView("quick"));
@@ -207,7 +208,8 @@ TEST(InverterTermDictionaryTest, ResolveDedupIntern) {
 }
 
 TEST(InverterPostingLogTest, RunMerging) {
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   PostingLog<TokenLayout::TermsPos> log{arena, TestAlloc()};
 
   log.PushOne(1, 0, 1);
@@ -243,7 +245,8 @@ TEST(InverterPostingLogTest, RunMerging) {
 }
 
 TEST(InverterPostingLogTest, RunBridgingKnee) {
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   PostingLog<TokenLayout::Terms> log{arena, TestAlloc()};
 
   log.PushOne(1, 0);
@@ -261,7 +264,8 @@ TEST(InverterPostingLogTest, RunBridgingKnee) {
 }
 
 TEST(InverterPackedColumnTest, RoundtripAcrossSeals) {
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   PackedU32Column col{arena, TestAlloc()};
   std::vector<uint32_t> expect;
   uint32_t state = 12345;
@@ -310,7 +314,8 @@ TEST(InverterPackedColumnTest, RoundtripAcrossSeals) {
 }
 
 TEST(InverterPackedColumnTest, SequentialIdsSharedArena) {
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   PackedU32Column ids{arena, TestAlloc()};
   PackedU32Column unused{arena, TestAlloc()};
   std::vector<uint32_t> expect;
@@ -1174,7 +1179,8 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
   ASSERT_EQ(3, reader.Docs());
   const auto& segment = (reader)[0];
 
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   const auto* keyword_reader = segment.Field(kKeyword);
   ASSERT_NE(nullptr, keyword_reader);
   {
@@ -1274,7 +1280,8 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
   ASSERT_EQ(kFreq1Docs, reader.Docs());
   const auto& segment = (reader)[0];
 
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   {
     const auto* field = segment.Field(kFreq3);
     ASSERT_NE(nullptr, field);
@@ -1424,7 +1431,8 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
   auto reader = dir.Read();
   const auto& segment = (reader)[0];
 
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   const auto* keyword_reader = segment.Field(kKeyword);
   ASSERT_NE(nullptr, keyword_reader);
   {

@@ -358,7 +358,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     int64_t count = 0;
     int64_t bytes = 0;
   };
-  LocalBudget budget;
+  LocalBudget budget{gRootBudget};
   TrackedVector<Touched> touched(added._groups.size(),
                                  TrackedAllocator<>{budget});
   for (size_t g = 0, at = 0; g != added._groups.size(); ++g) {
@@ -388,7 +388,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     auto group = std::make_shared<Group>(added._type);
     group->chunks = old->chunks;
     bool overwritten = true;
-    LocalBudget rows_budget;
+    LocalBudget rows_budget{gRootBudget};
     TrackedVector<uint64_t> rows{TrackedAllocator<>{rows_budget}};
     for (size_t c = 0; c != kGroupChunks; ++c) {
       const auto& chunk = from->chunks[c];

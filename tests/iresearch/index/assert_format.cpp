@@ -540,7 +540,7 @@ void AssertSeek(const irs::SegmentView& segment,
                 irs::IndexFeatures requested_features) {
   auto expected_docs = Docs(expected_term.postings(requested_features));
 
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   auto seq_docs = MakeLeadDocs(memory, segment, actual_terms, actual_cookie);
   ASSERT_NE(nullptr, seq_docs);
 
@@ -605,7 +605,8 @@ void AssertTermsNext(const irs::SegmentView& segment,
   irs::bstring actual_max_buf;
   size_t actual_size = 0;
 
-  irs::OwnedArena arena;
+  irs::LocalBudget arena_budget;
+  irs::MemoryArena arena{arena_budget};
   auto* expected_term = ExpectedTerms(arena, expected_field, acceptor);
 
   auto* actual_term = ActualTerms(arena, actual_field, acceptor);
@@ -640,7 +641,8 @@ void AssertTermsSeek(const Field& expected_field,
                      irs::IndexFeatures features,
                      const irs::RegexpAcceptor* acceptor,
                      size_t lookahead = 10) {
-  irs::OwnedArena arena;
+  irs::LocalBudget arena_budget;
+  irs::MemoryArena arena{arena_budget};
   auto* expected_term = ExpectedTerms(arena, expected_field, acceptor);
 
   auto* actual_term_with_state = ActualTerms(arena, actual_field, acceptor);
@@ -650,7 +652,8 @@ void AssertTermsSeek(const Field& expected_field,
   size_t term_index = 0;
   for (; expected_term->next();) {
     SCOPED_TRACE(absl::StrCat("term_index=", term_index));
-    irs::OwnedArena term_arena;
+    irs::LocalBudget term_budget;
+    irs::MemoryArena term_arena{term_budget};
     {
       ASSERT_TRUE(actual_term_with_state->seek(expected_term->value()));
       AssertTerm(*expected_term, *actual_term_with_state, features);

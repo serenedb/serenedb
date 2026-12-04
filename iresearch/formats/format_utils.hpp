@@ -51,7 +51,7 @@ uint32_t WriteFooter(duckdb::BufferedFileWriter& out, TrackedAllocator<> alloc,
                      FooterWriter write);
 
 Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
-                  FileSizes sizes, FooterReader read);
+                  FileSizes sizes, TrackedAllocator<> alloc, FooterReader read);
 
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,

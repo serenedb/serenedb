@@ -263,14 +263,14 @@ SearchSinkInsertBaseImpl::SearchSinkInsertBaseImpl(
   EntryInfoProvider&& entry_info_provider, catalog::PkColumnKind pk,
   std::vector<IndexedExpression>&& indexed_exprs,
   const catalog::InvertedIndexConfig* config,
-  std::vector<ConstraintKeyEncoder>&& constraint_keys)
+  const ConstraintKeySource& constraint_keys)
   : _tokenizer_provider{std::move(tokenizer_provider)},
     _entry_info_provider{std::move(entry_info_provider)},
     _trx{&trx},
     _pk{pk},
     _budget{account},
     _indexed_expressions{std::move(indexed_exprs)},
-    _constraint_keys{std::move(constraint_keys)} {
+    _constraint_keys{MakeConstraintKeyEncoders(_key_arena, constraint_keys)} {
   if (!config) {
     return;
   }
@@ -1055,11 +1055,6 @@ SearchTableInsertSink MakeSearchTableInsertSink(
       DeserializeBoundExpression(key.normalized_expression, context),
       key.field_id);
   }
-  std::vector<ConstraintKeyEncoder> constraint_keys;
-  constraint_keys.reserve(config->constraint_keys.size());
-  for (const auto& key : config->constraint_keys) {
-    constraint_keys.emplace_back(context, shard.GetId(), key);
-  }
   auto tokenizers =
     catalog::IndexTokenizers{context, catalog, *config}.AcquireAll(context);
   auto entry_of = [config](irs::field_id field_id) {
@@ -1070,7 +1065,12 @@ SearchTableInsertSink MakeSearchTableInsertSink(
   return {.sink = std::make_unique<SearchSinkInsertBaseImpl>(
             SessionMemory(context), trx, BoundTokenizers(std::move(tokenizers)),
             std::move(entry_of), catalog::PkColumnKind::None,
-            std::move(indexed_exprs), config.get(), std::move(constraint_keys)),
+            std::move(indexed_exprs), config.get(),
+            ConstraintKeySource{
+              .context = &context,
+              .table_id = shard.GetId(),
+              .keys = config->constraint_keys,
+            }),
           .version = version};
 }
 

@@ -541,13 +541,17 @@ TEST_F(ColCodecsTest, AnFsst12TableImportedForAnotherFileIsNotReused) {
   irs::codecs::SharedScanState slot;
   first_segment->shared_state = &slot;
   second_segment->shared_state = &slot;
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   irs::codecs::ColumnScanState first_state;
-  first_state.scan_state = first_segment->function.init_scan(*first_segment);
+  first_state.scan_state =
+    first_segment->function.init_scan(*first_segment, arena);
   ASSERT_EQ(slot.file_id, first_segment->cache_slot.file_id);
   const auto first_table = slot.decoded;
   ASSERT_TRUE(first_table);
   irs::codecs::ColumnScanState second_state;
-  second_state.scan_state = second_segment->function.init_scan(*second_segment);
+  second_state.scan_state =
+    second_segment->function.init_scan(*second_segment, arena);
   EXPECT_EQ(slot.file_id, second_segment->cache_slot.file_id);
   EXPECT_NE(slot.decoded, first_table);
   const auto rows =
@@ -583,6 +587,61 @@ TEST(ScanDictionaryTest, EntriesAndHeapAreChargedUntilTheLastReference) {
     EXPECT_LE(base + static_cast<int64_t>(kHeap), TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(ScanDictionaryTest, CachedDictionaryIsCountedOnceUntilItLeavesTheCache) {
+  constexpr duckdb::idx_t kEntries = 1024;
+  constexpr duckdb::idx_t kHeap = duckdb::idx_t{1} << 20;
+  constexpr std::string_view kKey = "ScanDictionaryTest";
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& cache = db.GetObjectCache();
+  auto& pool = duckdb::BufferManager::GetBufferManager(db).GetBufferPool();
+  const auto decoded = [] {
+    auto dictionary =
+      irs::codecs::ScanDictionary(duckdb::LogicalType::VARCHAR, kEntries);
+    duckdb::StringVector::GetStringAllocator(dictionary->data).Allocate(kHeap);
+    return duckdb::make_shared_ptr<irs::codecs::DecodedDictionary>(
+      std::move(dictionary), kEntries * sizeof(duckdb::string_t) + kHeap);
+  };
+  const auto base = pool.GetUsedMemory();
+  auto entry = decoded();
+  const auto bytes = pool.GetUsedMemory() - base;
+  EXPECT_GE(bytes, kEntries * sizeof(duckdb::string_t) + kHeap);
+  cache.Put(std::string{kKey}, entry);
+  EXPECT_EQ(base + bytes, pool.GetUsedMemory());
+  entry.reset();
+  EXPECT_EQ(base + bytes, pool.GetUsedMemory());
+  cache.Delete(kKey);
+  EXPECT_EQ(base, pool.GetUsedMemory());
+
+  cache.Put(std::string{kKey}, decoded());
+  EXPECT_EQ(base + bytes, pool.GetUsedMemory());
+  cache.EvictToReduceMemory(cache.GetCurrentMemory());
+  EXPECT_EQ(cache.Get<irs::codecs::DecodedDictionary>(kKey), nullptr);
+  EXPECT_EQ(base, pool.GetUsedMemory());
+}
+
+TEST(DecodedFrameTest, CachedFrameIsCountedOnceUntilItLeavesTheCache) {
+  constexpr size_t kBytes = size_t{1} << 20;
+  constexpr std::string_view kKey = "DecodedFrameTest";
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& cache = db.GetObjectCache();
+  auto& pool = duckdb::BufferManager::GetBufferManager(db).GetBufferPool();
+  const auto base = pool.GetUsedMemory();
+  auto frame = duckdb::make_shared_ptr<irs::codecs::DecodedFrame>(kBytes);
+  EXPECT_EQ(kBytes, frame->Bytes().size());
+  EXPECT_EQ(base + kBytes, pool.GetUsedMemory());
+  cache.Put(std::string{kKey}, std::move(frame));
+  EXPECT_EQ(base + kBytes, pool.GetUsedMemory());
+  cache.Delete(kKey);
+  EXPECT_EQ(base, pool.GetUsedMemory());
+
+  cache.Put(std::string{kKey},
+            duckdb::make_shared_ptr<irs::codecs::DecodedFrame>(kBytes));
+  EXPECT_EQ(base + kBytes, pool.GetUsedMemory());
+  cache.EvictToReduceMemory(cache.GetCurrentMemory());
+  EXPECT_EQ(cache.Get<irs::codecs::DecodedFrame>(kKey), nullptr);
+  EXPECT_EQ(base, pool.GetUsedMemory());
 }
 
 TEST(FsstEncoderTest, BatchesEncodeLikeSingleStrings) {
@@ -2423,6 +2482,46 @@ TEST_F(ColCodecsTest, CachedDictionaryKeepsNoScanContext) {
   EXPECT_TRUE(scan_all().expired());
 }
 
+TEST_F(ColCodecsTest, CachedDictionaryAndItsHashesUseTheCountedAllocator) {
+  const auto& value = kLowCardinalityWithNulls;
+  constexpr uint32_t kRows = 10 * STANDARD_VECTOR_SIZE;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  Write(dir, COMPRESSION_DICT_LZ4, {}, kRows, kRows, value);
+  auto& cache = Db().GetObjectCache();
+  irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
+  const auto* col = r.Column(kField);
+  ASSERT_NE(col, nullptr);
+  const auto keys = CacheKeys(r, *col);
+  for (const auto& key : keys) {
+    cache.Delete(key);
+  }
+  const auto scan_all = [&] {
+    auto state = col->InitScan(r.Ctx());
+    for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+      const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
+      duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+      col->Scan(state, out, take);
+    }
+  };
+  scan_all();
+  scan_all();
+  auto* counted = &irs::DuckDBEngine::TrackingAllocator();
+  for (const auto& key : keys) {
+    const auto cached = cache.Get<irs::codecs::DecodedDictionary>(key);
+    ASSERT_NE(cached, nullptr) << key;
+    EXPECT_TRUE(cached->IsMemoryCounted());
+    const auto& dictionary = cached->Dictionary();
+    EXPECT_EQ(counted, dictionary->data.Buffer().GetAllocator().get());
+    duckdb::Vector view{duckdb::LogicalType::VARCHAR, nullptr};
+    view.Dictionary(dictionary,
+                    *duckdb::FlatVector::IncrementalSelectionVector(), 1);
+    EXPECT_EQ(counted, duckdb::DictionaryVector::GetCachedHashes(view)
+                         .Buffer()
+                         .GetAllocator()
+                         .get());
+  }
+}
+
 TEST_F(ColCodecsTest, FetchedStringsOutliveTheReader) {
   const Value value = [](uint64_t g) -> std::optional<std::string> {
     if (g % 11 == 0) {
@@ -2671,6 +2770,7 @@ TEST_F(ColCodecsTest, GatherFilterReleasesPassedSegments) {
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   auto state = col->InitScan(r.Ctx());
+  std::vector<duckdb::weak_ptr<duckdb::BlockHandle>> seen;
   uint64_t kept = 0;
   for (uint64_t anchor = 0; anchor < kRows; anchor += STANDARD_VECTOR_SIZE) {
     const auto span = std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
@@ -2681,9 +2781,14 @@ TEST_F(ColCodecsTest, GatherFilterReleasesPassedSegments) {
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     kept += col->GatherFilter(state, anchor, span, sel, span, filter,
                               *filter_state, irs::NullCheckKind::None, out);
-    EXPECT_LE(state.segments.size(), 2u) << "window at row " << anchor;
-    EXPECT_LE(state.st.previous_states.size(), 1u)
-      << "window at row " << anchor;
+    if (state.segment && state.segment->block &&
+        (seen.empty() ||
+         seen.back().lock().get() != state.segment->block.get())) {
+      seen.emplace_back(state.segment->block);
+    }
+    const auto live = absl::c_count_if(
+      seen, [](const auto& block) { return !block.expired(); });
+    EXPECT_LE(live, 2) << "window at row " << anchor;
   }
   uint64_t expected = 0;
   for (uint64_t g = 0; g < kRows; ++g) {
@@ -3998,8 +4103,10 @@ TEST_F(ColCodecsTest, RleLookupsInEveryOrder) {
   irs::ReadContext ctx{r, TestAlloc()};
   auto rle_segment = c_rle->OpenSegment(0, ctx);
   auto numeric_segment = c_num->OpenSegment(0, ctx);
-  irs::codecs::ColumnFetchState rle_state;
-  irs::codecs::ColumnFetchState numeric_state;
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
+  irs::codecs::ColumnFetchState rle_state{.arena = &arena};
+  irs::codecs::ColumnFetchState numeric_state{.arena = &arena};
   const auto fetch = [&](const irs::codecs::ColumnSegment& segment,
                          irs::codecs::ColumnFetchState& state, uint64_t g) {
     const duckdb::idx_t row = g;
@@ -6203,8 +6310,10 @@ TEST_F(ColCodecsTest, ARoaringScanStateMovedBackReloadsItsContainer) {
   ASSERT_EQ(col->DataBlocks().front().codec->type, COMPRESSION_ROARING);
   irs::ReadContext ctx{r, TestAlloc()};
   const auto segment = col->OpenSegment(0, ctx);
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   irs::codecs::ColumnScanState state;
-  state.scan_state = segment->function.init_scan(*segment);
+  state.scan_state = segment->function.init_scan(*segment, arena);
   const auto scan = [&](uint64_t row, duckdb::idx_t count) {
     state.offset_in_column = row;
     duckdb::Vector out{duckdb::LogicalType::BOOLEAN, STANDARD_VECTOR_SIZE};

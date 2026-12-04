@@ -116,7 +116,8 @@ class FlushedBlocks {
                      _file.size());
       out->Close();
     }
-    irs::OwnedArena arena{TestAlloc()};
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::MemoryArena arena{arena_budget};
     auto& meta = *arena.Make<irs::ColumnMeta>();
     meta.id = kField;
     meta.type = _type;

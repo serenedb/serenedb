@@ -41,6 +41,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -94,12 +95,7 @@ class ColWriter final {
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
 
  private:
-  struct ColumnEntry {
-    TrackedUniquePtr<ColumnWriter> writer;
-    ColumnMeta meta;
-  };
-
-  static void Close(ColumnEntry& entry);
+  static ColumnMeta Close(std::unique_ptr<ColumnWriter>& writer);
 
   void EnsureOut();
 
@@ -111,8 +107,8 @@ class ColWriter final {
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   std::shared_ptr<const SegmentColumns> _reader;
   std::unique_ptr<WriteContext> _write_ctx;
-  OwnedArena _arena{_alloc};
-  TrackedVector<ColumnEntry> _columns{_alloc};
+  MemoryArena _arena{_alloc.Budget()};
+  std::vector<std::unique_ptr<ColumnWriter>> _columns;
   containers::TrackedFlatHashMap<field_id, size_t> _by_id{_alloc};
   TrackedVector<uint64_t> _row_group_starts{_alloc};
   bool _committed = false;

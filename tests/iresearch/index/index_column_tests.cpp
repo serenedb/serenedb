@@ -1800,7 +1800,7 @@ TEST(ColFilterStateCacheTest, RowChunksAreChargedToTheCacheAccount) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget session;
-    irs::ColFilterStateCache cache{irs::TrackedAllocator<>{session}};
+    irs::ColFilterStateCache cache{session};
     const auto& chunk = cache.Chunk(kept, types);
     EXPECT_EQ(types.size(), chunk.ColumnCount());
     EXPECT_LE(base + static_cast<int64_t>(types.size() * STANDARD_VECTOR_SIZE *

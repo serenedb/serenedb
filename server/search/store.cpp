@@ -539,7 +539,7 @@ bool Store::MergePiecesLocked(
   for (const auto& piece : pieces) {
     docs += piece->Docs();
   }
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::gRootBudget};
   irs::MergeWriter merger{_pieces, MergeOptions(field_options.get()),
                           irs::TrackedAllocator<>{budget}};
   merger.Reset(views);
@@ -631,7 +631,7 @@ bool Store::WriteOutLocked() {
   const auto field_options = CompactionOptions();
   const auto views = Store::PieceView(pieces, /*keep_deleted=*/false);
   const auto id = irs::NextSegmentId(*catalog::SegmentIds());
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::gRootBudget};
   irs::MergeWriter merger{_writes, MergeOptions(field_options.get()),
                           irs::TrackedAllocator<>{budget}};
   merger.Reset(views);
@@ -667,7 +667,7 @@ std::shared_ptr<const StoreVersion> Store::SnapshotState(
 catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                                             irs::Parallel parallel) const {
   const auto stored = TableColumnIds();
-  irs::LocalBudget staged;
+  irs::LocalBudget staged{irs::gRootBudget};
   StoreDelta delta;
   for (const auto& entry : state.entries) {
     const auto deleted =
@@ -702,7 +702,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                   STANDARD_VECTOR_SIZE;
     rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
-      irs::LocalBudget budget;
+      irs::LocalBudget budget{irs::gRootBudget};
       auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
       irs::ReadContext ctx{entry->segment->Columns(),
                            irs::TrackedAllocator<>{budget}};
@@ -843,7 +843,7 @@ absl::Status Store::CompactUnsafeImpl(
       entries.push_back(cold->entries[segment - cold->Segments().data()]);
     }
     const auto id = irs::NextSegmentId(*catalog::SegmentIds());
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{irs::gRootBudget};
     irs::MergeWriter merger{_writes, MergeOptions(field_options),
                             irs::TrackedAllocator<>{budget}};
     merger.Reset(views);

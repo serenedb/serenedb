@@ -355,7 +355,7 @@ class Format15TestCase : public tests::FormatTestCase {
     return irs::IndexFeatures::None != (field_features & kFreq);
   }
 
-  mutable irs::PlanMemory _memory;
+  mutable irs::PlanMemory _memory{TestAlloc().Budget()};
 };
 
 Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
@@ -429,7 +429,8 @@ void Format15TestCase::AssertPostingsWalk(irs::PostingsReader& reader,
                                           irs::IndexFeatures field_features,
                                           irs::IndexFeatures features,
                                           const irs::PostingMeta& meta) {
-  irs::OwnedArena arena;
+  irs::LocalBudget arena_budget;
+  irs::MemoryArena arena{arena_budget};
   irs::PostingsSlot slot{.arena = &arena};
   auto& postings = reader.Postings(field_features, features, meta,
                                    HasScoreBounds(field_features), slot);
@@ -629,7 +630,7 @@ void Format15TestCase::AssertPostings(DocsView docs,
                               HasScoreBounds(field_features), docs.size()};
       const bool expected_pruned =
         HasScoreBounds(field_features) && docs.size() > GetPostingsBlockSize();
-      irs::PlanMemory memory;
+      irs::PlanMemory memory{TestAlloc().Budget()};
       TestFetcher fetcher;
       ASSERT_EQ(expected_pruned,
                 MakePruned(memory, field, meta, scorer, fetcher, 1) != nullptr);
@@ -672,7 +673,7 @@ void Format15TestCase::AssertPruned(DocsView docs, uint32_t threshold) {
   MockPostingsField field{field_meta, reader->Handles(), true, docs.size()};
 
   const auto k = static_cast<uint32_t>(docs.size() + 1);
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   TestFetcher fetcher;
   auto root = MakePruned(memory, field, meta, scorer, fetcher, k);
   ASSERT_NE(nullptr, root);
@@ -952,7 +953,7 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   MockPostingsField field{field_meta, scripted.Handles(), true, docs.size()};
   const auto k = static_cast<uint32_t>(docs.size() + 1);
   TestFetcher fetcher;
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   auto root = MakePruned(memory, field, meta, scorer, fetcher, k);
   ASSERT_NE(nullptr, root);
   std::atomic<irs::score_t> score_threshold{

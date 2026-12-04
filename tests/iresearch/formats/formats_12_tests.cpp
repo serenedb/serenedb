@@ -91,7 +91,8 @@ TEST_P(Format12TestCase, open_10_with_12) {
               segment.Docs());  // total count of documents
     auto terms = segment.Field(kSameId);
     ASSERT_NE(nullptr, terms);
-    irs::OwnedArena arena;
+    irs::LocalBudget arena_budget;
+    irs::MemoryArena arena{arena_budget};
     auto* term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
 
@@ -150,7 +151,8 @@ TEST_P(Format12TestCase, formats_12) {
               segment.Docs());  // total count of documents
     auto terms = segment.Field(kSameId);
     ASSERT_NE(nullptr, terms);
-    irs::OwnedArena arena;
+    irs::LocalBudget arena_budget;
+    irs::MemoryArena arena{arena_budget};
     auto* term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
 
@@ -179,7 +181,8 @@ TEST_P(Format12TestCase, formats_12) {
               segment.Docs());  // total count of documents
     auto terms = segment.Field(kSameId);
     ASSERT_NE(nullptr, terms);
-    irs::OwnedArena arena;
+    irs::LocalBudget arena_budget;
+    irs::MemoryArena arena{arena_budget};
     auto* term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
 

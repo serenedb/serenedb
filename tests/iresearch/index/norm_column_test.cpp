@@ -480,7 +480,8 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
   constexpr uint32_t kRows = 4096;
   constexpr uint32_t kWideEvery = 512;
   duckdb::MemoryStream written;
-  irs::OwnedArena arena{TestAlloc()};
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   irs::NormColumnMeta meta;
   {
     irs::NormColumnWriter writer{

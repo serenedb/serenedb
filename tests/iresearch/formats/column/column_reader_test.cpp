@@ -591,7 +591,8 @@ TEST_F(ColumnReaderTest, CopiedUncompressedOverflowStringsReadBack) {
 TEST_F(ColumnReaderTest, CopiedInMemoryColumnsReadBack) {
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kA = 6;
-  irs::OwnedArena arena{TestAlloc()};
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   irs::StagedColumn staged{
     .id = kA,
     .type = duckdb::LogicalType::BIGINT,
@@ -1167,7 +1168,8 @@ void ExpectConcatReadsItsParts(
     {.chunks = {7, 3}, .rows = 10},
   };
   std::vector<duckdb::Value> expected;
-  irs::OwnedArena sources{TestAlloc()};
+  irs::LocalBudget sources_budget{TestAlloc()};
+  irs::MemoryArena sources{sources_budget};
   std::vector<irs::HotColumnPart> parts;
   std::vector<irs::WriteChunk> all;
   irs::HotChunkStats stats{TestAlloc()};
@@ -1636,6 +1638,23 @@ void CheckGathers(const irs::ColumnReader& col, irs::ReadContext& ctx,
   verify();
 }
 
+using SeenBlocks = std::vector<duckdb::weak_ptr<duckdb::BlockHandle>>;
+
+void SeeSegment(SeenBlocks& seen, const irs::ColumnReader::ScanState& s) {
+  if (!s.segment || !s.segment->block) {
+    return;
+  }
+  const auto* block = s.segment->block.get();
+  if (absl::c_none_of(
+        seen, [&](const auto& one) { return one.lock().get() == block; })) {
+    seen.emplace_back(s.segment->block);
+  }
+}
+
+size_t LiveBlocks(const SeenBlocks& seen) {
+  return absl::c_count_if(seen, [](const auto& one) { return !one.expired(); });
+}
+
 void ScanRuns(const irs::ColumnReader& col, irs::ColumnReader::ScanState& state,
               uint64_t& cursor, uint64_t anchor,
               const duckdb::SelectionVector& sel, duckdb::idx_t hits,
@@ -2022,6 +2041,7 @@ TEST_F(ColumnReaderTest, GatherFilterReleasesPassedBlocks) {
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   auto state = col->InitScan(r.Ctx());
+  SeenBlocks seen;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
   for (uint64_t anchor = 0; anchor < kRows; anchor += STANDARD_VECTOR_SIZE) {
     const auto span = std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
@@ -2042,8 +2062,8 @@ TEST_F(ColumnReaderTest, GatherFilterReleasesPassedBlocks) {
     for (duckdb::idx_t i = 0; i < approved; ++i) {
       ASSERT_EQ(sel.get_index(i), want[i]) << "span at " << anchor;
     }
-    ASSERT_LE(state.segments.size(), 2u) << "span at " << anchor;
-    ASSERT_LE(state.st.previous_states.size(), 1u) << "span at " << anchor;
+    SeeSegment(seen, state);
+    ASSERT_LE(LiveBlocks(seen), 2u) << "span at " << anchor;
   }
 }
 
@@ -2153,7 +2173,8 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
       WriteColumn(Db(), dir, kId, c.type, kRows, 4096, c.base);
       con.Query("SET force_compression = 'auto'");
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
-      irs::OwnedArena arena{TestAlloc()};
+      irs::LocalBudget arena_budget{TestAlloc()};
+      irs::MemoryArena arena{arena_budget};
       const irs::NullColumnReader absent{Db(), kId, c.type, kRows, arena};
       const auto* col = missing ? &absent : r.Column(kId);
       ASSERT_NE(col, nullptr);
@@ -2574,7 +2595,9 @@ TEST_F(ColumnReaderTest, ReopenedBlockKeepsItsId) {
   const auto blocks = col->DataBlocks().size();
   ASSERT_GT(blocks, 1);
   const auto last = [](const irs::codecs::ColumnSegment& segment) {
-    irs::codecs::ColumnFetchState state;
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::MemoryArena arena{arena_budget};
+    irs::codecs::ColumnFetchState state{.arena = &arena};
     duckdb::Vector out{duckdb::LogicalType::BIGINT, 1};
     const duckdb::idx_t row = segment.count - 1;
     segment.function.fetch_rows(
@@ -5445,12 +5468,13 @@ void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
   }
   const auto file = irs::FileName("fseg", irs::kColFile);
   std::string bytes;
-  irs::OwnedArena arena{TestAlloc()};
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   std::vector<irs::ColumnMeta> metas;
   {
     const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
     const auto stored = irs::format_utils::ReadFooter(
-      *in, file, dir.Sizes("fseg", irs::kColFile),
+      *in, file, dir.Sizes("fseg", irs::kColFile), TestAlloc(),
       [&](duckdb::BinaryDeserializer& footer, uint64_t) {
         footer.Set<duckdb::DatabaseInstance&>(db);
         footer.ReadOptionalList(
@@ -5533,12 +5557,13 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
   }
   const auto file = irs::FileName("cseg", irs::kColFile);
   std::string bytes;
-  irs::OwnedArena arena{TestAlloc()};
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   std::vector<irs::ColumnMeta> metas;
   {
     const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
     const auto stored = irs::format_utils::ReadFooter(
-      *in, file, dir.Sizes("cseg", irs::kColFile),
+      *in, file, dir.Sizes("cseg", irs::kColFile), TestAlloc(),
       [&](duckdb::BinaryDeserializer& footer, uint64_t) {
         footer.Set<duckdb::DatabaseInstance&>(db);
         footer.ReadOptionalList(
@@ -5761,7 +5786,8 @@ TEST_F(ColumnReaderTest, FooterNormsAndRowGroupStartsOutOfShapeAreCorrupted) {
     r.table_offset = 1024;
     return r;
   };
-  irs::OwnedArena arena{TestAlloc()};
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   const auto norm = [&](std::vector<irs::NormRegionMeta> regions) {
     irs::NormColumnSpec spec{.id = kId};
     for (const auto& r : regions) {
@@ -6123,22 +6149,20 @@ TEST_F(ColumnReaderTest, VariantGatherSparse) {
   }
 }
 
-size_t PinnedSegments(const irs::ColumnReader::ScanState& s) {
-  auto n = s.segments.size();
+void SeeSegments(SeenBlocks& seen, const irs::ColumnReader::ScanState& s) {
+  SeeSegment(seen, s);
   for (const auto& child : s.child_states) {
-    n += PinnedSegments(child);
+    SeeSegments(seen, child);
   }
-  if (s.variant) {
-    for (const auto& rg : s.variant->rgs) {
-      for (const auto* state :
-           {rg.unshredded.get(), rg.shredded.get(), rg.leaf.get()}) {
+  if (const auto* variant = irs::VariantOf(s)) {
+    for (const auto& rg : variant->rgs) {
+      for (const auto* state : {rg.unshredded, rg.shredded, rg.leaf}) {
         if (state) {
-          n += PinnedSegments(*state);
+          SeeSegments(seen, *state);
         }
       }
     }
   }
-  return n;
 }
 
 TEST_F(ColumnReaderTest, VariantGathersReleaseBlocks) {
@@ -6156,6 +6180,7 @@ TEST_F(ColumnReaderTest, VariantGathersReleaseBlocks) {
   ASSERT_NE(col, nullptr);
 
   auto state = col->InitScan(r.Ctx());
+  SeenBlocks seen;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
   sel.set_index(0, 0);
   constexpr uint64_t kRowGroup = 8192;
@@ -6165,7 +6190,8 @@ TEST_F(ColumnReaderTest, VariantGathersReleaseBlocks) {
     col->GatherScatter(state, row, sel, 1, out, 0);
     ASSERT_EQ(out.GetValue(0).ToString(), expected[row].ToString())
       << "row=" << row;
-    const auto pinned = PinnedSegments(state);
+    SeeSegments(seen, state);
+    const auto pinned = LiveBlocks(seen);
     if (row == 0) {
       first = pinned;
     }
@@ -7120,7 +7146,7 @@ TEST_F(ColumnReaderTest, VariantGatherKeepsLeafOfPassedRowGroup) {
   irs::column_internal::GatherRows(col, state, irs::IotaRange{384, 116},
                                    variant, 0, /*whole_output=*/true);
 
-  ASSERT_NE(state.variant->rgs[2].leaf, nullptr);
+  ASSERT_NE(irs::VariantOf(state)->rgs[2].leaf, nullptr);
   for (duckdb::idx_t k = 0; k < 128; ++k) {
     EXPECT_EQ(out.GetValue(k).ToString(), prefix + std::to_string(256 + k))
       << "row=" << k;
@@ -7154,9 +7180,9 @@ TEST_F(ColumnReaderTest, VariantLeavesBeforeARowAreReleased) {
                                      out, 0);
   }
   col.ReleaseLeavesBefore(state, 300);
-  EXPECT_EQ(state.variant->rgs[0].leaf, nullptr);
-  EXPECT_EQ(state.variant->rgs[1].leaf, nullptr);
-  ASSERT_NE(state.variant->rgs[2].leaf, nullptr);
+  EXPECT_EQ(irs::VariantOf(state)->rgs[0].leaf, nullptr);
+  EXPECT_EQ(irs::VariantOf(state)->rgs[1].leaf, nullptr);
+  ASSERT_NE(irs::VariantOf(state)->rgs[2].leaf, nullptr);
 
   duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   const auto [leaf, leaf_scan] = col.ShreddedLeafScan(state, 0, path);
@@ -7747,7 +7773,8 @@ TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
                                           duckdb::PhysicalType::INT64);
     unknown.type = type;
 
-    irs::OwnedArena arena{TestAlloc()};
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::MemoryArena arena{arena_budget};
     irs::ColumnMeta meta;
     meta.id = 7;
     meta.type = duckdb::LogicalType::BIGINT;
@@ -7807,7 +7834,8 @@ TEST_F(ColumnReaderTest, PointReadersReportWhichRowsHoldValues) {
     const auto patch = MergePatch(
       nullptr, duckdb::LogicalType::BIGINT, patched_rows,
       [](uint64_t) { return duckdb::Value{duckdb::LogicalType::BIGINT}; });
-    irs::OwnedArena arena{TestAlloc()};
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::MemoryArena arena{arena_budget};
     const irs::PatchedColumnReader patched{*col, patch, arena};
     duckdb::Vector scratch{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     irs::ColumnReader::PointReader stored{r, *col, TestAlloc()};
@@ -8717,12 +8745,13 @@ std::string ReadWithCorruptedFooter(
   }
   const auto file = irs::FileName("fseg", irs::kColFile);
   std::string bytes;
-  irs::OwnedArena arena{TestAlloc()};
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   std::vector<irs::ColumnMeta> metas;
   {
     const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
     const auto stored = irs::format_utils::ReadFooter(
-      *in, file, dir.Sizes("fseg", irs::kColFile),
+      *in, file, dir.Sizes("fseg", irs::kColFile), TestAlloc(),
       [&](duckdb::BinaryDeserializer& footer, uint64_t) {
         footer.Set<duckdb::DatabaseInstance&>(db);
         footer.ReadOptionalList(
@@ -9387,7 +9416,7 @@ std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
   std::vector<irs::ColumnMeta> metas;
   const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
   irs::format_utils::ReadFooter(
-    *in, file, dir.Sizes(segment, irs::kColFile),
+    *in, file, dir.Sizes(segment, irs::kColFile), TestAlloc(),
     [&](duckdb::BinaryDeserializer& footer, uint64_t) {
       footer.Set<duckdb::DatabaseInstance&>(db);
       footer.ReadOptionalList(
@@ -9423,7 +9452,8 @@ TEST_F(ColumnReaderTest, GathersOfACodecWithoutASelectFunctionScanTheirWindow) {
   ASSERT_NO_FATAL_FAILURE(WriteForced(Db(), dir, "bitpacking", kId,
                                       duckdb::LogicalType::BIGINT, kRows, kRows,
                                       value_of));
-  irs::OwnedArena arena{TestAlloc()};
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   auto metas = ReadColumnMetas(Db(), dir, "seg", arena);
   ASSERT_EQ(metas.size(), 1);
   const auto& stored = *metas.front().data.front().codec;
@@ -9476,7 +9506,8 @@ TEST_F(ColumnReaderTest, FiltersAcrossTheEndOfAValidityBlockReadTheirRows) {
   ASSERT_NO_FATAL_FAILURE(WriteForced(Db(), dir, "bitpacking", kId,
                                       duckdb::LogicalType::BIGINT, kRows, kRg,
                                       value_of));
-  irs::OwnedArena arena{TestAlloc()};
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::MemoryArena arena{arena_budget};
   auto metas = ReadColumnMetas(Db(), dir, "seg", arena);
   ASSERT_EQ(metas.size(), 1);
   const auto validity = metas.front().validity;
@@ -9547,7 +9578,8 @@ TEST_F(ColumnReaderTest, AFieldlessStructKeepsTheRowsOfItsValidityOnly) {
   const auto type =
     duckdb::LogicalType::STRUCT(duckdb::child_list_t<duckdb::LogicalType>{});
   const auto open = [&](uint64_t rows) {
-    irs::OwnedArena arena{TestAlloc()};
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::MemoryArena arena{arena_budget};
     irs::ColumnMeta meta;
     meta.id = 9;
     meta.type = type;

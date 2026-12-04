@@ -34,6 +34,8 @@ struct ScatterScratch {
   static constexpr size_t kBlockShift = 16;
   static constexpr size_t kBlockValues = size_t{1} << kBlockShift;
   static constexpr size_t kBlockMask = kBlockValues - 1;
+  static constexpr size_t kBlockBytes = kBlockValues * sizeof(uint32_t);
+  static constexpr size_t kBlockAlignment = 16;
 
   struct RankedTerm {
     uint64_t key;
@@ -41,7 +43,7 @@ struct ScatterScratch {
   };
 
   explicit ScatterScratch(TrackedAllocator<> alloc)
-    : arena{alloc},
+    : arena{alloc.Budget(), {.first = kBlockBytes, .largest = kBlockBytes}},
       blocks{alloc},
       cursors{alloc},
       bounds{alloc},
@@ -53,7 +55,7 @@ struct ScatterScratch {
       offs_start{alloc},
       offs_end{alloc} {}
 
-  OwnedArena arena;
+  MemoryArena arena;
   TrackedVector<uint32_t*> blocks;
   TrackedVector<uint32_t> cursors;
   TrackedVector<uint32_t> bounds;

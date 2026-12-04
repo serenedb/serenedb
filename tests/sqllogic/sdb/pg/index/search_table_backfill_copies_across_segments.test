@@ -1,0 +1,58 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE bca (
+  id BIGINT,
+  body TEXT,
+  n INTEGER,
+  s VARCHAR
+) WITH (compaction_interval = 0, row_group_size = 10240);
+
+statement ok
+INSERT INTO bca
+SELECT
+  i,
+  'word' || (i % 100),
+  CASE WHEN i % 7 = 0 THEN NULL ELSE i * 3 END,
+  CASE WHEN i % 5 = 0 THEN NULL ELSE 'stored_value_' || (i % 37) END
+FROM range(0, 30000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) bca;
+
+statement ok
+INSERT INTO bca
+SELECT
+  i,
+  'word' || (i % 100),
+  CASE WHEN i % 7 = 0 THEN NULL ELSE i * 3 END,
+  CASE WHEN i % 5 = 0 THEN NULL ELSE 'stored_value_' || (i % 37) END
+FROM range(30000, 60000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) bca;
+
+statement ok
+DELETE FROM bca WHERE id % 13 = 0;
+
+statement ok
+CREATE TABLE bca_before AS SELECT * FROM bca;
+
+statement ok
+CREATE INDEX bca_idx ON bca USING inverted (body);
+
+query
+SELECT
+  (SELECT count(*) FROM bca) AS rows,
+  NOT EXISTS (SELECT * FROM bca EXCEPT ALL SELECT * FROM bca_before)
+    AND NOT EXISTS (SELECT * FROM bca_before EXCEPT ALL SELECT * FROM bca) AS same;
+----
+rows	same
+55384	t
+
+query
+SELECT count(*) AS hits FROM bca WHERE body @@ 'word42';
+----
+hits
+554

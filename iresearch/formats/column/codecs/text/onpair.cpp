@@ -328,7 +328,8 @@ bool Table::Open(std::string_view table) {
 void Table::Corrupted() { ThrowCorrupted("text", "entry is inconsistent"); }
 
 Codec::Codec(TrackedAllocator<> alloc)
-  : _arena{alloc},
+  : _arena{alloc.Budget()},
+    _ids{alloc},
     _lengths(kPairLengths, alloc),
     _tokens{alloc},
     _order{alloc},
@@ -339,7 +340,7 @@ Codec::Codec(TrackedAllocator<> alloc)
     _stack{alloc} {}
 
 void Codec::Reset() {
-  _ids = ArenaFlatHashMap<duckdb::string_t, uint32_t>{_arena};
+  _ids.clear();
   _tokens.clear();
   _arena.Rewind();
   _pairs.clear();

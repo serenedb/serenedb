@@ -30,6 +30,7 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 #include <span>
@@ -71,6 +72,8 @@ class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
                              duckdb::Catalog::GetSystemCatalog(EngineDb()));
     return bytes;
   }
+
+  irs::LocalBudget _budget;
 
  private:
   duckdb::vector<duckdb::LogicalType> _types{duckdb::LogicalType::BIGINT};
@@ -114,7 +117,7 @@ std::shared_ptr<const irs::DocRemoval> Removal(
 }
 
 TEST_F(SearchTableChangesRows, ClearingTheRowsKeepsTheRemovals) {
-  LocalTableChangesEntry changes;
+  LocalTableChangesEntry changes{irs::TrackedAllocator<>{_budget}};
   AppendRows(changes, 3);
   const std::vector<uint64_t> first{100};
   changes.removals.push_back(Removal(first));
@@ -125,7 +128,7 @@ TEST_F(SearchTableChangesRows, ClearingTheRowsKeepsTheRemovals) {
 }
 
 TEST_F(SearchTableChangesRows, BufferedRowsJoinOneCollection) {
-  LocalTableChangesEntry changes;
+  LocalTableChangesEntry changes{irs::TrackedAllocator<>{_budget}};
   AppendRows(changes, 2);
   AppendRows(changes, 3);
   ASSERT_TRUE(changes.HasBufferedRows());
@@ -134,7 +137,7 @@ TEST_F(SearchTableChangesRows, BufferedRowsJoinOneCollection) {
 }
 
 TEST_F(SearchTableChangesRows, SmallRowsShareAChunkAndCountTheirData) {
-  LocalTableChangesEntry changes;
+  LocalTableChangesEntry changes{irs::TrackedAllocator<>{_budget}};
   uint64_t bytes = 0;
   for (int i = 0; i < 3; ++i) {
     bytes += AppendRows(changes, 1);
@@ -148,7 +151,7 @@ TEST_F(SearchTableChangesRows, SmallRowsShareAChunkAndCountTheirData) {
 }
 
 TEST_F(SearchTableChangesRows, FullChunksJoinWithoutCopying) {
-  LocalTableChangesEntry changes;
+  LocalTableChangesEntry changes{irs::TrackedAllocator<>{_budget}};
   AppendRows(changes, 1);
   AppendRows(changes, STANDARD_VECTOR_SIZE);
   std::vector<duckdb::idx_t> sizes;
@@ -159,7 +162,7 @@ TEST_F(SearchTableChangesRows, FullChunksJoinWithoutCopying) {
 }
 
 TEST_F(SearchTableChangesRows, TruncateDropsEverythingBufferedBeforeIt) {
-  LocalTableChangesEntry changes;
+  LocalTableChangesEntry changes{irs::TrackedAllocator<>{_budget}};
   const std::vector<uint64_t> positions{11, 12};
   AppendRows(changes, 2);
   changes.removals.push_back(Removal(positions));
@@ -171,7 +174,7 @@ TEST_F(SearchTableChangesRows, TruncateDropsEverythingBufferedBeforeIt) {
 }
 
 TEST_F(SearchTableChangesRows, TruncateRemovesWhatItsSnapshotSees) {
-  LocalTableChangesEntry changes;
+  LocalTableChangesEntry changes{irs::TrackedAllocator<>{_budget}};
   const std::vector<uint64_t> positions{11, 12};
   AppendRows(changes, 2);
   changes.AppendTruncate(Removal(positions));

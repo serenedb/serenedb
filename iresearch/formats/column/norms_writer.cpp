@@ -20,8 +20,6 @@
 
 #include "iresearch/formats/column/norms_writer.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -66,13 +64,13 @@ void SerializeNormColumn(duckdb::BinarySerializer& out,
 
 SegmentNormsWriter::SegmentNormsWriter(FileTracker& tracker,
                                        TrackedAllocator<> alloc)
-  : _alloc{alloc} {
+  : _arena{alloc.Budget()} {
   _out.Prepare(tracker);
 }
 
 NormColumnWriter& SegmentNormsWriter::Add(field_id id,
                                           uint32_t row_group_size) {
-  auto& writer = *_writers.emplace_back(_arena.Make<NormColumnWriter>(
+  auto& writer = *_writers.emplace_back(std::make_unique<NormColumnWriter>(
     id, row_group_size, [this]() -> duckdb::WriteStream& { return _out.Get(); },
     _arena));
   _by_id.emplace(id, &writer);
@@ -94,36 +92,29 @@ NormColumnWriter& SegmentNormsWriter::Stream(field_id id) {
 }
 
 WrittenNorms SegmentNormsWriter::Commit(uint64_t rows) {
-  WrittenNorms written{.arena = OwnedArena{_alloc}};
-  ArenaAppender<NormColumnSpec> specs{written.arena};
-  for (auto* writer : _writers.View()) {
+  size_t count = 0;
+  for (const auto& writer : _writers) {
     if (writer->RowCount() < rows) {
       writer->PadTo(rows);
     }
     writer->Finalize();
-    const auto meta = writer->Meta();
-    SDB_ASSERT(meta.row_count == rows);
-    if (meta.regions.empty()) {
-      continue;
+    SDB_ASSERT(writer->Meta().row_count == rows);
+    count += !writer->Meta().regions.empty();
+  }
+  const std::span<NormColumnSpec> specs{
+    count == 0 ? nullptr : _arena.Allocate<NormColumnSpec>(count), count};
+  auto spec = specs.begin();
+  for (const auto& writer : _writers) {
+    if (const auto meta = writer->Meta(); !meta.regions.empty()) {
+      *spec++ = {.id = writer->Id(), .meta = meta};
     }
-    const std::span<NormRegionMeta> regions{
-      written.arena.Allocate<NormRegionMeta>(meta.regions.size()),
-      meta.regions.size()};
-    absl::c_copy(meta.regions, regions.begin());
-    specs.push_back({
-      .id = writer->Id(),
-      .meta = {.row_count = meta.row_count, .regions = regions},
-    });
   }
-  written.specs = specs.Finish();
-  if (!written.specs.empty()) {
-    written.norms =
-      SegmentNorms{_out.Opened() ? _out.Close() : nullptr, written.specs};
-  }
-  _writers.Finish();
+  _writers.clear();
   _by_id.clear();
-  _arena.Rewind();
-  return written;
+  if (specs.empty()) {
+    return {};
+  }
+  return {.file = _out.Opened() ? _out.Close() : nullptr, .specs = specs};
 }
 
 }  // namespace irs

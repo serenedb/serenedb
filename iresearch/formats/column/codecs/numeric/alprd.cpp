@@ -769,21 +769,21 @@ struct AlpRdScanState final : SegmentScanState {
   using VectorState = AlpRdVectorState<T>;
 
   AlpRdScanState(duckdb::BufferHandle handle_p, const ColumnSegment& segment,
-                 TrackedUniquePtr<VectorState> vector_state_p = nullptr)
-    : alloc{segment.ctx.Allocator()},
+                 MemoryArena& arena_p, VectorState* vector_state_p = nullptr)
+    : arena{&arena_p},
       handle{std::move(handle_p)},
       count{segment.count},
       layout{
         ReadAlpRdSegmentLayout<T>(handle.Ptr(), segment.size, count, header)},
-      vector_state{std::move(vector_state_p)} {}
+      vector_state{vector_state_p} {}
 
-  TrackedAllocator<> alloc;
+  MemoryArena* arena;
   duckdb::BufferHandle handle;
   idx_t count = 0;
   AlpRdHeader header;
   alp::SegmentLayout layout;
   idx_t total_value_count = 0;
-  TrackedUniquePtr<VectorState> vector_state;
+  VectorState* vector_state;
 };
 
 template<typename T>

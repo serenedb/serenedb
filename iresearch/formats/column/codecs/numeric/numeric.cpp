@@ -839,33 +839,34 @@ struct RangeVerdict {
 
 template<typename R>
 struct ScanState final : SegmentScanState {
-  ScanState(const ColumnSegment& segment, duckdb::BufferHandle handle_p)
-    : alloc{segment.ctx.Allocator()},
+  ScanState(const ColumnSegment& segment, duckdb::BufferHandle handle_p,
+            MemoryArena& arena_p)
+    : arena{&arena_p},
       handle{std::move(handle_p)},
       frames{OpenReader<R>(handle.Ptr(), segment)} {}
 
   EntryBatch<typename R::Value>& Batch(const duckdb::LogicalType& type) {
     if (!batch) [[unlikely]] {
-      batch = MakeTrackedUnique<EntryBatch<typename R::Value>>(alloc, type);
+      batch = arena->Make<EntryBatch<typename R::Value>>(type);
     }
     return *batch;
   }
 
-  TrackedAllocator<> alloc;
+  MemoryArena* arena;
 
   duckdb::BufferHandle handle;
   R frames;
   duckdb::unique_ptr<duckdb::BaseStatistics> filter_stats;
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
-  TrackedUniquePtr<EntryBatch<typename R::Value>> batch;
+  EntryBatch<typename R::Value>* batch = nullptr;
   [[no_unique_address]] typename R::Matches matches;
 };
 
 template<typename R>
-SegmentScanStatePtr InitScan(const ColumnSegment& segment) {
-  return MakeScanState<ScanState<R>>(segment.ctx.Allocator(), segment,
-                                     segment.Pin());
+SegmentScanState* InitScan(const ColumnSegment& segment, MemoryArena& arena) {
+  return arena.Make<SegmentScanState, ScanState<R>>(segment, segment.Pin(),
+                                                    arena);
 }
 
 template<typename R>
@@ -1221,10 +1222,11 @@ struct FetchCache final : SegmentScanState {
 };
 
 template<typename R>
-IRS_NO_INLINE TrackedUniquePtr<FetchCache<R>> NewFetchCache(
-  const ColumnSegment& segment, ColumnFetchState& state) {
-  return MakeScanState<FetchCache<R>>(
-    segment.ctx.Allocator(), state.GetOrInsertHandle(segment).Ptr(), segment);
+IRS_NO_INLINE FetchCache<R>* NewFetchCache(const ColumnSegment& segment,
+                                           ColumnFetchState& state,
+                                           MemoryArena& arena) {
+  return arena.Make<FetchCache<R>>(state.GetOrInsertHandle(segment).Ptr(),
+                                   segment);
 }
 
 template<typename R>
@@ -1235,7 +1237,9 @@ IRS_NO_INLINE void FetchRowList(const ColumnSegment& segment,
                                 idx_t result_offset) {
   auto& frames = state
                    .GetOrCreateSegmentState<FetchCache<R>>(
-                     [&] { return NewFetchCache<R>(segment, state); })
+                     [&](MemoryArena& arena) {
+                       return NewFetchCache<R>(segment, state, arena);
+                     })
                    .frames;
   auto* data = duckdb::FlatVector::GetDataMutable<typename R::Value>(result);
   frames.FetchRows(rows, count, data, result_sel, result_offset);
@@ -1254,7 +1258,9 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   SDB_ASSERT(row < segment.count);
   auto& frames = state
                    .GetOrCreateSegmentState<FetchCache<R>>(
-                     [&] { return NewFetchCache<R>(segment, state); })
+                     [&](MemoryArena& arena) {
+                       return NewFetchCache<R>(segment, state, arena);
+                     })
                    .frames;
   auto* data =
     duckdb::FlatVector::GetDataMutableUnsafe<typename R::Value>(result);

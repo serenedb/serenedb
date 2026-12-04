@@ -33,9 +33,8 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/compression.hpp>
-#include <iresearch/utils/containers/fixed.hpp>
-#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -118,18 +117,94 @@ struct StoreDelta {
 
 bool Empty(const StoreDelta& delta) noexcept;
 
-struct SegmentPatch {
-  uint64_t segment = 0;
-  std::vector<irs::FieldPatch> fields;
-  bool same_rows = false;
-  std::vector<std::shared_ptr<const irs::DocumentMask>> rows;
-  StagedValues staged;
-  std::shared_ptr<const irs::SegmentPatches> merged;
+class SegmentPatchList {
+ public:
+  struct Segment {
+    uint64_t segment = 0;
+    bool same_rows = false;
+    std::shared_ptr<const irs::SegmentPatches> merged;
+    size_t fields_end = 0;
+    size_t rows_end = 0;
+  };
+
+  explicit SegmentPatchList(irs::TrackedAllocator<> alloc)
+    : _segments{alloc}, _fields{alloc}, _staged{alloc}, _rows{alloc} {}
+
+  irs::TrackedAllocator<> Allocator() const noexcept {
+    return _segments.get_allocator();
+  }
+
+  size_t size() const noexcept { return _segments.size(); }
+  bool empty() const noexcept { return _segments.empty(); }
+  void clear() noexcept;
+
+  auto& operator[](this auto& self, size_t i) noexcept {
+    SDB_ASSERT(i < self._segments.size());
+    return self._segments[i];
+  }
+  std::span<const Segment> Segments() const noexcept { return _segments; }
+  size_t Find(uint64_t segment) const noexcept;
+
+  std::span<const irs::FieldPatch> Fields() const noexcept { return _fields; }
+  std::span<const irs::FieldPatch> Fields(size_t i) const noexcept {
+    const auto begin = FieldsBegin(i);
+    return std::span{_fields}.subspan(begin, _segments[i].fields_end - begin);
+  }
+  auto Staged(this auto& self, size_t i) noexcept {
+    const auto begin = self.FieldsBegin(i);
+    return std::span{self._staged}.subspan(
+      begin, self._segments[i].fields_end - begin);
+  }
+  std::span<const std::shared_ptr<const irs::DocumentMask>> Rows(
+    size_t i) const noexcept {
+    const auto begin = RowsBegin(i);
+    return std::span{_rows}.subspan(begin, _segments[i].rows_end - begin);
+  }
+
+  size_t Add(uint64_t segment, bool same_rows);
+  void AddField(irs::FieldPatch field);
+  void CopyFrom(const SegmentPatchList& from, size_t i);
+  void MoveFrom(SegmentPatchList& from, size_t i);
+
+  void MergeField(size_t i, irs::field_id field,
+                  const duckdb::LogicalType& type,
+                  std::span<const uint64_t> rows, const duckdb::Vector& values);
+  void MergeFields(size_t i, std::span<const irs::FieldPatch> added,
+                   irs::Parallel parallel = irs::Serial);
+  void ClearStaged(size_t i) noexcept;
+  void AddRows(size_t i,
+               std::span<const std::shared_ptr<const irs::DocumentMask>> rows);
+  void ClearRows(size_t i);
+  void UniteRows(irs::Parallel parallel);
+
+  void Erase(size_t i);
+  void EraseIf(absl::FunctionRef<bool(size_t i)> erase);
+  void TakeIf(absl::FunctionRef<bool(size_t i)> take, SegmentPatchList& into);
+
+ private:
+  size_t FieldsBegin(size_t i) const noexcept {
+    return i == 0 ? 0 : _segments[i - 1].fields_end;
+  }
+  size_t RowsBegin(size_t i) const noexcept {
+    return i == 0 ? 0 : _segments[i - 1].rows_end;
+  }
+
+  template<typename From>
+  void Push(From&& from, size_t i);
+  void PutField(size_t i, irs::field_id field,
+                std::shared_ptr<const irs::ColumnPatch> patch);
+  const irs::ColumnPatch* FindField(size_t i,
+                                    irs::field_id field) const noexcept;
+  void Keep(absl::FunctionRef<bool(size_t i)> drop, SegmentPatchList* into);
+
+  irs::TrackedVector<Segment> _segments;
+  irs::TrackedVector<irs::FieldPatch> _fields;
+  irs::TrackedVector<std::shared_ptr<const irs::compression::Compressed>>
+    _staged;
+  irs::TrackedVector<std::shared_ptr<const irs::DocumentMask>> _rows;
 };
 
-void UniteRows(SegmentPatch& patch);
-
-void AddSegmentPatch(std::vector<SegmentPatch>& patches, uint64_t segment,
+void AddSegmentPatch(SegmentPatchList& patches, uint64_t segment,
                      irs::field_id field, const duckdb::LogicalType& type,
                      std::span<const uint64_t> rows,
                      const duckdb::Vector& values);
@@ -141,31 +216,32 @@ class SegmentPatchBuilder {
     duckdb::LogicalType type;
   };
 
-  explicit SegmentPatchBuilder(std::vector<Column> columns,
-                               irs::MemoryBudget& session)
-    : _columns{std::move(columns)}, _arena{session} {}
+  SegmentPatchBuilder(std::vector<Column> columns, irs::MemoryBudget& session)
+    : _columns{std::move(columns)}, _budget{session} {}
 
   void Add(uint64_t segment, std::span<const uint64_t> rows,
            absl::FunctionRef<duckdb::Vector(size_t column)> values);
   bool Empty() const noexcept { return _segments.empty(); }
-  std::vector<SegmentPatch> Finish() &&;
+  irs::TrackedAllocator<> Allocator() noexcept {
+    return irs::TrackedAllocator<>{_budget};
+  }
+  SegmentPatchList Finish(irs::TrackedAllocator<> alloc) &&;
 
  private:
   struct Segment {
     uint64_t segment = 0;
-    irs::containers::Fixed<irs::ColumnPatch::Builder> columns;
+    std::vector<irs::ColumnPatch::Builder> columns;
   };
 
   std::vector<Column> _columns;
-  irs::OwnedArena _arena;
-  irs::ArenaAppender<Segment*> _segments{_arena};
+  irs::LocalBudget _budget;
+  std::vector<Segment> _segments;
   size_t _last = 0;
 };
 
-irs::DocumentMask PatchedDocs(const SegmentPatch& patch);
-void MergeSegmentPatches(std::vector<SegmentPatch>& into,
-                         std::vector<SegmentPatch>&& added);
-void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
+irs::DocumentMask PatchedDocs(const SegmentPatchList& patches, size_t i);
+void MergeSegmentPatches(SegmentPatchList& into, SegmentPatchList&& added);
+void CarrySegmentPatches(SegmentPatchList& patches, uint64_t source,
                          std::span<const irs::DocMap> maps);
 
 struct StoreRead {
@@ -176,8 +252,8 @@ struct StoreRead {
 };
 
 size_t VersionBytes(const StoreVersion& state) noexcept;
-std::vector<SegmentPatch> ResolvePatches(const StoreVersion& state,
-                                         std::vector<SegmentPatch>&& patches);
+SegmentPatchList ResolvePatches(const StoreVersion& state,
+                                SegmentPatchList&& patches);
 
 struct OwnWrites {
   const duckdb::ColumnDataCollection* rows = nullptr;
@@ -185,19 +261,20 @@ struct OwnWrites {
   std::span<const irs::field_id> row_columns;
   std::span<const irs::WrittenSegment> segments;
   std::span<const std::shared_ptr<const irs::DocRemoval>> removals;
-  std::span<const SegmentPatch> patches;
+  const SegmentPatchList* patches = nullptr;
 };
 
 inline bool HasOwn(const OwnWrites& own) noexcept {
   return !own.removals.empty() || !own.segments.empty() ||
-         !own.patches.empty() || (own.rows && own.rows->Count() != 0);
+         (own.patches && !own.patches->empty()) ||
+         (own.rows && own.rows->Count() != 0);
 }
 
 struct StoreCommit {
   irs::WrittenSegment piece;
   std::vector<irs::WrittenSegment> segments;
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
-  std::vector<SegmentPatch> patches;
+  SegmentPatchList patches;
   std::shared_ptr<const FileManifest> manifest;
 };
 
@@ -210,9 +287,9 @@ class LiveSegments {
     const irs::DocumentMask* removed = nullptr;
   };
 
-  LiveSegments(
-    std::shared_ptr<const StoreVersion> state,
-    std::span<const std::shared_ptr<const irs::DocRemoval>> removals);
+  LiveSegments(std::shared_ptr<const StoreVersion> state,
+               std::span<const std::shared_ptr<const irs::DocRemoval>> removals,
+               irs::TrackedAllocator<> alloc);
 
   const std::shared_ptr<const StoreVersion>& State() const noexcept {
     return _state;
@@ -224,13 +301,12 @@ class LiveSegments {
  private:
   struct Removal {
     uint64_t id = 0;
-    const irs::DocumentMask* docs = nullptr;
+    irs::DocumentMask docs;
   };
 
   std::shared_ptr<const StoreVersion> _state;
-  irs::OwnedArena _arena;
-  std::span<Removal> _removed;
-  std::span<Segment> _segments;
+  irs::TrackedVector<Removal> _removed;
+  irs::TrackedVector<Segment> _segments;
 };
 
 std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,

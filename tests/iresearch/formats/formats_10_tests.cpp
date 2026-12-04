@@ -52,7 +52,7 @@ class Format10TestCase : public tests::FormatTestCase {
  protected:
   void PostingsSeek(const std::vector<std::pair<irs::doc_id_t, uint32_t>>& docs,
                     irs::IndexFeatures features) {
-    irs::PlanMemory memory;
+    irs::PlanMemory memory{TestAlloc().Budget()};
     irs::FieldMeta field;
     field.index_features = features;
     auto dir = get_directory(*this);
@@ -329,7 +329,8 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
     // prepare reader
     irs::PostingsReader reader;
     reader.Open(postings);
-    irs::OwnedArena arena;
+    irs::LocalBudget arena_budget;
+    irs::MemoryArena arena{arena_budget};
     irs::PostingsSlot slot{.arena = &arena};
 
     auto records = tests::ReadRecords(in);
@@ -456,7 +457,8 @@ TEST_P(Format10TestCase, postings_read_write) {
     // prepare reader
     irs::PostingsReader reader;
     reader.Open(postings);
-    irs::OwnedArena arena;
+    irs::LocalBudget arena_budget;
+    irs::MemoryArena arena{arena_budget};
     irs::PostingsSlot slot{.arena = &arena};
 
     auto records = tests::ReadRecords(in);
@@ -756,7 +758,8 @@ TEST_P(Format10TestCase, ires336) {
   ASSERT_EQ(1, fields.size());
   const auto* field = fields.front();
   ASSERT_EQ(irs::StringLayout::kStrings, field->meta().dict);
-  irs::OwnedArena arena;
+  irs::LocalBudget arena_budget;
+  irs::MemoryArena arena{arena_budget};
   auto* it = field->iterator(arena);
   ASSERT_TRUE(it->seek(term));
 
@@ -764,7 +767,7 @@ TEST_P(Format10TestCase, ires336) {
   const auto handles = field->Handles();
   const auto layout = field->meta().index_features;
   const bool bounds = field->HasScoreBounds();
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   auto make_docs = [&] {
     return tests::MakeSeekPostings(memory, term_meta, handles, layout,
                                    irs::IndexFeatures::None, bounds);
@@ -913,7 +916,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
   auto test_reset =
     [&](const std::vector<std::pair<irs::doc_id_t, uint32_t>>& docs,
         irs::IndexFeatures features) {
-      irs::PlanMemory memory;
+      irs::PlanMemory memory{TestAlloc().Budget()};
       irs::FieldMeta field;
       field.index_features = features;
       auto dir = get_directory(*this);

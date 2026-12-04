@@ -34,6 +34,7 @@
 #include <duckdb/main/client_context.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/utils/containers/fixed.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -68,7 +69,7 @@ struct StoreWrites {
   const duckdb::CatalogEntry* owner = nullptr;
   const catalog::SearchTableEntry* table = nullptr;
   std::vector<std::unique_ptr<irs::SegmentSession>> transactions;
-  LocalTableChangesEntry changes;
+  LocalTableChangesEntry changes{irs::TrackedAllocator<>{budget}};
   std::vector<irs::WrittenSegment> own_segments;
   std::optional<uint64_t> version;
   std::vector<irs::DocMap> own_maps;
@@ -96,7 +97,9 @@ struct StoreWrites {
   };
   std::vector<ChangedRows> changed;
   LoggedRows rows;
-  StoreCommit commit;
+  StoreCommit commit{
+    .patches = SegmentPatchList{irs::TrackedAllocator<>{budget}},
+  };
   bool prepared = false;
   bool dropping = false;
   // The keys the table enforces, and what this transaction's rows were
@@ -132,7 +135,7 @@ struct StoreWrites {
     bool complete = true;
   };
   std::vector<RemovedKeys> removed_keys;
-  irs::OwnedArena removed_heap{irs::TrackedAllocator<>{budget}};
+  irs::MemoryArena removed_heap{budget};
   bool removed_rows = false;
   struct StatementReference {
     uint32_t spec = 0;
@@ -140,7 +143,7 @@ struct StoreWrites {
   };
   irs::TrackedVector<StatementReference> statement_references{
     irs::TrackedAllocator<>{budget}};
-  irs::OwnedArena statement_heap{irs::TrackedAllocator<>{budget}};
+  irs::MemoryArena statement_heap{budget};
   // The committed rows of a referenced or referencing table the first check
   // against it saw, by store.
   irs::containers::FlatHashMap<duckdb::idx_t,
@@ -160,16 +163,22 @@ class ProposedKeys {
   static constexpr size_t kShards = size_t{1} << kShardBits;
 
   struct Shard {
+    explicit Shard(irs::MemoryBudget& session) : budget{session} {}
+
     mutable absl::Mutex mutex;
     irs::LocalBudget budget;
+    irs::MemoryArena heap ABSL_GUARDED_BY(mutex){
+      budget, irs::ArenaChunks{.first = 1024}};
     irs::containers::TrackedFlatHashSet<HashedKey, HashedKeyHash, HashedKeyEq>
       keys ABSL_GUARDED_BY(mutex){irs::TrackedAllocator<>{budget}};
-    irs::OwnedArena heap ABSL_GUARDED_BY(mutex){
-      irs::TrackedAllocator<>{budget}};
 
     bool Insert(std::string_view key, size_t hash)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);
   };
+
+  explicit ProposedKeys(irs::MemoryBudget& session)
+    : _shards{kShards, std::piecewise_construct,
+              [&](size_t) { return std::forward_as_tuple(session); }} {}
 
   static constexpr size_t ShardIndex(size_t hash) noexcept {
     return hash >> (64 - kShardBits);
@@ -180,14 +189,14 @@ class ProposedKeys {
   bool Contains(const HashedKey& key) const;
 
  private:
-  std::array<Shard, kShards> _shards;
+  irs::containers::Fixed<Shard, kShards> _shards;
 };
 
 class ConflictArbiter {
  public:
   struct Scratch {
     explicit Scratch(irs::TrackedAllocator<> alloc)
-      : encoders{alloc},
+      : arena{alloc.Budget()},
         keys{alloc},
         hashes{alloc},
         rows{alloc},
@@ -196,7 +205,8 @@ class ConflictArbiter {
         holders{alloc},
         by_shard{alloc} {}
 
-    irs::TrackedVector<connector::ConstraintKeyEncoder> encoders;
+    irs::MemoryArena arena;
+    irs::containers::Fixed<connector::ConstraintKeyEncoder> encoders;
     irs::TrackedVector<std::string_view> keys;
     irs::TrackedVector<size_t> hashes;
     irs::TrackedVector<std::pair<std::string_view, duckdb::idx_t>> rows;
@@ -310,7 +320,7 @@ class Writes {
                   irs::DocRemovalBuilder&& positions);
 
   void AddPatches(const std::shared_ptr<Store>& store,
-                  std::vector<SegmentPatch>&& patches);
+                  SegmentPatchBuilder&& patches);
   void CheckConflicts(const Store& store);
 
   void AddSearchTruncate(duckdb::ClientContext& context,

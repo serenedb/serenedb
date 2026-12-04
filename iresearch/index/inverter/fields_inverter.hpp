@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
+#include <deque>
 #include <span>
 #include <string>
 
@@ -761,7 +762,7 @@ struct TermMember {
 };
 
 using TermMembers = TrackedVector<TermMember>;
-using DocMembers = TrackedVector<ArenaAppender<doc_id_t>>;
+using DocMembers = std::deque<TrackedVector<doc_id_t>>;
 
 inline constexpr size_t kTermMembers = 2;
 inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
@@ -815,18 +816,18 @@ class MemberDocs {
   }
 
   std::span<const doc_id_t> Of(DictMember member) const noexcept {
-    return Docs(member).View();
+    return Docs(member);
   }
 
  private:
-  static void PushTo(ArenaAppender<doc_id_t>& docs, doc_id_t doc) {
+  static void PushTo(TrackedVector<doc_id_t>& docs, doc_id_t doc) {
     SDB_ASSERT(docs.empty() || docs.back() <= doc);
     if (docs.empty() || docs.back() != doc) {
       docs.push_back(doc);
     }
   }
 
-  ArenaAppender<doc_id_t>& Docs(DictMember member) const noexcept {
+  TrackedVector<doc_id_t>& Docs(DictMember member) const noexcept {
     SDB_ASSERT(Contains({.layout = _layout, .member = member}));
     return (*_docs)[_first + DocIndex(member)];
   }
@@ -839,10 +840,9 @@ class MemberDocs {
 class FieldsInverter : util::Noncopyable {
  public:
   explicit FieldsInverter(TrackedAllocator<> alloc)
-    : _arena{alloc},
-      _fields{alloc},
+    : _alloc{alloc},
+      _arena{alloc.Budget()},
       _terms{alloc},
-      _docs{alloc},
       _fields_map{alloc} {}
 
   void SetNormsWriter(SegmentNormsWriter* w) noexcept { _norms = w; }
@@ -858,13 +858,11 @@ class FieldsInverter : util::Noncopyable {
       return member.field;
     }
 
-    auto* field = _arena.Make<FieldInverter>(
-      id, _arena, _term_ids, TrackedAllocator<>{_fields.get_allocator()},
-      index_features, _norms, _field_options);
-    _fields.push_back(field);
-    member.field = field;
+    auto& field = _fields.emplace_back(id, _arena, _term_ids, _alloc,
+                                       index_features, _norms, _field_options);
+    member.field = &field;
     if (member.last_terms) {
-      field->ReserveTerms(member.last_terms);
+      field.ReserveTerms(member.last_terms);
     }
     return member.field;
   }
@@ -874,8 +872,8 @@ class FieldsInverter : util::Noncopyable {
   }
 
   void FinalizeNorms() {
-    for (auto* field : _fields) {
-      field->FinalizeNorm();
+    for (auto& field : _fields) {
+      field.FinalizeNorm();
     }
   }
 
@@ -899,7 +897,7 @@ class FieldsInverter : util::Noncopyable {
       }
     }
     for (auto& docs : _docs) {
-      docs = ArenaAppender<doc_id_t>{_arena};
+      docs = TrackedVector<doc_id_t>{_alloc};
     }
     _fields.clear();
     _arena.Rewind();
@@ -926,7 +924,9 @@ class FieldsInverter : util::Noncopyable {
         _fields_map.erase(it);
       };
       _terms.resize(entry.terms + kTermMembers);
-      _docs.resize(entry.docs + kDocMembers, ArenaAppender<doc_id_t>{_arena});
+      for (size_t n = kDocMembers; n != 0; --n) {
+        _docs.emplace_back(_alloc);
+      }
       std::move(undo).Cancel();
       it->second = entry;
     }
@@ -936,16 +936,21 @@ class FieldsInverter : util::Noncopyable {
   }
 
   size_t FieldsMemory() const noexcept {
-    size_t size = _fields.size() * sizeof(FieldsMap::value_type);
-    for (const auto* field : _fields) {
-      size += field->Memory();
+    size_t size =
+      _fields.size() * (sizeof(FieldsMap::value_type) + sizeof(FieldInverter));
+    for (const auto& field : _fields) {
+      size += field.Memory();
+    }
+    for (const auto& docs : _docs) {
+      size += docs.capacity() * sizeof(doc_id_t);
     }
     return size;
   }
 
-  OwnedArena _arena;
+  TrackedAllocator<> _alloc;
+  MemoryArena _arena;
   std::array<uint32_t, TokenBatch::kCapacity> _term_ids;
-  TrackedVector<FieldInverter*> _fields;
+  std::deque<FieldInverter> _fields;
   TermMembers _terms;
   DocMembers _docs;
   FieldsMap _fields_map;

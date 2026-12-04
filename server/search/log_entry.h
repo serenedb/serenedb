@@ -36,7 +36,7 @@ inline constexpr uint32_t kLogFrameBytes = uint32_t{256} << 10;
 
 void PackRows(LoggedRows& rows, uint32_t frame_bytes,
               irs::TrackedAllocator<> alloc, irs::Parallel parallel);
-void PackPatches(std::span<SegmentPatch> patches, uint32_t frame_bytes,
+void PackPatches(SegmentPatchList& patches, uint32_t frame_bytes,
                  irs::TrackedAllocator<> alloc, irs::Parallel parallel);
 void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
                irs::TrackedAllocator<> alloc, irs::Parallel parallel);

@@ -41,13 +41,13 @@ FieldWriter::FieldWriter(bool compaction, TrackedAllocator<> alloc)
     _records{alloc},
     _ranges{alloc},
     _meta{alloc},
-    _heads{_meta.arena},
+    _heads{*_meta.arena},
     _index{alloc},
     _min{alloc},
     _last{alloc},
     _separators{alloc},
-    _scratch{alloc},
-    _sections{_scratch},
+    _scratch{alloc.Budget()},
+    _sections{alloc},
     _compaction{compaction} {}
 
 bool FieldWriter::OwnsBlock() const noexcept {
@@ -147,7 +147,7 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   head.member = _dict.member;
   head.term_count = 1;
   head.doc_count = meta.docs_count;
-  head.record = _meta.arena.String(record.View());
+  head.record = _meta.arena->String(record.View());
 }
 
 void FieldWriter::write(DictRef dict, const BasicTermReader& reader) {
@@ -235,7 +235,7 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
 
 void FieldWriter::WriteLevels(FieldHead& head) {
   SDB_ASSERT(head.term_count > 1 && head.levels.empty());
-  ArenaAppender<FieldHead> levels{_meta.arena};
+  ArenaAppender<FieldHead> levels{*_meta.arena};
   for (size_t level = 0; level != _ranges.Height(); ++level) {
     _min.clear();
     _terms = 0;
@@ -256,7 +256,7 @@ void FieldWriter::WriteLevels(FieldHead& head) {
     dict.term_count = count;
     dict.doc_count = head.doc_count;
     dict.width = head.width;
-    dict.min = _meta.arena.String(Min());
+    dict.min = _meta.arena->String(Min());
     EndKeyed(dict);
     _records.Close();
   }
@@ -381,21 +381,21 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     head.text.has_score_bounds = stats.has_score_bounds;
   }
   head.width = _width;
-  head.min = _meta.arena.String(Min());
+  head.min = _meta.arena->String(Min());
   if (_terms == 1) {
     RecordOutput record;
     _pw.Encode(record, _single);
-    head.record = _meta.arena.String(record.View());
+    head.record = _meta.arena->String(record.View());
     return;
   }
-  head.fsst_table = _meta.arena.String(_encoder.FsstTable());
+  head.fsst_table = _meta.arena->String(_encoder.FsstTable());
   EndKeyed(head);
 }
 
 void FieldWriter::EndKeyed(FieldHead& head) {
   const uint32_t last = _encoder.Count() - 1;
   head.max =
-    _meta.arena.String(_encoder.Key(last).substr(_key_prefix.View().size()));
+    _meta.arena->String(_encoder.Key(last).substr(_key_prefix.View().size()));
   head.first_block = _first_block;
   head.first_entry = _first_entry;
   head.first_record = _first_record;
@@ -404,7 +404,7 @@ void FieldWriter::EndKeyed(FieldHead& head) {
   if (_first_block != _blocks) {
     FeedIndex();
     if (_index.Gated()) {
-      _sections.push_back(_scratch.Make<DictSections>(_index.Finish()));
+      _sections.push_back(_index.Finish(_scratch));
     }
   }
 }
@@ -422,15 +422,15 @@ void FieldWriter::Reset() noexcept {
   _ranges.Shrink();
   _encoder.Reset();
   _records.Clear();
-  _meta.arena.Rewind();
+  _meta.arena->Rewind();
   _meta.spans.clear();
   _meta.fields = {};
-  _heads = ArenaAppender<FieldHead>{_meta.arena};
+  _heads = ArenaAppender<FieldHead>{*_meta.arena};
   _last.clear();
   _separators.arena.clear();
   _separators.offsets.resize(1);
+  _sections.clear();
   _scratch.Rewind();
-  _sections = ArenaAppender<DictSections*>{_scratch};
   _first_page = 0;
   _blocks = 0;
   _ordinal = 0;
@@ -453,7 +453,7 @@ void FieldWriter::end() {
     WriteArray(out, _separators.arena);
     const auto separators_size = out.Position() - blocks_end;
     const auto separators = Slice(_separators);
-    const auto sections = _sections.View();
+    const std::span<const DictSections> sections{_sections};
     uint32_t ordinal = 0;
     size_t gated = 0;
     const auto write_index = [&](FieldHead& head) {
@@ -462,12 +462,12 @@ void FieldWriter::end() {
       if (blocks == 1) {
         return;
       }
-      DictSections section = GatesTerms(head.member, head.width)
-                               ? std::move(*sections[gated++])
-                               : EmptySections(_alloc);
+      const auto& section = GatesTerms(head.member, head.width)
+                              ? sections[gated++]
+                              : DictSections{};
       const auto at = out.Position();
-      DictIndex{head,     prefix.View(), blocks, separators, std::move(section),
-                _scratch, _alloc}
+      auto keys = _scratch.Local();
+      DictIndex{head, prefix.View(), blocks, separators, section, keys, _alloc}
         .Write(out);
       head.index.size = out.Position() - at;
     };

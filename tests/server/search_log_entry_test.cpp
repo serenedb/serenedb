@@ -175,13 +175,13 @@ TEST(SearchLogEntry, BlobsThatDoNotPayAreWrittenFromTheirStagedBytes) {
     const auto record = PackedRecord(staged, irs::TrackedAllocator<>{budget});
     const auto& chunks = staged.rows.front();
     EXPECT_FALSE(chunks.scan);
-    ASSERT_FALSE(chunks.staged.slots.empty());
+    ASSERT_TRUE(chunks.staged.slots);
     EXPECT_TRUE(irs::compression::IsPlain(chunks.staged));
     const auto& values = staged.segments.front().staged;
     ASSERT_EQ(values.size(), 2u);
     for (const auto& value : values) {
       ASSERT_TRUE(value);
-      ASSERT_FALSE(value->slots.empty());
+      ASSERT_TRUE(value->slots);
       EXPECT_TRUE(irs::compression::IsPlain(*value));
     }
     EXPECT_EQ(record, Record(plain)) << rows;

@@ -1786,7 +1786,7 @@ void SearchTableEntry::VerifyExistingRows(
   auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{session});
   duckdb::DataChunk chunk;
   chunk.Initialize(allocator, GetTypes());
-  irs::ColFilterStateCache filter_states{irs::TrackedAllocator<>{session}};
+  irs::ColFilterStateCache filter_states{session};
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};
   const auto rows = RowsWithOwn(context);

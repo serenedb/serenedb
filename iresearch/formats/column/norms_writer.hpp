@@ -38,12 +38,6 @@ namespace irs {
 void SerializeNormColumn(duckdb::BinarySerializer& out,
                          const NormColumnSpec& norm);
 
-struct WrittenNorms {
-  OwnedArena arena;
-  SegmentNorms norms;
-  std::span<const NormColumnSpec> specs;
-};
-
 class SegmentNormsWriter final {
  public:
   SegmentNormsWriter(FileTracker& tracker, TrackedAllocator<> alloc);
@@ -57,10 +51,9 @@ class SegmentNormsWriter final {
  private:
   NormColumnWriter& Add(field_id id, uint32_t row_group_size);
 
-  TrackedAllocator<> _alloc;
   format_utils::LazyOutput _out{kNrmFile};
-  OwnedArena _arena{_alloc};
-  ArenaAppender<NormColumnWriter*> _writers{_arena};
+  MemoryArena _arena;
+  std::vector<std::unique_ptr<NormColumnWriter>> _writers;
   containers::FlatHashMap<field_id, NormColumnWriter*> _by_id;
 };
 

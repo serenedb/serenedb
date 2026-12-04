@@ -64,9 +64,9 @@ class SegmentPatches {
  private:
   struct Overlay {
     explicit Overlay(TrackedAllocator<> alloc)
-      : arena{alloc}, columns{alloc}, by_field{alloc} {}
+      : arena{alloc.Budget()}, columns{alloc}, by_field{alloc} {}
 
-    OwnedArena arena;
+    MemoryArena arena;
     std::span<const ColumnReader*> patched;
     TrackedVector<const ColumnReader*> columns;
     containers::TrackedFlatHashMap<field_id, const ColumnReader*> by_field;

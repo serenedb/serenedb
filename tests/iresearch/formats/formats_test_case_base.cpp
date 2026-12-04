@@ -107,7 +107,8 @@ TEST_P(FormatTestCase, fields_seek_ge) {
   auto& segment = reader[0];
   auto field = segment.Field(kFieldId, irs::NumericLayout::kNumbers);
   ASSERT_NE(nullptr, field);
-  irs::OwnedArena arena;
+  irs::LocalBudget arena_budget;
+  irs::MemoryArena arena{arena_budget};
 
   std::vector<irs::bstring> all_terms;
   all_terms.reserve(field->size());
@@ -383,7 +384,8 @@ TEST_P(FormatTestCase, fields_read_write) {
     ASSERT_TRUE(index->Fields(999).empty());
     ASSERT_EQ(1, index->Fields(field.id).size());
     auto term_reader = index->Fields(field.id).front();
-    irs::OwnedArena arena;
+    irs::LocalBudget arena_budget;
+    irs::MemoryArena arena{arena_budget};
 
     ASSERT_EQ(irs::StringLayout::kStrings, term_reader->meta().dict);
     ASSERT_EQ(field.id, term_reader->meta().id);
@@ -571,7 +573,8 @@ TEST_P(FormatTestCase, format_utils_footer) {
     uint32_t value = 0;
     uint64_t data_size = 0;
     const auto footer = irs::format_utils::ReadFooter(
-      *file, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t size) {
+      *file, name, sizes, TestAlloc(),
+      [&](duckdb::BinaryDeserializer& meta, uint64_t size) {
         value = meta.ReadProperty<uint32_t>(0, "value");
         data_size = size;
       });
@@ -608,7 +611,8 @@ TEST_P(FormatTestCase, format_utils_footer_rejects_an_unknown_field) {
     std::string message;
     try {
       irs::format_utils::ReadFooter(
-        *file, name, sizes, [](duckdb::BinaryDeserializer& meta, uint64_t) {
+        *file, name, sizes, TestAlloc(),
+        [](duckdb::BinaryDeserializer& meta, uint64_t) {
           EXPECT_EQ(42, meta.ReadProperty<uint32_t>(0, "value"));
         });
     } catch (const irs::SqlException& e) {
@@ -647,7 +651,8 @@ TEST_P(FormatTestCase, format_utils_footer_packs_its_meta) {
     EXPECT_TRUE(stream);
     std::vector<uint32_t> values;
     irs::format_utils::ReadFooter(
-      *stream, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t) {
+      *stream, name, sizes, TestAlloc(),
+      [&](duckdb::BinaryDeserializer& meta, uint64_t) {
         meta.ReadList(
           0, "values",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -694,7 +699,8 @@ TEST_P(FormatTestCase, format_utils_footer_keeps_a_small_meta_plain) {
     EXPECT_TRUE(stream);
     uint32_t value = 0;
     irs::format_utils::ReadFooter(
-      *stream, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t) {
+      *stream, name, sizes, TestAlloc(),
+      [&](duckdb::BinaryDeserializer& meta, uint64_t) {
         value = meta.ReadProperty<uint32_t>(0, "value");
       });
     EXPECT_EQ(value, 42U);
@@ -743,7 +749,8 @@ TEST_P(FormatTestCase, format_utils_footer_is_never_larger_packed) {
     EXPECT_TRUE(stream);
     std::vector<uint32_t> values;
     irs::format_utils::ReadFooter(
-      *stream, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t) {
+      *stream, name, sizes, TestAlloc(),
+      [&](duckdb::BinaryDeserializer& meta, uint64_t) {
         meta.ReadList(
           0, "values",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -810,7 +817,8 @@ TEST_P(FormatTestCase, format_utils_footer_damaged) {
     const auto file = dir().Open(name, duckdb::MappedFileAccess::NORMAL);
     ASSERT_TRUE(file);
     irs::format_utils::ReadFooter(
-      *file, name, recorded, [](duckdb::BinaryDeserializer& meta, uint64_t) {
+      *file, name, recorded, TestAlloc(),
+      [](duckdb::BinaryDeserializer& meta, uint64_t) {
         meta.ReadProperty<uint32_t>(0, "value");
       });
   };

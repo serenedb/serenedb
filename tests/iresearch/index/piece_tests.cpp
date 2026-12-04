@@ -212,7 +212,8 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
     EXPECT_EQ(expected_freq->value, actual_freq->value);
   }
   const auto features = expected.meta().index_features;
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   auto* e = expected.iterator(arena);
   auto* a = actual.iterator(arena);
   while (e->next()) {
@@ -520,7 +521,8 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
   const auto description = MakeParametricDescription(1, false);
   const auto walk = [&](const TermReader& field, const auto& acceptor) {
     std::vector<std::pair<std::string, byte_type>> terms;
-    OwnedArena arena;
+    LocalBudget arena_budget;
+    MemoryArena arena{arena_budget};
     auto* it = field.iterator(acceptor, arena);
     const auto* payload = irs::get<PayAttr>(*it);
     EXPECT_NE(nullptr, payload);
@@ -560,7 +562,8 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   const auto fields = sealed.View().Fields(kKeyword);
   ASSERT_EQ(1, fields.size());
   const auto& field = *fields.front();
-  OwnedArena arena;
+  LocalBudget arena_budget;
+  MemoryArena arena{arena_budget};
   std::vector<std::string> terms;
   for (auto* it = field.iterator(arena); it->next();) {
     terms.emplace_back(ViewCast<char>(it->value()));

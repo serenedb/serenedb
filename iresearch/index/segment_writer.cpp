@@ -42,7 +42,7 @@ namespace irs {
 WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
                          std::shared_ptr<const SegmentColumns> columns,
-                         SegmentNorms norms,
+                         const WrittenNorms& norms,
                          std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted) {
@@ -51,7 +51,7 @@ WrittenSegment MakePiece(const SegmentDirectory& directory,
     bytes += utils::downCast<HotColumnReader>(*column).Bytes();
   }
   index->OpenPostings(std::move(postings));
-  index->OpenNorms(std::move(norms));
+  index->OpenNorms(norms);
   tracker.Remove();
   return {
     .segment = std::make_shared<const Segment>(
@@ -115,14 +115,12 @@ void SegmentWriter::Start(uint64_t id) {
   ResetState();
   _id = id;
   if (!_field_writer) {
-    _field_writer = MakeTrackedUnique<term_dict::FieldWriter>(
-      TrackedAlloc(), /*compaction=*/false, TrackedAlloc());
+    _field_writer.emplace(/*compaction=*/false, TrackedAlloc());
   }
   const auto* active = ActiveFieldOptions();
   auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
                                    FileName(id), 0, _directory->Released());
-  _col_writer = MakeTrackedUnique<ColWriter>(TrackedAlloc(), _directory->Db(),
-                                             tracker, TrackedAlloc());
+  _col_writer.emplace(_directory->Db(), tracker, TrackedAlloc());
   _col_writer->SetDeferredSeal(_deferred);
   _col_writer->SetFieldOptions(active);
   _fields.SetNormsWriter(&_norms_writer.emplace(tracker, TrackedAlloc()));
@@ -166,9 +164,10 @@ WrittenSegment SegmentWriter::Flush() {
     auto norms = _norms_writer->Commit(_docs);
     PostingsInputs postings;
     if (_docs != 0) {
+      const SegmentNorms readable{TrackedAlloc(), norms.file, norms.specs};
       FlushState state{
         .tracker = *_tracker,
-        .norms = &norms.norms,
+        .norms = &readable,
         .scorer = _options.scorer,
         .doc_count = _docs,
         .index = &idx,
@@ -220,9 +219,8 @@ WrittenSegment SegmentWriter::Seal() {
   };
   _fields.Flush(field_writer, state);
   auto written =
-    MakePiece(*_directory, *_tracker, _id, _docs, std::move(columns),
-              std::move(norms.norms), std::move(index),
-              field_writer.TakePostings(), TakeRemoved());
+    MakePiece(*_directory, *_tracker, _id, _docs, std::move(columns), norms,
+              std::move(index), field_writer.TakePostings(), TakeRemoved());
   ResetState();
   return written;
 }
@@ -262,12 +260,10 @@ void SegmentWriter::CopyColumns() {
         if (!writer) {
           writer = &_col_writer->OpenColumn(id, column->Type());
         }
-        if (!from) {
+        if (!from || &from->Column() != column) {
+          from.reset();
           context.emplace(run.source.Base().Columns(), TrackedAlloc());
           from.emplace(*column, *context);
-        } else if (&from->Column() != column) {
-          context.emplace(run.source.Base().Columns(), TrackedAlloc());
-          from->Reset(*column, *context);
         }
         [[maybe_unused]] const bool copied =
           writer->CopyRows(row, *from, run.first,

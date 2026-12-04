@@ -78,7 +78,7 @@ namespace {
 
 struct RowSource {
   RowSource(irs::TrackedAllocator<> account, duckdb::Allocator& buffers_p)
-    : buffers{&buffers_p}, filter_states{account} {}
+    : buffers{&buffers_p}, filter_states{account.Budget()} {}
 
   duckdb::Allocator* buffers;
   std::vector<irs::ColumnstoreProjection> projections;

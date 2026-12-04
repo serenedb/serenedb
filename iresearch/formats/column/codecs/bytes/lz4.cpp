@@ -52,10 +52,17 @@ Lz4::Compressor::Compressor(TrackedAllocator<> alloc, uint8_t level)
   : DictionaryCompressor{alloc, kDictionaryCap},
     _level{EffectiveLevel<Lz4>(level)} {
   if (HighCompression<Lz4>(level)) {
-    auto high = MakeTrackedUniqueForOverwrite<HighStream>(alloc);
-    const auto deleter = high.get_deleter();
-    _high = TrackedUniquePtr<LZ4_streamHC_t>{&high.release()->stream, deleter};
-    SDB_ENSURE(LZ4_initStreamHC(_high.get(), sizeof(HighStream)),
+    size_t size = sizeof(LZ4_streamHC_t);
+    if (_level >= LZ4HC_CLEVEL_OPT_MIN) {
+      auto high = MakeTrackedUniqueForOverwrite<HighStream>(alloc);
+      const auto deleter = high.get_deleter();
+      _high =
+        TrackedUniquePtr<LZ4_streamHC_t>{&high.release()->stream, deleter};
+      size = sizeof(HighStream);
+    } else {
+      _high = MakeTrackedUniqueForOverwrite<LZ4_streamHC_t>(alloc);
+    }
+    SDB_ENSURE(LZ4_initStreamHC(_high.get(), size),
                "lz4: cannot create a compression stream");
     return;
   }

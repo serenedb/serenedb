@@ -108,8 +108,9 @@ struct PinnedScan final : SegmentScanState {
   duckdb::BufferHandle handle;
 };
 
-SegmentScanStatePtr InitPinnedScan(const ColumnSegment& segment) {
-  return MakeScanState<PinnedScan>(segment.ctx.Allocator(), segment.Pin());
+SegmentScanState* InitPinnedScan(const ColumnSegment& segment,
+                                 MemoryArena& arena) {
+  return arena.Make<SegmentScanState, PinnedScan>(segment.Pin());
 }
 
 const_data_ptr_t ScanBase(ColumnScanState& state) {

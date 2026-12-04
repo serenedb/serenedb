@@ -28,6 +28,7 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/main/database.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -70,18 +71,17 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
   SDB_ASSERT(options.row_group_size != 0);
   options.codec_params.tier = _tier;
   if (const auto it = _by_id.find(id); it != _by_id.end()) {
-    SDB_ASSERT(_columns[it->second].writer);
-    auto& existing = *_columns[it->second].writer;
-    SDB_ASSERT(existing.Type() == type && existing.Options() == options);
-    return existing;
+    auto& existing = _columns[it->second];
+    SDB_ASSERT(existing);
+    SDB_ASSERT(existing->Type() == type && existing->Options() == options);
+    return *existing;
   }
   if (!_deferred) {
     EnsureOut();
   }
   _by_id.emplace(id, _columns.size());
-  auto& writer = _columns.emplace_back().writer;
-  writer = MakeTrackedUnique<ColumnWriter>(_alloc, *this, id, std::move(type),
-                                           options, _deferred);
+  auto& writer = _columns.emplace_back(std::make_unique<ColumnWriter>(
+    *this, id, std::move(type), options, _deferred));
   return *writer;
 }
 
@@ -100,11 +100,12 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
   return OpenColumn(id, std::move(type), options);
 }
 
-void ColWriter::Close(ColumnEntry& entry) {
-  SDB_ASSERT(entry.writer);
-  entry.writer->Finish();
-  entry.meta = entry.writer->TakeMeta();
-  entry.writer.reset();
+ColumnMeta ColWriter::Close(std::unique_ptr<ColumnWriter>& writer) {
+  SDB_ASSERT(writer);
+  writer->Finish();
+  auto meta = writer->TakeMeta();
+  writer.reset();
+  return meta;
 }
 
 void ColWriter::Rollback() noexcept {
@@ -116,8 +117,8 @@ void ColWriter::Rollback() noexcept {
 containers::Fixed<StagedColumn> ColWriter::Snapshot(uint64_t rows,
                                                     MemoryArena& arena) const {
   return {arena, _columns.size(), [&](StagedColumn& column, size_t i) {
-            SDB_ASSERT(_columns[i].writer);
-            const auto& writer = *_columns[i].writer;
+            SDB_ASSERT(_columns[i]);
+            const auto& writer = *_columns[i];
             column = StagedColumn{.id = writer.Id(),
                                   .type = writer.Type(),
                                   .chunks = writer.Snapshot(rows, arena),
@@ -127,8 +128,8 @@ containers::Fixed<StagedColumn> ColWriter::Snapshot(uint64_t rows,
 
 size_t ColWriter::StagedBytes() const noexcept {
   size_t bytes = 0;
-  for (const auto& entry : _columns) {
-    bytes += entry.writer->StagedBytes();
+  for (const auto& writer : _columns) {
+    bytes += writer->StagedBytes();
   }
   return bytes;
 }
@@ -158,19 +159,19 @@ bool ColWriter::Commit(uint64_t target_row,
     return true;
   }
   EnsureOut();
-  for (auto& entry : _columns) {
+  const auto columns = MakeArray<ColumnMeta>(
+    _arena, _columns.size(), [](size_t) { return ColumnMeta{}; });
+  for (size_t i = 0; i != _columns.size(); ++i) {
     if (!progress()) {
       return false;
     }
-    Close(entry);
+    columns[i] = Close(_columns[i]);
   }
   auto row_groups =
     _row_group_starts.empty() ? size_t{0} : _row_group_starts.size() - 1;
   SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") { row_groups = 0; }
   const ColFooter footer{
-    .columns = MakeArray<ColumnMeta>(
-      _arena, _columns.size(),
-      [&](size_t i) { return std::move(_columns[i].meta); }),
+    .columns = columns,
     .row_group_starts = {_row_group_starts.data(), row_groups},
   };
   const auto footer_len = format_utils::WriteFooter(

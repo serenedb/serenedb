@@ -169,7 +169,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   }
 
  private:
-  static constexpr uint32_t kScatterRun = 16;
+  static constexpr uint32_t kScatterRun = 64;
 
   IRS_FORCE_INLINE bool Reach(doc_id_t target, doc_id_t end) {
     if (target <= _last) [[likely]] {

@@ -117,7 +117,6 @@ class TermReaderImpl final : public TermReader {
   uint64_t _terms;
   uint64_t _docs;
   DictIndex _index;
-  const byte_type* _small = nullptr;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;

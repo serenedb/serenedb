@@ -25,6 +25,8 @@
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <span>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
@@ -39,6 +41,10 @@
 
 namespace irs {
 namespace {
+
+std::span<const byte_type> IndexBytes(const term_dict::FieldHead& head) {
+  return std::span{ViewCast<byte_type>(std::string_view{head.index})};
+}
 
 #ifndef IRESEARCH_NO_VECTOR
 void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
@@ -177,7 +183,6 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
     return;
   }
   const auto& heads = terms.fields;
-  duckdb::InputFileReader in{_store.Input()};
   if (!heads.empty()) {
     _store.Bind(terms);
   }
@@ -213,14 +218,14 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
     for (const auto& level : head.levels) {
       prefix.clear();
       term_dict::AppendOrdinal(prefix, ordinal++, terms.ordinal_bytes);
-      in.Seek(level.index.offset);
+      duckdb::InputFileReader in{IndexBytes(level)};
       _keyed.emplace_back(*this, level, prefix, in);
     }
     const std::span<const term_dict::TermReaderImpl> levels{
       _keyed.data() + first, head.levels.size()};
     prefix.clear();
     term_dict::AppendOrdinal(prefix, own, terms.ordinal_bytes);
-    in.Seek(head.index.offset);
+    duckdb::InputFileReader in{IndexBytes(head)};
     AddDict(head.id, _keyed.emplace_back(*this, head, prefix, in, levels));
   }
   _store.Finish();

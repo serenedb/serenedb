@@ -177,9 +177,6 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
     }
     bytes += sizeof(duckdb_fsst_decoder_t);
   }
-  if (Small()) {
-    _small = store.CopyBlock(_first_block);
-  }
   store.Account(bytes);
 }
 
@@ -212,7 +209,7 @@ void TermReaderImpl::SampleTerms(
 }
 
 void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
-  if (Small() || !Store().Mapped()) {
+  if (!Store().Mapped()) {
     return;
   }
   const uint64_t offset = BlockOffset(block);
@@ -229,11 +226,12 @@ void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
 }
 
 bool TermReaderImpl::Prefetch(bytes_view term) const {
-  if (Small() || Excludes(term)) {
+  if (Excludes(term)) {
     return false;
   }
   PaddedKey padded;
-  const uint32_t block = _index.BlockOf(padded.Assign(KeyPrefix(), term));
+  const uint32_t block =
+    Small() ? 0 : _index.BlockOf(padded.Assign(KeyPrefix(), term));
   const uint64_t offset = BlockOffset(block);
   return Store().Input().Hint(offset, BlockOffset(block + 1) - offset);
 }

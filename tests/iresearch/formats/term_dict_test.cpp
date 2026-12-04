@@ -1779,11 +1779,10 @@ TEST_P(TermDictTest, open_readers_count_against_the_memory_limit) {
     {.id = 2, .entries = MakeEntries(Words(20000, 5))},
   };
   Write(fields);
-  EXPECT_LT(copies, used(duckdb::MemoryTag::ALLOCATOR));
+  EXPECT_EQ(copies, used(duckdb::MemoryTag::ALLOCATOR));
   EXPECT_LT(decoded, used(duckdb::MemoryTag::EXTENSION));
   AssertField(Blocks(*Get(1)), fields[0].entries);
   _reader.reset();
-  EXPECT_EQ(copies, used(duckdb::MemoryTag::ALLOCATOR));
   EXPECT_EQ(decoded, used(duckdb::MemoryTag::EXTENSION));
 }
 

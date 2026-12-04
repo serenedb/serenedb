@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <span>
 
 #include "iresearch/formats/index/index_writer.hpp"
@@ -428,6 +429,7 @@ void FieldWriter::end() {
     uint32_t ordinal = 0;
     size_t gated = 0;
     bstring prefix;
+    duckdb::MemoryStream section;
     const auto write_index = [&](FieldHead& head) {
       prefix.clear();
       AppendOrdinal(prefix, ordinal++, _ordinal_bytes);
@@ -439,10 +441,11 @@ void FieldWriter::end() {
       if (GatesTerms(head.member, head.width)) {
         sections = std::move(_sections[gated++]);
       }
-      const auto at = out.Position();
+      section.Rewind();
       DictIndex{head, prefix, blocks, _separators, std::move(sections)}.Write(
-        out);
-      head.index.size = out.Position() - at;
+        section);
+      head.index.assign(reinterpret_cast<const char*>(section.GetData()),
+                        section.GetPosition());
     };
     for (auto& head : _heads) {
       if (head.term_count == 1) {
@@ -462,8 +465,6 @@ void FieldWriter::end() {
       .fields = std::move(_heads),
       .ordinal_bytes = _ordinal_bytes,
     };
-    [[maybe_unused]] const bool placed = PlaceSections(terms, out.Position());
-    SDB_ASSERT(placed);
     _idx->SetTerms(std::move(terms));
   }
   Reset();

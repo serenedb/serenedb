@@ -84,8 +84,9 @@ constexpr duckdb::field_id_t kDictText = 12;
 constexpr duckdb::field_id_t kDictSingleValued = 13;
 constexpr duckdb::field_id_t kDictFsst = 14;
 constexpr duckdb::field_id_t kDictLevels = 15;
-constexpr duckdb::field_id_t kDictIndex = 16;
+constexpr duckdb::field_id_t kDictIndexSize = 16;
 constexpr duckdb::field_id_t kDictIvf = 17;
+constexpr duckdb::field_id_t kDictIndex = 18;
 
 constexpr duckdb::field_id_t kTextTotalFreq = 0;
 constexpr duckdb::field_id_t kTextScoreBounds = 1;
@@ -180,9 +181,6 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
         WriteKeyed(level, head.levels[i]);
       });
     });
-  SDB_ASSERT(head.term_count != 1 || head.index.size == 0);
-  out.WritePropertyWithDefault<uint64_t>(kDictIndex, "index", head.index.size,
-                                         0);
   SDB_ASSERT(!head.ivf || head.member == DictMember::Strings);
   out.WriteOptionalObject(
     kDictIvf, "ivf", static_cast<bool>(head.ivf),
@@ -192,6 +190,8 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
       ivf.WriteProperty<uint64_t>(kIvfRootSize, "root_size",
                                   head.ivf->root_size);
     });
+  SDB_ASSERT(head.term_count != 1 || head.index.empty());
+  WriteOptionalBytes(out, kDictIndex, "index", head.index);
 }
 
 void WriteField(duckdb::BinarySerializer& out,
@@ -299,8 +299,7 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
         }
       });
     });
-  head.index.size =
-    in.ReadPropertyWithExplicitDefault<uint64_t>(kDictIndex, "index", 0);
+  in.ReadDeletedProperty<uint64_t>(kDictIndexSize, "index_size");
   in.ReadOptionalObject(kDictIvf, "ivf", [&](duckdb::BinaryDeserializer& ivf) {
     head.ivf = IvfHead{
       .tree = ivf.ReadProperty<uint64_t>(kIvfTree, "tree"),
@@ -308,11 +307,12 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
       .root_size = ivf.ReadProperty<uint64_t>(kIvfRootSize, "root_size"),
     };
   });
+  head.index = in.ReadPropertyWithDefault<std::string>(kDictIndex, "index");
   const bool ranged =
     IsSubsetOf(IndexFeatures::Ranges, head.features) && head.width != 0;
   if ((!head.levels.empty() && (!ranged || head.term_count == 1 ||
                                 head.member != DictMember::Numbers)) ||
-      (head.term_count == 1 && head.index.size != 0) ||
+      (head.term_count == 1 && !head.index.empty()) ||
       (field_limits::valid(head.text.norm) &&
        !IsSubsetOf(IndexFeatures::Norm, head.features)) ||
       (head.ivf && head.member != DictMember::Strings)) {
@@ -439,34 +439,7 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
   if (terms.blocks_end > data_size) {
     Corrupted("block directory");
   }
-  if (!PlaceSections(terms, data_size)) {
-    Corrupted("sections");
-  }
   return terms;
-}
-
-bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept {
-  SDB_ASSERT(terms.blocks_end <= end);
-  uint64_t at = terms.blocks_end;
-  const auto place = [&](Section& section) {
-    if (section.size > end - at) {
-      return false;
-    }
-    section.offset = at;
-    at += section.size;
-    return true;
-  };
-  for (auto& head : terms.fields) {
-    if (!place(head.index)) {
-      return false;
-    }
-    for (auto& level : head.levels) {
-      if (!place(level.index)) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 }  // namespace irs::term_dict

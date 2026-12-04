@@ -33,11 +33,6 @@
 
 namespace irs::term_dict {
 
-struct Section {
-  uint64_t offset = 0;
-  uint64_t size = 0;
-};
-
 struct TextHead {
   uint64_t total_freq = 0;
   field_id norm = field_limits::invalid();
@@ -67,7 +62,7 @@ struct FieldHead {
   uint32_t last_block = 0;
   uint32_t last_entry = 0;
   std::string fsst_table;
-  Section index;
+  std::string index;
   TextHead text;
   std::optional<IvfHead> ivf;
   std::vector<FieldHead> levels;
@@ -91,7 +86,5 @@ struct TermsMeta {
 void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
 
 TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size);
-
-bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept;
 
 }  // namespace irs::term_dict

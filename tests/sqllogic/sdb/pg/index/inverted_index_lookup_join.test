@@ -721,37 +721,37 @@ query
 EXPLAIN SELECT n, ts_highlight(body, ts_offsets(body)) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────╮
-│ Projections: n,                      │
-│              ts_highlight(body, #2)  │
-│ ~600 rows                            │
-╰───────────────────┬──────────────────╯
-╭─ LOOKUP_JOIN ─────┴──────────────────╮
-│ Key: rowid                           │
-│ ~2 rows                              │
-╰───────────────────┬──────────────────╯
-                    ├───────────────────────────────╮
-╭─ TOP_N ───────────┴──────────────────╮  ╭─ IRESEARCH_SCAN ──╮
-│ Top: 2                               │  │ Index: lj_idx     │
-│ Order By: n DESC                     │  │ Lookup: search    │
-│ ~2 rows                              │  │ Projections: body │
-╰───────────────────┬──────────────────╯  │ ~2 rows           │
-╭─ IRESEARCH_SCAN ──┴──────────────────╮  ╰───────────────────╯
-│ Index: lj_idx                        │
-│ Lookup: search                       │
-│ Index Filter:                        │
-│ ╭─ Term ──────────────╮              │
-│ │ Field: body(string) │              │
-│ │ Value: fox          │              │
-│ ╰─────────────────────╯              │
-│ Column Filter:                       │
-│ optional: Dynamic Filter (n > ?)     │
-│ Offsets: body                        │
-│ Projections:                         │
-│ n, sdb_inverted_index_offsets$body,  │
-│ rowid                                │
-│ ~600 rows                            │
-╰──────────────────────────────────────╯
+╭─ PROJECTION ─────────────────────────────────────────╮
+│ Projections:                                         │
+│ n,                                                   │
+│ ts_highlight(body, sdb_inverted_index_offsets$body)  │
+│ ~600 rows                                            │
+╰───────────────────────────┬──────────────────────────╯
+╭─ LOOKUP_JOIN ─────────────┴──────────────────────────╮
+│ Key: rowid                                           │
+│ ~2 rows                                              │
+╰───────────────────────────┬──────────────────────────╯
+                            ├───────────────────────────────────────╮
+╭─ TOP_N ───────────────────┴──────────────────────────╮  ╭─ IRESEARCH_SCAN ──╮
+│ Top: 2                                               │  │ Index: lj_idx     │
+│ Order By: n DESC                                     │  │ Lookup: search    │
+│ ~2 rows                                              │  │ Projections: body │
+╰───────────────────────────┬──────────────────────────╯  │ ~2 rows           │
+╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮  ╰───────────────────╯
+│ Index: lj_idx                                        │
+│ Lookup: search                                       │
+│ Index Filter:                                        │
+│ ╭─ Term ──────────────╮                              │
+│ │ Field: body(string) │                              │
+│ │ Value: fox          │                              │
+│ ╰─────────────────────╯                              │
+│ Column Filter:                                       │
+│ optional: Dynamic Filter (n > ?)                     │
+│ Offsets: body                                        │
+│ Projections:                                         │
+│ n, sdb_inverted_index_offsets$body, rowid            │
+│ ~600 rows                                            │
+╰──────────────────────────────────────────────────────╯
 
 query
 SELECT n, ts_highlight(body, ts_offsets(body)) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 2;
@@ -1390,16 +1390,7 @@ query
 EXPLAIN SELECT id FROM lj_vec_idx ORDER BY emb <=> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 3;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────╮
-│ Projections: #0                 │
-│ ~3 rows                         │
-╰────────────────┬────────────────╯
-╭─ PROJECTION ───┴────────────────╮
-│ Projections: id,                │
-│              emb <=> [1, 0, 0]  │
-│ ~3 rows                         │
-╰────────────────┬────────────────╯
-╭─ LOOKUP_JOIN ──┴────────────────╮
+╭─ LOOKUP_JOIN ───────────────────╮
 │ Key: rowid                      │
 │ ~3 rows                         │
 ╰────────────────┬────────────────╯

@@ -1,0 +1,204 @@
+statement ok
+SET TimeZone = 'UTC'
+
+
+query
+SELECT '02:30:00 PM'::time AS pm, '02:30:00 am'::time AS am, '12:00:00 AM'::time AS midnight, '12:30 PM'::time AS noon, '11:59:30.5 pm'::time AS late, '00:30 AM'::time AS zero_am
+----
+pm	am	midnight	noon	late	zero_am
+14:30:00	02:30:00	00:00:00	12:30:00	23:59:30.5	00:30:00
+
+
+query
+SELECT '2024-01-02 02:30:00 PM'::timestamp AS ts_pm, '2024-01-02 12:15 AM'::timestamp AS ts_am, '2024-01-02 12:15:00 pm'::timestamp AS ts_noon
+----
+ts_pm	ts_am	ts_noon
+2024-01-02 14:30:00	2024-01-02 00:15:00	2024-01-02 12:15:00
+
+
+query
+SELECT '2024-01-02 02:30:00 PM +04'::timestamptz AS tstz_pm
+----
+tstz_pm
+2024-01-02 10:30:00+00
+
+
+query
+SELECT '02:30:00 PM +04'::timetz AS tz_pm, '2024-01-02 02:30:00+04'::timetz AS tz_with_date, '2024-01-02 02:30:00 PM -05:30'::timetz AS tz_date_pm
+----
+tz_pm	tz_with_date	tz_date_pm
+14:30:00+04	02:30:00+04	14:30:00-05:30
+
+
+statement error (date/time field value out of range|time field value out of range)
+SELECT '13:00:00 PM'::time
+
+
+statement error (date/time field value out of range|timestamp field value out of range)
+SELECT '2024-01-02 13:00:00 PM'::timestamp
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '02:30:00xx'::time
+
+
+statement error (invalid input syntax for type time with time zone|time field value out of range)
+SELECT '10:30:00 xm'::timetz
+
+
+query
+SELECT '12:00:00 UTC'::time AS utc, '04:05:06 PST'::time AS pst, '04:05:06 GMT'::time AS gmt, '12:00:00z'::time AS zulu, TIME '12:00:00 UTC' AS literal
+----
+utc	pst	gmt	zulu	literal
+12:00:00	04:05:06	04:05:06	12:00:00	12:00:00
+
+
+onlyif postgres
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '02:30:00 America/New_York'::time
+
+
+skipif postgres
+query
+SELECT '02:30:00 America/New_York'::time AS ignored_zone
+----
+ignored_zone
+02:30:00
+
+
+query
+SELECT '10:30:00UTC'::time AS glued_time, '2024-01-02 10:30:00UTC'::timestamp AS glued_ts, '10:30:00 EST'::time AS est, '2024-01-02 10:30 utc'::timestamp AS lower_utc, '2024-01-02 10:30:00GMT'::date AS glued_date
+----
+glued_time	glued_ts	est	lower_utc	glued_date
+10:30:00	2024-01-02 10:30:00	10:30:00	2024-01-02 10:30:00	2024-01-02
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '10:30 PN'::time
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '10:30:00 PN'::time
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '10:30:00PN'::time
+
+
+statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+SELECT '2024-01-02 10:30 PN'::timestamp
+
+
+statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+SELECT '2024-01-02 10:30:00PN'::timestamp
+
+
+statement error (invalid input syntax for type date|invalid date field format|invalid timestamp field format)
+SELECT '2024-01-02 10:30:00 PN'::date
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '2024-01-02 10:30:00 PN'::time
+
+
+query
+SELECT '10:30 PDT'::time AS pdt, '10:30:00cest'::time AS glued_cest, '2024-07-01 10:30 PDT'::timestamp AS ts_pdt, '2024-07-01 10:30 MSK'::timestamp AS ts_msk, '2024-07-01 10:30 edt'::date AS d_edt
+----
+pdt	glued_cest	ts_pdt	ts_msk	d_edt
+10:30:00	10:30:00	2024-07-01 10:30:00	2024-07-01 10:30:00	2024-07-01
+
+
+query
+SELECT '2024-07-01 10:30 PDT'::timestamptz AS pdt, '2024-07-01 10:30 CEST'::timestamptz AS cest, '2024-07-01 10:30 BST'::timestamptz AS bst, '2024-07-01 10:30 IST'::timestamptz AS ist, '2024-07-01 10:30 MSK'::timestamptz AS msk, '2024-07-01 10:30 PST'::timestamptz AS pst_in_july, '2024-07-01 10:30pdt'::timestamptz AS glued
+----
+pdt	cest	bst	ist	msk	pst_in_july	glued
+2024-07-01 17:30:00+00	2024-07-01 08:30:00+00	2024-07-01 09:30:00+00	2024-07-01 08:30:00+00	2024-07-01 07:30:00+00	2024-07-01 18:30:00+00	2024-07-01 17:30:00+00
+
+
+onlyif serenedb
+query
+SELECT '2005-07-01 10:30 MSK'::timestamptz AS msk_summer_2005, '2005-01-01 10:30 MSK'::timestamptz AS msk_winter_2005
+----
+msk_summer_2005	msk_winter_2005
+2005-07-01 06:30:00+00	2005-01-01 07:30:00+00
+
+
+query
+SELECT TIMESTAMP '2024-07-01 10:30' AT TIME ZONE 'PDT' AS at_pdt, TIMESTAMPTZ '2024-07-01 17:30+00' AT TIME ZONE 'cest' AS at_cest
+----
+at_pdt	at_cest
+2024-07-01 17:30:00+00	2024-07-01 19:30:00
+
+
+statement error (invalid value for parameter "TimeZone"|Unknown TimeZone)
+SET TimeZone = 'PDT'
+
+
+query
+SELECT '0001-01-01'::date - '0001-12-31 BC'::date AS one_day, '0001-01-01'::date - '0001-01-01 BC'::date AS leap_year, '2024-01-02 BC'::date < '0001-01-01'::date AS before_ad, '2024-01-02 AD'::date AS ad
+----
+one_day	leap_year	before_ad	ad
+1	366	t	2024-01-02
+
+
+query
+SELECT '0001-01-01 00:00:00'::timestamp - '0001-12-31 12:00:00 BC'::timestamp AS half_day, '0001-01-01 00:00:00+00'::timestamptz - '0001-12-31 10:00:00+02 BC'::timestamptz AS tz_half_day, '0001-01-01'::date - '0001-12-31 BC'::timestamp::date AS from_timestamp
+----
+half_day	tz_half_day	from_timestamp
+12:00:00	16:00:00	1
+
+
+statement error (inconsistent use of year|invalid date field format|date/time field value out of range)
+SELECT '0000-01-01 BC'::date
+
+
+statement error (invalid input syntax for type timestamp|timestamp field value out of range|invalid timestamp field format)
+SELECT '2024-01-02 AD 10:00:00 BC'::timestamp
+
+
+statement error (invalid input syntax for type date|date field value out of range|invalid date field format)
+SELECT '2024-01-02 AD BC'::date
+
+
+statement error (date/time field value out of range|invalid timestamp field format)
+SELECT '0000-01-01 10:00:00 BC'::timestamp
+
+
+statement error (date/time field value out of range|timestamp out of range|timestamp field value out of range)
+SELECT '5881580-01-01 10:00:00 BC'::timestamp
+
+
+query
+SELECT 'epoch BC'::timestamp AS epoch, '2024-01-02 10:00:00+03 BC'::date = '2024-01-02 BC'::date AS bc_date
+----
+epoch	bc_date
+1970-01-01 00:00:00	t
+
+
+query
+SELECT '2025-02-29 10:00:00 BC'::timestamp = '2025-02-29 BC'::date + TIME '10:00:00' AS ts_era_last, '0005-02-29 BC'::timestamp = '0005-02-29 BC'::date + TIME '00:00:00' AS ts_date_only, '0001-02-29 10:00:00 BC'::date = '0001-02-29 BC'::date AS date_era_last, '2025-02-29 10:00:00+00 BC'::timestamptz = ('2025-02-29 BC'::date + TIME '10:00:00')::timestamptz AS tstz_era_last, '2025-03-01 10:00:00 BC'::timestamp - '2025-02-29 10:00:00 BC'::timestamp AS leap_day
+----
+ts_era_last	ts_date_only	date_era_last	tstz_era_last	leap_day
+t	t	t	t	1 day
+
+
+statement error (date/time field value out of range|timestamp field value out of range)
+SELECT '2024-02-29 10:00:00 BC'::timestamp
+
+
+query
+SELECT '2024-01-02 10:00PM'::timestamp AS ts, '2024-01-02 10:00:00.5am'::timestamp AS ts_frac, '2024-01-02 10:00PM+04'::timestamptz AS tstz, '2024-01-02 10:30pm'::date AS d, '2024-01-02 10:00PM'::time AS t
+----
+ts	ts_frac	tstz	d	t
+2024-01-02 22:00:00	2024-01-02 10:00:00.5	2024-01-02 18:00:00+00	2024-01-02	22:00:00
+
+
+statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+SELECT '2024-01-02 10:00PX'::timestamp
+
+
+query
+SELECT '2024-07-02 24:00:00+02'::timetz::text AS with_date, '2024-07-02 24:00:00+02'::timetz > '2024-07-02 23:00:00+02'::timetz AS end_of_day, '2024-07-02 24:00:00'::time AS time_with_date
+----
+with_date	end_of_day	time_with_date
+24:00:00+02	t	24:00:00

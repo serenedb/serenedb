@@ -397,3 +397,80 @@ DROP TYPE public.tn_feel
 
 statement ok
 DROP DATABASE tn_other_${__DATABASE__}
+
+
+# A tokenizer value written in a CHECK, a DEFAULT or a view names the types of
+# the object's schema, whichever search_path the session that runs it has.
+
+statement ok
+CREATE SCHEMA tn_own
+
+
+statement ok
+CREATE SCHEMA tn_caller
+
+
+statement ok
+CREATE TYPE tn_own.verdict AS ENUM ('happy', 'sad')
+
+
+statement ok
+CREATE TYPE tn_caller.verdict AS ENUM ('ok', 'fine')
+
+
+statement ok
+SET search_path = tn_own
+
+
+statement ok
+CREATE TABLE tn_own.tn_checked (id INT, body VARCHAR CHECK (len(ts_lexize((lambda x: (x::verdict)::text), body)) = 1))
+
+
+statement ok
+CREATE TABLE tn_own.tn_defaulted (id INT, t VARCHAR[] DEFAULT ts_lexize((lambda x: (x::verdict)::text), 'happy'))
+
+
+statement ok
+CREATE VIEW tn_own.tn_viewed AS SELECT ts_lexize((lambda x: (x::verdict)::text), 'sad') AS t
+
+
+statement ok
+SET search_path = tn_caller
+
+
+statement ok
+INSERT INTO tn_own.tn_checked VALUES (1, 'sad')
+
+
+statement error Could not convert string 'ok' to
+INSERT INTO tn_own.tn_checked VALUES (2, 'ok')
+
+
+statement ok
+INSERT INTO tn_own.tn_defaulted (id) VALUES (1)
+
+
+query
+SELECT id, t FROM tn_own.tn_defaulted
+----
+id	t
+1	{happy}
+
+
+query
+SELECT t FROM tn_own.tn_viewed
+----
+t
+{sad}
+
+
+statement ok
+RESET search_path
+
+
+statement ok
+DROP SCHEMA tn_own CASCADE
+
+
+statement ok
+DROP SCHEMA tn_caller CASCADE

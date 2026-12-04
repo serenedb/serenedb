@@ -22,6 +22,7 @@
 
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/operator/logical_cteref.hpp>
+#include <duckdb/planner/operator/logical_empty_result.hpp>
 #include <duckdb/planner/operator/logical_join.hpp>
 #include <duckdb/planner/operator/logical_materialized_cte.hpp>
 
@@ -306,6 +307,12 @@ void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
       _cte_refs.try_emplace(ref.table_index.index, ref.cte_index.index);
       return;
     }
+    case duckdb::LogicalOperatorType::LOGICAL_EMPTY_RESULT:
+      for (const auto& binding :
+           op.Cast<duckdb::LogicalEmptyResult>().bindings) {
+        _emptied.insert(binding.table_index.index);
+      }
+      return;
     case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:
       break;
     default:

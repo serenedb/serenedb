@@ -192,6 +192,7 @@ add_executable(
     utils/bit_utils_tests.cpp
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
+    utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp

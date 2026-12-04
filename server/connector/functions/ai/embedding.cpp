@@ -310,19 +310,19 @@ duckdb::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   const auto fn = input.GetBoundFunction().GetName().GetIdentifierName();
-  const auto options = std::span{input.GetArguments()}.last(3);
-  auto model = FoldString(context, *options[0], fn, "model");
+  const auto options = input.GetArguments().size() - 3;
+  auto model = FoldString(input, options, fn, "model");
   if (!model) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(fn, ": \"model\" must not be NULL"));
   }
-  const auto dimensions = FoldArgument(context, *options[2], fn, "dimensions");
+  const auto dimensions = FoldArgument(input, options + 2, fn, "dimensions");
 
   auto bind = duckdb::make_uniq<EmbeddingBindData>();
   bind->endpoint = {
     .fn = fn,
     .api = &kEmbeddingApi,
-    .secret_name = FoldString(context, *options[1], fn, "secret_name"),
+    .secret_name = FoldString(input, options + 1, fn, "secret_name"),
     .model = std::move(model),
   };
   LoadEndpoint(context, bind->endpoint);

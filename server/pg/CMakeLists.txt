@@ -97,6 +97,7 @@ target_sources(
         types/reg.cpp
         types/register.cpp
         types/tid.cpp
+        types/time_zone.cpp
         types/vector.cpp
         types/xml.cpp
         serialize.cpp

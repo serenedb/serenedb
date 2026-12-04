@@ -83,7 +83,8 @@ def _create_index(server: _Server, tablespace: bool = True) -> None:
         conn.execute(
             "CREATE TEXT SEARCH DICTIONARY words AS "
             "split_by_non_alpha(case := 'lower')")
-        conn.execute("CREATE TABLE docs(id INTEGER, body TEXT)"
+        conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) "
+                     "WITH (compaction_interval = 0)"
                      + (" TABLESPACE idx" if tablespace else ""))
         conn.execute(CREATE_INDEX)
         conn.execute(
@@ -1471,6 +1472,22 @@ def test_a_copy_to_a_dfs_file_reads_back(tmp_path: Path) -> None:
         finally:
             server.stop()
     assert fake.requests["APPEND"] > 1 and fake.requests["FLUSH"] > 0, fake.requests
+
+
+def test_an_empty_file_is_written_to_dfs(tmp_path: Path) -> None:
+    target = f"abfss://files/export-{tmp_path.name}"
+    with FakeAzure() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute("CREATE PERSISTENT SECRET dfs_store (TYPE azure, "
+                             f"CONNECTION_STRING '{fake.connection_string}', SCOPE 'abfss://files')")
+                conn.execute(f"EXPORT DATABASE '{target}'")
+                assert conn.execute(f"SELECT content FROM read_text('{target}/load.sql')").fetchone() == ("",)
+        finally:
+            server.stop()
+    assert f"export-{tmp_path.name}/load.sql" in fake.names("files"), fake.names("files")
 
 
 def test_a_table_in_a_dfs_tablespace_survives_a_restart(tmp_path: Path) -> None:

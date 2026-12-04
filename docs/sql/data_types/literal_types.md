@@ -97,6 +97,8 @@ The following backslash escape sequences are supported:
 | `\r`            | carriage return |         13 |
 | `\t`            | tab             |          9 |
 
+`\uXXXX` and `\UXXXXXXXX` write the Unicode character with that hexadecimal code point, so `E'\u00e9'` is `é`, and two `\u` escapes that form a surrogate pair write one character. An escape with fewer hexadecimal digits, a lone surrogate, code point zero or a code point above `U+10FFFF` is an error.
+
 ### Dollar-Quoted String Literals
 
 SereneDB supports dollar-quoted string literals, which are surrounded by double-dollar symbols (`$$`):

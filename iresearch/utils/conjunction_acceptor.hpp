@@ -175,6 +175,8 @@ class RegexpConjunction {
 
 class FuzzyConjunction {
  public:
+  virtual ~FuzzyConjunction() = default;
+
   using PayloadType = LevenshteinAcceptor::PayloadType;
   static constexpr bool kHasPayload = true;
   static constexpr bool kCheapRuns = false;
@@ -258,7 +260,6 @@ class FuzzyConjunction {
     bytes_view lower, const KeyBytes& bytes,
     const std::array<uint8_t, 256>& fuzzy_bytemap, size_t max_mem,
     bool starts_with, bool byte_mode);
-  ~FuzzyConjunction() = default;
 
   void InternStart();
 
@@ -318,10 +319,10 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
     InternStart();
   }
 
-  static std::shared_ptr<const FuzzyConjunction> Make(
+  static std::unique_ptr<const FuzzyConjunction> Make(
     std::shared_ptr<const A> fuzzy,
     size_t max_mem = RegexpAcceptor::kDefaultMaxDfaMem) {
-    auto dfa = std::make_shared<const FuzzyConjunctionOf>(
+    auto dfa = std::make_unique<const FuzzyConjunctionOf>(
       std::span<const std::shared_ptr<const RegexpAcceptor>>{},
       std::move(fuzzy), max_mem);
     if ((dfa->_fuzzy->MaxStates() + 2) * dfa->RowSize() > max_mem) {

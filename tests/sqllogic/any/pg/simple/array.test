@@ -31,6 +31,29 @@ abba*banana
 
 
 query
+SELECT array_to_string(ARRAY[1, NULL, 3], ',', '*') AS star, array_to_string(ARRAY[1, NULL, 3], ',', NULL) AS skipped, array_to_string(ARRAY['x', NULL, 'z'], '-', 'null') AS word;
+----
+star	skipped	word
+1,*,3	1,3	x-null-z
+
+
+query
+SELECT array_to_string(NULL::int[], ',', '*') IS NULL AS null_array;
+----
+null_array
+t
+
+
+query
+SELECT array_to_string(ARRAY[1, 2], NULL, '*') IS NULL AS null_separator,
+       array_to_string(ARRAY[NULL, NULL]::int[], ',', NULL) = '' AS all_skipped,
+       array_to_string(ARRAY[]::int[], ',', '*') = '' AS empty;
+----
+null_separator	all_skipped	empty
+t	t	t
+
+
+query
 SELECT array_position(ARRAY[10, 20, 30, 40], 30);
 ----
 array_position

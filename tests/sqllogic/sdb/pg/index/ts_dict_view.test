@@ -66,9 +66,8 @@ EXPLAIN SELECT Brand, count(*) FROM vlog_idx GROUP BY Brand
 ----
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────╮
-│ Projections:                         │
-│ sdb_inverted_index_term$brand,       │
-│ CAST(#1 AS BIGINT)                   │
+│ Projections: brand,                  │
+│              CAST(#1 AS BIGINT)      │
 │ ~1 row                               │
 ╰───────────────────┬──────────────────╯
 ╭─ HASH_GROUP_BY ───┴──────────────────╮
@@ -109,9 +108,8 @@ EXPLAIN SELECT Status, count(*) FROM vlog_idx GROUP BY Status
 ----
 QUERY PLAN
 ╭─ PROJECTION ──────────────────────────╮
-│ Projections:                          │
-│ sdb_inverted_index_term$status,       │
-│ CAST(#1 AS BIGINT)                    │
+│ Projections: status,                  │
+│              CAST(#1 AS BIGINT)       │
 │ ~1 row                                │
 ╰───────────────────┬───────────────────╯
 ╭─ HASH_GROUP_BY ───┴───────────────────╮
@@ -144,9 +142,8 @@ EXPLAIN SELECT Brand, count(*) FROM vlog_idx WHERE Body @@ 'error' GROUP BY Bran
 ----
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────╮
-│ Projections:                         │
-│ sdb_inverted_index_term$brand,       │
-│ CAST(#1 AS BIGINT)                   │
+│ Projections: brand,                  │
+│              CAST(#1 AS BIGINT)      │
 │ ~1 row                               │
 ╰───────────────────┬──────────────────╯
 ╭─ HASH_GROUP_BY ───┴──────────────────╮
@@ -185,9 +182,7 @@ GROUP BY Status
 ----
 QUERY PLAN
 ╭─ PROJECTION ────────────────────────────────────╮
-│ Projections:                                    │
-│ sdb_inverted_index_term$status,                 │
-│ CAST(#1 AS BIGINT)                              │
+│ Projections: status, CAST(#1 AS BIGINT)         │
 │ ~1 row                                          │
 ╰────────────────────────┬────────────────────────╯
 ╭─ HASH_GROUP_BY ────────┴────────────────────────╮
@@ -440,7 +435,7 @@ FROM vlog_idx
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$tags,                        │
+│ UNNEST(ts_dict_agg(tags)),                           │
 │ CAST(sdb_inverted_index_term_count$tags AS INTEGER)  │
 │ ~2 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -474,9 +469,8 @@ WHERE Brand @@ 'FENDT' GROUP BY Status
 ----
 QUERY PLAN
 ╭─ PROJECTION ──────────────────────────╮
-│ Projections:                          │
-│ sdb_inverted_index_term$status,       │
-│ CAST(#1 AS BIGINT)                    │
+│ Projections: status,                  │
+│              CAST(#1 AS BIGINT)       │
 │ ~1 row                                │
 ╰───────────────────┬───────────────────╯
 ╭─ HASH_GROUP_BY ───┴───────────────────╮

@@ -36,9 +36,9 @@ EXPLAIN SELECT date_trunc('hour', ts) AS h, count(*) AS c, sum(v) AS s, avg(v) A
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────────────╮
 │ Projections:                                 │
-│ #0, #1, #2,                                  │
+│ 0, c, s,                                     │
 │ "/"(CAST(#2 AS DOUBLE), CAST(#1 AS DOUBLE)), │
-│ #3, #4                                       │
+│ lo, hi                                       │
 │ ~15,000 rows                                 │
 ╰───────────────────────┬──────────────────────╯
 ╭─ HASH_GROUP_BY ───────┴──────────────────────╮
@@ -64,8 +64,8 @@ EXPLAIN SELECT date_trunc('day', ts) AS d, count(*) AS c, sum(v) AS s, avg(v) AS
 QUERY PLAN
 ╭─ PROJECTION ────────────────────────────────────────╮
 │ Projections:                                        │
-│ #0, #1, #2,                                         │
-│ "/"(CAST(#3 AS DOUBLE), CAST(#6 AS DOUBLE)), #4, #5 │
+│ 0, c, s,                                            │
+│ "/"(CAST(#3 AS DOUBLE), CAST(#6 AS DOUBLE)), lo, hi │
 │ ~15,000 rows                                        │
 ╰──────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ─────────────┴──────────────────────────╮

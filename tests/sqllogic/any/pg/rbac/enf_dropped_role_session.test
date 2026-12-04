@@ -118,6 +118,39 @@ db error: ERROR: permission denied to create role<slt:ignore>
 
 
 onlyif postgres
+connection c_eds user=eds_gone password=eds_pw
+statement error
+ALTER ROLE CURRENT_USER SET statement_timeout = '1s';
+----
+db error: ERROR: cache lookup failed for role <slt:ignore>
+
+
+skipif postgres
+connection c_eds user=eds_gone password=eds_pw
+statement error
+ALTER ROLE CURRENT_USER SET statement_timeout = '1s';
+----
+db error: ERROR: role "CURRENT_USER" does not exist
+
+
+onlyif postgres
+connection c_eds user=eds_gone password=eds_pw
+statement error
+REASSIGN OWNED BY CURRENT_USER TO postgres;
+----
+db error: ERROR: permission denied to reassign objects
+DETAIL: Only roles with privileges of role "postgres" may reassign objects to it.
+
+
+skipif postgres
+connection c_eds user=eds_gone password=eds_pw
+statement error
+REASSIGN OWNED BY CURRENT_USER TO postgres;
+----
+db error: ERROR: role "CURRENT_USER" does not exist
+
+
+onlyif postgres
 connection c_eds_member user=eds_member password=eds_pw
 statement error
 SELECT a FROM eds_secret;

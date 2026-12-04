@@ -65,6 +65,10 @@ class LazyPointer {
  public:
   bool Done() const noexcept { return _once.Done(); }
 
+  typename P::element_type* TryGet() const noexcept {
+    return Done() ? _value.get() : nullptr;
+  }
+
   template<typename Make>
   const P& Get(Make&& make) const {
     _once.Call([&] { _value = std::forward<Make>(make)(); });
@@ -82,18 +86,13 @@ template<typename T>
 class Lazy<std::shared_ptr<T>>
   : public detail::LazyPointer<std::shared_ptr<T>> {
  public:
-  std::shared_ptr<T> TryGet() const noexcept {
+  std::shared_ptr<T> Share() const noexcept {
     return this->Done() ? this->_value : nullptr;
   }
 };
 
 template<typename T, typename D>
 class Lazy<std::unique_ptr<T, D>>
-  : public detail::LazyPointer<std::unique_ptr<T, D>> {
- public:
-  T* TryGet() const noexcept {
-    return this->Done() ? this->_value.get() : nullptr;
-  }
-};
+  : public detail::LazyPointer<std::unique_ptr<T, D>> {};
 
 }  // namespace irs

@@ -43,7 +43,7 @@ class LazyPart {
     }
   }
   LazyPart(const LazyPart& other) noexcept
-    : LazyPart{other._hold, other._reader.TryGet()} {}
+    : LazyPart{other._hold, other._reader.Share()} {}
   LazyPart& operator=(const LazyPart&) = delete;
 
   const std::shared_ptr<const SegmentFileHold>& Hold() const noexcept {

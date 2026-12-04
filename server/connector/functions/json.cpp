@@ -55,6 +55,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -257,6 +258,12 @@ class JsonParser {
     if constexpr (Output == JsonOutputType::TEXT) {
       const auto type = TypeOf(value);
       if (type == simdjson::ondemand::json_type::string) {
+        if constexpr (std::is_same_v<T, simdjson::ondemand::value>) {
+          std::string_view content;
+          if (duckdb::JSONPlainString(value, content)) {
+            return content;
+          }
+        }
         return Unwrap(value.get_string());
       }
       if (type == simdjson::ondemand::json_type::null) {

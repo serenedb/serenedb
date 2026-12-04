@@ -39,25 +39,17 @@
 
 namespace irs::format_utils {
 
-inline constexpr duckdb::field_id_t kMetaFieldPacked =
-  duckdb::MESSAGE_TERMINATOR_FIELD_ID - 1;
-
 using MetaWriter = absl::FunctionRef<void(duckdb::BinarySerializer&)>;
-using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&)>;
-using MetaStreamReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&,
-                                                duckdb::InputFileReader&)>;
+using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&,
+                                          duckdb::InputFileReader&)>;
 using MetaName = absl::FunctionRef<std::string()>;
 
 void Serialize(duckdb::WriteStream& stream, MetaWriter write);
-
-std::string Serialize(MetaWriter write);
 
 void Deserialize(MetaName what, duckdb::InputFileReader& stream,
                  MetaReader read);
 
 std::string PackMeta(MetaWriter write);
-
-void UnpackMeta(MetaName what, std::string_view meta, MetaStreamReader read);
 
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
 
@@ -75,9 +67,6 @@ std::string_view ReadBytes(duckdb::BinaryDeserializer& in,
 std::string_view ReadOptionalBytes(duckdb::BinaryDeserializer& in,
                                    duckdb::InputFileReader& stream,
                                    duckdb::field_id_t field, const char* tag);
-
-void CheckSize(const duckdb::InputFile& file, std::string_view name,
-               uint64_t size);
 
 duckdb::shared_ptr<duckdb::InputFile> OpenInput(
   duckdb::FileSystem& fs, std::string_view root, std::string_view name,

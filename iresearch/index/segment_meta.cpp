@@ -162,12 +162,14 @@ SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes) {
     reinterpret_cast<const duckdb::data_t*>(body.data()), body.size()}};
   auto& files = record.files;
   const auto what = [&] { return SegFile(id); };
-  format_utils::Deserialize(what, stream, [&](duckdb::BinaryDeserializer& in) {
-    ReadPart(in, stream, kSegmentColumns, "columns", kColumnFiles, files,
-             files.columns, record.meta.columns, record.versions.columns);
-    ReadPart(in, stream, kSegmentIndex, "index", kIndexFiles, files,
-             files.index, record.meta.index, record.versions.index);
-  });
+  format_utils::Deserialize(
+    what, stream,
+    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
+      ReadPart(in, stream, kSegmentColumns, "columns", kColumnFiles, files,
+               files.columns, record.meta.columns, record.versions.columns);
+      ReadPart(in, stream, kSegmentIndex, "index", kIndexFiles, files,
+               files.index, record.meta.index, record.versions.index);
+    });
   return record;
 }
 

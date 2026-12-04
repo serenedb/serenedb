@@ -555,10 +555,11 @@ TEST_P(FormatTestCase, format_utils_meta) {
       out.WriteProperty<uint32_t>(0, "value", 42);
     });
   uint32_t value = 0;
-  irs::format_utils::UnpackMeta(MetaTag, meta,
-                                [&](duckdb::BinaryDeserializer& in) {
-                                  value = in.ReadProperty<uint32_t>(0, "value");
-                                });
+  irs::format_utils::UnpackMeta(
+    MetaTag, meta,
+    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
+      value = in.ReadProperty<uint32_t>(0, "value");
+    });
   ASSERT_EQ(42, value);
 }
 
@@ -574,7 +575,8 @@ TEST_P(FormatTestCase, format_utils_meta_rejects_an_unknown_field) {
     std::string message;
     try {
       irs::format_utils::UnpackMeta(
-        MetaTag, meta, [](duckdb::BinaryDeserializer& in) {
+        MetaTag, meta,
+        [](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
           EXPECT_EQ(42, in.ReadProperty<uint32_t>(0, "value"));
         });
     } catch (const irs::SqlException& e) {
@@ -604,7 +606,8 @@ TEST_P(FormatTestCase, format_utils_meta_packs) {
   const auto read = [&](const std::string& meta) {
     std::vector<uint32_t> values;
     irs::format_utils::UnpackMeta(
-      MetaTag, meta, [&](duckdb::BinaryDeserializer& in) {
+      MetaTag, meta,
+      [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
         in.ReadList(0, "values",
                     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
                       values.push_back(list.ReadElement<uint32_t>());
@@ -640,7 +643,8 @@ TEST_P(FormatTestCase, format_utils_meta_keeps_a_small_meta_plain) {
   const auto read = [](const std::string& meta) {
     uint32_t value = 0;
     irs::format_utils::UnpackMeta(
-      MetaTag, meta, [&](duckdb::BinaryDeserializer& in) {
+      MetaTag, meta,
+      [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
         value = in.ReadProperty<uint32_t>(0, "value");
       });
     EXPECT_EQ(value, 42U);
@@ -680,7 +684,8 @@ TEST_P(FormatTestCase, format_utils_meta_is_never_larger_packed) {
                        uint32_t period) {
     std::vector<uint32_t> values;
     irs::format_utils::UnpackMeta(
-      MetaTag, meta, [&](duckdb::BinaryDeserializer& in) {
+      MetaTag, meta,
+      [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
         in.ReadList(0, "values",
                     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
                       values.push_back(list.ReadElement<uint32_t>());
@@ -731,7 +736,11 @@ std::string Refusal(std::string_view bytes,
   return {};
 }
 
-std::string Sealed(std::string body) {
+std::string Sealed(irs::format_utils::MetaWriter write) {
+  duckdb::MemoryStream stream;
+  irs::format_utils::Serialize(stream, write);
+  std::string body(reinterpret_cast<const char*>(stream.GetData()),
+                   stream.GetPosition());
   const auto checksum = static_cast<uint32_t>(absl::ComputeCrc32c(body));
   body.resize(body.size() + sizeof(checksum));
   absl::little_endian::Store32(body.data() + body.size() - sizeof(checksum),
@@ -740,23 +749,22 @@ std::string Sealed(std::string body) {
 }
 
 std::string ColumnsPart(uint8_t kinds, uint32_t sizes) {
-  return Sealed(
-    irs::format_utils::Serialize([&](duckdb::BinarySerializer& out) {
-      out.WriteOptionalObject(
-        0, "columns", true, [&](duckdb::BinarySerializer& part) {
-          part.WriteProperty<uint64_t>(0, "file", 1);
-          part.WriteProperty<uint8_t>(1, "kinds", kinds);
-          part.WriteOptionalList(
-            2, "sizes", sizes,
-            [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-              list.WriteElement<uint64_t>(10);
-            });
-          irs::format_utils::WriteBytes(part, 3, "meta", "meta");
-          part.WriteProperty<uint64_t>(
-            4, "version",
-            duckdb::StorageVersionToDisk(irs::BuildVersions().written));
-        });
-    }));
+  return Sealed([&](duckdb::BinarySerializer& out) {
+    out.WriteOptionalObject(
+      0, "columns", true, [&](duckdb::BinarySerializer& part) {
+        part.WriteProperty<uint64_t>(0, "file", 1);
+        part.WriteProperty<uint8_t>(1, "kinds", kinds);
+        part.WriteOptionalList(
+          2, "sizes", sizes,
+          [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+            list.WriteElement<uint64_t>(10);
+          });
+        irs::format_utils::WriteBytes(part, 3, "meta", "meta");
+        part.WriteProperty<uint64_t>(
+          4, "version",
+          duckdb::StorageVersionToDisk(irs::BuildVersions().written));
+      });
+  });
 }
 
 }  // namespace
@@ -884,10 +892,9 @@ TEST_P(FormatTestCase, segment_file_rejects_an_empty_file) {
 }
 
 TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {
-  const auto message = Refusal(
-    Sealed(irs::format_utils::Serialize([](duckdb::BinarySerializer& out) {
-      out.WriteProperty<uint32_t>(2, "layout", 1);
-    })));
+  const auto message = Refusal(Sealed([](duckdb::BinarySerializer& out) {
+    out.WriteProperty<uint32_t>(2, "layout", 1);
+  }));
   EXPECT_NE(std::string::npos, message.find("written by a newer release"))
     << message;
 }

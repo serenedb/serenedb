@@ -608,8 +608,7 @@ CentroidsTree CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
       root.size = layer.rows;
       root.centroids.reserve(layer.rows * _d);
       for (size_t j = layer.first; j < layer.last; ++j) {
-        root.centroids.insert(root.centroids.end(),
-                              _nodes[j].centroids.begin(),
+        root.centroids.insert(root.centroids.end(), _nodes[j].centroids.begin(),
                               _nodes[j].centroids.end());
       }
     } else {

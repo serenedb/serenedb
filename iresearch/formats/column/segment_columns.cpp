@@ -116,7 +116,7 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                           FileName(segment_name, kColFile), "'");
     },
     meta,
-    [&](duckdb::BinaryDeserializer& in) {
+    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
       in.Set<duckdb::DatabaseInstance&>(db);
       in.ReadOptionalList(
         kColFieldColumns, "columns",

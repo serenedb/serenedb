@@ -382,9 +382,9 @@ void StoreVersion::RecomputeLost(
     }
   }
   for (const auto& [before, after] : replaced) {
-    if (const auto it = columns.find(before->Id()); it != columns.end()) {
-      lose(*before, it->second, after);
-    }
+    const auto it = columns.find(before->Id());
+    SDB_ASSERT(it != columns.end());
+    lose(*before, it->second, after);
   }
   auto pending = lost.size();
   for (size_t i = 0; pending != 0 && i != _views.size(); ++i) {

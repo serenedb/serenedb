@@ -1294,7 +1294,7 @@ void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
       LoadVectors(col, ctx, _rows, _d, normalize, valid, batch_buf);
   }
   const float* base = raw_build ? build_vectors.data() : _vectors.data();
-  Resolve(EffectiveQuantMetric(_info.metric), [&]<VectorMetric M>() {
+  Resolve<RawMetricAxis>(_info.metric, [&]<VectorMetric M>() {
     HnswRawDistFactory<M> factory{.base = base, .d = _d};
     BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor, workers,
                   HnswOriginals{}, _d);

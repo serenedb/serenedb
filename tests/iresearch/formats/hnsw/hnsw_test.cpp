@@ -1251,6 +1251,56 @@ TEST(HnswPanoramaBasisTest, Sq8CodesRotateIntoTheSharedBasis) {
   EXPECT_GE(static_cast<double>(hits) / static_cast<double>(total), 0.95);
 }
 
+TEST(HnswPanoramaBasisTest, AnExactScanRotatesItsQueryIntoTheBasis) {
+  constexpr uint32_t kD = irs::kHnswPanoramaMinDim + 40;
+  constexpr size_t kBatch = 8 * kD;
+  constexpr auto kMetric = irs::VectorMetric::InnerProduct;
+  const auto vecs = MakeDecayingVectors(kBatch, 61, kD);
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  auto writer = dir.Session(
+    MakeWriterOptions(kMetric, irs::VectorQuantization::SQ8, 0, kD));
+  AppendBatch(dir, writer, vecs);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1U, reader.size());
+  const auto& index = *reader[0].Hnsw(kVec);
+  ASSERT_TRUE(index.Header().rotated);
+  const auto codes = index.PrepareExact({}, vecs[0], kMetric);
+  ASSERT_NE(nullptr, codes.bound);
+  EXPECT_EQ(index.Load(irs::Serial).codes.data(), codes.codes);
+  EXPECT_EQ(index.Header().record_size, codes.record_size);
+}
+
+TEST(HnswMergeTest, ADonorGraphBuiltWithAnotherMIsNotReused) {
+  const auto vecs = MakeVectors(600, 13);
+  const std::span all{vecs};
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  auto writer = dir.Session(
+    MakeWriterOptions(irs::VectorMetric::L2Sqr, irs::VectorQuantization::None));
+  AppendBatch(dir, writer, all.subspan(0, 500));
+  AppendBatch(dir, writer, all.subspan(500));
+  ASSERT_EQ(2U, dir.Read().size());
+  ASSERT_EQ(8U, dir.Read()[0].Hnsw(kVec)->Load(irs::Serial).graph.M());
+
+  tests::IndexOptions wider;
+  SetAnn(wider, irs::AnnInfo{
+                  .kind = irs::AnnKind::Hnsw,
+                  .index_id = kVec,
+                  .column_id = kVec,
+                  .d = static_cast<int>(kDim),
+                  .metric = irs::VectorMetric::L2Sqr,
+                  .quant = {.kind = irs::VectorQuantization::None},
+                  .m = 16,
+                  .ef_construction = 64,
+                });
+  dir.Merge(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()),
+            wider);
+  const auto merged = dir.Read();
+  ASSERT_EQ(1U, merged.size());
+  EXPECT_EQ(16U, merged[0].Hnsw(kVec)->Load(irs::Serial).graph.M());
+}
+
 // The share of nodes carrying a row above level 0 is what the greedy descent
 // navigates on, and it follows directly from how the level sample is rounded:
 // truncating (hnswlib) admits at sample >= 1 -> 1/m, rounding (qdrant, and us)

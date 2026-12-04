@@ -125,6 +125,40 @@ DROP ROLE drr_member;
 
 
 statement ok
+DROP ROLE IF EXISTS drr_view_reader;
+
+
+statement ok
+CREATE ROLE drr_view_reader;
+
+
+statement ok
+GRANT SELECT ON drr_v TO drr_view_reader;
+
+
+statement error
+DROP ROLE drr_view_reader;
+----
+db error: ERROR: role "drr_view_reader" cannot be dropped because some objects depend on it
+DETAIL: privileges for view drr_v
+
+
+statement ok
+DROP OWNED BY drr_view_reader;
+
+
+query
+SELECT has_table_privilege('drr_view_reader', 'drr_v', 'SELECT') AS reads;
+----
+reads
+f
+
+
+statement ok
+DROP ROLE drr_view_reader;
+
+
+statement ok
 DROP VIEW drr_v;
 
 

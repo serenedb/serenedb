@@ -35,9 +35,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
-#include <utf8proc_wrapper.hpp>
 
 #include "connector/functions/ai/chat.h"
 #include "connector/functions/ai/common.h"

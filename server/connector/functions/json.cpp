@@ -314,8 +314,8 @@ void JsonExtractIndexFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [&](duckdb::string_t json,
         int64_t index) -> duckdb::optional<duckdb::string_t> {
       return ExtractedJson(result, parser.Read(json.AsView(), [&] {
-                             return parser.ExtractByIndex<Output>(index);
-                           }));
+        return parser.ExtractByIndex<Output>(index);
+      }));
     });
 }
 
@@ -328,10 +328,9 @@ void JsonExtractFieldFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t json,
         duckdb::string_t field) -> duckdb::optional<duckdb::string_t> {
-      return ExtractedJson(
-        result, parser.Read(json.AsView(), [&] {
-          return parser.ExtractByField<Output>(field.AsView());
-        }));
+      return ExtractedJson(result, parser.Read(json.AsView(), [&] {
+        return parser.ExtractByField<Output>(field.AsView());
+      }));
     });
 }
 
@@ -410,8 +409,8 @@ void JsonExtractPathImpl(duckdb::DataChunk& args, duckdb::ExpressionState&,
     }
 
     {
-      auto str = parser.Read(json.AsView(),
-                          [&] { return parser.ExtractByPath<Output>(path); });
+      auto str = parser.Read(
+        json.AsView(), [&] { return parser.ExtractByPath<Output>(path); });
       if (str.empty() && !str.data()) {
         result_validity.SetInvalid(row);
       } else {

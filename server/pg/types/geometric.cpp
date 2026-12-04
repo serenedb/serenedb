@@ -2195,7 +2195,9 @@ class TextWriter {
 };
 
 template<typename Writer>
-void Write(Writer& writer, const Point& point) { writer.Pair(point); }
+void Write(Writer& writer, const Point& point) {
+  writer.Pair(point);
+}
 
 template<typename Writer>
 void Write(Writer& writer, const Line& line) {
@@ -2487,10 +2489,9 @@ template<Geometric K>
 duckdb::BoundCastInfo BindGeometricToText(duckdb::BindCastInput& input,
                                           const duckdb::LogicalType&,
                                           const duckdb::LogicalType&) {
-  return {GeometricToText,
-          duckdb::make_uniq<TextCastData>(GeometricTextOf(
-            K, static_cast<int8_t>(
-                 GetSignedIntSetting(*input.context, "extra_float_digits"))))};
+  return {GeometricToText, duckdb::make_uniq<TextCastData>(GeometricTextOf(
+                             K, static_cast<int8_t>(GetSignedIntSetting(
+                                  *input.context, "extra_float_digits"))))};
 }
 
 bool HasNullField(const duckdb::RecursiveUnifiedVectorFormat& value,
@@ -3034,8 +3035,7 @@ GeometricText GeometricTextOf(Geometric kind, int8_t extra_float_digits) {
   const auto digits = duckdb::PostgresFloatDigits<double>(extra_float_digits);
   return irs::Resolve(kind, [&]<Geometric K>() {
     return irs::Resolve(
-      duckdb::PostgresFloatShortest(extra_float_digits),
-      [&]<bool kShortest>() {
+      duckdb::PostgresFloatShortest(extra_float_digits), [&]<bool kShortest>() {
         return GeometricText{geo::WriteText<K, kShortest>, digits};
       });
   });

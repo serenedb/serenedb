@@ -23,8 +23,8 @@
 #include <iresearch/utils/utf8_utils.hpp>
 #include <set>
 #include <string>
-#include <vector>
 #include <utf8proc_wrapper.hpp>
+#include <vector>
 
 #include "test_resources.hpp"
 #include "tests_shared.hpp"

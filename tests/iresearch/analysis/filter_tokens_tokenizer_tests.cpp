@@ -25,8 +25,8 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <random>
 #include <string>
-#include <vector>
 #include <utf8proc_wrapper.hpp>
+#include <vector>
 
 #include "bound_config.hpp"
 #include "gtest/gtest.h"

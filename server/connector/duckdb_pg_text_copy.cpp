@@ -72,8 +72,7 @@ class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
     duckdb::ClientContext& context) const final {
     return duckdb::make_uniq<PgCopyEncoder>(
       TextCopyContext(context, _options, _sql_types.size()), _sql_types,
-      _formats, sdb::pg::RowShape{.delimited = true},
-      !_options.suffix.empty());
+      _formats, sdb::pg::RowShape{.delimited = true}, !_options.suffix.empty());
   }
 
   void WriteHeader(duckdb::ClientContext& context,

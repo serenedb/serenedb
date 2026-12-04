@@ -306,8 +306,7 @@ struct IntegerNumericBinCore {
 
 using UbigintBinCore = IntegerNumericBinCore<uint64_t, uint64_t>;
 using HugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::int128>;
-using UhugeintBinCore =
-  IntegerNumericBinCore<duckdb::hugeint_t, absl::uint128>;
+using UhugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::uint128>;
 
 duckdb::ByteSet ByteaSpecials() {
   duckdb::ByteSet set;
@@ -650,8 +649,7 @@ connector::TSQueryRowView TsqueryRowParts(const RUVF& vdata,
     if (!unified.validity.RowIsValid(idx)) {
       return {};
     }
-    return duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
-             unified)[idx]
+    return duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(unified)[idx]
       .AsView();
   };
   const auto read_flat = [&]<typename T>(duckdb::idx_t child, T fallback) {
@@ -1178,8 +1176,8 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
         case INT64:
           return visit.template operator()<DecimalBinCore<int64_t>, kNumeric>();
         case INT128:
-          return visit.template
-          operator()<DecimalBinCore<duckdb::hugeint_t>, kNumeric>();
+          return visit
+            .template operator()<DecimalBinCore<duckdb::hugeint_t>, kNumeric>();
         default:
           return visit.template operator()<NoCore, kDynamicOid>();
       }
@@ -1244,8 +1242,8 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
       }
       if (const auto geometric = GeometricOf(type)) {
         return irs::Resolve(*geometric, [&]<Geometric Kind>() {
-          return visit.template
-          operator()<GeometricBinCore<Kind>, kDynamicOid>();
+          return visit
+            .template operator()<GeometricBinCore<Kind>, kDynamicOid>();
         });
       }
       return visit.template operator()<RecordBinCore, kDynamicOid>();
@@ -1255,12 +1253,12 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
       });
     case LIST:
       if (IsInt2vector(type)) {
-        return visit.template operator()<
-          VectorArrayCore<IntBinCore<int16_t>, kInt2>, kInt2Vector>();
+        return visit.template
+        operator()<VectorArrayCore<IntBinCore<int16_t>, kInt2>, kInt2Vector>();
       }
       if (IsOidvector(type)) {
-        return visit.template
-        operator()<VectorArrayCore<OidBinCore, kOid>, kOidvector>();
+        return visit
+          .template operator()<VectorArrayCore<OidBinCore, kOid>, kOidvector>();
       }
       if (IsMultirange(type)) {
         return visit.template operator()<MultirangeBinCore, kDynamicOid>();
@@ -1345,8 +1343,7 @@ class ValueNode final : public TextNode {
       _csv_force{csv_force},
       _nested{std::move(nested)} {}
 
-  TextColumn Bind(const RUVF& data,
-                  const SerializationContext& context) final {
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
     if (_csv_force) {
       _csv = CsvQuotingOf(context, *_csv_force);
     }
@@ -1384,8 +1381,7 @@ class QuotedNode final : public TextNode {
       _null_text{std::move(null_text)},
       _csv_force{csv_force} {}
 
-  TextColumn Bind(const RUVF& data,
-                  const SerializationContext& context) final {
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
     if (_quoting == TextQuoting::Csv) {
       _csv = CsvQuotingOf(context, _csv_force);
     }
@@ -1428,8 +1424,7 @@ class ListNode final : public TextNode {
       _null_text{std::move(null_text)},
       _array_size{array_size} {}
 
-  TextColumn Bind(const RUVF& data,
-                  const SerializationContext& context) final {
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
     return _column.Bind(data.unified, _child->Bind(data.children[0], context),
                         {_open, _close, _separator, _null_text}, _array_size);
   }
@@ -1454,8 +1449,7 @@ class RecordNode final : public TextNode {
       _close{level.Escape(")")},
       _null_text{std::move(null_text)} {}
 
-  TextColumn Bind(const RUVF& data,
-                  const SerializationContext& context) final {
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
     _columns.resize(_fields.size());
     for (size_t i = 0; i < _fields.size(); ++i) {
       _columns[i] = _fields[i]->Bind(data.children[i], context);
@@ -1491,8 +1485,7 @@ class RangeNode final : public TextNode {
       _empty{level.Escape("empty")},
       _null_text{std::move(null_text)} {}
 
-  TextColumn Bind(const RUVF& data,
-                  const SerializationContext& context) final {
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
     _data = &data;
     _lower_column = _lower->Bind(data.children[kRangeLowerChild], context);
     _upper_column = _upper->Bind(data.children[kRangeUpperChild], context);
@@ -1528,9 +1521,9 @@ class RangeNode final : public TextNode {
       self._flags[i] = flags;
       const bool lower = Writes(flags, kRangeLowerInfinite);
       const bool upper = Writes(flags, kRangeUpperInfinite);
-      trash = std::max<size_t>(
-        trash, std::max(lower ? 0 : self._lower_sizes[i],
-                        upper ? 0 : self._upper_sizes[i]));
+      trash =
+        std::max<size_t>(trash, std::max(lower ? 0 : self._lower_sizes[i],
+                                         upper ? 0 : self._upper_sizes[i]));
       if (flags == kNullRange) {
         sizes[i] = static_cast<uint32_t>(self._null_text.size());
         continue;
@@ -1625,8 +1618,8 @@ class NullNode final : public TextNode {
   }
 
  private:
-  static void Size(const TextColumn& column, duckdb::idx_t,
-                   duckdb::idx_t count, uint32_t* sizes) {
+  static void Size(const TextColumn& column, duckdb::idx_t, duckdb::idx_t count,
+                   uint32_t* sizes) {
     const auto& self = *static_cast<const NullNode*>(column.state);
     std::fill_n(sizes, count, static_cast<uint32_t>(self._null_text.size()));
   }
@@ -1658,9 +1651,7 @@ struct StringRender {
     : strings{
         duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(data.unified)} {}
 
-  std::string_view At(duckdb::idx_t idx) const {
-    return strings[idx].AsView();
-  }
+  std::string_view At(duckdb::idx_t idx) const { return strings[idx].AsView(); }
 
   const duckdb::string_t* strings;
 };
@@ -1677,9 +1668,7 @@ struct ByteaHexRender : StringRender {
 
 struct ByteaEscapeRender : StringRender {
   using StringRender::StringRender;
-  size_t Size(duckdb::idx_t idx) const {
-    return ByteaOutEscapeLength(At(idx));
-  }
+  size_t Size(duckdb::idx_t idx) const { return ByteaOutEscapeLength(At(idx)); }
   char* Write(duckdb::idx_t idx, char* out) const {
     return ByteaOutEscape(out, At(idx));
   }
@@ -1706,9 +1695,7 @@ struct EnumRender {
         duckdb::EnumType::GetValuesInsertOrder(data.logical_type))},
       values{duckdb::UnifiedVectorFormat::GetData<Index>(data.unified)} {}
 
-  size_t Size(duckdb::idx_t idx) const {
-    return labels[values[idx]].GetSize();
-  }
+  size_t Size(duckdb::idx_t idx) const { return labels[values[idx]].GetSize(); }
   char* Write(duckdb::idx_t idx, char* out) const {
     return Put(out, labels[values[idx]].AsView());
   }
@@ -1788,8 +1775,9 @@ struct XmlRender {
 struct RegRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
-    out.append(RegOut(*args.context->caches->session, args.reg,
-                      static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
+    out.append(
+      RegOut(*args.context->caches->session, args.reg,
+             static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
   }
 };
 
@@ -1813,7 +1801,8 @@ struct GeometricRender {
 template<typename Render>
 class ExactNode final : public TextNode {
  public:
-  explicit ExactNode(std::string null_text) : _null_text{std::move(null_text)} {}
+  explicit ExactNode(std::string null_text)
+    : _null_text{std::move(null_text)} {}
 
   TextColumn Bind(const RUVF& data, const SerializationContext&) final {
     _data = &data;
@@ -1830,8 +1819,8 @@ class ExactNode final : public TextNode {
     const auto null_size = static_cast<uint32_t>(self._null_text.size());
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = rows.Index(begin + i);
-      sizes[i] = rows.Valid(idx) ? static_cast<uint32_t>(render.Size(idx))
-                                 : null_size;
+      sizes[i] =
+        rows.Valid(idx) ? static_cast<uint32_t>(render.Size(idx)) : null_size;
     }
   }
 
@@ -1888,8 +1877,7 @@ class AppendedNode final : public TextNode {
   AppendedNode(std::string null_text, AppendArgs args)
     : _null_text{std::move(null_text)}, _args{args} {}
 
-  TextColumn Bind(const RUVF& data,
-                  const SerializationContext& context) final {
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
     _args.data = &data;
     _args.context = &context;
     return _column.BindAppend(Rows, this);
@@ -2012,8 +2000,8 @@ class TextBuilder {
   TextNodePtr Inline(const duckdb::LogicalType& type, const TextEscaping& level,
                      std::string null_text) {
     if (IsPlainString(type)) {
-      return std::make_unique<QuotedNode>(nullptr, TextQuoting::None, level,
-                                          "", ',', std::move(null_text));
+      return std::make_unique<QuotedNode>(nullptr, TextQuoting::None, level, "",
+                                          ',', std::move(null_text));
     }
     if (const auto value_type = ValueTypeOf(type)) {
       return std::make_unique<ValueNode>(*value_type, std::move(null_text),
@@ -2070,10 +2058,9 @@ class TextBuilder {
 
   TextNodePtr List(const duckdb::LogicalType& type, const TextEscaping& level,
                    std::string null_text) {
-    const duckdb::idx_t array_size =
-      type.id() == duckdb::LogicalTypeId::ARRAY
-        ? duckdb::ArrayType::GetSize(type)
-        : 0;
+    const duckdb::idx_t array_size = type.id() == duckdb::LogicalTypeId::ARRAY
+                                       ? duckdb::ArrayType::GetSize(type)
+                                       : 0;
     const auto null_element = level.Escape("NULL");
     if (IsInt2vector(type) || IsOidvector(type)) {
       auto child = Inline(IsInt2vector(type) ? duckdb::LogicalType::SMALLINT
@@ -2196,9 +2183,8 @@ class TextBuilder {
         }
         if (const auto geometric = GeometricOf(type)) {
           return Appended<GeometricRender>(
-            std::move(null_text),
-            {.geometric =
-               GeometricTextOf(*geometric, _context.extra_float_digits)});
+            std::move(null_text), {.geometric = GeometricTextOf(
+                                     *geometric, _context.extra_float_digits)});
         }
         break;
       default:
@@ -2333,9 +2319,9 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
       element_type = &ChildOf(*element_type);
       ++dims;
     }
-    return GetArraySerialization(
-      *element_type,
-      dims > 1 ? ArrayKind::MultiDimensions : ArrayKind::SingleDimension);
+    return GetArraySerialization(*element_type, dims > 1
+                                                  ? ArrayKind::MultiDimensions
+                                                  : ArrayKind::SingleDimension);
   }
   return VisitBinCore(
     type, [&]<typename Core, uint64_t>() -> SerializationFunction {

@@ -57,8 +57,8 @@
 #include <string_view>
 #include <system_error>
 #include <type_traits>
-#include <vector>
 #include <utf8proc_wrapper.hpp>
+#include <vector>
 
 #include "connector/common.h"
 

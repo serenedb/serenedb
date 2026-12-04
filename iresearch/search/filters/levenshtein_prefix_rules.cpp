@@ -23,8 +23,8 @@
 #include <array>
 #include <cstddef>
 #include <string_view>
-#include <vector>
 #include <utf8proc_wrapper.hpp>
+#include <vector>
 
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/filters/common.hpp"

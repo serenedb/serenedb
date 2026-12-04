@@ -48,8 +48,8 @@ duckdb::ErrorData DecodeError(const std::exception_ptr& error) {
       pg::UnpackSqlState(out, sql.errcode);
       return pg::kSqlStateSize;
     });
-    return duckdb::ErrorData{duckdb::CopyError(sqlstate, sql.errmsg, {},
-                                               sql.errdetail, sql.errhint)};
+    return duckdb::ErrorData{
+      duckdb::CopyError(sqlstate, sql.errmsg, {}, sql.errdetail, sql.errhint)};
   }
 }
 

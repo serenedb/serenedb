@@ -180,7 +180,7 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
                       : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                    "incorrect binary data format"),
+                                     "incorrect binary data format"),
           first_column);
   return 0;
 }
@@ -242,7 +242,7 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
                       : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                    "incorrect binary data format"),
+                                     "incorrect binary data format"),
           first_column);
   return 0;
 }

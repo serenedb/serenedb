@@ -31,9 +31,9 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
-#include <utf8proc_wrapper.hpp>
 
 #include "iresearch/utils/assert.hpp"
 #include "re2/regexp.h"
@@ -194,10 +194,8 @@ bstring Encode(const Runes& runes, byte_type boundary, bool bytes) {
 }
 
 size_t RuneLength(bytes_view utf8) noexcept {
-  return static_cast<size_t>(
-    absl::c_count_if(utf8, [](byte_type b) {
-      return !duckdb::Utf8Proc::IsContinuation(b);
-    }));
+  return static_cast<size_t>(absl::c_count_if(
+    utf8, [](byte_type b) { return !duckdb::Utf8Proc::IsContinuation(b); }));
 }
 
 bool Latin1(re2::Regexp* re) noexcept {

@@ -34,8 +34,8 @@
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <vector>
 #include <utf8proc_wrapper.hpp>
+#include <vector>
 
 #include "connector/functions/markdown_render.h"
 #include "docs/builder/docs_data.h"
@@ -664,7 +664,8 @@ TEST(DocsRender, GluedPunctuationWrapsWithItsWord) {
 }
 
 size_t InvalidUtf8At(std::string_view text) {
-  const auto valid = duckdb::Utf8Proc::ValidPrefixLength(text.data(), text.size());
+  const auto valid =
+    duckdb::Utf8Proc::ValidPrefixLength(text.data(), text.size());
   return valid == text.size() ? std::string_view::npos : valid;
 }
 

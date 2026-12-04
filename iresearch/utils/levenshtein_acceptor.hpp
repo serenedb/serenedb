@@ -29,9 +29,9 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
-#include <utf8proc_wrapper.hpp>
 
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/dispatch.hpp"

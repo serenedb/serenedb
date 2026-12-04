@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/functional/function_ref.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -428,9 +429,8 @@ void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
   duckdb::BlockCompressorPool compressors{ToBlockCodec(method.codec),
                                           method.level};
   const auto encode_frame = [&](Plan& plan, size_t frame) {
-    plan.frames.sizes[frame] = static_cast<uint32_t>(
-      Encode(method, plan.raws[frame], plan.slots + plan.offsets[frame],
-             compressors));
+    plan.frames.sizes[frame] = static_cast<uint32_t>(Encode(
+      method, plan.raws[frame], plan.slots + plan.offsets[frame], compressors));
   };
   if (plans.size() == 1) {
     auto& plan = plans.front();
@@ -444,9 +444,8 @@ void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
       refs.push_back({.plan = p, .frame = frame});
     }
   }
-  parallel(refs.size(), [&](size_t i) {
-    encode_frame(plans[refs[i].plan], refs[i].frame);
-  });
+  parallel(refs.size(),
+           [&](size_t i) { encode_frame(plans[refs[i].plan], refs[i].frame); });
 }
 
 class CountingStream final : public duckdb::WriteStream {

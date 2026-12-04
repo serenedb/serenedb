@@ -38,7 +38,6 @@ namespace duckdb {
 class BlockStreamEncoder;
 
 }  // namespace duckdb
-
 namespace sdb::network::http {
 
 inline constexpr int kNoLevel = 0;

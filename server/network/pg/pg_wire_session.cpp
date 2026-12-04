@@ -1589,8 +1589,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
 
   std::vector<sdb::pg::VarFormat> formats{sdb::pg::VarFormat::Binary};
   if (!binary) {
-    formats =
-      sdb::connector::CopyFieldFormats(options, prepared->GetNames());
+    formats = sdb::connector::CopyFieldFormats(options, prepared->GetNames());
   }
 
   // CopyOutResponse before arming/PendingQuery (see comment above).
@@ -2103,8 +2102,8 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
             return false;
           }
           sdb::pg::ValueSink sink{type, out};
-          return sdb::pg::GetDeserialization<sdb::pg::ValueSink>(
-            type, format)(dctx, field, sink);
+          return sdb::pg::GetDeserialization<sdb::pg::ValueSink>(type, format)(
+            dctx, field, sink);
         },
         &error);
     }

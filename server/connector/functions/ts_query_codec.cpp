@@ -514,8 +514,7 @@ std::optional<std::string> RenderCast(
     }
     return RenderBoosted(std::move(*child), *boost);
   }
-  const auto suffixed =
-    [&](auto&& write_suffix) -> std::optional<std::string> {
+  const auto suffixed = [&](auto&& write_suffix) -> std::optional<std::string> {
     auto child = RenderTSQueryExpression(context, inner);
     if (child) {
       write_suffix(AppendTo(*child));

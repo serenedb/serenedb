@@ -30,8 +30,8 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <map>
 #include <string>
-#include <vector>
 #include <utf8proc_wrapper.hpp>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "test_resources.hpp"

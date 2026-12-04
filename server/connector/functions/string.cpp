@@ -343,13 +343,14 @@ void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
               converted.error != simdutf::error_code::SUCCESS) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
-              ERR_MSG("character with byte sequence ",
-                      ByteSequence(text.substr(converted.count),
-                                   duckdb::Utf8Proc::ClassifyLead(
-                                     static_cast<uint8_t>(text[converted.count]))
-                                     .claimed),
-                      " in encoding \"UTF8\" has no equivalent in encoding "
-                      "\"LATIN1\""));
+              ERR_MSG(
+                "character with byte sequence ",
+                ByteSequence(text.substr(converted.count),
+                             duckdb::Utf8Proc::ClassifyLead(
+                               static_cast<uint8_t>(text[converted.count]))
+                               .claimed),
+                " in encoding \"UTF8\" has no equivalent in encoding "
+                "\"LATIN1\""));
           }
           bytes.Finalize();
           return bytes;

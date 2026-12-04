@@ -28,6 +28,29 @@ statement ok
 DROP SEQUENCE case_operand_seq;
 
 
+skipif serenedb
+statement error operator does not exist: text = integer
+PREPARE case_operand_param AS SELECT CASE $1 WHEN 1 THEN 'one' WHEN 2 THEN 'two' END AS r;
+
+
+onlyif serenedb
+statement ok
+PREPARE case_operand_param AS SELECT CASE $1 WHEN 1 THEN 'one' WHEN 2 THEN 'two' END AS r;
+
+
+onlyif serenedb
+query
+EXECUTE case_operand_param(2);
+----
+r
+two
+
+
+onlyif serenedb
+statement ok
+DEALLOCATE case_operand_param;
+
+
 statement ok
 CREATE TABLE case_operand_rows (a int, b int);
 

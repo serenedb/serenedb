@@ -76,9 +76,6 @@ void BlockStore::Finish() {
   }
   _pending.clear();
   _pending.shrink_to_fit();
-  if (!_base && _block_count != 0) {
-    _in->Prefetch(BlockOffset(0), BlockOffset(_block_count) - BlockOffset(0));
-  }
 }
 
 void BlockStore::Bind(const TermsMeta& terms) {

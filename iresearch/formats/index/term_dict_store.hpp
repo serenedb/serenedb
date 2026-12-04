@@ -45,7 +45,6 @@ class BlockStore {
 
   void Open(const duckdb::InputFile* in, duckdb::BufferManager& buffers);
   void Bind(TermsMeta& terms);
-  void Finish();
   void Account(uint64_t bytes) {
     if (bytes != 0) {
       _buffers->ReserveMemory(bytes);

@@ -163,6 +163,52 @@ TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
   EXPECT_EQ(3, store.Requests().get);
 }
 
+TEST(ObjectStoreIndexTest, norms_are_read_when_first_scored) {
+  constexpr size_t kDocs = 100000;
+  constexpr irs::field_id kText = 1;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Db(), Root()};
+  {
+    auto writer = dir.Session();
+    tests::Document doc;
+    auto text = std::make_shared<tests::TextField<std::string>>(
+      "text", false, irs::IndexFeatures::Norm);
+    text->id = kText;
+    doc.insert(text);
+    std::string value;
+    for (size_t i = 0; i != kDocs; ++i) {
+      value.clear();
+      for (size_t word = 0; word <= i % 5; ++word) {
+        absl::StrAppend(&value, "w", (i + word) % 97, " ");
+      }
+      text->value(value);
+      ASSERT_TRUE(tests::Insert(writer, doc));
+    }
+    dir.Commit(writer);
+  }
+  const auto restarted = dir.Reopen();
+  DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
+  store.ResetRequests();
+  const auto reader = restarted.Read();
+  ASSERT_FALSE(reader.empty());
+  const auto term = irs::ViewCast<irs::byte_type>(std::string_view{"w7"});
+  for (const auto& segment : reader) {
+    const auto* terms = segment.Field(kText);
+    ASSERT_NE(nullptr, terms);
+    EXPECT_NE(0, terms->Lookup(term).docs_count);
+  }
+  const auto opened = store.Requests();
+  for (const auto& segment : reader) {
+    EXPECT_NE(nullptr, segment.Norms(segment.Field(kText)->meta().norm));
+  }
+  const auto scored = store.Requests();
+  EXPECT_LE(opened.bytes_read + kDocs, scored.bytes_read);
+  for (const auto& segment : reader) {
+    EXPECT_NE(nullptr, segment.Norms(segment.Field(kText)->meta().norm));
+  }
+  EXPECT_EQ(scored.get, store.Requests().get);
+}
+
 TEST(ObjectStoreIndexTest, released_segments_go_in_one_request) {
   auto& store = tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};

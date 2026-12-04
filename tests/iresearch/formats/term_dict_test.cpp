@@ -1739,7 +1739,7 @@ TEST_P(TermDictTest, open_takes_the_terms_from_the_index_meta) {
   }
 }
 
-TEST_P(TermDictTest, a_cold_open_loads_the_whole_dictionary) {
+TEST_P(TermDictTest, a_cold_open_reads_none_of_a_large_dictionary) {
   std::vector<irs::bstring> keys;
   for (size_t i = 0; i != 300000; ++i) {
     keys.push_back(Bytes(absl::StrCat("key-", i * 7919 % 1000003)));
@@ -1749,19 +1749,19 @@ TEST_P(TermDictTest, a_cold_open_loads_the_whole_dictionary) {
     {.id = 2, .entries = MakeEntries(keys)},
   };
   Write(fields);
-  if (_reader->Store().Mapped()) {
-    GTEST_SKIP() << "a mapped input reads its dictionary in place";
+  if (_reader->Store().Mapped() || _reader->Store().Input().IsUnbacked()) {
+    GTEST_SKIP() << "only a file on an object store is read on demand";
   }
   auto& cache = duckdb::ExternalFileCache::Get(dir().Db());
   cache.SetEnabled(false);
   cache.SetEnabled(true);
   Open(dir());
-  const auto& store = _reader->Store();
-  const auto begin = store.BlockOffset(0);
-  const auto end = store.BlockOffset(store.BlockCount());
-  ASSERT_LT(begin, end);
-  EXPECT_TRUE(store.Input().IsResident(begin, end - begin));
-  AssertField(Blocks(*Get(2)), fields[1].entries);
+  const auto& field = Blocks(*Get(2));
+  const uint32_t middle = field.Blocks() / 2;
+  const auto offset = field.BlockOffset(middle);
+  EXPECT_FALSE(_reader->Store().Input().IsResident(
+    offset, field.BlockOffset(middle + 1) - offset));
+  AssertField(field, fields[1].entries);
 }
 
 TEST_P(TermDictTest, open_readers_count_against_the_memory_limit) {

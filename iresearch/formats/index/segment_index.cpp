@@ -228,7 +228,6 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
       _keyed.data() + first, head.levels.size()};
     AddDict(head.id, _keyed.emplace_back(*this, head, std::move(own), levels));
   }
-  _store.Finish();
 }
 
 void SegmentIndex::AddDict(field_id field, const TermReader& dict) {

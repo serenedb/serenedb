@@ -768,9 +768,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::CreateSubscription(
   auto entry = AddTo(_subscriptions, transaction,
                      duckdb::make_uniq<SubscriptionCatalogEntry>(*this, info),
                      info.on_conflict);
-  if (!entry) {
-    return entry;
-  }
+  SDB_ASSERT(entry);
   if (!connect) {
     conn_ctx.AddNotice(SQL_ERROR_DATA(
       ERR_CODE(ERRCODE_WARNING),
@@ -918,10 +916,7 @@ void SereneDBCatalog::AlterSubscription(duckdb::CatalogTransaction transaction,
     }
     case SKIP: {
       const auto options = ParseOptions(alter.options, Allowed::Lsn);
-      if (!options.lsn) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                        ERR_MSG("unrecognized subscription parameter"));
-      }
+      SDB_ASSERT(options.lsn);
       if (*options.lsn != 0 && *options.lsn <= subscription.RemoteLsn()) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

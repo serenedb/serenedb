@@ -182,9 +182,8 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
       return dup ? ERRCODE_DUPLICATE_FUNCTION : ERRCODE_UNDEFINED_FUNCTION;
     }
     if (kind == "Type" || kind == "Constraint" || kind == "Role" ||
-        kind == "Language" || kind == "Foreign Data Wrapper" ||
-        kind == "Foreign Server" || kind == "Subscription" ||
-        kind == "Tokenizer" || kind == "Tablespace") {
+        kind == "Foreign Data Wrapper" || kind == "Foreign Server" ||
+        kind == "Subscription" || kind == "Tokenizer" || kind == "Tablespace") {
       return dup ? ERRCODE_DUPLICATE_OBJECT : ERRCODE_UNDEFINED_OBJECT;
     }
     if (kind == "prepared statement") {

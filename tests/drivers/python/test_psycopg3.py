@@ -483,6 +483,12 @@ def test_custom_parameter_and_object_sqlstates():
                 ("SELECT set_config('app..tenant', 'x', false)", "42602"),
                 ("SELECT current_setting('app.never_set_by_psycopg')", "42704"),
                 ("GRANT USAGE ON FOREIGN DATA WRAPPER no_such_wrapper TO PUBLIC", "42704"),
+                ("DROP TEXT SEARCH DICTIONARY no_such_dictionary", "42704"),
+                ("DROP SERVER no_such_server", "42704"),
+                ("DROP SUBSCRIPTION no_such_subscription", "42704"),
+                ("ALTER TABLESPACE no_such_tablespace RENAME TO no_such_tablespace_2", "42704"),
+                ("DROP ROLE no_such_role", "42704"),
+                ("CREATE ROLE postgres", "42710"),
             ):
                 with pytest.raises(psycopg.Error) as ei:
                     cur.execute(sql)

@@ -262,7 +262,7 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
         const auto column_ids = KeyColumnIds(_relation, _info->column_ids);
         std::vector<search::UniqueIndexPart> parts;
         for (size_t i = 0; i < _info->parsed_expressions.size(); ++i) {
-          if (_info->column_opclasses[i] == "included") {
+          if (catalog::IsIncluded(index_entry, i)) {
             continue;
           }
           const auto& expr = *_info->parsed_expressions[i];

@@ -38,7 +38,6 @@
 namespace duckdb {
 
 class ClientContext;
-class PreparedStatement;
 
 }  // namespace duckdb
 namespace sdb::network::pg {
@@ -110,15 +109,11 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
                          std::span<const duckdb::Identifier> names,
                          std::span<const sdb::pg::VarFormat> formats);
 
-// CommandComplete built straight from the prepared statement: writes the PG
-// verb (BuildCommandTag) and, for row-returning/affecting tags, the count --
-// "INSERT 0 N" / "UPDATE N" / "SELECT N" / "COPY N" / ... -- directly into
-// `out` with no intermediate tag string. `rows` is the affected/returned count
-// (ignored for tags without a row count, e.g. DDL / BEGIN / SET).
-void WriteCommandComplete(message::Buffer& out,
-                          const duckdb::PreparedStatement& prepared,
-                          uint64_t rows);
-
+// CommandComplete: writes the PG verb and, for row-returning/affecting tags,
+// the count -- "INSERT 0 N" / "UPDATE N" / "SELECT N" / "COPY N" / ... --
+// directly into `out` with no intermediate tag string. `rows` is the
+// affected/returned count (ignored for tags without a row count, e.g. DDL /
+// BEGIN / SET).
 void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
                           uint64_t rows);
 

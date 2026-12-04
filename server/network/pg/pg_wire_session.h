@@ -366,7 +366,7 @@ class PgWireSession
   // Run the leading statements of a command the parser expanded into several
   // (TRUNCATE of several tables, ALTER ... ADD COLUMN ... DEFAULT <volatile>)
   // in the session's implicit block, and plan the last one into the portal for
-  // ExecutePrepared, which reports its one CommandComplete.
+  // ExecutePrepared, which reports the command's one CommandComplete.
   yaclib::Task<> ExecuteCompound(Portal& portal);
   void HandleClose(std::string_view payload);
   // Re-plan a cached statement whose catalog view has moved on (PG's
@@ -436,9 +436,6 @@ class PgWireSession
   // roll back inline; explicit -> invalidate so the next statement surfaces
   // 25P02), returning the discard mode the command loop must enter.
   PostError FunnelError(const std::exception& exception, char type);
-  void WriteCommandTag(const duckdb::PreparedStatement& prepared,
-                       duckdb::QueryResult& result,
-                       duckdb::StatementReturnType return_type);
   void WriteCommandTag(const sdb::pg::CommandTag& tag,
                        duckdb::QueryResult& result,
                        duckdb::StatementReturnType return_type);

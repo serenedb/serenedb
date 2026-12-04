@@ -25,6 +25,7 @@
 #include <duckdb/main/client_data.hpp>
 #include <duckdb/main/prepared_statement.hpp>
 #include <duckdb/main/prepared_statement_data.hpp>
+#include <duckdb/parser/expression/function_expression.hpp>
 #include <duckdb/parser/parsed_data/alter_info.hpp>
 #include <duckdb/parser/parsed_data/alter_scalar_function_info.hpp>
 #include <duckdb/parser/parsed_data/alter_table_info.hpp>
@@ -34,10 +35,13 @@
 #include <duckdb/parser/parsed_data/drop_info.hpp>
 #include <duckdb/parser/parsed_data/extra_drop_info.hpp>
 #include <duckdb/parser/statement/alter_statement.hpp>
+#include <duckdb/parser/statement/call_statement.hpp>
 #include <duckdb/parser/statement/create_statement.hpp>
 #include <duckdb/parser/statement/delete_statement.hpp>
 #include <duckdb/parser/statement/drop_statement.hpp>
 #include <duckdb/parser/statement/execute_statement.hpp>
+#include <duckdb/parser/statement/multi_statement.hpp>
+#include <duckdb/parser/statement/pragma_statement.hpp>
 #include <duckdb/parser/statement/set_statement.hpp>
 #include <duckdb/parser/statement/transaction_statement.hpp>
 #include <duckdb/parser/statement/vacuum_statement.hpp>
@@ -195,14 +199,10 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
 // `EXECUTE name` reports the underlying statement's tag in PG (e.g. a
 // SELECT-backed prepared statement yields "SELECT N"). Look the referenced
 // statement up in DuckDB's client-local prepared-statement catalog.
-CommandTag ExecuteTag(const duckdb::SQLStatement* unbound,
-                      duckdb::ClientContext* context) {
-  if (!unbound || !context) {
-    return {"EXECUTE", duckdb::StatementType::EXECUTE_STATEMENT};
-  }
-  auto& exec_stmt = unbound->Cast<duckdb::ExecuteStatement>();
-  auto& client_data = duckdb::ClientData::Get(*context);
-  auto it = client_data.prepared_statements.find(exec_stmt.name);
+CommandTag ExecuteTag(const duckdb::ExecuteStatement& execute,
+                      duckdb::ClientContext& context) {
+  auto& client_data = duckdb::ClientData::Get(context);
+  auto it = client_data.prepared_statements.find(execute.name);
   if (it == client_data.prepared_statements.end() || !it->second) {
     return {"EXECUTE", duckdb::StatementType::EXECUTE_STATEMENT};
   }
@@ -223,16 +223,19 @@ CommandTag ExecuteTag(const duckdb::SQLStatement* unbound,
 }
 
 }  // namespace
-namespace {
 
-CommandTag BuildCommandTagImpl(duckdb::StatementType stmt_type,
-                               const duckdb::SQLStatement* unbound,
-                               duckdb::ClientContext* context) {
+CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
+                           duckdb::ClientContext& context) {
   auto make = [&](std::string_view s, bool rowcount = false) -> CommandTag {
-    return {s, stmt_type, rowcount};
+    return {s, statement.type, rowcount};
   };
   using duckdb::StatementType;
-  switch (stmt_type) {
+  switch (statement.type) {
+    case StatementType::MULTI_STATEMENT: {
+      const auto& multi = statement.Cast<duckdb::MultiStatement>();
+      return BuildCommandTag(*multi.statements[multi.written_statement],
+                             context);
+    }
     case StatementType::SELECT_STATEMENT:
       return make("SELECT", true);
     case StatementType::INSERT_STATEMENT:
@@ -240,7 +243,7 @@ CommandTag BuildCommandTagImpl(duckdb::StatementType stmt_type,
     case StatementType::UPDATE_STATEMENT:
       return make("UPDATE", true);
     case StatementType::DELETE_STATEMENT:
-      if (unbound->Cast<duckdb::DeleteStatement>().node->is_truncate) {
+      if (statement.Cast<duckdb::DeleteStatement>().node->is_truncate) {
         return make("TRUNCATE TABLE");
       }
       return make("DELETE", true);
@@ -251,18 +254,14 @@ CommandTag BuildCommandTagImpl(duckdb::StatementType stmt_type,
     case StatementType::PREPARE_STATEMENT:
       return make("PREPARE");
     case StatementType::EXECUTE_STATEMENT:
-      return ExecuteTag(unbound, context);
+      return ExecuteTag(statement.Cast<duckdb::ExecuteStatement>(), context);
     case StatementType::EXPLAIN_STATEMENT:
       return make("EXPLAIN");
-    case StatementType::VACUUM_STATEMENT:
-      if (unbound) {
-        const auto& options =
-          unbound->Cast<duckdb::VacuumStatement>().info->options;
-        if (options.analyze && !options.vacuum) {
-          return make("ANALYZE");
-        }
-      }
-      return make("VACUUM");
+    case StatementType::VACUUM_STATEMENT: {
+      const auto& options =
+        statement.Cast<duckdb::VacuumStatement>().info->options;
+      return make(options.analyze && !options.vacuum ? "ANALYZE" : "VACUUM");
+    }
     case StatementType::ANALYZE_STATEMENT:
       return make("ANALYZE");
     case StatementType::ATTACH_STATEMENT:
@@ -270,99 +269,78 @@ CommandTag BuildCommandTagImpl(duckdb::StatementType stmt_type,
     case StatementType::DETACH_STATEMENT:
       return make("DETACH");
     case StatementType::SET_STATEMENT:
-      if (unbound && unbound->Cast<duckdb::SetStatement>().set_type ==
-                       duckdb::SetType::RESET) {
-        return make("RESET");
-      }
-      return make("SET");
+      return make(statement.Cast<duckdb::SetStatement>().set_type ==
+                      duckdb::SetType::RESET
+                    ? "RESET"
+                    : "SET");
     case StatementType::VARIABLE_SET_STATEMENT:
       return make("SET");
     case StatementType::LOAD_STATEMENT:
       return make("LOAD");
-    case StatementType::CALL_STATEMENT:
-      return make("CALL");
+    case StatementType::CALL_STATEMENT: {
+      const auto& function = statement.Cast<duckdb::CallStatement>()
+                               .function->Cast<duckdb::FunctionExpression>();
+      const auto& name = function.FunctionName();
+      return make(function.IsBuiltin() &&
+                      (name == "checkpoint" || name == "force_checkpoint")
+                    ? "CHECKPOINT"
+                    : "CALL");
+    }
+    case StatementType::PRAGMA_STATEMENT:
+      if (statement.Cast<duckdb::PragmaStatement>().info->name ==
+          "import_database") {
+        return make("IMPORT DATABASE");
+      }
+      return make("PRAGMA");
+    case StatementType::EXPORT_STATEMENT:
+      return make("EXPORT DATABASE");
     case StatementType::CREATE_STATEMENT:
     case StatementType::CREATE_FUNC_STATEMENT: {
-      if (unbound) {
-        const auto& create_stmt = unbound->Cast<duckdb::CreateStatement>();
-        if (create_stmt.info) {
-          // CREATE TABLE AS / SELECT INTO complete as "SELECT n" in PG, not
-          // "CREATE TABLE n" (createas.c uses CMDTAG_SELECT). DuckDB models
-          // CTAS as a duckdb::CreateTableInfo carrying a non-null query; the
-          // CHANGED_ROWS count it returns is the rows produced, matching PG's
-          // es_processed.
-          if (create_stmt.info->type == duckdb::CatalogType::TABLE_ENTRY &&
-              create_stmt.info->Cast<duckdb::CreateTableInfo>().query) {
-            return make("SELECT", true);
-          }
-          const auto& info = *create_stmt.info;
-          const bool procedure =
-            (info.type == duckdb::CatalogType::MACRO_ENTRY ||
-             info.type == duckdb::CatalogType::TABLE_MACRO_ENTRY) &&
-            info.Cast<duckdb::CreateMacroInfo>().is_procedure;
-          return make(TagsOf(info.type, procedure).create);
-        }
+      const auto& info = *statement.Cast<duckdb::CreateStatement>().info;
+      // CREATE TABLE AS / SELECT INTO complete as "SELECT n" in PG, not
+      // "CREATE TABLE n" (createas.c uses CMDTAG_SELECT). DuckDB models
+      // CTAS as a duckdb::CreateTableInfo carrying a non-null query; the
+      // CHANGED_ROWS count it returns is the rows produced, matching PG's
+      // es_processed.
+      if (info.type == duckdb::CatalogType::TABLE_ENTRY &&
+          info.Cast<duckdb::CreateTableInfo>().query) {
+        return make("SELECT", true);
       }
-      return make("CREATE");
+      const bool procedure =
+        (info.type == duckdb::CatalogType::MACRO_ENTRY ||
+         info.type == duckdb::CatalogType::TABLE_MACRO_ENTRY) &&
+        info.Cast<duckdb::CreateMacroInfo>().is_procedure;
+      return make(TagsOf(info.type, procedure).create);
     }
     case StatementType::DROP_STATEMENT: {
-      if (unbound) {
-        const auto& drop_stmt = unbound->Cast<duckdb::DropStatement>();
-        if (drop_stmt.info) {
-          if (drop_stmt.info->type == duckdb::CatalogType::PREPARED_STATEMENT) {
-            if (drop_stmt.info->extra_drop_info) {
-              return make(DiscardTag(drop_stmt.info->extra_drop_info
-                                       ->Cast<duckdb::ExtraDropDiscardInfo>()
-                                       .target));
-            }
-            return make(drop_stmt.info->GetQualifiedName().Name().empty()
-                          ? "DEALLOCATE ALL"
-                          : "DEALLOCATE");
-          }
-          return make(
-            TagsOf(drop_stmt.info->type, drop_stmt.info->is_procedure).drop);
+      const auto& info = *statement.Cast<duckdb::DropStatement>().info;
+      if (info.type == duckdb::CatalogType::PREPARED_STATEMENT) {
+        if (info.extra_drop_info) {
+          return make(DiscardTag(
+            info.extra_drop_info->Cast<duckdb::ExtraDropDiscardInfo>().target));
         }
+        return make(info.GetQualifiedName().Name().empty() ? "DEALLOCATE ALL"
+                                                           : "DEALLOCATE");
       }
-      return make("DROP");
+      return make(TagsOf(info.type, info.is_procedure).drop);
     }
-    case StatementType::ALTER_STATEMENT: {
-      if (unbound) {
-        const auto& alter_stmt = unbound->Cast<duckdb::AlterStatement>();
-        if (alter_stmt.info) {
-          return make(AlterTag(*alter_stmt.info));
-        }
+    case StatementType::ALTER_STATEMENT:
+      return make(AlterTag(*statement.Cast<duckdb::AlterStatement>().info));
+    case StatementType::TRANSACTION_STATEMENT:
+      switch (statement.Cast<duckdb::TransactionStatement>().info->type) {
+        case duckdb::TransactionType::BEGIN_TRANSACTION:
+          return make("BEGIN");
+        case duckdb::TransactionType::COMMIT:
+          return make("COMMIT");
+        case duckdb::TransactionType::ROLLBACK:
+          return make("ROLLBACK");
+        case duckdb::TransactionType::INVALID:
+          SDB_UNREACHABLE();
       }
-      return make("ALTER");
-    }
-    case StatementType::TRANSACTION_STATEMENT: {
-      if (unbound) {
-        const auto& tx = unbound->Cast<duckdb::TransactionStatement>();
-        if (tx.info) {
-          switch (tx.info->type) {
-            case duckdb::TransactionType::BEGIN_TRANSACTION:
-              return make("BEGIN");
-            case duckdb::TransactionType::COMMIT:
-              return make("COMMIT");
-            case duckdb::TransactionType::ROLLBACK:
-              return make("ROLLBACK");
-            default:
-              break;
-          }
-        }
-      }
-      return make("TRANSACTION");
-    }
+      SDB_UNREACHABLE();
     default:
-      return make(duckdb::StatementTypeToString(stmt_type));
+      return make(duckdb::StatementTypeToString(statement.type));
   }
-}
-
-}  // namespace
-
-CommandTag BuildCommandTag(const duckdb::PreparedStatement& prepared) {
-  return BuildCommandTagImpl(prepared.GetStatementType(),
-                             UnboundStatement(prepared),
-                             prepared.TryGetContext().get());
 }
 
 const duckdb::SQLStatement* UnboundStatement(
@@ -379,9 +357,14 @@ const duckdb::SQLStatement* UnboundStatement(
            : nullptr;
 }
 
-CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
-                           duckdb::ClientContext& context) {
-  return BuildCommandTagImpl(statement.type, &statement, &context);
+CommandTag ExpandedCommandTag(
+  const CommandTag& written,
+  std::span<const duckdb::unique_ptr<duckdb::SQLStatement>> expansion,
+  duckdb::ClientContext& context) {
+  return expansion.size() == 1 &&
+             expansion.front()->type == duckdb::StatementType::SELECT_STATEMENT
+           ? BuildCommandTag(*expansion.front(), context)
+           : written;
 }
 
 }  // namespace sdb::pg

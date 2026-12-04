@@ -524,6 +524,16 @@ def test_execute_in_a_named_statement_runs_the_statement_as_it_is_now(conn):
     assert run_named() == [b"ONE"]
     assert run_named() == [b"ONE"]
     assert executions("named_exec_byk") == b"2"
+    conn.run_ok("DEALLOCATE named_exec_byk")
+    conn.run_ok(
+        "PREPARE named_exec_byk(INT) AS "
+        "UPDATE named_exec_kv SET v = 'uno' WHERE k = $1")
+    conn.bind("", "named_exec_s1")
+    conn.execute("")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    assert tags(msgs) == [b"UPDATE 1\x00"], tags(msgs)
 
     conn.run_ok("PREPARE named_exec_now AS SELECT now() IS NOT NULL AS ok")
     assert all_fields(_run_with(conn, "EXECUTE named_exec_now")) == [b"t"]
@@ -3328,6 +3338,7 @@ def _assert_pivot_result(msgs):
     assert names == ["Q1", "Q2", "Q3"], names
     vals = [f.decode() for f in all_fields(msgs)]
     assert vals == ["15", "20", "30"], vals
+    assert tags(msgs) == [b"SELECT 1\x00"], tags(msgs)
 
 
 def test_pivot_simple_protocol(conn):
@@ -3975,7 +3986,7 @@ def test_prepared_statement_counts_one_plan_per_execution(conn):
             "SELECT generic_plans, custom_plans FROM pg_prepared_statements "
             "WHERE name = 'ns_counted'"
         )
-        assert all_fields(m) == [b"1", b"1"], all_fields(m)
+        assert all_fields(m) == [b"2", b"0"], all_fields(m)
     finally:
         other.close()
         conn.run_ok("DEALLOCATE ALL")

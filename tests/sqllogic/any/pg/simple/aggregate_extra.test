@@ -121,6 +121,23 @@ id	running_sum
 
 
 query
+SELECT var_pop('nan'::float8) AS vp, stddev_pop('nan'::float4) AS sp, var_samp('nan'::float8) AS vs,
+       var_pop('infinity'::float8) AS vi, var_pop(1.5::float8) AS one, stddev_pop(1.5::float8) AS one_sd;
+----
+vp	sp	vs	vi	one	one_sd
+NaN	NaN	NULL	NaN	0	0
+
+
+query
+SELECT regr_sxx(1, 'infinity'::float8) AS sxx, regr_syy('nan'::float8, 1) AS syy, regr_sxx(1, 1.5::float8) AS sxx_one,
+       regr_r2(1, 'infinity'::float8) AS r2_constant_y, regr_r2('infinity'::float8, 1) AS r2_constant_x,
+       regr_r2('nan'::float8, 'infinity'::float8) AS r2_both;
+----
+sxx	syy	sxx_one	r2_constant_y	r2_constant_x	r2_both
+NaN	NaN	0	1	NULL	NaN
+
+
+query
 SELECT corr(y, x) AS vertical, corr(x, y) AS horizontal, regr_slope(y, x) AS slope, regr_intercept(y, x) AS intercept, regr_slope(x, y) AS flat_slope, regr_intercept(x, y) AS flat_intercept
 FROM (SELECT y, 1.0::float8 AS x FROM agg_data) t
 ----

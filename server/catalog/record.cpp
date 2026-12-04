@@ -882,25 +882,38 @@ void ReplaySection(duckdb::ClientContext& context, ReplayTarget target,
                    duckdb::BinaryDeserializer& object,
                    duckdb::MemoryStream& stream,
                    duckdb::StorageVersion version) {
+  const auto replay_of = [&](duckdb::idx_t id,
+                             duckdb::idx_t oid) -> search::StoreReplay* {
+    auto* catalog = target(id);
+    if (!catalog) {
+      return nullptr;
+    }
+    auto entry =
+      catalog->LookupOid(catalog->GetCatalogTransaction(context), oid);
+    if (!entry) {
+      return nullptr;
+    }
+    std::shared_ptr<search::Store> store;
+    if (IsSearchTable(*entry)) {
+      store = entry->Cast<SearchTableEntry>().Storage();
+    } else if (entry->type == duckdb::CatalogType::INDEX_ENTRY) {
+      store = entry->Cast<InvertedIndexEntry>().Storage();
+    }
+    SDB_ENSURE(store, "the WAL writes a missing table ", oid);
+    return store->Replay();
+  };
   const auto id = object.ReadProperty<duckdb::idx_t>(100, "catalog");
   const auto oid = object.ReadProperty<duckdb::idx_t>(101, "table");
-  search::StoreReplay* replay = nullptr;
-  auto* catalog = target(id);
-  if (catalog) {
-    if (auto entry =
-          catalog->LookupOid(catalog->GetCatalogTransaction(context), oid)) {
-      std::shared_ptr<search::Store> store;
-      if (IsSearchTable(*entry)) {
-        store = entry->Cast<SearchTableEntry>().Storage();
-      } else if (entry->type == duckdb::CatalogType::INDEX_ENTRY) {
-        store = entry->Cast<InvertedIndexEntry>().Storage();
-      }
-      SDB_ENSURE(store, "the WAL writes a missing table ", oid);
-      replay = store->Replay();
-    }
-  }
+  auto* replay = replay_of(id, oid);
   object.ReadObject(102, "delta", [&](duckdb::BinaryDeserializer& delta) {
-    search::ReplayStoreDelta(context, replay, catalog, delta, stream, version);
+    search::ReplayStoreDelta(context,
+                             {
+                               .catalog_id = id,
+                               .table_id = oid,
+                               .replay = replay,
+                               .catalog = target(id),
+                             },
+                             delta, stream, version, replay_of);
   });
 }
 
@@ -998,15 +1011,27 @@ RecordBuffer SequenceRecord(const BaseCatalog& catalog,
   return CatalogOnly(record);
 }
 
-RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
-                          const search::StoreDelta& delta) {
+RecordBuffer SearchRecord(std::span<const SearchSection> sections) {
+  SDB_ASSERT(!sections.empty());
   RecordBuffer out;
   WriteCatalogPart(out, false, [](duckdb::BinarySerializer&) {});
-  WriteSearchPart(out, 1,
-                  [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-                    WriteSection(list, out, catalog, table, delta);
+  WriteSearchPart(out, sections.size(),
+                  [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+                    const auto& section = sections[i];
+                    WriteSection(list, out, section.catalog, section.table,
+                                 *section.delta);
                   });
   return out;
+}
+
+RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
+                          const search::StoreDelta& delta) {
+  const SearchSection section{
+    .catalog = catalog,
+    .table = table,
+    .delta = &delta,
+  };
+  return SearchRecord({&section, 1});
 }
 
 RecordBuffer ShutdownRecord() {

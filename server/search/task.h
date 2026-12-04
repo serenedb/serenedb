@@ -38,6 +38,7 @@ void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released);
 void CleanupReleased(Tick oldest, std::span<const StoreSnapshots> stores);
 void RequestCleanups() noexcept;
 bool ReleasedPending() noexcept;
+bool ReleasedSince(Tick commit) noexcept;
 std::vector<std::shared_ptr<Store>> LiveStores();
 
 void PruneVersions(std::span<const Tick> running, Tick published,

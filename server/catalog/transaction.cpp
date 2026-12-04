@@ -508,6 +508,7 @@ void Transactions::CollectGarbage() {
     }
     _garbage_pending.store(pending, std::memory_order_seq_cst);
     if (!pending) {
+      SDB_PARK_ONCE_ON_FAILURE("collect_garbage_done");
       return;
     }
     const auto again = RefreshOldest();
@@ -518,9 +519,10 @@ void Transactions::CollectGarbage() {
   }
 }
 
-void Transactions::AfterCommit() noexcept {
+void Transactions::AfterCommit(duckdb::transaction_t commit) noexcept {
   if (_garbage_queued.load(std::memory_order_relaxed) !=
-      _garbage_seen.load(std::memory_order_relaxed)) {
+        _garbage_seen.load(std::memory_order_relaxed) ||
+      search::ReleasedSince(commit)) {
     RequestCollect();
   }
 }
@@ -647,7 +649,7 @@ void Transactions::Commit(SessionTransaction& transaction,
   if (!transaction.Changes().empty()) {
     GarbageQueued();
   }
-  AfterCommit();
+  AfterCommit(commit);
   std::vector<BaseCatalog*> catalogs;
   for (const auto& change : transaction.Changes()) {
     auto* catalog = &change.Subject().ParentCatalog().Cast<BaseCatalog>();
@@ -663,13 +665,22 @@ void Transactions::Commit(SessionTransaction& transaction,
 void Transactions::CommitStorage(
   absl::Mutex& table, absl::FunctionRef<std::optional<RecordBuffer>()> build,
   absl::FunctionRef<void(duckdb::transaction_t)> apply) {
+  CommitStorage(std::vector<absl::Mutex*>{&table}, build, apply);
+}
+
+void Transactions::CommitStorage(
+  std::vector<absl::Mutex*> tables,
+  absl::FunctionRef<std::optional<RecordBuffer>()> build,
+  absl::FunctionRef<void(duckdb::transaction_t)> apply) {
+  absl::c_sort(tables);
+  SDB_ASSERT(absl::c_adjacent_find(tables) == tables.end());
   std::optional<RecordBuffer> record;
   Log::Range range;
   Lsn end = 0;
   duckdb::transaction_t commit = 0;
   {
     absl::ReaderMutexLock gate{&_commit_gate};
-    absl::MutexLock lock{&table};
+    const TableLocks locks{std::move(tables)};
     record = build();
     {
       absl::MutexLock sequence{&_sequence_mutex};
@@ -687,7 +698,7 @@ void Transactions::CommitStorage(
     _log->Sync(range.end);
   }
   Publish(commit, false, false);
-  AfterCommit();
+  AfterCommit(commit);
 }
 
 void Transactions::MaintainLog(Lsn end) {

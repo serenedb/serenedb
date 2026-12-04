@@ -42,6 +42,9 @@ using ColumnId = irs::field_id;
 inline constexpr ColumnId kInvalidColumnId = irs::field_limits::invalid();
 
 inline ColumnId TableColumnId(const duckdb::ColumnDefinition& column) {
+  if (const auto id = column.StorageFieldId()) {
+    return ColumnId{id};
+  }
   SDB_ASSERT(column.CatalogOid() != 0);
   return ColumnId{column.CatalogOid()};
 }

@@ -123,10 +123,17 @@ std::shared_ptr<const Segment> OpenWritten(
     index = {};
     CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
   }
+  auto columns_hold = keep_columns ? nullptr : hold(kColumnFiles);
+  if (columns_hold && columns) {
+    [[maybe_unused]] const auto cache_id =
+      columns_hold->CacheId(columns->FileId());
+    SDB_ASSERT(cache_id == columns->FileId());
+  }
   auto segment = std::make_shared<const Segment>(
     Segment::Private{},
-    keep_columns ? kept.from->_columns
-                 : Segment::ColumnsPart{hold(kColumnFiles), std::move(columns)},
+    keep_columns
+      ? kept.from->_columns
+      : Segment::ColumnsPart{std::move(columns_hold), std::move(columns)},
     keep_index ? kept.from->_index
                : Segment::IndexPart{hold(kIndexFiles),
                                     pack ? nullptr
@@ -187,11 +194,12 @@ std::shared_ptr<const Segment> Segment::Reopen() const {
 
 const SegmentColumns& Segment::Columns() const {
   return _columns.Get([&] {
-    const auto& directory = Directory();
+    const auto& hold = *_columns.Hold();
+    const auto& directory = *hold.Directory();
     return std::make_shared<const SegmentColumns>(
       directory.Db(), directory.Fs(), directory.Root(),
       FileName(_files.columns), _files.sizes[KindIndex(kColFile)],
-      duckdb::MappedFileAccess::RANDOM);
+      duckdb::MappedFileAccess::RANDOM, hold.CacheId(NewFileId()));
   });
 }
 

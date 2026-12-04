@@ -167,6 +167,8 @@ std::string PackedRecord(StoreDelta& delta) {
   return Record(delta);
 }
 
+sdb::search::StoreReplay* NoForkSource(uint64_t, uint64_t) { return nullptr; }
+
 TEST(SearchLogEntry, BlobsThatDoNotPayAreWrittenFromTheirStagedBytes) {
   for (const size_t rows : {size_t{1}, size_t{3}, size_t{600}}) {
     const auto plain = Delta(kNoise, rows);
@@ -244,8 +246,10 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   object.Begin();
   try {
     sdb::search::ReplayStoreDelta(
-      context, &replay, &duckdb::Catalog::GetSystemCatalog(context), object,
-      stream, sdb::catalog::BuildVersions().written);
+      context,
+      {.replay = &replay,
+       .catalog = &duckdb::Catalog::GetSystemCatalog(context)},
+      object, stream, sdb::catalog::BuildVersions().written, NoForkSource);
     ADD_FAILURE() << "replayed packed rows with bytes after their chunks";
   } catch (const irs::SqlException& e) {
     EXPECT_STREQ(e.what(), "search WAL: rows longer than their chunks");
@@ -267,8 +271,9 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
-  sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
-                                stream, sdb::catalog::BuildVersions().written);
+  sdb::search::ReplayStoreDelta(*connection.context, {}, object, stream,
+                                sdb::catalog::BuildVersions().written,
+                                NoForkSource);
   object.End();
   EXPECT_EQ(stream.GetPosition(), record.size());
 }
@@ -301,9 +306,10 @@ std::optional<irs::SegmentFiles> Replayed(std::string record,
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
   sdb::search::StoreReplay replay;
-  sdb::search::ReplayStoreDelta(context, &replay,
-                                &duckdb::Catalog::GetSystemCatalog(context),
-                                object, stream, file);
+  sdb::search::ReplayStoreDelta(
+    context,
+    {.replay = &replay, .catalog = &duckdb::Catalog::GetSystemCatalog(context)},
+    object, stream, file, NoForkSource);
   object.End();
   if (replay.Segments().empty()) {
     return std::nullopt;
@@ -424,8 +430,8 @@ TEST(SearchLogEntry, AReplayWithoutATableChecksNoPart) {
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
-  sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
-                                stream, sdb::test::SdbVersion(1));
+  sdb::search::ReplayStoreDelta(*connection.context, {}, object, stream,
+                                sdb::test::SdbVersion(1), NoForkSource);
   object.End();
   EXPECT_EQ(stream.GetPosition(), record.size());
 }
@@ -442,6 +448,99 @@ TEST(SearchLogEntry, APackedRecordIsNeverLargerThanThePlainOne) {
       }
     }
   }
+}
+
+void ReplayInto(sdb::search::StoreReplay& replay, std::string record,
+                sdb::search::ForkSource fork_source, uint64_t table = 0) {
+  duckdb::DuckDB db{nullptr};
+  duckdb::Connection connection{db};
+  auto& context = *connection.context;
+  duckdb::MemoryStream stream{
+    reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
+  duckdb::BinaryDeserializer object{stream};
+  object.Begin();
+  sdb::search::ReplayStoreDelta(
+    context,
+    {.catalog_id = 1,
+     .table_id = table,
+     .replay = &replay,
+     .catalog = &duckdb::Catalog::GetSystemCatalog(context)},
+    object, stream, sdb::catalog::BuildVersions().written, fork_source);
+  object.End();
+}
+
+sdb::search::StoreReplay ReplayRecord(std::string record,
+                                      sdb::search::ForkSource fork_source) {
+  sdb::search::StoreReplay replay;
+  ReplayInto(replay, std::move(record), fork_source);
+  return replay;
+}
+
+TEST(SearchLogEntry, ASegmentRecordsInheritedOnlyWhenItIs) {
+  const auto own = Added(kThisBuild, kThisBuild);
+  auto inherited = Added(kThisBuild, kThisBuild);
+  inherited.add.front().inherited = true;
+  EXPECT_LT(Record(own).size(), Record(inherited).size());
+  EXPECT_FALSE(ReplayRecord(Record(own), NoForkSource)
+                 .Segments()
+                 .begin()
+                 ->second.logged.inherited);
+  EXPECT_TRUE(ReplayRecord(Record(inherited), NoForkSource)
+                .Segments()
+                .begin()
+                ->second.logged.inherited);
+}
+
+TEST(SearchLogEntry, AForkReplaysItsSourceAsInherited) {
+  auto source =
+    ReplayRecord(Record(Added(kThisBuild, kThisBuild)), NoForkSource);
+  StoreDelta fork;
+  fork.fork_catalog = 7;
+  fork.fork_table = 42;
+  uint64_t asked_catalog = 0;
+  uint64_t asked_table = 0;
+  auto target =
+    ReplayRecord(Record(fork), [&](uint64_t catalog, uint64_t table) {
+      asked_catalog = catalog;
+      asked_table = table;
+      return &source;
+    });
+  EXPECT_EQ(asked_catalog, 7);
+  EXPECT_EQ(asked_table, 42);
+  ASSERT_EQ(target.Segments().size(), 1);
+  const auto& forked = target.Segments().begin()->second.logged;
+  EXPECT_TRUE(forked.inherited);
+  EXPECT_EQ(forked.files.columns, 1);
+  EXPECT_EQ(forked.rows, 5);
+  EXPECT_FALSE(source.Segments().begin()->second.logged.inherited);
+}
+
+TEST(SearchLogEntry, AForkOfAMarkedVersionReplaysThatVersion) {
+  constexpr uint64_t kTable = 42;
+  sdb::search::StoreReplay source;
+  auto marked = Added(kThisBuild, kThisBuild);
+  marked.version = 3;
+  ReplayInto(source, Record(marked), NoForkSource, kTable);
+  const auto version = source.Version(3);
+  ASSERT_TRUE(version);
+  EXPECT_EQ(version->catalog, 1);
+  EXPECT_EQ(version->table, kTable);
+
+  StoreDelta dropped;
+  dropped.drop.push_back(source.Segments().begin()->first);
+  ReplayInto(source, Record(dropped), NoForkSource, kTable);
+  ASSERT_TRUE(source.Segments().empty());
+
+  const StoreDelta fork{
+    .fork_catalog = 1,
+    .fork_table = kTable,
+    .fork_version = 3,
+  };
+  auto target =
+    ReplayRecord(Record(fork), [&](uint64_t, uint64_t) { return &source; });
+  EXPECT_EQ(target.Origin(), version);
+  ASSERT_EQ(target.Segments().size(), 1);
+  EXPECT_TRUE(target.Segments().begin()->second.logged.inherited);
 }
 
 }  // namespace

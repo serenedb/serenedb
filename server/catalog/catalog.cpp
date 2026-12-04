@@ -74,6 +74,7 @@
 #include "connector/duckdb_physical_search_insert.h"
 #include "connector/duckdb_physical_search_truncate.h"
 #include "connector/duckdb_physical_search_update.h"
+#include "connector/duckdb_physical_shared_copy.h"
 #include "connector/inverted_index_bind.h"
 #include "connector/scan/scan_bind.h"
 #include "connector/view_index_bind.h"
@@ -194,6 +195,18 @@ void RefuseViewAlter(const duckdb::AlterTableInfo& info,
                   ERR_DETAIL("This operation is not supported for views."));
 }
 
+duckdb::optional_ptr<duckdb::CatalogEntry> SessionTablespace(
+  duckdb::ClientContext& context, ClusterCatalog& cluster,
+  duckdb::CatalogTransaction at) {
+  const auto name =
+    ConnectionContext::Get(context).Get(kDefaultTablespaceSetting).value_or("");
+  if (name.empty()) {
+    return nullptr;
+  }
+  return cluster.Set(duckdb::CatalogType::TABLESPACE_ENTRY)
+    .Get(at, duckdb::Identifier{name});
+}
+
 }  // namespace
 
 std::string SereneDBCatalog::GetDBPath() {
@@ -267,16 +280,9 @@ void SereneDBCatalog::ChooseTablespace(duckdb::ClientContext& context,
                                        std::string_view refusal) {
   auto& cluster = ClusterOf(context);
   const bool named = !requested.empty();
-  duckdb::optional_ptr<duckdb::CatalogEntry> tablespace;
-  if (named) {
-    tablespace = &cluster.Tablespace(at, requested);
-  } else if (const auto name = ConnectionContext::Get(context)
-                                 .Get(kDefaultTablespaceSetting)
-                                 .value_or("");
-             !name.empty()) {
-    tablespace = cluster.Set(duckdb::CatalogType::TABLESPACE_ENTRY)
-                   .Get(at, duckdb::Identifier{name});
-  }
+  duckdb::optional_ptr<duckdb::CatalogEntry> tablespace =
+    named ? &cluster.Tablespace(at, requested)
+          : SessionTablespace(context, cluster, at);
   if (!tablespace) {
     return;
   }
@@ -300,6 +306,29 @@ void SereneDBCatalog::ChooseTablespace(duckdb::ClientContext& context,
   auth::RequireTablespaceCreate(context, *tablespace);
   info.dependencies.AddDependency(*tablespace);
   info.tablespace_oid = tablespace->oid;
+}
+
+std::string SereneDBCatalog::CreatedStoragePath(
+  duckdb::ClientContext& context, const duckdb::CreateInfo& info) {
+  if (InMemory() || _foreign) {
+    return {};
+  }
+  auto& cluster = ClusterOf(context);
+  const auto at = cluster.GetCatalogTransaction(context);
+  const auto tablespace = info.tablespace.empty()
+                            ? SessionTablespace(context, cluster, at)
+                            : cluster.Set(duckdb::CatalogType::TABLESPACE_ENTRY)
+                                .Get(at, info.tablespace);
+  if (!tablespace) {
+    return info.tablespace.empty() ? _directory->Path() : std::string{};
+  }
+  if (tablespace->oid == pg::kPgGlobalTablespace) {
+    return {};
+  }
+  if (tablespace->oid == OwnTablespace(context, at)) {
+    return _directory->Path();
+  }
+  return StoreDirOf(cluster.TablespaceDirectoryOf(at, tablespace->oid));
 }
 
 void SereneDBCatalog::LogSequenceValue(const duckdb::SequenceValue& value) {
@@ -613,8 +642,12 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanDelete(
 }
 
 duckdb::PhysicalOperator& SereneDBCatalog::PlanCreateTableAs(
-  duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner,
+  duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
   duckdb::LogicalCreateTable& op, duckdb::PhysicalOperator& plan) {
+  if (auto copy =
+        connector::PlanSharedCopy(context, planner, *this, op, plan)) {
+    return *copy;
+  }
   auto& insert = planner.Make<connector::SereneDBSearchInsert>(
     std::move(op.info), op.estimated_cardinality);
   insert.children.emplace_back(plan);

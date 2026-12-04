@@ -36,11 +36,15 @@
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/utils/compression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <limits>
 #include <memory>
+#include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,8 +53,11 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
+#include "catalog/record.h"
 #include "runtime/runtime.h"
 #include "search/engine.h"
+#include "search/log_entry.h"
+#include "search/pending_version.h"
 #include "search/store.h"
 #include "search/task.h"
 #include "server/utils/lifecycle.h"
@@ -153,6 +160,103 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
     .Detach();
 }
 
+constexpr size_t kNoSource = std::numeric_limits<size_t>::max();
+
+struct Chains {
+  std::vector<size_t> order;
+  std::vector<size_t> sources;
+  std::vector<std::vector<const PendingVersion*>> versions;
+};
+
+Chains PlanChains(std::span<const TableSnapshot> tables) {
+  const auto count = tables.size();
+  Chains chains{
+    .sources = std::vector<size_t>(count, kNoSource),
+    .versions = std::vector<std::vector<const PendingVersion*>>(count),
+  };
+  irs::containers::FlatHashMap<const Store*, size_t> at;
+  for (size_t i = 0; i != count; ++i) {
+    at.emplace(tables[i].store.get(), i);
+  }
+  for (size_t i = 0; i != count; ++i) {
+    const auto& origin = tables[i].origin;
+    if (!origin) {
+      continue;
+    }
+    const auto source = origin->Source();
+    const auto it = source ? at.find(source.get()) : at.end();
+    if (it == at.end() || it->second == i) {
+      continue;
+    }
+    chains.sources[i] = it->second;
+    auto& versions = chains.versions[it->second];
+    if (!absl::c_linear_search(versions, origin.get())) {
+      versions.push_back(origin.get());
+    }
+  }
+  for (auto& versions : chains.versions) {
+    absl::c_stable_sort(versions, [](const auto* lhs, const auto* rhs) {
+      return lhs->StateTick() < rhs->StateTick();
+    });
+  }
+  enum class Mark : uint8_t {
+    None,
+    OnPath,
+    Placed,
+  };
+  std::vector<Mark> marks(count, Mark::None);
+  std::vector<size_t> path;
+  chains.order.reserve(count);
+  for (size_t i = 0; i != count; ++i) {
+    path.clear();
+    auto j = i;
+    for (; j != kNoSource && marks[j] == Mark::None; j = chains.sources[j]) {
+      marks[j] = Mark::OnPath;
+      path.push_back(j);
+    }
+    if (j != kNoSource && marks[j] == Mark::OnPath) {
+      chains.sources[path.back()] = kNoSource;
+    }
+    for (const auto placed : std::views::reverse(path)) {
+      marks[placed] = Mark::Placed;
+      chains.order.push_back(placed);
+    }
+  }
+  return chains;
+}
+
+struct ChainFork {
+  const Store* source = nullptr;
+  const StoreVersion* state = nullptr;
+  uint64_t version = 0;
+};
+
+struct TableSections {
+  std::vector<StoreDelta> sections;
+  size_t chained = 0;
+};
+
+TableSections TableDeltas(const TableSnapshot& table, const ChainFork& fork,
+                          std::span<const PendingVersion* const> versions) {
+  const auto& store = *table.store;
+  if (fork.version != 0) {
+    if (auto deltas =
+          store.SnapshotDeltas(fork.state, versions, *table.state)) {
+      deltas->insert(deltas->begin(),
+                     StoreDelta{
+                       .fork_catalog = fork.source->GetDatabaseId(),
+                       .fork_table = fork.source->GetId(),
+                       .fork_version = fork.version,
+                     });
+      return {.sections = std::move(*deltas), .chained = versions.size()};
+    }
+  }
+  if (auto deltas = store.SnapshotDeltas(nullptr, versions, *table.state)) {
+    return {.sections = std::move(*deltas), .chained = versions.size()};
+  }
+  return {.sections = *store.SnapshotDeltas(nullptr, {}, *table.state)};
+}
+
 }  // namespace
 
 bool RecoverSearchStorages(
@@ -172,10 +276,25 @@ bool RecoverSearchStorages(
   }
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
+  RecoveryShares shares;
+  std::vector<RecoveredFork> forks;
+  for (const auto& table : tables) {
+    const auto* replay = table->Replay();
+    if (!replay || !replay->Origin()) {
+      continue;
+    }
+    forks.push_back({.copy = table, .version = replay->Origin()});
+    if (const auto* end = replay->SharedEnd()) {
+      shares.cuts.insert(end);
+    }
+  }
   context.RunFunctionInTransaction([&] {
     duckdb::TaskExecutor replays{scheduler};
     for (auto& table : tables) {
-      table->ScheduleRecovery(context, replays);
+      table->ScheduleRecovery(context, replays, shares);
+    }
+    for (auto& table : tables) {
+      table->ScheduleInherited(context, replays, shares);
     }
     replays.WorkOnTasks();
   });
@@ -196,6 +315,7 @@ bool RecoverSearchStorages(
       }));
   }
   executor.WorkOnTasks();
+  RebuildVersions(tables, forks, shares);
   if (!tables.empty()) {
     const auto duration =
       absl::FromChrono(std::chrono::steady_clock::now() - begin);
@@ -230,7 +350,16 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
       continue;
     }
     if (auto state = store->SnapshotState(view.Snapshot(), view.Walks())) {
-      tables.push_back({.store = std::move(store), .state = std::move(state)});
+      auto origin = store->Origin();
+      if (origin && origin->Committed()) {
+        origin.reset();
+      }
+      SDB_IF_FAILURE("search_snapshot_full_records") { origin.reset(); }
+      tables.push_back({
+        .store = std::move(store),
+        .state = std::move(state),
+        .origin = std::move(origin),
+      });
     }
   }
   return tables;
@@ -238,8 +367,8 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
 
 std::vector<uint64_t> SnapshotSegments(std::span<const TableSnapshot> tables) {
   std::vector<uint64_t> segments;
-  for (const auto& [store, state] : tables) {
-    for (const auto& entry : state->entries) {
+  const auto add = [&](const StoreVersion& state) {
+    for (const auto& entry : state.entries) {
       if (entry->Piece()) {
         continue;
       }
@@ -251,6 +380,12 @@ std::vector<uint64_t> SnapshotSegments(std::span<const TableSnapshot> tables) {
         segments.push_back(files.index);
       }
     }
+  };
+  for (const auto& table : tables) {
+    add(*table.state);
+    if (table.origin) {
+      add(*table.origin->Forked());
+    }
   }
   absl::c_sort(segments);
   segments.erase(std::ranges::unique(segments).begin(), segments.end());
@@ -260,10 +395,39 @@ std::vector<uint64_t> SnapshotSegments(std::span<const TableSnapshot> tables) {
 std::vector<catalog::RecordBuffer> SnapshotRecords(
   std::span<const TableSnapshot> tables, duckdb::ClientContext* context) {
   const auto records = [&](irs::Parallel parallel) {
+    const auto chains = PlanChains(tables);
+    irs::containers::FlatHashMap<const PendingVersion*, uint64_t> written;
     std::vector<catalog::RecordBuffer> out;
     out.reserve(tables.size());
-    for (const auto& [store, state] : tables) {
-      out.push_back(store->SnapshotRecord(*state, parallel));
+    for (const auto i : chains.order) {
+      const auto& table = tables[i];
+      const auto& versions = chains.versions[i];
+      ChainFork fork;
+      if (const auto source = chains.sources[i]; source != kNoSource) {
+        if (const auto it = written.find(table.origin.get());
+            it != written.end()) {
+          fork = {
+            .source = tables[source].store.get(),
+            .state = table.origin->Forked().get(),
+            .version = it->second,
+          };
+        }
+      }
+      auto deltas = TableDeltas(table, fork, versions);
+      for (size_t v = 0; v != deltas.chained; ++v) {
+        written.emplace(versions[v], v + 1);
+      }
+      std::vector<catalog::SearchSection> sections;
+      sections.reserve(deltas.sections.size());
+      for (auto& delta : deltas.sections) {
+        PackDelta(delta, irs::compression::kFrameBytes, parallel);
+        sections.push_back({
+          .catalog = table.store->GetDatabaseId(),
+          .table = table.store->GetId(),
+          .delta = &delta,
+        });
+      }
+      out.push_back(catalog::SearchRecord(sections));
     }
     return out;
   };

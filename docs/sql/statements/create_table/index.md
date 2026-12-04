@@ -106,6 +106,25 @@ Or:
 
 It is not possible to create tables using CTAS statements with constraints (primary keys, check constraints, etc.).
 
+### Sharing the Source's Files {#sharing-files}
+
+A CTAS that reads a whole table unchanged shares that table's files instead of copying its rows: it writes no rows, so it takes about as long for a large table as for a small one, on a local disk and on an object store alike. `EXPLAIN` shows such a statement as a single `CREATE_TABLE_AS` that names the source:
+
+<SqlLogicTest id="sql/statements/create_table/index/example_031" />
+
+The new table shares the source's files when all of these hold:
+
+- The query reads one table of the same database with `SELECT *`, `FROM` alone or a list of its columns, and every column the table stores appears exactly once, in any order and under any name, with its type unchanged. A subset of the columns, a column listed twice, a filter, an expression, a cast, `LIMIT`, `ORDER BY`, `TABLESAMPLE`, a join, an aggregate or a source with a virtual generated column copies the rows.
+- Both tables are in the same tablespace, and neither is temporary.
+- The new table's `row_group_size`, `block_size` and `optimize_top_k` equal the source's, no column of the source names a codec with `USING COMPRESSION`, and `force_compression` is `auto`.
+- The transaction has not written to the source and did not create it.
+
+Otherwise the statement copies the rows. The new table is the same either way: it holds the rows of the statement's snapshot, also in a `REPEATABLE READ` transaction after the source changed, and gets no constraints or indexes. Later writes to either table, `DROP TABLE` included, leave the other one as it is, and a `ROLLBACK` removes the new table without touching the source.
+
+When the source holds rows in memory, or has deleted or updated rows in its segments, it writes those rows and rewrites those segments once, in the background right after the statement commits; the source and every table copied from that state of it use the result. Background compaction of the new table leaves the segments it shares alone, so copies never repeat the merges of their source, and `VACUUM (COMPACT_TABLE)` on the new table merges them into segments of its own. A shared file stays until no table uses it.
+
+`pg_relation_size()`, `pg_total_relation_size()` and `pg_database_size()` count a shared file in every table that uses it, while `pg_tablespace_size()` counts it once, as the space the files take. A `CHECKPOINT` stores what tables share once, so copies add little to it.
+
 ## Tablespace
 
 `TABLESPACE name` puts the files of a table and of its indexes in a [tablespace](../create_tablespace/index.md): after `WITH (...)` and `ON COMMIT`, or before `AS` in a CTAS. Without it, a table goes to the tablespace `default_tablespace` names, else to its database's.

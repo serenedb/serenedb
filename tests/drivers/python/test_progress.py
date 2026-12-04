@@ -335,13 +335,20 @@ def test_copy_to_query_form_relid_zero(obs, faults, src, driver):
         empty_sql="SELECT count(*) FROM pg_stat_progress_copy")
 
 
+CTAS_QUERIES = {
+    "copied": "SELECT * FROM {src} WHERE x > 0",
+    "shared": "SELECT * FROM {src}",
+}
+
+
+@pytest.mark.parametrize("query", CTAS_QUERIES)
 @pytest.mark.parametrize("driver", DRIVERS, ids=lambda d: d.name)
-def test_create_table_as_progress(obs, faults, src, driver):
+def test_create_table_as_progress(obs, faults, src, driver, query):
     requires_faults(faults)
     dst = f"pgsp_ctas_{uuid.uuid4().hex[:10]}"
+    select = CTAS_QUERIES[query].format(src=src)
     try:
-        run = lambda: driver.execute(
-            f"CREATE TABLE {dst} AS SELECT * FROM {src}")
+        run = lambda: driver.execute(f"CREATE TABLE {dst} AS {select}")
         assert_inflight(
             obs, fault_name=CTAS_FAULT, use_fault=faults, run=run,
             view_sql=(
@@ -524,14 +531,15 @@ def test_cancel_copy_to(obs, faults, src, driver):
             f"WHERE relid = {relid}"))
 
 
+@pytest.mark.parametrize("query", CTAS_QUERIES)
 @pytest.mark.parametrize("driver", DRIVERS, ids=lambda d: d.name)
-def test_cancel_ctas(obs, faults, src, driver):
+def test_cancel_ctas(obs, faults, src, driver, query):
     requires_faults(faults)
     dst = f"pgsp_c_ctas_{uuid.uuid4().hex[:10]}"
+    select = CTAS_QUERIES[query].format(src=src)
     assert_cancelled(
         obs, fault_name=CTAS_FAULT, use_fault=faults,
-        run=lambda: driver.execute(
-            f"CREATE TABLE {dst} AS SELECT * FROM {src}"),
+        run=lambda: driver.execute(f"CREATE TABLE {dst} AS {select}"),
         pid_sql=(
             "SELECT pid FROM pg_stat_progress_create_table_as "
             "WHERE tuples_processed > 0"),

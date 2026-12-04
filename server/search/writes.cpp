@@ -600,6 +600,32 @@ void Writes::AddOwnSegments(const std::shared_ptr<Store>& store,
   ++w.revision;
 }
 
+std::shared_ptr<const StoreVersion> Writes::ForkState(Store& source) {
+  if (HasOwnWrites(source)) {
+    return nullptr;
+  }
+  return source.SnapshotState(Snapshot(), _walks);
+}
+
+void Writes::AddFork(const std::shared_ptr<Store>& store,
+                     const catalog::SearchTableEntry& table,
+                     const std::shared_ptr<Store>& source,
+                     std::shared_ptr<const StoreVersion> state) {
+  RegisterWriter(store, table);
+  auto version = store->ForkVersion(*state);
+  auto& w = EnsureStoreWrites(store);
+  absl::MutexLock lock{&w.mutex};
+  SDB_ASSERT(!w.fork && !w.rebuilt && !HasOwn(OwnOf(w)));
+  w.fork.emplace(StoreWrites::Fork{
+    .source = source,
+    .state = std::move(state),
+    .version = std::move(version),
+  });
+  ++w.revision;
+  w.pinned.store(nullptr, std::memory_order_relaxed);
+  w.pin.reset();
+}
+
 void Writes::AddInlineRows(duckdb::ClientContext& context,
                            const std::shared_ptr<Store>& store,
                            std::span<const connector::ColumnId> column_ids,
@@ -741,7 +767,9 @@ const StoreWrites::Pin& Writes::EnsurePin(duckdb::ClientContext& context,
   const auto& table = *w.store;
   const auto snapshot = Snapshot();
   const StoreVersion* state = nullptr;
-  if (w.rebuilt && w.rebuilt->tick > snapshot) {
+  if (w.fork) {
+    state = w.fork->version.get();
+  } else if (w.rebuilt && w.rebuilt->tick > snapshot) {
     state = w.rebuilt.get();
   } else {
     SDB_ASSERT(!w.adopting || w.rebuilt);
@@ -785,7 +813,7 @@ bool Writes::HasOwnWrites(const Store& store) {
     return false;
   }
   absl::MutexLock lock{&w->mutex};
-  return w->rebuilt || HasOwn(OwnOf(*w));
+  return w->rebuilt || w->fork || HasOwn(OwnOf(*w));
 }
 
 Tick Writes::PlanVersion(const Store& store) {
@@ -1974,7 +2002,15 @@ StoreRead Writes::LatestView(duckdb::ClientContext& context, Store& store) {
   if (store.HasIndexes() && w->changes.HasBufferedRows()) {
     FlushRows(context, *w);
   }
-  return table.Read(OwnOf(*w));
+  const auto own = OwnOf(*w);
+  if (w->fork) {
+    StoreRead read{.state = w->fork->version};
+    if (HasOwn(own)) {
+      read.own = table.View(*read.state, own);
+    }
+    return read;
+  }
+  return table.Read(own);
 }
 
 void Writes::PrepareCommit(duckdb::ClientContext& context) {
@@ -1986,7 +2022,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
   for (auto& [store_id, w] : _writes) {
     auto& changes = w.changes;
     if (!w.owner ||
-        (changes.Empty() && w.own_segments.empty() && !w.manifest)) {
+        (changes.Empty() && w.own_segments.empty() && !w.manifest && !w.fork)) {
       continue;
     }
     if (changes.HasBufferedRows() || !changes.removals.empty()) {
@@ -2127,8 +2163,12 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
       .removals = std::move(w.changes.removals),
       .patches = std::move(w.changes.patches),
       .manifest = std::move(w.manifest),
+      .fork = w.fork ? w.fork->version : nullptr,
     };
     if (Logged(w)) {
+      if (w.fork) {
+        sections.push_back({.owner = w.owner, .delta = ForkDelta(context, w)});
+      }
       sections.push_back({
         .owner = w.owner,
         .delta = w.store->CommitDelta(w.commit, std::move(w.rows)),
@@ -2136,6 +2176,20 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
     }
   }
   return sections;
+}
+
+StoreDelta Writes::ForkDelta(duckdb::ClientContext& context,
+                             const StoreWrites& w) const {
+  const auto& fork = *w.fork;
+  const auto& source = *fork.source;
+  if (!source.Dropped() && !FindStoreWrites(source.GetId()) &&
+      source.State() == fork.state) {
+    return {
+      .fork_catalog = source.GetDatabaseId(),
+      .fork_table = source.GetId(),
+    };
+  }
+  return w.store->CarryDelta(*fork.state, irs::On(context));
 }
 
 bool Writes::CrossTable() const {
@@ -2159,6 +2213,9 @@ std::vector<absl::Mutex*> Writes::CommitMutexes(
   for (const auto& [store_id, w] : _writes) {
     if (w.prepared || !w.verified_keys.empty()) {
       mutexes.push_back(&w.store->CommitMutex());
+    }
+    if (w.prepared && w.fork) {
+      mutexes.push_back(&w.fork->source->CommitMutex());
     }
   }
   for (const auto& store : layouts) {
@@ -2185,6 +2242,9 @@ void Writes::Apply(duckdb::ClientContext& context, Tick tick,
         auto& table = *w.store;
         if (!w.commit.segments.empty()) {
           w.store->NudgeCompaction();
+        }
+        if (w.fork) {
+          RegisterFork(*w.fork->source, w.store, w.fork->state);
         }
         if (table.Apply(context, tick, std::move(w.commit))) {
           QueueReleaseCleanup(w.store, tick);
@@ -2225,6 +2285,9 @@ void Writes::Finish() noexcept {
       SDB_WAIT_ON_FAILURE("pause_search_commit_after_irs");
       if (!w.table) {
         SDB_IF_FAILURE("Search::CrashAfterCommit") { SDB_IMMEDIATE_ABORT(); }
+      }
+      if (w.fork) {
+        w.store->RequestMaterialize();
       }
       w.store->PiecesAdded();
     }

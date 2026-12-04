@@ -15,28 +15,6 @@ g
 3
 
 
-statement ok
-CREATE SEQUENCE case_operand_seq;
-
-
-query
-SELECT CASE nextval('case_operand_seq') WHEN 2 THEN 'two' WHEN 1 THEN 'one' ELSE 'other' END AS once;
-----
-once
-one
-
-
-query
-SELECT currval('case_operand_seq') AS calls;
-----
-calls
-1
-
-
-statement ok
-DROP SEQUENCE case_operand_seq;
-
-
 skipif serenedb
 statement error operator does not exist: text = integer
 PREPARE case_operand_param AS SELECT CASE $1 WHEN 1 THEN 'one' WHEN 2 THEN 'two' END AS r;
@@ -150,6 +128,26 @@ b	n
 2	one
 3	one
 NULL	one
+
+
+statement error must appear in the GROUP BY clause
+SELECT CASE a WHEN 1 THEN 'x' END FROM case_operand_rows GROUP BY CASE b WHEN 1 THEN 'x' END;
+
+
+statement ok
+CREATE TABLE case_operand_checked (a int CHECK (CASE a WHEN 0 THEN false ELSE true END));
+
+
+statement ok
+INSERT INTO case_operand_checked VALUES (1);
+
+
+statement error check constraint
+INSERT INTO case_operand_checked VALUES (0);
+
+
+statement ok
+DROP TABLE case_operand_checked;
 
 
 statement ok

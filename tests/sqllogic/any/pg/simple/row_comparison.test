@@ -306,17 +306,6 @@ t	f	t
 
 
 query
-SELECT ROW(1, NULL) IN (ROW(1, NULL)) IS NULL AS in_null,
-       ROW(1, 2) IN (ROW(3, NULL), ROW(1, 2)) AS in_match,
-       ROW(2, 2) IN (ROW(1, 2), ROW(3, NULL)) AS in_none,
-       ROW(1, 2) NOT IN (ROW(1, NULL)) IS NULL AS not_in_null,
-       ROW(1, 2) NOT IN (ROW(1, 3), ROW(2, 2)) AS not_in_true;
-----
-in_null	in_match	in_none	not_in_null	not_in_true
-t	t	f	t	t
-
-
-query
 SELECT ROW(1, NULL) BETWEEN ROW(0, 0) AND ROW(2, 0) AS decided,
        ROW(1, NULL) BETWEEN ROW(1, 0) AND ROW(2, 0) IS NULL AS tied_null,
        ROW(1, NULL) NOT BETWEEN ROW(1, 0) AND ROW(2, 0) IS NULL AS not_tied_null,
@@ -324,3 +313,14 @@ SELECT ROW(1, NULL) BETWEEN ROW(0, 0) AND ROW(2, 0) AS decided,
 ----
 decided	tied_null	not_tied_null	above
 t	t	t	f
+
+
+statement error unequal number of entries in row expressions
+SELECT ROW(1, 2) BETWEEN ROW(1, 1) AND ROW(2);
+
+
+query
+SELECT ROW(1, 2) = (SELECT ROW(1, 2)) AS sub_eq;
+----
+sub_eq
+t

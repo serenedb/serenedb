@@ -49,9 +49,9 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/column/variant_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
@@ -66,6 +66,7 @@ namespace {
 
 using column_internal::BorrowsBlockStrings;
 using column_internal::FetchSegmentRows;
+using enum duckdb::CompressionType;
 
 constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::PAGE_SIZE;
 constexpr size_t kBlocksAhead = 32;
@@ -82,17 +83,20 @@ struct GatherBands {
   uint32_t native;
 };
 
-GatherBands BandsFor(codecs::CodecType codec,
+GatherBands BandsFor(duckdb::CompressionType codec,
                      const duckdb::LogicalType& type) noexcept {
   const bool text = type.InternalType() == duckdb::PhysicalType::VARCHAR;
   if (!text && codecs::IsNumeric(codec)) {
     return {10, 200};
   }
   switch (codec) {
-    case codecs::CodecType::Constant:
+    case COMPRESSION_CONSTANT:
       return {0, 1000};
-    case codecs::CodecType::Lz4:
+    case COMPRESSION_LZ4:
       return {0, 1000};
+    case COMPRESSION_ALP:
+    case COMPRESSION_ALPRD:
+      return {10, 90};
     default:
       return text ? GatherBands{10, 1000} : GatherBands{10, 0};
   }
@@ -222,10 +226,15 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   _offsets.reserve(_segments.size() + 1);
   _offsets.push_back(0);
+  const bool text = _type.InternalType() == duckdb::PhysicalType::VARCHAR;
   for (const auto& m : _segments) {
     _row_count += m.tuple_count;
     _offsets.push_back(_row_count);
     stats.Merge(m.statistics);
+    const auto codec = m.codec->type;
+    _frame_point_reads |= text && codecs::IsText(codec) &&
+                          codecs::ShapeOf(codec) == codecs::Shape::Plain &&
+                          !codecs::Sorted(codecs::LeafOf(codec));
   }
   FinishStats(std::move(stats));
 }
@@ -318,9 +327,9 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
     .shared_size = m.shared_size,
   });
   if (m.byte_size == 0) {
-    if (codec.type != codecs::CodecType::Constant &&
-        codec.type != codecs::CodecType::Empty) [[unlikely]] {
-      codecs::ThrowCorrupted(magic_enum::enum_name(codec.type),
+    if (codec.type != COMPRESSION_CONSTANT && codec.type != COMPRESSION_EMPTY)
+      [[unlikely]] {
+      codecs::ThrowCorrupted(duckdb::CompressionTypeToString(codec.type),
                              "segment has no bytes");
     }
     return segment;
@@ -467,14 +476,24 @@ void CertifyStrings(const ColumnReader::ScanState& s,
     result, duckdb::make_uniq<ScannedStrings>(s.ctx, segment.Pin()));
 }
 
+void ShareState(ColumnReader::ScanState& s, codecs::ColumnSegment& segment) {
+  if (segment.shared_size == 0) {
+    return;
+  }
+  if (!s.shared_state) {
+    s.shared_state = std::make_unique<codecs::SharedScanState>();
+  }
+  segment.shared_state = s.shared_state.get();
+}
+
 }  // namespace
 
 void ColumnReader::OpenScanSegment(ScanState& s) const {
   if (s.st.scan_state) {
     s.st.previous_states.emplace_back(std::move(s.st.scan_state));
   }
-  const auto& segment =
-    *s.segments.emplace_back(Open(s.window.block, *s.ctx, &s));
+  auto& segment = *s.segments.emplace_back(Open(s.window.block, *s.ctx, &s));
+  ShareState(s, segment);
   s.opened_block = s.window.block;
   s.st.scan_state = segment.function.init_scan(segment);
   s.st.internal_index = 0;
@@ -512,6 +531,23 @@ IRS_NO_INLINE void DropRetired(ColumnReader::ScanState& s) {
   if (s.segments.size() > 1) {
     s.segments.erase(s.segments.begin(), s.segments.end() - 1);
   }
+}
+
+template<typename Scan>
+void ScanWithSpare(duckdb::ValidityMask& result, duckdb::ValidityMask& spare,
+                   Scan&& scan) {
+  if (result.GetData()) {
+    scan();
+    return;
+  }
+  spare.Reset(result.Capacity());
+  result = std::move(spare);
+  scan();
+  if (result.GetData()) {
+    spare.Initialize(result);
+    return;
+  }
+  spare = std::move(result);
 }
 
 }  // namespace
@@ -584,12 +620,23 @@ duckdb::idx_t ColumnReader::ScanValues(ScanState& s, duckdb::Vector& result,
                                        duckdb::idx_t count,
                                        duckdb::ScanVectorType scan_type,
                                        duckdb::idx_t result_offset) const {
+  const auto* buffer = result.GetBufferRef().get();
   const auto n = ScanVector(s, result, count, scan_type, result_offset);
-  if (_validity) {
-    SDB_ASSERT(!s.child_states.empty());
+  if (!_validity) {
+    return n;
+  }
+  SDB_ASSERT(!s.child_states.empty());
+  const auto scan = [&] {
     _validity->ScanVector(s.child_states[0], result, count, scan_type,
                           result_offset);
+  };
+  if (result.GetBufferRef().get() == buffer ||
+      result.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) {
+    scan();
+    return n;
   }
+  ScanWithSpare(duckdb::FlatVector::ValidityMutable(result), s.validity_spare,
+                scan);
   return n;
 }
 
@@ -639,6 +686,7 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
       }
       s.fetch_window = Locate(rows[i], s.window);
       s.fetch.segment = Open(s.fetch_window.block, *s.ctx);
+      ShareState(s, *s.fetch.segment);
     }
     auto end = i;
     for (; end < rows.size() && rows[end] < s.fetch_window.end; ++end) {
@@ -1032,8 +1080,7 @@ duckdb::idx_t ColumnReader::FilterBlock(
   } else {
     ResetAllValid(result, span);
     ColumnReader::ScanCount(s, result, span, 0);
-    duckdb::ColumnSegment::FilterSelection(sel, result, filter_state, span,
-                                           approved);
+    codecs::FilterRows(sel, result, filter_state, span, approved);
   }
   return approved;
 }
@@ -1046,7 +1093,7 @@ bool ColumnReader::ValiditySpanAllValid(ScanState& s, uint64_t anchor,
   SDB_ASSERT(!s.child_states.empty());
   const auto w = _validity->Locate(anchor, s.child_states[0].window);
   return anchor + span <= w.end &&
-         _validity->_segments[w.block].codec->type == codecs::CodecType::Empty;
+         _validity->_segments[w.block].codec->type == COMPRESSION_EMPTY;
 }
 
 void ColumnReader::SkipRows(ScanState& s, duckdb::idx_t count) const {
@@ -1810,7 +1857,7 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
   std::unique_ptr<ColumnReader> validity;
   if ((fieldless && !meta.validity.empty()) ||
       absl::c_any_of(meta.validity, [](const ColumnBlockMeta& m) {
-        return m.codec->type != codecs::CodecType::Empty;
+        return m.codec->type != COMPRESSION_EMPTY;
       })) {
     validity.reset(new ColumnReader{
       meta.id,

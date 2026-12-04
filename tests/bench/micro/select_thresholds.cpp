@@ -49,13 +49,12 @@
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <iresearch/formats/column/codecs/compression_function.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -96,7 +95,7 @@ constexpr Shape kShapes[] = {
 // One opened block of ~W rows plus everything keeping it alive.
 struct Blk {
   duckdb::MemoryFileSystem fs;
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   std::unique_ptr<irs::ReadContext> ctx;
   std::unique_ptr<irs::codecs::ColumnSegment> block;
   duckdb::LogicalType type;
@@ -115,6 +114,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     std::abort();
   }
   const auto col_type = qr->GetTypes()[0];
+  irs::FileSizes sizes;
   {
     irs::FileTracker tracker{blk->fs, kRoot, kSegName};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
@@ -130,10 +130,11 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
       pos += take;
     }
     writer.Commit(w);
+    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
-  blk->reader =
-    std::make_unique<irs::ColReader>(CsDb(), blk->fs, kRoot, kSegName, true,
-                                     duckdb::MappedFileAccess::SEQUENTIAL);
+  blk->reader = std::make_unique<irs::SegmentColumns>(
+    CsDb(), blk->fs, kRoot, kSegName, sizes,
+    duckdb::MappedFileAccess::SEQUENTIAL);
   const auto* col = blk->reader->Column(kField);
   if (col == nullptr) {
     std::fprintf(stderr, "BuildBlk(%s): column missing\n", shape.name);
@@ -157,7 +158,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
                shape.name, static_cast<unsigned long long>(w),
                blk->type.ToString().c_str(), col->DataBlocks().size(),
                static_cast<unsigned long long>(blk->rows),
-               magic_enum::enum_name(blk->block->codec).data(),
+               duckdb::CompressionTypeToString(blk->block->codec).data(),
                fn.select != nullptr, fn.fetch_rows != nullptr);
   return blk;
 }

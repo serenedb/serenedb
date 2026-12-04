@@ -55,6 +55,7 @@ namespace sdb::catalog {
 
 struct ForeignLog {
   std::string dir;
+  std::string snapshot;
   duckdb::idx_t database = 0;
   FileLock lock;
 };
@@ -84,7 +85,7 @@ class SereneDBCatalog final : public BaseCatalog {
                           const duckdb::CatalogEntry& entry,
                           duckdb::idx_t tablespace);
   void Place(duckdb::CatalogTransaction transaction, duckdb::CreateInfo& info,
-             std::string_view refusal);
+             duckdb::optional_ptr<const SearchTableEntry> table);
   CatalogSnapshots& Snapshots() noexcept { return _snapshots; }
   EntrySet& Servers() noexcept { return _servers; }
   EntrySet& Subscriptions() noexcept { return _subscriptions; }
@@ -211,6 +212,13 @@ class SereneDBCatalog final : public BaseCatalog {
     const duckdb::LogicalType& type) const final;
 
  private:
+  void ChooseTablespace(duckdb::ClientContext& context,
+                        duckdb::CatalogTransaction at, duckdb::CreateInfo& info,
+                        const duckdb::Identifier& requested,
+                        std::string_view refusal);
+  duckdb::idx_t OwnTablespace(duckdb::ClientContext& context,
+                              duckdb::CatalogTransaction at);
+
   std::shared_ptr<DatabaseDirectory> _directory;
   CatalogSnapshots _snapshots{*this};
   EntrySet _servers{true, _oids};

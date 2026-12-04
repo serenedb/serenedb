@@ -31,13 +31,13 @@
 #include <functional>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/iterator.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
+#include "index_dir.hpp"
 #include "insert_field.hpp"
-#include "test_index_writer.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
 
@@ -50,7 +50,7 @@ namespace tests {
 
 // Canonical mapping from JSON / test field-name string to a stable
 // `irs::field_id`. Test fixtures index by id (`SegmentWriter::index(field_id,
-// ...)`, `SubReader::field(field_id)`); the on-disk format never carries the
+// ...)`, `SegmentView::Field(field_id)`); the on-disk format never carries the
 // name. Shared JSON factories (`GenericJsonFieldFactory`, ...) and per-test
 // fixtures route their fields through this helper so every site that touches
 // the same logical column lands on the same id.
@@ -224,8 +224,9 @@ struct Ifield {
   }
   // Typed fields override with a block-native insert; the default drives
   // GetTokens() through the driver onto the public block API.
-  virtual bool InsertBlockInto(const irs::IndexWriter::Document& doc) const {
-    return InsertFieldTokens(doc, *this);
+  virtual bool InsertBlockInto(const irs::SegmentWriter::Batch& batch,
+                               irs::doc_id_t doc) const {
+    return InsertFieldTokens(batch, doc, *this);
   }
   // Expected-index model terms for block-native fields (engaged, possibly
   // empty); disengaged means the model tokenizes GetTokens().
@@ -277,7 +278,8 @@ class LongField : public FieldBase {
 
   LongField() { index_features = irs::IndexFeatures::Ranges; }
 
-  bool InsertBlockInto(const irs::IndexWriter::Document& doc) const final;
+  bool InsertBlockInto(const irs::SegmentWriter::Batch& batch,
+                       irs::doc_id_t doc) const final;
   std::optional<std::vector<irs::bstring>> BlockTerms() const final;
   void value(value_t value) { _value = value; }
   value_t value() const { return _value; }
@@ -307,7 +309,8 @@ class IntField : public FieldBase {
   }
   IntField(IntField&& other) = default;
 
-  bool InsertBlockInto(const irs::IndexWriter::Document& doc) const final;
+  bool InsertBlockInto(const irs::SegmentWriter::Batch& batch,
+                       irs::doc_id_t doc) const final;
   std::optional<std::vector<irs::bstring>> BlockTerms() const final;
   void value(value_t value) { _value = value; }
   value_t value() const { return _value; }
@@ -330,7 +333,8 @@ class DoubleField : public FieldBase {
 
   DoubleField() { index_features = irs::IndexFeatures::Ranges; }
 
-  bool InsertBlockInto(const irs::IndexWriter::Document& doc) const final;
+  bool InsertBlockInto(const irs::SegmentWriter::Batch& batch,
+                       irs::doc_id_t doc) const final;
   std::optional<std::vector<irs::bstring>> BlockTerms() const final;
   void value(value_t value) { _value = value; }
   value_t value() const { return _value; }
@@ -353,7 +357,8 @@ class FloatField : public FieldBase {
 
   FloatField() { index_features = irs::IndexFeatures::Ranges; }
 
-  bool InsertBlockInto(const irs::IndexWriter::Document& doc) const final;
+  bool InsertBlockInto(const irs::SegmentWriter::Batch& batch,
+                       irs::doc_id_t doc) const final;
   std::optional<std::vector<irs::bstring>> BlockTerms() const final;
   void value(value_t value) { _value = value; }
   value_t value() const { return _value; }
@@ -443,7 +448,8 @@ class PtrIterator
   using iterator_facade = typename base::iterator_facade_;
 
   template<typename T>
-  struct AdjustConst : irs::irstd::AdjustConst<base_element_type, T> {};
+  using Adjusted =
+    std::conditional_t<std::is_const_v<base_element_type>, const T, T>;
 
  public:
   using reference = typename iterator_facade::reference;
@@ -455,7 +461,7 @@ class PtrIterator
   /// @brief returns downcasted reference to the iterator's value
   //////////////////////////////////////////////////////////////////////////////
   template<typename T>
-  typename AdjustConst<T>::reference as() const {
+  Adjusted<T>& as() const {
     static_assert(std::is_base_of_v<base_element_type, T>);
     return irs::utils::downCast<T>(dereference());
   }
@@ -465,10 +471,10 @@ class PtrIterator
   ///        or nullptr if there is no available conversion
   //////////////////////////////////////////////////////////////////////////////
   template<typename T>
-  typename AdjustConst<T>::pointer safe_as() const {
+  Adjusted<T>* safe_as() const {
     static_assert(std::is_base_of_v<base_element_type, T>);
     reference it = dereference();
-    return dynamic_cast<typename AdjustConst<T>::pointer>(&it);
+    return dynamic_cast<Adjusted<T>*>(&it);
   }
 
   bool is_null() const noexcept { return *_it == nullptr; }
@@ -925,19 +931,14 @@ void NormStringJsonFieldFactory(tests::Document& doc, const std::string& name,
                                 const JsonDocGenerator::JsonValue& data);
 
 template<typename Indexed>
-bool Insert(tests::IndexWriter& writer, Indexed ibegin, Indexed iend) {
-  auto ctx = writer.GetBatch();
-  if (!tests::InsertFields(ctx.Insert(), ibegin, iend)) {
-    return false;
-  }
-  ctx.Commit();
-  return true;
+bool Insert(irs::SegmentSession& session, Indexed ibegin, Indexed iend) {
+  return tests::InsertFields(session.Insert(), ibegin, iend);
 }
 
 template<typename Doc>
-bool Insert(tests::IndexWriter& writer, const Doc& doc, size_t count = 1) {
+bool Insert(irs::SegmentSession& session, const Doc& doc, size_t count = 1) {
   for (; count; --count) {
-    if (!Insert(writer, std::begin(doc.indexed), std::end(doc.indexed))) {
+    if (!Insert(session, std::begin(doc.indexed), std::end(doc.indexed))) {
       return false;
     }
   }
@@ -945,54 +946,32 @@ bool Insert(tests::IndexWriter& writer, const Doc& doc, size_t count = 1) {
 }
 
 template<typename DocGenerator, typename ExpectedSegment>
-bool InsertBatch(tests::IndexWriter& writer, DocGenerator& gen,
-                 ExpectedSegment& segment, size_t batch_size) {
-  auto ctx = writer.GetBatch();
-
+bool InsertBatch(const IndexDir& dir, const IndexOptions& options,
+                 DocGenerator& gen, ExpectedSegment& segment,
+                 size_t batch_size) {
+  irs::SegmentWriter writer{dir.Directory(), options.Writer()};
+  writer.SetFieldOptions(options.fields);
+  writer.Start(irs::NextSegmentId(dir.SegmentIds()));
+  const auto size = static_cast<irs::doc_id_t>(batch_size);
   const tests::Document* src = nullptr;
   do {
-    auto doc = ctx.Insert(false, batch_size);
-    const auto current_last_doc_id = doc.Writer().buffered_docs();
-
-    size_t inserted_docs = 0;
-
-    while (inserted_docs < batch_size && (src = gen.next()) != nullptr) {
-      inserted_docs++;
+    irs::SegmentWriter::Batch batch{writer, size};
+    irs::doc_id_t inserted = 0;
+    while (inserted < size && (src = gen.next()) != nullptr) {
       segment.insert(*src);
-      if (!tests::InsertFields(doc, src->indexed.begin(), src->indexed.end())) {
+      if (!tests::InsertFields(batch, batch.DocId() + inserted,
+                               src->indexed.begin(), src->indexed.end())) {
         return false;
-      };
-      doc.NextDocument();
+      }
+      ++inserted;
     }
-    while (inserted_docs < batch_size) {
-      SDB_ASSERT(src == nullptr);
-      doc.Writer().remove(current_last_doc_id - batch_size + inserted_docs++);
+    for (; inserted < size; ++inserted) {
+      writer.Remove(batch.DocId() + inserted);
     }
   } while (src != nullptr);
-  ctx.Commit();
+  const auto written = writer.Flush();
+  dir.Add({&written, 1});
   return true;
-}
-
-template<typename Indexed>
-bool Update(tests::IndexWriter& writer,
-            std::shared_ptr<const irs::DocRemoval> removal, Indexed ibegin,
-            Indexed iend) {
-  auto ctx = writer.GetBatch();
-  ctx.Remove(std::move(removal));
-  if (!tests::InsertFields(ctx.Insert(), ibegin, iend)) {
-    return false;
-  }
-  ctx.Commit();
-  return true;
-}
-
-// One-shot removal: opens a batch, queues the removal and commits it.
-// Equivalent to `auto b = writer.GetBatch(); b.Remove(removal); b.Commit();`.
-inline void Remove(tests::IndexWriter& writer,
-                   std::shared_ptr<const irs::DocRemoval> removal) {
-  auto trx = writer.GetBatch();
-  trx.Remove(std::move(removal));
-  trx.Commit();
 }
 
 struct Terms {
@@ -1001,35 +980,17 @@ struct Terms {
 };
 
 std::shared_ptr<const irs::DocRemoval> RemovalOf(
-  const irs::CompositeReader& reader, const Terms& terms);
+  std::span<const irs::SegmentView> segments, const Terms& terms);
 
-inline std::shared_ptr<const irs::DocRemoval> RemovalOf(
-  const tests::IndexWriter& writer, const Terms& terms) {
-  return RemovalOf(writer.GetSnapshot(), terms);
-}
-
-inline LazyRemoval RemovalOfTerms(Terms terms) {
-  return [terms = std::move(terms)](const irs::CompositeReader& reader) {
-    return RemovalOf(reader, terms);
-  };
-}
-
-inline void Remove(tests::IndexWriter& writer, const Terms& terms) {
-  auto trx = writer.GetBatch();
-  trx.Remove(RemovalOfTerms(terms));
-  trx.Commit();
+inline void Remove(const IndexDir& dir, const Terms& terms) {
+  dir.Remove(*RemovalOf(dir.Read(), terms));
 }
 
 template<typename Indexed>
-bool Update(tests::IndexWriter& writer, const Terms& terms, Indexed ibegin,
-            Indexed iend) {
-  auto ctx = writer.GetBatch();
-  ctx.Remove(RemovalOfTerms(terms));
-  if (!tests::InsertFields(ctx.Insert(), ibegin, iend)) {
-    return false;
-  }
-  ctx.Commit();
-  return true;
+bool Update(const IndexDir& dir, irs::SegmentSession& session,
+            const Terms& terms, Indexed ibegin, Indexed iend) {
+  Remove(dir, terms);
+  return Insert(session, ibegin, iend);
 }
 
 }  // namespace tests

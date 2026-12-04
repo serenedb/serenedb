@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
 #include <duckdb/planner/column_binding_map.hpp>
@@ -171,6 +172,23 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr);
 
+inline size_t PositionalArgumentCount(
+  const duckdb::BoundFunctionExpression& call) {
+  return call.GetChildren().size() - call.Function().GetNamedArguments().size();
+}
+
+inline const duckdb::Expression* NamedArgument(
+  const duckdb::BoundFunctionExpression& call, std::string_view name) {
+  const auto& names = call.Function().GetNamedArguments();
+  const auto it = absl::c_find(names, name);
+  if (it == names.end()) {
+    return nullptr;
+  }
+  return call
+    .GetChildren()[PositionalArgumentCount(call) + (it - names.begin())]
+    .get();
+}
+
 inline const duckdb::vector<duckdb::Value>& ListOrArrayChildren(
   const duckdb::Value& value) {
   return value.type().id() == duckdb::LogicalTypeId::ARRAY
@@ -187,6 +205,13 @@ struct ArgError {
 
 void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
                    ArgError err);
+inline bool IsBlob(const duckdb::Expression& expr) {
+  return expr.GetReturnType().id() == duckdb::LogicalTypeId::BLOB;
+}
+inline bool ComparesBytes(const SearchColumnInfo& column_info,
+                          const duckdb::BoundFunctionExpression& func) {
+  return TermsAreBytes(column_info) || IsBlob(*func.GetChildren()[0]);
+}
 void GetIntArg(const duckdb::Expression& expr, int64_t& out, ArgError err);
 void GetBoolArg(const duckdb::Expression& expr, bool& out, ArgError err);
 void GetDoubleArg(const duckdb::Expression& expr, double& out, ArgError err);
@@ -248,12 +273,13 @@ struct LevenshteinArgs {
   int64_t distance = 1;
   bool with_transpositions = true;
   bool starts_with = false;
+  bool bytes = false;
   // Literal prefix that must match exactly; only the suffix beyond it
   // participates in edit-distance computation. Empty by default.
   std::string prefix;
 };
 LevenshteinArgs ParseLevenshteinArgs(
-  const duckdb::BoundFunctionExpression& func);
+  const duckdb::BoundFunctionExpression& func, const SearchColumnInfo& column);
 void FillByEditDistanceOptions(const LevenshteinArgs& args,
                                irs::ByEditDistanceOptions& out,
                                size_t max_terms);

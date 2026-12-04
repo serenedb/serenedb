@@ -21,6 +21,7 @@
 
 #include "search/engine.h"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
 
 #include <algorithm>
@@ -55,29 +56,27 @@ uint32_t SearchEngine::MaxAnnBuildWorkers() noexcept {
   return static_cast<uint32_t>(std::max<int64_t>(1, CountLogicalCores()));
 }
 
-const irs::AnnBuildEnv& AnnBuildEnv() { return GetSearchEngine().AnnEnv(); }
-
-namespace {
-
-uint32_t AnnAcquireAllWorkers(uint32_t want, uint32_t held) noexcept {
-  return GetSearchEngine().AcquireAnnWorkers(
-    want, held, SearchEngine::MaxAnnBuildWorkers());
-}
-
-}  // namespace
+const irs::Workers& BuildWorkers() { return GetSearchEngine().BuildWorkers(); }
 
 SearchEngine::SearchEngine(Runtime& runtime)
   : _runtime{runtime},
-    _ann_env{.executor = runtime.Background(),
-             .acquire = AnnAcquireWorkers,
-             .release = AnnReleaseWorkers},
-    _manual_ann_env{.executor = runtime.Background(),
-                    .acquire = AnnAcquireAllWorkers,
-                    .release = AnnReleaseWorkers},
-    _snapshot_env{.executor = runtime.Background(),
-                  .acquire = SnapshotAcquireWorkers,
-                  .release = SnapshotReleaseWorkers} {
+    _build_workers{
+      .scheduler = duckdb::TaskScheduler::GetScheduler(
+        irs::DuckDBEngine::Instance().instance()),
+      .account = runtime.Background().Account(),
+      .queue = duckdb::TaskSchedulerType::ASYNC,
+      .width = MaxAnnWorkersPerBuild(),
+    },
+    _manual_workers{BackgroundWorkers(MaxAnnBuildWorkers())} {
   gInstance = this;
+}
+
+void SearchEngine::ParallelSnapshot(size_t count,
+                                    absl::FunctionRef<void(size_t)> body) {
+  const auto held = AcquireCompactionWorkers(
+    static_cast<uint32_t>(std::min<size_t>(count, MaxAnnBuildWorkers())), 0);
+  absl::Cleanup release = [&] { ReleaseCompactionWorkers(held); };
+  irs::ParallelFor(BackgroundWorkers(held), count, body);
 }
 
 ManualCompactionSlot::ManualCompactionSlot() noexcept
@@ -89,8 +88,8 @@ ManualCompactionSlot::~ManualCompactionSlot() {
   }
 }
 
-const irs::AnnBuildEnv* ManualCompactionSlot::AnnEnv() const noexcept {
-  return &GetSearchEngine().ManualAnnEnv();
+const irs::Workers& ManualCompactionSlot::BuildWorkers() const noexcept {
+  return GetSearchEngine().ManualWorkers();
 }
 
 void SearchEngine::Start() {

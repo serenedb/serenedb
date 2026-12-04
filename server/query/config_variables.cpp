@@ -210,6 +210,20 @@ void SegmentMemoryMax(duckdb::ClientContext& context, duckdb::SetScope scope,
   }
 }
 
+constexpr uint64_t kMaxStackTraceTimeout = 10000;
+
+void StackTraceTimeout(duckdb::ClientContext& context, duckdb::SetScope scope,
+                       duckdb::Value& value) {
+  RejectZero<"sdb_stack_trace_timeout">(context, scope, value);
+  if (value.GetValue<uint64_t>() > kMaxStackTraceTimeout) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"sdb_stack_trace_timeout\": \"",
+              value.ToString(), "\": it must be at most ",
+              kMaxStackTraceTimeout));
+  }
+}
+
 template<irs::utils::detail::FixedString Name>
 void PositiveOrMinusOne(duckdb::ClientContext&, duckdb::SetScope,
                         duckdb::Value& value) {
@@ -302,7 +316,7 @@ std::string FormatDuration(int64_t ms) {
 
 void SetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope,
                          duckdb::Value& value) {
-  const auto ms = value.IsNull() ? 0 : ParseStatementTimeout(value.ToString());
+  const auto ms = ParseStatementTimeout(value.ToString());
   value = duckdb::Value{FormatDuration(ms)};
   duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
     ctx,
@@ -488,7 +502,7 @@ void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
   duckdb::Value current;
   bool got_current =
     ctx.TryGetCurrentSetting("client_encoding", current) && !current.IsNull();
-  std::string new_str = value.IsNull() ? std::string{} : value.ToString();
+  std::string new_str = value.ToString();
   std::string new_canonical = canonicalize(new_str);
   if (got_current && canonicalize(current.ToString()) == new_canonical) {
     return;
@@ -502,9 +516,6 @@ void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
 
 void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
                    duckdb::Value& value) {
-  if (value.IsNull()) {
-    return;
-  }
   const auto& raw = duckdb::StringValue::Get(value);
   const auto text = absl::StripAsciiWhitespace(raw);
   double hours = 0;
@@ -515,7 +526,16 @@ void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
   std::string zone;
   if (!text.empty() && parsed.ec == std::errc{} &&
       parsed.ptr == text.data() + text.size()) {
-    const auto minutes = std::lround(hours * duckdb::Interval::MINS_PER_HOUR);
+    constexpr double kDay =
+      duckdb::Interval::HOURS_PER_DAY * duckdb::Interval::MINS_PER_HOUR;
+    const double exact = hours * duckdb::Interval::MINS_PER_HOUR;
+    if (!(exact > -kDay && exact < kDay)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"TimeZone\": \"", raw, "\""),
+        ERR_DETAIL("UTC timezone offset is out of range."));
+    }
+    const auto minutes = std::lround(exact);
     zone = absl::StrCat(
       "GMT", duckdb::Time::ToUTCOffset(
                static_cast<int>(minutes / duckdb::Interval::MINS_PER_HOUR),
@@ -534,9 +554,6 @@ void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
 
 void CheckDateStyle(duckdb::ClientContext&, duckdb::SetScope,
                     duckdb::Value& value) {
-  if (value.IsNull()) {
-    return;
-  }
   const std::string raw = value.ToString();
   for (std::string_view field : absl::StrSplit(raw, ',', absl::SkipEmpty())) {
     const auto token = absl::AsciiStrToUpper(absl::StripAsciiWhitespace(field));
@@ -555,9 +572,6 @@ void CheckDateStyle(duckdb::ClientContext&, duckdb::SetScope,
 
 void CheckIntervalStyle(duckdb::ClientContext&, duckdb::SetScope,
                         duckdb::Value& value) {
-  if (value.IsNull()) {
-    return;
-  }
   const auto token = absl::AsciiStrToUpper(value.ToString());
   if (token != "POSTGRES" && token != "POSTGRES_VERBOSE" &&
       token != "SQL_STANDARD" && token != "ISO_8601") {
@@ -570,9 +584,6 @@ void CheckIntervalStyle(duckdb::ClientContext&, duckdb::SetScope,
 
 void CheckApplicationName(duckdb::ClientContext&, duckdb::SetScope,
                           duckdb::Value& value) {
-  if (value.IsNull()) {
-    return;
-  }
   const std::string raw = value.ToString();
   std::string clean;
   clean.reserve(raw.size());
@@ -1109,9 +1120,9 @@ constexpr std::pair<std::string_view, VariableDescription>
       kMaxWalSizeSetting,
       {
         LogicalTypeId::VARCHAR,
-        "Size of the write-ahead log written since the last log snapshot at "
-        "which the server writes a new snapshot and removes the log files it "
-        "covers, such as '1GB' or '64MB'. Bounds the log on disk and the part "
+        "Size of the write-ahead log (WAL) written since the last snapshot at "
+        "which the server writes a new snapshot and removes the WAL files it "
+        "covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part "
         "of it a restart replays. Default '1GB'. Server-global.",
         [] { return duckdb::Value{"1GB"}; },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
@@ -1151,6 +1162,17 @@ constexpr std::pair<std::string_view, VariableDescription>
         nullptr,
         nullptr,
         duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
+      "sdb_stack_trace_timeout",
+      {
+        LogicalTypeId::UINTEGER,
+        "How long sdb_stack_trace() waits for each thread to report its "
+        "stack, in milliseconds, from 1 to 10000; a thread that does not "
+        "report in time is returned with no frames. Default: 100.",
+        [] { return duckdb::Value::UINTEGER(100); },
+        StackTraceTimeout,
       },
     },
     {
@@ -1787,7 +1809,7 @@ void TryRegister(duckdb::DBConfig& config, std::string_view name,
     setting, std::string{desc.description}, duckdb::LogicalType{desc.type},
     desc.default_value ? desc.default_value() : duckdb::Value{},
     desc.set_callback, desc.reset_callback, desc.scope,
-    desc.no_reset_all || IsUnchangeableSetting(name), desc.rebind);
+    desc.no_reset_all || IsUnchangeableSetting(name), desc.rebind, true);
 }
 
 }  // namespace
@@ -1805,6 +1827,10 @@ void RegisterConfigVariables(duckdb::DBConfig& config) {
 duckdb::Value ValidateSetting(duckdb::ClientContext& context,
                               std::string_view name,
                               const duckdb::Value& value) {
+  if (value.IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(name, " setting cannot be NULL"));
+  }
   if (name == kBlockSizeSetting) {
     auto result = value.CastAs(context, duckdb::LogicalType::UINTEGER);
     const auto n = result.GetValue<uint32_t>();

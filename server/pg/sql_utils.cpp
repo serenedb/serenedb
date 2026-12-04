@@ -22,11 +22,14 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/numbers.h>
+#include <absl/strings/strip.h>
 
 #include <duckdb/function/scalar_macro_function.hpp>
 #include <duckdb/function/table_macro_function.hpp>
 #include <duckdb/parser/expression/columnref_expression.hpp>
 #include <duckdb/parser/keyword_helper.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 namespace sdb::pg {
 namespace {
@@ -78,6 +81,21 @@ std::string QuoteLiteral(std::string_view value) {
   }
   out += '\'';
   return out;
+}
+
+int32_t ParseInt4(std::string_view text) {
+  int32_t value = 0;
+  if (absl::SimpleAtoi(text, &value)) {
+    return value;
+  }
+  if (absl::c_all_of(absl::StripPrefix(text, "-"), absl::ascii_isdigit)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("value \"", text, "\" is out of range for type integer"));
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_MSG("invalid input syntax for type integer: \"", text, "\""));
 }
 
 std::string MacroBody(const duckdb::MacroFunction& macro) {

@@ -8,6 +8,7 @@ import os
 import shutil
 import struct
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -400,6 +401,46 @@ def test_copy_to_stdout_bare_keyword(conn: psycopg.Connection,
         rows = [r for r in out.splitlines() if r]
         # default format is PG text: one tab-delimited row, no header
         assert rows == [b"10\tten"], f"expected text row, got {out!r}"
+    finally:
+        _drop(conn, table_name)
+
+
+def test_copy_to_stdout_of_more_columns_than_libpq_reads_fails_first(
+        conn: psycopg.Connection) -> None:
+    wide = "PIVOT (SELECT i FROM range({}) t(i)) ON i USING count(*)"
+    with conn.cursor() as cur:
+        with pytest.raises(psycopg.errors.ProgramLimitExceeded,
+                           match=r"maximum allowed number of columns \(14996\)"):
+            with cur.copy(f"COPY ({wide.format(14997)}) TO STDOUT") as cp:
+                for _ in cp:
+                    pass
+        out = b""
+        with cur.copy(f"COPY ({wide.format(14996)}) TO STDOUT") as cp:
+            for chunk in cp:
+                out += bytes(chunk)
+        assert out == b"\t".join([b"1"] * 14996) + b"\n"
+
+
+def test_copy_from_stdin_of_more_columns_than_libpq_reads_fails_first(
+        conn: psycopg.Connection, table_name: str) -> None:
+    columns = [f"c{i}" for i in range(14997)]
+    with conn.cursor() as cur:
+        cur.execute(f'CREATE TABLE public."{table_name}"'
+                    f'({", ".join(f"{c} INT" for c in columns)})')
+    try:
+        with conn.cursor() as cur:
+            with pytest.raises(psycopg.errors.ProgramLimitExceeded,
+                               match=r"maximum allowed number of columns \(14996\)"):
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN'):
+                    pass
+            time.sleep(0.5)
+            cur.execute("SELECT 42")
+            assert cur.fetchone() == (42,)
+            with cur.copy(f'COPY public."{table_name}" '
+                          f'({", ".join(columns[:14996])}) FROM STDIN') as cp:
+                cp.write(b"\t".join([b"1"] * 14996) + b"\n")
+            cur.execute(f'SELECT c0, c14995, c14996 FROM public."{table_name}"')
+            assert cur.fetchall() == [(1, 1, None)]
     finally:
         _drop(conn, table_name)
 

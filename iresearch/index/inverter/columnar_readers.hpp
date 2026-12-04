@@ -86,7 +86,7 @@ class ColumnarTermIterator final : public TermOnlyIterator {
           .block_shift = ScatterScratch::kBlockShift,
         };
       }
-      terms[i] = AsBytesView(_scattered->TermAt(first + i));
+      terms[i] = _scattered->TermAt(first + i).AsBytesView();
       begin = end;
     }
     _rank += n;
@@ -148,7 +148,7 @@ class ColumnarTermReader final : public BasicTermReader,
     for (size_t i = 0; i < nterms; i += stride) {
       const size_t n = std::min(kRun, nterms - i);
       for (size_t j = 0; j != n; ++j) {
-        run[j] = AsBytesView(_scattered->TermAt(i + j));
+        run[j] = _scattered->TermAt(i + j).AsBytesView();
       }
       visit({run.data(), n});
     }

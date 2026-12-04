@@ -4,9 +4,9 @@
 # the survivors through the full compression path -- the third distinct write path after fresh
 # CTAS and WAL replay).
 #
-# The vacuum table uses DEFAULT row groups so 600k rows span 5 of them; deleting 91% of the rows
-# non-uniformly (every non-tenth row, plus one full 100k band) forces the merge, pinned as
-# 5 row groups -> 1. Everything else runs at ROW_GROUP_SIZE 1048576 for block pressure.
+# Deleting 91% of the vacuum table's rows non-uniformly (every non-tenth row, plus one full 100k
+# band) forces the merge, pinned as 5 row groups -> 1. Everything else runs at ROW_GROUP_SIZE
+# 1048576 for block pressure.
 
 control substitution on
 
@@ -63,12 +63,40 @@ statement ok
 CHECKPOINT cw;
 
 
-# vacuum: 600k rows over 5 default-size row groups, checkpointed once, then 91% deleted and
-# checkpointed again -- the survivors are recompressed through the same cut machinery
+# vacuum: 600k rows, checkpointed once, then 91% deleted and checkpointed again -- the survivors
+# are recompressed through the same cut machinery
+statement ok
+SET threads = 1;
+
+
 statement ok
 CREATE TABLE cv.vac AS
   SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR) AS v
-  FROM range(600000) t(ord) ORDER BY ord;
+  FROM range(0, 120000) t(ord) ORDER BY ord;
+
+
+statement ok
+INSERT INTO cv.vac
+  SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR)
+  FROM range(120000, 240000) t(ord) ORDER BY ord;
+
+
+statement ok
+INSERT INTO cv.vac
+  SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR)
+  FROM range(240000, 360000) t(ord) ORDER BY ord;
+
+
+statement ok
+INSERT INTO cv.vac
+  SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR)
+  FROM range(360000, 480000) t(ord) ORDER BY ord;
+
+
+statement ok
+INSERT INTO cv.vac
+  SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR)
+  FROM range(480000, 600000) t(ord) ORDER BY ord;
 
 
 statement ok

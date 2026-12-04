@@ -75,7 +75,7 @@ BaseCatalog& Owner(duckdb::CatalogEntry& entry) {
 uint32_t PartSize(size_t size) {
   if (size > std::numeric_limits<uint32_t>::max()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                    ERR_MSG("a catalog log record would take ", size,
+                    ERR_MSG("a catalog WAL record would take ", size,
                             " bytes, more than a record holds"));
   }
   return static_cast<uint32_t>(size);
@@ -116,13 +116,13 @@ std::span<uint8_t> ReadView(duckdb::BinaryDeserializer& object,
     uint32_t size = 0;
     if (stream.GetCapacity() - at < sizeof(size)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                      ERR_MSG("the log holds a damaged record"));
+                      ERR_MSG("the WAL holds a damaged record"));
     }
     std::memcpy(&size, stream.GetData() + at, sizeof(size));
     at += sizeof(size);
     if (size > stream.GetCapacity() - at) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                      ERR_MSG("the log holds a damaged record"));
+                      ERR_MSG("the WAL holds a damaged record"));
     }
     stream.SetPosition(at + size);
     bytes = {stream.GetData() + at, size};
@@ -284,6 +284,7 @@ void WriteCatalogPart(RecordBuffer& out, bool present, const Write& write) {
   }
   const auto written = PartSize(out.PayloadBytes() - begin);
   std::memcpy(size, &written, sizeof(written));
+  out.MarkCatalog(begin, written);
 }
 
 void NoField(duckdb::BinarySerializer&, size_t) {}
@@ -405,7 +406,7 @@ duckdb::TableCatalogEntry& LoggedTable(BaseCatalog& catalog,
                                        duckdb::idx_t oid) {
   auto table = catalog.FindRelation(transaction, oid);
   SDB_ENSURE(table && table->type == duckdb::CatalogType::TABLE_ENTRY,
-             "the log changes a missing table ", oid);
+             "the WAL changes a missing table ", oid);
   return table->Cast<duckdb::TableCatalogEntry>();
 }
 
@@ -439,7 +440,7 @@ void QualifyInLoggedSchema(BaseCatalog& catalog,
   }
   const auto entry = catalog.LookupOid(transaction, info.schema_oid);
   SDB_ENSURE(entry && entry->type == duckdb::CatalogType::SCHEMA_ENTRY,
-             "the log creates in a missing schema ", info.schema_oid);
+             "the WAL creates in a missing schema ", info.schema_oid);
   const auto& schema = entry->Cast<duckdb::SchemaCatalogEntry>();
   auto path = schema.GetParentSchemaPath(transaction);
   path.push_back(schema.name);
@@ -816,7 +817,7 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
       catalog.ReplayCreate(context, std::move(content.info));
       return;
     case ChangeKind::Alter: {
-      SDB_ENSURE(content.alter, "the log alters entry ", oid,
+      SDB_ENSURE(content.alter, "the WAL alters entry ", oid,
                  " without saying how");
       auto& info = *content.alter;
       info.bind_mode = duckdb::AlterBindMode::SKIP_BINDING;
@@ -848,7 +849,7 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
             it = ColumnNotNull(info, table, made_constraints);
           }
           SDB_ENSURE(it != made_constraints.end(),
-                     "the log creates constraint \"", created.name,
+                     "the WAL creates constraint \"", created.name,
                      "\" on table ", oid, " that replay did not make");
           (*it)->constraint_name = created.name;
           (*it)->oid = created.oid;
@@ -861,7 +862,7 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
     }
     case ChangeKind::Drop: {
       auto entry = catalog.LookupOid(transaction, oid);
-      SDB_ENSURE(entry, "the log drops a missing entry ", oid);
+      SDB_ENSURE(entry, "the WAL drops a missing entry ", oid);
       if (change.owner) {
         LoggedTable(catalog, transaction, change.owner)
           .DropTrigger(transaction, entry->name, false);
@@ -874,15 +875,16 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
       break;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                  ERR_MSG("the log holds an unknown catalog change"));
+                  ERR_MSG("the WAL holds an unknown catalog change"));
 }
 
 void ReplaySection(duckdb::ClientContext& context, ReplayTarget target,
                    duckdb::BinaryDeserializer& object,
-                   duckdb::MemoryStream& stream) {
+                   duckdb::MemoryStream& stream,
+                   duckdb::StorageVersion version) {
   const auto id = object.ReadProperty<duckdb::idx_t>(100, "catalog");
   const auto oid = object.ReadProperty<duckdb::idx_t>(101, "table");
-  search::TableReplay* replay = nullptr;
+  search::StoreReplay* replay = nullptr;
   auto* catalog = target(id);
   if (catalog) {
     if (auto entry =
@@ -893,23 +895,23 @@ void ReplaySection(duckdb::ClientContext& context, ReplayTarget target,
       } else if (entry->type == duckdb::CatalogType::INDEX_ENTRY) {
         store = entry->Cast<InvertedIndexEntry>().Storage();
       }
-      SDB_ENSURE(store, "the log writes a missing table ", oid);
+      SDB_ENSURE(store, "the WAL writes a missing table ", oid);
       replay = store->Replay();
     }
   }
   object.ReadObject(102, "delta", [&](duckdb::BinaryDeserializer& delta) {
-    search::ReplayTableDelta(context, replay, catalog, delta, stream);
+    search::ReplayStoreDelta(context, replay, catalog, delta, stream, version);
   });
 }
 
 void WriteSection(duckdb::BinarySerializer::List& list, RecordBuffer& out,
                   duckdb::idx_t catalog, duckdb::idx_t table,
-                  const search::TableDelta& delta) {
+                  const search::StoreDelta& delta) {
   list.WriteObject([&](duckdb::BinarySerializer& object) {
     object.WriteProperty(100, "catalog", catalog);
     object.WriteProperty(101, "table", table);
     object.WriteObject(102, "delta", [&](duckdb::BinarySerializer& change) {
-      search::WriteTableDelta(change, out, delta);
+      search::WriteStoreDelta(change, out, delta);
     });
   });
 }
@@ -974,10 +976,10 @@ RecordBuffer CatalogOnly(const CatalogRecord& record) {
 
 uint32_t CatalogSize(std::span<const uint8_t> payload) {
   uint32_t size = 0;
-  SDB_ENSURE(payload.size() >= sizeof(size), "the log holds a cut record");
+  SDB_ENSURE(payload.size() >= sizeof(size), "the WAL holds a cut record");
   std::memcpy(&size, payload.data(), sizeof(size));
   SDB_ENSURE(size <= payload.size() - sizeof(size),
-             "the log holds a damaged record");
+             "the WAL holds a damaged record");
   return size;
 }
 
@@ -997,7 +999,7 @@ RecordBuffer SequenceRecord(const BaseCatalog& catalog,
 }
 
 RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
-                          const search::TableDelta& delta) {
+                          const search::StoreDelta& delta) {
   RecordBuffer out;
   WriteCatalogPart(out, false, [](duckdb::BinarySerializer&) {});
   WriteSearchPart(out, 1,
@@ -1019,6 +1021,15 @@ RecordBuffer StartupRecord() {
 
 std::span<uint8_t> CatalogPart(std::span<uint8_t> payload) {
   return payload.subspan(sizeof(uint32_t), CatalogSize(payload));
+}
+
+bool ChangesNothing(std::span<uint8_t> payload) {
+  const auto size = CatalogSize(payload);
+  if (payload.size() != sizeof(uint32_t) + size) {
+    return false;
+  }
+  return size == 0 ||
+         ReadCatalogRecord(payload.subspan(sizeof(uint32_t), size)).Empty();
 }
 
 std::vector<std::vector<uint8_t>> CompactHistory(
@@ -1381,7 +1392,7 @@ BaseCatalog* InstanceCatalog(duckdb::ClientContext& context, duckdb::idx_t id) {
     }
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                  ERR_MSG("the log names a missing catalog ", id));
+                  ERR_MSG("the WAL names a missing catalog ", id));
 }
 
 bool ReplayCatalogPart(duckdb::ClientContext& context, ReplayTarget target,
@@ -1427,7 +1438,7 @@ void ReadDatabases(duckdb::ClientContext& context, std::span<uint8_t> catalog,
 }
 
 bool ReplayRecord(duckdb::ClientContext& context, ReplayTarget target,
-                  std::span<uint8_t> payload) {
+                  std::span<uint8_t> payload, duckdb::StorageVersion version) {
   const auto size = CatalogSize(payload);
   const bool shutdown =
     size != 0 &&
@@ -1443,7 +1454,7 @@ bool ReplayRecord(duckdb::ClientContext& context, ReplayTarget target,
   deserializer.ReadList(
     100, "search", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& object) {
-        ReplaySection(context, target, object, stream);
+        ReplaySection(context, target, object, stream, version);
       });
     });
   deserializer.End();

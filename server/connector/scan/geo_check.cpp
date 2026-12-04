@@ -59,7 +59,7 @@ void CheckGeo(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     [&](const auto& parser, const auto& acceptor) {
       duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
         args.data[0], result, args.size(), [&](duckdb::string_t value) {
-          return irs::MatchShape(parser, irs::AsBytesView(value), local.shape,
+          return irs::MatchShape(parser, value.AsBytesView(), local.shape,
                                  acceptor);
         });
     },

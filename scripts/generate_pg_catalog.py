@@ -19,6 +19,8 @@ hand, from the PostgreSQL source in third_party/postgres:
                                    backup tools read
   meson.build                      the version server_version and PG_VERSION
                                    report
+  src/timezone/tznames/Default     the time zone abbreviations date and time
+                                   input reads
 
 PostgreSQL numbers the objects initdb creates while it runs, so the source
 holds no OIDs for them; they are numbered here in the order the SQL files
@@ -46,7 +48,7 @@ import os
 import sys
 
 from pg_catalog import (builtins, claims, control, functions, relations,
-                        source, views)
+                        source, time_zones, views)
 from pg_catalog.common import REPO_ROOT, write
 from pg_catalog.generator import Generator
 
@@ -60,6 +62,7 @@ def outputs():
         relations.generate(gen, constants, types)
         functions.generate(gen, constants, types, views.generate(gen))
         control.generate(gen)
+        time_zones.generate(gen)
         out.update(gen.outputs)
     return out
 

@@ -30,6 +30,7 @@
 #include <duckdb/logging/log_manager.hpp>
 #include <duckdb/logging/logger.hpp>
 #include <duckdb/logging/logging.hpp>
+#include <duckdb/main/attached_database.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/main/database_manager.hpp>
@@ -141,6 +142,18 @@ void DuckDBEngine::CloseDatabases() {
     return;
   }
   duckdb::DatabaseManager::Get(*_instance).ResetDatabases();
+}
+
+void DuckDBEngine::CloseUserDatabases() {
+  if (!_instance) {
+    return;
+  }
+  for (const auto& db :
+       duckdb::DatabaseManager::Get(*_instance).GetDatabases()) {
+    if (!db->IsSystem()) {
+      db->Close(duckdb::DatabaseCloseAction::TRY_CHECKPOINT);
+    }
+  }
 }
 
 void DuckDBEngine::Shutdown() {

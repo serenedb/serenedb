@@ -56,9 +56,9 @@ class ByGranularRange : public FilterWithField<ByGranularRangeOptions> {
     *mutable_dict() = NumericLayout::kNumbers;
   }
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
-  static QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
                                           const options_type& options);

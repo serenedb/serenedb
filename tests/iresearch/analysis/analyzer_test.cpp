@@ -56,6 +56,6 @@ TEST_F(AnalyzerTest, test_load) {
 
   {
     ASSERT_ANY_THROW(irs::analysis::StemmingTokenizer::Make(
-      irs::analysis::StemmingTokenizer::Options{}));
+      irs::analysis::StemmingTokenizer::Options{}, tests::MakeCtx()));
   }
 }

@@ -19,9 +19,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/collectors.hpp>
 #include <iresearch/search/detail/geo_parsers.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
@@ -85,7 +85,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
 
     const irs::AttributeProvider& document_attrs;
     const irs::byte_type* stats;
-    const irs::NormProvider& segment_reader;
+    const irs::SegmentView& segment_reader;
     const CustomSort& sort;
   };
 
@@ -116,30 +116,6 @@ struct CustomSort final : public irs::ScorerBase<void> {
     scorer_score;
 
   CustomSort() = default;
-};
-
-struct WithoutColumns final : irs::SubReader {
-  explicit WithoutColumns(const irs::SubReader& segment) noexcept
-    : segment{segment} {}
-
-  const irs::SegmentInfo& Meta() const final { return segment.Meta(); }
-  const irs::DocumentMask* docs_mask() const final {
-    return segment.docs_mask();
-  }
-  irs::lead::Node::ptr docs_iterator() const final {
-    return segment.docs_iterator();
-  }
-  std::span<const irs::field_id> field_ids() const final {
-    return segment.field_ids();
-  }
-  std::span<const irs::TermReader* const> fields(irs::field_id id) const final {
-    return segment.fields(id);
-  }
-  irs::NormReader::ptr norms(irs::field_id id) const final {
-    return segment.norms(id);
-  }
-
-  const irs::SubReader& segment;
 };
 
 }  // namespace
@@ -263,38 +239,33 @@ TEST(GeoFilterTest, check_reads_the_stored_shape) {
     {"S", R"({"type": "Point", "coordinates": [37.607, 55.709]})", " "},
   };
 
-  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-  irs::CompositeReader reader;
-  {
-    auto writer = ::tests::IndexWriter::Make(
-      dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
+  const auto write = [&](const ::tests::IndexDir& dir, bool store) {
+    auto writer = dir.Session();
     GeoField geo_field;
     geo_field.field_name = "geometry";
     geo_field.id = kGeo;
     StringField name_field;
     name_field.field_name = "name";
     name_field.id = kName;
-    {
-      auto segment = writer->GetBatch();
-      for (const auto& entry : docs) {
-        geo_field.value = entry.geometry;
-        name_field.value = entry.name;
-        auto doc = segment.Insert();
-        ASSERT_TRUE(::tests::InsertField(doc, name_field));
-        ASSERT_TRUE(::tests::InsertField(doc, geo_field));
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kName, doc.DocId(),
+    for (const auto& entry : docs) {
+      geo_field.value = entry.geometry;
+      name_field.value = entry.name;
+      auto doc = writer.Insert();
+      ASSERT_TRUE(::tests::InsertField(doc, name_field));
+      ASSERT_TRUE(::tests::InsertField(doc, geo_field));
+      if (store) {
+        irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(),
                                  name_field);
         geo_field.value = entry.stored;
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kGeo, doc.DocId(),
-                                 geo_field);
+        irs::tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(), geo_field);
       }
-      segment.Commit();
     }
-    writer->RefreshCommit();
-    reader = writer->GetSnapshot();
-  }
+    dir.Commit(writer);
+  };
+  const ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                              TestEnv::MemoryRoot()};
+  write(dir, true);
+  const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
 
   auto json = irs::tests::FromJson(R"({
@@ -311,7 +282,7 @@ TEST(GeoFilterTest, check_reads_the_stored_shape) {
   })");
   GeoFilter q;
   q.mutable_options()->type = GeoFilterType::Intersects;
-  json::ParseRegion(json.value(), q.mutable_options()->shape);
+  irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
   *q.mutable_field_id() = kGeo;
 
   const auto execute = [&](const irs::Filter& filter) {
@@ -335,8 +306,11 @@ TEST(GeoFilterTest, check_reads_the_stored_shape) {
   q.mutable_options()->store_field_id = kGeo;
   EXPECT_EQ(std::set<std::string>{"Q"}, execute(q));
 
-  const WithoutColumns without_columns{(reader)[0]};
-  ::tests::PreparedFilter unstored{q, without_columns};
+  const ::tests::IndexDir unstored_dir{irs::DuckDBEngine::Instance().instance(),
+                                       TestEnv::MemoryRoot()};
+  write(unstored_dir, false);
+  const auto unstored_reader = unstored_dir.Read();
+  ::tests::PreparedFilter unstored{q, unstored_reader};
   EXPECT_TRUE(irs::QueryBuilder::IsEmpty(*unstored.Query(0)));
 
   constexpr irs::field_id kAbsent = 3;
@@ -356,7 +330,7 @@ TEST(GeoFilterTest, boost) {
     *q.mutable_field_id() = 1;
     q.mutable_options()->store_field_id = kGeo;
 
-    ::tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -376,7 +350,7 @@ TEST(GeoFilterTest, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    ::tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -416,13 +390,10 @@ TEST(GeoFilterTest, query) {
 
   ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-  irs::CompositeReader reader;
+  ::tests::Reader reader;
 
   // index data
   {
-    auto writer = ::tests::IndexWriter::Make(
-      dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
     GeoField geo_field;
     geo_field.field_name = "geometry";
     geo_field.id = kGeo;
@@ -430,8 +401,8 @@ TEST(GeoFilterTest, query) {
     name_field.field_name = "name";
     name_field.id = kName;
     {
-      auto segment0 = writer->GetBatch();
-      auto segment1 = writer->GetBatch();
+      auto segment0 = dir.Session();
+      auto segment1 = dir.Session();
       {
         size_t i = 0;
         for (const auto& doc_entry : docs) {
@@ -441,22 +412,21 @@ TEST(GeoFilterTest, query) {
           auto doc = (i++ % 2 ? segment0 : segment1).Insert();
           ASSERT_TRUE(::tests::InsertField(doc, name_field));
           ASSERT_TRUE(::tests::InsertField(doc, geo_field));
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kName, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(),
                                    name_field);
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kGeo, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(),
                                    geo_field);
         }
       }
-      segment1.Commit();
-      segment0.Commit();
+      dir.Commit(segment1);
+      dir.Commit(segment0);
     }
-    writer->RefreshCommit();
-    reader = writer->GetSnapshot();
+    reader = dir.Read();
   }
 
   ASSERT_EQ(2U, reader.size());
-  ASSERT_EQ(docs.size(), reader.docs_count());
-  ASSERT_EQ(docs.size(), reader.live_docs_count());
+  ASSERT_EQ(docs.size(), reader.Docs());
+  ASSERT_EQ(docs.size(), reader.LiveDocs());
 
   auto execute_query = [&reader](const irs::Filter& q,
                                  const std::vector<uint64_t>& costs) {
@@ -495,7 +465,7 @@ TEST(GeoFilterTest, query) {
       EXPECT_NE(expected_cost, costs.end());
       EXPECT_EQ(*expected_cost, estimate);
       ++expected_cost;
-      EXPECT_LE(estimate, segment.live_docs_count());
+      EXPECT_LE(estimate, segment.LiveDocs());
 
       size_t matched = 0;
       EXPECT_FALSE(irs::doc_limits::valid(it->Value()));
@@ -555,7 +525,7 @@ TEST(GeoFilterTest, query) {
 
     GeoFilter q;
     q.mutable_options()->type = GeoFilterType::Intersects;
-    json::ParseRegion(json.value(), q.mutable_options()->shape);
+    irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
     ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Point,
               q.mutable_options()->shape.type());
     *q.mutable_field_id() = kGeo;
@@ -582,7 +552,7 @@ TEST(GeoFilterTest, query) {
 
     GeoFilter q;
     q.mutable_options()->type = GeoFilterType::Intersects;
-    json::ParseRegion(json.value(), q.mutable_options()->shape);
+    irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
     ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon,
               q.mutable_options()->shape.type());
     *q.mutable_field_id() = kGeo;
@@ -793,13 +763,10 @@ TEST(GeoFilterTest, checkScorer) {
 
   ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-  irs::CompositeReader reader;
+  ::tests::Reader reader;
 
   // index data
   {
-    auto writer = ::tests::IndexWriter::Make(
-      dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
     GeoField geo_field;
     geo_field.field_name = "geometry";
     geo_field.id = kGeo;
@@ -807,8 +774,8 @@ TEST(GeoFilterTest, checkScorer) {
     name_field.field_name = "name";
     name_field.id = kName;
     {
-      auto segment0 = writer->GetBatch();
-      auto segment1 = writer->GetBatch();
+      auto segment0 = dir.Session();
+      auto segment1 = dir.Session();
       {
         size_t i = 0;
         for (const auto& doc_entry : docs) {
@@ -818,22 +785,21 @@ TEST(GeoFilterTest, checkScorer) {
           auto doc = (i++ % 2 ? segment0 : segment1).Insert();
           ASSERT_TRUE(::tests::InsertField(doc, name_field));
           ASSERT_TRUE(::tests::InsertField(doc, geo_field));
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kName, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(),
                                    name_field);
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kGeo, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(),
                                    geo_field);
         }
       }
-      segment1.Commit();
-      segment0.Commit();
+      dir.Commit(segment1);
+      dir.Commit(segment0);
     }
-    writer->RefreshCommit();
-    reader = writer->GetSnapshot();
+    reader = dir.Read();
   }
 
   ASSERT_EQ(2, reader.size());
-  ASSERT_EQ(docs.size(), reader.docs_count());
-  ASSERT_EQ(docs.size(), reader.live_docs_count());
+  ASSERT_EQ(docs.size(), reader.Docs());
+  ASSERT_EQ(docs.size(), reader.LiveDocs());
 
   auto execute_query = [&](const irs::Filter& q, const irs::Scorer& ord) {
     std::map<std::string, score_t> actual_results;
@@ -916,7 +882,7 @@ TEST(GeoFilterTest, checkScorer) {
 
     GeoFilter q;
     q.mutable_options()->type = GeoFilterType::Intersects;
-    json::ParseRegion(json.value(), q.mutable_options()->shape);
+    irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
     ASSERT_EQ(ShapeContainer::Type::S2Polygon,
               q.mutable_options()->shape.type());
     *q.mutable_field_id() = kGeo;
@@ -978,7 +944,7 @@ TEST(GeoFilterTest, checkScorer) {
     GeoFilter q;
     q.SetBoost(1.5f);
     q.mutable_options()->type = GeoFilterType::Intersects;
-    json::ParseRegion(json.value(), q.mutable_options()->shape);
+    irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
     ASSERT_EQ(ShapeContainer::Type::S2Polygon,
               q.mutable_options()->shape.type());
     *q.mutable_field_id() = kGeo;
@@ -1031,11 +997,8 @@ TEST(GeoFilterTest, per_node_scorer_override) {
 
   ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-  irs::CompositeReader reader;
+  ::tests::Reader reader;
   {
-    auto writer = ::tests::IndexWriter::Make(
-      dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
     GeoField geo_field;
     geo_field.field_name = "geometry";
     geo_field.id = kGeo;
@@ -1043,22 +1006,20 @@ TEST(GeoFilterTest, per_node_scorer_override) {
     name_field.field_name = "name";
     name_field.id = kName;
     {
-      auto segment = writer->GetBatch();
+      auto segment = dir.Session();
       for (const auto& doc_entry : docs) {
         geo_field.value = doc_entry.geometry;
         name_field.value = doc_entry.name;
         auto doc = segment.Insert();
         ASSERT_TRUE(::tests::InsertField(doc, name_field));
         ASSERT_TRUE(::tests::InsertField(doc, geo_field));
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kName, doc.DocId(),
+        irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(),
                                  name_field);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kGeo, doc.DocId(),
-                                 geo_field);
+        irs::tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(), geo_field);
       }
-      segment.Commit();
+      dir.Commit(segment);
     }
-    writer->RefreshCommit();
-    reader = writer->GetSnapshot();
+    reader = dir.Read();
   }
   ASSERT_EQ(1, reader.size());
 
@@ -1077,7 +1038,7 @@ TEST(GeoFilterTest, per_node_scorer_override) {
     })");
     auto q = std::make_unique<GeoFilter>();
     q->mutable_options()->type = GeoFilterType::Intersects;
-    json::ParseRegion(json.value(), q->mutable_options()->shape);
+    irs::tests::ParseRegion(json.value(), q->mutable_options()->shape);
     *q->mutable_field_id() = kGeo;
     q->mutable_options()->store_field_id = kGeo;
     return q;

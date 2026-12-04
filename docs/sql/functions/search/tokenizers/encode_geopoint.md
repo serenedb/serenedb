@@ -22,7 +22,7 @@ The analyzer pulls a latitude and a longitude out of each indexed JSON value, bu
 
 `LATITUDE` and `LONGITUDE` must be set together or left unset together — setting only one is an error. Paths are split on `/` with empty segments dropped, so `LATITUDE = '/'` counts as unset. Latitude is clamped into `[-90, 90]` and longitude wrapped into `[-180, 180]` before the cell is computed.
 
-The indexed column must be `JSON`. A `GEOMETRY` column is rejected for `encode_geopoint`, because the latitude and longitude paths are JSON-only — index a `GEOMETRY` column through [`encode_geojson`](./encode_geojson.md) instead.
+The indexed column must be `JSON`. A `GEOMETRY` column, or a `GEOMETRY` value given to `ts_lexize`, is rejected for `encode_geopoint`, because the latitude and longitude paths are JSON-only — index or analyze `GEOMETRY` through [`encode_geojson`](./encode_geojson.md) instead.
 
 A point needs no covering, so `encode_geopoint` emits only ancestor terms: one per S2 level, walking from `MIN_LEVEL` to `MAX_LEVEL` in steps of `LEVEL_MOD`, coarsest first. That is `floor((MAX_LEVEL - MIN_LEVEL) / LEVEL_MOD) + 1` terms — 20 with the defaults. Each term is a `BLOB` of exactly 8 bytes, the big-endian S2 cell ID of the point's ancestor cell at that level, and the level is part of the cell ID, so all the terms of one value are distinct. Because no covering is built, `MAX_CELLS` and `OPTIMIZE_FOR_SPACE` are accepted and range-checked but have no effect. `encode_geopoint` also writes no compact geometry copy of its own, so it has no `CODING` option: exact predicate evaluation reads the original column value.
 

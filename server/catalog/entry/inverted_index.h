@@ -158,8 +158,11 @@ void BindInvertedIndexOptions(
 InvertedIndexSettings ResolveSettings(
   const duckdb::case_insensitive_map_t<duckdb::Value>& options);
 
+persistence::InvertedIndexData UnpackInvertedIndex(std::string_view index,
+                                                   std::string_view bytes);
+
 struct DeclaredCodec {
-  irs::codecs::CodecType type = irs::codecs::CodecType::Auto;
+  duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
   uint8_t compression_level = 0;
 };
 
@@ -204,6 +207,15 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
     return HasExpressionKeys() || FindColumnInfo(column_id);
   }
 
+  struct FieldTokenizer {
+    duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
+    irs::IndexFeatures features = irs::IndexFeatures::None;
+    irs::field_id tokenizer_column = irs::field_limits::invalid();
+  };
+  const FieldTokenizer& TokenizerOf(irs::field_id field_id) const;
+  duckdb::LogicalTypeId ResolveTermType(irs::field_id field_id,
+                                        duckdb::LogicalTypeId values) const;
+
   const std::vector<InvertedIndexKey> keys;
   const InvertedIndexFields fields;
   PkColumnKind pk = PkColumnKind::Has;
@@ -231,6 +243,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   irs::containers::FlatHashMap<std::string, ExpressionSlots> _expressions;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _owners;
   bool _stores_expressions = false;
+  irs::containers::FlatHashMap<irs::field_id, FieldTokenizer> _tokenizers;
 };
 
 inline const duckdb::Value* FindOption(
@@ -249,25 +262,14 @@ duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
 
 class IndexTokenizers {
  public:
-  using Bound = irs::containers::FlatHashMap<irs::field_id, ColumnTokenizer>;
-
   IndexTokenizers() = default;
   IndexTokenizers(duckdb::ClientContext& context, duckdb::Catalog& catalog,
-                  const InvertedIndexConfig& config);
+                  std::shared_ptr<const InvertedIndexConfig> config);
 
   ColumnTokenizer Acquire(irs::field_id field_id) const;
-  ColumnTokenizer Acquire(irs::field_id field_id,
-                          duckdb::ClientContext& context) const;
-  Bound AcquireAll(duckdb::ClientContext& context) const;
 
  private:
-  struct Field {
-    TokenizerRef tokenizer;
-    irs::IndexFeatures features = irs::IndexFeatures::None;
-    irs::field_id tokenizer_column = irs::field_limits::invalid();
-  };
-
-  irs::containers::FlatHashMap<irs::field_id, Field> _fields;
+  std::shared_ptr<const InvertedIndexConfig> _config;
   duckdb::ClientContext* _context = nullptr;
 };
 
@@ -334,7 +336,7 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   const auto& Config() const noexcept { return _config; }
   duckdb::idx_t Tablespace() const noexcept { return _tablespace; }
   IndexTokenizers ResolveTokenizers(duckdb::ClientContext& context) const {
-    return {context, catalog, *_config};
+    return {context, catalog, _config};
   }
   std::string ExpressionText(irs::field_id field_id) const {
     return _config->ExpressionText(field_id);

@@ -33,15 +33,17 @@
 
 #include "iresearch/formats/column/internal/block_manager.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {
 
-class ColReader;
+class SegmentColumns;
 
 class ReadContext final : public BlockManager {
  public:
   explicit ReadContext(duckdb::DatabaseInstance& db);
-  explicit ReadContext(const ColReader& reader, bool random_access = false);
+  explicit ReadContext(const SegmentColumns& reader,
+                       bool random_access = false);
   ReadContext(duckdb::DatabaseInstance& db, const duckdb::InputFile* file);
   ~ReadContext() final;
 
@@ -50,7 +52,7 @@ class ReadContext final : public BlockManager {
   ReadContext(ReadContext&&) = delete;
   ReadContext& operator=(ReadContext&&) = delete;
 
-  void Reset(const ColReader& reader);
+  void Reset(const SegmentColumns& reader);
 
   const duckdb::InputFile* File() const noexcept { return _in.File().get(); }
   bool RandomAccess() const noexcept { return _random_access; }
@@ -100,7 +102,7 @@ class ReadContext final : public BlockManager {
 
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;
-  std::vector<std::pair<uint64_t, uint64_t>> _ranges;
+  containers::FlatHashMap<uint64_t, uint64_t> _sizes;
   bool _random_access = false;
   duckdb::ObjectCache* _cache;
 };

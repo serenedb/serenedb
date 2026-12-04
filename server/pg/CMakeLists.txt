@@ -97,6 +97,7 @@ target_sources(
         types/reg.cpp
         types/register.cpp
         types/tid.cpp
+        types/time_zone.cpp
         types/vector.cpp
         types/xml.cpp
         serialize.cpp
@@ -107,5 +108,4 @@ target_sources(
         tokenizer_options.cpp
         geo_tokenizer_options.cpp
         tsdictionary.cpp
-        tsdictionary_spec.cpp
 )

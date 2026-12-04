@@ -193,7 +193,8 @@ enum class DistinctStats : uint8_t {
 
 struct ColumnOptions {
   bool skip_validity = false;
-  codecs::CodecType compression = codecs::CodecType::Auto;
+  duckdb::CompressionType compression =
+    duckdb::CompressionType::COMPRESSION_AUTO;
   std::optional<AnnInfo> ann_info;
   DistinctStats distinct = DistinctStats::None;
   uint8_t compression_level = 0;

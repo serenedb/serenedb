@@ -117,7 +117,7 @@ bool TextToVector(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::list_entry_t>(
     source, result, count,
     [&](duckdb::string_t raw) -> std::optional<duckdb::list_entry_t> {
-      if (auto error = Parse({raw.GetData(), raw.GetSize()}, values)) {
+      if (auto error = Parse(raw.AsView(), values)) {
         InputError(std::move(*error), parameters);
         converted = false;
         return std::nullopt;

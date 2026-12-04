@@ -21,7 +21,7 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/index/field_reader.hpp"
+#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_block_filter.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/index/term_dict_index_walk.hpp"
@@ -1198,12 +1198,12 @@ SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpAcceptor& a) const {
 
 SeekTermIterator::ptr TermReaderImpl::iterator(
   const LevenshteinAcceptor& a) const {
-  return Walk(*this, a);
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator(
   const LevenshteinPrefixAcceptor& a) const {
-  return Walk(*this, a);
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator(

@@ -440,7 +440,7 @@ void RenderChunk(HighlightState& state, duckdb::DataChunk& args,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t doc_value, duckdb::list_entry_t hits) {
-      const auto doc = AsView(doc_value);
+      const auto doc = doc_value.AsView();
       const HitsView view{hits, child_format, child_data};
       ValidateHits(doc, view);
 
@@ -469,7 +469,6 @@ void TsHighlightOffsets(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 duckdb::unique_ptr<duckdb::FunctionData> TsHighlightBind(
   duckdb::BindScalarFunctionInput& input) {
-  auto& context = input.GetClientContext();
   auto bind = duckdb::make_uniq<TsHighlightBindData>();
   auto& args = input.GetArguments();
 
@@ -479,7 +478,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TsHighlightBind(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight: options must be a constant expression"));
     }
-    auto val = duckdb::ExpressionExecutor::EvaluateScalar(context, *args[2]);
+    auto val = input.GetConstant(2);
     if (!val.IsNull()) {
       bind->options =
         highlight::ParseHighlightOptions(duckdb::StringValue::Get(val));

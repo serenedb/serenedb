@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <duckdb/common/file_system.hpp>
+#include <duckdb/common/operator/cast_operators.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/common/types/vector.hpp>
@@ -56,8 +57,9 @@ bool ParseCopyBool(std::string_view value) {
   if (value.empty()) {
     return true;
   }
-  if (const auto parsed = irs::utils::ParseBool(value)) {
-    return *parsed;
+  if (bool parsed = false;
+      duckdb::TryCastStringBool(value.data(), value.size(), parsed, false)) {
+    return parsed;
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -224,9 +226,9 @@ void Sink(duckdb::ExecutionContext&, duckdb::FunctionData&,
   if (rows == 0) {
     return;
   }
-  const auto columns = static_cast<uint16_t>(input.ColumnCount());
+  const auto columns = input.ColumnCount();
   std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded(columns);
-  for (uint16_t column = 0; column < columns; ++column) {
+  for (duckdb::idx_t column = 0; column < columns; ++column) {
     duckdb::Vector::RecursiveToUnifiedFormat(input.data[column], rows,
                                              decoded[column]);
   }
@@ -241,7 +243,7 @@ void Sink(duckdb::ExecutionContext&, duckdb::FunctionData&,
   for (duckdb::idx_t row = 0; row < rows; ++row) {
     message::Writer writer{*g.file_buffer};
     g.ctx.writer = &writer;
-    for (uint16_t column = 0; column < columns; ++column) {
+    for (duckdb::idx_t column = 0; column < columns; ++column) {
       if (column > 0) {
         writer.Write({&g.ctx.copy_delim, 1});
       }

@@ -30,10 +30,9 @@
 #include <duckdb/main/database.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <memory>
@@ -42,25 +41,6 @@
 #include <vector>
 
 namespace bench {
-
-static irs::IndexWriterOptions MakeWriterOptions(irs::ScorerPtr scorer_ptr,
-                                                 size_t segment_pool_size,
-                                                 size_t segment_mem_max,
-                                                 uint32_t row_group_size,
-                                                 uint32_t segment_docs_max) {
-  irs::IndexWriterOptions writer_opts;
-  writer_opts.reader_options.scorer = scorer_ptr;
-  writer_opts.segment_pool_size = segment_pool_size;
-  writer_opts.segment_memory_max = segment_mem_max;
-  writer_opts.segment_docs_max = segment_docs_max;
-  writer_opts.row_group_size = row_group_size;
-  writer_opts.norm_column_id =
-    [next = std::make_shared<std::atomic<irs::field_id>>(0)](
-      irs::field_id) -> irs::field_id {
-    return next->fetch_add(1, std::memory_order_relaxed);
-  };
-  return writer_opts;
-}
 
 static std::string MakeDirectory(duckdb::FileSystem& fs,
                                  std::string_view path) {
@@ -76,100 +56,33 @@ IndexBuilder::IndexBuilder(std::string_view path,
                            const BenchConfig& config)
   : _opts{opts},
     _scorer{irs::BM25::Make(irs::BM25::Options{})},
-    _fs{duckdb::FileSystem::GetFileSystem(
-      ::irs::DuckDBEngine::Instance().instance())},
-    _root{MakeDirectory(_fs, path)} {
-  auto options =
-    MakeWriterOptions(_scorer_ptr, opts.indexer_threads, config.segment_mem_max,
-                      opts.row_group_size, opts.segment_docs_max);
-  _reader_options = options.reader_options;
-  options.released = _released;
-  _writer = irs::IndexWriter::Make(::irs::DuckDBEngine::Instance().instance(),
-                                   _fs, _root, std::move(options));
-}
-
-irs::CompositeReader IndexBuilder::GetReader() {
-  std::vector<irs::SegmentReader> readers;
-  absl::MutexLock lock{&_mutex};
-  readers.reserve(_segments.size());
-  for (const auto& meta : _segments) {
-    readers.emplace_back(irs::SegmentReaderImpl::Open(
-      ::irs::DuckDBEngine::Instance().instance(), _fs, _root, meta,
-      _reader_options, _files[meta.name]));
-  }
-  return {std::move(readers), /*stats=*/true};
-}
-
-void IndexBuilder::Remove(const irs::DocRemoval& removal) {
-  absl::MutexLock lock{&_mutex};
-  for (const auto& group : removal.groups) {
-    const auto name = irs::FileName(group.segment);
-    const auto it = absl::c_find_if(
-      _segments, [&](const auto& meta) { return meta.name == name; });
-    if (it == _segments.end()) {
-      continue;
-    }
-    irs::DocumentMaskBuilder docs{group.docs};
-    if (it->docs_mask) {
-      docs.Merge(*it->docs_mask);
-    }
-    it->docs_mask =
-      std::make_shared<const irs::DocumentMask>(std::move(docs).Finish());
-    it->live_docs_count = it->docs_count - irs::RemovalCount(*it);
-  }
-}
-
-void IndexBuilder::Add(
-  std::span<const irs::IndexWriter::FlushedSegment> flushed) {
-  absl::MutexLock lock{&_mutex};
-  for (const auto& segment : flushed) {
-    SDB_ASSERT(segment.docs_mask.Empty());
-    _segments.push_back(segment.meta);
-    _files[segment.meta.name] = segment.reader->Files();
+    _dir{::irs::DuckDBEngine::Instance().instance(),
+         MakeDirectory(duckdb::FileSystem::GetFileSystem(
+                         ::irs::DuckDBEngine::Instance().instance()),
+                       path)},
+    _options{
+      .scorer = _scorer.get(),
+      .fields = tests::FieldOptions({}, opts.row_group_size),
+      .limits = {.memory = config.segment_mem_max},
+    } {
+  if (opts.segment_docs_max != 0) {
+    _options.limits.docs = opts.segment_docs_max;
   }
 }
 
 void IndexBuilder::Compact(const irs::CompactionPolicy& policy) {
-  {
-    auto merged = irs::GetBlocking(
-      _writer->MergeAsync(policy, GetReader(), nullptr, {}, nullptr));
-    if (!merged.reader) {
-      return;
-    }
-    absl::MutexLock lock{&_mutex};
-    for (const auto* candidate : merged.claim.candidates) {
-      const auto it = absl::c_find_if(_segments, [&](const auto& meta) {
-        return meta.name == candidate->Meta().name;
-      });
-      if (it == _segments.end() ||
-          it->docs_mask.get() != candidate->docs_mask()) {
-        return;
-      }
-    }
-    for (const auto* candidate : merged.claim.candidates) {
-      std::erase_if(_segments, [&](const auto& meta) {
-        return meta.name == candidate->Meta().name;
-      });
-      _files.erase(candidate->Meta().name);
-    }
-    _segments.push_back(merged.meta);
-    _files[merged.meta.name] = merged.reader->Files();
-  }
-  irs::RemoveReleased(_fs, _root, *_released);
+  _dir.Merge(policy, _options);
+  _dir.RemoveReleased();
 }
 
 void IndexBuilder::WriteSegmentList() {
   std::string text;
-  {
-    absl::MutexLock lock{&_mutex};
-    for (const auto& meta : _segments) {
-      SDB_ASSERT(!meta.docs_mask);
-      uint64_t id = 0;
-      irs::ParseSegmentId(meta.name, id);
-      irs::AppendSegmentList(text, id, meta.kinds, meta.docs_count);
-    }
+  for (const auto& segment : _dir.Read()) {
+    SDB_ASSERT(!segment.HasDeletes());
+    irs::AppendSegmentList(text, segment.Base());
   }
-  irs::WriteWhole(_fs, _fs.JoinPath(_root, kSegmentListFile), text, true);
+  irs::WriteWhole(_dir.Fs(), _dir.Fs().JoinPath(_dir.Root(), kSegmentListFile),
+                  text, true);
 }
 
 void Batch::Add(std::string_view id, std::string_view text) {
@@ -302,10 +215,10 @@ void IndexBuilder::IndexFrom(LineSource& source, BatchHandlerFactory factory) {
       Batch batch;
 
       while (batch_provider.Take(batch)) {
-        auto ctx = _writer->GetBatch();
+        auto ctx = _dir.Session(_options);
         (*handler)(batch, ctx);
-        Add(ctx.FlushSegments(true));
-        ctx.Abort();
+        _dir.Commit(ctx);
+
         if (_opts.compaction_threads) {
           absl::MutexLock lock{&compaction_mutex};
           compaction_cv.notify_all();

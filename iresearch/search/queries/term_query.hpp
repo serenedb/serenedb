@@ -29,7 +29,7 @@ namespace irs {
 
 class TermQuery : public QueryBuilderImpl<TermQuery> {
  public:
-  TermQuery(const SubReader& segment, const TermReader* reader,
+  TermQuery(const SegmentView& segment, const TermReader* reader,
             const PostingMeta& cookie, score_t boost, detail::StatsRecord stats,
             bool range_posting);
 
@@ -50,7 +50,7 @@ class TermQuery : public QueryBuilderImpl<TermQuery> {
 extern template class QueryBuilderImpl<TermQuery>;
 
 QueryBuilder::ptr MakeTermQuery(IResourceManager& memory,
-                                const SubReader& segment,
+                                const SegmentView& segment,
                                 const TermReader* reader,
                                 const PostingMeta& meta, score_t boost,
                                 detail::StatsRecord stats = {},

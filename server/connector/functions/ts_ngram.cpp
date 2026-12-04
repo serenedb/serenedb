@@ -92,7 +92,7 @@ void FromNGram(BoolTarget filter, const FilterContext& ctx,
   auto& ngrams = ngram.mutable_options()->ngrams;
   ngrams.reserve(tokens.terms().size());
   for (const auto& t : tokens.terms()) {
-    ngrams.emplace_back(irs::AsBytesView(t));
+    ngrams.emplace_back(t.AsBytesView());
   }
 }
 

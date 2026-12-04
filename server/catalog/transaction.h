@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include <absl/container/flat_hash_map.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
@@ -223,10 +222,25 @@ class Transactions final {
     _max_log_bytes.store(bytes, std::memory_order_relaxed);
   }
 
+  using Pinned = absl::FunctionRef<void(std::span<const uint64_t> segments)>;
+
   absl::Status TruncateLog(
     duckdb::CheckpointAbort abort = duckdb::CheckpointAbort::NO_ABORT,
     duckdb::ClientContext* context = nullptr);
+  absl::Status TruncateLog(const utils::DrainGate::Closed& checkpoints,
+                           Pinned pinned);
   void SettleLog();
+
+  struct Checkpoint {
+    Lsn covered = 0;
+    uint64_t oids = 0;
+    std::vector<uint64_t> segments;
+    std::vector<RecordBuffer> records;
+    bool unchanged = false;
+  };
+
+  std::optional<Checkpoint> CaptureFinalCheckpoint();
+  bool WriteFinalCheckpoint(Checkpoint final, bool tidy);
   [[nodiscard]] utils::DrainGate::Closed CloseCheckpoints(
     duckdb::ClientContext& context) {
     return _checkpoints.Close(context);
@@ -286,9 +300,15 @@ class Transactions final {
   static constexpr uint64_t kPublishRing = uint64_t{1} << 16;
 
   Lsn ReservedEnd() const;
+  std::optional<Checkpoint> Capture(std::vector<search::TableSnapshot>& tables,
+                                    bool changed_only,
+                                    duckdb::ClientContext* context)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_truncate_mutex);
+  absl::Status Truncate(duckdb::CheckpointAbort abort,
+                        duckdb::ClientContext* context, const Pinned* pinned);
   void Publish(duckdb::transaction_t commit, bool catalog, bool wait);
   void MaintainLog(Lsn end);
-  void TruncateInBackground();
+  void MaintainInBackground(bool snapshot_due);
 
   static constexpr int64_t kMinDeadSlots = 64;
 
@@ -406,8 +426,8 @@ class TransactionManager final : public duckdb::TransactionManager {
   void Remove(duckdb::Transaction& transaction);
 
   absl::Mutex _mutex;
-  absl::flat_hash_map<const duckdb::Transaction*,
-                      std::unique_ptr<DatabaseTransaction>>
+  irs::containers::FlatHashMap<const duckdb::Transaction*,
+                               std::unique_ptr<DatabaseTransaction>>
     _active ABSL_GUARDED_BY(_mutex);
 };
 

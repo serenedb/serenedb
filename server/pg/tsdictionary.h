@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <memory>
@@ -30,15 +31,15 @@
 namespace sdb::pg {
 
 void CompileTokenizer(duckdb::ClientContext& context,
+                      const duckdb::SchemaCatalogEntry& schema,
                       duckdb::CreateTokenizerInfo& info);
 
-using TokenizerConfigs =
-  std::vector<std::unique_ptr<irs::analysis::TokenizerConfig>>;
+using TokenizerOptionsList =
+  std::vector<std::unique_ptr<irs::analysis::TokenizerOptions>>;
 
-irs::analysis::TokenizerConfig BuildStage(duckdb::ClientContext& context,
-                                          std::string_view type,
-                                          Options options,
-                                          TokenizerConfigs children,
-                                          std::string_view operation);
+irs::analysis::TokenizerOptions BuildStage(std::string_view type,
+                                           Options options,
+                                           TokenizerOptionsList children,
+                                           std::string_view operation);
 
 }  // namespace sdb::pg

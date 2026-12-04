@@ -31,7 +31,7 @@
 namespace irs {
 
 struct TermReader;
-class ColReader;
+class SegmentColumns;
 class ColumnReader;
 class QuantizerCodebook;
 
@@ -45,7 +45,7 @@ struct VectorState {
 
   const TermReader* reader = nullptr;
   const ColumnReader* vector_column = nullptr;
-  const ColReader* col_reader = nullptr;
+  const SegmentColumns* col_reader = nullptr;
   ManagedVector<PostingMeta> cookies;
   const duckdb::InputFile* payload = nullptr;
   uint64_t estimation = 0;

@@ -206,7 +206,7 @@ FROM drf_idx WHERE body != 'red' AND scope = 'a'
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~0 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯

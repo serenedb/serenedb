@@ -380,11 +380,7 @@ EXPLAIN SELECT i, lead(i) OVER () AS nxt FROM window_lead_delim
 WHERE i < (SELECT max(window_lead_delim.i + j) FROM range(5) r(j))
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: #0, #1                      │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ WINDOW ────────────┴────────────────────╮
+╭─ WINDOW ─────────────────────────────────╮
 │ Projections:                             │
 │ lead(i, 1, NULL::INTEGER) OVER ()        │
 │ ~2 rows                                  │

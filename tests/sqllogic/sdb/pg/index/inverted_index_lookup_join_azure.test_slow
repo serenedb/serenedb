@@ -36,16 +36,7 @@ query
 EXPLAIN SELECT * FROM read_parquet('az://${AZURITE_BLOB_CONTAINER}/${__DATABASE__}_lj_glob_*.parquet') ORDER BY id % 1500, id LIMIT 4;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────╮
-│ Projections: #0, #1, #2, #3      │
-│ ~4 rows                          │
-╰─────────────────┬────────────────╯
-╭─ PROJECTION ────┴────────────────╮
-│ Projections: id, title, body, n, │
-│              id % 1500           │
-│ ~4 rows                          │
-╰─────────────────┬────────────────╯
-╭─ LOOKUP_JOIN ───┴────────────────╮
+╭─ LOOKUP_JOIN ────────────────────╮
 │ Key: file_index, file_row_number │
 │ ~4 rows                          │
 ╰─────────────────┬────────────────╯

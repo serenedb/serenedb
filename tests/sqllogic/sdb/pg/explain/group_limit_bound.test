@@ -10,34 +10,35 @@ query
 EXPLAIN SELECT a, b, count(*) FROM group_limit_bound_t GROUP BY a, b LIMIT 5;
 ----
 QUERY PLAN
-╭─ STREAMING_LIMIT ────────────────────────╮
-│ Limit: 5                                 │
-│ ~0 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections:                             │
-│ #0, __internal_decompress_string(#1), #2 │
-│ ~99,999 rows                             │
-╰─────────────────────┬────────────────────╯
-╭─ HASH_GROUP_BY ─────┴────────────────────╮
-│ Groups: #0, #1                           │
-│ Aggregates: count_star()                 │
-│ Group Limit: 5                           │
-│ ~99,999 rows                             │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections:                             │
-│ #0,                                      │
-│ __internal_compress_string_utinyint(#1)  │
-│ ~100,000 rows                            │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Table: group_limit_bound_t               │
-│ Projections: a, b                        │
-│ Column Filter:                           │
-│ optional: Dynamic Filter (a <= ?)        │
-│ ~100,000 rows                            │
-╰──────────────────────────────────────────╯
+╭─ STREAMING_LIMIT ───────────────────────╮
+│ Limit: 5                                │
+│ ~0 rows                                 │
+╰────────────────────┬────────────────────╯
+╭─ PROJECTION ───────┴────────────────────╮
+│ Projections:                            │
+│ #0, __internal_decompress_string(#1),   │
+│ #2                                      │
+│ ~99,999 rows                            │
+╰────────────────────┬────────────────────╯
+╭─ HASH_GROUP_BY ────┴────────────────────╮
+│ Groups: #0, #1                          │
+│ Aggregates: count_star()                │
+│ Group Limit: 5                          │
+│ ~99,999 rows                            │
+╰────────────────────┬────────────────────╯
+╭─ PROJECTION ───────┴────────────────────╮
+│ Projections:                            │
+│ a,                                      │
+│ __internal_compress_string_utinyint(b)  │
+│ ~100,000 rows                           │
+╰────────────────────┬────────────────────╯
+╭─ IRESEARCH_SCAN ───┴────────────────────╮
+│ Table: group_limit_bound_t              │
+│ Projections: a, b                       │
+│ Column Filter:                          │
+│ optional: Dynamic Filter (a <= ?)       │
+│ ~100,000 rows                           │
+╰─────────────────────────────────────────╯
 
 
 query
@@ -133,7 +134,7 @@ QUERY PLAN
 ╰─────────────────┬────────────────╯
 ╭─ PROJECTION ────┴────────────────╮
 │ Projections: CAST(#0 AS BIGINT), │
-│              #1                  │
+│              count_star()        │
 │ ~63,212 rows                     │
 ╰─────────────────┬────────────────╯
 ╭─ HASH_GROUP_BY ─┴────────────────╮
@@ -142,7 +143,7 @@ QUERY PLAN
 │ ~63,212 rows                     │
 ╰─────────────────┬────────────────╯
 ╭─ PROJECTION ────┴────────────────╮
-│ Projections: CAST(#0 AS INTEGER) │
+│ Projections: CAST(a AS INTEGER)  │
 │ ~100,000 rows                    │
 ╰─────────────────┬────────────────╯
 ╭─ IRESEARCH_SCAN ┴────────────────╮

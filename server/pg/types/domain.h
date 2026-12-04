@@ -24,10 +24,6 @@
 
 namespace sdb::pg {
 
-// A cast to a domain casts to its base type and checks the value against the
-// NOT NULL and CHECK constraints of the domain and of the domains under it; a
-// cast from a domain is the cast from its base type. A domain combined with a
-// different type combines as its base type.
 void RegisterDomain(duckdb::CastFunctionSet& casts);
 
 }  // namespace sdb::pg

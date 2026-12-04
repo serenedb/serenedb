@@ -56,7 +56,6 @@ void RegisterTypes(duckdb::DatabaseInstance& db) {
   RegisterXml(casts, functions);
   RegisterRange(casts, functions);
   RegisterGeometric(casts, functions);
-  // last, so that a cast to or from a domain is bound here before any other
   RegisterDomain(casts);
   RegisterFunctions(db, std::move(functions));
 }

@@ -27,7 +27,6 @@
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/common/exception.hpp>
 #include <duckdb/common/extension_type_info.hpp>
 #include <duckdb/common/operator/cast_operators.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
@@ -39,15 +38,15 @@
 #include <duckdb/planner/binder.hpp>
 #include <duckdb/planner/constraints/bound_check_constraint.hpp>
 #include <functional>
+#include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace sdb::pg {
 namespace {
-
-// A chain of domains this long is a domain defined over itself
-constexpr size_t kMaxDomainChain = 1000;
 
 bool IsDomain(const duckdb::LogicalType& type) {
   return duckdb::ExtensionTypeInfo::GetBaseOid(type).IsValid();
@@ -78,13 +77,9 @@ struct DomainCastData final : duckdb::BoundCastData {
   }
 
   duckdb::BoundCastInfo base_cast;
-  // The type under the whole chain of domains: the type of the values the
-  // checks see
   duckdb::LogicalType base_type;
-  // The domain the value is cast to, which the errors name
   std::string domain_name;
   bool not_null;
-  // The CHECK constraints of the chain, the bottom domain's first
   std::vector<DomainCheck> checks;
 };
 
@@ -104,9 +99,9 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitDomainCastState(
   }
   if (!data.checks.empty()) {
     if (!parameters.context) {
-      throw duckdb::InternalException(
-        "the CHECK constraints of domain %s need a client context",
-        data.domain_name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("the CHECK constraints of domain ",
+                              data.domain_name, " need a client context"));
     }
     state->executor =
       duckdb::make_uniq<duckdb::ExpressionExecutor>(*parameters.context);
@@ -117,17 +112,15 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitDomainCastState(
   return state;
 }
 
-// Without an error message to fill the first violation raises an error; under
-// TRY_CAST each violating row is marked to become NULL
 class DomainViolations {
  public:
   DomainViolations(duckdb::idx_t count, duckdb::CastParameters& parameters)
     : _count{count}, _parameters{parameters} {}
 
   template<typename Message>
-  void Report(duckdb::idx_t row, Message&& message) {
+  void Report(duckdb::idx_t row, int sqlstate, Message&& message) {
     if (!_parameters.error_message) {
-      throw duckdb::ConstraintException(message());
+      THROW_SQL_ERROR(ERR_CODE(sqlstate), ERR_MSG(message()));
     }
     duckdb::HandleCastError::AssignError(message(), _parameters);
     if (_rows.empty()) {
@@ -152,7 +145,7 @@ void CheckNotNull(const DomainCastData& data, const duckdb::Vector& values,
   }
   for (duckdb::idx_t row = 0; row < count; ++row) {
     if (!validity.IsValid(row)) {
-      violations.Report(row, [&] {
+      violations.Report(row, ERRCODE_NOT_NULL_VIOLATION, [&] {
         return absl::StrFormat("domain %s does not allow null values",
                                data.domain_name);
       });
@@ -164,8 +157,6 @@ void CheckConstraints(const DomainCastData& data,
                       duckdb::ExpressionExecutor& executor,
                       const duckdb::Vector& values, duckdb::idx_t count,
                       DomainViolations& violations) {
-  // the values of a list cast are all its elements, which can outnumber the
-  // rows of a chunk
   for (duckdb::idx_t offset = 0; offset < count;
        offset += STANDARD_VECTOR_SIZE) {
     const auto size =
@@ -184,13 +175,12 @@ void CheckConstraints(const DomainCastData& data,
     chunk.CheckCardinality(size);
     executor.SetChunk(chunk);
     for (duckdb::idx_t check = 0; check < data.checks.size(); ++check) {
-      // a CHECK yields an integer, as a table CHECK does, and rejects 0
       duckdb::Vector result(duckdb::LogicalType::INTEGER, size);
       executor.ExecuteExpression(check, result);
       auto row = offset;
       for (auto entry : result.Values<int32_t>()) {
         if (entry.IsValid() && entry.GetValue() == 0) {
-          violations.Report(row, [&] {
+          violations.Report(row, ERRCODE_CHECK_VIOLATION, [&] {
             return absl::StrFormat(
               "value for domain %s violates check constraint \"%s\"",
               data.domain_name, data.checks[check].name);
@@ -225,8 +215,6 @@ bool DomainCast(duckdb::Vector& source, duckdb::Vector& result,
     result.Reinterpret(value);
     return converted;
   }
-  // the base cast may share the buffer of the source, so the violating rows
-  // become NULL in a copy
   duckdb::Vector copy(data.base_type, count);
   duckdb::VectorOperations::Copy(value, copy, count, 0, 0);
   for (duckdb::idx_t row = 0; row < count; ++row) {
@@ -246,11 +234,8 @@ duckdb::optional_ptr<duckdb::TypeCatalogEntry> BaseDomain(
   }
   auto& catalog = domain.ParentCatalog();
   auto entry = catalog.LookupOid(catalog.GetCatalogTransaction(context), oid);
-  if (!entry || entry->type != duckdb::CatalogType::TYPE_ENTRY ||
-      !entry->Cast<duckdb::TypeCatalogEntry>().IsDomain()) {
-    throw duckdb::InternalException("the base domain of %s is not found",
-                                    domain.name.GetIdentifierName());
-  }
+  SDB_ASSERT(entry && entry->type == duckdb::CatalogType::TYPE_ENTRY &&
+             entry->Cast<duckdb::TypeCatalogEntry>().IsDomain());
   return entry->Cast<duckdb::TypeCatalogEntry>();
 }
 
@@ -261,7 +246,6 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
     if (!IsDomain(source)) {
       return duckdb::BoundCastInfo{nullptr};
     }
-    // a value of a domain is a value of its base type
     auto cast = input.GetCastFunction(
       duckdb::TypeCatalogEntry::WithoutDomain(source), target);
     if (cast.IsNopCast()) {
@@ -270,21 +254,19 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
     return cast;
   }
   if (!input.context) {
-    throw duckdb::InternalException(
-      "the cast to domain type %s needs a context", target.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("the cast to domain type ", target.ToString(),
+                            " needs a client context"));
   }
   auto& context = *input.context;
   auto domain = duckdb::TypeCatalogEntry::TryGetDomain(context, target);
   if (!domain) {
-    throw duckdb::InternalException("the domain of type %s is not found",
-                                    target.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("the domain of type ", target.ToString(), " is not found"));
   }
   std::vector<std::reference_wrapper<duckdb::TypeCatalogEntry>> chain;
   for (auto link = domain; link; link = BaseDomain(context, *link)) {
-    if (chain.size() == kMaxDomainChain) {
-      throw duckdb::InternalException("domain %s is defined over itself",
-                                      domain->name.GetIdentifierName());
-    }
     chain.push_back(*link);
   }
 

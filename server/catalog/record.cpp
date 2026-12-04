@@ -29,6 +29,7 @@
 #include <compare>
 #include <cstring>
 #include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
@@ -47,7 +48,6 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
-#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -461,7 +461,7 @@ struct CreatedConstraint {
 struct ChangeContent {
   duckdb::unique_ptr<duckdb::CreateInfo> info;
   duckdb::unique_ptr<duckdb::AlterInfo> alter;
-  std::optional<duckdb::LogicalDependencyList> dependencies;
+  duckdb::LogicalDependencyList dependencies;
   std::vector<CreatedConstraint> constraints;
 };
 
@@ -741,13 +741,10 @@ void WriteChangeBody(const Change& change, RecordBuffer& out) {
                     change.alter.size());
       serializer.OnPropertyEnd();
     }
-    if (subject.type == duckdb::CatalogType::TABLE_ENTRY ||
-        subject.type == duckdb::CatalogType::TYPE_ENTRY) {
+    if (subject.type == duckdb::CatalogType::TABLE_ENTRY) {
       serializer.WriteProperty(
         102, "dependencies",
-        subject.Cast<duckdb::StandardEntry>().dependencies);
-    }
-    if (subject.type == duckdb::CatalogType::TABLE_ENTRY) {
+        subject.Cast<duckdb::TableCatalogEntry>().dependencies);
       const auto created = CreatedConstraints(change);
       serializer.WriteOptionalList(
         103, "constraints", created.size(),
@@ -757,6 +754,11 @@ void WriteChangeBody(const Change& change, RecordBuffer& out) {
             object.WriteProperty(101, "oid", created[i].oid);
           });
         });
+    } else if (subject.type == duckdb::CatalogType::TYPE_ENTRY &&
+               subject.Cast<duckdb::TypeCatalogEntry>().IsDomain()) {
+      serializer.WriteProperty(
+        102, "dependencies",
+        subject.Cast<duckdb::TypeCatalogEntry>().dependencies);
     }
   }
   serializer.End();
@@ -783,11 +785,9 @@ ChangeContent ReadChangeBody(duckdb::ClientContext& context,
           alter.ReadProperty<duckdb::unique_ptr<duckdb::ParseInfo>>(100,
                                                                     "info"));
     });
-  deserializer.ReadOptionalObject(
-    102, "dependencies", [&](duckdb::BinaryDeserializer& dependencies) {
-      content.dependencies =
-        duckdb::LogicalDependencyList::Deserialize(dependencies);
-    });
+  content.dependencies =
+    deserializer.ReadPropertyWithExplicitDefault<duckdb::LogicalDependencyList>(
+      102, "dependencies", duckdb::LogicalDependencyList{});
   deserializer.ReadOptionalList(
     103, "constraints", [&](duckdb::Deserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::Deserializer& object) {
@@ -836,13 +836,20 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
         return;
       }
       catalog.Alter(context, info);
-      if (content.dependencies) {
+      if (info.GetCatalogType() == duckdb::CatalogType::TYPE_ENTRY) {
         auto entry = catalog.LookupOid(transaction, oid);
-        SDB_ENSURE(entry, "the log changes a missing entry ", oid);
-        auto& standard = entry->Cast<duckdb::StandardEntry>();
-        catalog.Oids().RemoveDependents(standard, standard.oid);
-        standard.dependencies = std::move(*content.dependencies);
-        catalog.Oids().AddDependents(standard, standard.oid);
+        SDB_ENSURE(entry, "the WAL changes a missing type ", oid);
+        auto& type = entry->Cast<duckdb::TypeCatalogEntry>();
+        if (type.IsDomain()) {
+          catalog.Oids().RemoveDependents(type, type.oid);
+          type.dependencies = std::move(content.dependencies);
+          catalog.Oids().AddDependents(type, type.oid);
+        }
+      } else if (!content.dependencies.Set().empty()) {
+        auto& table = LoggedTable(catalog, transaction, oid);
+        catalog.Oids().RemoveDependents(table, table.oid);
+        table.dependencies = std::move(content.dependencies);
+        catalog.Oids().AddDependents(table, table.oid);
       }
       if (!content.constraints.empty()) {
         auto& oids = catalog.GetDatabase().GetDatabaseManager();

@@ -201,7 +201,8 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
   }
   search::StoreRead RowsWithOwn(duckdb::ClientContext& context) const;
   void AdoptAsWritten(duckdb::ClientContext& context) const;
-  bool PatchesColumns(std::span<const duckdb::PhysicalIndex> columns) const;
+  bool PatchesColumns(duckdb::ClientContext& context,
+                      std::span<const duckdb::PhysicalIndex> columns) const;
 
  private:
   duckdb::unique_ptr<duckdb::CreateTableInfo> Definition() const;

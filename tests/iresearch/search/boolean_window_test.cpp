@@ -114,6 +114,9 @@ inline constexpr Spec kSpecs[]{
    [](doc_id_t i) {
      return i >= 100000 && i < 110000 ? Chance(6, i, 500) : Chance(6, i, 5);
    }},
+  {"common", [](doc_id_t i) { return Chance(8, i, 150); }},
+  {"patchy",
+   [](doc_id_t i) { return i < 120000 ? Chance(9, i, 170) : Chance(9, i, 2); }},
 };
 
 bool HasExpansion(doc_id_t i) { return Chance(7, i, 300); }
@@ -416,6 +419,9 @@ TEST_P(BooleanWindowTest, conjunctions_across_block_kinds) {
          {{"mid", "dense", "half"}, {}},
          {{"sparse", "mid", "dense", "half"}, {}},
          {{"rare", "mid", "run"}, {}},
+         {{"mid", "common", "half"}, {}},
+         {{"mid", "patchy", "dense"}, {}},
+         {{"sparse", "common", "patchy"}, {}},
        }) {
     Check(shape);
   }

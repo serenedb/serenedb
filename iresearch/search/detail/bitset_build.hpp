@@ -196,6 +196,34 @@ struct RetainBits {
     keep |= uint64_t{1} << (doc % kBits);
   }
 
+  static constexpr uint32_t kSpanWords = 64;
+
+  template<size_t N>
+  IRS_FORCE_INLINE void Docs(const doc_id_t* IRS_RESTRICT docs,
+                             uint32_t len) noexcept {
+    const auto first = static_cast<uint32_t>(docs[0] / kBits);
+    const auto last = static_cast<uint32_t>(docs[len - 1] / kBits);
+    if (last - first >= kSpanWords) [[unlikely]] {
+      for (uint32_t i = 0; i != len; ++i) {
+        Doc(docs[i]);
+      }
+      return;
+    }
+    Reach(docs[0]);
+    uint64_t local[kSpanWords]{};
+    local[0] = keep;
+    VisitDocs<N>(len, [&](uint32_t i) IRS_FORCE_INLINE {
+      const auto doc = static_cast<uint32_t>(docs[i]);
+      local[doc / kBits - first] |= uint64_t{1} << (doc % kBits);
+    });
+    const auto span = last - first;
+    for (uint32_t w = 0; w != span; ++w) {
+      words[first + w] &= local[w];
+    }
+    at = last;
+    keep = local[span];
+  }
+
   IRS_FORCE_INLINE void Finish(uint32_t word_count) noexcept {
     if (at >= word_count) {
       return;
@@ -244,7 +272,9 @@ void ReadPosting(const PostingMeta& meta, Input& in, uint32_t* IRS_RESTRICT enc,
       sink.Bitset(prev, leaf.bitset, leaf.words, leaf.max);
     } else {
       const auto* const data = docs + doc_limits::kBlockSize - len;
-      if constexpr (Sink::kOrdered) {
+      if constexpr (requires { sink.template Docs<N>(data, len); }) {
+        sink.template Docs<N>(data, len);
+      } else if constexpr (Sink::kOrdered) {
         for (uint32_t i = 0; i != len; ++i) {
           sink.Doc(data[i]);
         }

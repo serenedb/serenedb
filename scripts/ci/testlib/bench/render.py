@@ -7,10 +7,12 @@ from pathlib import Path
 from . import stats
 
 COLUMNS = ("bench", "scale", "case", "metric", "base", "head", "change", "lo", "hi", "p", "n", "reps", "verdict",
-           "status", "results", "plan", "cpu", "instructions", "cycles", "top", "profile", "error", "title")
-SEVERITY = {"error": 0, "differ": 1, "slower": 2, "larger": 2, "worse": 2, "faster": 3, "smaller": 3,
+           "first", "loads", "again", "again_change", "status", "results", "plan", "cpu", "instructions", "cycles",
+           "top", "profile", "error", "title")
+SEVERITY = {"error": 0, "differ": 1, "slower": 2, "larger": 2, "worse": 2, "unclear": 2, "faster": 3, "smaller": 3,
             "better": 3, "noisy": 4, "redefined": 5, "fixed": 5, "broken": 5, "new": 6, "gone": 6, "same": 7,
             "": 8}
+FAILING = stats.WORSE | {"unclear", "noisy"}
 PR_ROWS = 25
 TITLE = 70
 QUERY = 500
@@ -78,6 +80,10 @@ def ratio_cell(r):
     return percent(r) if r else ""
 
 
+def brief(row):
+    return " ".join(filter(None, (row["case"], flag(row), row["ratio"] and percent(row["ratio"]))))
+
+
 def query_cell(row, limit=TITLE):
     text = row["title"] if row["title"] != row["case"] else ""
     text = text.replace("|", "\\|").replace("`", "'")
@@ -88,6 +94,12 @@ def query_cell(row, limit=TITLE):
 
 def what(row):
     parts = [flag(row)]
+    if row.get("again"):
+        number = "" if row["kind"] == "quality" or not row.get("again_ratio") else f" ({percent(row['again_ratio'])})"
+        if parts[0] == "unclear":
+            parts = [f"unclear: {row['first']}, then {row['again']}{number} on a fresh load"]
+        else:
+            parts.append(f"again on a fresh load{number}")
     if row["plan"] == "changed":
         parts.append("plan changed")
     if row["results"] == "differ" and parts[0] != "differ":
@@ -132,16 +144,20 @@ def bench_line(name, rows, meta, two=True):
     flags = Counter(flag(r) for r in rows)
     worse = sum(flags[w] for w in stats.WORSE)
     better = sum(flags[b] for b in stats.BETTER)
-    mark = "❌" if meta.get("fatal") or flags["error"] else "📉" if worse or flags["differ"] else "✅"
+    mark = ("❌" if meta.get("fatal") or flags["error"] else "📉" if worse or flags["differ"] else
+            "⚠️" if flags["unclear"] or flags["noisy"] else "✅")
     parts = [f"{worse} slower", f"{better} faster", f"{flags['same']} same"]
     if not two:
         parts = [f"{sum(1 for r in rows if r['n'] and r['metric'] == 'time' and not r.get('setup'))} cases measured"]
-    for f in ("noisy", "differ", "error", "fixed", "broken", "redefined", "new", "gone"):
+    for f in ("unclear", "noisy", "differ", "error", "fixed", "broken", "redefined", "new", "gone"):
         if flags[f]:
             parts.append(f"{flags[f]} {'results differ' if f == 'differ' else f}")
     ratios = [r["ratio"] for r in timed if r["ratio"]]
     same = [abs(r["ratio"] - 1) for r in timed if r["verdict"] == "same" and r["ratio"]]
     tail = []
+    checked = sum(1 for r in rows if r.get("loads", 1) > 1)
+    if checked:
+        tail.append(f"{checked} checked on a fresh load")
     if ratios:
         tail.append(f"geomean {percent(stats.geomean(ratios))}")
     if same:
@@ -266,6 +282,9 @@ def _csv(row, column):
     if column in ("lo", "hi"):
         v = row[column]
         return "" if v is None else (f"{v:.6g}" if row["kind"] == "quality" else f"{v - 1:.6g}")
+    if column == "again_change":
+        v = row.get("again_ratio")
+        return "" if v is None else f"{v - 1:.6g}"
     if column == "verdict":
         return flag(row)
     v = row.get(column)

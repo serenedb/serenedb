@@ -72,13 +72,13 @@ def bench_warnings(benches, limit=5):
             if meta.get("fatal"):
                 lines.append(f"{meta['bench']}: {meta['fatal'][:200]}")
                 continue
-            bad = [r for r in b["rows"]
-                   if r["bench"] == meta["bench"] and render.severity(r) <= render.SEVERITY["slower"]]
+            bad = [r for r in b["rows"] if r["bench"] == meta["bench"] and
+                   (render.severity(r) <= render.SEVERITY["slower"] or render.flag(r) in render.FAILING)]
             if bad:
-                cases = ", ".join(" ".join(filter(None, (r["case"], render.flag(r),
-                                                         r["ratio"] and render.percent(r["ratio"]))))
-                                  for r in bad[:limit])
-                lines.append(f"{meta['bench']}: {len(bad)} worse ({cases}{', ...' if len(bad) > limit else ''})")
+                kinds = [render.flag(r) if render.flag(r) in ("unclear", "noisy") else "worse" for r in bad]
+                counts = ", ".join(f"{kinds.count(k)} {k}" for k in ("worse", "unclear", "noisy") if k in kinds)
+                cases = ", ".join(render.brief(r) for r in bad[:limit])
+                lines.append(f"{meta['bench']}: {counts} ({cases}{', ...' if len(bad) > limit else ''})")
     return lines
 
 

@@ -116,6 +116,9 @@ def parse_args(argv):
                             help="rounds a case that looks changed runs at most")
     bench_args.add_argument("--bench-budget", type=float, default=900.0,
                             help="seconds each benchmark may spend confirming changes")
+    bench_args.add_argument("--bench-reloads", type=int, default=1,
+                            help="fresh loads of both sides that must repeat a slower or faster verdict before it "
+                                 "stands (0 keeps the first load's)")
     bench_args.add_argument("--bench-profile", nargs="?", const="cases", choices=("cases", "slower"),
                             help="record perf profiles: of every case the run measures (pick them with "
                                  "--test), or only of the slower ones")

@@ -1,3 +1,4 @@
+import copy
 import difflib
 import json
 import random
@@ -13,6 +14,7 @@ SECONDARY = ("cpu", "instructions", "cycles")
 PROFILE_LIMIT = 10
 SAMPLE_SECONDS = 0.05
 MAX_REPS = 50
+CONFIRMED = stats.WORSE | stats.BETTER
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 
@@ -28,6 +30,7 @@ class Options:
     quiet_cpus: float = 1.0
     drop_caches: bool = False
     keep: bool = False
+    reloads: int = 1
     seed: int = 7
 
 
@@ -66,16 +69,17 @@ class Run:
         self.selected = selected
         self.opts = opts
         self.out = out
+        self.work = env.work
         self.inst = {}
         self.counters = {}
-        self.samples = {}
+        self.loads = [{}]
+        self.load_rounds = [{}]
         self.errors = {s.name: {} for s in sides}
         self.digests = {s.name: {} for s in sides}
         self.plans = {s.name: {} for s in sides}
         self.setup = {}
         self.notes = []
         self.busy = []
-        self.rounds = {}
         self.profiled = {}
         self.reps = {}
         self.side_cases = {s.name: {c.id: c for c in bench.cases(s) if selected(c.id)} for s in sides}
@@ -87,13 +91,21 @@ class Run:
     def names(self):
         return [s.name for s in self.sides]
 
+    @property
+    def samples(self):
+        return self.loads[-1]
+
+    @property
+    def rounds(self):
+        return self.load_rounds[-1]
+
     def log(self, msg):
         self.env.log(f"{self.bench.name}: {msg}")
 
     def record(self, case_id, metric, side, rnd, value):
         self.samples.setdefault((case_id, metric), {}).setdefault(side, {})[rnd] = value
-        self.sample_log.write(json.dumps({"case": case_id, "metric": metric, "side": side, "round": rnd,
-                                          "value": value}) + "\n")
+        self.sample_log.write(json.dumps({"case": case_id, "metric": metric, "side": side, "load": len(self.loads),
+                                          "round": rnd, "value": value}) + "\n")
 
     def cold(self):
         why = box.drop_caches(self.bench.inputs(self.env), self.opts.drop_caches)
@@ -226,13 +238,25 @@ class Run:
         self.rounds[rnd] = len(order)
         self.busy.append(box.busy_cpus(0.5))
 
-    def comparison(self, case_id, metric):
+    def comparison(self, case_id, metric, load=-1):
         if len(self.sides) < 2:
             return None
-        values = self.samples.get((case_id, metric), {})
+        values = self.loads[load].get((case_id, metric), {})
         base, head = values.get(self.names[0], {}), values.get(self.names[1], {})
         rounds = sorted(base.keys() & head.keys())
         return stats.compare([base[r] for r in rounds], [head[r] for r in rounds], kind_of(metric))
+
+    def checked(self, case_id, metric):
+        first = self.comparison(case_id, metric, 0)
+        if not first or first.verdict not in CONFIRMED:
+            return first, []
+        return first, [c for c in (self.comparison(case_id, metric, k) for k in range(1, len(self.loads))) if c]
+
+    def verdict(self, case_id, metric):
+        first, again = self.checked(case_id, metric)
+        if not first:
+            return ""
+        return first.verdict if all(c.verdict == first.verdict for c in again) else "unclear"
 
     def quiet(self):
         state = box.wait_quiet(self.opts.quiet_s, self.opts.quiet_cpus, self.log)
@@ -243,26 +267,66 @@ class Run:
         self.quiet()
         self.log(f"warming up {len(self.order)} case(s)")
         self.warmup(self.names)
-        ids = self.measurable(self.names)
-        for rnd in range(1, self.opts.pairs + 1):
-            self.log(f"round {rnd}/{self.opts.pairs} of {len(ids)} case(s)")
-            self.round(rnd, ids, self.names)
+        self.measure(self.measurable(self.names))
         if len(self.sides) == 2:
-            self.confirm()
+            self.reload()
         if self.opts.profile:
             self.profiles(self.measurable(self.names), self.names)
 
-    def confirm(self):
+    def measure(self, ids, label=""):
+        for rnd in range(1, self.opts.pairs + 1):
+            self.log(f"{label}round {rnd}/{self.opts.pairs} of {len(ids)} case(s)")
+            self.round(rnd, ids, self.names)
+        if len(self.sides) == 2:
+            self.confirm(ids, label)
+
+    def confirm(self, ids, label=""):
         deadline = time.monotonic() + self.opts.budget
         rnd = self.opts.pairs
         while rnd < self.opts.max_pairs and time.monotonic() < deadline:
             todo = [i for i in self.measurable(self.names)
-                    if stats.needs_confirmation(self.comparison(i, "time"))]
+                    if i in ids and stats.needs_confirmation(self.comparison(i, "time"))]
             if not todo:
                 break
             rnd += 1
-            self.log(f"confirming {len(todo)} case(s), round {rnd}/{self.opts.max_pairs}")
+            self.log(f"{label}confirming {len(todo)} case(s), round {rnd}/{self.opts.max_pairs}")
             self.round(rnd, todo, self.names)
+
+    def pending(self):
+        return [key for key in self.loads[0] if key[1] not in SECONDARY and self.verdict(*key) in CONFIRMED]
+
+    def reload(self):
+        phases = {p for s in self.setup.values() for p in s}
+        for load in range(2, self.opts.reloads + 2):
+            keys = self.pending()
+            if not keys:
+                return
+            if self.env.reuse:
+                self.notes.append("no verdict was checked on a fresh load: the run reuses loaded data")
+                return
+            for name in list(self.inst):
+                self.close(name)
+            self.loads.append({})
+            self.load_rounds.append({})
+            if self.opts.keep:
+                self.env = copy.copy(self.env)
+                self.env.work = self.work / f"load{load}"
+            self.log(f"loading both sides again to check {len(keys)} verdict(s)")
+            for side in self.sides[::-1] if load % 2 == 0 else self.sides:
+                try:
+                    self.open(side)
+                except api.Unsupported as e:
+                    raise Fatal(f"{side.name}: {e}") from e
+            self.quiet()
+            ids = [i for i in dict.fromkeys(case_id for case_id, _ in keys if case_id not in phases)
+                   if i in self.measurable(self.names)]
+            for case_id in ids:
+                for name in self.names:
+                    try:
+                        self.once(name, self.side_cases[name][case_id])
+                    except pgwire.QueryError as e:
+                        self.errors[name][case_id] = str(e)
+            self.measure([i for i in ids if i in self.measurable(self.names)], f"load {load}: ")
 
     def sequential(self):
         for side in list(self.sides):
@@ -292,7 +356,7 @@ class Run:
 
     def profiles(self, ids, names):
         if self.opts.profile == "slower":
-            ids = [i for i in ids if (c := self.comparison(i, "time")) and c.verdict == "slower"][:PROFILE_LIMIT]
+            ids = [i for i in ids if self.verdict(i, "time") == "slower"][:PROFILE_LIMIT]
         for name in names if ids else ():
             if hasattr(self.inst[name], "profiling"):
                 self.log(f"{name}: restarting serened without the huge-page copy of its code, so perf can name it")
@@ -340,22 +404,22 @@ class Run:
             row = self.row(case_id, "time", base, head, case.title)
             row.update(self.flags(case_id, base, head))
             for metric in SECONDARY:
-                c = self.comparison(case_id, metric)
+                c = self.comparison(case_id, metric, 0)
                 row[metric] = c.ratio if c else None
             rows.append(row)
-            for metric in sorted({m for (i, m) in self.samples if i == case_id and kind_of(m) == "quality"}):
+            for metric in sorted({m for (i, m) in self.loads[0] if i == case_id and kind_of(m) == "quality"}):
                 extra = self.row(case_id, metric, base, head, case.title)
                 extra.update({k: v for k, v in row.items() if k in ("status", "results", "plan")})
                 rows.append(extra)
         return rows
 
     def row(self, case_id, metric, base, head, title):
-        values = self.samples.get((case_id, metric), {})
+        values = self.loads[0].get((case_id, metric), {})
         row = {"bench": self.bench.name, "scale": self.env.scale, "case": case_id, "title": title,
                "metric": metric, "kind": kind_of(metric), "base": None, "head": None, "ratio": None,
-               "lo": None, "hi": None, "p": None, "n": 0, "verdict": "", "status": "", "results": "",
-               "plan": "", "error": "", "profile": "", "top": "", "cpu": None, "instructions": None,
-               "cycles": None, "reps": self.reps.get(case_id, 1),
+               "lo": None, "hi": None, "p": None, "n": 0, "verdict": "", "first": "", "loads": 1, "again": "",
+               "again_ratio": None, "status": "", "results": "", "plan": "", "error": "", "profile": "", "top": "",
+               "cpu": None, "instructions": None, "cycles": None, "reps": self.reps.get(case_id, 1),
                "reused": bool(any(self.setup.get(n, {}).get(case_id, {}).get("reused") for n in self.names))}
         h = list(values.get(head, {}).values())
         if h:
@@ -365,10 +429,13 @@ class Run:
             b = list(values.get(base, {}).values())
             if b:
                 row["base"] = statistics.median(b)
-            c = self.comparison(case_id, metric)
+            c, again = self.checked(case_id, metric)
             if c:
                 row.update(base=c.base, head=c.head, ratio=c.ratio, lo=c.lo, hi=c.hi,
-                           p=None if c.p != c.p else c.p, n=c.n, verdict=c.verdict)
+                           p=None if c.p != c.p else c.p, n=c.n, verdict=self.verdict(case_id, metric),
+                           first=c.verdict, loads=1 + len(again))
+            if again:
+                row.update(again=again[-1].verdict, again_ratio=again[-1].ratio)
         return row
 
     def flags(self, case_id, base, head):
@@ -435,7 +502,8 @@ def run_benchmark(env, bench, sides, selected, opts, out, info):
             run.sample_log.close()
     meta = {**info, "bench": bench.name, "scale": env.scale, "sides": run.names if run else [],
             "seconds": round(time.monotonic() - started, 1), "notes": run.notes if run else [],
-            "rounds": run.rounds if run else {}, "fatal": fatal,
+            "rounds": run.load_rounds[0] if run else {}, "loads": len(run.loads) if run else 0,
+            "reload_rounds": run.load_rounds[1:] if run else [], "fatal": fatal,
             "busy_cpus_max": round(max(run.busy, default=0.0), 2) if run else 0.0}
     (out / "cases.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     (out / "info.json").write_text(json.dumps(meta, indent=1))

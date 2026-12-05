@@ -273,6 +273,91 @@ def test_the_page_cache_is_dropped_directly_or_through_a_privileged_container(tm
     assert calls.count("sync") == 2
 
 
+class Reloading(FakeBenchmark):
+    def __init__(self, sides):
+        super().__init__(sides)
+        self.opened = []
+        self.instances = []
+
+    def open(self, env, side):
+        load = 1 + sum(1 for name, _ in self.opened if name == side.name)
+        self.opened.append((side.name, load))
+        spec = self.sides[side.name]
+        timings = spec["timings"][min(load, len(spec["timings"])) - 1]
+        inst = FakeInstance(timings, {}, {}, {"load": {"time": spec["load"][load - 1]}, "size": {"size": 1 << 30}})
+        self.instances.append((side.name, load, inst))
+        return inst
+
+
+def run_reloading(tmp_path, monkeypatch, fake, reuse=False, **opts):
+    monkeypatch.setattr(box, "busy_cpus", lambda seconds=1.0: 0.0)
+    env = api.Env(ctx=None, run=None, bench=fake, scale="ci", data_root=tmp_path / "data", work=tmp_path / "work",
+                  prep=None, log=lambda msg: None, reuse=reuse)
+    result = runner.run_benchmark(env, fake, [api.Side("base", None, ROOT), api.Side("head", None, ROOT)],
+                                  lambda case_id: True, runner.Options(pairs=5, max_pairs=20, budget=60, **opts),
+                                  tmp_path / "bench" / "fake", {})
+    return result, {(r["case"], r["metric"]): r for r in result.rows}
+
+
+def test_a_verdict_stands_only_when_a_fresh_load_repeats_it(tmp_path, monkeypatch):
+    cases = [("Q1", "SELECT 1"), ("Q2", "SELECT 2"), ("Q3", "SELECT 3")]
+    fake = Reloading({
+        "base": {"cases": cases, "timings": [{"Q1": 0.01, "Q2": 0.02, "Q3": 0.03}], "load": [30.0, 30.0]},
+        "head": {"cases": cases, "timings": [{"Q1": 0.02, "Q2": 0.03, "Q3": 0.03}, {"Q1": 0.01, "Q2": 0.03, "Q3": 0.03}],
+                 "load": [90.0, 31.0]},
+    })
+    result, rows = run_reloading(tmp_path, monkeypatch, fake)
+    assert fake.opened == [("base", 1), ("head", 1), ("head", 2), ("base", 2)]
+    seen = [(rows[k]["verdict"], rows[k]["first"], rows[k]["again"], rows[k]["loads"])
+            for k in (("Q1", "time"), ("Q2", "time"), ("Q3", "time"), ("load", "time"))]
+    assert seen == [("unclear", "slower", "same", 2), ("slower", "slower", "slower", 2), ("same", "same", "", 1),
+                    ("unclear", "slower", "same", 2)]
+    assert {i for name, load, inst in fake.instances if load == 2 for i in inst.calls} == {"Q1", "Q2"}
+    assert result.meta["loads"] == 2 and len(result.meta["reload_rounds"]) == 1
+    assert render.what(rows[("Q1", "time")]).startswith("unclear: slower, then same (")
+    assert render.what(rows[("Q2", "time")]).startswith("slower, again on a fresh load (+50.")
+    out = bench.outcome("fake", result)
+    assert out.status == "failed" and out.signature == "bench: fake slower, unclear"
+    assert out.detail.startswith("Q2 slower +50.")
+    samples = [json.loads(line) for line in (tmp_path / "bench" / "fake" / "samples.jsonl").read_text().splitlines()]
+    assert {s["load"] for s in samples if s["case"] == "Q2"} == {1, 2} and {s["load"] for s in samples
+                                                                         if s["case"] == "Q3"} == {1}
+    text = render.write(tmp_path / "bench", {"head": {"label": "abc"}, "base": {"label": "def"}, "box": {}})
+    assert "📉 **fake** (ci): 1 slower, 0 faster, 2 same, 2 unclear" in text
+    assert "3 checked on a fresh load" in text
+
+
+def test_without_reloads_or_with_reused_data_the_first_load_decides(tmp_path, monkeypatch):
+    cases = [("Q1", "SELECT 1")]
+    spec = {"base": {"cases": cases, "timings": [{"Q1": 0.01}], "load": [30.0] * 3},
+            "head": {"cases": cases, "timings": [{"Q1": 0.02}, {"Q1": 0.01}], "load": [30.0] * 3}}
+    fake = Reloading(spec)
+    _, rows = run_reloading(tmp_path, monkeypatch, fake, reloads=0)
+    assert len(fake.opened) == 2 and rows[("Q1", "time")]["verdict"] == "slower"
+    fake = Reloading(spec)
+    result, rows = run_reloading(tmp_path, monkeypatch, fake, reuse=True)
+    assert len(fake.opened) == 2 and rows[("Q1", "time")]["verdict"] == "slower"
+    assert "no verdict was checked on a fresh load: the run reuses loaded data" in result.meta["notes"]
+    fake = Reloading({**spec, "head": {**spec["head"], "timings": [{"Q1": 0.02}]}})
+    _, rows = run_reloading(tmp_path, monkeypatch, fake, reloads=2)
+    assert fake.opened == [("base", 1), ("head", 1), ("head", 2), ("base", 2), ("base", 3), ("head", 3)]
+    assert rows[("Q1", "time")]["verdict"] == "slower" and rows[("Q1", "time")]["loads"] == 3
+
+
+def test_a_regression_or_a_case_the_runs_cannot_settle_fails_the_suite():
+    def row(case, verdict, results="", ratio=1.2):
+        return {"case": case, "verdict": verdict, "status": "", "results": results, "base": 1.0, "ratio": ratio}
+
+    def outcome(*rows):
+        return bench.outcome("fake", runner.Report(list(rows), {}))
+
+    assert outcome(row("Q1", "same"), row("Q2", "faster", ratio=0.8), row("Q3", "same", "differ")).status == "passed"
+    for verdict in ("slower", "larger", "worse", "unclear", "noisy"):
+        failed = outcome(row("Q1", "same"), row("Q2", verdict))
+        assert failed.status == "failed" and failed.signature == f"bench: fake {verdict}"
+        assert failed.detail.startswith(f"Q2 {verdict} +20.0% (")
+
+
 def test_the_report_lists_changes_first_and_the_csv_every_case(tmp_path, monkeypatch):
     cases = [("Q1", "SELECT 1"), ("Q2", "SELECT count(*) FROM t WHERE x | y")]
     base = {"cases": cases, "timings": {"Q1": 0.01, "Q2": 0.02}}

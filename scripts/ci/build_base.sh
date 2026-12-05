@@ -29,6 +29,8 @@ main() {
 	echo "building $base with the build scripts and image of $head"
 	git checkout -q --force "$base" && git submodule update -q --init --force --recursive || return 1
 	cp -a "$scripts/ci/." scripts/ci/
+	git -c user.name=serenedb-ci -c user.email=ci@localhost -c commit.gpgsign=false \
+		commit -q --no-verify --allow-empty -a -m "$base with the build scripts of $head" || return 1
 	GITHUB_OUTPUT="$scripts/outputs" ./scripts/ci/build_bundle.sh "$@"
 	rc=$?
 	sed -n 's/^digest=/base_digest=/p' "$scripts/outputs" >>"${GITHUB_OUTPUT:-/dev/null}"

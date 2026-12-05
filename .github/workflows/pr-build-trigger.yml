@@ -55,10 +55,10 @@ jobs:
               '- [ ] BigLake tests (sqllogic + recovery + stress against the real catalog)',
               '- Flaky check runs: 1 (the tests the diff changes run this many times in every config; any failing run makes the test flaky)',
               '',
-              '#### Benchmarks (the perf build against its merge base, on a build machine the job has to itself while it measures; the report shows the changes, only a benchmark that breaks fails)',
+              '#### Benchmarks (a release build against its merge base, on a build machine the job has to itself while it measures; they report as "serenedb | benchmarks", which is not the merge check)',
               ...BENCHMARKS.map(name => `- [ ] ${name}`),
               '- [ ] Large scale (searchbench 1b, clickbench full, vectorbench 10m; every benchmark when none is ticked)',
-              '- [ ] Benchmarks only (the ticked benchmarks, every one when none is ticked, without the build & test configs; reports as "serenedb | benchmarks", which is not the merge check)',
+              '- [ ] Benchmarks only (the ticked benchmarks, every one when none is ticked, without the build & test configs)',
               '',
               '---',
               '- [ ] **Trigger Jobs**',
@@ -166,13 +166,16 @@ jobs:
             const { owner, repo } = context.repo;
             const statusContext = benchOnly ? 'serenedb | benchmarks'
               : devOnly ? 'serenedb | dev only' : 'serenedb | build & test';
+            const contexts = bench && !benchOnly ? [statusContext, 'serenedb | benchmarks'] : [statusContext];
 
-            await github.rest.repos.createCommitStatus({
-              owner, repo, sha,
-              state: 'pending',
-              description: 'Build queued',
-              context: statusContext,
-            });
+            for (const name of contexts) {
+              await github.rest.repos.createCommitStatus({
+                owner, repo, sha,
+                state: 'pending',
+                description: 'Build queued',
+                context: name,
+              });
+            }
 
             // A superseding run is cancelled by build-manual's per-PR concurrency
             // group (keyed on PR_NUMBER). Cancelling by branch here would also kill
@@ -225,14 +228,15 @@ jobs:
               }
             }
 
-            // Update pending status with run URL so the check is clickable in PR
-            await github.rest.repos.createCommitStatus({
-              owner, repo, sha,
-              state: 'pending',
-              description: 'Build in progress',
-              context: statusContext,
-              target_url: runUrl,
-            });
+            for (const name of contexts) {
+              await github.rest.repos.createCommitStatus({
+                owner, repo, sha,
+                state: 'pending',
+                description: 'Build in progress',
+                context: name,
+                target_url: runUrl,
+              });
+            }
 
             const opts = [
               allArch && 'all architectures',

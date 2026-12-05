@@ -310,7 +310,8 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
     IsSubsetOf(IndexFeatures::Ranges, head.features) && head.width != 0;
   if ((!head.levels.empty() && (!ranged || head.term_count == 1 ||
                                 head.member != DictMember::Numbers)) ||
-      (head.term_count == 1 && !head.index.empty()) ||
+      ((head.term_count == 1 || head.first_block == head.last_block) !=
+       head.index.empty()) ||
       (field_limits::valid(head.text.norm) &&
        !IsSubsetOf(IndexFeatures::Norm, head.features)) ||
       (head.ivf && head.member != DictMember::Strings)) {

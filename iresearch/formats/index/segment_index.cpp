@@ -46,6 +46,13 @@ std::span<const byte_type> IndexBytes(const term_dict::FieldHead& head) {
   return std::span{ViewCast<byte_type>(std::string_view{head.index})};
 }
 
+void CheckConsumed(const duckdb::InputFileReader& in,
+                   const term_dict::FieldHead& head) {
+  if (in.Available() != 0) {
+    term_dict::Corrupted("dictionary index", head.id);
+  }
+}
+
 #ifndef IRESEARCH_NO_VECTOR
 void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
                      std::string_view filename, HnswGraphFrames& frames) {
@@ -220,6 +227,7 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
       term_dict::AppendOrdinal(prefix, ordinal++, terms.ordinal_bytes);
       duckdb::InputFileReader in{IndexBytes(level)};
       _keyed.emplace_back(*this, level, prefix, in);
+      CheckConsumed(in, level);
     }
     const std::span<const term_dict::TermReaderImpl> levels{
       _keyed.data() + first, head.levels.size()};
@@ -227,6 +235,7 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
     term_dict::AppendOrdinal(prefix, own, terms.ordinal_bytes);
     duckdb::InputFileReader in{IndexBytes(head)};
     AddDict(head.id, _keyed.emplace_back(*this, head, prefix, in, levels));
+    CheckConsumed(in, head);
   }
 }
 

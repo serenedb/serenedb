@@ -2303,6 +2303,7 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
   ASSERT_EQ(irs::DictLayout::Numeric, terms.fields[0].layout);
   ASSERT_EQ(irs::NumericLayout::kNumbers.member, terms.fields[0].member);
   ASSERT_LT(1, terms.fields[1].term_count);
+  ASSERT_LT(terms.fields[1].first_block, terms.fields[1].last_block);
   ASSERT_EQ(1, terms.fields[2].term_count);
 
   const auto refused = [&](auto&& corrupt, int code) {
@@ -2320,6 +2321,9 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
     },
     ERRCODE_FEATURE_NOT_SUPPORTED);
   refused([](Terms& t) { t.fields[1].term_count = 0; },
+          ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[1].index.clear(); }, ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[1].index.push_back('x'); },
           ERRCODE_INDEX_CORRUPTED);
   refused([](Terms& t) { t.fields[2].record.clear(); },
           ERRCODE_INDEX_CORRUPTED);

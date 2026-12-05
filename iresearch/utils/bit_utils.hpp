@@ -28,6 +28,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <duckdb/common/bit_utils.hpp>
 #include <type_traits>
 #include <utility>
 #ifdef __AVX2__
@@ -205,21 +206,6 @@ CountBlock(const uint64_t* IRS_RESTRICT dst, uint64_t begin,
   return total;
 }
 
-using BitsetByteEntry = std::array<uint8_t, 8>;
-
-inline constexpr std::array<BitsetByteEntry, 256> kBitsetByteTable = [] {
-  std::array<BitsetByteEntry, 256> t{};
-  for (uint32_t b = 0; b != 256; ++b) {
-    uint32_t count = 0;
-    for (uint32_t i = 0; i != 8; ++i) {
-      if (b & (1 << i)) {
-        t[b][count++] = i;
-      }
-    }
-  }
-  return t;
-}();
-
 template<typename T>
 IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
                                         simd::Vec<T, 8> lanes,
@@ -227,10 +213,11 @@ IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
   static_assert(sizeof(T) == sizeof(uint32_t));
   SDB_ASSERT(mask < 256);
   simd::Store(
-    out, simd::Permute(lanes,
-                       __builtin_convertvector(
-                         simd::Load<simd::U8x8>(kBitsetByteTable[mask].data()),
-                         simd::U32x8)));
+    out,
+    simd::Permute(
+      lanes, __builtin_convertvector(
+               simd::Load<simd::U8x8>(duckdb::SET_BIT_POSITIONS[mask].data()),
+               simd::U32x8)));
   return static_cast<uint32_t>(std::popcount(mask));
 }
 
@@ -298,12 +285,12 @@ template<typename T>
 IRS_FORCE_INLINE T* MaterializeBits(T base, uint64_t word,
                                     T* IRS_RESTRICT out) noexcept {
   static_assert(sizeof(T) == sizeof(uint16_t) || sizeof(T) == sizeof(uint32_t));
-  using Lanes = simd::Vec<T, std::tuple_size_v<BitsetByteEntry>>;
+  using Lanes = simd::Vec<T, 8>;
   const auto prefix = BytePrefixes(word);
   for (uint32_t b = 0; b != sizeof(word); ++b) {
     const auto mask = static_cast<uint8_t>(word >> (b * 8));
     const auto positions = __builtin_convertvector(
-      simd::Load<simd::U8x8>(kBitsetByteTable[mask].data()), Lanes);
+      simd::Load<simd::U8x8>(duckdb::SET_BIT_POSITIONS[mask].data()), Lanes);
     simd::Store(out + ((prefix >> (b * 8)) & 0xFF),
                 positions + static_cast<T>(base + b * 8));
   }

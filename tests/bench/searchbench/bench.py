@@ -32,5 +32,8 @@ class SearchBench(api.SqlBenchmark):
 
         self.parquet = env.prepared(f"otel_logs_{rows}", slice_rows) / "part_000.parquet"
 
+    def inputs(self, env):
+        return (self.parquet,)
+
     def substitutions(self, env):
         return {"files": api.sql_string(self.parquet)}

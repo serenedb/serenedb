@@ -1,11 +1,13 @@
 import difflib
 import json
+import os
 import random
 import re
 import shutil
 import statistics
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import api, box, counters, pgwire, profile, stats
 
@@ -94,7 +96,19 @@ class Run:
         self.sample_log.write(json.dumps({"case": case_id, "metric": metric, "side": side, "round": rnd,
                                           "value": value}) + "\n")
 
+    def warm(self):
+        paths = [Path(p) for p in self.bench.inputs(self.env)]
+        if not paths:
+            return
+        size = sum(p.stat().st_size for p in paths)
+        if size > box.available_memory() // 2:
+            self.log(f"{size / 1e9:.1f} GB of inputs exceed half the free memory: each side reads them from disk")
+        else:
+            box.cache(paths)
+        os.sync()
+
     def open(self, side):
+        self.warm()
         started = time.monotonic()
         try:
             inst = self.bench.open(self.env, side)
@@ -324,7 +338,7 @@ class Run:
         two = len(self.sides) == 2
         base, head = (self.names[0], self.names[1]) if two else (None, self.names[-1])
         rows = []
-        for phase in sorted({p for s in self.setup.values() for p in s}):
+        for phase in dict.fromkeys(p for s in self.setup.values() for p in s):
             for metric in sorted({m for s in self.setup.values() for m in s.get(phase, {}) if m != "reused"}):
                 rows.append({**self.row(phase, metric, base, head, phase), "setup": True})
         for case_id in self.order:

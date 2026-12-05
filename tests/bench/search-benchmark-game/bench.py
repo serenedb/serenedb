@@ -129,6 +129,9 @@ class SearchBenchmarkGame(api.Benchmark):
 
         self.corpus = env.prepared(f"wiki_{docs}", head) / "corpus.json"
 
+    def inputs(self, env):
+        return (self.corpus,)
+
     def open(self, env, side):
         build, query = side.bin(BUILD), side.bin(QUERY)
         if not build.is_file() or not query.is_file():

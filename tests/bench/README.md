@@ -28,7 +28,7 @@ scripts/ci/test.py --build-dir build_perf --suite bench --bench-scale smoke --be
 - A sample records the wall time on the client, the server's CPU time and, when the kernel allows (`kernel.perf_event_paranoid` at most 2), the instructions and cycles of its threads.
 - A case is `slower` or `faster` when its median paired change is at least 5% and its 99% interval excludes changes under 3% (signed-rank test, p < 0.01); `same` when the interval stays within ±5%; `noisy` otherwise. A recall is `worse` or `better` when it moves by a point. A case can also be `error` (fails on the build, not on the baseline), `fixed`, `broken` (fails on both), `results differ`, `redefined` (its SQL changed), `new` or `gone`.
 - `--bench-profile` records `perf` profiles of the cases the run measures, `--bench-profile slower` only of the slower ones: `<benchmark>/profiles/<case>/` holds each side's top symbols, folded stacks and `perf.data`, and `diff.txt`, the per-symbol change. The symbol that grew most goes into the case's row.
-- `out/test/bench/diff.md` has every case, changes first, and a command to reproduce one; `diff.csv` has the same rows for tools; `summary.md` is the section of the CI report.
+- `out/test/bench/diff.md` has the changes, then a table per benchmark with every case, setup phases first, and a command to reproduce one; it is also the summary of the CI benchmark job. `diff.csv` has the same rows for tools; `summary.md` is the section of the CI report.
 
 ## Adding a benchmark
 
@@ -48,13 +48,17 @@ class ClickBench(api.SqlBenchmark):
         for i in env.params:
             env.download(URL.format(i))
 
+    def inputs(self, env):
+        return [env.data / "downloads" / f"hits_{i}.parquet" for i in env.params]
+
     def substitutions(self, env):
-        return {"files": api.sql_list(env.data / "downloads" / f"hits_{i}.parquet" for i in env.params)}
+        return {"files": api.sql_list(self.inputs(env))}
 ```
 
 - `scales` maps each scale to the parameters `prepare` reads as `env.params`, and `large_scale` names the one `large` stands for; `cost` is the expected seconds of a run, and `disk_gb` the dataset's size and one side's data, both in GB.
 - The benchmark's name goes into `BENCHMARKS` of `.github/workflows/pr-build-trigger.yml`, which gives it a box in the trigger comment.
 - `prepare(env)` puts the dataset into the cache: `env.download(url, name, first, last)` fetches a file or a byte range once, resuming a broken download, and `env.prepared(name, build)` runs `build(directory)` once and keeps what it wrote; `env.shell(sql, cwd)` runs SQL in `serenedb shell`, which reads and writes Parquet, CSV and JSON, local or over HTTP.
+- `inputs(env)` names the files the timed setup reads. Before each side's setup the runner reads them into the page cache, unless they take more than half the free memory, and flushes pending writes, so the side that loads first does not pay for a cold disk.
 - `create.sql` and `load.sql` load the data (timed together as `load`), `settle.sql` flushes and compacts it (timed as `compact`); `phases` names other steps, such as `index.sql`. `{{name}}` in them takes the value `substitutions(env)` gives `name`. Disable background compaction in `CREATE TABLE ... WITH (compaction_interval = 0)` and compact in `settle.sql`, so both sides measure the same layout.
 - `queries.sql` holds the cases: the comment line right above a statement names the case, as in `-- Q01 task=count`, and its `key=value` words become the case's tags. Statements between the name and the last one are its setup, such as `SET` statements, run before the case is timed. Other comment lines are ignored.
 - `check=` in a case's name line says how the two sides' results are compared: `sorted` (the default: the same rows in any order), `ordered`, `count` (the number of rows, for a `LIMIT` that cuts through ties) or `none`.

@@ -111,7 +111,7 @@ jobs:
 
       - name: Summary
         if: always()
-        run: cat out/test-*/bench/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+        run: cat out/test-*/bench/diff.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
       - name: Upload the results
         if: always()

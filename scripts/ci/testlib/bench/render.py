@@ -101,23 +101,28 @@ def case_cell(row, limit=TITLE):
     return f"{row['case']}{metric}{title(row, limit)}"
 
 
-def table(rows, two, limit=TITLE):
-    if not two:
-        lines = ["| benchmark | case | median | n | notes |", "| --- | --- | ---: | ---: | --- |"]
-        for r in rows:
-            notes = r["error"] or ("reused data" if r["reused"] else "")
-            lines.append(f"| {r['bench']} | {case_cell(r, limit)} | {value(r['head'], r['kind'])} | {r['n']} | "
-                         f"{notes} |")
-        return lines
-    lines = ["| benchmark | case | base | head | change (99% interval) | Δ cpu | Δ instr | verdict | where |",
-             "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |"]
+def table(rows, two, limit=TITLE, bench=True):
+    if two:
+        head = ["case", "base", "head", "change (99% interval)", "Δ cpu", "Δ instr", "verdict", "where"]
+        align = ["---", "---:", "---:", "---:", "---:", "---:", "---", "---"]
+    else:
+        head, align = ["case", "median", "n", "notes"], ["---", "---:", "---:", "---"]
+    if bench:
+        head, align = ["benchmark", *head], ["---", *align]
+    lines = [f"| {' | '.join(head)} |", f"| {' | '.join(align)} |"]
     for r in rows:
-        where = r["top"] or ""
-        if r["error"] and flag(r) in ("error", "broken", "fixed"):
-            where = r["error"].replace("|", "\\|").replace("\n", " ")[:160]
-        lines.append(f"| {r['bench']} | {case_cell(r, limit)} | {value(r['base'], r['kind'])} | "
-                     f"{value(r['head'], r['kind'])} | {change(r)} | {ratio_cell(r.get('cpu'))} | "
-                     f"{ratio_cell(r.get('instructions'))} | {what(r)} | {where} |")
+        if two:
+            where = r["top"] or ""
+            if r["error"] and flag(r) in ("error", "broken", "fixed"):
+                where = r["error"].replace("|", "\\|").replace("\n", " ")[:160]
+            cells = [case_cell(r, limit), value(r["base"], r["kind"]), value(r["head"], r["kind"]), change(r),
+                     ratio_cell(r.get("cpu")), ratio_cell(r.get("instructions")), what(r), where]
+        else:
+            cells = [case_cell(r, limit), value(r["head"], r["kind"]), str(r["n"]),
+                     r["error"] or ("reused data" if r["reused"] else "")]
+        if bench:
+            cells.insert(0, r["bench"])
+        lines.append(f"| {' | '.join(cells)} |")
     return lines
 
 
@@ -180,31 +185,48 @@ def compared(meta):
     return len(meta.get("sides", ())) == 2
 
 
-def section(rows, metas, info, limit=PR_ROWS, all_rows=False):
+def by_bench(rows):
+    grouped = defaultdict(list)
+    for r in rows:
+        grouped[r["bench"]].append(r)
+    return grouped
+
+
+def overview(rows, metas, info):
     head_text, warnings = header(info)
     lines = [f"**Benchmarks** · {head_text}", ""]
     if warnings:
         lines += [*warnings, ""]
-    by_bench = defaultdict(list)
-    for r in rows:
-        by_bench[r["bench"]].append(r)
+    grouped = by_bench(rows)
     for meta in metas:
-        lines.append(bench_line(meta["bench"], by_bench.get(meta["bench"], []), meta, compared(meta)))
+        lines.append(bench_line(meta["bench"], grouped.get(meta["bench"], []), meta, compared(meta)))
         busy = meta.get("busy_cpus_max", 0)
         if busy and busy > info.get("quiet_cpus", 1.0):
             lines[-1] += f" · box busy up to {busy:.1f} CPUs"
+    return lines
+
+
+def changes(rows, metas):
     pairs = {m["bench"] for m in metas if compared(m)}
-    changed = [r for r in rows if r["bench"] in pairs and (all_rows or severity(r) < SEVERITY["same"])]
-    changed = sorted(changed, key=lambda r: (severity(r), -abs(math.log(r["ratio"])) if r["ratio"] else 0,
-                                             r["bench"], r["case"]))
+    changed = [r for r in rows if r["bench"] in pairs and severity(r) < SEVERITY["same"]]
+    return sorted(changed, key=lambda r: (severity(r), -abs(math.log(r["ratio"])) if r["ratio"] else 0,
+                                          r["bench"], r["case"]))
+
+
+def section(rows, metas, info, limit=PR_ROWS):
+    lines = overview(rows, metas, info)
+    pairs = {m["bench"] for m in metas if compared(m)}
     alone = [r for r in rows if r["bench"] not in pairs]
-    width = TITLE if limit else 200
-    for shown, two in ((changed, True), (alone, False)):
+    for shown, two in ((changes(rows, metas), True), (alone, False)):
         if shown:
-            lines += [""] + table(shown[:limit] if limit else shown, two, width)
-            if limit and len(shown) > limit:
+            lines += [""] + table(shown[:limit], two)
+            if len(shown) > limit:
                 lines.append(f"\n... and {len(shown) - limit} more in `bench/diff.md`")
     return lines
+
+
+def in_order(rows):
+    return sorted(rows, key=lambda r: (not r.get("setup"), "" if r.get("setup") else r["case"]))
 
 
 def write(out_dir, info):
@@ -216,11 +238,17 @@ def write(out_dir, info):
         for r in sorted(rows, key=lambda r: (severity(r), r["bench"], r["case"], r["metric"])):
             w.writerow([_csv(r, c) for c in COLUMNS])
     summary = section(rows, metas, info)
-    full = ["# " + summary[0].removeprefix("**Benchmarks** · ").strip(), *summary[1:]]
-    pairs = {m["bench"] for m in metas if compared(m)}
-    every = sorted((r for r in rows if r["bench"] in pairs), key=lambda r: (r["bench"], severity(r), r["case"]))
-    if every:
-        full += ["", "## Every case", ""] + table(every, True, 200)
+    full = overview(rows, metas, info)
+    full[0] = "# " + full[0].replace("**", "")
+    changed = changes(rows, metas)
+    if changed:
+        full += ["", "## Changes", ""] + table(changed, True, 200)
+    grouped = by_bench(rows)
+    for meta in metas:
+        mine = grouped.get(meta["bench"])
+        if mine:
+            full += ["", f"## {meta['bench']} ({meta.get('scale', '')})", ""]
+            full += table(in_order(mine), compared(meta), 200, bench=False)
     repro = info.get("repro")
     if repro:
         full += ["", "## Reproduce", "", "```", repro, "```"]

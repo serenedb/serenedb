@@ -344,6 +344,9 @@ class Benchmark:
     def prepare(self, env):
         pass
 
+    def inputs(self, env):
+        return ()
+
     def open(self, env, side):
         raise NotImplementedError
 

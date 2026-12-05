@@ -18,6 +18,21 @@ def _cpu_ticks():
     return sum(fields), idle
 
 
+def available_memory():
+    for line in _read("/proc/meminfo").splitlines():
+        if line.startswith("MemAvailable:"):
+            return int(line.split()[1]) << 10
+    return 0
+
+
+def cache(paths):
+    buf = bytearray(16 << 20)
+    for path in paths:
+        with open(path, "rb", buffering=0) as fh:
+            while fh.readinto(buf):
+                pass
+
+
 def busy_cpus(seconds=1.0):
     if not os.path.exists("/proc/stat"):
         return 0.0

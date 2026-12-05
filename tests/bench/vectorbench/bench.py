@@ -69,6 +69,9 @@ class VectorBench(api.SqlBenchmark):
 
         self.folder = env.prepared(f"sift_{rows}_{queries}", build)
 
+    def inputs(self, env):
+        return (self.folder / "base.csv",)
+
     def substitutions(self, env):
         return {"base": api.sql_string(self.folder / "base.csv")}
 

@@ -223,6 +223,38 @@ def test_a_single_build_is_measured_alone(tmp_path, monkeypatch):
     assert row["head"] == pytest.approx(0.02, 0.02) and row["n"] == 3 and row["verdict"] == ""
 
 
+def test_each_side_loads_with_its_inputs_in_the_page_cache(tmp_path, monkeypatch):
+    events, logs = [], []
+    data = tmp_path / "input.bin"
+    data.write_bytes(b"x" * 4096)
+
+    class WithInputs(FakeBenchmark):
+        def inputs(self, env):
+            return (data,)
+
+        def open(self, env, side):
+            events.append(("open", side.name))
+            return super().open(env, side)
+
+    monkeypatch.setattr(box, "busy_cpus", lambda seconds=1.0: 0.0)
+    monkeypatch.setattr(box, "cache", lambda paths: events.append(("cache", tuple(paths))))
+    spec = {"cases": [("Q1", "SELECT 1")], "timings": {"Q1": 0.01}}
+
+    def run(memory):
+        events.clear()
+        monkeypatch.setattr(box, "available_memory", lambda: memory)
+        fake = WithInputs({"base": spec, "head": spec})
+        env = api.Env(ctx=None, run=None, bench=fake, scale="ci", data_root=tmp_path / "data",
+                      work=tmp_path / "work", prep=None, log=logs.append)
+        runner.run_benchmark(env, fake, [api.Side("base", None, ROOT), api.Side("head", None, ROOT)],
+                             lambda case_id: True, runner.Options(pairs=3), tmp_path / "bench" / "fake", {})
+        return list(events)
+
+    assert run(1 << 30) == [("cache", (data,)), ("open", "base"), ("cache", (data,)), ("open", "head")]
+    assert run(4096) == [("open", "base"), ("open", "head")]
+    assert any("exceed half the free memory" in line for line in logs)
+
+
 def test_the_report_lists_changes_first_and_the_csv_every_case(tmp_path, monkeypatch):
     cases = [("Q1", "SELECT 1"), ("Q2", "SELECT count(*) FROM t WHERE x | y")]
     base = {"cases": cases, "timings": {"Q1": 0.01, "Q2": 0.02}}
@@ -239,7 +271,14 @@ def test_the_report_lists_changes_first_and_the_csv_every_case(tmp_path, monkeyp
         rows = list(csv.DictReader(fh))
     assert {r["case"] for r in rows} == {"Q1", "Q2", "load", "size"}
     assert next(r for r in rows if r["case"] == "Q2")["verdict"] == "slower"
-    assert "## Every case" in (tmp_path / "bench" / "diff.md").read_text()
+    diff = (tmp_path / "bench" / "diff.md").read_text()
+    assert diff.startswith("# Benchmarks · `abc`")
+    changes = [line for line in diff.split("## Changes")[1].split("## fake (ci)")[0].splitlines()
+               if line.startswith("| fake")]
+    assert len(changes) == 1 and changes[0].startswith("| fake | Q2")
+    every = [line for line in diff.split("## fake (ci)")[1].split("## Reproduce")[0].splitlines()
+             if line.startswith("| ") and not line.startswith(("| case", "| ---"))]
+    assert [line.removeprefix("| ").split()[0] for line in every] == ["load", "size", "Q1", "Q2"]
 
 
 def test_a_benchmark_whose_baseline_cannot_run_reports_measurements_not_verdicts(tmp_path, monkeypatch):
@@ -261,7 +300,8 @@ def test_a_benchmark_whose_baseline_cannot_run_reports_measurements_not_verdicts
     text = render.write(tmp_path / "bench", {"head": {"label": "abc"}, "base": {"label": "def"}, "box": {}})
     assert "1 cases measured" in text and "same" not in text.split("\n")[2]
     assert all(render.flag(r) == "" for r in result.rows)
-    assert "## Every case" not in (tmp_path / "bench" / "diff.md").read_text()
+    diff = (tmp_path / "bench" / "diff.md").read_text()
+    assert "## Changes" not in diff and "## fake (ci)\n\n| case | median | n | notes |" in diff
 
 
 def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):

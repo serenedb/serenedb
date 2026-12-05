@@ -58,6 +58,7 @@ jobs:
               '#### Benchmarks (the perf build against its merge base, on a build machine the job has to itself while it measures; the report shows the changes, only a benchmark that breaks fails)',
               ...BENCHMARKS.map(name => `- [ ] ${name}`),
               '- [ ] Large scale (searchbench 1b, clickbench full, vectorbench 10m; every benchmark when none is ticked)',
+              '- [ ] Benchmarks only (the ticked benchmarks, every one when none is ticked, without the build & test configs; reports as "serenedb | benchmarks", which is not the merge check)',
               '',
               '---',
               '- [ ] **Trigger Jobs**',
@@ -154,15 +155,17 @@ jobs:
             const iresearchSanitizers = isChecked('iresearch sanitizers');
             const devOnly = isChecked('Dev only');
             const benchLarge = isChecked('Large scale');
+            const benchOnly = isChecked('Benchmarks only');
             let benches = BENCHMARKS.filter(name => isChecked(name));
-            if (benchLarge && benches.length === 0) {
+            if ((benchLarge || benchOnly) && benches.length === 0) {
               benches = BENCHMARKS;
             }
             const bench = benches.length === BENCHMARKS.length ? 'all' : benches.join(' ');
             const flakyRuns = Math.min(10, Math.max(1, Number(body.match(/Flaky check runs:\s*(\d+)/)?.[1] ?? 1)));
 
             const { owner, repo } = context.repo;
-            const statusContext = devOnly ? 'serenedb | dev only' : 'serenedb | build & test';
+            const statusContext = benchOnly ? 'serenedb | benchmarks'
+              : devOnly ? 'serenedb | dev only' : 'serenedb | build & test';
 
             await github.rest.repos.createCommitStatus({
               owner, repo, sha,
@@ -186,7 +189,7 @@ jobs:
               workflow_id: 'build-manual.yml',
               ref: dispatchRef,
               inputs: {
-                LOCATION: devOnly ? 'dev-only' : allArch ? 'all' : 'linux-amd64',
+                LOCATION: benchOnly ? 'bench-only' : devOnly ? 'dev-only' : allArch ? 'all' : 'linux-amd64',
                 EVERYTHING: everything.toString(),
                 BUGFIX: bugfix.toString(),
                 CORPUS: corpus.toString(),
@@ -233,7 +236,7 @@ jobs:
 
             const opts = [
               allArch && 'all architectures',
-              bench && `benchmarks ${bench}${benchLarge ? ' large' : ''}`,
+              bench && `benchmarks ${bench}${benchLarge ? ' large' : ''}${benchOnly ? ' only' : ''}`,
               biglake && 'biglake',
               bugfix && 'bugfix',
               corpus && 'corpus',

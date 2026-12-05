@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       LOCATION:
-        description: 'linux-amd64 = arm64 builds without tests; all = arm64 tests too; dev-only = the amd64 dev config alone, reported as "serenedb | dev only", never the merge check'
+        description: 'linux-amd64 = arm64 builds without tests; all = arm64 tests too; dev-only = the amd64 dev config alone, reported as "serenedb | dev only", never the merge check; bench-only = the benchmarks alone (BENCH of BUILD_CONFIG, all by default), reported as "serenedb | benchmarks", never the merge check'
         type: choice
         required: true
         default: 'linux-amd64'
@@ -14,6 +14,7 @@ on:
           - linux-amd64
           - all
           - dev-only
+          - bench-only
       EVERYTHING:
         description: 'Ignore the diff: run everything'
         type: boolean
@@ -131,7 +132,7 @@ jobs:
 
   perf:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
@@ -142,6 +143,7 @@ jobs:
 
   dev:
     needs: prepare
+    if: inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
@@ -154,7 +156,7 @@ jobs:
 
   asan:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: asan
@@ -165,7 +167,7 @@ jobs:
 
   tsan:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: tsan
@@ -176,7 +178,7 @@ jobs:
 
   msan:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: msan
@@ -187,7 +189,7 @@ jobs:
 
   perf-arm64:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
@@ -200,7 +202,7 @@ jobs:
 
   dev-arm64:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
@@ -264,10 +266,10 @@ jobs:
 
   bench:
     needs: prepare
-    if: fromJSON(inputs.BUILD_CONFIG).BENCH
+    if: fromJSON(inputs.BUILD_CONFIG).BENCH || inputs.LOCATION == 'bench-only'
     uses: ./.github/workflows/bench.yml
     with:
-      BENCHMARKS: ${{ format('{0}', fromJSON(inputs.BUILD_CONFIG).BENCH) }}
+      BENCHMARKS: ${{ format('{0}', fromJSON(inputs.BUILD_CONFIG).BENCH || 'all') }}
       SCALE: ${{ fromJSON(inputs.BUILD_CONFIG).BENCH_SCALE || 'ci' }}
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
@@ -276,7 +278,7 @@ jobs:
   bugfix:
     name: bugfix check
     needs: prepare
-    if: inputs.BUGFIX && inputs.LOCATION != 'dev-only'
+    if: inputs.BUGFIX && inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     runs-on:
       - linux-amd64
       - build

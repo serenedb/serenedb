@@ -189,6 +189,7 @@ jobs:
             out/test-*/results.jsonl
             out/test-*/summary.txt
             out/test-*/meta.json
+            out/test-*/pg-regress/
             out/coverage-*/summary.txt
             out/coverage-*/coverage.json
           if-no-files-found: ignore

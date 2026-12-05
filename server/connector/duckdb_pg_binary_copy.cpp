@@ -155,7 +155,8 @@ duckdb::unique_ptr<duckdb::FunctionData> BindRead(
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
   auto result = duckdb::make_uniq<ReadPgBinaryBindData>();
-  result->path = duckdb::TableFunctionFileBindInput::GetFile(input).path;
+  result->path =
+    duckdb::TableFunctionFileBindInput::GetFile(context, input).path;
   const auto& file_input = duckdb::TableFunctionFileBindInput::Get(input);
   if (file_input.HasExpectedSchema()) {
     names = *file_input.expected_names;

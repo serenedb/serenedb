@@ -995,6 +995,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_rendering",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "The text form of the values in query results sent as text: "
         "'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans "

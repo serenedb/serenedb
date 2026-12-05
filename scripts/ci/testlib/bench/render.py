@@ -13,6 +13,7 @@ SEVERITY = {"error": 0, "differ": 1, "slower": 2, "larger": 2, "worse": 2, "fast
             "": 8}
 PR_ROWS = 25
 TITLE = 70
+QUERY = 500
 
 
 def load(out_dir):
@@ -77,12 +78,12 @@ def ratio_cell(r):
     return percent(r) if r else ""
 
 
-def title(row, limit=TITLE):
+def query_cell(row, limit=TITLE):
     text = row["title"] if row["title"] != row["case"] else ""
     text = text.replace("|", "\\|").replace("`", "'")
     if len(text) > limit:
         text = text[:limit - 1] + "..."
-    return f" `{text}`" if text else ""
+    return f"`{text}`" if text else ""
 
 
 def what(row):
@@ -96,17 +97,17 @@ def what(row):
     return ", ".join(parts)
 
 
-def case_cell(row, limit=TITLE):
+def case_cell(row):
     metric = "" if row["metric"] in ("time", "size") else f" {row['metric']}"
-    return f"{row['case']}{metric}{title(row, limit)}"
+    return f"{row['case']}{metric}"
 
 
 def table(rows, two, limit=TITLE, bench=True):
     if two:
-        head = ["case", "base", "head", "change (99% interval)", "Δ cpu", "Δ instr", "verdict", "where"]
-        align = ["---", "---:", "---:", "---:", "---:", "---:", "---", "---"]
+        head = ["case", "base", "head", "change (99% interval)", "Δ cpu", "Δ instr", "verdict", "where", "query"]
+        align = ["---", "---:", "---:", "---:", "---:", "---:", "---", "---", "---"]
     else:
-        head, align = ["case", "median", "n", "notes"], ["---", "---:", "---:", "---"]
+        head, align = ["case", "median", "n", "notes", "query"], ["---", "---:", "---:", "---", "---"]
     if bench:
         head, align = ["benchmark", *head], ["---", *align]
     lines = [f"| {' | '.join(head)} |", f"| {' | '.join(align)} |"]
@@ -115,11 +116,12 @@ def table(rows, two, limit=TITLE, bench=True):
             where = r["top"] or ""
             if r["error"] and flag(r) in ("error", "broken", "fixed"):
                 where = r["error"].replace("|", "\\|").replace("\n", " ")[:160]
-            cells = [case_cell(r, limit), value(r["base"], r["kind"]), value(r["head"], r["kind"]), change(r),
-                     ratio_cell(r.get("cpu")), ratio_cell(r.get("instructions")), what(r), where]
+            cells = [case_cell(r), value(r["base"], r["kind"]), value(r["head"], r["kind"]), change(r),
+                     ratio_cell(r.get("cpu")), ratio_cell(r.get("instructions")), what(r), where,
+                     query_cell(r, limit)]
         else:
-            cells = [case_cell(r, limit), value(r["head"], r["kind"]), str(r["n"]),
-                     r["error"] or ("reused data" if r["reused"] else "")]
+            cells = [case_cell(r), value(r["head"], r["kind"]), str(r["n"]),
+                     r["error"] or ("reused data" if r["reused"] else ""), query_cell(r, limit)]
         if bench:
             cells.insert(0, r["bench"])
         lines.append(f"| {' | '.join(cells)} |")
@@ -242,13 +244,13 @@ def write(out_dir, info):
     full[0] = "# " + full[0].replace("**", "")
     changed = changes(rows, metas)
     if changed:
-        full += ["", "## Changes", ""] + table(changed, True, 200)
+        full += ["", "## Changes", ""] + table(changed, True, QUERY)
     grouped = by_bench(rows)
     for meta in metas:
         mine = grouped.get(meta["bench"])
         if mine:
             full += ["", f"## {meta['bench']} ({meta.get('scale', '')})", ""]
-            full += table(in_order(mine), compared(meta), 200, bench=False)
+            full += table(in_order(mine), compared(meta), QUERY, bench=False)
     repro = info.get("repro")
     if repro:
         full += ["", "## Reproduce", "", "```", repro, "```"]

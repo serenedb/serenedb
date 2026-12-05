@@ -38,10 +38,10 @@ class Case:
     setup: tuple = ()
     tags: dict = field(default_factory=dict)
     check: str = "sorted"
+    title: str = ""
 
-    @property
-    def title(self):
-        return " ".join(self.sql.split())
+    def __post_init__(self):
+        self.title = " ".join((self.title or self.sql).split())
 
 
 @dataclass

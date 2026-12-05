@@ -112,8 +112,10 @@ class SearchBenchmarkGame(api.Benchmark):
         return groups
 
     def cases(self, side):
-        return [api.Case(f"{command}/{tag}", check="none" if command not in EXACT else "sorted")
-                for command in COMMANDS for tag in self.queries(side)]
+        return [api.Case(f"{command}/{tag}", check="none" if command not in EXACT else "sorted",
+                         title=f"{len(queries)} {'query' if len(queries) == 1 else 'queries'}: "
+                               + " · ".join(queries))
+                for command in COMMANDS for tag, queries in self.queries(side).items()]
 
     def prepare(self, env):
         source = corpus(env)

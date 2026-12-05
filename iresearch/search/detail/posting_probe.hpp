@@ -111,7 +111,11 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
           return hits;
         }
       }
-      SDB_ASSERT(_cursor.base < docs[i] && docs[i] <= _last);
+      if (docs[i] <= _cursor.base) [[unlikely]] {
+        ++i;
+        continue;
+      }
+      SDB_ASSERT(docs[i] <= _last);
       const auto last = _last;
       switch (_kind) {
         case Kind::DocsBlock:

@@ -86,9 +86,10 @@ inline constexpr doc_id_t kDocs = 100000;
 
 struct Stride {
   std::string_view term;
-  doc_id_t every;
+  doc_id_t every = 0;
   doc_id_t from = 0;
   doc_id_t to = 0;
+  doc_id_t start = 0;
 };
 
 inline constexpr Stride kStrides[]{
@@ -99,12 +100,16 @@ inline constexpr Stride kStrides[]{
   {"rare", 997},
   {"rarer", 3001},
   {"run", 5000, 40000, 43000},
+  {.term = "late", .every = 7, .start = 50000},
+  {.term = "range", .from = 60000, .to = 63000},
 };
 
 bool Has(std::string_view term, doc_id_t i) {
   for (const auto& stride : kStrides) {
     if (stride.term == term) {
-      return i % stride.every == 0 || (stride.from <= i && i < stride.to);
+      return (stride.every != 0 && i >= stride.start &&
+              (i - stride.start) % stride.every == 0) ||
+             (stride.from <= i && i < stride.to);
     }
   }
   return false;
@@ -226,6 +231,10 @@ TEST_P(CountSubtractTest, disjunctions_count_on_both_sides_of_the_gate) {
                                            DocsWith("thirteen"), kDocs));
   ASSERT_TRUE(
     irs::detail::ProbeBeatsFold(DocsWith("rare"), DocsWith("run"), kDocs));
+  ASSERT_TRUE(
+    irs::detail::ProbeBeatsFold(DocsWith("rare"), DocsWith("late"), kDocs));
+  ASSERT_TRUE(
+    irs::detail::ProbeBeatsFold(DocsWith("rare"), DocsWith("range"), kDocs));
   CheckUnion("rarer", "half");
   CheckUnion("rarer", "eleven");
   CheckUnion("rare", "half");
@@ -234,6 +243,8 @@ TEST_P(CountSubtractTest, disjunctions_count_on_both_sides_of_the_gate) {
   CheckUnion("rare", "rarer");
   CheckUnion("rare", "run");
   CheckUnion("rarer", "run");
+  CheckUnion("rare", "late");
+  CheckUnion("rare", "range");
 }
 
 TEST_P(CountSubtractTest, conjunctions_count_on_both_sides_of_the_gate) {
@@ -248,6 +259,10 @@ TEST_P(CountSubtractTest, conjunctions_count_on_both_sides_of_the_gate) {
     irs::detail::ProbeBeatsFold(DocsWith("rarer"), DocsWith("eleven"), kDocs));
   ASSERT_TRUE(
     irs::detail::ProbeBeatsFold(DocsWith("rare"), DocsWith("run"), kDocs));
+  ASSERT_TRUE(
+    irs::detail::ProbeBeatsFold(DocsWith("rare"), DocsWith("late"), kDocs));
+  ASSERT_TRUE(
+    irs::detail::ProbeBeatsFold(DocsWith("rare"), DocsWith("range"), kDocs));
   CheckIntersection("eleven", "half");
   CheckIntersection("thirteen", "seventeen");
   CheckIntersection("rare", "half");
@@ -255,6 +270,8 @@ TEST_P(CountSubtractTest, conjunctions_count_on_both_sides_of_the_gate) {
   CheckIntersection("rare", "rarer");
   CheckIntersection("rare", "run");
   CheckIntersection("rarer", "run");
+  CheckIntersection("rare", "late");
+  CheckIntersection("rare", "range");
 }
 
 INSTANTIATE_TEST_SUITE_P(

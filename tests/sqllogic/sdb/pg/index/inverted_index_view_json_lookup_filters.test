@@ -69,25 +69,13 @@ id
 
 
 query
-EXPLAIN SELECT id, tag FROM vjlf_idx WHERE body @@ 'fox' AND n > 15 ORDER BY id;
+EXPLAIN (FORMAT compact) SELECT id, tag FROM vjlf_idx WHERE body @@ 'fox' AND n > 15 ORDER BY id;
 ----
 QUERY PLAN
-╭─ ORDER_BY ──────────────╮
-│ Order By: id ASC        │
-│ ~1 row                  │
-╰────────────┬────────────╯
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: vjlf_idx         │
-│ Lookup: json            │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: body(string) │ │
-│ │ Value: fox          │ │
-│ ╰─────────────────────╯ │
-│ Column Filter: n > 15   │
-│ Projections: id, tag    │
-│ ~1 row                  │
-╰─────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  IRESEARCH_SCAN (est=1) Index: vjlf_idx; Lookup: json; Column Filter: (n > 15); Projections: id, tag
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 statement ok

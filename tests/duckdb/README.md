@@ -112,6 +112,10 @@ An update is reviewed patchset by patchset. Every fork whose upstream is in the 
 
 Upstream did not move: the boundaries of 2026-10-06 stand, and every fork's tree is its 2026-10-06 head's. Each patchset was rebuilt one commit per concern, and duckdb's ends with one `regen:` commit in place of the sixteen its pull requests had added.
 
+### The update of 2026-12-05
+
+Upstream did not move: the boundaries of 2026-10-06 stand, and every fork's tree is its `v2026.10.20` head's, but for one new duckdb commit after the `regen:`: compact plans honor the `deterministic` renderer setting, which the EXPLAIN ANALYZE tests need now that they print `FORMAT compact`. Every `fixup!` and `amend!` commit is folded into the commit it fixes, or, where it cannot move there without a conflict, into the commit it overlaps, and the 21 `regen:` commits of duckdb's pull requests become one. duckdb goes from 2079 commits to 1463, httpfs from 47 to 44, postgres from 34 to 32, azure from 28 to 27 and database-connector from 10 to 9; iceberg, spatial and inet had nothing to fold and stay on their `v2026.10.20` heads.
+
 ### Arrow, Avro and Markdown, in-tree since 2026-11-30
 
 Three extensions are the duckdb fork's own code, each with its tests under `test/sql/<name>` and their data under `data/<name>`. Each is a copy of its fork's head of 2026-11-30, the fork keeping its history, and started from the upstream commit below. Our patchsets had rewritten most of each, so none is updated from upstream any more.

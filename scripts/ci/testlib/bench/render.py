@@ -104,10 +104,10 @@ def case_cell(row):
 
 def table(rows, two, limit=TITLE, bench=True):
     if two:
-        head = ["case", "base", "head", "change (99% interval)", "Δ cpu", "Δ instr", "verdict", "where", "query"]
-        align = ["---", "---:", "---:", "---:", "---:", "---:", "---", "---", "---"]
+        head = ["case", "query", "base", "head", "change (99% interval)", "Δ cpu", "Δ instr", "verdict", "where"]
+        align = ["---", "---", "---:", "---:", "---:", "---:", "---:", "---", "---"]
     else:
-        head, align = ["case", "median", "n", "notes", "query"], ["---", "---:", "---:", "---", "---"]
+        head, align = ["case", "query", "median", "n", "notes"], ["---", "---", "---:", "---:", "---"]
     if bench:
         head, align = ["benchmark", *head], ["---", *align]
     lines = [f"| {' | '.join(head)} |", f"| {' | '.join(align)} |"]
@@ -116,12 +116,11 @@ def table(rows, two, limit=TITLE, bench=True):
             where = r["top"] or ""
             if r["error"] and flag(r) in ("error", "broken", "fixed"):
                 where = r["error"].replace("|", "\\|").replace("\n", " ")[:160]
-            cells = [case_cell(r), value(r["base"], r["kind"]), value(r["head"], r["kind"]), change(r),
-                     ratio_cell(r.get("cpu")), ratio_cell(r.get("instructions")), what(r), where,
-                     query_cell(r, limit)]
+            cells = [case_cell(r), query_cell(r, limit), value(r["base"], r["kind"]), value(r["head"], r["kind"]),
+                     change(r), ratio_cell(r.get("cpu")), ratio_cell(r.get("instructions")), what(r), where]
         else:
-            cells = [case_cell(r), value(r["head"], r["kind"]), str(r["n"]),
-                     r["error"] or ("reused data" if r["reused"] else ""), query_cell(r, limit)]
+            cells = [case_cell(r), query_cell(r, limit), value(r["head"], r["kind"]), str(r["n"]),
+                     r["error"] or ("reused data" if r["reused"] else "")]
         if bench:
             cells.insert(0, r["bench"])
         lines.append(f"| {' | '.join(cells)} |")

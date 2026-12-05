@@ -223,8 +223,8 @@ def test_a_single_build_is_measured_alone(tmp_path, monkeypatch):
     assert row["head"] == pytest.approx(0.02, 0.02) and row["n"] == 3 and row["verdict"] == ""
 
 
-def test_each_side_loads_with_its_inputs_in_the_page_cache(tmp_path, monkeypatch):
-    events, logs = [], []
+def test_each_side_loads_after_the_caches_are_dropped(tmp_path, monkeypatch):
+    events = []
     data = tmp_path / "input.bin"
     data.write_bytes(b"x" * 4096)
 
@@ -237,22 +237,40 @@ def test_each_side_loads_with_its_inputs_in_the_page_cache(tmp_path, monkeypatch
             return super().open(env, side)
 
     monkeypatch.setattr(box, "busy_cpus", lambda seconds=1.0: 0.0)
-    monkeypatch.setattr(box, "cache", lambda paths: events.append(("cache", tuple(paths))))
+    monkeypatch.setattr(box, "evict", lambda paths: events.append(("evict", tuple(paths))))
     spec = {"cases": [("Q1", "SELECT 1")], "timings": {"Q1": 0.01}}
 
-    def run(memory):
+    def run(drop_caches, dropped=""):
         events.clear()
-        monkeypatch.setattr(box, "available_memory", lambda: memory)
+        monkeypatch.setattr(box, "drop_page_cache", lambda: events.append(("drop",)) or dropped)
         fake = WithInputs({"base": spec, "head": spec})
         env = api.Env(ctx=None, run=None, bench=fake, scale="ci", data_root=tmp_path / "data",
-                      work=tmp_path / "work", prep=None, log=logs.append)
-        runner.run_benchmark(env, fake, [api.Side("base", None, ROOT), api.Side("head", None, ROOT)],
-                             lambda case_id: True, runner.Options(pairs=3), tmp_path / "bench" / "fake", {})
-        return list(events)
+                      work=tmp_path / "work", prep=None, log=lambda msg: None)
+        result = runner.run_benchmark(env, fake, [api.Side("base", None, ROOT), api.Side("head", None, ROOT)],
+                                      lambda case_id: True, runner.Options(pairs=3, drop_caches=drop_caches),
+                                      tmp_path / "bench" / "fake", {})
+        return events[:], result.meta["notes"]
 
-    assert run(1 << 30) == [("cache", (data,)), ("open", "base"), ("cache", (data,)), ("open", "head")]
-    assert run(4096) == [("open", "base"), ("open", "head")]
-    assert any("exceed half the free memory" in line for line in logs)
+    evicted = ("evict", (data,))
+    assert run(False) == ([evicted, ("open", "base"), evicted, ("open", "head")], [])
+    assert run(True) == ([("drop",), ("open", "base"), ("drop",), ("open", "head")], [])
+    assert run(True, "denied") == ([("drop",), evicted, ("open", "base"), ("drop",), evicted, ("open", "head")],
+                                   ["the page cache was not dropped (denied): only the inputs were evicted"])
+
+
+def test_the_page_cache_is_dropped_directly_or_through_a_privileged_container(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(box.os, "sync", lambda: calls.append("sync"))
+    monkeypatch.setattr(box, "DROP_CACHES", tmp_path / "drop_caches")
+    assert box.drop_page_cache() == "" and (tmp_path / "drop_caches").read_text() == "3\n"
+    monkeypatch.setattr(box, "DROP_CACHES", tmp_path / "missing" / "drop_caches")
+    monkeypatch.setenv("SDB_DOCKER_OWNER", "ci-runner")
+    monkeypatch.setattr(box.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 1, "", "privileged mode is disabled\n"))
+    assert box.drop_page_cache() == "privileged mode is disabled"
+    assert calls[-1][:6] == ["docker", "run", "--rm", "--privileged", "--label", "serenedb.owner=ci-runner"]
+    assert calls[-1][-1] == f"sync && echo 3 > {tmp_path / 'missing' / 'drop_caches'}"
+    assert calls.count("sync") == 2
 
 
 def test_the_report_lists_changes_first_and_the_csv_every_case(tmp_path, monkeypatch):
@@ -275,8 +293,7 @@ def test_the_report_lists_changes_first_and_the_csv_every_case(tmp_path, monkeyp
     assert diff.startswith("# Benchmarks · `abc`")
     changes = [line for line in diff.split("## Changes")[1].split("## fake (ci)")[0].splitlines()
                if line.startswith("| fake")]
-    assert len(changes) == 1 and changes[0].startswith("| fake | Q2 |")
-    assert changes[0].endswith("| `SELECT count(*) FROM t WHERE x \\| y` |")
+    assert len(changes) == 1 and changes[0].startswith("| fake | Q2 | `SELECT count(*) FROM t WHERE x \\| y` |")
     every = [line for line in diff.split("## fake (ci)")[1].split("## Reproduce")[0].splitlines()
              if line.startswith("| ") and not line.startswith(("| case", "| ---"))]
     assert [line.removeprefix("| ").split()[0] for line in every] == ["load", "size", "Q1", "Q2"]
@@ -302,7 +319,7 @@ def test_a_benchmark_whose_baseline_cannot_run_reports_measurements_not_verdicts
     assert "1 cases measured" in text and "same" not in text.split("\n")[2]
     assert all(render.flag(r) == "" for r in result.rows)
     diff = (tmp_path / "bench" / "diff.md").read_text()
-    assert "## Changes" not in diff and "## fake (ci)\n\n| case | median | n | notes | query |" in diff
+    assert "## Changes" not in diff and "## fake (ci)\n\n| case | query | median | n | notes |" in diff
 
 
 def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):

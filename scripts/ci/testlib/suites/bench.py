@@ -121,11 +121,12 @@ class Setup:
             self.sides = [self.base, self.head]
         self.data = data_root(args)
         quiet = args.bench_quiet if args.bench_quiet is not None else (600.0 if os.environ.get("CI") else 0.0)
+        drop = args.bench_drop_caches if args.bench_drop_caches is not None else bool(os.environ.get("CI"))
         self.opts = runner.Options(pairs=args.bench_pairs, max_pairs=max(args.bench_pairs, args.bench_max_pairs),
                                    budget=args.bench_budget, profile=args.bench_profile or "",
                                    profile_seconds=args.bench_profile_seconds,
                                    sequential=args.bench_sequential, quiet_s=quiet,
-                                   quiet_cpus=self.info["quiet_cpus"], keep=args.keep)
+                                   quiet_cpus=self.info["quiet_cpus"], drop_caches=drop, keep=args.keep)
         self.info["repro"] = repro(ctx, args)
 
 

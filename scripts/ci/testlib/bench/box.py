@@ -1,8 +1,11 @@
 import os
 import platform
 import socket
+import subprocess
 import time
 from pathlib import Path
+
+DROP_CACHES = Path("/proc/sys/vm/drop_caches")
 
 
 def _read(path, default=""):
@@ -18,19 +21,41 @@ def _cpu_ticks():
     return sum(fields), idle
 
 
-def available_memory():
-    for line in _read("/proc/meminfo").splitlines():
-        if line.startswith("MemAvailable:"):
-            return int(line.split()[1]) << 10
-    return 0
-
-
-def cache(paths):
-    buf = bytearray(16 << 20)
+def evict(paths):
     for path in paths:
-        with open(path, "rb", buffering=0) as fh:
-            while fh.readinto(buf):
-                pass
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        finally:
+            os.close(fd)
+
+
+def drop_page_cache():
+    os.sync()
+    try:
+        DROP_CACHES.write_text("3\n")
+        return ""
+    except OSError:
+        pass
+    owner = os.environ.get("SDB_DOCKER_OWNER")
+    cmd = ["docker", "run", "--rm", "--privileged", *(["--label", f"serenedb.owner={owner}"] if owner else []),
+           "alpine:3.22", "sh", "-c", f"sync && echo 3 > {DROP_CACHES}"]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+    return "" if res.returncode == 0 else res.stderr.strip()[-200:] or f"exit {res.returncode}"
+
+
+def drop_caches(paths, everything):
+    why = ""
+    if everything:
+        why = drop_page_cache()
+        if not why:
+            return ""
+        why = f"the page cache was not dropped ({why}): only the inputs were evicted"
+    evict(paths)
+    return why
 
 
 def busy_cpus(seconds=1.0):

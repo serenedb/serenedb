@@ -1,13 +1,11 @@
 import difflib
 import json
-import os
 import random
 import re
 import shutil
 import statistics
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from . import api, box, counters, pgwire, profile, stats
 
@@ -28,6 +26,7 @@ class Options:
     sequential: bool = False
     quiet_s: float = 0.0
     quiet_cpus: float = 1.0
+    drop_caches: bool = False
     keep: bool = False
     seed: int = 7
 
@@ -96,19 +95,13 @@ class Run:
         self.sample_log.write(json.dumps({"case": case_id, "metric": metric, "side": side, "round": rnd,
                                           "value": value}) + "\n")
 
-    def warm(self):
-        paths = [Path(p) for p in self.bench.inputs(self.env)]
-        if not paths:
-            return
-        size = sum(p.stat().st_size for p in paths)
-        if size > box.available_memory() // 2:
-            self.log(f"{size / 1e9:.1f} GB of inputs exceed half the free memory: each side reads them from disk")
-        else:
-            box.cache(paths)
-        os.sync()
+    def cold(self):
+        why = box.drop_caches(self.bench.inputs(self.env), self.opts.drop_caches)
+        if why and why not in self.notes:
+            self.notes.append(why)
 
     def open(self, side):
-        self.warm()
+        self.cold()
         started = time.monotonic()
         try:
             inst = self.bench.open(self.env, side)

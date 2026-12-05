@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/any_invocable.h>
+
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -31,48 +33,62 @@
 
 namespace irs::top {
 
+struct SeedRest {
+  Root::ptr root;
+  bool covers_exact = false;
+};
+
 class Seeded : public Root {
  public:
-  Seeded(uint32_t k, Root::ptr exact, Root::ptr main) noexcept
-    : _k{k}, _exact{std::move(exact)}, _main{std::move(main)} {}
+  using MakeRest = absl::AnyInvocable<SeedRest()>;
+
+  Seeded(uint32_t k, Root::ptr exact, MakeRest make_rest) noexcept
+    : _k{k}, _exact{std::move(exact)}, _make_rest{std::move(make_rest)} {}
 
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
     if (!_seeded) {
       _seeded = true;
-      Start(collector);
+      Start();
     }
-    if (!_final) {
-      _main->Run(min, max, collector);
-      return;
+    if (!_final && !_rest.root) {
+      _rest = _make_rest();
+      SDB_ASSERT(_rest.root);
     }
-    for (const auto& hit : _hits) {
-      if (min <= hit.doc && hit.doc < max) {
-        collector.Add(hit.score, hit.doc);
+    if (_final || !_rest.covers_exact) {
+      for (const auto& hit : _hits) {
+        if (min <= hit.doc && hit.doc < max) {
+          collector.Add(hit.score, hit.doc);
+        }
       }
     }
+    if (_final) {
+      return;
+    }
+    collector.Seed(_threshold);
+    _rest.root->Run(min, max, collector);
   }
 
  private:
-  void Start(LoserScoreCollector& collector) {
+  void Start() {
     std::atomic<score_t> threshold{std::numeric_limits<score_t>::lowest()};
     _hits.resize(_k);
     LoserScoreCollector exact{threshold, _hits};
     _exact->Run(doc_limits::kMin, doc_limits::kEOF, exact);
-    if (exact.AcceptedCount() == _k) {
-      const auto kth = exact.ScoreThreshold();
-      if (kth > _exact->OutsideMax()) {
-        _final = true;
-        return;
-      }
-      collector.Seed(kth - std::abs(kth) * 0x1p-20f);
+    _hits.resize(exact.AcceptedCount());
+    if (_hits.size() != _k) {
+      return;
     }
-    _hits = {};
+    const auto kth = exact.ScoreThreshold();
+    _final = kth > _exact->OutsideMax();
+    _threshold = kth - std::abs(kth) * 0x1p-20f;
   }
 
   uint32_t _k;
   Root::ptr _exact;
-  Root::ptr _main;
+  MakeRest _make_rest;
+  SeedRest _rest;
   std::vector<ScoreDoc> _hits;
+  score_t _threshold = std::numeric_limits<score_t>::lowest();
   bool _seeded = false;
   bool _final = false;
 };

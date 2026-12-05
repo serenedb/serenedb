@@ -20,10 +20,13 @@ if [[ "$BASE" == last-nightly ]]; then
 fi
 base=$(git merge-base "$BASE" HEAD) || exit 1
 mkdir -p out
+scripts=$(mktemp -d)
+trap 'rm -rf "$scripts"' EXIT
+cp -a scripts/ci "$scripts/"
 
 digest() {
 	rm -f "out/bench-$1.env"
-	GITHUB_OUTPUT="$WORKSPACE/out/bench-$1.env" ./scripts/ci/build_bundle.sh perf >&2 || return 1
+	GITHUB_OUTPUT="$WORKSPACE/out/bench-$1.env" ./scripts/ci/build_bundle.sh bench >&2 || return 1
 	sed -n 's/^digest=//p' "out/bench-$1.env"
 }
 
@@ -32,16 +35,17 @@ head_digest=$(digest head)
 [[ -n "$head_digest" ]] || exit 1
 base_digest=$head_digest
 if [[ "$base" != "$head" ]]; then
-	echo "building the merge base $base, or reusing its bundle"
+	echo "building the merge base $base with the build scripts and image of $head, or reusing its bundle"
 	git checkout -q --force "$base" && git submodule update -q --init --force --recursive || exit 1
+	cp -a "$scripts/ci/." scripts/ci/
 	base_digest=$(digest base)
 	git checkout -q --force "$head" && git submodule update -q --init --force --recursive || exit 1
 	[[ -n "$base_digest" ]] || exit 1
 fi
 
-out=out/test-perf-bench-1of1
-SDB_CHECK=bench SDB_BENCH_BASELINE="$base_digest" SDB_BENCH_BASE_SHA="$base" \
-	./scripts/ci/run_shard.sh perf "$head_digest" 1/1 - --suite bench --bench-base-rev "$base" "$@"
+out=out/test-bench-1of1
+SDB_BENCH_BASELINE="$base_digest" SDB_BENCH_BASE_SHA="$base" \
+	./scripts/ci/run_shard.sh bench "$head_digest" 1/1 - --suite bench --bench-base-rev "$base" "$@"
 rc=$?
 if [[ -f "$out/bench/summary.json" && "${GITHUB_ACTIONS:-false}" == true && -n "${SDB_STORE_HOST:-}" ]]; then
 	latest=()

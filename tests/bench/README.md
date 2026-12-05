@@ -12,7 +12,8 @@ scripts/ci/test.py --build-dir build_perf --suite bench --test 'bench:searchbenc
 scripts/ci/test.py --build-dir build_perf --suite bench --bench-scale smoke --bench-scale searchbench=1b
 ```
 
-- Both builds are optimized (`cmake --preset perf`); a sanitizer or Debug build is refused. Without `--bench-baseline` a run measures the one build.
+- Both builds are optimized; a sanitizer or Debug build is refused. CI builds them as the release packages are built, plus frame pointers for the profiles (the `bench` config of `scripts/ci/config.sh`); the same build locally is `cmake --preset bench -DSDB_FRAME_POINTERS=ON -DSDB_REMAP_EXECUTABLE=OFF`, and the `perf` preset links faster and serves for a lead. Without `--bench-baseline` a run measures the one build.
+- `serened` runs with `--remap_executable=true`, its machine code copied into huge pages as in a release server; `--bench-profile` restarts it without the copy, which `perf` could not name.
 - The baseline runs the SQL files of the commit `--bench-base-rev` names, the merge base with `origin/main` by default, so a change to a benchmark's SQL compares each build with the files it was written for.
 - `--bench-scale` picks the dataset size of every benchmark or of one: `smoke` checks the plumbing in minutes, `ci` is what CI runs, and `large` is each benchmark's largest (`searchbench=1b`, `clickbench=full`, `vectorbench=10m`). A scale that needs more disk than the work directory has fails before it loads anything; `--bench-sequential` loads and measures the sides one after the other, which needs room for one copy of the data.
 - Datasets download once into `--bench-data` (`$SDB_BENCH_DATA`, `/mnt/data/bench` when writable, else `~/.cache/serenedb-bench`). `--bench-reuse` keeps each side's loaded data and reuses it while its binary, scale and SQL stay the same.

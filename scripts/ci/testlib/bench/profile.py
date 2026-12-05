@@ -69,8 +69,8 @@ def _trimmed(text):
 def report(data, out):
     perf = perf_binary()
     res = subprocess.run([perf, "report", "-i", str(data), "--stdio", "--no-children", "-g", "none",
-                          "--sort", "dso,symbol", "--fields", "overhead,dso,sym", "--percent-limit",
-                          REPORT_LIMIT], capture_output=True, text=True, timeout=1800)
+                          "--fields", "overhead,dso,sym", "--percent-limit", REPORT_LIMIT],
+                         capture_output=True, text=True, timeout=1800)
     out.write_text(_trimmed(res.stdout if res.returncode == 0 else res.stderr))
 
 

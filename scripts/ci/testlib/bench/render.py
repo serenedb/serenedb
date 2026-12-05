@@ -19,7 +19,7 @@ def load(out_dir):
     rows, metas = [], []
     for path in sorted(Path(out_dir).glob("*/cases.jsonl")):
         rows += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-        meta = path.with_name("meta.json")
+        meta = path.with_name("info.json")
         if meta.is_file():
             metas.append(json.loads(meta.read_text()))
     return rows, metas
@@ -30,6 +30,8 @@ def flag(row):
         return row["status"]
     if row["results"] == "differ":
         return "differ"
+    if not row["verdict"] and row["base"] is None:
+        return ""
     return row["verdict"] or "same"
 
 
@@ -120,7 +122,7 @@ def table(rows, two, limit=TITLE):
 
 
 def bench_line(name, rows, meta, two=True):
-    timed = [r for r in rows if r["metric"] == "time" and r["kind"] == "time" and not r["reused"]]
+    timed = [r for r in rows if r["metric"] == "time" and not r.get("setup") and not r["reused"]]
     flags = Counter(flag(r) for r in rows)
     worse = sum(flags[w] for w in stats.WORSE)
     better = sum(flags[b] for b in stats.BETTER)
@@ -131,7 +133,7 @@ def bench_line(name, rows, meta, two=True):
     for f in ("noisy", "differ", "error", "fixed", "broken", "redefined", "new", "gone"):
         if flags[f]:
             parts.append(f"{flags[f]} {'results differ' if f == 'differ' else f}")
-    ratios = [r["ratio"] for r in timed if r["ratio"] and not r.get("setup")]
+    ratios = [r["ratio"] for r in timed if r["ratio"]]
     same = [abs(r["ratio"] - 1) for r in timed if r["verdict"] == "same" and r["ratio"]]
     tail = []
     if ratios:
@@ -174,8 +176,11 @@ def header(info):
     return text, warnings
 
 
+def compared(meta):
+    return len(meta.get("sides", ())) == 2
+
+
 def section(rows, metas, info, limit=PR_ROWS, all_rows=False):
-    two = bool(info.get("base"))
     head_text, warnings = header(info)
     lines = [f"**Benchmarks** · {head_text}", ""]
     if warnings:
@@ -184,27 +189,27 @@ def section(rows, metas, info, limit=PR_ROWS, all_rows=False):
     for r in rows:
         by_bench[r["bench"]].append(r)
     for meta in metas:
-        lines.append(bench_line(meta["bench"], by_bench.get(meta["bench"], []), meta, two))
+        lines.append(bench_line(meta["bench"], by_bench.get(meta["bench"], []), meta, compared(meta)))
         busy = meta.get("busy_cpus_max", 0)
         if busy and busy > info.get("quiet_cpus", 1.0):
             lines[-1] += f" · box busy up to {busy:.1f} CPUs"
-    if not two:
-        shown = rows
-    else:
-        shown = rows if all_rows else [r for r in rows if severity(r) < SEVERITY["same"]]
-        shown = sorted(shown, key=lambda r: (severity(r), -abs(math.log(r["ratio"])) if r["ratio"] else 0,
+    pairs = {m["bench"] for m in metas if compared(m)}
+    changed = [r for r in rows if r["bench"] in pairs and (all_rows or severity(r) < SEVERITY["same"])]
+    changed = sorted(changed, key=lambda r: (severity(r), -abs(math.log(r["ratio"])) if r["ratio"] else 0,
                                              r["bench"], r["case"]))
-    if shown:
-        lines += [""] + table(shown[:limit] if limit else shown, two, TITLE if limit else 200)
-        if limit and len(shown) > limit:
-            lines.append(f"\n... and {len(shown) - limit} more in `bench/diff.md`")
+    alone = [r for r in rows if r["bench"] not in pairs]
+    width = TITLE if limit else 200
+    for shown, two in ((changed, True), (alone, False)):
+        if shown:
+            lines += [""] + table(shown[:limit] if limit else shown, two, width)
+            if limit and len(shown) > limit:
+                lines.append(f"\n... and {len(shown) - limit} more in `bench/diff.md`")
     return lines
 
 
 def write(out_dir, info):
     out_dir = Path(out_dir)
     rows, metas = load(out_dir)
-    two = bool(info.get("base"))
     with open(out_dir / "diff.csv", "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(COLUMNS)
@@ -212,9 +217,10 @@ def write(out_dir, info):
             w.writerow([_csv(r, c) for c in COLUMNS])
     summary = section(rows, metas, info)
     full = ["# " + summary[0].removeprefix("**Benchmarks** · ").strip(), *summary[1:]]
-    if two:
-        full += ["", "## Every case", ""] + table(
-            sorted(rows, key=lambda r: (r["bench"], severity(r), r["case"])), two, 200)
+    pairs = {m["bench"] for m in metas if compared(m)}
+    every = sorted((r for r in rows if r["bench"] in pairs), key=lambda r: (r["bench"], severity(r), r["case"]))
+    if every:
+        full += ["", "## Every case", ""] + table(every, True, 200)
     repro = info.get("repro")
     if repro:
         full += ["", "## Reproduce", "", "```", repro, "```"]

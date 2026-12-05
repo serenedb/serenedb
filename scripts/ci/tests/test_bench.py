@@ -197,7 +197,7 @@ def test_a_paired_run_finds_the_slower_case_and_the_broken_one(tmp_path, monkeyp
     assert rows[("load", "time")]["verdict"] == "slower" and rows[("size", "size")]["verdict"] == "same"
     assert result.broken == ["Q4: boom"]
     assert (tmp_path / "bench" / "fake" / "samples.jsonl").stat().st_size > 0
-    meta = json.loads((tmp_path / "bench" / "fake" / "meta.json").read_text())
+    meta = json.loads((tmp_path / "bench" / "fake" / "info.json").read_text())
     assert meta["sides"] == ["base", "head"] and max(map(int, meta["rounds"])) > 5
 
 
@@ -240,6 +240,28 @@ def test_the_report_lists_changes_first_and_the_csv_every_case(tmp_path, monkeyp
     assert {r["case"] for r in rows} == {"Q1", "Q2", "load", "size"}
     assert next(r for r in rows if r["case"] == "Q2")["verdict"] == "slower"
     assert "## Every case" in (tmp_path / "bench" / "diff.md").read_text()
+
+
+def test_a_benchmark_whose_baseline_cannot_run_reports_measurements_not_verdicts(tmp_path, monkeypatch):
+    class HeadOnly(FakeBenchmark):
+        def open(self, env, side):
+            if side.name == "base":
+                raise api.Unsupported("the baseline has no tools")
+            return super().open(env, side)
+
+    monkeypatch.setattr(box, "busy_cpus", lambda seconds=1.0: 0.0)
+    cases = [("Q1", "SELECT 1")]
+    fake = HeadOnly({"base": {"cases": cases, "timings": {"Q1": 0.01}},
+                     "head": {"cases": cases, "timings": {"Q1": 0.02}}})
+    env = api.Env(ctx=None, run=None, bench=fake, scale="ci", data_root=tmp_path, work=tmp_path / "work",
+                  prep=None, log=lambda msg: None)
+    result = runner.run_benchmark(env, fake, [api.Side("base", None, ROOT), api.Side("head", None, ROOT)],
+                                  lambda case_id: True, runner.Options(pairs=3), tmp_path / "bench" / "fake", {})
+    assert result.meta["sides"] == ["head"] and "base skipped: the baseline has no tools" in result.meta["notes"]
+    text = render.write(tmp_path / "bench", {"head": {"label": "abc"}, "base": {"label": "def"}, "box": {}})
+    assert "1 cases measured" in text and "same" not in text.split("\n")[2]
+    assert all(render.flag(r) == "" for r in result.rows)
+    assert "## Every case" not in (tmp_path / "bench" / "diff.md").read_text()
 
 
 def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
@@ -330,6 +352,15 @@ def test_a_benchmark_has_the_machine_to_itself_while_builds_and_tests_share_it(t
     assert abs(_stamp(tmp_path, "build", "start") - _stamp(tmp_path, "test", "start")) < 0.5
     assert _stamp(tmp_path, "bench", "start") >= max(_stamp(tmp_path, n, "end") for n in ("build", "test"))
     assert _stamp(tmp_path, "late", "start") >= _stamp(tmp_path, "bench", "end")
+
+
+def test_benchmarks_build_as_the_release_does_with_frame_pointers():
+    script = 'source scripts/ci/config.sh && sdb_config bench && echo "$BUILDMODE|$SDB_LTO|$SDB_DEV|$EXTRA_CMAKE_FLAGS"'
+    res = subprocess.run(["bash", "-c", script], cwd=ROOT, capture_output=True, text=True, check=True)
+    mode, lto, dev, extra = res.stdout.strip().split("|")
+    assert (mode, lto, dev) == ("Release", "On", "Off")
+    assert "-DSDB_FRAME_POINTERS=ON" in extra.split() and "-DSDB_REMAP_EXECUTABLE=OFF" in extra.split()
+    assert api.REMAP in api.SqlBenchmark.server_args
 
 
 def test_benchmark_definitions_are_no_build_input_but_their_tools_are():

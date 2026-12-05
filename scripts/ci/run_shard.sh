@@ -60,7 +60,7 @@ if [[ -d "$SDB_BENCH_DATA" ]]; then
 	bench+=(-v "$SDB_BENCH_DATA:$SDB_BENCH_DATA" -e "SDB_BENCH_DATA=$SDB_BENCH_DATA")
 fi
 machine=shared
-if [[ "$SDB_CHECK" == bench ]]; then
+if [[ "$CONFIG" == bench ]]; then
 	machine=exclusive
 	bench+=(--cap-add=PERFMON -e SDB_BENCH_BASE_SHA="${SDB_BENCH_BASE_SHA:-}")
 fi
@@ -81,7 +81,7 @@ done
 pass=()
 for var in SEARCHBENCH_S3_KEY_ID SEARCHBENCH_S3_SECRET BIGLAKE_PROJECT BIGLAKE_CATALOG \
 	BIGLAKE_CLIENT_EMAIL BIGLAKE_PRIVATE_KEY BIGLAKE_PRIVATE_KEY_ID SDB_STORE_HOST \
-	SDB_FUZZ_SEED SDB_CANCEL_SEED; do
+	SDB_FUZZ_SEED SDB_CANCEL_SEED RUNNER_NAME; do
 	[[ -n "${!var:-}" ]] && pass+=(-e "$var")
 done
 mkdir -p /mnt/data/searchbench 2>/dev/null || true

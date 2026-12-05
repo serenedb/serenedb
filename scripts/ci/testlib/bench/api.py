@@ -21,6 +21,8 @@ TRUST_HBA = "host all all 0.0.0.0/0 trust\nhost all all ::0/0 trust\nlocal all a
 IDLE_GAUGES = ("compaction_active", "compaction_pending", "cleanup_active", "cleanup_pending")
 FLOAT_TYPES = (700, 701, 1700)
 LOAD_TIMEOUT = 6 * 3600.0
+REMAP = "--remap_executable=true"
+NO_REMAP = "--remap_executable=false"
 OPTIMIZED = ("Release", "RelWithDebInfo", "MinSizeRel")
 CHECKS = ("sorted", "ordered", "count", "none")
 
@@ -391,6 +393,16 @@ class SqlInstance:
         rows = self.conn.query("EXPLAIN " + case.sql).text()
         return "\n".join("\t".join(v or "" for v in row) for row in rows)
 
+    def profiling(self):
+        if NO_REMAP in self.server.extra_args:
+            return
+        self.conn.close()
+        self.conn = None
+        self.server.stop()
+        self.server.extra_args.append(NO_REMAP)
+        self.server.start(fresh=False)
+        self.reset()
+
     def alive(self):
         return self.server.alive()
 
@@ -427,7 +439,7 @@ def wait_idle(conn, timeout=3600, calm_polls=3, poll=1.0):
 class SqlBenchmark(Benchmark):
     queries = "queries.sql"
     phases = (("load", ("create.sql", "load.sql")), ("compact", ("settle.sql",)))
-    server_args = ()
+    server_args = (REMAP,)
     timeout = 600.0
     instance = SqlInstance
 

@@ -760,17 +760,12 @@ class ColumnMerger::DistinctMerger {
 
 class ColumnMerger::FillItem final : public MergeItem {
  public:
-  FillItem(field_id column, std::unique_ptr<Cursor> cursor, ColumnWriter& cw,
-           uint64_t end, ColWriter& output, std::optional<uint32_t> part,
-           std::optional<DistinctMerger> distinct = {},
-           std::vector<bool> stored = {})
-    : _column{column},
-      _cursor{std::move(cursor)},
+  FillItem(std::unique_ptr<Cursor> cursor, ColumnWriter& cw, uint64_t end,
+           DistinctMerger* distinct = nullptr, std::vector<bool> stored = {})
+    : _cursor{std::move(cursor)},
       _cw{&cw},
       _end{end},
-      _output{&output},
-      _part{part},
-      _distinct{std::move(distinct)},
+      _distinct{distinct},
       _stored{std::move(stored)} {}
 
   bool Step() final {
@@ -796,49 +791,33 @@ class ColumnMerger::FillItem final : public MergeItem {
       _pending = {};
       return true;
     }
-    if (_part) {
-      _output->CloseColumnPart(_column, *_part);
-      return false;
-    }
-    if (_distinct) {
-      _cw->SetDistinct(_distinct->Take());
-    }
-    _output->CloseColumn(_column);
     return false;
   }
 
  private:
-  field_id _column;
   std::unique_ptr<Cursor> _cursor;
   ColumnWriter* _cw;
   uint64_t _end;
-  ColWriter* _output;
-  std::optional<uint32_t> _part;
-  std::optional<DistinctMerger> _distinct;
+  DistinctMerger* _distinct;
   std::vector<bool> _stored;
   Batch _pending;
 };
 
 class ColumnMerger::CopyItem final : public MergeItem {
  public:
-  CopyItem(ColumnMerger& merger, field_id column, uint32_t part, size_t input,
-           uint64_t first, uint64_t begin, uint64_t end, ColWriter& output,
-           StagingBudget* budget)
-    : _column{column},
-      _part{part},
-      _first{first},
-      _begin{begin},
-      _end{end},
-      _output{&output},
-      _cw{&merger.OpenPart(column, part, begin, output)},
-      _ctx{*merger._sources[input].col_reader},
-      _from{*ColumnOf(merger._sources[input], column), _ctx},
-      _starts{SourceRowGroupStarts(merger._sources[input],
+  CopyItem(ColumnMerger& merger, field_id column, const ColumnRange& range,
+           ColumnWriter& cw)
+    : _first{range.first},
+      _begin{range.begin},
+      _end{range.end},
+      _cw{&cw},
+      _ctx{*merger._sources[range.input].col_reader},
+      _from{*ColumnOf(merger._sources[range.input], column), _ctx},
+      _starts{SourceRowGroupStarts(merger._sources[range.input],
                                    merger._row_group_size)},
-      _at{first} {
-    _next = static_cast<size_t>(absl::c_upper_bound(_starts, first) -
+      _at{range.first} {
+    _next = static_cast<size_t>(absl::c_upper_bound(_starts, _first) -
                                 _starts.begin());
-    _cw->SetBudget(budget);
   }
 
   bool Step() final {
@@ -857,22 +836,95 @@ class ColumnMerger::CopyItem final : public MergeItem {
       }
     }
     _cw->PadNullsTo(_end);
-    _output->CloseColumnPart(_column, _part);
     return false;
   }
 
  private:
-  field_id _column;
-  uint32_t _part;
   uint64_t _first;
   uint64_t _begin;
   uint64_t _end;
-  ColWriter* _output;
   ColumnWriter* _cw;
   ReadContext _ctx;
   ColumnSource _from;
   std::vector<uint64_t> _starts;
   uint64_t _at;
+  size_t _next = 0;
+};
+
+class ColumnMerger::ColumnItem final : public MergeItem {
+ public:
+  ColumnItem(field_id column, ColWriter& output, ColumnWriter& cw,
+             std::unique_ptr<Cursor> cursor, uint64_t rows,
+             std::optional<DistinctMerger> distinct, std::vector<bool> stored)
+    : _column{column},
+      _output{&output},
+      _cw{&cw},
+      _distinct{std::move(distinct)},
+      _fill{std::move(cursor), cw, rows, _distinct ? &*_distinct : nullptr,
+            std::move(stored)} {}
+
+  bool Step() final {
+    if (_fill.Step()) {
+      return true;
+    }
+    if (_distinct) {
+      _cw->SetDistinct(_distinct->Take());
+    }
+    _output->CloseColumn(_column);
+    return false;
+  }
+
+ private:
+  field_id _column;
+  ColWriter* _output;
+  ColumnWriter* _cw;
+  std::optional<DistinctMerger> _distinct;
+  FillItem _fill;
+};
+
+class ColumnMerger::PartItem final : public MergeItem {
+ public:
+  PartItem(ColumnMerger& merger, field_id column, uint32_t part,
+           std::span<const ColumnRange> ranges, ColWriter& output,
+           StagingBudget* budget)
+    : _merger{&merger},
+      _column{column},
+      _part{part},
+      _ranges{ranges},
+      _output{&output},
+      _cw{&merger.OpenPart(column, part, ranges.front().begin, output)} {
+    _cw->SetBudget(budget);
+  }
+
+  bool Step() final {
+    if (!_run) {
+      if (_next == _ranges.size()) {
+        _output->CloseColumnPart(_column, _part);
+        return false;
+      }
+      const auto& range = _ranges[_next++];
+      if (range.input == ColumnRange::kEncode) {
+        _run = std::make_unique<FillItem>(
+          _merger->RangeCursor(_column, range.begin, range.end), *_cw,
+          range.end);
+      } else {
+        _run = std::make_unique<CopyItem>(*_merger, _column, range, *_cw);
+      }
+    }
+    if (!_run->Step()) {
+      _run.reset();
+    }
+    return true;
+  }
+
+ private:
+  ColumnMerger* _merger;
+  field_id _column;
+  uint32_t _part;
+  std::span<const ColumnRange> _ranges;
+  ColWriter* _output;
+  ColumnWriter* _cw;
+  std::unique_ptr<MergeItem> _run;
   size_t _next = 0;
 };
 
@@ -975,23 +1027,12 @@ std::unique_ptr<ColumnMerger::Cursor> ColumnMerger::RangeCursor(
   return std::make_unique<RowsCursor>(*this, column, begin, end);
 }
 
-std::unique_ptr<MergeItem> ColumnMerger::MergeRange(field_id column,
-                                                    uint32_t part,
-                                                    uint64_t begin,
-                                                    uint64_t end,
-                                                    ColWriter& output,
-                                                    StagingBudget* budget) {
-  auto& cw = OpenPart(column, part, begin, output);
-  cw.SetBudget(budget);
-  return std::make_unique<FillItem>(column, RangeCursor(column, begin, end), cw,
-                                    end, output, part);
-}
-
-std::unique_ptr<MergeItem> ColumnMerger::CopyRange(
-  field_id column, uint32_t part, size_t input, uint64_t first, uint64_t begin,
-  uint64_t end, ColWriter& output, StagingBudget* budget) {
-  return std::make_unique<CopyItem>(*this, column, part, input, first, begin,
-                                    end, output, budget);
+std::unique_ptr<MergeItem> ColumnMerger::MergePart(
+  field_id column, uint32_t part, std::span<const ColumnRange> ranges,
+  ColWriter& output, StagingBudget* budget) {
+  SDB_ASSERT(!ranges.empty());
+  return std::make_unique<PartItem>(*this, column, part, ranges, output,
+                                    budget);
 }
 
 void ColumnMerger::Open(field_id column, ColWriter& output) const {
@@ -1029,9 +1070,9 @@ std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(field_id column,
     }
     cursor = std::make_unique<RowsCursor>(*this, column, 0, rows);
   }
-  return std::make_unique<FillItem>(column, std::move(cursor), cw, rows, output,
-                                    std::nullopt, std::move(distinct),
-                                    std::move(stored));
+  return std::make_unique<ColumnItem>(column, output, cw, std::move(cursor),
+                                      rows, std::move(distinct),
+                                      std::move(stored));
 }
 
 }  // namespace irs

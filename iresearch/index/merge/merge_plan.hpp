@@ -195,14 +195,9 @@ class MergePlan {
   size_t Threads() const noexcept { return _threads; }
 
  private:
-  static constexpr size_t kEncode = std::numeric_limits<size_t>::max();
-
-  struct ColumnRange {
-    uint64_t begin = 0;
-    uint64_t end = 0;
-    size_t input = kEncode;
-    uint64_t first = 0;
-    uint64_t cost = 0;
+  struct ColumnParts {
+    std::vector<ColumnRange> ranges;
+    std::vector<uint32_t> starts;
   };
 
   struct TermPartRef {
@@ -294,7 +289,7 @@ class MergePlan {
   std::unique_ptr<ColWriter> _col_writer;
   std::unique_ptr<ColumnMerger> _columns;
   std::unique_ptr<std::atomic_uint64_t[]> _row_bytes;
-  containers::FlatHashMap<field_id, std::vector<ColumnRange>> _ranges;
+  containers::FlatHashMap<field_id, ColumnParts> _parts;
   MergedNormIdMap _merged_norm_ids;
   std::vector<PrepGroup> _prep_groups;
   std::vector<PrepUnit> _prep_units;

@@ -398,8 +398,10 @@ TEST_F(SortedMergeTest, InputsWithDisjointKeysCopyTheirBlocks) {
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
   ASSERT_TRUE(PreparePlan(plan, 1));
-  EXPECT_EQ(2, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, kBigint));
-  EXPECT_EQ(2, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, kDouble));
+  for (const auto id : {kBigint, kDouble}) {
+    EXPECT_EQ(1, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, id));
+    EXPECT_EQ(0, CountUnits(plan.Units(), MergeUnitKind::Column, id));
+  }
   ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }
@@ -428,12 +430,22 @@ TEST_F(SortedMergeTest, CopiedInputsKeepTheirRowGroupsAfterInterleavedOnes) {
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
   ASSERT_TRUE(PreparePlan(plan, 4));
-  EXPECT_EQ(1, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, kBigint));
   ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
   const auto merged =
     Merged(out);
   ASSERT_NE(nullptr, merged);
+  const auto blocks = [](const irs::SegmentView& segment) {
+    std::vector<std::tuple<uint64_t, uint64_t, duckdb::CompressionType>> out;
+    for (const auto& block : segment.Column(kBigint)->DataBlocks()) {
+      out.emplace_back(block.tuple_count, block.byte_size, block.codec->type);
+    }
+    return out;
+  };
+  const auto written = blocks(*merged);
+  const auto copied = blocks(*inputs[2]);
+  ASSERT_FALSE(copied.empty());
+  EXPECT_NE(written.end(), absl::c_search(written, copied));
   std::vector<uint64_t> expected;
   for (uint64_t start = 0; start < 1200; start += kSmallRowGroup) {
     expected.push_back(start);
@@ -491,14 +503,12 @@ TEST_F(SortedMergeTest, ContiguousInputsThatCannotBeCopiedCostTheirOwnBytes) {
       kinds.push_back(unit.kind);
       costs.push_back(unit.cost);
     }
-    EXPECT_EQ((std::vector{MergeUnitKind::Column, MergeUnitKind::ColumnCopy,
-                           MergeUnitKind::Column}),
-              kinds);
+    EXPECT_EQ((std::vector{MergeUnitKind::Column}), kinds);
     EXPECT_EQ(
       (std::vector<uint64_t>{
         EncodeCost(ColumnBytes(*inputs[0], id) + ColumnBytes(*inputs[1], id),
-                   interleaved),
-        ColumnBytes(*inputs[2], id) / kCopyCostDivisor,
+                   interleaved) +
+        ColumnBytes(*inputs[2], id) / kCopyCostDivisor +
         EncodeCost(ColumnBytes(*inputs[3], id), inputs[3]->LiveDocs()),
       }),
       costs);

@@ -330,7 +330,7 @@ size_t MergePlan::AddUnit(MergeUnit unit) {
   return _units.size() - 1;
 }
 
-std::vector<MergePlan::ColumnRange> MergePlan::RangesOf(field_id id) const {
+std::vector<ColumnRange> MergePlan::RangesOf(field_id id) const {
   std::vector<ColumnRange> copies;
   for (size_t input = 0; input != _sources.size(); ++input) {
     if (!_columns->Copyable(id, input)) {
@@ -386,7 +386,6 @@ std::vector<MergePlan::ColumnRange> MergePlan::RangesOf(field_id id) const {
     out.push_back({
       .begin = row,
       .end = end,
-      .input = kEncode,
       .cost = EncodeCost(placed_bytes + pooled, end - row),
     });
   };
@@ -399,7 +398,7 @@ std::vector<MergePlan::ColumnRange> MergePlan::RangesOf(field_id id) const {
   return out;
 }
 
-std::vector<MergePlan::ColumnRange> MergePlan::SplitStretches(
+std::vector<ColumnRange> MergePlan::SplitStretches(
   field_id id, std::vector<ColumnRange> unsplit, uint64_t target) const {
   if (target == 0 || !_columns->Splittable(id)) {
     return unsplit;
@@ -407,7 +406,7 @@ std::vector<MergePlan::ColumnRange> MergePlan::SplitStretches(
   const uint64_t row_group_size = _columns->RowGroupSize();
   std::vector<ColumnRange> out;
   for (const auto& range : unsplit) {
-    if (range.input != kEncode || range.cost <= target) {
+    if (range.input != ColumnRange::kEncode || range.cost <= target) {
       out.push_back(range);
       continue;
     }
@@ -426,7 +425,6 @@ std::vector<MergePlan::ColumnRange> MergePlan::SplitStretches(
       out.push_back({
         .begin = part_begin(part),
         .end = part_begin(part + 1),
-        .input = kEncode,
         .cost = range.cost / parts,
       });
     }
@@ -455,47 +453,61 @@ uint64_t MergePlan::AddColumns() {
     const auto id = ids[slot];
     _row_bytes[slot].store(_columns->RowBytes(id), std::memory_order_relaxed);
     const auto reads = _columns->ReadRows(id);
-    auto column_ranges = SplitStretches(id, std::move(unsplit[slot]), target);
-    if (column_ranges.empty()) {
+    auto ranges = SplitStretches(id, std::move(unsplit[slot]), target);
+    if (ranges.empty()) {
       continue;
     }
-    if (column_ranges.size() == 1 && column_ranges[0].input == kEncode) {
+    std::vector<uint32_t> starts{0};
+    uint64_t part_cost = 0;
+    for (uint32_t i = 0; i != ranges.size(); ++i) {
+      if (target != 0 && i != starts.back() &&
+          part_cost + ranges[i].cost > target) {
+        starts.push_back(i);
+        part_cost = 0;
+      }
+      part_cost += ranges[i].cost;
+    }
+    starts.push_back(static_cast<uint32_t>(ranges.size()));
+    const auto parts = static_cast<uint32_t>(starts.size() - 1);
+    const auto encoded = [](const ColumnRange& range) {
+      return range.input == ColumnRange::kEncode;
+    };
+    if (parts == 1 && absl::c_all_of(ranges, encoded)) {
       _columns->Open(id, *_col_writer);
       AddUnit({
         .kind = MergeUnitKind::Column,
         .id = id,
-        .cost = column_ranges[0].cost,
+        .cost = part_cost,
         .rows = std::min<uint64_t>(_docs, row_group_size),
         .reads = reads,
         .slot = slot,
       });
       continue;
     }
-    _col_writer->PlanParts(id, static_cast<uint32_t>(column_ranges.size()));
-    for (uint32_t part = 0; part != column_ranges.size(); ++part) {
-      const auto& range = column_ranges[part];
-      if (range.input != kEncode) {
-        AddUnit({
-          .kind = MergeUnitKind::ColumnCopy,
-          .id = id,
-          .cost = range.cost,
-          .part = part,
-          .memory = _columns->LargestBlock(id, range.input),
-          .slot = slot,
-        });
-        continue;
-      }
-      AddUnit({
-        .kind = MergeUnitKind::Column,
+    _col_writer->PlanParts(id, parts);
+    for (uint32_t part = 0; part != parts; ++part) {
+      MergeUnit unit{
+        .kind = MergeUnitKind::ColumnCopy,
         .id = id,
-        .cost = range.cost,
         .part = part,
-        .rows = std::min(range.end - range.begin, row_group_size),
-        .reads = reads,
         .slot = slot,
-      });
+      };
+      for (auto i = starts[part]; i != starts[part + 1]; ++i) {
+        const auto& range = ranges[i];
+        unit.cost += range.cost;
+        if (!encoded(range)) {
+          unit.memory =
+            std::max(unit.memory, _columns->LargestBlock(id, range.input));
+          continue;
+        }
+        unit.kind = MergeUnitKind::Column;
+        unit.rows = std::max(unit.rows,
+                             std::min(range.end - range.begin, row_group_size));
+        unit.reads = reads;
+      }
+      AddUnit(unit);
     }
-    _ranges.emplace(id, std::move(column_ranges));
+    _parts.emplace(id, ColumnParts{std::move(ranges), std::move(starts)});
   }
   return bytes;
 }
@@ -658,20 +670,20 @@ std::unique_ptr<MergeItem> MergePlan::MergeColumn(const MergeUnit& unit) {
   auto budget = std::make_unique<ColumnBudget>(
     _memory, row_bytes, unit.rows * row_bytes.load(std::memory_order_relaxed));
   auto* staging = budget.get();
-  const auto it = _ranges.find(unit.id);
-  if (it == _ranges.end()) {
+  const auto it = _parts.find(unit.id);
+  if (it == _parts.end()) {
     return std::make_unique<BudgetedItem>(
       std::move(budget),
       _columns->MergeColumn(unit.id, *_col_writer, staging));
   }
-  const auto& range = it->second[unit.part];
+  const auto& parts = it->second;
+  const auto first = parts.starts[unit.part];
   return std::make_unique<BudgetedItem>(
     std::move(budget),
-    range.input == kEncode
-      ? _columns->MergeRange(unit.id, unit.part, range.begin, range.end,
-                             *_col_writer, staging)
-      : _columns->CopyRange(unit.id, unit.part, range.input, range.first,
-                            range.begin, range.end, *_col_writer, staging));
+    _columns->MergePart(
+      unit.id, unit.part,
+      std::span{parts.ranges}.subspan(first, parts.starts[unit.part + 1] - first),
+      *_col_writer, staging));
 }
 
 uint64_t MergePlan::UnitMemory(size_t unit) const noexcept {

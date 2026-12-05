@@ -20,8 +20,10 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <duckdb/main/database.hpp>
+#include <limits>
 #include <memory>
 #include <span>
 #include <vector>
@@ -52,6 +54,16 @@ std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
                                            uint64_t row_group_size);
 
 uint64_t DecodedEstimate(const SegmentView& segment, field_id column);
+
+struct ColumnRange {
+  static constexpr size_t kEncode = std::numeric_limits<size_t>::max();
+
+  uint64_t begin = 0;
+  uint64_t end = 0;
+  size_t input = kEncode;
+  uint64_t first = 0;
+  uint64_t cost = 0;
+};
 
 class ColumnMerger {
  public:
@@ -87,14 +99,8 @@ class ColumnMerger {
   std::unique_ptr<MergeItem> MergeColumn(field_id column, ColWriter& output,
                                          StagingBudget* budget = nullptr);
 
-  std::unique_ptr<MergeItem> MergeRange(field_id column, uint32_t part,
-                                        uint64_t begin, uint64_t end,
-                                        ColWriter& output,
-                                        StagingBudget* budget = nullptr);
-
-  std::unique_ptr<MergeItem> CopyRange(field_id column, uint32_t part,
-                                       size_t input, uint64_t first,
-                                       uint64_t begin, uint64_t end,
+  std::unique_ptr<MergeItem> MergePart(field_id column, uint32_t part,
+                                       std::span<const ColumnRange> ranges,
                                        ColWriter& output,
                                        StagingBudget* budget = nullptr);
 
@@ -117,6 +123,8 @@ class ColumnMerger {
   class DistinctMerger;
   class FillItem;
   class CopyItem;
+  class ColumnItem;
+  class PartItem;
 
   std::vector<duckdb::sel_t>& KeptFor(size_t si, uint64_t pos);
 

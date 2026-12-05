@@ -161,6 +161,12 @@ db error: ERROR: trailing junk after numeric literal at or near "0x1$"
 
 
 statement error
+SELECT 0o1$;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0o1$"
+
+
+statement error
 SELECT 0x1é;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0x1é"

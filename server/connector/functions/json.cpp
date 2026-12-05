@@ -18,31 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-// PG-compatible JSON functions for the DuckDB connector.
-// Uses simdjson to preserve original whitespace (PG json semantics).
-
 #include "connector/functions/json.h"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/numbers.h>
 #include <simdjson.h>
 
+#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/json_document.hpp>
 #include <duckdb/common/json_raw_reader.hpp>
-#include <duckdb/common/optional.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
+#include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/common/vector/list_vector.hpp>
+#include <duckdb/common/vector/struct_vector.hpp>
 #include <duckdb/common/vector/vector_iterator.hpp>
 #include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/common/vector_operations/binary_executor.hpp>
-#include <duckdb/common/vector_operations/generic_executor.hpp>
+#include <duckdb/common/vector_operations/unary_executor.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/execution/expression_executor_state.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/function/table_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
 #include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
-#include <duckdb/parser/tableref/table_function_ref.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -55,18 +52,102 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "connector/common.h"
 #include "connector/functions/function_alias.h"
-#include "connector/functions/json_parser.h"
 #include "pg/types/json.h"
-#include "utils/json_builder.h"
 
 namespace sdb::connector {
 namespace {
+
+namespace ondemand = simdjson::ondemand;
+using duckdb::JSONPathOutput;
+
+simdjson::error_code TokenOf(ondemand::value& value, std::string_view& token) {
+  token = value.raw_json_token();
+  return simdjson::SUCCESS;
+}
+
+simdjson::error_code TokenOf(ondemand::document& doc, std::string_view& token) {
+  return doc.raw_json_token().get(token);
+}
+
+template<typename T>
+simdjson::error_code TypeOf(T& value, ondemand::json_type& type) {
+  if (const auto error = value.type().get(type)) {
+    return error;
+  }
+  if (type != ondemand::json_type::null &&
+      type != ondemand::json_type::unknown) {
+    return simdjson::SUCCESS;
+  }
+  std::string_view token;
+  if (const auto error = TokenOf(value, token)) {
+    return error;
+  }
+  double special;
+  if (duckdb::ParseJSONInfOrNan(token, special)) {
+    type = ondemand::json_type::number;
+  }
+  return simdjson::SUCCESS;
+}
+
+template<typename Read>
+void ReadJson(duckdb::JSONTreeParser& parser, std::string_view json,
+              Read&& read) {
+  duckdb::JSONParseError error;
+  if (!duckdb::JSONReader::Read(parser, json.data(), json.size(), error,
+                                std::forward<Read>(read))) {
+    pg::ThrowInvalidJson(error.message);
+  }
+}
+
+template<JSONPathOutput Output>
+void MatchJson(
+  duckdb::JSONTreeParser& parser, std::string_view json,
+  const duckdb::JSONPathTree& tree,
+  duckdb::JSONPathMatches<typename duckdb::JSONPathValue<Output>::T>& matches) {
+  duckdb::JSONParseError error;
+  if (!parser.MatchPaths<Output>(json.data(), json.size(), tree, matches,
+                                 error)) {
+    pg::ThrowInvalidJson(error.message);
+  }
+}
+
+duckdb::JSONPathTree MakeTree(duckdb::vector<duckdb::JSONPathStep> steps) {
+  duckdb::JSONPathTree tree;
+  tree.Add(steps, 0);
+  return tree;
+}
+
+const duckdb::JSONPathTree& RootTree() {
+  static const auto kTree = MakeTree({});
+  return kTree;
+}
+
+const duckdb::JSONPathTree& WildcardTree(duckdb::JSONPathStepType type) {
+  static const auto kElements = MakeTree(
+    {duckdb::JSONPathStep::Wildcard(duckdb::JSONPathStepType::ELEMENTS)});
+  static const auto kMembers = MakeTree(
+    {duckdb::JSONPathStep::Wildcard(duckdb::JSONPathStepType::MEMBERS)});
+  return type == duckdb::JSONPathStepType::ELEMENTS ? kElements : kMembers;
+}
+
+std::string_view CheckText(std::string_view text) {
+  if (text.contains('\0')) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
+                    ERR_MSG("unsupported Unicode escape sequence"),
+                    ERR_DETAIL("\\u0000 cannot be converted to text."));
+  }
+  return text;
+}
+
+void SetString(duckdb::Vector& vector, duckdb::idx_t row,
+               std::string_view text) {
+  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector)[row] =
+    duckdb::StringVector::AddString(vector, text);
+}
 
 void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
@@ -85,266 +166,351 @@ void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   result.Reinterpret(args.data[0]);
 }
 
-duckdb::optional<duckdb::string_t> ExtractedJson(duckdb::Vector& result,
-                                                 std::string_view str) {
-  if (str.empty() && !str.data()) {
-    return duckdb::nullopt;
+enum class PathArgs : uint8_t {
+  Index,
+  Key,
+  List,
+  Variadic,
+};
+
+duckdb::LogicalType PathType(PathArgs args) {
+  switch (args) {
+    case PathArgs::Index:
+      return duckdb::LogicalType::BIGINT;
+    case PathArgs::List:
+      return duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
+    default:
+      return duckdb::LogicalType::VARCHAR;
   }
-  return duckdb::StringVector::AddString(result, str.data(), str.size());
 }
 
-template<JsonOutputType Output>
-void JsonExtractIndexFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                              duckdb::Vector& result) {
-  JsonParser parser;
-  duckdb::BinaryExecutor::Execute<duckdb::string_t, int64_t, duckdb::string_t>(
-    args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t json,
-        int64_t index) -> duckdb::optional<duckdb::string_t> {
-      return ExtractedJson(result, parser.Read(json.AsView(), [&] {
-        return parser.ExtractByIndex<Output>(index);
-      }));
-    });
-}
-
-template<JsonOutputType Output>
-void JsonExtractFieldFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                              duckdb::Vector& result) {
-  JsonParser parser;
-  duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
-                                  duckdb::string_t>(
-    args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t json,
-        duckdb::string_t field) -> duckdb::optional<duckdb::string_t> {
-      return ExtractedJson(result, parser.Read(json.AsView(), [&] {
-        return parser.ExtractByField<Output>(field.AsView());
-      }));
-    });
-}
-
-// ---------------------------------------------------------------------------
-// #> / #>> operators and json_extract_path / json_extract_path_text
-// Ported from PgJsonExtractPath/Text
-// ---------------------------------------------------------------------------
-
-template<JsonOutputType Output>
-void JsonExtractPathImpl(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                         duckdb::Vector& result) {
-  auto count = args.size();
-  auto ncols = args.ColumnCount();
-
-  auto vdata = args.ToUnifiedFormat();
-
-  auto result_data =
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-  auto& result_validity = duckdb::FlatVector::ValidityMutable(result);
-
-  const bool list_path =
-    ncols == 2 && args.data[1].GetType().id() == duckdb::LogicalTypeId::LIST;
-  duckdb::UnifiedVectorFormat child_data;
-  if (list_path) {
-    duckdb::ListVector::GetEntry(args.data[1])
-      .ToUnifiedFormat(duckdb::ListVector::GetListSize(args.data[1]),
-                       child_data);
-  }
-
-  JsonParser parser;
-
-  for (duckdb::idx_t row = 0; row < count; row++) {
-    auto json_idx = vdata[0].sel->get_index(row);
-    if (!vdata[0].validity.RowIsValid(json_idx)) {
-      result_validity.SetInvalid(row);
-      continue;
+struct PgPathData final : duckdb::FunctionData {
+  PgPathData(PathArgs args_p, duckdb::vector<duckdb::Value> constants_p,
+             bool constant_p)
+    : args{args_p}, constants{std::move(constants_p)}, constant{constant_p} {
+    if (constant) {
+      null = !Compile();
+      tree = &path.Tree();
     }
-    auto json = duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
-      vdata[0])[json_idx];
+  }
 
-    // For #> / #>> the 2nd arg is text[]; for json_extract_path it's variadic
-    // Collect path segments
-    std::vector<std::string> path;
-    if (list_path) {
-      // #> / #>> with text[] argument
-      auto list_idx = vdata[1].sel->get_index(row);
-      if (!vdata[1].validity.RowIsValid(list_idx)) {
-        result_validity.SetInvalid(row);
-        continue;
+  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return duckdb::make_uniq<PgPathData>(args, constants, constant);
+  }
+
+  bool Equals(const duckdb::FunctionData& other_p) const final {
+    const auto& other = other_p.Cast<PgPathData>();
+    return args == other.args && constant == other.constant &&
+           constants == other.constants;
+  }
+
+  bool Compile() {
+    for (const auto& value : constants) {
+      if (value.IsNull()) {
+        return false;
       }
-      auto& list_entry =
+      switch (args) {
+        case PathArgs::Index:
+          path.Index(value.GetValue<int64_t>());
+          break;
+        case PathArgs::Key:
+          path.Key(duckdb::StringValue::Get(value));
+          break;
+        case PathArgs::List:
+          for (const auto& child : duckdb::ListValue::GetChildren(value)) {
+            if (child.IsNull()) {
+              return false;
+            }
+            path.Segment(duckdb::StringValue::Get(child));
+          }
+          break;
+        case PathArgs::Variadic:
+          path.Segment(duckdb::StringValue::Get(value));
+          break;
+      }
+    }
+    return true;
+  }
+
+  PathArgs args;
+  duckdb::vector<duckdb::Value> constants;
+  bool constant;
+  bool null = false;
+  PgJsonPath path;
+  const duckdb::JSONPathTree* tree = nullptr;
+};
+
+template<PathArgs Args>
+duckdb::unique_ptr<duckdb::FunctionData> JsonExtractBind(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto& arguments = input.GetArguments();
+  duckdb::vector<duckdb::Value> constants;
+  constants.reserve(arguments.size() - 1);
+  for (duckdb::idx_t i = 1; i < arguments.size(); ++i) {
+    auto value = input.TryGetConstant(i);
+    if (!value) {
+      return duckdb::make_uniq<PgPathData>(
+        Args, duckdb::vector<duckdb::Value>{}, false);
+    }
+    constants.push_back(value->DefaultCastAs(PathType(Args)));
+  }
+  return duckdb::make_uniq<PgPathData>(Args, std::move(constants), true);
+}
+
+struct JsonFunctionState final : duckdb::FunctionLocalState {
+  explicit JsonFunctionState(duckdb::Allocator& allocator)
+    : parser{duckdb::JSON_TYPE_READ_FLAGS, allocator},
+      results{duckdb::make_shared_ptr<duckdb::ArenaAllocator>(allocator)} {
+    texts.arena = results.get();
+    types.arena = results.get();
+  }
+
+  static duckdb::unique_ptr<duckdb::FunctionLocalState> Init(
+    duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
+    duckdb::FunctionData*) {
+    return duckdb::make_uniq<JsonFunctionState>(
+      duckdb::BufferAllocator::Get(state.GetContext()));
+  }
+
+  static JsonFunctionState& Get(duckdb::ExpressionState& state) {
+    return duckdb::ExecuteFunctionState::GetFunctionState(state)
+      ->Cast<JsonFunctionState>();
+  }
+
+  duckdb::ArenaAllocator& Results(duckdb::Vector& vector) {
+    results->Reset();
+    duckdb::StringVector::AddAuxiliaryData(
+      vector,
+      duckdb::make_uniq<duckdb::SharedDataHolder<duckdb::ArenaAllocator>>(
+        results));
+    return *results;
+  }
+
+  duckdb::JSONTreeParser parser;
+  duckdb::shared_ptr<duckdb::ArenaAllocator> results;
+  duckdb::JSONStringWriter writer{
+    duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  PgJsonPath path;
+  duckdb::JSONPathMatches<duckdb::string_t> texts;
+  duckdb::JSONPathMatches<duckdb::JSONValueType> types;
+};
+
+template<PathArgs Args>
+const duckdb::JSONPathTree* CompileRow(
+  PgJsonPath& path, const duckdb::UnifiedVectorFormat* inputs,
+  duckdb::idx_t columns, const duckdb::UnifiedVectorFormat& segments,
+  duckdb::idx_t row) {
+  path.Clear();
+  for (duckdb::idx_t c = 1; c < columns; ++c) {
+    const auto& input = inputs[c];
+    const auto index = input.sel->get_index(row);
+    if (!input.validity.RowIsValid(index)) {
+      return nullptr;
+    }
+    if constexpr (Args == PathArgs::Index) {
+      path.Index(duckdb::UnifiedVectorFormat::GetData<int64_t>(input)[index]);
+    } else if constexpr (Args == PathArgs::List) {
+      const auto& entry =
         duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(
-          vdata[1])[list_idx];
-      for (duckdb::idx_t i = 0; i < list_entry.length; i++) {
-        auto child_idx = child_data.sel->get_index(list_entry.offset + i);
-        if (!child_data.validity.RowIsValid(child_idx)) {
-          result_validity.SetInvalid(row);
-          goto next_row;
+          input)[index];
+      const auto* texts =
+        duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(segments);
+      for (duckdb::idx_t i = 0; i < entry.length; ++i) {
+        const auto segment = segments.sel->get_index(entry.offset + i);
+        if (!segments.validity.RowIsValid(segment)) {
+          return nullptr;
         }
-        auto seg = duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
-          child_data)[child_idx];
-        path.emplace_back(seg.GetData(), seg.GetSize());
+        path.Segment(texts[segment].AsView());
       }
     } else {
-      // Variadic text arguments (json_extract_path / json_extract_path_text)
-      for (duckdb::idx_t c = 1; c < ncols; c++) {
-        auto seg_idx = vdata[c].sel->get_index(row);
-        if (!vdata[c].validity.RowIsValid(seg_idx)) {
-          result_validity.SetInvalid(row);
-          goto next_row;
-        }
-        auto seg = duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
-          vdata[c])[seg_idx];
-        path.emplace_back(seg.GetData(), seg.GetSize());
-      }
-    }
-
-    {
-      auto str = parser.Read(
-        json.AsView(), [&] { return parser.ExtractByPath<Output>(path); });
-      if (str.empty() && !str.data()) {
-        result_validity.SetInvalid(row);
+      const auto text =
+        duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(input)[index]
+          .AsView();
+      if constexpr (Args == PathArgs::Key) {
+        path.Key(text);
       } else {
-        result_data[row] =
-          duckdb::StringVector::AddString(result, str.data(), str.size());
+        path.Segment(text);
       }
     }
-  next_row:;
+  }
+  return &path.Tree();
+}
+
+template<JSONPathOutput Output, PathArgs Args>
+void JsonExtractFunction(duckdb::DataChunk& args,
+                         duckdb::ExpressionState& state,
+                         duckdb::Vector& result) {
+  auto& local = JsonFunctionState::Get(state);
+  const auto& bind = state.expr.Cast<duckdb::BoundFunctionExpression>()
+                       .BindInfo()
+                       ->Cast<PgPathData>();
+  auto& matches = local.texts;
+  local.Results(result);
+  const auto count = args.size();
+  const auto inputs = args.ToUnifiedFormat();
+  duckdb::UnifiedVectorFormat segments;
+  if constexpr (Args == PathArgs::List) {
+    if (!bind.constant) {
+      duckdb::ListVector::GetEntry(args.data[1])
+        .ToUnifiedFormat(duckdb::ListVector::GetListSize(args.data[1]),
+                         segments);
+    }
+  }
+  const auto* jsons =
+    duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(inputs[0]);
+  auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+  auto& validity = duckdb::FlatVector::ValidityMutable(result);
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    const auto index = inputs[0].sel->get_index(row);
+    const auto* tree =
+      !inputs[0].validity.RowIsValid(index) || bind.null ? nullptr
+      : bind.constant                                    ? bind.tree
+                      : CompileRow<Args>(local.path, inputs.get(),
+                                         args.ColumnCount(), segments, row);
+    if (!tree) {
+      validity.SetInvalid(row);
+      continue;
+    }
+    MatchJson<Output>(local.parser, jsons[index].AsView(), *tree, matches);
+    if (matches.found[0]) {
+      data[row] = matches.values[0];
+    } else {
+      validity.SetInvalid(row);
+    }
   }
 }
 
-void JsonExtractPathFunction(duckdb::DataChunk& args,
-                             duckdb::ExpressionState& state,
-                             duckdb::Vector& result) {
-  JsonExtractPathImpl<JsonOutputType::JSON>(args, state, result);
+template<JSONPathOutput Output, PathArgs Args>
+duckdb::ScalarFunction MakeExtractFunction(
+  std::string_view name, duckdb::vector<duckdb::LogicalType> arguments,
+  bool special_nulls = true) {
+  duckdb::ScalarFunction function{duckdb::Identifier{name},
+                                  std::move(arguments),
+                                  Output == JSONPathOutput::JSON_RAW
+                                    ? duckdb::LogicalType::JSON()
+                                    : duckdb::LogicalType::VARCHAR,
+                                  JsonExtractFunction<Output, Args>,
+                                  JsonExtractBind<Args>,
+                                  nullptr,
+                                  JsonFunctionState::Init};
+  if (special_nulls) {
+    function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+  }
+  return function;
 }
 
-void JsonExtractPathTextFunction(duckdb::DataChunk& args,
-                                 duckdb::ExpressionState& state,
-                                 duckdb::Vector& result) {
-  JsonExtractPathImpl<JsonOutputType::TEXT>(args, state, result);
+std::string_view PgTypeName(duckdb::JSONValueType type) {
+  switch (type) {
+    case duckdb::JSONValueType::OBJECT:
+      return "object";
+    case duckdb::JSONValueType::ARRAY:
+      return "array";
+    case duckdb::JSONValueType::STRING:
+      return "string";
+    case duckdb::JSONValueType::BOOLEAN:
+      return "boolean";
+    case duckdb::JSONValueType::JSON_NULL:
+      return "null";
+    default:
+      return "number";
+  }
 }
 
-// ---------------------------------------------------------------------------
-// json_typeof -- ported from PgJsonTypeof
-// ---------------------------------------------------------------------------
-
-void JsonTypeofFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+void JsonTypeofFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  simdjson::ondemand::parser parser;
-  std::string buffer;
+  auto& local = JsonFunctionState::Get(state);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(),
-    [&](duckdb::string_t input) -> duckdb::string_t {
-      auto sv = input.AsView();
-      simdjson::ondemand::document doc;
-      simdjson::ondemand::json_type type;
-      const char* name = "null";
-      if (parser.iterate(duckdb::PadJSON(sv, buffer)).get(doc) ==
-            simdjson::SUCCESS &&
-          doc.type().get(type) == simdjson::SUCCESS) {
-        switch (NumberIfNanOrInfinity(doc, type)) {
-          case simdjson::ondemand::json_type::object:
-            name = "object";
-            break;
-          case simdjson::ondemand::json_type::array:
-            name = "array";
-            break;
-          case simdjson::ondemand::json_type::string:
-            name = "string";
-            break;
-          case simdjson::ondemand::json_type::number:
-            name = "number";
-            break;
-          case simdjson::ondemand::json_type::boolean:
-            name = "boolean";
-            break;
-          default:
-            break;
-        }
-      }
-      return duckdb::StringVector::AddString(result, name);
+    args.data[0], result, args.size(), [&](duckdb::string_t input) {
+      MatchJson<JSONPathOutput::TYPE>(local.parser, input.AsView(), RootTree(),
+                                      local.types);
+      const auto name = PgTypeName(local.types.values[0]);
+      return duckdb::string_t{name.data(), static_cast<uint32_t>(name.size())};
     });
 }
 
-// ---------------------------------------------------------------------------
-// json_strip_nulls -- ported from PgJsonStripNulls
-// ---------------------------------------------------------------------------
-
-void WriteValue(const JsonParser& parser, simdjson::ondemand::value val,
-                std::string& out);
-
-void WriteObject(const JsonParser& parser, simdjson::ondemand::object obj,
-                 std::string& out) {
-  out += '{';
-  bool first = true;
-  for (auto field : obj) {
-    auto val = Unwrap(field.value());
-    if (TypeOf(val) == simdjson::ondemand::json_type::null) {
-      continue;
-    }
-    if (!first) {
-      out += ',';
-    }
-    first = false;
-    out += '"';
-    out += Unwrap(field.escaped_key());
-    out += '"';
-    out += ':';
-    WriteValue(parser, val, out);
+template<typename Value>
+simdjson::error_code StripNulls(duckdb::JSONStringWriter& out,
+                                const duckdb::JSONSource& source,
+                                Value& value) {
+  ondemand::json_type type;
+  if (const auto error = TypeOf(value, type)) {
+    return error;
   }
-  out += '}';
-}
-
-void WriteArray(const JsonParser& parser, simdjson::ondemand::array arr,
-                std::string& out) {
-  out += '[';
-  bool first = true;
-  for (auto elem : arr) {
-    if (!first) {
-      out += ',';
-    }
-    first = false;
-    WriteValue(parser, Unwrap(std::move(elem)), out);
-  }
-  out += ']';
-}
-
-void WriteValue(const JsonParser& parser, simdjson::ondemand::value val,
-                std::string& out) {
-  switch (TypeOf(val)) {
-    case simdjson::ondemand::json_type::object:
-      WriteObject(parser, Unwrap(val.get_object()), out);
-      break;
-    case simdjson::ondemand::json_type::array:
-      WriteArray(parser, Unwrap(val.get_array()), out);
-      break;
-    default:
-      out += parser.Token(val.raw_json_token());
-      break;
-  }
-}
-
-void JsonStripNullsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                            duckdb::Vector& result) {
-  JsonParser parser;
-  std::string out;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(),
-    [&](duckdb::string_t input) -> duckdb::string_t {
-      parser.Read(input.AsView(), [&] {
-        out.clear();
-        auto doc = parser.GetJsonDocument();
-        switch (TypeOf(doc)) {
-          case simdjson::ondemand::json_type::object:
-            WriteObject(parser, Unwrap(doc.get_object()), out);
-            break;
-          case simdjson::ondemand::json_type::array:
-            WriteArray(parser, Unwrap(doc.get_array()), out);
-            break;
-          default:
-            out += Unwrap(doc.raw_json_token());
-            break;
+  switch (type) {
+    case ondemand::json_type::object: {
+      ondemand::object object;
+      if (const auto error = value.get_object().get(object)) {
+        return error;
+      }
+      out.StartObject();
+      for (auto member : object) {
+        ondemand::field field;
+        if (const auto error = std::move(member).get(field)) {
+          return error;
         }
-      });
-      return duckdb::StringVector::AddString(result, out);
+        auto child = field.value();
+        ondemand::json_type child_type;
+        if (const auto error = TypeOf(child, child_type)) {
+          return error;
+        }
+        if (child_type == ondemand::json_type::null) {
+          continue;
+        }
+        out.Key(field.escaped_key(), true);
+        if (const auto error = StripNulls(out, source, child)) {
+          return error;
+        }
+      }
+      out.EndObject();
+      return simdjson::SUCCESS;
+    }
+    case ondemand::json_type::array: {
+      ondemand::array array;
+      if (const auto error = value.get_array().get(array)) {
+        return error;
+      }
+      out.StartArray();
+      for (auto element : array) {
+        ondemand::value child;
+        if (const auto error = std::move(element).get(child)) {
+          return error;
+        }
+        if (const auto error = StripNulls(out, source, child)) {
+          return error;
+        }
+      }
+      out.EndArray();
+      return simdjson::SUCCESS;
+    }
+    default: {
+      std::string_view token;
+      if (const auto error = TokenOf(value, token)) {
+        return error;
+      }
+      out.Raw(source.Token(token));
+      return simdjson::SUCCESS;
+    }
+  }
+}
+
+void JsonStripNullsFunction(duckdb::DataChunk& args,
+                            duckdb::ExpressionState& state,
+                            duckdb::Vector& result) {
+  auto& local = JsonFunctionState::Get(state);
+  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
+    args.data[0], result, args.size(), [&](duckdb::string_t input) {
+      duckdb::string_t out;
+      duckdb::JSONWriteToVector(
+        result, input.GetSize(), local.writer, out, [&] {
+          ReadJson(
+            local.parser, input.AsView(),
+            [&](ondemand::document& doc, const duckdb::JSONSource& source) {
+              local.writer.Clear();
+              return StripNulls(local.writer, source, doc);
+            });
+          return true;
+        });
+      return out;
     });
 }
 
@@ -362,58 +528,56 @@ struct JsonValue {
   std::string_view text;
 };
 
-JsonKind KindOf(simdjson::ondemand::json_type type) {
+template<typename T>
+simdjson::error_code KindOf(T& value, JsonKind& kind) {
+  ondemand::json_type type;
+  if (const auto error = TypeOf(value, type)) {
+    return error;
+  }
   switch (type) {
-    case simdjson::ondemand::json_type::array:
-      return JsonKind::Array;
-    case simdjson::ondemand::json_type::object:
-      return JsonKind::Object;
-    case simdjson::ondemand::json_type::number:
-      return JsonKind::Number;
-    case simdjson::ondemand::json_type::string:
-      return JsonKind::String;
-    case simdjson::ondemand::json_type::boolean:
-      return JsonKind::Boolean;
-    case simdjson::ondemand::json_type::null:
-      return JsonKind::Null;
-    case simdjson::ondemand::json_type::unknown:
-      pg::ThrowInvalidJson(simdjson::TAPE_ERROR);
+    case ondemand::json_type::array:
+      kind = JsonKind::Array;
+      return simdjson::SUCCESS;
+    case ondemand::json_type::object:
+      kind = JsonKind::Object;
+      return simdjson::SUCCESS;
+    case ondemand::json_type::number:
+      kind = JsonKind::Number;
+      return simdjson::SUCCESS;
+    case ondemand::json_type::string:
+      kind = JsonKind::String;
+      return simdjson::SUCCESS;
+    case ondemand::json_type::boolean:
+      kind = JsonKind::Boolean;
+      return simdjson::SUCCESS;
+    case ondemand::json_type::null:
+      kind = JsonKind::Null;
+      return simdjson::SUCCESS;
+    case ondemand::json_type::unknown:
+      return simdjson::TAPE_ERROR;
   }
   SDB_UNREACHABLE();
 }
 
-std::string_view CheckText(std::string_view text) {
-  if (text.contains('\0')) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
-                    ERR_MSG("unsupported Unicode escape sequence"),
-                    ERR_DETAIL("\\u0000 cannot be converted to text."));
+simdjson::error_code ReadValue(const duckdb::JSONSource& source,
+                               ondemand::value value, bool unescape,
+                               JsonValue& out) {
+  if (const auto error = KindOf(value, out.kind)) {
+    return error;
   }
-  return text;
-}
-
-JsonValue ReadValue(const JsonParser& parser, simdjson::ondemand::value value,
-                    bool unescape) {
-  const auto kind = KindOf(TypeOf(value));
-  if (unescape && kind == JsonKind::String) {
-    return {kind, CheckText(Unwrap(value.get_string()))};
+  std::string_view text;
+  if (unescape && out.kind == JsonKind::String) {
+    if (const auto error = value.get_string().get(text)) {
+      return error;
+    }
+    out.text = CheckText(text);
+    return simdjson::SUCCESS;
   }
-  return {kind, parser.Original(absl::StripTrailingAsciiWhitespace(
-                  Unwrap(value.raw_json())))};
-}
-
-void SetString(duckdb::Vector& vector, duckdb::idx_t row,
-               std::string_view text) {
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector)[row] =
-    duckdb::StringVector::AddString(vector, text);
-}
-
-void SetText(duckdb::Vector& vector, duckdb::idx_t row,
-             const JsonValue& value) {
-  if (value.kind == JsonKind::Null) {
-    duckdb::FlatVector::SetNull(vector, row, true);
-  } else {
-    SetString(vector, row, value.text);
+  if (const auto error = value.raw_json().get(text)) {
+    return error;
   }
+  out.text = source.Original(absl::StripTrailingAsciiWhitespace(text));
+  return simdjson::SUCCESS;
 }
 
 enum class JsonSetFunction : uint8_t {
@@ -423,77 +587,119 @@ enum class JsonSetFunction : uint8_t {
   ObjectKeys,
 };
 
-struct JsonItem {
-  std::string_view key;
-  JsonValue value;
+struct JsonSetState final : duckdb::LocalTableFunctionState {
+  explicit JsonSetState(duckdb::Allocator& allocator)
+    : parser{duckdb::JSON_TYPE_READ_FLAGS, allocator},
+      arena{allocator},
+      keys{duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR)} {
+    values.arena = &arena;
+    values.borrowed = true;
+    names.arena = &arena;
+    names.borrowed = true;
+    names.keys = &keys;
+  }
+
+  duckdb::JSONTreeParser parser;
+  duckdb::ArenaAllocator arena;
+  duckdb::Vector keys;
+  duckdb::JSONPathMatches<duckdb::string_t> values;
+  duckdb::JSONPathMatches<duckdb::list_entry_t> names;
+  duckdb::idx_t items = 0;
+  duckdb::idx_t next_item = 0;
+  duckdb::idx_t next_row = 0;
 };
 
 template<JsonSetFunction Function>
-void ExtractItems(const JsonParser& parser, simdjson::ondemand::document& doc,
-                  std::vector<JsonItem>& items) {
-  const auto kind = KindOf(TypeOf(doc));
+void ExtractItems(JsonSetState& state, std::string_view json) {
+  state.arena.Reset();
+  duckdb::ListVector::SetListSize(state.keys, 0);
+  state.names.key_rows = 0;
+  state.names.key_expected = 1;
   if constexpr (Function == JsonSetFunction::ArrayElements ||
                 Function == JsonSetFunction::ArrayElementsText) {
+    constexpr auto kOutput = Function == JsonSetFunction::ArrayElements
+                               ? JSONPathOutput::JSON_RAW
+                               : JSONPathOutput::TEXT_RAW;
     constexpr std::string_view kName =
       Function == JsonSetFunction::ArrayElements ? "json_array_elements"
                                                  : "json_array_elements_text";
-    if (kind == JsonKind::Object) {
+    MatchJson<kOutput>(state.parser, json,
+                       WildcardTree(duckdb::JSONPathStepType::ELEMENTS),
+                       state.values);
+    if (state.values.root == duckdb::JSONValueType::OBJECT) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("cannot call ", kName, " on a non-array"));
     }
-    if (kind != JsonKind::Array) {
+    if (state.values.root != duckdb::JSONValueType::ARRAY) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("cannot call ", kName, " on a scalar"));
     }
-    for (auto element : Unwrap(doc.get_array())) {
-      items.emplace_back(
-        std::string_view{},
-        ReadValue(parser, Unwrap(std::move(element)),
-                  Function == JsonSetFunction::ArrayElementsText));
-    }
-  } else {
-    if (kind == JsonKind::Array) {
-      if constexpr (Function == JsonSetFunction::EachText) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("cannot deconstruct an array as an object"));
-      } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("cannot call json_object_keys on an array"));
+    if constexpr (Function == JsonSetFunction::ArrayElementsText) {
+      for (const auto& value : state.values.items) {
+        CheckText(value.AsView());
       }
     }
-    if (kind != JsonKind::Object) {
-      if constexpr (Function == JsonSetFunction::EachText) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("cannot deconstruct a scalar"));
-      } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("cannot call json_object_keys on a scalar"));
-      }
+    state.items = state.values.items.size();
+    return;
+  }
+  if constexpr (Function == JsonSetFunction::EachText) {
+    state.values.named = true;
+    MatchJson<JSONPathOutput::TEXT_RAW>(
+      state.parser, json, WildcardTree(duckdb::JSONPathStepType::MEMBERS),
+      state.values);
+    if (state.values.root == duckdb::JSONValueType::ARRAY) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("cannot deconstruct an array as an object"));
     }
-    for (auto field_result : Unwrap(doc.get_object())) {
-      auto field = Unwrap(std::move(field_result));
-      const auto key = CheckText(Unwrap(field.unescaped_key()));
-      if constexpr (Function == JsonSetFunction::EachText) {
-        items.emplace_back(key, ReadValue(parser, field.value(), true));
-      } else {
-        items.emplace_back(key, JsonValue{});
-      }
+    if (state.values.root != duckdb::JSONValueType::OBJECT) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("cannot deconstruct a scalar"));
     }
+    state.items = state.values.items.size();
+    for (duckdb::idx_t i = 0; i < state.items; ++i) {
+      CheckText(state.values.names[i].AsView());
+      CheckText(state.values.items[i].AsView());
+    }
+    return;
+  }
+  MatchJson<JSONPathOutput::KEYS>(state.parser, json, RootTree(), state.names);
+  if (state.names.root == duckdb::JSONValueType::ARRAY) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("cannot call json_object_keys on an array"));
+  }
+  if (state.names.root != duckdb::JSONValueType::OBJECT) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("cannot call json_object_keys on a scalar"));
+  }
+  state.items = state.names.values[0].length;
+  const auto* keys = duckdb::FlatVector::GetData<duckdb::string_t>(
+    duckdb::ListVector::GetChild(state.keys));
+  for (duckdb::idx_t i = 0; i < state.items; ++i) {
+    CheckText(keys[i].AsView());
   }
 }
 
 template<JsonSetFunction Function>
-void EmitItem(const JsonItem& item, duckdb::DataChunk& output,
-              duckdb::idx_t row) {
-  if constexpr (Function == JsonSetFunction::ArrayElements) {
-    SetString(output.data[0], row, item.value.text);
-  } else if constexpr (Function == JsonSetFunction::ArrayElementsText) {
-    SetText(output.data[0], row, item.value);
+void EmitItem(const JsonSetState& state, duckdb::idx_t item,
+              duckdb::DataChunk& output, duckdb::idx_t row) {
+  const auto value = [&](duckdb::Vector& vector) {
+    if (state.values.valid[item]) {
+      SetString(vector, row, state.values.items[item].AsView());
+    } else {
+      duckdb::FlatVector::SetNull(vector, row, true);
+    }
+  };
+  if constexpr (Function == JsonSetFunction::ArrayElements ||
+                Function == JsonSetFunction::ArrayElementsText) {
+    value(output.data[0]);
   } else if constexpr (Function == JsonSetFunction::EachText) {
-    SetString(output.data[0], row, item.key);
-    SetText(output.data[1], row, item.value);
+    SetString(output.data[0], row, state.values.names[item].AsView());
+    value(output.data[1]);
   } else {
-    SetString(output.data[0], row, item.key);
+    SetString(output.data[0], row,
+              duckdb::FlatVector::GetData<duckdb::string_t>(
+                duckdb::ListVector::GetChild(state.keys))[item]
+                .AsView());
   }
 }
 
@@ -520,17 +726,11 @@ duckdb::unique_ptr<duckdb::FunctionData> JsonSetBind(
   return nullptr;
 }
 
-struct JsonSetState final : duckdb::LocalTableFunctionState {
-  JsonParser parser;
-  std::vector<JsonItem> items;
-  size_t next_item = 0;
-  duckdb::idx_t next_row = 0;
-};
-
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitJsonSetState(
-  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
+  duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState*) {
-  return duckdb::make_uniq<JsonSetState>();
+  return duckdb::make_uniq<JsonSetState>(
+    duckdb::BufferAllocator::Get(context.client));
 }
 
 template<JsonSetFunction Function>
@@ -545,24 +745,19 @@ duckdb::OperatorResultType JsonSetFunctionImpl(duckdb::ExecutionContext&,
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(json);
   duckdb::idx_t count = 0;
   while (count < STANDARD_VECTOR_SIZE) {
-    if (state.next_item < state.items.size()) {
-      EmitItem<Function>(state.items[state.next_item++], output, count++);
+    if (state.next_item < state.items) {
+      EmitItem<Function>(state, state.next_item++, output, count++);
       continue;
     }
     if (state.next_row == input.size()) {
       break;
     }
     const auto row = json.sel->get_index(state.next_row++);
-    state.items.clear();
+    state.items = 0;
     state.next_item = 0;
-    if (!json.validity.RowIsValid(row)) {
-      continue;
+    if (json.validity.RowIsValid(row)) {
+      ExtractItems<Function>(state, jsons[row].AsView());
     }
-    state.parser.Read(jsons[row].AsView(), [&] {
-      state.items.clear();
-      auto doc = state.parser.GetJsonDocument();
-      ExtractItems<Function>(state.parser, doc, state.items);
-    });
   }
   output.SetChildCardinality(count);
   if (count == 0) {
@@ -631,15 +826,28 @@ class RecordLayout {
 
   std::span<const RecordField> Fields() const { return _fields; }
 
-  void Scan(const JsonParser& parser, simdjson::ondemand::object object,
-            std::span<std::optional<JsonValue>> record) const {
+  simdjson::error_code Scan(const duckdb::JSONSource& source,
+                            ondemand::object object,
+                            std::span<std::optional<JsonValue>> record) const {
     for (auto field_result : object) {
-      auto field = Unwrap(std::move(field_result));
-      const auto key = CheckText(Unwrap(field.unescaped_key()));
-      if (const auto it = _positions.find(key); it != _positions.end()) {
-        record[it->second] = ReadValue(parser, field.value(), true);
+      ondemand::field field;
+      if (const auto error = std::move(field_result).get(field)) {
+        return error;
+      }
+      std::string_view key;
+      if (const auto error = field.unescaped_key().get(key)) {
+        return error;
+      }
+      if (const auto it = _positions.find(CheckText(key));
+          it != _positions.end()) {
+        JsonValue value;
+        if (const auto error = ReadValue(source, field.value(), true, value)) {
+          return error;
+        }
+        record[it->second] = value;
       }
     }
+    return simdjson::SUCCESS;
   }
 
   bool operator==(const RecordLayout& other) const {
@@ -704,7 +912,10 @@ struct NestedNode {
 class RecordWriter {
  public:
   RecordWriter(duckdb::ClientContext& context, const RecordLayout& layout)
-    : _context{context}, _layout{layout} {
+    : _context{context},
+      _layout{layout},
+      _nested{duckdb::JSON_TYPE_READ_FLAGS,
+              duckdb::BufferAllocator::Get(context)} {
     const auto fields = _layout.Fields();
     std::vector<duckdb::LogicalType> types(fields.size(),
                                            duckdb::LogicalType::VARCHAR);
@@ -806,7 +1017,7 @@ class RecordWriter {
       return value.text;
     }
     _escaped.Clear();
-    _escaped.AppendQuoted(value.text);
+    _escaped.String(value.text);
     return _escaped.View();
   }
 
@@ -866,14 +1077,22 @@ class RecordWriter {
     if (kind == FieldKind::Struct && value.kind != JsonKind::Object) {
       ThrowCompositeMismatch(value.kind);
     }
-    _nested.Read(value.text, [&] {
-      auto doc = _nested.GetJsonDocument();
-      if (kind == FieldKind::List) {
-        WriteList(id, Unwrap(doc.get_array()), name, row);
-      } else {
-        WriteStruct(id, Unwrap(doc.get_object()), row);
-      }
-    });
+    ReadJson(_nested, value.text,
+             [&](ondemand::document& doc,
+                 const duckdb::JSONSource& source) -> simdjson::error_code {
+               if (kind == FieldKind::List) {
+                 ondemand::array array;
+                 if (const auto error = doc.get_array().get(array)) {
+                   return error;
+                 }
+                 return WriteList(id, source, array, name, row);
+               }
+               ondemand::object object;
+               if (const auto error = doc.get_object().get(object)) {
+                 return error;
+               }
+               return WriteStruct(id, source, object, row);
+             });
   }
 
   void WriteNull(size_t id, duckdb::idx_t row) {
@@ -919,37 +1138,56 @@ class RecordWriter {
     }
   }
 
-  void WriteList(size_t id, simdjson::ondemand::array array,
-                 std::string_view key, duckdb::idx_t row) {
+  simdjson::error_code WriteList(size_t id, const duckdb::JSONSource& source,
+                                 ondemand::array array, std::string_view key,
+                                 duckdb::idx_t row) {
     auto& target = *_nodes[id].target;
     const auto child = _nodes[id].children[0];
     const auto offset = duckdb::ListVector::GetListSize(target);
     duckdb::idx_t length = 0;
-    for (auto element : array) {
+    for (auto element_result : array) {
+      ondemand::value element;
+      if (const auto error = std::move(element_result).get(element)) {
+        return error;
+      }
       duckdb::ListVector::Reserve(target, offset + length + 1);
-      WriteElement(child, Unwrap(std::move(element)), key, offset + length);
+      if (const auto error =
+            WriteElement(child, source, element, key, offset + length)) {
+        return error;
+      }
       ++length;
       duckdb::ListVector::SetListSize(target, offset + length);
     }
     duckdb::FlatVector::ValidityMutable(target).SetValid(row);
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(target)[row] = {
       offset, length};
+    return simdjson::SUCCESS;
   }
 
-  void WriteStruct(size_t id, simdjson::ondemand::object object,
-                   duckdb::idx_t row) {
+  simdjson::error_code WriteStruct(size_t id, const duckdb::JSONSource& source,
+                                   ondemand::object object, duckdb::idx_t row) {
     const auto& children = duckdb::StructType::GetChildTypes(_nodes[id].type);
     absl::c_fill(_nodes[id].found, 0);
     for (auto field_result : object) {
-      auto field = Unwrap(std::move(field_result));
-      const auto key = CheckText(Unwrap(field.unescaped_key()));
+      ondemand::field field;
+      if (const auto error = std::move(field_result).get(field)) {
+        return error;
+      }
+      std::string_view key;
+      if (const auto error = field.unescaped_key().get(key)) {
+        return error;
+      }
+      key = CheckText(key);
       const auto it = absl::c_find_if(children, [&](const auto& child) {
         return child.first.GetIdentifierName() == key;
       });
       if (it != children.end()) {
         const auto index = static_cast<size_t>(it - children.begin());
         _nodes[id].found[index] = 1;
-        WriteElement(_nodes[id].children[index], field.value(), key, row);
+        if (const auto error = WriteElement(_nodes[id].children[index], source,
+                                            field.value(), key, row)) {
+          return error;
+        }
       }
     }
     for (size_t i = 0; i < children.size(); ++i) {
@@ -958,49 +1196,71 @@ class RecordWriter {
       }
     }
     duckdb::FlatVector::ValidityMutable(*_nodes[id].target).SetValid(row);
+    return simdjson::SUCCESS;
   }
 
-  void WriteElement(size_t id, simdjson::ondemand::value element,
-                    std::string_view key, duckdb::idx_t row) {
-    const auto value = KindOf(TypeOf(element));
+  simdjson::error_code WriteElement(size_t id, const duckdb::JSONSource& source,
+                                    ondemand::value element,
+                                    std::string_view key, duckdb::idx_t row) {
+    JsonKind value;
+    if (const auto error = KindOf(element, value)) {
+      return error;
+    }
     if (value == JsonKind::Null) {
       WriteNull(id, row);
-      return;
+      return simdjson::SUCCESS;
     }
     const auto kind = _nodes[id].kind;
     if (kind == FieldKind::Json) {
-      WriteText(id, JsonText(ReadValue(_nested, element, true)), row);
-      return;
+      JsonValue read;
+      if (const auto error = ReadValue(source, element, true, read)) {
+        return error;
+      }
+      WriteText(id, JsonText(read), row);
+      return simdjson::SUCCESS;
     }
+    std::string_view text;
     if (value == JsonKind::String) {
-      WriteText(id, CheckText(Unwrap(element.get_string())), row);
-      return;
+      if (const auto error = element.get_string().get(text)) {
+        return error;
+      }
+      WriteText(id, CheckText(text), row);
+      return simdjson::SUCCESS;
     }
     if (kind == FieldKind::List) {
       if (value != JsonKind::Array) {
         ThrowExpectedArray(key);
       }
-      WriteList(id, Unwrap(element.get_array()), key, row);
-      return;
+      ondemand::array array;
+      if (const auto error = element.get_array().get(array)) {
+        return error;
+      }
+      return WriteList(id, source, array, key, row);
     }
     if (kind == FieldKind::Struct) {
       if (value != JsonKind::Object) {
         ThrowCompositeMismatch(value);
       }
-      WriteStruct(id, Unwrap(element.get_object()), row);
-      return;
+      ondemand::object object;
+      if (const auto error = element.get_object().get(object)) {
+        return error;
+      }
+      return WriteStruct(id, source, object, row);
     }
-    WriteText(id,
-              _nested.Original(
-                absl::StripTrailingAsciiWhitespace(Unwrap(element.raw_json()))),
+    if (const auto error = element.raw_json().get(text)) {
+      return error;
+    }
+    WriteText(id, source.Original(absl::StripTrailingAsciiWhitespace(text)),
               row);
+    return simdjson::SUCCESS;
   }
 
   duckdb::ClientContext& _context;
   const RecordLayout& _layout;
   duckdb::DataChunk _staging;
-  JsonParser _nested;
-  utils::JsonBuilder _escaped;
+  duckdb::JSONTreeParser _nested;
+  duckdb::JSONStringWriter _escaped{
+    duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   std::vector<NestedNode> _nodes;
   std::vector<size_t> _field_nodes;
   std::vector<BaseField> _base_fields;
@@ -1009,7 +1269,10 @@ class RecordWriter {
 
 struct JsonRecordState final : duckdb::LocalTableFunctionState {
   JsonRecordState(duckdb::ClientContext& context, const RecordLayout& layout)
-    : writer{context, layout}, width{layout.Fields().size()} {}
+    : writer{context, layout},
+      parser{duckdb::JSON_TYPE_READ_FLAGS,
+             duckdb::BufferAllocator::Get(context)},
+      width{layout.Fields().size()} {}
 
   std::span<std::optional<JsonValue>> AddRecord() {
     fields.resize(fields.size() + width);
@@ -1022,7 +1285,7 @@ struct JsonRecordState final : duckdb::LocalTableFunctionState {
   }
 
   RecordWriter writer;
-  JsonParser parser;
+  duckdb::JSONTreeParser parser;
   size_t width;
   std::vector<std::optional<JsonValue>> fields;
   duckdb::idx_t base_row = 0;
@@ -1038,9 +1301,14 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitJsonRecordState(
     context.client, input.bind_data->Cast<JsonRecordBindData>().layout);
 }
 
-void ParseRecords(simdjson::ondemand::document& doc, const RecordLayout& layout,
-                  JsonRecordState& state) {
-  const auto kind = KindOf(TypeOf(doc));
+simdjson::error_code ParseRecords(ondemand::document& doc,
+                                  const duckdb::JSONSource& source,
+                                  const RecordLayout& layout,
+                                  JsonRecordState& state) {
+  JsonKind kind;
+  if (const auto error = KindOf(doc, kind)) {
+    return error;
+  }
   if (kind == JsonKind::Object) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1050,16 +1318,34 @@ void ParseRecords(simdjson::ondemand::document& doc, const RecordLayout& layout,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("cannot call json_populate_recordset on a scalar"));
   }
-  for (auto element_result : Unwrap(doc.get_array())) {
-    auto element = Unwrap(std::move(element_result));
-    if (KindOf(TypeOf(element)) != JsonKind::Object) {
+  ondemand::array array;
+  if (const auto error = doc.get_array().get(array)) {
+    return error;
+  }
+  for (auto element_result : array) {
+    ondemand::value element;
+    if (const auto error = std::move(element_result).get(element)) {
+      return error;
+    }
+    JsonKind element_kind;
+    if (const auto error = KindOf(element, element_kind)) {
+      return error;
+    }
+    if (element_kind != JsonKind::Object) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(
           "argument of json_populate_recordset must be an array of objects"));
     }
-    layout.Scan(state.parser, Unwrap(element.get_object()), state.AddRecord());
+    ondemand::object object;
+    if (const auto error = element.get_object().get(object)) {
+      return error;
+    }
+    if (const auto error = layout.Scan(source, object, state.AddRecord())) {
+      return error;
+    }
   }
+  return simdjson::SUCCESS;
 }
 
 duckdb::OperatorResultType JsonPopulateRecordsetFunction(
@@ -1093,12 +1379,12 @@ duckdb::OperatorResultType JsonPopulateRecordsetFunction(
     if (!json.validity.RowIsValid(index)) {
       continue;
     }
-    state.parser.Read(jsons[index].AsView(), [&] {
-      state.fields.clear();
-      state.records = 0;
-      auto doc = state.parser.GetJsonDocument();
-      ParseRecords(doc, layout, state);
-    });
+    ReadJson(state.parser, jsons[index].AsView(),
+             [&](ondemand::document& doc, const duckdb::JSONSource& source) {
+               state.fields.clear();
+               state.records = 0;
+               return ParseRecords(doc, source, layout, state);
+             });
   }
   if (count == 0) {
     output.SetChildCardinality(0);
@@ -1150,10 +1436,13 @@ duckdb::TableFunction MakeJsonPopulateRecordsetFunction(
 struct JsonPopulateRecordState final : duckdb::FunctionLocalState {
   JsonPopulateRecordState(duckdb::ClientContext& context,
                           const RecordLayout& layout)
-    : writer{context, layout}, record(layout.Fields().size()) {}
+    : writer{context, layout},
+      parser{duckdb::JSON_TYPE_READ_FLAGS,
+             duckdb::BufferAllocator::Get(context)},
+      record(layout.Fields().size()) {}
 
   RecordWriter writer;
-  JsonParser parser;
+  duckdb::JSONTreeParser parser;
   std::vector<std::optional<JsonValue>> record;
 };
 
@@ -1197,15 +1486,23 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
     const auto index = json.sel->get_index(row);
     const bool has_json = json.validity.RowIsValid(index);
     if (has_json) {
-      local.parser.Read(jsons[index].AsView(), [&] {
-        absl::c_fill(local.record, std::nullopt);
-        auto doc = local.parser.GetJsonDocument();
-        const auto kind = KindOf(TypeOf(doc));
-        if (kind != JsonKind::Object) {
-          ThrowCompositeMismatch(kind);
-        }
-        layout.Scan(local.parser, Unwrap(doc.get_object()), local.record);
-      });
+      ReadJson(local.parser, jsons[index].AsView(),
+               [&](ondemand::document& doc,
+                   const duckdb::JSONSource& source) -> simdjson::error_code {
+                 absl::c_fill(local.record, std::nullopt);
+                 JsonKind kind;
+                 if (const auto error = KindOf(doc, kind)) {
+                   return error;
+                 }
+                 if (kind != JsonKind::Object) {
+                   ThrowCompositeMismatch(kind);
+                 }
+                 ondemand::object object;
+                 if (const auto error = doc.get_object().get(object)) {
+                   return error;
+                 }
+                 return layout.Scan(source, object, local.record);
+               });
     }
     local.writer.Write(local.record, base, row, targets, row);
     if (!has_json && duckdb::FlatVector::IsNull(base, row)) {
@@ -1215,35 +1512,41 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
   local.writer.Flush(base, targets, count);
 }
 
-template<typename Members>
-std::string_view WriteJsonObject(utils::JsonBuilder& out, duckdb::idx_t count,
-                                 Members members) {
-  out.Clear();
-  out.StartObject();
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    const auto [key, value] = members(i);
-    if (!key.IsValid()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("null value not allowed for object key"));
-    }
-    if (i != 0) {
-      out.AppendRaw(", ");
-    }
-    out.AppendQuoted(key.GetValue().AsView());
-    out.AppendRaw(" : ");
-    if (value.IsValid()) {
-      out.AppendQuoted(value.GetValue().AsView());
-    } else {
-      out.Null();
-    }
-  }
-  out.EndObject();
-  return out.View();
+void WriteQuoted(duckdb::JSONStringWriter& out, std::string_view text) {
+  auto* begin =
+    out.RawSpace(duckdb::JSONStringWriter::MaxStringLength(text.size()));
+  out.RawEnd(duckdb::JSONStringWriter::WriteString(
+    begin, text, duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE));
 }
 
-void WriteJsonObjectValue(duckdb::VectorWriter<duckdb::string_t>& writer,
-                          std::string_view object) {
-  writer.WriteValue(duckdb::string_t::Safe(object));
+template<typename Members>
+void WriteJsonObject(duckdb::Vector& result, duckdb::JSONStringWriter& out,
+                     duckdb::VectorWriter<duckdb::string_t>& writer,
+                     duckdb::idx_t count, Members members) {
+  duckdb::string_t object;
+  duckdb::JSONWriteToVector(result, 0, out, object, [&] {
+    out.Raw("{");
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto [key, value] = members(i);
+      if (!key.IsValid()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("null value not allowed for object key"));
+      }
+      if (i != 0) {
+        out.Raw(", ");
+      }
+      WriteQuoted(out, key.GetValue().AsView());
+      out.Raw(" : ");
+      if (value.IsValid()) {
+        WriteQuoted(out, value.GetValue().AsView());
+      } else {
+        out.Raw(duckdb::JSONStringWriter::NULL_TEXT);
+      }
+    }
+    out.Raw("}");
+    return true;
+  });
+  writer.WriteValue(object);
 }
 
 void JsonObjectFromPairsFunction(duckdb::DataChunk& args,
@@ -1253,7 +1556,7 @@ void JsonObjectFromPairsFunction(duckdb::DataChunk& args,
     args.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  utils::JsonBuilder out;
+  duckdb::JSONStringWriter out;
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto list = lists[row];
     if (!list.IsValid()) {
@@ -1264,11 +1567,10 @@ void JsonObjectFromPairsFunction(duckdb::DataChunk& args,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                       ERR_MSG("array must have even number of elements"));
     }
-    WriteJsonObjectValue(
-      writer, WriteJsonObject(out, list.GetListLength() / 2, [&](auto i) {
-        return std::pair{list.GetChildValue(2 * i),
-                         list.GetChildValue(2 * i + 1)};
-      }));
+    WriteJsonObject(result, out, writer, list.GetListLength() / 2, [&](auto i) {
+      return std::pair{list.GetChildValue(2 * i),
+                       list.GetChildValue(2 * i + 1)};
+    });
   }
 }
 
@@ -1281,7 +1583,7 @@ void JsonObjectFromRowsFunction(duckdb::DataChunk& args,
         duckdb::VectorListType<duckdb::VectorListType<duckdb::string_t>>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  utils::JsonBuilder out;
+  duckdb::JSONStringWriter out;
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto list = lists[row];
     if (!list.IsValid()) {
@@ -1294,11 +1596,10 @@ void JsonObjectFromRowsFunction(duckdb::DataChunk& args,
                         ERR_MSG("array must have two columns"));
       }
     }
-    WriteJsonObjectValue(
-      writer, WriteJsonObject(out, list.GetListLength(), [&](auto i) {
-        const auto pair = list.GetChildValue(i);
-        return std::pair{pair.GetChildValue(0), pair.GetChildValue(1)};
-      }));
+    WriteJsonObject(result, out, writer, list.GetListLength(), [&](auto i) {
+      const auto pair = list.GetChildValue(i);
+      return std::pair{pair.GetChildValue(0), pair.GetChildValue(1)};
+    });
   }
 }
 
@@ -1331,7 +1632,7 @@ void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
     args.data[1].Values<duckdb::VectorListType<duckdb::string_t>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  utils::JsonBuilder out;
+  duckdb::JSONStringWriter out;
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto key_list = keys[row];
     const auto value_list = values[row];
@@ -1343,19 +1644,13 @@ void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                       ERR_MSG("mismatched array dimensions"));
     }
-    WriteJsonObjectValue(
-      writer, WriteJsonObject(out, key_list.GetListLength(), [&](auto i) {
-        return std::pair{key_list.GetChildValue(i),
-                         value_list.GetChildValue(i)};
-      }));
+    WriteJsonObject(result, out, writer, key_list.GetListLength(), [&](auto i) {
+      return std::pair{key_list.GetChildValue(i), value_list.GetChildValue(i)};
+    });
   }
 }
 
 }  // namespace
-
-// ---------------------------------------------------------------------------
-// Registration
-// ---------------------------------------------------------------------------
 
 void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   duckdb::ExtensionLoader loader{db, "serenedb"};
@@ -1363,151 +1658,69 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   auto JSON = duckdb::LogicalType::JSON();
   auto VARCHAR = duckdb::LogicalType::VARCHAR;
   auto BIGINT = duckdb::LogicalType::BIGINT;
+  const auto texts = duckdb::LogicalType::LIST(VARCHAR);
+  constexpr auto kJson = JSONPathOutput::JSON_RAW;
+  constexpr auto kText = JSONPathOutput::TEXT_RAW;
 
-  // json -> int  (json_extract_index)
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{"json_extract_index",
-                           {JSON, BIGINT},
-                           JSON,
-                           JsonExtractIndexFunction<JsonOutputType::JSON>});
+  loader.RegisterFunction(MakeExtractFunction<kJson, PathArgs::Index>(
+    "json_extract_index", {JSON, BIGINT}, false));
+  loader.RegisterFunction(MakeExtractFunction<kJson, PathArgs::Key>(
+    "json_extract_field", {JSON, VARCHAR}, false));
+  loader.RegisterFunction(MakeExtractFunction<kText, PathArgs::Index>(
+    "json_extract_index_text", {JSON, BIGINT}, false));
+  loader.RegisterFunction(MakeExtractFunction<kText, PathArgs::Key>(
+    "json_extract_field_text", {JSON, VARCHAR}, false));
 
-  // json -> text  (json_extract_field)
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{"json_extract_field",
-                           {JSON, VARCHAR},
-                           JSON,
-                           JsonExtractFieldFunction<JsonOutputType::JSON>});
-
-  // json ->> int  (json_extract_index_text)
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{"json_extract_index_text",
-                           {JSON, BIGINT},
-                           VARCHAR,
-                           JsonExtractIndexFunction<JsonOutputType::TEXT>});
-
-  // json ->> text  (json_extract_field_text)
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{"json_extract_field_text",
-                           {JSON, VARCHAR},
-                           VARCHAR,
-                           JsonExtractFieldFunction<JsonOutputType::TEXT>});
-
-  // json_extract_path(json, VARIADIC text) -> json
-  {
-    duckdb::ScalarFunction func{
-      "json_extract_path", {JSON}, JSON, JsonExtractPathFunction};
-    func.GetSignature().AddArgs("args", VARCHAR).AddKwargs("kwargs", VARCHAR);
-    func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    duckdb::CreateScalarFunctionInfo info{std::move(func)};
+  for (auto function : {MakeExtractFunction<kJson, PathArgs::Variadic>(
+                          "json_extract_path", {JSON}),
+                        MakeExtractFunction<kText, PathArgs::Variadic>(
+                          "json_extract_path_text", {JSON})}) {
+    function.GetSignature()
+      .AddArgs("args", VARCHAR)
+      .AddKwargs("kwargs", VARCHAR);
+    duckdb::CreateScalarFunctionInfo info{std::move(function)};
     info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
     loader.RegisterFunction(std::move(info));
   }
 
-  // json_extract_path_text(json, VARIADIC text) -> text
-  {
-    duckdb::ScalarFunction func{
-      "json_extract_path_text", {JSON}, VARCHAR, JsonExtractPathTextFunction};
-    func.GetSignature().AddArgs("args", VARCHAR).AddKwargs("kwargs", VARCHAR);
-    func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    duckdb::CreateScalarFunctionInfo info{std::move(func)};
-    info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-    loader.RegisterFunction(std::move(info));
-  }
+  loader.RegisterFunction(MakeExtractFunction<kJson, PathArgs::List>(
+    "pg_json_extract_path", {JSON, texts}));
+  loader.RegisterFunction(MakeExtractFunction<kText, PathArgs::List>(
+    "pg_json_extract_path_text", {JSON, texts}));
 
-  // Internal names for #> / #>> operators (takes json, text[])
-  {
-    duckdb::ScalarFunction func{"pg_json_extract_path",
-                                {JSON, duckdb::LogicalType::LIST(VARCHAR)},
-                                JSON,
-                                JsonExtractPathFunction};
-    func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    loader.RegisterFunction(func);
-  }
-  {
-    duckdb::ScalarFunction func{"pg_json_extract_path_text",
-                                {JSON, duckdb::LogicalType::LIST(VARCHAR)},
-                                VARCHAR,
-                                JsonExtractPathTextFunction};
-    func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    loader.RegisterFunction(func);
-  }
-
-  // jsonin -- validation cast
   loader.RegisterFunction(
     duckdb::ScalarFunction{"jsonin", {VARCHAR}, JSON, JsonInFunction});
 
-  // json_typeof
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{"json_typeof", {JSON}, VARCHAR, JsonTypeofFunction});
+  loader.RegisterFunction(duckdb::ScalarFunction{"json_typeof",
+                                                 {JSON},
+                                                 VARCHAR,
+                                                 JsonTypeofFunction,
+                                                 nullptr,
+                                                 nullptr,
+                                                 JsonFunctionState::Init});
 
-  // json_array_length -- not registered, DuckDB's json extension provides it
+  loader.RegisterFunction(duckdb::ScalarFunction{"json_strip_nulls",
+                                                 {JSON},
+                                                 JSON,
+                                                 JsonStripNullsFunction,
+                                                 nullptr,
+                                                 nullptr,
+                                                 JsonFunctionState::Init});
 
-  // json_strip_nulls
-  loader.RegisterFunction(duckdb::ScalarFunction{
-    "json_strip_nulls", {JSON}, JSON, JsonStripNullsFunction});
-
-  // Override DuckDB's json extension functions so whitespace is preserved.
-  // json_extract (-> operator) -- DuckDB's version re-serializes JSON
-  {
-    duckdb::ScalarFunctionSet extract_set("json_extract");
-    {
-      duckdb::ScalarFunction f{"json_extract",
-                               {JSON, BIGINT},
-                               JSON,
-                               JsonExtractIndexFunction<JsonOutputType::JSON>};
-      f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-      extract_set.AddFunction(f);
+  for (const auto* name : {"json_extract", "->>", "json_extract_string"}) {
+    duckdb::ScalarFunctionSet set{name};
+    if (std::string_view{name} == "json_extract") {
+      set.AddFunction(
+        MakeExtractFunction<kJson, PathArgs::Index>(name, {JSON, BIGINT}));
+      set.AddFunction(
+        MakeExtractFunction<kJson, PathArgs::Key>(name, {JSON, VARCHAR}));
+    } else {
+      set.AddFunction(
+        MakeExtractFunction<kText, PathArgs::Index>(name, {JSON, BIGINT}));
+      set.AddFunction(
+        MakeExtractFunction<kText, PathArgs::Key>(name, {JSON, VARCHAR}));
     }
-    {
-      duckdb::ScalarFunction f{"json_extract",
-                               {JSON, VARCHAR},
-                               JSON,
-                               JsonExtractFieldFunction<JsonOutputType::JSON>};
-      f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-      extract_set.AddFunction(f);
-    }
-    loader.RegisterFunction(extract_set);
-  }
-  // ->> operator (DuckDB registers as "json_extract_string" and "->>")
-  {
-    duckdb::ScalarFunctionSet arrow_text_set("->>");
-    {
-      duckdb::ScalarFunction f{"->>",
-                               {JSON, BIGINT},
-                               VARCHAR,
-                               JsonExtractIndexFunction<JsonOutputType::TEXT>};
-      f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-      arrow_text_set.AddFunction(f);
-    }
-    {
-      duckdb::ScalarFunction f{"->>",
-                               {JSON, VARCHAR},
-                               VARCHAR,
-                               JsonExtractFieldFunction<JsonOutputType::TEXT>};
-      f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-      arrow_text_set.AddFunction(f);
-    }
-    loader.RegisterFunction(arrow_text_set);
-  }
-  {
-    duckdb::ScalarFunctionSet extract_string_set("json_extract_string");
-    {
-      duckdb::ScalarFunction f{"json_extract_string",
-                               {JSON, BIGINT},
-                               VARCHAR,
-                               JsonExtractIndexFunction<JsonOutputType::TEXT>};
-      f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-      extract_string_set.AddFunction(f);
-    }
-    {
-      duckdb::ScalarFunction f{"json_extract_string",
-                               {JSON, VARCHAR},
-                               VARCHAR,
-                               JsonExtractFieldFunction<JsonOutputType::TEXT>};
-      f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-      extract_string_set.AddFunction(f);
-    }
-    loader.RegisterFunction(extract_string_set);
+    loader.RegisterFunction(set);
   }
 
   using enum duckdb::TableFunctionReturnType;
@@ -1555,7 +1768,6 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   RegisterScalarAlias(loader, "json_object", "json_build_object");
   RegisterScalarAlias(loader, "to_json", "to_jsonb");
 
-  const auto texts = duckdb::LogicalType::LIST(VARCHAR);
   for (auto function : {
          duckdb::ScalarFunction{
            "json_object", {texts}, JSON, JsonObjectFromPairsFunction},

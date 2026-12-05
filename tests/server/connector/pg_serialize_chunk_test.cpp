@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <duckdb/common/allocator.hpp>
@@ -36,10 +37,12 @@
 #include <icu-zone-lut.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "pg/serialize.h"
@@ -283,19 +286,456 @@ std::string Difference(std::string_view expected, std::string_view actual) {
                       around(expected), "', actual '", around(actual), "'");
 }
 
-std::string RowByRow(sdb::pg::SerializationContext& ctx,
-                     std::span<const duckdb::LogicalType> types,
-                     std::span<const VarFormat> formats,
-                     const duckdb::DataChunk& chunk,
-                     const sdb::pg::RowShape& shape, duckdb::idx_t begin,
-                     duckdb::idx_t end) {
-  std::vector<sdb::pg::SerializationFunction> fields;
+struct Case {
+  duckdb::Value value;
+  std::optional<std::string> utc;
+  std::optional<std::string> berlin;
+};
+
+Case Same(duckdb::Value value, std::string text) {
+  return {std::move(value), text, text};
+}
+
+Case Zoned(int64_t micros, std::string utc, std::string berlin) {
+  return {duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{micros}),
+          std::move(utc), std::move(berlin)};
+}
+
+std::vector<Case> Cases(const duckdb::LogicalType& type) {
+  using duckdb::Value;
+  std::vector<Case> cases;
+  switch (type.id()) {
+    using enum duckdb::LogicalTypeId;
+    case BOOLEAN:
+      cases = {Same(Value::BOOLEAN(true), "t"),
+               Same(Value::BOOLEAN(false), "f")};
+      break;
+    case TINYINT:
+      cases = {Same(Value::TINYINT(0), "0"), Same(Value::TINYINT(-128), "-128"),
+               Same(Value::TINYINT(127), "127"),
+               Same(Value::TINYINT(-1), "-1")};
+      break;
+    case SMALLINT:
+      cases = {Same(Value::SMALLINT(-32768), "-32768"),
+               Same(Value::SMALLINT(32767), "32767"),
+               Same(Value::SMALLINT(7), "7")};
+      break;
+    case INTEGER:
+      cases = {
+        Same(Value::INTEGER(std::numeric_limits<int32_t>::min()),
+             "-2147483648"),
+        Same(Value::INTEGER(std::numeric_limits<int32_t>::max()), "2147483647"),
+        Same(Value::INTEGER(0), "0"), Same(Value::INTEGER(-1), "-1")};
+      break;
+    case BIGINT:
+      cases = {Same(Value::BIGINT(std::numeric_limits<int64_t>::min()),
+                    "-9223372036854775808"),
+               Same(Value::BIGINT(std::numeric_limits<int64_t>::max()),
+                    "9223372036854775807"),
+               Same(Value::BIGINT(42), "42")};
+      break;
+    case UTINYINT:
+      cases = {Same(Value::UTINYINT(0), "0"),
+               Same(Value::UTINYINT(255), "255")};
+      break;
+    case USMALLINT:
+      cases = {Same(Value::USMALLINT(65535), "65535"),
+               Same(Value::USMALLINT(1), "1")};
+      break;
+    case UINTEGER:
+      cases = {Same(Value::UINTEGER(4294967295U), "4294967295"),
+               Same(Value::UINTEGER(0), "0")};
+      break;
+    case UBIGINT:
+      cases = {Same(Value::UBIGINT(std::numeric_limits<uint64_t>::max()),
+                    "18446744073709551615"),
+               Same(Value::UBIGINT(1), "1")};
+      break;
+    case HUGEINT:
+      cases = {
+        Same(Value::HUGEINT(
+               duckdb::hugeint_t{std::numeric_limits<int64_t>::min(), 0}),
+             "-170141183460469231731687303715884105728"),
+        Same(Value::HUGEINT(
+               duckdb::hugeint_t{std::numeric_limits<int64_t>::max(),
+                                 std::numeric_limits<uint64_t>::max()}),
+             "170141183460469231731687303715884105727"),
+        Same(Value::HUGEINT(
+               duckdb::hugeint_t{-1, std::numeric_limits<uint64_t>::max()}),
+             "-1"),
+        Same(Value::HUGEINT(duckdb::hugeint_t{1, 0}), "18446744073709551616"),
+        Same(Value::HUGEINT(duckdb::hugeint_t{0, 0}), "0")};
+      break;
+    case FLOAT:
+      cases = {
+        Same(Value::FLOAT(0.0f), "0"),
+        Same(Value::FLOAT(-0.0f), "-0"),
+        Same(Value::FLOAT(std::numeric_limits<float>::infinity()), "Infinity"),
+        Same(Value::FLOAT(-std::numeric_limits<float>::infinity()),
+             "-Infinity"),
+        Same(Value::FLOAT(std::numeric_limits<float>::quiet_NaN()), "NaN"),
+        Same(Value::FLOAT(std::numeric_limits<float>::denorm_min()),
+             "1.4013e-45"),
+        Same(Value::FLOAT(std::numeric_limits<float>::max()), "3.40282e+38"),
+        Same(Value::FLOAT(-std::numeric_limits<float>::max()), "-3.40282e+38"),
+        Same(Value::FLOAT(1.5f), "1.5"),
+        Same(Value::FLOAT(-7.25f), "-7.25"),
+        Same(Value::FLOAT(0.1f), "0.1"),
+        Same(Value::FLOAT(1.0f / 3.0f), "0.333333"),
+        Same(Value::FLOAT(123456789.0f), "1.23457e+08"),
+        Same(Value::FLOAT(1e-5f), "1e-05"),
+      };
+      break;
+    case DOUBLE:
+      cases = {
+        Same(Value::DOUBLE(0.0), "0"),
+        Same(Value::DOUBLE(-0.0), "-0"),
+        Same(Value::DOUBLE(std::numeric_limits<double>::infinity()),
+             "Infinity"),
+        Same(Value::DOUBLE(-std::numeric_limits<double>::infinity()),
+             "-Infinity"),
+        Same(Value::DOUBLE(std::numeric_limits<double>::quiet_NaN()), "NaN"),
+        Same(Value::DOUBLE(std::numeric_limits<double>::denorm_min()),
+             "4.94065645841247e-324"),
+        Same(Value::DOUBLE(std::numeric_limits<double>::max()),
+             "1.79769313486232e+308"),
+        Same(Value::DOUBLE(1.5), "1.5"),
+        Same(Value::DOUBLE(-7.25), "-7.25"),
+        Same(Value::DOUBLE(0.1), "0.1"),
+        Same(Value::DOUBLE(1.0 / 3.0), "0.333333333333333"),
+        Same(Value::DOUBLE(1e300), "1e+300"),
+        Same(Value::DOUBLE(123456789012345678.0), "1.23456789012346e+17"),
+        Same(Value::DOUBLE(2.5e-10), "2.5e-10"),
+      };
+      break;
+    case DECIMAL: {
+      const auto width = duckdb::DecimalType::GetWidth(type);
+      const auto scale = duckdb::DecimalType::GetScale(type);
+      switch (type.InternalType()) {
+        using enum duckdb::PhysicalType;
+        case INT16:
+          cases = {Same(Value::DECIMAL(int16_t{0}, width, scale), "0.0"),
+                   Same(Value::DECIMAL(int16_t{9999}, width, scale), "999.9"),
+                   Same(Value::DECIMAL(int16_t{-9999}, width, scale), "-999.9"),
+                   Same(Value::DECIMAL(int16_t{-5}, width, scale), "-0.5"),
+                   Same(Value::DECIMAL(int16_t{10}, width, scale), "1.0")};
+          break;
+        case INT32:
+          cases = {Same(Value::DECIMAL(int32_t{123456789}, width, scale),
+                        "1234567.89"),
+                   Same(Value::DECIMAL(int32_t{-1}, width, scale), "-0.01"),
+                   Same(Value::DECIMAL(int32_t{0}, width, scale), "0.00"),
+                   Same(Value::DECIMAL(int32_t{999999999}, width, scale),
+                        "9999999.99")};
+          break;
+        case INT64:
+          cases = {
+            Same(Value::DECIMAL(int64_t{999'999'999'999'999'999}, width, scale),
+                 "999999999999999.999"),
+            Same(Value::DECIMAL(int64_t{-1000}, width, scale), "-1.000"),
+            Same(Value::DECIMAL(int64_t{5}, width, scale), "0.005")};
+          break;
+        default:
+          cases = {Same(Value::DECIMAL(duckdb::hugeint_t{0x4b3b4ca85a86c47a,
+                                                         0x098a223fffffffff},
+                                       width, scale),
+                        "999999999999999999999999999999999.99999"),
+                   Same(Value::DECIMAL(duckdb::hugeint_t{-0x4b3b4ca85a86c47b,
+                                                         0xf675ddc000000001},
+                                       width, scale),
+                        "-999999999999999999999999999999999.99999"),
+                   Same(Value::DECIMAL(duckdb::hugeint_t{-123}, width, scale),
+                        "-0.00123"),
+                   Same(Value::DECIMAL(duckdb::hugeint_t{0}, width, scale),
+                        "0.00000")};
+          break;
+      }
+      break;
+    }
+    case DATE:
+      cases = {
+        Same(Value::DATE(duckdb::date_t{10957}), "2000-01-01"),
+        Same(Value::DATE(duckdb::date_t{0}), "1970-01-01"),
+        Same(Value::DATE(duckdb::date_t{-1}), "1969-12-31"),
+        Same(Value::DATE(duckdb::date_t{19782}), "2024-02-29"),
+        Same(Value::DATE(duckdb::date_t{2999975}), "10183-08-27"),
+        Same(Value::DATE(duckdb::date_t::infinity()), "infinity"),
+        Same(Value::DATE(duckdb::date_t::ninfinity()), "-infinity"),
+      };
+      break;
+    case UUID:
+      for (const auto* uuid : {"a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+                               "123e4567-e89b-12d3-a456-426614174000",
+                               "00000000-0000-0000-0000-000000000000",
+                               "ffffffff-ffff-ffff-ffff-ffffffffffff"}) {
+        cases.push_back(Same(Value::UUID(std::string{uuid}), uuid));
+      }
+      break;
+    case VARCHAR:
+      if (type.IsJSONType()) {
+        for (const auto json : kJson) {
+          cases.push_back(Same(Value{std::string{json}}.DefaultCastAs(type),
+                               std::string{json}));
+        }
+      } else {
+        for (const auto string : kStrings) {
+          cases.push_back(
+            Same(Value{std::string{string}}, std::string{string}));
+        }
+      }
+      break;
+    case BLOB:
+      cases = {
+        Same(Value::BLOB_RAW(std::string{}), "\\x"),
+        Same(Value::BLOB_RAW(std::string{"\0\1\xff", 3}), "\\x0001ff"),
+        Same(Value::BLOB_RAW(std::string{"\\"}), "\\x5c"),
+        Same(Value::BLOB_RAW(std::string{"abc"}), "\\x616263"),
+      };
+      break;
+    case TIMESTAMP:
+      cases = {
+        Same(Value::TIMESTAMP(duckdb::timestamp_t{0}), "1970-01-01 00:00:00"),
+        Same(Value::TIMESTAMP(duckdb::timestamp_t{946684800123456}),
+             "2000-01-01 00:00:00.123456"),
+        Same(Value::TIMESTAMP(duckdb::timestamp_t{1500}),
+             "1970-01-01 00:00:00.0015"),
+        Same(Value::TIMESTAMP(duckdb::timestamp_t{-2147483648000000}),
+             "1901-12-13 20:45:52"),
+        Same(Value::TIMESTAMP(duckdb::timestamp_t{-59976590399500000}),
+             "0069-06-01 12:00:00.5"),
+        Same(Value::TIMESTAMP(duckdb::timestamp_t{277712941600000000}),
+             "10770-05-17 03:46:40"),
+        Same(Value::TIMESTAMP(duckdb::timestamp_t{-1}),
+             "1969-12-31 23:59:59.999999"),
+        Same(Value::TIMESTAMP(duckdb::timestamp_t::infinity()), "infinity"),
+        Same(Value::TIMESTAMP(duckdb::timestamp_t::ninfinity()), "-infinity"),
+      };
+      break;
+    case TIMESTAMP_TZ:
+      cases = {
+        Zoned(0, "1970-01-01 00:00:00+00", "1970-01-01 01:00:00+01"),
+        Zoned(1593604800500000, "2020-07-01 12:00:00.5+00",
+              "2020-07-01 14:00:00.5+02"),
+        Zoned(1579131000000001, "2020-01-15 23:30:00.000001+00",
+              "2020-01-16 00:30:00.000001+01"),
+        Zoned(-5351616000000000, "1800-06-01 00:00:00+00",
+              "1800-06-01 00:53:28+00:53:28"),
+        Zoned(6249223180800000000, "200000-01-01 00:00:00+00",
+              "200000-01-01 01:00:00+01"),
+        Zoned(-776484000000000, "1945-05-24 22:00:00+00",
+              "1945-05-25 01:00:00+03"),
+        Zoned(-1693699200000000, "1916-05-01 00:00:00+00",
+              "1916-05-01 02:00:00+02"),
+        Same(Value::TIMESTAMPTZ(
+               duckdb::timestamp_tz_t{duckdb::timestamp_t::ninfinity()}),
+             "-infinity"),
+        Same(Value::TIMESTAMPTZ(
+               duckdb::timestamp_tz_t{duckdb::timestamp_t::infinity()}),
+             "infinity"),
+      };
+      break;
+    case INTERVAL:
+      cases = {
+        Same(Value::INTERVAL(0, 0, 0), "00:00:00"),
+        Same(Value::INTERVAL(14, 3, 14706789000),
+             "1 year 2 mons 3 days 04:05:06.789"),
+        Same(Value::INTERVAL(-1, 0, 0), "-1 mons"),
+        Same(Value::INTERVAL(0, -2, -3600000000), "-2 days -01:00:00"),
+        Same(Value::INTERVAL(999, 99, 99999999999),
+             "83 years 3 mons 99 days 27:46:39.999999"),
+        Same(Value::INTERVAL(-25, 5, 1),
+             "-2 years -1 mons +5 days 00:00:00.000001"),
+        Same(Value::INTERVAL(1, 1, 1000000), "1 mon 1 day 00:00:01"),
+        Same(Value::INTERVAL(-11, -1, -1), "-11 mons -1 days -00:00:00.000001"),
+      };
+      break;
+    case LIST: {
+      const duckdb::LogicalType integer{duckdb::LogicalType::INTEGER};
+      cases = {
+        Same(Value::LIST(integer, {Value::INTEGER(1), Value{integer},
+                                   Value::INTEGER(-3)}),
+             "{1,NULL,-3}"),
+        Same(Value::LIST(integer, duckdb::vector<Value>{}), "{}"),
+        Same(Value::LIST(integer, {Value::INTEGER(2147483647)}),
+             "{2147483647}"),
+        Same(Value::LIST(integer, {Value{integer}}), "{NULL}"),
+      };
+      break;
+    }
+    default:
+      ADD_FAILURE() << "no cases for " << type.ToString();
+      break;
+  }
+  cases.push_back({duckdb::Value{type}, std::nullopt, std::nullopt});
+  return cases;
+}
+
+struct Table {
+  std::vector<duckdb::LogicalType> types;
+  std::vector<std::vector<Case>> cases;
+  std::vector<size_t> regular;
+  std::vector<std::vector<size_t>> picks;
+  duckdb::DataChunk chunk;
+};
+
+std::string HexBytea(std::string_view hex_byte, size_t count) {
+  std::string text = "\\x";
+  text.reserve(text.size() + hex_byte.size() * count);
+  for (size_t i = 0; i < count; ++i) {
+    text += hex_byte;
+  }
+  return text;
+}
+
+void FillCases(Table& table, uint64_t seed) {
+  std::mt19937_64 rng{seed};
+  table.types = Types();
+  table.chunk.Initialize(
+    duckdb::Allocator::DefaultAllocator(),
+    duckdb::vector<duckdb::LogicalType>{table.types.begin(), table.types.end()},
+    kRows);
+  for (const auto& type : table.types) {
+    auto& cases = table.cases.emplace_back(Cases(type));
+    const auto regular = table.regular.emplace_back(cases.size());
+    auto& picks = table.picks.emplace_back(kRows);
+    for (auto& pick : picks) {
+      pick = rng() % regular;
+    }
+    if (type == duckdb::LogicalType::VARCHAR) {
+      auto text = std::string(70'000, 'x') + "\t\"\\,|.";
+      cases.push_back(Same(duckdb::Value{text}, text));
+      picks[kLongStringRow] = regular;
+    }
+    if (type == duckdb::LogicalType::BLOB) {
+      cases.push_back(Same(duckdb::Value::BLOB_RAW(std::string(40'000, '\\')),
+                           HexBytea("5c", 40'000)));
+      picks[kLongBlobRow] = regular;
+    }
+    const auto column = table.picks.size() - 1;
+    for (duckdb::idx_t row = 0; row < kRows; ++row) {
+      table.chunk.SetValue(column, row, cases[picks[row]].value);
+    }
+  }
+  table.chunk.SetCardinality(kRows);
+}
+
+using Texts = std::vector<std::vector<std::optional<std::string_view>>>;
+
+struct Expectations {
+  Texts utc;
+  Texts berlin;
+};
+
+Expectations TextsOf(const Table& table) {
+  Expectations texts;
+  texts.utc.resize(table.cases.size());
+  texts.berlin.resize(table.cases.size());
+  for (size_t column = 0; column < table.cases.size(); ++column) {
+    for (const auto pick : table.picks[column]) {
+      const auto& item = table.cases[column][pick];
+      texts.utc[column].push_back(item.utc);
+      texts.berlin[column].push_back(item.berlin);
+    }
+  }
+  return texts;
+}
+
+std::string CopyTextField(std::string_view text, char delim) {
+  std::string out;
+  for (const char c : text) {
+    switch (c) {
+      case '\b':
+        out += "\\b";
+        continue;
+      case '\f':
+        out += "\\f";
+        continue;
+      case '\n':
+        out += "\\n";
+        continue;
+      case '\r':
+        out += "\\r";
+        continue;
+      case '\t':
+        out += "\\t";
+        continue;
+      case '\v':
+        out += "\\v";
+        continue;
+      default:
+        break;
+    }
+    if (c == '\\' || c == delim) {
+      out += '\\';
+    }
+    out += c;
+  }
+  return out;
+}
+
+std::string CsvField(std::string_view text,
+                     const sdb::pg::SerializationContext& ctx, bool force) {
+  const auto quote = ctx.csv_quote;
+  const char specials[] = {ctx.copy_delim, quote, '\n', '\r'};
+  const bool quoted =
+    quote != '\0' &&
+    (force || text == ctx.copy_null ||
+     (ctx.csv_single_column && text == "\\.") ||
+     text.find_first_of(std::string_view{specials, std::size(specials)}) !=
+       std::string_view::npos);
+  if (!quoted) {
+    return std::string{text};
+  }
+  std::string out{quote};
+  for (const char c : text) {
+    if (c == quote || c == ctx.csv_escape) {
+      out += ctx.csv_escape;
+    }
+    out += c;
+  }
+  out += quote;
+  return out;
+}
+
+std::string TextField(VarFormat format, std::optional<std::string_view> text,
+                      const sdb::pg::SerializationContext& ctx) {
+  switch (format) {
+    case VarFormat::Text: {
+      std::string out(4, '\0');
+      absl::big_endian::Store32(
+        out.data(), text ? static_cast<uint32_t>(text->size()) : UINT32_MAX);
+      if (text) {
+        out += *text;
+      }
+      return out;
+    }
+    case VarFormat::CopyText:
+      return text ? CopyTextField(*text, ctx.copy_delim) : ctx.copy_null;
+    case VarFormat::CopyCsv:
+    case VarFormat::CopyCsvQuoted:
+      return text ? CsvField(*text, ctx, format == VarFormat::CopyCsvQuoted)
+                  : ctx.copy_null;
+    case VarFormat::Binary:
+      break;
+  }
+  ADD_FAILURE() << "binary has no text field";
+  return {};
+}
+
+std::string Reference(sdb::pg::SerializationContext& ctx,
+                      std::span<const duckdb::LogicalType> types,
+                      std::span<const VarFormat> formats,
+                      const duckdb::DataChunk& chunk, const Texts& texts,
+                      const sdb::pg::RowShape& shape, duckdb::idx_t begin,
+                      duckdb::idx_t end) {
+  std::vector<sdb::pg::SerializationFunction> binary(types.size());
   std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded(types.size());
   for (size_t column = 0; column < types.size(); ++column) {
-    fields.push_back(
-      sdb::pg::GetSerialization(types[column], formats[column], ctx));
-    duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
-                                             decoded[column]);
+    if (formats[column] == VarFormat::Binary) {
+      binary[column] = sdb::pg::GetSerialization(types[column], ctx);
+      duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
+                                               decoded[column]);
+    }
   }
   sdb::message::Buffer out{64, 4096};
   for (auto row = begin; row < end; ++row) {
@@ -316,7 +756,11 @@ std::string RowByRow(sdb::pg::SerializationContext& ctx,
       if (column > 0 && shape.delimited) {
         writer.Write({&ctx.copy_delim, 1});
       }
-      fields[column](ctx, decoded[column], row);
+      if (binary[column]) {
+        binary[column](ctx, decoded[column], row);
+      } else {
+        writer.Write(TextField(formats[column], texts[column][row], ctx));
+      }
     }
     if (!shape.after.empty()) {
       writer.Write(shape.after);
@@ -356,6 +800,7 @@ struct Mode {
   std::function<void(sdb::pg::SerializationContext&)> setup;
   std::function<VarFormat(size_t)> format;
   sdb::pg::RowShape shape;
+  bool berlin = false;
 };
 
 std::vector<Mode> Modes() {
@@ -386,14 +831,16 @@ std::vector<Mode> Modes() {
     {"data row text in a time zone",
      berlin,
      all(VarFormat::Text),
-     {.tag = 'D', .field_count = true}},
+     {.tag = 'D', .field_count = true},
+     true},
     {"copy text in a time zone",
      [=](sdb::pg::SerializationContext& ctx) {
        berlin(ctx);
        sdb::pg::SetCopyText(ctx, ' ', "\\N");
      },
      all(VarFormat::CopyText),
-     {.delimited = true, .after = "\n"}},
+     {.delimited = true, .after = "\n"},
+     true},
     {"data row binary",
      none,
      all(VarFormat::Binary),
@@ -472,39 +919,52 @@ void FillRandom(duckdb::DataChunk& chunk,
   chunk.SetCardinality(kRows);
 }
 
+bool AllBinary(const Mode& mode, size_t columns) {
+  for (size_t column = 0; column < columns; ++column) {
+    if (mode.format(column) != VarFormat::Binary) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void Compare(const Mode& mode, std::span<const duckdb::LogicalType> types,
-             const duckdb::DataChunk& chunk, duckdb::idx_t begin,
-             duckdb::idx_t end) {
+             const duckdb::DataChunk& chunk, const Expectations& texts,
+             duckdb::idx_t begin, duckdb::idx_t end) {
   std::vector<VarFormat> formats;
   for (size_t column = 0; column < types.size(); ++column) {
     formats.push_back(mode.format(column));
   }
-  auto row_ctx = Context();
-  mode.setup(row_ctx);
+  auto reference_ctx = Context();
+  mode.setup(reference_ctx);
   auto chunk_ctx = Context();
   mode.setup(chunk_ctx);
   const auto expected =
-    RowByRow(row_ctx, types, formats, chunk, mode.shape, begin, end);
+    Reference(reference_ctx, types, formats, chunk,
+              mode.berlin ? texts.berlin : texts.utc, mode.shape, begin, end);
   const auto actual =
     ByChunk(chunk_ctx, types, formats, chunk, mode.shape, begin, end);
   EXPECT_EQ(Difference(expected, actual), "")
     << mode.name << ", rows [" << begin << ", " << end << ")";
 }
 
-TEST(PgSerializeChunkTest, MatchesRowByRowOnFlatVectors) {
+TEST(PgSerializeChunkTest, MatchesBinaryReferenceOnFlatVectors) {
   const auto types = Types();
   for (uint64_t seed = 1; seed <= 3; ++seed) {
     duckdb::DataChunk chunk;
     FillRandom(chunk, types, seed);
     for (const auto& mode : Modes()) {
-      Compare(mode, types, chunk, 0, kRows);
-      Compare(mode, types, chunk, 3, kRows - 2);
-      Compare(mode, types, chunk, kLongStringRow, kLongStringRow + 1);
+      if (!AllBinary(mode, types.size())) {
+        continue;
+      }
+      Compare(mode, types, chunk, {}, 0, kRows);
+      Compare(mode, types, chunk, {}, 3, kRows - 2);
+      Compare(mode, types, chunk, {}, kLongStringRow, kLongStringRow + 1);
     }
   }
 }
 
-TEST(PgSerializeChunkTest, MatchesRowByRowOnDictionaryAndConstantVectors) {
+TEST(PgSerializeChunkTest, MatchesBinaryReferenceOnDictionaryAndConstants) {
   const auto types = Types();
   duckdb::DataChunk chunk;
   FillRandom(chunk, types, 7);
@@ -519,20 +979,66 @@ TEST(PgSerializeChunkTest, MatchesRowByRowOnDictionaryAndConstantVectors) {
                                  duckdb::count_t{kRows});
   }
   for (const auto& mode : Modes()) {
-    Compare(mode, types, chunk, 0, kRows);
+    if (AllBinary(mode, types.size())) {
+      Compare(mode, types, chunk, {}, 0, kRows);
+    }
   }
 }
 
-TEST(PgSerializeChunkTest, MatchesRowByRowForSingleColumnCsv) {
+TEST(PgSerializeChunkTest, MatchesPostgresOnFlatVectors) {
+  for (uint64_t seed = 1; seed <= 3; ++seed) {
+    Table table;
+    FillCases(table, seed);
+    const auto texts = TextsOf(table);
+    for (const auto& mode : Modes()) {
+      Compare(mode, table.types, table.chunk, texts, 0, kRows);
+      Compare(mode, table.types, table.chunk, texts, 3, kRows - 2);
+      Compare(mode, table.types, table.chunk, texts, kLongStringRow,
+              kLongStringRow + 1);
+    }
+  }
+}
+
+TEST(PgSerializeChunkTest, MatchesPostgresOnDictionaryAndConstants) {
+  Table table;
+  FillCases(table, 7);
+  duckdb::SelectionVector sel{kRows};
+  for (duckdb::idx_t row = 0; row < kRows; ++row) {
+    sel.set_index(row, (row * 7) % kRows);
+  }
+  table.chunk.Slice(sel, kRows);
+  for (auto& picks : table.picks) {
+    std::vector<size_t> sliced(kRows);
+    for (duckdb::idx_t row = 0; row < kRows; ++row) {
+      sliced[row] = picks[sel.get_index(row)];
+    }
+    picks = std::move(sliced);
+  }
+  std::mt19937_64 rng{11};
+  for (size_t column = 0; column < table.types.size(); column += 3) {
+    const auto pick = rng() % table.regular[column];
+    table.chunk.data[column].Reference(table.cases[column][pick].value,
+                                       duckdb::count_t{kRows});
+    std::ranges::fill(table.picks[column], pick);
+  }
+  const auto texts = TextsOf(table);
+  for (const auto& mode : Modes()) {
+    Compare(mode, table.types, table.chunk, texts, 0, kRows);
+  }
+}
+
+TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::VARCHAR};
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::DefaultAllocator(), {types[0]}, kRows);
+  Texts texts(1);
   for (duckdb::idx_t row = 0; row < kRows; ++row) {
-    chunk.SetValue(
-      0, row,
-      row % 5 == 0
-        ? duckdb::Value{duckdb::LogicalType::VARCHAR}
-        : duckdb::Value{std::string{kStrings[row % std::size(kStrings)]}});
+    const auto string = kStrings[row % std::size(kStrings)];
+    chunk.SetValue(0, row,
+                   row % 5 == 0 ? duckdb::Value{duckdb::LogicalType::VARCHAR}
+                                : duckdb::Value{std::string{string}});
+    texts[0].push_back(row % 5 == 0 ? std::nullopt
+                                    : std::optional<std::string_view>{string});
   }
   chunk.SetCardinality(kRows);
   const Mode mode{
@@ -543,7 +1049,7 @@ TEST(PgSerializeChunkTest, MatchesRowByRowForSingleColumnCsv) {
     [](size_t) { return VarFormat::CopyCsv; },
     {.delimited = true, .after = "\n"},
   };
-  Compare(mode, types, chunk, 0, kRows);
+  Compare(mode, types, chunk, {texts, texts}, 0, kRows);
 }
 
 TEST(PgSerializeChunkTest, WritesRowsWithoutColumns) {

@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
@@ -476,18 +477,20 @@ void EncodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       auto format = fmt.AsView();
       auto input = data.AsView();
       if (format == "hex") {
-        std::string hex;
-        hex.reserve(input.size() * 2);
-        for (auto c : input) {
-          static constexpr char kHex[] = "0123456789abcdef";
-          hex += kHex[(static_cast<unsigned char>(c) >> 4) & 0xf];
-          hex += kHex[static_cast<unsigned char>(c) & 0xf];
-        }
-        return duckdb::StringVector::AddString(result, hex);
+        auto target =
+          duckdb::StringVector::EmptyString(result, input.size() * 2);
+        absl::BytesToHexStringInternal(
+          reinterpret_cast<const unsigned char*>(input.data()),
+          target.GetDataWriteable(), input.size());
+        target.Finalize();
+        return target;
       }
       if (format == "base64") {
-        auto encoded = duckdb::Blob::ToBase64(data);
-        return duckdb::StringVector::AddString(result, encoded);
+        auto target = duckdb::StringVector::EmptyString(
+          result, duckdb::Blob::ToBase64Size(data));
+        duckdb::Blob::ToBase64(data, target.GetDataWriteable());
+        target.Finalize();
+        return target;
       }
       if (format == "escape") {
         // PG escape format -- same as byteaout escape

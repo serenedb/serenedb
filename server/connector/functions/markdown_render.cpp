@@ -25,7 +25,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
-#include <cmark-gfm-core-extensions.h>
 #include <cmark-gfm-extension_api.h>
 #include <cmark-gfm.h>
 
@@ -34,6 +33,7 @@
 #include <duckdb/common/box_renderer.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector_operations/variadic_executor.hpp>
+#include <duckdb/formats/byte_escaper.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
 #include <duckdb/parser/parser.hpp>
@@ -475,10 +475,8 @@ std::string WithoutBlankLines(std::string_view body) {
 using Document = std::unique_ptr<cmark_node, decltype(&cmark_node_free)>;
 
 Document Parse(std::string_view markdown) {
-  static auto* const kTable = [] {
-    cmark_gfm_core_extensions_ensure_registered();
-    return cmark_find_syntax_extension("table");
-  }();
+  static auto* const kTable =
+    duckdb::markdown_utils::FindCmarkExtension("table");
   const auto body = duckdb::markdown_utils::StripFrontmatter(markdown);
   auto* parser = cmark_parser_new(CMARK_OPT_DEFAULT);
   if (kTable) {
@@ -842,15 +840,28 @@ std::string RenderMarkdown(std::string_view markdown, int32_t width, bool color,
   return squeezed;
 }
 
+namespace {
+
+duckdb::ByteSet AsciiPunctuation() {
+  duckdb::ByteSet set;
+  set.AddRange('!', '/');
+  set.AddRange(':', '@');
+  set.AddRange('[', '`');
+  set.AddRange('{', '~');
+  return set;
+}
+
+}  // namespace
+
 std::string EscapeMarkdown(std::string_view text) {
+  static const duckdb::ByteSet kPunctuation = AsciiPunctuation();
   std::string out;
-  out.reserve(text.size());
-  for (const auto c : text) {
-    if (absl::ascii_ispunct(static_cast<unsigned char>(c))) {
-      out.push_back('\\');
-    }
-    out.push_back(c);
-  }
+  out.resize_and_overwrite(
+    text.size() + duckdb::CountSpecials(text, kPunctuation),
+    [&](char* data, size_t) {
+      return static_cast<size_t>(
+        duckdb::WritePrefixed(data, text, kPunctuation, '\\') - data);
+    });
   return out;
 }
 

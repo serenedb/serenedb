@@ -85,8 +85,6 @@ constexpr Shape kShapes[] = {
   {"text64", 64, "fsst_plus"},
   {"text4096", 4096, "onpair"},
   {"text4096", 4096, "fsst_plus"},
-  {"text512", 512, "zxc"},
-  {"text4096", 4096, "zxc"},
 };
 
 constexpr uint32_t kPercents[] = {1,  2,  5,  10, 20, 30, 40,

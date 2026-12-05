@@ -1,0 +1,70 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ivpgb_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+statement ok
+CREATE TABLE ivpgb_src AS SELECT * FROM (VALUES
+  (1::BIGINT, 'pudge goes mid with a long enough body', 12.5::DOUBLE),
+  (2::BIGINT, 'anchin reads manga', -0.5::DOUBLE),
+  (3::BIGINT, 'pudge stays home', NULL::DOUBLE),
+  (4::BIGINT, 'lina burns pudge again and again', 99999.5::DOUBLE)) t(id, body, d);
+
+statement ok
+COPY ivpgb_src TO '${__TEST_DIR__}/ivpgb.bin' (FORMAT binary);
+
+statement ok
+CREATE VIEW ivpgb_v AS SELECT * FROM read_binary('${__TEST_DIR__}/ivpgb.bin', columns := {'id': 'BIGINT', 'body': 'TEXT', 'd': 'DOUBLE'});
+
+query
+SELECT id, file_row_number FROM read_binary('${__TEST_DIR__}/ivpgb.bin', columns := {'id': 'BIGINT', 'body': 'TEXT', 'd': 'DOUBLE'}) ORDER BY id;
+----
+id	file_row_number
+1	19
+2	87
+3	135
+4	173
+
+query
+SELECT id FROM read_binary('${__TEST_DIR__}/ivpgb.bin', columns := {'id': 'BIGINT', 'body': 'TEXT', 'd': 'DOUBLE'}) WHERE file_row_number > 100 AND d IS NOT NULL;
+----
+id
+4
+
+statement ok
+CREATE INDEX ivpgb_idx ON ivpgb_v USING inverted(id, body ivpgb_en);
+
+query
+SELECT id, body, d FROM ivpgb_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
+----
+id	body	d
+1	pudge goes mid with a long enough body	12.5
+3	pudge stays home	NULL
+4	lina burns pudge again and again	99999.5
+
+query
+SELECT count(*) FROM ((SELECT * FROM ivpgb_v EXCEPT SELECT * FROM ivpgb_idx)
+                      UNION ALL (SELECT * FROM ivpgb_idx EXCEPT SELECT * FROM ivpgb_v));
+----
+count
+0
+
+query
+SELECT id, d FROM ivpgb_idx WHERE body @@ ts_phrase('pudge') AND d > 50 ORDER BY id;
+----
+id	d
+4	99999.5
+
+statement ok
+COPY (SELECT substring(content, 1, 172) || '\xFB'::BLOB || substring(content, 174) FROM read_blob('${__TEST_DIR__}/ivpgb.bin')) TO '${__TEST_DIR__}/ivpgb_bad.bin' (FORMAT blob);
+
+statement ok
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/ivpgb_bad.bin')) TO '${__TEST_DIR__}/ivpgb.bin' (FORMAT blob);
+
+statement error invalid field size
+SELECT id, d FROM ivpgb_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
+
+statement error invalid field size
+SELECT id, d FROM ivpgb_v ORDER BY id;

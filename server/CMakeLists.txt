@@ -14,7 +14,6 @@ target_link_libraries(
         ZLIB::ZLIB
         zstd::zstd
         lz4_static
-        zxc::zxc_lib
         brotlienc
         brotlidec
         snappy
@@ -28,6 +27,7 @@ add_subdirectory(backup)
 add_subdirectory(catalog)
 add_subdirectory(connector)
 add_subdirectory(docs)
+add_subdirectory(formats)
 add_subdirectory(jobs)
 add_subdirectory(network)
 add_subdirectory(otel)

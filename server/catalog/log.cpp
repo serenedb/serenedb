@@ -861,7 +861,7 @@ void Log::Write(const Range& range, RecordBuffer& record) {
     auto offset = kChunkHeaderBytes + (range.begin - range.chunk->begin);
     for (const auto part : record.Framed()) {
       range.chunk->file->Write(duckdb::QueryContext{},
-                               const_cast<void*>(part.data()), part.size(),
+                               const_cast<uint8_t*>(part.data()), part.size(),
                                offset);
       offset += part.size();
     }

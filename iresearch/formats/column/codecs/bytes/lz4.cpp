@@ -111,6 +111,19 @@ size_t Lz4::Compressor::Plain(const char* src, size_t size, char* dst,
   return static_cast<size_t>(n);
 }
 
+size_t Lz4::Compressor::CompressOnce(const char* src, size_t size, char* dst,
+                                     size_t capacity, uint8_t level) noexcept {
+  SDB_ASSERT(size <= static_cast<size_t>(LZ4_MAX_INPUT_SIZE));
+  SDB_ASSERT(std::in_range<int>(capacity));
+  const int n =
+    HighCompression<Lz4>(level)
+      ? LZ4_compress_HC(src, dst, static_cast<int>(size),
+                        static_cast<int>(capacity), EffectiveLevel<Lz4>(level))
+      : LZ4_compress_default(src, dst, static_cast<int>(size),
+                             static_cast<int>(capacity));
+  return n > 0 ? static_cast<size_t>(n) : 0;
+}
+
 bool Lz4::Decompressor::Decompress(const char* src, size_t size, char* dst,
                                    size_t raw_size) noexcept {
   if (!std::in_range<int>(size) || !std::in_range<int>(raw_size)) {

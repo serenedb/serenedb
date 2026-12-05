@@ -23,9 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/functional/function_ref.h>
-#include <lz4.h>
-#include <lz4hc.h>
-#include <zstd.h>
 
 #include <algorithm>
 #include <array>
@@ -34,7 +31,10 @@
 #include <duckdb/common/bitpacking.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
+#include <utility>
 
+#include "iresearch/formats/column/codecs/bytes/lz4.hpp"
+#include "iresearch/formats/column/codecs/bytes/zstd.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -263,30 +263,24 @@ bool DecodeStrip(bytes_view in, std::span<byte_type> out) noexcept {
 
 size_t Encode(Method method, bytes_view in, byte_type* out) noexcept {
   const auto capacity = in.size() - 1;
+  const auto* src = reinterpret_cast<const char*>(in.data());
+  auto* dst = reinterpret_cast<char*>(out);
   size_t size = 0;
   switch (method.codec) {
     case Codec::Strip:
       size =
         EncodeStrip(static_cast<uint32_t>(method.level), in, out, capacity);
       break;
-    case Codec::Lz4: {
-      const auto* src = reinterpret_cast<const char*>(in.data());
-      auto* dst = reinterpret_cast<char*>(out);
-      const auto src_size = static_cast<int>(in.size());
-      const auto dst_capacity = static_cast<int>(capacity);
-      const auto written =
-        method.level > 0
-          ? LZ4_compress_HC(src, dst, src_size, dst_capacity, method.level)
-          : LZ4_compress_default(src, dst, src_size, dst_capacity);
-      size = written > 0 ? static_cast<size_t>(written) : 0;
+    case Codec::Lz4:
+      SDB_ASSERT(std::in_range<uint8_t>(method.level));
+      size = codecs::Lz4::Compressor::CompressOnce(
+        src, in.size(), dst, capacity, static_cast<uint8_t>(method.level));
       break;
-    }
-    case Codec::Zstd: {
-      const auto written =
-        ZSTD_compress(out, capacity, in.data(), in.size(), method.level);
-      size = ZSTD_isError(written) ? 0 : written;
+    case Codec::Zstd:
+      SDB_ASSERT(std::in_range<uint8_t>(method.level));
+      size = codecs::Zstd::Compressor::CompressOnce(
+        src, in.size(), dst, capacity, static_cast<uint8_t>(method.level));
       break;
-    }
   }
   if (size == 0) {
     std::memcpy(out, in.data(), in.size());
@@ -300,21 +294,18 @@ void Decode(Codec codec, bytes_view in, std::span<byte_type> out) {
     std::memcpy(out.data(), in.data(), in.size());
     return;
   }
+  const auto* src = reinterpret_cast<const char*>(in.data());
+  auto* dst = reinterpret_cast<char*>(out.data());
   bool decoded = false;
   switch (codec) {
     case Codec::Lz4:
-      decoded = LZ4_decompress_safe(reinterpret_cast<const char*>(in.data()),
-                                    reinterpret_cast<char*>(out.data()),
-                                    static_cast<int>(in.size()),
-                                    static_cast<int>(out.size())) ==
-                static_cast<int>(out.size());
+      decoded =
+        codecs::Lz4::Decompressor::Decompress(src, in.size(), dst, out.size());
       break;
-    case Codec::Zstd: {
-      const auto size =
-        ZSTD_decompress(out.data(), out.size(), in.data(), in.size());
-      decoded = !ZSTD_isError(size) && size == out.size();
+    case Codec::Zstd:
+      decoded = codecs::Zstd::Decompressor::DecompressOnce(src, in.size(), dst,
+                                                           out.size());
       break;
-    }
     case Codec::Strip:
       decoded = DecodeStrip(in, out);
       break;

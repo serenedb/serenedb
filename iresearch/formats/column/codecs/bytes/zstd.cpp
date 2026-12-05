@@ -24,7 +24,6 @@
 
 #include <zstd.h>
 
-#include <algorithm>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/bytes/lz4.hpp"
@@ -47,9 +46,8 @@ size_t Zstd::Compressor::StoredBound(size_t size) noexcept {
 
 size_t Zstd::Compressor::CompressStored(const char* src, size_t size, char* dst,
                                         size_t capacity) noexcept {
-  return static_cast<size_t>(
-    std::max(0, LZ4_compress_default(src, dst, static_cast<int>(size),
-                                     static_cast<int>(capacity))));
+  return Lz4::Compressor::CompressOnce(src, size, dst, capacity,
+                                       Lz4::kDefaultLevel);
 }
 
 void Zstd::Compressor::Attach() {
@@ -82,6 +80,13 @@ size_t Zstd::Compressor::Plain(const char* src, size_t size, char* dst,
   return n;
 }
 
+size_t Zstd::Compressor::CompressOnce(const char* src, size_t size, char* dst,
+                                      size_t capacity, uint8_t level) noexcept {
+  const auto n =
+    ZSTD_compress(dst, capacity, src, size, EffectiveLevel<Zstd>(level));
+  return ZSTD_isError(n) ? 0 : n;
+}
+
 Zstd::Decompressor::Decompressor() : _ctx{ZSTD_createDCtx()} {
   SDB_ENSURE(_ctx, "zstd: cannot create a decompression context");
 }
@@ -89,6 +94,12 @@ Zstd::Decompressor::Decompressor() : _ctx{ZSTD_createDCtx()} {
 bool Zstd::Decompressor::Decompress(const char* src, size_t size, char* dst,
                                     size_t raw_size) {
   return Run(src, size, dst, raw_size, nullptr);
+}
+
+bool Zstd::Decompressor::DecompressOnce(const char* src, size_t size, char* dst,
+                                        size_t raw_size) noexcept {
+  const auto n = ZSTD_decompress(dst, raw_size, src, size);
+  return !ZSTD_isError(n) && n == raw_size;
 }
 
 bool Zstd::Decompressor::DecompressStored(const char* src, size_t size,

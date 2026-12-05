@@ -36,6 +36,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
@@ -204,7 +205,7 @@ using Part = std::vector<std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
   auto continues = [&](size_t i) {
-    return (static_cast<unsigned char>(text[i]) & 0xC0) == 0x80;
+    return duckdb::Utf8Proc::IsContinuation(text[i]);
   };
   auto end = limit;
   while (end > 0 && continues(end)) {

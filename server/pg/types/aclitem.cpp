@@ -52,6 +52,7 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
   SDB_ASSERT(roles);
   bool converted = true;
   std::string text;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count,
     [&](duckdb::string_t input) -> std::optional<duckdb::string_t> {
@@ -63,7 +64,7 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
       }
       text.clear();
       AppendAcl(text, item, *roles);
-      return duckdb::StringVector::AddString(result, text);
+      return heap.AddString(text);
     });
   return converted;
 }

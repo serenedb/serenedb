@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import socket
+import struct
 
 import psycopg
 import pytest
@@ -971,6 +972,94 @@ def test_explain_errors(conn, corpus):
         got, response = _request(conn, "POST", path, body)
         assert got == status, (path, body, response)
         assert response["error"]["type"] == error, (path, body, response)
+
+
+TYPED_INDEX = "drv_es_typed_values"
+TYPED_KEYWORD = 'q"\\é\n'
+
+
+def _raw_search(conn, index, body):
+    conn.request("POST", f"/{index}/_search", body=json.dumps(body),
+                 headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    return response.status, response.read().decode()
+
+
+@pytest.fixture()
+def typed(conn):
+    _request(conn, "DELETE", f"/{TYPED_INDEX}")
+    status, body = _request(conn, "PUT", f"/{TYPED_INDEX}", {"mappings": {
+        "properties": {
+            "i": {"type": "integer"}, "l": {"type": "long"},
+            "f": {"type": "float"}, "d": {"type": "double"},
+            "b": {"type": "boolean"}, "k": {"type": "keyword"},
+            "t": {"type": "date"},
+        }}})
+    assert status == 200, body
+    doc = json.dumps({"i": -5, "l": 9007199254740993, "f": 0.1, "d": 0.1,
+                      "b": True, "k": TYPED_KEYWORD, "t": 1577836800123},
+                     ensure_ascii=False)
+    payload = ('{"index":{"_id":"1"}}\n' + doc +
+               '\n{"index":{"_id":"2"}}\n{}\n')
+    status, body = _bulk(conn, TYPED_INDEX, payload.encode(), refresh=True)
+    assert status == 200 and not body["errors"], body
+    yield TYPED_INDEX
+    _request(conn, "DELETE", f"/{TYPED_INDEX}")
+
+
+def _float32(value):
+    return struct.unpack("f", struct.pack("f", value))[0]
+
+
+def test_sort_values_render_per_type(conn, typed):
+    status, raw = _raw_search(
+        conn, typed, {"sort": ["i", "l", "f", "d", "b", "k", "t"]})
+    assert status == 200, raw
+    keyword = json.dumps(TYPED_KEYWORD, ensure_ascii=False)
+    assert '"sort":[-5,9007199254740993,' in raw
+    assert f',0.1,true,{keyword},1577836800123]' in raw
+    assert '"sort":[null,null,null,null,null,null,null]' in raw
+    hits = json.loads(raw)["hits"]["hits"]
+    assert [h["_id"] for h in hits] == ["1", "2"]
+    assert hits[0]["sort"][2] == _float32(0.1)
+
+
+def test_metric_values_render_per_type(conn, typed):
+    status, raw = _raw_search(conn, typed, {"size": 0, "aggs": {
+        "min_f": {"min": {"field": "f"}},
+        "max_d": {"max": {"field": "d"}},
+        "min_k": {"min": {"field": "k"}},
+        "max_b": {"max": {"field": "b"}},
+        "min_t": {"min": {"field": "t"}},
+        "max_l": {"max": {"field": "l"}},
+        "sum_i": {"sum": {"field": "i"}},
+        "avg_f": {"avg": {"field": "f"}},
+        "count_k": {"value_count": {"field": "k"}},
+        "by_b": {"terms": {"field": "b"}},
+        "by_t": {"terms": {"field": "t"}},
+    }})
+    assert status == 200, raw
+    keyword = json.dumps(TYPED_KEYWORD, ensure_ascii=False)
+    assert '"max_d":{"value":0.1}' in raw
+    assert f'"min_k":{{"value":{keyword}}}' in raw
+    assert '"max_b":{"value":true}' in raw
+    assert '"min_t":{"value":1577836800123}' in raw
+    assert '"max_l":{"value":9007199254740993}' in raw
+    assert '"count_k":{"value":1}' in raw
+    assert '"buckets":[{"key":true,"doc_count":1}]' in raw
+    assert '"buckets":[{"key":1577836800123,"doc_count":1}]' in raw
+    aggs = json.loads(raw)["aggregations"]
+    assert aggs["min_f"]["value"] == _float32(0.1)
+    assert aggs["sum_i"]["value"] == -5
+    assert aggs["avg_f"]["value"] == _float32(0.1)
+
+    status, raw = _raw_search(conn, typed, {
+        "size": 0, "query": {"term": {"k": "absent"}},
+        "aggs": {"sum_i": {"sum": {"field": "i"}},
+                 "min_t": {"min": {"field": "t"}}}})
+    assert status == 200, raw
+    assert '"sum_i":{"value":null}' in raw
+    assert '"min_t":{"value":null}' in raw
 
 
 # --- aggregations + scroll ---------------------------------------------------

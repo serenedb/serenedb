@@ -80,7 +80,7 @@ v
 
 
 # The formats spatial reads on its own are unaffected: shapefiles go through
-# the vendored shapelib, OSM through protozero.
+# the vendored shapelib, OSM through the formats engine's Protobuf reader.
 
 query
 SELECT count(DISTINCT lower(function_name)) AS v FROM sdb_functions()

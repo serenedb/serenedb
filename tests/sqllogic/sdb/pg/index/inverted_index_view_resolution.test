@@ -128,10 +128,13 @@ query
 EXPLAIN SELECT id FROM nyan_idx WHERE body @@ 'nyan';
 ----
 QUERY PLAN
-<slt:ignore>Lookup: view<slt:ignore>
+<slt:ignore>Lookup: json<slt:ignore>
 
-statement error materialising real columns from this view-backed inverted index is not yet supported
+query
 SELECT id, body FROM nyan_idx WHERE body @@ 'nyan';
+----
+id	body
+1	nyan cat flies
 
 statement ok
 COPY (SELECT * FROM (VALUES (1, 'nyan cat flies'), (2, 'grumpy cat sits')) t(id, body))

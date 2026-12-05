@@ -55,6 +55,11 @@ enum class PasswordEncryption : uint8_t {
   ScramSha256,
 };
 
+enum class Rendering : uint8_t {
+  Postgres,
+  Duckdb,
+};
+
 using IsolationLevel = duckdb::TransactionIsolationLevel;
 
 uint32_t GetIntSetting(duckdb::ClientContext& context, std::string_view name);

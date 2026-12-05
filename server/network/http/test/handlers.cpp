@@ -69,7 +69,8 @@ class EchoHandler final : public HttpHandler {
       HttpStatus::Ok,
       content_type.empty() ? "application/octet-stream" : content_type, length);
     for (const auto buffer : request.body) {
-      writer.Write({static_cast<const char*>(buffer.data()), buffer.size()});
+      writer.Write(
+        {reinterpret_cast<const char*>(buffer.data()), buffer.size()});
     }
     writer.Finish();
     return yaclib::MakeTask();

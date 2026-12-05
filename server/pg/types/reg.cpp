@@ -82,6 +82,7 @@ bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
   auto src = source.Values<int64_t>();
   auto* dst_data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& dst_validity = duckdb::FlatVector::ValidityMutable(result);
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   for (duckdb::idx_t i = 0; i < count; i++) {
     auto value = src[i];
     if (!value.IsValid()) {
@@ -90,8 +91,7 @@ bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
     }
     const auto text =
       RegOut(session, Kind, static_cast<uint64_t>(value.GetValue()));
-    dst_data[i] =
-      duckdb::StringVector::AddString(result, text.data(), text.size());
+    dst_data[i] = heap.AddString(text.data(), text.size());
   }
   return true;
 }

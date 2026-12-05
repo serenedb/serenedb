@@ -45,6 +45,7 @@
 
 #include "connector/functions/ai/chat.h"
 #include "connector/functions/ai/common.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
 namespace {
@@ -514,18 +515,18 @@ duckdb::Value ExtractSchemaReply(const TextBindData& bind,
       json.doc.get_object().get(object) != simdjson::SUCCESS) {
     ThrowBadReply(bind.spec->name, "model reply is not a JSON object", reply);
   }
-  simdjson::builder::string_builder builder;
-  builder.start_object();
+  sdb::utils::JsonBuilder builder;
+  builder.StartObject();
   for (size_t i = 0; i != bind.keys.size(); ++i) {
     if (i != 0) {
-      builder.append_comma();
+      builder.Comma();
     }
-    builder.escape_and_append_with_quotes(bind.keys[i]);
-    builder.append_colon();
+    builder.AppendQuoted(bind.keys[i]);
+    builder.Colon();
     simdjson::ondemand::value element;
     const auto error = object[bind.keys[i]].get(element);
     if (error == simdjson::NO_SUCH_FIELD) {
-      builder.append_null();
+      builder.Null();
       continue;
     }
     std::string_view raw;
@@ -533,11 +534,10 @@ duckdb::Value ExtractSchemaReply(const TextBindData& bind,
         element.raw_json().get(raw) != simdjson::SUCCESS) {
       ThrowBadReply(bind.spec->name, "model reply is not a JSON object", reply);
     }
-    builder.append_raw(MinifyJson(raw));
+    builder.AppendRaw(MinifyJson(raw));
   }
-  builder.end_object();
-  return duckdb::Value{builder.view().value()}.WithType(
-    duckdb::LogicalType::JSON());
+  builder.EndObject();
+  return duckdb::Value{builder.View()}.WithType(duckdb::LogicalType::JSON());
 }
 
 duckdb::Value ExtractReply(const TextBindData& bind, std::string_view text) {

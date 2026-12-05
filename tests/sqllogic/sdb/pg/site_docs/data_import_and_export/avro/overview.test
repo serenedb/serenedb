@@ -449,9 +449,9 @@ db error: ERROR: Cannot insert NULL to non-nullable field of type INTEGER
 # DOCS_TEST_RAW
 #| COPY fruit TO 'fruit_meta.avro' (METADATA {'source': 'orchard', 'season': 'autumn'});
 #|
-#| SELECT convert_from(key, 'UTF8') AS key, convert_from(value, 'UTF8') AS value
+#| SELECT key, convert_from(value, 'UTF8') AS value
 #| FROM avro_metadata('fruit_meta.avro')
-#| WHERE convert_from(key, 'UTF8') NOT LIKE 'avro.%'
+#| WHERE key NOT LIKE 'avro.%'
 #| ORDER BY key;
 
 # DOCS_TEST_BODY
@@ -460,9 +460,9 @@ statement ok
 COPY fruit TO '${__TEST_DIR__}/fruit_meta.avro' (METADATA {'source': 'orchard', 'season': 'autumn'});
 
 query
-SELECT convert_from(key, 'UTF8') AS key, convert_from(value, 'UTF8') AS value
+SELECT key, convert_from(value, 'UTF8') AS value
 FROM avro_metadata('${__TEST_DIR__}/fruit_meta.avro')
-WHERE convert_from(key, 'UTF8') NOT LIKE 'avro.%'
+WHERE key NOT LIKE 'avro.%'
 ORDER BY key;
 ----
 key	value

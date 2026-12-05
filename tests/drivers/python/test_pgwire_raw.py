@@ -2690,7 +2690,7 @@ def test_copy_text_eod_marker_across_frames(conn):
         ([b"1\tone\r\n\\.", b"\r\n"], (1, 1), None),
         ([b"1\tone\r\n\\.\r", b"\n"], (1, 1), None),
         ([b"1\tone\n\\", b".", b"\n"], (1, 1), None),
-        ([b"1\tone\n\\."], (1, 1), None),
+        ([b"1\tone\n\\."], None, marker_alone),
         ([b"1\tone\n\\.\n", b"2\ttwo\n"], (1, 1), None),
         ([b"1\tone\n\\", b"N\ttwo\n"], (2, 1), None),
         ([b"\\N\tone\n"], (1, 0), None),

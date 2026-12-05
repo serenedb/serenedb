@@ -70,7 +70,7 @@ COPY (SELECT ('2' || chr(9) || 'seven' || chr(10) || '\\.')::BLOB)
 TO '${__TEST_DIR__}/marker_at_end.dat' (FORMAT BLOB);
 
 
-statement count 1
+statement error end-of-copy marker is not alone on its line
 COPY marker FROM '${__TEST_DIR__}/marker_at_end.dat';
 
 
@@ -97,7 +97,6 @@ SELECT id, v FROM marker ORDER BY id;
 ----
 id	v
 1	six
-2	seven
 3	\\.
 
 
@@ -177,7 +176,7 @@ query
 SELECT count(*) AS n FROM marker;
 ----
 n
-3
+2
 
 
 statement ok

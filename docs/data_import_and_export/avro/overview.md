@@ -192,6 +192,6 @@ A `NULL` in a field written as not nullable fails the `COPY`:
 
 ## Metadata
 
-`avro_metadata` returns the key-value metadata in the header of one Avro file, a row per key, in the `bytea` columns `key` and `value`, as `arrow_kv_metadata` does for Arrow files: Avro metadata values are bytes, and need not be text. `convert_from(value, 'UTF8')` reads one as text. It holds the schema of the file as JSON under `avro.schema`, its codec under `avro.codec`, and the other keys that the writer of the file added, such as those of the `METADATA` option of `COPY ... TO`:
+`avro_metadata` returns the key-value metadata in the header of one Avro file, a row per key, in the columns `key` (`text`) and `value` (`bytea`), as the Avro specification defines the header metadata: a map from string keys to byte values, which need not be text. `convert_from(value, 'UTF8')` reads a value as text. It holds the schema of the file as JSON under `avro.schema`, its codec under `avro.codec`, and the other keys that the writer of the file added, such as those of the `METADATA` option of `COPY ... TO`:
 
 <SqlLogicTest id="data_import_and_export/avro/overview/metadata" />

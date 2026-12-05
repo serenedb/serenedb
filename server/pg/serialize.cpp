@@ -77,6 +77,11 @@ namespace {
 
 using RUVF = duckdb::RecursiveUnifiedVectorFormat;
 
+[[noreturn]] void ThrowUnsupportedType(const duckdb::LogicalType& type) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Type '", type.ToString(), "' is not supported"));
+}
+
 enum class ArrayKind {
   // A 1-D array/list (LIST or ARRAY are identical on the wire: ndim=1; a
   // top-level MAP is a 1-D list of key/value structs).
@@ -1274,8 +1279,7 @@ SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
   return VisitBinCore(
     type, [&]<typename Core, uint64_t Oid>() -> SerializationFunction {
       if constexpr (std::is_same_v<Core, NoCore>) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("Array element type not supported"));
+        ThrowUnsupportedType(type);
       } else {
         return MakeArraySerializer<Core, Oid>(kind);
       }
@@ -2190,8 +2194,7 @@ class TextBuilder {
       default:
         break;
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Type '", type.ToString(), "' is not supported"));
+    ThrowUnsupportedType(type);
   }
 
   void AttachSession() {
@@ -2326,9 +2329,7 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
   return VisitBinCore(
     type, [&]<typename Core, uint64_t>() -> SerializationFunction {
       if constexpr (std::is_same_v<Core, NoCore>) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Type '", type.ToString(), "' is not supported"));
+        ThrowUnsupportedType(type);
       } else {
         return Field<Core>();
       }

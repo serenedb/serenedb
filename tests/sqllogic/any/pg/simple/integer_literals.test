@@ -1,0 +1,212 @@
+query
+SELECT 0o273 AS octal, 0O17 AS upper_octal, 0x1E AS hex, 0X1e AS upper_hex, 0b101 AS bin, -0o17 AS negative,
+       0o_1_7 AS underscores;
+----
+octal	upper_octal	hex	upper_hex	bin	negative	underscores
+187	15	30	30	5	-15	15
+
+
+query
+SELECT pg_typeof(0o17) AS small, pg_typeof(0o777777777777) AS big, 0o777777777777 AS big_value;
+----
+small	big	big_value
+integer	bigint	68719476735
+
+
+query
+SELECT 0B11 AS upper_bin, 0x_1F AS hex_underscore, 0x1_F AS before_letter, 0xA_B AS between_letters,
+       0B1_0 AS bin_underscore;
+----
+upper_bin	hex_underscore	before_letter	between_letters	bin_underscore
+3	31	31	171	2
+
+
+query
+SELECT 0x1e+5 AS plus, 0x1E-1 AS minus, 0x1E5 AS exponent_digits, 0x10::text AS cast_text;
+----
+plus	minus	exponent_digits	cast_text
+35	29	485	16
+
+
+query
+SELECT pg_typeof(0x7FFF_FFFF) AS int_max, pg_typeof(0x8000_0000) AS above_int, pg_typeof(-0x8000_0000) AS int_min,
+       pg_typeof(0x7FFF_FFFF_FFFF_FFFF) AS bigint_max, pg_typeof(-0x8000_0000_0000_0000) AS bigint_min,
+       pg_typeof(0x8000_0000_0000_0000) AS above_bigint;
+----
+int_max	above_int	int_min	bigint_max	bigint_min	above_bigint
+integer	bigint	integer	bigint	bigint	numeric
+
+
+query
+SELECT -0x8000_0000_0000_0000 AS bigint_min, 0x8000_0000_0000_0000 AS above_bigint,
+       -0x8000_0000_0000_0000_0000_0000_0000_0000 AS min_128, 0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF AS max_128;
+----
+bigint_min	above_bigint	min_128	max_128
+-9223372036854775808	9223372036854775808	-170141183460469231731687303715884105728	340282366920938463463374607431768211455
+
+
+query
+SELECT 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF::text AS wide,
+       (-0o7777777777777777777777777777777777777777777777)::text AS negative_wide,
+       pg_typeof(0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF) AS wide_type, 0x0000000000000000000000000000000000000001 AS leading_zeros;
+----
+wide	negative_wide	wide_type	leading_zeros
+5444517870735015415413993718908291383295	-348449143727040986586495598010130648530943	numeric	1
+
+
+query
+SELECT (-0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF)::text AS below_min_128,
+       (-0x8000_0000_0000_0000_0000_0000_0000_0001)::text AS just_below_min_128,
+       0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FF::text AS bits_136;
+----
+below_min_128	just_below_min_128	bits_136
+-340282366920938463463374607431768211455	-170141183460469231731687303715884105729	87112285931760246646623899502532662132735
+
+
+query
+SELECT 0o17
+----
+?column?
+15
+
+
+query
+SELECT i, s FROM (VALUES (1, 'b'), (2, 'a')) t(i, s) ORDER BY 0o2;
+----
+i	s
+2	a
+1	b
+
+
+query
+SELECT i % 2 AS parity, count(*) AS n FROM generate_series(1, 5) g(i) GROUP BY 0o1 ORDER BY parity;
+----
+parity	n
+0	2
+1	3
+
+
+statement error
+SELECT $0o1;
+----
+db error: ERROR: trailing junk after parameter at or near "$0o1"
+
+
+statement error
+SELECT $0x1;
+----
+db error: ERROR: trailing junk after parameter at or near "$0x1"
+
+
+statement error
+SELECT $1_0;
+----
+db error: ERROR: trailing junk after parameter at or near "$1_0"
+
+
+statement error
+SELECT $1e5;
+----
+db error: ERROR: trailing junk after parameter at or near "$1e5"
+
+
+statement error (there is no parameter \$0|Parameter numbers must be greater than 0)
+SELECT $0;
+
+
+statement error (parameter number too large|Parameter numbers must be greater than 0)
+SELECT $99999999999999999999;
+
+
+statement error non-integer
+SELECT 1 AS a ORDER BY 0x8000_0000_0000_0000;
+
+
+statement error non-integer
+SELECT 1 AS a ORDER BY 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+
+
+statement error
+SELECT 0x;
+----
+db error: ERROR: invalid hexadecimal integer at or near "0x"
+
+
+statement error
+SELECT 0o_;
+----
+db error: ERROR: invalid octal integer at or near "0o_"
+
+
+statement error
+SELECT 0b;
+----
+db error: ERROR: invalid binary integer at or near "0b"
+
+
+statement error
+SELECT 0x1_;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0x1_"
+
+
+statement error
+SELECT 0x__1;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0x__1"
+
+
+statement error
+SELECT 0x1G;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0x1G"
+
+
+statement error
+SELECT 0o17abc;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0o17abc"
+
+
+statement error
+SELECT 0b1e5;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0b1e5"
+
+
+statement error
+SELECT 0o8;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0o8"
+
+
+statement error
+SELECT 0b2;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0b2"
+
+
+statement error
+SELECT 0x1$;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0x1$"
+
+
+statement error
+SELECT 0o1$;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0o1$"
+
+
+statement error
+SELECT 0x1é;
+----
+db error: ERROR: trailing junk after numeric literal at or near "0x1é"
+
+
+statement error (trailing junk after numeric literal|syntax error)
+SELECT 0o1.5;
+
+
+statement error (trailing junk after numeric literal|syntax error)
+SELECT 1E+x;

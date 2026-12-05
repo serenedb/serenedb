@@ -8,11 +8,12 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+from testlib.bench import render
 from testlib.scheduler import BAD
 
 MARKER = "<!-- serenedb-ci-report -->"
 HISTORY = re.compile(r"<!-- ci-history:(.*?) -->")
-ORDER = ("perf", "dev", "asan", "tsan", "msan")
+ORDER = ("perf", "dev", "asan", "tsan", "msan", "bench")
 CHECK_JOBS = {"bugfix": "bugfix"}
 COVERAGE_ROWS = 40
 KEEP_RUNS = 30
@@ -60,6 +61,27 @@ def load_coverage(*dirs):
     return found
 
 
+def load_bench(*dirs):
+    return [json.loads(p.read_text()) for d in dirs if d for p in sorted(Path(d).glob("**/bench/summary.json"))]
+
+
+def bench_warnings(benches, limit=5):
+    lines = []
+    for b in benches:
+        for meta in b["metas"]:
+            if meta.get("fatal"):
+                lines.append(f"{meta['bench']}: {meta['fatal'][:200]}")
+                continue
+            bad = [r for r in b["rows"] if r["bench"] == meta["bench"] and
+                   (render.severity(r) <= render.SEVERITY["slower"] or render.flag(r) in render.FAILING)]
+            if bad:
+                kinds = [render.flag(r) if render.flag(r) in ("unclear", "noisy") else "worse" for r in bad]
+                counts = ", ".join(f"{kinds.count(k)} {k}" for k in ("worse", "unclear", "noisy") if k in kinds)
+                cases = ", ".join(render.brief(r) for r in bad[:limit])
+                lines.append(f"{meta['bench']}: {counts} ({cases}{', ...' if len(bad) > limit else ''})")
+    return lines
+
+
 def _code(text):
     text = " ".join(text.split())[:80].replace("|", "\\|")
     return f"`{text}`" if text and "`" not in text else text
@@ -73,7 +95,7 @@ def uncovered_row(d):
     return f"| `{d['file']}:{d['line']}` | {what} | {_code(code or '')} |"
 
 
-def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_coverage=""):
+def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_coverage="", bench=()):
     by_config = defaultdict(lambda: defaultdict(int))
     longest = defaultdict(float)
     shards = defaultdict(int)
@@ -150,6 +172,10 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
             lines += ["", "</details>"]
     if whole_coverage:
         lines += ["", whole_coverage.rstrip()]
+    if bench:
+        lines += ["", *render.pr_section(bench)]
+        lines.append(f"`gh run download {run_url.rsplit('/', 1)[-1]} -n results-bench-linux-amd64` for "
+                     "bench/diff.md, diff.csv, the plans and the profiles")
     if signatures:
         lines += ["", f"**Sanitizer reports** ({len(signatures)})", ""]
         ranked = sorted(signatures.items(), key=lambda kv: (-len(kv[1]), kv[0]))
@@ -176,6 +202,9 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
         "failures": failures,
         "sanitizer_signatures": {k: sorted(v) for k, v in signatures.items()},
         "coverage": list(coverage),
+        "bench": [{"info": b["info"], "metas": b["metas"],
+                   "changes": [r for r in b["rows"] if render.severity(r) < render.SEVERITY["same"]]}
+                  for b in bench],
     }
     return "\n".join(lines) + "\n", summary
 
@@ -186,9 +215,16 @@ def run_options(inputs):
     location = {"all": "all architectures", "dev-only": "dev only"}.get(inputs.get("LOCATION"))
     if location:
         opts.append(location)
-    runs = int(json.loads(inputs.get("BUILD_CONFIG") or "{}").get("FLAKY_RUNS", 1))
+    config = json.loads(inputs.get("BUILD_CONFIG") or "{}")
+    runs = int(config.get("FLAKY_RUNS", 1))
     if runs > 1:
         opts.append(f"flaky check {runs} runs")
+    bench = config.get("BENCH")
+    only = inputs.get("LOCATION") == "bench-only"
+    if bench or only:
+        names = "" if not bench or bench is True or bench == "all" else f" {bench}"
+        opts.append(f"benchmarks{names}" + (" large" if config.get("BENCH_SCALE") == "large" else "")
+                    + (" only" if only else ""))
     return ", ".join(opts) or "default"
 
 
@@ -232,6 +268,8 @@ def main():
     ap.add_argument("--coverage", default="")
     ap.add_argument("--whole-coverage", default="",
                     help="the nightly's coverage of the whole system, as Markdown, when it exists")
+    ap.add_argument("--bench-warnings", default="",
+                    help="write a line per benchmark with worse cases here, for the notification")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     metas, rows = load(args.results)
@@ -240,10 +278,13 @@ def main():
     sha = os.environ.get("REPORT_SHA", "")[:9]
     options = run_options(json.loads(os.environ.get("REPORT_INPUTS", "{}") or "{}"))
     whole = Path(args.whole_coverage) if args.whole_coverage else None
+    bench = load_bench(args.results)
     body, summary = build_report(metas, rows, needs, run_url,
                                  load_coverage(args.coverage, args.results),
                                  " · ".join(s for s in (sha and f"`{sha}`", options) if s),
-                                 whole.read_text() if whole and whole.is_file() else "")
+                                 whole.read_text() if whole and whole.is_file() else "", bench)
+    if args.bench_warnings:
+        Path(args.bench_warnings).write_text("".join(f"{line}\n" for line in bench_warnings(bench)))
     Path(args.out).write_text(body)
     Path(args.out).with_suffix(".json").write_text(json.dumps(summary, indent=1))
     step = os.environ.get("GITHUB_STEP_SUMMARY")

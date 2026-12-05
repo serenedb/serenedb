@@ -126,7 +126,8 @@ class Setup:
                                    budget=args.bench_budget, profile=args.bench_profile or "",
                                    profile_seconds=args.bench_profile_seconds,
                                    sequential=args.bench_sequential, quiet_s=quiet,
-                                   quiet_cpus=self.info["quiet_cpus"], drop_caches=drop, keep=args.keep)
+                                   quiet_cpus=self.info["quiet_cpus"], drop_caches=drop, keep=args.keep,
+                                   reloads=max(0, args.bench_reloads))
         self.info["repro"] = repro(ctx, args)
 
 
@@ -204,17 +205,26 @@ def _run(ctx, setup, bench, scale, uid):
         out = ctx.out_dir / "bench" / bench.name
         report = runner.run_benchmark(env, bench, setup.sides, selector(uid, args.test), setup.opts, out,
                                       {"data": str(setup.data / bench.name)})
-        rows = report.rows
-        counts = {}
-        for row in rows:
-            f = render.flag(row)
-            counts[f] = counts.get(f, 0) + 1
-        detail = ", ".join(f"{n} {f}" for f, n in sorted(counts.items()))
-        if report.broken:
-            return Outcome(FAILED, "; ".join(report.broken)[:2000], signature=f"bench: {report.broken[0][:120]}")
-        return Outcome(PASSED, detail)
+        return outcome(bench.name, report)
 
     return run
+
+
+def outcome(name, report):
+    counts = {}
+    for row in report.rows:
+        f = render.flag(row)
+        counts[f] = counts.get(f, 0) + 1
+    detail = ", ".join(f"{n} {f}" for f, n in sorted(counts.items()))
+    if report.broken:
+        return Outcome(FAILED, "; ".join(report.broken)[:2000], signature=f"bench: {report.broken[0][:120]}")
+    failing = sorted((r for r in report.rows if render.flag(r) in render.FAILING),
+                     key=lambda r: (render.flag(r) in ("unclear", "noisy"), render.severity(r)))
+    if failing:
+        flags = sorted({render.flag(r) for r in failing})
+        return Outcome(FAILED, f"{', '.join(render.brief(r) for r in failing)[:2000]} ({detail})",
+                       signature=f"bench: {name} {', '.join(flags)}")
+    return Outcome(PASSED, detail)
 
 
 def finish(ctx):

@@ -23,8 +23,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/sorting/presorted_merge.hpp>
-#include <limits>
-#include <memory>
 #include <vector>
 
 #include "iresearch/formats/term_reader.hpp"
@@ -45,12 +43,10 @@ class CompoundTermIterator : public TermOnlyIterator {
   CompoundTermIterator& operator=(const CompoundTermIterator&) = delete;
 
   explicit CompoundTermIterator(const MergeProgress& progress)
-    : _doc_itr{progress},
-      _proceed{progress},
-      _progress{progress, kProgressStepTerms} {}
+    : _doc_itr{progress}, _progress{progress, kProgressStepTerms} {}
 
   bool Aborted() const {
-    return _failed || !static_cast<bool>(_progress) || _doc_itr.Aborted();
+    return !static_cast<bool>(_progress) || _doc_itr.Aborted();
   }
 
   void Reset(const FieldMeta& meta) noexcept {
@@ -59,16 +55,10 @@ class CompoundTermIterator : public TermOnlyIterator {
     _doc_itr.Clear();
     _term_iterator_mask.clear();
     _term_iterators.clear();
-    _merge_state.reset();
-    _merge.reset();
+    _heads.clear();
     _shared = nullptr;
     _partition = 0;
-    _keys.clear();
-    _runs.clear();
-    _run = 0;
-    _run_left = 0;
-    _pending = kNoEntry;
-    _pending_at_term = false;
+    _started = false;
   }
 
   void Add(const TermReader& reader, const DocRemap& remap);
@@ -94,45 +84,37 @@ class CompoundTermIterator : public TermOnlyIterator {
 
  private:
   static constexpr size_t kProgressStepTerms = size_t{1} << 7;
-  static constexpr size_t kNoEntry = std::numeric_limits<size_t>::max();
 
   struct TermIteratorImpl {
     SeekTermIterator::ptr it;
     const DocRemap* remap;
     const TermKeys* keys;
     mutable TermPostings::ptr postings;
-    uint64_t group = 0;
-    uint64_t next = 0;
+    uint64_t left = 0;
   };
 
-  const duckdb::PresortedMerge& Source() const noexcept {
-    return _shared ? *_shared : *_merge;
+  struct Head {
+    bytes_view term;
+    size_t input;
+  };
+
+  static bool Later(const Head& l, const Head& r) noexcept {
+    const auto cmp = l.term.compare(r.term);
+    return cmp > 0 || (cmp == 0 && l.input > r.input);
   }
 
   void Start();
-  size_t NextEntry();
-  bool Refill();
-  bytes_view Advance(size_t input);
-  void Join(size_t input);
+  void Advance(size_t input);
 
   bytes_view _current_term;
   const FieldMeta* _meta{};
   std::vector<size_t> _term_iterator_mask;
   std::vector<TermIteratorImpl> _term_iterators;
-  duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> _keys;
-  std::unique_ptr<duckdb::PresortedMerge> _merge;
+  std::vector<Head> _heads;
   const duckdb::PresortedMerge* _shared = nullptr;
   size_t _partition = 0;
-  duckdb::unique_ptr<duckdb::PresortedMergeState> _merge_state;
-  duckdb::vector<duckdb::PresortedRun> _runs;
-  size_t _run{0};
-  uint64_t _run_left{0};
-  uint64_t _groups{0};
-  size_t _pending{kNoEntry};
-  bool _pending_at_term{false};
-  bool _failed{false};
+  bool _started = false;
   mutable Postings _doc_itr;
-  const MergeProgress& _proceed;
   ProgressTracker _progress;
 };
 

@@ -28,8 +28,6 @@
 #include <map>
 
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/types.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -61,10 +59,5 @@ class TermKeys final : public duckdb::PresortedMergeInput {
   mutable absl::Mutex _mutex;
   mutable std::map<uint64_t, bstring> _anchors;
 };
-
-bool NextTermRuns(const duckdb::PresortedMerge& merge,
-                  duckdb::PresortedMergeState& state,
-                  duckdb::vector<duckdb::PresortedRun>& runs,
-                  const MergeProgress& progress, field_id field);
 
 }  // namespace irs

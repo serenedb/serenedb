@@ -24,7 +24,6 @@
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 
-#include "iresearch/utils/log.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -137,22 +136,6 @@ void TermKeys::SeekBefore(SeekTermIterator& it, uint64_t row) const {
   for (; next < row; ++next) {
     NextTerm(it, *this, next);
   }
-}
-
-bool NextTermRuns(const duckdb::PresortedMerge& merge,
-                  duckdb::PresortedMergeState& state,
-                  duckdb::vector<duckdb::PresortedRun>& runs,
-                  const MergeProgress& progress, field_id field) {
-  runs.clear();
-  duckdb::optional_idx unsorted;
-  if (merge.Merge(state, runs, STANDARD_VECTOR_SIZE, progress, unsorted)) {
-    return true;
-  }
-  if (unsorted.IsValid()) {
-    SDB_ERROR(IRESEARCH, "Terms of field ", field, " in merge input ",
-              unsorted.GetIndex(), " are not sorted");
-  }
-  return false;
 }
 
 }  // namespace irs

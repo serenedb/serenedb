@@ -20,7 +20,8 @@
 
 #pragma once
 
-#include <memory>
+#include <absl/algorithm/container.h>
+
 #include <utility>
 
 #include "iresearch/formats/term_reader.hpp"
@@ -34,9 +35,10 @@ namespace irs {
 template<typename Postings>
 void CompoundTermIterator<Postings>::Add(const TermReader& reader,
                                          const DocRemap& remap) {
-  auto keys = duckdb::make_shared_ptr<TermKeys>(reader);
-  AddInput(reader, remap, *keys);
-  _keys.emplace_back(std::move(keys));
+  auto it = reader.iterator();
+  SDB_ASSERT(it);
+  _term_iterators.emplace_back(std::move(it), &remap, nullptr, nullptr,
+                               reader.size());
 }
 
 template<typename Postings>
@@ -50,62 +52,34 @@ void CompoundTermIterator<Postings>::AddInput(const TermReader& reader,
 
 template<typename Postings>
 void CompoundTermIterator<Postings>::Start() {
-  if (_shared) {
-    _merge_state = _shared->BeginMerge(_partition);
+  _started = true;
+  _heads.reserve(_term_iterators.size());
+  for (size_t i = 0; i != _term_iterators.size(); ++i) {
+    if (_shared) {
+      auto& input = _term_iterators[i];
+      SDB_ASSERT(input.keys);
+      const auto begin = _shared->PartitionBegin(_partition, i);
+      input.left = _shared->PartitionBegin(_partition + 1, i) - begin;
+      if (input.left != 0) {
+        input.keys->SeekBefore(*input.it, begin);
+      }
+    }
+    Advance(i);
+  }
+}
+
+template<typename Postings>
+void CompoundTermIterator<Postings>::Advance(size_t input) {
+  auto& entry = _term_iterators[input];
+  if (entry.left == 0) {
     return;
   }
-  _merge = std::make_unique<duckdb::PresortedMerge>(std::move(_keys));
-  _merge->Partition(1);
-  _merge_state = _merge->BeginMerge(0);
-}
-
-template<typename Postings>
-bool CompoundTermIterator<Postings>::Refill() {
-  if (_merge_state->Done()) {
-    return false;
-  }
-  _run = 0;
-  if (!NextTermRuns(Source(), *_merge_state, _runs, _proceed, _meta->id)) {
-    _failed = true;
-    return false;
-  }
-  return !_runs.empty();
-}
-
-template<typename Postings>
-size_t CompoundTermIterator<Postings>::NextEntry() {
-  while (_run_left == 0) {
-    if (_run + 1 < _runs.size()) {
-      ++_run;
-    } else if (!Refill()) {
-      return kNoEntry;
-    }
-    const auto& run = _runs[_run];
-    auto& input = _term_iterators[run.input];
-    if (input.next != run.begin) {
-      SDB_ASSERT(input.next == 0);
-      input.keys->SeekBefore(*input.it, run.begin);
-    }
-    input.next = run.begin + run.count;
-    _run_left = run.count;
-  }
-  --_run_left;
-  return static_cast<size_t>(_runs[_run].input);
-}
-
-template<typename Postings>
-bytes_view CompoundTermIterator<Postings>::Advance(size_t input) {
-  auto& it = *_term_iterators[input].it;
-  const bool next = it.next();
+  --entry.left;
+  const bool next = entry.it->next();
   SDB_ENSURE(next, "CompoundTermIterator: merge input ", input, " of field ",
              _meta->id, " ran out of terms");
-  return it.value();
-}
-
-template<typename Postings>
-void CompoundTermIterator<Postings>::Join(size_t input) {
-  _term_iterators[input].group = _groups;
-  _term_iterator_mask.emplace_back(input);
+  _heads.push_back({entry.it->value(), input});
+  absl::c_push_heap(_heads, Later);
 }
 
 template<typename Postings>
@@ -115,45 +89,31 @@ bool CompoundTermIterator<Postings>::next() {
   if (Aborted()) {
     _term_iterators.clear();
     _term_iterator_mask.clear();
+    _heads.clear();
     return false;
   }
 
-  if (!_merge_state) {
+  if (!_started) {
     Start();
+  } else {
+    for (const auto input : _term_iterator_mask) {
+      Advance(input);
+    }
   }
 
   _term_iterator_mask.clear();
   _current_term = {};
-  ++_groups;
-
-  auto head = std::exchange(_pending, kNoEntry);
-  if (head == kNoEntry) {
-    head = NextEntry();
-    if (head == kNoEntry) {
-      return false;
-    }
+  if (_heads.empty()) {
+    return false;
   }
-  _current_term = std::exchange(_pending_at_term, false)
-                    ? _term_iterators[head].it->value()
-                    : Advance(head);
-  Join(head);
-
-  for (auto entry = NextEntry(); entry != kNoEntry; entry = NextEntry()) {
-    if (_term_iterators[entry].group == _groups) {
-      _pending = entry;
-      break;
-    }
-    const auto term = Advance(entry);
-    if (term != _current_term) {
-      SDB_ASSERT(term > _current_term);
-      _pending = entry;
-      _pending_at_term = true;
-      break;
-    }
-    Join(entry);
-  }
-
-  return !Aborted();
+  _current_term = _heads.front().term;
+  do {
+    absl::c_pop_heap(_heads, Later);
+    SDB_ASSERT(_heads.back().term == _current_term);
+    _term_iterator_mask.push_back(_heads.back().input);
+    _heads.pop_back();
+  } while (!_heads.empty() && _heads.front().term == _current_term);
+  return true;
 }
 
 template<typename Postings>

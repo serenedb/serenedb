@@ -45,7 +45,7 @@ class KeywordTokenizer : public analysis::TypedTokenizer<KeywordTokenizer>,
     return std::make_unique<KeywordTokenizer>();
   }
 
-  KeywordTokenizer() noexcept : TypedTokenizer{kTraits} {}
+  KeywordTokenizer() noexcept;
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, TokenSink& sink) {
@@ -53,7 +53,5 @@ class KeywordTokenizer : public analysis::TypedTokenizer<KeywordTokenizer>,
     return true;
   }
 };
-
-extern template class analysis::TypedTokenizer<KeywordTokenizer>;
 
 }  // namespace irs

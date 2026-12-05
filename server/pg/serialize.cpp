@@ -2326,14 +2326,14 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
                                                   ? ArrayKind::MultiDimensions
                                                   : ArrayKind::SingleDimension);
   }
-  return VisitBinCore(
-    type, [&]<typename Core, uint64_t>() -> SerializationFunction {
-      if constexpr (std::is_same_v<Core, NoCore>) {
-        ThrowUnsupportedType(type);
-      } else {
-        return Field<Core>();
-      }
-    });
+  return VisitBinCore(type,
+                      [&]<typename Core, uint64_t>() -> SerializationFunction {
+                        if constexpr (std::is_same_v<Core, NoCore>) {
+                          ThrowUnsupportedType(type);
+                        } else {
+                          return Field<Core>();
+                        }
+                      });
 }
 
 ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,

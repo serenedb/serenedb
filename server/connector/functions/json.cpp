@@ -91,6 +91,26 @@ simdjson::padded_string_view PadJson(std::string_view json,
                                       buffer.size()};
 }
 
+enum class RawKeyMatch : uint8_t {
+  No,
+  Yes,
+  Escaped,
+};
+
+RawKeyMatch MatchRawKey(const char* raw, std::string_view name) {
+  for (size_t i = 0;; ++i) {
+    if (raw[i] == '\\') {
+      return RawKeyMatch::Escaped;
+    }
+    if (raw[i] == '"') {
+      return i == name.size() ? RawKeyMatch::Yes : RawKeyMatch::No;
+    }
+    if (i == name.size() || raw[i] != name[i]) {
+      return RawKeyMatch::No;
+    }
+  }
+}
+
 template<typename T>
 T Unwrap(simdjson::simdjson_result<T>&& result) {
   T value;
@@ -138,6 +158,36 @@ class JsonParser {
     return arr.at(index);
   }
 
+  static simdjson::simdjson_result<simdjson::ondemand::value> GetByKey(
+    simdjson::ondemand::value object, std::string_view name) {
+    simdjson::ondemand::object fields;
+    if (auto error = object.get_object().get(fields)) {
+      return error;
+    }
+    for (auto field_result : fields) {
+      simdjson::ondemand::field field;
+      if (auto error = std::move(field_result).get(field)) {
+        return error;
+      }
+      switch (MatchRawKey(field.key().raw(), name)) {
+        case RawKeyMatch::No:
+          continue;
+        case RawKeyMatch::Yes:
+          return std::move(field).value();
+        case RawKeyMatch::Escaped:
+          break;
+      }
+      std::string_view key;
+      if (auto error = field.unescaped_key().get(key)) {
+        return error;
+      }
+      if (key == name) {
+        return std::move(field).value();
+      }
+    }
+    return simdjson::NO_SUCH_FIELD;
+  }
+
   template<JsonOutputType Output>
   std::string_view ExtractByIndex(int64_t index) {
     simdjson::ondemand::value value;
@@ -168,8 +218,7 @@ class JsonParser {
     if (Unwrap(value.type()) != simdjson::ondemand::json_type::object) {
       return {};
     }
-    auto res = value.find_field(field);
-    if (res.get(value)) {
+    if (GetByKey(value, field).get(value)) {
       return {};
     }
     return ProcessOutput<Output>(value);
@@ -200,8 +249,7 @@ class JsonParser {
           return {};
         }
       } else if (type == simdjson::ondemand::json_type::object) {
-        auto res = value.find_field(key);
-        if (res.get(value)) {
+        if (GetByKey(value, key).get(value)) {
           return {};
         }
       } else {

@@ -340,7 +340,6 @@ std::span<const highlight::Passage> GetPassages(
       }
       sum += SloppyWeight(h.first - passage.range.byte_start);
     }
-    SDB_ASSERT(cursor > passage.start);
     if (cursor == passage.start) {
       ++cursor;
       continue;

@@ -289,7 +289,8 @@ IRS_FORCE_INLINE inline doc_id_t BitsetMax(
 
 IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
                                         uint64_t* holes, doc_id_t* out,
-                                        doc_id_t prev, const byte_type*& end) {
+                                        doc_id_t prev, const byte_type*& end,
+                                        doc_id_t last = doc_limits::kInvalid) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   const bool full = len == kBlock;
   const auto token = begin[0];
@@ -297,7 +298,10 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
     const auto [bits, words] = block_codec::ParseBitset(begin);
     const auto* const bitset = reinterpret_cast<const UnalignedWord*>(bits);
     end = bits + words * sizeof(uint64_t);
-    return {bitset, words, BitsetMax(prev, bitset, words),
+    SDB_ASSERT(!doc_limits::valid(last) ||
+               last == BitsetMax(prev, bitset, words));
+    return {bitset, words,
+            doc_limits::valid(last) ? last : BitsetMax(prev, bitset, words),
             FillLeaf::Kind::Bitset};
   }
   if (token == block_codec::Code(block_codec::DeltaEncoding::Run)) {
@@ -326,13 +330,13 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
 }
 
 template<typename InputType>
-IRS_FORCE_INLINE FillLeaf ReadTailForFill(uint32_t len, InputType& in,
-                                          uint32_t* buf, uint64_t* holes,
-                                          doc_id_t* out, doc_id_t prev) {
+IRS_FORCE_INLINE FillLeaf ReadTailForFill(
+  uint32_t len, InputType& in, uint32_t* buf, uint64_t* holes, doc_id_t* out,
+  doc_id_t prev, doc_id_t last = doc_limits::kInvalid) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   const auto encoded = BeginDelta(in, buf, len == kBlock, len);
   const byte_type* end;
-  const auto leaf = FillAt(len, encoded.begin, holes, out, prev, end);
+  const auto leaf = FillAt(len, encoded.begin, holes, out, prev, end, last);
   End(encoded, end);
   return leaf;
 }

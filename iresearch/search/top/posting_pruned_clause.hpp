@@ -175,7 +175,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
         return _doc = doc_limits::kEOF;
       }
       Base::Reposition();
-      ReadFill(_doc);
+      ReadFill(_doc, true);
     }
     while (_last < target) {
       if (_left_in_list == 0) [[unlikely]] {

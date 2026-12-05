@@ -320,6 +320,7 @@ class PostingLeaf {
 
  protected:
   static constexpr bool kEnc = Shape.enc || !InputType::CONTIGUOUS;
+  static constexpr bool kLandings = Shape.cursor && !Shape.delta;
   static constexpr uint32_t kBlock = doc_limits::kBlockSize;
   static constexpr auto kBits = BitsRequired<uint64_t>();
   static constexpr doc_id_t kHintDocs = doc_id_t{1} << 16;
@@ -652,6 +653,7 @@ class PostingLeaf {
       }
       const auto landing = _walk.Landing();
       In().Seek(landing.doc_ptr);
+      MarkLanded();
       read(landing.doc);
       return true;
     }
@@ -679,8 +681,15 @@ class PostingLeaf {
     }
     const auto landing = _walk.Landing();
     In().Seek(landing.doc_ptr);
+    MarkLanded();
     read(landing.doc);
     return target <= _last;
+  }
+
+  IRS_FORCE_INLINE void MarkLanded() noexcept {
+    if constexpr (kLandings) {
+      _landed = true;
+    }
   }
 
   IRS_FORCE_INLINE bool ReadToDelta(doc_id_t target) {
@@ -790,6 +799,7 @@ class PostingLeaf {
     _left_in_list = _walk.MoveTo(block);
     const auto landing = _walk.Landing();
     In().Seek(landing.doc_ptr);
+    MarkLanded();
     read(landing.doc);
   }
 
@@ -805,11 +815,21 @@ class PostingLeaf {
     auto& in = In();
     in.Advance();
     const auto len = std::min(_left_in_list, kBlock);
-    const auto leaf =
-      block_io::ReadTailForFill(len, in, Enc(), Holes(), _docs, prev);
+    const bool landed = std::exchange(_landed, false);
+    const auto leaf = block_io::ReadTailForFill(
+      len, in, Enc(), Holes(), _docs, prev,
+      landed ? _walk.UpperBound() : doc_limits::kInvalid);
     _left_in_list -= len;
     const auto* const bitset = StableBitset(leaf);
-    TakeFreqs(len);
+    if constexpr (!Shape.freqs) {
+      if (landed) {
+        in.Seek(_walk.BlockEnd(_walk.Block()));
+      } else {
+        SkipFreqs(len);
+      }
+    } else {
+      TakeFreqs(len);
+    }
     _cursor.base = prev;
     _last = leaf.max;
     return {.leaf = leaf, .bitset = bitset, .len = len};
@@ -836,6 +856,7 @@ class PostingLeaf {
   [[no_unique_address]] utils::Need<Shape.reads == LeafReads::Whole, doc_id_t>
     _hinted_end{};
   BlockCursor<InputType> _walk;
+  [[no_unique_address]] utils::Need<kLandings, bool> _landed{};
 };
 
 }  // namespace irs::detail

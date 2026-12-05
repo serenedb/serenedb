@@ -614,7 +614,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
     _needs_reposition = false;
     const auto landing = _walk.Landing();
     In().Seek(landing.doc_ptr);
-    ReadFill(landing.doc);
+    ReadFill(landing.doc, true);
   }
 
   bool Reach(doc_id_t target) {
@@ -637,20 +637,25 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
     return true;
   }
 
-  void ReadFill(doc_id_t prev) {
+  void ReadFill(doc_id_t prev, bool landed = false) {
     ++_reads;
     prev = this->BaseOf(prev);
     auto& in = In();
     in.Advance();
     const auto len = std::min(_left_in_list, kBlock);
-    const auto leaf =
-      block_io::ReadTailForFill(len, in, _enc.data, nullptr, _docs, prev);
+    const auto leaf = block_io::ReadTailForFill(
+      len, in, _enc.data, nullptr, _docs, prev,
+      landed ? _walk.UpperBound() : doc_limits::kInvalid);
     _left_in_list -= len;
     const auto* const bitset =
       block_io::StableBitset<InputType>(leaf, std::begin(_docs));
     if constexpr (InputType::CONTIGUOUS) {
       _lazy = in.Current();
-      block_io::SkipTail(len, in);
+      if (landed) {
+        in.Seek(_walk.BlockEnd(_walk.Block()));
+      } else {
+        block_io::SkipTail(len, in);
+      }
     } else {
       block_io::ReadTail<block_io::kFreqBias>(len, in, _enc.data, _freqs.data);
     }

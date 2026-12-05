@@ -11,6 +11,12 @@ target_include_directories(
 )
 target_link_libraries(iresearch-test-writer PUBLIC iresearch)
 
+if(IRESEARCH_LIBRARY)
+    add_subdirectory(bench/search-benchmark-game EXCLUDE_FROM_ALL)
+    add_subdirectory(iresearch)
+    return()
+endif()
+
 add_subdirectory(bench EXCLUDE_FROM_ALL)
 
 if(SDB_GTEST)

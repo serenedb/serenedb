@@ -73,7 +73,7 @@ def bench_warnings(benches, limit=5):
                 lines.append(f"{meta['bench']}: {meta['fatal'][:200]}")
                 continue
             bad = [r for r in b["rows"] if r["bench"] == meta["bench"] and
-                   (render.severity(r) <= render.SEVERITY["slower"] or render.flag(r) in render.FAILING)]
+                   (render.severity(r) <= render.SEVERITY["differ"] or render.failing(r))]
             if bad:
                 kinds = [render.flag(r) if render.flag(r) in ("unclear", "noisy") else "worse" for r in bad]
                 counts = ", ".join(f"{kinds.count(k)} {k}" for k in ("worse", "unclear", "noisy") if k in kinds)

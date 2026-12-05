@@ -394,6 +394,7 @@ fetch_dir() {
 	if [[ ! -e "$path/.git" ]]; then
 		mkdir -p "$path"
 		git -C "$path" init -q
+		git -C "$path" remote add origin "$url"
 	fi
 	if ! git -C "$path" rev-parse --verify --quiet HEAD >/dev/null; then
 		checkout=1

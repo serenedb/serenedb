@@ -363,6 +363,50 @@ def test_benchmarks_build_as_the_release_does_with_frame_pointers():
     assert api.REMAP in api.SqlBenchmark.server_args
 
 
+def _git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_the_merge_base_builds_with_the_build_scripts_of_the_head(tmp_path):
+    origin, work = tmp_path / "origin.git", tmp_path / "work"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(work)], check=True, capture_output=True)
+    for key, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")):
+        _git(work, "config", key, value)
+    build = work / "scripts" / "ci" / "build_bundle.sh"
+    build.parent.mkdir(parents=True)
+
+    def commit(version, source):
+        build.write_text(f'#!/bin/bash\necho "scripts={version} source=$(cat source.txt) args=$*" > "$OUT"\n')
+        build.chmod(0o755)
+        (work / "source.txt").write_text(source)
+        _git(work, "add", "-A")
+        _git(work, "commit", "-q", "-m", version)
+        return _git(work, "rev-parse", "HEAD")
+
+    base = commit("main", "merge base\n")
+    _git(work, "push", "-q", "origin", "main")
+    (work / "scripts" / "ci" / "build_base.sh").write_bytes((ROOT / "scripts" / "ci" / "build_base.sh").read_bytes())
+    (work / "scripts" / "ci" / "build_base.sh").chmod(0o755)
+    head = commit("pr", "pr\n")
+    out, outputs = tmp_path / "built", tmp_path / "outputs"
+
+    def build_base(ref):
+        out.unlink(missing_ok=True)
+        outputs.unlink(missing_ok=True)
+        subprocess.run([str(work / "scripts" / "ci" / "build_base.sh"), ref, "bench", "--suite", "bench"], cwd=work,
+                       env={**os.environ, "OUT": str(out), "GITHUB_OUTPUT": str(outputs), "WORKSPACE": str(work)},
+                       check=True, capture_output=True)
+
+    build_base("origin/main")
+    assert out.read_text().strip() == "scripts=pr source=merge base args=bench --suite bench"
+    assert outputs.read_text().strip() == f"source={base}"
+    assert _git(work, "rev-parse", "HEAD") == head and (work / "source.txt").read_text() == "pr\n"
+    assert _git(work, "status", "--porcelain") == ""
+    build_base(head)
+    assert not out.exists() and outputs.read_text().strip() == f"source={head}"
+
+
 def test_benchmark_definitions_are_no_build_input_but_their_tools_are():
     assert not ci._is_build_input("tests/bench/clickbench/queries.sql")
     assert not ci._is_build_input("tests/bench/search-benchmark-game/bench.py")

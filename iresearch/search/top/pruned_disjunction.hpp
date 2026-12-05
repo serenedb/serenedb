@@ -26,6 +26,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
@@ -49,6 +50,8 @@ class PrunedDisjunction : public Root {
   static_assert(irs::detail::kWindowDocs * kExhaustiveWindowsMax <=
                 doc_limits::kHeadroom);
   static constexpr bool kExcludes = !std::is_same_v<Excludes, utils::Empty>;
+  static constexpr bool kCoarse =
+    requires(const Leaf& leaf) { leaf.RootScore(); };
 
   template<typename Init, typename ExcludesArgs>
   PrunedDisjunction(Table table, size_t size, doc_id_t docs, Init&& init,
@@ -67,6 +70,21 @@ class PrunedDisjunction : public Root {
     for (const auto& entry : _entries) {
       _postings += entry.cost;
     }
+    if constexpr (kCoarse) {
+      std::vector<std::pair<score_t, size_t>> roots;
+      roots.reserve(size);
+      for (size_t i = 0; i != size; ++i) {
+        roots.emplace_back(_entries[i].leaf.RootScore(), i);
+      }
+      absl::c_sort(roots);
+      _coarse_sums.reserve(size);
+      double sum = 0;
+      for (size_t rank = 0; rank != size; ++rank) {
+        sum += roots[rank].first;
+        _coarse_sums.push_back(sum);
+        _entries[roots[rank].second].coarse_rank = static_cast<uint32_t>(rank);
+      }
+    }
   }
 
   PrunedDisjunction(PrunedDisjunction&&) = delete;
@@ -81,9 +99,23 @@ class PrunedDisjunction : public Root {
       doc_id_t window_max = ComputeOuterWindow(window_min);
 
       for (;;) {
-        UpdateWindowScores(window_min, window_max);
-        if (!Split(collector.ScoreThreshold())) {
-          window_min = SkipAlone(window_max, collector.ScoreThreshold());
+        const auto threshold = collector.ScoreThreshold();
+        UpdateWindowScores(window_min, window_max, threshold);
+        auto split = Split(threshold);
+        if constexpr (kCoarse) {
+          if (split && _coarse_window && _refining && Refines(threshold)) {
+            const auto non_essential = _first_essential;
+            Refine(window_min, window_max);
+            split = Split(threshold);
+            _useful_refines += static_cast<uint32_t>(
+              !split || _first_essential != non_essential);
+            if (++_refines == kRefineSample) {
+              _refining = _useful_refines * kRefineUseful >= kRefineSample;
+            }
+          }
+        }
+        if (!split) {
+          window_min = SkipAlone(window_max, threshold);
           goto outer;
         }
         const doc_id_t next = ComputeOuterWindow(window_min);
@@ -136,6 +168,8 @@ class PrunedDisjunction : public Root {
     double ratio = 0;
     uint64_t candidates = 0;
     uint64_t probes = 0;
+    uint32_t coarse_rank = 0;
+    bool coarse = false;
   };
 
   template<typename T>
@@ -181,19 +215,64 @@ class PrunedDisjunction : public Root {
     std::make_heap(begin, end, Ahead);
   }
 
-  void UpdateWindowScores(doc_id_t min, doc_id_t max) {
+  void UpdateWindowScores(doc_id_t min, doc_id_t max, score_t threshold) {
+    if constexpr (kCoarse) {
+      const auto budget = static_cast<double>(threshold) * kCoarseShare;
+      while (_coarse_cut != _coarse_sums.size() &&
+             _coarse_sums[_coarse_cut] <= budget) {
+        ++_coarse_cut;
+      }
+      _coarse_window = false;
+    }
     for (auto& entry : _entries) {
+      if constexpr (kCoarse) {
+        entry.coarse = false;
+      }
       if (entry.leaf.Value() >= max) {
         entry.max_score = 0;
         entry.ratio = 0;
         continue;
       }
-      if (entry.leaf.Value() < min) {
-        entry.leaf.AdvanceBlock(min);
+      if constexpr (kCoarse) {
+        if (entry.coarse_rank < _coarse_cut) {
+          entry.coarse = true;
+          _coarse_window = true;
+          entry.max_score = entry.leaf.RootScore();
+          entry.ratio = static_cast<double>(entry.max_score) / entry.cost;
+          continue;
+        }
       }
-      entry.max_score = entry.leaf.MaxScore(max - 1);
-      entry.ratio = static_cast<double>(entry.max_score) / entry.cost;
+      UpdateWindowScore(entry, min, max);
     }
+  }
+
+  IRS_FORCE_INLINE void UpdateWindowScore(Entry& entry, doc_id_t min,
+                                          doc_id_t max) {
+    if (entry.leaf.Value() < min) {
+      entry.leaf.AdvanceBlock(min);
+    }
+    entry.max_score = entry.leaf.MaxScore(max - 1);
+    entry.ratio = static_cast<double>(entry.max_score) / entry.cost;
+  }
+
+  bool Refines(score_t threshold) const noexcept {
+    double exact = 0;
+    for (size_t i = 0; i != _first_essential; ++i) {
+      exact += _sorted[i]->coarse ? 0 : _sorted[i]->max_score;
+    }
+    const auto& next = *_sorted[_first_essential];
+    return exact + (next.coarse ? 0 : next.max_score) <
+           static_cast<double>(threshold);
+  }
+
+  IRS_NO_INLINE void Refine(doc_id_t min, doc_id_t max) {
+    for (auto& entry : _entries) {
+      if (entry.coarse) {
+        entry.coarse = false;
+        UpdateWindowScore(entry, min, max);
+      }
+    }
+    _coarse_window = false;
   }
 
   doc_id_t SkipAlone(doc_id_t min, score_t threshold) {
@@ -258,6 +337,9 @@ class PrunedDisjunction : public Root {
     }
   }
 
+  static constexpr double kCoarseShare = 0.125;
+  static constexpr uint32_t kRefineSample = 64;
+  static constexpr uint32_t kRefineUseful = 8;
   static constexpr double kDrainCost = 1.5;
   static constexpr double kAdmitCost = 0.3;
   static constexpr double kProbeCost = 6;
@@ -613,6 +695,12 @@ class PrunedDisjunction : public Root {
   double _postings = 0;
   uint32_t _promote_ticks = 0;
   doc_id_t _exhaustive_windows = kExhaustiveWindowsMin;
+  std::vector<double> _coarse_sums;
+  size_t _coarse_cut = 0;
+  uint32_t _refines = 0;
+  uint32_t _useful_refines = 0;
+  bool _coarse_window = false;
+  bool _refining = true;
 };
 
 }  // namespace irs::top

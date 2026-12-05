@@ -1088,6 +1088,17 @@ TEST_P(PrunedTopTest, unions_led_by_a_dominant_term) {
   }
 }
 
+TEST_P(PrunedTopTest, unions_beside_a_term_in_almost_every_doc) {
+  Build();
+  for (const auto& shape : std::vector<Shape>{
+         {.should = {"dense", "common"}},
+         {.should = {"mid", "common"}},
+         {.should = {"half", "dense", "common"}},
+       }) {
+    Check(shape);
+  }
+}
+
 TEST_P(PrunedTopTest, unions_with_exclusions) {
   Build();
   for (const auto& shape : std::vector<Shape>{

@@ -353,17 +353,28 @@ IRS_FORCE_INLINE T* MaterializeBytes(std::type_identity_t<T> base,
 }
 #endif
 
+inline IRS_FORCE_INLINE constexpr uint64_t LowBits(size_t count) noexcept {
+  SDB_ASSERT(count <= BitsRequired<uint64_t>());
+  return count == BitsRequired<uint64_t>() ? ~uint64_t{0}
+                                           : (uint64_t{1} << count) - 1;
+}
+
+inline IRS_FORCE_INLINE uint64_t
+LiveWordMask(const uint64_t* IRS_RESTRICT words, size_t count) noexcept {
+  SDB_ASSERT(count <= BitsRequired<uint64_t>());
+  uint64_t live = 0;
+  for (size_t w = 0; w != count; ++w) {
+    live |= uint64_t{words[w] != 0} << w;
+  }
+  return live;
+}
+
 template<typename T>
 IRS_FORCE_INLINE T* MaterializeWords(std::type_identity_t<T> base,
                                      const uint64_t* IRS_RESTRICT words,
                                      size_t count,
                                      T* IRS_RESTRICT out) noexcept {
-  SDB_ASSERT(count <= BitsRequired<uint64_t>());
-  uint64_t held = 0;
-  for (size_t w = 0; w != count; ++w) {
-    held |= uint64_t{words[w] != 0} << w;
-  }
-  for (; held != 0; held = PopBit(held)) {
+  for (auto held = LiveWordMask(words, count); held != 0; held = PopBit(held)) {
     const auto w = static_cast<size_t>(std::countr_zero(held));
     const auto word = words[w];
     const auto at = static_cast<T>(base + w * BitsRequired<uint64_t>());
@@ -425,13 +436,26 @@ template<bool Clear, typename T>
 IRS_TARGET_AVX512 T* MaterializeCompressWords(
   std::type_identity_t<T> base, RangeWord<Clear>* IRS_RESTRICT words,
   size_t count, T* IRS_RESTRICT out) noexcept {
-  for (size_t w = 0; w != count; ++w) {
-    if (const auto word = words[w]; word != 0) {
-      if constexpr (Clear) {
-        words[w] = 0;
+  constexpr size_t kBits = BitsRequired<uint64_t>();
+  const auto emit = [&](size_t w) IRS_TARGET_AVX512 IRS_FORCE_INLINE {
+    const auto word = words[w];
+    if constexpr (Clear) {
+      words[w] = 0;
+    }
+    out = MaterializeWord16(static_cast<T>(base + BitsRequired<uint64_t>(w)),
+                            word, out);
+  };
+  for (size_t at = 0; at < count; at += kBits) {
+    const auto n = std::min<size_t>(count - at, kBits);
+    const auto live = LiveWordMask(words + at, n);
+    if (live == LowBits(n)) {
+      for (size_t w = at; w != at + n; ++w) {
+        emit(w);
       }
-      out = MaterializeWord16(static_cast<T>(base + BitsRequired<uint64_t>(w)),
-                              word, out);
+      continue;
+    }
+    for (auto held = live; held != 0; held = PopBit(held)) {
+      emit(at + static_cast<size_t>(std::countr_zero(held)));
     }
   }
   return out;
@@ -450,20 +474,31 @@ IRS_FORCE_INLINE T* MaterializeRange(std::type_identity_t<T> offset,
   } else
 #endif
   {
-    auto base = offset;
-    for (size_t w = 0; w != count; ++w, base += BitsRequired<uint64_t>()) {
+    constexpr size_t kBits = BitsRequired<uint64_t>();
+    const auto emit = [&](size_t w) IRS_FORCE_INLINE {
       const auto word = words[w];
-      if (word == 0) {
-        continue;
-      }
       if constexpr (Clear) {
         words[w] = 0;
       }
+      const auto base = static_cast<T>(offset + w * kBits);
 #if defined(__POPCNT__)
       out = MaterializeBytes(Opaque(base), word, out);
 #else
       out = MaterializeBits(Opaque(base), word, out);
 #endif
+    };
+    for (size_t at = 0; at < count; at += kBits) {
+      const auto n = std::min<size_t>(count - at, kBits);
+      const auto live = LiveWordMask(words + at, n);
+      if (live == LowBits(n)) {
+        for (size_t w = at; w != at + n; ++w) {
+          emit(w);
+        }
+        continue;
+      }
+      for (auto held = live; held != 0; held = PopBit(held)) {
+        emit(at + static_cast<size_t>(std::countr_zero(held)));
+      }
     }
   }
   simd::Store(out, simd::Vec<T, 8>{} + offset);

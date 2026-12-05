@@ -692,6 +692,25 @@ TEST(bitset_docs_test, run) {
   }
 }
 
+// A batch spanning many words crosses words that all hold docs, words that
+// hold a few and words that hold none, and the batch edges fall anywhere.
+TEST(bitset_docs_test, run_across_dense_sparse_and_empty_words) {
+  constexpr irs::doc_id_t kDocs = 20000;
+  auto expected = Range(0, 4200);
+  for (const auto doc : Range(4300, 9000, 301)) {
+    expected.push_back(doc);
+  }
+  for (const auto doc : Range(15000, 15500)) {
+    expected.push_back(doc);
+  }
+  expected.push_back(kDocs - 1);
+  for (const uint32_t capacity : {uint32_t{kDocs}, uint32_t{5000},
+                                  uint32_t{irs::doc_limits::kMinCapacity}}) {
+    irs::docs::BooleanBitset root{MakeSet(kDocs, expected)};
+    ASSERT_EQ(expected, Emit(root, capacity, kDocs)) << capacity;
+  }
+}
+
 // What a count's root reduces to once its buckets are folded.
 TEST(bitset_count_test, count) {
   ASSERT_EQ(0, CountSet(MakeSet(0, {})));

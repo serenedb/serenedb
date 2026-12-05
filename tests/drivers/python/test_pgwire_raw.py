@@ -2695,7 +2695,7 @@ def test_copy_text_eod_marker_across_frames(conn):
         ([b"1\tone\n\\", b"N\ttwo\n"], (2, 1), None),
         ([b"\\N\tone\n"], (1, 0), None),
         ([b"1\tone\n\\.x\n"], None, marker_alone),
-        ([b"1\tone\n\\.\rx\n"], None, marker_alone),
+        ([b"1\tone\n\\.\rx\n"], None, "literal carriage return found in data"),
         ([b"1\ta\\.b\n"], None, marker_alone),
         ([b"1\tone\\\n\\.\n"], None, marker_alone),
         ([b"1\tone\\", b"\n\\.\n"], None, marker_alone),

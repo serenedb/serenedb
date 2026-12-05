@@ -281,6 +281,107 @@ def test_errors_in_a_later_file_range(conn: psycopg.Connection, table: str,
         f'COPY {table}, line {rows + 1}, column a: "oops"')
 
 
+_CR_TEXT = ("literal carriage return found in data",
+            'Use "\\r" to represent carriage return.')
+_LF_TEXT = ("literal newline found in data", 'Use "\\n" to represent newline.')
+_CR_CSV = ("unquoted carriage return found in data",
+           "Use quoted CSV field to represent carriage return.")
+_LF_CSV = ("unquoted newline found in data",
+           "Use quoted CSV field to represent newline.")
+
+
+@pytest.mark.parametrize("fmt,data,error", [
+    ("text", b"1\ta\n2\tb\r\n", _CR_TEXT),
+    ("text", b"1\ta\r\n2\tb\n", _LF_TEXT),
+    ("text", b"1\ta\r\n2\tb\rc\r\n", _CR_TEXT),
+    ("text", b"1\ta\r\n2\tb\r", _CR_TEXT),
+    ("text", b"1\ta\r2\tb\nc\r", _LF_TEXT),
+    ("text", b"1\ta\r\n2\tb\\\r\n", _LF_TEXT),
+    ("csv", b"1,a\n2,b\r\n", _CR_CSV),
+    ("csv", b"1,a\r\n2,b\n", _LF_CSV),
+    ("csv", b"1,a\r2,b\nc\r", _LF_CSV),
+], ids=["text-lf-then-crlf", "text-crlf-then-lf", "text-crlf-lone-cr",
+        "text-crlf-cr-at-end", "text-cr-then-lf", "text-crlf-escaped-cr",
+        "csv-lf-then-crlf", "csv-crlf-then-lf", "csv-cr-then-lf"])
+def test_line_endings_match_the_first_line(conn: psycopg.Connection,
+                                           table: str, fmt: str, data: bytes,
+                                           error: tuple[str, str]) -> None:
+    _create(conn, table, "a INT, b TEXT")
+    raised = _copy_error(conn,
+                         f'COPY public."{table}" FROM STDIN (FORMAT {fmt})',
+                         data)
+    assert raised.diag.sqlstate == "22P04"
+    assert (raised.diag.message_primary, raised.diag.message_hint) == error
+    assert raised.diag.context == f"COPY {table}, line 2"
+
+
+@pytest.mark.parametrize("fmt,data,rows", [
+    ("text", b"1\ta\\\rb\n2\tc\\\nd\n", [(1, "a\rb"), (2, "c\nd")]),
+    ("text", b"1\ta\\\rb\r\n2\tc\r\n", [(1, "a\rb"), (2, "c")]),
+    ("text", b"1\ta\r2\tb\\\nc\r", [(1, "a"), (2, "b\nc")]),
+    ("csv", b'1,"a\rb"\n2,"c\r\nd"\n', [(1, "a\rb"), (2, "c\r\nd")]),
+    ("csv", b'1,a\r2,"b\nc"\r', [(1, "a"), (2, "b\nc")]),
+], ids=["text-lf", "text-crlf", "text-cr", "csv-lf", "csv-cr"])
+def test_escaped_and_quoted_line_breaks_are_data(conn: psycopg.Connection,
+                                                 table: str, fmt: str,
+                                                 data: bytes,
+                                                 rows: list[tuple[int, str]]
+                                                 ) -> None:
+    _create(conn, table, "a INT, b TEXT")
+    _copy_in(conn, f'COPY public."{table}" FROM STDIN (FORMAT {fmt})', data)
+    with conn.cursor() as cur:
+        cur.execute(f'SELECT a, b FROM public."{table}" ORDER BY a')
+        assert cur.fetchall() == rows
+
+
+def _crlf_row_at(offset: int, value_end: int, tail: bytes) -> bytes:
+    head = b"%d\t" % offset
+    return head + b"x" * (value_end - offset - len(head)) + tail
+
+
+@pytest.mark.parametrize("chunk", [1, 7, _UNIT_BYTES])
+def test_carriage_returns_at_block_boundaries(conn: psycopg.Connection,
+                                              table: str, chunk: int) -> None:
+    _create(conn, table, "a INT, b TEXT")
+    sql = f'COPY public."{table}" FROM STDIN (FORMAT text)'
+    first = b"0\ta\r\n"
+    split = first + _crlf_row_at(len(first), 63, b"\r\n") + b"2\tb\r\n"
+    _copy_in(conn, sql, split, chunk)
+    with conn.cursor() as cur:
+        cur.execute(f'SELECT count(*), max(length(b)) FROM public."{table}"')
+        assert cur.fetchone() == (3, 63 - len(first) - 2)
+    for data in (first + _crlf_row_at(len(first), 63, b"\ry\r\n"),
+                 first + _crlf_row_at(len(first), 63, b"\r"),
+                 first + _crlf_row_at(len(first), 63, b"z\n")):
+        raised = _copy_error(conn, sql, data, chunk)
+        assert raised.diag.context == f"COPY {table}, line 2"
+        expected = _LF_TEXT if data.endswith(b"z\n") else _CR_TEXT
+        assert (raised.diag.message_primary, raised.diag.message_hint) == expected
+
+
+@pytest.mark.parametrize("fmt", ["text", "csv"])
+def test_line_ending_error_in_a_later_file_range(conn: psycopg.Connection,
+                                                 table: str, fmt: str,
+                                                 shared_path: Path) -> None:
+    _create(conn, table, "a INT, b TEXT")
+    rows = 1200000
+    sep = b"\t" if fmt == "text" else b","
+
+    def good(start: int, count: int) -> bytes:
+        return b"".join(b"%d%sv%d\n" % (i, sep, i)
+                        for i in range(start, start + count))
+
+    path = shared_path / f"late_crlf.{fmt}"
+    path.write_bytes(good(0, rows) + b"%d%sw\r\n" % (rows, sep) +
+                     good(rows + 1, 400000) + b"%d%sw\r\n" % (rows + 400001, sep))
+    assert path.stat().st_size > 2 * (8 << 20)
+    with pytest.raises(psycopg.Error) as info, conn.cursor() as cur:
+        cur.execute(f"COPY public.\"{table}\" FROM '{path}' (FORMAT {fmt})")
+    expected = _CR_TEXT if fmt == "text" else _CR_CSV
+    assert (info.value.diag.message_primary, info.value.diag.message_hint) == expected
+    assert info.value.diag.context == f"COPY {table}, line {rows + 1}"
+
+
 def test_on_error_notices(conn: psycopg.Connection, table: str) -> None:
     _create(conn, table, "a INT, b TEXT")
     data = (_good_rows(100000) + b"x,y\n" + _good_rows(250000, 100000) +

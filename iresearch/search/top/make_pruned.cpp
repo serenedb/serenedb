@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <limits>
 #include <span>
@@ -42,6 +44,7 @@ inline constexpr uint32_t kBestBlocksMinK = 64;
 inline constexpr uint32_t kBestBlocksDepth = 4;
 inline constexpr uint32_t kBestBlocksSpan = 128;
 inline constexpr uint32_t kBestBlocksMostBlocks = 4096;
+inline constexpr uint64_t kSparedPostings = 8;
 
 Root::ptr MakePruned(const BooleanQuery& query, const Context& ctx);
 
@@ -93,29 +96,46 @@ Root::ptr SeedByBestBlocks(const BooleanQuery& query, const Context& ctx) {
   }
   const auto need =
     kBestBlocksDepth * ((ctx.k + kBestBlocksSpan - 1) / kBestBlocksSpan + 1);
-  return memory::make_managed<ThresholdSeeded>(
-    std::move(root), [&query, ctx, need] {
-      constexpr auto kNone = std::numeric_limits<score_t>::lowest();
-      const auto& segment = query.Segment();
-      const std::span should = query.Terms(Occur::Should);
-      std::vector<score_t> maxes(should.size());
-      for (size_t i = 0; i != should.size(); ++i) {
-        maxes[i] = MaxScoreOf(should[i], segment, ctx);
-      }
-      const auto top = static_cast<size_t>(
-        std::max_element(maxes.begin(), maxes.end()) - maxes.begin());
-      double others = 0;
-      for (size_t i = 0; i != maxes.size(); ++i) {
-        others += i != top ? maxes[i] : 0;
-      }
-      if (!(maxes[top] > others)) {
-        return kNone;
-      }
-      const auto bar = static_cast<score_t>(others);
-      const auto kth = KthOfBestBlocks(should[top], segment, ctx, need,
-                                       kBestBlocksMostBlocks, bar);
-      return kth > bar ? kth : kNone;
+  return memory::make_managed<ThresholdSeeded>(std::move(root), [&query, ctx,
+                                                                 need] {
+    constexpr auto kNone = std::numeric_limits<score_t>::lowest();
+    const auto& segment = query.Segment();
+    const std::span should = query.Terms(Occur::Should);
+    struct Term {
+      score_t max;
+      uint64_t docs;
+      size_t at;
+    };
+    std::vector<Term> terms;
+    terms.reserve(should.size());
+    uint64_t kept = 0;
+    for (size_t i = 0; i != should.size(); ++i) {
+      const uint64_t docs = irs::detail::CookieOf(should[i]).docs_count;
+      terms.push_back({MaxScoreOf(should[i], segment, ctx), docs, i});
+      kept += docs;
+    }
+    absl::c_sort(terms, [](const Term& lhs, const Term& rhs) noexcept {
+      return lhs.max < rhs.max;
     });
+    double bar = 0;
+    uint64_t spared = 0;
+    for (size_t i = 0; i + 1 != terms.size(); ++i) {
+      bar += terms[i].max;
+      spared += terms[i].docs;
+      kept -= terms[i].docs;
+      if (i + 2 == terms.size() || spared >= kSparedPostings * kept) {
+        break;
+      }
+    }
+    for (auto it = terms.rbegin(); it != terms.rend() && it->max > bar; ++it) {
+      if (SeedsFromBestBlocks(should[it->at], ctx, kBestBlocksMostBlocks)) {
+        const auto kth = KthOfBestBlocks(should[it->at], segment, ctx, need,
+                                         static_cast<score_t>(bar));
+        return kth > bar ? kth : kNone;
+      }
+    }
+    return kNone;
+  });
 }
 
 Root::ptr SeedUnion(const BooleanQuery& query, const Context& ctx) {

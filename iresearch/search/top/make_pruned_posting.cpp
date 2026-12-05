@@ -99,20 +99,22 @@ score_t MaxScoreOf(const irs::detail::PostingClause& posting,
   return bound.Score();
 }
 
+bool SeedsFromBestBlocks(const irs::detail::PostingClause& posting,
+                         const Context& ctx, uint32_t most_blocks) noexcept {
+  const auto docs = posting.state.cookie.docs_count;
+  return posting.stats.stats != nullptr && docs >= ctx.k &&
+         docs > doc_limits::kBlockSize &&
+         BlockIndex::Blocks(docs) <= most_blocks;
+}
+
 score_t KthOfBestBlocks(const irs::detail::PostingClause& posting,
                         const SegmentView& segment, const Context& ctx,
-                        uint32_t need, uint32_t most_blocks, score_t bar) {
-  constexpr auto kNone = std::numeric_limits<score_t>::lowest();
+                        uint32_t need, score_t bar) {
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& meta = posting.state.cookie;
   const auto& own = *posting.state.reader;
   SDB_ASSERT(irs::detail::BoundsOf(own) && irs::detail::FreqOf(own) &&
              HasScoreBounds(posting.stats.scorer));
-  if (posting.stats.stats == nullptr || meta.docs_count < ctx.k ||
-      meta.docs_count <= doc_limits::kBlockSize ||
-      BlockIndex::Blocks(meta.docs_count) > most_blocks) {
-    return kNone;
-  }
   const auto* const doc = irs::detail::DocOf(own);
   const auto args = posting.Args(&ctx.fetcher);
   return Resolve(doc, [&]<typename Input> -> score_t {

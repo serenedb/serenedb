@@ -1094,6 +1094,7 @@ TEST_P(PrunedTopTest, unions_beside_a_term_in_almost_every_doc) {
          {.should = {"dense", "common"}},
          {.should = {"mid", "common"}},
          {.should = {"half", "dense", "common"}},
+         {.should = {"rare", "sparse", "common"}},
        }) {
     Check(shape);
   }

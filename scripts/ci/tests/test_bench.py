@@ -275,7 +275,8 @@ def test_the_report_lists_changes_first_and_the_csv_every_case(tmp_path, monkeyp
     assert diff.startswith("# Benchmarks · `abc`")
     changes = [line for line in diff.split("## Changes")[1].split("## fake (ci)")[0].splitlines()
                if line.startswith("| fake")]
-    assert len(changes) == 1 and changes[0].startswith("| fake | Q2")
+    assert len(changes) == 1 and changes[0].startswith("| fake | Q2 |")
+    assert changes[0].endswith("| `SELECT count(*) FROM t WHERE x \\| y` |")
     every = [line for line in diff.split("## fake (ci)")[1].split("## Reproduce")[0].splitlines()
              if line.startswith("| ") and not line.startswith(("| case", "| ---"))]
     assert [line.removeprefix("| ").split()[0] for line in every] == ["load", "size", "Q1", "Q2"]
@@ -301,7 +302,7 @@ def test_a_benchmark_whose_baseline_cannot_run_reports_measurements_not_verdicts
     assert "1 cases measured" in text and "same" not in text.split("\n")[2]
     assert all(render.flag(r) == "" for r in result.rows)
     diff = (tmp_path / "bench" / "diff.md").read_text()
-    assert "## Changes" not in diff and "## fake (ci)\n\n| case | median | n | notes |" in diff
+    assert "## Changes" not in diff and "## fake (ci)\n\n| case | median | n | notes | query |" in diff
 
 
 def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
@@ -334,6 +335,10 @@ def test_every_shipped_benchmark_loads_and_parses_its_cases():
     counts = {name: len(b.cases(head)) for name, b in found.items()}
     assert counts["clickbench"] == 43 and counts["searchbench"] == 92 and counts["vectorbench"] >= 3
     assert counts["search-benchmark-game"] > 3 * 10
+    assert all(c.title for b in found.values() for c in b.cases(head))
+    game = {c.id: c.title for c in found["search-benchmark-game"].cases(head)}
+    assert game["count/two-phase-critic"] == '1 query: +"the who" +uk'
+    assert game["top_100/bool_and"].startswith('20 queries: +"griffith observatory" +the · ')
     for b in found.values():
         assert b.default_scale in b.scales and set(b.cost) == set(b.scales) == set(b.disk_gb)
         assert not b.large_scale or b.large_scale in b.scales

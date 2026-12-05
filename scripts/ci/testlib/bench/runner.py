@@ -404,7 +404,7 @@ class Run:
                 flags["plan"] = "changed" if changed else "same"
                 if changed:
                     self.write_plans(case_id, bp, hp)
-            if self.side_cases[base][case_id].sql != self.side_cases[head][case_id].sql:
+            if self.side_cases[base][case_id].title != self.side_cases[head][case_id].title:
                 flags["status"] = "redefined"
         if case_id in self.profiled:
             flags["profile"], flags["top"], note = self.profiled[case_id]

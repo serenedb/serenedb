@@ -212,3 +212,10 @@ SELECT jsonin('[1,]') AS a, jsonin('[NaN]') AS b;
 ----
 a	b
 [1,]	[NaN]
+
+
+query
+SELECT count(*) AS n, sum(length(e.value)) AS bytes FROM (VALUES ('["a value longer than twelve", "x"]')) AS d(doc), json_array_elements_text(d.doc) AS e(value);
+----
+n	bytes
+2	27

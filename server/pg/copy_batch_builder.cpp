@@ -162,29 +162,21 @@ void CopyBatchBuilder::EndAt(std::string_view bytes, size_t pos,
 }
 
 size_t CopyBatchBuilder::FinishPartial(std::string_view bytes) {
-  size_t used = 0;
-  while (true) {
-    size_t end = 0;
-    size_t need = 0;
-    const auto stop =
-      StepBinaryRow(_partial, end, 0, {}, NoBinaryField{}, &need);
-    if (stop == BinaryStop::Row) {
-      Current().AddOwned(std::exchange(_partial, {}));
-      _open = false;
-      return used;
-    }
-    if (stop != BinaryStop::More) {
-      EndAt(_partial, 0, stop);
-      return used;
-    }
-    const auto take = std::min(need - _partial.size(), bytes.size() - used);
-    _partial.reserve(need + message::kChunkPadding);
-    _partial.append(bytes.substr(used, take));
-    used += take;
-    if (_partial.size() < need) {
-      return used;
-    }
+  const auto before = _partial.size();
+  _partial.reserve(before + bytes.size() + message::kChunkPadding);
+  _partial.append(bytes);
+  size_t end = 0;
+  const auto stop = StepBinaryRow(_partial, end, 0, {});
+  if (stop == BinaryStop::Row) {
+    _partial.resize(end);
+    Current().AddOwned(std::exchange(_partial, {}));
+    _open = false;
+    return end - before;
   }
+  if (stop != BinaryStop::More) {
+    EndAt(_partial, 0, stop);
+  }
+  return bytes.size();
 }
 
 bool CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {

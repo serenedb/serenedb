@@ -169,10 +169,12 @@ bytes_view SharedPrefix(SeparatorsView separators) noexcept {
     0, CommonPrefixLength(first, SeparatorAt(separators, count - 1)));
 }
 
-bytes_view PrefixOf(SeparatorsView separators, uint32_t size) noexcept {
-  return SeparatorCount(separators) == 0
-           ? bytes_view{}
-           : SeparatorAt(separators, 0).substr(0, size);
+bytes_view PrefixOf(SeparatorsView separators, uint32_t size) {
+  const auto prefix = SharedPrefix(separators);
+  if (size != prefix.size()) {
+    Corrupted("root prefix");
+  }
+  return prefix;
 }
 
 }  // namespace
@@ -321,6 +323,16 @@ TreeRoot::TreeRoot(SeparatorsView separators, duckdb::ReadStream& in)
   static_assert(sizeof(size_t) == sizeof(uint64_t));
   ReadArray(in, _nodes);
   ReadArray(in, _levels);
+  const auto sizes = LevelSizes(_count);
+  bool sized = _levels.size() == sizes.size();
+  for (size_t level = 0, total = 0; sized && level != sizes.size(); ++level) {
+    sized = _levels[level] == total;
+    total += sizes[sizes.size() - 1 - level];
+    sized = sized && (level + 1 != sizes.size() || _nodes.size() == total + 1);
+  }
+  if (!sized) {
+    Corrupted("root levels");
+  }
   _leaves = _levels.back();
 }
 
@@ -632,9 +644,11 @@ Root::Root(SeparatorsView separators, duckdb::ReadStream& in) {
     case 1:
       _root.emplace<EytzingerRoot>(separators, in);
       break;
-    default:
+    case 2:
       _root.emplace<ArtRoot>(separators, in);
       break;
+    default:
+      Corrupted("root kind");
   }
 }
 

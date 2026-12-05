@@ -32,8 +32,6 @@
 
 namespace irs::term_dict {
 
-inline constexpr uint32_t kDeadNode = kNoNode - 1;
-
 struct LabelRange {
   uint32_t lo;
   uint32_t hi;
@@ -47,78 +45,12 @@ LabelRange LiveRangeOf(const A& a, const typename A::State& state) {
 }
 
 inline constexpr size_t kMaxGuess = 4;
-inline constexpr size_t kDeadEnd = std::numeric_limits<size_t>::max();
 
 using Tail = std::array<byte_type, kMaxGuess>;
 
-inline bool Gated(const PrefixTrie* trie, uint32_t node) noexcept {
-  return trie && node < kDeadNode && !trie->Open(node);
-}
-
-inline uint32_t ChildNode(const PrefixTrie* trie, uint32_t node,
-                          byte_type label) noexcept {
-  if (!trie || node >= kDeadNode) {
-    return node;
-  }
-  if (trie->Open(node)) {
-    return kNoNode;
-  }
-  const auto child = trie->ChildOf(node, label);
-  return child == kNoNode ? kDeadNode : child;
-}
-
 template<typename A>
-struct Live {
-  uint32_t label;
-  typename A::State next;
-  uint32_t node;
-};
-
-class ChildLabels {
- public:
-  ChildLabels(const PrefixTrie* trie, uint32_t node, uint32_t from) noexcept
-    : _gated{Gated(trie, node)} {
-    if (_gated) {
-      _children = trie->ChildrenOf(node, from);
-    } else if (node != kDeadNode) {
-      _label = from;
-    }
-  }
-
-  uint32_t Label() const noexcept {
-    return _gated ? _children.Label() : _label;
-  }
-  uint32_t Node() const noexcept { return _gated ? _children.Node() : kNoNode; }
-
-  void Next() noexcept {
-    if (_gated) {
-      _children.Next();
-    } else {
-      ++_label;
-    }
-  }
-
- private:
-  PrefixTrie::Children _children;
-  uint32_t _label = kNoLabel;
-  bool _gated;
-};
-
-template<typename A>
-Live<A> NextLive(const A& a, ChildLabels& labels,
-                 const typename A::State& state, uint32_t hi) {
-  for (; labels.Label() <= hi; labels.Next()) {
-    const auto next = a.Step(state, static_cast<byte_type>(labels.Label()));
-    if (A::Alive(next)) {
-      return {.label = labels.Label(), .next = next, .node = labels.Node()};
-    }
-  }
-  return {.label = kNoLabel, .next = {}, .node = kNoNode};
-}
-
-template<typename A>
-size_t Continuation(const A& a, const PrefixTrie* trie, uint32_t node,
-                    const typename A::State& state, std::span<byte_type> tail) {
+size_t Continuation(const A& a, const typename A::State& state,
+                    std::span<byte_type> tail) {
   if constexpr (A::kMayBeUnknown) {
     if (A::Unknown(state)) {
       return 0;
@@ -128,23 +60,20 @@ size_t Continuation(const A& a, const PrefixTrie* trie, uint32_t node,
   if (tail.empty() || a.Accept(state, payload)) {
     return 0;
   }
-  const bool gated = Gated(trie, node) || node == kDeadNode;
   const auto range = LiveRangeOf(a, state);
-  for (ChildLabels labels{trie, node, range.lo};; labels.Next()) {
-    const auto live = NextLive(a, labels, state, range.hi);
-    if (live.label == kNoLabel) {
-      return gated ? kDeadEnd : 0;
+  for (uint32_t label = range.lo; label <= range.hi; ++label) {
+    const auto next = a.Step(state, static_cast<byte_type>(label));
+    if (!A::Alive(next)) {
+      continue;
     }
-    if (live.label == 0) {
+    if (label == 0) {
       return 0;
     }
-    const size_t rest =
-      Continuation(a, trie, live.node, live.next, tail.subspan(1));
-    if (rest != kDeadEnd) {
-      tail[0] = static_cast<byte_type>(live.label);
-      return rest + 1;
-    }
+    const size_t rest = Continuation(a, next, tail.subspan(1));
+    tail[0] = static_cast<byte_type>(label);
+    return rest + 1;
   }
+  return 0;
 }
 
 struct Branch {
@@ -154,27 +83,18 @@ struct Branch {
 };
 
 template<typename A>
-Branch NextBranch(const A& a, const PrefixTrie* trie, uint32_t node,
-                  const typename A::State& state, uint32_t from,
+Branch NextBranch(const A& a, const typename A::State& state, uint32_t from,
                   LabelRange range) {
   Branch branch{.label = kNoLabel, .extra = 0, .tail = {}};
-  for (ChildLabels labels{trie, node, std::max(from, range.lo)};;
-       labels.Next()) {
-    const auto live = NextLive(a, labels, state, range.hi);
-    branch.label = live.label;
-    if (live.label == kNoLabel) {
-      return branch;
-    }
-    branch.extra = Continuation(a, trie, live.node, live.next, branch.tail);
-    if (branch.extra != kDeadEnd) {
+  for (uint32_t label = std::max(from, range.lo); label <= range.hi; ++label) {
+    const auto next = a.Step(state, static_cast<byte_type>(label));
+    if (A::Alive(next)) {
+      branch.label = label;
+      branch.extra = Continuation(a, next, branch.tail);
       return branch;
     }
   }
-}
-
-template<typename A>
-bool UsesPrefixes(const DictIndex& index, const A& a) noexcept {
-  return !index.Trie().Empty() && index.MayHoldAny(a.Bytes().dead);
+  return branch;
 }
 
 template<typename A>
@@ -182,21 +102,15 @@ class Targeter {
  public:
   using State = typename A::State;
 
-  static constexpr size_t kNoGate = std::numeric_limits<size_t>::max();
-
-  Targeter(const DictIndex& index, const A& a)
-    : _a{&a},
-      _trie{UsesPrefixes(index, a) ? &index.Trie() : nullptr},
-      _k{index.KeyPrefix().size()},
-      _states(_k + 1, a.Start()),
-      _ranges(_k + 1),
-      _nodes(1, _trie ? _trie->Root() : 0) {}
-
-  size_t GateOf(const DictIndex& index, uint32_t block) const noexcept {
-    return _trie ? _k + index.Link(block).depth : kNoGate;
-  }
+  Targeter(const A& a, size_t k)
+    : _a{&a}, _states(k + 1, a.Start()), _ranges(k + 1) {}
 
   const State& StateAt(size_t depth) const noexcept { return _states[depth]; }
+  void SetState(size_t depth, const State& state) {
+    Reserve(depth);
+    _states[depth] = state;
+    _ranged = std::min(_ranged, depth);
+  }
   void Assign(bytes_view prefix, bytes_view key) {
     _target.Assign(prefix, key);
   }
@@ -218,10 +132,7 @@ class Targeter {
   }
 
   size_t StepAlong(bytes_view path, size_t depth) {
-    if (_states.size() <= path.size()) {
-      _states.resize(path.size() + 1);
-      _ranges.resize(path.size() + 1);
-    }
+    Reserve(path.size());
     _ranged = std::min(_ranged, depth + 1);
     if constexpr (A::kCheapRuns) {
       while (depth != path.size()) {
@@ -251,50 +162,34 @@ class Targeter {
     return depth;
   }
 
-  bool NextTarget(bytes_view path, size_t& depth, size_t gate) {
-    SDB_ASSERT(depth >= _k && depth < path.size());
+  bool NextTarget(bytes_view path, size_t& depth, size_t floor) {
+    SDB_ASSERT(depth >= floor && depth < path.size());
     for (;;) {
       const auto branch =
-        NextBranch(*_a, _trie, NodeAt(path, depth, gate), _states[depth],
-                   path[depth] + 1u, LiveRange(depth));
+        NextBranch(*_a, _states[depth], path[depth] + 1u, LiveRange(depth));
       if (branch.label != kNoLabel) {
         auto* target = Retarget(path, depth, 1 + branch.extra);
         target[0] = static_cast<byte_type>(branch.label);
         std::memcpy(target + 1, branch.tail.data(), branch.extra);
         return true;
       }
-      if (depth == _k) {
+      if (depth == floor) {
         return false;
       }
       --depth;
     }
   }
 
-  bool TargetFrom(bytes_view key, size_t& valid) {
+  bool TargetFrom(bytes_view key, size_t& valid, size_t floor) {
     size_t depth = StepAlong(key, valid);
-    if (_trie) {
-      for (size_t at = valid; at < depth; ++at) {
-        if (NodeAt(key, at + 1, kNoGate) == kDeadNode) {
-          depth = at;
-          break;
-        }
-      }
-    }
     if (depth == key.size()) {
       Tail tail;
-      const size_t extra = Continuation(*_a, _trie, NodeAt(key, depth, kNoGate),
-                                        _states[depth], tail);
-      if (extra != kDeadEnd) {
-        std::memcpy(Retarget(key, key.size(), extra), tail.data(), extra);
-        valid = depth;
-        return true;
-      }
-      if (depth == _k) {
-        return false;
-      }
-      --depth;
+      const size_t extra = Continuation(*_a, _states[depth], tail);
+      std::memcpy(Retarget(key, key.size(), extra), tail.data(), extra);
+      valid = depth;
+      return true;
     }
-    if (!NextTarget(key, depth, kNoGate)) {
+    if (!NextTarget(key, depth, floor)) {
       return false;
     }
     valid = depth;
@@ -304,19 +199,15 @@ class Targeter {
  private:
   static constexpr uint32_t kUnranged = std::numeric_limits<uint32_t>::max();
 
-  uint32_t NodeAt(bytes_view path, size_t depth, size_t gate) {
-    if (!_trie || depth > gate) {
-      return kNoNode;
+  IRS_FORCE_INLINE void Reserve(size_t depth) {
+    if (_states.size() <= depth) [[unlikely]] {
+      Grow(depth);
     }
-    const auto term = path.substr(_k, depth - _k);
-    size_t have = CommonPrefixLength(bytes_view{_node_path}, term);
-    _node_path.resize(have);
-    _nodes.resize(have + 1);
-    for (; have != term.size(); ++have) {
-      _nodes.push_back(ChildNode(_trie, _nodes.back(), term[have]));
-      _node_path.push_back(term[have]);
-    }
-    return _nodes.back();
+  }
+
+  IRS_NO_INLINE void Grow(size_t depth) {
+    _states.resize(depth + 1);
+    _ranges.resize(depth + 1);
   }
 
   byte_type* Retarget(bytes_view path, size_t keep, size_t extra) {
@@ -329,160 +220,83 @@ class Targeter {
   }
 
   const A* _a;
-  const PrefixTrie* _trie;
-  size_t _k;
   size_t _ranged = 0;
   containers::SmallVector<State, 64> _states;
   containers::SmallVector<LabelRange, 64> _ranges;
-  containers::SmallVector<uint32_t, 64> _nodes;
-  bstring _node_path;
   PaddedKey _target;
 };
 
 template<typename A>
-class BlockFilter {
+bool MatchesByLiteral(const A& a) noexcept {
+  if constexpr (requires { a.MatchesByLiteral(); }) {
+    return a.MatchesByLiteral();
+  } else {
+    return false;
+  }
+}
+
+template<typename A>
+bool UsesTrie(const DictIndex& index, const A& a) noexcept {
+  return !index.Trie().Empty() && !MatchesByLiteral(a) &&
+         index.MayHoldAny(a.Bytes().dead);
+}
+
+template<typename A>
+class BlockMasks {
  public:
-  using State = typename A::State;
+  BlockMasks(const DictIndex& index, const A& a) noexcept
+    : _index{&index}, _a{&a} {}
 
-  BlockFilter(const DictIndex& index, const A& a) noexcept
-    : _index{&index},
-      _a{&a},
-      _trie{UsesPrefixes(index, a) ? &index.Trie() : nullptr},
-      _states(1, a.Start()) {}
+  bool Holds(uint32_t block) noexcept { return _index->Holds(block, Need()); }
 
-  bool Live(uint32_t block) {
-    SDB_ASSERT(!_index->Small());
-    if (!Holds(block)) {
-      return false;
-    }
-    if (block != _last) {
-      _last = block;
-      _live = Compute(block);
-    }
-    return _live;
+  bool Prunes() noexcept {
+    const auto& need = Need();
+    return need.bits != 0 || need.impossible;
   }
 
-  bool Explores() const noexcept { return _trie && !_index->Small(); }
-  bool Holds(uint32_t block) noexcept {
-    if (!_needed) [[unlikely]] {
-      _need = _index->NeedOf(_a->Bytes().required);
-      _needed = true;
+  uint32_t NextHolding(uint32_t block) noexcept {
+    const auto& need = Need();
+    const uint32_t blocks = _index->Blocks();
+    if (need.impossible) {
+      return blocks;
     }
-    return _index->Holds(block, _need);
-  }
-
-  template<typename StateAt>
-  bool LiveAt(uint32_t block, StateAt&& state_at) {
-    SDB_ASSERT(Explores());
-    if (block != _last) {
-      _last = block;
-      const auto link = _index->Link(block);
-      _live = ExploreBlock(block, link, state_at(link.depth));
-    }
-    return _live;
-  }
-
-  uint32_t Next(uint32_t block, uint32_t end) {
-    while (block < end && !Live(block)) {
+    while (block < blocks && !_index->Holds(block, need)) {
       ++block;
     }
     return block;
   }
 
-  template<typename Emit>
-  void Run(uint32_t first, uint32_t end, Emit&& emit) {
-    for (auto block = Next(first, end); block < end;
-         block = Next(block + 1, end)) {
-      emit(block, block + 1);
-    }
-  }
-
  private:
-  bool Compute(uint32_t block) {
-    const auto prefix =
-      _index->BlockPrefix(block).substr(_index->KeyPrefix().size());
-    const size_t reuse = CommonPrefixLength(bytes_view{_path}, prefix);
-    _path.resize(reuse);
-    _states.resize(reuse + 1);
-    for (size_t at = reuse; at != prefix.size(); ++at) {
-      const auto next = _a->Step(_states.back(), prefix[at]);
-      if (!A::Alive(next)) {
-        return false;
-      }
-      _states.push_back(next);
-      _path.push_back(prefix[at]);
+  const BlockNeed& Need() noexcept {
+    if (!_needed) [[unlikely]] {
+      _need = _index->NeedOf(_a->Bytes().required);
+      _needed = true;
     }
-    if (!_trie) {
-      return true;
-    }
-    const auto link = _index->Link(block);
-    return ExploreBlock(block, link, _states[link.depth]);
-  }
-
-  bool ExploreBlock(uint32_t block, DictIndex::BlockLink link,
-                    const State& state) const {
-    const size_t skip = _index->KeyPrefix().size() + link.depth;
-    const auto bounds = _index->Bounds(block);
-    return Explore(link.node, state, bounds.lower.substr(skip),
-                   bounds.upper.substr(skip), true, true, bounds.last);
-  }
-
-  bool Accepts(const State& state) const {
-    if constexpr (A::kMayBeUnknown) {
-      if (A::Unknown(state)) {
-        return true;
-      }
-    }
-    typename A::PayloadType payload{};
-    return _a->Accept(state, payload);
-  }
-
-  bool Explore(uint32_t node, const State& state, bytes_view lo, bytes_view hi,
-               bool lo_on, bool hi_on, bool inclusive) const {
-    const auto& trie = *_trie;
-    const bool term =
-      trie.Terminal(node) && (!lo_on || lo.empty()) && Accepts(state);
-    if (hi_on && hi.empty()) {
-      return inclusive && term;
-    }
-    if (term || trie.Open(node)) {
-      return true;
-    }
-    const auto range = LiveRangeOf(*_a, state);
-    uint32_t from = range.lo;
-    uint32_t to = range.hi;
-    if (lo_on && !lo.empty()) {
-      from = std::max<uint32_t>(from, lo[0]);
-    }
-    if (hi_on) {
-      to = std::min<uint32_t>(to, hi[0]);
-    }
-    for (auto child = trie.ChildrenOf(node, from); child.Label() <= to;
-         child.Next()) {
-      const uint32_t label = child.Label();
-      const auto next = _a->Step(state, static_cast<byte_type>(label));
-      if (!A::Alive(next)) {
-        continue;
-      }
-      const bool low = lo_on && !lo.empty() && label == lo[0];
-      const bool high = hi_on && label == hi[0];
-      if (Explore(child.Node(), next, low ? lo.substr(1) : bytes_view{},
-                  high ? hi.substr(1) : bytes_view{}, low, high, inclusive)) {
-        return true;
-      }
-    }
-    return false;
+    return _need;
   }
 
   const DictIndex* _index;
   const A* _a;
-  const PrefixTrie* _trie;
   BlockNeed _need;
-  uint32_t _last = std::numeric_limits<uint32_t>::max();
   bool _needed = false;
-  bool _live = false;
-  bstring _path;
-  containers::SmallVector<State, 32> _states;
+};
+
+class HoldingCursor {
+ public:
+  template<typename A>
+  bool Any(BlockMasks<A>& masks, uint32_t lo, uint32_t hi) noexcept {
+    if (lo < _from || lo > _next) {
+      _from = lo;
+      _next = masks.NextHolding(lo);
+    }
+    return _next <= hi;
+  }
+
+  uint32_t Next() const noexcept { return _next; }
+
+ private:
+  uint32_t _from = 1;
+  uint32_t _next = 0;
 };
 
 }  // namespace irs::term_dict

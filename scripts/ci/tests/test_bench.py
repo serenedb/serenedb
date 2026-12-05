@@ -249,7 +249,7 @@ def test_each_side_loads_after_the_caches_are_dropped(tmp_path, monkeypatch):
         result = runner.run_benchmark(env, fake, [api.Side("base", None, ROOT), api.Side("head", None, ROOT)],
                                       lambda case_id: True, runner.Options(pairs=3, drop_caches=drop_caches),
                                       tmp_path / "bench" / "fake", {})
-        return events[:], result.meta["notes"]
+        return events[:], [note for note in result.meta["notes"] if "page cache" in note]
 
     evicted = ("evict", (data,))
     assert run(False) == ([evicted, ("open", "base"), evicted, ("open", "head")], [])

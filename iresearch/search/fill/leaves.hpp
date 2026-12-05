@@ -49,13 +49,13 @@ class AndLeaves {
   doc_id_t Restrict(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     const auto words = detail::WindowWords(min, max);
     doc_id_t next = 0;
-    auto card = static_cast<uint32_t>(CountBits(mask, words));
+    auto live = detail::LiveWords(mask, words);
     detail::Scratch own;
     for (size_t i = 0, last = _leaves.size() - 1;; ++i) {
-      if (card == 0) {
+      if (live == 0) {
         return next;
       }
-      if (Probes(card, _leaves[i], min, max)) {
+      if (Probes(live, _leaves[i], min, max, mask, words)) {
         SlackBuf<doc_id_t, detail::kProbeWindow, doc_limits::kDocsSlack> docs;
         auto n = detail::TakeDocs(min, mask, words, docs.data());
         n = Keep(docs.data(), n, docs.data(), i);
@@ -68,7 +68,7 @@ class AndLeaves {
         detail::And(mask, own.data(), words);
         return next;
       }
-      card = detail::FoldAnd(mask, own.data(), words);
+      live = detail::AndLive(mask, own.data(), words);
     }
   }
 
@@ -86,8 +86,14 @@ class AndLeaves {
   }
 
  private:
-  IRS_FORCE_INLINE static bool Probes(uint32_t card, Leaf& leaf, doc_id_t min,
-                                      doc_id_t max) {
+  IRS_FORCE_INLINE static bool Probes(uint32_t live, Leaf& leaf, doc_id_t min,
+                                      doc_id_t max,
+                                      const uint64_t* IRS_RESTRICT mask,
+                                      size_t words) {
+    if (!leaf.FillCostAbove(live * detail::kProbeSteps, min, max)) {
+      return false;
+    }
+    const auto card = static_cast<uint32_t>(CountBits(mask, words));
     return card < detail::kProbeWindow &&
            leaf.FillCostAbove(card * detail::kProbeSteps, min, max);
   }

@@ -209,16 +209,25 @@ inline IRS_FORCE_INLINE void And(uint64_t* IRS_RESTRICT dst,
   }
 }
 
-inline IRS_FORCE_INLINE uint32_t FoldAnd(uint64_t* IRS_RESTRICT dst,
+inline IRS_FORCE_INLINE uint32_t LiveWords(const uint64_t* IRS_RESTRICT src,
+                                           size_t words) noexcept {
+  uint32_t live = 0;
+  for (size_t w = 0; w != words; ++w) {
+    live += static_cast<uint32_t>(src[w] != 0);
+  }
+  return live;
+}
+
+inline IRS_FORCE_INLINE uint32_t AndLive(uint64_t* IRS_RESTRICT dst,
                                          const uint64_t* IRS_RESTRICT src,
                                          size_t words) noexcept {
-  uint32_t card = 0;
+  uint32_t live = 0;
   for (size_t w = 0; w != words; ++w) {
     const auto word = dst[w] & src[w];
     dst[w] = word;
-    card += static_cast<uint32_t>(std::popcount(word));
+    live += static_cast<uint32_t>(word != 0);
   }
-  return card;
+  return live;
 }
 
 inline IRS_FORCE_INLINE uint32_t FoldAndNot(uint64_t* IRS_RESTRICT dst,

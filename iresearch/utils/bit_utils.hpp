@@ -432,6 +432,21 @@ template<bool Clear>
 using RangeWord = std::conditional_t<Clear, uint64_t, const uint64_t>;
 
 #ifdef __AVX2__
+inline IRS_FORCE_INLINE IRS_TARGET_AVX512 uint64_t
+LiveWordMask512(const uint64_t* IRS_RESTRICT words, size_t count) noexcept {
+  SDB_ASSERT(count <= BitsRequired<uint64_t>());
+  uint64_t live = 0;
+  size_t w = 0;
+  for (; w + 8 <= count; w += 8) {
+    const auto lanes = _mm512_loadu_si512(words + w);
+    live |= uint64_t{_mm512_test_epi64_mask(lanes, lanes)} << w;
+  }
+  for (; w != count; ++w) {
+    live |= uint64_t{words[w] != 0} << w;
+  }
+  return live;
+}
+
 template<bool Clear, typename T>
 IRS_TARGET_AVX512 T* MaterializeCompressWords(
   std::type_identity_t<T> base, RangeWord<Clear>* IRS_RESTRICT words,
@@ -447,7 +462,7 @@ IRS_TARGET_AVX512 T* MaterializeCompressWords(
   };
   for (size_t at = 0; at < count; at += kBits) {
     const auto n = std::min<size_t>(count - at, kBits);
-    const auto live = LiveWordMask(words + at, n);
+    const auto live = LiveWordMask512(words + at, n);
     if (live == LowBits(n)) {
       for (size_t w = at; w != at + n; ++w) {
         emit(w);

@@ -50,6 +50,12 @@ class BooleanBitset : public Root {
     }
     const auto first = static_cast<uint32_t>(lo / kBits);
     const auto last = static_cast<uint32_t>((hi - 1) / kBits);
+    if (lo % kBits == 0 && hi % kBits == 0) {
+      return static_cast<uint32_t>(MaterializeRange(static_cast<doc_id_t>(lo),
+                                                    words + first,
+                                                    last - first + 1, out) -
+                                   out);
+    }
     const auto head = words[first] & HeadMask(lo);
     if (first == last) {
       return static_cast<uint32_t>(

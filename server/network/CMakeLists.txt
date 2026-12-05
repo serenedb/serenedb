@@ -14,18 +14,13 @@ target_sources(
         http/h1_codec.cpp
         http/response_writer.cpp
         http/copy_response.cpp
+        http/result_texts.cpp
         http/es/common.cpp
         http/es/dsl.cpp
         http/es/handlers.cpp
         http/mcp/handlers.cpp
         http/compression.cpp
-        http/codecs/brotli.cpp
         http/codecs/codec.cpp
-        http/codecs/gzip.cpp
-        http/codecs/lz4.cpp
-        http/codecs/snappy.cpp
-        http/codecs/zstd.cpp
-        http/codecs/zxc.cpp
         http/otel/handlers.cpp
         http/otel/schema.cpp
         http/mcp/tools.cpp

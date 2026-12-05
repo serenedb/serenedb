@@ -114,12 +114,16 @@ class Transport : public TransportBase {
  public:
   explicit Transport(IoExecutor& exec)
     requires(Kind == SocketKind::Tcp || Kind == SocketKind::Unix)
-    : _socket{exec.Context()}, _ioexec{&exec}, _task{MakeResumer()} {}
+    : _socket{exec.Context()}, _ioexec{&exec}, _task{MakeResumer()} {
+    _recv.UsePool(&_recv_chunks);
+  }
 
   Transport(IoExecutor& exec, asio_ns::ssl::context& ssl)
     requires(Kind == SocketKind::Ssl || Kind == SocketKind::MaybeTls ||
              Kind == SocketKind::Client)
-    : _socket{exec.Context(), ssl}, _ioexec{&exec}, _task{MakeResumer()} {}
+    : _socket{exec.Context(), ssl}, _ioexec{&exec}, _task{MakeResumer()} {
+    _recv.UsePool(&_recv_chunks);
+  }
 
   void Close() noexcept { _socket.Close(); }
   auto& Lowest() noexcept { return _socket.Lowest(); }
@@ -361,6 +365,7 @@ class Transport : public TransportBase {
   // Non-owning: this session's io worker, which IS the IoExecutor.
   IoExecutor* _ioexec;
 
+  message::ChunkPool _recv_chunks{0};
   message::Buffer _recv{kReadBlock, kWireChunkMax};
   message::Buffer _send{
     kWireChunkMin, kWireChunkMax, kSendFlushSize,

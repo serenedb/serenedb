@@ -1573,10 +1573,6 @@ QUERY PLAN
 │ Projections: id, #3                                            │
 │ ~5 rows                                                        │
 ╰────────────────────────────────┬───────────────────────────────╯
-╭─ PROJECTION ───────────────────┴───────────────────────────────╮
-│ Projections: #0, #1, #2, #3                                    │
-│ ~5 rows                                                        │
-╰────────────────────────────────┬───────────────────────────────╯
 ╭─ WINDOW ───────────────────────┴───────────────────────────────╮
 │ Projections:                                                   │
 │ row_number() OVER (PARTITION BY #1 ORDER BY #2 ASC NULLS LAST) │
@@ -2066,7 +2062,7 @@ EXPLAIN SELECT lower(label), count(*) FROM inc_e_tz_terms_idx GROUP BY lower(lab
 QUERY PLAN
 ╭─ PROJECTION ──────────────────────────────────╮
 │ Projections:                                  │
-│ sdb_inverted_index_term$lower("label"),       │
+│ lower(inc_e_tz_terms_idx."label"),            │
 │ CAST(#1 AS BIGINT)                            │
 │ ~1 row                                        │
 ╰───────────────────────┬───────────────────────╯
@@ -2211,7 +2207,7 @@ EXPLAIN SELECT (ts AT TIME ZONE 'UTC')::VARCHAR, count(*) FROM inc_e_tz_filters_
 QUERY PLAN
 ╭─ PROJECTION ────────────────────────────────────────────────────────╮
 │ Projections:                                                        │
-│ sdb_inverted_index_term$CAST(timezone('UTC', ts) AS VARCHAR),       │
+│ CAST(timezone('UTC', inc_e_tz_filters_idx.ts) AS VARCHAR),          │
 │ CAST(#1 AS BIGINT)                                                  │
 │ ~1 row                                                              │
 ╰──────────────────────────────────┬──────────────────────────────────╯

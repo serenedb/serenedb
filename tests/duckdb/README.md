@@ -23,7 +23,7 @@ the regular sqllogic tree under [tests/sqllogic/](../sqllogic/).
 ```bash
 scripts/ci/test.py --build-dir build_clangd --suite duckdb                         # every suite
 scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite core     # just duckdb core
-scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite avro --duckdb-suite inet
+scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite iceberg --duckdb-suite inet
 scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite interop  # DuckDB files against the official duckdb/duckdb image
 scripts/ci/test.py --build-dir build_clangd --suite duckdb --test '*test/sql/aggregate/*'
 ```
@@ -67,7 +67,7 @@ Between updates, our changes go into the current version branch as pull requests
 
 ### Review PRs
 
-An update is reviewed patchset by patchset. Every fork whose upstream is in the `duckdb` organization, or that is a DuckDB extension (`duckdb_markdown`), has one review PR from `mbkkt/update-duckdb` into `mbkkt/update-duckdb-base`. Other vendored forks (re2, OpenBLAS) have none. The review PRs are permanent: they are never merged or closed, and every update reuses them, so a patch's review history stays in one place.
+An update is reviewed patchset by patchset. Every fork whose upstream is in the `duckdb` organization has one review PR from `mbkkt/update-duckdb` into `mbkkt/update-duckdb-base`. Other vendored forks (re2, OpenBLAS) have none. The review PRs are permanent: they are never merged or closed, and every update reuses them, so a patch's review history stays in one place.
 
 1. Build the update on `mbkkt/update-duckdb` (the recipe below) and force-push it while the update is in review.
 2. Force-push `mbkkt/update-duckdb-base` to the fork's boundary. The PR then shows exactly our patchset.
@@ -78,15 +78,12 @@ An update is reviewed patchset by patchset. Every fork whose upstream is in the 
 |---|---|
 | `third_party/duckdb` | https://github.com/serenedb/duckdb/pull/137 |
 | `third_party/duckdb_httpfs` | https://github.com/serenedb/duckdb-httpfs/pull/5 |
-| `third_party/duckdb_avro` | https://github.com/serenedb/duckdb-avro/pull/2 |
 | `third_party/duckdb_iceberg` | https://github.com/serenedb/duckdb-iceberg/pull/26 |
 | `third_party/duckdb_postgres` | https://github.com/serenedb/duckdb-postgres/pull/10 |
 | `third_party/duckdb_inet` | https://github.com/serenedb/duckdb-inet/pull/2 |
-| `third_party/duckdb_markdown` | https://github.com/serenedb/duckdb_markdown/pull/2 |
 | `third_party/duckdb_azure` | https://github.com/serenedb/duckdb-azure/pull/2 |
 | `third_party/duckdb_spatial` | https://github.com/serenedb/duckdb-spatial/pull/4 |
 | `third_party/database-connector` | https://github.com/serenedb/database-connector/pull/3 |
-| `third_party/avro` | https://github.com/serenedb/avro/pull/1 |
 
 ### The update of 2026-10-06
 
@@ -115,6 +112,19 @@ An update is reviewed patchset by patchset. Every fork whose upstream is in the 
 
 Upstream did not move: the boundaries of 2026-10-06 stand, and every fork's tree is its 2026-10-06 head's. Each patchset was rebuilt one commit per concern, and duckdb's ends with one `regen:` commit in place of the sixteen its pull requests had added.
 
+### Arrow, Avro and Markdown, in-tree since 2026-11-30
+
+Three extensions are the duckdb fork's own code, each with its tests under `test/sql/<name>` and their data under `data/<name>`. Each is a copy of its fork's head of 2026-11-30, the fork keeping its history, and started from the upstream commit below. Our patchsets had rewritten most of each, so none is updated from upstream any more.
+
+| extension | upstream | started from | copied from |
+|---|---|---|---|
+| `arrow` | duckdb/duckdb-nanoarrow | `e390b9b4f8`, added on 2026-11-18 | serenedb/duckdb-nanoarrow `ecb4ff4e18` |
+| `avro` | duckdb/duckdb-avro | `4a0e73dc6a` (update of 2026-10-06) | serenedb/duckdb-avro `3b18aba552` |
+| `markdown` | teaguesterling/duckdb_markdown | `769f8c0e39` (update of 2026-10-06) | serenedb/duckdb_markdown `e1d9d0917b` |
+
+- The formats engine reads and writes the Arrow IPC format itself, so neither apache/arrow-nanoarrow nor flatcc is a submodule any more. The arrow tests' data includes the 24 arrow-testing IPC integration files.
+- Markdown's tests read the extension's own README and docs, kept under `data/markdown/repo`. cmark-gfm stays a submodule.
+
 ### Our patchset by area (duckdb core)
 
 - **Parser and grammar:** PostgreSQL's surface in the core grammar (CREATE FUNCTION/PROCEDURE, roles and grants, FDW servers, text search dictionaries, subscriptions, REINDEX, LISTEN/NOTIFY, DISCARD, SET/RESET/SHOW scoping, TRUNCATE CASCADE/RESTART, pg_dump's sequence forms, opclass CREATE INDEX, VACUUM options, SELECT INTO, regex/SIMILAR TO/BETWEEN SYMMETRIC/JSON operators, tokenizer operators) and PostgreSQL literals (booleans, digit separators, ISO 8601 durations, `'{...}'` arrays).
@@ -131,7 +141,7 @@ Upstream did not move: the boundaries of 2026-10-06 stand, and every fork's tree
 
 ### The update recipe
 
-Run it in every fork except avro-c, which has [its own](#avro-c), the parents first (duckdb, then the extensions, then serenedb's gitlinks):
+Run it in every fork, the parents first (duckdb, then the extensions, then serenedb's gitlinks):
 
 ```bash
 cd third_party/<submodule>
@@ -156,31 +166,6 @@ Rules for the rebuilt series:
 - Generated files never carry hand edits. In the merges and the cherry-picks, take upstream's side of a fully generated file; at the end, `scripts/duckdb_family.sh regen` runs DuckDB's generators in DuckDB's order on the last patch commit (`make generate-files`, then `scripts/capi_v2_regen.sh`) and commits everything they change as the update's one `regen:` commit. `regen --check` proves the commit is what the generators produce.
 - Format each commit with `scripts/duckdb_family.sh format` before committing: DuckDB's own `scripts/format.py` with its pinned clang-format 11.0.1, black, cmake-format and typos. Before pushing, `scripts/duckdb_family.sh format --check --range <upstream main>..HEAD <fork>` proves every merge and commit of the series is formatted on its own. Upstream's own unformatted lines are left to a final `--all` pass.
 - Never derive a boundary from authorship or from a local `main`: those refs are stale, and `git merge-base main HEAD` answers far too early.
-
-### avro-c
-
-`third_party/avro` is Apache avro with DuckDB's avro-c changes on top. DuckDB keeps them in [duckdb/duckdb-avro-c](https://github.com/duckdb/duckdb-avro-c): its `patched_new_main` is `new_main`, Apache's 1.11.3 release preparation of 2023-09, then a first `apply patches` commit and one merge per pull request. Its `main` is plain Apache, and its other branches are pull request heads. Apache never merges its release branches into `main`, so the fork doesn't merge `patched_new_main` either. The first-parent history of an avro version branch, oldest first:
-
-1. Apache's `main` at the update;
-2. DuckDB's changes, one commit per entry of `patched_new_main`'s first-parent history after `new_main`: `apply patches`, then each pull request's merge cherry-picked with `-m 1`, as `duckdb-avro-c PR <n>: <title>` by the pull request's author. A change Apache already has is dropped. This tip is the boundary;
-3. our patchset, as in every fork.
-
-An update replays the pull requests taken so far and adds only the ones merged after the last one in the update's table:
-
-```bash
-cd third_party/avro
-git fetch upstream-apache main
-git fetch upstream-duckdb
-git switch --no-track -C mbkkt/update-duckdb upstream-apache/main
-git cherry-pick <previous apache main>..<previous boundary>        # DuckDB's changes taken so far
-for m in $(git rev-list --first-parent --reverse <last merge in the table>..upstream-duckdb/patched_new_main); do
-  git cherry-pick -m 1 --no-commit "$m"                             # a non-merge entry: no -m 1, author "$m"
-  git commit --author="$(git log -1 --format='%an <%ae>' "$m^2")" -m "duckdb-avro-c PR <n>: <title>"
-done
-git cherry-pick <previous boundary>..<previous vYYYY.MM.DD>         # our patchset
-```
-
-Then build, run the avro and iceberg suites, and push the head and the boundary to the review PR's branches. The update's table records Apache's `main`, the last pull request taken and its merge, anything dropped with the reason, and the boundary.
 
 ## Suites and their configs
 

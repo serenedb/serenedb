@@ -297,17 +297,6 @@ void LinkPerfMap(const std::string& exe, const Mapping& text) {
   symlink(cached.c_str(), link.c_str());
 }
 
-bool SetAllocatorBackgroundThreads(bool enabled) {
-  if (!JemallocControl) {
-    return false;
-  }
-  bool previous = false;
-  size_t previous_size = sizeof(previous);
-  return JemallocControl("background_thread", &previous, &previous_size,
-                         &enabled, sizeof(enabled)) == 0 &&
-         previous;
-}
-
 size_t ThreadCount() {
   size_t count = 0;
   if (auto* dir = opendir("/proc/self/task")) {
@@ -496,6 +485,17 @@ bool RemapText(const Mapping& text) {
 #endif
 
 }  // namespace
+
+bool SetAllocatorBackgroundThreads(bool enabled) {
+  if (!JemallocControl) {
+    return false;
+  }
+  bool previous = false;
+  size_t previous_size = sizeof(previous);
+  return JemallocControl("background_thread", &previous, &previous_size,
+                         &enabled, sizeof(enabled)) == 0 &&
+         previous;
+}
 
 ExecutableRemap RemapExecutable(bool remap_text, size_t threads) {
   ExecutableRemap remap;

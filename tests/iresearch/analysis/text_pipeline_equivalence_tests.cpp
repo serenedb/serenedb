@@ -30,6 +30,7 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <map>
 #include <string>
+#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -196,7 +197,7 @@ void ExpectStreamsMatch(Tokenizer& expect_stream, Tokenizer& got_stream,
 size_t Utf8Length(std::string_view s) {
   size_t n = 0;
   for (const unsigned char c : s) {
-    n += (c & 0xC0) != 0x80;
+    n += !duckdb::Utf8Proc::IsContinuation(c);
   }
   return n;
 }
@@ -204,7 +205,7 @@ size_t Utf8Length(std::string_view s) {
 std::string Utf8Prefix(std::string_view s, size_t symbols) {
   size_t i = 0;
   for (size_t seen = 0; i < s.size(); ++i) {
-    const bool lead = (static_cast<unsigned char>(s[i]) & 0xC0) != 0x80;
+    const bool lead = !duckdb::Utf8Proc::IsContinuation(s[i]);
     if (lead && seen++ == symbols) {
       break;
     }

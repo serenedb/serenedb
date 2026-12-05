@@ -91,7 +91,6 @@ target_link_libraries(
         absl::symbolize
         duckdb_fsst
         lz4_static
-        zxc::zxc_lib
 )
 
 if(IRESEARCH_BENCH)

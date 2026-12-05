@@ -43,11 +43,7 @@ class StemmingTokenizer final : public TypedTokenizer<StemmingTokenizer>,
     duckdb::text::Locale locale;
   };
 
-  static constexpr TokenTraits kTraits{
-    .unique = true,
-    .offsets = true,
-    .keeps_ascii = true,
-  };
+  static TokenTraits ResolveTraits(const Options& options);
 
   static constexpr std::string_view type_name() noexcept {
     return "stem_words";

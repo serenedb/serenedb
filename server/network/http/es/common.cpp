@@ -29,20 +29,21 @@
 #include <utility>
 
 #include "network/pg/wire_frames.h"
+#include "utils/json_builder.h"
 
 namespace sdb::network::http::es {
 
 void WriteError(HttpResponseWriter& writer, HttpStatus status,
                 std::string_view type, std::string_view reason) {
-  simdjson::builder::string_builder sb;
-  sb.append_raw(R"({"error":{"type":)");
-  sb.escape_and_append_with_quotes(type);
-  sb.append_raw(R"(,"reason":)");
-  sb.escape_and_append_with_quotes(reason);
-  sb.append_raw(R"(},"status":)");
-  sb.append(static_cast<int64_t>(std::to_underlying(status)));
-  sb.append_raw("}");
-  WriteJson(writer, status, std::string_view{sb.view().value()});
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"error":{"type":)");
+  sb.AppendQuoted(type);
+  sb.AppendRaw(R"(,"reason":)");
+  sb.AppendQuoted(reason);
+  sb.AppendRaw(R"(},"status":)");
+  sb.Append(static_cast<int64_t>(std::to_underlying(status)));
+  sb.AppendRaw("}");
+  WriteJson(writer, status, std::string_view{sb.View()});
 }
 
 void WriteIndexNotFound(HttpResponseWriter& writer, std::string_view index) {

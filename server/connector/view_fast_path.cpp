@@ -33,6 +33,7 @@
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/multi_file/multi_file_reader.hpp>
 #include <duckdb/common/multi_file/multi_file_states.hpp>
+#include <duckdb/common/multi_file/table_function_multi_file.hpp>
 #include <duckdb/execution/expression_executor.hpp>
 #include <duckdb/function/function_binder.hpp>
 #include <duckdb/main/client_context.hpp>
@@ -62,68 +63,25 @@
 namespace sdb::connector {
 namespace {
 
-struct RegistryEntry {
-  std::string_view function_name;
-  PkSpec single_pk_spec;
-  PkSpec glob_pk_spec;
-  // Whether the reader's lookup applies pushed table filters. csv/json/text
-  // only fetch rows by offset and ignore filters, so filters on their lookup
-  // columns must NOT be pushed (they'd be silently dropped) -- see
-  // supports_pushdown.
-  bool supports_filters = false;
-};
+constexpr std::string_view kIcebergScan = "iceberg_scan";
 
-const RegistryEntry kRegistry[] = {
-  {
-    .function_name = "read_parquet",
-    .single_pk_spec = PkSpec::FileRowNumber,
-    .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
-    .supports_filters = true,
-  },
-  {
-    .function_name = "read_csv",
-    .single_pk_spec = PkSpec::FileOffset,
-    .glob_pk_spec = PkSpec::FileIndexPlusOffset,
-  },
-  {
-    .function_name = "read_json",
-    .single_pk_spec = PkSpec::FileOffset,
-    .glob_pk_spec = PkSpec::FileIndexPlusOffset,
-  },
-  {
-    .function_name = "read_ndjson",
-    .single_pk_spec = PkSpec::FileOffset,
-    .glob_pk_spec = PkSpec::FileIndexPlusOffset,
-  },
-  {
-    .function_name = "read_json_objects",
-    .single_pk_spec = PkSpec::FileOffset,
-    .glob_pk_spec = PkSpec::FileIndexPlusOffset,
-  },
-  {
-    .function_name = "read_ndjson_objects",
-    .single_pk_spec = PkSpec::FileOffset,
-    .glob_pk_spec = PkSpec::FileIndexPlusOffset,
-  },
-  {
-    .function_name = "iceberg_scan",
-    .single_pk_spec = PkSpec::FileIndexPlusRowNumber,
-    .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
-    .supports_filters = true,
-  },
-  // read_text emits one row per file; PK is (file_index, 0) in glob mode.
-  {
-    .function_name = "read_text",
-    .single_pk_spec = PkSpec::FileRowNumber,
-    .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
-  },
-  {
-    .function_name = "read_duckdb",
-    .single_pk_spec = PkSpec::DuckDBRowId,
-    .glob_pk_spec = PkSpec::FileIndexPlusDuckDBRowId,
-    .supports_filters = true,
-  },
-  // TODO: read_avro, postgres_scan / postgres_query.
+constexpr std::string_view kReaders[] = {
+  "read_parquet",
+  "read_arrow",
+  "read_csv",
+  "read_json",
+  "read_ndjson",
+  "read_json_objects",
+  "read_ndjson_objects",
+  kIcebergScan,
+  "read_text",
+  "read_blob",
+  "read_markdown",
+  "read_markdown_sections",
+  "read_markdown_blocks",
+  "read_duckdb",
+  "read_avro",
+  "read_binary",
 };
 
 constexpr struct {
@@ -137,11 +95,49 @@ constexpr struct {
   {"read_ndjson_auto", "read_ndjson"},
 };
 
-const RegistryEntry* LookupRegistry(std::string_view function_name) {
-  const auto* it = absl::c_find_if(kRegistry, [&](const RegistryEntry& entry) {
-    return entry.function_name == function_name;
-  });
-  return it == std::end(kRegistry) ? nullptr : it;
+constexpr PkSpec GlobPkSpec(PkSpec single) noexcept {
+  switch (single) {
+    case PkSpec::FileRowNumber:
+      return PkSpec::FileIndexPlusRowNumber;
+    case PkSpec::FileOffset:
+      return PkSpec::FileIndexPlusOffset;
+    case PkSpec::DuckDBRowId:
+      return PkSpec::FileIndexPlusDuckDBRowId;
+    case PkSpec::FileIndexPlusRowNumber:
+    case PkSpec::FileIndexPlusOffset:
+    case PkSpec::FileIndexPlusDuckDBRowId:
+    case PkSpec::ExternalPostgresCtid:
+    case PkSpec::ExternalColumnKey:
+      return single;
+  }
+}
+
+struct ReaderRowIds {
+  PkSpec single_pk_spec;
+  bool supports_filters;
+};
+
+ReaderRowIds DeriveReaderRowIds(duckdb::ClientContext& context,
+                                const duckdb::TableFunction& reader) {
+  ReaderRowIds out{.single_pk_spec = PkSpec::FileRowNumber,
+                   .supports_filters = reader.filter_pushdown};
+  if (!reader.get_row_id_columns) {
+    return out;
+  }
+  const auto columns = reader.get_row_id_columns(context, nullptr);
+  if (!columns.empty() && columns.back() == duckdb::COLUMN_IDENTIFIER_ROW_ID) {
+    out.single_pk_spec = PkSpec::DuckDBRowId;
+    return out;
+  }
+  if (const auto* wrapper =
+        dynamic_cast<const duckdb::TableFunctionMultiFileInfo*>(
+          reader.function_info.get())) {
+    const auto& names = wrapper->settings.row_id_names;
+    if (!names.empty() && names.back() == "file_offset") {
+      out.single_pk_spec = PkSpec::FileOffset;
+    }
+  }
+  return out;
 }
 
 // Resolve key column names against the source table, in order. Empty means no
@@ -249,13 +245,11 @@ ViewFastPath CatalogFastPath(const duckdb::Catalog& catalog,
 }
 
 ViewFastPath IcebergFastPath(ViewFastPath out, bool has_limit) {
-  const auto* registry_entry = LookupRegistry("iceberg_scan");
-  SDB_ASSERT(registry_entry);
-  out.function_name = registry_entry->function_name;
+  out.function_name = kIcebergScan;
   out.is_glob = true;
-  out.pk_spec = registry_entry->glob_pk_spec;
-  out.supports_filters = registry_entry->supports_filters;
-  out.supports_delta = IsGlobPK(out.pk_spec) && !has_limit;
+  out.pk_spec = PkSpec::FileIndexPlusRowNumber;
+  out.supports_filters = true;
+  out.supports_delta = !has_limit;
   return out;
 }
 
@@ -357,19 +351,6 @@ std::optional<ViewFastPath> ResolveTableSource(
   return std::nullopt;
 }
 
-bool IsCompressedJson(const std::string& path,
-                      const duckdb::named_parameter_map_t& named_params) {
-  auto compression = duckdb::FileCompressionType::AUTO_DETECT;
-  if (auto it = named_params.find("compression"); it != named_params.end()) {
-    compression = duckdb::FileCompressionType{it->second.ToString()};
-  }
-  if (compression.IsAutoDetect()) {
-    return duckdb::IsFileCompressed(path, duckdb::FileCompressionType::GZIP) ||
-           duckdb::IsFileCompressed(path, duckdb::FileCompressionType::ZSTD);
-  }
-  return compression != duckdb::FileCompressionType::UNCOMPRESSED;
-}
-
 std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
                                                   ViewBody body) {
   const auto& fn_expr = body.source.Cast<duckdb::TableFunctionRef>()
@@ -380,9 +361,21 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
       alias != std::end(kFunctionAliases)) {
     name = alias->canonical;
   }
-  const auto* entry = LookupRegistry(name);
-  if (!entry) {
+  if (!absl::c_linear_search(kReaders, name)) {
     return std::nullopt;
+  }
+  ReaderRowIds row_ids{.single_pk_spec = PkSpec::FileIndexPlusRowNumber,
+                       .supports_filters = true};
+  if (name != kIcebergScan) {
+    const auto reader =
+      duckdb::Catalog::GetBuiltinEntry<duckdb::TableFunctionCatalogEntry>(
+        binder.context, duckdb::Identifier{std::string{name}},
+        duckdb::OnEntryNotFound::RETURN_NULL);
+    if (!reader || reader->functions.Size() == 0) {
+      return std::nullopt;
+    }
+    row_ids = DeriveReaderRowIds(binder.context,
+                                 *reader->functions.GetFunctionByOffset(0));
   }
   duckdb::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
@@ -403,7 +396,7 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
       param_name = arg.GetName();
     }
     duckdb::TableFunctionBinder arg_binder(binder, binder.context,
-                                           std::string{entry->function_name});
+                                           std::string{name});
     auto bound = arg_binder.Bind(child);
     if (bound->HasParameter() || !bound->IsScalar()) {
       return std::nullopt;
@@ -420,21 +413,16 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
       args[0].type().id() != duckdb::LogicalTypeId::VARCHAR) {
     return std::nullopt;
   }
-  static constexpr std::string_view kJsonReaders[] = {
-    "read_json", "read_ndjson", "read_json_objects", "read_ndjson_objects"};
-  if (absl::c_contains(kJsonReaders, entry->function_name) &&
-      IsCompressedJson(args[0].GetValue<std::string>(), named_params)) {
-    return std::nullopt;
-  }
   ViewFastPath out;
-  out.function_name = entry->function_name;
+  out.function_name = name;
   out.args = std::move(args);
   out.named_params = std::move(named_params);
   out.is_glob =
     duckdb::FileSystem::HasGlob(out.args[0].GetValue<std::string>());
   out.projection_columns = std::move(body.projection_columns);
-  out.pk_spec = out.is_glob ? entry->glob_pk_spec : entry->single_pk_spec;
-  out.supports_filters = entry->supports_filters;
+  out.pk_spec =
+    out.is_glob ? GlobPkSpec(row_ids.single_pk_spec) : row_ids.single_pk_spec;
+  out.supports_filters = row_ids.supports_filters;
   out.supports_delta = IsGlobPK(out.pk_spec) &&
                        !out.named_params.contains("union_by_name") &&
                        !body.has_limit;

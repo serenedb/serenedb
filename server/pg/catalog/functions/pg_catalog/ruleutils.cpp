@@ -21,7 +21,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
 
 #include <algorithm>
 #include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
@@ -291,6 +290,7 @@ Definition ConstraintDefinition(const Session& session, int64_t oid) {
 struct IndexElement {
   std::string attribute;
   std::string definition;
+  bool in_include_clause = false;
 };
 
 struct IndexShape {
@@ -322,13 +322,6 @@ std::string IndexAttribute(const duckdb::ParsedExpression& expression) {
   return absl::StrCat("(", text, ")");
 }
 
-std::string OpclassName(std::string_view opclass) {
-  return absl::StrJoin(absl::StrSplit(opclass, '.'), ".",
-                       [](std::string* out, std::string_view part) {
-                         out->append(QuoteIdentifier(part));
-                       });
-}
-
 IndexShape ShapeOf(const Session& session,
                    const duckdb::IndexCatalogEntry& index) {
   IndexShape shape{
@@ -352,16 +345,19 @@ IndexShape ShapeOf(const Session& session,
       i < index.column_opclass_options.size() && index.column_opclass_options[i]
         ? &*index.column_opclass_options[i]
         : nullptr;
-    const bool has_options = options && !options->empty();
-    const bool included = opclass == catalog::kIncludedKind;
-    IndexElement element;
-    element.attribute = IndexAttribute(*index.parsed_expressions[i]);
+    const auto& expression = *index.parsed_expressions[i];
+    const bool included = catalog::IsIncluded(index, i);
+    IndexElement element{
+      .attribute = IndexAttribute(expression),
+      .in_include_clause = included && expression.GetExpressionClass() ==
+                                         duckdb::ExpressionClass::COLUMN_REF,
+    };
+    const bool implied = element.in_include_clause && options->empty();
     element.definition = element.attribute;
-    if (!opclass.empty() && opclass != catalog::kPlainKind &&
-        (!included || has_options)) {
-      absl::StrAppend(&element.definition, " ", OpclassName(opclass));
+    if (!opclass.empty() && !implied) {
+      absl::StrAppend(&element.definition, " ", opclass);
     }
-    if (has_options) {
+    if (options && !implied) {
       absl::StrAppend(&element.definition, " (", Options(*options), ")");
     }
     (included ? shape.includes : shape.keys).emplace_back(std::move(element));
@@ -414,20 +410,25 @@ Definition IndexDefinition(const Session& session, int64_t oid, int64_t column,
     }
     return std::string{};
   }
-  const auto definitions = [](const std::vector<IndexElement>& elements) {
-    return absl::StrJoin(elements, ", ",
-                         [](std::string* out, const IndexElement& element) {
-                           out->append(element.definition);
-                         });
-  };
+  std::vector<std::string_view> listed;
+  std::vector<std::string_view> include_clause;
+  listed.reserve(shape->keys.size() + shape->includes.size());
+  include_clause.reserve(shape->includes.size());
+  for (const auto& element : shape->keys) {
+    listed.emplace_back(element.definition);
+  }
+  for (const auto& element : shape->includes) {
+    (element.in_include_clause ? include_clause : listed)
+      .emplace_back(element.definition);
+  }
   auto definition =
     absl::StrCat("CREATE ", shape->unique ? "UNIQUE " : "", "INDEX ",
                  QuoteIdentifier(shape->name), " ON ",
                  RelationName(session, *shape->relation, !pretty), " USING ",
-                 shape->method, " (", definitions(shape->keys), ")");
-  if (!shape->includes.empty()) {
-    absl::StrAppend(&definition, " INCLUDE (", definitions(shape->includes),
-                    ")");
+                 shape->method, " (", absl::StrJoin(listed, ", "), ")");
+  if (!include_clause.empty()) {
+    absl::StrAppend(&definition, " INCLUDE (",
+                    absl::StrJoin(include_clause, ", "), ")");
   }
   if (!shape->options.empty()) {
     absl::StrAppend(&definition, " WITH (", shape->options, ")");

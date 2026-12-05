@@ -46,7 +46,7 @@ EXPLAIN SELECT date_part('hour', tstz) AS h, count(*) AS c FROM tp GROUP BY 1;
 QUERY PLAN
 ╭─ PROJECTION ─────────────────────╮
 │ Projections: CAST(#0 AS BIGINT), │
-│              #1                  │
+│              c                   │
 │ ~750 rows                        │
 ╰─────────────────┬────────────────╯
 ╭─ PERFECT_HASH_GROUP_BY ──────────╮

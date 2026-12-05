@@ -103,7 +103,7 @@ EXPLAIN SELECT unnest(ts_dict_agg(tag)), unnest(ts_dict_count(tag)) FROM t
 QUERY PLAN
 ╭─ PROJECTION ────────────────────────────────────────╮
 │ Projections:                                        │
-│ sdb_inverted_index_term$tag,                        │
+│ UNNEST(ts_dict_agg(tag)),                           │
 │ CAST(sdb_inverted_index_term_count$tag AS INTEGER)  │
 │ ~1 row                                              │
 ╰──────────────────────────┬──────────────────────────╯
@@ -213,29 +213,29 @@ query
 EXPLAIN SELECT tag, count(*) AS n FROM t WHERE an @@ 'quick' GROUP BY tag
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$tag, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Table: t                                  │
-│ Index Filter:                             │
-│ ╭─ Term ────────────╮                     │
-│ │ Field: an(string) │                     │
-│ │ Value: quick      │                     │
-│ ╰───────────────────╯                     │
-│ TsDict: tag                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$tag,              │
-│ sdb_inverted_index_term_count$tag         │
-│ ~2 rows                                   │
-╰───────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────╮
+│ Projections: tag,                  │
+│              CAST(#1 AS BIGINT)    │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ HASH_GROUP_BY ──┴─────────────────╮
+│ Groups: #0                         │
+│ Aggregates: sum(#1)                │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮
+│ Table: t                           │
+│ Index Filter:                      │
+│ ╭─ Term ────────────╮              │
+│ │ Field: an(string) │              │
+│ │ Value: quick      │              │
+│ ╰───────────────────╯              │
+│ TsDict: tag                        │
+│ Projections:                       │
+│ sdb_inverted_index_term$tag,       │
+│ sdb_inverted_index_term_count$tag  │
+│ ~2 rows                            │
+╰────────────────────────────────────╯
 
 
 # GROUPING SETS facets on a search table: one dictionary pass over several
@@ -282,8 +282,7 @@ GROUP BY GROUPING SETS ((cat), (brand))
 ----
 QUERY PLAN
 ╭─ PROJECTION ──────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term$brand, CAST(#2 AS BIGINT)    │
+│ Projections: cat, brand, CAST(#2 AS BIGINT)                                       │
 │ ~3 rows                                                                           │
 ╰─────────────────────────────────────────┬─────────────────────────────────────────╯
 ╭─ HASH_GROUP_BY ─────────────────────────┴─────────────────────────────────────────╮

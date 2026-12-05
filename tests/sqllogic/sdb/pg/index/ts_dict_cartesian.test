@@ -54,7 +54,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~48 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
@@ -113,7 +113,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~9 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -154,7 +154,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~9 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -199,7 +199,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~48 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
@@ -245,7 +245,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~9 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -292,7 +292,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~9 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -336,7 +336,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~9 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -383,7 +383,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~9 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -425,7 +425,7 @@ QUERY PLAN
 ╰────────────────────────────┬───────────────────────────╯
 ╭─ PROJECTION ───────────────┴───────────────────────────╮
 │ Projections:                                           │
-│ sdb_inverted_index_term$body,                          │
+│ term,                                                  │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)    │
 │ ~9 rows                                                │
 ╰────────────────────────────┬───────────────────────────╯
@@ -467,7 +467,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~48 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
@@ -508,7 +508,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~48 rows                                             │
 ╰───────────────────────────┬──────────────────────────╯
@@ -554,7 +554,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~9 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -601,7 +601,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~9 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯

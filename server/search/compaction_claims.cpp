@@ -89,8 +89,8 @@ bool CompactionClaims::Compacting() const {
 }
 
 auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
-                              std::span<const irs::SegmentView> segments)
-  -> Claim {
+                              std::span<const irs::SegmentView> segments,
+                              uint64_t memory_docs) -> Claim {
   absl::MutexLock lock{&_mutex};
   const auto floor = _floor;
   irs::CompactingSegments unavailable = _segments;
@@ -108,16 +108,16 @@ auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
       return candidate->Id() <= floor;
     });
   }
-  uint64_t docs = 0;
+  uint64_t docs = memory_docs;
   candidates.erase(absl::c_find_if(candidates,
                                    [&](const irs::SegmentView* candidate) {
                                      docs += candidate->LiveDocs();
                                      return docs > irs::doc_limits::kMaxDocs;
                                    }),
                    candidates.end());
-  if (candidates.empty() ||
-      (candidates.size() == 1 && !candidates.front()->HasDeletes() &&
-       candidates.front()->PatchedDocs() == 0)) {
+  if (candidates.empty() || (memory_docs == 0 && candidates.size() == 1 &&
+                             !candidates.front()->HasDeletes() &&
+                             candidates.front()->PatchedDocs() == 0)) {
     return {};
   }
   for (const auto* candidate : candidates) {

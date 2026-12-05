@@ -475,12 +475,11 @@ std::string WithoutBlankLines(std::string_view body) {
 using Document = std::unique_ptr<cmark_node, decltype(&cmark_node_free)>;
 
 Document Parse(std::string_view markdown) {
-  static auto* const kTable =
-    duckdb::markdown_utils::FindCmarkExtension("table");
+  auto* const table = duckdb::markdown_utils::GetCmarkExtensions().table[0];
   const auto body = duckdb::markdown_utils::StripFrontmatter(markdown);
   auto* parser = cmark_parser_new(CMARK_OPT_DEFAULT);
-  if (kTable) {
-    cmark_parser_attach_syntax_extension(parser, kTable);
+  if (table) {
+    cmark_parser_attach_syntax_extension(parser, table);
   }
   cmark_parser_feed(parser, body.data(), body.size());
   Document root{cmark_parser_finish(parser), &cmark_node_free};

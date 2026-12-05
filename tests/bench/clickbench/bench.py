@@ -10,7 +10,7 @@ class ClickBench(api.SqlBenchmark):
     cost = {"smoke": 300.0, "ci": 1200.0, "full": 5400.0}
     disk_gb = {"smoke": (0.2, 1.0), "ci": (1.5, 8.0), "full": (15.0, 80.0)}
 
-    def files(self, env):
+    def inputs(self, env):
         return [env.data / "downloads" / f"hits_{i}.parquet" for i in env.params]
 
     def prepare(self, env):
@@ -18,4 +18,4 @@ class ClickBench(api.SqlBenchmark):
             env.download(URL.format(i))
 
     def substitutions(self, env):
-        return {"files": api.sql_list(self.files(env))}
+        return {"files": api.sql_list(self.inputs(env))}

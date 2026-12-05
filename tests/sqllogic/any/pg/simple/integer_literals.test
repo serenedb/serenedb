@@ -174,3 +174,7 @@ db error: ERROR: trailing junk after numeric literal at or near "0x1é"
 
 statement error (trailing junk after numeric literal|syntax error)
 SELECT 0o1.5;
+
+
+statement error (trailing junk after numeric literal|syntax error)
+SELECT 1E+x;

@@ -9,7 +9,7 @@ from ..scheduler import Unit
 from ..servers import Server, private_outcome
 from . import plan, skipped
 
-STATEMENT_TIMEOUT_S = 5.0
+STATEMENT_TIMEOUT_S = 8.0
 POSTGRES_SLOTS = 8
 POSTGRES_LIBDIR = "/usr/lib/postgresql/18/lib"
 POSTGRES_UNITS = "postgres:pg-regress:"

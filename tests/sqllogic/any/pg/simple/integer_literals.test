@@ -104,6 +104,20 @@ SELECT $1_0;
 db error: ERROR: trailing junk after parameter at or near "$1_0"
 
 
+statement error
+SELECT $1e5;
+----
+db error: ERROR: trailing junk after parameter at or near "$1e5"
+
+
+statement error (there is no parameter \$0|Parameter numbers must be greater than 0)
+SELECT $0;
+
+
+statement error (parameter number too large|Parameter numbers must be greater than 0)
+SELECT $99999999999999999999;
+
+
 statement error non-integer
 SELECT 1 AS a ORDER BY 0x8000_0000_0000_0000;
 

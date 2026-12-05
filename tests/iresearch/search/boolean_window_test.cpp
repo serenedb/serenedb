@@ -24,7 +24,9 @@
 
 #include <algorithm>
 #include <bit>
+#include <initializer_list>
 #include <iresearch/search/count/root.hpp>
+#include <iresearch/search/detail/bitset_of.hpp>
 #include <iresearch/search/detail/resolve.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -49,6 +51,33 @@
 namespace {
 
 using irs::doc_id_t;
+
+inline constexpr doc_id_t kWikiDocs = 5032104;
+
+bool FoldsTerms(std::initializer_list<uint64_t> docs, doc_id_t docs_count) {
+  return irs::detail::FoldBeatsWindow(
+    docs.size(), [&](size_t i) { return docs.begin()[i]; }, docs_count);
+}
+
+TEST(window_fold_gate, terms_past_a_common_pair_fold) {
+  ASSERT_TRUE(FoldsTerms({258684, 365705, 958296}, kWikiDocs));
+  ASSERT_TRUE(FoldsTerms({247007, 292201, 339062}, kWikiDocs));
+  ASSERT_TRUE(FoldsTerms({937980, 1090688, 1102152, 3095701}, kWikiDocs));
+  ASSERT_TRUE(FoldsTerms({19386, 838199, 2386371}, kWikiDocs));
+  ASSERT_TRUE(FoldsTerms({49379, 130044, 2348057}, kWikiDocs));
+}
+
+TEST(window_fold_gate, terms_past_a_rare_pair_stay_in_windows) {
+  ASSERT_FALSE(FoldsTerms({573, 74913, 4168066}, kWikiDocs));
+  ASSERT_FALSE(FoldsTerms({13279, 78091, 3798108, 4168066}, kWikiDocs));
+  ASSERT_FALSE(FoldsTerms({24294, 179335, 511666}, kWikiDocs));
+  ASSERT_FALSE(FoldsTerms({16575, 281919, 4168066}, kWikiDocs));
+}
+
+TEST(window_fold_gate, a_pair_alone_stays_in_windows) {
+  ASSERT_FALSE(FoldsTerms({258684, 958296}, kWikiDocs));
+  ASSERT_FALSE(FoldsTerms({2386371, 4168066}, kWikiDocs));
+}
 
 inline constexpr irs::field_id kBodyId = 1;
 inline constexpr doc_id_t kDocs = 150000;
@@ -415,6 +444,9 @@ TEST_P(BooleanWindowTest, exclusions) {
          {{"run"}, {"holes", "rare"}},
          {{"sparse", "dense"}, {"run", "holes"}},
          {{"mid", "half"}, {"sparse"}},
+         {{"mid", "dense", "half"}, {"sparse"}},
+         {{"sparse", "mid", "dense"}, {"run", "holes"}},
+         {{"rare", "mid", "dense"}, {"half"}},
        }) {
     Check(shape);
   }

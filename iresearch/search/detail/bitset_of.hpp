@@ -410,15 +410,38 @@ inline uint64_t WalkConjunctionCost(
   return candidates * terms;
 }
 
+template<typename DocsOf>
+bool FoldBeatsWindow(size_t terms, DocsOf&& docs_of,
+                     doc_id_t docs_count) noexcept {
+  if (terms < 3) {
+    return false;
+  }
+  const uint64_t docs = static_cast<uint32_t>(docs_count);
+  const uint64_t pair = docs_of(0) * docs_of(1) / std::max<uint64_t>(docs, 1);
+  return pair * kWindowDocs >= docs;
+}
+
+inline bool TakeTermsFold(const BitsetBuckets& buckets,
+                          const duckdb::InputFile* doc,
+                          doc_id_t docs_count) noexcept {
+  SDB_ASSERT(!buckets.NeedsSet());
+  const std::span clauses{buckets.must};
+  const auto docs_of = [&](size_t i) -> uint64_t {
+    return CookieOf(clauses[i].front()).docs_count;
+  };
+  return TakeFold(FoldBeatsWindow(clauses.size(), docs_of, docs_count),
+                  clauses.size() + buckets.must_not.size(), doc, docs_count);
+}
+
 inline bool TakeConjunctionFold(const BitsetBuckets& buckets,
                                 const duckdb::InputFile* doc,
                                 doc_id_t docs_count,
                                 uint64_t candidates) noexcept {
-  if (!buckets.NeedsSet()) {
-    return false;
-  }
   const std::span clauses{buckets.must};
   SDB_ASSERT(clauses.size() > 1);
+  if (!buckets.NeedsSet()) {
+    return TakeTermsFold(buckets, doc, docs_count);
+  }
   const auto cost =
     FoldConjunctionCost(clauses, 0, buckets.Seed(docs_count), docs_count);
   size_t terms = 0;

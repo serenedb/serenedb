@@ -35,7 +35,7 @@ def perf_binary():
 def record(pid, data, seconds, repeat):
     perf = perf_binary()
     if not perf:
-        return "no perf binary: install linux-tools or set SDB_PERF"
+        return "no perf binary: install linux-perf (linux-tools before Ubuntu 26.04) or set SDB_PERF"
     data.parent.mkdir(parents=True, exist_ok=True)
     log = data.with_suffix(".record.log")
     with open(log, "w") as fh:

@@ -349,7 +349,7 @@ FROM (VALUES
 ORDER BY lucene NULLS LAST;
 ----
 lucene
-{"value":1.5,"description":"unexplained(body:\\"?{0,2}\\")","details":[]}
+{"value":1.5,"description":"unexplained(body:\\"?{-1,2}\\")","details":[]}
 {"value":2.25,"description":"unexplained","details":[]}
 {"value":null,"description":"unexplained","details":[]}
 NULL

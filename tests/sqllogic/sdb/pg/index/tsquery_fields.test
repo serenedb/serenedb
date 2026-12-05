@@ -149,6 +149,30 @@ SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:fn:maxgaps(0 fn:
 count
 0
 
+query error
+SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:fn:maxgaps(4294967296 fn:ordered(quick runs))');
+----
+db error: ERROR: number out of range: 4294967296
+
+
+query error
+SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:(quick runs fox)@4294967298');
+----
+db error: ERROR: number out of range: 4294967298
+
+
+query error
+SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:quick^999999999999999999999999999999999999999.5');
+----
+db error: ERROR: number out of range: 999999999999999999999999999999999999999.5
+
+
+query
+SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:4294967296');
+----
+count
+0
+
 query
 SELECT a FROM tsf_idx WHERE tableoid @@ (to_tsquery('title:fox') || to_tsquery('body:runs')) ORDER BY a;
 ----

@@ -52,18 +52,12 @@ struct NoBinaryField {
 
 template<typename Field = NoBinaryField>
 BinaryStop StepBinaryRow(std::string_view bytes, size_t& pos, size_t columns,
-                         std::span<const int32_t> widths, Field&& field = {},
-                         size_t* need = nullptr) noexcept {
+                         std::span<const int32_t> widths,
+                         Field&& field = {}) noexcept {
   const char* const data = bytes.data();
   const size_t size = bytes.size();
-  const auto more = [&](size_t want) {
-    if (need) {
-      *need = want;
-    }
-    return BinaryStop::More;
-  };
   if (size - pos < sizeof(int16_t)) {
-    return more(pos + sizeof(int16_t));
+    return BinaryStop::More;
   }
   const auto fields =
     static_cast<int16_t>(absl::big_endian::Load16(data + pos));
@@ -77,7 +71,7 @@ BinaryStop StepBinaryRow(std::string_view bytes, size_t& pos, size_t columns,
   auto at = pos + sizeof(int16_t);
   for (int16_t column = 0; column < fields; ++column) {
     if (size - at < sizeof(int32_t)) {
-      return more(at + sizeof(int32_t));
+      return BinaryStop::More;
     }
     const auto length =
       static_cast<int32_t>(absl::big_endian::Load32(data + at));
@@ -93,7 +87,7 @@ BinaryStop StepBinaryRow(std::string_view bytes, size_t& pos, size_t columns,
       return BinaryStop::Width;
     }
     if (size - at < static_cast<size_t>(length)) {
-      return more(at + static_cast<size_t>(length));
+      return BinaryStop::More;
     }
     field(static_cast<size_t>(column),
           std::string_view{data + at, static_cast<size_t>(length)});

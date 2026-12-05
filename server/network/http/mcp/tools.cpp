@@ -29,7 +29,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <duckdb/common/types/value.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/main/database.hpp>
@@ -44,6 +43,7 @@
 #include "connector/functions/markdown_render.h"
 #include "docs/docs_search.h"
 #include "network/http/common.h"
+#include "network/http/result_texts.h"
 
 namespace sdb::network::http::mcp {
 namespace {
@@ -58,20 +58,12 @@ constexpr std::string_view kKinds =
   "function, statement, tokenizer, type, setting, index_type, command";
 constexpr int64_t kContentChars = 4000;
 
-struct Rows {
-  explicit Rows(duckdb::QueryResult& result)
-    : names{result.GetNames()}, table{result.Collection().GetRows()} {}
-
-  const duckdb::vector<duckdb::Identifier>& names;
-  duckdb::ColumnDataRowCollection table;
-};
-
-std::string Cell(const Rows& rows, std::string_view column, size_t row) {
-  const auto it = absl::c_find(rows.names, column);
-  SDB_ASSERT(it != rows.names.end(), "no column ", column);
-  const auto value =
-    rows.table.GetValue(static_cast<size_t>(it - rows.names.begin()), row);
-  return value.IsNull() ? std::string{} : duckdb::StringValue::Get(value);
+ColumnTexts Column(duckdb::QueryResult& result, std::string_view name) {
+  const auto& names = result.GetNames();
+  const auto it = absl::c_find(names, name);
+  SDB_ASSERT(it != names.end(), "no column ", name);
+  return ColumnTexts{result, static_cast<duckdb::idx_t>(it - names.begin()),
+                     CellText::kText};
 }
 
 ToolResult Error(std::string text) { return {std::move(text), true}; }
@@ -93,17 +85,18 @@ yaclib::Task<ToolResult> SearchDocs(RequestContext& ctx, const ToolArgs& args) {
   if (result->RowCount() == 0) {
     co_return ToolResult{"No results."};
   }
-  const Rows rows{*result};
+  const auto paths = Column(*result, "path");
+  const auto titles = Column(*result, "title");
+  const auto breadcrumbs = Column(*result, "breadcrumb");
+  const auto snippets = Column(*result, "snippet");
   std::string text;
-  for (size_t row = 0; row < rows.table.size(); ++row) {
-    const auto breadcrumb = Cell(rows, "breadcrumb", row);
+  for (size_t row = 0; row < paths.size(); ++row) {
     absl::StrAppend(&text, row == 0 ? "" : "\n\n", "[", row + 1, "] ",
-                    Cell(rows, "title", row));
-    if (!breadcrumb.empty()) {
-      absl::StrAppend(&text, " - ", breadcrumb);
+                    titles[row]);
+    if (!breadcrumbs[row].empty()) {
+      absl::StrAppend(&text, " - ", breadcrumbs[row]);
     }
-    absl::StrAppend(&text, "\npath: ", Cell(rows, "path", row), "\n",
-                    Cell(rows, "snippet", row));
+    absl::StrAppend(&text, "\npath: ", paths[row], "\n", snippets[row]);
   }
   co_return ToolResult{std::move(text)};
 }
@@ -134,14 +127,13 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
                                  ". Use list_docs or search_docs to find "
                                  "valid paths."));
   }
-  const Rows rows{*result};
   std::string text = absl::StrCat("path: ", path, "\n");
-  if (const auto breadcrumb = Cell(rows, "breadcrumb", 0);
-      !breadcrumb.empty()) {
-    absl::StrAppend(&text, "in: ", breadcrumb, "\n");
+  if (const auto breadcrumb = Column(*result, "breadcrumb");
+      !breadcrumb[0].empty()) {
+    absl::StrAppend(&text, "in: ", breadcrumb[0], "\n");
   }
-  absl::StrAppend(&text, "\n", Cell(rows, "heading", 0), "\n");
-  auto content = connector::AbsoluteLinks(Cell(rows, "content", 0), path);
+  absl::StrAppend(&text, "\n", Column(*result, "heading")[0], "\n");
+  auto content = connector::AbsoluteLinks(Column(*result, "content")[0], path);
   if (content.size() > kMaxDocChars) {
     const auto cut = content.rfind('\n', kMaxDocChars);
     const auto total = content.size();
@@ -181,14 +173,15 @@ yaclib::Task<ToolResult> ListDocs(RequestContext& ctx, const ToolArgs& args) {
     co_return ToolResult{
       absl::StrCat("No documentation under prefix: ", prefix)};
   }
-  const Rows rows{*result};
+  const auto paths = Column(*result, "path");
+  const auto titles = Column(*result, "title");
+  const auto breadcrumbs = Column(*result, "breadcrumb");
   std::string text;
-  for (size_t row = 0; row < rows.table.size(); ++row) {
-    absl::StrAppend(&text, row == 0 ? "" : "\n", Cell(rows, "path", row), " - ",
-                    Cell(rows, "title", row));
-    if (const auto breadcrumb = Cell(rows, "breadcrumb", row);
-        !breadcrumb.empty()) {
-      absl::StrAppend(&text, " (", breadcrumb, ")");
+  for (size_t row = 0; row < paths.size(); ++row) {
+    absl::StrAppend(&text, row == 0 ? "" : "\n", paths[row], " - ",
+                    titles[row]);
+    if (!breadcrumbs[row].empty()) {
+      absl::StrAppend(&text, " (", breadcrumbs[row], ")");
     }
   }
   co_return ToolResult{std::move(text)};
@@ -221,20 +214,22 @@ yaclib::Task<ToolResult> ListObjects(RequestContext& ctx,
     co_return Error(absl::StrCat("No objects of kind: ", kind,
                                  ". Known kinds: ", kKinds, "."));
   }
-  const Rows rows{*result};
+  const auto signatures = Column(*result, "signature");
+  const auto kinds = Column(*result, "kind");
+  const auto summaries = Column(*result, "summary");
   const auto shown =
-    std::min<size_t>(rows.table.size(), static_cast<size_t>(kMaxObjects));
+    std::min<size_t>(signatures.size(), static_cast<size_t>(kMaxObjects));
   std::string text;
   for (size_t row = 0; row < shown; ++row) {
-    absl::StrAppend(&text, row == 0 ? "" : "\n", Cell(rows, "signature", row));
+    absl::StrAppend(&text, row == 0 ? "" : "\n", signatures[row]);
     if (kind.empty()) {
-      absl::StrAppend(&text, " (", Cell(rows, "kind", row), ")");
+      absl::StrAppend(&text, " (", kinds[row], ")");
     }
-    if (const auto summary = Cell(rows, "summary", row); !summary.empty()) {
-      absl::StrAppend(&text, " - ", summary);
+    if (!summaries[row].empty()) {
+      absl::StrAppend(&text, " - ", summaries[row]);
     }
   }
-  if (rows.table.size() > shown) {
+  if (signatures.size() > shown) {
     absl::StrAppend(&text, "\n\n(truncated at ", shown,
                     " objects; narrow with kind)");
   }
@@ -283,8 +278,10 @@ yaclib::Task<ToolResult> DescribeObject(RequestContext& ctx,
     co_return Error(
       absl::StrCat("describe_object failed: ", result->GetError()));
   }
-  const Rows rows{*result};
-  if (rows.table.empty() || rows.table.GetValue(3, 0).IsNull()) {
+  const auto kinds = Column(*result, "kind");
+  const auto signatures = Column(*result, "signature");
+  const auto paths = Column(*result, "path");
+  if (paths.empty() || paths.IsNull(0)) {
     std::string text = absl::StrCat(
       "No documented ", kind.empty() ? "object" : kind, " named: ", name, ".");
     const bool functions = kind.empty() || kind == "function";
@@ -318,22 +315,22 @@ yaclib::Task<ToolResult> DescribeObject(RequestContext& ctx,
     }
     const bool found_live = live && !live->HasError() && live->RowCount() > 0;
     if (found_live) {
-      const Rows live_rows{*live};
+      const auto live_signatures = Column(*live, "signature");
+      const auto live_kinds = Column(*live, "kind");
+      const auto descriptions = Column(*live, "description");
       absl::StrAppend(&text, " The server has it, undocumented:");
-      for (size_t row = 0; row < live_rows.table.size(); ++row) {
-        absl::StrAppend(&text, "\n  ", Cell(live_rows, "signature", row), " (",
-                        Cell(live_rows, "kind", row), ")");
-        if (const auto about = Cell(live_rows, "description", row);
-            !about.empty()) {
-          absl::StrAppend(&text, " - ", about);
+      for (size_t row = 0; row < live_signatures.size(); ++row) {
+        absl::StrAppend(&text, "\n  ", live_signatures[row], " (",
+                        live_kinds[row], ")");
+        if (!descriptions[row].empty()) {
+          absl::StrAppend(&text, " - ", descriptions[row]);
         }
       }
     }
-    if (!rows.table.empty()) {
+    if (!signatures.empty()) {
       absl::StrAppend(&text, "\n\nMaybe you meant:");
-      for (size_t row = 0; row < rows.table.size(); ++row) {
-        absl::StrAppend(&text, "\n  ", Cell(rows, "signature", row), " (",
-                        Cell(rows, "kind", row), ")");
+      for (size_t row = 0; row < signatures.size(); ++row) {
+        absl::StrAppend(&text, "\n  ", signatures[row], " (", kinds[row], ")");
       }
     }
     auto mentions = co_await ctx.RunQuery(
@@ -341,15 +338,16 @@ yaclib::Task<ToolResult> DescribeObject(RequestContext& ctx,
                    kMentions, ")"),
       /*writes=*/false);
     if (!mentions->HasError() && mentions->RowCount() > 0) {
-      const Rows mention_rows{*mentions};
+      const auto mention_paths = Column(*mentions, "path");
+      const auto mention_titles = Column(*mentions, "title");
       absl::StrAppend(&text,
                       "\n\nThe documentation mentions it here (pass a "
                       "path to read_doc):");
-      for (size_t row = 0; row < mention_rows.table.size(); ++row) {
-        absl::StrAppend(&text, "\n  ", Cell(mention_rows, "path", row), " - ",
-                        Cell(mention_rows, "title", row));
+      for (size_t row = 0; row < mention_paths.size(); ++row) {
+        absl::StrAppend(&text, "\n  ", mention_paths[row], " - ",
+                        mention_titles[row]);
       }
-    } else if (!found_live && rows.table.empty()) {
+    } else if (!found_live && signatures.empty()) {
       absl::StrAppend(&text,
                       " Use list_objects to see what exists, or search_docs to "
                       "search the prose.");
@@ -359,52 +357,54 @@ yaclib::Task<ToolResult> DescribeObject(RequestContext& ctx,
     }
     co_return Error(std::move(text));
   }
-  std::vector<std::string> paths;
-  paths.reserve(rows.table.size());
-  for (size_t row = 0; row < rows.table.size(); ++row) {
-    paths.push_back(SqlLiteral(Cell(rows, "path", row)));
+  std::vector<std::string> literals;
+  literals.reserve(paths.size());
+  for (size_t row = 0; row < paths.size(); ++row) {
+    literals.push_back(SqlLiteral(paths[row]));
   }
   auto bodies = co_await ctx.RunQuery(
     absl::StrCat("SELECT path, left(content, ", kContentChars,
                  ") AS content, length(content) > ", kContentChars,
                  " AS truncated, title FROM sdb_docs.docs WHERE path IN (",
-                 absl::StrJoin(paths, ", "), ")"),
+                 absl::StrJoin(literals, ", "), ")"),
     /*writes=*/false);
   if (bodies->HasError()) {
     co_return Error(
       absl::StrCat("describe_object failed: ", bodies->GetError()));
   }
-  const Rows body_table{*bodies};
-  irs::containers::FlatHashMap<std::string, size_t> body_rows;
-  body_rows.reserve(body_table.table.size());
-  for (size_t row = 0; row < body_table.table.size(); ++row) {
-    body_rows.emplace(Cell(body_table, "path", row), row);
+  const auto breadcrumbs = Column(*result, "breadcrumb");
+  const auto names = Column(*result, "name");
+  const auto summaries = Column(*result, "summary");
+  const auto body_paths = Column(*bodies, "path");
+  const auto contents = Column(*bodies, "content");
+  const auto titles = Column(*bodies, "title");
+  const auto truncated = ColumnValues<bool>(*bodies, 2);
+  irs::containers::FlatHashMap<std::string_view, size_t> body_rows;
+  body_rows.reserve(body_paths.size());
+  for (size_t row = 0; row < body_paths.size(); ++row) {
+    body_rows.emplace(body_paths[row], row);
   }
   std::string text;
-  for (size_t row = 0; row < rows.table.size(); ++row) {
-    const auto path = Cell(rows, "path", row);
-    absl::StrAppend(&text, row == 0 ? "" : "\n\n---\n\n",
-                    Cell(rows, "signature", row), " (", Cell(rows, "kind", row),
-                    ")\npath: ", path, "\n");
-    if (const auto breadcrumb = Cell(rows, "breadcrumb", row);
-        !breadcrumb.empty()) {
-      absl::StrAppend(&text, "in: ", breadcrumb, "\n");
+  for (size_t row = 0; row < paths.size(); ++row) {
+    const auto path = paths[row];
+    absl::StrAppend(&text, row == 0 ? "" : "\n\n---\n\n", signatures[row], " (",
+                    kinds[row], ")\npath: ", path, "\n");
+    if (!breadcrumbs[row].empty()) {
+      absl::StrAppend(&text, "in: ", breadcrumbs[row], "\n");
     }
     const auto body = body_rows.find(path);
     if (body == body_rows.end()) {
       continue;
     }
-    if (const auto summary = Cell(rows, "summary", row);
+    if (const auto summary = summaries[row];
         !summary.empty() &&
-        !absl::StrContainsIgnoreCase(Cell(body_table, "title", body->second),
-                                     Cell(rows, "name", row))) {
+        !absl::StrContainsIgnoreCase(titles[body->second], names[row])) {
       absl::StrAppend(&text, "\n", summary);
       continue;
     }
-    if (const auto content = Cell(body_table, "content", body->second);
-        !content.empty()) {
+    if (const auto content = contents[body->second]; !content.empty()) {
       absl::StrAppend(&text, "\n", connector::AbsoluteLinks(content, path));
-      if (body_table.table.GetValue(2, body->second).GetValue<bool>()) {
+      if (truncated[body->second]) {
         absl::StrAppend(&text,
                         "\n\n(truncated; read the full page with "
                         "read_doc on the path above)");
@@ -540,11 +540,11 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
     co_return ToolResult{
       absl::StrCat("Invalid: ", WithoutExplain(result->GetError()))};
   }
-  const auto plan = result->Collection().GetRows();
-  const auto column = result->ColumnCount() - 1;
+  const ColumnTexts plan{*result, result->ColumnCount() - 1,
+                         CellText::kSqlText};
   std::string text = "Valid. The plan:\n";
   for (size_t row = 0; row < plan.size(); ++row) {
-    absl::StrAppend(&text, plan.GetValue(column, row).ToString(), "\n");
+    absl::StrAppend(&text, plan[row], "\n");
   }
   co_return ToolResult{std::move(text)};
 }

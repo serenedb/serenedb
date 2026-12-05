@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/call_once.h>
 #include <absl/functional/function_ref.h>
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 #include <simdutf.h>
@@ -40,8 +39,10 @@
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/common/enums/database_modification_type.hpp>
 #include <duckdb/common/enums/statement_type.hpp>
+#include <duckdb/common/text_parse.hpp>
 #include <duckdb/common/types/timestamp.hpp>
 #include <duckdb/common/types/uuid.hpp>
+#include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
@@ -426,7 +427,7 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   }
 
   output.SetChildCardinality(1);
-  output.SetValue(0, 0, duckdb::Value::BOOLEAN(true));
+  duckdb::FlatVector::GetDataMutable<bool>(output.data[0])[0] = true;
 }
 
 void EsDropIndexExecute(duckdb::ClientContext& context,
@@ -462,7 +463,7 @@ void EsDropIndexExecute(duckdb::ClientContext& context,
   db_catalog.DropEntry(context, drop);
 
   output.SetChildCardinality(1);
-  output.SetValue(0, 0, duckdb::Value::BOOLEAN(true));
+  duckdb::FlatVector::GetDataMutable<bool>(output.data[0])[0] = true;
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> EsMappingBind(
@@ -501,8 +502,8 @@ void EsMappingExecute(duckdb::ClientContext& context,
       }
     });
 
-  simdjson::builder::string_builder sb;
-  sb.append_raw(R"({"properties":{)");
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"properties":{)");
   bool first = true;
   for (const auto& column : table->GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();
@@ -515,18 +516,19 @@ void EsMappingExecute(duckdb::ClientContext& context,
       continue;
     }
     if (!first) {
-      sb.append_comma();
+      sb.Comma();
     }
     first = false;
-    sb.escape_and_append_with_quotes(name);
-    sb.append_raw(R"(:{"type":")");
-    sb.append_raw(es_type);
-    sb.append_raw(R"("})");
+    sb.AppendQuoted(name);
+    sb.AppendRaw(R"(:{"type":")");
+    sb.AppendRaw(es_type);
+    sb.AppendRaw(R"("})");
   }
-  sb.append_raw("}}");
+  sb.AppendRaw("}}");
 
   output.SetChildCardinality(1);
-  output.SetValue(0, 0, duckdb::Value{sb.view().value()});
+  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(output.data[0])[0] =
+    duckdb::StringVector::AddString(output.data[0], sb.View());
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> EsCatIndicesBind(
@@ -590,10 +592,13 @@ void EsCatIndicesExecute(duckdb::ClientContext& context,
 
   const auto n =
     std::min<size_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.offset);
+  auto* indexes =
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(output.data[0]);
+  auto* counts = duckdb::FlatVector::GetDataMutable<int64_t>(output.data[1]);
   for (size_t i = 0; i < n; ++i) {
     const auto& [index, docs_count] = state.rows[state.offset + i];
-    output.SetValue(0, i, duckdb::Value{index});
-    output.SetValue(1, i, duckdb::Value::BIGINT(docs_count));
+    indexes[i] = duckdb::StringVector::AddString(output.data[0], index);
+    counts[i] = static_cast<int64_t>(docs_count);
   }
   state.offset += n;
   output.SetChildCardinality(n);
@@ -703,6 +708,13 @@ FieldValue ReadFieldValue(simdjson::ondemand::value& value,
   return out;
 }
 
+template<typename T>
+bool ParseText(std::string_view text, T& out) {
+  return duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
+           text.data(), text.size(), text.data() + text.size(), '.', out)
+    .Ok();
+}
+
 // ES default coercion: numeric fields accept JSON strings ("42") and
 // truncate floating points; real corpora (e.g. rally's pmc) depend on it.
 int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
@@ -721,11 +733,11 @@ int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
     }
     d = parsed.get_double();
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (int64_t v = 0; absl::SimpleAtoi(read.text, &v)) {
+    if (int64_t v = 0; ParseText(read.text, v)) {
       return v;
     }
     if (read.text.find_first_of(".eE") == std::string_view::npos ||
-        !absl::SimpleAtod(read.text, &d)) {
+        !ParseText(read.text, d)) {
       ThrowFieldParseError(index, field, expected);
     }
   } else {
@@ -744,7 +756,7 @@ double CoerceDouble(simdjson::ondemand::value& value, const FieldValue& read,
       return v;
     }
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (double v = 0; absl::SimpleAtod(read.text, &v)) {
+    if (double v = 0; ParseText(read.text, v)) {
       return v;
     }
   }
@@ -1411,7 +1423,7 @@ void EsRefreshExecute(duckdb::ClientContext& context,
                     ERR_MSG("no such index [", data.index, "]"));
   }
   output.SetChildCardinality(1);
-  output.SetValue(0, 0, duckdb::Value::BOOLEAN(true));
+  duckdb::FlatVector::GetDataMutable<bool>(output.data[0])[0] = true;
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> EsRefreshBind(

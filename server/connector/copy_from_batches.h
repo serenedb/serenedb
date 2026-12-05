@@ -20,21 +20,25 @@
 
 #pragma once
 
+#include <duckdb/formats/row_input.hpp>
 #include <duckdb/function/copy_function.hpp>
 #include <duckdb/function/table_function.hpp>
 #include <duckdb/main/client_context.hpp>
+#include <memory>
 #include <string>
 
 #include "pg/copy_in_batches.h"
 
 namespace sdb::connector {
 
-bool BindCopyFrom(duckdb::ClientContext& context,
-                  duckdb::CopyFromFunctionBindInput& input);
+std::unique_ptr<duckdb::ScanFile> OpenCopyFromFile(
+  duckdb::ClientContext& context, const std::string& path);
+
+double CopyFromProgress(const duckdb::GlobalTableFunctionState& state);
 
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
-  duckdb::ClientContext& context, const std::string& path,
-  pg::CopyInTarget target, bool ordered);
+  duckdb::ClientContext& context, std::unique_ptr<duckdb::ScanFile> file,
+  pg::CopyInTarget target);
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
@@ -42,5 +46,12 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
 
 void ScanCopyFrom(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input, duckdb::DataChunk& output);
+
+bool ClaimCopyFromRange(duckdb::ClientContext& context,
+                        duckdb::TableFunctionInput& input);
+
+void LookupCopyFrom(duckdb::ClientContext& context,
+                    duckdb::TableFunctionInput& input,
+                    duckdb::DataChunk& output);
 
 }  // namespace sdb::connector

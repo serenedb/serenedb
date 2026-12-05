@@ -319,7 +319,7 @@ id
 statement error
 SELECT id FROM prim_types_idx WHERE (content->'val')::int = 42;
 ----
-db error: ERROR: Failed to cast value to numerical: "hello"
+db error: ERROR: Could not convert string '"hello"' to INTEGER
 
 
 # Float-valued leaf via ::double cast.

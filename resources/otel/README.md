@@ -27,7 +27,7 @@ OTLP/HTTP on a listener with `?api=otel`: `POST /v1/logs`, `/v1/traces`,
 `/v1/metrics`, in either `application/x-protobuf` or `application/json`.
 
 Both decoders fill the model in `server/otel/model.h`: `protobuf.cpp` reads
-the wire format with `third_party/protozero`, `protojson.cpp` reads ProtoJSON
+the wire format with the duckdb fork's `duckdb/formats/protobuf.hpp`, `protojson.cpp` reads ProtoJSON
 through the reflective serializer (`iresearch/utils/serializer.hpp` over
 simdjson), with overloads only for the ProtoJSON deviations.
 

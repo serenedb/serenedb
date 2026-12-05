@@ -173,12 +173,17 @@ def test_a_cold_column_scan_keeps_reading_ahead_of_its_workers(tmp_path: Path) -
                 fake.log = []
                 rows = conn.execute(query).fetchall()
                 log, fake.log = fake.log, None
+                with fake.lock:
+                    segments = {key for (_, key) in fake.objects
+                                if key.startswith(f"ahead-{tmp_path.name}/")
+                                and key.endswith(".col")}
         finally:
             server.stop()
     assert rows == expected
     reads = sorted((entry for entry in log if entry["key"].endswith(".col")),
                    key=lambda entry: entry["began"])
-    assert len({entry["key"] for entry in reads}) >= 16, reads
+    assert len(segments) >= 8, segments
+    assert {entry["key"] for entry in reads} == segments, reads
     assert _rounds(reads) <= 10, _rounds(reads)
 
 

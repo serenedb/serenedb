@@ -55,6 +55,22 @@ wide	negative_wide	wide_type	leading_zeros
 
 
 query
+SELECT (-0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF)::text AS below_min_128,
+       (-0x8000_0000_0000_0000_0000_0000_0000_0001)::text AS just_below_min_128,
+       0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FF::text AS bits_136;
+----
+below_min_128	just_below_min_128	bits_136
+-340282366920938463463374607431768211455	-170141183460469231731687303715884105729	87112285931760246646623899502532662132735
+
+
+query
+SELECT 0o17
+----
+?column?
+15
+
+
+query
 SELECT i, s FROM (VALUES (1, 'b'), (2, 'a')) t(i, s) ORDER BY 0o2;
 ----
 i	s
@@ -68,6 +84,14 @@ SELECT i % 2 AS parity, count(*) AS n FROM generate_series(1, 5) g(i) GROUP BY 0
 parity	n
 0	2
 1	3
+
+
+statement error non-integer
+SELECT 1 AS a ORDER BY 0x8000_0000_0000_0000;
+
+
+statement error non-integer
+SELECT 1 AS a ORDER BY 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
 
 
 statement error

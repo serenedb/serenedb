@@ -447,6 +447,8 @@ def cmd_update_timing(args):
 
 def cmd_select_suites(args):
     out = ["--corpus"] if args.corpus else []
+    if args.pg_regress:
+        out += ["--pg-regress"]
     if not args.everything:
         out += ["--suite", "sqllogic", "--suite", "recovery", "--suite", "cancellation",
                 "--suite", "gtest", "--suite", "drivers", "--suite", "stress"]
@@ -699,6 +701,9 @@ def main(argv):
                                              "opens (scripts/ci/classify-changes.sh)")
     p.add_argument("--everything", action="store_true", help="every suite, whatever the diff")
     p.add_argument("--corpus", action="store_true", help="the sqlite corpus too")
+    p.add_argument("--pg-regress", action="store_true",
+                   help="PostgreSQL's regression tests too, against PostgreSQL as well where the run has "
+                        "the postgres suite")
     p.add_argument("--iresearch", action="store_true")
     p.add_argument("--re2", action="store_true")
     p.add_argument("--croaring", action="store_true")

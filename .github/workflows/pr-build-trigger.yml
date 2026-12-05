@@ -48,6 +48,7 @@ jobs:
               '- [ ] iresearch sanitizers (the iresearch tests the diff selects in asan, tsan and msan too)',
               '- [ ] Bugfix check (the changed tests must fail on the merge base)',
               '- [ ] sqlite corpus (tests/sqllogic/any/pg/sqlite)',
+              '- [ ] PostgreSQL regression tests (tests/pg_regress, against serened in every config and against PostgreSQL in perf)',
               '- [ ] BigLake tests (sqllogic + recovery + stress against the real catalog)',
               '- Flaky check runs: 1 (the tests the diff changes run this many times in every config; any failing run makes the test flaky)',
               '',
@@ -139,6 +140,7 @@ jobs:
             const everything = isChecked('Ignore diff, run everything');
             const bugfix = isChecked('Bugfix check');
             const corpus = isChecked('sqlite corpus');
+            const pgRegress = isChecked('PostgreSQL regression tests');
             const biglake = isChecked('BigLake tests');
             const duckdbSanitizers = isChecked('DuckDB sanitizers');
             const iresearchSanitizers = isChecked('iresearch sanitizers');
@@ -185,6 +187,7 @@ jobs:
                   PR_BRANCH: branch,
                   PR_STATUS_CONTEXT: statusContext,
                   FLAKY_RUNS: flakyRuns,
+                  PG_REGRESS: pgRegress,
                 }),
               },
             });
@@ -221,6 +224,7 @@ jobs:
               duckdbSanitizers && 'duckdb sanitizers',
               everything && 'everything',
               iresearchSanitizers && 'iresearch sanitizers',
+              pgRegress && 'pg regress',
             ].filter(Boolean);
             const optsStr = opts.length > 0 ? opts.join(', ') : 'default';
             const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 16) + ' UTC';

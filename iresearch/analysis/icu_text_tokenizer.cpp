@@ -36,10 +36,10 @@ using Accept = Options::Accept;
 
 template<Options::Separate S>
 class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
-                                  public IcuTextTokenizer {
+                                  private util::Noncopyable {
  public:
   explicit IcuTextAnalyzerImpl(const Options& opts)
-    : TypedTokenizer<IcuTextAnalyzerImpl>{kTraits},
+    : TypedTokenizer<IcuTextAnalyzerImpl>{IcuTextTokenizer::kTraits},
       _accept{opts.accept},
       _break{S == Options::Separate::Word ? duckdb::text::BreakKind::WORD
                                           : duckdb::text::BreakKind::SENTENCE,

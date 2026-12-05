@@ -58,6 +58,7 @@
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/planner_extension.hpp>
 #include <duckdb/storage/data_table.hpp>
+#include <duckdb/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -67,6 +68,7 @@
 #include <string>
 #include <string_view>
 #include <text_data.hpp>
+#include <timezone.hpp>
 #include <utf8proc.hpp>
 #include <utility>
 #include <vector>
@@ -91,6 +93,7 @@
 #include "pg/types/cast.h"
 #include "pg/types/logical.h"
 #include "pg/types/mapping.h"
+#include "pg/types/time_zone.h"
 #include "pg/version.h"
 #include "search/store.h"
 #include "server/utils/build.h"
@@ -1439,6 +1442,70 @@ duckdb::unique_ptr<duckdb::Expression> BindStatisticsNotRestored(
     duckdb::Value::BOOLEAN(false));
 }
 
+struct AbbreviationsState : duckdb::GlobalTableFunctionState {
+  int64_t now_millis = 0;
+  size_t next = 0;
+};
+
+duckdb::unique_ptr<duckdb::FunctionData> AbbreviationsBind(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
+  duckdb::vector<duckdb::LogicalType>& types,
+  duckdb::vector<duckdb::Identifier>& names) {
+  names.emplace_back("abbrev");
+  types.emplace_back(duckdb::LogicalType::VARCHAR);
+  names.emplace_back("utc_offset");
+  types.emplace_back(duckdb::LogicalType::INTERVAL);
+  names.emplace_back("is_dst");
+  types.emplace_back(duckdb::LogicalType::BOOLEAN);
+  return duckdb::make_uniq<duckdb::TableFunctionData>();
+}
+
+duckdb::unique_ptr<duckdb::GlobalTableFunctionState> AbbreviationsInit(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
+  auto state = duckdb::make_uniq<AbbreviationsState>();
+  state->now_millis =
+    duckdb::Timestamp::GetEpochMs(duckdb::MetaTransaction::Get(context)
+                                    .GetCurrentTransactionStartTimestamp());
+  return state;
+}
+
+void AbbreviationsScan(duckdb::ClientContext&,
+                       duckdb::TableFunctionInput& input,
+                       duckdb::DataChunk& output) {
+  auto& state = input.global_state->Cast<AbbreviationsState>();
+  const auto abbreviations = TimeZoneAbbreviations();
+  const auto count =
+    std::min<size_t>(abbreviations.size() - state.next, STANDARD_VECTOR_SIZE);
+  auto names =
+    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[0], count);
+  auto offsets =
+    duckdb::FlatVector::Writer<duckdb::interval_t>(output.data[1], count);
+  auto daylight = duckdb::FlatVector::Writer<bool>(output.data[2], count);
+  for (const auto& configured : abbreviations.subspan(state.next, count)) {
+    const auto& abbreviation = configured.abbreviation;
+    int64_t seconds = abbreviation.utc_offset;
+    bool is_dst = configured.is_dst;
+    if (!abbreviation.zone.empty()) {
+      const auto zone =
+        duckdb::datetime::TimeZone::TryCreate(abbreviation.zone);
+      SDB_ENSURE(zone);
+      int32_t raw = 0;
+      int32_t dst = 0;
+      zone->GetOffset(state.now_millis, raw, dst);
+      seconds = (raw + dst) / duckdb::Interval::MSECS_PER_SEC;
+      is_dst = dst != 0;
+    }
+    names.WriteValue(
+      duckdb::string_t{abbreviation.name.data(),
+                       static_cast<uint32_t>(abbreviation.name.size())});
+    offsets.WriteValue(
+      duckdb::Interval::FromMicro(seconds * duckdb::Interval::MICROS_PER_SEC));
+    daylight.WriteValue(is_dst);
+  }
+  state.next += count;
+  output.SetCardinality(count);
+}
+
 }  // namespace
 
 void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
@@ -1689,6 +1756,13 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     function.in_out_function = ExtensionUpdatePathsInOut;
     RegisterTable(loader, pg_catalog, std::move(function));
   }
+
+  RegisterTable(loader, pg_catalog,
+                duckdb::TableFunction{"pg_timezone_abbrevs_abbrevs",
+                                      {},
+                                      AbbreviationsScan,
+                                      AbbreviationsBind,
+                                      AbbreviationsInit});
 
   RegisterScalar(loader, pg_catalog, "unicode_version", CONSISTENT, nullptr,
                  {duckdb::ScalarFunction{{}, text, UnicodeVersionFunction}});

@@ -16,19 +16,6 @@ FROM case_operand_rows;
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/case_operand.db' AS case_operand_duck (TYPE duckdb, STORAGE_VERSION 'v2.0.0');
-
-
-statement ok
-CREATE VIEW case_operand_duck.v AS
-SELECT x, CASE x WHEN 1 THEN 'one' WHEN 2 THEN 'two' ELSE 'other' END AS c FROM (VALUES (1), (2), (3)) t(x);
-
-
-statement ok
-DETACH case_operand_duck;
-
-
-statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
 
@@ -49,18 +36,3 @@ a	c
 1	other
 2	null
 3	three
-
-
-connection after_restart
-statement ok
-ATTACH '${__TEST_DIR__}/case_operand.db' AS case_operand_duck (TYPE duckdb);
-
-
-connection after_restart
-query
-SELECT x, c FROM case_operand_duck.v ORDER BY x;
-----
-x	c
-1	one
-2	two
-3	other

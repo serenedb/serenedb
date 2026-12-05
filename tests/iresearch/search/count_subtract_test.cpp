@@ -87,30 +87,41 @@ inline constexpr doc_id_t kDocs = 100000;
 struct Stride {
   std::string_view term;
   doc_id_t every;
+  doc_id_t from = 0;
+  doc_id_t to = 0;
 };
 
 inline constexpr Stride kStrides[]{
-  {"half", 2},       {"eleven", 11}, {"thirteen", 13},
-  {"seventeen", 17}, {"rare", 997},  {"rarer", 3001},
+  {"half", 2},
+  {"eleven", 11},
+  {"thirteen", 13},
+  {"seventeen", 17},
+  {"rare", 997},
+  {"rarer", 3001},
+  {"run", 5000, 40000, 43000},
 };
 
-doc_id_t Every(std::string_view term) {
+bool Has(std::string_view term, doc_id_t i) {
   for (const auto& stride : kStrides) {
     if (stride.term == term) {
-      return stride.every;
+      return i % stride.every == 0 || (stride.from <= i && i < stride.to);
     }
   }
-  return 0;
+  return false;
 }
 
 doc_id_t DocsWith(std::string_view term) {
-  return (kDocs + Every(term) - 1) / Every(term);
+  doc_id_t count = 0;
+  for (doc_id_t i = 0; i != kDocs; ++i) {
+    count += Has(term, i);
+  }
+  return count;
 }
 
 uint64_t UnionOf(std::string_view a, std::string_view b) {
   uint64_t count = 0;
   for (doc_id_t i = 0; i != kDocs; ++i) {
-    count += i % Every(a) == 0 || i % Every(b) == 0;
+    count += Has(a, i) || Has(b, i);
   }
   return count;
 }
@@ -118,7 +129,7 @@ uint64_t UnionOf(std::string_view a, std::string_view b) {
 uint64_t IntersectionOf(std::string_view a, std::string_view b) {
   uint64_t count = 0;
   for (doc_id_t i = 0; i != kDocs; ++i) {
-    count += i % Every(a) == 0 && i % Every(b) == 0;
+    count += Has(a, i) && Has(b, i);
   }
   return count;
 }
@@ -139,7 +150,7 @@ class CountSubtractTest : public tests::IndexTestBase {
     for (doc_id_t i = 0; i != kDocs; ++i) {
       std::string text = "doc";
       for (const auto& stride : kStrides) {
-        if (i % stride.every == 0) {
+        if (Has(stride.term, i)) {
           absl::StrAppend(&text, " ", stride.term);
         }
       }
@@ -213,12 +224,16 @@ TEST_P(CountSubtractTest, disjunctions_count_on_both_sides_of_the_gate) {
     irs::detail::ProbeBeatsFold(DocsWith("eleven"), DocsWith("half"), kDocs));
   ASSERT_FALSE(irs::detail::ProbeBeatsFold(DocsWith("seventeen"),
                                            DocsWith("thirteen"), kDocs));
+  ASSERT_TRUE(
+    irs::detail::ProbeBeatsFold(DocsWith("rare"), DocsWith("run"), kDocs));
   CheckUnion("rarer", "half");
   CheckUnion("rarer", "eleven");
   CheckUnion("rare", "half");
   CheckUnion("thirteen", "seventeen");
   CheckUnion("eleven", "half");
   CheckUnion("rare", "rarer");
+  CheckUnion("rare", "run");
+  CheckUnion("rarer", "run");
 }
 
 TEST_P(CountSubtractTest, conjunctions_count_on_both_sides_of_the_gate) {
@@ -231,11 +246,15 @@ TEST_P(CountSubtractTest, conjunctions_count_on_both_sides_of_the_gate) {
     irs::detail::ProbeBeatsFold(DocsWith("rare"), DocsWith("half"), kDocs));
   ASSERT_TRUE(
     irs::detail::ProbeBeatsFold(DocsWith("rarer"), DocsWith("eleven"), kDocs));
+  ASSERT_TRUE(
+    irs::detail::ProbeBeatsFold(DocsWith("rare"), DocsWith("run"), kDocs));
   CheckIntersection("eleven", "half");
   CheckIntersection("thirteen", "seventeen");
   CheckIntersection("rare", "half");
   CheckIntersection("rarer", "eleven");
   CheckIntersection("rare", "rarer");
+  CheckIntersection("rare", "run");
+  CheckIntersection("rarer", "run");
 }
 
 INSTANTIATE_TEST_SUITE_P(

@@ -87,6 +87,15 @@ class BooleanSparse {
         _lead, min, max, [&](const doc_id_t* docs, uint32_t len) {
           return len - detail::CountExcluded(_excludes, docs, len);
         });
+    } else if constexpr (kProbes && !kOptional && !kExcludes &&
+                         LeafType<Lead> &&
+                         requires(Probes& probes, const doc_id_t* docs) {
+                           probes.CountMembers(docs, uint32_t{});
+                         }) {
+      return CountLeaves(_lead, min, max,
+                         [&](const doc_id_t* docs, uint32_t len) {
+                           return _probes.CountMembers(docs, len);
+                         });
     } else {
       uint64_t total = 0;
       for (auto doc = _lead.Seek(min); doc < max;) {

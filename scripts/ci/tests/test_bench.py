@@ -257,6 +257,9 @@ def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
         "benchmarks searchbench vectorbench large")
     assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": '{"BENCH": "", "BENCH_SCALE": "ci"}'}) == (
         "default")
+    assert report.run_options({"LOCATION": "bench-only", "BUILD_CONFIG": '{"BENCH": "all"}'}) == "benchmarks only"
+    assert report.run_options({"LOCATION": "bench-only", "BUILD_CONFIG": '{"BENCH": "clickbench"}'}) == (
+        "benchmarks clickbench only")
     assert report.bench_warnings(benches) == ["fake: 1 worse (Q1 slower +100.0%)"]
     benches[0]["metas"][0]["fatal"] = "head: serened died during Q1"
     assert report.bench_warnings(benches) == ["fake: head: serened died during Q1"]

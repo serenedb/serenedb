@@ -93,4 +93,29 @@ class Seeded : public Root {
   bool _final = false;
 };
 
+class ThresholdSeeded : public Root {
+ public:
+  using MakeSeed = absl::AnyInvocable<score_t()>;
+
+  ThresholdSeeded(Root::ptr root, MakeSeed make_seed) noexcept
+    : _root{std::move(root)}, _make_seed{std::move(make_seed)} {}
+
+  void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
+    if (_make_seed) {
+      const auto kth = _make_seed();
+      _make_seed = nullptr;
+      if (kth != std::numeric_limits<score_t>::lowest()) {
+        _threshold = kth - std::abs(kth) * 0x1p-20f;
+      }
+    }
+    collector.Seed(_threshold);
+    _root->Run(min, max, collector);
+  }
+
+ private:
+  Root::ptr _root;
+  MakeSeed _make_seed;
+  score_t _threshold = std::numeric_limits<score_t>::lowest();
+};
+
 }  // namespace irs::top

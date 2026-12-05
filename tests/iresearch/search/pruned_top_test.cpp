@@ -1078,6 +1078,16 @@ TEST_P(PrunedTopTest, unions_led_by_a_much_rarer_term) {
   Check({.should = {"rare", "half"}});
 }
 
+TEST_P(PrunedTopTest, unions_led_by_a_dominant_term) {
+  Build();
+  for (const auto& shape : std::vector<Shape>{
+         {.should = {"burst", "half", "common"}},
+         {.should = {"cluster", "half", "dense"}},
+       }) {
+    Check(shape);
+  }
+}
+
 TEST_P(PrunedTopTest, unions_with_exclusions) {
   Build();
   for (const auto& shape : std::vector<Shape>{

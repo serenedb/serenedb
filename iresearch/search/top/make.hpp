@@ -94,6 +94,13 @@ Root::ptr MakePrunedPosting(
   std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Context& ctx);
 
+score_t MaxScoreOf(const irs::detail::PostingClause& posting,
+                   const SegmentView& segment, const Context& ctx);
+
+score_t KthOfBestBlocks(const irs::detail::PostingClause& posting,
+                        const SegmentView& segment, const Context& ctx,
+                        uint32_t need, uint32_t most_blocks, score_t bar);
+
 Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
                            std::span<const irs::detail::PostingClause> optional,
                            const SegmentView& segment, const Context& ctx,

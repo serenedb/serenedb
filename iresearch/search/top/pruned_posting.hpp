@@ -20,9 +20,14 @@
 
 #pragma once
 
+#include <algorithm>
+#include <atomic>
+#include <functional>
+#include <limits>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
@@ -109,6 +114,63 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     }
     _doc = doc_limits::kEOF;
     _admit.Flush(collector);
+  }
+
+  score_t KthOfBestBlocks(uint32_t k, uint32_t need, score_t bar) {
+    constexpr auto kNone = std::numeric_limits<score_t>::lowest();
+    SDB_ASSERT(_walk.Armed());
+    const auto& index = _walk.Index();
+    const auto blocks = index.Size();
+    std::vector<std::pair<score_t, uint32_t>> runs;
+    for (uint32_t r = 0, end = index.Runs(); r != end; ++r) {
+      if (const auto score = BoundScore(index.RunBound(r)); score > bar) {
+        runs.emplace_back(score, r);
+      }
+    }
+    std::sort(runs.begin(), runs.end(), std::greater<>{});
+    std::vector<std::pair<score_t, uint32_t>> best;
+    best.reserve(need);
+    for (const auto& [run_score, r] : runs) {
+      if (best.size() == need && run_score <= best.front().first) {
+        break;
+      }
+      const auto end = std::min(blocks, (r + 1) * BlockIndex::kRun);
+      for (auto b = r * BlockIndex::kRun; b != end; ++b) {
+        const auto score = BoundScore(index.Bound(b));
+        if (score <= bar) {
+          continue;
+        }
+        if (best.size() != need) {
+          best.emplace_back(score, b);
+          std::push_heap(best.begin(), best.end(), std::greater<>{});
+        } else if (score > best.front().first) {
+          std::pop_heap(best.begin(), best.end(), std::greater<>{});
+          best.back() = {score, b};
+          std::push_heap(best.begin(), best.end(), std::greater<>{});
+        }
+      }
+    }
+    uint64_t docs = 0;
+    std::vector<uint32_t> chosen;
+    chosen.reserve(best.size());
+    for (const auto& [score, b] : best) {
+      chosen.push_back(b);
+      docs += b + 1 != blocks
+                ? doc_limits::kBlockSize
+                : this->Cost() - (blocks - 1) * doc_limits::kBlockSize;
+    }
+    if (docs < k) {
+      return kNone;
+    }
+    std::sort(chosen.begin(), chosen.end());
+    std::atomic<score_t> threshold{bar};
+    std::vector<ScoreDoc> hits(k);
+    LoserScoreCollector collector{threshold, hits};
+    _threshold = bar;
+    for (const auto b : chosen) {
+      Run(index.First(b), index.Last(b) + 1, collector);
+    }
+    return collector.AcceptedCount() == k ? collector.ScoreThreshold() : kNone;
   }
 
  private:

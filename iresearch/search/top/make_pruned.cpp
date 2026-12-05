@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+#include <limits>
 #include <span>
 #include <utility>
 #include <vector>
@@ -36,6 +38,10 @@ namespace {
 inline constexpr doc_id_t kRareLedMaxDocs = doc_id_t{1} << 17;
 inline constexpr doc_id_t kRareLedRatio = 16;
 inline constexpr size_t kRareLedMaxTerms = 17;
+inline constexpr uint32_t kBestBlocksMinK = 64;
+inline constexpr uint32_t kBestBlocksDepth = 4;
+inline constexpr uint32_t kBestBlocksSpan = 128;
+inline constexpr uint32_t kBestBlocksMostBlocks = 4096;
 
 Root::ptr MakePruned(const BooleanQuery& query, const Context& ctx);
 
@@ -77,6 +83,41 @@ SeedRest MakeSeedRest(const BooleanQuery& query, const Context& ctx,
   return {.root = MakePruned(query, ctx), .covers_exact = true};
 }
 
+Root::ptr SeedByBestBlocks(const BooleanQuery& query, const Context& ctx) {
+  if (ctx.k < kBestBlocksMinK) {
+    return {};
+  }
+  auto root = MakePruned(query, ctx);
+  if (!root) {
+    return {};
+  }
+  const auto need =
+    kBestBlocksDepth * ((ctx.k + kBestBlocksSpan - 1) / kBestBlocksSpan + 1);
+  return memory::make_managed<ThresholdSeeded>(
+    std::move(root), [&query, ctx, need] {
+      constexpr auto kNone = std::numeric_limits<score_t>::lowest();
+      const auto& segment = query.Segment();
+      const std::span should = query.Terms(Occur::Should);
+      std::vector<score_t> maxes(should.size());
+      for (size_t i = 0; i != should.size(); ++i) {
+        maxes[i] = MaxScoreOf(should[i], segment, ctx);
+      }
+      const auto top = static_cast<size_t>(
+        std::max_element(maxes.begin(), maxes.end()) - maxes.begin());
+      double others = 0;
+      for (size_t i = 0; i != maxes.size(); ++i) {
+        others += i != top ? maxes[i] : 0;
+      }
+      if (!(maxes[top] > others)) {
+        return kNone;
+      }
+      const auto bar = static_cast<score_t>(others);
+      const auto kth = KthOfBestBlocks(should[top], segment, ctx, need,
+                                       kBestBlocksMostBlocks, bar);
+      return kth > bar ? kth : kNone;
+    });
+}
+
 Root::ptr SeedUnion(const BooleanQuery& query, const Context& ctx) {
   const std::span should = query.Terms(Occur::Should);
   if (!ctx.seeding || !PruneByBounds(ctx) || ctx.k == 0 ||
@@ -106,12 +147,12 @@ Root::ptr SeedUnion(const BooleanQuery& query, const Context& ctx) {
   }
   if (!much_rarer || docs(rare) > kRareLedMaxDocs ||
       static_cast<uint32_t>(docs(rare)) < ctx.k) {
-    return {};
+    return SeedByBestBlocks(query, ctx);
   }
   auto exact = MakePrunedReqOpt(should[rare], OthersOf(should, rare),
                                 query.Segment(), ctx, ScoreMergeType::Sum);
   if (!exact) {
-    return {};
+    return SeedByBestBlocks(query, ctx);
   }
   return memory::make_managed<Seeded>(
     ctx.k, std::move(exact),

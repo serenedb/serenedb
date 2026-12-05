@@ -104,13 +104,25 @@ class BooleanWindow
       const uint32_t avail = end > min ? static_cast<uint32_t>(end - min) : 0;
       const auto limit =
         std::min<uint32_t>(_words_end, avail / BitsRequired<uint64_t>());
-      for (; _word != limit; ++_word) {
-        const auto base = _word * BitsRequired<uint64_t>();
-        const auto word = _mask[_word];
-        if (word == 0) {
-          continue;
+      if (_word < limit) {
+        const auto from = _word;
+        const auto live = LiveWordMask(_mask + from, limit - from);
+        if (4 * static_cast<uint32_t>(std::popcount(live)) >=
+            3 * (limit - from)) {
+          for (; _word != limit; ++_word) {
+            if (const auto word = _mask[_word]; word != 0) {
+              Emit(out, scores, n, window, min,
+                   _word * BitsRequired<uint64_t>(), word);
+            }
+          }
+        } else {
+          for (auto held = live; held != 0; held = PopBit(held)) {
+            _word = from + static_cast<uint32_t>(std::countr_zero(held));
+            Emit(out, scores, n, window, min, _word * BitsRequired<uint64_t>(),
+                 _mask[_word]);
+          }
+          _word = limit;
         }
-        Emit(out, scores, n, window, min, base, word);
       }
       if (_word != _words_end) {
         const auto tail = avail % BitsRequired<uint64_t>();

@@ -140,6 +140,10 @@ def parse_args(argv):
     bench_args.add_argument("--bench-quiet", type=float, default=None,
                             help="seconds to wait for other load on the box to stop (default: 600 in CI, "
                                  "0 elsewhere)")
+    bench_args.add_argument("--bench-drop-caches", action=argparse.BooleanOptionalAction, default=None,
+                            help="drop the machine's page cache before each side's setup, through a privileged "
+                                 "container when not root (default: in CI; elsewhere only the benchmark's "
+                                 "inputs are evicted, sparing the other users of the machine)")
     bench_args.add_argument("--bench-arg", action="append", default=[], metavar="FLAG",
                             help="serened flag for both sides (repeatable)")
     bench_args.add_argument("--bench-base-arg", action="append", default=[], metavar="FLAG",

@@ -26,7 +26,6 @@
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/default/default_schemas.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/catalog/privileges.hpp>
 #include <duckdb/common/enums/catalog_type.hpp>
 #include <duckdb/common/exception/catalog_exception.hpp>
 #include <duckdb/parser/parsed_data/alter_info.hpp>

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/catalog/permissions.hpp>
+#include <duckdb/catalog/role_graph.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>

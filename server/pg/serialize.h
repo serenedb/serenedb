@@ -130,6 +130,16 @@ IRS_FORCE_INLINE inline void CheckColumnCount(size_t columns,
   }
 }
 
+inline constexpr size_t kMaxParameters = std::numeric_limits<uint16_t>::max();
+
+[[noreturn]] void ThrowTooManyParameters(size_t parameters);
+
+IRS_FORCE_INLINE inline void CheckParameterCount(size_t parameters) {
+  if (parameters > kMaxParameters) [[unlikely]] {
+    ThrowTooManyParameters(parameters);
+  }
+}
+
 inline bool IsUtcTimeZoneName(std::string_view name) noexcept {
   return name == "UTC" || name == "GMT" || name == "Etc/UTC";
 }

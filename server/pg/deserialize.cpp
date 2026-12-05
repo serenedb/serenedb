@@ -193,7 +193,7 @@ struct JsonText {
   template<typename Sink>
   static bool Decode(DeserializeContext& context, std::string_view data,
                      Sink& sink) {
-    ValidateJson(context.json, data);
+    ValidateJson(context.Json(), data);
     sink.Varchar(data);
     return true;
   }

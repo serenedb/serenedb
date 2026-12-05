@@ -283,7 +283,7 @@ def test_a_unit_runs_its_file_against_a_server_of_its_own_in_its_own_directory(m
     assert (out.status, out.detail if status == PASSED else out.signature) == (
         status, "boolean: 95 of 98 statements pass (boolean.out)" if status == PASSED else "SIGSEGV in Foo")
     [argv] = calls
-    assert argv[argv.index("--statement-timeout") + 1] == "10.0"
+    assert argv[argv.index("--statement-timeout") + 1] == "16.0"
     assert argv[argv.index("--target") + 1] == "serenedb" and "--record" in argv
     assert cwds == [r.tmp]
 

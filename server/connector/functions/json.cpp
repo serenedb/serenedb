@@ -619,9 +619,6 @@ struct JsonSetState final : duckdb::LocalTableFunctionState {
 template<JsonSetFunction Function>
 void ExtractItems(JsonSetState& state, std::string_view json) {
   state.arena.Reset();
-  duckdb::ListVector::SetListSize(state.keys, 0);
-  state.names.key_rows = 0;
-  state.names.key_expected = 1;
   if constexpr (Function == JsonSetFunction::ArrayElements ||
                 Function == JsonSetFunction::ArrayElementsText) {
     constexpr auto kOutput = Function == JsonSetFunction::ArrayElements
@@ -660,6 +657,9 @@ void ExtractItems(JsonSetState& state, std::string_view json) {
     state.items = state.values.items.size();
     return;
   }
+  duckdb::ListVector::SetListSize(state.keys, 0);
+  state.names.key_rows = 0;
+  state.names.key_expected = 1;
   MatchJson<JSONPathOutput::KEYS>(state.parser, json, RootTree(), state.names);
   if (state.names.root == duckdb::JSONValueType::ARRAY) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

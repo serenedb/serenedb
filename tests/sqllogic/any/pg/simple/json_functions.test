@@ -133,6 +133,48 @@ db error: ERROR: unsupported Unicode escape sequence
 DETAIL: \u0000 cannot be converted to text.
 
 
+statement error
+SELECT '{"a": "x\u0000"}'::json ->> 'a';
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.
+
+
+statement error
+SELECT '{"a": ["\u0000"]}'::json #>> '{a,0}';
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.
+
+
+statement error
+SELECT json_extract_path_text('{"a": {"b": "\u0000"}}', 'a', 'b');
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.
+
+
+statement error
+SELECT * FROM json_each_text('{"a": "\u0000"}');
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.
+
+
+statement error
+SELECT * FROM json_each_text('{"\u0000": 1}');
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.
+
+
+statement error
+SELECT * FROM json_object_keys('{"\u0000": 1}');
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.
+
+
 # json_each_text
 
 query

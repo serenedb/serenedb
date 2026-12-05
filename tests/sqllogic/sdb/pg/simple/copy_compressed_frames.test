@@ -41,7 +41,7 @@ TO '${__TEST_DIR__}/ccf_short_frame.csv.zst' (FORMAT blob, COMPRESSION 'none');
 statement error
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/ccf_short_frame.csv.zst', header = false, columns = {'id': 'INTEGER', 's': 'VARCHAR'});
 ----
-db error: ERROR: Data corruption detected
+db error: ERROR: Failed to decode ZSTD stream <slt:ignore>: Data corruption detected
 
 
 statement count 1

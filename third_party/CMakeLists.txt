@@ -703,6 +703,9 @@ sdb_update_module(
 # to simdutf (added below) is what pulls the compiled simdutf object code into the final binary.
 include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/simdutf/include)
 include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/simdjson/include)
+if(SIMDJSON_DEVELOPMENT_CHECKS)
+    add_compile_definitions(SIMDJSON_DEVELOPMENT_CHECKS)
+endif()
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/duckdb_versions/include)
 
 sdb_add_module(duckdb COVERAGE)

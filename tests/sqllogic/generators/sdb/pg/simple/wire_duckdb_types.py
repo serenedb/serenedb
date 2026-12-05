@@ -76,7 +76,7 @@ t.query("SELECT ROW(ARRAY[ARRAY[]::int[]]) AS e, ROW(ARRAY[NULL::int[]]) AS n, "
         "ROW(ARRAY[ARRAY['a b'], NULL]) AS m", skipif="pg-wire-extended")
 
 t.section("An element type with no array output.")
-t.error("SELECT ARRAY['1'::bignum] AS a", "Array element type not supported")
+t.error("SELECT ARRAY['1'::bignum] AS a", "Type 'BIGNUM' is not supported")
 
 t.section("COPY TO a file in text and in csv, plain, with FORCE_QUOTE and with a delimiter a value "
           "may hold, of a column of each type, an array of it and a two-dimensional array, read "

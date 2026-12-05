@@ -103,6 +103,12 @@ void ReadJson(duckdb::JSONTreeParser& parser, std::string_view json,
   }
 }
 
+[[noreturn]] void ThrowNulText() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
+                  ERR_MSG("unsupported Unicode escape sequence"),
+                  ERR_DETAIL("\\u0000 cannot be converted to text."));
+}
+
 template<JSONPathOutput Output>
 void MatchJson(
   duckdb::JSONTreeParser& parser, std::string_view json,
@@ -112,6 +118,9 @@ void MatchJson(
   if (!parser.MatchPaths<Output>(json.data(), json.size(), tree, matches,
                                  error)) {
     pg::ThrowInvalidJson(error.message);
+  }
+  if (matches.nul) {
+    ThrowNulText();
   }
 }
 
@@ -136,9 +145,7 @@ const duckdb::JSONPathTree& WildcardTree(duckdb::JSONPathStepType type) {
 
 std::string_view CheckText(std::string_view text) {
   if (text.contains('\0')) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
-                    ERR_MSG("unsupported Unicode escape sequence"),
-                    ERR_DETAIL("\\u0000 cannot be converted to text."));
+    ThrowNulText();
   }
   return text;
 }
@@ -634,11 +641,6 @@ void ExtractItems(JsonSetState& state, std::string_view json) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("cannot call ", kName, " on a scalar"));
     }
-    if constexpr (Function == JsonSetFunction::ArrayElementsText) {
-      for (const auto& value : state.values.items) {
-        CheckText(value.AsView());
-      }
-    }
     state.items = state.values.items.size();
     return;
   }
@@ -656,10 +658,6 @@ void ExtractItems(JsonSetState& state, std::string_view json) {
                       ERR_MSG("cannot deconstruct a scalar"));
     }
     state.items = state.values.items.size();
-    for (duckdb::idx_t i = 0; i < state.items; ++i) {
-      CheckText(state.values.names[i].AsView());
-      CheckText(state.values.items[i].AsView());
-    }
     return;
   }
   MatchJson<JSONPathOutput::KEYS>(state.parser, json, RootTree(), state.names);
@@ -672,11 +670,6 @@ void ExtractItems(JsonSetState& state, std::string_view json) {
                     ERR_MSG("cannot call json_object_keys on a scalar"));
   }
   state.items = state.names.values[0].length;
-  const auto* keys = duckdb::FlatVector::GetData<duckdb::string_t>(
-    duckdb::ListVector::GetChild(state.keys));
-  for (duckdb::idx_t i = 0; i < state.items; ++i) {
-    CheckText(keys[i].AsView());
-  }
 }
 
 template<JsonSetFunction Function>

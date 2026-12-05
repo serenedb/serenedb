@@ -230,8 +230,7 @@ bool TermReaderImpl::Prefetch(bytes_view term) const {
     return false;
   }
   PaddedKey padded;
-  const uint32_t block =
-    Small() ? 0 : _index.BlockOf(padded.Assign(KeyPrefix(), term));
+  const uint32_t block = _index.BlockOf(padded.Assign(KeyPrefix(), term));
   const uint64_t offset = BlockOffset(block);
   return Store().Input().Hint(offset, BlockOffset(block + 1) - offset);
 }
@@ -257,7 +256,7 @@ SeekTermIterator::ptr TermReaderImpl::iterator() const {
 
 SeekTermIterator::ptr TermReaderImpl::IteratorUntil(bytes_view upper) const {
   auto it = memory::make_managed<TermIteratorImpl>(*this);
-  if (!upper.empty() && !Small()) {
+  if (!upper.empty() && !OneBlock()) {
     it->ReadaheadUntil(_index.BlockEnd(upper));
   }
   return it;
@@ -338,7 +337,7 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
       keys.resize(at);
       continue;
     }
-    if (!Small() && block != last) {
+    if (!OneBlock() && block != last) {
       ++visited;
       const uint64_t offset = BlockOffset(block);
       blocks.push_back(

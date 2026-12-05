@@ -237,7 +237,7 @@ bool MatchesByLiteral(const A& a) noexcept {
 
 template<typename A>
 bool UsesTrie(const DictIndex& index, const A& a) noexcept {
-  return !index.Small() && !index.Trie().Empty() && !MatchesByLiteral(a) &&
+  return !index.Trie().Empty() && !MatchesByLiteral(a) &&
          index.MayHoldAny(a.Bytes().dead);
 }
 

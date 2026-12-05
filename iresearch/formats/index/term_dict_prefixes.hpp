@@ -150,10 +150,14 @@ class PrefixTrie {
   uint32_t Nodes() const noexcept { return _nodes; }
   uint32_t Separators() const noexcept { return _separators; }
   bytes_view Chain() const noexcept { return _chain; }
-  bool Terminal(uint32_t node) const noexcept { return Bit(_terminal, node); }
-  bool Open(uint32_t node) const noexcept { return Bit(_open, node); }
+  bool Terminal(uint32_t node) const noexcept {
+    return Bit(_node_words[node / 64].terminal, node);
+  }
+  bool Open(uint32_t node) const noexcept {
+    return Bit(_node_words[node / 64].open, node);
+  }
   bool Separator(uint32_t node) const noexcept {
-    return Routed(node) && Bit(_separator, RouteOf(node));
+    return Routed(node) && SeparatorAt(RouteOf(node));
   }
   struct Run {
     uint32_t first = 0;
@@ -192,20 +196,22 @@ class PrefixTrie {
     };
   }
   bool Separator(const Spot& spot) const noexcept {
-    return spot.routed & Bit(_separator, spot.route);
+    return spot.routed & SeparatorAt(spot.route);
   }
   bool Edged(const Spot& spot) const noexcept {
-    return spot.routed & Bit(_edged, spot.route);
+    return spot.routed & EdgedAt(spot.route);
   }
   Children ChildrenOf(uint32_t node, uint32_t from,
                       uint32_t& first) const noexcept {
     first = ChildRange(node).begin;
     return ChildrenOf(node, from);
   }
-  bool Edged(uint32_t node) const noexcept { return Bit(_edged_nodes, node); }
+  bool Edged(uint32_t node) const noexcept {
+    return Routed(node) && EdgedAt(RouteOf(node));
+  }
 
   bytes_view Edge(uint32_t node) const noexcept {
-    return Bit(_edged_nodes, node) ? EdgeAt(RouteOf(node)) : bytes_view{};
+    return Routed(node) ? EdgeAt(RouteOf(node)) : bytes_view{};
   }
 
   bool Leaf(uint32_t node) const noexcept {
@@ -213,7 +219,7 @@ class PrefixTrie {
       const auto* words = DenseWords(node);
       return (words[0] | words[1] | words[2] | words[3]) == 0;
     }
-    return !Bit(_inner, node - _dense);
+    return !Inner(node - _dense);
   }
 
   Range ChildRange(uint32_t node) const noexcept {
@@ -225,10 +231,10 @@ class PrefixTrie {
       return {_dense_first[node], _dense_first[node] + count};
     }
     const uint32_t sparse = node - _dense;
-    if (!Bit(_inner, sparse)) {
+    if (!Inner(sparse)) {
       return {0, 0};
     }
-    const uint32_t inner = Rank(_inner, _inner_rank, sparse);
+    const uint32_t inner = InnerRank(sparse);
     return {_first[inner], _first[inner + 1]};
   }
 
@@ -251,10 +257,10 @@ class PrefixTrie {
       return Children{words, word, bits, DenseChild(node, words, label)};
     }
     const uint32_t sparse = node - _dense;
-    if (!Bit(_inner, sparse)) {
+    if (!Inner(sparse)) {
       return {};
     }
-    const uint32_t inner = Rank(_inner, _inner_rank, sparse);
+    const uint32_t inner = InnerRank(sparse);
     const auto* labels = _labels.data();
     const auto* begin = labels + (_first[inner] - _dense);
     const auto* end = labels + (_first[inner + 1] - _dense);
@@ -280,15 +286,12 @@ class PrefixTrie {
   }
 
   size_t MemoryBytes() const noexcept {
-    return (_dense_words.capacity() + _inner.capacity() + _terminal.capacity() +
-            _open.capacity() + _separator.capacity() + _edged.capacity() +
-            _edged_nodes.capacity() + _wide.capacity()) *
-             sizeof(uint64_t) +
-           _routes.capacity() * sizeof(RouteWord) +
-           (_dense_first.capacity() + _inner_rank.capacity() +
-            _first.capacity() + _edge_rank.capacity() +
-            _edge_offsets.capacity() + _wide_rank.capacity() +
-            _wide_ends.capacity()) *
+    return _dense_words.capacity() * sizeof(uint64_t) +
+           _inner.capacity() * sizeof(InnerWord) +
+           _node_words.capacity() * sizeof(NodeWord) +
+           _route_words.capacity() * sizeof(RouteWord) +
+           (_dense_first.capacity() + _first.capacity() +
+            _edge_offsets.capacity() + _wide_ends.capacity()) *
              sizeof(uint32_t) +
            _labels.capacity() + _ends.capacity() + _chain.capacity() +
            _edge_bytes.capacity() + _anchors.capacity() * sizeof(Anchor);
@@ -298,6 +301,40 @@ class PrefixTrie {
   static constexpr size_t kLabelPad = 16;
   static constexpr byte_type kWide = 0xFF;
   static constexpr uint32_t kIntoBits = 6;
+
+  struct alignas(16) InnerWord {
+    uint64_t bits;
+    uint32_t rank;
+  };
+
+  struct alignas(32) NodeWord {
+    uint64_t routes;
+    uint64_t terminal;
+    uint64_t open;
+    uint32_t rank;
+  };
+
+  struct alignas(32) RouteWord {
+    uint64_t separator;
+    uint64_t edged;
+    uint64_t wide;
+    uint32_t edge_rank;
+    uint32_t wide_rank;
+  };
+
+  struct Bitmaps {
+    std::vector<uint64_t> inner;
+    std::vector<uint64_t> terminal;
+    std::vector<uint64_t> open;
+    std::vector<uint64_t> routes;
+    std::vector<uint64_t> separator;
+    std::vector<uint64_t> edged;
+    std::vector<uint64_t> wide;
+  };
+
+  void Pack(const Bitmaps& bits);
+  bool Sized(const Bitmaps& bits) const noexcept;
+  bool Valid(const Bitmaps& bits) const noexcept;
 
   struct Anchor {
     uint64_t chunk;
@@ -312,14 +349,8 @@ class PrefixTrie {
     }
   };
 
-  void IndexRoutes();
   void BuildAnchors();
   const Anchor* FindAnchor(bytes_view key, size_t& depth) const noexcept;
-
-  struct RouteWord {
-    uint64_t bits;
-    uint32_t rank;
-  };
 
   struct Reach {
     uint32_t before;
@@ -328,40 +359,61 @@ class PrefixTrie {
     bool routed;
   };
 
+  static bool Bit(uint64_t word, uint32_t at) noexcept {
+    return (word >> (at % 64) & 1) != 0;
+  }
+  static uint32_t Below(uint64_t word, uint32_t at) noexcept {
+    const uint64_t mask = (uint64_t{1} << (at % 64)) - 1;
+    return static_cast<uint32_t>(std::popcount(word & mask));
+  }
+  bool Inner(uint32_t sparse) const noexcept {
+    return Bit(_inner[sparse / 64].bits, sparse);
+  }
+  uint32_t InnerRank(uint32_t sparse) const noexcept {
+    const auto& word = _inner[sparse / 64];
+    return word.rank + Below(word.bits, sparse);
+  }
   bool Routed(uint32_t node) const noexcept {
-    return (_routes[node / 64].bits >> (node % 64) & 1) != 0;
+    return Bit(_node_words[node / 64].routes, node);
   }
   uint32_t RouteOf(uint32_t node) const noexcept {
-    const auto& word = _routes[node / 64];
-    const uint64_t mask = (uint64_t{1} << (node % 64)) - 1;
-    return word.rank + static_cast<uint32_t>(std::popcount(word.bits & mask));
+    const auto& word = _node_words[node / 64];
+    return word.rank + Below(word.routes, node);
+  }
+  bool SeparatorAt(uint32_t route) const noexcept {
+    return Bit(_route_words[route / 64].separator, route);
+  }
+  bool EdgedAt(uint32_t route) const noexcept {
+    return Bit(_route_words[route / 64].edged, route);
   }
   IRS_FORCE_INLINE uint32_t EndAt(uint32_t route) const noexcept {
     const byte_type end = _ends[route + 1];
     if (end != kWide) [[likely]] {
       return end;
     }
-    return _wide_ends[Rank(_wide, _wide_rank, route)];
+    const auto& word = _route_words[route / 64];
+    return _wide_ends[word.wide_rank + Below(word.wide, route)];
   }
   bytes_view EdgeAt(uint32_t route) const noexcept {
-    if (!Bit(_edged, route)) {
+    const auto& word = _route_words[route / 64];
+    if (!Bit(word.edged, route)) {
       return {};
     }
-    const uint32_t edge = Rank(_edged, _edge_rank, route);
+    const uint32_t edge = word.edge_rank + Below(word.edged, route);
     return {_edge_bytes.data() + _edge_offsets[edge],
             _edge_offsets[edge + 1] - _edge_offsets[edge]};
   }
   IRS_FORCE_INLINE Reach ReachOf(uint32_t first, uint32_t node) const noexcept {
     SDB_ASSERT(first <= node);
-    const auto& word = _routes[node / 64];
+    const auto& word = _node_words[node / 64];
     const uint64_t high = (uint64_t{1} << (node % 64)) - 1;
     const uint32_t route =
-      word.rank + static_cast<uint32_t>(std::popcount(word.bits & high));
-    const bool routed = (word.bits >> (node % 64) & 1) != 0;
+      word.rank + static_cast<uint32_t>(std::popcount(word.routes & high));
+    const bool routed = Bit(word.routes, node);
     uint32_t earlier;
     if (first / 64 == node / 64) [[likely]] {
       const uint64_t low = (uint64_t{1} << (first % 64)) - 1;
-      earlier = static_cast<uint32_t>(std::popcount(word.bits & high & ~low));
+      earlier = static_cast<uint32_t>(std::popcount(word.routes & high & ~low));
     } else {
       earlier = route - RouteOf(first);
     }
@@ -421,10 +473,10 @@ class PrefixTrie {
       };
     }
     const uint32_t sparse = node - _dense;
-    if (!Bit(_inner, sparse)) {
+    if (!Inner(sparse)) {
       return {.child = kNoNode, .next = kNoNode, .first = kNoNode};
     }
-    const uint32_t inner = Rank(_inner, _inner_rank, sparse);
+    const uint32_t inner = InnerRank(sparse);
     const uint32_t begin = _first[inner];
     const uint32_t end = _first[inner + 1];
     const auto* labels = _labels.data();
@@ -477,16 +529,6 @@ class PrefixTrie {
 #endif
   }
 
-  static bool Bit(const std::vector<uint64_t>& bits, uint32_t at) noexcept {
-    return (bits[at / 64] >> (at % 64) & 1) != 0;
-  }
-  static uint32_t Rank(const std::vector<uint64_t>& bits,
-                       const std::vector<uint32_t>& ranks,
-                       uint32_t at) noexcept {
-    const uint64_t mask = (uint64_t{1} << (at % 64)) - 1;
-    return ranks[at / 64] +
-           static_cast<uint32_t>(std::popcount(bits[at / 64] & mask));
-  }
   const uint64_t* DenseWords(uint32_t node) const noexcept {
     return _dense_words.data() + 4 * size_t{node};
   }
@@ -505,20 +547,12 @@ class PrefixTrie {
   std::vector<uint32_t> _dense_first;
   bstring _chain;
   bstring _labels;
-  std::vector<uint64_t> _inner;
-  std::vector<uint32_t> _inner_rank;
+  std::vector<InnerWord> _inner;
   std::vector<uint32_t> _first;
-  std::vector<uint64_t> _terminal;
-  std::vector<uint64_t> _open;
-  std::vector<RouteWord> _routes;
+  std::vector<NodeWord> _node_words;
   bstring _ends;
-  std::vector<uint64_t> _wide;
-  std::vector<uint32_t> _wide_rank;
+  std::vector<RouteWord> _route_words;
   std::vector<uint32_t> _wide_ends;
-  std::vector<uint64_t> _separator;
-  std::vector<uint64_t> _edged;
-  std::vector<uint64_t> _edged_nodes;
-  std::vector<uint32_t> _edge_rank;
   std::vector<uint32_t> _edge_offsets;
   bstring _edge_bytes;
   std::vector<Anchor> _anchors;

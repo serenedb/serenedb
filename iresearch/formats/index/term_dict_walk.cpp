@@ -289,7 +289,7 @@ class AcceptorIterator : public SeekTermIterator {
     if constexpr (A::kHasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
-    if (!field.Small()) {
+    if (!field.OneBlock()) {
       Readahead(_cursor, _plan, a);
     }
   }
@@ -629,7 +629,7 @@ class AcceptorIterator : public SeekTermIterator {
 
   bool StartBlocks() {
     const auto& field = _cursor.Field();
-    _at = field.Small() ? 0 : field.Index().BlockOf(_probe.Assign(_bound));
+    _at = field.Index().BlockOf(_probe.Assign(_bound));
     return EnterBlock(_at, _bound) || StepBlocks();
   }
 

@@ -75,7 +75,7 @@ class BlockStream {
         ReadAhead(field, block);
       }
     }
-    if (!field.Small()) {
+    if (!field.OneBlock()) {
       Watch(field, block);
     }
   }

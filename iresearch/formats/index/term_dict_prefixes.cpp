@@ -78,16 +78,6 @@ void SetBit(std::vector<uint64_t>& bits, uint32_t at) noexcept {
   bits[at / 64] |= uint64_t{1} << (at % 64);
 }
 
-std::vector<uint32_t> Ranks(const std::vector<uint64_t>& bits) {
-  std::vector<uint32_t> ranks(bits.size());
-  uint32_t rank = 0;
-  for (size_t word = 0; word != bits.size(); ++word) {
-    ranks[word] = rank;
-    rank += static_cast<uint32_t>(std::popcount(bits[word]));
-  }
-  return ranks;
-}
-
 void MergeSeparators(TrieDraft& draft, uint32_t count,
                      absl::FunctionRef<bytes_view(uint32_t)> separator) {
   auto& nodes = draft.nodes;
@@ -240,23 +230,23 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
     }
   }
   const uint32_t sparse = count - dense;
+  Bitmaps bits;
   _labels.assign(sparse + kLabelPad, 0);
-  _inner.assign((size_t{sparse} + 63) / 64, 0);
+  bits.inner.assign((size_t{sparse} + 63) / 64, 0);
   for (uint32_t at = 0; at != sparse; ++at) {
     const uint32_t node = dense + at;
     _labels[at] = nodes[order[node]].label;
     if (first[node + 1] != first[node]) {
-      SetBit(_inner, at);
+      SetBit(bits.inner, at);
       _first.push_back(first[node]);
     }
   }
   _first.push_back(count);
-  _inner_rank = Ranks(_inner);
 
   const size_t words = (size_t{count} + 63) / 64;
-  _terminal.assign(words, 0);
-  _open.assign(words, 0);
-  _routes.assign(words, RouteWord{.bits = 0, .rank = 0});
+  bits.terminal.assign(words, 0);
+  bits.open.assign(words, 0);
+  bits.routes.assign(words, 0);
   std::vector<uint32_t> below(count, 0);
   uint32_t routes = 0;
   for (uint32_t node = count; node-- != 0;) {
@@ -268,7 +258,7 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
     below[node] = sum;
     SDB_ASSERT(sum != 0 || n.edge_size == 0);
     if (sum != 0) {
-      _routes[node / 64].bits |= uint64_t{1} << (node % 64);
+      SetBit(bits.routes, node);
       ++routes;
     }
   }
@@ -284,17 +274,17 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
   const size_t route_words = size_t{routes} / 64 + 1;
   _ends.reserve(size_t{routes} + 2);
   _ends.push_back(0);
-  _wide.assign(route_words, 0);
-  _separator.assign(route_words, 0);
-  _edged.assign(route_words, 0);
+  bits.wide.assign(route_words, 0);
+  bits.separator.assign(route_words, 0);
+  bits.edged.assign(route_words, 0);
   _edge_offsets.assign(1, 0);
   for (uint32_t node = 0; node != count; ++node) {
     const auto& n = nodes[order[node]];
     if ((n.flags & kTrieTerminal) != 0) {
-      SetBit(_terminal, node);
+      SetBit(bits.terminal, node);
     }
     if ((n.flags & kTrieOpen) != 0) {
-      SetBit(_open, node);
+      SetBit(bits.open, node);
     }
     if (below[node] == 0) {
       continue;
@@ -304,14 +294,14 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
       _ends.push_back(static_cast<byte_type>(ends[node]));
     } else {
       _ends.push_back(kWide);
-      SetBit(_wide, route);
+      SetBit(bits.wide, route);
       _wide_ends.push_back(ends[node]);
     }
     if ((n.flags & kTrieSeparator) != 0) {
-      SetBit(_separator, route);
+      SetBit(bits.separator, route);
     }
     if (n.edge_size != 0) {
-      SetBit(_edged, route);
+      SetBit(bits.edged, route);
       _edge_bytes.append(bytes_view{draft.edges}.substr(n.edge, n.edge_size));
       _edge_offsets.push_back(static_cast<uint32_t>(_edge_bytes.size()));
     }
@@ -321,24 +311,179 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
   _first.shrink_to_fit();
   _edge_offsets.shrink_to_fit();
   _edge_bytes.shrink_to_fit();
-  IndexRoutes();
+  SDB_ASSERT(Valid(bits));
+  Pack(bits);
   BuildAnchors();
 }
 
-void PrefixTrie::IndexRoutes() {
-  _wide_rank = Ranks(_wide);
-  _edge_rank = Ranks(_edged);
-  _edged_nodes.assign(_routes.size(), 0);
+void PrefixTrie::Pack(const Bitmaps& bits) {
+  _inner.resize(bits.inner.size());
   uint32_t rank = 0;
-  for (size_t at = 0; at != _routes.size(); ++at) {
-    auto& word = _routes[at];
-    word.rank = rank;
-    for (uint64_t bits = word.bits; bits != 0; bits &= bits - 1, ++rank) {
-      if (Bit(_edged, rank)) {
-        _edged_nodes[at] |= bits & (~bits + 1);
+  for (size_t at = 0; at != bits.inner.size(); ++at) {
+    _inner[at] = {.bits = bits.inner[at], .rank = rank};
+    rank += static_cast<uint32_t>(std::popcount(bits.inner[at]));
+  }
+  _node_words.resize(bits.routes.size());
+  rank = 0;
+  for (size_t at = 0; at != bits.routes.size(); ++at) {
+    _node_words[at] = {
+      .routes = bits.routes[at],
+      .terminal = bits.terminal[at],
+      .open = bits.open[at],
+      .rank = rank,
+    };
+    rank += static_cast<uint32_t>(std::popcount(bits.routes[at]));
+  }
+  _route_words.resize(bits.separator.size());
+  uint32_t edge_rank = 0;
+  uint32_t wide_rank = 0;
+  for (size_t at = 0; at != bits.separator.size(); ++at) {
+    _route_words[at] = {
+      .separator = bits.separator[at],
+      .edged = bits.edged[at],
+      .wide = bits.wide[at],
+      .edge_rank = edge_rank,
+      .wide_rank = wide_rank,
+    };
+    edge_rank += static_cast<uint32_t>(std::popcount(bits.edged[at]));
+    wide_rank += static_cast<uint32_t>(std::popcount(bits.wide[at]));
+  }
+}
+
+bool PrefixTrie::Sized(const Bitmaps& bits) const noexcept {
+  const auto words = [](size_t count) { return (count + 63) / 64; };
+  const auto count_bits = [](const std::vector<uint64_t>& v) {
+    size_t n = 0;
+    for (const auto w : v) {
+      n += static_cast<size_t>(std::popcount(w));
+    }
+    return n;
+  };
+  const auto tail_clear = [](const std::vector<uint64_t>& v, size_t count) {
+    return count % 64 == 0 || v.empty() || (v.back() >> (count % 64)) == 0;
+  };
+  if (_nodes == 0 || _dense > _nodes ||
+      _nodes >= std::numeric_limits<uint32_t>::max() / 2) {
+    return false;
+  }
+  const size_t sparse = _nodes - _dense;
+  if (_dense_words.size() != 4 * size_t{_dense} ||
+      _dense_first.size() != _dense || _labels.size() != sparse + kLabelPad ||
+      bits.inner.size() != words(sparse) || !tail_clear(bits.inner, sparse) ||
+      _first.size() != count_bits(bits.inner) + 1 ||
+      bits.terminal.size() != words(_nodes) ||
+      bits.open.size() != words(_nodes) ||
+      bits.routes.size() != words(_nodes) ||
+      !tail_clear(bits.terminal, _nodes) || !tail_clear(bits.open, _nodes) ||
+      !tail_clear(bits.routes, _nodes)) {
+    return false;
+  }
+  const size_t routes = count_bits(bits.routes);
+  const size_t route_words = routes / 64 + 1;
+  if (_ends.size() != routes + 2 || bits.separator.size() != route_words ||
+      bits.edged.size() != route_words || bits.wide.size() != route_words ||
+      !tail_clear(bits.separator, routes) || !tail_clear(bits.edged, routes) ||
+      !tail_clear(bits.wide, routes) ||
+      _wide_ends.size() != count_bits(bits.wide) ||
+      _edge_offsets.size() != count_bits(bits.edged) + 1 ||
+      _edge_offsets.front() != 0 ||
+      _edge_offsets.back() != _edge_bytes.size() || _ends.front() != 0 ||
+      _ends.back() != 0) {
+    return false;
+  }
+  return true;
+}
+
+bool PrefixTrie::Valid(const Bitmaps& bits) const noexcept {
+  const auto bit = [](const std::vector<uint64_t>& v, size_t at) {
+    return (v[at / 64] >> (at % 64) & 1) != 0;
+  };
+  if (!Sized(bits)) {
+    return false;
+  }
+  for (size_t i = 1; i != _edge_offsets.size(); ++i) {
+    if (_edge_offsets[i] <= _edge_offsets[i - 1]) {
+      return false;
+    }
+  }
+  std::vector<uint32_t> begins(_nodes);
+  std::vector<uint32_t> counts(_nodes);
+  uint32_t next = 1;
+  size_t inner = 0;
+  for (uint32_t node = 0; node != _nodes; ++node) {
+    uint32_t begin = next;
+    uint32_t count = 0;
+    if (node < _dense) {
+      const auto* w = _dense_words.data() + 4 * size_t{node};
+      count = static_cast<uint32_t>(std::popcount(w[0]) + std::popcount(w[1]) +
+                                    std::popcount(w[2]) + std::popcount(w[3]));
+      begin = _dense_first[node];
+    } else if (bit(bits.inner, node - _dense)) {
+      begin = _first[inner];
+      if (_first[inner + 1] <= begin) {
+        return false;
+      }
+      count = _first[inner + 1] - begin;
+      ++inner;
+      for (uint32_t child = begin + 1; child < begin + count; ++child) {
+        if (child >= _nodes ||
+            _labels[child - _dense] <= _labels[child - 1 - _dense]) {
+          return false;
+        }
+      }
+    }
+    if (begin != next || (count != 0 && begin <= node) ||
+        uint64_t{begin} + count > _nodes) {
+      return false;
+    }
+    begins[node] = begin;
+    counts[node] = count;
+    next = begin + count;
+  }
+  if (next != _nodes) {
+    return false;
+  }
+  std::vector<uint32_t> below(_nodes, 0);
+  std::vector<uint32_t> route_of(_nodes, 0);
+  for (uint32_t node = 0, route = 0; node != _nodes; ++node) {
+    route_of[node] = route;
+    route += bit(bits.routes, node) ? 1 : 0;
+  }
+  for (uint32_t node = _nodes; node-- != 0;) {
+    const bool routed = bit(bits.routes, node);
+    uint64_t sum = routed && bit(bits.separator, route_of[node]) ? 1 : 0;
+    for (uint32_t child = begins[node]; child != begins[node] + counts[node];
+         ++child) {
+      sum += below[child];
+    }
+    if (sum > _separators || (sum != 0) != routed) {
+      return false;
+    }
+    below[node] = static_cast<uint32_t>(sum);
+  }
+  if (below[0] != _separators ||
+      (bit(bits.routes, 0) &&
+       (bit(bits.edged, 0) || bit(bits.wide, 0) || _ends[1] != 0))) {
+    return false;
+  }
+  for (uint32_t node = 0, wide = 0; node != _nodes; ++node) {
+    uint32_t end = 0;
+    for (uint32_t child = begins[node]; child != begins[node] + counts[node];
+         ++child) {
+      end += below[child];
+      if (!bit(bits.routes, child)) {
+        continue;
+      }
+      const uint32_t route = route_of[child];
+      const byte_type stored = _ends[route + 1];
+      const bool is_wide = bit(bits.wide, route);
+      if (is_wide != (stored == kWide) ||
+          (is_wide ? _wide_ends[wide++] != end : stored != end)) {
+        return false;
       }
     }
   }
+  return true;
 }
 
 void PrefixTrie::BuildAnchors() {
@@ -349,23 +494,24 @@ void PrefixTrie::BuildAnchors() {
       _nodes >= (kNoNode >> kIntoBits)) {
     return;
   }
-  bstring path{_chain};
+  std::array<byte_type, kAnchorReach> path{};
+  std::copy(_chain.begin(), _chain.end(), path.begin());
   std::array<uint64_t, kAnchorLevels> hashes{};
-  std::array<uint32_t, kAnchorLevels> slots{};
+  std::array<uint32_t, kAnchorLevels> parents{};
   uint64_t hash = 0;
   for (uint32_t level = 0; level != _anchor_first; ++level) {
     hash = AnchorHash(hash, AnchorChunk(path.data(), level));
     hashes[level] = hash;
   }
-  size_t count = 0;
+  std::vector<Anchor> found;
+  std::vector<uint64_t> found_hashes;
   const auto visit = [&](this const auto& self, uint32_t node, size_t start,
-                         uint32_t seps, uint32_t end, bool place) -> void {
-    path.resize(start);
-    path.append(Edge(node));
-    const size_t depth = path.size();
-    if (end - seps < kAnchorMinSeparators) {
-      return;
-    }
+                         uint32_t seps, uint32_t end) -> void {
+    SDB_ASSERT(end - seps >= kAnchorMinSeparators && start <= kAnchorReach);
+    const auto edge = Edge(node);
+    const size_t depth = start + edge.size();
+    std::copy_n(edge.begin(), std::min(edge.size(), kAnchorReach - start),
+                path.begin() + start);
     for (uint32_t level = _anchor_first; level != kAnchorLevels; ++level) {
       const size_t at = size_t{level + 1} * kAnchorStride;
       if (at < start) {
@@ -374,25 +520,18 @@ void PrefixTrie::BuildAnchors() {
       if (at > depth) {
         break;
       }
-      if (!place) {
-        ++count;
-        continue;
-      }
       const uint64_t chunk = AnchorChunk(path.data(), level);
       hashes[level] = AnchorHash(level == 0 ? 0 : hashes[level - 1], chunk);
-      uint32_t slot = AnchorSlot(hashes[level], _anchors.size());
-      while (_anchors[slot].link != kNoNode) {
-        slot = slot + 1 == _anchors.size() ? 0 : slot + 1;
-      }
       SDB_ASSERT(at - start < (size_t{1} << kIntoBits));
-      _anchors[slot] = {
+      parents[level] = static_cast<uint32_t>(found.size());
+      found.push_back({
         .chunk = chunk,
-        .parent = level == _anchor_first ? kRootAnchor : slots[level - 1],
+        .parent = level == _anchor_first ? kRootAnchor : parents[level - 1],
         .link = node << kIntoBits | static_cast<uint32_t>(at - start),
         .seps = seps,
         .end = end,
-      };
-      slots[level] = slot;
+      });
+      found_hashes.push_back(hashes[level]);
       _anchor_levels = std::max(_anchor_levels, level + 1);
     }
     if (depth >= kAnchorReach) {
@@ -403,21 +542,37 @@ void PrefixTrie::BuildAnchors() {
       const uint32_t child = children.Node();
       const auto label = static_cast<byte_type>(children.Label());
       children.Next();
-      path.resize(depth);
-      path.push_back(label);
       const auto span = SpanOf(run, child);
       SDB_ASSERT(children.Label() != kNoLabel || span.end == end);
-      self(child, depth + 1, span.seps, span.end, place);
+      if (span.end - span.seps < kAnchorMinSeparators) {
+        continue;
+      }
+      path[depth] = label;
+      self(child, depth + 1, span.seps, span.end);
     }
   };
-  visit(0, _chain.size(), 0, _separators, false);
-  if (count == 0) {
+  if (_separators >= kAnchorMinSeparators) {
+    visit(0, _chain.size(), 0, _separators);
+  }
+  if (found.empty()) {
     return;
   }
   _anchors.assign(
-    count + count / 2 + 1,
+    found.size() + found.size() / 2 + 1,
     Anchor{.chunk = 0, .parent = 0, .link = kNoNode, .seps = 0, .end = 0});
-  visit(0, _chain.size(), 0, _separators, true);
+  std::vector<uint32_t> slots(found.size());
+  for (size_t i = 0; i != found.size(); ++i) {
+    auto anchor = found[i];
+    if (anchor.parent != kRootAnchor) {
+      anchor.parent = slots[anchor.parent];
+    }
+    uint32_t slot = AnchorSlot(found_hashes[i], _anchors.size());
+    while (_anchors[slot].link != kNoNode) {
+      slot = slot + 1 == _anchors.size() ? 0 : slot + 1;
+    }
+    _anchors[slot] = anchor;
+    slots[i] = slot;
+  }
 }
 
 const PrefixTrie::Anchor* PrefixTrie::FindAnchor(bytes_view key,
@@ -502,7 +657,7 @@ uint32_t PrefixTrie::DescendFrom(bytes_view key, Step step,
     node = child;
     seps = child_seps;
     end = child_end;
-    self = seps + (Bit(_separator, route) ? 1 : 0);
+    self = seps + (SeparatorAt(route) ? 1 : 0);
     if (finger) {
       finger->steps.push_back({node, seps, end, depth});
     }
@@ -587,32 +742,46 @@ PrefixTrie::PrefixTrie(duckdb::ReadStream& in) {
   ReadArray(in, _labels);
   _labels.append(kLabelPad, 0);
   _labels.shrink_to_fit();
-  ReadArray(in, _inner);
+  Bitmaps bits;
+  ReadArray(in, bits.inner);
   ReadArray(in, _first);
-  ReadArray(in, _terminal);
-  ReadArray(in, _open);
-  std::vector<uint64_t> routed;
-  ReadArray(in, routed);
-  _routes.reserve(routed.size());
-  for (const auto bits : routed) {
-    _routes.push_back({.bits = bits, .rank = 0});
-  }
+  ReadArray(in, bits.terminal);
+  ReadArray(in, bits.open);
+  ReadArray(in, bits.routes);
   bstring ends;
   ReadArray(in, ends);
   _ends.reserve(ends.size() + 2);
   _ends.push_back(0);
   _ends.append(ends);
   _ends.push_back(0);
-  ReadArray(in, _wide);
+  ReadArray(in, bits.wide);
   ReadArray(in, _wide_ends);
-  ReadArray(in, _separator);
-  ReadArray(in, _edged);
+  ReadArray(in, bits.separator);
+  ReadArray(in, bits.edged);
   ReadArray(in, _edge_offsets);
   ReadArray(in, _edge_bytes);
-  _inner_rank = Ranks(_inner);
-  IndexRoutes();
+  if (!Sized(bits)) {
+    Corrupted("trie");
+  }
+  SDB_ASSERT(Valid(bits));
+  Pack(bits);
   BuildAnchors();
 }
+
+namespace {
+
+template<typename Word>
+std::vector<uint64_t> Unpack(const std::vector<Word>& words,
+                             uint64_t Word::* field) {
+  std::vector<uint64_t> bits;
+  bits.reserve(words.size());
+  for (const auto& word : words) {
+    bits.push_back(word.*field);
+  }
+  return bits;
+}
+
+}  // namespace
 
 void PrefixTrie::Write(duckdb::WriteStream& out) const {
   out.Write<uint32_t>(_nodes);
@@ -622,21 +791,16 @@ void PrefixTrie::Write(duckdb::WriteStream& out) const {
   WriteArray(out, _dense_first);
   WriteArray(out, _chain);
   WriteArray(out, bytes_view{_labels}.substr(0, _labels.size() - kLabelPad));
-  WriteArray(out, _inner);
+  WriteArray(out, Unpack(_inner, &InnerWord::bits));
   WriteArray(out, _first);
-  WriteArray(out, _terminal);
-  WriteArray(out, _open);
-  std::vector<uint64_t> routed;
-  routed.reserve(_routes.size());
-  for (const auto& word : _routes) {
-    routed.push_back(word.bits);
-  }
-  WriteArray(out, routed);
+  WriteArray(out, Unpack(_node_words, &NodeWord::terminal));
+  WriteArray(out, Unpack(_node_words, &NodeWord::open));
+  WriteArray(out, Unpack(_node_words, &NodeWord::routes));
   WriteArray(out, bytes_view{_ends}.substr(1, _ends.size() - 2));
-  WriteArray(out, _wide);
+  WriteArray(out, Unpack(_route_words, &RouteWord::wide));
   WriteArray(out, _wide_ends);
-  WriteArray(out, _separator);
-  WriteArray(out, _edged);
+  WriteArray(out, Unpack(_route_words, &RouteWord::separator));
+  WriteArray(out, Unpack(_route_words, &RouteWord::edged));
   WriteArray(out, _edge_offsets);
   WriteArray(out, _edge_bytes);
 }

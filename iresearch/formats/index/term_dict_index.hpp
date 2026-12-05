@@ -68,7 +68,7 @@ class DictIndex {
   void Write(duckdb::WriteStream& out) const;
 
   uint32_t Blocks() const noexcept { return _blocks; }
-  bool Small() const noexcept { return _blocks == 1; }
+  bool OneBlock() const noexcept { return _blocks == 1; }
   size_t MemoryBytes() const noexcept;
 
   bytes_view KeyPrefix() const noexcept {
@@ -84,7 +84,7 @@ class DictIndex {
   }
 
   uint32_t BlockOf(Probe key) const noexcept {
-    if (Small()) {
+    if (OneBlock()) {
       return 0;
     }
     if (_gated) {
@@ -93,7 +93,7 @@ class DictIndex {
     return static_cast<uint32_t>(_root.Find(key));
   }
   uint32_t BlockHolding(Probe key) const noexcept {
-    if (_gated && !Small()) {
+    if (_gated && !OneBlock()) {
       return _trie.BlockHolding(KeyOf(key).substr(_prefix_size));
     }
     return BlockOf(key);
@@ -108,7 +108,7 @@ class DictIndex {
   }
   uint32_t BlockHoldingFrom(uint32_t last, Probe key,
                             PrefixTrie::Finger& finger) const noexcept {
-    if (_gated && !Small()) {
+    if (_gated && !OneBlock()) {
       return _trie.BlockHolding(KeyOf(key).substr(_prefix_size), finger);
     }
     return last == kNoBlock ? BlockOf(key) : BlockFrom(last, key);

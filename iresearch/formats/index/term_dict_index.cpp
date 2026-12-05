@@ -57,10 +57,10 @@ DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
     ReadArray(in, own.offsets);
     ReadArray(in, own.arena);
     if (own.offsets.size() != blocks || own.offsets.front() != 0 ||
-        own.offsets.back() != own.arena.size() ||
-        !absl::c_is_sorted(own.offsets)) {
+        own.offsets.back() != own.arena.size()) {
       Corrupted("separators", head.id);
     }
+    SDB_ASSERT(absl::c_is_sorted(own.offsets));
     _root = Root{Slice(own), in};
     return;
   }
@@ -74,10 +74,16 @@ DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
   in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(_masked.words.data()),
               sizeof(_masked.words));
   in.ReadData(_bits.data(), _bits.size());
+  const bool masked =
+    absl::c_any_of(_masked.words, [](uint64_t word) { return word != 0; });
+  if (_masks.size() != (masked ? size_t{blocks} : 0) ||
+      absl::c_any_of(_bits, [](uint8_t bit) { return bit >= 64; })) {
+    Corrupted("block masks", head.id);
+  }
 }
 
 void DictIndex::Write(duckdb::WriteStream& out) const {
-  SDB_ASSERT(!Small());
+  SDB_ASSERT(!OneBlock());
   if (!_gated) {
     WriteArray(out, _separators->offsets);
     WriteArray(out, _separators->arena);
@@ -153,7 +159,7 @@ BlockNeed DictIndex::NeedOf(const ByteSet& bytes) const noexcept {
 }
 
 size_t DictIndex::MemoryBytes() const noexcept {
-  return (Small() ? 0 : _root.MemoryBytes() + _trie.MemoryBytes()) +
+  return (OneBlock() ? 0 : _root.MemoryBytes() + _trie.MemoryBytes()) +
          (_separators ? SeparatorBytes(*_separators) : 0) +
          _masks.capacity() * sizeof(uint64_t);
 }

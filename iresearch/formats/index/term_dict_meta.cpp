@@ -84,9 +84,8 @@ constexpr duckdb::field_id_t kDictText = 12;
 constexpr duckdb::field_id_t kDictSingleValued = 13;
 constexpr duckdb::field_id_t kDictFsst = 14;
 constexpr duckdb::field_id_t kDictLevels = 15;
-constexpr duckdb::field_id_t kDictIndexSize = 16;
+constexpr duckdb::field_id_t kDictIndex = 16;
 constexpr duckdb::field_id_t kDictIvf = 17;
-constexpr duckdb::field_id_t kDictIndex = 18;
 
 constexpr duckdb::field_id_t kTextTotalFreq = 0;
 constexpr duckdb::field_id_t kTextScoreBounds = 1;
@@ -181,6 +180,8 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
         WriteKeyed(level, head.levels[i]);
       });
     });
+  SDB_ASSERT(head.term_count != 1 || head.index.empty());
+  WriteOptionalBytes(out, kDictIndex, "index", head.index);
   SDB_ASSERT(!head.ivf || head.member == DictMember::Strings);
   out.WriteOptionalObject(
     kDictIvf, "ivf", static_cast<bool>(head.ivf),
@@ -190,8 +191,6 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
       ivf.WriteProperty<uint64_t>(kIvfRootSize, "root_size",
                                   head.ivf->root_size);
     });
-  SDB_ASSERT(head.term_count != 1 || head.index.empty());
-  WriteOptionalBytes(out, kDictIndex, "index", head.index);
 }
 
 void WriteField(duckdb::BinarySerializer& out,
@@ -299,7 +298,7 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
         }
       });
     });
-  in.ReadDeletedProperty<uint64_t>(kDictIndexSize, "index_size");
+  head.index = in.ReadPropertyWithDefault<std::string>(kDictIndex, "index");
   in.ReadOptionalObject(kDictIvf, "ivf", [&](duckdb::BinaryDeserializer& ivf) {
     head.ivf = IvfHead{
       .tree = ivf.ReadProperty<uint64_t>(kIvfTree, "tree"),
@@ -307,7 +306,6 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
       .root_size = ivf.ReadProperty<uint64_t>(kIvfRootSize, "root_size"),
     };
   });
-  head.index = in.ReadPropertyWithDefault<std::string>(kDictIndex, "index");
   const bool ranged =
     IsSubsetOf(IndexFeatures::Ranges, head.features) && head.width != 0;
   if ((!head.levels.empty() && (!ranged || head.term_count == 1 ||

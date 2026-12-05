@@ -247,6 +247,21 @@ const Data& Load(const std::string& base) {
   return *gData;
 }
 
+void OpenSegment(benchmark::State& state, const std::string& base) {
+  const auto& data = Load(base);
+  if (!data.error.empty()) {
+    state.SkipWithError(data.error);
+    return;
+  }
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  irs::HnswBases hnsw;
+  for (auto _ : state) {
+    irs::SegmentIndex fields{db, fs, data.root, "segment", data.files, hnsw};
+    benchmark::DoNotOptimize(fields.Fields(1).front());
+  }
+}
+
 void Locate(benchmark::State& state, const std::string& base, bool hit) {
   const auto& data = Load(base);
   if (!data.error.empty()) {
@@ -759,6 +774,9 @@ int Main(int argc, char** argv) {
                                      Fuzzy(state, base, distance, false);
                                    });
     }
+    benchmark::RegisterBenchmark(
+      absl::StrCat("open/", base),
+      [base](benchmark::State& state) { OpenSegment(state, base); });
     benchmark::RegisterBenchmark(
       absl::StrCat("typo1/", base),
       [base](benchmark::State& state) { Fuzzy(state, base, 1, true); });

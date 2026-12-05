@@ -1690,7 +1690,7 @@ TEST_P(TermDictTest, fields_small_empty_and_large) {
   }
 }
 
-TEST_P(TermDictTest, small_fields_are_copied_at_open) {
+TEST_P(TermDictTest, small_fields_read_their_block_in_place) {
   const Field fields[]{
     {.id = 1, .entries = MakeEntries({Bytes("x"), Bytes("y"), Bytes("z")})},
     {.id = 2, .entries = MakeEntries(Words(20000, 5))},
@@ -1705,10 +1705,10 @@ TEST_P(TermDictTest, small_fields_are_copied_at_open) {
   for (const auto& field : fields) {
     SCOPED_TRACE(testing::Message("field ") << field.id);
     const auto& impl = Blocks(*Get(field));
-    ASSERT_EQ(field.id != 2, impl.Small());
+    ASSERT_EQ(field.id != 2, impl.OneBlock());
     irs::term_dict::PinnedRange pinned;
     const auto* block = impl.Block(0, pinned).data();
-    ASSERT_EQ(impl.Small(), block < begin || end <= block);
+    ASSERT_TRUE(begin <= block && block < end);
     AssertField(impl, field.entries);
   }
 }
@@ -2767,7 +2767,7 @@ TEST_P(TermDictTest, infix_walk_seeks_back_from_skipped_tail) {
   Write(fields);
   const auto* reader = Get(1);
   ASSERT_NE(nullptr, reader);
-  ASSERT_TRUE(Blocks(*reader).Small());
+  ASSERT_TRUE(Blocks(*reader).OneBlock());
   const irs::RegexpAcceptor acceptor{
     irs::ViewCast<irs::byte_type>(std::string_view{".*stand.*"})};
   auto it = reader->iterator(acceptor);
@@ -3633,7 +3633,7 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
     ASSERT_EQ(field.id == 2, reader->size() == 1);
     if (field.id != 2) {
       const auto& impl = Blocks(*reader);
-      ASSERT_EQ(field.id == 1, impl.Small());
+      ASSERT_EQ(field.id == 1, impl.OneBlock());
       ASSERT_EQ(field.id == 4, !impl.RangeLevels().empty());
     }
     const auto& entries = field.entries;
@@ -3802,7 +3802,7 @@ TEST_P(TermDictTest, reads_go_on_after_pages_leave_memory) {
   const auto* reader = Get(fields[0]);
   ASSERT_NE(nullptr, reader);
   const auto& impl = Blocks(*reader);
-  ASSERT_FALSE(impl.Small());
+  ASSERT_FALSE(impl.OneBlock());
   if (!impl.Store().Input().IsPaged()) {
     GTEST_SKIP() << "only a paged mapping tracks which pages are in memory";
   }

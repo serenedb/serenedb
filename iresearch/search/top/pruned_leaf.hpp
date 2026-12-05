@@ -517,6 +517,17 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
   }
 
   template<typename Visit>
+  IRS_FORCE_INLINE void Tests(const doc_id_t* docs, uint32_t n, Visit&& visit) {
+    ForEachLeafOf(docs, n, [&](uint32_t i) IRS_FORCE_INLINE {
+      const auto doc = docs[i];
+      const bool hit = _leaf.Test(std::begin(_docs), _base, doc, _doc);
+      DecodeLazyFreqs(hit);
+      visit(i, doc, hit, _freqs.data[_leaf.Index()]);
+      return i + 1;
+    });
+  }
+
+  template<typename Visit>
   IRS_FORCE_INLINE void Matches(const doc_id_t* docs, uint32_t n,
                                 Visit&& visit) {
     uint32_t index[kScoreBlock];

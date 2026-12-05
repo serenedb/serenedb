@@ -107,6 +107,30 @@ class MaskedLeaf {
     return FindMasked(base, target);
   }
 
+  IRS_FORCE_INLINE bool Test(const doc_id_t* docs, doc_id_t base,
+                             doc_id_t target, doc_id_t& next) noexcept {
+    if (block_io::IsDocs(_kind)) [[likely]] {
+      next = Find(docs, base, target);
+      return next == target;
+    }
+    const auto lowest = base + 1;
+    if (_kind == Kind::Run) {
+      next = std::max(target, lowest);
+      _index = kBlock - _len + static_cast<uint32_t>(next - lowest);
+      return next == target;
+    }
+    const auto bit = static_cast<uint32_t>(std::max(target, lowest) -
+                                           block_codec::BitsetBase(base));
+    SDB_ASSERT(bit / kBits < _words);
+    const uint64_t word = _bitset[bit / kBits];
+    const auto shift = bit % kBits;
+    _index =
+      _ranks[bit / kBits] +
+      static_cast<uint32_t>(std::popcount(word & ((uint64_t{1} << shift) - 1)));
+    next = target;
+    return ((word >> shift) & uint64_t{target >= lowest}) != 0;
+  }
+
   template<uint32_t N, typename Mask>
   IRS_FORCE_INLINE doc_id_t Match(const doc_id_t* docs, doc_id_t base,
                                   const doc_id_t* targets, uint32_t first,

@@ -377,7 +377,8 @@ def test_the_merge_base_builds_with_the_build_scripts_of_the_head(tmp_path):
     build.parent.mkdir(parents=True)
 
     def commit(version, source):
-        build.write_text(f'#!/bin/bash\necho "scripts={version} source=$(cat source.txt) args=$*" > "$OUT"\n')
+        build.write_text(f'#!/bin/bash\necho "scripts={version} source=$(cat source.txt) args=$*" > "$OUT"\n'
+                         'echo "digest=$(git hash-object source.txt)" >> "$GITHUB_OUTPUT"\n')
         build.chmod(0o755)
         (work / "source.txt").write_text(source)
         _git(work, "add", "-A")
@@ -400,11 +401,12 @@ def test_the_merge_base_builds_with_the_build_scripts_of_the_head(tmp_path):
 
     build_base("origin/main")
     assert out.read_text().strip() == "scripts=pr source=merge base args=bench --suite bench"
-    assert outputs.read_text().strip() == f"source={base}"
+    base_digest = _git(work, "rev-parse", f"{base}:source.txt")
+    assert outputs.read_text().splitlines() == [f"base={base}", f"base_digest={base_digest}"]
     assert _git(work, "rev-parse", "HEAD") == head and (work / "source.txt").read_text() == "pr\n"
     assert _git(work, "status", "--porcelain") == ""
     build_base(head)
-    assert not out.exists() and outputs.read_text().strip() == f"source={head}"
+    assert not out.exists() and outputs.read_text().splitlines() == [f"base={head}"]
 
 
 def test_benchmark_definitions_are_no_build_input_but_their_tools_are():

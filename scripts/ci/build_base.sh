@@ -13,23 +13,25 @@ main() {
 		if [[ -n "$base_ref" ]]; then
 			git fetch -q --no-tags --depth=1 origin "$base_ref" || return 1
 		else
-			echo "no earlier nightly benchmarked main: building $head"
+			echo "no earlier nightly benchmarked main: comparing $head with itself"
 			base_ref=$head
 		fi
 	fi
 	base=$(git merge-base "$base_ref" HEAD) || return 1
-	echo "source=$base" >>"${GITHUB_OUTPUT:-/dev/null}"
+	echo "base=$base" >>"${GITHUB_OUTPUT:-/dev/null}"
 	if [[ "$base" == "$head" ]]; then
 		echo "the base is $head itself: its build is the bundle of the head"
 		return 0
 	fi
 	scripts=$(mktemp -d)
 	cp -a scripts/ci "$scripts/"
+	touch "$scripts/outputs"
 	echo "building $base with the build scripts and image of $head"
 	git checkout -q --force "$base" && git submodule update -q --init --force --recursive || return 1
 	cp -a "$scripts/ci/." scripts/ci/
-	./scripts/ci/build_bundle.sh "$@"
+	GITHUB_OUTPUT="$scripts/outputs" ./scripts/ci/build_bundle.sh "$@"
 	rc=$?
+	sed -n 's/^digest=/base_digest=/p' "$scripts/outputs" >>"${GITHUB_OUTPUT:-/dev/null}"
 	rm -rf "$scripts"
 	git checkout -q --force "$head" && git submodule update -q --init --force --recursive || return 1
 	return $rc

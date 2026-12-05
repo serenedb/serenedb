@@ -13,7 +13,7 @@ on:
         required: false
         default: "linux-amd64"
       BASE:
-        description: "Build the merge base of this commit-ish and the checkout instead, with the checkout's build scripts and image; last-nightly = the commit the previous nightly benchmarked"
+        description: "First build the merge base of this commit-ish and the checkout, with the checkout's build scripts and image, so the checkout's build reuses its compiler cache; last-nightly = the commit the previous nightly benchmarked"
         type: string
         required: false
         default: ""
@@ -56,9 +56,12 @@ on:
       digest:
         description: "Input digest of the build"
         value: ${{ jobs.build.outputs.digest }}
-      source:
-        description: "The commit built when BASE is given; when it is the checkout itself, nothing is built and digest is empty"
-        value: ${{ jobs.build.outputs.source }}
+      base:
+        description: "The merge base built first when BASE is given"
+        value: ${{ jobs.build.outputs.base }}
+      base_digest:
+        description: "Input digest of the merge base's build; empty when the merge base is the checkout itself"
+        value: ${{ jobs.build.outputs.base_digest }}
       remote:
         description: "true when test jobs run the tests, on the bundle this job published"
         value: ${{ jobs.build.outputs.remote }}
@@ -78,14 +81,15 @@ env:
 
 jobs:
   build:
-    name: build ${{ inputs.CONFIG }}${{ inputs.BASE && ' base' || '' }} (${{ inputs.LOCATION }})
+    name: build ${{ inputs.CONFIG }}${{ inputs.BASE && ' and its base' || '' }} (${{ inputs.LOCATION }})
     runs-on:
       - ${{ inputs.LOCATION }}
       - build
     timeout-minutes: 660
     outputs:
       digest: ${{ steps.build.outputs.digest }}
-      source: ${{ steps.build.outputs.source }}
+      base: ${{ steps.build.outputs.base }}
+      base_digest: ${{ steps.build.outputs.base_digest }}
       remote: ${{ steps.plan.outputs.remote }}
       shards: ${{ steps.plan.outputs.shards }}
       runs: ${{ steps.plan.outputs.runs }}
@@ -129,19 +133,20 @@ jobs:
         run: |
           set -f
           if [[ -n "$BASE" ]]; then
-            ./scripts/ci/build_base.sh "$BASE" "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
-          else
-            ./scripts/ci/build_bundle.sh "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
+            ./scripts/ci/build_base.sh "$BASE" "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }} || exit 1
           fi
+          ./scripts/ci/build_bundle.sh "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
 
-      - name: Publish the bundle
-        if: inputs.PUBLISH && steps.build.outputs.digest
+      - name: Publish the bundles
+        if: inputs.PUBLISH
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGESTS: ${{ steps.build.outputs.base_digest }} ${{ steps.build.outputs.digest }}
         run: |
           source scripts/ci/config.sh
           sdb_config "${{ inputs.CONFIG }}"
-          python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
+          for digest in $DIGESTS; do
+            python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$digest"
+          done
 
       - name: Plan the tests, and publish the bundle when test jobs run them
         id: plan
@@ -228,7 +233,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: failure-${{ inputs.CONFIG }}${{ inputs.BASE && '-base' || '' }}-${{ inputs.LOCATION }}
+          name: failure-${{ inputs.CONFIG }}-${{ inputs.LOCATION }}
           path: |
             out/failure-*.tar.zst
             out/logs/

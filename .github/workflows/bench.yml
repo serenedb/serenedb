@@ -46,15 +46,6 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       CONFIG: bench
-      PUBLISH: true
-      PR_SHA: ${{ inputs.PR_SHA }}
-      PR_NUMBER: ${{ inputs.PR_NUMBER }}
-    secrets: inherit
-
-  build-base:
-    uses: ./.github/workflows/build.yml
-    with:
-      CONFIG: bench
       BASE: ${{ inputs.BASE }}
       PUBLISH: true
       PR_SHA: ${{ inputs.PR_SHA }}
@@ -63,7 +54,7 @@ jobs:
 
   bench:
     name: benchmarks (linux-amd64)
-    needs: [build, build-base]
+    needs: build
     runs-on:
       - linux-amd64
       - build
@@ -89,7 +80,7 @@ jobs:
 
       - name: Clean the checkout
         env:
-          BASE_SHA: ${{ needs.build-base.outputs.source }}
+          BASE_SHA: ${{ needs.build.outputs.base }}
         run: |
           docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
@@ -100,8 +91,8 @@ jobs:
       - name: Benchmark the build against its base
         env:
           HEAD_DIGEST: ${{ needs.build.outputs.digest }}
-          BASE_DIGEST: ${{ needs.build-base.outputs.digest || needs.build.outputs.digest }}
-          BASE_SHA: ${{ needs.build-base.outputs.source }}
+          BASE_DIGEST: ${{ needs.build.outputs.base_digest || needs.build.outputs.digest }}
+          BASE_SHA: ${{ needs.build.outputs.base }}
           BENCH_NAMES: ${{ inputs.BENCHMARKS }}
           BENCH_SCALES: ${{ inputs.SCALE }}
           SDB_BENCH_LATEST: ${{ inputs.LATEST }}

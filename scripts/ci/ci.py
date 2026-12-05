@@ -28,6 +28,7 @@ NOT_BUILD_INPUTS = (
     ".github/*", ".claude/*", "packages/*", "serene-ui/*", "apps/*",
     "tests/drivers/*", "tests/duckdb/*", "scripts/ci/testlib/*", "scripts/ci/skips/*",
     "tests/bench/*/bench.py", "tests/bench/*/*.sql", "scripts/ci/bench.sh", "scripts/ci/machine.sh",
+    "scripts/ci/build_base.sh",
     "scripts/ci/test.py", "scripts/ci/ci.py", "scripts/ci/steps/*", "scripts/gtest-parallel/*",
     "scripts/ci/run_shard.sh", "scripts/ci/bugfix_check.sh", "scripts/ci/report.py",
     "scripts/ci/classify-changes.sh", "scripts/ci/config.sh",

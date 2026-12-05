@@ -42,8 +42,28 @@ env:
   SDB_BRANCH: ${{ inputs.PR_NUMBER == '' && github.ref_name || '' }}
 
 jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      CONFIG: bench
+      PUBLISH: true
+      PR_SHA: ${{ inputs.PR_SHA }}
+      PR_NUMBER: ${{ inputs.PR_NUMBER }}
+    secrets: inherit
+
+  build-base:
+    uses: ./.github/workflows/build.yml
+    with:
+      CONFIG: bench
+      BASE: ${{ inputs.BASE }}
+      PUBLISH: true
+      PR_SHA: ${{ inputs.PR_SHA }}
+      PR_NUMBER: ${{ inputs.PR_NUMBER }}
+    secrets: inherit
+
   bench:
     name: benchmarks (linux-amd64)
+    needs: [build, build-base]
     runs-on:
       - linux-amd64
       - build
@@ -68,21 +88,20 @@ jobs:
           clean: false
 
       - name: Clean the checkout
+        env:
+          BASE_SHA: ${{ needs.build-base.outputs.source }}
         run: |
           docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
-
-      - name: Build and push the images this architecture lacks
-        working-directory: ./scripts/ci
-        env:
-          DOCKER_USERNAME: serenedb
-          DOCKER_PASSWORD: ${{ secrets.DOCKER_HUB_TOKEN }}
-        run: ./build_images.sh arch
+          git fetch -q --no-tags --depth=1000 origin main "$(git rev-parse HEAD)"
+          git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags --depth=1 origin "$BASE_SHA"
 
       - name: Benchmark the build against its base
         env:
-          BASE: ${{ inputs.BASE }}
+          HEAD_DIGEST: ${{ needs.build.outputs.digest }}
+          BASE_DIGEST: ${{ needs.build-base.outputs.digest || needs.build.outputs.digest }}
+          BASE_SHA: ${{ needs.build-base.outputs.source }}
           BENCH_NAMES: ${{ inputs.BENCHMARKS }}
           BENCH_SCALES: ${{ inputs.SCALE }}
           SDB_BENCH_LATEST: ${{ inputs.LATEST }}
@@ -97,7 +116,7 @@ jobs:
           for name in $BENCH_NAMES; do
             [[ "$name" == all || "$name" == true ]] || args+=(--test "bench:$name")
           done
-          ./scripts/ci/bench.sh "$BASE" "${args[@]}" --bench-profile slower
+          ./scripts/ci/bench.sh "$HEAD_DIGEST" "$BASE_DIGEST" "$BASE_SHA" "${args[@]}" --bench-profile slower
 
       - name: Summary
         if: always()

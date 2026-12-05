@@ -66,7 +66,7 @@
 #include <iresearch/formats/column/segment_norms.hpp>
 #include <iresearch/formats/column/variant_column_reader.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
@@ -1360,6 +1360,7 @@ TEST_F(ColumnReaderTest, AllNullColumnMergedStatsHasNoNullFalse) {
     }
     w.Commit(0);
   }
+  EXPECT_FALSE(dir.Has(irs::FileName("seg", irs::kColFile)));
 
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
   const auto* cs = r.Column(kA);
@@ -2798,7 +2799,8 @@ TEST_F(ColumnReaderTest, PointReadsPrefetchTheirBlockUnlessRandomAccess) {
                         fs,
                         mem.Root(),
                         "seg",
-                        mem.Sizes("seg", irs::kColFile),
+                        mem.Sizes("seg", irs::kColFile).file,
+                        mem.Sizes("seg", irs::kColFile).meta,
                         duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& prefetched = fs.mapped->prefetched;
@@ -2854,7 +2856,8 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
                         fs,
                         mem.Root(),
                         "seg",
-                        mem.Sizes("seg", irs::kColFile),
+                        mem.Sizes("seg", irs::kColFile).file,
+                        mem.Sizes("seg", irs::kColFile).meta,
                         duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& prefetched = fs.mapped->prefetched;
@@ -2939,7 +2942,8 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
                         fs,
                         mem.Root(),
                         "seg",
-                        mem.Sizes("seg", irs::kColFile),
+                        mem.Sizes("seg", irs::kColFile).file,
+                        mem.Sizes("seg", irs::kColFile).meta,
                         duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& mapping = *fs.mapped;
@@ -3101,7 +3105,8 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
                         fs,
                         mem.Root(),
                         "seg",
-                        mem.Sizes("seg", irs::kColFile),
+                        mem.Sizes("seg", irs::kColFile).file,
+                        mem.Sizes("seg", irs::kColFile).meta,
                         duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& mapping = *fs.mapped;
@@ -5389,6 +5394,41 @@ TEST_F(ColumnReaderTest, ListEndsPastTheElementsAreRejected) {
   ScanCorruptedLists(Db(), "pseg", kEnds, 4, 1000, "corrupted list ends");
 }
 
+std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
+                                             const tests::IndexDir& dir,
+                                             std::string_view segment) {
+  std::vector<irs::ColumnMeta> metas;
+  irs::format_utils::UnpackMeta(
+    [] { return std::string{"column metadata"}; },
+    dir.Sizes(segment, irs::kColFile).meta,
+    [&](duckdb::BinaryDeserializer& meta, duckdb::InputFileReader&) {
+      meta.Set<duckdb::DatabaseInstance&>(db);
+      meta.ReadOptionalList(
+        irs::kColFieldColumns, "columns",
+        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+            metas.emplace_back(irs::DeserializeColumnMeta(obj));
+          });
+        });
+      meta.Unset<duckdb::DatabaseInstance>();
+    });
+  return metas;
+}
+
+void WriteColumnMetas(const tests::IndexDir& dir, std::string_view segment,
+                      std::span<const irs::ColumnMeta> metas) {
+  dir.Tracker(segment).Meta().columns =
+    irs::format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
+      meta.WriteList(
+        irs::kColFieldColumns, "columns", metas.size(),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteObject([&](duckdb::BinarySerializer& obj) {
+            irs::SerializeColumnMeta(obj, metas[i]);
+          });
+        });
+    });
+}
+
 void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
                              auto corrupt) {
   constexpr irs::field_id kId = 1;
@@ -5406,49 +5446,10 @@ void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
     cw.Append(v, kRows);
     w.Commit(kRows);
   }
-  const auto file = irs::FileName("fseg", irs::kColFile);
-  std::string bytes;
-  std::vector<irs::ColumnMeta> metas;
-  {
-    const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
-    const auto stored = irs::format_utils::ReadFooter(
-      *in, file, dir.Sizes("fseg", irs::kColFile),
-      [&](duckdb::BinaryDeserializer& footer, uint64_t) {
-        footer.Set<duckdb::DatabaseInstance&>(db);
-        footer.ReadOptionalList(
-          irs::kColFieldColumns, "columns",
-          [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-            list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-              metas.emplace_back(irs::DeserializeColumnMeta(obj));
-            });
-          });
-        footer.Unset<duckdb::DatabaseInstance>();
-      });
-    bytes.resize(stored.data_len);
-    duckdb::InputFileReader reader{*in};
-    reader.ReadData(reinterpret_cast<irs::byte_type*>(bytes.data()),
-                    bytes.size());
-  }
+  auto metas = ReadColumnMetas(db, dir, "fseg");
   ASSERT_EQ(metas.size(), 1);
   corrupt(metas.front());
-  {
-    auto out = dir.Create(file);
-    out->WriteData(reinterpret_cast<const irs::byte_type*>(bytes.data()),
-                   bytes.size());
-    const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
-        footer.WriteList(
-          irs::kColFieldColumns, "columns", metas.size(),
-          [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-            list.WriteObject([&](duckdb::BinarySerializer& obj) {
-              irs::SerializeColumnMeta(obj, metas[i]);
-            });
-          });
-      });
-    dir.Adopt("fseg", irs::kColFile,
-              {.file = out->Position(), .footer = footer});
-    out->Close();
-  }
+  WriteColumnMetas(dir, "fseg", metas);
   try {
     irs::tests::OpenColReader(dir, "fseg");
     ADD_FAILURE() << "a footer with " << error << " was accepted";
@@ -5493,53 +5494,14 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
     }
     w.Commit(kRows);
   }
-  const auto file = irs::FileName("cseg", irs::kColFile);
-  std::string bytes;
-  std::vector<irs::ColumnMeta> metas;
-  {
-    const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
-    const auto stored = irs::format_utils::ReadFooter(
-      *in, file, dir.Sizes("cseg", irs::kColFile),
-      [&](duckdb::BinaryDeserializer& footer, uint64_t) {
-        footer.Set<duckdb::DatabaseInstance&>(db);
-        footer.ReadOptionalList(
-          irs::kColFieldColumns, "columns",
-          [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-            list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-              metas.emplace_back(irs::DeserializeColumnMeta(obj));
-            });
-          });
-        footer.Unset<duckdb::DatabaseInstance>();
-      });
-    bytes.resize(stored.data_len);
-    duckdb::InputFileReader reader{*in};
-    reader.ReadData(reinterpret_cast<irs::byte_type*>(bytes.data()),
-                    bytes.size());
-  }
+  auto metas = ReadColumnMetas(db, dir, "cseg");
   ASSERT_EQ(metas.size(), 2);
   ASSERT_EQ(metas.front().id, kId);
   ASSERT_EQ(
     duckdb::CompressionTypeToString(metas.front().data.front().codec->type),
     duckdb::CompressionTypeToString(codec));
   corrupt(metas.front());
-  {
-    auto out = dir.Create(file);
-    out->WriteData(reinterpret_cast<const irs::byte_type*>(bytes.data()),
-                   bytes.size());
-    const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
-        footer.WriteList(
-          irs::kColFieldColumns, "columns", metas.size(),
-          [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-            list.WriteObject([&](duckdb::BinarySerializer& obj) {
-              irs::SerializeColumnMeta(obj, metas[i]);
-            });
-          });
-      });
-    dir.Adopt("cseg", irs::kColFile,
-              {.file = out->Position(), .footer = footer});
-    out->Close();
-  }
+  WriteColumnMetas(dir, "cseg", metas);
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "cseg");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
@@ -5643,16 +5605,19 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     auto out = dir.Create(irs::FileName("nseg", irs::kColFile));
     out->WriteData(reinterpret_cast<const irs::byte_type*>(data.data()),
                    data.size());
-    const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
-        footer.WriteOptionalList(
-          irs::kColFieldRowGroupStarts, "row_group_starts", starts.size(),
-          [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-            list.WriteElement(starts[i]);
-          });
+    dir.Adopt(
+      "nseg", irs::kColFile,
+      {
+        .file = out->Position(),
+        .meta =
+          irs::format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
+            meta.WriteOptionalList(
+              irs::kColFieldRowGroupStarts, "row_group_starts", starts.size(),
+              [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+                list.WriteElement(starts[i]);
+              });
+          }),
       });
-    dir.Adopt("nseg", irs::kColFile,
-              {.file = out->Position(), .footer = footer});
     out->Close();
   }
   {
@@ -5662,29 +5627,23 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     dir.Adopt("nseg", irs::kNrmFile, {.file = out->Position()});
     out->Close();
   }
-  {
-    auto out = dir.Create(irs::FileName("nseg", irs::kIdxFormatExt));
-    const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
-        footer.WriteOptionalList(
-          irs::kIdxFieldNorms, "norms", norms.size(),
-          [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-            list.WriteObject([&](duckdb::BinarySerializer& obj) {
-              obj.WriteProperty(0, "id", static_cast<uint64_t>(norms[i].id));
-              obj.WriteList(
-                1, "regions", norms[i].meta.regions.size(),
-                [&](duckdb::BinarySerializer::List& regions, duckdb::idx_t k) {
-                  regions.WriteObject([&](duckdb::BinarySerializer& region) {
-                    WriteNormRegion(region, norms[i].meta.regions[k]);
-                  });
+  dir.Tracker("nseg").Meta().index =
+    irs::format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
+      meta.WriteOptionalList(
+        irs::kIdxFieldNorms, "norms", norms.size(),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteObject([&](duckdb::BinarySerializer& obj) {
+            obj.WriteProperty(0, "id", static_cast<uint64_t>(norms[i].id));
+            obj.WriteList(
+              1, "regions", norms[i].meta.regions.size(),
+              [&](duckdb::BinarySerializer::List& regions, duckdb::idx_t k) {
+                regions.WriteObject([&](duckdb::BinarySerializer& region) {
+                  WriteNormRegion(region, norms[i].meta.regions[k]);
                 });
-            });
+              });
           });
-      });
-    dir.Adopt("nseg", irs::kIdxFile,
-              {.file = out->Position(), .footer = footer});
-    out->Close();
-  }
+        });
+    });
   if (error.empty()) {
     irs::tests::OpenColReader(dir, "nseg");
     const auto index = dir.OpenIndex("nseg");
@@ -6292,6 +6251,7 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
                                 mem.Root(),
                                 "seg",
                                 mem.Tracker("seg").Files(),
+                                mem.Tracker("seg").Meta().index,
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
@@ -6340,6 +6300,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
                                 mem.Root(),
                                 "seg",
                                 mem.Tracker("seg").Files(),
+                                mem.Tracker("seg").Meta().index,
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
@@ -6421,6 +6382,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
                                 mem.Root(),
                                 "seg",
                                 mem.Tracker("seg").Files(),
+                                mem.Tracker("seg").Meta().index,
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
@@ -6465,6 +6427,7 @@ TEST_F(ColumnReaderTest,
                                 mem.Root(),
                                 "seg",
                                 mem.Tracker("seg").Files(),
+                                mem.Tracker("seg").Meta().index,
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
@@ -8663,52 +8626,13 @@ std::string ReadWithCorruptedFooter(
     }
     EXPECT_TRUE(w.Commit(kRows));
   }
-  const auto file = irs::FileName("fseg", irs::kColFile);
-  std::string bytes;
-  std::vector<irs::ColumnMeta> metas;
-  {
-    const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
-    const auto stored = irs::format_utils::ReadFooter(
-      *in, file, dir.Sizes("fseg", irs::kColFile),
-      [&](duckdb::BinaryDeserializer& footer, uint64_t) {
-        footer.Set<duckdb::DatabaseInstance&>(db);
-        footer.ReadOptionalList(
-          irs::kColFieldColumns, "columns",
-          [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-            list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-              metas.emplace_back(irs::DeserializeColumnMeta(obj));
-            });
-          });
-        footer.Unset<duckdb::DatabaseInstance>();
-      });
-    bytes.resize(stored.data_len);
-    duckdb::InputFileReader reader{*in};
-    reader.ReadData(reinterpret_cast<irs::byte_type*>(bytes.data()),
-                    bytes.size());
-  }
+  auto metas = ReadColumnMetas(db, dir, "fseg");
   EXPECT_EQ(metas.size(), 1);
   if (metas.size() != 1) {
     return {};
   }
   corrupt(metas.front());
-  {
-    auto out = dir.Create(file);
-    out->WriteData(reinterpret_cast<const irs::byte_type*>(bytes.data()),
-                   bytes.size());
-    const auto footer = irs::format_utils::WriteFooter(
-      *out, [&](duckdb::BinarySerializer& footer) {
-        footer.WriteList(
-          irs::kColFieldColumns, "columns", metas.size(),
-          [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-            list.WriteObject([&](duckdb::BinarySerializer& obj) {
-              irs::SerializeColumnMeta(obj, metas[i]);
-            });
-          });
-      });
-    dir.Adopt("fseg", irs::kColFile,
-              {.file = out->Position(), .footer = footer});
-    out->Close();
-  }
+  WriteColumnMetas(dir, "fseg", metas);
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "fseg");
   const auto* col = r.Column(kId);
   EXPECT_NE(col, nullptr);
@@ -9323,28 +9247,6 @@ TEST_F(ColumnReaderTest, ListGathersAcrossDictionariesOfSeveralEndsBlocks) {
     ScanValues(*col, r.Ctx()));
 }
 
-std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
-                                             const tests::IndexDir& dir,
-                                             std::string_view segment) {
-  const auto file = irs::FileName(segment, irs::kColFile);
-  std::vector<irs::ColumnMeta> metas;
-  const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
-  irs::format_utils::ReadFooter(
-    *in, file, dir.Sizes(segment, irs::kColFile),
-    [&](duckdb::BinaryDeserializer& footer, uint64_t) {
-      footer.Set<duckdb::DatabaseInstance&>(db);
-      footer.ReadOptionalList(
-        irs::kColFieldColumns, "columns",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            metas.emplace_back(irs::DeserializeColumnMeta(obj));
-          });
-        });
-      footer.Unset<duckdb::DatabaseInstance>();
-    });
-  return metas;
-}
-
 void WriteForced(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
                  std::string_view codec, irs::field_id id,
                  const duckdb::LogicalType& type, uint64_t rows,
@@ -9384,7 +9286,7 @@ TEST_F(ColumnReaderTest, GathersOfACodecWithoutASelectFunctionScanTheirWindow) {
   irs::SegmentColumns r{Db(),
                         dir.Open(irs::FileName("seg", irs::kColFile),
                                  duckdb::MappedFileAccess::SEQUENTIAL),
-                        irs::ColFooter{.columns = std::move(metas)}};
+                        irs::SegmentColumnsMeta{.columns = std::move(metas)}};
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   auto state = col->InitScan(r.Ctx());
@@ -9437,7 +9339,7 @@ TEST_F(ColumnReaderTest, FiltersAcrossTheEndOfAValidityBlockReadTheirRows) {
   irs::SegmentColumns r{Db(),
                         dir.Open(irs::FileName("seg", irs::kColFile),
                                  duckdb::MappedFileAccess::SEQUENTIAL),
-                        irs::ColFooter{.columns = std::move(metas)}};
+                        irs::SegmentColumnsMeta{.columns = std::move(metas)}};
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->DataBlocks().size(), 2);
@@ -9495,7 +9397,7 @@ TEST_F(ColumnReaderTest, AFieldlessStructKeepsTheRowsOfItsValidityOnly) {
           irs::codecs::GetCodec(COMPRESSION_EMPTY, validity.InternalType()),
       });
     }
-    irs::ColFooter footer;
+    irs::SegmentColumnsMeta footer;
     footer.columns.push_back(std::move(meta));
     return std::make_unique<irs::SegmentColumns>(Db(), nullptr,
                                                  std::move(footer));

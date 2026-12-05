@@ -880,8 +880,7 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
 
 void ReplaySection(duckdb::ClientContext& context, ReplayTarget target,
                    duckdb::BinaryDeserializer& object,
-                   duckdb::MemoryStream& stream,
-                   duckdb::StorageVersion version) {
+                   duckdb::MemoryStream& stream) {
   const auto id = object.ReadProperty<duckdb::idx_t>(100, "catalog");
   const auto oid = object.ReadProperty<duckdb::idx_t>(101, "table");
   search::StoreReplay* replay = nullptr;
@@ -900,7 +899,7 @@ void ReplaySection(duckdb::ClientContext& context, ReplayTarget target,
     }
   }
   object.ReadObject(102, "delta", [&](duckdb::BinaryDeserializer& delta) {
-    search::ReplayStoreDelta(context, replay, catalog, delta, stream, version);
+    search::ReplayStoreDelta(context, replay, catalog, delta, stream);
   });
 }
 
@@ -1438,7 +1437,7 @@ void ReadDatabases(duckdb::ClientContext& context, std::span<uint8_t> catalog,
 }
 
 bool ReplayRecord(duckdb::ClientContext& context, ReplayTarget target,
-                  std::span<uint8_t> payload, duckdb::StorageVersion version) {
+                  std::span<uint8_t> payload) {
   const auto size = CatalogSize(payload);
   const bool shutdown =
     size != 0 &&
@@ -1454,7 +1453,7 @@ bool ReplayRecord(duckdb::ClientContext& context, ReplayTarget target,
   deserializer.ReadList(
     100, "search", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& object) {
-        ReplaySection(context, target, object, stream, version);
+        ReplaySection(context, target, object, stream);
       });
     });
   deserializer.End();

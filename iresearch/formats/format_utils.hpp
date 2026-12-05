@@ -25,32 +25,52 @@
 #include <absl/functional/function_ref.h>
 
 #include <duckdb/common/constants.hpp>
+#include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/serializer/serialization_traits.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <memory>
+#include <string>
+#include <string_view>
 
 #include "iresearch/formats/flush_state.hpp"
 
 namespace irs::format_utils {
 
-inline constexpr uint64_t kFooterCrcLen = sizeof(uint32_t);
+using MetaWriter = absl::FunctionRef<void(duckdb::BinarySerializer&)>;
+using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&,
+                                          duckdb::InputFileReader&)>;
+using MetaName = absl::FunctionRef<std::string()>;
 
-inline constexpr duckdb::field_id_t kMetaFieldPacked =
-  duckdb::MESSAGE_TERMINATOR_FIELD_ID - 1;
+void Serialize(duckdb::WriteStream& stream, MetaWriter write);
 
-struct Footer {
-  uint64_t data_len = 0;
-  uint32_t data_expected_crc32c = 0;
-};
+void Deserialize(MetaName what, duckdb::InputFileReader& stream,
+                 MetaReader read);
 
-using FooterWriter = absl::FunctionRef<void(duckdb::BinarySerializer&)>;
-using FooterReader =
-  absl::FunctionRef<void(duckdb::BinaryDeserializer&, uint64_t)>;
+std::string PackMeta(MetaWriter write);
 
-uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write);
+void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
 
-Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
-                  FileSizes sizes, FooterReader read);
+void WriteBytes(duckdb::BinarySerializer& out, duckdb::field_id_t field,
+                const char* tag, std::string_view bytes);
+
+void WriteEncoded(duckdb::BinarySerializer& out, duckdb::field_id_t field,
+                  const char* tag,
+                  absl::FunctionRef<void(duckdb::WriteStream&)> encode);
+
+std::string_view ReadBytes(duckdb::BinaryDeserializer& in,
+                           duckdb::InputFileReader& stream,
+                           duckdb::field_id_t field, const char* tag);
+
+std::string_view ReadOptionalBytes(duckdb::BinaryDeserializer& in,
+                                   duckdb::InputFileReader& stream,
+                                   duckdb::field_id_t field, const char* tag);
+
+duckdb::shared_ptr<duckdb::InputFile> OpenInput(
+  duckdb::FileSystem& fs, std::string_view root, std::string_view name,
+  uint64_t size, duckdb::MappedFileAccess access);
 
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,
@@ -63,8 +83,7 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out);
 
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
-  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind,
-  uint32_t footer);
+  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind);
 
 class LazyOutput {
  public:
@@ -93,6 +112,33 @@ class LazyOutput {
   uint8_t _kind;
   FileTracker* _tracker = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
+};
+
+class LazyStream final : public duckdb::WriteStream {
+ public:
+  explicit LazyStream(uint8_t kind) noexcept : _kind{kind} {}
+  LazyStream(const LazyStream&) = delete;
+  LazyStream& operator=(const LazyStream&) = delete;
+
+  void Prepare(FileTracker& tracker) noexcept {
+    SDB_ASSERT(!_out);
+    _tracker = &tracker;
+  }
+
+  bool Opened() const noexcept { return static_cast<bool>(_out); }
+
+  duckdb::shared_ptr<duckdb::InputFile> Close();
+  void Reset() noexcept;
+
+ private:
+  void Overflow(duckdb::const_data_ptr_t buffer,
+                duckdb::idx_t write_size) final;
+  void Flush();
+
+  uint8_t _kind;
+  FileTracker* _tracker = nullptr;
+  std::unique_ptr<duckdb::BufferedFileWriter> _out;
+  std::unique_ptr<duckdb::data_t[]> _window;
 };
 
 }  // namespace irs::format_utils

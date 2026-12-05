@@ -71,6 +71,7 @@ class FieldWriter final : public FieldSink {
   void Cut();
   duckdb::WriteStream& Out();
   void WriteBlock(uint64_t size);
+  void PadCopies();
   void EndField(field_id id, const FieldProperties& props, uint64_t total_freq,
                 uint64_t docs_sum);
   void EndKeyed(FieldHead& head);
@@ -90,6 +91,7 @@ class FieldWriter final : public FieldSink {
   bstring _last;
   Separators _separators;
   std::vector<DictSections> _sections;
+  std::vector<BlockCopy> _copies;
   std::vector<const BasicTermReader*> _clusters;
   size_t _next_cluster = 0;
   PostingMeta _single;

@@ -24,7 +24,7 @@
 #include <span>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
+#include "iresearch/formats/index/term_dict_head.hpp"
 #include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"

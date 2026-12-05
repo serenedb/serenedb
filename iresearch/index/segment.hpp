@@ -28,6 +28,7 @@
 #include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment_directory.hpp"
+#include "iresearch/index/segment_meta.hpp"
 #include "iresearch/utils/lazy.hpp"
 
 namespace irs {
@@ -87,9 +88,11 @@ class Segment {
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
           std::shared_ptr<const SegmentColumns> columns,
           std::shared_ptr<const SegmentIndex> index);
-  Segment(Private, ColumnsPart columns, IndexPart index, doc_id_t docs,
+  Segment(Private, std::shared_ptr<const SegmentFileHold> hold,
+          ColumnsPart columns, IndexPart index, doc_id_t docs,
           SegmentFiles files, uint64_t bytes) noexcept
-    : _columns{std::move(columns)},
+    : _hold{std::move(hold)},
+      _columns{std::move(columns)},
       _index{std::move(index)},
       _files{files},
       _bytes{bytes},
@@ -99,13 +102,13 @@ class Segment {
 
   std::shared_ptr<const Segment> Reopen() const;
 
-  uint64_t Id() const noexcept { return _files.Id(); }
+  uint64_t Id() const noexcept { return _files.id; }
   doc_id_t Docs() const noexcept { return _docs; }
   const SegmentFiles& Files() const noexcept { return _files; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  bool InMemory() const noexcept { return !_columns.Hold(); }
+  bool InMemory() const noexcept { return !_hold; }
   const SegmentDirectory& Directory() const noexcept {
-    return *_columns.Hold()->Directory();
+    return *_hold->Directory();
   }
 
   const SegmentColumns& Columns() const;
@@ -132,6 +135,9 @@ class Segment {
     uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
     IndexInputs index, KeptPart kept);
 
+  SegmentRecord ReadRecord() const;
+
+  std::shared_ptr<const SegmentFileHold> _hold;
   ColumnsPart _columns;
   IndexPart _index;
   SegmentFiles _files;

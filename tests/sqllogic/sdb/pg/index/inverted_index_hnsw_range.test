@@ -292,7 +292,7 @@ count
 
 
 # A segment whose emb column is entirely NULL builds no graph, so the writer
-# emits no ANN footer entry and the segment has no index to prepare against.
+# emits no ANN metadata entry and the segment has no index to prepare against.
 # The radius filter used to assert-and-dereference that null, which is a no-op
 # assert plus a segfault in release.
 statement ok

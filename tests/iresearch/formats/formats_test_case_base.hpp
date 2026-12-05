@@ -123,7 +123,7 @@ inline irs::PostingsInputs OpenPostings(const IndexDir& dir,
                                         std::string_view segment) {
   const auto& files = dir.Tracker(segment).Files();
   const auto open = [&](uint8_t kind) {
-    return files[irs::KindIndex(kind)].file == 0
+    return files[irs::KindIndex(kind)] == 0
              ? nullptr
              : dir.Open(irs::FileName(segment, kind),
                         duckdb::MappedFileAccess::RANDOM);

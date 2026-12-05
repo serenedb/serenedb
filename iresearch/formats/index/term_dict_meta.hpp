@@ -21,63 +21,17 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
-#include <optional>
-#include <string>
+#include <duckdb/common/serializer/binary_deserializer.hpp>
+#include <duckdb/common/serializer/binary_serializer.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <memory>
 #include <vector>
 
-#include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/formats/index/term_dict_head.hpp"
+#include "iresearch/formats/index/term_dict_index.hpp"
+#include "iresearch/formats/index/term_dict_root.hpp"
 
 namespace irs::term_dict {
-
-struct Section {
-  uint64_t offset = 0;
-  uint64_t size = 0;
-};
-
-struct TextHead {
-  uint64_t total_freq = 0;
-  field_id norm = field_limits::invalid();
-  bool has_score_bounds = false;
-};
-
-struct IvfHead {
-  uint64_t tree = 0;
-  uint64_t stats = 0;
-  uint64_t root_size = 0;
-};
-
-struct FieldHead {
-  field_id id = field_limits::invalid();
-  DictLayout layout = DictLayout::String;
-  DictMember member = DictMember::Strings;
-  IndexFeatures features = IndexFeatures::None;
-  uint64_t term_count = 0;
-  uint64_t doc_count = 0;
-  uint32_t width = 0;
-  std::string min;
-  std::string max;
-  std::string record;
-  uint32_t first_block = 0;
-  uint32_t first_entry = 0;
-  uint32_t first_record = 0;
-  uint32_t last_block = 0;
-  uint32_t last_entry = 0;
-  std::string fsst_table;
-  Section index;
-  TextHead text;
-  std::optional<IvfHead> ivf;
-  std::vector<FieldHead> levels;
-  bool single_valued = false;
-};
-
-struct SpanningBlock {
-  uint32_t block;
-  uint32_t extra;
-};
 
 struct TermsMeta {
   uint32_t blocks = 0;
@@ -85,14 +39,15 @@ struct TermsMeta {
   std::vector<SpanningBlock> spans;
   uint64_t blocks_end = 0;
   std::vector<FieldHead> fields;
-  Section separators;
   uint32_t ordinal_bytes = 1;
+  std::unique_ptr<const Separators> separators;
+  std::vector<DictIndex> dicts;
+  std::vector<BlockCopy> copies;
 };
 
 void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
 
-TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size);
-
-bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept;
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
+                    duckdb::InputFileReader& stream, uint64_t data_size);
 
 }  // namespace irs::term_dict

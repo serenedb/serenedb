@@ -51,26 +51,25 @@ std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
     const std::vector<std::string_view> parts = absl::StrSplit(line, ' ');
     uint32_t kinds = 0;
     auto& segment = segments.emplace_back();
-    if (parts.size() < 4 ||
+    if (parts.size() < 5 ||
         !absl::SimpleAtoi(parts[0], &segment.files.columns) ||
         !absl::SimpleAtoi(parts[1], &segment.files.index) ||
         !absl::SimpleAtoi(parts[2], &kinds) || kinds >= (1U << kFileKinds) ||
         !absl::SimpleAtoi(parts[3], &segment.docs) ||
-        parts.size() != 4 + 2 * static_cast<size_t>(std::popcount(kinds))) {
+        !absl::SimpleAtoi(parts[4], &segment.files.id) ||
+        parts.size() != 5 + static_cast<size_t>(std::popcount(kinds))) {
       ThrowMalformed(line);
     }
     segment.files.kinds = static_cast<uint8_t>(kinds);
-    size_t at = 4;
+    size_t at = 5;
     for (size_t kind = 0; kind != kFileKinds; ++kind) {
       if ((kinds & (1U << kind)) == 0) {
         continue;
       }
-      auto& sizes = segment.files.sizes[kind];
-      if (!absl::SimpleAtoi(parts[at], &sizes.file) ||
-          !absl::SimpleAtoi(parts[at + 1], &sizes.footer)) {
+      if (!absl::SimpleAtoi(parts[at], &segment.files.sizes[kind])) {
         ThrowMalformed(line);
       }
-      at += 2;
+      ++at;
     }
   }
   return segments;
@@ -81,11 +80,11 @@ std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
 void AppendSegmentList(std::string& out, const Segment& segment) {
   const auto& files = segment.Files();
   absl::StrAppend(&out, files.columns, " ", files.index, " ",
-                  static_cast<uint32_t>(files.kinds), " ", segment.Docs());
+                  static_cast<uint32_t>(files.kinds), " ", segment.Docs(), " ",
+                  files.id);
   for (size_t kind = 0; kind != kFileKinds; ++kind) {
     if ((files.kinds & (1U << kind)) != 0) {
-      absl::StrAppend(&out, " ", files.sizes[kind].file, " ",
-                      files.sizes[kind].footer);
+      absl::StrAppend(&out, " ", files.sizes[kind]);
     }
   }
   absl::StrAppend(&out, "\n");

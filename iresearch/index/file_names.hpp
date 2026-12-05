@@ -23,11 +23,9 @@
 
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <duckdb_versions/storage_version.hpp>
 #include <string>
 #include <vector>
 
@@ -41,7 +39,8 @@ inline constexpr uint8_t kDocFile = 1 << 2;
 inline constexpr uint8_t kPosFile = 1 << 3;
 inline constexpr uint8_t kPayFile = 1 << 4;
 inline constexpr uint8_t kNrmFile = 1 << 5;
-inline constexpr size_t kFileKinds = 6;
+inline constexpr uint8_t kSegFile = 1 << 6;
+inline constexpr size_t kFileKinds = 7;
 
 inline constexpr uint8_t kColumnFiles = kColFile;
 inline constexpr uint8_t kIndexFiles =
@@ -51,26 +50,29 @@ constexpr size_t KindIndex(uint8_t kind) noexcept {
   return static_cast<size_t>(std::countr_zero(kind));
 }
 
-struct FileSizes {
-  bool operator==(const FileSizes&) const = default;
-
-  uint64_t file = 0;
-  uint32_t footer = 0;
-};
-
-using SegmentFileSizes = std::array<FileSizes, kFileKinds>;
+using SegmentFileSizes = std::array<uint64_t, kFileKinds>;
 
 struct SegmentFiles {
   bool operator==(const SegmentFiles&) const = default;
 
-  uint64_t Id() const noexcept { return std::max(columns, index); }
+  uint64_t Id(uint8_t kind) const noexcept {
+    if (kind == kSegFile) {
+      return id;
+    }
+    return (kind & kColumnFiles) != 0 ? columns : index;
+  }
+  uint64_t Size(uint8_t kind) const noexcept { return sizes[KindIndex(kind)]; }
 
+  uint64_t id = 0;
   uint64_t columns = 0;
   uint64_t index = 0;
-  duckdb::StorageVersion columns_version = duckdb::StorageVersion::INVALID;
-  duckdb::StorageVersion index_version = duckdb::StorageVersion::INVALID;
   uint8_t kinds = 0;
-  SegmentFileSizes sizes;
+  SegmentFileSizes sizes{};
+};
+
+struct SegmentMeta {
+  std::string columns;
+  std::string index;
 };
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;

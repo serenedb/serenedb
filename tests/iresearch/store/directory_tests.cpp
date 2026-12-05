@@ -4735,7 +4735,8 @@ TEST_P(DirectoryTestCase, file_tracker) {
   ASSERT_EQ(
     dir.Open(files.front(), duckdb::MappedFileAccess::NORMAL)->GetSize(),
     tracker.Bytes());
-  ASSERT_GT(tracker.Bytes(), 1);
+  ASSERT_EQ(1, tracker.Bytes());
+  ASSERT_FALSE(tracker.Meta().index.empty());
 
   tracker.Remove();
   ASSERT_EQ(0, tracker.Kinds());

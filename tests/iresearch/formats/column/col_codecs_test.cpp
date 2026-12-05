@@ -4176,7 +4176,7 @@ TEST_F(ColCodecsTest, CorruptedDictionaryCodesAreRejected) {
   };
   uint64_t offset = 0;
   uint64_t size = 0;
-  irs::FileSizes sizes;
+  tests::WrittenFile sizes;
   duckdb::CompressionType block_codec = COMPRESSION_AUTO;
   {
     tests::IndexDir dir{Db(), path.string()};
@@ -4258,7 +4258,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentSizesAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -4332,7 +4332,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentDictionariesAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -4371,8 +4371,13 @@ TEST_F(ColCodecsTest, CorruptedSegmentDictionariesAreRejected) {
       col->Scan(state, out, STANDARD_VECTOR_SIZE);
     };
     const auto fetch = [&] {
-      irs::SegmentColumns r{Db(), dir.Fs(), dir.Root(),
-                            kSeg, sizes,    duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentColumns r{Db(),
+                            dir.Fs(),
+                            dir.Root(),
+                            kSeg,
+                            sizes.file,
+                            sizes.meta,
+                            duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
@@ -4420,7 +4425,7 @@ TEST_F(ColCodecsTest, CorruptedFsstPlusPrefixesAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -4462,8 +4467,13 @@ TEST_F(ColCodecsTest, CorruptedFsstPlusPrefixesAreRejected) {
       col->Scan(state, out, STANDARD_VECTOR_SIZE);
     };
     const auto fetch = [&] {
-      irs::SegmentColumns r{Db(), dir.Fs(), dir.Root(),
-                            kSeg, sizes,    duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentColumns r{Db(),
+                            dir.Fs(),
+                            dir.Root(),
+                            kSeg,
+                            sizes.file,
+                            sizes.meta,
+                            duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
@@ -4519,7 +4529,7 @@ TEST_F(ColCodecsTest, CorruptedOnPairDictionariesAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -4559,8 +4569,13 @@ TEST_F(ColCodecsTest, CorruptedOnPairDictionariesAreRejected) {
       col->Scan(state, out, STANDARD_VECTOR_SIZE);
     };
     const auto fetch = [&] {
-      irs::SegmentColumns r{Db(), dir.Fs(), dir.Root(),
-                            kSeg, sizes,    duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentColumns r{Db(),
+                            dir.Fs(),
+                            dir.Root(),
+                            kSeg,
+                            sizes.file,
+                            sizes.meta,
+                            duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
@@ -4679,7 +4694,7 @@ TEST_F(ColCodecsTest, CorruptedFsst12TablesAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -4717,8 +4732,13 @@ TEST_F(ColCodecsTest, CorruptedFsst12TablesAreRejected) {
       col->Scan(state, out, STANDARD_VECTOR_SIZE);
     };
     const auto fetch = [&] {
-      irs::SegmentColumns r{Db(), dir.Fs(), dir.Root(),
-                            kSeg, sizes,    duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentColumns r{Db(),
+                            dir.Fs(),
+                            dir.Root(),
+                            kSeg,
+                            sizes.file,
+                            sizes.meta,
+                            duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
@@ -4747,7 +4767,7 @@ TEST_F(ColCodecsTest, CorruptedFrameRangesAreRejectedByPointReads) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -4787,8 +4807,13 @@ TEST_F(ColCodecsTest, CorruptedFrameRangesAreRejectedByPointReads) {
     tests::IndexDir dir{Db(), path.string()};
     dir.Adopt(kSeg, irs::kColFile, sizes);
     const auto fetch = [&] {
-      irs::SegmentColumns r{Db(), dir.Fs(), dir.Root(),
-                            kSeg, sizes,    duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentColumns r{Db(),
+                            dir.Fs(),
+                            dir.Root(),
+                            kSeg,
+                            sizes.file,
+                            sizes.meta,
+                            duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
@@ -4826,7 +4851,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentCountsAreRejectedByPointReads) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -5017,7 +5042,7 @@ TEST_F(ColCodecsTest, CorruptedNumericCodesAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -5173,7 +5198,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentHeadersAreIndexCorruption) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
       irs::ColWriter w{Db(), dir.Tracker(kSeg)};
@@ -5290,7 +5315,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentBodiesAreIndexCorruption) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
       irs::ColWriter w{Db(), dir.Tracker(kSeg)};

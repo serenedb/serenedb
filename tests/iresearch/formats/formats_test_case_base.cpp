@@ -23,6 +23,7 @@
 
 #include "formats_test_case_base.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
@@ -34,18 +35,20 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/storage/storage_info.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -56,6 +59,7 @@
 #include <unordered_set>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "storage_versions.hpp"
 #include "utils/write_helpers.hpp"
 
 namespace tests {
@@ -539,72 +543,41 @@ TEST_P(FormatTestCase, fields_read_write) {
   }  // namespace tests
 }
 
-TEST_P(FormatTestCase, format_utils_footer) {
-  constexpr std::string_view kData = "segment data";
-  const auto write = [&](std::string_view name, std::string_view data) {
-    auto stream = dir().Create(name);
-    EXPECT_NE(nullptr, stream);
-    if (!data.empty()) {
-      stream->WriteData(reinterpret_cast<const irs::byte_type*>(data.data()),
-                        data.size());
-    }
-    const auto footer = irs::format_utils::WriteFooter(
-      *stream, [](duckdb::BinarySerializer& meta) {
-        meta.WriteProperty<uint32_t>(0, "value", 42);
-      });
-    const irs::FileSizes sizes{.file = stream->Position(), .footer = footer};
-    stream->Close();
-    return sizes;
-  };
-  const auto read = [&](std::string_view name, std::string_view data,
-                        irs::FileSizes sizes) {
-    const auto file = dir().Open(name, duckdb::MappedFileAccess::NORMAL);
-    ASSERT_TRUE(file);
-    ASSERT_EQ(sizes.file, file->GetSize());
-    ASSERT_EQ(data.size() + sizes.footer + irs::format_utils::kFooterCrcLen,
-              sizes.file);
-    uint32_t value = 0;
-    uint64_t data_size = 0;
-    const auto footer = irs::format_utils::ReadFooter(
-      *file, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t size) {
-        value = meta.ReadProperty<uint32_t>(0, "value");
-        data_size = size;
-      });
-    absl::crc32c_t crc{0};
-    crc = absl::ExtendCrc32c(
-      crc, {reinterpret_cast<const char*>(data.data()), data.size()});
-    ASSERT_EQ(42, value);
-    ASSERT_EQ(data.size(), data_size);
-    ASSERT_EQ(data.size(), footer.data_len);
-    ASSERT_EQ(static_cast<uint32_t>(crc), footer.data_expected_crc32c);
-  };
+namespace {
 
-  read("file", kData, write("file", kData));
-  read("no_data", {}, write("no_data", {}));
+std::string MetaTag() { return "meta"; }
+
+}  // namespace
+
+TEST_P(FormatTestCase, format_utils_meta) {
+  const auto meta =
+    irs::format_utils::PackMeta([](duckdb::BinarySerializer& out) {
+      out.WriteProperty<uint32_t>(0, "value", 42);
+    });
+  uint32_t value = 0;
+  irs::format_utils::UnpackMeta(
+    MetaTag, meta,
+    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
+      value = in.ReadProperty<uint32_t>(0, "value");
+    });
+  ASSERT_EQ(42, value);
 }
 
-TEST_P(FormatTestCase, format_utils_footer_rejects_an_unknown_field) {
-  const auto read = [&](std::string_view name, bool unknown) {
-    irs::FileSizes sizes;
-    {
-      auto stream = dir().Create(name);
-      EXPECT_NE(nullptr, stream);
-      sizes.footer = irs::format_utils::WriteFooter(
-        *stream, [&](duckdb::BinarySerializer& meta) {
-          meta.WriteProperty<uint32_t>(0, "value", 42);
-          if (unknown) {
-            meta.WriteProperty<uint32_t>(1, "layout", 1);
-          }
-        });
-      sizes.file = stream->Position();
-      stream->Close();
-    }
-    const auto file = dir().Open(name, duckdb::MappedFileAccess::NORMAL);
+TEST_P(FormatTestCase, format_utils_meta_rejects_an_unknown_field) {
+  const auto read = [&](bool unknown) {
+    const auto meta =
+      irs::format_utils::PackMeta([&](duckdb::BinarySerializer& out) {
+        out.WriteProperty<uint32_t>(0, "value", 42);
+        if (unknown) {
+          out.WriteProperty<uint32_t>(1, "layout", 1);
+        }
+      });
     std::string message;
     try {
-      irs::format_utils::ReadFooter(
-        *file, name, sizes, [](duckdb::BinaryDeserializer& meta, uint64_t) {
-          EXPECT_EQ(42, meta.ReadProperty<uint32_t>(0, "value"));
+      irs::format_utils::UnpackMeta(
+        MetaTag, meta,
+        [](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
+          EXPECT_EQ(42, in.ReadProperty<uint32_t>(0, "value"));
         });
     } catch (const irs::SqlException& e) {
       EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
@@ -613,232 +586,376 @@ TEST_P(FormatTestCase, format_utils_footer_rejects_an_unknown_field) {
     return message;
   };
 
-  EXPECT_EQ("", read("known", false));
-  const auto message = read("unknown", true);
+  EXPECT_EQ("", read(false));
+  const auto message = read(true);
   EXPECT_NE(std::string::npos, message.find("written by a newer release"))
     << message;
 }
 
-TEST_P(FormatTestCase, format_utils_footer_packs_its_meta) {
+TEST_P(FormatTestCase, format_utils_meta_packs) {
   constexpr uint32_t kValues = 10000;
-  const auto write = [&](std::string_view name) {
-    auto stream = dir().Create(name);
-    EXPECT_NE(nullptr, stream);
-    const auto footer = irs::format_utils::WriteFooter(
-      *stream, [](duckdb::BinarySerializer& meta) {
-        meta.WriteList(
-          0, "values", kValues,
-          [](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-            list.WriteElement<uint32_t>(static_cast<uint32_t>(i % 100));
-          });
-      });
-    const irs::FileSizes sizes{.file = stream->Position(), .footer = footer};
-    stream->Close();
-    return sizes;
+  const auto write = [] {
+    return irs::format_utils::PackMeta([](duckdb::BinarySerializer& meta) {
+      meta.WriteList(
+        0, "values", kValues,
+        [](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteElement<uint32_t>(static_cast<uint32_t>(i % 100));
+        });
+    });
   };
-  const auto read = [&](std::string_view name,
-                        irs::FileSizes sizes) -> uint64_t {
-    const auto stream = dir().Open(name, duckdb::MappedFileAccess::NORMAL);
-    EXPECT_TRUE(stream);
+  const auto read = [&](const std::string& meta) {
     std::vector<uint32_t> values;
-    irs::format_utils::ReadFooter(
-      *stream, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t) {
-        meta.ReadList(
-          0, "values",
-          [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-            values.push_back(list.ReadElement<uint32_t>());
-          });
+    irs::format_utils::UnpackMeta(
+      MetaTag, meta,
+      [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
+        in.ReadList(0, "values",
+                    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+                      values.push_back(list.ReadElement<uint32_t>());
+                    });
       });
     EXPECT_EQ(values.size(), kValues);
     for (uint32_t i = 0; i != values.size(); ++i) {
-      EXPECT_EQ(values[i], i % 100) << name << " value " << i;
+      EXPECT_EQ(values[i], i % 100) << "value " << i;
     }
-    return stream->GetSize();
+    return meta.size();
   };
 
-  const auto packed = read("packed", write("packed"));
+  const auto packed = read(write());
 
-  constexpr std::string_view kUnpacked = "irs::FooterMetaUnpacked";
+  constexpr std::string_view kUnpacked = "irs::MetaUnpacked";
   if (!duckdb::FaultPoints::Arm(kUnpacked)) {
     GTEST_SKIP() << "this build has no fault injection";
   }
-  irs::FileSizes unpacked_sizes;
+  std::string unpacked;
   {
     absl::Cleanup disarm = [&] { duckdb::FaultPoints::Disarm(kUnpacked); };
-    unpacked_sizes = write("unpacked");
+    unpacked = write();
   }
-  const auto unpacked = read("unpacked", unpacked_sizes);
-  EXPECT_LT(packed * 4, unpacked);
+  EXPECT_LT(packed * 4, read(unpacked));
 }
 
-TEST_P(FormatTestCase, format_utils_footer_keeps_a_small_meta_plain) {
-  const auto write = [&](std::string_view name) {
-    auto stream = dir().Create(name);
-    EXPECT_NE(nullptr, stream);
-    const auto footer = irs::format_utils::WriteFooter(
-      *stream, [](duckdb::BinarySerializer& meta) {
-        meta.WriteProperty<uint32_t>(0, "value", 42);
-      });
-    const irs::FileSizes sizes{.file = stream->Position(), .footer = footer};
-    stream->Close();
-    return sizes;
+TEST_P(FormatTestCase, format_utils_meta_keeps_a_small_meta_plain) {
+  const auto write = [] {
+    return irs::format_utils::PackMeta([](duckdb::BinarySerializer& meta) {
+      meta.WriteProperty<uint32_t>(0, "value", 42);
+    });
   };
-  const auto read = [&](std::string_view name,
-                        irs::FileSizes sizes) -> uint64_t {
-    const auto stream = dir().Open(name, duckdb::MappedFileAccess::NORMAL);
-    EXPECT_TRUE(stream);
+  const auto read = [](const std::string& meta) {
     uint32_t value = 0;
-    irs::format_utils::ReadFooter(
-      *stream, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t) {
-        value = meta.ReadProperty<uint32_t>(0, "value");
+    irs::format_utils::UnpackMeta(
+      MetaTag, meta,
+      [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
+        value = in.ReadProperty<uint32_t>(0, "value");
       });
     EXPECT_EQ(value, 42U);
-    return stream->GetSize();
+    return meta;
   };
 
-  const auto small = read("small", write("small"));
+  const auto small = read(write());
 
-  constexpr std::string_view kUnpacked = "irs::FooterMetaUnpacked";
+  constexpr std::string_view kUnpacked = "irs::MetaUnpacked";
   if (!duckdb::FaultPoints::Arm(kUnpacked)) {
     GTEST_SKIP() << "this build has no fault injection";
   }
-  irs::FileSizes unpacked;
+  std::string unpacked;
   {
     absl::Cleanup disarm = [&] { duckdb::FaultPoints::Disarm(kUnpacked); };
-    unpacked = write("unpacked");
+    unpacked = write();
   }
-  EXPECT_EQ(small, read("unpacked", unpacked));
+  EXPECT_EQ(small, read(unpacked));
 }
 
-TEST_P(FormatTestCase, format_utils_footer_is_never_larger_packed) {
-  constexpr std::string_view kUnpacked = "irs::FooterMetaUnpacked";
+TEST_P(FormatTestCase, format_utils_meta_is_never_larger_packed) {
+  constexpr std::string_view kUnpacked = "irs::MetaUnpacked";
   if (!duckdb::FaultPoints::Arm(kUnpacked)) {
     GTEST_SKIP() << "this build has no fault injection";
   }
   duckdb::FaultPoints::Disarm(kUnpacked);
-  const auto write = [&](std::string_view name, uint32_t count,
-                         uint32_t period) {
-    auto stream = dir().Create(name);
-    EXPECT_NE(nullptr, stream);
-    const auto footer = irs::format_utils::WriteFooter(
-      *stream, [&](duckdb::BinarySerializer& meta) {
-        meta.WriteList(
-          0, "values", count,
-          [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-            list.WriteElement<uint32_t>(static_cast<uint32_t>(i % period));
-          });
-      });
-    const irs::FileSizes sizes{.file = stream->Position(), .footer = footer};
-    stream->Close();
-    return sizes;
+  const auto write = [](uint32_t count, uint32_t period) {
+    return irs::format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
+      meta.WriteList(
+        0, "values", count,
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteElement<uint32_t>(static_cast<uint32_t>(i % period));
+        });
+    });
   };
-  const auto read = [&](std::string_view name, irs::FileSizes sizes,
-                        uint32_t count, uint32_t period) -> uint64_t {
-    const auto stream = dir().Open(name, duckdb::MappedFileAccess::NORMAL);
-    EXPECT_TRUE(stream);
+  const auto read = [](const std::string& meta, uint32_t count,
+                       uint32_t period) {
     std::vector<uint32_t> values;
-    irs::format_utils::ReadFooter(
-      *stream, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t) {
-        meta.ReadList(
-          0, "values",
-          [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-            values.push_back(list.ReadElement<uint32_t>());
-          });
+    irs::format_utils::UnpackMeta(
+      MetaTag, meta,
+      [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
+        in.ReadList(0, "values",
+                    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+                      values.push_back(list.ReadElement<uint32_t>());
+                    });
       });
     EXPECT_EQ(values.size(), count);
     for (uint32_t i = 0; i != values.size(); ++i) {
-      EXPECT_EQ(values[i], i % period) << name << " value " << i;
+      EXPECT_EQ(values[i], i % period) << "value " << i;
     }
-    return stream->GetSize();
+    return meta.size();
   };
   for (const uint32_t period : {1U, 3U, 7U, 16U}) {
     for (uint32_t count = 0; count != 160; ++count) {
-      const auto packed = absl::StrCat("packed_", period, "_", count);
-      const auto unpacked = absl::StrCat("unpacked_", period, "_", count);
-      const auto packed_sizes = write(packed, count, period);
-      irs::FileSizes unpacked_sizes;
+      const auto packed = write(count, period);
+      std::string unpacked;
       {
         ASSERT_TRUE(duckdb::FaultPoints::Arm(kUnpacked));
         absl::Cleanup disarm = [&] { duckdb::FaultPoints::Disarm(kUnpacked); };
-        unpacked_sizes = write(unpacked, count, period);
+        unpacked = write(count, period);
       }
-      EXPECT_LE(read(packed, packed_sizes, count, period),
-                read(unpacked, unpacked_sizes, count, period))
+      EXPECT_LE(read(packed, count, period), read(unpacked, count, period))
         << "period " << period << ", " << count << " values";
     }
   }
 }
 
-TEST_P(FormatTestCase, format_utils_footer_damaged) {
-  irs::FileSizes sizes;
-  {
-    auto stream = dir().Create("file");
-    ASSERT_NE(nullptr, stream);
-    stream->Write<uint64_t>(7);
-    sizes.footer = irs::format_utils::WriteFooter(
-      *stream, [](duckdb::BinarySerializer& meta) {
-        meta.WriteProperty<uint32_t>(0, "value", 42);
+namespace {
+
+std::string Written(const IndexDir& dir, const irs::SegmentFiles& files,
+                    const irs::SegmentMeta& meta,
+                    irs::SegmentVersions versions = {}) {
+  const auto name = irs::FileName(dir.SegmentIds().fetch_add(1) + 1);
+  irs::WriteSegment(dir.Tracker(name), files,
+                    {.columns = meta.columns, .index = meta.index}, versions);
+  const auto bytes = dir.ReadWhole(irs::FileName(name, irs::kSegFile));
+  return std::string{irs::ViewCast<char>(irs::bytes_view{bytes})};
+}
+
+std::string Refusal(std::string_view bytes,
+                    int errcode = ERRCODE_FEATURE_NOT_SUPPORTED) {
+  try {
+    irs::DeserializeSegment(1, bytes);
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, errcode);
+    return e.what();
+  }
+  ADD_FAILURE() << "read a damaged segment file";
+  return {};
+}
+
+std::string Sealed(irs::format_utils::MetaWriter write) {
+  duckdb::MemoryStream stream;
+  irs::format_utils::Serialize(stream, write);
+  std::string body(reinterpret_cast<const char*>(stream.GetData()),
+                   stream.GetPosition());
+  const auto checksum = static_cast<uint32_t>(absl::ComputeCrc32c(body));
+  body.resize(body.size() + sizeof(checksum));
+  absl::little_endian::Store32(body.data() + body.size() - sizeof(checksum),
+                               checksum);
+  return body;
+}
+
+std::string ColumnsPart(uint8_t kinds, uint32_t sizes) {
+  return Sealed([&](duckdb::BinarySerializer& out) {
+    out.WriteOptionalObject(
+      0, "columns", true, [&](duckdb::BinarySerializer& part) {
+        part.WriteProperty<uint64_t>(0, "file", 1);
+        part.WriteProperty<uint8_t>(1, "kinds", kinds);
+        part.WriteOptionalList(
+          2, "sizes", sizes,
+          [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+            list.WriteElement<uint64_t>(10);
+          });
+        irs::format_utils::WriteBytes(part, 3, "meta", "meta");
+        part.WriteProperty<uint64_t>(
+          4, "version",
+          duckdb::StorageVersionToDisk(irs::BuildVersions().written));
       });
-    sizes.file = stream->Position();
-    stream->Close();
-  }
+  });
+}
 
-  irs::bstring bytes;
-  {
-    const auto file = dir().Open("file", duckdb::MappedFileAccess::NORMAL);
-    duckdb::InputFileReader stream{*file};
-    ASSERT_TRUE(stream);
-    bytes.resize(file->GetSize());
-    stream.ReadData(bytes.data(), bytes.size());
-  }
-  ASSERT_EQ(sizes.file, bytes.size());
+}  // namespace
 
-  const auto write = [&](std::string_view name, irs::bytes_view data) {
-    auto stream = dir().Create(name);
-    ASSERT_NE(nullptr, stream);
-    if (!data.empty()) {
-      stream->WriteData(data.data(), data.size());
+TEST_P(FormatTestCase, segment_file_round_trip) {
+  constexpr uint64_t kId = 7;
+  irs::SegmentFiles files{
+    .id = kId,
+    .columns = 3,
+    .index = 5,
+    .kinds = irs::kColFile | irs::kIdxFile | irs::kDocFile | irs::kPosFile |
+             irs::kNrmFile,
+  };
+  files.sizes[irs::KindIndex(irs::kColFile)] = 100;
+  files.sizes[irs::KindIndex(irs::kIdxFile)] = 200;
+  files.sizes[irs::KindIndex(irs::kDocFile)] = 300;
+  files.sizes[irs::KindIndex(irs::kPosFile)] = 400;
+  files.sizes[irs::KindIndex(irs::kNrmFile)] = 500;
+  const irs::SegmentMeta meta{
+    .columns = std::string(1000, 'c'),
+    .index = "index meta",
+  };
+
+  const FakeBuild build{2, 1, 2};
+  auto& tracker = dir().Tracker(irs::FileName(kId));
+  irs::WriteSegment(tracker, files,
+                    {.columns = meta.columns, .index = meta.index},
+                    {.columns = SdbVersion(1)});
+  const auto size = tracker.Files()[irs::KindIndex(irs::kSegFile)];
+  ASSERT_EQ(
+    dir().ReadWhole(irs::FileName(irs::FileName(kId), irs::kSegFile)).size(),
+    size);
+
+  const auto& directory = *dir().Directory();
+  const auto record = irs::ReadSegment(directory, kId, size);
+  EXPECT_EQ(kId, record.files.id);
+  EXPECT_EQ(3, record.files.columns);
+  EXPECT_EQ(5, record.files.index);
+  EXPECT_EQ(files.kinds | irs::kSegFile, record.files.kinds);
+  for (const auto kind : {irs::kColFile, irs::kIdxFile, irs::kDocFile,
+                          irs::kPosFile, irs::kNrmFile}) {
+    EXPECT_EQ(files.Size(kind), record.files.Size(kind)) << int{kind};
+  }
+  EXPECT_EQ(0, record.files.Size(irs::kPayFile));
+  EXPECT_EQ(size, record.files.Size(irs::kSegFile));
+  EXPECT_EQ(meta.columns, record.meta.columns);
+  EXPECT_EQ(meta.index, record.meta.index);
+  EXPECT_EQ(SdbVersion(1), record.versions.columns);
+  EXPECT_EQ(SdbVersion(2), record.versions.index);
+  EXPECT_EQ(3, record.files.Id(irs::kColFile));
+  EXPECT_EQ(5, record.files.Id(irs::kPosFile));
+  EXPECT_EQ(kId, record.files.Id(irs::kSegFile));
+
+  ASSERT_SQL_ERROR(irs::ReadSegment(directory, kId, size + 1),
+                   ERRCODE_INDEX_CORRUPTED);
+  ASSERT_SQL_ERROR(irs::ReadSegment(directory, kId, size - 1),
+                   ERRCODE_INDEX_CORRUPTED);
+}
+
+TEST_P(FormatTestCase, segment_file_without_a_part) {
+  irs::SegmentFiles files{
+    .id = 9,
+    .columns = 2,
+    .kinds = irs::kColFile,
+  };
+  files.sizes[irs::KindIndex(irs::kColFile)] = 64;
+  const auto columns_only =
+    irs::DeserializeSegment(9, Written(dir(), files, {.columns = "columns"}));
+  EXPECT_EQ(2, columns_only.files.columns);
+  EXPECT_EQ(0, columns_only.files.index);
+  EXPECT_EQ(irs::kColFile | irs::kSegFile, columns_only.files.kinds);
+  EXPECT_EQ("columns", columns_only.meta.columns);
+  EXPECT_EQ("", columns_only.meta.index);
+
+  const auto index_meta_only = irs::DeserializeSegment(
+    9, Written(dir(), {.id = 9, .index = 4}, {.index = "index"}));
+  EXPECT_EQ(0, index_meta_only.files.columns);
+  EXPECT_EQ(4, index_meta_only.files.index);
+  EXPECT_EQ(irs::kSegFile, index_meta_only.files.kinds);
+  EXPECT_EQ("index", index_meta_only.meta.index);
+}
+
+TEST_P(FormatTestCase, segment_file_damaged) {
+  irs::SegmentFiles files{
+    .id = 1,
+    .columns = 1,
+    .index = 2,
+    .kinds = irs::kColFile | irs::kIdxFile,
+  };
+  files.sizes[irs::KindIndex(irs::kColFile)] = 10;
+  files.sizes[irs::KindIndex(irs::kIdxFile)] = 20;
+  const auto bytes =
+    Written(dir(), files, {.columns = "columns", .index = "index"});
+  const auto read = [](std::string_view bytes) {
+    irs::DeserializeSegment(1, bytes);
+  };
+
+  read(bytes);
+
+  for (size_t i = 0; i != bytes.size(); ++i) {
+    SCOPED_TRACE(absl::StrCat("byte ", i));
+    auto flipped = bytes;
+    flipped[i] ^= 1;
+    ASSERT_SQL_ERROR(read(flipped), ERRCODE_INDEX_CORRUPTED);
+  }
+  ASSERT_SQL_ERROR(read(std::string_view{bytes}.substr(0, bytes.size() - 1)),
+                   ERRCODE_INDEX_CORRUPTED);
+  ASSERT_SQL_ERROR(read(std::string_view{bytes}.substr(0, 3)),
+                   ERRCODE_INDEX_CORRUPTED);
+  ASSERT_SQL_ERROR(read({}), ERRCODE_INDEX_CORRUPTED);
+}
+
+TEST_P(FormatTestCase, segment_file_rejects_an_empty_file) {
+  const auto bytes = Written(
+    dir(), {.id = 1, .columns = 1, .kinds = irs::kColFile}, {.columns = "c"});
+  try {
+    irs::DeserializeSegment(1, bytes);
+    ADD_FAILURE() << "read a segment file that lists an empty file";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_NE(std::string::npos, std::string_view{e.what()}.find(
+                                   "lists an empty file in its columns"))
+      << e.what();
+  }
+}
+
+TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {
+  const auto message = Refusal(Sealed([](duckdb::BinarySerializer& out) {
+    out.WriteProperty<uint32_t>(2, "layout", 1);
+  }));
+  EXPECT_NE(std::string::npos, message.find("written by a newer release"))
+    << message;
+}
+
+TEST_P(FormatTestCase, segment_file_rejects_a_damaged_file_list) {
+  irs::DeserializeSegment(1, ColumnsPart(irs::kColFile, 1));
+  for (const auto& [bytes, expected] :
+       std::initializer_list<std::pair<std::string, std::string_view>>{
+         {ColumnsPart(irs::kIdxFile, 1), "lists unknown files in its columns"},
+         {ColumnsPart(irs::kColFile, 0),
+          "lists sizes that do not match its columns"},
+         {ColumnsPart(irs::kColFile, 2),
+          "lists sizes that do not match its columns"},
+       }) {
+    const auto message = Refusal(bytes, ERRCODE_INDEX_CORRUPTED);
+    EXPECT_NE(std::string::npos, message.find(expected)) << message;
+  }
+}
+
+TEST_P(FormatTestCase, segment_file_rejects_files_without_metadata) {
+  irs::SegmentFiles files{.id = 1, .columns = 1, .kinds = irs::kColFile};
+  files.sizes[irs::KindIndex(irs::kColFile)] = 10;
+  const auto message =
+    Refusal(Written(dir(), files, {}), ERRCODE_INDEX_CORRUPTED);
+  EXPECT_NE(std::string::npos,
+            message.find("lists files but no metadata in its columns"))
+    << message;
+}
+
+TEST_P(FormatTestCase, segment_file_part_is_read_across_builds) {
+  for (const auto& c : kVersionCases) {
+    for (const bool columns : {true, false}) {
+      SCOPED_TRACE(absl::StrCat(c.name, columns ? ", columns" : ", index"));
+      const auto data = SdbVersion(c.data);
+      const auto readable = SdbVersion(c.newest);
+      std::string bytes;
+      {
+        const FakeBuild writer{c.data, c.data, c.data};
+        bytes = Written(dir(), {.id = 1, .columns = 1, .index = 1},
+                        {.columns = "columns", .index = "index"},
+                        columns ? irs::SegmentVersions{.index = readable}
+                                : irs::SegmentVersions{.columns = readable});
+      }
+      const FakeBuild reader{c.written, c.oldest, c.newest};
+      if (!c.reads) {
+        const auto message = Refusal(bytes);
+        EXPECT_NE(std::string::npos,
+                  message.find(absl::StrCat(
+                    "the ", columns ? "columns" : "index",
+                    " part of segment file '0000000000000001.seg' has storage "
+                    "version")))
+          << message;
+        continue;
+      }
+      const auto record = irs::DeserializeSegment(1, bytes);
+      EXPECT_EQ(data,
+                columns ? record.versions.columns : record.versions.index);
+      EXPECT_EQ(readable,
+                columns ? record.versions.index : record.versions.columns);
     }
-    stream->Close();
-  };
-  const auto read = [&](std::string_view name, irs::FileSizes recorded) {
-    const auto file = dir().Open(name, duckdb::MappedFileAccess::NORMAL);
-    ASSERT_TRUE(file);
-    irs::format_utils::ReadFooter(
-      *file, name, recorded, [](duckdb::BinaryDeserializer& meta, uint64_t) {
-        meta.ReadProperty<uint32_t>(0, "value");
-      });
-  };
-
-  write("intact", bytes);
-  read("intact", sizes);
-
-  auto flipped = bytes;
-  flipped[sizeof(uint64_t)] ^= 1;
-  write("flipped", flipped);
-  ASSERT_SQL_ERROR(read("flipped", sizes), ERRCODE_INDEX_CORRUPTED);
-
-  auto bad_checksum = bytes;
-  bad_checksum[bad_checksum.size() - 1] ^= 1;
-  write("bad_checksum", bad_checksum);
-  ASSERT_SQL_ERROR(read("bad_checksum", sizes), ERRCODE_INDEX_CORRUPTED);
-
-  write("long_footer", bytes);
-  ASSERT_SQL_ERROR(
-    read("long_footer",
-         {.file = sizes.file, .footer = static_cast<uint32_t>(sizes.file)}),
-    ERRCODE_INDEX_CORRUPTED);
-
-  write("short_footer", bytes);
-  ASSERT_SQL_ERROR(
-    read("short_footer", {.file = sizes.file, .footer = sizes.footer - 1}),
-    ERRCODE_INDEX_CORRUPTED);
-
-  write("truncated", irs::bytes_view{bytes}.substr(0, bytes.size() - 1));
-  ASSERT_SQL_ERROR(read("truncated", sizes), ERRCODE_INDEX_CORRUPTED);
-
-  write("empty", {});
-  ASSERT_SQL_ERROR(read("empty", sizes), ERRCODE_INDEX_CORRUPTED);
+  }
 }
 
 }  // namespace tests

@@ -30,6 +30,7 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
@@ -294,21 +295,44 @@ irs::FileTracker& IndexDir::Tracker(std::string_view segment) const {
   return *tracker;
 }
 
-irs::FileSizes IndexDir::Sizes(std::string_view segment, uint8_t kind) const {
-  return Tracker(segment).Files()[irs::KindIndex(kind)];
+namespace {
+
+std::string* PartMeta(irs::FileTracker& tracker, uint8_t kind) {
+  if (kind == irs::kColFile) {
+    return &tracker.Meta().columns;
+  }
+  return kind == irs::kIdxFile ? &tracker.Meta().index : nullptr;
+}
+
+}  // namespace
+
+WrittenFile IndexDir::Sizes(std::string_view segment, uint8_t kind) const {
+  auto& tracker = Tracker(segment);
+  const auto* meta = PartMeta(tracker, kind);
+  return {
+    .file = tracker.Files()[irs::KindIndex(kind)],
+    .meta = meta ? *meta : std::string{},
+  };
 }
 
 void IndexDir::Adopt(std::string_view segment, uint8_t kind,
-                     irs::FileSizes sizes) const {
+                     const WrittenFile& written) const {
   auto& tracker = Tracker(segment);
-  tracker.Add(kind);
-  tracker.Closed(kind, sizes);
+  if (written.file != 0) {
+    tracker.Add(kind);
+    tracker.Closed(kind, written.file);
+  }
+  if (auto* meta = PartMeta(tracker, kind)) {
+    *meta = written.meta;
+  }
 }
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
   std::string_view segment) const {
+  auto& tracker = Tracker(segment);
   return std::make_unique<irs::SegmentIndex>(
-    Db(), Fs(), Root(), segment, Tracker(segment).Files(), Directory()->Hnsw());
+    Db(), Fs(), Root(), segment, tracker.Files(), tracker.Meta().index,
+    Directory()->Hnsw());
 }
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(

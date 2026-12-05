@@ -35,6 +35,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
@@ -85,11 +86,15 @@ class FileTracker : private util::Noncopyable {
   uint8_t Kinds() const noexcept { return _kinds; }
   uint64_t Bytes() const noexcept { return _bytes; }
   const SegmentFileSizes& Files() const noexcept { return _files; }
+  template<typename Self>
+  auto&& Meta(this Self&& self) noexcept {
+    return std::forward<Self>(self)._meta;
+  }
 
   void Add(uint8_t kind) noexcept { _kinds |= kind; }
-  void Closed(uint8_t kind, FileSizes sizes) noexcept {
-    _files[KindIndex(kind)] = sizes;
-    _bytes += sizes.file;
+  void Closed(uint8_t kind, uint64_t size) noexcept {
+    _files[KindIndex(kind)] = size;
+    _bytes += size;
   }
   void Remove() noexcept;
   void Disown() noexcept { _kinds = 0; }
@@ -99,7 +104,8 @@ class FileTracker : private util::Noncopyable {
   std::string _root;
   std::string _name;
   std::shared_ptr<ReleasedSegments> _released;
-  SegmentFileSizes _files;
+  SegmentFileSizes _files{};
+  SegmentMeta _meta;
   uint64_t _bytes = 0;
   uint8_t _kinds = 0;
 };

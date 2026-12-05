@@ -60,7 +60,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out);
 
 struct LoggedSegment {
-  uint64_t Id() const noexcept { return files.Id(); }
+  uint64_t Id() const noexcept { return files.id; }
 
   irs::SegmentFiles files;
   irs::doc_id_t rows = 0;

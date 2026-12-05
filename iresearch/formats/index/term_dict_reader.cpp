@@ -55,14 +55,6 @@ void DropBefore(Ranges& ranges, uint64_t at) {
   }
 }
 
-uint32_t BlocksOf(const BlockStore& store, const FieldHead& head) {
-  if (head.last_block < head.first_block ||
-      head.last_block >= store.BlockCount()) {
-    Corrupted("record", head.id);
-  }
-  return head.last_block - head.first_block + 1;
-}
-
 class TermIteratorImpl : public SeekTermIterator {
  public:
   explicit TermIteratorImpl(const TermReaderImpl& field) noexcept
@@ -138,14 +130,13 @@ class TermIteratorImpl : public SeekTermIterator {
 }  // namespace
 
 TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
-                               bytes_view prefix, const Separators& separators,
-                               duckdb::ReadStream& in,
+                               DictIndex index,
                                std::span<const TermReaderImpl> levels)
   : _owner{&owner},
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
-    _index{head, prefix, BlocksOf(owner.Store(), head), separators, in},
+    _index{std::move(index)},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;
@@ -180,6 +171,9 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
   }
   if (Small()) {
     _small = store.CopyBlock(_first_block);
+    if (!_small) {
+      Corrupted("block copy", head.id);
+    }
   }
   store.Account(bytes);
 }

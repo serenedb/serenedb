@@ -27,8 +27,8 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/formats/index/term_dict_head.hpp"
 #include "iresearch/formats/index/term_dict_key.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/formats/index/term_dict_prefixes.hpp"
 #include "iresearch/formats/index/term_dict_root.hpp"
 #include "iresearch/utils/assert.hpp"

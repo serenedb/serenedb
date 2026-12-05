@@ -16,9 +16,11 @@ target_sources(
         segment.cpp
         segment_directory.cpp
         segment_list.cpp
+        segment_meta.cpp
         segment_patches.cpp
         segment_session.cpp
         segment_view.cpp
         segment_writer.cpp
+        storage_versions.cpp
         table_filter_iterator.cpp
 )

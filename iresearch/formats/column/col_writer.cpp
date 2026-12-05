@@ -25,7 +25,6 @@
 #include <cstddef>
 #include <cstring>
 #include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/main/database.hpp>
 #include <string>
@@ -41,20 +40,17 @@ namespace irs {
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                      WriteTier tier)
-  : _tracker{tracker}, _db{&db}, _tier{tier} {}
-
-ColWriter::~ColWriter() {
-  if (_out && !_committed) {
-    Rollback();
-  }
+  : _tracker{tracker},
+    _db{&db},
+    _tier{tier},
+    _write_ctx{db.GetBufferManager(), _out} {
+  _out.Prepare(tracker);
 }
 
-void ColWriter::EnsureOut() {
-  if (_out) {
-    return;
+ColWriter::~ColWriter() {
+  if (_out.Opened() && !_committed) {
+    Rollback();
   }
-  _out = format_utils::PrepareOutput(_tracker, kColFile);
-  _write_ctx = std::make_unique<WriteContext>(_db->GetBufferManager(), *_out);
 }
 
 void ColWriter::SetFieldOptions(
@@ -74,9 +70,6 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
     auto& existing = *_columns[it->second].writer;
     SDB_ASSERT(existing.Type() == type && existing.Options() == options);
     return existing;
-  }
-  if (!_deferred) {
-    EnsureOut();
   }
   _by_id.emplace(id, _columns.size());
   auto& writer = _columns.emplace_back().writer;
@@ -109,8 +102,7 @@ void ColWriter::Close(ColumnEntry& entry) {
 
 void ColWriter::Rollback() noexcept {
   _reader.reset();
-  _write_ctx.reset();
-  _out.reset();
+  _out.Reset();
 }
 
 std::vector<StagedColumn> ColWriter::Snapshot(uint64_t rows) const {
@@ -153,14 +145,13 @@ bool ColWriter::Commit(uint64_t target_row,
   if (_committed) {
     return true;
   }
-  ColFooter footer;
-  if (_columns.empty() && !_out) {
-    _reader =
-      std::make_shared<const SegmentColumns>(*_db, nullptr, ColFooter{});
+  SegmentColumnsMeta meta;
+  if (_columns.empty() && !_out.Opened()) {
+    _reader = std::make_shared<const SegmentColumns>(*_db, nullptr,
+                                                     SegmentColumnsMeta{});
     _committed = true;
     return true;
   }
-  EnsureOut();
   for (auto& entry : _columns) {
     if (!progress()) {
       return false;
@@ -170,32 +161,16 @@ bool ColWriter::Commit(uint64_t target_row,
   auto row_groups =
     _row_group_starts.empty() ? size_t{0} : _row_group_starts.size() - 1;
   SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") { row_groups = 0; }
-  footer.row_group_starts.assign(_row_group_starts.begin(),
-                                 _row_group_starts.begin() + row_groups);
-  footer.columns.reserve(_columns.size());
+  meta.row_group_starts.assign(_row_group_starts.begin(),
+                               _row_group_starts.begin() + row_groups);
+  meta.columns.reserve(_columns.size());
   for (auto& entry : _columns) {
-    footer.columns.push_back(std::move(entry.meta));
+    meta.columns.push_back(std::move(entry.meta));
   }
-  const auto footer_len =
-    format_utils::WriteFooter(*_out, [&](duckdb::BinarySerializer& out) {
-      out.WriteOptionalList(
-        kColFieldColumns, "columns", footer.columns.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            SerializeColumnMeta(obj, footer.columns[i]);
-          });
-        });
-      out.WriteOptionalList(
-        kColFieldRowGroupStarts, "row_group_starts",
-        footer.row_group_starts.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteElement(footer.row_group_starts[i]);
-        });
-    });
-  auto file = format_utils::CloseOutput(*_out, _tracker, kColFile, footer_len);
-  _out.reset();
+  _tracker.Meta().columns = PackColumnsMeta(meta);
+  auto file = _out.Opened() ? _out.Close() : nullptr;
   _reader = std::make_shared<const SegmentColumns>(*_db, std::move(file),
-                                                   std::move(footer));
+                                                   std::move(meta));
   _committed = true;
   return true;
 }

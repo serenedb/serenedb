@@ -38,6 +38,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -84,8 +85,7 @@ class ColWriter final {
 
   void Rollback() noexcept;
 
-  WriteContext& WriteCtx() const noexcept { return *_write_ctx; }
-  duckdb::WriteStream& Out() const noexcept { return *_out; }
+  WriteContext& WriteCtx() noexcept { return _write_ctx; }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
 
  private:
@@ -96,15 +96,13 @@ class ColWriter final {
 
   static void Close(ColumnEntry& entry);
 
-  void EnsureOut();
-
   FileTracker& _tracker;
   duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
-  std::unique_ptr<duckdb::BufferedFileWriter> _out;
+  format_utils::LazyStream _out{kColFile};
   std::shared_ptr<const SegmentColumns> _reader;
-  std::unique_ptr<WriteContext> _write_ctx;
+  WriteContext _write_ctx;
   std::vector<ColumnEntry> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
   std::vector<uint64_t> _row_group_starts;

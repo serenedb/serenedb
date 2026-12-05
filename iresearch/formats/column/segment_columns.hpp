@@ -47,18 +47,22 @@ inline constexpr std::string_view kFormatExt = "col";
 inline constexpr duckdb::field_id_t kColFieldColumns = 0;
 inline constexpr duckdb::field_id_t kColFieldRowGroupStarts = 3;
 
-struct ColFooter {
+struct SegmentColumnsMeta {
   std::vector<ColumnMeta> columns;
   std::vector<uint64_t> row_group_starts;
 };
+
+std::string PackColumnsMeta(const SegmentColumnsMeta& meta);
 
 class SegmentColumns final {
  public:
   SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                  std::string_view root, std::string_view segment_name,
-                 FileSizes sizes, duckdb::MappedFileAccess access);
+                 uint64_t size, std::string_view meta,
+                 duckdb::MappedFileAccess access);
   SegmentColumns(duckdb::DatabaseInstance& db,
-                 duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
+                 duckdb::shared_ptr<duckdb::InputFile> file,
+                 SegmentColumnsMeta meta);
   SegmentColumns(duckdb::DatabaseInstance& db,
                  std::vector<std::unique_ptr<ColumnReader>> columns);
 
@@ -81,7 +85,7 @@ class SegmentColumns final {
 
  private:
   void Index(const ColumnReader& column);
-  void Adopt(ColFooter footer);
+  void Adopt(SegmentColumnsMeta meta);
 
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;

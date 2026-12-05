@@ -326,6 +326,7 @@ std::optional<ViewFastPath> ResolveTableSource(
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
   auto entry = retriever.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY, name},
     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!entry || entry->type != duckdb::CatalogType::TABLE_ENTRY) {
@@ -433,14 +434,15 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
 
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, duckdb::Catalog& view_catalog,
-  const duckdb::CreateViewInfo& view,
+  const duckdb::CreateViewInfo& view, bool as_owner,
   std::span<const std::string> key_columns) {
   auto body = GetViewBody(view);
   if (!body) {
     return std::nullopt;
   }
   auto binder = duckdb::Binder::CreateBinder(context);
-  binder->SetSearchPath(view_catalog, view.GetQualifiedName().Schema());
+  binder->SetBodySearchPath(view_catalog, view.GetQualifiedName().Schema(),
+                            as_owner);
   if (body->source.type == duckdb::TableReferenceType::BASE_TABLE) {
     return ResolveTableSource(*binder, std::move(*body), key_columns);
   }

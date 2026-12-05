@@ -23,6 +23,7 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
+#include <duckdb/catalog/role_graph.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/constant_vector.hpp>
@@ -176,7 +177,8 @@ duckdb::unique_ptr<duckdb::FunctionData> AggBind(
   }
 
   auto bind = duckdb::make_uniq<AggBindData>(context);
-  bind->chat = BindChat(input, name, summarize ? 1 : 2, 0.0, bind->endpoint);
+  bind->chat = BindChat(input, input.Role().is_superuser, name,
+                        summarize ? 1 : 2, 0.0, bind->endpoint);
   const auto max_context =
     FoldArgument(input, args.size() - 1, name, "max_context_chars");
   const auto chars =

@@ -71,13 +71,19 @@ struct DeserializeContext {
   InputFailure failure;
   InputFailure column_failure;
   bool string_t_fields = false;
-  duckdb::JSONTreeParser json{duckdb::JSON_TYPE_READ_FLAGS};
+  std::optional<duckdb::JSONTreeParser> json;
   std::vector<std::string_view> text_elements;
   std::deque<std::string> text_scratch;
   size_t text_depth = 0;
 
   duckdb::Calendar* CalendarFor(std::string_view tz_name);
   XmlOption SessionXmlOption();
+  duckdb::JSONTreeParser& Json() {
+    if (!json) {
+      json.emplace(duckdb::JSON_TYPE_READ_FLAGS);
+    }
+    return *json;
+  }
 };
 
 void FillDeserializeContext(duckdb::ClientContext& client,

@@ -34,6 +34,7 @@
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
 #include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/ivf/ivf_reader.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -307,6 +308,66 @@ TEST_P(HnswIndexTest, RecallAgainstBruteForce) {
     for (const auto doc : want) {
       ++total_hits;
       matched += std::ranges::find(got, doc) != got.end() ? 1 : 0;
+    }
+  }
+  const double recall =
+    static_cast<double>(matched) / static_cast<double>(total_hits);
+  EXPECT_GE(recall, RecallFloor())
+    << "recall " << recall << " for metric " << static_cast<int>(metric)
+    << " quant " << static_cast<int>(Quant());
+}
+
+TEST_P(HnswIndexTest, FloorRecallAgainstBruteForce) {
+  if (Quant() != irs::VectorQuantization::None) {
+    GTEST_SKIP() << "codes need the scan's exact re-scoring at the floor";
+  }
+  const auto metric = Metric();
+  constexpr size_t kRows = 500;
+  constexpr size_t kK = 10;
+
+  const auto vecs = MakeVectors(kRows, 7);
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  auto reader = BuildIndex(dir, vecs, metric, Quant(), NbBits());
+  ASSERT_EQ(1U, reader.size());
+
+  size_t total_hits = 0;
+  size_t matched = 0;
+  const auto queries = MakeVectors(20, 99);
+  for (const auto& q : queries) {
+    std::vector<float> scores;
+    scores.reserve(kRows);
+    for (const auto& vec : vecs) {
+      irs::Resolve(metric, [&]<irs::VectorMetric M>() {
+        scores.push_back(irs::ComputeDistance<M>(
+          q.data(), vec.data(), static_cast<uint16_t>(q.size())));
+      });
+    }
+    auto order = scores;
+    std::ranges::sort(order, std::greater{});
+    const auto edge = (order[kRows / 4] + order[kRows / 4 + 1]) / 2;
+    std::vector<std::pair<float, irs::doc_id_t>> beyond;
+    for (size_t i = 0; i < kRows; ++i) {
+      if (scores[i] < edge) {
+        beyond.emplace_back(
+          scores[i], static_cast<irs::doc_id_t>(i) + irs::doc_limits::min());
+      }
+    }
+    std::ranges::sort(
+      beyond, [](const auto& l, const auto& r) { return l.first > r.first; });
+
+    auto filter = MakeKnnFilter(q, metric, Quant(), 128);
+    auto& opts = *filter.mutable_options();
+    opts.floor = irs::VectorMetricIsAngular(metric) ? edge : -edge;
+    opts.floor_mode = irs::VectorFloor::Beyond;
+    const auto got = RunKnn(reader, filter);
+    ASSERT_FALSE(got.empty());
+    for (size_t i = 0; i < kK; ++i) {
+      ++total_hits;
+      matched += std::ranges::find(got, beyond[i].second) != got.end() ? 1 : 0;
+    }
+    for (const auto doc : got) {
+      EXPECT_LT(scores[doc - irs::doc_limits::min()], edge);
     }
   }
   const double recall =

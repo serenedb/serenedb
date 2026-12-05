@@ -111,7 +111,10 @@ QueryBuilder::ptr HnswIndex::PrepareKnn(const SegmentView& segment,
                                         AnnQueryCache* cache) const {
   SDB_ASSERT(opts.ef_search != 0);
   return PrepareSearch(segment, ctx, opts,
-                       {.ef = std::max(opts.ef_search, opts.min_ef)}, cache);
+                       {.ef = std::max(opts.ef_search, opts.min_ef),
+                        .floor = RadiusThreshold(opts.metric, opts.floor),
+                        .floor_mode = opts.floor_mode},
+                       cache);
 }
 
 QueryBuilder::ptr HnswIndex::PrepareRange(const SegmentView& segment,
@@ -123,7 +126,9 @@ QueryBuilder::ptr HnswIndex::PrepareRange(const SegmentView& segment,
   return PrepareSearch(segment, ctx, opts,
                        {.threshold = RadiusThreshold(opts.metric, radius),
                         .max_results = static_cast<size_t>(_meta.header.rows),
-                        .inclusive = inclusive},
+                        .inclusive = inclusive,
+                        .floor = RadiusThreshold(opts.metric, opts.floor),
+                        .floor_mode = opts.floor_mode},
                        cache);
 }
 

@@ -24,10 +24,12 @@
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/make.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace irs::hits {
 namespace {
 
+template<bool Floored>
 class ExactHits : public Root {
  public:
   ExactHits(const ExactVectorQuery& query, const Context& ctx,
@@ -62,9 +64,9 @@ class ExactHits : public Root {
   }
 
  private:
-  static constexpr uint32_t kRun = irs::detail::ExactScanner::kRun;
+  static constexpr uint32_t kRun = irs::detail::ExactScanner<Floored>::kRun;
 
-  irs::detail::ExactScanner _scanner;
+  irs::detail::ExactScanner<Floored> _scanner;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
@@ -83,7 +85,10 @@ Root::ptr Family::Make(const ExactVectorQuery& query, const Context& ctx) {
                                     .stats = record.stats,
                                     .fetcher = &ctx.fetcher,
                                     .boost = query.Boost()};
-  return memory::make_managed<ExactHits>(query, ctx, args);
+  return Resolve(
+    query.FloorMode() != VectorFloor::None, [&]<bool Floored>() -> Root::ptr {
+      return memory::make_managed<ExactHits<Floored>>(query, ctx, args);
+    });
 }
 
 }  // namespace irs::hits

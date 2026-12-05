@@ -52,6 +52,8 @@ struct HnswSearchLimits {
   score_t threshold = kHnswNoThreshold;
   size_t max_results = 0;
   bool inclusive = false;
+  score_t floor = 0;
+  VectorFloor floor_mode = VectorFloor::None;
 };
 
 class HnswIndex final {

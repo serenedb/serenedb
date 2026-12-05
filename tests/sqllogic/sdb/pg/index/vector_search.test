@@ -518,12 +518,11 @@ QUERY PLAN
 │ Index: cos_index                      │
 │ Lookup: search                        │
 │ Score: cosine_distance(emb, FLOAT[3]) │
+│ Floor: > 0.5                          │
 │ Exact:                                │
 │ brute force over the stored vectors   │
 │ Projections: id                       │
-│ Column Filter:                        │
-│ sdb_inverted_index_score > 0.5        │
-│ ~1 row                                │
+│ ~4 rows                               │
 ╰───────────────────────────────────────╯
 
 

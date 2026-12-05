@@ -79,6 +79,8 @@ SELECT id FROM index_name WHERE emb <-> $query_vector < radius;
 
 The two forms combine: add `ORDER BY emb <-> $query_vector LIMIT k` to a range query to take the closest `k` *within* the radius.
 
+A lower bound on the distance (`>` or `>=`) is answered by the search as well, alone or with a radius: `ORDER BY emb <-> $query_vector LIMIT k` with `WHERE emb <-> $query_vector > d` returns the closest `k` rows farther than `d`, also when every row near the query vector lies inside `d`, and a radius with a lower bound returns the rows between the two. `EXPLAIN` shows the bound as the scan's `Floor`.
+
 On a quantized index the codes pick the candidates and each candidate is then checked against its exact distance, so every returned row is inside the radius. A row whose code places it farther away than it really is can still be missed, more often with coarser codes. With [`sdb_ann_force_exact`](./maintenance.md#session-settings) on, the radius is answered by scoring every row from its stored vector, so no row inside it is missed.
 
 On an index with `quant = 'none'`, a row whose distance equals the radius exactly may be returned by `<` or left out by `<=`.

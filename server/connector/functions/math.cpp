@@ -31,7 +31,6 @@
 #include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <duckdb/common/enums/date_part_specifier.hpp>
 #include <duckdb/common/operator/add.hpp>
-#include <duckdb/common/operator/cast_operators.hpp>
 #include <duckdb/common/operator/comparison_operators.hpp>
 #include <duckdb/common/operator/multiply.hpp>
 #include <duckdb/common/operator/subtract.hpp>
@@ -189,13 +188,12 @@ void DivDoubleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
                         ERR_MSG("division by zero"));
       }
-      int64_t quotient = 0;
-      if (!duckdb::TryCast::Operation<double, int64_t>(std::trunc(y / x),
-                                                       quotient)) {
+      double truncated = std::trunc(y / x);
+      if (!(truncated >= -0x1p63 && truncated < 0x1p63)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                         ERR_MSG("bigint out of range"));
       }
-      return quotient;
+      return static_cast<int64_t>(truncated);
     });
 }
 

@@ -140,8 +140,9 @@ inline bool PrepareVectorState(
       continue;
     }
     estimation += meta.docs_count;
-    state.pay_starts.push_back(meta.pay_start);
-    state.pay_lanes.push_back(meta.pos_offset);
+    const auto positions = terms->positions();
+    state.pay_starts.push_back(positions.pay_start);
+    state.pay_lanes.push_back(positions.pos_offset);
     state.cluster_counts.push_back(meta.docs_count);
     if (needs_centroids) {
       const float* cen = probed_centroids.data() + i * d;

@@ -49,7 +49,7 @@ class HnswHits : public Node {
 
   doc_id_t Next() final {
     if (_pos == _hits.size()) {
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
     return _doc = _hits[_pos++].doc;
   }
@@ -77,7 +77,7 @@ class HnswHits : public Node {
   ScoreFunction _score;
   score_t _block[kScoreBlock];
   size_t _pos = 0;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace

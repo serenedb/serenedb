@@ -306,12 +306,12 @@ class ColumnReader {
                      : _reader->FetchPoint(*this, row, out, out_offset);
     }
 
-    void FetchRows(std::span<const uint32_t> ids, uint32_t first_id,
-                   duckdb::Vector& out, duckdb::idx_t out_offset) {
+    void FetchRows(std::span<const doc_id_t> docs, duckdb::Vector& out,
+                   duckdb::idx_t out_offset) {
       if (_stored) [[likely]] {
-        FetchStoredRows(ids, first_id, out, out_offset);
+        FetchStoredRows(docs, out, out_offset);
       } else {
-        FetchPoints(ids, first_id, out, out_offset);
+        FetchPoints(docs, out, out_offset);
       }
     }
 
@@ -347,13 +347,12 @@ class ColumnReader {
                   duckdb::idx_t out_offset);
     void FetchBlock(OpenBlock& block, duckdb::Vector& out,
                     const duckdb::SelectionVector& sel, duckdb::idx_t offset);
-    void FetchBlocks(Blocks& blocks, std::span<const uint32_t> ids,
-                     uint32_t first_id, duckdb::Vector& out,
-                     duckdb::idx_t out_offset);
-    void FetchStoredRows(std::span<const uint32_t> ids, uint32_t first_id,
-                         duckdb::Vector& out, duckdb::idx_t out_offset);
-    void FetchPoints(std::span<const uint32_t> ids, uint32_t first_id,
+    void FetchBlocks(Blocks& blocks, std::span<const doc_id_t> docs,
                      duckdb::Vector& out, duckdb::idx_t out_offset);
+    void FetchStoredRows(std::span<const doc_id_t> docs, duckdb::Vector& out,
+                         duckdb::idx_t out_offset);
+    void FetchPoints(std::span<const doc_id_t> docs, duckdb::Vector& out,
+                     duckdb::idx_t out_offset);
     void Evict(uint64_t incoming);
 
     ReadContext _ctx;
@@ -381,13 +380,13 @@ class ColumnReader {
       return Bytes(buf, 0);
     }
     bytes_view FetchDoc(doc_id_t doc) {
-      return FetchRow(static_cast<uint64_t>(doc) - doc_limits::min());
+      return FetchRow(static_cast<uint64_t>(doc));
     }
     bool IsNullRow(uint64_t row) {
       return !PointReader::FetchRow(row, _buf.Reset(), 0);
     }
     bool IsNullDoc(doc_id_t doc) {
-      return IsNullRow(static_cast<uint64_t>(doc) - doc_limits::min());
+      return IsNullRow(static_cast<uint64_t>(doc));
     }
 
     void FetchDocs(std::span<const doc_id_t> docs) {
@@ -395,7 +394,7 @@ class ColumnReader {
       if (!_batch) {
         _batch = std::make_unique<VectorScratch>(duckdb::LogicalType::BLOB);
       }
-      PointReader::FetchRows(docs, doc_limits::min(), _batch->Reset(), 0);
+      PointReader::FetchRows(docs, _batch->Reset(), 0);
     }
     bytes_view Fetched(size_t i) const {
       if (!duckdb::FlatVector::Validity(_batch->vector).RowIsValid(i)) {

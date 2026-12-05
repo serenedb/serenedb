@@ -31,7 +31,6 @@ namespace irs::lead {
 class BitsetDocs {
  public:
   static constexpr auto kBits = detail::BitsetStorage::kBits;
-  static constexpr auto kMin = detail::BitsetStorage::kMin;
 
   explicit BitsetDocs(detail::BitsetStorage&& set) noexcept
     : _set{std::move(set)},
@@ -50,18 +49,17 @@ class BitsetDocs {
     if (target <= _doc) {
       return _doc;
     }
-    const auto offset = target - kMin;
-    const auto word = static_cast<uint32_t>(offset / kBits);
+    const auto word = static_cast<uint32_t>(target / kBits);
     if (word != _word) {
       if (word >= _count) [[unlikely]] {
         _word = _count;
         _rest = 0;
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       _word = word;
       _rest = _words[word];
     }
-    _rest &= ~uint64_t{0} << (offset % kBits);
+    _rest &= ~uint64_t{0} << (target % kBits);
     return Scan();
   }
 
@@ -70,11 +68,11 @@ class BitsetDocs {
     while (_rest == 0) {
       if (++_word >= _count) [[unlikely]] {
         _word = _count;
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       _rest = _words[_word];
     }
-    _doc = static_cast<doc_id_t>(kMin + size_t{_word} * kBits +
+    _doc = static_cast<doc_id_t>(size_t{_word} * kBits +
                                  static_cast<size_t>(std::countr_zero(_rest)));
     _rest &= _rest - 1;
     return _doc;
@@ -85,7 +83,7 @@ class BitsetDocs {
   uint32_t _count;
   uint32_t _word = 0;
   uint64_t _rest;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::lead

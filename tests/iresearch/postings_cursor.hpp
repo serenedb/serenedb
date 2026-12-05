@@ -50,7 +50,7 @@ class PostingsCursor {
         _at = 0;
         if (_size == 0) {
           _freq = 0;
-          return _doc = irs::doc_limits::eof();
+          return _doc = irs::doc_limits::kEOF;
         }
       }
       _doc = _docs[_at];
@@ -140,7 +140,7 @@ class PostingsCursor {
   uint32_t _freqs[irs::doc_limits::kBlockSize];
   uint32_t _at = 0;
   uint32_t _size = 0;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
   uint32_t _freq = 0;
   bool _has_freq;
   bool _has_pos;

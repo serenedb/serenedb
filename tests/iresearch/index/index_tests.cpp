@@ -157,7 +157,7 @@ std::shared_ptr<IndexDir> IndexTestBase::get_directory(
   return std::get<0>(GetParam()).factory(&ctx);
 }
 
-irs::doc_id_t IndexTestBase::GetPostingsBlockSize() const {
+uint32_t IndexTestBase::GetPostingsBlockSize() const {
   return irs::doc_limits::kBlockSize;
 }
 
@@ -481,9 +481,8 @@ class IndexTestCase : public tests::IndexTestBase {
             return false;
           }
           irs::tests::BlobPointReader values{segment, *column};
-          for (irs::doc_id_t doc = (irs::doc_limits::min)(),
-                             max = segment.Docs();
-               doc <= max; ++doc) {
+          for (irs::doc_id_t doc = irs::doc_limits::kMin, max = segment.Docs();
+               doc < max; ++doc) {
             auto* expected_doc = expected_docs[i];
             auto expected_name =
               expected_doc->stored.get<tests::StringField>("name")->value();
@@ -963,7 +962,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(1, size);
-    ASSERT_EQ(1, docs.front());
+    ASSERT_EQ(0, docs.front());
     ASSERT_TRUE(std::all_of(std::next(docs.begin(), size), docs.end(),
                             [](auto v) { return v == 0; }));
   }
@@ -997,7 +996,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(1, size);
-    ASSERT_EQ(3, docs.front());
+    ASSERT_EQ(2, docs.front());
     ASSERT_TRUE(std::all_of(std::next(docs.begin(), size), docs.end(),
                             [](auto v) { return v == 0; }));
   }
@@ -1017,12 +1016,12 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(6, size);
-    ASSERT_EQ(1, docs[0]);
-    ASSERT_EQ(5, docs[1]);
-    ASSERT_EQ(11, docs[2]);
-    ASSERT_EQ(21, docs[3]);
-    ASSERT_EQ(27, docs[4]);
-    ASSERT_EQ(31, docs[5]);
+    ASSERT_EQ(0, docs[0]);
+    ASSERT_EQ(4, docs[1]);
+    ASSERT_EQ(10, docs[2]);
+    ASSERT_EQ(20, docs[3]);
+    ASSERT_EQ(26, docs[4]);
+    ASSERT_EQ(30, docs[5]);
     ASSERT_TRUE(std::all_of(std::next(docs.begin(), size), docs.end(),
                             [](auto v) { return v == 0; }));
   }
@@ -1042,9 +1041,9 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(3, size);
-    ASSERT_EQ(1, docs[0]);
-    ASSERT_EQ(5, docs[1]);
-    ASSERT_EQ(11, docs[2]);
+    ASSERT_EQ(0, docs[0]);
+    ASSERT_EQ(4, docs[1]);
+    ASSERT_EQ(10, docs[2]);
   }
 
   // regular term, nothing requested
@@ -1071,7 +1070,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("abcd"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
-      if (doc != 1) {
+      if (doc != 0) {
         *begin++ = doc;
       }
       return begin != end;
@@ -1079,11 +1078,11 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(5, size);
-    ASSERT_EQ(5, docs[0]);
-    ASSERT_EQ(11, docs[1]);
-    ASSERT_EQ(21, docs[2]);
-    ASSERT_EQ(27, docs[3]);
-    ASSERT_EQ(31, docs[4]);
+    ASSERT_EQ(4, docs[0]);
+    ASSERT_EQ(10, docs[1]);
+    ASSERT_EQ(20, docs[2]);
+    ASSERT_EQ(26, docs[3]);
+    ASSERT_EQ(30, docs[4]);
     ASSERT_TRUE(std::all_of(std::next(docs.begin(), size), docs.end(),
                             [](auto v) { return v == 0; }));
   }
@@ -2142,9 +2141,9 @@ TEST_P(IndexTestCase, ensure_no_empty_norms_written) {
 
     auto norm_reader = segment.Norms(norm);
     ASSERT_NE(nullptr, norm_reader);
-    EXPECT_EQ(norm_reader->Get(1), 0);
-    EXPECT_EQ(norm_reader->Get(2), 1);
-    EXPECT_EQ(norm_reader->Get(3), 2);
+    EXPECT_EQ(norm_reader->Get(0), 0);
+    EXPECT_EQ(norm_reader->Get(1), 1);
+    EXPECT_EQ(norm_reader->Get(2), 2);
   }
 }
 

@@ -44,7 +44,7 @@ class PostingLead : public PostingLeaf<InputType, kCursorShape> {
                IndexFeatures layout, bool bounds) {
     this->SetFreqLen(FeaturesHaveFreq(layout));
     if (!this->OpenList(meta, doc_in, layout, bounds)) {
-      this->SetSingle(meta);
+      this->SetInline(meta);
     }
   }
 

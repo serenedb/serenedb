@@ -475,20 +475,23 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
         SDB_ASSERT(collector->Size() == run.size());
         collector->Field(ctx.thread).Collect(*reader);
       }
-      const auto add = [&](size_t i, const PostingMeta& meta) {
+      const auto add = [&](size_t i, const PostingMeta& meta,
+                           const PostingPositions& positions) {
         builder.AddTerm(
           reader, meta,
           occur == Occur::MustNot ? kNoBoost : composite_boost * run[i].boost,
           occur,
-          collector != nullptr ? collector->Record(i) : detail::StatsRecord{});
+          collector != nullptr ? collector->Record(i) : detail::StatsRecord{},
+          positions);
       };
       FileRanges docs;
       size_t next = 0;
       reader->LookupBatch(
         run.size(), [&](size_t i) -> bytes_view { return run[i].term; },
-        [&](size_t i, const PostingMeta& meta) {
+        [&](size_t i, const PostingMeta& meta,
+            TermReader::PositionsOf positions) {
           for (; next != i; ++next) {
-            add(next, kNoPosting);
+            add(next, kNoPosting, {});
           }
           if (collector) {
             collector->Term(ctx.thread, i).Collect(meta);
@@ -496,11 +499,11 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
           if (const auto extent = DocExtent(meta); extent != 0) {
             docs.push_back({.offset = meta.doc_start, .size = extent});
           }
-          add(i, meta);
+          add(i, meta, ctx.needs_terms ? positions() : PostingPositions{});
           ++next;
         });
       for (; next != run.size(); ++next) {
-        add(next, kNoPosting);
+        add(next, kNoPosting, {});
       }
       if (const auto* doc = reader->Handles().doc; doc && run.size() > 1) {
         doc->Hint(docs);

@@ -162,7 +162,8 @@ class BooleanBuilder {
   void Add(QueryBuilder::ptr query, Occur occur);
 
   void AddTerm(const TermReader* reader, const PostingMeta& meta, score_t boost,
-               Occur occur, detail::StatsRecord stats);
+               Occur occur, detail::StatsRecord stats,
+               const PostingPositions& positions = {});
 
   void Inherit(const BooleanQuery& nested);
 
@@ -171,7 +172,7 @@ class BooleanBuilder {
  private:
   void Push(BooleanQuery::PreparedBucket& bucket, const TermReader* reader,
             const PostingMeta& meta, score_t boost, detail::StatsRecord stats,
-            uint32_t group);
+            uint32_t group, const PostingPositions& positions = {});
 
   bool Absorb(QueryKind kind, Occur occur);
 

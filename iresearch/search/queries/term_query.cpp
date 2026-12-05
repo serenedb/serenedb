@@ -33,9 +33,10 @@ namespace irs {
 
 TermQuery::TermQuery(const SegmentView& segment, const TermReader* reader,
                      const PostingMeta& cookie, score_t boost,
-                     detail::StatsRecord stats, bool range_posting)
+                     detail::StatsRecord stats, bool range_posting,
+                     const PostingPositions& positions)
   : QueryBuilderImpl{segment, cookie.docs_count, QueryKind::Term},
-    _state{reader, cookie},
+    _state{reader, cookie, positions},
     _boost{boost},
     _range_posting{range_posting} {
   SDB_ASSERT(reader != nullptr);
@@ -52,12 +53,13 @@ QueryBuilder::ptr MakeTermQuery(IResourceManager& memory,
                                 const SegmentView& segment,
                                 const TermReader* reader,
                                 const PostingMeta& meta, score_t boost,
-                                detail::StatsRecord stats, bool range_posting) {
+                                detail::StatsRecord stats, bool range_posting,
+                                const PostingPositions& positions) {
   if (meta.docs_count == 0) {
     return QueryBuilder::Empty();
   }
   return memory::make_tracked<TermQuery>(memory, segment, reader, meta, boost,
-                                         stats, range_posting);
+                                         stats, range_posting, positions);
 }
 
 }  // namespace irs

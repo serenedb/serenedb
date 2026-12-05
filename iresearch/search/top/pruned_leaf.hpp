@@ -153,41 +153,29 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _root_score = std::numeric_limits<score_t>::max();
     _threshold = std::numeric_limits<score_t>::lowest();
     _hint_at = 0;
+    if (BestFreq(meta.best) != 0 && BestFreq(meta.best) != kBestFreqMax) {
+      _root_score =
+        BoundScore({.freq = BestFreq(meta.best), .norm = BestNorm(meta.best)});
+    }
 
-    if (meta.docs_count == 1) {
-      *(std::end(_docs) - 1) = doc_limits::min() + meta.doc_delta;
-      *(std::end(_freqs.data) - 1) = meta.freq;
-      _left_in_list = 0;
-      _len = 1;
+    if (IsInline(meta)) {
+      this->SetInline(meta);
+      _len = meta.docs_count;
+      _base = this->_before;
       _scored = false;
       return true;
     }
 
     _in =
       OpenDocInput<InputType>(meta, *doc_in, duckdb::ReadAheadSteps::SKIPPING);
-    auto& in = In();
-    *(std::end(_docs) - 1) = doc_limits::invalid();
+    *(std::end(_docs) - 1) = doc_limits::kInvalid;
     _left_in_list = meta.docs_count;
+    this->_before = meta.first - 1;
+    _last = doc_limits::kInvalid;
 
     if (meta.docs_count > doc_limits::kBlockSize) {
       _walk.Arm(meta, BlockIndexShapeOf(layout, true));
-      _walk.Load(in);
-      _root_score = BoundScore(_walk.Index().Root());
-    } else {
-      const auto size = in.template Read<byte_type>();
-      if constexpr (InputType::CONTIGUOUS) {
-        _bound_source->Read({in.Current(), size});
-        in.Consume(size);
-      } else if (const auto* const view = in.Peek(size)) {
-        _bound_source->Read({view, size});
-        in.Consume(size);
-      } else {
-        byte_type bound[std::numeric_limits<byte_type>::max() +
-                        bytes_io<uint32_t>::kMaxVSize];
-        in.ReadData(bound, size);
-        _bound_source->Read({bound, size});
-      }
-      _root_score = _bound_func.Score();
+      _walk.Load(In());
     }
     return false;
   }
@@ -200,7 +188,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
 
   doc_id_t AdvanceBlock(doc_id_t target) {
     if (!_walk.Armed()) [[unlikely]] {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     if (_walk.UpperBound() >= target) {
       return _walk.UpperBound();
@@ -209,7 +197,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     if (_needs_reposition || target > _last) {
       _left_in_list = left;
       _left_in_leaf = 0;
-      _last = doc_limits::invalid();
+      _last = doc_limits::kInvalid;
       _needs_reposition = true;
       _doc = _walk.LandingDoc();
     }
@@ -378,10 +366,15 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   }
 
   void ReadLeaf(doc_id_t prev) {
+    prev = this->BaseOf(prev);
     this->ReadLeafDelta(prev);
     _len = _left_in_leaf;
     _base = prev;
     _scored = false;
+  }
+
+  IRS_FORCE_INLINE doc_id_t LeafSpan() const noexcept {
+    return _last - (_base == this->_before ? doc_limits::kInvalid : _base);
   }
 
   template<typename Visitor>
@@ -458,7 +451,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
       _doc = *(std::end(_docs) - _left_in_leaf);
       --_left_in_leaf;
     } else {
-      _doc = doc_limits::eof();
+      _doc = doc_limits::kEOF;
     }
   }
 
@@ -524,6 +517,17 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
   }
 
   template<typename Visit>
+  IRS_FORCE_INLINE void Tests(const doc_id_t* docs, uint32_t n, Visit&& visit) {
+    ForEachLeafOf(docs, n, [&](uint32_t i) IRS_FORCE_INLINE {
+      const auto doc = docs[i];
+      const bool hit = _leaf.Test(std::begin(_docs), _base, doc, _doc);
+      DecodeLazyFreqs(hit);
+      visit(i, doc, hit, _freqs.data[_leaf.Index()]);
+      return i + 1;
+    });
+  }
+
+  template<typename Visit>
   IRS_FORCE_INLINE void Matches(const doc_id_t* docs, uint32_t n,
                                 Visit&& visit) {
     uint32_t index[kScoreBlock];
@@ -555,7 +559,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
         if (landed != landings) {
           LandOn(blocks[landed++]);
         } else if (!Reach(docs[i])) {
-          _doc = doc_limits::eof();
+          _doc = doc_limits::kEOF;
           return;
         }
       }
@@ -579,7 +583,8 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
   uint32_t Landings(const doc_id_t* in, uint32_t n, uint32_t* blocks) {
     if (!_walk.Armed() || n < 2 || in[n - 1] <= _last ||
         (!_needs_reposition &&
-         (in[n - 1] - in[0]) / (n - 1) <= _last - _base)) {
+         static_cast<uint32_t>(in[n - 1] - in[0]) / (n - 1) <=
+           static_cast<uint32_t>(this->LeafSpan()))) {
       return 0;
     }
     const auto& index = _walk.Index();
@@ -589,7 +594,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
       index,
       {.block = block,
        .next = _needs_reposition ? size : block,
-       .upper = _needs_reposition ? doc_limits::invalid() : _last,
+       .upper = _needs_reposition ? doc_limits::kInvalid : _last,
        .cap = n},
       in, n, blocks, [&](uint32_t landed) IRS_FORCE_INLINE {
         if constexpr (InputType::CONTIGUOUS) {
@@ -620,7 +625,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
     _needs_reposition = false;
     const auto landing = _walk.Landing();
     In().Seek(landing.doc_ptr);
-    ReadFill(landing.doc);
+    ReadFill(landing.doc, true);
   }
 
   bool Reach(doc_id_t target) {
@@ -643,19 +648,25 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
     return true;
   }
 
-  void ReadFill(doc_id_t prev) {
+  void ReadFill(doc_id_t prev, bool landed = false) {
     ++_reads;
+    prev = this->BaseOf(prev);
     auto& in = In();
     in.Advance();
     const auto len = std::min(_left_in_list, kBlock);
-    const auto leaf =
-      block_io::ReadTailForFill(len, in, _enc.data, nullptr, _docs, prev);
+    const auto leaf = block_io::ReadTailForFill(
+      len, in, _enc.data, nullptr, _docs, prev,
+      landed ? _walk.UpperBound() : doc_limits::kInvalid);
     _left_in_list -= len;
     const auto* const bitset =
       block_io::StableBitset<InputType>(leaf, std::begin(_docs));
     if constexpr (InputType::CONTIGUOUS) {
       _lazy = in.Current();
-      block_io::SkipTail(len, in);
+      if (landed) {
+        in.Seek(_walk.BlockEnd(_walk.Block()));
+      } else {
+        block_io::SkipTail(len, in);
+      }
     } else {
       block_io::ReadTail<block_io::kFreqBias>(len, in, _enc.data, _freqs.data);
     }

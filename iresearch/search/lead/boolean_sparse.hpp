@@ -70,12 +70,12 @@ class BooleanSparse {
   BooleanSparse(BooleanSparse&&) = delete;
   BooleanSparse& operator=(BooleanSparse&&) = delete;
 
-  IRS_FORCE_INLINE doc_id_t Next(doc_id_t max = doc_limits::eof()) {
+  IRS_FORCE_INLINE doc_id_t Next(doc_id_t max = doc_limits::kEOF) {
     return Converge(_lead.Next(), max);
   }
 
   IRS_FORCE_INLINE doc_id_t Seek(doc_id_t target,
-                                 doc_id_t max = doc_limits::eof()) {
+                                 doc_id_t max = doc_limits::kEOF) {
     return Converge(_lead.Seek(target), max);
   }
 
@@ -141,6 +141,20 @@ class BooleanSparse {
     } else if constexpr (kOptional) {
       _optional.FetchScoreArgs(slot, _doc);
     }
+  }
+
+  void DeferScoreArgs() noexcept
+    requires(kTracksDoc &&
+             requires(Optional& optional) { optional.DeferScoreArgs(); })
+  {
+    _optional.DeferScoreArgs();
+  }
+
+  void GatherScoreArgs()
+    requires(kTracksDoc &&
+             requires(Optional& optional) { optional.GatherScoreArgs(); })
+  {
+    _optional.GatherScoreArgs();
   }
 
   ScoreFunction PrepareScore()

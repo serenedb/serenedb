@@ -88,7 +88,7 @@ uint32_t Freq(uint64_t salt, doc_id_t i) noexcept {
 }
 
 uint32_t Padding(doc_id_t i) noexcept {
-  return static_cast<uint32_t>(Mix(uint64_t{i} * 7919 + 13) % 48);
+  return static_cast<uint32_t>(Mix(static_cast<uint64_t>(i) * 7919 + 13) % 48);
 }
 
 struct Spec {
@@ -131,7 +131,7 @@ bool AlmostEqual(irs::score_t lhs, irs::score_t rhs) {
 bool HasExpansion(doc_id_t i) noexcept { return Chance(7, i, 300); }
 
 std::string ExpansionTerm(doc_id_t i) {
-  return absl::StrCat("pfx", Mix(uint64_t{i} * 31 + 7) % 200);
+  return absl::StrCat("pfx", Mix(static_cast<uint64_t>(i) * 31 + 7) % 200);
 }
 
 std::string TermsText(doc_id_t i) {
@@ -179,10 +179,12 @@ std::string PhrasesText(doc_id_t i) {
   repeat(46, 200, "beta");
   repeat(47, 10, "omega alpha");
   if (Chance(37, i, 3)) {
-    absl::StrAppend(&text, " visit port", Mix(uint64_t{i} * 13 + 5) % 40);
+    absl::StrAppend(&text, " visit port",
+                    Mix(static_cast<uint64_t>(i) * 13 + 5) % 40);
   }
   if (Chance(38, i, 500)) {
-    absl::StrAppend(&text, " port", Mix(uint64_t{i} * 17 + 3) % 40);
+    absl::StrAppend(&text, " port",
+                    Mix(static_cast<uint64_t>(i) * 17 + 3) % 40);
   }
   for (auto n = Padding(i); n != 0; --n) {
     absl::StrAppend(&text, " pad");
@@ -209,7 +211,7 @@ std::string HintText(doc_id_t i) {
     absl::StrAppend(&text,
                     " kilo lima mike november oscar papa quebec romeo sierra"
                     " tango whiskey uniform xray victor yankee",
-                    Mix(uint64_t{i} * 7 + n) % 9);
+                    Mix(static_cast<uint64_t>(i) * 7 + n) % 9);
   }
   return text;
 }
@@ -247,7 +249,7 @@ irs::MaskKind KindOf(Deletes deletes) noexcept {
 }
 
 bool Deleted(Deletes deletes, doc_id_t i) noexcept {
-  const doc_id_t doc = irs::doc_limits::min() + i;
+  const doc_id_t doc = i;
   const auto chunk = doc >> 16;
   const auto low = doc & 0xFFFF;
   const bool array = low % 4999 == 0;
@@ -278,16 +280,15 @@ class AlternateRuns final : public irs::detail::TableFilter {
  public:
   static constexpr doc_id_t kRun = 1000;
 
-  static bool Keeps(doc_id_t doc) noexcept {
-    return (doc - irs::doc_limits::min()) / kRun % 2 == 0;
-  }
+  static bool Keeps(doc_id_t doc) noexcept { return doc / kRun % 2 == 0; }
 
   doc_id_t Live(doc_id_t doc) final {
     if (Keeps(doc)) {
       return doc;
     }
-    return irs::doc_limits::min() +
-           ((doc - irs::doc_limits::min()) / kRun + 1) * kRun;
+    const auto next = (int64_t{doc} / kRun + 1) * kRun;
+    return next < irs::doc_limits::kEOF ? static_cast<doc_id_t>(next)
+                                        : irs::doc_limits::kEOF;
   }
 
   bool Foldable() const noexcept final { return true; }
@@ -469,8 +470,8 @@ class PrunedTopTest : public tests::IndexTestBase {
     constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<doc_id_t, kBatch, irs::doc_limits::kDocsSlack> docs;
     irs::SlackBuf<irs::score_t, kBatch, irs::doc_limits::kScoresSlack> scores;
-    const auto end = irs::doc_limits::min() + _docs;
-    for (auto min = irs::doc_limits::min(); min < end; min += kBatch) {
+    const auto end = _docs;
+    for (auto min = irs::doc_limits::kMin; min < end; min += kBatch) {
       const auto n = plan->Run(min, std::min<doc_id_t>(min + kBatch, end),
                                docs.data(), scores.data());
       for (uint32_t j = 0; j != n; ++j) {
@@ -496,7 +497,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   static constexpr doc_id_t kGapSpan = 9973;
 
   static bool InKeptSpan(doc_id_t doc) noexcept {
-    return (doc - irs::doc_limits::min()) / kGapSpan % 2 == 0;
+    return doc / kGapSpan % 2 == 0;
   }
 
   void CheckGapped(const irs::Filter& filter,
@@ -510,17 +511,17 @@ class PrunedTopTest : public tests::IndexTestBase {
       ASSERT_EQ(0, expected);
       return;
     }
-    const auto end = irs::doc_limits::min() + _docs;
+    const auto end = _docs;
     const auto kept_end = [&](doc_id_t from) {
       return static_cast<doc_id_t>(
-        std::min<uint64_t>(uint64_t{from} + kGapSpan, end));
+        std::min<uint64_t>(static_cast<uint64_t>(from) + kGapSpan, end));
     };
     DropCaches();
     auto count = queries[0]->PlanCount(
       {.table = _table, .span = kGapSpan, .partial = true});
     ASSERT_NE(nullptr, count);
     uint64_t counted = 0;
-    for (auto from = irs::doc_limits::min(); from < end; from += 2 * kGapSpan) {
+    for (auto from = irs::doc_limits::kMin; from < end; from += 2 * kGapSpan) {
       counted += count->Run(from, kept_end(from));
     }
     counted += count->Finish();
@@ -533,7 +534,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     irs::SlackBuf<doc_id_t, kBatch, irs::doc_limits::kDocsSlack> docs;
     irs::SlackBuf<irs::score_t, kBatch, irs::doc_limits::kScoresSlack> scores;
     uint64_t scored = 0;
-    for (auto from = irs::doc_limits::min(); from < end; from += 2 * kGapSpan) {
+    for (auto from = irs::doc_limits::kMin; from < end; from += 2 * kGapSpan) {
       const auto to = kept_end(from);
       for (auto at = from; at < to; at += kBatch) {
         const auto n = plan->Run(at, std::min<doc_id_t>(at + kBatch, to),
@@ -555,7 +556,7 @@ class PrunedTopTest : public tests::IndexTestBase {
 
   std::vector<irs::ScoreDoc> Top(const irs::Filter& filter, size_t k,
                                  doc_id_t span, bool prune, bool bounds,
-                                 bool reuse, uint64_t& total) {
+                                 bool reuse, bool seeding, uint64_t& total) {
     const auto queries = Prepare(filter);
     DropCaches();
     std::vector<irs::ScoreDoc> hits(k);
@@ -564,25 +565,27 @@ class PrunedTopTest : public tests::IndexTestBase {
     irs::LoserScoreCollector collector{threshold, hits};
     collector.SetSegment(0);
     if (queries[0] && !irs::QueryBuilder::IsEmpty(*queries[0])) {
-      const auto end = irs::doc_limits::min() + _docs;
+      const auto end = _docs;
       const auto plan_top = [&](irs::ColumnArgsFetcher& fetcher) {
         return queries[0]->PlanTop({.scorer = *_ranking,
                                     .fetcher = fetcher,
                                     .table = _table,
                                     .prune = prune,
                                     .bounds = bounds,
+                                    .seeding = seeding,
                                     .k = static_cast<uint32_t>(k)});
       };
       irs::ColumnArgsFetcher shared;
       auto reused = reuse ? plan_top(shared) : nullptr;
-      for (auto from = irs::doc_limits::min(); from < end; from += span) {
+      for (auto from = irs::doc_limits::kMin; from < end; from += span) {
         irs::ColumnArgsFetcher fetcher;
         auto own = reuse ? nullptr : plan_top(fetcher);
         auto* const plan = reuse ? reused.get() : own.get();
         if (!plan) {
           break;
         }
-        const auto to = std::min<uint64_t>(uint64_t{from} + span, end);
+        const auto to =
+          std::min<uint64_t>(static_cast<uint64_t>(from) + span, end);
         plan->Run(from, static_cast<doc_id_t>(to), collector);
       }
     }
@@ -676,6 +679,18 @@ class PrunedTopTest : public tests::IndexTestBase {
     {9973, true, true, true},
   };
 
+  static std::vector<std::tuple<doc_id_t, bool, bool, bool, bool>> WithSeeding(
+    std::span<const Run> runs) {
+    std::vector<std::tuple<doc_id_t, bool, bool, bool, bool>> all;
+    for (const auto [span, prune, bounds, reuse] : runs) {
+      all.emplace_back(span, prune, bounds, reuse, false);
+      if (prune && bounds && !reuse && span >= kDocs) {
+        all.emplace_back(span, prune, bounds, reuse, true);
+      }
+    }
+    return all;
+  }
+
   void CheckRanking(const irs::Filter& filter,
                     std::span<const size_t> ks = kRankingK,
                     std::span<const Run> runs = kRankingRuns) {
@@ -690,11 +705,14 @@ class PrunedTopTest : public tests::IndexTestBase {
     }
     absl::c_sort(ranked, std::greater<>{});
     for (const size_t k : ks) {
-      for (const auto [span, prune, bounds, reuse] : runs) {
+      for (const auto [span, prune, bounds, reuse, seeding] :
+           WithSeeding(runs)) {
         SCOPED_TRACE(absl::StrCat("k ", k, " span ", span, " prune ", prune,
-                                  " bounds ", bounds, " reuse ", reuse));
+                                  " bounds ", bounds, " reuse ", reuse,
+                                  " seeding ", seeding));
         uint64_t total = 0;
-        const auto hits = Top(filter, k, span, prune, bounds, reuse, total);
+        const auto hits =
+          Top(filter, k, span, prune, bounds, reuse, seeding, total);
         if (!prune) {
           ASSERT_EQ(matches.size(), total);
         }
@@ -1045,6 +1063,21 @@ TEST_P(PrunedTopTest, unions_across_block_kinds) {
   }
 }
 
+TEST_P(PrunedTopTest, unions_led_by_a_much_rarer_term) {
+  Build();
+  for (const auto& shape : std::vector<Shape>{
+         {.should = {"rare", "half", "dense", "mid", "run", "holes", "cluster",
+                     "common", "burst"}},
+         {.should = {"rare", "mid", "cluster"}},
+       }) {
+    Check(shape);
+  }
+  AlternateRuns alternate;
+  absl::Cleanup restore = [&] { _table = nullptr; };
+  _table = &alternate;
+  Check({.should = {"rare", "half"}});
+}
+
 TEST_P(PrunedTopTest, unions_with_exclusions) {
   Build();
   for (const auto& shape : std::vector<Shape>{
@@ -1364,6 +1397,36 @@ TEST_P(PrunedTopTest, prefix_unions_across_block_kinds) {
   }
 }
 
+TEST_P(PrunedTopTest, prefixes_summing_their_terms) {
+  Build();
+  for (const std::string_view prefix : {"pfx", "m", "s", "h", "d"}) {
+    SCOPED_TRACE(prefix);
+    irs::ByPrefix filter;
+    *filter.mutable_field_id() = kBodyId;
+    filter.mutable_options()->term =
+      irs::bstring{irs::ViewCast<irs::byte_type>(prefix)};
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    CheckRanking(filter);
+  }
+}
+
+TEST_P(PrunedTopTest, prefix_term_stats_outlive_the_collector) {
+  Build();
+  for (const auto merge :
+       {irs::ScoreMergeType::Max, irs::ScoreMergeType::Sum}) {
+    for (const std::string_view prefix : {"si", "m", "h", "pfx"}) {
+      SCOPED_TRACE(absl::StrCat(prefix, " ", magic_enum::enum_name(merge)));
+      irs::ByPrefix filter;
+      *filter.mutable_field_id() = kBodyId;
+      filter.mutable_options()->term =
+        irs::bstring{irs::ViewCast<irs::byte_type>(prefix)};
+      filter.mutable_options()->merge = merge;
+      filter.SetScorer(_ranking);
+      CheckRanking(filter);
+    }
+  }
+}
+
 TEST_P(PrunedTopTest, phrases_bound_candidates_before_reading_dense_terms) {
   Build(PhrasesText);
   for (const auto& parts : std::vector<std::vector<std::string_view>>{
@@ -1463,7 +1526,7 @@ TEST_P(PrunedTopTest, phrases_with_terms_denser_than_the_lead) {
     for (doc_id_t i = 0; i != kDocs; ++i) {
       if (HasPhrase(PhrasesText(i), parts)) {
         ++expected;
-        ASSERT_TRUE(matches.contains(irs::doc_limits::min() + i)) << i;
+        ASSERT_TRUE(matches.contains(i)) << i;
       }
     }
     ASSERT_EQ(expected, matches.size());

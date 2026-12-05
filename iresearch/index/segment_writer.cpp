@@ -85,7 +85,7 @@ SegmentWriter::~SegmentWriter() { ResetState(); }
 
 doc_id_t SegmentWriter::Begin(doc_id_t size) {
   SDB_ASSERT(size > 0);
-  SDB_ENSURE(_docs + size <= doc_limits::kMaxDocs, "a segment of more than ",
+  SDB_ENSURE(size <= doc_limits::kMaxDocs - _docs, "a segment of more than ",
              doc_limits::kMaxDocs, " documents");
   _valid = true;
   _batch_first = LastDoc() + 1;
@@ -111,7 +111,7 @@ size_t SegmentWriter::MemoryActive() const noexcept {
 }
 
 bool SegmentWriter::Remove(doc_id_t doc) noexcept {
-  if (!doc_limits::valid(doc) || _docs <= doc - doc_limits::min()) {
+  if (!doc_limits::valid(doc) || _docs <= doc) {
     return false;
   }
   return _removed.Add(doc);
@@ -175,7 +175,7 @@ WrittenSegment SegmentWriter::Flush() {
         .tracker = *_tracker,
         .norms = &norms.norms,
         .scorer = _options.scorer,
-        .doc_count = _docs,
+        .doc_count = static_cast<size_t>(_docs),
         .index = &idx,
         .clusters = idx.Clusters(),
       };
@@ -211,7 +211,8 @@ WrittenSegment SegmentWriter::Seal() {
   }
   auto index = std::make_shared<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/false};
-  FlushState state{.tracker = *_tracker, .doc_count = _docs};
+  FlushState state{.tracker = *_tracker,
+                   .doc_count = static_cast<size_t>(_docs)};
   _fields.Flush(field_writer, state);
   auto written =
     MakePiece(*_directory, *_tracker, _id, _docs, std::move(columns),
@@ -244,7 +245,7 @@ void SegmentWriter::CopyColumns() {
   SDB_ASSERT(absl::c_accumulate(_copied_rows, uint64_t{0},
                                 [](uint64_t rows, const CopiedRows& run) {
                                   return rows + run.count;
-                                }) == _docs);
+                                }) == static_cast<uint64_t>(_docs));
   for (const auto id : _copied_columns) {
     ColumnWriter* writer = nullptr;
     std::optional<ReadContext> context;
@@ -295,7 +296,7 @@ void SegmentWriter::SetFieldOptions(
 void SegmentWriter::ResetState() noexcept {
   _docs = 0;
   _removed.Clear();
-  _batch_first = doc_limits::eof();
+  _batch_first = doc_limits::kEOF;
   _fields.Reset();
   if (_col_writer) {
     _col_writer->Rollback();

@@ -46,6 +46,8 @@ class PrunedDisjunction : public Root {
  public:
   static constexpr doc_id_t kExhaustiveWindowsMin = 2;
   static constexpr doc_id_t kExhaustiveWindowsMax = 16;
+  static_assert(irs::detail::kWindowDocs * kExhaustiveWindowsMax <=
+                doc_limits::kHeadroom);
   static constexpr bool kExcludes = !std::is_same_v<Excludes, utils::Empty>;
 
   template<typename Init, typename ExcludesArgs>
@@ -370,11 +372,11 @@ class PrunedDisjunction : public Root {
     for (size_t i = _first_essential; i != _sorted.size(); ++i) {
       postings += _sorted[i]->cost;
     }
-    return postings >= _docs_end;
+    return postings >= static_cast<uint32_t>(_docs_end);
   }
 
   doc_id_t ComputeOuterWindow(doc_id_t min) {
-    doc_id_t max = doc_limits::eof();
+    doc_id_t max = doc_limits::kEOF;
     for (size_t i = _first_essential; i != _sorted.size(); ++i) {
       auto& leaf = _sorted[i]->leaf;
       const doc_id_t block_max = leaf.AdvanceBlock(std::max(leaf.Value(), min));
@@ -401,8 +403,8 @@ class PrunedDisjunction : public Root {
 
   struct Lead {
     Entry* entry = nullptr;
-    doc_id_t first = doc_limits::eof();
-    doc_id_t second = doc_limits::eof();
+    doc_id_t first = doc_limits::kEOF;
+    doc_id_t second = doc_limits::kEOF;
   };
 
   Lead FindLead(doc_id_t min = 0) noexcept {

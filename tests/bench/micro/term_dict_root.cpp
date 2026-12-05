@@ -107,7 +107,7 @@ class KeysIterator : public irs::TermOnlyIterator {
     const size_t n = std::min(
       {terms.size(), postings.size(), _docs.size(), _keys.size() - _next});
     for (size_t i = 0; i != n; ++i, ++_next) {
-      _docs[i] = static_cast<uint32_t>(_next + irs::doc_limits::min());
+      _docs[i] = static_cast<irs::doc_id_t>(_next);
       terms[i] = _keys[_next];
       postings[i] = {.span = {.docs = &_docs[i], .count = 1}};
     }
@@ -116,7 +116,7 @@ class KeysIterator : public irs::TermOnlyIterator {
 
  private:
   std::span<const bstring> _keys;
-  std::array<uint32_t, 128> _docs{};
+  std::array<irs::doc_id_t, 128> _docs{};
   size_t _next = 0;
 };
 
@@ -310,7 +310,9 @@ void LookupBatch(benchmark::State& state, const std::string& base, size_t kind,
     uint64_t sum = 0;
     data.field->LookupBatch(
       views.size(), [&](size_t i) { return views[i]; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
+      [&](size_t, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+        sum += meta.docs_count;
+      });
     benchmark::DoNotOptimize(sum);
   }
   state.SetItemsProcessed(

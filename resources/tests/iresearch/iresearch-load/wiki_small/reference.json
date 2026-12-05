@@ -86,7 +86,7 @@
   {
     "query": "+vicenza +italy",
     "count": 856,
-    "top_100": 520,
+    "top_100": 521,
     "result_type": "Hash",
     "top_100_result": [
       "cc26a99281314e36fbf1ca54f534605157f18cebef6ab522680b01c68a0385aa"
@@ -122,7 +122,7 @@
   {
     "query": "+digital +scanning",
     "count": 664,
-    "top_100": 600,
+    "top_100": 553,
     "result_type": "Hash",
     "top_100_result": [
       "915bfbc3defe74426e243f3845d663aad6593b1f98d59edf3c589d05a234286b"
@@ -194,7 +194,7 @@
   {
     "query": "+borders +books",
     "count": 2173,
-    "top_100": 2113,
+    "top_100": 1618,
     "result_type": "Hash",
     "top_100_result": [
       "085f1d3dea063d74aedf4458eefb7503f812e757203bfb1982d2c92edc4dabb1"
@@ -230,7 +230,7 @@
   {
     "query": "+american +funds",
     "count": 14165,
-    "top_100": 2037,
+    "top_100": 1926,
     "result_type": "Hash",
     "top_100_result": [
       "6fb559ffb96a62dac61ea5f631432784ab11c865c66dda59c4b2948e6737a13f"
@@ -302,7 +302,7 @@
   {
     "query": "+wisconsin +attorney +general",
     "count": 693,
-    "top_100": 658,
+    "top_100": 353,
     "result_type": "Hash",
     "top_100_result": [
       "c76a1cbb29d269db6bee722dffc85df63d8448b9703a2da63e9426d12b913e09"
@@ -338,7 +338,7 @@
   {
     "query": "+the +english +restoration",
     "count": 7346,
-    "top_100": 672,
+    "top_100": 489,
     "result_type": "Hash",
     "top_100_result": [
       "7b8f379f9f4c61386d3c654375e6a0c314843f0079cccc5b6fb1d7aa538d9447"
@@ -446,7 +446,7 @@
   {
     "query": "+color +combinations",
     "count": 1055,
-    "top_100": 1049,
+    "top_100": 837,
     "result_type": "Hash",
     "top_100_result": [
       "2691a043dcce2d8de2a7457deae011f6f7779f66199469f29e22d33db9bdd096"
@@ -482,7 +482,7 @@
   {
     "query": "+italian +translation",
     "count": 3760,
-    "top_100": 1779,
+    "top_100": 1480,
     "result_type": "Hash",
     "top_100_result": [
       "6aa85d9e2c7d545f71249b8a4957eae5a9d473696383f0274ad92970287e8c00"
@@ -518,7 +518,7 @@
   {
     "query": "+milwaukee +newspaper",
     "count": 569,
-    "top_100": 544,
+    "top_100": 478,
     "result_type": "Hash",
     "top_100_result": [
       "c7ee184f11537fbff025206ef229bbe31bc87a5b009cb984b442ec2fb7076fe3"
@@ -626,7 +626,7 @@
   {
     "query": "+body +painting",
     "count": 4617,
-    "top_100": 3479,
+    "top_100": 1934,
     "result_type": "Hash",
     "top_100_result": [
       "f3d6428def4651848b8a39c595a559a03bd9e49bf1071e47d4d8810eb5b103ce"
@@ -734,7 +734,7 @@
   {
     "query": "+stone +mountain",
     "count": 7014,
-    "top_100": 2624,
+    "top_100": 2327,
     "result_type": "Hash",
     "top_100_result": [
       "23044cf6668ed740a4b148ab4ea7ccb83c12ec1bc6e5d2e20c361786471077a8"
@@ -770,7 +770,7 @@
   {
     "query": "+san +francisco",
     "count": 48653,
-    "top_100": 1862,
+    "top_100": 1863,
     "result_type": "Hash",
     "top_100_result": [
       "5518e21c4eb95146b737523d73ddab9375df4be017b28b2c170e484eb7e0531b"
@@ -842,7 +842,7 @@
   {
     "query": "+glass +works",
     "count": 7387,
-    "top_100": 1907,
+    "top_100": 1564,
     "result_type": "Hash",
     "top_100_result": [
       "3372a027cc5c294a6af49ea0edfe0cbf1905a9d32e3df1b7fe1a88cdce6bc33e"
@@ -878,7 +878,7 @@
   {
     "query": "+personal +loan",
     "count": 5040,
-    "top_100": 3074,
+    "top_100": 2040,
     "result_type": "Hash",
     "top_100_result": [
       "d48425b0981559b3f418f9b7b9a731e9431c24643a8d4724b200c425fbc3c770"
@@ -914,7 +914,7 @@
   {
     "query": "+texas +state +legislature",
     "count": 1917,
-    "top_100": 1437,
+    "top_100": 563,
     "result_type": "Hash",
     "top_100_result": [
       "5b822d0bf986b49f2e12cd7a84b2e96e57fd6051e81b24dae6fb5554e865b3de"
@@ -986,7 +986,7 @@
   {
     "query": "+georgia +public +broadcasting",
     "count": 421,
-    "top_100": 421,
+    "top_100": 316,
     "result_type": "Hash",
     "top_100_result": [
       "175ff76a0824fca1f6fd1bf026d0b6ba5a46c72796c35c3f81cfc2a8b7a63749"
@@ -1058,7 +1058,7 @@
   {
     "query": "+texas +death +row",
     "count": 475,
-    "top_100": 475,
+    "top_100": 348,
     "result_type": "Hash",
     "top_100_result": [
       "a082061964c3d700a800e9632803c93382725288ad1d8876347f2666c1dcfddb"
@@ -1130,7 +1130,7 @@
   {
     "query": "+interest +only",
     "count": 65770,
-    "top_100": 3688,
+    "top_100": 3136,
     "result_type": "Hash",
     "top_100_result": [
       "28b86910e3089f15a79f9ee1b8480100fc83e71a5eee43be318975bf30dacc4e"
@@ -1166,7 +1166,7 @@
   {
     "query": "+region +iv",
     "count": 6146,
-    "top_100": 2573,
+    "top_100": 1924,
     "result_type": "Hash",
     "top_100_result": [
       "4357677f11f97a7d7be4877d6f8fcfd78007f809a4da688162b690e27d9c9eec"
@@ -1202,7 +1202,7 @@
   {
     "query": "+army +reserve",
     "count": 13581,
-    "top_100": 2019,
+    "top_100": 1879,
     "result_type": "Hash",
     "top_100_result": [
       "a5c73999d4914c95cdd39af015e7650c7e9e67691b041d3b227e2049f8e9e3ed"
@@ -1238,7 +1238,7 @@
   {
     "query": "+chicken +coop",
     "count": 314,
-    "top_100": 305,
+    "top_100": 306,
     "result_type": "Hash",
     "top_100_result": [
       "d18701aa26c6fbd416456234d1b06770605b0d22c099b9d91b7aefe5669411aa"
@@ -1274,7 +1274,7 @@
   {
     "query": "+people +having +sex",
     "count": 6957,
-    "top_100": 3861,
+    "top_100": 1345,
     "result_type": "Hash",
     "top_100_result": [
       "5236d084003b3114842f6640e943a7baae9328d79155760b4afe0fb0c8130f06"
@@ -1346,7 +1346,7 @@
   {
     "query": "+most +improved +player",
     "count": 4268,
-    "top_100": 2868,
+    "top_100": 1024,
     "result_type": "Hash",
     "top_100_result": [
       "da227816701ad4e9fcd08daa5a3335bfc4df3dc826251b106381aa7d2791cf9d"
@@ -1490,7 +1490,7 @@
   {
     "query": "+secretary +of +state",
     "count": 43372,
-    "top_100": 701,
+    "top_100": 691,
     "result_type": "Hash",
     "top_100_result": [
       "9d7c7a89759a655c5cb3ac1ab8342ca270bd3825e88826375b7e9dbee3059f08"
@@ -1598,7 +1598,7 @@
   {
     "query": "+university +of +washington",
     "count": 44521,
-    "top_100": 698,
+    "top_100": 697,
     "result_type": "Hash",
     "top_100_result": [
       "be7c214e95af3e367fe5335f9525d74f65c8ee41f30f9ea712dd404a498a5930"
@@ -1634,7 +1634,7 @@
   {
     "query": "+japan +airlines",
     "count": 960,
-    "top_100": 836,
+    "top_100": 589,
     "result_type": "Hash",
     "top_100_result": [
       "c6ef4d19419aaff8bc22eb3046fffbda9dfece26183ec4510057fe9d4a16613b"
@@ -1670,7 +1670,7 @@
   {
     "query": "+freedom +tower",
     "count": 1490,
-    "top_100": 1490,
+    "top_100": 1482,
     "result_type": "Hash",
     "top_100_result": [
       "439021fd3d155af5fcbe2e5516e98dae8a51e68f8881f2bbec6e3d6aa3221964"
@@ -1706,7 +1706,7 @@
   {
     "query": "+virginia +usa",
     "count": 3574,
-    "top_100": 1438,
+    "top_100": 1159,
     "result_type": "Hash",
     "top_100_result": [
       "fb9a947de3b739fe3374fde1645d3fe075554719212b7ed27261a12558d90517"
@@ -1814,7 +1814,7 @@
   {
     "query": "+jesus +as +a +child",
     "count": 3397,
-    "top_100": 754,
+    "top_100": 451,
     "result_type": "Hash",
     "top_100_result": [
       "2fa46fb6546a507a6ea3cafa8afc73496f5b25f176aab159e91ead27c4c52c79"
@@ -1850,7 +1850,7 @@
   {
     "query": "+montessori +schools",
     "count": 429,
-    "top_100": 340,
+    "top_100": 341,
     "result_type": "Hash",
     "top_100_result": [
       "5fdda0f57815fa740e5adeef1799b8eb6fdec3203da21a1708bf5dbc447b0f0d"
@@ -1886,7 +1886,7 @@
   {
     "query": "+oxford +dictionary",
     "count": 2860,
-    "top_100": 1596,
+    "top_100": 1173,
     "result_type": "Hash",
     "top_100_result": [
       "26227e26085d8bf4d30ea8fa99e6410a8ca01cda8e361194db76a8cae2f2c6d7"
@@ -1922,7 +1922,7 @@
   {
     "query": "+state +of +louisiana",
     "count": 10899,
-    "top_100": 581,
+    "top_100": 580,
     "result_type": "Hash",
     "top_100_result": [
       "c957a2493e68356e8a13acbf2f7c02c49fe9c9f8f37daba62931f1131af449d8"
@@ -2174,7 +2174,7 @@
   {
     "query": "+connecticut +post",
     "count": 3336,
-    "top_100": 2759,
+    "top_100": 1375,
     "result_type": "Hash",
     "top_100_result": [
       "d1de4955af476b35f40eb2fe9ea5dbc62950ac98c3d1b4b2155a6527cfd51011"
@@ -2246,7 +2246,7 @@
   {
     "query": "+chicago +bulls",
     "count": 1751,
-    "top_100": 723,
+    "top_100": 722,
     "result_type": "Hash",
     "top_100_result": [
       "399ebf17485d650f99d1edda8e8b45947b7a0ff682785c465375a96122f087d9"
@@ -2282,7 +2282,7 @@
   {
     "query": "+child +support",
     "count": 19247,
-    "top_100": 4453,
+    "top_100": 3384,
     "result_type": "Hash",
     "top_100_result": [
       "9237db651f69940d8c625c26f2789970d690b2269922cf72c30e742ad1d855f9"
@@ -2462,7 +2462,7 @@
   {
     "query": "+montgomery +college",
     "count": 2638,
-    "top_100": 914,
+    "top_100": 844,
     "result_type": "Hash",
     "top_100_result": [
       "20ff91544e82cd628a7f99827159887e993300abc770f7b31f996384fbe0364a"
@@ -2606,7 +2606,7 @@
   {
     "query": "+reading +museum",
     "count": 3896,
-    "top_100": 2753,
+    "top_100": 1918,
     "result_type": "Hash",
     "top_100_result": [
       "d487fa0cdba10d8bebf3fdf5e943696ad7087095c9cedd402e60a87ffa0de2e4"
@@ -2642,7 +2642,7 @@
   {
     "query": "+merry +christmas",
     "count": 896,
-    "top_100": 502,
+    "top_100": 496,
     "result_type": "Hash",
     "top_100_result": [
       "3ff71b7613fdce8687516723c7f781fd5874f08b3f8453f8d073071ec6ce1f5f"
@@ -2678,7 +2678,7 @@
   {
     "query": "+flow +meter",
     "count": 1044,
-    "top_100": 1022,
+    "top_100": 918,
     "result_type": "Hash",
     "top_100_result": [
       "83dcdebfdc94e6577c32ee1edc6fbcd2d7c60b541ae4128929a93a597d0ed5ea"
@@ -2714,7 +2714,7 @@
   {
     "query": "+famous +quotes",
     "count": 1550,
-    "top_100": 1367,
+    "top_100": 1046,
     "result_type": "Hash",
     "top_100_result": [
       "362b71683fac91b7e6c098e845b71bba37905c90651fb8ca86b11a71de2c1d27"
@@ -2750,7 +2750,7 @@
   {
     "query": "+georgian +architecture",
     "count": 1246,
-    "top_100": 1205,
+    "top_100": 818,
     "result_type": "Hash",
     "top_100_result": [
       "395492651a884a4acab9410094670746455ee5fb234650928b9951298a666725"
@@ -2786,7 +2786,7 @@
   {
     "query": "+prayer +times",
     "count": 5054,
-    "top_100": 1560,
+    "top_100": 1397,
     "result_type": "Hash",
     "top_100_result": [
       "09ed817345c67fe0dcf440b925ab23758a1eab57b682f686ecd4f29802768547"
@@ -2822,7 +2822,7 @@
   {
     "query": "+columbia +university",
     "count": 24403,
-    "top_100": 1970,
+    "top_100": 1969,
     "result_type": "Hash",
     "top_100_result": [
       "91041f950e5538a843e84c30e7f89d2653d19e3d6815d1342fba002b8f1156bf"
@@ -2858,7 +2858,7 @@
   {
     "query": "+fluid +power",
     "count": 2540,
-    "top_100": 1013,
+    "top_100": 983,
     "result_type": "Hash",
     "top_100_result": [
       "865b849d66467d1f73ca771bc1893b0ba938f63cb6c4c55ba0352eeb86b07512"
@@ -2930,7 +2930,7 @@
   {
     "query": "+international +baseball",
     "count": 5964,
-    "top_100": 3631,
+    "top_100": 1981,
     "result_type": "Hash",
     "top_100_result": [
       "144b4d089d55a2b3bb515a771b51f632ebba2763c1b447e6312adaf6d02269b7"
@@ -3002,7 +3002,7 @@
   {
     "query": "+the +globe +newspaper",
     "count": 2001,
-    "top_100": 641,
+    "top_100": 419,
     "result_type": "Hash",
     "top_100_result": [
       "0dd5f2997a1dddc36163449501c4584300da03c9a15425a4f996a401d585ef9c"
@@ -3038,7 +3038,7 @@
   {
     "query": "+decorative +windows",
     "count": 2315,
-    "top_100": 1665,
+    "top_100": 1428,
     "result_type": "Hash",
     "top_100_result": [
       "97828da5df54db5927d7480304ca3ee0bb141f39e90fd9de42b188d75b2e21b0"
@@ -3074,7 +3074,7 @@
   {
     "query": "+ancient +egypt",
     "count": 6825,
-    "top_100": 1620,
+    "top_100": 1597,
     "result_type": "Hash",
     "top_100_result": [
       "ecf9bc1597669499fa1561772030d2957603e2bb675f8cb6e96ae8ba123a0a03"
@@ -3146,7 +3146,7 @@
   {
     "query": "+york +photo",
     "count": 4125,
-    "top_100": 1641,
+    "top_100": 1300,
     "result_type": "Hash",
     "top_100_result": [
       "a3e8aa761428470efdc878b96a3bb784eee389a55fb3087527fa60dbf95b27a6"
@@ -3182,7 +3182,7 @@
   {
     "query": "+good +luck",
     "count": 4710,
-    "top_100": 1463,
+    "top_100": 1305,
     "result_type": "Hash",
     "top_100_result": [
       "bba85de179e971fade3a1e785fe1e8780a51a67c54ad6394190bc9e31ef112c3"
@@ -3218,7 +3218,7 @@
   {
     "query": "+world +bank +president",
     "count": 8204,
-    "top_100": 4988,
+    "top_100": 1207,
     "result_type": "Hash",
     "top_100_result": [
       "0eb5d8d58e70276de5476ee8756a5278d4d57cec15e98055c3a268a4b711971b"
@@ -3254,7 +3254,7 @@
   {
     "query": "+jonathan +daniel",
     "count": 1608,
-    "top_100": 1557,
+    "top_100": 1180,
     "result_type": "Hash",
     "top_100_result": [
       "c646134b6bf0975e9e2c096cfc75a1ab291157c8d8cdbc4547215c873b2b12b1"
@@ -3434,7 +3434,7 @@
   {
     "query": "+elliott +smith",
     "count": 901,
-    "top_100": 798,
+    "top_100": 630,
     "result_type": "Hash",
     "top_100_result": [
       "2a8d4bec4c92d74f756559c772d24c15001f4cda62a366565e3c0c20e9a9c6c1"
@@ -3470,7 +3470,7 @@
   {
     "query": "+heart +disease",
     "count": 7776,
-    "top_100": 2753,
+    "top_100": 2235,
     "result_type": "Hash",
     "top_100_result": [
       "2ea162cb32505135ad9bcfdd93024ad9dde22cf0412603aba35c07aba3719c84"
@@ -3614,7 +3614,7 @@
   {
     "query": "+law +dictionary",
     "count": 1997,
-    "top_100": 1421,
+    "top_100": 992,
     "result_type": "Hash",
     "top_100_result": [
       "fa869e6affc681f9bd1b71e4398019635baace0ad1503723b07baea19d9e689e"
@@ -3650,7 +3650,7 @@
   {
     "query": "+anderson +hospital",
     "count": 1613,
-    "top_100": 1567,
+    "top_100": 1003,
     "result_type": "Hash",
     "top_100_result": [
       "e46ae179159ce071d73cc87d06975a3241ff1e509fe7314dd3723d804c6629a7"
@@ -3794,7 +3794,7 @@
   {
     "query": "+walk +the +line",
     "count": 7853,
-    "top_100": 811,
+    "top_100": 528,
     "result_type": "Hash",
     "top_100_result": [
       "a79d27ff658b0eac04a0b20501c60fab3a73fef1600006b5c8411ce6a3303c54"
@@ -3866,7 +3866,7 @@
   {
     "query": "+portrait +studio",
     "count": 3053,
-    "top_100": 1561,
+    "top_100": 1455,
     "result_type": "Hash",
     "top_100_result": [
       "db84390901fc5eb528be57f32ab11bfd6d5d1acd5305eb71940d759a147bf309"
@@ -3902,7 +3902,7 @@
   {
     "query": "+calvin +klein",
     "count": 357,
-    "top_100": 356,
+    "top_100": 352,
     "result_type": "Hash",
     "top_100_result": [
       "86114555a08f61d5f2724b0f93bb217216fd33aa95be53157cfacca7a2d98fe1"
@@ -3974,7 +3974,7 @@
   {
     "query": "+consumer +affairs",
     "count": 1927,
-    "top_100": 1139,
+    "top_100": 982,
     "result_type": "Hash",
     "top_100_result": [
       "93d95c119c9748110b7e7d4d98865a0d6f47c495df9955c754acea51cd9161a1"
@@ -4010,7 +4010,7 @@
   {
     "query": "+adobe +buildings",
     "count": 644,
-    "top_100": 606,
+    "top_100": 537,
     "result_type": "Hash",
     "top_100_result": [
       "3fc6019f5ebcf54cceb8b165dadf5aea2dd6950a82bcba33e29616320c06d1e4"
@@ -4082,7 +4082,7 @@
   {
     "query": "+back +surgery",
     "count": 8141,
-    "top_100": 2805,
+    "top_100": 2007,
     "result_type": "Hash",
     "top_100_result": [
       "c1792d4bf4cc0e436e15bf607b7e594b0548bdac9c4919e0d011451b8c6531ed"
@@ -4226,10 +4226,10 @@
   {
     "query": "+canadian +real +estate",
     "count": 1329,
-    "top_100": 1299,
+    "top_100": 722,
     "result_type": "Hash",
     "top_100_result": [
-      "1ef6ea73d3a9dbce30984705ec310597d8e35e40b205ecc908d508aeb13e5868"
+      "8373c6d94010c1811355ac5196aabe14c4b3938f42eedb590a2cdf26a57a1313"
     ],
     "top_100_count_result": [
       "1ef6ea73d3a9dbce30984705ec310597d8e35e40b205ecc908d508aeb13e5868"
@@ -4298,7 +4298,7 @@
   {
     "query": "+bmw +engines",
     "count": 867,
-    "top_100": 558,
+    "top_100": 534,
     "result_type": "Hash",
     "top_100_result": [
       "9b336c60129d1ad6ff38ddef3476c2e95c626afebb7ccbe6eb9157433f0497b2"
@@ -4334,7 +4334,7 @@
   {
     "query": "+john +donne",
     "count": 406,
-    "top_100": 319,
+    "top_100": 321,
     "result_type": "Hash",
     "top_100_result": [
       "1f6a4c1888833782b8d17868a4bac43528ad86bf6e58da574df4d9860f4161e2"
@@ -4370,7 +4370,7 @@
   {
     "query": "+evening +wear",
     "count": 1913,
-    "top_100": 1889,
+    "top_100": 1564,
     "result_type": "Hash",
     "top_100_result": [
       "0587d07d0b5c169f3c896c156a31bf6a149c04dd54b4e99f56edc23d58688a99"
@@ -4514,7 +4514,7 @@
   {
     "query": "+lost +episode",
     "count": 11192,
-    "top_100": 5138,
+    "top_100": 3754,
     "result_type": "Hash",
     "top_100_result": [
       "371f0d2c8437ce7896da06bc723c496a528c6fe7a4891a5362e62e8d26ede5cc"
@@ -4586,7 +4586,7 @@
   {
     "query": "+critical +care +medicine",
     "count": 1061,
-    "top_100": 1058,
+    "top_100": 650,
     "result_type": "Hash",
     "top_100_result": [
       "ef603ff9a568d6b1d945faf2e83144d54c8b8b3fce14f0634fc325a1bc910d45"
@@ -4694,7 +4694,7 @@
   {
     "query": "+sesame +street",
     "count": 1111,
-    "top_100": 491,
+    "top_100": 492,
     "result_type": "Hash",
     "top_100_result": [
       "9208d33c668dd2b00000c1ce4843b2728c3456446864401172b335682c521860"
@@ -4946,7 +4946,7 @@
   {
     "query": "+books +on +cd",
     "count": 2130,
-    "top_100": 955,
+    "top_100": 483,
     "result_type": "Hash",
     "top_100_result": [
       "168814ed6e26dd0c0e515b734b096237b46b62797f5679042f2c2036f71e2387"
@@ -5018,7 +5018,7 @@
   {
     "query": "+aishwarya +rai",
     "count": 230,
-    "top_100": 230,
+    "top_100": 229,
     "result_type": "Hash",
     "top_100_result": [
       "aaac0c31e1ab760f5a677128294af88bd07e0f3b08529cf8bae732224d3e661f"
@@ -5090,7 +5090,7 @@
   {
     "query": "+weather +underground",
     "count": 1532,
-    "top_100": 1530,
+    "top_100": 1462,
     "result_type": "Hash",
     "top_100_result": [
       "73153dd86d0d04c4410a45d6e4b0dce17a4d68d1b76886988abc8390c7259ea2"
@@ -5126,7 +5126,7 @@
   {
     "query": "+mercedes +benz",
     "count": 2422,
-    "top_100": 835,
+    "top_100": 836,
     "result_type": "Hash",
     "top_100_result": [
       "958aad903862aa0e91f5bb8350227b8686649ae9416eaa3f068989ed16d9a607"
@@ -5162,7 +5162,7 @@
   {
     "query": "+analog +computer",
     "count": 1633,
-    "top_100": 1582,
+    "top_100": 944,
     "result_type": "Hash",
     "top_100_result": [
       "4c13b3ddd3068cd72727bf577d2ab4ef4e52b1125765bb72639a3639008f4eb3"
@@ -5234,7 +5234,7 @@
   {
     "query": "+food +carts",
     "count": 557,
-    "top_100": 529,
+    "top_100": 513,
     "result_type": "Hash",
     "top_100_result": [
       "9f735cb9908a69cf0a7a27b091e76db2d61769fdd24b9f53c78e79042519e787"
@@ -5342,7 +5342,7 @@
   {
     "query": "+gun +magazines",
     "count": 1358,
-    "top_100": 1317,
+    "top_100": 990,
     "result_type": "Hash",
     "top_100_result": [
       "59e78b199f23b28205c3e46356e66a48084dca8f96ad78e772a975898d2e9044"
@@ -5378,7 +5378,7 @@
   {
     "query": "+bankruptcy +laws",
     "count": 813,
-    "top_100": 800,
+    "top_100": 760,
     "result_type": "Hash",
     "top_100_result": [
       "2a4fcfb123dd7318b324c837726f022050b3e23d37981433b253c133f4dc8625"
@@ -5450,7 +5450,7 @@
   {
     "query": "+sky +news",
     "count": 3401,
-    "top_100": 1064,
+    "top_100": 952,
     "result_type": "Hash",
     "top_100_result": [
       "c324f651f82c8274d6516b9ccdf7a51f62536377027408348be1aa5853e4a5cb"
@@ -5486,7 +5486,7 @@
   {
     "query": "+phone +cases",
     "count": 2416,
-    "top_100": 2313,
+    "top_100": 1733,
     "result_type": "Hash",
     "top_100_result": [
       "7271a7caac5d5bfbaf612201af4d0e557dd5f6242dd4c310912641d890513f50"
@@ -5558,7 +5558,7 @@
   {
     "query": "+padre +island",
     "count": 361,
-    "top_100": 337,
+    "top_100": 321,
     "result_type": "Hash",
     "top_100_result": [
       "301af58b22b5af5b97a96012aa13851c6ac659b04b05a4e41dd876d51c910eda"
@@ -5630,7 +5630,7 @@
   {
     "query": "+little +cars",
     "count": 5744,
-    "top_100": 3685,
+    "top_100": 2447,
     "result_type": "Hash",
     "top_100_result": [
       "113afa0500f538006a94b906e88ea09f404f820919f2acaee3b93085188a0c9e"
@@ -5702,7 +5702,7 @@
   {
     "query": "+game +downloads",
     "count": 639,
-    "top_100": 586,
+    "top_100": 438,
     "result_type": "Hash",
     "top_100_result": [
       "49c0bc925d1e6eb6122bcedfe26881c7db4d205e83e1c0cf45345605ba8a17b6"
@@ -5774,7 +5774,7 @@
   {
     "query": "+music +stands",
     "count": 5577,
-    "top_100": 2479,
+    "top_100": 1778,
     "result_type": "Hash",
     "top_100_result": [
       "03dc7286ca113ee35fe9d4f9c3fb9e13b8df949481af1e840a2c36c8d0b7f113"
@@ -5882,7 +5882,7 @@
   {
     "query": "+william +wallace",
     "count": 2936,
-    "top_100": 1005,
+    "top_100": 955,
     "result_type": "Hash",
     "top_100_result": [
       "474b448321a891e08b4f920f4786a1609b02aa3fc424f8a97b622b5e43eddaf1"
@@ -5918,7 +5918,7 @@
   {
     "query": "+home +loan",
     "count": 9630,
-    "top_100": 2333,
+    "top_100": 2248,
     "result_type": "Hash",
     "top_100_result": [
       "09e966592c243f1441d355e6b16bd737af8771b1898af2682a434e48a393c95a"
@@ -5954,7 +5954,7 @@
   {
     "query": "+cherry +blossom",
     "count": 490,
-    "top_100": 475,
+    "top_100": 451,
     "result_type": "Hash",
     "top_100_result": [
       "e0ec214935faad15b555f9915cae8f5887b8ae28ec5ca9fad9aa76cc4eb39c59"
@@ -6062,7 +6062,7 @@
   {
     "query": "+naked +news",
     "count": 1218,
-    "top_100": 1209,
+    "top_100": 1088,
     "result_type": "Hash",
     "top_100_result": [
       "77b13a71d1700a3001036ba564c5326508c642aeaf5ef71a72812030e42b03cb"
@@ -6098,7 +6098,7 @@
   {
     "query": "+wildlife +photography",
     "count": 531,
-    "top_100": 525,
+    "top_100": 474,
     "result_type": "Hash",
     "top_100_result": [
       "f78be188ce7907a31db98b0f857c5a714f0c2d29937deaa81c3e9ea1db6fcc40"
@@ -6134,7 +6134,7 @@
   {
     "query": "+david +kim",
     "count": 2111,
-    "top_100": 1944,
+    "top_100": 1142,
     "result_type": "Hash",
     "top_100_result": [
       "df77215a710b7b698c87eb028b113dbb52f6eed7d58b28cf8e39fb7900128b83"
@@ -6170,7 +6170,7 @@
   {
     "query": "+printer +ink",
     "count": 370,
-    "top_100": 363,
+    "top_100": 360,
     "result_type": "Hash",
     "top_100_result": [
       "dfb7e3dad2df4350dc14fea0b46f0e758f3c73ab86a52841278fef5b911a1a75"
@@ -6206,7 +6206,7 @@
   {
     "query": "+all +funds",
     "count": 25282,
-    "top_100": 2035,
+    "top_100": 1975,
     "result_type": "Hash",
     "top_100_result": [
       "47d8a6f809a69af1e58334b8fa7bff5da2fd01929f229e4b3cdbedd0141e0ebd"
@@ -6278,7 +6278,7 @@
   {
     "query": "+john +klein",
     "count": 1273,
-    "top_100": 787,
+    "top_100": 630,
     "result_type": "Hash",
     "top_100_result": [
       "7bc9c5e850c89f3e29cee4a4c80dbff9a3f967387e48b53125ad018d41227096"
@@ -6422,7 +6422,7 @@
   {
     "query": "+western +herald",
     "count": 1763,
-    "top_100": 1640,
+    "top_100": 1053,
     "result_type": "Hash",
     "top_100_result": [
       "b482bfe228bb68e1c3d00a5ba3bd261d3c87741254687cccf982bbd6b3b5a97c"
@@ -6458,7 +6458,7 @@
   {
     "query": "+care +a +lot",
     "count": 5003,
-    "top_100": 2098,
+    "top_100": 465,
     "result_type": "Hash",
     "top_100_result": [
       "2f341b353af4ff21c0543a3777bebe418a3f6704611eabde5d44a11873a097ec"
@@ -6494,7 +6494,7 @@
   {
     "query": "+costume +designers",
     "count": 557,
-    "top_100": 554,
+    "top_100": 547,
     "result_type": "Hash",
     "top_100_result": [
       "161d66e843a3cef9bb2cea5ec1de224f21d1cb7a897c6daa188dcaf78f0de66a"
@@ -6530,7 +6530,7 @@
   {
     "query": "+the +actors +studio",
     "count": 5094,
-    "top_100": 738,
+    "top_100": 435,
     "result_type": "Hash",
     "top_100_result": [
       "9ace36cd8d7ec204ab2b875f62397274eb4493c2a4d8d744f7d47d293d20316c"
@@ -6566,7 +6566,7 @@
   {
     "query": "+personal +chef",
     "count": 1216,
-    "top_100": 813,
+    "top_100": 678,
     "result_type": "Hash",
     "top_100_result": [
       "582784032973c1d4c6b62ca134187410ce7c956a5cc878c6886b3c2c4463a912"
@@ -6710,7 +6710,7 @@
   {
     "query": "+justin +timberlake",
     "count": 521,
-    "top_100": 485,
+    "top_100": 486,
     "result_type": "Hash",
     "top_100_result": [
       "3e6ca92d1be44e3a2f3f947597276bb8705e070376759a7005b07403eb798612"
@@ -6746,7 +6746,7 @@
   {
     "query": "+hawk +mountain",
     "count": 664,
-    "top_100": 647,
+    "top_100": 574,
     "result_type": "Hash",
     "top_100_result": [
       "c75410c991788ed5283009d68e8cd032e441cb89161d3db22b5930945e648c88"
@@ -6818,7 +6818,7 @@
   {
     "query": "+chicago +teachers +union",
     "count": 425,
-    "top_100": 425,
+    "top_100": 399,
     "result_type": "Hash",
     "top_100_result": [
       "ce462fdf25e325d9387e91d86f38fb40240d1051f94731ac4760b8ac242ec5aa"
@@ -6854,7 +6854,7 @@
   {
     "query": "+connecticut +historical +society",
     "count": 757,
-    "top_100": 742,
+    "top_100": 503,
     "result_type": "Hash",
     "top_100_result": [
       "cdbfccabb918b1b411464a2834ce9ba960e864bfcb64de6e07fbd3f81f4f9c5c"
@@ -6926,7 +6926,7 @@
   {
     "query": "+robert +fuller",
     "count": 1159,
-    "top_100": 744,
+    "top_100": 706,
     "result_type": "Hash",
     "top_100_result": [
       "3181311b8c7d382fb5b2342cafb1401cc78112d4fc73459fcd97c109fbefc4bf"
@@ -6962,7 +6962,7 @@
   {
     "query": "+zip +code",
     "count": 6552,
-    "top_100": 3198,
+    "top_100": 3196,
     "result_type": "Hash",
     "top_100_result": [
       "578235927c53b7a8388002e8318d92b2aefa6fa04df139b0f80e8f4ff175767d"
@@ -6998,7 +6998,7 @@
   {
     "query": "+bass +fishing",
     "count": 1950,
-    "top_100": 1370,
+    "top_100": 1233,
     "result_type": "Hash",
     "top_100_result": [
       "9dfd0b2b377db947c5eef7af91ffd29449fa3473a3263af4932d58452b127c33"
@@ -7034,7 +7034,7 @@
   {
     "query": "+ford +parts",
     "count": 2956,
-    "top_100": 1475,
+    "top_100": 1211,
     "result_type": "Hash",
     "top_100_result": [
       "30fc3d004ee3e79bd4efa524c79ede39c455b584ed11f1ebc74b69db8f70ab8b"
@@ -7070,7 +7070,7 @@
   {
     "query": "+automatic +writing",
     "count": 1145,
-    "top_100": 1139,
+    "top_100": 1079,
     "result_type": "Hash",
     "top_100_result": [
       "18bead580939993c2075f3e21ea5dc183577fa44d566bffcac08b853b1979155"
@@ -7106,7 +7106,7 @@
   {
     "query": "+roundabout +theatre",
     "count": 330,
-    "top_100": 321,
+    "top_100": 300,
     "result_type": "Hash",
     "top_100_result": [
       "466ed523272de9cebd20740606c91ab7b8c1e754dcca9555ba24c97ffe66f9f6"
@@ -7322,7 +7322,7 @@
   {
     "query": "+term +life +insurance",
     "count": 2705,
-    "top_100": 1175,
+    "top_100": 738,
     "result_type": "Hash",
     "top_100_result": [
       "f440a865605e20b9c7947e61b21cb432d0b707d74b2ecbcef3ced05e1b11591d"
@@ -7394,7 +7394,7 @@
   {
     "query": "+kidney +transplant",
     "count": 606,
-    "top_100": 579,
+    "top_100": 519,
     "result_type": "Hash",
     "top_100_result": [
       "a1e691b75820583d3e95c49baf01e4312bd604d6e318bb5ead5a0e3f8f87aeda"
@@ -7430,7 +7430,7 @@
   {
     "query": "+us +coast +guard",
     "count": 2771,
-    "top_100": 2410,
+    "top_100": 955,
     "result_type": "Hash",
     "top_100_result": [
       "58e369183614c60284784c2d31b2a1a3bf89d6d8f716e1b6b06dcc513e5c6ddc"
@@ -7466,7 +7466,7 @@
   {
     "query": "+car +stereo",
     "count": 537,
-    "top_100": 533,
+    "top_100": 515,
     "result_type": "Hash",
     "top_100_result": [
       "577327be021c6410331cb9ee2c7fecce3ab6eb81c03a7bb40a26c4aa75572bee"
@@ -7538,7 +7538,7 @@
   {
     "query": "+domain +names",
     "count": 2723,
-    "top_100": 1224,
+    "top_100": 1021,
     "result_type": "Hash",
     "top_100_result": [
       "f0fdce529551e8674a6069da40f0195f657bb78306efdc5dfbaaeb12205e7933"
@@ -7574,7 +7574,7 @@
   {
     "query": "+premier +wine",
     "count": 489,
-    "top_100": 407,
+    "top_100": 368,
     "result_type": "Hash",
     "top_100_result": [
       "832b4aadb5cf82bf89710cd1f62e435dad88497ef52676a4c3ad204553cfe54a"
@@ -7610,7 +7610,7 @@
   {
     "query": "+too +faced",
     "count": 9989,
-    "top_100": 6657,
+    "top_100": 4971,
     "result_type": "Hash",
     "top_100_result": [
       "7bbf42af13d93dae237a6adfbcf78f852e897a300aa9fb0ed4128fb26bfc95f0"
@@ -7646,7 +7646,7 @@
   {
     "query": "+avon +school",
     "count": 1195,
-    "top_100": 635,
+    "top_100": 572,
     "result_type": "Hash",
     "top_100_result": [
       "0861c3d3354ecd4bb32b07973f5696a58ce66cf694e7d8c142a81bf9b87d6a5a"
@@ -7682,7 +7682,7 @@
   {
     "query": "+jungle +boy",
     "count": 834,
-    "top_100": 828,
+    "top_100": 731,
     "result_type": "Hash",
     "top_100_result": [
       "82f6bd14843ae715a70fe5edb28cf48a2159f332dfc863fd8bab4aafbd3a8d79"
@@ -7718,7 +7718,7 @@
   {
     "query": "+ventura +college",
     "count": 424,
-    "top_100": 357,
+    "top_100": 342,
     "result_type": "Hash",
     "top_100_result": [
       "7e80473557400e7aa3277b1bd958e80726f2ef8c16a9dc6618696c14b46049a1"
@@ -7754,7 +7754,7 @@
   {
     "query": "+kansas +city +kings",
     "count": 400,
-    "top_100": 397,
+    "top_100": 281,
     "result_type": "Hash",
     "top_100_result": [
       "00a5a2ef7fde35822330e2b1a388c621443e9140966daf5bcc89a7dbb06db03a"
@@ -7790,7 +7790,7 @@
   {
     "query": "+new +haven",
     "count": 10926,
-    "top_100": 863,
+    "top_100": 862,
     "result_type": "Hash",
     "top_100_result": [
       "8d8ecbf8fe96b3e02dcfe86b28eb8732b1df8ef7d002571766ef8fef3cb5189d"
@@ -7862,7 +7862,7 @@
   {
     "query": "+business +consultants",
     "count": 1249,
-    "top_100": 677,
+    "top_100": 658,
     "result_type": "Hash",
     "top_100_result": [
       "bd8034fe18ce9a40e950c60d57fc435723a20ca604b4f211330d5430c9ee12ce"
@@ -7898,7 +7898,7 @@
   {
     "query": "+open +source +software",
     "count": 6482,
-    "top_100": 1196,
+    "top_100": 940,
     "result_type": "Hash",
     "top_100_result": [
       "7a6f7f395675a60e055d6536747efa89900217cd774be6d025e220c3980fe808"
@@ -7934,7 +7934,7 @@
   {
     "query": "+ambassador +of +italy",
     "count": 3112,
-    "top_100": 704,
+    "top_100": 455,
     "result_type": "Hash",
     "top_100_result": [
       "86eec4bc8330d3124c1043cb6a0637e58836a0d1b5302012f7fa0a1b9548da89"
@@ -7970,7 +7970,7 @@
   {
     "query": "+los +angeles +daily +news",
     "count": 2192,
-    "top_100": 2192,
+    "top_100": 776,
     "result_type": "Hash",
     "top_100_result": [
       "fb2c9e105dae9c969dc5a0a1fa399214d689ed7b93e8e62d396e0c40cec77575"
@@ -8114,7 +8114,7 @@
   {
     "query": "+cognitive +impairment",
     "count": 739,
-    "top_100": 735,
+    "top_100": 719,
     "result_type": "Hash",
     "top_100_result": [
       "16152c643a3f8e89562cb6a36ba7aedaa9a6b8194ae5e496067c39c75c091ff0"
@@ -8258,7 +8258,7 @@
   {
     "query": "+ugly +people",
     "count": 1929,
-    "top_100": 1170,
+    "top_100": 840,
     "result_type": "Hash",
     "top_100_result": [
       "d46c5c14121d6c44bc24971cba945a713e4b6d3421c0342dd1b00be65ad02a29"
@@ -8366,7 +8366,7 @@
   {
     "query": "+internet +fraud",
     "count": 1002,
-    "top_100": 989,
+    "top_100": 830,
     "result_type": "Hash",
     "top_100_result": [
       "69995abe432ad95e326fb8e780d4036c069f342a54a7ad6d63e622527288a5b0"
@@ -8402,7 +8402,7 @@
   {
     "query": "+tv +party",
     "count": 11227,
-    "top_100": 7570,
+    "top_100": 3647,
     "result_type": "Hash",
     "top_100_result": [
       "542edfabe324b3d39181fb203434c10961e783c8189335d386177866df65ce9c"
@@ -8438,7 +8438,7 @@
   {
     "query": "+new +jersey +police",
     "count": 2871,
-    "top_100": 1408,
+    "top_100": 556,
     "result_type": "Hash",
     "top_100_result": [
       "3f708b78eb21823a528186888b51eb9eda1fffabb567903541b24bd5fe65fef2"
@@ -8510,7 +8510,7 @@
   {
     "query": "+the +news +journal",
     "count": 8686,
-    "top_100": 711,
+    "top_100": 540,
     "result_type": "Hash",
     "top_100_result": [
       "0fa3a32c3d43a89df3b43b38e416e216919998c8affc4749dc7cfb4a7d535a27"
@@ -8546,7 +8546,7 @@
   {
     "query": "+cartoon +network",
     "count": 2488,
-    "top_100": 924,
+    "top_100": 877,
     "result_type": "Hash",
     "top_100_result": [
       "7587051ba809aed28daa8a0b9007d0a8edb2417c78e0576e7cd38ce7e5d6776d"
@@ -8582,7 +8582,7 @@
   {
     "query": "+robert +reed",
     "count": 1791,
-    "top_100": 1251,
+    "top_100": 994,
     "result_type": "Hash",
     "top_100_result": [
       "edf07aa86e356fa007459877b4a91a0e5f63505535bb84c4e6d080b2ca41f0f0"
@@ -8654,7 +8654,7 @@
   {
     "query": "+round +table",
     "count": 9823,
-    "top_100": 1999,
+    "top_100": 1939,
     "result_type": "Hash",
     "top_100_result": [
       "9b591890259b3a5e6e89d59074f0ae31b086e8fa97a87b738ea1dfe6046a5d56"
@@ -8762,7 +8762,7 @@
   {
     "query": "+john +wellington",
     "count": 3519,
-    "top_100": 962,
+    "top_100": 961,
     "result_type": "Hash",
     "top_100_result": [
       "0b6f8244d8d5ca19c917f5a986b3313caabda07032c24f23e9295e6bfc48c602"
@@ -8798,7 +8798,7 @@
   {
     "query": "+city +in +iran",
     "count": 7697,
-    "top_100": 3554,
+    "top_100": 574,
     "result_type": "Hash",
     "top_100_result": [
       "5ab09111ee18bd494eed529c33e280cbe373a24d99d0f33a7409e823064f0232"
@@ -8870,7 +8870,7 @@
   {
     "query": "+becoming +a +widow",
     "count": 2703,
-    "top_100": 915,
+    "top_100": 426,
     "result_type": "Hash",
     "top_100_result": [
       "609d115c9d3fa0d3f5bb0526ccf605b9647bea549c8a1b1a75a9758447c18e64"
@@ -9014,7 +9014,7 @@
   {
     "query": "+music +videos",
     "count": 14379,
-    "top_100": 1489,
+    "top_100": 1488,
     "result_type": "Hash",
     "top_100_result": [
       "36b7b634e105a057cd8dedc9e55738a91df61bf8552efab610b9296d2b0f10d4"
@@ -9302,7 +9302,7 @@
   {
     "query": "+new +york +towns",
     "count": 5942,
-    "top_100": 1629,
+    "top_100": 731,
     "result_type": "Hash",
     "top_100_result": [
       "a15911b3393a059e741266384e3a41d629f6f8aae24b1394163d92ad3883f8a0"
@@ -9338,7 +9338,7 @@
   {
     "query": "+medal +of +honor",
     "count": 9831,
-    "top_100": 654,
+    "top_100": 623,
     "result_type": "Hash",
     "top_100_result": [
       "e765b730ae774b914367c1340a1fb9e0c8a68acac16d68e7e4440b89cbabe28a"
@@ -9482,7 +9482,7 @@
   {
     "query": "+old +photos",
     "count": 3633,
-    "top_100": 2244,
+    "top_100": 1581,
     "result_type": "Hash",
     "top_100_result": [
       "bc2940ccd124cad9492c0f1a9e1367d5f82e3d7c4a8aaa486a052d8c5812db54"
@@ -9518,7 +9518,7 @@
   {
     "query": "+edith +head",
     "count": 861,
-    "top_100": 829,
+    "top_100": 641,
     "result_type": "Hash",
     "top_100_result": [
       "7a9849c0a28d719a1877ecbf060ada8091db070201e6b70413203e1b5605f45b"
@@ -9806,7 +9806,7 @@
   {
     "query": "+water +filters",
     "count": 1015,
-    "top_100": 782,
+    "top_100": 575,
     "result_type": "Hash",
     "top_100_result": [
       "4fa657ac494da00a3f0bfd300965098a00aa0db2861a44793fb8d08dabc13d89"
@@ -10058,7 +10058,7 @@
   {
     "query": "+pocket +pc",
     "count": 434,
-    "top_100": 431,
+    "top_100": 400,
     "result_type": "Hash",
     "top_100_result": [
       "3f6930efe16bea91eeff95fafcffd283ac5b802ca0cc19a1d35e645f68bb4714"
@@ -10094,7 +10094,7 @@
   {
     "query": "+chicago +public +schools",
     "count": 3258,
-    "top_100": 3061,
+    "top_100": 947,
     "result_type": "Hash",
     "top_100_result": [
       "d83f05931d50b97876598f6b60d339a7c9794a0661b7b69c69dcb12202f64128"
@@ -10202,7 +10202,7 @@
   {
     "query": "+animal +rights",
     "count": 3919,
-    "top_100": 1475,
+    "top_100": 1336,
     "result_type": "Hash",
     "top_100_result": [
       "24895fbd4a78c9eb06b66bb0b0888e4c38419772090686173c07ff6f3243478b"
@@ -10346,7 +10346,7 @@
   {
     "query": "+movie +theatres",
     "count": 2050,
-    "top_100": 1129,
+    "top_100": 980,
     "result_type": "Hash",
     "top_100_result": [
       "f1eb0d98bd183b3100e49cadb1c4ae4149b4ccba89993208515f0a512602344e"
@@ -10382,7 +10382,7 @@
   {
     "query": "+canary +bird",
     "count": 319,
-    "top_100": 315,
+    "top_100": 308,
     "result_type": "Hash",
     "top_100_result": [
       "3de7bd218fd32d053f51a7bc70f86f7fb1c59e04de3939963df103baec56b690"
@@ -10418,7 +10418,7 @@
   {
     "query": "+health +literacy",
     "count": 1982,
-    "top_100": 1939,
+    "top_100": 1141,
     "result_type": "Hash",
     "top_100_result": [
       "2b251a85dcec0cb2fb0bd2dec838837520665fed305de4842a2f62c68b9f1ddf"
@@ -10454,7 +10454,7 @@
   {
     "query": "+david +thornton",
     "count": 652,
-    "top_100": 638,
+    "top_100": 555,
     "result_type": "Hash",
     "top_100_result": [
       "f7334b048e30331036ac48c157bb08c56e4b32ba7dfa6b785ca188af2bae2ad8"
@@ -10490,7 +10490,7 @@
   {
     "query": "+jamie +murray",
     "count": 372,
-    "top_100": 369,
+    "top_100": 352,
     "result_type": "Hash",
     "top_100_result": [
       "714743aab23525f3860763877f4e0b4b1013c152f4eda6a47763e4818d499b9d"
@@ -10562,7 +10562,7 @@
   {
     "query": "+united +states +constitution",
     "count": 16193,
-    "top_100": 1291,
+    "top_100": 1171,
     "result_type": "Hash",
     "top_100_result": [
       "b48180309c74e1a518d50a4e9aa1ea63ac137b67f60fcbf45d316071fadc785e"
@@ -10634,7 +10634,7 @@
   {
     "query": "+sleep +study",
     "count": 2570,
-    "top_100": 1346,
+    "top_100": 1190,
     "result_type": "Hash",
     "top_100_result": [
       "f8a1d4ecd89d04a10772c45800f9bc950ac79d52590308358bfe721bff1d3557"
@@ -10670,7 +10670,7 @@
   {
     "query": "+true +religion",
     "count": 6165,
-    "top_100": 5903,
+    "top_100": 3800,
     "result_type": "Hash",
     "top_100_result": [
       "e279f5e790e75f09171319d0943879edb37bb6189721bff90e8af5497eb0e019"
@@ -10706,7 +10706,7 @@
   {
     "query": "+google +satellite",
     "count": 425,
-    "top_100": 424,
+    "top_100": 417,
     "result_type": "Hash",
     "top_100_result": [
       "d9a8e17ca944da0a41eb651847b185cef43ac7b13f4cdbe499465dbf8d6a34b5"
@@ -17246,7 +17246,7 @@
   {
     "query": "+climate +policy",
     "count": 4509,
-    "top_100": 1988,
+    "top_100": 1616,
     "result_type": "Hash",
     "top_100_result": [
       "cf70de227d79ea127dfe511112bd74fc7ae1457172afe8b86af0b1520a14f86f"
@@ -17258,7 +17258,7 @@
   {
     "query": "+data +privacy",
     "count": 1783,
-    "top_100": 804,
+    "top_100": 795,
     "result_type": "Hash",
     "top_100_result": [
       "c43db4051e6c1f29cb3f487fa078e30e4ea609640caa4919552fc60d54fa5f56"
@@ -17270,7 +17270,7 @@
   {
     "query": "+global +markets",
     "count": 4718,
-    "top_100": 2287,
+    "top_100": 1962,
     "result_type": "Hash",
     "top_100_result": [
       "8c2176c8004108723bd04d11a1bca17ddb983a1cb172c3888b89dd8426acee74"
@@ -17282,7 +17282,7 @@
   {
     "query": "+public +transit",
     "count": 7598,
-    "top_100": 1389,
+    "top_100": 1303,
     "result_type": "Hash",
     "top_100_result": [
       "6599d4ec925e28586c5ebc2df82f3b815d0c21ff99aabcc6adba10776b432586"
@@ -17294,7 +17294,7 @@
   {
     "query": "+consumer +rights",
     "count": 2605,
-    "top_100": 1887,
+    "top_100": 1270,
     "result_type": "Hash",
     "top_100_result": [
       "40dd84abb15a75a6ac01628d1b6451428546349d7b2c5f13f788ced5979a6104"
@@ -17306,7 +17306,7 @@
   {
     "query": "+financial +reporting +standards",
     "count": 933,
-    "top_100": 933,
+    "top_100": 507,
     "result_type": "Hash",
     "top_100_result": [
       "4baf7dd751c7d36aea5c8b05f2fe75115852155cc8ff39d4e38093cf19a12e57"
@@ -17318,7 +17318,7 @@
   {
     "query": "+mental +health +resources",
     "count": 1204,
-    "top_100": 1204,
+    "top_100": 622,
     "result_type": "Hash",
     "top_100_result": [
       "c06b179bce122c69934c1b46444f5b0edcce6e49d2ed4961485bbd08a7f74c21"
@@ -17330,7 +17330,7 @@
   {
     "query": "+water +quality +report",
     "count": 2340,
-    "top_100": 2340,
+    "top_100": 997,
     "result_type": "Hash",
     "top_100_result": [
       "6455ad889116ea70a780492230aa375d62957cb3e7749b4f29e04947a0d64748"
@@ -17366,7 +17366,7 @@
   {
     "query": "+disaster +relief +funds",
     "count": 566,
-    "top_100": 566,
+    "top_100": 501,
     "result_type": "Hash",
     "top_100_result": [
       "c86aa06617a2e75f76ffa0162cb6ac10f3dff9f8a2a77f3caf95b90e214a3f8e"
@@ -17378,7 +17378,7 @@
   {
     "query": "+insurance +claim +process",
     "count": 647,
-    "top_100": 647,
+    "top_100": 597,
     "result_type": "Hash",
     "top_100_result": [
       "38657e8024eb8054d632e42458ab92ea4247802bc46c602fd6d76d514f9c9981"
@@ -17474,7 +17474,7 @@
   {
     "query": "+climate +change +impact +report",
     "count": 807,
-    "top_100": 807,
+    "top_100": 540,
     "result_type": "Hash",
     "top_100_result": [
       "f28d1d01a91d7c0599ce1867cee88d81ab73bb3c32b47c7e6c4a45d260462b91"
@@ -17522,7 +17522,7 @@
   {
     "query": "+(+climate +policy) +energy",
     "count": 1624,
-    "top_100": 1606,
+    "top_100": 745,
     "result_type": "Hash",
     "top_100_result": [
       "38821476b1d15d6f26732f73430f3fa3d9b509ea24c20ff8f7ea0fa757015df4"

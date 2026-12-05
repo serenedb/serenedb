@@ -68,7 +68,6 @@ IRS_FORCE_INLINE uint32_t CountLess(const uint16_t* begin,
 class BlockIndex {
  public:
   static constexpr uint32_t kRun = 16;
-  static constexpr uint32_t kRootBytes = 2 * sizeof(uint32_t);
   static constexpr uint8_t kWideEnd = 1;
   static constexpr uint8_t kWideGroup = 2;
   static constexpr uint8_t kNarrowBounds = 4;
@@ -127,7 +126,7 @@ class BlockIndex {
       bytes += sizeof(uint32_t) * (n + r);
     }
     if (shape.bounds) {
-      bytes += kRootBytes + BoundBytes(flags) * (n + r);
+      bytes += BoundBytes(flags) * (n + r);
     }
     return bytes;
   }
@@ -148,19 +147,15 @@ class BlockIndex {
     _index_at = _group_at + GroupBytes(flags);
     _pay_at = _index_at + sizeof(uint16_t);
     _narrow_bounds = (flags & kNarrowBounds) != 0;
-    if (shape.bounds) {
-      _root = data;
-      data += kRootBytes;
-    }
     if (_narrow) {
-      _base = absl::little_endian::Load32(data);
+      _base = static_cast<doc_id_t>(absl::little_endian::Load32(data));
       data += sizeof(uint32_t);
-      _run_last = reinterpret_cast<const uint32_t*>(data);
-      _run_end = _run_last + r;
+      _run_last = reinterpret_cast<const doc_id_t*>(data);
+      _run_end = reinterpret_cast<const uint32_t*>(_run_last + r);
       _last16 = reinterpret_cast<const uint16_t*>(_run_end + r);
       _landing = data + 2 * sizeof(uint32_t) * r + sizeof(uint16_t) * kRun * r;
     } else {
-      _last = reinterpret_cast<const uint32_t*>(data);
+      _last = reinterpret_cast<const doc_id_t*>(data);
       _run_last = _last + n;
       _landing = data + sizeof(uint32_t) * (n + r);
     }
@@ -172,17 +167,12 @@ class BlockIndex {
 
   uint32_t Size() const noexcept { return _blocks; }
 
-  BoundPair Root() const noexcept {
-    return {absl::little_endian::Load32(_root),
-            absl::little_endian::Load32(_root + sizeof(uint32_t))};
-  }
-
   doc_id_t Last(uint32_t k) const noexcept {
     return _narrow ? RunBase(k / kRun) + _last16[k] : _last[k];
   }
 
   doc_id_t First(uint32_t k) const noexcept {
-    return k == 0 ? doc_limits::min() : Last(k - 1) + 1;
+    return k == 0 ? doc_limits::kMin : Last(k - 1) + 1;
   }
 
   uint64_t End(uint32_t k) const noexcept {
@@ -298,7 +288,7 @@ class BlockIndex {
       }
     }
     const auto base = RunBase(r);
-    const auto rel = target > base ? target - base : 0;
+    const auto rel = static_cast<uint32_t>(target > base ? target - base : 0);
     SDB_ASSERT(rel <= kNarrowSpan);
     return std::max(from, r * kRun + CountLess<kRun>(_last16 + r * kRun, rel));
   }
@@ -318,16 +308,15 @@ class BlockIndex {
             absl::little_endian::Load32(p + sizeof(uint32_t))};
   }
 
-  const byte_type* _root = nullptr;
-  const uint32_t* _last = nullptr;
+  const doc_id_t* _last = nullptr;
   const uint16_t* _last16 = nullptr;
-  const uint32_t* _run_last = nullptr;
+  const doc_id_t* _run_last = nullptr;
   const uint32_t* _run_end = nullptr;
   const byte_type* _landing = nullptr;
   const byte_type* _bound = nullptr;
   const byte_type* _run_bound = nullptr;
   uint32_t _blocks = 0;
-  uint32_t _base = 0;
+  doc_id_t _base = 0;
   uint32_t _landing_bytes = 0;
   uint32_t _group_at = 0;
   uint32_t _index_at = 0;
@@ -347,21 +336,24 @@ class BlockCursor {
   void Arm(const PostingMeta& meta, BlockIndexShape shape) noexcept {
     SDB_ASSERT(meta.docs_count > doc_limits::kBlockSize);
     _doc_start = meta.doc_start;
-    _pos_start = meta.pos_start;
-    _pay_start = meta.pay_start;
-    _pos_offset = meta.pos_offset;
-    _offs = meta.doc_start + meta.doc_delta;
+    _offs = meta.doc_start + meta.index;
     _docs_count = meta.docs_count;
     _shape = shape;
     _pending = true;
     _block = 0;
-    _upper = doc_limits::invalid();
+    _upper = doc_limits::kInvalid;
+  }
+
+  void Position(const PostingPositions& positions) noexcept {
+    _pos_start = positions.pos_start;
+    _pay_start = positions.pay_start;
+    _pos_offset = positions.pos_offset;
   }
 
   void Disarm() noexcept {
     _docs_count = 0;
     _pending = false;
-    _upper = doc_limits::eof();
+    _upper = doc_limits::kEOF;
   }
 
   bool Armed() const noexcept { return _docs_count != 0; }
@@ -373,7 +365,7 @@ class BlockCursor {
   BlockLanding Landing() const noexcept {
     if (_block == 0) {
       return {.doc_ptr = _doc_start,
-              .doc = doc_limits::invalid(),
+              .doc = doc_limits::kInvalid,
               .pos_offset = _pos_offset,
               .pos_ptr = _pos_start,
               .pay_ptr = _pay_start};
@@ -392,7 +384,7 @@ class BlockCursor {
   }
 
   doc_id_t LandingDoc() const noexcept {
-    return _block == 0 ? doc_limits::invalid() : _index.Last(_block - 1);
+    return _block == 0 ? doc_limits::kInvalid : _index.Last(_block - 1);
   }
 
   bool Pending() const noexcept { return _pending; }
@@ -438,7 +430,7 @@ class BlockCursor {
     SDB_ASSERT(_block <= b && b <= _index.Size());
     _block = b;
     if (b == _index.Size()) {
-      _upper = doc_limits::eof();
+      _upper = doc_limits::kEOF;
       return 0;
     }
     _upper = _index.Last(b);
@@ -480,7 +472,7 @@ class BlockCursor {
   uint32_t _pos_offset = 0;
   uint32_t _docs_count = 0;
   uint32_t _block = 0;
-  doc_id_t _upper = doc_limits::eof();
+  doc_id_t _upper = doc_limits::kEOF;
   BlockIndexShape _shape;
   bool _pending = false;
 };
@@ -518,8 +510,6 @@ class BlockIndexWriter {
     return _run_bound.data() + _run_bound.size() - 2;
   }
 
-  uint32_t* Root() noexcept { return _root; }
-
   void Write(duckdb::WriteStream& out, BlockIndexShape shape) const {
     const auto n = Size();
     SDB_ASSERT(n != 0);
@@ -532,10 +522,6 @@ class BlockIndexWriter {
     out.Write<byte_type>(flags);
     for (auto pad = BlockIndex::Pad(out.Position()); pad != 0; --pad) {
       out.Write<byte_type>(0);
-    }
-    if (shape.bounds) {
-      out.Write<uint32_t>(_root[0]);
-      out.Write<uint32_t>(_root[1]);
     }
     const bool narrow = (flags & BlockIndex::kNarrowRuns) != 0;
     if (narrow) {
@@ -638,7 +624,8 @@ class BlockIndexWriter {
     const auto n = Size();
     for (uint32_t first = 0; first < n; first += BlockIndex::kRun) {
       const auto last = std::min(n, first + BlockIndex::kRun) - 1;
-      if (_last[last] - RunBase(first) > BlockIndex::kNarrowSpan) {
+      if (static_cast<uint32_t>(_last[last] - RunBase(first)) >
+          BlockIndex::kNarrowSpan) {
         return false;
       }
       if (first + 1 < n && _end[std::min(last, n - 2)] - RunEnd(first) >
@@ -656,7 +643,6 @@ class BlockIndexWriter {
   std::vector<uint64_t> _pay_group;
   std::vector<uint32_t> _bound;
   std::vector<uint32_t> _run_bound;
-  uint32_t _root[2] = {};
 };
 
 }  // namespace irs

@@ -309,7 +309,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
   CheckQuery(*Lower({}), Docs{}, Costs{0}, rdr);
 
   {
-    Docs docs{28, 29};
+    Docs docs{27, 28};
     Costs costs{docs.size()};
 
     size_t finish_count = 0;
@@ -337,7 +337,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
   }
 
   {
-    Docs docs{28, 29};
+    Docs docs{27, 28};
     Costs costs{docs.size()};
 
     size_t finish_count = 0;
@@ -365,7 +365,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
   }
 
   {
-    Docs docs{28};
+    Docs docs{27};
     Costs costs{docs.size()};
 
     size_t finish_count = 0;
@@ -411,128 +411,128 @@ TEST_P(ByEditDistanceTestCase, test_filter) {
   /// Levenshtein and Damerau-Levenshtein with prefix
   //////////////////////////////////////////////////////////////////////////////
   // distance 0 (term query)
-  CheckQuery(*MakeLevenshtein("title", "", 0, 1024, false, "aaaw"), Docs{32},
+  CheckQuery(*MakeLevenshtein("title", "", 0, 1024, false, "aaaw"), Docs{31},
              Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "w", 0, 1024, false, "aaa"), Docs{32},
+  CheckQuery(*MakeLevenshtein("title", "w", 0, 1024, false, "aaa"), Docs{31},
              Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "w", 0, 1024, true, "aaa"), Docs{32},
+  CheckQuery(*MakeLevenshtein("title", "w", 0, 1024, true, "aaa"), Docs{31},
              Costs{1}, rdr);
   CheckQuery(*MakeLevenshtein("title", "", 0, 1024, false, ""), Docs{},
              Costs{0}, rdr);
   // distance 1
   CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024, false, "aaabbba"),
-             Docs{9, 10}, Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 1, 1024, false, ""), Docs{28, 29},
+             Docs{8, 9}, Costs{2}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "", 1, 1024, false, ""), Docs{27, 28},
              Costs{2}, rdr);
   // distance 2
-  CheckQuery(*MakeLevenshtein("title", "ca", 2, 1024, false, "b"), Docs{29, 30},
+  CheckQuery(*MakeLevenshtein("title", "ca", 2, 1024, false, "b"), Docs{28, 29},
              Costs{2}, rdr);
   CheckQuery(*MakeLevenshtein("title", "aa", 2, 1024, false, "aa"),
-             Docs{5, 7, 13, 16, 19, 27, 32}, Costs{7}, rdr);
+             Docs{4, 6, 12, 15, 18, 26, 31}, Costs{7}, rdr);
   // distance 3
   CheckQuery(*MakeLevenshtein("title", "", 3, 1024, false, "aaa"),
-             Docs{5, 7, 13, 16, 19, 32}, Costs{6}, rdr);
+             Docs{4, 6, 12, 15, 18, 31}, Costs{6}, rdr);
   CheckQuery(*MakeLevenshtein("title", "", 3, 1024, true, "aaa"),
-             Docs{5, 7, 13, 16, 19, 32}, Costs{6}, rdr);
+             Docs{4, 6, 12, 15, 18, 31}, Costs{6}, rdr);
 
   //////////////////////////////////////////////////////////////////////////////
   /// Levenshtein
   //////////////////////////////////////////////////////////////////////////////
 
   // distance 0 (term query)
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 1024), Docs{27}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0), Docs{27}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 10), Docs{27}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0), Docs{27}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 10), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 1024), Docs{26}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0), Docs{26}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 10), Docs{26}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0), Docs{26}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 10), Docs{16}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 0), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 0), Docs{16}, Costs{1},
              rdr);
 
   // distance 1
-  CheckQuery(*MakeLevenshtein("title", "", 1, 1024), Docs{28, 29}, Costs{2},
+  CheckQuery(*MakeLevenshtein("title", "", 1, 1024), Docs{27, 28}, Costs{2},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 1, 0), Docs{28, 29}, Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 1, 1), Docs{28}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024), Docs{27, 28}, Costs{2},
+  CheckQuery(*MakeLevenshtein("title", "", 1, 0), Docs{27, 28}, Costs{2}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "", 1, 1), Docs{27}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024), Docs{26, 27}, Costs{2},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 1, 0), Docs{27, 28}, Costs{2},
+  CheckQuery(*MakeLevenshtein("title", "aa", 1, 0), Docs{26, 27}, Costs{2},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 1024), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 1024), Docs{16}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 1024), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 1024), Docs{16}, Costs{1},
              rdr);
 
   // distance 2
-  CheckQuery(*MakeLevenshtein("title", "", 2, 1024), Docs{27, 28, 29}, Costs{3},
+  CheckQuery(*MakeLevenshtein("title", "", 2, 1024), Docs{26, 27, 28}, Costs{3},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 2, 0), Docs{27, 28, 29}, Costs{3},
+  CheckQuery(*MakeLevenshtein("title", "", 2, 0), Docs{26, 27, 28}, Costs{3},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 2, 1), Docs{28}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 2, 2), Docs{28, 29}, Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 2, 1024), Docs{27, 28, 29, 30, 32},
+  CheckQuery(*MakeLevenshtein("title", "", 2, 1), Docs{27}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "", 2, 2), Docs{27, 28}, Costs{2}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 2, 1024), Docs{26, 27, 28, 29, 31},
              Costs{5}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 2, 0), Docs{27, 28, 29, 30, 32},
+  CheckQuery(*MakeLevenshtein("title", "aa", 2, 0), Docs{26, 27, 28, 29, 31},
              Costs{5}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 1024), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 1024), Docs{16}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 0), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 0), Docs{16}, Costs{1},
              rdr);
 
   // distance 3
-  CheckQuery(*MakeLevenshtein("title", "", 3, 1024), Docs{27, 28, 29, 30, 31},
+  CheckQuery(*MakeLevenshtein("title", "", 3, 1024), Docs{26, 27, 28, 29, 30},
              Costs{5}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 3, 0), Docs{27, 28, 29, 30, 31},
+  CheckQuery(*MakeLevenshtein("title", "", 3, 0), Docs{26, 27, 28, 29, 30},
              Costs{5}, rdr);
   CheckQuery(*MakeLevenshtein("title", "aaaa", 3, 10),
              Docs{
-               5,
-               7,
-               13,
+               4,
+               6,
+               12,
+               15,
                16,
                17,
                18,
-               19,
-               21,
+               20,
+               26,
                27,
-               28,
-               30,
-               32,
+               29,
+               31,
              },
              Costs{12}, rdr);
   CheckQuery(*MakeLevenshtein("title", "aaaa", 3, 0),
              Docs{
-               5,
-               7,
-               13,
+               4,
+               6,
+               12,
+               15,
                16,
                17,
                18,
-               19,
-               21,
+               20,
+               26,
                27,
-               28,
-               30,
-               32,
+               29,
+               31,
              },
              Costs{12}, rdr);
   CheckQuery(*MakeLevenshtein("title", "ababab", 3, 1024),
-             Docs{3, 5, 7, 13, 14, 15, 16, 17, 32}, Costs{9}, rdr);
+             Docs{2, 4, 6, 12, 13, 14, 15, 16, 31}, Costs{9}, rdr);
   CheckQuery(*MakeLevenshtein("title", "ababab", 3, 0),
-             Docs{3, 5, 7, 13, 14, 15, 16, 17, 32}, Costs{9}, rdr);
+             Docs{2, 4, 6, 12, 13, 14, 15, 16, 31}, Costs{9}, rdr);
 
   // distance 4
   CheckQuery(*MakeLevenshtein("title", "", 4, 1024),
-             Docs{27, 28, 29, 30, 31, 32}, Costs{6}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 4, 0), Docs{27, 28, 29, 30, 31, 32},
+             Docs{26, 27, 28, 29, 30, 31}, Costs{6}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "", 4, 0), Docs{26, 27, 28, 29, 30, 31},
              Costs{6}, rdr);
   CheckQuery(
     *MakeLevenshtein("title", "ababab", 4, 1024),
-    Docs{3, 4, 5, 6, 7, 10, 13, 14, 15, 16, 17, 18, 19, 21, 27, 30, 32, 34},
+    Docs{2, 3, 4, 5, 6, 9, 12, 13, 14, 15, 16, 17, 18, 20, 26, 29, 31, 33},
     Costs{18}, rdr);
   CheckQuery(
     *MakeLevenshtein("title", "ababab", 4, 0),
-    Docs{3, 4, 5, 6, 7, 10, 13, 14, 15, 16, 17, 18, 19, 21, 27, 30, 32, 34},
+    Docs{2, 3, 4, 5, 6, 9, 12, 13, 14, 15, 16, 17, 18, 20, 26, 29, 31, 33},
     Costs{18}, rdr);
 
   // default provider doesn't support Levenshtein distances > 4
@@ -546,48 +546,48 @@ TEST_P(ByEditDistanceTestCase, test_filter) {
   //////////////////////////////////////////////////////////////////////////////
 
   // distance 0 (term query)
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 1024, true), Docs{27}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 1024, true), Docs{26}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0, true), Docs{27}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0, true), Docs{26}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 1024, true), Docs{17},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 1024, true), Docs{16},
              Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 0, true), Docs{17},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 0, true), Docs{16},
              Costs{1}, rdr);
 
   // distance 1
-  CheckQuery(*MakeLevenshtein("title", "", 1, 1024, true), Docs{28, 29},
+  CheckQuery(*MakeLevenshtein("title", "", 1, 1024, true), Docs{27, 28},
              Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 1, 0, true), Docs{28, 29}, Costs{2},
+  CheckQuery(*MakeLevenshtein("title", "", 1, 0, true), Docs{27, 28}, Costs{2},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024, true), Docs{27, 28},
+  CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024, true), Docs{26, 27},
              Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 1, 0, true), Docs{27, 28},
+  CheckQuery(*MakeLevenshtein("title", "aa", 1, 0, true), Docs{26, 27},
              Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 1024, true), Docs{17},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 1024, true), Docs{16},
              Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 0, true), Docs{17},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 0, true), Docs{16},
              Costs{1}, rdr);
 
   // distance 2
   CheckQuery(*MakeLevenshtein("title", "aa", 2, 1024, true),
-             Docs{27, 28, 29, 30, 32}, Costs{5}, rdr);
+             Docs{26, 27, 28, 29, 31}, Costs{5}, rdr);
   CheckQuery(*MakeLevenshtein("title", "aa", 2, 0, true),
-             Docs{27, 28, 29, 30, 32}, Costs{5}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 1024, true), Docs{17, 18},
+             Docs{26, 27, 28, 29, 31}, Costs{5}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 1024, true), Docs{16, 17},
              Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 0, true), Docs{17, 18},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 0, true), Docs{16, 17},
              Costs{2}, rdr);
 
   // distance 3
   CheckQuery(*MakeLevenshtein("title", "", 3, 1024, true),
-             Docs{27, 28, 29, 30, 31}, Costs{5}, rdr);
+             Docs{26, 27, 28, 29, 30}, Costs{5}, rdr);
   CheckQuery(*MakeLevenshtein("title", "", 3, 0, true),
-             Docs{27, 28, 29, 30, 31}, Costs{5}, rdr);
+             Docs{26, 27, 28, 29, 30}, Costs{5}, rdr);
   CheckQuery(*MakeLevenshtein("title", "ababab", 3, 1024, true),
-             Docs{3, 5, 7, 13, 14, 15, 16, 17, 18, 32}, Costs{10}, rdr);
+             Docs{2, 4, 6, 12, 13, 14, 15, 16, 17, 31}, Costs{10}, rdr);
   CheckQuery(*MakeLevenshtein("title", "ababab", 3, 0, true),
-             Docs{3, 5, 7, 13, 14, 15, 16, 17, 18, 32}, Costs{10}, rdr);
+             Docs{2, 4, 6, 12, 13, 14, 15, 16, 17, 31}, Costs{10}, rdr);
 
   // default provider doesn't support Damerau-Levenshtein distances > 3
   CheckQuery(*MakeLevenshtein("title", "", 4, 1024, true), Docs{}, Costs{0},
@@ -676,10 +676,10 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {3.1589780f, 261},
-      {4.7384672f, 272},
-      {3.9487224f, 273},
-      {3.1589780f, 289},
+      {3.1589780f, 260},
+      {4.7384672f, 271},
+      {3.9487224f, 272},
+      {3.1589780f, 288},
     };
 
     auto expected_doc = std::begin(kExpectedDocs);
@@ -724,8 +724,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {4.7384672f, 272},
-      {3.9487224f, 273},
+      {4.7384672f, 271},
+      {3.9487224f, 272},
     };
 
     auto expected_doc = std::begin(kExpectedDocs);
@@ -770,8 +770,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {4.7384672f, 272},
-      {3.9487224f, 273},
+      {4.7384672f, 271},
+      {3.9487224f, 272},
     };
 
     auto expected_doc = std::begin(kExpectedDocs);
@@ -817,11 +817,11 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {4.2365541f, 265},   {3.5304618f, 264},   {3.5304618f, 3054},
-      {3.5304618f, 3069},  {3.0130219f, 46355}, {3.0130219f, 46356},
-      {3.0130219f, 46357}, {2.8243694f, 263},   {2.8243694f, 3062},
-      {2.5108514f, 46353}, {2.5108514f, 46354}, {2.0086813f, 46350},
-      {2.0086813f, 46351}, {2.0086813f, 46352},
+      {4.2365541f, 264},   {3.5304618f, 263},   {3.5304618f, 3053},
+      {3.5304618f, 3068},  {3.0130219f, 46354}, {3.0130219f, 46355},
+      {3.0130219f, 46356}, {2.8243694f, 262},   {2.8243694f, 3061},
+      {2.5108514f, 46352}, {2.5108514f, 46353}, {2.0086813f, 46349},
+      {2.0086813f, 46350}, {2.0086813f, 46351},
     };
 
     std::vector<std::pair<float, irs::doc_id_t>> actual_docs;
@@ -884,9 +884,9 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {1.7405479f, 275},
+      {1.7405479f, 274},
+      {1.2378716f, 46375},
       {1.2378716f, 46376},
-      {1.2378716f, 46377},
     };
 
     std::vector<std::pair<float, irs::doc_id_t>> actual_docs;
@@ -952,9 +952,9 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {1.7405479f, 275},
+      {1.7405479f, 274},
+      {1.2378716f, 46375},
       {1.2378716f, 46376},
-      {1.2378716f, 46377},
     };
 
     std::vector<std::pair<float, irs::doc_id_t>> actual_docs;
@@ -1188,13 +1188,13 @@ TEST_P(ByEditDistanceTestCase, fuse_prefix) {
     AppendPrefix(root, "title", "aa");
     AppendEditDistance(root, MakeFilter("title", "aaaa", 2, 1024));
     CheckQuery(*tests::Optimized(std::move(root)),
-               Docs{5, 7, 13, 16, 19, 27, 32}, rdr);
+               Docs{4, 6, 12, 15, 18, 26, 31}, rdr);
   }
   {
     irs::BooleanFilter root;
     AppendPrefix(root, "title", "aaa");
     AppendEditDistance(root, MakeFilter("title", "aaaw", 0, 1024));
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{32}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{31}, rdr);
   }
 }
 
@@ -1373,7 +1373,7 @@ TEST_P(ByEditDistanceTestCase, top_terms_are_the_ranked_oracle) {
           const auto length = std::min(CodePoints(term).size(), size);
           ranked.push_back({1.f - static_cast<irs::score_t>(edits) /
                                     static_cast<irs::score_t>(length),
-                            term, static_cast<irs::doc_id_t>(i + 1)});
+                            term, static_cast<irs::doc_id_t>(i)});
         }
         absl::c_sort(ranked, [](const Ranked& lhs, const Ranked& rhs) {
           if (lhs.similarity != rhs.similarity) {

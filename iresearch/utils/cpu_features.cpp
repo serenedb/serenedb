@@ -56,6 +56,7 @@ CpuFeatures DetectCpuFeatures() noexcept {
     features.avx512 && __builtin_cpu_supports("avx512vnni");
 #elif defined(__aarch64__) && defined(__linux__)
   features.dotprod = (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
+  features.i8mm = (getauxval(AT_HWCAP2) & HWCAP2_I8MM) != 0;
   features.sve = (getauxval(AT_HWCAP) & HWCAP_SVE) != 0;
   features.sve2 = features.sve && (getauxval(AT_HWCAP2) & HWCAP2_SVE2) != 0;
   if (features.sve) {
@@ -64,6 +65,10 @@ CpuFeatures DetectCpuFeatures() noexcept {
       vl > 0 ? static_cast<uint32_t>(vl & PR_SVE_VL_LEN_MASK) : 0;
   }
 #endif
+  if (const char* level = std::getenv("IRS_SIMD_LEVEL");
+      level != nullptr && std::string_view{level} == "baseline") {
+    return {};
+  }
   return features;
 }
 

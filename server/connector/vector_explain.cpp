@@ -184,9 +184,7 @@ irs::explain::Node DistanceExplainer::Explain(
 }
 
 std::optional<irs::score_t> DistanceExplainer::Stored(irs::doc_id_t doc) {
-  if (_validity &&
-      !_validity->ValidRow(static_cast<uint64_t>(doc) - irs::doc_limits::min(),
-                           _scratch)) {
+  if (_validity && !_validity->ValidRow(static_cast<uint64_t>(doc), _scratch)) {
     return std::nullopt;
   }
   return _reader.ComputeDistance(doc, nullptr);

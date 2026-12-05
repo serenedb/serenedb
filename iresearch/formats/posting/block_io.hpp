@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/formats/posting/common.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -44,7 +45,7 @@ inline constexpr uint32_t kEncBytes =
 inline constexpr uint32_t kEncWords =
   (kEncBytes + sizeof(uint32_t) - 1) / sizeof(uint32_t);
 inline constexpr uint32_t kStreamAhead = 128;
-inline constexpr uint32_t kHoleWords = 8;
+inline constexpr uint32_t kHoleWords = 9;
 inline constexpr uint32_t kFreqBias = 1;
 static_assert(kFreqBias < block_codec::kValueBiases);
 static_assert(kBlock == doc_limits::kBlockSize);
@@ -195,14 +196,15 @@ IRS_FORCE_INLINE const UnalignedWord* StableBitset(const FillLeaf& leaf,
   return leaf.bitset;
 }
 
-IRS_FORCE_INLINE inline uint32_t* MaterializeBitset(
-  uint32_t prev, const UnalignedWord* IRS_RESTRICT bitset, uint32_t words,
-  uint32_t* IRS_RESTRICT out) {
+IRS_FORCE_INLINE inline doc_id_t* MaterializeBitset(
+  doc_id_t prev, const UnalignedWord* IRS_RESTRICT bitset, uint32_t words,
+  doc_id_t* IRS_RESTRICT out) {
   SDB_ASSERT(words != 0);
   constexpr auto kBits = BitsRequired<uint64_t>();
+  const auto base = block_codec::BitsetBase(prev);
   uint64_t word = bitset[0];
   for (uint32_t i = 0;;) {
-    out = MaterializeBits(prev + 1 + i * kBits, word, out);
+    out = MaterializeBits(base + i * kBits, word, out);
     if (++i == words) {
       return out;
     }
@@ -219,6 +221,7 @@ IRS_FORCE_INLINE inline bool HoleToken(uint32_t token) noexcept {
 
 template<bool Bytes>
 inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
+                              uint32_t offset,
                               uint64_t* IRS_RESTRICT bitset) noexcept {
   const uint32_t n = in[1];
   const uint32_t high_bits = Bytes ? 0 : in[2];
@@ -245,15 +248,17 @@ inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
   }
   const uint64_t span = len + holes;
   constexpr auto kBits = BitsRequired<uint64_t>();
-  const auto words = static_cast<uint32_t>((span + kBits - 1) / kBits);
+  const uint64_t end = offset + span;
+  const auto words = static_cast<uint32_t>((end + kBits - 1) / kBits);
   if (words > kHoleWords) {
     return 0;
   }
   std::fill_n(bitset, words, ~uint64_t{0});
-  if (span % kBits != 0) {
-    bitset[words - 1] = TailMask(span);
+  if (end % kBits != 0) {
+    bitset[words - 1] = TailMask(end);
   }
-  uint64_t before = 0;
+  bitset[0] &= ~uint64_t{0} << offset;
+  uint64_t before = offset;
   for (uint32_t i = 0; i != n; ++i) {
     const uint32_t length = hole(i);
     const auto start = static_cast<uint32_t>(slot(i) + before);
@@ -264,26 +269,28 @@ inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
 }
 
 inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
+                              uint32_t offset,
                               uint64_t* IRS_RESTRICT bitset) noexcept {
   return Resolve(
     in[0] == block_codec::Code(block_codec::DeltaEncoding::PatchByte),
     [&]<bool Patched> IRS_FORCE_INLINE {
-      return HolesToBitset<Patched>(in, len, bitset);
+      return HolesToBitset<Patched>(in, len, offset, bitset);
     });
 }
 
 IRS_FORCE_INLINE inline doc_id_t BitsetMax(
-  uint32_t prev, const UnalignedWord* IRS_RESTRICT bitset,
+  doc_id_t prev, const UnalignedWord* IRS_RESTRICT bitset,
   uint32_t words) noexcept {
   SDB_ASSERT(words != 0);
   SDB_ASSERT(bitset[words - 1] != 0);
-  return prev + words * BitsRequired<uint64_t>() -
+  return block_codec::BitsetBase(prev) + words * BitsRequired<uint64_t>() - 1 -
          std::countl_zero(bitset[words - 1]);
 }
 
 IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
-                                        uint64_t* holes, uint32_t* out,
-                                        uint32_t prev, const byte_type*& end) {
+                                        uint64_t* holes, doc_id_t* out,
+                                        doc_id_t prev, const byte_type*& end,
+                                        doc_id_t last = doc_limits::kInvalid) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   const bool full = len == kBlock;
   const auto token = begin[0];
@@ -291,22 +298,29 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
     const auto [bits, words] = block_codec::ParseBitset(begin);
     const auto* const bitset = reinterpret_cast<const UnalignedWord*>(bits);
     end = bits + words * sizeof(uint64_t);
-    return {bitset, words, BitsetMax(prev, bitset, words),
+    SDB_ASSERT(!doc_limits::valid(last) ||
+               last == BitsetMax(prev, bitset, words));
+    return {bitset, words,
+            doc_limits::valid(last) ? last : BitsetMax(prev, bitset, words),
             FillLeaf::Kind::Bitset};
   }
   if (token == block_codec::Code(block_codec::DeltaEncoding::Run)) {
     end = begin + 1;
-    return {nullptr, 0, prev + len, FillLeaf::Kind::Run};
+    return {nullptr, 0, prev + static_cast<doc_id_t>(len), FillLeaf::Kind::Run};
   }
   if (holes != nullptr && HoleToken(token)) {
     auto* const bitset = holes;
-    if (const auto span = HolesToBitset(begin, len, bitset); span != 0) {
+    const auto offset =
+      static_cast<uint32_t>(prev + 1 - block_codec::BitsetBase(prev));
+    if (const auto span = HolesToBitset(begin, len, offset, bitset);
+        span != 0) {
       end = begin + (full ? Codec::DeltaBlockSize(begin)
                           : Codec::DeltaTailSize(begin, len));
-      return {bitset,
-              static_cast<uint32_t>((span + BitsRequired<uint64_t>() - 1) /
-                                    BitsRequired<uint64_t>()),
-              static_cast<doc_id_t>(prev + span), FillLeaf::Kind::Bitset};
+      return {
+        bitset,
+        static_cast<uint32_t>((offset + span + BitsRequired<uint64_t>() - 1) /
+                              BitsRequired<uint64_t>()),
+        static_cast<doc_id_t>(prev + span), FillLeaf::Kind::Bitset};
     }
   }
   auto* const at = out + (kBlock - len);
@@ -316,21 +330,21 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
 }
 
 template<typename InputType>
-IRS_FORCE_INLINE FillLeaf ReadTailForFill(uint32_t len, InputType& in,
-                                          uint32_t* buf, uint64_t* holes,
-                                          uint32_t* out, uint32_t prev) {
+IRS_FORCE_INLINE FillLeaf ReadTailForFill(
+  uint32_t len, InputType& in, uint32_t* buf, uint64_t* holes, doc_id_t* out,
+  doc_id_t prev, doc_id_t last = doc_limits::kInvalid) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   const auto encoded = BeginDelta(in, buf, len == kBlock, len);
   const byte_type* end;
-  const auto leaf = FillAt(len, encoded.begin, holes, out, prev, end);
+  const auto leaf = FillAt(len, encoded.begin, holes, out, prev, end, last);
   End(encoded, end);
   return leaf;
 }
 
 IRS_FORCE_INLINE inline FillLeaf FillView(duckdb::MemoryReader& view,
                                           const byte_type*& at, uint32_t len,
-                                          uint64_t* holes, uint32_t* out,
-                                          uint32_t prev, bool freqs) {
+                                          uint64_t* holes, doc_id_t* out,
+                                          doc_id_t prev, bool freqs) {
   const byte_type* end;
   const auto leaf = FillAt(len, at, holes, out, prev, end);
   if (freqs) {
@@ -343,31 +357,41 @@ IRS_FORCE_INLINE inline FillLeaf FillView(duckdb::MemoryReader& view,
 }
 
 template<typename InputType>
-IRS_FORCE_INLINE void ReadBlockDelta(InputType& in, uint32_t* buf,
-                                     uint32_t* out, uint32_t prev) {
+IRS_FORCE_INLINE PostingBits ReadBlockDelta(InputType& in, uint32_t* buf,
+                                            doc_id_t* out, doc_id_t prev) {
   const auto encoded = Begin(
     in, buf, [](uint32_t token) { return Codec::DeltaPrefix(token); },
     [](const byte_type* p) { return Codec::DeltaBlockSize(p); });
   End(encoded, Codec::DecodeDeltaBlock(encoded.begin, prev, out));
+  if constexpr (InputType::CONTIGUOUS) {
+    if (block_codec::IsTokenBitset(encoded.begin[0])) {
+      const auto view = block_codec::ParseBitset(encoded.begin);
+      return {.words = view.bits,
+              .count = view.words,
+              .origin = block_codec::BitsetBase(prev)};
+    }
+  }
+  return {};
 }
 
 template<typename InputType>
-IRS_FORCE_INLINE void ReadTailDeltaAt(uint32_t len, InputType& in,
-                                      uint32_t* buf, uint32_t* out,
-                                      uint32_t prev) {
+IRS_FORCE_INLINE PostingBits ReadTailDeltaAt(uint32_t len, InputType& in,
+                                             uint32_t* buf, doc_id_t* out,
+                                             doc_id_t prev) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   if (len == kBlock) {
-    ReadBlockDelta(in, buf, out, prev);
-    return;
+    return ReadBlockDelta(in, buf, out, prev);
   }
   const auto encoded = BeginDelta(in, buf, false, len);
   End(encoded, Codec::DecodeDeltaTail(encoded.begin, len, prev, out));
+  return {};
 }
 
 template<typename InputType>
-IRS_FORCE_INLINE void ReadTailDelta(uint32_t len, InputType& in, uint32_t* buf,
-                                    uint32_t* out, uint32_t prev) {
-  ReadTailDeltaAt(len, in, buf, out + (kBlock - len), prev);
+IRS_FORCE_INLINE PostingBits ReadTailDelta(uint32_t len, InputType& in,
+                                           uint32_t* buf, doc_id_t* out,
+                                           doc_id_t prev) {
+  return ReadTailDeltaAt(len, in, buf, out + (kBlock - len), prev);
 }
 
 template<uint32_t Add = 0, typename InputType>

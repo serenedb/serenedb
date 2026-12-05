@@ -54,7 +54,7 @@ class BoostTerm {
                const irs::detail::ScoreArgs& args) {
     _leaf.Prepare(meta, doc_in, segment, field, args);
     _score = _leaf.PrepareScore();
-    _doc = doc_limits::invalid();
+    _doc = doc_limits::kInvalid;
   }
 
   void Apply(const doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
@@ -109,7 +109,7 @@ class BoostTerm {
 
   ColumnArgsFetcher& _fetcher;
   irs::detail::PostingLeadScored<InputType> _leaf;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
   ScoreFunction _score;
   ABSL_CACHELINE_ALIGNED doc_id_t _cand[kScoreBlock];
   ABSL_CACHELINE_ALIGNED score_t _boosts[kScoreBlock];
@@ -145,7 +145,7 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
                const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, IndexFeatures layout,
                bool bounds) {
-    SDB_ASSERT(meta.docs_count > 1, "a single document has its own root");
+    SDB_ASSERT(!IsInline(meta), "an inline posting has its own root");
     this->OpenList(meta, doc_in, layout, bounds);
     this->MakeScore(segment, field, args);
   }
@@ -214,9 +214,9 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
 
   IRS_FORCE_INLINE uint32_t Fill(doc_id_t* IRS_RESTRICT dest,
                                  score_t* IRS_RESTRICT out, uint32_t len) {
-    ReadDocs(dest, len);
+    const auto bits = ReadDocs(dest, len);
     if (len == kBlock) {
-      ScoreBlock(dest, out);
+      ScoreBlock(dest, out, bits);
     } else {
       ScoreTail(dest, out, len);
     }

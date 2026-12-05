@@ -335,7 +335,7 @@ class BlobScanner {
     : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
   irs::bytes_view FetchDoc(irs::doc_id_t doc) {
-    const auto row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
+    const auto row = static_cast<uint64_t>(doc);
     if (row != _row) {
       if (const auto cursor = _column->GatherCursor(_state); row > cursor) {
         _column->Skip(_state, row - cursor);
@@ -463,7 +463,7 @@ void ForEachMatchIn(const search::StoreVersion& reader,
                    irs::MakeGenericDocsMask(segment));
     }
     auto fetcher = make(segment);
-    for (auto doc = live->Probe(irs::doc_limits::min());
+    for (auto doc = live->Probe(irs::doc_limits::kMin);
          !irs::doc_limits::eof(doc); doc = live->Probe(doc + 1)) {
       fn(fetcher, doc);
     }

@@ -30,11 +30,11 @@ namespace irs {
 namespace {
 
 struct EmptyParentsNode : ParentDocs {
-  doc_id_t Next() final { return doc_limits::eof(); }
+  doc_id_t Next() final { return doc_limits::kEOF; }
 
-  doc_id_t Seek(doc_id_t) final { return doc_limits::eof(); }
+  doc_id_t Seek(doc_id_t) final { return doc_limits::kEOF; }
 
-  doc_id_t Prev() const noexcept final { return doc_limits::invalid(); }
+  doc_id_t Prev() const noexcept final { return doc_limits::kInvalid; }
 };
 
 ParentDocs::ptr EmptyParentDocs() {

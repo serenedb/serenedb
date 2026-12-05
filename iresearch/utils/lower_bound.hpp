@@ -38,19 +38,30 @@
 
 namespace irs {
 
-template<size_t W>
-IRS_FORCE_INLINE uint32_t CountLess(const uint32_t* begin,
-                                    uint32_t value) noexcept {
+template<typename T>
+inline constexpr bool kLanes32 =
+  std::is_same_v<T, uint32_t> || std::is_same_v<T, int32_t>;
+
+template<size_t W, typename T>
+  requires kLanes32<T>
+IRS_FORCE_INLINE uint32_t CountLess(const T* begin,
+                                    std::type_identity_t<T> value) noexcept {
   static_assert(W % 16 == 0);
 #ifdef __AVX2__
-  const __m256i bias = _mm256_set1_epi32(std::numeric_limits<int32_t>::min());
+  const auto ordered = [](__m256i lanes) IRS_FORCE_INLINE {
+    if constexpr (std::is_signed_v<T>) {
+      return lanes;
+    } else {
+      return _mm256_xor_si256(
+        lanes, _mm256_set1_epi32(std::numeric_limits<int32_t>::min()));
+    }
+  };
   const __m256i target =
-    _mm256_xor_si256(_mm256_set1_epi32(static_cast<int32_t>(value)), bias);
+    ordered(_mm256_set1_epi32(static_cast<int32_t>(value)));
   const auto less = [&](size_t j) IRS_FORCE_INLINE {
     return _mm256_cmpgt_epi32(
       target,
-      _mm256_xor_si256(
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(begin + j)), bias));
+      ordered(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(begin + j))));
   };
   uint32_t count = 0;
   size_t i = 0;
@@ -67,10 +78,11 @@ IRS_FORCE_INLINE uint32_t CountLess(const uint32_t* begin,
   }
   return count;
 #else
-  const simd::U32x8 target = simd::U32x8{} + value;
+  using Lanes = simd::Vec<T, 8>;
+  const Lanes target = Lanes{} + value;
   simd::I32x8 acc{};
   for (size_t j = 0; j != W; j += 8) {
-    acc += (simd::I32x8)(simd::Load<simd::U32x8>(begin + j) < target);
+    acc += (simd::I32x8)(simd::Load<Lanes>(begin + j) < target);
   }
   int32_t sum = 0;
   for (size_t lane = 0; lane != 8; ++lane) {
@@ -82,9 +94,9 @@ IRS_FORCE_INLINE uint32_t CountLess(const uint32_t* begin,
 
 inline constexpr size_t kLowerBoundGroup = 32;
 
-template<size_t N>
-IRS_FORCE_INLINE size_t LowerBoundGroup(const uint32_t* begin,
-                                        uint32_t value) noexcept {
+template<size_t N, typename T>
+IRS_FORCE_INLINE size_t
+LowerBoundGroup(const T* begin, std::type_identity_t<T> value) noexcept {
   static_assert(N > kLowerBoundGroup && N % kLowerBoundGroup == 0);
   size_t group = 0;
   for (size_t g = 1; g != N / kLowerBoundGroup; ++g) {
@@ -97,10 +109,9 @@ template<size_t N, typename It, typename T, typename Cmp = std::less<>>
 IRS_FORCE_INLINE It BranchlessLowerBound(It begin, const T& value,
                                          Cmp&& compare = {}) {
   static_assert(std::has_single_bit(N));
-  if constexpr (N > kLowerBoundGroup && std::is_pointer_v<It> &&
+  if constexpr (N > kLowerBoundGroup && std::is_pointer_v<It> && kLanes32<T> &&
                 std::is_same_v<std::remove_const_t<std::remove_pointer_t<It>>,
-                               uint32_t> &&
-                std::is_same_v<T, uint32_t> &&
+                               T> &&
                 std::is_same_v<std::remove_cvref_t<Cmp>, std::less<>>) {
     begin += LowerBoundGroup<N>(begin, value) * kLowerBoundGroup;
     return begin + CountLess<kLowerBoundGroup>(begin, value);
@@ -113,9 +124,11 @@ IRS_FORCE_INLINE It BranchlessLowerBound(It begin, const T& value,
   }
 }
 
-inline IRS_FORCE_INLINE uint32_t NotBelowLanes(const uint32_t* begin,
-                                               uint32_t key) noexcept {
-  return simd::MoveMask(simd::Load<simd::U32x8>(begin) >= key);
+template<typename T>
+IRS_FORCE_INLINE uint32_t NotBelowLanes(const T* begin,
+                                        std::type_identity_t<T> key) noexcept {
+  static_assert(kLanes32<T>);
+  return simd::MoveMask(simd::Load<simd::Vec<T, 8>>(begin) >= key);
 }
 
 template<typename T>

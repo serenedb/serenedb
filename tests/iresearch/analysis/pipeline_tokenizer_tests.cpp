@@ -858,7 +858,7 @@ struct ChainTok {
 
 struct ChainCollected {
   std::vector<ChainTok> tokens;
-  std::vector<std::pair<uint32_t, uint32_t>> runs;
+  std::vector<std::pair<irs::doc_id_t, uint32_t>> runs;
 
   bool operator==(const ChainCollected&) const = default;
 };
@@ -869,7 +869,7 @@ ChainCollected CollectColumn(irs::analysis::PipelineTokenizer& pipe,
                              size_t* flushes = nullptr) {
   ChainCollected out;
   const bool dense = !pipe.Traits().explicit_pos;
-  irs::doc_id_t ramp_doc = irs::doc_limits::invalid();
+  irs::doc_id_t ramp_doc = irs::doc_limits::kInvalid;
   uint32_t ramp_pos = 0;
   const auto collect = [&](irs::TokenBatch& batch,
                            std::span<const irs::DocRun> runs) {
@@ -1521,7 +1521,7 @@ TEST(pipeline_token_stream_test, front_failure_records_empty_run) {
     values.emplace_back(v.data(), static_cast<uint32_t>(v.size()));
   }
   const auto out = CollectColumn(*pipe, values, 42);
-  const std::vector<std::pair<uint32_t, uint32_t>> runs = {
+  const std::vector<std::pair<irs::doc_id_t, uint32_t>> runs = {
     {42, 1}, {43, 0}, {44, 1}};
   ASSERT_EQ(runs, out.runs);
   ASSERT_EQ(2, out.tokens.size());

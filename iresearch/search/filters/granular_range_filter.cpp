@@ -41,7 +41,7 @@ uint64_t VisitInto(MultiTermQuery& query, const PrepareContext& ctx,
   const bool covered =
     reader.CoverRange(from, to, [&](bytes_view term, const PostingMeta& meta) {
       docs += meta.docs_count;
-      mtv.Visit(term, meta, kNoBoost);
+      mtv.Visit(term, meta, kNoBoost, [] { return PostingPositions{}; });
       return true;
     });
   if (covered) {
@@ -63,14 +63,15 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
     meta.id, {.layout = meta.dict.layout, .member = DictMember::Nulls});
   const uint64_t null_docs = nulls ? nulls->docs_count() : 0;
   const uint64_t values = reader.docs_count();
-  if (values + null_docs != segment.Docs()) {
+  const auto docs = static_cast<uint64_t>(segment.Docs());
+  if (values + null_docs != docs) {
     return nullptr;
   }
   const uint64_t outside = values - inside + null_docs;
   if (2 * inside <= 3 * outside) {
     return nullptr;
   }
-  if (inside == segment.Docs()) {
+  if (inside == docs) {
     return memory::make_tracked<AllQuery>(ctx.memory, segment, ctx.boost);
   }
   auto tails = memory::make_tracked<MultiTermQuery>(

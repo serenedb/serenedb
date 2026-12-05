@@ -408,7 +408,7 @@ void ReadPatchGroup(duckdb::BinaryDeserializer& group,
     std::array<irs::doc_id_t, 1024> docs;
     while (const auto count = cursor.Read(docs)) {
       for (const auto doc : std::span{docs}.first(count)) {
-        rows->push_back(first + doc - irs::doc_limits::min());
+        rows->push_back(first + doc);
       }
     }
   }

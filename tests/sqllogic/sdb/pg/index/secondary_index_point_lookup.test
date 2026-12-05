@@ -64,7 +64,7 @@ QUERY PLAN
 │ Total: 0µs                │
 │ Rows: 1                   │
 │                           │
-│ ╭─ docs::SinglePosting ─╮ │
+│ ╭─ docs::InlinePosting ─╮ │
 │ │ Plans: 1              │ │
 │ │ Calls: 49             │ │
 │ │ Plan: 0µs             │ │
@@ -173,13 +173,13 @@ QUERY PLAN
 │ Total: 0µs                           │
 │ Rows: 2                              │
 │                                      │
-│ ╭─ docs::Posting ─╮                  │
-│ │ Plans: 1        │                  │
-│ │ Calls: 49       │                  │
-│ │ Plan: 0µs       │                  │
-│ │ Time: 0µs       │                  │
-│ │ Rows: 2         │                  │
-│ ╰─────────────────╯                  │
+│ ╭─ docs::InlinePosting ─╮            │
+│ │ Plans: 1              │            │
+│ │ Calls: 49             │            │
+│ │ Plan: 0µs             │            │
+│ │ Time: 0µs             │            │
+│ │ Rows: 2               │            │
+│ ╰───────────────────────╯            │
 │                                      │
 ├──────────────────────────────────────┤
 │ 2 rows                           0µs │

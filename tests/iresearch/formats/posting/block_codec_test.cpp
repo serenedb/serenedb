@@ -108,21 +108,22 @@ void CheckVerticalDelta(std::mt19937& rng) {
   Packed packed;
   bc::PackVertical<B>(gaps.data(), packed.data());
   const irs::doc_id_t prev = 7;
-  Values expected;
+  std::array<irs::doc_id_t, bc::kBlock> expected;
   auto doc = prev;
   for (uint32_t i = 0; i != expected.size(); ++i) {
-    doc += gaps[i] + 1;
+    doc += static_cast<irs::doc_id_t>(gaps[i]) + 1;
     expected[i] = doc;
   }
-  Values out;
+  std::array<irs::doc_id_t, bc::kBlock> out;
+  auto* const gaps_out = reinterpret_cast<uint32_t*>(out.data());
   bc::UnpackVerticalDelta<B>(packed.data(), prev, out.data());
   EXPECT_EQ(expected, out) << "fused, width " << B;
-  bc::UnpackVertical<B, 0>(packed.data(), out.data());
+  bc::UnpackVertical<B, 0>(packed.data(), gaps_out);
   bc::ScanDocs(out.data(), bc::kBlock, prev);
   EXPECT_EQ(expected, out) << "two pass, width " << B;
   bc::UnpackVerticalDelta16<B>(packed.data(), prev, out.data());
   EXPECT_EQ(expected, out) << "fused 16 lanes, width " << B;
-  bc::UnpackVertical<B, 0>(packed.data(), out.data());
+  bc::UnpackVertical<B, 0>(packed.data(), gaps_out);
   bc::ScanDocs16(out.data(), prev);
   EXPECT_EQ(expected, out) << "two pass 16 lanes, width " << B;
 }
@@ -321,14 +322,15 @@ TEST(BlockCodecTest, DocsRoundTrip) {
   std::mt19937 rng{44};
   for (const auto& options : AllOptions()) {
     for (const auto len : Lengths()) {
-      for (const irs::doc_id_t prev : {0U, 1U, 1000U, 50'000'000U}) {
+      for (const irs::doc_id_t prev :
+           {irs::doc_limits::kInvalid, 0, 1, 1000, 50'000'000}) {
         for (const uint32_t max_gap :
              {1U, 2U, 3U, 16U, 64U, 1000U, 70'000U, 1U << 20}) {
           for (const uint32_t outliers : {0U, 1U, 3U, 20U}) {
             for (const uint32_t outlier_gap :
                  {5'000U, 3'000'000U, 2'000'000'000U}) {
-              if (uint64_t{prev} + uint64_t{len} * max_gap +
-                    uint64_t{outliers} * outlier_gap >
+              if (int64_t{prev} + int64_t{len} * max_gap +
+                    int64_t{outliers} * outlier_gap >
                   std::numeric_limits<int32_t>::max()) {
                 continue;
               }
@@ -406,9 +408,25 @@ TEST(BlockCodecTest, ChosenEncodings) {
     doc += i % 4 == 3 ? 5 : 1;
     docs[i] = doc;
   }
-  EXPECT_EQ(1 + kN / 4,
+  EXPECT_EQ(1 + 8 * (kN / 32 + 1),
             Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
-  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + kN / 32 - 1, encoded[0]);
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + kN / 32, encoded[0]);
+
+  for (uint32_t i = 0, doc = 0; i != kN; ++i) {
+    doc += i % 2 == 0 ? 6 : 9;
+    docs[i] = doc;
+  }
+  EXPECT_EQ(1 + 8 * 31U,
+            Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + 31 - 1, encoded[0]);
+
+  for (uint32_t i = 0, doc = 0; i != kN; ++i) {
+    doc += i % 2 == 0 ? 7 : 10;
+    docs[i] = doc;
+  }
+  EXPECT_EQ(1 + kN / 2,
+            Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::Pack) + 3, encoded[0]);
 
   for (uint32_t i = 0, doc = 0; i != kN; ++i) {
     doc += i % 2 == 0 ? 25 : 23;
@@ -484,7 +502,7 @@ TEST(BlockIoTest, HolesBecomeBitset) {
       std::vector<irs::doc_id_t> docs(len);
       irs::doc_id_t doc = kPrev;
       for (uint32_t i = 0; i != len; ++i) {
-        doc += i % 23 == 5 ? 1 + i % 3 : 1;
+        doc += i % 32 == 5 ? 2 + i % 3 : 1;
         docs[i] = doc;
       }
       const bc::EncodeOptions options{.narrow_highs = narrow};
@@ -500,7 +518,7 @@ TEST(BlockIoTest, HolesBecomeBitset) {
                 encoded[0])
         << "len " << len << " narrow " << narrow;
       std::array<uint64_t, io::kHoleWords> holes{};
-      std::vector<uint32_t> out(kN + bc::kOutSlack);
+      std::vector<irs::doc_id_t> out(kN + bc::kOutSlack);
       const irs::byte_type* end = nullptr;
       const auto leaf =
         io::FillAt(len, encoded.data(), holes.data(), out.data(), kPrev, end);
@@ -510,7 +528,7 @@ TEST(BlockIoTest, HolesBecomeBitset) {
       std::vector<irs::doc_id_t> bits;
       for (uint32_t w = 0; w != leaf.words; ++w) {
         for (auto word = leaf.bitset[w]; word != 0; word &= word - 1) {
-          bits.push_back(kPrev + 1 + w * 64 +
+          bits.push_back(bc::BitsetBase(kPrev) + w * 64 +
                          static_cast<uint32_t>(std::countr_zero(word)));
         }
       }

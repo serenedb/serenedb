@@ -40,7 +40,7 @@ class ListLead {
 
   void Reset(std::span<const doc_id_t> docs) {
     _docs.assign(docs.begin(), docs.end());
-    _docs.push_back(doc_limits::eof());
+    _docs.push_back(doc_limits::kEOF);
   }
 
   doc_id_t Next() {
@@ -63,7 +63,7 @@ class ListLead {
  private:
   std::vector<doc_id_t> _docs;
   size_t _at = 0;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 using Lists = std::vector<std::vector<doc_id_t>>;
@@ -110,7 +110,7 @@ std::vector<Lists> Cases() {
     {{1, 3, 5}, {2, 4, 6}},
     {{1, 2, 3}, {10, 11}, {20}},
     {{100}, {1, 2, 3}, {}},
-    {{doc_limits::eof() - 1}, {1}},
+    {{doc_limits::kEOF - 1}, {1}},
   };
   for (const size_t lists : {2, 3, 16, 300}) {
     Lists overlapping;
@@ -148,11 +148,11 @@ TEST(disjoint_disjunction_test,
     for (const doc_id_t step : {1, 3, 97, 4096}) {
       SCOPED_TRACE(testing::Message() << lists.size() << ' ' << step);
       Union docs{lists};
-      doc_id_t current = doc_limits::invalid();
+      doc_id_t current = doc_limits::kInvalid;
       for (doc_id_t target = 1; target < 21000; target += 1 + rng() % step) {
         const auto it = absl::c_lower_bound(expected, target);
         const auto want = target <= current      ? current
-                          : it == expected.end() ? doc_limits::eof()
+                          : it == expected.end() ? doc_limits::kEOF
                                                  : *it;
         current = docs.Seek(target);
         ASSERT_EQ(want, current) << target;
@@ -163,8 +163,7 @@ TEST(disjoint_disjunction_test,
           const auto next =
             std::upper_bound(expected.begin(), expected.end(), current);
           current = docs.Next();
-          ASSERT_EQ(next == expected.end() ? doc_limits::eof() : *next,
-                    current);
+          ASSERT_EQ(next == expected.end() ? doc_limits::kEOF : *next, current);
           if (doc_limits::eof(current)) {
             break;
           }
@@ -182,7 +181,7 @@ TEST(disjoint_disjunction_test, gather_fills_each_window) {
       Union docs{lists};
       std::vector<doc_id_t> buf(window);
       std::vector<doc_id_t> actual;
-      auto min = doc_limits::min();
+      auto min = doc_limits::kMin;
       for (; min < 21000; min += window) {
         const auto n =
           irs::lead::GatherAll(docs, min, min + window, buf.data());

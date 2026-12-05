@@ -220,8 +220,7 @@ class FieldInverter : util::Noncopyable {
       const auto* ids = ResolveTerms(batch.terms, batch.count);
       uint32_t tok = 0;
       for (const auto& run : runs) {
-        const auto e =
-          _dict_base + static_cast<uint32_t>(run.doc - doc_limits::min());
+        const auto e = _dict_base + static_cast<uint32_t>(run.doc);
         SDB_ASSERT(e < _dict_base + _dict_size);
         if (e != _fill_entry) {
           SDB_ASSERT(_fill_entry == kNoEntry || e > _fill_entry);
@@ -353,7 +352,7 @@ class FieldInverter : util::Noncopyable {
 
   template<typename Log>
   IRS_FORCE_INLINE bool PushRef(Log& log, doc_id_t id, uint32_t e) {
-    SDB_ASSERT(id < doc_limits::eof());
+    SDB_ASSERT(!doc_limits::eof(id));
     Reset<Log::kLayout>(id);
     const auto& entry = log.Entries()[e];
     if (entry.count == 0) {
@@ -399,7 +398,7 @@ class FieldInverter : util::Noncopyable {
   IRS_FORCE_INLINE bool PushDoc(Log& log, doc_id_t id, TokenBatch& batch,
                                 uint32_t base, uint32_t n, const uint32_t* ids,
                                 bool value_start) {
-    SDB_ASSERT(id < doc_limits::eof());
+    SDB_ASSERT(!doc_limits::eof(id));
     SDB_ASSERT(base + n <= batch.count);
     if constexpr (Log::kLayout == TokenLayout::Terms) {
       return PushDocTerms(log, id, ids, n);
@@ -637,7 +636,7 @@ class FieldInverter : util::Noncopyable {
     SDB_ASSERT(!_norms);
     for (size_t j = 0; j < n; ++j) {
       const doc_id_t doc = doc_at(j);
-      SDB_ASSERT(doc < doc_limits::eof());
+      SDB_ASSERT(!doc_limits::eof(doc));
       SDB_ASSERT(doc >= _state.last_doc);
       log.PushOne(doc, ids[j]);
     }
@@ -648,7 +647,7 @@ class FieldInverter : util::Noncopyable {
   template<typename Log>
   bool PushKeyword(Log& log, doc_id_t id, uint32_t value_size,
                    uint32_t term_id) {
-    SDB_ASSERT(id < doc_limits::eof());
+    SDB_ASSERT(!doc_limits::eof(id));
 
     Reset<Log::kLayout>(id);
 
@@ -693,13 +692,12 @@ class FieldInverter : util::Noncopyable {
     if (!_norm_writer) {
       _norm_writer = &_norms->Open(_meta.norm, _norm_row_group_size);
     }
-    _norm_writer->Append(
-      static_cast<uint64_t>(_state.last_doc) - doc_limits::min(),
-      _state.stats.len);
+    _norm_writer->Append(static_cast<uint64_t>(_state.last_doc),
+                         _state.stats.len);
   }
 
   struct DocState {
-    doc_id_t last_doc{doc_limits::invalid()};
+    doc_id_t last_doc{doc_limits::kInvalid};
     FieldStats stats;
     uint32_t last_pos{0};
     uint32_t offs{0};

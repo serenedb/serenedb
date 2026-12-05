@@ -67,7 +67,7 @@ class TermRange : public detail::PostingBatch<InputType, false> {
                IndexFeatures layout, bool bounds, bool freq) {
     _docs_count = meta.docs_count;
     this->SetFreqLen(freq);
-    this->OpenInput(meta, *doc_in, bounds, true);
+    this->OpenInput(meta, *doc_in, true);
     this->ArmWalk(meta, layout, bounds);
   }
 
@@ -131,21 +131,29 @@ class TermCount : public Root {
       return 0;
     }
     const auto count = Count(_pending_begin, _pending_end);
-    _pending_begin = _pending_end = doc_limits::invalid();
+    _pending_begin = _pending_end = doc_limits::kInvalid;
     return count;
   }
 
  private:
   uint64_t Count(doc_id_t min, doc_id_t max) {
-    const auto count = _posting.state.cookie.docs_count;
-    const bool from_start = min == doc_limits::min();
-    const bool to_end = doc_limits::eof(max);
+    const auto& meta = _posting.state.cookie;
+    const auto count = meta.docs_count;
+    if (max <= meta.first || meta.last < min) {
+      return 0;
+    }
+    const bool from_start = min <= meta.first;
+    const bool to_end = meta.last < max;
     if (from_start && to_end) {
       return count;
     }
-    if (count == 1) {
-      const auto doc = doc_limits::min() + _posting.state.cookie.doc_delta;
-      return min <= doc && doc < max;
+    if (IsInline(meta)) {
+      const auto span = InlineSpan::Of(meta);
+      if (span.pair) {
+        return uint64_t{min <= span.first} + uint64_t{span.last < max};
+      }
+      return static_cast<uint32_t>(std::min(max, span.last + 1) -
+                                   std::max(min, span.first));
     }
     const auto above = from_start ? count : Rank(min);
     const auto below = to_end ? 0 : Rank(max);
@@ -189,17 +197,16 @@ class TermCount : public Root {
 
   detail::PostingClause _posting;
   std::unique_ptr<RankSource> _ranks;
-  doc_id_t _rank_doc = doc_limits::invalid();
+  doc_id_t _rank_doc = doc_limits::kInvalid;
   uint64_t _rank = 0;
-  doc_id_t _pending_begin = doc_limits::invalid();
-  doc_id_t _pending_end = doc_limits::invalid();
+  doc_id_t _pending_begin = doc_limits::kInvalid;
+  doc_id_t _pending_end = doc_limits::kInvalid;
   bool _partial;
 };
 
 class AllCount : public Root {
  public:
-  explicit AllCount(doc_id_t count) noexcept
-    : _end{doc_limits::min() + count} {}
+  explicit AllCount(doc_id_t count) noexcept : _end{count} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
     const auto stop = std::min(max, _end);

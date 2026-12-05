@@ -66,7 +66,7 @@ class Posting : public Root {
     if ((_at == _len || Drain(min, max, collector)) && _block.Start(min)) {
       for (;;) {
         if constexpr (kTable) {
-          const auto from = _block.Last() + doc_limits::min();
+          const auto from = _block.Last();
           if (const auto live = _admit.Live(from);
               live != from && !_block.Step(live)) {
             break;

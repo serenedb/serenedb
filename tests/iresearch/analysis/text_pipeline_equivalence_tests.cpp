@@ -382,7 +382,7 @@ TEST(TextPipelineEquivalenceTest, pipeline_column_matches_per_value) {
   for (const auto layout : kLayouts) {
     SCOPED_TRACE(testing::Message() << "layout=" << static_cast<int>(layout));
     std::map<doc_id_t, std::vector<tests::AnalyzerToken>> by_doc;
-    doc_id_t open_doc = doc_limits::invalid();
+    doc_id_t open_doc = doc_limits::kInvalid;
     uint32_t dense_pos = 0;
     tests::FnTokenSink sink{
       layout, [&](TokenBatch& batch, DocRuns runs) {

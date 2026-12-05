@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -35,6 +36,7 @@ struct Context {
   detail::TableFilter* table = nullptr;
   bool prune = false;
   bool bounds = false;
+  bool seeding = false;
   uint32_t k = 0;
   doc_id_t span = 0;
 };
@@ -55,6 +57,10 @@ struct Root : memory::Managed {
 
   virtual void Run(doc_id_t min, doc_id_t max,
                    LoserScoreCollector& collector) = 0;
+
+  virtual score_t OutsideMax() const noexcept {
+    return std::numeric_limits<score_t>::max();
+  }
 };
 
 }  // namespace irs::top

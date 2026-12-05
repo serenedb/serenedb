@@ -50,7 +50,6 @@
 namespace {
 
 constexpr auto kBits = irs::detail::BitsetStorage::kBits;
-constexpr auto kMin = irs::detail::BitsetStorage::kMin;
 
 irs::detail::BitsetStorage MakeSet(irs::doc_id_t docs_count,
                                    const std::vector<irs::doc_id_t>& docs) {
@@ -58,9 +57,8 @@ irs::detail::BitsetStorage MakeSet(irs::doc_id_t docs_count,
   auto* words = set.Words();
   for (auto doc : docs) {
     EXPECT_TRUE(irs::doc_limits::valid(doc));
-    EXPECT_LE(doc, docs_count);
-    const auto offset = doc - kMin;
-    irs::SetBit(words[offset / kBits], offset % kBits);
+    EXPECT_LT(doc, docs_count);
+    irs::SetBit(words[doc / kBits], doc % kBits);
   }
   set.Trim();
   return set;
@@ -91,7 +89,7 @@ class Cursor {
 
  private:
   irs::lead::BitsetDocs _it;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 std::vector<irs::doc_id_t> Drain(Cursor& it) {
@@ -108,8 +106,8 @@ std::vector<irs::doc_id_t> Emit(irs::docs::Root& root, uint32_t capacity,
                                 irs::doc_id_t docs_count) {
   std::vector<irs::doc_id_t> out(capacity + irs::doc_limits::kDocsSlack);
   std::vector<irs::doc_id_t> docs;
-  const auto end = irs::doc_limits::min() + docs_count;
-  for (auto min = irs::doc_limits::min(); min < end; min += capacity) {
+  const auto end = docs_count;
+  for (auto min = irs::doc_limits::kMin; min < end; min += capacity) {
     const auto max = std::min<irs::doc_id_t>(min + capacity, end);
     const auto n = root.Run(min, max, out.data());
     EXPECT_LE(n, max - min);
@@ -164,7 +162,7 @@ TEST(bitset_lead_test, advance) {
     auto set = MakeSet(0, {});
     ASSERT_EQ(0, CountSet(set));
     Cursor it{std::move(set)};
-    ASSERT_EQ(irs::doc_limits::invalid(), it.Value());
+    ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
 
     ASSERT_TRUE(irs::doc_limits::eof(it.Next()));
     ASSERT_TRUE(irs::doc_limits::eof(it.Value()));
@@ -178,7 +176,7 @@ TEST(bitset_lead_test, advance) {
     auto set = MakeSet(13, {});
     ASSERT_EQ(0, CountSet(set));
     Cursor it{std::move(set)};
-    ASSERT_EQ(irs::doc_limits::invalid(), it.Value());
+    ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
 
     ASSERT_TRUE(irs::doc_limits::eof(it.Next()));
     ASSERT_TRUE(irs::doc_limits::eof(it.Value()));
@@ -189,7 +187,7 @@ TEST(bitset_lead_test, advance) {
 
   // dense
   {
-    const auto expected = Range(1, 73);
+    const auto expected = Range(0, 72);
     auto set = MakeSet(73, expected);
     ASSERT_EQ(73, CountSet(set));
     Cursor it{std::move(set)};
@@ -260,7 +258,7 @@ TEST(bitset_lead_test, seek) {
   // empty segment
   {
     Cursor it{MakeSet(0, {})};
-    ASSERT_EQ(irs::doc_limits::invalid(), it.Value());
+    ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
 
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(1)));
     ASSERT_TRUE(irs::doc_limits::eof(it.Value()));
@@ -272,7 +270,7 @@ TEST(bitset_lead_test, seek) {
   // non-empty segment holding nothing
   {
     Cursor it{MakeSet(13, {})};
-    ASSERT_EQ(irs::doc_limits::invalid(), it.Value());
+    ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
 
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(1)));
     ASSERT_TRUE(irs::doc_limits::eof(it.Value()));
@@ -282,10 +280,10 @@ TEST(bitset_lead_test, seek) {
 
   // dense, ascending targets
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(173, Range(0, 172))};
     ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
 
-    for (irs::doc_id_t expected = 1; expected <= 173; ++expected) {
+    for (irs::doc_id_t expected = 0; expected < 173; ++expected) {
       ASSERT_EQ(expected, it.Seek(expected));
       ASSERT_EQ(expected, it.Value());
     }
@@ -295,10 +293,10 @@ TEST(bitset_lead_test, seek) {
 
   // dense, a target at or below where it stands is where it stays
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(173, Range(0, 172))};
 
     ASSERT_EQ(100, it.Seek(100));
-    for (irs::doc_id_t target = 100; target != 0; --target) {
+    for (irs::doc_id_t target = 100; target >= 0; --target) {
       ASSERT_EQ(100, it.Seek(target));
       ASSERT_EQ(100, it.Value());
     }
@@ -307,28 +305,28 @@ TEST(bitset_lead_test, seek) {
 
   // dense, seek past the last document
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
-    ASSERT_TRUE(irs::doc_limits::eof(it.Seek(174)));
+    Cursor it{MakeSet(173, Range(0, 172))};
+    ASSERT_TRUE(irs::doc_limits::eof(it.Seek(173)));
   }
 
   // dense, seek to the last document
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
-    ASSERT_EQ(173, it.Seek(173));
+    Cursor it{MakeSet(173, Range(0, 172))};
+    ASSERT_EQ(172, it.Seek(172));
     ASSERT_TRUE(irs::doc_limits::eof(it.Next()));
   }
 
   // dense, seek to 'eof'
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
-    ASSERT_TRUE(irs::doc_limits::eof(it.Seek(irs::doc_limits::eof())));
+    Cursor it{MakeSet(173, Range(0, 172))};
+    ASSERT_TRUE(irs::doc_limits::eof(it.Seek(irs::doc_limits::kEOF)));
   }
 
   // dense, seek before the first document
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
-    ASSERT_EQ(irs::doc_limits::invalid(), it.Seek(irs::doc_limits::invalid()));
-    ASSERT_EQ(1, it.Next());
+    Cursor it{MakeSet(173, Range(0, 172))};
+    ASSERT_FALSE(irs::doc_limits::valid(it.Seek(irs::doc_limits::kInvalid)));
+    ASSERT_EQ(0, it.Next());
   }
 
   // sparse: a target on a document nobody holds lands on the next one
@@ -368,8 +366,8 @@ TEST(bitset_lead_test, seek) {
       {64, 64},
       {68, 68},
       {78, 78},
-      {irs::doc_limits::eof(), 128},
-      {irs::doc_limits::eof(), irs::doc_limits::eof()}};
+      {irs::doc_limits::kEOF, 128},
+      {irs::doc_limits::kEOF, irs::doc_limits::kEOF}};
 
     for (auto& [expected, target] : seeks) {
       ASSERT_EQ(expected, it.Seek(target));
@@ -385,8 +383,8 @@ TEST(bitset_lead_test, seek) {
       {71, 70},
       {74, 72},
       {126, 125},
-      {irs::doc_limits::eof(), 128},
-      {irs::doc_limits::eof(), irs::doc_limits::eof()}};
+      {irs::doc_limits::kEOF, 128},
+      {irs::doc_limits::kEOF, irs::doc_limits::kEOF}};
 
     for (auto& [expected, target] : seeks) {
       ASSERT_EQ(expected, it.Seek(target));
@@ -427,9 +425,9 @@ TEST(bitset_lead_test, seek_advance) {
 
   // dense
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(173, Range(0, 172))};
 
-    for (irs::doc_id_t target = 1; target <= 173; target += kSteps + 1) {
+    for (irs::doc_id_t target = 0; target < 173; target += kSteps + 1) {
       ASSERT_EQ(target, it.Seek(target));
       ASSERT_EQ(target, it.Value());
 
@@ -444,7 +442,7 @@ TEST(bitset_lead_test, seek_advance) {
 
   // dense, a target below where it stands leaves the walk where it was
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(173, Range(0, 172))};
 
     ASSERT_EQ(50, it.Seek(50));
     for (irs::doc_id_t j = 1; j <= kSteps; ++j) {
@@ -505,9 +503,9 @@ TEST(bitset_probe_test, probe) {
   {
     irs::probe::BitsetDocs it{MakeSet(128, {7})};
     ASSERT_EQ(7, it.Probe(7));
-    ASSERT_EQ(kMin + kBits, it.Probe(8));
-    ASSERT_EQ(kMin + 2 * kBits, it.Probe(kMin + kBits));
-    ASSERT_TRUE(irs::doc_limits::eof(it.Probe(kMin + 2 * kBits)));
+    ASSERT_EQ(kBits, it.Probe(8));
+    ASSERT_EQ(2 * kBits, it.Probe(kBits));
+    ASSERT_TRUE(irs::doc_limits::eof(it.Probe(2 * kBits)));
   }
 
   // a miss inside the word answers with the next document that word holds
@@ -516,7 +514,7 @@ TEST(bitset_probe_test, probe) {
     ASSERT_EQ(7, it.Probe(7));
     ASSERT_EQ(13, it.Probe(8));
     ASSERT_EQ(30, it.Probe(14));
-    ASSERT_EQ(kMin + kBits, it.Probe(31));
+    ASSERT_EQ(kBits, it.Probe(31));
   }
 
   // nothing is remembered: the same question has the same answer
@@ -537,7 +535,7 @@ TEST(bitset_probe_test, probe) {
     ASSERT_EQ(64, it.Probe(64));
     ASSERT_EQ(65, it.Probe(65));
     ASSERT_EQ(90, it.Probe(66));
-    ASSERT_EQ(kMin + 2 * kBits, it.Probe(91));
+    ASSERT_EQ(2 * kBits, it.Probe(91));
   }
 
   // bit sixty-three of the first word, hit and miss
@@ -575,17 +573,17 @@ TEST(bitset_probe_test, probe) {
   {
     irs::probe::BitsetDocs it{MakeSet(256, {3, 200})};
     ASSERT_EQ(3, it.Probe(3));
-    ASSERT_EQ(kMin + 2 * kBits, it.Probe(100));
-    ASSERT_EQ(kMin + 3 * kBits, it.Probe(kMin + 2 * kBits));
-    ASSERT_EQ(200, it.Probe(kMin + 3 * kBits));
+    ASSERT_EQ(2 * kBits, it.Probe(100));
+    ASSERT_EQ(3 * kBits, it.Probe(2 * kBits));
+    ASSERT_EQ(200, it.Probe(3 * kBits));
   }
 
   // past every document, and then past every word
   {
     irs::probe::BitsetDocs it{MakeSet(128, {1, 50, 90})};
     ASSERT_EQ(90, it.Probe(90));
-    ASSERT_EQ(kMin + 2 * kBits, it.Probe(91));
-    ASSERT_TRUE(irs::doc_limits::eof(it.Probe(kMin + 2 * kBits)));
+    ASSERT_EQ(2 * kBits, it.Probe(91));
+    ASSERT_TRUE(irs::doc_limits::eof(it.Probe(2 * kBits)));
   }
 
   // a word holding every document
@@ -682,7 +680,7 @@ TEST(bitset_docs_test, run) {
 
   // more documents than one batch holds: a word is never split across two
   {
-    const auto expected = Range(1, 300);
+    const auto expected = Range(0, 299);
     irs::docs::BooleanBitset root{MakeSet(300, expected)};
     ASSERT_EQ(expected, Emit(root, irs::doc_limits::kMinCapacity, 300));
   }
@@ -698,7 +696,7 @@ TEST(bitset_docs_test, run) {
 TEST(bitset_count_test, count) {
   ASSERT_EQ(0, CountSet(MakeSet(0, {})));
   ASSERT_EQ(0, CountSet(MakeSet(13, {})));
-  ASSERT_EQ(73, CountSet(MakeSet(73, Range(1, 73))));
+  ASSERT_EQ(73, CountSet(MakeSet(73, Range(0, 72))));
   ASSERT_EQ(88, CountSet(MakeSet(176, Range(1, 175, 2))));
   ASSERT_EQ(1, CountSet(MakeSet(189, {185})));
   ASSERT_EQ(4, CountSet(MakeSet(256, {1, 64, 130, 255})));
@@ -717,12 +715,12 @@ TEST(lazy_bitset_test, fills_only_as_far_as_asked) {
     irs::MakeGenericDocsMask(nullptr)};
 
   ASSERT_EQ(0, windows);
-  ASSERT_EQ(kMin, set.Filled());
-  ASSERT_EQ(kDocs + 1, set.End());
+  ASSERT_EQ(irs::doc_limits::kMin, set.Filled());
+  ASSERT_EQ(kDocs, set.End());
 
   ASSERT_TRUE(set.Contains(3));
   ASSERT_EQ(1, windows);
-  ASSERT_EQ(kMin + irs::detail::kWindowDocs, set.Filled());
+  ASSERT_EQ(irs::detail::kWindowDocs, set.Filled());
 
   // Already decided, so nothing is filled to answer it.
   ASSERT_FALSE(set.Contains(7));
@@ -730,13 +728,13 @@ TEST(lazy_bitset_test, fills_only_as_far_as_asked) {
 
   ASSERT_TRUE(set.Contains(5000));
   ASSERT_EQ(2, windows);
-  ASSERT_EQ(kMin + 2 * irs::detail::kWindowDocs, set.Filled());
+  ASSERT_EQ(2 * irs::detail::kWindowDocs, set.Filled());
 
   // A probe that finds nothing in what is decided fills on, and what it
   // reaches is coherent afterwards.
   ASSERT_EQ(9000, set.Probe(5001));
   ASSERT_EQ(3, windows);
-  ASSERT_EQ(kDocs + 1, set.Filled());
+  ASSERT_EQ(kDocs, set.Filled());
 
   ASSERT_TRUE(set.Contains(9000));
   ASSERT_FALSE(set.Contains(8999));
@@ -759,7 +757,7 @@ TEST(lazy_bitset_test, skips_the_windows_it_holds_nothing_in) {
   // fills answer a probe that crosses all three.
   ASSERT_EQ(9000, set.Probe(4));
   ASSERT_EQ(2, windows);
-  ASSERT_EQ(kDocs + 1, set.Filled());
+  ASSERT_EQ(kDocs, set.Filled());
 
   ASSERT_TRUE(set.Contains(3));
   ASSERT_TRUE(set.Contains(9000));
@@ -782,7 +780,7 @@ TEST(lazy_bitset_test, unfilled_windows_read_empty_over_reused_memory) {
                               irs::MakeGenericDocsMask(nullptr)};
 
   ASSERT_EQ(60000, set.Probe(4));
-  for (irs::doc_id_t doc = kMin; doc <= kDocs; ++doc) {
+  for (irs::doc_id_t doc = irs::doc_limits::kMin; doc < kDocs; ++doc) {
     ASSERT_EQ(doc == 3 || doc == 60000, set.Contains(doc)) << doc;
   }
   ASSERT_EQ(uint64_t{2}, set.Count());
@@ -804,7 +802,7 @@ TEST(lazy_bitset_test, skipped_windows_read_empty_over_reused_memory) {
 
   set.SkipTo(50000);
   ASSERT_EQ(70000, set.Probe(50000));
-  for (irs::doc_id_t doc = kMin; doc <= kDocs; ++doc) {
+  for (irs::doc_id_t doc = irs::doc_limits::kMin; doc < kDocs; ++doc) {
     ASSERT_EQ(doc == 70000, set.Contains(doc)) << doc;
   }
 }
@@ -1052,7 +1050,7 @@ void CheckInterleaved(Mask docs_mask, const std::vector<bool>& masked,
   std::mt19937_64 rng{seed};
   std::vector<uint64_t> words(64);
   std::vector<uint32_t> live(kWindow + irs::doc_limits::kDocsSlack);
-  auto min = irs::doc_limits::min();
+  auto min = irs::doc_limits::kMin;
   while (min < kInterleavedEnd) {
     const auto max = min + kWindow;
     for (auto probes = rng() % 4; probes != 0; --probes) {
@@ -1141,7 +1139,7 @@ TEST(docs_mask_test, one_cursor_serves_interleaved_probes_and_windows) {
                                     {6u, irs::MaskKind::Bitset}}) {
     std::vector<bool> masked(kInterleavedEnd, false);
     irs::DocumentMaskBuilder builder;
-    for (auto doc = irs::doc_limits::min(); doc < kInterleavedEnd; ++doc) {
+    for (auto doc = irs::doc_limits::kMin; doc < kInterleavedEnd; ++doc) {
       const auto chunk_layout = layout == 3 ? (doc >> 16) % 3 : layout % 4;
       if ((layout < 4 || doc >> 16 == 2) && masked_by(chunk_layout, doc)) {
         masked[doc] = true;
@@ -1214,16 +1212,16 @@ TEST(lazy_bitset_test, reaching_past_the_end_of_a_folded_set) {
   irs::detail::LazyBitset set{MakeSet(kDocs, {3, 100, 299}),
                               irs::MakeGenericDocsMask(nullptr)};
 
-  ASSERT_EQ(kDocs + 1, set.End());
-  ASSERT_EQ(kDocs + 1, set.Filled());
+  ASSERT_EQ(kDocs, set.End());
+  ASSERT_EQ(kDocs, set.Filled());
 
+  set.Reach(kDocs);
   set.Reach(kDocs + 1);
-  set.Reach(kDocs + 2);
-  set.Reach(irs::doc_limits::eof());
-  ASSERT_EQ(kDocs + 1, set.Filled());
+  set.Reach(irs::doc_limits::kEOF);
+  ASSERT_EQ(kDocs, set.Filled());
 
   ASSERT_TRUE(set.Contains(3));
   ASSERT_TRUE(set.Contains(299));
   ASSERT_FALSE(set.Contains(4));
-  ASSERT_EQ(irs::doc_limits::eof(), set.Probe(kDocs + 1));
+  ASSERT_TRUE(irs::doc_limits::eof(set.Probe(kDocs)));
 }

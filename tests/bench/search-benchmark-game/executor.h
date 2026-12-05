@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/container/flat_hash_map.h>
+
 #include <cstdio>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -99,6 +101,7 @@ class Executor {
   size_t HashResults() const;
   size_t HashResultsWithCount(size_t count) const;
   void PrintResults() const;
+  void SetSeeding(bool seeding) noexcept { _seeding = seeding; }
 
   // Where `Report::print` writes. The benchmark harness reads stderr; a test
   // that only asserts on the documents can point this at /dev/null.
@@ -120,8 +123,15 @@ class Executor {
                 k * sizeof(_results[0]));
   }
 
+  void LoadSeeds();
+  irs::score_t SeedOf(size_t k, std::string_view query) const;
+  void RecordSeed(size_t k, std::string_view query, size_t count) const;
+
   static constexpr size_t kEmitWindow = STANDARD_VECTOR_SIZE;
 
+  absl::flat_hash_map<std::string, irs::score_t> _seeds;
+  std::FILE* _seed_out = nullptr;
+  bool _seeding = true;
   std::vector<irs::ScoreDoc> _results;
   std::FILE* _print_out = stderr;
   irs::SlackBuf<irs::doc_id_t, kEmitWindow, irs::doc_limits::kDocsSlack>

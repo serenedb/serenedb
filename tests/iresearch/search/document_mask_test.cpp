@@ -54,7 +54,7 @@ using irs::MaskKind;
 
 constexpr doc_id_t kLimit = 300000;
 constexpr uint32_t kArrays = irs::DocumentMaskBuilder::kCanonical;
-constexpr doc_id_t kEof = irs::doc_limits::eof();
+constexpr doc_id_t kEof = irs::doc_limits::kEOF;
 constexpr doc_id_t kBits = irs::detail::kWindowBits;
 constexpr doc_id_t kSpan = irs::detail::kWindowDocs;
 
@@ -277,7 +277,7 @@ std::vector<doc_id_t> Targets(bool shuffled) {
 
 std::vector<std::pair<doc_id_t, doc_id_t>> Windows() {
   std::vector<std::pair<doc_id_t, doc_id_t>> windows;
-  for (doc_id_t min = 1; min < kLimit; min += kSpan) {
+  for (doc_id_t min = irs::doc_limits::kMin; min < kLimit; min += kSpan) {
     windows.emplace_back(min, min + kSpan);
   }
   for (doc_id_t min = 61000; min < 220000; min += kSpan - 37) {
@@ -549,7 +549,7 @@ TEST_P(DocumentMaskTest, live_nodes_match_reference) {
   const auto clamp = [](doc_id_t doc) { return doc < kLiveEnd ? doc : kEof; };
   ForEachMask([&]<typename Mask>(Mask& mask) {
     irs::fill::LiveDocs<Mask> fill{mask, kLiveEnd};
-    for (doc_id_t min = 1; min < kLiveEnd;) {
+    for (doc_id_t min = irs::doc_limits::kMin; min < kLiveEnd;) {
       const auto max = std::min<doc_id_t>(min + kSpan, kLimit);
       std::vector<uint64_t> words(irs::detail::kWindowWords, 0);
       const auto next = fill.FillOr(min, max, words.data());
@@ -567,7 +567,7 @@ TEST_P(DocumentMaskTest, live_nodes_match_reference) {
     }
 
     irs::detail::LiveDocs<Mask> lead{mask, kLiveEnd};
-    auto expected = clamp(_ref->NextLive(1));
+    auto expected = clamp(_ref->NextLive(irs::doc_limits::kMin));
     for (auto doc = lead.Next(); !irs::doc_limits::eof(doc);
          doc = lead.Next()) {
       ASSERT_EQ(expected, doc);
@@ -577,13 +577,13 @@ TEST_P(DocumentMaskTest, live_nodes_match_reference) {
 
     irs::count::LiveCount<Mask> count{mask, kLiveEnd};
     for (const auto [min, max] :
-         {std::pair<doc_id_t, doc_id_t>{irs::doc_limits::min(), kEof},
+         {std::pair<doc_id_t, doc_id_t>{irs::doc_limits::kMin, kEof},
           {0, 1000},
           {65000, 140000},
           {270000, kEof}}) {
       const auto stop = std::min(max, kLiveEnd);
       uint64_t live = 0;
-      for (auto doc = std::max<doc_id_t>(min, 1); doc < stop; ++doc) {
+      for (auto doc = min; doc < stop; ++doc) {
         live += !_ref->Masked(doc);
       }
       ASSERT_EQ(live, count.Run(min, max)) << min << ".." << max;
@@ -860,7 +860,7 @@ TEST(document_mask_test, builder_counts_the_docs_ranges_add) {
     }
     const auto mask = std::move(builder).Finish();
     ASSERT_EQ(count, mask.Count());
-    for (doc_id_t doc = 1; doc < model.size(); doc += 7) {
+    for (doc_id_t doc = 1; static_cast<size_t>(doc) < model.size(); doc += 7) {
       ASSERT_EQ(model[doc], mask.Contains(doc)) << doc;
     }
   }
@@ -876,7 +876,9 @@ TEST(document_mask_test, read_frozen_rejects_corruption) {
   ASSERT_SQL_ERROR(ReadFrozen("garbage!"), ERRCODE_INDEX_CORRUPTED);
   ASSERT_SQL_ERROR(ReadFrozen(""), ERRCODE_INDEX_CORRUPTED);
 
-  for (const auto doc : {doc_id_t{0}, kEof}) {
+  for (const auto doc :
+       {static_cast<uint32_t>(kEof), static_cast<uint32_t>(kEof) + 1,
+        std::numeric_limits<uint32_t>::max()}) {
     roaring::Roaring set;
     set.add(doc);
     std::string out_of_range(set.getFrozenSizeInBytes(), 0);

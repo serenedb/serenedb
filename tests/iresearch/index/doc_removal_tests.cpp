@@ -144,19 +144,18 @@ irs::doc_id_t MappedAlone(const std::vector<irs::doc_id_t>& masked,
                           const irs::DocMap& map, irs::doc_id_t doc) {
   const auto below = std::lower_bound(masked.begin(), masked.end(), doc);
   if (below != masked.end() && *below == doc) {
-    return irs::doc_limits::invalid();
+    return irs::doc_limits::kInvalid;
   }
-  const auto rank = static_cast<irs::doc_id_t>(doc - irs::doc_limits::min() -
-                                               (below - masked.begin()));
+  const auto rank = static_cast<irs::doc_id_t>(doc - (below - masked.begin()));
   if (rank < map.rank_begin || rank >= map.rank_end) {
-    return irs::doc_limits::invalid();
+    return irs::doc_limits::kInvalid;
   }
   return map.base + (rank - map.rank_begin);
 }
 
 irs::doc_id_t Mapped(const irs::DocMap& map, irs::doc_id_t doc) {
   const auto docs = MappedDocs(map, *MaskOf({doc}));
-  return docs.empty() ? irs::doc_limits::invalid() : docs.front();
+  return docs.empty() ? irs::doc_limits::kInvalid : docs.front();
 }
 
 irs::DocMap Window(irs::doc_id_t rank_begin, irs::doc_id_t rank_end,
@@ -365,33 +364,33 @@ TEST_F(DocRemovalBuilderTest, UnionMatchesOneBuilderOnRandomParts) {
 
 TEST(MapDocsTest, AWindowWithoutAMaskShiftsTheDocToItsBase) {
   const auto map = Window(0, 10, 31);
-  EXPECT_EQ(31, Mapped(map, 1));
-  EXPECT_EQ(35, Mapped(map, 5));
-  EXPECT_EQ(40, Mapped(map, 10));
-  EXPECT_EQ(irs::doc_limits::invalid(), Mapped(map, 11));
+  EXPECT_EQ(31, Mapped(map, 0));
+  EXPECT_EQ(35, Mapped(map, 4));
+  EXPECT_EQ(40, Mapped(map, 9));
+  EXPECT_FALSE(irs::doc_limits::valid(Mapped(map, 10)));
 }
 
 TEST(MapDocsTest, MaskedDocsAreGoneAndTheRestCloseUp) {
   const irs::DocMap map{
-    .mask = MaskOf({2, 3, 6}), .rank_begin = 0, .rank_end = 5, .base = 1};
-  EXPECT_EQ(1, Mapped(map, 1));
-  EXPECT_EQ(irs::doc_limits::invalid(), Mapped(map, 2));
-  EXPECT_EQ(irs::doc_limits::invalid(), Mapped(map, 3));
+    .mask = MaskOf({1, 2, 5}), .rank_begin = 0, .rank_end = 5, .base = 0};
+  EXPECT_EQ(0, Mapped(map, 0));
+  EXPECT_FALSE(irs::doc_limits::valid(Mapped(map, 1)));
+  EXPECT_FALSE(irs::doc_limits::valid(Mapped(map, 2)));
+  EXPECT_EQ(1, Mapped(map, 3));
   EXPECT_EQ(2, Mapped(map, 4));
-  EXPECT_EQ(3, Mapped(map, 5));
-  EXPECT_EQ(irs::doc_limits::invalid(), Mapped(map, 6));
+  EXPECT_FALSE(irs::doc_limits::valid(Mapped(map, 5)));
+  EXPECT_EQ(3, Mapped(map, 6));
   EXPECT_EQ(4, Mapped(map, 7));
-  EXPECT_EQ(5, Mapped(map, 8));
-  EXPECT_EQ(irs::doc_limits::invalid(), Mapped(map, 9));
+  EXPECT_FALSE(irs::doc_limits::valid(Mapped(map, 8)));
 }
 
 TEST(MapDocsTest, AWindowTakesOnlyItsRanks) {
   const irs::DocMap map{
-    .mask = MaskOf({1}), .rank_begin = 3, .rank_end = 6, .base = 1};
-  EXPECT_EQ(irs::doc_limits::invalid(), Mapped(map, 4));
-  EXPECT_EQ(1, Mapped(map, 5));
-  EXPECT_EQ(3, Mapped(map, 7));
-  EXPECT_EQ(irs::doc_limits::invalid(), Mapped(map, 8));
+    .mask = MaskOf({0}), .rank_begin = 3, .rank_end = 6, .base = 0};
+  EXPECT_FALSE(irs::doc_limits::valid(Mapped(map, 3)));
+  EXPECT_EQ(0, Mapped(map, 4));
+  EXPECT_EQ(2, Mapped(map, 6));
+  EXPECT_FALSE(irs::doc_limits::valid(Mapped(map, 7)));
 }
 
 TEST(MapDocsTest, TellsWhetherADocMapped) {
@@ -443,7 +442,8 @@ TEST(MapDocsTest, RunsMapLikeOneAtATime) {
     std::vector<irs::doc_id_t> masked;
     irs::DocumentMaskBuilder mask;
     for (irs::doc_id_t doc = 1 + gen() % 50; round % 4 != 0 && doc < 300000;) {
-      const auto run = 1 + gen() % (round % 2 == 0 ? 2 : 900);
+      const auto run =
+        static_cast<irs::doc_id_t>(1 + gen() % (round % 2 == 0 ? 2 : 900));
       for (auto masked_doc = doc; masked_doc < doc + run; ++masked_doc) {
         mask.Add(masked_doc);
         masked.push_back(masked_doc);
@@ -461,7 +461,8 @@ TEST(MapDocsTest, RunsMapLikeOneAtATime) {
     irs::DocumentMaskBuilder docs;
     std::vector<irs::doc_id_t> expected;
     for (irs::doc_id_t doc = 1 + gen() % 9; doc < 400000;) {
-      const auto run = 1 + gen() % (round % 3 == 0 ? 4 : 5000);
+      const auto run =
+        static_cast<irs::doc_id_t>(1 + gen() % (round % 3 == 0 ? 4 : 5000));
       docs.AddRange(doc, doc + run);
       for (auto removed = doc; removed < doc + run; ++removed) {
         if (const auto mapped = MappedAlone(masked, map, removed);
@@ -481,7 +482,8 @@ TEST(MapRowsTest, SortedRowsMapLikeOneAtATime) {
     std::vector<irs::doc_id_t> masked;
     irs::DocumentMaskBuilder mask;
     for (irs::doc_id_t doc = 1 + gen() % 50; round % 4 != 0 && doc < 300000;) {
-      const auto run = 1 + gen() % (round % 2 == 0 ? 2 : 900);
+      const auto run =
+        static_cast<irs::doc_id_t>(1 + gen() % (round % 2 == 0 ? 2 : 900));
       for (auto masked_doc = doc; masked_doc < doc + run; ++masked_doc) {
         mask.Add(masked_doc);
         masked.push_back(masked_doc);
@@ -499,12 +501,11 @@ TEST(MapRowsTest, SortedRowsMapLikeOneAtATime) {
     std::vector<uint64_t> rows;
     std::vector<irs::MappedRow> expected;
     for (uint64_t row = gen() % 9; row < 400000; row += 1 + gen() % 50) {
-      if (const auto mapped = MappedAlone(
-            masked, map,
-            static_cast<irs::doc_id_t>(row + irs::doc_limits::min()));
+      if (const auto mapped =
+            MappedAlone(masked, map, static_cast<irs::doc_id_t>(row));
           irs::doc_limits::valid(mapped)) {
         expected.push_back(
-          {.index = rows.size(), .row = mapped - irs::doc_limits::min()});
+          {.index = rows.size(), .row = static_cast<uint64_t>(mapped)});
       }
       rows.push_back(row);
     }

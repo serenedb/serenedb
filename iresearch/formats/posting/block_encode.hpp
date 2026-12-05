@@ -34,7 +34,7 @@ namespace irs::block_codec {
 
 inline constexpr uint32_t kMaxExceptions =
   std::numeric_limits<byte_type>::max();
-inline constexpr uint32_t kBitsetMarginPercent = 60;
+inline constexpr uint64_t kBitsetGrowth = 2;
 static_assert(kBlock == kMaxExceptions + 1);
 
 struct EncodeOptions {
@@ -48,8 +48,9 @@ inline constexpr uint32_t PaddedLen(uint32_t len) noexcept {
   return (len + kMaskBits - 1) / kMaskBits * kMaskBits;
 }
 
-inline IRS_FORCE_INLINE U32x8 LoadFirst(const uint32_t* in,
-                                        uint32_t count) noexcept {
+template<typename T>
+IRS_FORCE_INLINE U32x8 LoadFirst(const T* in, uint32_t count) noexcept {
+  static_assert(sizeof(T) == sizeof(uint32_t));
   SDB_ASSERT(count < kLanes);
 #ifdef __AVX2__
   const __m256i lanes = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
@@ -60,7 +61,7 @@ inline IRS_FORCE_INLINE U32x8 LoadFirst(const uint32_t* in,
 #else
   U32x8 v{};
   for (uint32_t k = 0; k != count; ++k) {
-    v[k] = in[k];
+    v[k] = static_cast<uint32_t>(in[k]);
   }
   return v;
 #endif
@@ -365,7 +366,7 @@ uint32_t WriteBitset(const doc_id_t* docs, uint32_t len, doc_id_t prev,
     absl::little_endian::Store64(bits + w * sizeof(uint64_t), low);
     absl::little_endian::Store64(bits + (w + 1) * sizeof(uint64_t), high);
   };
-  const doc_id_t base = prev + 1;
+  const doc_id_t base = BitsetBase(prev);
   uint32_t i = 0;
   for (; i + kLanes <= len; i += kLanes) {
     U32x8 v;
@@ -396,12 +397,12 @@ uint32_t WriteBitset(const doc_id_t* docs, uint32_t len, doc_id_t prev,
 inline IRS_FORCE_INLINE uint32_t BitsetWords(const doc_id_t* docs, uint32_t len,
                                              doc_id_t prev,
                                              uint32_t plan_size) noexcept {
-  const uint64_t range = uint64_t{docs[len - 1]} - prev;
   const uint64_t words =
-    (range + BitsRequired<uint64_t>() - 1) / BitsRequired<uint64_t>();
+    static_cast<uint64_t>(docs[len - 1] - BitsetBase(prev)) /
+      BitsRequired<uint64_t>() +
+    1;
   if (words <= kMaxBitsetWords &&
-      (1 + words * sizeof(uint64_t)) * 100 <=
-        uint64_t{plan_size} * (100 + kBitsetMarginPercent)) {
+      1 + words * sizeof(uint64_t) <= uint64_t{plan_size} * kBitsetGrowth) {
     return static_cast<uint32_t>(words);
   }
   return 0;
@@ -549,7 +550,7 @@ void WriteSlack(Output& out) {
 
 template<typename Output>
 IRS_FORCE_INLINE void WriteTailDelta(uint32_t len, Output& out,
-                                     const uint32_t* in, uint32_t prev,
+                                     const doc_id_t* in, doc_id_t prev,
                                      uint32_t* buf) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   SDB_ASSERT(std::is_sorted(in, in + len));

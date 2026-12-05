@@ -159,13 +159,13 @@ class CountSubtractTest : public tests::IndexTestBase {
     auto whole = query->PlanCount({});
     ASSERT_NE(nullptr, whole);
     ASSERT_EQ(expected,
-              whole->Run(irs::doc_limits::min(), irs::doc_limits::eof()) +
+              whole->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF) +
                 whole->Finish());
 
     auto split = query->PlanCount({.partial = true});
     ASSERT_NE(nullptr, split);
     constexpr doc_id_t kBounds[]{
-      irs::doc_limits::min(), 777, 30001, 65536, 70001, irs::doc_limits::eof()};
+      irs::doc_limits::kMin, 777, 30001, 65536, 70001, irs::doc_limits::kEOF};
     uint64_t parts = 0;
     for (size_t i = 1; i != std::size(kBounds); ++i) {
       parts += split->Run(kBounds[i - 1], kBounds[i]);

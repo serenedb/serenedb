@@ -806,7 +806,7 @@ TEST(TokenizerInversion, StoredBlobsReachTheSink) {
 
     IndexUnderTest index;
     StoreCollector store;
-    doc_id_t first_doc = doc_limits::invalid();
+    doc_id_t first_doc = doc_limits::kInvalid;
     {
       auto writer = index.Open();
       auto tokenizer = Make(*spec, *conn.context);
@@ -816,7 +816,7 @@ TEST(TokenizerInversion, StoredBlobsReachTheSink) {
       WriteBlock(trx, *tokenizer, reference->Traits(), plan, keys, values,
                  error, &store);
       ASSERT_TRUE(error.empty()) << spec->name << ": " << error;
-      first_doc = doc_limits::min();
+      first_doc = doc_limits::kMin;
       index.dir().Commit(writer);
     }
 

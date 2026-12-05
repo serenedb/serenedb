@@ -85,8 +85,7 @@ inline void ForEachSegmentRows(
            connector::RowPositionIndex(order[i].first) == index;
          ++i) {
       sel.set_index(rows.size(), order[i].second);
-      rows.push_back(connector::RowPositionDoc(order[i].first) -
-                     irs::doc_limits::min());
+      rows.push_back(connector::RowPositionDoc(order[i].first));
     }
     visit(reader[index].Id(), rows, sel);
   }

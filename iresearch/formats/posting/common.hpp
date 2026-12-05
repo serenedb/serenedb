@@ -46,23 +46,15 @@
 
 namespace irs {
 
-struct RecordLayout {
-  uint32_t follows;
-  uint32_t payload;
-};
-
-constexpr RecordLayout RecordLayoutOf(bool freq, bool pos) noexcept {
-  return {
-    .follows = 1 + uint32_t{freq},
-    .payload = 1 + uint32_t{freq} + uint32_t{pos},
-  };
+constexpr uint32_t RecordPayloadShift(bool freq) noexcept {
+  return 1 + uint32_t{freq};
 }
 
 struct BlockLanding {
   // pointer to the beginning of document block
   uint64_t doc_ptr = 0;
   // last document in a previous block
-  doc_id_t doc = doc_limits::invalid();
+  doc_id_t doc = doc_limits::kInvalid;
   uint32_t pos_offset = 0;
   uint64_t pos_ptr = 0;
   uint64_t pay_ptr = 0;
@@ -124,32 +116,64 @@ struct AxisFor<T*> {
   using Type = InputAxis;
 };
 
-template<typename Input>
-void SkipScoreBounds(bool has_score_bounds, Input& in) {
-  if (has_score_bounds) {
-    in.Skip(in.template Read<byte_type>());
+IRS_FORCE_INLINE inline void InlineFreqs(const PostingMeta& meta,
+                                         uint32_t* freqs_end) noexcept {
+  SDB_ASSERT(IsInline(meta));
+  const auto n = meta.docs_count;
+  switch (ShapeOf(meta)) {
+    case PostingShape::Single:
+      freqs_end[-1] = meta.freq;
+      break;
+    case PostingShape::Pair:
+      freqs_end[-2] = PairFreq(meta);
+      freqs_end[-1] = meta.freq - PairFreq(meta);
+      break;
+    default:
+      std::fill_n(freqs_end - n, n, 1U);
+      break;
   }
+}
+
+template<bool Freqs>
+IRS_FORCE_INLINE uint32_t
+InlineDocs(const PostingMeta& meta, doc_id_t* IRS_RESTRICT docs_end,
+           uint32_t* IRS_RESTRICT freqs_end) noexcept {
+  SDB_ASSERT(IsInline(meta));
+  const auto n = meta.docs_count;
+  auto* const docs = docs_end - n;
+  switch (ShapeOf(meta)) {
+    case PostingShape::Single:
+      docs[0] = meta.first;
+      break;
+    case PostingShape::Pair:
+      docs[0] = meta.first;
+      docs[1] = meta.last;
+      break;
+    default:
+      for (uint32_t i = 0; i != n; ++i) {
+        docs[i] = meta.first + static_cast<doc_id_t>(i);
+      }
+      break;
+  }
+  if constexpr (Freqs) {
+    InlineFreqs(meta, freqs_end);
+  }
+  return n;
 }
 
 inline uint64_t DocExtent(const PostingMeta& meta) noexcept {
-  if (meta.docs_count <= 1) {
+  if (IsInline(meta)) {
     return 0;
   }
   return meta.docs_count > doc_limits::kBlockSize
-           ? uint64_t{meta.doc_delta}
+           ? meta.index
            : duckdb::PageResidency::PAGE_SIZE;
 }
 
-inline uint64_t PosExtent(const PostingMeta& meta) noexcept {
-  return pos_limits::kBlockSize < meta.freq
-           ? meta.pos_extent
-           : 2 * (PosGroup::kHeaderBytes + block_codec::kMaxBlockBytes);
-}
-
-inline uint64_t PayExtent(const PostingMeta& meta) noexcept {
-  return pos_limits::kBlockSize < meta.freq
-           ? meta.pay_extent
-           : 2 * (PosGroup::kHeaderBytes + 2 * block_codec::kMaxBlockBytes);
+inline uint64_t PositionsExtent(uint32_t freq, uint32_t streams) noexcept {
+  const uint64_t blocks = freq / pos_limits::kBlockSize + 2;
+  return blocks * streams * block_codec::kMaxBlockBytes +
+         (blocks / PosGroup::kBlocks + 2) * PosGroup::kHeaderBytes;
 }
 
 inline void PrefetchDocs(const duckdb::InputFile& file,

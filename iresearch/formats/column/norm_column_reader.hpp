@@ -36,6 +36,8 @@
 namespace irs {
 
 inline constexpr uint32_t kNormWindowShift = 16;
+inline constexpr doc_id_t kNormWindowDocs = doc_id_t{1} << kNormWindowShift;
+static_assert(kNormWindowDocs <= doc_limits::kHeadroom);
 
 struct NormRegion {
   const byte_type* base = nullptr;
@@ -63,11 +65,13 @@ struct NormRegion {
       case 0:
         return value;
       case 8:
-        return base[doc];
+        return base[static_cast<uint32_t>(doc)];
       case 16:
-        return absl::little_endian::Load16(base + size_t{doc} * 2);
+        return absl::little_endian::Load16(
+          base + size_t{static_cast<uint32_t>(doc)} * 2);
       default:
-        return absl::little_endian::Load32(base + size_t{doc} * 4);
+        return absl::little_endian::Load32(
+          base + size_t{static_cast<uint32_t>(doc)} * 4);
     }
   }
 

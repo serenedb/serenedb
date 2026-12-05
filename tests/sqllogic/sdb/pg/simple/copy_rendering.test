@@ -225,4 +225,5 @@ l	b
 statement error
 SET sdb_rendering = 'sql';
 ----
-db error: ERROR: invalid value for parameter "sdb_rendering": "sql" (postgres or duckdb)
+db error: ERROR: invalid value for parameter "sdb_rendering": "sql"
+HINT: Available values: postgres, duckdb.

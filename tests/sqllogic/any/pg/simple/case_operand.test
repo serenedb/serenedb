@@ -147,6 +147,10 @@ statement error must appear in the GROUP BY clause
 SELECT CASE b WHEN a THEN 'x' END FROM case_operand_rows GROUP BY b;
 
 
+statement error no_such_column
+SELECT CASE 1 WHEN no_such_column THEN 'x' END;
+
+
 statement ok
 CREATE TABLE case_operand_checked (a int CHECK (CASE a WHEN 0 THEN false ELSE true END));
 

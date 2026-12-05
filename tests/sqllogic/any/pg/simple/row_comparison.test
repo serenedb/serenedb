@@ -434,3 +434,30 @@ x	c
 3	1
 4	1
 5	1
+
+
+statement ok
+CREATE TABLE rc_lazy (a int, b int);
+
+
+statement ok
+INSERT INTO rc_lazy VALUES (1, NULL), (1, 2), (2, NULL);
+
+
+query
+SELECT a, b, ROW(a, abs(b)) < ROW(1, 5) AS lt FROM rc_lazy ORDER BY a, b;
+----
+a	b	lt
+1	2	t
+1	NULL	NULL
+2	NULL	f
+
+
+query
+SELECT sum(CASE WHEN ROW(a, b) < ROW(c, d) THEN 1 ELSE 0 END) AS lt,
+       sum(CASE WHEN a = 0 THEN 0 WHEN ROW(a, b) > ROW(c, d) THEN 1 ELSE 0 END) AS gt_nonzero,
+       sum(CASE WHEN a > 1 THEN CASE WHEN ROW(a, b) < ROW(c, d) THEN 1 ELSE 0 END ELSE 0 END) AS lt_above_one
+FROM rc_cmp;
+----
+lt	gt_nonzero	lt_above_one
+34	57	7

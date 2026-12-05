@@ -611,22 +611,38 @@ class PrunedDisjunction : public Root {
     }
   }
 
+  static constexpr uint32_t kDrainBits = 4;
+
   size_t DrainCandidates(doc_id_t min) {
-    size_t count = 0;
+    constexpr auto kBits = irs::detail::kWindowBits;
+    uint64_t live = 0;
     for (size_t i = 0; i != irs::detail::kWindowWords; ++i) {
-      auto word = _mask[i];
-      if (word == 0) {
-        continue;
-      }
-      _mask[i] = 0;
-      const size_t base = i * irs::detail::kWindowBits;
-      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
-        const size_t offset = base + bit;
-        _cand_docs[count] = min + static_cast<doc_id_t>(offset);
-        _cand_scores[count] = std::exchange(_scores[offset], 0.f);
-        ++count;
-      });
+      live |= static_cast<uint64_t>(_mask[i] != 0) << i;
     }
+    size_t count = 0;
+    ForEachSetBit(live, [&](uint32_t i) IRS_FORCE_INLINE {
+      auto word = std::exchange(_mask[i], 0);
+      const auto base = static_cast<doc_id_t>(i * kBits);
+      auto* const scores = _scores + base;
+      auto* const docs_out = _cand_docs + count;
+      auto* const scores_out = _cand_scores + count;
+      const auto bits = static_cast<uint32_t>(std::popcount(word));
+      for (uint32_t j = 0; j != kDrainBits; ++j) {
+        const auto bit =
+          std::min(static_cast<uint32_t>(std::countr_zero(word)), kBits - 1);
+        docs_out[j] = min + base + static_cast<doc_id_t>(bit);
+        scores_out[j] = scores[bit];
+        word &= word - 1;
+      }
+      for (uint32_t j = kDrainBits; word != 0; ++j) {
+        const auto bit = static_cast<uint32_t>(std::countr_zero(word));
+        docs_out[j] = min + base + static_cast<doc_id_t>(bit);
+        scores_out[j] = scores[bit];
+        word &= word - 1;
+      }
+      std::fill_n(scores, kBits, 0.f);
+      count += bits;
+    });
     return count;
   }
 
@@ -674,8 +690,10 @@ class PrunedDisjunction : public Root {
 
   ABSL_CACHELINE_ALIGNED uint64_t _mask[irs::detail::kWindowWords]{};
   ABSL_CACHELINE_ALIGNED score_t _scores[irs::detail::kWindowDocs]{};
-  ABSL_CACHELINE_ALIGNED doc_id_t _cand_docs[irs::detail::kWindowDocs];
-  ABSL_CACHELINE_ALIGNED score_t _cand_scores[irs::detail::kWindowDocs];
+  ABSL_CACHELINE_ALIGNED doc_id_t
+    _cand_docs[irs::detail::kWindowDocs + kDrainBits];
+  ABSL_CACHELINE_ALIGNED score_t
+    _cand_scores[irs::detail::kWindowDocs + kDrainBits];
 
   LoserScoreCollector* _collector = nullptr;
   irs::containers::Fixed<Entry> _entries;

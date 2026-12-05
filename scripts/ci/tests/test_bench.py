@@ -1,5 +1,6 @@
 import csv
 import json
+import math
 import os
 import random
 import subprocess
@@ -258,6 +259,37 @@ def test_each_side_loads_after_the_caches_are_dropped(tmp_path, monkeypatch):
                                    ["the page cache was not dropped (denied): only the inputs were evicted"])
 
 
+def test_each_side_loads_alone_and_both_restart_before_the_cases_run(tmp_path, monkeypatch):
+    events = []
+
+    class Pausing(FakeInstance):
+        def pause(self):
+            events.append(("pause", self.name))
+            return ("exit", 0)
+
+        def resume(self):
+            events.append(("resume", self.name))
+
+    class Alone(FakeBenchmark):
+        def open(self, env, side):
+            events.append(("open", side.name))
+            inst = Pausing(self.sides[side.name]["timings"], {}, {}, {"load": {"time": 30.0}})
+            inst.name = side.name
+            return inst
+
+    monkeypatch.setattr(box, "busy_cpus", lambda seconds=1.0: 0.0)
+    monkeypatch.setattr(box, "wait_quiet", lambda limit, threshold, log: events.append(("quiet",)) or
+                        {"busy_cpus": 0.0, "waited_s": 0.0, "quiet": True})
+    spec = {"cases": [("Q1", "SELECT 1")], "timings": {"Q1": 0.01}}
+    fake = Alone({"base": spec, "head": spec})
+    env = api.Env(ctx=None, run=None, bench=fake, scale="ci", data_root=tmp_path / "data", work=tmp_path / "work",
+                  prep=None, log=lambda msg: None)
+    runner.run_benchmark(env, fake, [api.Side("base", None, ROOT), api.Side("head", None, ROOT)],
+                         lambda case_id: True, runner.Options(pairs=3), tmp_path / "bench" / "fake", {})
+    assert events[:9] == [("quiet",), ("open", "base"), ("pause", "base"), ("quiet",), ("open", "head"),
+                          ("pause", "head"), ("resume", "base"), ("resume", "head"), ("quiet",)]
+
+
 def test_the_page_cache_is_dropped_directly_or_through_a_privileged_container(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(box.os, "sync", lambda: calls.append("sync"))
@@ -271,6 +303,88 @@ def test_the_page_cache_is_dropped_directly_or_through_a_privileged_container(tm
     assert calls[-1][:6] == ["docker", "run", "--rm", "--privileged", "--label", "serenedb.owner=ci-runner"]
     assert calls[-1][-1] == f"sync && echo 3 > {tmp_path / 'missing' / 'drop_caches'}"
     assert calls.count("sync") == 2
+
+
+def _topology(root, caches, cores):
+    for cache in caches:
+        for cpu in cache:
+            folder = root / f"cpu{cpu}"
+            (folder / "cache" / "index3").mkdir(parents=True)
+            (folder / "topology").mkdir()
+            (folder / "cache" / "index3" / "shared_cpu_list").write_text(box.cpu_text(cache) + "\n")
+            (folder / "topology" / "thread_siblings_list").write_text(f"{cpu % cores},{cpu % cores + cores}\n")
+    return root
+
+
+def test_the_servers_get_the_cpus_of_one_cache_and_the_client_a_core_of_its_own(tmp_path):
+    assert box.cpu_list("0-2,8,10-11") == {0, 1, 2, 8, 10, 11} and box.cpu_text({0, 1, 2, 8, 10, 11}) == "0-2,8,10-11"
+    two = _topology(tmp_path / "two", [{*range(0, 8), *range(16, 24)}, {*range(8, 16), *range(24, 32)}], 16)
+    assert box.cpu_plan(range(32), two) == ((7, 23), (*range(8, 16), *range(24, 32)))
+    assert box.cpu_plan({2, 3, 4, 5, 10, 11, 12, 13}, two) == ((5,), (10, 11, 12, 13))
+    one = _topology(tmp_path / "one", [set(range(16))], 8)
+    assert box.cpu_plan(range(16), one) == ((7, 15), (*range(0, 7), *range(8, 15)))
+    assert box.cpu_plan(range(6), tmp_path / "unknown") == ((5,), (0, 1, 2, 3, 4))
+    assert box.cpu_plan({0, 1, 2}, two) == ((), ())
+
+
+def test_the_servers_start_on_their_cpus_and_the_client_measures_on_its_own(tmp_path, monkeypatch):
+    allowed = sorted(os.sched_getaffinity(0))
+    if len(allowed) < 2:
+        pytest.skip("needs two CPUs")
+    server, client = (allowed[-1],), (allowed[0],)
+    seen = []
+
+    class Pinned(FakeBenchmark):
+        def open(self, env, side):
+            seen.append(("open", frozenset(os.sched_getaffinity(0))))
+            inst = super().open(env, side)
+            run = inst.run
+            inst.run = lambda case: seen.append(("run", frozenset(os.sched_getaffinity(0)))) or run(case)
+            return inst
+
+    monkeypatch.setattr(box, "busy_cpus", lambda seconds=1.0: 0.0)
+    spec = {"cases": [("Q1", "SELECT 1")], "timings": {"Q1": 0.01}}
+    fake = Pinned({"base": spec, "head": spec})
+    env = api.Env(ctx=None, run=None, bench=fake, scale="ci", data_root=tmp_path / "data", work=tmp_path / "work",
+                  prep=None, log=lambda msg: None)
+    result = runner.run_benchmark(env, fake, [api.Side("base", None, ROOT), api.Side("head", None, ROOT)],
+                                  lambda case_id: True, runner.Options(pairs=3, cpus=server, client_cpus=client),
+                                  tmp_path / "bench" / "fake", {})
+    assert {s for kind, s in seen if kind == "open"} == {frozenset(server)}
+    assert {s for kind, s in seen if kind == "run"} == {frozenset(client)}
+    assert os.sched_getaffinity(0) == set(allowed)
+    assert result.meta["cpus"] == str(server[0]) and result.meta["client_cpus"] == str(client[0])
+
+
+def test_the_cpus_are_tuned_in_a_privileged_container_that_undoes_it_when_stopped(monkeypatch):
+    script = box.TUNE_SCRIPT.replace("{latency}", "1")
+    assert subprocess.run(["sh", "-n", "-c", script]).returncode == 0
+    calls = []
+
+    def docker(logs, running):
+        def run(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, {"logs": logs, "inspect": running}.get(cmd[1], ""), "")
+        return run
+
+    monkeypatch.setenv("SDB_DOCKER_OWNER", "ci-runner")
+    monkeypatch.setattr(box.subprocess, "run", docker("tuned\n", "true\n"))
+    tuning = box.Tuning()
+    assert tuning.start() == ""
+    assert calls[0][:3] == ["docker", "rm", "-f"] and calls[1][:4] == ["docker", "run", "-d", "--privileged"]
+    assert "serenedb.tune" in calls[1] and "serenedb.owner=ci-runner" in calls[1] and "/var/tmp:/host" in calls[1]
+    assert calls[1][-1] == script
+    tuning.stop()
+    tuning.stop()
+    assert [c[1] for c in calls[-2:]] == ["stop", "rm"] and sum(c[1] == "stop" for c in calls) == 1
+    calls.clear()
+    monkeypatch.setattr(box.subprocess, "run", docker("no /dev/cpu_dma_latency\n", "false\n"))
+    assert box.Tuning().start() == "no /dev/cpu_dma_latency"
+    assert [c[1] for c in calls[-2:]] == ["stop", "rm"]
+    info = {"box": {"host": "ci-1", "governor": "powersave", "serened_cpus": "8-15,24-31"}}
+    assert render.header(info, [{"tuned": True}, {"tuned": True}])[0] == \
+        "`head` alone · ci-1, serened on CPUs 8-15,24-31, performance governor, C-states up to C1"
+    assert render.header(info, [{"tuned": True}, {"tuned": False}])[0].endswith("8-15,24-31, governor powersave")
 
 
 class Reloading(FakeBenchmark):
@@ -299,23 +413,30 @@ def run_reloading(tmp_path, monkeypatch, fake, reuse=False, **opts):
     return result, {(r["case"], r["metric"]): r for r in result.rows}
 
 
-def test_a_verdict_stands_only_when_a_fresh_load_repeats_it(tmp_path, monkeypatch):
-    cases = [("Q1", "SELECT 1"), ("Q2", "SELECT 2"), ("Q3", "SELECT 3")]
+def test_most_of_three_loads_decide_a_verdict(tmp_path, monkeypatch):
+    cases = [(f"Q{i}", f"SELECT {i}") for i in range(1, 6)]
     fake = Reloading({
-        "base": {"cases": cases, "timings": [{"Q1": 0.01, "Q2": 0.02, "Q3": 0.03}], "load": [30.0, 30.0]},
-        "head": {"cases": cases, "timings": [{"Q1": 0.02, "Q2": 0.03, "Q3": 0.03}, {"Q1": 0.01, "Q2": 0.03, "Q3": 0.03}],
-                 "load": [90.0, 31.0]},
+        "base": {"cases": cases, "timings": [{"Q1": 0.01, "Q2": 0.02, "Q3": 0.03, "Q4": 0.04, "Q5": 0.05}],
+                 "load": [30.0] * 3},
+        "head": {"cases": cases, "load": [90.0, 31.0, 30.0], "timings": [
+            {"Q1": 0.02, "Q2": 0.03, "Q3": 0.03, "Q4": 0.06, "Q5": 0.10},
+            {"Q1": 0.01, "Q2": 0.03, "Q3": 0.03, "Q4": 0.04, "Q5": 0.05},
+            {"Q1": 0.01, "Q2": 0.03, "Q3": 0.03, "Q4": 0.06, "Q5": 0.025}]},
     })
     result, rows = run_reloading(tmp_path, monkeypatch, fake)
-    assert fake.opened == [("base", 1), ("head", 1), ("head", 2), ("base", 2)]
-    seen = [(rows[k]["verdict"], rows[k]["first"], rows[k]["again"], rows[k]["loads"])
-            for k in (("Q1", "time"), ("Q2", "time"), ("Q3", "time"), ("load", "time"))]
-    assert seen == [("unclear", "slower", "same", 2), ("slower", "slower", "slower", 2), ("same", "same", "", 1),
-                    ("unclear", "slower", "same", 2)]
-    assert {i for name, load, inst in fake.instances if load == 2 for i in inst.calls} == {"Q1", "Q2"}
-    assert result.meta["loads"] == 2 and len(result.meta["reload_rounds"]) == 1
-    assert render.what(rows[("Q1", "time")]).startswith("unclear: slower, then same (")
-    assert render.what(rows[("Q2", "time")]).startswith("slower, again on a fresh load (+50.")
+    assert fake.opened == [("base", 1), ("head", 1), ("head", 2), ("base", 2), ("base", 3), ("head", 3)]
+    seen = {k[0]: (rows[k]["verdict"], rows[k]["votes"], rows[k]["loads"])
+            for k in rows if k[1] == "time"}
+    assert seen == {"Q1": ("same", ["slower", "same", "same"], 3), "Q2": ("slower", ["slower", "slower"], 2),
+                    "Q3": ("same", [], 1), "Q4": ("slower", ["slower", "same", "slower"], 3),
+                    "Q5": ("unclear", ["slower", "same", "faster"], 3), "load": ("same", ["slower", "same", "same"], 3)}
+    assert [sorted({i for name, load, inst in fake.instances if load == n for i in inst.calls}) for n in (2, 3)] == \
+        [["Q1", "Q2", "Q4", "Q5"], ["Q1", "Q4", "Q5"]]
+    assert result.meta["loads"] == 3 and len(result.meta["reload_rounds"]) == 2
+    assert render.what(rows[("Q1", "time")]).startswith("same on 2 of 3 loads (+100.")
+    assert render.what(rows[("Q2", "time")]).startswith("slower on both loads (+50.")
+    assert render.what(rows[("Q4", "time")]).startswith("slower on 2 of 3 loads (+50.")
+    assert render.what(rows[("Q5", "time")]).startswith("unclear: slower, same, faster on 3 loads (+100.")
     out = bench.outcome("fake", result)
     assert out.status == "failed" and out.signature == "bench: fake slower, unclear"
     assert out.detail.startswith("Q2 slower +50.")
@@ -323,23 +444,56 @@ def test_a_verdict_stands_only_when_a_fresh_load_repeats_it(tmp_path, monkeypatc
     assert {s["load"] for s in samples if s["case"] == "Q2"} == {1, 2} and {s["load"] for s in samples
                                                                          if s["case"] == "Q3"} == {1}
     text = render.write(tmp_path / "bench", {"head": {"label": "abc"}, "base": {"label": "def"}, "box": {}})
-    assert "📉 **fake** (ci): 1 slower, 0 faster, 2 same, 2 unclear" in text
-    assert "3 checked on a fresh load" in text
+    assert "📉 **fake** (ci): 2 slower, 0 faster, 4 same, 1 unclear" in text
+    assert "5 checked on a fresh load" in text
+    with open(tmp_path / "bench" / "diff.csv") as fh:
+        q4 = next(r for r in csv.DictReader(fh) if r["case"] == "Q4")
+    assert q4["votes"] == "slower same slower"
+    assert [float(c) for c in q4["changes"].split()] == pytest.approx([0.5, 0.0, 0.5], abs=0.01)
 
 
-def test_without_reloads_or_with_reused_data_the_first_load_decides(tmp_path, monkeypatch):
+def test_a_noisy_case_goes_to_the_vote_too(tmp_path, monkeypatch):
     cases = [("Q1", "SELECT 1")]
-    spec = {"base": {"cases": cases, "timings": [{"Q1": 0.01}], "load": [30.0] * 3},
-            "head": {"cases": cases, "timings": [{"Q1": 0.02}, {"Q1": 0.01}], "load": [30.0] * 3}}
+
+    class Swinging(Reloading):
+        def open(self, env, side):
+            inst = super().open(env, side)
+            if self.opened[-1] == ("head", 1):
+                run = inst.run
+
+                def swinging(case):
+                    outcome = run(case)
+                    outcome.metrics["time"] *= 1.05 + 0.15 * math.sin(inst.calls[case.id] * 2.4)
+                    return outcome
+
+                inst.run = swinging
+            return inst
+
+    fake = Swinging({"base": {"cases": cases, "timings": [{"Q1": 0.01}], "load": [30.0] * 3},
+                     "head": {"cases": cases, "timings": [{"Q1": 0.01}], "load": [30.0] * 3}})
+    _, rows = run_reloading(tmp_path, monkeypatch, fake)
+    row = rows[("Q1", "time")]
+    assert (row["first"], row["votes"], row["verdict"]) == ("noisy", ["noisy", "same", "same"], "same")
+    assert render.what(row).startswith("same on 2 of 3 loads (")
+
+
+def test_one_load_or_reused_data_keeps_the_first_verdict_and_more_loads_need_a_larger_majority(tmp_path,
+                                                                                                 monkeypatch):
+    cases = [("Q1", "SELECT 1")]
+    spec = {"base": {"cases": cases, "timings": [{"Q1": 0.01}], "load": [30.0] * 5},
+            "head": {"cases": cases, "timings": [{"Q1": 0.02}, {"Q1": 0.01}], "load": [30.0] * 5}}
     fake = Reloading(spec)
-    _, rows = run_reloading(tmp_path, monkeypatch, fake, reloads=0)
+    _, rows = run_reloading(tmp_path, monkeypatch, fake, loads=1)
     assert len(fake.opened) == 2 and rows[("Q1", "time")]["verdict"] == "slower"
     fake = Reloading(spec)
     result, rows = run_reloading(tmp_path, monkeypatch, fake, reuse=True)
     assert len(fake.opened) == 2 and rows[("Q1", "time")]["verdict"] == "slower"
     assert "no verdict was checked on a fresh load: the run reuses loaded data" in result.meta["notes"]
+    fake = Reloading(spec)
+    _, rows = run_reloading(tmp_path, monkeypatch, fake, loads=2)
+    assert len(fake.opened) == 4 and rows[("Q1", "time")]["verdict"] == "unclear"
     fake = Reloading({**spec, "head": {**spec["head"], "timings": [{"Q1": 0.02}]}})
-    _, rows = run_reloading(tmp_path, monkeypatch, fake, reloads=2)
+    _, rows = run_reloading(tmp_path, monkeypatch, fake, loads=5)
     assert fake.opened == [("base", 1), ("head", 1), ("head", 2), ("base", 2), ("base", 3), ("head", 3)]
     assert rows[("Q1", "time")]["verdict"] == "slower" and rows[("Q1", "time")]["loads"] == 3
 
@@ -351,7 +505,10 @@ def test_a_regression_or_a_case_the_runs_cannot_settle_fails_the_suite():
     def outcome(*rows):
         return bench.outcome("fake", runner.Report(list(rows), {}))
 
-    assert outcome(row("Q1", "same"), row("Q2", "faster", ratio=0.8), row("Q3", "same", "differ")).status == "passed"
+    assert outcome(row("Q1", "same"), row("Q2", "faster", ratio=0.8), row("Q3", "same", "differ"),
+                   {**row("Q4", "noisy"), "steady": True}).status == "passed"
+    assert render.what({**row("Q4", "noisy"), "steady": True, "plan": "", "reused": False}) == \
+        "noisy, same instructions"
     for verdict in ("slower", "larger", "worse", "unclear", "noisy"):
         failed = outcome(row("Q1", "same"), row("Q2", verdict))
         assert failed.status == "failed" and failed.signature == f"bench: fake {verdict}"

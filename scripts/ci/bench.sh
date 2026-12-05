@@ -9,6 +9,13 @@ base_digest="$2"
 base="$3"
 shift 3
 
+restore_cpus() {
+	docker ps -q --filter label=serenedb.tune | xargs -r docker stop -t 5 >/dev/null 2>&1 || true
+}
+trap restore_cpus EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 out=out/test-bench-1of1
 SDB_BENCH_BASELINE="$base_digest" SDB_BENCH_BASE_SHA="$base" \
 	./scripts/ci/run_shard.sh bench "$head_digest" 1/1 - --suite bench --bench-base-rev "$base" "$@"

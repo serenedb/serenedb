@@ -396,6 +396,16 @@ class SqlInstance:
         rows = self.conn.query("EXPLAIN " + case.sql).text()
         return "\n".join("\t".join(v or "" for v in row) for row in rows)
 
+    def pause(self):
+        if self.conn:
+            self.conn.close()
+            self.conn = None
+        return self.server.stop()
+
+    def resume(self):
+        self.server.start(fresh=False)
+        self.reset()
+
     def profiling(self):
         if NO_REMAP in self.server.extra_args:
             return

@@ -122,12 +122,15 @@ class Setup:
         self.data = data_root(args)
         quiet = args.bench_quiet if args.bench_quiet is not None else (600.0 if os.environ.get("CI") else 0.0)
         drop = args.bench_drop_caches if args.bench_drop_caches is not None else bool(os.environ.get("CI"))
+        tune = args.bench_tune if args.bench_tune is not None else bool(os.environ.get("CI"))
+        client, cpus = box.cpu_plan() if args.bench_pin else ((), ())
+        self.info["box"]["serened_cpus"] = box.cpu_text(cpus)
         self.opts = runner.Options(pairs=args.bench_pairs, max_pairs=max(args.bench_pairs, args.bench_max_pairs),
                                    budget=args.bench_budget, profile=args.bench_profile or "",
                                    profile_seconds=args.bench_profile_seconds,
                                    sequential=args.bench_sequential, quiet_s=quiet,
                                    quiet_cpus=self.info["quiet_cpus"], drop_caches=drop, keep=args.keep,
-                                   reloads=max(0, args.bench_reloads))
+                                   loads=max(1, args.bench_loads), cpus=cpus, client_cpus=client, tune=tune)
         self.info["repro"] = repro(ctx, args)
 
 
@@ -218,7 +221,7 @@ def outcome(name, report):
     detail = ", ".join(f"{n} {f}" for f, n in sorted(counts.items()))
     if report.broken:
         return Outcome(FAILED, "; ".join(report.broken)[:2000], signature=f"bench: {report.broken[0][:120]}")
-    failing = sorted((r for r in report.rows if render.flag(r) in render.FAILING),
+    failing = sorted((r for r in report.rows if render.failing(r)),
                      key=lambda r: (render.flag(r) in ("unclear", "noisy"), render.severity(r)))
     if failing:
         flags = sorted({render.flag(r) for r in failing})

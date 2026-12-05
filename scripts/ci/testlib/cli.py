@@ -121,9 +121,17 @@ def parse_args(argv):
                             help="rounds a case that looks changed runs at most")
     bench_args.add_argument("--bench-budget", type=float, default=900.0,
                             help="seconds each benchmark may spend confirming changes")
-    bench_args.add_argument("--bench-reloads", type=int, default=1,
-                            help="fresh loads of both sides that must repeat a slower or faster verdict before it "
-                                 "stands (0 keeps the first load's)")
+    bench_args.add_argument("--bench-loads", type=int, default=3,
+                            help="loads of both sides that vote on a slower or faster verdict: it stands when most "
+                                 "of them repeat it, and each fresh load measures only the cases still open "
+                                 "(1 keeps the first load's)")
+    bench_args.add_argument("--bench-pin", action=argparse.BooleanOptionalAction, default=True,
+                            help="run serened and the benchmark tools on the CPUs of one L3 cache and the client "
+                                 "on a core of its own, the same CPUs for both sides")
+    bench_args.add_argument("--bench-tune", action=argparse.BooleanOptionalAction, default=None,
+                            help="switch the machine to the performance governor and keep its CPUs out of idle "
+                                 "states deeper than C1 while a benchmark runs, through a privileged container, "
+                                 "and restore them afterwards (default: in CI; it changes the whole machine)")
     bench_args.add_argument("--bench-profile", nargs="?", const="cases", choices=("cases", "slower"),
                             help="record perf profiles: of every case the run measures (pick them with "
                                  "--test), or only of the slower ones")

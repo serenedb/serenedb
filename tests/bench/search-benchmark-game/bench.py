@@ -84,6 +84,12 @@ class GameInstance:
     def log(self):
         return str(self.log_path)
 
+    def pause(self):
+        return self.close()
+
+    def resume(self):
+        self.start()
+
     def close(self):
         if self.proc is None:
             return None
@@ -141,7 +147,7 @@ class SearchBenchmarkGame(api.Benchmark):
                                   "search-benchmark-game target")
         home = env.work / side.name
         home.mkdir(parents=True, exist_ok=True)
-        threads = min(self.threads, os.cpu_count() or 1)
+        threads = min(self.threads, len(os.sched_getaffinity(0)))
         env.log(f"{self.name}: {side.name}: indexing {self.corpus} with {threads} threads")
         started = time.perf_counter()
         compacting = None

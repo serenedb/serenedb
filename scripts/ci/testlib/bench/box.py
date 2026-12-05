@@ -1,3 +1,4 @@
+import contextlib
 import os
 import platform
 import socket
@@ -6,6 +7,28 @@ import time
 from pathlib import Path
 
 DROP_CACHES = Path("/proc/sys/vm/drop_caches")
+CPUS = Path("/sys/devices/system/cpu")
+IDLE_LATENCY_US = 1
+TUNE_LABEL = "serenedb.tune"
+TUNE_SCRIPT = """\
+state=/host/serenedb-bench-cpu.state
+restore() {
+  [ -f "$state" ] || return 0
+  while read -r file value; do echo "$value" > "$file"; done < "$state"
+  rm -f "$state"
+}
+restore
+trap 'restore; exit 0' TERM INT
+for f in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+  [ -e "$f" ] && echo "$f $(cat "$f")"
+done > "$state"
+while read -r file value; do echo performance > "$file"; done < "$state"
+[ -w /dev/cpu_dma_latency ] || { restore; echo "no /dev/cpu_dma_latency"; exit 1; }
+exec 3>/dev/cpu_dma_latency
+printf '%x' {latency} >&3
+echo tuned
+while :; do sleep 3600 & wait $!; done
+"""
 
 
 def _read(path, default=""):
@@ -45,6 +68,99 @@ def drop_page_cache():
     except (OSError, subprocess.TimeoutExpired) as e:
         return str(e)
     return "" if res.returncode == 0 else res.stderr.strip()[-200:] or f"exit {res.returncode}"
+
+
+def cpu_list(text):
+    cpus = set()
+    for part in text.split(","):
+        if part.strip():
+            lo, _, hi = part.strip().partition("-")
+            cpus.update(range(int(lo), int(hi or lo) + 1))
+    return cpus
+
+
+def cpu_text(cpus):
+    spans = []
+    for cpu in sorted(cpus):
+        if spans and cpu == spans[-1][1] + 1:
+            spans[-1][1] = cpu
+        else:
+            spans.append([cpu, cpu])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
+
+
+def cpu_plan(allowed=None, root=CPUS):
+    allowed = sorted(os.sched_getaffinity(0) if allowed is None else allowed)
+    if len(allowed) < 4:
+        return (), ()
+
+    def group(cpu, path, default):
+        return frozenset(cpu_list(_read(root / f"cpu{cpu}" / path)) & set(allowed)) or default
+
+    caches = {group(cpu, "cache/index3/shared_cpu_list", frozenset(allowed)) for cpu in allowed}
+    home = next(g for g in caches if allowed[0] in g)
+    client = group(max(home), "topology/thread_siblings_list", frozenset({max(home)}))
+    apart = [g for g in caches if not g & home]
+    server = max(apart, key=lambda g: (len(g), -min(g))) if apart else frozenset(allowed) - client
+    return tuple(sorted(client)), tuple(sorted(server))
+
+
+@contextlib.contextmanager
+def affinity(cpus):
+    if not cpus:
+        yield
+        return
+    before = os.sched_getaffinity(0)
+    os.sched_setaffinity(0, cpus)
+    try:
+        yield
+    finally:
+        os.sched_setaffinity(0, before)
+
+
+class Tuning:
+    def __init__(self, latency_us=IDLE_LATENCY_US):
+        self.latency_us = latency_us
+        self.name = ""
+
+    def start(self, wait_s=60.0):
+        owner = os.environ.get("SDB_DOCKER_OWNER")
+        name = f"sdb-bench-tune-{os.getpid()}"
+        script = TUNE_SCRIPT.replace("{latency}", str(self.latency_us))
+        self._docker("rm", "-f", name)
+        cmd = ["docker", "run", "-d", "--privileged", "--name", name, "--label", TUNE_LABEL,
+               *(["--label", f"serenedb.owner={owner}"] if owner else []), "-v", "/var/tmp:/host",
+               "alpine:3.22", "sh", "-c", script]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return str(e)
+        if res.returncode != 0:
+            return res.stderr.strip()[-200:] or f"exit {res.returncode}"
+        self.name = name
+        deadline = time.monotonic() + wait_s
+        while True:
+            logs = self._docker("logs", name)
+            if "tuned" in logs.stdout:
+                return ""
+            if self._docker("inspect", "-f", "{{.State.Running}}", name).stdout.strip() != "true" or \
+                    time.monotonic() > deadline:
+                self.stop()
+                return (logs.stdout + logs.stderr).strip()[-200:] or "the tuning container did not start"
+            time.sleep(0.2)
+
+    def stop(self):
+        if self.name:
+            self._docker("stop", "-t", "30", self.name)
+            self._docker("rm", "-f", self.name)
+            self.name = ""
+
+    @staticmethod
+    def _docker(*args):
+        try:
+            return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return subprocess.CompletedProcess(args, 1, "", str(e))
 
 
 def drop_caches(paths, everything):
@@ -87,6 +203,7 @@ def machine():
         "mem_gb": mem,
         "kernel": platform.release(),
         "governor": _read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
+        "epp": _read("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
         "boost": {"0": "off", "1": "on"}.get(boost, boost),
         "thp": _read("/sys/kernel/mm/transparent_hugepage/enabled"),
     }

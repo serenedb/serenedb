@@ -7,8 +7,8 @@ from pathlib import Path
 from . import stats
 
 COLUMNS = ("bench", "scale", "case", "metric", "base", "head", "change", "lo", "hi", "p", "n", "reps", "verdict",
-           "first", "loads", "again", "again_change", "status", "results", "plan", "cpu", "instructions", "cycles",
-           "top", "profile", "error", "title")
+           "first", "loads", "votes", "changes", "steady", "status", "results", "plan", "cpu", "instructions",
+           "cycles", "top", "profile", "error", "title")
 SEVERITY = {"error": 0, "differ": 1, "slower": 2, "larger": 2, "worse": 2, "unclear": 2, "faster": 3, "smaller": 3,
             "better": 3, "noisy": 4, "redefined": 5, "fixed": 5, "broken": 5, "new": 6, "gone": 6, "same": 7,
             "": 8}
@@ -40,6 +40,11 @@ def flag(row):
 
 def severity(row):
     return SEVERITY.get(flag(row), 8)
+
+
+def failing(row):
+    word = flag(row)
+    return word in FAILING and not (word == "noisy" and row.get("steady"))
 
 
 def value(v, kind):
@@ -93,13 +98,19 @@ def query_cell(row, limit=TITLE):
 
 
 def what(row):
-    parts = [flag(row)]
-    if row.get("again"):
-        number = "" if row["kind"] == "quality" or not row.get("again_ratio") else f" ({percent(row['again_ratio'])})"
-        if parts[0] == "unclear":
-            parts = [f"unclear: {row['first']}, then {row['again']}{number} on a fresh load"]
-        else:
-            parts.append(f"again on a fresh load{number}")
+    word = flag(row)
+    parts = [word]
+    votes = row.get("votes") or []
+    if len(votes) > 1:
+        numbers = "" if row["kind"] == "quality" else f" ({', '.join(percent(r) for r in row['ratios'])})"
+        if word == "unclear":
+            parts = [f"unclear: {', '.join(votes)} on {len(votes)} loads{numbers}"]
+        elif word in votes:
+            agree = votes.count(word)
+            share = ("both" if agree == 2 else f"all {agree}") if agree == len(votes) else f"{agree} of {len(votes)}"
+            parts = [f"{word} on {share} loads{numbers}"]
+    elif word == "noisy" and row.get("steady"):
+        parts = ["noisy, same instructions"]
     if row["plan"] == "changed":
         parts.append("plan changed")
     if row["results"] == "differ" and parts[0] != "differ":
@@ -145,7 +156,7 @@ def bench_line(name, rows, meta, two=True):
     worse = sum(flags[w] for w in stats.WORSE)
     better = sum(flags[b] for b in stats.BETTER)
     mark = ("❌" if meta.get("fatal") or flags["error"] else "📉" if worse or flags["differ"] else
-            "⚠️" if flags["unclear"] or flags["noisy"] else "✅")
+            "⚠️" if any(failing(r) for r in rows) else "✅")
     parts = [f"{worse} slower", f"{better} faster", f"{flags['same']} same"]
     if not two:
         parts = [f"{sum(1 for r in rows if r['n'] and r['metric'] == 'time' and not r.get('setup'))} cases measured"]
@@ -177,7 +188,7 @@ def side_label(side, default):
     return f"`{label}`" + "".join(f" `{a}`" for a in side.get("args", ()))
 
 
-def header(info):
+def header(info, metas=()):
     base, head = info.get("base", {}), info.get("head", {})
     box = info.get("box", {})
     if base:
@@ -185,7 +196,11 @@ def header(info):
     else:
         text = f"{side_label(head, 'head')} alone"
     machine = [box.get("host"), box.get("cpu"), box.get("cpus") and f"{box['cpus']} CPUs"]
-    if box.get("governor") and box["governor"] != "performance":
+    if box.get("serened_cpus"):
+        machine.append(f"serened on CPUs {box['serened_cpus']}")
+    if metas and all(m.get("tuned") for m in metas):
+        machine.append("performance governor, C-states up to C1")
+    elif box.get("governor") and box["governor"] != "performance":
         machine.append(f"governor {box['governor']}")
     if any(machine):
         text += " · " + ", ".join(m for m in machine if m)
@@ -210,7 +225,7 @@ def by_bench(rows):
 
 
 def overview(rows, metas, info):
-    head_text, warnings = header(info)
+    head_text, warnings = header(info, metas)
     lines = [f"**Benchmarks** · {head_text}", ""]
     if warnings:
         lines += [*warnings, ""]
@@ -282,9 +297,10 @@ def _csv(row, column):
     if column in ("lo", "hi"):
         v = row[column]
         return "" if v is None else (f"{v:.6g}" if row["kind"] == "quality" else f"{v - 1:.6g}")
-    if column == "again_change":
-        v = row.get("again_ratio")
-        return "" if v is None else f"{v - 1:.6g}"
+    if column == "votes":
+        return " ".join(row.get("votes") or [])
+    if column == "changes":
+        return "" if row["kind"] == "quality" else " ".join(f"{r - 1:.6g}" for r in row.get("ratios") or [])
     if column == "verdict":
         return flag(row)
     v = row.get(column)

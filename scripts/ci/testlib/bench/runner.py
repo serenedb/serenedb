@@ -286,6 +286,10 @@ class Run:
     def profiles(self, ids, names):
         if self.opts.profile == "slower":
             ids = [i for i in ids if (c := self.comparison(i, "time")) and c.verdict == "slower"][:PROFILE_LIMIT]
+        for name in names if ids else ():
+            if hasattr(self.inst[name], "profiling"):
+                self.log(f"{name}: restarting serened without the huge-page copy of its code, so perf can name it")
+                self.inst[name].profiling()
         for case_id in ids:
             self.log(f"profiling {case_id} on {', '.join(names)}")
             folder = self.out / "profiles" / safe_name(case_id)
@@ -296,6 +300,8 @@ class Run:
                 inst.prepare(case)
                 inst.run(case)
 
+            for name in names:
+                repeat(name)
             top, note = profile.profile_case(folder, names, {n: self.inst[n].pid for n in names}, repeat,
                                              self.opts.profile_seconds)
             known = self.profiled.get(case_id, ("", "", ""))
@@ -425,7 +431,7 @@ def run_benchmark(env, bench, sides, selected, opts, out, info):
             "rounds": run.rounds if run else {}, "fatal": fatal,
             "busy_cpus_max": round(max(run.busy, default=0.0), 2) if run else 0.0}
     (out / "cases.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    (out / "meta.json").write_text(json.dumps(meta, indent=1))
+    (out / "info.json").write_text(json.dumps(meta, indent=1))
     broken = [f"{r['case']}: {r['error']}" for r in rows if r["status"] == "error"]
     if fatal:
         broken.insert(0, fatal)

@@ -1,7 +1,6 @@
 import hashlib
 import json
 import os
-import re
 import subprocess
 import time
 from pathlib import Path
@@ -15,7 +14,7 @@ COMMANDS = ("count", "top_100", "top_100_count")
 EXACT = ("count", "top_100_count")
 BUILD = "search-benchmark-game-build"
 QUERY = "search-benchmark-game-query"
-_INDEXING = re.compile(r"Total indexing time: (\d+) us")
+COMPACTING = "Compacting all segments"
 
 
 def corpus(env):
@@ -140,14 +139,19 @@ class SearchBenchmarkGame(api.Benchmark):
         threads = min(self.threads, os.cpu_count() or 1)
         env.log(f"{self.name}: {side.name}: indexing {self.corpus} with {threads} threads")
         started = time.perf_counter()
+        compacting = None
         with open(self.corpus, "rb") as src, open(home / "build.log", "w") as log:
-            res = subprocess.run([str(build), str(threads)], stdin=src, stdout=log, stderr=subprocess.STDOUT,
-                                 cwd=home)
-        seconds = time.perf_counter() - started
-        if res.returncode != 0:
-            raise RuntimeError(f"{BUILD} exited with {res.returncode}: {(home / 'build.log').read_text()[-1000:]}")
-        m = _INDEXING.search((home / "build.log").read_text())
-        setup = {"index": {"time": int(m.group(1)) / 1e6 if m else seconds},
+            proc = subprocess.Popen([str(build), str(threads)], stdin=src, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, cwd=home, text=True, errors="replace")
+            for line in proc.stdout:
+                log.write(line)
+                if compacting is None and COMPACTING in line:
+                    compacting = time.perf_counter()
+            rc = proc.wait()
+        finished = time.perf_counter()
+        if rc != 0 or compacting is None:
+            raise RuntimeError(f"{BUILD} exited with {rc}: {(home / 'build.log').read_text()[-1000:]}")
+        setup = {"load": {"time": compacting - started}, "compact": {"time": finished - compacting},
                  "size": {"size": api.directory_size(home / "idx")}}
         inst = GameInstance(query, home / "idx", self.queries(side), setup, home / "query.log")
         if env.params is None:

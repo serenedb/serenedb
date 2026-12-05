@@ -13,8 +13,8 @@ from testlib.scheduler import BAD
 
 MARKER = "<!-- serenedb-ci-report -->"
 HISTORY = re.compile(r"<!-- ci-history:(.*?) -->")
-ORDER = ("perf", "dev", "asan", "tsan", "msan")
-CHECK_JOBS = {"bugfix": "bugfix", "bench": "bench"}
+ORDER = ("perf", "dev", "asan", "tsan", "msan", "bench")
+CHECK_JOBS = {"bugfix": "bugfix"}
 COVERAGE_ROWS = 40
 KEEP_RUNS = 30
 

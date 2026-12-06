@@ -70,6 +70,8 @@ target_sources(
         hnsw/hnsw_writer.cpp
         ivf/centroids.cpp
         ivf/clustering.cpp
+        ivf/device.cpp
+        ivf/device_cpu.cpp
         ivf/ivf_reader.cpp
         ivf/ivf_writer.cpp
         ivf/quantizer.cpp
@@ -81,3 +83,9 @@ target_sources(
         ivf/quantizers/scalar.cpp
         ivf/quantizers/tq.cpp
 )
+
+if(SDB_IVF_BUILD_CUDA)
+    target_sources(iresearch PRIVATE ivf/device_cuda.cpp)
+    target_compile_definitions(iresearch PRIVATE SDB_IVF_BUILD_CUDA)
+    target_link_libraries(iresearch PRIVATE CUDA::cudart_static CUDA::cublas)
+endif()

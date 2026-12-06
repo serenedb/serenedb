@@ -65,7 +65,8 @@ struct DocRowView {
 
 }  // namespace
 
-BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
+BuiltIvf IvfBuilder::Compute(IvfDevice& device,
+                             const ColumnReader& vector_column,
                              ReadContext& ctx, QuantizerWriter* qw) const {
   SDB_ASSERT(qw);
   const auto d = static_cast<uint32_t>(vector_column.ArraySize());
@@ -85,7 +86,7 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
   const bool train_residuals = sample_train && needs_centroid;
 
   auto centroids = CentroidsBuilder::Create(
-    vector_column, ctx, rows, _info.metric, d,
+    device, vector_column, ctx, rows, _info.metric, d,
     CentroidsBuildParams{
       .posting_size = _info.posting_size,
       .sample_factor = _info.sample_factor,
@@ -126,7 +127,7 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
         NormalizeRows(gather.data(), gathered, d);
       }
       auto assigned = centroids.AssignCentroids(
-        {gather.data(), gathered * d}, d,
+        device, {gather.data(), gathered * d}, d,
         needs_centroid ? std::span{cents.data(), gathered}
                        : std::span<std::span<const float>>{});
       SDB_ASSERT(assigned.ids.size() == gathered);
@@ -295,13 +296,15 @@ class IvfTermIterator final : public TermOnlyIterator {
 };
 
 IvfTermReader::IvfTermReader(
-  field_id postings_id, std::span<const doc_id_t> cluster_docs,
+  IvfDevice& device, field_id postings_id,
+  std::span<const doc_id_t> cluster_docs,
   std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
   const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
   const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
     cluster_centroids,
   bool normalize)
-  : _cluster_docs{cluster_docs},
+  : _device{device},
+    _cluster_docs{cluster_docs},
     _cluster_offsets{cluster_offsets},
     _qw{qw},
     _vectors{vectors},
@@ -350,7 +353,7 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
     if (_normalize) {
       NormalizeRows(vecs, m, _d);
     }
-    _qw->Encode(out, vecs, m);
+    _device.Encode(*_qw, out, vecs, m);
     b += m;
   }
 }
@@ -365,12 +368,17 @@ void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
   auto qw = MakeQuantizerWriter(
     _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
 
+  auto device = MakeIvfDevice(_info, d);
   IvfBuilder builder{_info};
-  auto built = builder.Compute(col, ctx, qw.get());
+  auto built = builder.Compute(*device, col, ctx, qw.get());
   if (built.empty) {
     return;
   }
-  _result = Result{.qw = std::move(qw), .data = std::move(built)};
+  _result = Result{
+    .device = std::move(device),
+    .qw = std::move(qw),
+    .data = std::move(built),
+  };
   _built = true;
 }
 
@@ -396,10 +404,10 @@ const BasicTermReader* IvfWriter::ClusterReader(
   }
   if (!_reader) {
     _reader = std::make_unique<IvfTermReader>(
-      _info.index_id, _result.data.cluster_docs, _result.data.cluster_offsets,
-      _result.qw.get(), col_reader.Column(_info.column_id), &ctx,
-      _result.data.d, &_result.data.cluster_centroids,
-      _info.metric == VectorMetric::Cosine);
+      *_result.device, _info.index_id, _result.data.cluster_docs,
+      _result.data.cluster_offsets, _result.qw.get(),
+      col_reader.Column(_info.column_id), &ctx, _result.data.d,
+      &_result.data.cluster_centroids, _info.metric == VectorMetric::Cosine);
   }
   return _reader.get();
 }

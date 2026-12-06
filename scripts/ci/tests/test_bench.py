@@ -1,8 +1,11 @@
+import contextlib
 import csv
 import json
 import math
 import os
+import platform
 import random
+import signal
 import subprocess
 import sys
 import time
@@ -290,19 +293,100 @@ def test_each_side_loads_alone_and_both_restart_before_the_cases_run(tmp_path, m
                           ("pause", "head"), ("resume", "base"), ("resume", "head"), ("quiet",)]
 
 
-def test_the_page_cache_is_dropped_directly_or_through_a_privileged_container(tmp_path, monkeypatch):
+def test_the_page_cache_is_dropped_and_memory_compacted_directly_or_through_a_privileged_container(tmp_path,
+                                                                                                   monkeypatch):
     calls = []
     monkeypatch.setattr(box.os, "sync", lambda: calls.append("sync"))
     monkeypatch.setattr(box, "DROP_CACHES", tmp_path / "drop_caches")
+    monkeypatch.setattr(box, "COMPACT_MEMORY", tmp_path / "compact_memory")
     assert box.drop_page_cache() == "" and (tmp_path / "drop_caches").read_text() == "3\n"
-    monkeypatch.setattr(box, "DROP_CACHES", tmp_path / "missing" / "drop_caches")
+    assert not (tmp_path / "compact_memory").exists()
+    assert box.drop_page_cache(compact=True) == "" and (tmp_path / "compact_memory").read_text() == "1\n"
+    missing = tmp_path / "missing"
+    monkeypatch.setattr(box, "DROP_CACHES", missing / "drop_caches")
+    monkeypatch.setattr(box, "COMPACT_MEMORY", missing / "compact_memory")
     monkeypatch.setenv("SDB_DOCKER_OWNER", "ci-runner")
     monkeypatch.setattr(box.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or
                         subprocess.CompletedProcess(cmd, 1, "", "privileged mode is disabled\n"))
     assert box.drop_page_cache() == "privileged mode is disabled"
     assert calls[-1][:6] == ["docker", "run", "--rm", "--privileged", "--label", "serenedb.owner=ci-runner"]
-    assert calls[-1][-1] == f"sync && echo 3 > {tmp_path / 'missing' / 'drop_caches'}"
-    assert calls.count("sync") == 2
+    assert calls[-1][-1] == f"sync && echo 3 > {missing / 'drop_caches'}"
+    assert box.drop_page_cache(compact=True) == "privileged mode is disabled"
+    assert calls[-1][-1] == f"sync && echo 3 > {missing / 'drop_caches'} && echo 1 > {missing / 'compact_memory'}"
+    assert calls.count("sync") == 4
+
+
+def test_the_share_of_the_code_on_huge_pages_counts_its_anonymous_executable_mappings(tmp_path):
+    (tmp_path / "42").mkdir()
+    (tmp_path / "42" / "smaps").write_text(
+        "00200000-0b7f6000 r--p 00000000 08:02 77      /usr/bin/serened\n"
+        "Rss:              120000 kB\n"
+        "AnonHugePages:         0 kB\n"
+        "0b800000-21a00000 r-xp 00000000 00:00 0 \n"
+        "Rss:              364544 kB\n"
+        "AnonHugePages:     90112 kB\n"
+        "VmFlags: rd ex mr mw me hg\n"
+        "7f0000000000-7f0040000000 rw-p 00000000 00:00 0 \n"
+        "Rss:             1048576 kB\n"
+        "AnonHugePages:   1048576 kB\n"
+        "7ffd00000000-7ffd00002000 r-xp 00000000 00:00 0       [vdso]\n"
+        "Rss:                   8 kB\n"
+        "AnonHugePages:         0 kB\n")
+    assert box.code_huge_pages(42, tmp_path) == 25
+    (tmp_path / "43").mkdir()
+    (tmp_path / "43" / "smaps").write_text("00200000-0b7f6000 r-xp 00000000 08:02 77      /usr/bin/serened\n"
+                                           "Rss:              120000 kB\n"
+                                           "AnonHugePages:         0 kB\n")
+    assert box.code_huge_pages(43, tmp_path) is None
+    assert box.code_huge_pages(44, tmp_path) is None
+
+
+def test_memory_is_compacted_before_the_servers_restart_and_the_sides_take_turns_restarting_first(tmp_path,
+                                                                                                   monkeypatch):
+    events = []
+    shares = {("base", 1): 100, ("head", 1): 40, ("base", 2): 100, ("head", 2): 98, ("base", 3): 99,
+              ("head", 3): 100}
+
+    class Restarting(Reloading):
+        def open(self, env, side):
+            inst = super().open(env, side)
+            load = self.opened[-1][1]
+            inst.pause = lambda: ("exit", 0)
+            inst.resume = lambda: events.append(("resume", side.name, load))
+            return inst
+
+    monkeypatch.setattr(box, "drop_page_cache", lambda compact=False: events.append(("drop", compact)) or "")
+    monkeypatch.setattr(box, "code_huge_pages", lambda pid: shares[events[-1][1:]])
+    cases = [("Q1", "SELECT 1")]
+    fake = Restarting({"base": {"cases": cases, "timings": [{"Q1": 0.01}], "load": [30.0] * 3},
+                       "head": {"cases": cases, "timings": [{"Q1": 0.02}, {"Q1": 0.01}, {"Q1": 0.02}],
+                                "load": [30.0] * 3}})
+    result, rows = run_reloading(tmp_path, monkeypatch, fake, drop_caches=True)
+    assert rows[("Q1", "time")]["votes"] == ["slower", "same", "slower"]
+    cold = [("drop", False)] * 2
+    assert events == [*cold, ("drop", True), ("resume", "base", 1), ("resume", "head", 1),
+                      *cold, ("drop", True), ("resume", "head", 2), ("resume", "base", 2),
+                      *cold, ("drop", True), ("resume", "base", 3), ("resume", "head", 3)]
+    assert result.meta["huge_pages"] == {"base": [100, 100, 99], "head": [40, 98, 100]}
+    assert [note for note in result.meta["notes"] if "huge pages" in note] == [
+        "load 1: base had 100% of its code on huge pages and head 40%, which can change times without changing "
+        "instructions"]
+    line = render.bench_line("fake", result.rows, result.meta)
+    assert "code on huge pages base 100/100/99%, head 40/98/100%" in line and "load 1: base had 100%" in line
+
+
+def test_serened_starts_without_address_randomization_where_the_machine_allows_it(tmp_path, monkeypatch):
+    calls = []
+    for rc, prefix in ((0, ("setarch", platform.machine(), "-R")), (1, ())):
+        box.no_aslr.cache_clear()
+        monkeypatch.setattr(box.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or
+                            subprocess.CompletedProcess(cmd, rc))
+        assert box.no_aslr() == prefix and box.no_aslr() == prefix
+        server = api.BenchServer(SimpleNamespace(out_dir=tmp_path, root=tmp_path), tmp_path, binary="/b/serened",
+                                 extra_args=["--x"])
+        assert server.argv()[:len(prefix) + 1] == [*prefix, "/b/serened"] and server.argv()[-1] == "--x"
+    assert calls == [["setarch", platform.machine(), "-R", "true"]] * 2
+    box.no_aslr.cache_clear()
 
 
 def _topology(root, caches, cores):
@@ -368,9 +452,14 @@ def test_the_cpus_are_tuned_in_a_privileged_container_that_undoes_it_when_stoppe
         return run
 
     monkeypatch.setenv("SDB_DOCKER_OWNER", "ci-runner")
-    monkeypatch.setattr(box.subprocess, "run", docker("tuned\n", "true\n"))
+    monkeypatch.setattr(box.subprocess, "run", docker("tuned boost=on\n", "true\n"))
     tuning = box.Tuning()
-    assert tuning.start() == ""
+    assert tuning.start() == "" and tuning.boost == "on"
+    tuning.stop()
+    calls.clear()
+    monkeypatch.setattr(box.subprocess, "run", docker("tuned boost=off\n", "true\n"))
+    tuning = box.Tuning()
+    assert tuning.start() == "" and tuning.boost == "off"
     assert calls[0][:3] == ["docker", "rm", "-f"] and calls[1][:4] == ["docker", "run", "-d", "--privileged"]
     assert "serenedb.tune" in calls[1] and "serenedb.owner=ci-runner" in calls[1] and "/var/tmp:/host" in calls[1]
     assert calls[1][-1] == script
@@ -385,6 +474,52 @@ def test_the_cpus_are_tuned_in_a_privileged_container_that_undoes_it_when_stoppe
     assert render.header(info, [{"tuned": True}, {"tuned": True}])[0] == \
         "`head` alone · ci-1, serened on CPUs 8-15,24-31, performance governor, C-states up to C1"
     assert render.header(info, [{"tuned": True}, {"tuned": False}])[0].endswith("8-15,24-31, governor powersave")
+    info["box"]["aslr"] = "off"
+    assert render.header(info, [{"tuned": True, "boost": "off"}, {"tuned": True, "boost": "off"}])[0] == \
+        ("`head` alone · ci-1, serened on CPUs 8-15,24-31, performance governor, boost off, C-states up to C1, "
+         "address randomization off")
+    assert ", performance governor, C-states up to C1," in \
+        render.header(info, [{"tuned": True, "boost": "off"}, {"tuned": True, "boost": "on"}])[0]
+
+
+@pytest.mark.parametrize("files, during, boost", [
+    ({"cpufreq/policy0/scaling_governor": "powersave", "cpufreq/policy1/scaling_governor": "schedutil",
+      "cpufreq/boost": "1"},
+     {"cpufreq/policy0/scaling_governor": "performance", "cpufreq/policy1/scaling_governor": "performance",
+      "cpufreq/boost": "0"}, "off"),
+    ({"intel_pstate/no_turbo": "0", "cpufreq/policy0/scaling_governor": "powersave"},
+     {"intel_pstate/no_turbo": "1", "cpufreq/policy0/scaling_governor": "performance"}, "off"),
+    ({"cpufreq/policy0/scaling_governor": "powersave", "cpufreq/policy0/scaling_max_freq": "5752000",
+      "cpu0/acpi_cppc/nominal_freq": "4300", "cpufreq/policy1/scaling_governor": "powersave",
+      "cpufreq/policy1/scaling_max_freq": "5752000", "cpu1/acpi_cppc/nominal_freq": "4300"},
+     {"cpufreq/policy0/scaling_governor": "performance", "cpufreq/policy0/scaling_max_freq": "4300000",
+      "cpufreq/policy1/scaling_governor": "performance", "cpufreq/policy1/scaling_max_freq": "4300000"}, "off"),
+    ({"cpufreq/policy0/scaling_governor": "powersave"},
+     {"cpufreq/policy0/scaling_governor": "performance"}, "on"),
+])
+def test_the_tuning_turns_boost_off_where_the_cpus_allow_and_restores_everything_it_changed(tmp_path, files, during,
+                                                                                             boost):
+    root = tmp_path / "cpu"
+    for path, value in files.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(value + "\n")
+    (tmp_path / "latency").write_text("")
+    env = {**os.environ, "SDB_TUNE_CPUS": str(root), "SDB_TUNE_STATE": str(tmp_path / "state"),
+           "SDB_TUNE_LATENCY": str(tmp_path / "latency")}
+    proc = subprocess.Popen(["sh", "-c", box.TUNE_SCRIPT.replace("{latency}", "1")], env=env,
+                            stdout=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        assert proc.stdout.readline().strip() == f"tuned boost={boost}"
+        assert {path: (root / path).read_text().strip() for path in during} == during
+        assert (tmp_path / "latency").read_text() == "1"
+        proc.terminate()
+        assert proc.wait(timeout=30) == 0
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.stdout.close()
+    assert {path: (root / path).read_text().strip() for path in files} == files
+    assert not (tmp_path / "state").exists()
 
 
 class Reloading(FakeBenchmark):

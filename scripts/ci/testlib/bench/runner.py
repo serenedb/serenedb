@@ -13,6 +13,7 @@ from . import api, box, counters, pgwire, profile, stats
 
 SECONDARY = ("cpu", "instructions", "cycles")
 PROFILE_LIMIT = 10
+HUGE_PAGES_GAP = 10
 SAMPLE_SECONDS = 0.05
 MAX_REPS = 50
 VOTED = stats.WORSE | stats.BETTER | {"noisy"}
@@ -86,6 +87,8 @@ class Run:
         self.busy = []
         self.profiled = {}
         self.tuned = False
+        self.boost = ""
+        self.huge_pages = {}
         self.reps = {}
         self.side_cases = {s.name: {c.id: c for c in bench.cases(s) if selected(c.id)} for s in sides}
         head = self.side_cases[self.sides[-1].name]
@@ -139,11 +142,19 @@ class Run:
         self.log(f"{side.name} ready in {time.monotonic() - started:.0f}s")
 
     def resume(self, names):
+        if self.opts.drop_caches and any(hasattr(self.inst[name], "resume") for name in names):
+            why = box.drop_page_cache(compact=True)
+            note = f"memory was not compacted before the servers started ({why})"
+            if why and note not in self.notes:
+                self.notes.append(note)
         for name in names:
             inst = self.inst[name]
             if hasattr(inst, "resume"):
                 with box.affinity(self.opts.cpus):
                     inst.resume()
+                share = box.code_huge_pages(inst.pid)
+                if share is not None:
+                    self.huge_pages.setdefault(name, []).append(share)
             c, why = counters.open_counters(inst.pid)
             self.counters[name] = c
             if why and why not in self.notes:
@@ -347,7 +358,7 @@ class Run:
                     self.open(side)
                 except api.Unsupported as e:
                     raise Fatal(f"{side.name}: {e}") from e
-            self.resume(self.names)
+            self.resume(self.names[::-1] if load % 2 == 0 else self.names)
             self.quiet()
             ids = [i for i in dict.fromkeys(case_id for case_id, _ in keys if case_id not in phases)
                    if i in self.measurable(self.names)]
@@ -412,11 +423,21 @@ class Run:
             self.profiled[case_id] = (str(folder.relative_to(self.out.parent)), top or known[1],
                                       "; ".join(filter(None, (known[2], note))))
 
+    def uneven_huge_pages(self):
+        if len(self.sides) < 2:
+            return
+        base, head = (self.huge_pages.get(name, []) for name in self.names)
+        for load, (b, h) in enumerate(zip(base, head), 1):
+            if abs(b - h) > HUGE_PAGES_GAP:
+                self.notes.append(f"load {load}: {self.names[0]} had {b}% of its code on huge pages and "
+                                  f"{self.names[1]} {h}%, which can change times without changing instructions")
+
     def execute(self):
         tuning = box.Tuning() if self.opts.tune else None
         try:
             why = tuning.start() if tuning else ""
             self.tuned = bool(tuning) and not why
+            self.boost = tuning.boost if self.tuned else ""
             if why:
                 self.notes.append(f"the CPUs were not tuned: {why}")
             with box.affinity(self.opts.client_cpus):
@@ -424,6 +445,7 @@ class Run:
                     self.sequential()
                 else:
                     self.interleaved()
+            self.uneven_huge_pages()
         finally:
             for name in list(self.inst):
                 self.close(name)
@@ -549,7 +571,8 @@ def run_benchmark(env, bench, sides, selected, opts, out, info):
             "rounds": run.load_rounds[0] if run else {}, "loads": len(run.loads) if run else 0,
             "reload_rounds": run.load_rounds[1:] if run else [], "fatal": fatal,
             "cpus": box.cpu_text(opts.cpus), "client_cpus": box.cpu_text(opts.client_cpus),
-            "tuned": bool(run and run.tuned),
+            "tuned": bool(run and run.tuned), "boost": run.boost if run else "",
+            "huge_pages": run.huge_pages if run else {},
             "busy_cpus_max": round(max(run.busy, default=0.0), 2) if run else 0.0}
     (out / "cases.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     (out / "info.json").write_text(json.dumps(meta, indent=1))

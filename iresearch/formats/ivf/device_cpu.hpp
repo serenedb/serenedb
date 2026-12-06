@@ -2,6 +2,7 @@
 /// DISCLAIMER
 ///
 /// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
 /// You may obtain a copy of the License at
@@ -19,36 +20,23 @@
 
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
-#include <memory>
-
-#include "faiss/Clustering.h"
-#include "faiss/Index.h"
-#include "iresearch/formats/ivf/cuda/bridge.hpp"
+#include "iresearch/formats/ivf/device.hpp"
 
 namespace irs {
 
-class IvfCudaIndex : public faiss::Index {
+class CpuIvfDevice final : public IvfDevice {
  public:
-  explicit IvfCudaIndex(uint32_t dimensions)
-    : Index{dimensions, faiss::METRIC_INNER_PRODUCT} {}
+  void TrainKMeans(faiss::Clustering& clustering, size_t n,
+                   const float* rows) final;
 
-  virtual void TrainClustering(faiss::Clustering& clustering,
-                               faiss::idx_t count, const float* vectors) = 0;
-  virtual sdb_ivf_cuda_training_stats TrainingStats() const = 0;
-};
+  void AssignNearest(VectorMetric metric, std::span<const float> centroids,
+                     size_t d, std::span<const float> rows,
+                     std::vector<uint32_t>& out) final;
 
-std::unique_ptr<IvfCudaIndex> MakeIvfCudaIndex(uint32_t dimensions,
-                                               size_t* gpu_batches);
-
-class IvfCudaPca {
- public:
-  IvfCudaPca(int32_t dimensions, int32_t capacity, const float* matrix);
-  void Apply(int32_t count, const float* vectors, float* output) const;
-
- private:
-  std::unique_ptr<sdb_ivf_cuda_pca, decltype(&sdb_ivf_cuda_pca_destroy)> _pca;
+  void Encode(QuantizerWriter& qw, duckdb::WriteStream& out, const float* rows,
+              size_t n) final {
+    qw.Encode(out, rows, n);
+  }
 };
 
 }  // namespace irs

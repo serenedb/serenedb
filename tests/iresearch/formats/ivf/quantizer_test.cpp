@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <core_functions/array_kernels.hpp>
@@ -615,6 +616,45 @@ TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   ASSERT_NE(tiny, nullptr);
   tiny->Train(narrow.data(), n);
   EXPECT_TRUE(SerializeStats(*tiny).empty());
+  EXPECT_EQ(tiny->Rotation(), nullptr);
+}
+
+TEST(panorama_writer_test, encode_rotated_matches_encode) {
+  constexpr uint32_t d = 64;
+  constexpr size_t n = 3000;
+  const auto points = MakePanoramaData(d, n, 21);
+  const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
+  auto plain = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
+  auto rotated = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
+  plain->Train(points.data(), n);
+  rotated->Train(points.data(), n);
+  ASSERT_NE(rotated->Rotation(), nullptr);
+
+  const auto pca = TrainPcaRotation(points.data(), n, d);
+  ASSERT_TRUE(std::equal(pca.A.begin(), pca.A.end(), rotated->Rotation()));
+  std::vector<float> turned(points.size());
+  pca.apply_noalloc(static_cast<faiss::idx_t>(n), points.data(), turned.data());
+
+  constexpr std::array<size_t, 6> kChunks{5, 1019, 1, 300, 1023, 652};
+  const auto want = EncodeChunks(*plain, points, d, kChunks);
+  duckdb::MemoryStream file;
+  size_t off = 0;
+  for (const size_t m : kChunks) {
+    rotated->EncodeRotated(file, turned.data() + off * d, m);
+    off += m;
+  }
+  rotated->Finish(file);
+  const auto got = ReadPayload(file, 0, file.GetPosition());
+
+  ASSERT_EQ(want.size(), got.size());
+  ASSERT_EQ(want.size() % sizeof(float), 0);
+  for (size_t i = 0; i < want.size(); i += sizeof(float)) {
+    float w = 0;
+    float g = 0;
+    std::memcpy(&w, want.data() + i, sizeof(float));
+    std::memcpy(&g, got.data() + i, sizeof(float));
+    ASSERT_NEAR(w, g, 1e-5f * (1.f + std::fabs(w))) << "float " << i / 4;
+  }
 }
 
 class rabitq_quantizer_test : public ::testing::TestWithParam<uint32_t> {};

@@ -19,7 +19,7 @@ sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "
 
 import ci  # noqa: E402
 import report  # noqa: E402
-from testlib.bench import api, box, pgwire, render, runner, stats  # noqa: E402
+from testlib.bench import api, box, pgwire, profile, render, runner, stats  # noqa: E402
 from testlib.suites import bench  # noqa: E402
 
 
@@ -804,6 +804,19 @@ def test_benchmarks_build_as_the_release_does_with_frame_pointers():
     assert (mode, lto, dev) == ("Release", "On", "Off")
     assert "-DSDB_FRAME_POINTERS=ON" in extra.split() and "-DSDB_REMAP_EXECUTABLE=OFF" in extra.split()
     assert api.REMAP in api.SqlBenchmark.server_args
+
+
+def test_the_folded_stacks_name_each_frame_by_its_symbol_without_looking_up_inlined_functions(tmp_path, monkeypatch):
+    perf = tmp_path / "perf"
+    perf.write_text('#!/bin/sh\necho "$@" > "$0.args"\n'
+                    'printf "sdb_worker \\n\\t    55d1 Leaf\\n\\t    55d2 Caller\\n\\n"\n'
+                    'printf "sdb_worker \\n\\t    55d1 Leaf\\n\\t    55d2 Caller\\n\\n"\n'
+                    'printf "serened \\n\\t    55e0 main\\n"\n')
+    perf.chmod(0o755)
+    monkeypatch.setattr(profile, "_perf", str(perf))
+    profile.fold(tmp_path / "base.perf.data", tmp_path / "base.folded")
+    assert "--no-inline" in (tmp_path / "perf.args").read_text().split()
+    assert (tmp_path / "base.folded").read_text() == "sdb_worker;Caller;Leaf 2\nserened;main 1\n"
 
 
 def _git(cwd, *args):

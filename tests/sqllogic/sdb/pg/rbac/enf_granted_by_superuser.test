@@ -1,0 +1,80 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS egbs_member;
+
+
+statement ok
+DROP ROLE IF EXISTS egbs_root;
+
+
+statement ok
+DROP ROLE IF EXISTS egbs_owner;
+
+
+statement ok
+CREATE ROLE egbs_root SUPERUSER;
+
+
+statement ok
+CREATE ROLE egbs_member LOGIN PASSWORD 'egbs_pw';
+
+
+statement ok
+CREATE ROLE egbs_owner;
+
+
+statement ok
+GRANT egbs_root TO egbs_member WITH SET FALSE;
+
+
+statement ok
+CREATE TABLE egbs_t (a INT);
+
+
+statement ok
+ALTER TABLE egbs_t OWNER TO egbs_owner;
+
+
+connection c_member user=egbs_member password=egbs_pw
+statement error
+GRANT DELETE ON egbs_t TO egbs_member GRANTED BY egbs_root;
+----
+db error: ERROR: grantor must be current user
+
+
+connection c_member user=egbs_member password=egbs_pw
+statement error
+GRANT CREATE ON DATABASE ${__DATABASE__} TO egbs_member GRANTED BY egbs_root;
+----
+db error: ERROR: grantor must be current user
+
+
+connection c_member user=egbs_member password=egbs_pw
+statement error
+REVOKE ALL ON egbs_t FROM egbs_owner GRANTED BY egbs_root;
+----
+db error: ERROR: grantor must be current user
+
+
+query
+SELECT relacl IS NULL AS untouched FROM pg_class WHERE relname = 'egbs_t';
+----
+untouched
+t
+
+
+statement ok
+DROP TABLE egbs_t;
+
+
+statement ok
+DROP ROLE egbs_member;
+
+
+statement ok
+DROP ROLE egbs_root;
+
+
+statement ok
+DROP ROLE egbs_owner;

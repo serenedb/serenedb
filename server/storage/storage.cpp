@@ -22,16 +22,23 @@
 #include "storage/storage.h"
 
 #include <absl/flags/flag.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
+#include <cerrno>
+#include <cstring>
 #include <duckdb/common/error_data.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
 #include <duckdb/main/database.hpp>
 #include <exception>
+#include <filesystem>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #include "backup/pg_control.h"
@@ -167,14 +174,47 @@ Storage::~Storage() { Close(); }
 void Storage::Lock(const catalog::ServerDirectory& layout) {
   auto& fs = catalog::StorageFileSystem();
   const auto& directory = layout.directory;
+  struct stat version{};
+  const bool initialized =
+    !duckdb::Path::IsRemote(directory) &&
+    ::lstat(fs.JoinPath(directory, backup::kPgVersionFile).c_str(), &version) ==
+      0 &&
+    S_ISREG(version.st_mode) && version.st_uid == ::geteuid();
   const auto create = [&](const std::string& path) {
+    bool created = false;
     try {
-      return fs.CreateDirectoryExtended(
+      created = fs.CreateDirectoryExtended(
         path, {.mode = duckdb::CreateDirectoryMode::RECURSIVE});
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to create directory '", path,
                 "': ", duckdb::ErrorData{e}.RawMessage());
     }
+    struct stat status{};
+    if (::stat(path.c_str(), &status) != 0 ||
+        (status.st_mode & (S_IRWXG | S_IRWXO)) == 0) {
+      return created;
+    }
+    bool refused = false;
+    SDB_IF_FAILURE("server_directory_chmod_fails") {
+      refused = true;
+      errno = EPERM;
+    }
+    if (refused || ::chmod(path.c_str(), status.st_mode & S_IRWXU) != 0) {
+      if ((status.st_mode & S_IWOTH) != 0 && !initialized) {
+        SDB_FATAL(GENERAL, "Unable to make directory '", path,
+                  "', which every user can write to, private to the "
+                  "server's user: ",
+                  std::strerror(errno),
+                  "; make it accessible to its owner only (chmod 700) or "
+                  "use a directory the server's user owns");
+      }
+      SDB_WARN(STARTUP, "directory '", path,
+               "' stays accessible to other users: ", std::strerror(errno),
+               "; the files the server creates there are private to its "
+               "user, and making the directory private to its owner "
+               "(chmod 700) protects the files it already holds");
+    }
+    return created;
   };
   const auto take = [](const std::string& path) {
     auto lock = FileLock::Take(path, FileLock::Mode::Exclusive);
@@ -206,6 +246,16 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
   };
   _wal_owner = lock_owner(layout.wal);
   if (!layout.temp.empty()) {
+    create(layout.temp);
+    if (std::error_code ec;
+        std::filesystem::equivalent(layout.wal, layout.temp, ec)) {
+      SDB_FATAL(GENERAL,
+                "the WAL directory and the temporary directory are "
+                "both '",
+                layout.temp,
+                "': give --wal_directory and --temp_directory different "
+                "directories");
+    }
     _temp_owner = lock_owner(layout.temp);
   }
 }
@@ -237,6 +287,14 @@ bool Storage::Close() noexcept {
       if (transactions.WriteFinalCheckpoint(std::move(*final),
                                             catalog::StorageTidy())) {
         catalog::ReleaseServerOwner(_layout);
+      } else {
+        SDB_ERROR(GENERAL,
+                  "the stop did not hand the server over: index files no "
+                  "longer in use could not be removed, as the warnings before "
+                  "this one say, so ",
+                  catalog::kOwnerFile,
+                  " stays and the next start needs this WAL directory");
+        closed = false;
       }
     } catch (const std::exception& ex) {
       SDB_ERROR(GENERAL, "the checkpoint of the stop failed: ",

@@ -68,12 +68,7 @@ struct ConfigurePoolBindData : public TableFunctionData {
 		if (st_pair.second) {
 			return std::make_pair(dbconnector::pool::AcquireMode::FORCE, true);
 		}
-		try {
-			dbconnector::pool::AcquireMode mode = dbconnector::pool::AcquireModeHelpers::FromString(st_pair.first);
-			return std::make_pair(mode, false);
-		} catch (const std::exception &e) {
-			throw BinderException(e.what());
-		}
+		return std::make_pair(dbconnector::pool::AcquireModeHelpers::FromString(st_pair.first), false);
 	}
 
 	ConfigurePoolBindData(const named_argument_map_t &map)
@@ -228,6 +223,7 @@ static void ConfigurePoolFunction(ClientContext &context, TableFunctionInput &in
 ClickHouseConfigurePoolFunction::ClickHouseConfigurePoolFunction()
     : TableFunction("clickhouse_configure_pool", vector<LogicalType>(), ConfigurePoolFunction, ConfigurePoolBind,
                     ConfigurePoolInitGlobalState, ConfigurePoolInitLocalState) {
+	required_capability = RoleCapability::Superuser;
 	GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("catalog_name", LogicalType::VARCHAR)
 		    .Add("acquire_mode", LogicalType::VARCHAR)

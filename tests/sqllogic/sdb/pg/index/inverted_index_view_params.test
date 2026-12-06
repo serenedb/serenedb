@@ -9,7 +9,7 @@ SET SESSION preserve_insertion_order = true;
 # succeed -- it streams via the standard reader. SELECT-with-materialise
 # uses the lookup TF, which has to receive the same dialect/format params
 # the streaming bind saw, otherwise the parsed rows diverge. When a param
-# combination cannot be served by the lookup TF (e.g. compressed JSON,
+# combination cannot be served by the lookup TF (e.g.
 # explicit `column_types`/`names` for CSV, hive partitioning for parquet),
 # `ResolveViewFastPath` rejects it and SELECT falls through to the
 # standard "fast-path not supported" error. Detection-only knobs
@@ -365,14 +365,9 @@ id	body
 
 
 # ============================================================================
-# JSON: compression -- materialise NOT supported
+# JSON: compression
 # ============================================================================
 
-# CREATE INDEX itself is fine: the streaming reader walks the gzipped JSON
-# sequentially. SELECT-time materialise calls JSONReader::FetchRow, which
-# does a positional read on the file handle, and gzip streams don't support
-# positional reads. We surface the standard "fast-path not supported" error
-# so the user sees the same message as for any other unsupported view body.
 statement ok
 COPY (SELECT 1::int4 AS id, 'pudge gz alpha' AS body
       UNION ALL SELECT 2, 'manga gz beta'
@@ -388,8 +383,6 @@ statement ok
 CREATE INDEX p_json_gz_idx ON p_json_gz_v
   USING inverted(id, body view_params_en);
 
-# Bare-scan goes through the inverted index full-scan (no materialise) and
-# works.
 query
 SELECT count(*) FROM p_json_gz_idx;
 ----
@@ -397,8 +390,20 @@ count
 3
 
 
-query error
+query
 SELECT id, body FROM p_json_gz_idx ORDER BY id;
+----
+id	body
+1	pudge gz alpha
+2	manga gz beta
+3	pudge gz gamma
+
+query
+SELECT id, body FROM p_json_gz_idx WHERE body @@ ts_phrase('pudge') ORDER BY id DESC;
+----
+id	body
+3	pudge gz gamma
+1	pudge gz alpha
 
 
 # ============================================================================

@@ -52,7 +52,7 @@ TEST(nearest_neighbors_tokenizer_test, model_is_shared_between_instances) {
     return irs::analysis::NearestNeighborsTokenizer::Make(
       irs::analysis::NearestNeighborsTokenizer::Options{
         .model_location = ModelLocation(), .top_k = 2},
-      cache);
+      {.input = duckdb::LogicalTypeId::VARCHAR, .cache = cache});
   };
   ASSERT_EQ(0u, cache.GetEntryCount());
   const auto a = make();
@@ -70,7 +70,7 @@ TEST(nearest_neighbors_tokenizer_test, test_load) {
       irs::analysis::NearestNeighborsTokenizer::Options{
         .model_location = ModelLocation(),
       },
-      tests::Cache());
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -86,7 +86,7 @@ TEST(nearest_neighbors_tokenizer_test, test_load) {
         .model_location = ModelLocation(),
         .top_k = 2,
       },
-      tests::Cache());
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -115,7 +115,7 @@ TEST(nearest_neighbors_tokenizer_test, test_load) {
         .model_location = ModelLocation(),
         .top_k = 2,
       },
-      tests::Cache());
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -139,7 +139,7 @@ TEST(nearest_neighbors_tokenizer_test, test_load) {
     irs::analysis::NearestNeighborsTokenizer::Options{
       .model_location = "invalid_localtion",
     },
-    tests::Cache()));
+    tests::MakeCtx()));
 
   // .........................................................................
   // additional invalid-Options cases ported from the old JSON failing-case
@@ -149,7 +149,7 @@ TEST(nearest_neighbors_tokenizer_test, test_load) {
 
   // missing required model_location.
   ASSERT_ANY_THROW(irs::analysis::NearestNeighborsTokenizer::Make(
-    irs::analysis::NearestNeighborsTokenizer::Options{}, tests::Cache()));
+    irs::analysis::NearestNeighborsTokenizer::Options{}, tests::MakeCtx()));
 
   // top_k must be > 0.
   ASSERT_ANY_THROW(irs::analysis::NearestNeighborsTokenizer::Make(
@@ -157,13 +157,13 @@ TEST(nearest_neighbors_tokenizer_test, test_load) {
       .model_location = ModelLocation(),
       .top_k = 0,
     },
-    tests::Cache()));
+    tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::NearestNeighborsTokenizer::Make(
     irs::analysis::NearestNeighborsTokenizer::Options{
       .model_location = ModelLocation(),
       .top_k = -1,
     },
-    tests::Cache()));
+    tests::MakeCtx()));
 }
 
 TEST(nearest_neighbors_tokenizer_test, native_fills_match_pull) {
@@ -171,7 +171,7 @@ TEST(nearest_neighbors_tokenizer_test, native_fills_match_pull) {
     return irs::analysis::NearestNeighborsTokenizer::Make(
       irs::analysis::NearestNeighborsTokenizer::Options{
         .model_location = ModelLocation(), .top_k = 2},
-      tests::Cache());
+      tests::MakeCtx());
   };
   auto value_stream = make();
   auto column_stream = make();

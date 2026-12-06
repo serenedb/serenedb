@@ -732,9 +732,13 @@ Arguments are consumed in order; an explicit position can be given as `%n$` (e.g
 
 <SqlLogicTest id="sql/functions/text/format_positional" />
 
-An optional minimum field `width` right-justifies the value (left-justifies with a leading `-`), padding with spaces:
+An optional minimum field `width`, counted in characters, right-justifies the value (left-justifies with a leading `-`), padding with spaces:
 
 <SqlLogicTest id="sql/functions/text/format_width" />
+
+The width can also come from an argument: `*` takes the next argument and `*n$` argument `n`, before the value's argument is taken. A negative width left-justifies, and a `NULL` width pads nothing:
+
+<SqlLogicTest id="sql/functions/text/format_width_argument" />
 
 ### `printf` Syntax
 

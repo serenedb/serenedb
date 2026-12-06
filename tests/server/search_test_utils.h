@@ -60,9 +60,11 @@ inline duckdb::DatabaseInstance& EngineDb() {
 
 inline catalog::ColumnTokenizer KeywordTokenizer(irs::field_id) {
   static auto gTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{},
-    irs::analysis::TokenizerConfig{.config = irs::KeywordTokenizer::Options{}});
-  return {.analyzer = gTokenizer->Acquire(EngineContext()),
+    search::Features{}, irs::analysis::TokenizerOptions{
+                          .config = irs::KeywordTokenizer::Options{}});
+  return {.analyzer = irs::analysis::TokenizerPool::Acquire(
+            gTokenizer->Bind(EngineContext(), duckdb::LogicalType::VARCHAR),
+            EngineContext()),
           .features = irs::IndexFeatures::None};
 }
 

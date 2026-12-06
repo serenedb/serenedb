@@ -105,10 +105,22 @@ std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
 bool RecvGeometric(Geometric kind, std::string_view data,
                    duckdb::Vector& result, duckdb::idx_t row);
 
-void WriteGeometric(Geometric kind,
-                    const duckdb::RecursiveUnifiedVectorFormat& value,
-                    duckdb::idx_t index, int8_t extra_float_digits,
-                    absl::FunctionRef<void(std::string_view)> write);
+struct GeometricText {
+  using Fn = void (*)(const duckdb::RecursiveUnifiedVectorFormat& value,
+                      duckdb::idx_t index, int digits,
+                      absl::FunctionRef<void(std::string_view)> write);
+
+  void Write(const duckdb::RecursiveUnifiedVectorFormat& value,
+             duckdb::idx_t index,
+             absl::FunctionRef<void(std::string_view)> write) const {
+    fn(value, index, digits, write);
+  }
+
+  Fn fn = nullptr;
+  int digits = 0;
+};
+
+GeometricText GeometricTextOf(Geometric kind, int8_t extra_float_digits);
 
 void SendGeometric(Geometric kind,
                    const duckdb::RecursiveUnifiedVectorFormat& value,

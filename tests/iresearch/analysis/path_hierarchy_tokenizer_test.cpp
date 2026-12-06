@@ -21,8 +21,10 @@
 #include <iresearch/analysis/path_hierarchy_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 
 #include "gtest/gtest.h"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 
 namespace irs::analysis {
@@ -61,21 +63,42 @@ using Options = PathHierarchyTokenizer::Options;
 TEST(PathHierarchyTokenizerTests, stable_only_without_replacement) {
   {
     PathHierarchyTokenizer::Options options;
-    auto stream = PathHierarchyTokenizer::Make(std::move(options));
+    auto stream =
+      PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
     ASSERT_TRUE(stream->Traits().stable);
   }
   {
     PathHierarchyTokenizer::Options options;
     options.reverse = true;
-    auto stream = PathHierarchyTokenizer::Make(std::move(options));
+    auto stream =
+      PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
     ASSERT_TRUE(stream->Traits().stable);
   }
   {
     PathHierarchyTokenizer::Options options;
     options.replacement = "\\";
-    auto stream = PathHierarchyTokenizer::Make(std::move(options));
+    auto stream =
+      PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
     ASSERT_FALSE(stream->Traits().stable);
   }
+}
+
+TEST(PathHierarchyTokenizerTests, empty_replacement_keeps_the_delimiter) {
+  Options options;
+  options.delimiter = "-";
+  options.replacement = "";
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
+  ASSERT_TRUE(stream->Traits().stable);
+  AssertTokenStreamContents(stream.get(), "a-b", {"a", "a-b"}, {0, 0}, {1, 3});
+}
+
+TEST(PathHierarchyTokenizerTests, empty_delimiter_is_refused) {
+  Options options;
+  options.delimiter = "";
+  ASSERT_THROW(
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx()),
+    irs::SqlException);
 }
 
 TEST(PathHierarchyTokenizerTests, test_forward_mode) {
@@ -83,7 +106,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_mode) {
   options.reverse = false;
 
   std::string_view data = "/a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
   ASSERT_EQ(irs::Type<PathHierarchyTokenizer>::id(), stream->type());
 
@@ -98,7 +122,8 @@ TEST(PathHierarchyTokenizerTests, test_single_element_path) {
   options.reverse = false;
 
   std::string_view data = "a";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a"}, {0}, {1});
@@ -111,7 +136,8 @@ TEST(PathHierarchyTokenizerTests, test_custom_delimiter) {
   options.reverse = false;
 
   std::string_view data = "a-b-c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a", "a-b", "a-b-c"},
@@ -121,7 +147,8 @@ TEST(PathHierarchyTokenizerTests, test_custom_delimiter) {
 TEST(PathHierarchyTokenizerTests, test_reset_multiple_times) {
   Options options;
   options.delimiter = "/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), "/a/b", {"/a", "/a/b"}, {0, 0},
@@ -134,14 +161,16 @@ TEST(PathHierarchyTokenizerTests, test_reset_multiple_times) {
 
 TEST(PathHierarchyTokenizerTests, test_empty_path) {
   Options options;
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
   AssertTokenStreamContents(stream.get(), "", {}, {}, {});
 }
 
 TEST(PathHierarchyTokenizerTests, test_path_with_trailing_delimiter) {
   Options options;
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), "/a/b/", {"/a", "/a/b", "/a/b/"},
@@ -155,7 +184,8 @@ TEST(PathHierarchyTokenizerTests, test_skip_exceeds_tokens) {
   options.reverse = false;
 
   std::string_view data = "/a/b";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {}, {}, {});
@@ -168,7 +198,8 @@ TEST(PathHierarchyTokenizerTests, test_standart_skip) {
   options.reverse = false;
 
   std::string_view data = "/a/b/c/d/e";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/c", "/c/d", "/c/d/e"},
@@ -181,7 +212,8 @@ TEST(PathHierarchyTokenizerTests, test_empty_delimiter) {
   options.reverse = false;
 
   std::string_view data = "abc";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"abc"}, {0}, {3});
@@ -191,7 +223,8 @@ TEST(PathHierarchyTokenizerTests, test_reset_without_next) {
   Options options;
   options.delimiter = "/";
 
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   ASSERT_TRUE(tests::Analyze(*stream, "/a/b").has_value());
@@ -206,7 +239,8 @@ TEST(PathHierarchyTokenizerTests, test_utf8_characters) {
   options.reverse = false;
 
   std::string_view data = "/café/café/café";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data,
@@ -221,7 +255,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_string_delimiter) {
   options.reverse = false;
 
   std::string_view data = "a::b::c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a", "a::b", "a::b::c"},
@@ -235,7 +270,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_string_delimiter_leading) {
   options.reverse = false;
 
   std::string_view data = "::a::b";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"::a", "::a::b"}, {0, 0},
@@ -249,7 +285,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_string_delimiter_replacement) {
   options.reverse = false;
 
   std::string_view data = "a::b::c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a", "a|b", "a|b|c"},
@@ -269,7 +306,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_utf8_delimiter_bytes) {
   const std::string expect2 = "a" + utf2 + "b";
   const std::string expect3 = "a" + utf2 + "b" + utf2 + "c";
 
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(
@@ -286,7 +324,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_with_different_replacement) {
   options.reverse = false;
 
   std::string_view data = "/a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"_a", "_a_b", "_a_b_c"},
@@ -299,7 +338,8 @@ TEST(PathHierarchyTokenizerTests, test_consecutive_delimiters) {
   options.reverse = false;
 
   std::string_view data = "//a///b//";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(
@@ -314,7 +354,8 @@ TEST(PathHierarchyTokenizerTests, test_basic_without_leading_delimiter) {
   options.reverse = false;
 
   std::string_view data = "a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a", "a/b", "a/b/c"},
@@ -327,7 +368,8 @@ TEST(PathHierarchyTokenizerTests, test_only_delimiter) {
   options.reverse = false;
 
   std::string_view data = "/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/"}, {0}, {1});
@@ -339,7 +381,8 @@ TEST(PathHierarchyTokenizerTests, test_only_delimiters) {
   options.reverse = false;
 
   std::string_view data = "//";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/", "//"}, {0, 0}, {1, 2});
@@ -352,7 +395,8 @@ TEST(PathHierarchyTokenizerTests, test_delimiter_in_replacement) {
   options.reverse = false;
 
   std::string_view data = "/a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"//a", "//a//b", "//a//b//c"},
@@ -366,7 +410,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_basic_skip) {
   options.reverse = false;
 
   std::string_view data = "/a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/b", "/b/c"}, {2, 2}, {4, 6});
@@ -379,7 +424,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_end_of_delimiter_skip) {
   options.reverse = false;
 
   std::string_view data = "/a/b/c/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/b", "/b/c", "/b/c/"},
@@ -393,7 +439,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_start_of_char_skip) {
   options.reverse = false;
 
   std::string_view data = "a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/b", "/b/c"}, {1, 1}, {3, 5});
@@ -407,7 +454,8 @@ TEST(PathHierarchyTokenizerTests,
   options.reverse = false;
 
   std::string_view data = "a/b/c/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/b", "/b/c", "/b/c/"},
@@ -421,7 +469,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_only_delimiter_skip) {
   options.reverse = false;
 
   std::string_view data = "/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {}, {}, {});
@@ -434,7 +483,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_only_delimiters_skip) {
   options.reverse = false;
 
   std::string_view data = "//";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/"}, {1}, {2});
@@ -447,7 +497,8 @@ TEST(PathHierarchyTokenizerTests, test_windows_path) {
   options.reverse = false;
 
   std::string_view data = "c:\\a\\b\\c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data,
@@ -462,7 +513,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_mode) {
   options.reverse = true;
 
   std::string_view data("www.example.com");
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data,
@@ -478,7 +530,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_domain_skip) {
   options.reverse = true;
 
   std::string_view data = "a.b.c.d.e";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a-b-c-", "b-c-", "c-"},
@@ -493,7 +546,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_basic) {
   options.skip = 0;
 
   std::string_view data = "/a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/a/b/c", "a/b/c", "b/c", "c"},
@@ -508,7 +562,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_end_of_delimiter) {
   options.skip = 0;
 
   std::string_view data = "/a/b/c/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data,
@@ -524,7 +579,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_start_of_char_end_of_delimiter) {
   options.skip = 0;
 
   std::string_view data = "a/b/c/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a/b/c/", "b/c/", "c/"},
@@ -539,7 +595,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiter) {
   options.skip = 0;
 
   std::string_view data = "/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/"}, {0}, {1});
@@ -553,7 +610,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiters) {
   options.skip = 0;
 
   std::string_view data = "//";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"//", "/"}, {0, 1}, {2, 2});
@@ -566,7 +624,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_delimiter_in_replacement) {
   options.reverse = true;
 
   std::string_view data = "/a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data,
@@ -582,7 +641,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_end_of_delimiter_skip) {
   options.reverse = true;
 
   std::string_view data = "/a/b/c/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/a/b/", "a/b/", "b/"},
@@ -597,7 +657,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiter_skip) {
   options.reverse = true;
 
   std::string_view data = "/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {}, {}, {});
@@ -611,7 +672,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiters_skip) {
   options.reverse = true;
 
   std::string_view data = "//";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/"}, {0}, {1});
@@ -623,7 +685,8 @@ TEST(PathHierarchyTokenizerTests, test_start_of_char_end_of_delimiter) {
   options.reverse = false;
 
   std::string_view data = "a/b/c/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a", "a/b", "a/b/c", "a/b/c/"},
@@ -634,7 +697,7 @@ TEST(PathHierarchyTokenizerTests, test_tokenizer_via_analyzer_forward) {
   auto test =
     [](std::string_view data, std::vector<std::string_view> expected_tokens,
        std::vector<size_t> expected_starts, std::vector<size_t> expected_ends) {
-      auto stream = PathHierarchyTokenizer::Make(Options{});
+      auto stream = PathHierarchyTokenizer::Make(Options{}, tests::MakeCtx());
       ASSERT_NE(nullptr, stream);
 
       AssertTokenStreamContents(stream.get(), data, expected_tokens,
@@ -656,7 +719,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_start_of_char_skip) {
   options.reverse = true;
 
   std::string_view data = "a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a/b/", "b/"}, {0, 2}, {4, 4});
@@ -671,7 +735,8 @@ TEST(PathHierarchyTokenizerTests,
   options.reverse = true;
 
   std::string_view data = "a/b/c/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"a/b/", "b/"}, {0, 2}, {4, 4});
@@ -685,7 +750,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_skip2) {
   options.reverse = true;
 
   std::string_view data = "/a/b/c/";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/a/", "a/"}, {0, 1}, {3, 3});
@@ -699,7 +765,8 @@ TEST(PathHierarchyTokenizerTests,
   options.reverse = true;
 
   std::string_view data = "foo_bar/baz";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"foo_bar_baz", "baz"}, {0, 8},
@@ -714,7 +781,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_offset_with_long_replacement) {
   options.skip = 0;
 
   std::string_view data = "/a/b";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"---a", "---a---b"}, {0, 0},
@@ -727,7 +795,8 @@ TEST(PathHierarchyTokenizerTests, test_replacement_contains_delimiter) {
   options.replacement = "_/_";
 
   std::string_view data = "a/b";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
 
   AssertTokenStreamContents(stream.get(), data, {"a", "a_/_b"}, {0, 0}, {1, 3});
 }
@@ -739,7 +808,8 @@ TEST(PathHierarchyTokenizerTests, test_skip_exactly_max) {
   options.reverse = false;
 
   std::string_view data = "a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
 
   AssertTokenStreamContents(stream.get(), data, {}, {}, {});
 }
@@ -751,7 +821,8 @@ TEST(PathHierarchyTokenizerTests, test_skip_more_than_max) {
   options.reverse = false;
 
   std::string_view data = "a/b/c";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
 
   AssertTokenStreamContents(stream.get(), data, {}, {}, {});
 }
@@ -762,7 +833,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_consecutive_delimiters) {
   options.reverse = true;
 
   std::string_view data = "a//b";
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
 
   AssertTokenStreamContents(stream.get(), data, {"a//b", "/b", "b"}, {0, 2, 3},
                             {4, 4, 4});
@@ -780,7 +852,8 @@ TEST(PathHierarchyTokenizerTests, test_long_path_exceeding_buffer) {
     data += "/" + segment;
   }
 
-  auto stream = PathHierarchyTokenizer::Make(std::move(options));
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   auto tokens = tests::Analyze(*stream, data);
@@ -793,15 +866,17 @@ TEST(PathHierarchyTokenizerTests, test_long_path_exceeding_buffer) {
 }
 
 TEST(PathHierarchyTokenizerTests, test_tokenizer_via_analyzer_reverse) {
-  auto test =
-    [](std::string_view data, std::vector<std::string_view> expected_tokens,
-       std::vector<size_t> expected_starts, std::vector<size_t> expected_ends) {
-      auto stream = PathHierarchyTokenizer::Make(Options{.reverse = true});
-      ASSERT_NE(nullptr, stream);
+  auto test = [](std::string_view data,
+                 std::vector<std::string_view> expected_tokens,
+                 std::vector<size_t> expected_starts,
+                 std::vector<size_t> expected_ends) {
+    auto stream =
+      PathHierarchyTokenizer::Make(Options{.reverse = true}, tests::MakeCtx());
+    ASSERT_NE(nullptr, stream);
 
-      AssertTokenStreamContents(stream.get(), data, expected_tokens,
-                                expected_starts, expected_ends);
-    };
+    AssertTokenStreamContents(stream.get(), data, expected_tokens,
+                              expected_starts, expected_ends);
+  };
 
   test("a/b/c", {"a/b/c", "b/c", "c"}, {0, 2, 4}, {5, 5, 5});
   test("a/b/c/", {"a/b/c/", "b/c/", "c/"}, {0, 2, 4}, {6, 6, 6});
@@ -814,7 +889,7 @@ TEST(PathHierarchyTokenizerTests, test_load_json) {
   // load JSON object with default options
   {
     std::string_view data = "/a/b/c";
-    auto stream = PathHierarchyTokenizer::Make(Options{});
+    auto stream = PathHierarchyTokenizer::Make(Options{}, tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
     AssertTokenStreamContents(stream.get(), data, {"/a", "/a/b", "/a/b/c"},
@@ -824,10 +899,12 @@ TEST(PathHierarchyTokenizerTests, test_load_json) {
   // with custom delimiter
   {
     std::string_view data = "a.b.c";
-    auto stream = PathHierarchyTokenizer::Make(Options{
-      .delimiter = ".",
-      .replacement = ".",
-    });
+    auto stream = PathHierarchyTokenizer::Make(
+      Options{
+        .delimiter = ".",
+        .replacement = ".",
+      },
+      tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
     AssertTokenStreamContents(stream.get(), data, {"a", "a.b", "a.b.c"},
@@ -837,11 +914,13 @@ TEST(PathHierarchyTokenizerTests, test_load_json) {
   // with reverse mode
   {
     std::string_view data = "www.example.com";
-    auto stream = PathHierarchyTokenizer::Make(Options{
-      .delimiter = ".",
-      .replacement = ".",
-      .reverse = true,
-    });
+    auto stream = PathHierarchyTokenizer::Make(
+      Options{
+        .delimiter = ".",
+        .replacement = ".",
+        .reverse = true,
+      },
+      tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
     AssertTokenStreamContents(stream.get(), data,
@@ -858,7 +937,7 @@ TEST(PathHierarchyTokenizerTests, test_invalid_input) {
   // typed so the type-mismatch cases have no direct analogue. Keep the
   // happy-path default construction as a smoke test that the typed API
   // produces a valid analyzer.
-  auto stream = PathHierarchyTokenizer::Make(Options{});
+  auto stream = PathHierarchyTokenizer::Make(Options{}, tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
   AssertTokenStreamContents(stream.get(), "/a/b", {"/a", "/a/b"}, {0, 0},
                             {2, 4});
@@ -871,7 +950,8 @@ TEST(PathHierarchyTokenizerTests, test_load_options) {
   // is direct construction with the same delimiter value -- the
   // round-trip itself is covered by VPack serializer tests elsewhere.
   std::string_view data = "/a/b";
-  auto stream = PathHierarchyTokenizer::Make(Options{.delimiter = "/"});
+  auto stream =
+    PathHierarchyTokenizer::Make(Options{.delimiter = "/"}, tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/a", "/a/b"}, {0, 0}, {2, 4});
@@ -901,8 +981,10 @@ TEST(PathHierarchyTokenizerTests, native_fills_match_pull) {
   configs.push_back(Options{.delimiter = "//"});
 
   for (size_t c = 0; c < configs.size(); ++c) {
-    auto pull_stream = PathHierarchyTokenizer::Make(Options{configs[c]});
-    auto fill_stream = PathHierarchyTokenizer::Make(Options{configs[c]});
+    auto pull_stream =
+      PathHierarchyTokenizer::Make(Options{configs[c]}, tests::MakeCtx());
+    auto fill_stream =
+      PathHierarchyTokenizer::Make(Options{configs[c]}, tests::MakeCtx());
     for (const auto& v : values) {
       SCOPED_TRACE(testing::Message()
                    << "config=" << c << " value.size=" << v.size());
@@ -945,7 +1027,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_skip_with_replacement) {
                  std::vector<std::string_view> expected_tokens,
                  std::vector<size_t> expected_starts,
                  std::vector<size_t> expected_ends) {
-    auto stream = PathHierarchyTokenizer::Make(std::move(options));
+    auto stream =
+      PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     AssertTokenStreamContents(stream.get(), data, expected_tokens,
                               expected_starts, expected_ends);
@@ -966,7 +1049,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_overlapping_delimiter) {
                  std::vector<std::string_view> expected_tokens,
                  std::vector<size_t> expected_starts,
                  std::vector<size_t> expected_ends) {
-    auto stream = PathHierarchyTokenizer::Make(std::move(options));
+    auto stream =
+      PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     AssertTokenStreamContents(stream.get(), data, expected_tokens,
                               expected_starts, expected_ends);
@@ -987,7 +1071,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_overlapping_delimiter) {
                  std::vector<std::string_view> expected_tokens,
                  std::vector<size_t> expected_starts,
                  std::vector<size_t> expected_ends) {
-    auto stream = PathHierarchyTokenizer::Make(std::move(options));
+    auto stream =
+      PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     AssertTokenStreamContents(stream.get(), data, expected_tokens,
                               expected_starts, expected_ends);
@@ -1006,7 +1091,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_skip_window_straddle) {
                  std::vector<std::string_view> expected_tokens,
                  std::vector<size_t> expected_starts,
                  std::vector<size_t> expected_ends) {
-    auto stream = PathHierarchyTokenizer::Make(std::move(options));
+    auto stream =
+      PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     AssertTokenStreamContents(stream.get(), data, expected_tokens,
                               expected_starts, expected_ends);
@@ -1029,7 +1115,8 @@ TEST(PathHierarchyTokenizerTests, test_deep_path_with_replacement) {
   }
 
   {
-    auto stream = PathHierarchyTokenizer::Make(Options{.replacement = "_"});
+    auto stream = PathHierarchyTokenizer::Make(Options{.replacement = "_"},
+                                               tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     auto tokens = tests::Analyze(*stream, data);
     ASSERT_TRUE(tokens.has_value());
@@ -1045,7 +1132,7 @@ TEST(PathHierarchyTokenizerTests, test_deep_path_with_replacement) {
 
   {
     auto stream = PathHierarchyTokenizer::Make(
-      Options{.replacement = "_", .reverse = true});
+      Options{.replacement = "_", .reverse = true}, tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     auto tokens = tests::Analyze(*stream, data);
     ASSERT_TRUE(tokens.has_value());
@@ -1093,12 +1180,14 @@ TEST(PathHierarchyTokenizerTests, test_replaced_matches_view_tokens) {
             Options{.delimiter = std::string{delim},
                     .replacement = std::string{delim},
                     .skip = skip,
-                    .reverse = reverse});
+                    .reverse = reverse},
+            tests::MakeCtx());
           auto replace_stream = PathHierarchyTokenizer::Make(
             Options{.delimiter = std::string{delim},
                     .replacement = std::string{replacement},
                     .skip = skip,
-                    .reverse = reverse});
+                    .reverse = reverse},
+            tests::MakeCtx());
           ASSERT_NE(nullptr, view_stream);
           ASSERT_NE(nullptr, replace_stream);
 
@@ -1156,8 +1245,10 @@ TEST(PathHierarchyTokenizerTests, column_fill_matches_per_value) {
   };
 
   for (size_t c = 0; c < configs.size(); ++c) {
-    auto column_stream = PathHierarchyTokenizer::Make(Options{configs[c]});
-    auto per_value = PathHierarchyTokenizer::Make(Options{configs[c]});
+    auto column_stream =
+      PathHierarchyTokenizer::Make(Options{configs[c]}, tests::MakeCtx());
+    auto per_value =
+      PathHierarchyTokenizer::Make(Options{configs[c]}, tests::MakeCtx());
     ASSERT_NE(nullptr, column_stream);
     ASSERT_NE(nullptr, per_value);
 
@@ -1201,8 +1292,10 @@ TEST(PathHierarchyTokenizerTests, column_fill_matches_per_value) {
 
 void AssertColumnFillWaveSplit(Options options,
                                const std::vector<std::string>& base) {
-  auto column_stream = PathHierarchyTokenizer::Make(Options{options});
-  auto per_value = PathHierarchyTokenizer::Make(Options{options});
+  auto column_stream =
+    PathHierarchyTokenizer::Make(Options{options}, tests::MakeCtx());
+  auto per_value =
+    PathHierarchyTokenizer::Make(Options{options}, tests::MakeCtx());
   ASSERT_NE(nullptr, column_stream);
   ASSERT_NE(nullptr, per_value);
 

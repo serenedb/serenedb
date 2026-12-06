@@ -231,12 +231,14 @@ def drop_bundle(path):
         shutil.rmtree(path, ignore_errors=True)
 
 
-def prune_bundles(keep_days=2, min_free=BUNDLE_MIN_FREE):
+def prune_bundles(keep_days=2, min_free=BUNDLE_MIN_FREE, keep=None):
     if not BUNDLE_CACHE.is_dir():
         return
     cutoff = time.time() - keep_days * 86400
     recent = []
     for d in BUNDLE_CACHE.iterdir():
+        if d == keep:
+            continue
         try:
             info = d.stat()
             if info.st_uid != os.getuid():
@@ -298,8 +300,9 @@ def cmd_prune(args):
 
 
 def fetched(config, arch, dig):
-    prune_bundles()
-    path = fetch_bundle(config, arch, dig, cached_bundle(config, arch, dig))
+    dest = cached_bundle(config, arch, dig)
+    prune_bundles(keep=dest)
+    path = fetch_bundle(config, arch, dig, dest)
     try:
         os.utime(path)
     except PermissionError:

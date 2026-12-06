@@ -27,7 +27,6 @@
 #include <iresearch/utils/static_strings.hpp>
 #include <ranges>
 
-#include "auth/role_closure.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/functions/pg_catalog/format_type.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
@@ -43,10 +42,6 @@ constexpr SystemIndex kIndexes[] = {
   {kInfoColumnsSql["table_name"], SystemLookup::Object},
   {kInfoColumnsSql["table_schema"], SystemLookup::Namespace},
 };
-
-constexpr auto kAnyColumnPrivilege =
-  duckdb::AclMode::Select | duckdb::AclMode::Insert | duckdb::AclMode::Update |
-  duckdb::AclMode::References;
 
 struct ColumnTypeInfo {
   ColumnType described;
@@ -84,6 +79,9 @@ struct InfoColumn {
       const auto array = !entry;
       if (array) {
         entry = scan.FindById(TypeElementOid(described.oid));
+      }
+      if (entry && !scan.Shows(*entry)) {
+        entry = nullptr;
       }
       return info.emplace(
         ColumnTypeInfo{.described = described, .entry = entry, .array = array});
@@ -254,14 +252,13 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     Col<"is_generated">([](const auto&) { return std::string_view{"NEVER"}; }));
 
   void Row(const duckdb::TableCatalogEntry& table) {
-    const bool visible = Visible(table);
     const auto [schema, relation] = NameOf(Transaction(), table);
     const auto not_null =
       Reads<"is_nullable">() ? NotNullColumns(table) : std::vector<bool>{};
     const auto system = SystemColumns(table);
     for (const auto& column : table.GetColumns().Logical()) {
-      if (!visible && (_closure->HeldModes(column.Acl()) &
-                       kAnyColumnPrivilege) == duckdb::AclMode::NoRights) {
+      const auto index = column.Logical();
+      if (!ShowsColumn(table, {&index, 1})) {
         continue;
       }
       Emit<kTableColumn>(
@@ -281,7 +278,7 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
   }
 
   void Row(duckdb::ViewCatalogEntry& view) {
-    if (!Visible(view)) {
+    if (view.column_acls.empty() && !ShowsColumn(view, {})) {
       return;
     }
     const auto columns = ViewColumns(Context(), view);
@@ -290,6 +287,10 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     }
     const auto [schema, relation] = NameOf(Transaction(), view);
     for (size_t i = 0; i < columns->types.size(); ++i) {
+      const duckdb::LogicalIndex index{i};
+      if (!ShowsColumn(view, {&index, 1})) {
+        continue;
+      }
       Emit<kViewColumn>({.scan = *this,
                          .database = _database,
                          .arrays = _arrays,
@@ -302,17 +303,8 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
   }
 
  private:
-  bool Visible(const duckdb::CatalogEntry& relation) const {
-    const auto& permissions = PrivilegePermissions(relation);
-    return permissions.owner == kInvalidOid ||
-           _closure->CanAny(duckdb::CatalogType::TABLE_ENTRY, permissions,
-                            kAnyColumnPrivilege);
-  }
-
   std::string_view _database = Database().GetName().GetIdentifierName();
   ArrayTypeNames _arrays{*this};
-  std::shared_ptr<const auth::RoleClosure> _closure =
-    auth::SessionClosure(Context());
 };
 
 }  // namespace

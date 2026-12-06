@@ -123,22 +123,10 @@ pg_names
 
 
 connection courier_settings user=courier_settings_shield password=courier_settings_pw
-query
+statement error
 SELECT name, vartype FROM sdb_flags WHERE name = 'log_level';
 ----
-name	vartype
-log_level	string
-
-
-connection courier_settings user=courier_settings_shield password=courier_settings_pw
-query
-SELECT count(*) AS leaked
-FROM sdb_flags
-WHERE name IN ('auth_api_key', 'auth_bearer_token', 'auth_password')
-  AND coalesce(setting, '') NOT IN ('', '***');
-----
-leaked
-0
+db error: ERROR: permission denied for table sdb_flags
 
 
 connection default

@@ -183,9 +183,11 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
  public:
   static catalog::ColumnTokenizer AnalyzerProvider(irs::field_id) {
     static auto gKeywordTokenizer = std::make_shared<catalog::Tokenizer>(
-      search::Features{}, irs::analysis::TokenizerConfig{
+      search::Features{}, irs::analysis::TokenizerOptions{
                             .config = irs::KeywordTokenizer::Options{}});
-    auto tokenizer = gKeywordTokenizer->Acquire(sdb::test::EngineContext());
+    auto& context = sdb::test::EngineContext();
+    auto tokenizer = irs::analysis::TokenizerPool::Acquire(
+      gKeywordTokenizer->Bind(context, duckdb::LogicalType::VARCHAR), context);
     return {.analyzer = std::move(tokenizer),
             .features = irs::IndexFeatures::None};
   }
@@ -194,10 +196,10 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
   ::tests::IndexDir _dir{TestDb(), "memory://sink_writer"};
 };
 
-TEST(TokenizerPoolTest, ReturnedGeoLeaseIsUnbound) {
+TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {
   auto dict = std::make_shared<catalog::Tokenizer>(
     search::Features{},
-    irs::analysis::TokenizerConfig{
+    irs::analysis::TokenizerOptions{
       .config = irs::analysis::GeoJsonTokenizer::Options{}});
 
   constexpr std::string_view kPoint =
@@ -221,17 +223,22 @@ TEST(TokenizerPoolTest, ReturnedGeoLeaseIsUnbound) {
     return ok && consumer.count > 0;
   };
 
-  auto lease = dict->Acquire(sdb::test::EngineContext());
-  auto* instance = lease.get();
-  ASSERT_TRUE(fill(*lease));
+  auto& context = sdb::test::EngineContext();
+  const auto geometry = dict->Bind(context, duckdb::LogicalType::GEOMETRY());
+  auto wkb = irs::analysis::TokenizerPool::Acquire(geometry, context);
+  auto* wkb_instance = wkb.get();
+  ASSERT_FALSE(fill(*wkb));
+  wkb.reset();
 
-  irs::analysis::GeoTokenizer::Cast(*lease).SetWkbInput(true);
-  ASSERT_FALSE(fill(*lease));
-  lease.reset();
+  auto text = irs::analysis::TokenizerPool::Acquire(
+    dict->Bind(context, duckdb::LogicalType::VARCHAR), context);
+  ASSERT_NE(wkb_instance, text.get());
+  ASSERT_TRUE(fill(*text));
+  text.reset();
 
-  auto release = dict->Acquire(sdb::test::EngineContext());
-  ASSERT_EQ(instance, release.get());
-  ASSERT_TRUE(fill(*release));
+  auto again = irs::analysis::TokenizerPool::Acquire(geometry, context);
+  ASSERT_EQ(wkb_instance, again.get());
+  ASSERT_FALSE(fill(*again));
 }
 
 TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {

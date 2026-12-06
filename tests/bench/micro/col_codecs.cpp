@@ -97,8 +97,6 @@ constexpr Arm kArms[] = {
   {"dict_zstd1", COMPRESSION_DICT_ZSTD, 1},
   {"dict_zstd3", COMPRESSION_DICT_ZSTD, 3},
   {"lz4", COMPRESSION_LZ4, 0},
-  {"dict_zxc3", COMPRESSION_DICT_ZXC, 3},
-  {"zxc3", COMPRESSION_ZXC, 3},
   {"fsst", COMPRESSION_FSST, 0},
   {"auto", COMPRESSION_AUTO, 0},
   {"zstd1", COMPRESSION_ZSTD, 1},

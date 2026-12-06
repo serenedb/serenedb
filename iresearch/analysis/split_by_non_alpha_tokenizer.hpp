@@ -46,9 +46,17 @@ class SplitByNonAlphaTokenizer final
     Case case_convert{Case::None};
     Chars chars{Chars::Ascii};
   };
-  static ptr Make(Options opts);
 
-  explicit SplitByNonAlphaTokenizer(Options opts) noexcept : _options{opts} {}
+  static TokenTraits ResolveTraits(const Options& opts) noexcept {
+    return {.offsets = true,
+            .stable = opts.case_convert == Case::None,
+            .keeps_ascii = true};
+  }
+
+  static ptr Make(const Options& opts, const MakeContext& ctx);
+
+  explicit SplitByNonAlphaTokenizer(Options opts) noexcept
+    : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;
@@ -59,12 +67,6 @@ class SplitByNonAlphaTokenizer final
 
   auto PrepareBatch(BlockTraits traits) const {
     return std::tuple{_options.case_convert, _options.chars, traits.ascii};
-  }
-
-  TokenTraits Traits() const noexcept final {
-    return {.offsets = true,
-            .stable = _options.case_convert == Case::None,
-            .keeps_ascii = true};
   }
 
   bool Scan(const duckdb::string_t& value, ScanSink& sink,

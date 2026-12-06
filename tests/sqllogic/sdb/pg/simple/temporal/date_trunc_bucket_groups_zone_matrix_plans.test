@@ -17,91 +17,35 @@ statement ok
 SET TimeZone = 'Europe/Berlin';
 
 query
-EXPLAIN SELECT date_trunc('hour', tstz) AS h, count(*) AS c FROM old GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', tstz) AS h, count(*) AS c FROM old GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~300 rows                │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: h           │
-│ ~600 rows                │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: old               │
-│ Projections: tstz        │
-│ ~600 rows                │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=300) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=600) Projections: h
+    IRESEARCH_SCAN (est=600) Table: old; Projections: tstz
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '1 month', tstz, 'Pacific/Chatham') AS b, count(*) AS c FROM dst GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '1 month', tstz, 'Pacific/Chatham') AS b, count(*) AS c FROM dst GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                              │
-│ time_bucket('1 mon'::INTERVAL, __internal_icu_date_trunc_unbucket('time_bucket_month', #0, 1, 24000), 'Pacific/Chatham'), │
-│ #1                                                                                                                        │
-│ ~1,050 rows                                                                                                               │
-╰─────────────────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ─────────────────────────────────────┴─────────────────────────────────────────────────────────────╮
-│ Groups: #0                                                                                                                │
-│ Aggregates: count_star()                                                                                                  │
-│ ~1,050 rows                                                                                                               │
-╰─────────────────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────╯
-╭─ PROJECTION ────────────────────────────────────────────────┴─────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                              │
-│ __internal_icu_date_trunc_bucket('time_bucket_month', tstz, 1, 24000)                                                     │
-│ ~2,101 rows                                                                                                               │
-╰─────────────────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────┴─────────────────────────────────────────────────────────────╮
-│ Table: dst                                                                                                                │
-│ Projections: tstz                                                                                                         │
-│ ~2,101 rows                                                                                                               │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1050) Projections: time_bucket('1 mon'::INTERVAL, __internal_icu_date_trunc_unbucket('time_bucket_month', #0, 1, 24000), 'Pacific/Chatham'), #1
+  PERFECT_HASH_GROUP_BY (est=1050) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=2101) Projections: __internal_icu_date_trunc_bucket('time_bucket_month', tstz, 1, 24000)
+      IRESEARCH_SCAN (est=2101) Table: dst; Projections: tstz
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '7 days', tstz, 'Pacific/Kiritimati') AS b, count(*) AS c FROM old GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '7 days', tstz, 'Pacific/Kiritimati') AS b, count(*) AS c FROM old GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~300 rows                │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: b           │
-│ ~600 rows                │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: old               │
-│ Projections: tstz        │
-│ ~600 rows                │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=300) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=600) Projections: b
+    IRESEARCH_SCAN (est=600) Table: old; Projections: tstz
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '1 day', tstz, 'America/Havana') AS b, count(*) AS c FROM dst GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '1 day', tstz, 'America/Havana') AS b, count(*) AS c FROM dst GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                           │
-│ time_bucket('1 day'::INTERVAL, __internal_icu_date_trunc_unbucket('time_bucket_day', #0, 1, 10959), 'America/Havana'), │
-│ #1                                                                                                                     │
-│ ~1,050 rows                                                                                                            │
-╰────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ────────────────────────────────────┴───────────────────────────────────────────────────────────╮
-│ Groups: #0                                                                                                             │
-│ Aggregates: count_star()                                                                                               │
-│ ~1,050 rows                                                                                                            │
-╰────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────╯
-╭─ PROJECTION ───────────────────────────────────────────────┴───────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                           │
-│ __internal_icu_date_trunc_bucket('time_bucket_day', tstz, 1, 10959)                                                    │
-│ ~2,101 rows                                                                                                            │
-╰────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────┴───────────────────────────────────────────────────────────╮
-│ Table: dst                                                                                                             │
-│ Projections: tstz                                                                                                      │
-│ ~2,101 rows                                                                                                            │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1050) Projections: time_bucket('1 day'::INTERVAL, __internal_icu_date_trunc_unbucket('time_bucket_day', #0, 1, 10959), 'America/Havana'), #1
+  PERFECT_HASH_GROUP_BY (est=1050) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=2101) Projections: __internal_icu_date_trunc_bucket('time_bucket_day', tstz, 1, 10959)
+      IRESEARCH_SCAN (est=2101) Table: dst; Projections: tstz

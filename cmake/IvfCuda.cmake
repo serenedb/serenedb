@@ -1,44 +1,67 @@
-include(ExternalProject)
-
-find_package(CUDAToolkit REQUIRED)
-find_program(SDB_IVF_CUDA_CXX NAMES g++ HINTS /usr/bin REQUIRED)
-
-set(ivf_cuda_binary_dir "${CMAKE_BINARY_DIR}/ivf-cuda")
-set(ivf_cuda_library "${ivf_cuda_binary_dir}/libsdb_ivf_cuda.so")
-set(ivf_cuda_architecture_arg)
-
-if(CMAKE_CUDA_ARCHITECTURES)
-    string(REPLACE ";" "|" ivf_cuda_architectures "${CMAKE_CUDA_ARCHITECTURES}")
-    set(ivf_cuda_architecture_arg
-        "-DCMAKE_CUDA_ARCHITECTURES=${ivf_cuda_architectures}"
+find_package(CUDAToolkit 13.4 REQUIRED)
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    message(
+        FATAL_ERROR
+        "SDB_IVF_BUILD_CUDA needs CMAKE_CUDA_ARCHITECTURES, e.g. 86 for A10"
     )
 endif()
 
-ExternalProject_Add(
-    sdb_ivf_cuda_build
-    SOURCE_DIR "${CMAKE_SOURCE_DIR}/iresearch/formats/ivf/cuda"
-    BINARY_DIR "${ivf_cuda_binary_dir}"
-    LIST_SEPARATOR "|"
-    CMAKE_ARGS
-        "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
-        "-DCMAKE_CXX_COMPILER=${SDB_IVF_CUDA_CXX}"
-        "-DCMAKE_CUDA_COMPILER=${CUDAToolkit_NVCC_EXECUTABLE}"
-        "-DCMAKE_CUDA_HOST_COMPILER=${SDB_IVF_CUDA_CXX}"
-        "-DFAISS_GPU_STATIC=${SDB_STATIC}" ${ivf_cuda_architecture_arg}
-        "-DCUDAToolkit_ROOT=${CUDAToolkit_ROOT}"
-        "-DFAISS_SOURCE_DIR=${CMAKE_SOURCE_DIR}/third_party/faiss"
-        "-DPCG_INCLUDE_DIR=${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/pcg"
-        "-DOPENBLAS_ARCHIVE=$<TARGET_FILE:openblas>"
-    BUILD_ALWAYS ON
-    BUILD_BYPRODUCTS "${ivf_cuda_library}"
-    INSTALL_COMMAND ""
-    DEPENDS openblas
+set(CMAKE_CUDA_COMPILER "${CMAKE_CXX_COMPILER}")
+set(CMAKE_CUDA_STANDARD 26)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+set(CMAKE_CUDA_EXTENSIONS OFF)
+set(CMAKE_CUDA_VISIBILITY_PRESET hidden)
+
+execute_process(
+    COMMAND ${CMAKE_CXX_COMPILER} -print-resource-dir
+    OUTPUT_VARIABLE SDB_CLANG_RESOURCE_DIR
+    OUTPUT_STRIP_TRAILING_WHITESPACE
 )
 
-add_library(sdb_ivf_cuda SHARED IMPORTED GLOBAL)
-set_target_properties(
-    sdb_ivf_cuda
-    PROPERTIES IMPORTED_LOCATION "${ivf_cuda_library}"
+string(
+    APPEND CMAKE_CUDA_FLAGS
+    " --cuda-path=${CUDAToolkit_LIBRARY_ROOT}"
+    " --no-offload-new-driver"
+    " -D_ALLOW_UNSUPPORTED_LIBCPP"
 )
-add_dependencies(sdb_ivf_cuda sdb_ivf_cuda_build)
-install(FILES "${ivf_cuda_library}" DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+
+set(sdb_cuda_flags "${CMAKE_CUDA_FLAGS}")
+
+foreach(arch IN LISTS CMAKE_CUDA_ARCHITECTURES)
+    string(REGEX REPLACE "-.*$" "" arch "${arch}")
+    string(APPEND CMAKE_CUDA_FLAGS " --offload-arch=sm_${arch}")
+endforeach()
+
+set(sdb_cuda_check_includes
+    "${SDB_CLANG_RESOURCE_DIR}/include/cuda_wrappers"
+    "${CMAKE_BINARY_DIR}/third_party/llvm-project/runtimes/include/c++/v1"
+    "${CMAKE_SOURCE_DIR}/third_party/llvm-project/libcxx/include"
+)
+
+string(APPEND CMAKE_CUDA_FLAGS " ${CMAKE_EXE_LINKER_FLAGS} -nostdinc++")
+
+foreach(dir IN LISTS sdb_cuda_check_includes)
+    string(APPEND CMAKE_CUDA_FLAGS " -isystem ${dir}")
+endforeach()
+
+enable_language(CUDA)
+separate_arguments(sdb_cuda_host_flags NATIVE_COMMAND "${CMAKE_CXX_FLAGS}")
+list(TRANSFORM sdb_cuda_host_flags PREPEND "-Xarch_host ")
+list(JOIN sdb_cuda_host_flags " " sdb_cuda_host_flags)
+set(CMAKE_CUDA_FLAGS
+    "${sdb_cuda_flags} ${sdb_cuda_host_flags} -Wno-unknown-cuda-version"
+)
+
+foreach(config DEBUG RELWITHDEBINFO RELEASE)
+    string(
+        REGEX REPLACE "(-glldb|-gsplit-dwarf)"
+        "-Xarch_host \\1"
+        CMAKE_CUDA_FLAGS_${config}
+        "${CMAKE_CXX_FLAGS_${config}}"
+    )
+endforeach()
+
+list(
+    REMOVE_ITEM CMAKE_CUDA_IMPLICIT_INCLUDE_DIRECTORIES
+    ${sdb_cuda_check_includes}
+)

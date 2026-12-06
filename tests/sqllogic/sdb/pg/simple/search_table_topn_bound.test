@@ -59,72 +59,32 @@ d
 
 # 16,384 rows of the first frame, then one vector of 2,048 from each of the other two
 query
-EXPLAIN ANALYZE SELECT v FROM topn_bound ORDER BY v DESC LIMIT 1;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT v FROM topn_bound ORDER BY v DESC LIMIT 1;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TOP_N ─────────────────────────────────────╮
-│ Top: 1                                      │
-│ Order By: v DESC                            │
-│ 1 row                                   0µs │
-╰──────────────────────┒┎─────────────────────╯
-╭─ TABLE_SCAN ─────────┚┖─────────────────────╮
-│ Table: topn_bound                           │
-│ Projections: v                              │
-│                                             │
-├─ Index Filter Prepare ──────────────────────┤
-│                                             │
-│ Total: 0µs                                  │
-│ Snapshot: 0µs                               │
-│ Segments: 1 of 1                            │
-│                                             │
-├─ Column Filter ─────────────────────────────┤
-│                                             │
-│ ╭─ Dynamic Column ────────────────────────╮ │
-│ │ Field: v                                │ │
-│ │ Check: optional: Dynamic Filter (v > ?) │ │
-│ ╰─────────────────────────────────────────╯ │
-│                                             │
-├─────────────────────────────────────────────┤
-│ 20,480 rows                             0µs │
-╰─────────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=1, rows=1, time=0.000000s) Top: 1; Order By: v DESC
+      TABLE_SCAN (est=49152, rows=20480, time=0.000000s) Table: topn_bound; Projections: v
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: v; Check: optional: Dynamic Filter (v > ?)}
 
 
 # one vector of 2,048 rows from each frame, and the 1,000 rows of the first frame's second vector that are above 999
 query
-EXPLAIN ANALYZE SELECT d FROM topn_bound ORDER BY d DESC LIMIT 1;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT d FROM topn_bound ORDER BY d DESC LIMIT 1;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TOP_N ─────────────────────────────────────╮
-│ Top: 1                                      │
-│ Order By: d DESC                            │
-│ 1 row                                   0µs │
-╰──────────────────────┒┎─────────────────────╯
-╭─ TABLE_SCAN ─────────┚┖─────────────────────╮
-│ Table: topn_bound                           │
-│ Projections: d                              │
-│                                             │
-├─ Index Filter Prepare ──────────────────────┤
-│                                             │
-│ Total: 0µs                                  │
-│ Snapshot: 0µs                               │
-│ Segments: 1 of 1                            │
-│                                             │
-├─ Column Filter ─────────────────────────────┤
-│                                             │
-│ ╭─ Dynamic Column ────────────────────────╮ │
-│ │ Field: d                                │ │
-│ │ Check: optional: Dynamic Filter (d > ?) │ │
-│ ╰─────────────────────────────────────────╯ │
-│                                             │
-├─────────────────────────────────────────────┤
-│ 7,144 rows                              0µs │
-╰─────────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=1, rows=1, time=0.000000s) Top: 1; Order By: d DESC
+      TABLE_SCAN (est=49152, rows=7144, time=0.000000s) Table: topn_bound; Projections: d
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: d; Check: optional: Dynamic Filter (d > ?)}
 
 
 # The same bound over a sorted text dictionary: t is v as text of five digits, so it sorts like v. Each vector resolves the
@@ -161,37 +121,17 @@ t
 
 
 query
-EXPLAIN ANALYZE SELECT t FROM topn_text ORDER BY t DESC LIMIT 1;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT t FROM topn_text ORDER BY t DESC LIMIT 1;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TOP_N ─────────────────────────────────────╮
-│ Top: 1                                      │
-│ Order By: t DESC                            │
-│ 1 row                                   0µs │
-╰──────────────────────┒┎─────────────────────╯
-╭─ TABLE_SCAN ─────────┚┖─────────────────────╮
-│ Table: topn_text                            │
-│ Projections: t                              │
-│                                             │
-├─ Index Filter Prepare ──────────────────────┤
-│                                             │
-│ Total: 0µs                                  │
-│ Snapshot: 0µs                               │
-│ Segments: 1 of 1                            │
-│                                             │
-├─ Column Filter ─────────────────────────────┤
-│                                             │
-│ ╭─ Dynamic Column ────────────────────────╮ │
-│ │ Field: t                                │ │
-│ │ Check: optional: Dynamic Filter (t > ?) │ │
-│ ╰─────────────────────────────────────────╯ │
-│                                             │
-├─────────────────────────────────────────────┤
-│ 20,480 rows                             0µs │
-╰─────────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=1, rows=1, time=0.000000s) Top: 1; Order By: t DESC
+      TABLE_SCAN (est=49152, rows=20480, time=0.000000s) Table: topn_text; Projections: t
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: t; Check: optional: Dynamic Filter (t > ?)}
 
 
 query

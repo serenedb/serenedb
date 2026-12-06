@@ -75,7 +75,7 @@ ClientInfo Ssl(std::string_view ip, std::string_view user,
 
 Decision::Kind KindOf(const Ruleset& rs, const ClientInfo& c,
                       const MembershipFn& m = kNoMembers) {
-  return Decide(rs, c, m).kind;
+  return Decide(rs.rules, c, m).kind;
 }
 
 }  // namespace
@@ -272,7 +272,7 @@ TEST(HbaMatch, V4MappedRuleMatchesV4Client) {
     "host all all 0.0.0.0/0 scram-sha-256\n");
   EXPECT_EQ(KindOf(rs, Ssl("127.0.0.1", "u", "d")), Decision::Kind::Reject);
   // A different v4 client falls through to the allow.
-  EXPECT_EQ(Decide(rs, Ssl("127.0.0.2", "u", "d"), kNoMembers).method,
+  EXPECT_EQ(Decide(rs.rules, Ssl("127.0.0.2", "u", "d"), kNoMembers).method,
             Method::Scram);
   // The all-addresses v6 rule (::0/0) also covers a v4 client, as in PG.
   EXPECT_EQ(
@@ -289,7 +289,7 @@ TEST(HbaMatch, FirstMatchWins) {
 
 TEST(HbaMatch, ImplicitReject) {
   auto rs = MustParse("host all all 10.0.0.0/8 trust\n");
-  auto d = Decide(rs, Ssl("127.0.0.1", "u", "d"), kNoMembers);
+  auto d = Decide(rs.rules, Ssl("127.0.0.1", "u", "d"), kNoMembers);
   EXPECT_EQ(d.kind, Decision::Kind::Reject);
   EXPECT_EQ(d.rule, nullptr);  // implicit (no rule matched)
 }
@@ -329,9 +329,10 @@ TEST(HbaMatch, RoleGroupAndRegex) {
     return g == "analysts" && (u == "alice" || u == "bob");
   };
   auto rs = MustParse("host all +analysts 0.0.0.0/0 scram-sha-256\n");
-  EXPECT_EQ(Decide(rs, Ssl("10.0.0.1", "alice", "d"), m).kind,
+  EXPECT_EQ(Decide(rs.rules, Ssl("10.0.0.1", "alice", "d"), m).kind,
             Decision::Kind::Method);
-  EXPECT_EQ(Decide(rs, Ssl("10.0.0.1", "alice", "d"), m).method, Method::Scram);
+  EXPECT_EQ(Decide(rs.rules, Ssl("10.0.0.1", "alice", "d"), m).method,
+            Method::Scram);
   EXPECT_EQ(KindOf(rs, Ssl("10.0.0.1", "carol", "d"), m),
             Decision::Kind::Reject);
 
@@ -351,7 +352,7 @@ TEST(HbaMatch, QuotedKeywordIsLiteral) {
 
 TEST(HbaDecision, UnsupportedMethod) {
   auto rs = MustParse("hostssl all all 0.0.0.0/0 ldap ldapserver=x\n");
-  auto d = Decide(rs, Ssl("10.0.0.1", "u", "d"), kNoMembers);
+  auto d = Decide(rs.rules, Ssl("10.0.0.1", "u", "d"), kNoMembers);
   EXPECT_EQ(d.kind, Decision::Kind::Unsupported);
   EXPECT_NE(d.reason.find("ldap"), std::string::npos);
 }
@@ -359,7 +360,7 @@ TEST(HbaDecision, UnsupportedMethod) {
 TEST(HbaDecision, PeerIsDeferred) {
   auto rs = MustParse("local all all peer\n");
   ClientInfo local{.is_local = true, .user = "u", .database = "d"};
-  EXPECT_EQ(Decide(rs, local, kNoMembers).kind,
+  EXPECT_EQ(Decide(rs.rules, local, kNoMembers).kind,
             Decision::Kind::DeferredPeerIdent);
 }
 

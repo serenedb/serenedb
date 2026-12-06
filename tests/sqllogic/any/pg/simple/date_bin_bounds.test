@@ -25,6 +25,13 @@ infinity	-infinity
 
 
 query
+SELECT date_bin(NULL::interval, TIMESTAMP '2020-02-11 15:44:17', TIMESTAMP '2001-01-01') IS NULL AS null_stride;
+----
+null_stride
+t
+
+
+query
 SELECT date_bin('15 minutes', TIMESTAMP '2020-02-11 15:44:17', TIMESTAMP '2001-01-01')::text AS after_origin,
        date_bin('15 minutes', TIMESTAMP '2000-02-11 15:44:17', TIMESTAMP '2001-01-01')::text AS before_origin;
 ----

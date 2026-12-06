@@ -92,7 +92,7 @@ CREATE INDEX docs_ann ON docs USING inverted(
 
 
 query
-EXPLAIN SELECT id FROM docs_ann
+EXPLAIN (FORMAT compact) SELECT id FROM docs_ann
 ORDER BY emb <=> ai_embed(
   'fruit',
   '${OLLAMA_MODEL}',
@@ -101,14 +101,7 @@ ORDER BY emb <=> ai_embed(
 LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────╮
-│ Index: docs_ann                         │
-│ Lookup: search                          │
-│ Score: cosine_distance(emb, FLOAT[384]) │
-│ Top: 3                                  │
-│ Projections: id                         │
-│ ~4 rows                                 │
-╰─────────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: docs_ann; Lookup: search; Score: cosine_distance(emb, FLOAT[384]); Top: 3; Projections: id
 
 
 query error

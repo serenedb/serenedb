@@ -20,9 +20,15 @@
 
 #pragma once
 
+#include <duckdb/common/text_form.hpp>
 #include <duckdb/function/cast/cast_function_set.hpp>
+#include <iresearch/utils/pg/sql_error.hpp>
+#include <string_view>
 
 namespace sdb::pg {
+
+irs::pg::SqlErrorData ByteaInputError(std::string_view input,
+                                      const duckdb::TextParsed& parsed);
 
 void RegisterBytea(duckdb::CastFunctionSet& casts);
 

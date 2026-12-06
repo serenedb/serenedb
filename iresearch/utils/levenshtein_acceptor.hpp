@@ -29,6 +29,7 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
@@ -366,7 +367,7 @@ class LevenshteinAcceptor {
       return state;
     }
     if (state.phase != 0) {
-      if ((label & 0xC0) != 0x80) {
+      if (!duckdb::Utf8Proc::IsContinuation(label)) {
         return Dead();
       }
       const uint32_t acc = (state.acc << 6) | (label & 0x3FU);
@@ -533,7 +534,7 @@ class BasicLevenshteinAcceptor final : public LevenshteinAcceptor {
       if (label >= 0xC2 && label < 0xE0) {
         return {state.pstate, state.offset, Lead(label, 0x1FU), 1};
       }
-    } else if (state.phase == 1 && (label & 0xC0) == 0x80) {
+    } else if (state.phase == 1 && duckdb::Utf8Proc::IsContinuation(label)) {
       return StepChar({state.pstate, state.offset, 0, 0},
                       (state.acc << 6) | (label & 0x3FU));
     }

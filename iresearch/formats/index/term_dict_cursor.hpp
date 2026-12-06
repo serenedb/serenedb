@@ -75,7 +75,7 @@ class BlockStream {
         ReadAhead(field, block);
       }
     }
-    if (!field.Small()) {
+    if (!field.OneBlock()) {
       Watch(field, block);
     }
   }
@@ -148,7 +148,7 @@ class BlockStream {
     }
   }
 
-  duckdb::ReadAheadWindow _blocks_ahead;
+  duckdb::ReadAheadWindow<> _blocks_ahead;
   WarmRange _warm;
   ColdBlocks* _cold = nullptr;
   uint32_t _epoch = 0;

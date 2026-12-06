@@ -403,21 +403,14 @@ duckdb::BoundCastInfo BindTSQueryBoostCast(duckdb::BindCastInput&,
 bool TSQueryToVarcharCast(duckdb::Vector& source, duckdb::Vector& result,
                           duckdb::idx_t count, duckdb::CastParameters&) {
   source.Flatten(count);
+  std::string scratch;
   for (duckdb::idx_t i = 0; i < count; ++i) {
     auto parts = ReadTSQueryRow(source, i);
     if (!parts) {
       duckdb::FlatVector::SetNull(result, i, true);
       continue;
     }
-    const auto rendered = RenderTSQueryValueText(TSQueryParts{
-      .text = std::string{parts->text},
-      .tokenizer = std::string{parts->tokenizer},
-      .scorer = std::string{parts->scorer},
-      .slop = parts->slop,
-      .boost = parts->boost,
-      .merge = parts->merge,
-      .min_match = parts->min_match,
-    });
+    const auto rendered = RenderTSQueryValueText(*parts, scratch);
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result)[i] =
       duckdb::StringVector::AddString(result, rendered);
   }

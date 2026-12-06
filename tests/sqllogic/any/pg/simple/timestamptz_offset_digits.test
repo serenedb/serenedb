@@ -80,6 +80,10 @@ statement error (time zone displacement out of range|invalid timestamp field for
 SELECT '2024-01-02 10:00:00 +16'::timestamp;
 
 
+statement error (invalid input syntax for type timestamp with time zone|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+ab'::timestamptz;
+
+
 statement error (time zone displacement out of range|invalid input syntax for type time with time zone|time field value out of range)
 SELECT '10:00:00+5:75'::timetz;
 

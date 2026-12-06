@@ -47,9 +47,9 @@ struct ChatTemplate {
 
 void AddChatOptions(duckdb::FunctionSignature& signature);
 
-ChatConfig BindChat(const duckdb::BindFunctionInput& input, std::string_view fn,
-                    duckdb::idx_t options, double default_temperature,
-                    EndpointRef& endpoint);
+ChatConfig BindChat(const duckdb::BindFunctionInput& input, bool superuser,
+                    std::string_view fn, duckdb::idx_t options,
+                    double default_temperature, EndpointRef& endpoint);
 
 std::string StrictJsonSchema(std::string_view name, std::string_view properties,
                              std::span<const std::string> required);

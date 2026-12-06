@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <utf8proc_wrapper.hpp>
+
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -78,7 +80,7 @@ IRS_FORCE_INLINE constexpr const byte_type* Prev(const byte_type* begin,
   SDB_ASSERT(begin < it);
   do {
     --it;
-  } while ((*it & 0xC0) == 0x80 && begin < it);
+  } while (duckdb::Utf8Proc::IsContinuation(*it) && begin < it);
   return it;
 }
 

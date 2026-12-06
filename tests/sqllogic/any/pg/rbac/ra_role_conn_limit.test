@@ -33,6 +33,73 @@ rolconnlimit
 10
 
 
+statement ok
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 1_1;
+
+
+query
+SELECT rolconnlimit FROM pg_authid WHERE rolname = 'rarcl_vedernikoff';
+----
+rolconnlimit
+11
+
+
+statement ok
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 0o21;
+
+
+query
+SELECT rolconnlimit FROM pg_authid WHERE rolname = 'rarcl_vedernikoff';
+----
+rolconnlimit
+17
+
+
+statement ok
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 0b10010;
+
+
+query
+SELECT rolconnlimit FROM pg_authid WHERE rolname = 'rarcl_vedernikoff';
+----
+rolconnlimit
+18
+
+
+statement ok
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT -0x1;
+
+
+query
+SELECT rolconnlimit FROM pg_authid WHERE rolname = 'rarcl_vedernikoff';
+----
+rolconnlimit
+-1
+
+
+statement error (syntax error|invalid connection limit)
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 0x8000_0000;
+
+
+statement error (syntax error|invalid connection limit)
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 1.5;
+
+
+statement ok
+CREATE ROLE rarcl_hex CONNECTION LIMIT 0x2;
+
+
+query
+SELECT rolconnlimit FROM pg_authid WHERE rolname = 'rarcl_hex';
+----
+rolconnlimit
+2
+
+
+statement ok
+DROP ROLE rarcl_hex;
+
+
 # CONNECTION LIMIT -1 is unlimited (the default for a role with no clause).
 statement ok
 ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT -1;

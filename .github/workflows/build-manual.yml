@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       LOCATION:
-        description: 'linux-amd64 = arm64 builds without tests; all = arm64 tests too; dev-only = the amd64 dev config alone, reported as "serenedb | dev only", never the merge check'
+        description: 'linux-amd64 = arm64 builds without tests; all = arm64 tests too; dev-only = the amd64 dev config alone, reported as "serenedb | dev only", never the merge check; bench-only = the benchmarks alone (BENCH of BUILD_CONFIG, all by default), reported as "serenedb | benchmarks", never the merge check'
         type: choice
         required: true
         default: 'linux-amd64'
@@ -14,6 +14,7 @@ on:
           - linux-amd64
           - all
           - dev-only
+          - bench-only
       EVERYTHING:
         description: 'Ignore the diff: run everything'
         type: boolean
@@ -49,7 +50,7 @@ on:
         required: false
         default: ''
       BUILD_CONFIG:
-        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config'
+        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config; BENCH ("all" or benchmark names) benchmarks the build against its merge base, at BENCH_SCALE (ci or large), reported as "serenedb | benchmarks", never the merge check'
         type: string
         required: false
         default: '{}'
@@ -129,7 +130,7 @@ jobs:
 
   perf:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
@@ -140,6 +141,7 @@ jobs:
 
   dev:
     needs: prepare
+    if: inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
@@ -152,7 +154,7 @@ jobs:
 
   asan:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: asan
@@ -163,7 +165,7 @@ jobs:
 
   tsan:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: tsan
@@ -174,7 +176,7 @@ jobs:
 
   msan:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: msan
@@ -185,7 +187,7 @@ jobs:
 
   perf-arm64:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
@@ -198,7 +200,7 @@ jobs:
 
   dev-arm64:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
@@ -258,10 +260,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  bench:
+    needs: prepare
+    if: fromJSON(inputs.BUILD_CONFIG).BENCH || inputs.LOCATION == 'bench-only'
+    uses: ./.github/workflows/bench.yml
+    with:
+      BENCHMARKS: ${{ format('{0}', fromJSON(inputs.BUILD_CONFIG).BENCH || 'all') }}
+      SCALE: ${{ fromJSON(inputs.BUILD_CONFIG).BENCH_SCALE || 'ci' }}
+      PR_SHA: ${{ inputs.PR_SHA }}
+      PR_NUMBER: ${{ inputs.PR_NUMBER }}
+    secrets: inherit
+
   bugfix:
     name: bugfix check
     needs: prepare
-    if: inputs.BUGFIX && inputs.LOCATION != 'dev-only'
+    if: inputs.BUGFIX && inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     runs-on:
       - linux-amd64
       - build
@@ -318,7 +331,7 @@ jobs:
 
   report:
     name: Report Status
-    needs: [prepare, perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, coverage, bugfix]
+    needs: [prepare, perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, coverage, bugfix, bench]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -349,7 +362,10 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPORT_SHA: ${{ inputs.PR_SHA || github.sha }}
           REPORT_INPUTS: ${{ toJSON(inputs) }}
-        run: python3 scripts/ci/report.py --results results --coverage coverage --out report.md
+        run: |
+          python3 scripts/ci/report.py --results results --coverage coverage --status "$GITHUB_OUTPUT" \
+            --bench-warnings bench-warnings.txt --out report.md
+          { echo 'bench_warnings<<EOF'; cat bench-warnings.txt; echo EOF; } >> "$GITHUB_OUTPUT"
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v7
@@ -368,29 +384,39 @@ jobs:
           TG_THREAD_ID_BUILD: "53"
           TG_USER_MAP: ${{ secrets.TG_USER_MAP }}
           BRANCH: ${{ contains(inputs.BUILD_CONFIG, 'PR_BRANCH') && fromJSON(inputs.BUILD_CONFIG).PR_BRANCH || github.ref_name }}
-          JOB_STATUS: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+          JOB_STATUS: ${{ inputs.LOCATION == 'bench-only' && steps.report.outputs.bench || steps.report.outputs.tests }}
           ACTOR: ${{ contains(inputs.BUILD_CONFIG, 'TRIGGERED_BY') && fromJSON(inputs.BUILD_CONFIG).TRIGGERED_BY || github.actor }}
           RUN_NAME: "serenedb | build & test [${{ inputs.LOCATION }}]"
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BENCH_WARNINGS: ${{ steps.report.outputs.bench_warnings }}
         run: ./scripts/send_notification.bash
       - name: Update PR commit status
         if: contains(inputs.BUILD_CONFIG, 'PR_SHA')
         uses: actions/github-script@v9
         env:
           BUILD_CONFIG: ${{ inputs.BUILD_CONFIG }}
-          JOB_STATUS: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+          BENCH_ONLY: ${{ inputs.LOCATION == 'bench-only' }}
+          TESTS: ${{ steps.report.outputs.tests }}
+          BENCH: ${{ steps.report.outputs.bench }}
         with:
           script: |
             const config = JSON.parse(process.env.BUILD_CONFIG);
-            const state = process.env.JOB_STATUS === 'success' ? 'success' : 'failure';
+            const benchOnly = process.env.BENCH_ONLY === 'true';
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            await github.rest.repos.createCommitStatus({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              sha: config.PR_SHA,
-              state,
-              description: state === 'success' ? 'All checks passed' : 'Some checks failed',
-              context: config.PR_STATUS_CONTEXT || 'serenedb | build & test',
-              target_url: runUrl,
-            });
+            const statuses = benchOnly ? [] : [[config.PR_STATUS_CONTEXT || 'serenedb | build & test', process.env.TESTS]];
+            if (benchOnly || config.BENCH) {
+              statuses.push(['serenedb | benchmarks', process.env.BENCH]);
+            }
+            for (const [name, result] of statuses) {
+              const state = result === 'success' ? 'success' : 'failure';
+              await github.rest.repos.createCommitStatus({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                sha: config.PR_SHA,
+                state,
+                description: state === 'success' ? 'All checks passed' : 'Some checks failed',
+                context: name,
+                target_url: runUrl,
+              });
+            }

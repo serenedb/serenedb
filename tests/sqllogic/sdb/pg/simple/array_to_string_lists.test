@@ -1,0 +1,45 @@
+query
+SELECT array_to_string(ARRAY[ARRAY[1, 2], NULL, ARRAY[3]], ',', '*') AS null_inner,
+       array_to_string(ARRAY[ARRAY[1, 2], ARRAY[3], ARRAY[]::int[]], ',') AS ragged,
+       array_to_string(array_value(1, 2, 3), ',') AS fixed,
+       array_to_string(array_value(ARRAY[1, 2], ARRAY[3]), ',') AS fixed_of_lists;
+----
+null_inner	ragged	fixed	fixed_of_lists
+1,2,3	1,2,3	1,2,3	1,2,3
+
+
+query
+SELECT array_to_string(NULL, ',') IS NULL AS untyped_null;
+----
+untyped_null
+t
+
+
+statement ok
+PREPARE array_to_string_lists AS SELECT array_to_string($1, ',') AS joined;
+
+
+query
+EXECUTE array_to_string_lists(ARRAY[[1, 2], [3, 4]]);
+----
+joined
+1,2,3,4
+
+
+statement ok
+DEALLOCATE array_to_string_lists;
+
+
+statement ok
+CREATE MACRO array_to_string_sorted(a) AS array_to_string(list_sort(a), ' ');
+
+
+query
+SELECT array_to_string_sorted(ARRAY['b', 'a']) AS sorted;
+----
+sorted
+a b
+
+
+statement ok
+DROP MACRO array_to_string_sorted;

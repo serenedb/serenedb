@@ -54,6 +54,60 @@ t	t	t
 
 
 query
+SELECT array_to_string(ARRAY[[1, 2], [3, 4]], ',') AS two,
+       array_to_string(ARRAY[[1, NULL], [3, 4]], ',', '*') AS two_star,
+       array_to_string(ARRAY[[1, NULL], [3, 4]], ',') AS two_skipped,
+       array_to_string(ARRAY[[['a', 'b'], ['c', NULL]], [['e', 'f'], ['g', 'h']]], '-', '?') AS three;
+----
+two	two_star	two_skipped	three
+1,2,3,4	1,*,3,4	1,3,4	a-b-c-?-e-f-g-h
+
+
+query
+SELECT array_to_string(ARRAY[NULL, NULL]::int[], ',') = '' AS all_skipped,
+       array_to_string(ARRAY[]::int[], ',') = '' AS empty,
+       array_to_string(ARRAY[1, 2], NULL) IS NULL AS null_separator,
+       array_to_string(NULL::int[], ',') IS NULL AS null_array;
+----
+all_skipped	empty	null_separator	null_array
+t	t	t	t
+
+
+query
+SELECT id, array_to_string(a, s, n) AS joined
+FROM (VALUES (1, ARRAY[1, NULL], ',', '*'), (2, ARRAY[3, NULL], NULL, '*'), (3, ARRAY[5, NULL], ';', NULL), (4, NULL, ',', '*')) t(id, a, s, n)
+ORDER BY id;
+----
+id	joined
+1	1,*
+2	NULL
+3	5
+4	NULL
+
+
+query
+SELECT id, array_to_string(a, s) AS joined
+FROM (VALUES (1, ARRAY[[1, 2], [3, NULL]], '-'), (2, ARRAY[[4, 5], [6, 7]], '')) t(id, a, s)
+ORDER BY id;
+----
+id	joined
+1	1-2-3
+2	4567
+
+
+query
+SELECT id, array_to_string(a, ',') = '' AS is_empty
+FROM (VALUES (1, ARRAY[1, 2]), (2, NULL), (3, ARRAY[]::int[]), (4, ARRAY[NULL]::int[])) t(id, a)
+ORDER BY id;
+----
+id	is_empty
+1	f
+2	NULL
+3	t
+4	t
+
+
+query
 SELECT array_position(ARRAY[10, 20, 30, 40], 30);
 ----
 array_position

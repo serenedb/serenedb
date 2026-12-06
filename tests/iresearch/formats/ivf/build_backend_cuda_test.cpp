@@ -234,26 +234,47 @@ TEST_F(ivf_cuda_build_backend_test, cached_vectors_encode_in_the_given_order) {
   EXPECT_EQ(EncodeCached(*cache, *writer, ids), Gathered(rows, ids, d));
 }
 
-TEST_F(ivf_cuda_build_backend_test, cached_vectors_encode_like_the_cpu) {
+// Clusters cut Panorama batches anywhere: the chunks end on a batch boundary,
+// straddle one, exceed a gather batch and leave a padded tail.
+TEST_F(ivf_cuda_build_backend_test, cached_vectors_pack_like_the_cpu) {
   constexpr uint32_t d = 64;
-  constexpr size_t n = 3000;
+  constexpr size_t n = 4000;
+  constexpr std::array<size_t, 5> kChunks{5, 1019, 1, 2300, 675};
   const auto rows = MakeRows(d, n, 8);
   const auto ids = Shuffled(n, 9);
+  const auto ordered = Gathered(rows, ids, d);
   const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
   auto cpu_writer = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
   auto cuda_writer = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
   cpu_writer->Train(rows.data(), n);
   cuda_writer->Train(rows.data(), n);
-  ASSERT_NE(cuda_writer->Rotation(), nullptr);
+  ASSERT_NE(cuda_writer->PackedLayout(), nullptr);
   CpuIvfBuildBackend cpu;
-  const auto want = EncodeChunks(cpu, *cpu_writer, Gathered(rows, ids, d), d);
   CudaIvfBuildBackend cuda{d};
   auto cache = Cache(cuda, rows, d);
   ASSERT_NE(cache, nullptr);
-  const auto got = EncodeCached(*cache, *cuda_writer, ids);
-  ASSERT_EQ(want.size(), got.size());
-  for (size_t i = 0; i < want.size(); ++i) {
-    ASSERT_NEAR(want[i], got[i], 1e-5f * (1.f + std::fabs(want[i])))
+
+  duckdb::MemoryStream want;
+  duckdb::MemoryStream got;
+  size_t off = 0;
+  for (const size_t m : kChunks) {
+    cpu.EncodePayload(*cpu_writer, want, ordered.data() + off * d, m);
+    cache->EncodePayload(*cuda_writer, got, std::span{ids}.subspan(off, m));
+    ASSERT_EQ(cuda_writer->PendingLanes(), cpu_writer->PendingLanes()) << off;
+    off += m;
+  }
+  ASSERT_EQ(off, n);
+  ASSERT_NE(cuda_writer->PendingLanes(), 0);
+  cpu_writer->Finish(want);
+  cache->FinishPayload(*cuda_writer, got);
+  EXPECT_EQ(cuda_writer->PendingLanes(), 0);
+
+  const auto want_floats = Payload(want);
+  const auto got_floats = Payload(got);
+  ASSERT_EQ(want_floats.size(), got_floats.size());
+  for (size_t i = 0; i < want_floats.size(); ++i) {
+    ASSERT_NEAR(want_floats[i], got_floats[i],
+                1e-5f * (1.f + std::fabs(want_floats[i])))
       << "float " << i;
   }
 }

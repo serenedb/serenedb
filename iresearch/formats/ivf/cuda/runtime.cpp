@@ -65,6 +65,11 @@ DeviceRows TryAllocate(size_t bytes, std::string_view operation) {
   return DeviceRows{static_cast<float*>(data)};
 }
 
+void CudaFreeHost::operator()(void* data) const noexcept {
+  faiss::gpu::DeviceScope scope{kDevice};
+  cudaFreeHost(data);
+}
+
 Context::Context() : _resources{MakeResources(0, 0)} {
   faiss::gpu::DeviceScope scope{kDevice};
   _stream = _resources->getDefaultStream(kDevice);

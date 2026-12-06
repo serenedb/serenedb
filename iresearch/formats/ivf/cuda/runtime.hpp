@@ -47,6 +47,21 @@ using DeviceRows = std::unique_ptr<float, CudaFree>;
 
 DeviceRows TryAllocate(size_t bytes, std::string_view operation);
 
+struct CudaFreeHost {
+  void operator()(void* data) const noexcept;
+};
+
+template<typename T>
+using Pinned = std::unique_ptr<T, CudaFreeHost>;
+
+template<typename T>
+Pinned<T> AllocatePinned(size_t count, std::string_view operation) {
+  void* host = nullptr;
+  CheckCuda(cudaHostAlloc(&host, count * sizeof(T), cudaHostAllocDefault),
+            operation);
+  return Pinned<T>{static_cast<T*>(host)};
+}
+
 class Context {
  public:
   Context();

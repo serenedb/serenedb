@@ -50,6 +50,12 @@ struct PayloadBlockSetting {
   }
 };
 
+struct PanoramaLayout {
+  uint32_t batch_size = 0;
+  uint32_t levels = 0;
+  uint32_t level_width = 0;
+};
+
 class QuantizerWriter {
  public:
   static constexpr size_t kTrainStreaming = std::numeric_limits<size_t>::max();
@@ -82,6 +88,21 @@ class QuantizerWriter {
                              size_t n) {
     SDB_ASSERT(!Rotation());
     Encode(out, vecs, n);
+  }
+
+  virtual const PanoramaLayout* PackedLayout() const noexcept {
+    return nullptr;
+  }
+
+  virtual void WritePacked(duckdb::WriteStream& /*out*/,
+                           std::span<const float> /*payload*/,
+                           size_t /*rows*/) {
+    SDB_ASSERT(false);
+  }
+
+  virtual void FinishPacked(duckdb::WriteStream& /*out*/,
+                            std::span<const float> /*payload*/) {
+    SDB_ASSERT(false);
   }
 
   virtual bool EncodeInto(byte_type* /*dst*/, const float* /*vecs*/,

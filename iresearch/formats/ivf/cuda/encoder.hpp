@@ -45,4 +45,8 @@ class Encoder {
 std::unique_ptr<Encoder> MakeEncoder(Context& context,
                                      const QuantizerWriter& qw, uint32_t d);
 
+std::unique_ptr<Encoder> MakePanoramaEncoder(Context& context, uint32_t d,
+                                             const PanoramaLayout& layout,
+                                             const float* rotation);
+
 }  // namespace irs::cuda

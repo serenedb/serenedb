@@ -81,6 +81,11 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     SDB_ASSERT(!_rotation.have_bias);
     _pano = MakePanorama(_d, faiss::Panorama::kDefaultBatchSize);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));
+    _layout = {
+      .batch_size = static_cast<uint32_t>(_pano->batch_size),
+      .levels = static_cast<uint32_t>(_pano->n_levels),
+      .level_width = static_cast<uint32_t>(_pano->level_width_floats),
+    };
   }
 
   PayloadBlockSetting BlockSetting() const noexcept final {
@@ -112,6 +117,29 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
                      size_t n) final {
     SDB_ASSERT(_pano);
     Stage(out, vecs, n, /*rotated=*/true);
+  }
+
+  const PanoramaLayout* PackedLayout() const noexcept final {
+    return _pano ? &_layout : nullptr;
+  }
+
+  void WritePacked(duckdb::WriteStream& out, std::span<const float> payload,
+                   size_t rows) final {
+    SDB_ASSERT(_pano);
+    const size_t batch = _pano->batch_size;
+    SDB_ASSERT(payload.size() == (_pending + rows) / batch * BatchFloats());
+    out.WriteData(reinterpret_cast<const byte_type*>(payload.data()),
+                  payload.size_bytes());
+    _pending = (_pending + rows) % batch;
+  }
+
+  void FinishPacked(duckdb::WriteStream& out,
+                    std::span<const float> payload) final {
+    SDB_ASSERT(_pano);
+    SDB_ASSERT(payload.size() == (_pending == 0 ? 0 : BatchFloats()));
+    out.WriteData(reinterpret_cast<const byte_type*>(payload.data()),
+                  payload.size_bytes());
+    _pending = 0;
   }
 
   void Finish(duckdb::WriteStream& out) final {
@@ -182,10 +210,15 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
                   _codes.size() * sizeof(float));
   }
 
+  size_t BatchFloats() const noexcept {
+    return size_t{_layout.batch_size} * (size_t{_d} + _layout.levels + 1);
+  }
+
   uint32_t _d;
   VectorMetric _metric;
   faiss::PCAMatrix _rotation;
   std::optional<faiss::Panorama> _pano;
+  PanoramaLayout _layout;
   size_t _pending = 0;
   std::vector<float> _stage;
   std::vector<float> _cums;

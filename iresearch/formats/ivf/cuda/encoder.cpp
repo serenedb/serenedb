@@ -78,6 +78,9 @@ class HostEncoder final : public Encoder {
 
 std::unique_ptr<Encoder> MakeEncoder(Context& context,
                                      const QuantizerWriter& qw, uint32_t d) {
+  if (const auto* layout = qw.PackedLayout()) {
+    return MakePanoramaEncoder(context, d, *layout, qw.Rotation());
+  }
   return std::make_unique<HostEncoder>(context, d, qw.Rotation());
 }
 

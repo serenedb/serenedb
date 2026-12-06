@@ -152,5 +152,11 @@ id
 3
 6
 
+query
+SELECT id FROM tsw_idx WHERE code @@ to_tsquery('TV ' || chr(0) || 'O') ORDER BY id;
+----
+id
+3
+
 statement ok
 DROP TABLE tsw;

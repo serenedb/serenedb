@@ -59,6 +59,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 constexpr irs::field_id kField = 0;
@@ -135,7 +137,8 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     meta = tracker.Meta().columns;
   }
   blk->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), blk->fs, kRoot, kSegName, size, meta,
+    CsDb(), blk->fs, kRoot, kSegName, size,
+    tests::ColumnsMetaOf(CsDb(), size, meta),
     duckdb::MappedFileAccess::SEQUENTIAL);
   const auto* col = blk->reader->Column(kField);
   if (col == nullptr) {

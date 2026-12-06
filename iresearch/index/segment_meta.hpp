@@ -21,44 +21,66 @@
 #pragma once
 
 #include <cstdint>
+#include <duckdb/common/file_system.hpp>
+#include <duckdb/common/serializer/binary_serializer.hpp>
+#include <duckdb/main/database.hpp>
+#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <duckdb_versions/storage_version.hpp>
-#include <memory>
+#include <string>
 #include <string_view>
+#include <vector>
 
+#include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/segment_directory.hpp"
 #include "iresearch/store/storage.hpp"
 
 namespace irs {
 
 inline constexpr std::string_view kSegExt = "seg";
 
-struct SegmentMetaView {
-  std::string_view columns;
-  std::string_view index;
-};
-
-struct SegmentVersions {
-  duckdb::StorageVersion columns = duckdb::StorageVersion::INVALID;
-  duckdb::StorageVersion index = duckdb::StorageVersion::INVALID;
-};
-
-struct SegmentRecord {
+struct SegmentMeta {
   SegmentFiles files;
-  SegmentMetaView meta;
-  SegmentVersions versions;
-  std::unique_ptr<char[]> bytes;
+  std::vector<ColumnMeta> columns;
+  std::vector<uint64_t> row_group_starts;
+  std::vector<HnswEntry> hnsw;
+  term_dict::TermsMeta terms;
+  std::vector<NormColumnSpec> norms;
+  std::vector<IvfEntry> ivf;
 };
 
-SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes);
+struct IndexInputs {
+  duckdb::shared_ptr<duckdb::InputFile> file;
+  SegmentMeta meta;
+  PostingsInputs postings;
+  SegmentNorms norms;
+};
 
-void WriteSegment(FileTracker& tracker, const SegmentFiles& files,
-                  SegmentMetaView meta, SegmentVersions versions);
+void WriteSegmentColumns(duckdb::BinarySerializer& out,
+                         const SegmentMeta& meta);
 
-SegmentRecord ReadSegment(const SegmentDirectory& directory, uint64_t id,
-                          uint64_t size);
+void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta);
 
-SegmentRecord ReadSegment(const SegmentDirectory& directory,
-                          const SegmentFiles& files);
+std::string SealSegment(const SegmentFiles& files, std::string_view columns,
+                        std::string_view index);
+
+SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db, uint64_t id,
+                             std::string_view bytes);
+
+std::string WriteSegment(FileTracker& tracker, const SegmentFiles& files,
+                         std::string_view columns, std::string_view index);
+
+SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+                        std::string_view root, uint64_t id,
+                        duckdb::StorageVersion version);
+
+void ListReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+                  std::string_view root,
+                  std::vector<ReleasedSegment>& segments);
+
+void RemoveReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+                    std::string_view root, ReleasedSegments& released);
 
 }  // namespace irs

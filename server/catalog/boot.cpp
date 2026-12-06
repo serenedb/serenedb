@@ -222,12 +222,19 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
   irs::containers::FlatHashMap<std::string_view,
                                irs::containers::FlatHashSet<std::string>>
     owned;
+  irs::containers::FlatHashSet<std::string_view> unlisted;
   for (const auto& one : live) {
-    one.storage->CollectFiles(owned[one.storage->Path()]);
+    if (!one.storage->CollectFiles(owned[one.storage->Path()])) {
+      unlisted.insert(one.storage->Path());
+    }
   }
   auto& pins = Pins::Get();
   bool removed = true;
   for (const auto& listing : listings) {
+    if (unlisted.contains(listing.directory)) {
+      removed = false;
+      continue;
+    }
     const auto& keep = owned[listing.directory];
     std::vector<std::string> orphans;
     for (const auto& file : listing.files) {

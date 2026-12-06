@@ -479,7 +479,9 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
                    dir.Root(),
                    "seg",
                    dir.Sizes("seg", kColFile).file,
-                   dir.Sizes("seg", kColFile).meta,
+                   ::tests::ColumnsMetaOf(dir.Db(),
+                                          dir.Sizes("seg", kColFile).file,
+                                          dir.Sizes("seg", kColFile).meta),
                    duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
@@ -507,7 +509,9 @@ TEST(centroids_builder_test,
                    dir.Root(),
                    "seg",
                    dir.Sizes("seg", kColFile).file,
-                   dir.Sizes("seg", kColFile).meta,
+                   ::tests::ColumnsMetaOf(dir.Db(),
+                                          dir.Sizes("seg", kColFile).file,
+                                          dir.Sizes("seg", kColFile).meta),
                    duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);

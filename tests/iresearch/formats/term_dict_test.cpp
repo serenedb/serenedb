@@ -417,11 +417,10 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     irs::format_utils::UnpackMeta(
       [] { return std::string{"index metadata"}; }, _taken_meta,
       [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
-        in.ReadOptionalObject(irs::kIdxFieldTerms, "terms",
-                              [&](duckdb::BinaryDeserializer& object) {
-                                terms = irs::term_dict::ReadTerms(
-                                  object, stream, _taken_size);
-                              });
+        in.ReadOptionalObject(
+          irs::kSegTerms, "terms", [&](duckdb::BinaryDeserializer& object) {
+            terms = irs::term_dict::ReadTerms(object, stream, _taken_size);
+          });
       });
     return terms;
   }
@@ -436,8 +435,8 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     absl::FunctionRef<void(duckdb::BinarySerializer&)> write) {
     _reader.reset();
     dir().Tracker(kSegment).Meta().index =
-      irs::format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
-        meta.WriteObject(irs::kIdxFieldTerms, "terms", write);
+      irs::format_utils::Serialized([&](duckdb::BinarySerializer& meta) {
+        meta.WriteObject(irs::kSegTerms, "terms", write);
       });
   }
 

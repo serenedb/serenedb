@@ -26,6 +26,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <duckdb/common/serializer/serialization_traits.hpp>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,19 @@ inline constexpr uint8_t kColumnFiles = kColFile;
 inline constexpr uint8_t kIndexFiles =
   kIdxFile | kDocFile | kPosFile | kPayFile | kNrmFile;
 
+inline constexpr uint8_t kListedFiles = 1 << 7;
+
+inline constexpr duckdb::field_id_t kSegColumnFile = 0;
+inline constexpr duckdb::field_id_t kSegIndexFile = 1;
+inline constexpr duckdb::field_id_t kSegKinds = 2;
+inline constexpr duckdb::field_id_t kSegSizes = 3;
+inline constexpr duckdb::field_id_t kSegColumns = 4;
+inline constexpr duckdb::field_id_t kSegRowGroupStarts = 5;
+inline constexpr duckdb::field_id_t kSegHnsw = 6;
+inline constexpr duckdb::field_id_t kSegTerms = 7;
+inline constexpr duckdb::field_id_t kSegNorms = 8;
+inline constexpr duckdb::field_id_t kSegIvf = 9;
+
 constexpr size_t KindIndex(uint8_t kind) noexcept {
   return static_cast<size_t>(std::countr_zero(kind));
 }
@@ -55,12 +69,6 @@ using SegmentFileSizes = std::array<uint64_t, kFileKinds>;
 struct SegmentFiles {
   bool operator==(const SegmentFiles&) const = default;
 
-  uint64_t Id(uint8_t kind) const noexcept {
-    if (kind == kSegFile) {
-      return id;
-    }
-    return (kind & kColumnFiles) != 0 ? columns : index;
-  }
   uint64_t Size(uint8_t kind) const noexcept { return sizes[KindIndex(kind)]; }
 
   uint64_t id = 0;
@@ -68,11 +76,6 @@ struct SegmentFiles {
   uint64_t index = 0;
   uint8_t kinds = 0;
   SegmentFileSizes sizes{};
-};
-
-struct SegmentMeta {
-  std::string columns;
-  std::string index;
 };
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;

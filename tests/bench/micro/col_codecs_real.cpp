@@ -73,6 +73,8 @@
 #include <thread>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using enum duckdb::CompressionType;
@@ -335,7 +337,9 @@ void MakeSegDirectory(ColSeg& seg, const ColArm& arm) {
 void OpenReader(ColSeg& seg) {
   seg.reader = std::make_unique<irs::SegmentColumns>(
     CsDb(), duckdb::FileSystem::GetFileSystem(CsDb()), seg.path.string(), kSeg,
-    seg.file.size, seg.file.meta, duckdb::MappedFileAccess::RANDOM);
+    seg.file.size,
+    tests::ColumnsMetaOf(CsDb(), seg.file.size, seg.file.meta),
+    duckdb::MappedFileAccess::RANDOM);
   seg.col = seg.reader->Column(kField);
   if (seg.col == nullptr) {
     std::fprintf(stderr, "col_codecs_real: column missing\n");
@@ -451,7 +455,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
                              root,
                              kSeg,
                              file.size,
-                             file.meta,
+                             tests::ColumnsMetaOf(CsDb(), file.size, file.meta),
                              duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = reader.Column(kField);
   if (col == nullptr) {

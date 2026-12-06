@@ -79,26 +79,28 @@ void CommitNames(const tests::IndexDir& dir,
   dir.Commit(session);
 }
 
-irs::SegmentRecord RecordOf(const tests::IndexDir& dir,
-                            const irs::SegmentView& segment) {
-  const auto& files = segment.Base().Files();
-  return irs::ReadSegment(*dir.Directory(), files.id,
-                          files.Size(irs::kSegFile));
+irs::SegmentMeta MetaOf(const tests::IndexDir& dir,
+                        const irs::SegmentView& segment) {
+  return irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Id(),
+                          segment.Base().Version());
+}
+
+std::shared_ptr<const irs::SegmentDirectory> Unowned(const tests::IndexDir& dir,
+                                                     duckdb::FileSystem& fs) {
+  return std::make_shared<const irs::SegmentDirectory>(
+    dir.Db(), fs, dir.Root(), nullptr, std::make_shared<irs::HnswBases>(),
+    false);
 }
 
 irs::Segment Reopen(const tests::IndexDir& dir, duckdb::FileSystem& fs,
-                    const irs::SegmentView& segment,
-                    const irs::SegmentFiles& files) {
-  return irs::Segment{std::make_shared<const irs::SegmentDirectory>(
-                        dir.Db(), fs, dir.Root(), nullptr,
-                        std::make_shared<irs::HnswBases>(), false),
-                      segment.Docs(), files};
+                    const irs::SegmentView& segment) {
+  return irs::Segment{Unowned(dir, fs), segment.Id(), segment.Docs(),
+                      segment.Base().Version()};
 }
 
 std::string CorruptionOf(const tests::IndexDir& dir,
-                         const irs::SegmentView& segment,
-                         const irs::SegmentFiles& files) {
-  const auto reopened = Reopen(dir, dir.Fs(), segment, files);
+                         const irs::SegmentView& segment) {
+  const auto reopened = Reopen(dir, dir.Fs(), segment);
   try {
     reopened.Column(kName);
   } catch (const irs::SqlException& e) {
@@ -114,14 +116,12 @@ TEST(segment_test, open_segment_without_files) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const auto id = irs::NextSegmentId(dir.SegmentIds());
-  irs::SegmentFiles files{.id = id, .columns = id, .index = id};
-  auto& tracker = dir.Tracker(irs::FileName(id));
-  irs::WriteSegment(tracker, files, {}, {});
-  files.kinds = irs::kSegFile;
-  files.sizes[irs::KindIndex(irs::kSegFile)] =
-    tracker.Files()[irs::KindIndex(irs::kSegFile)];
-  const irs::Segment segment{dir.Directory(), 0, files};
+  irs::WriteSegment(dir.Tracker(irs::FileName(id)),
+                    {.id = id, .columns = id, .index = id}, {}, {});
+  const irs::Segment segment{dir.Directory(), id, 0,
+                             irs::BuildVersions().written};
   ASSERT_EQ(0, segment.Docs());
+  ASSERT_EQ(irs::kSegFile, segment.Files().kinds);
   ASSERT_TRUE(segment.Columns().Columns().empty());
   ASSERT_TRUE(segment.FieldIds().empty());
 }
@@ -167,7 +167,7 @@ TEST(segment_test, opens_files_on_first_use) {
             written.Base().Files().kinds);
 
   tests::OpenedFiles fs{dir.Fs()};
-  const auto segment = Reopen(dir, fs, written, written.Base().Files());
+  const auto segment = Reopen(dir, fs, written);
   EXPECT_EQ(3, segment.Docs());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 
@@ -177,16 +177,14 @@ TEST(segment_test, opens_files_on_first_use) {
   const auto* field = segment.Field(kName);
   ASSERT_NE(nullptr, field);
   EXPECT_EQ(2, field->size());
-  EXPECT_EQ(
-    tests::FilesOf(written, irs::kSegFile | irs::kIdxFile | irs::kDocFile),
-    fs.Take());
+  EXPECT_EQ(tests::FilesOf(written, irs::kIdxFile | irs::kDocFile), fs.Take());
 
   EXPECT_NE(nullptr, segment.Column(kName));
   EXPECT_NE(nullptr, segment.Field(kName));
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 }
 
-TEST(segment_test, refuses_a_part_of_an_unreadable_version) {
+TEST(segment_test, refuses_a_segment_of_an_unreadable_version) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   {
@@ -196,22 +194,31 @@ TEST(segment_test, refuses_a_part_of_an_unreadable_version) {
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
   const auto& written = reader[0];
+  ASSERT_EQ(tests::SdbVersion(2), written.Base().Version());
 
   const tests::FakeBuild older{1, 1, 1};
-  const auto segment = Reopen(dir, dir.Fs(), written, written.Base().Files());
-  try {
-    segment.Column(kName);
-    ADD_FAILURE() << "opened a part of a newer storage version";
-  } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
-    EXPECT_NE(std::string::npos,
-              std::string_view{e.what()}.find(absl::StrCat(
-                "the columns part of segment file '",
-                *tests::FilesOf(written, irs::kSegFile).begin(),
-                "' has storage version sdb_v2, and this build reads storage "
-                "versions sdb_v1 through sdb_v1")))
-      << e.what();
+  tests::OpenedFiles fs{dir.Fs()};
+  const auto segment = Reopen(dir, fs, written);
+  for (const bool columns : {true, false}) {
+    try {
+      if (columns) {
+        segment.Column(kName);
+      } else {
+        segment.Field(kName);
+      }
+      ADD_FAILURE() << "opened a segment of a newer storage version";
+    } catch (const irs::SqlException& e) {
+      EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
+      EXPECT_NE(
+        std::string::npos,
+        std::string_view{e.what()}.find(absl::StrCat(
+          "segment file '", *tests::FilesOf(written, irs::kSegFile).begin(),
+          "' has storage version sdb_v2, and this build reads storage "
+          "versions sdb_v1 through sdb_v1")))
+        << e.what();
+    }
   }
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
 }
 
 TEST(segment_test, reads_its_segment_file_on_first_use) {
@@ -224,44 +231,61 @@ TEST(segment_test, reads_its_segment_file_on_first_use) {
   const auto& files = written.Base().Files();
 
   tests::OpenedFiles fs{dir.Fs()};
-  const auto directory = std::make_shared<const irs::SegmentDirectory>(
-    dir.Db(), fs, dir.Root(), nullptr, std::make_shared<irs::HnswBases>(),
-    false);
-  const irs::Segment segment{directory, written.Docs(), files};
+  const auto directory = Unowned(dir, fs);
+  const irs::Segment segment{directory, written.Id(), written.Docs(),
+                             written.Base().Version()};
   EXPECT_EQ(3, segment.Docs());
-  EXPECT_EQ(files, segment.Files());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 
+  EXPECT_EQ(files, segment.Files());
+  EXPECT_EQ(tests::FilesOf(written, irs::kSegFile), fs.Take());
+
   ASSERT_NE(nullptr, segment.Column(kName));
-  EXPECT_EQ(tests::FilesOf(written, irs::kSegFile | irs::kColFile), fs.Take());
+  EXPECT_EQ(tests::FilesOf(written, irs::kColFile), fs.Take());
 
   const auto* field = segment.Field(kName);
   ASSERT_NE(nullptr, field);
   EXPECT_EQ(2, field->size());
+  EXPECT_EQ(tests::FilesOf(written, irs::kIdxFile | irs::kDocFile), fs.Take());
+
+  const irs::Segment missing{directory, written.Id() + 1, 3,
+                             written.Base().Version()};
+  EXPECT_ANY_THROW(missing.Column(kName));
+  EXPECT_ANY_THROW(missing.Field(kName));
+  EXPECT_ANY_THROW(missing.Files());
+  EXPECT_ANY_THROW(missing.Column(kName));
+}
+
+TEST(segment_test, releases_the_files_of_a_segment_never_read) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  const auto written = dir.Files();
+  ASSERT_EQ(4, written.size());
+  auto reopened = dir.Reopen();
+  ASSERT_EQ(1, reopened.Read().size());
+  ASSERT_FALSE(reopened.Read()[0].Base().ListedFiles());
+  reopened.Clear();
+  EXPECT_EQ(written.size(), reopened.RemoveReleased());
+  EXPECT_TRUE(dir.Files().empty());
+}
+
+TEST(segment_test, reads_its_segment_file_once) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1, reader.size());
+  const auto& written = reader[0];
+
+  tests::OpenedFiles fs{dir.Fs()};
+  const auto segment = Reopen(dir, fs, written);
+  ASSERT_NE(nullptr, segment.Field(kName));
   EXPECT_EQ(
     tests::FilesOf(written, irs::kSegFile | irs::kIdxFile | irs::kDocFile),
     fs.Take());
-
-  auto missing_files = files;
-  ++missing_files.id;
-  const irs::Segment missing{directory, 3, missing_files};
-  EXPECT_ANY_THROW(missing.Column(kName));
-  EXPECT_ANY_THROW(missing.Field(kName));
-  EXPECT_ANY_THROW(missing.Column(kName));
-
-  auto other_files = files;
-  ++other_files.sizes[irs::KindIndex(irs::kColFile)];
-  const irs::Segment other{directory, 3, other_files};
-  try {
-    other.Column(kName);
-    ADD_FAILURE() << "opened a segment whose .seg lists other files";
-  } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_NE(std::string::npos,
-              std::string_view{e.what()}.find(
-                "does not list the files its segment records"))
-      << e.what();
-  }
+  ASSERT_NE(nullptr, segment.Column(kName));
+  EXPECT_EQ(tests::FilesOf(written, irs::kColFile), fs.Take());
 }
 
 TEST(segment_test, reads_files_at_recorded_sizes) {
@@ -281,10 +305,10 @@ TEST(segment_test, reads_files_at_recorded_sizes) {
               files.Size(kind))
       << name;
   }
-  const auto record = RecordOf(dir, segment);
-  EXPECT_EQ(files.kinds, record.files.kinds);
-  EXPECT_EQ(files.sizes, record.files.sizes);
-  EXPECT_EQ("", CorruptionOf(dir, segment, files));
+  const auto meta = MetaOf(dir, segment);
+  EXPECT_EQ(files.kinds, meta.files.kinds);
+  EXPECT_EQ(files.sizes, meta.files.sizes);
+  EXPECT_EQ("", CorruptionOf(dir, segment));
 
   const auto col = *tests::FilesOf(segment, irs::kColFile).begin();
   auto longer = dir.ReadWhole(col);
@@ -294,14 +318,10 @@ TEST(segment_test, reads_files_at_recorded_sizes) {
     out->WriteData(longer.data(), longer.size());
     out->Close();
   }
-  const auto size_error = CorruptionOf(dir, segment, files);
+  const auto size_error = CorruptionOf(dir, segment);
   EXPECT_NE(std::string::npos,
             size_error.find("but its segment recorded it as"))
     << size_error;
-
-  ASSERT_SQL_ERROR(
-    irs::ReadSegment(*dir.Directory(), files.id, files.Size(irs::kSegFile) + 1),
-    ERRCODE_INDEX_CORRUPTED);
 }
 
 TEST(segment_test, open) {
@@ -330,8 +350,7 @@ TEST(segment_test, open) {
   {
     const auto reader = dir.Read();
     ASSERT_EQ(1, reader.size());
-    const auto opened =
-      Reopen(dir, dir.Fs(), reader[0], reader[0].Base().Files());
+    const auto opened = Reopen(dir, dir.Fs(), reader[0]);
     const irs::SegmentView segment{opened, nullptr, nullptr, 0};
     ASSERT_EQ(5, segment.Docs());
     ASSERT_EQ(5, segment.LiveDocs());

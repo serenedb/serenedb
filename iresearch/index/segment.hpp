@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <duckdb_versions/storage_version.hpp>
 #include <memory>
 #include <span>
 #include <utility>
@@ -83,29 +84,37 @@ class Segment {
   using ColumnsPart = LazyPart<SegmentColumns>;
   using IndexPart = LazyPart<SegmentIndex>;
 
-  Segment(std::shared_ptr<const SegmentDirectory> directory, doc_id_t docs,
-          SegmentFiles files);
+  struct Parts {
+    SegmentFiles files;
+    uint64_t bytes = 0;
+    ColumnsPart columns;
+    IndexPart index;
+    mutable SegmentMeta meta;
+    mutable bool columns_pending = false;
+    mutable bool index_pending = false;
+  };
+
+  Segment(std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
+          doc_id_t docs, duckdb::StorageVersion version);
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
           std::shared_ptr<const SegmentColumns> columns,
           std::shared_ptr<const SegmentIndex> index);
-  Segment(Private, std::shared_ptr<const SegmentFileHold> hold,
-          ColumnsPart columns, IndexPart index, doc_id_t docs,
-          SegmentFiles files, uint64_t bytes) noexcept
-    : _hold{std::move(hold)},
-      _columns{std::move(columns)},
-      _index{std::move(index)},
-      _files{files},
-      _bytes{bytes},
-      _docs{docs} {}
+  Segment(Private, std::shared_ptr<const SegmentFileHold> hold, Parts parts,
+          uint64_t id, doc_id_t docs, duckdb::StorageVersion version);
   Segment(const Segment&) = delete;
   Segment& operator=(const Segment&) = delete;
 
   std::shared_ptr<const Segment> Reopen() const;
 
-  uint64_t Id() const noexcept { return _files.id; }
+  uint64_t Id() const noexcept { return _id; }
   doc_id_t Docs() const noexcept { return _docs; }
-  const SegmentFiles& Files() const noexcept { return _files; }
-  uint64_t Bytes() const noexcept { return _bytes; }
+  duckdb::StorageVersion Version() const noexcept { return _version; }
+  const SegmentFiles& Files() const { return Load().files; }
+  const SegmentFiles* ListedFiles() const noexcept {
+    const auto* parts = _parts.TryGet();
+    return parts ? &parts->files : nullptr;
+  }
+  uint64_t Bytes() const { return Load().bytes; }
   bool InMemory() const noexcept { return !_hold; }
   const SegmentDirectory& Directory() const noexcept {
     return *_hold->Directory();
@@ -113,8 +122,14 @@ class Segment {
 
   const SegmentColumns& Columns() const;
   const SegmentIndex& Index() const;
-  bool ColumnsOpened() const noexcept { return _columns.Opened(); }
-  bool IndexOpened() const noexcept { return _index.Opened(); }
+  bool ColumnsOpened() const noexcept {
+    const auto* parts = _parts.TryGet();
+    return parts && parts->columns.Opened();
+  }
+  bool IndexOpened() const noexcept {
+    const auto* parts = _parts.TryGet();
+    return parts && parts->index.Opened();
+  }
 
   const ColumnReader* Column(field_id field) const {
     return Columns().Column(field);
@@ -135,14 +150,14 @@ class Segment {
     uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
     IndexInputs index, KeptPart kept);
 
-  SegmentRecord ReadRecord() const;
+  const Parts& Load() const;
+  SegmentMeta ReadMeta() const;
 
   std::shared_ptr<const SegmentFileHold> _hold;
-  ColumnsPart _columns;
-  IndexPart _index;
-  SegmentFiles _files;
-  uint64_t _bytes;
+  Lazy<Parts> _parts;
+  uint64_t _id;
   doc_id_t _docs;
+  duckdb::StorageVersion _version;
 };
 
 std::shared_ptr<const Segment> OpenWritten(

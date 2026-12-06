@@ -46,6 +46,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 enum class Shape : uint8_t {
@@ -288,9 +290,10 @@ const Seg& GetSeg(Shape shape) {
   auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
   irs::FileTracker tracker{fs, slot->root, kSeg};
   Write(tracker, GetData(shape));
+  const auto size = tracker.Files()[irs::KindIndex(irs::kColFile)];
   slot->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, slot->root, kSeg,
-    tracker.Files()[irs::KindIndex(irs::kColFile)], tracker.Meta().columns,
+    CsDb(), fs, slot->root, kSeg, size,
+    tests::ColumnsMetaOf(CsDb(), size, tracker.Meta().columns),
     duckdb::MappedFileAccess::RANDOM);
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {

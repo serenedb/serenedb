@@ -70,11 +70,6 @@ struct HnswMeta {
 
 inline constexpr std::string_view kIdxFormatExt = "idx";
 
-inline constexpr duckdb::field_id_t kIdxFieldHnsw = 2;
-inline constexpr duckdb::field_id_t kIdxFieldTerms = 3;
-inline constexpr duckdb::field_id_t kIdxFieldNorms = 4;
-inline constexpr duckdb::field_id_t kIdxFieldIvf = 5;
-
 inline constexpr duckdb::field_id_t kHnswMetaGraphCompression = 10;
 inline constexpr duckdb::field_id_t kHnswGraphLevels = 0;
 inline constexpr duckdb::field_id_t kHnswGraphBase = 1;
@@ -90,24 +85,10 @@ struct IvfEntry {
   CentroidsTree tree;
 };
 
-struct IndexMeta {
-  std::vector<HnswEntry> hnsw;
-  term_dict::TermsMeta terms;
-  std::vector<NormColumnSpec> norms;
-  std::vector<IvfEntry> ivf;
-};
-
 struct PostingsInputs {
   duckdb::shared_ptr<duckdb::InputFile> doc;
   duckdb::shared_ptr<duckdb::InputFile> pos;
   duckdb::shared_ptr<duckdb::InputFile> pay;
-};
-
-struct IndexInputs {
-  duckdb::shared_ptr<duckdb::InputFile> file;
-  IndexMeta meta;
-  PostingsInputs postings;
-  SegmentNorms norms;
 };
 
 }  // namespace irs

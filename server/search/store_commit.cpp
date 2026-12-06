@@ -728,8 +728,8 @@ std::shared_ptr<StoreVersion> Store::SameEntries() const {
 
 irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
   irs::WrittenSegment opened;
-  opened.segment = std::make_shared<const irs::Segment>(_segments, segment.rows,
-                                                        segment.files);
+  opened.segment = std::make_shared<const irs::Segment>(
+    _segments, segment.id, segment.rows, segment.version);
   return opened;
 }
 
@@ -1030,7 +1030,8 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
       dead.insert(id);
       continue;
     }
-    delta.add.push_back({.files = segment->Files(), .rows = rows});
+    delta.add.push_back(
+      {.id = id, .rows = rows, .version = segment->Version()});
   }
   if (commit.piece.segment) {
     SDB_ASSERT(rows.chunks != 0);
@@ -1311,8 +1312,9 @@ Store::Replacement Store::PrepareReplace(
     if (entry->piece || Dead(*entry)) {
       continue;
     }
-    delta.add.push_back(
-      {.files = entry->segment->Files(), .rows = entry->Docs()});
+    delta.add.push_back({.id = entry->Id(),
+                         .rows = entry->Docs(),
+                         .version = entry->segment->Version()});
     SegmentDelta changes{.segment = entry->Id()};
     if (entry->deleted && !entry->deleted->Empty()) {
       changes.deleted = entry->deleted;

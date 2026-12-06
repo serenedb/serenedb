@@ -196,7 +196,7 @@ Reader Reader::Reopen(
     SDB_ASSERT(!segment->InMemory());
     reopened._segments.push_back({
       .segment = std::make_shared<const irs::Segment>(
-        directory, segment->Docs(), segment->Files()),
+        directory, segment->Id(), segment->Docs(), segment->Version()),
       .deleted = deleted,
     });
   }
@@ -331,7 +331,8 @@ std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
   std::string_view segment) const {
   auto& tracker = Tracker(segment);
   return std::make_unique<irs::SegmentIndex>(
-    Db(), Fs(), Root(), segment, tracker.Files(), tracker.Meta().index,
+    Db(), Fs(), Root(), segment, tracker.Files(),
+    MetaOf(Db(), tracker.Files(), {}, tracker.Meta().index),
     Directory()->Hnsw());
 }
 
@@ -344,7 +345,7 @@ std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(
 
 size_t IndexDir::RemoveReleased() const {
   const auto before = Files();
-  irs::RemoveReleased(Fs(), Root(), *Released());
+  irs::RemoveReleased(Db(), Fs(), Root(), *Released());
   const auto after = Files();
   const irs::containers::FlatHashSet<std::string_view> kept{after.begin(),
                                                             after.end()};
@@ -428,6 +429,31 @@ IndexDir IndexDir::Reopen() const {
   absl::MutexLock lock{&reopened._state->segments->mutex};
   reopened._state->segments->committed = std::move(committed);
   return reopened;
+}
+
+irs::SegmentMeta MetaOf(duckdb::DatabaseInstance& db,
+                        const irs::SegmentFileSizes& sizes,
+                        std::string_view columns, std::string_view index) {
+  irs::SegmentFiles files{.sizes = sizes};
+  for (size_t kind = 0; kind != irs::kFileKinds; ++kind) {
+    if (sizes[kind] != 0) {
+      files.kinds |= static_cast<uint8_t>(1U << kind);
+    }
+  }
+  return irs::ParseSegmentMeta(db, files.id,
+                               irs::SealSegment(files, columns, index));
+}
+
+irs::SegmentMeta ColumnsMetaOf(duckdb::DatabaseInstance& db, uint64_t size,
+                               std::string_view columns) {
+  irs::SegmentFileSizes sizes{};
+  sizes[irs::KindIndex(irs::kColFile)] = size;
+  return MetaOf(db, sizes, columns, {});
+}
+
+WriteScratch::WriteScratch(duckdb::DatabaseInstance& db, std::string_view root)
+  : _dir{db, root}, _ctx{db.GetBufferManager(), _out} {
+  _out.Prepare(_dir.Tracker("scratch"));
 }
 
 }  // namespace tests

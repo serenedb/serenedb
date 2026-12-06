@@ -29,11 +29,14 @@
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/flush_state.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
@@ -213,6 +216,27 @@ class IndexDir {
   };
 
   std::shared_ptr<State> _state;
+};
+
+irs::SegmentMeta MetaOf(duckdb::DatabaseInstance& db,
+                        const irs::SegmentFileSizes& sizes,
+                        std::string_view columns, std::string_view index);
+
+irs::SegmentMeta ColumnsMetaOf(duckdb::DatabaseInstance& db, uint64_t size,
+                               std::string_view columns);
+
+class WriteScratch {
+ public:
+  WriteScratch(duckdb::DatabaseInstance& db, std::string_view root);
+  WriteScratch(const WriteScratch&) = delete;
+  WriteScratch& operator=(const WriteScratch&) = delete;
+
+  irs::WriteContext& Ctx() noexcept { return _ctx; }
+
+ private:
+  IndexDir _dir;
+  irs::format_utils::LazyOutput _out{irs::kColFile};
+  irs::WriteContext _ctx;
 };
 
 }  // namespace tests

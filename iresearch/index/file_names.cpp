@@ -86,10 +86,22 @@ std::vector<std::string> SegmentFileNames(std::string_view segment,
 }
 
 std::vector<std::string> SegmentFileNames(const SegmentFiles& files) {
+  const auto segment = FileName(files.id);
+  const auto columns = FileName(files.columns);
+  const auto index = FileName(files.index);
+  const auto name_of = [&](uint8_t kind) -> const std::string& {
+    if (kind == kSegFile) {
+      return segment;
+    }
+    if ((kind & kColumnFiles) != 0) {
+      return columns;
+    }
+    return index;
+  };
   std::vector<std::string> names;
   for (const auto& [kind, ext] : kSegmentFileKinds) {
     if ((files.kinds & kind) != 0) {
-      names.push_back(FileName(FileName(files.Id(kind)), ext));
+      names.push_back(FileName(name_of(kind), ext));
     }
   }
   return names;

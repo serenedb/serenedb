@@ -47,7 +47,8 @@ std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
     return nullptr;
   }
   return std::make_unique<SegmentColumns>(
-    dir.Db(), dir.Fs(), dir.Root(), segment_name, written.file, written.meta,
+    dir.Db(), dir.Fs(), dir.Root(), segment_name, written.file,
+    ::tests::ColumnsMetaOf(dir.Db(), written.file, written.meta),
     duckdb::MappedFileAccess::SEQUENTIAL);
 }
 
@@ -59,7 +60,8 @@ SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
                         dir.Root(),
                         segment_name,
                         written.file,
-                        written.meta,
+                        ::tests::ColumnsMetaOf(dir.Db(), written.file,
+                                               written.meta),
                         duckdb::MappedFileAccess::SEQUENTIAL};
 }
 

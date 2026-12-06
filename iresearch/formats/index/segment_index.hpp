@@ -30,6 +30,7 @@
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/index/segment_meta.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/formats/index/term_dict_single.hpp"
@@ -50,7 +51,7 @@ class SegmentIndex final {
   SegmentIndex();
   SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                std::string_view root, std::string_view name,
-               const SegmentFileSizes& sizes, std::string_view meta,
+               const SegmentFileSizes& sizes, SegmentMeta meta,
                HnswBases& hnsw);
   SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                HnswBases& hnsw);

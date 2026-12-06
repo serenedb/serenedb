@@ -31,7 +31,6 @@
 #include <duckdb/common/enum_util.hpp>
 #include <duckdb/common/enums/compression_type.hpp>
 #include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/planner/expression/bound_comparison_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
@@ -5299,8 +5298,8 @@ VariantSegment CompressVariant(duckdb::DatabaseInstance& db,
   for (const auto& v : vectors) {
     chunks.push_back(irs::RefChunk(v, v.size()));
   }
-  duckdb::MemoryStream out;
-  irs::WriteContext ctx{db.GetBufferManager(), out};
+  tests::WriteScratch scratch{db, TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
   VariantSegment segment{.rows = values.size()};
   size_t flushed = 0;
   const auto flush = [&](const irs::codecs::Codec&, duckdb::BaseStatistics,
@@ -5421,8 +5420,8 @@ TEST_F(ColNumericCodecTest, BitPackedFramesAtAnUnalignedAddressAreRejected) {
 
 TEST_F(ColNumericCodecTest, WideValuesGiveEmptyStatisticsForANonNumericType) {
   const duckdb::LogicalType type = duckdb::LogicalType::HUGEINT;
-  duckdb::MemoryStream out;
-  irs::WriteContext ctx{Db().GetBufferManager(), out};
+  tests::WriteScratch scratch{Db(), TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
   const auto flush = [](const irs::codecs::Codec&, duckdb::BaseStatistics,
                         uint64_t, std::string_view, std::string_view) {};
   irs::codecs::ColumnTuning tuning;

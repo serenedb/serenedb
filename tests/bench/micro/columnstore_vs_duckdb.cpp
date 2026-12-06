@@ -56,6 +56,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 enum class Shape {
@@ -155,7 +157,8 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
     meta = tracker.Meta().columns;
   }
   seg->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), seg->fs, kRoot, kSeg, size, meta,
+    CsDb(), seg->fs, kRoot, kSeg, size,
+    tests::ColumnsMetaOf(CsDb(), size, meta),
     duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (seg->col == nullptr) {

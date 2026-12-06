@@ -51,6 +51,8 @@
 #include <system_error>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using irs::bstring;
@@ -527,7 +529,9 @@ void Prepare(Data& data, const Shape& shape,
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files.sizes, data.files.meta, data.hnsw);
+    db, fs, data.root, "segment", data.files.sizes,
+    tests::MetaOf(db, data.files.sizes, {}, data.files.meta),
+    data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }

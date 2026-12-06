@@ -40,118 +40,28 @@ namespace {
 
 constinit std::atomic<uint64_t> gNextFileId{1};
 
-bool InRange(uint64_t offset, uint64_t size, uint64_t end) noexcept {
-  return size <= end && offset <= end - size;
-}
-
-template<typename... Parts>
-[[noreturn]] void ThrowCorruptedMeta(const Parts&... parts) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED), ERR_MSG(parts...));
-}
-
-void CheckBlockRange(const ColumnBlockMeta& m, field_id id,
-                     uint64_t data_size) {
-  if (!(InRange(m.file_offset, m.byte_size, data_size) &&
-        InRange(m.shared_offset, m.shared_size, data_size))) [[unlikely]] {
-    ThrowCorruptedMeta(".col reader: column data on column id ", id,
-                       " out of range (offset ", m.file_offset, ", size ",
-                       m.byte_size, ")");
-  }
-}
-
-void CheckColumnMetaRanges(const ColumnMeta& meta, uint64_t data_size) {
-  for (const auto& m : meta.data) {
-    CheckBlockRange(m, meta.id, data_size);
-  }
-  for (const auto& m : meta.validity) {
-    CheckBlockRange(m, meta.id, data_size);
-  }
-  for (const auto& c : meta.children) {
-    CheckColumnMetaRanges(c, data_size);
-  }
-  for (const auto& rg : meta.variant_rgs) {
-    CheckColumnMetaRanges(*rg.unshredded, data_size);
-    if (rg.shredded) {
-      CheckColumnMetaRanges(*rg.shredded, data_size);
-    }
-  }
-}
-
 }  // namespace
-
-std::string PackColumnsMeta(const SegmentColumnsMeta& meta) {
-  return format_utils::PackMeta([&](duckdb::BinarySerializer& out) {
-    out.WriteOptionalList(
-      kColFieldColumns, "columns", meta.columns.size(),
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-        list.WriteObject([&](duckdb::BinarySerializer& obj) {
-          SerializeColumnMeta(obj, meta.columns[i]);
-        });
-      });
-    out.WriteOptionalList(
-      kColFieldRowGroupStarts, "row_group_starts", meta.row_group_starts.size(),
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-        list.WriteElement(meta.row_group_starts[i]);
-      });
-  });
-}
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                duckdb::FileSystem& fs, std::string_view root,
                                std::string_view segment_name, uint64_t size,
-                               std::string_view meta,
+                               SegmentMeta meta,
                                duckdb::MappedFileAccess access)
   : _db{&db},
     _file{format_utils::OpenInput(fs, root, FileName(segment_name, kColFile),
                                   size, access)},
     _ctx{db, _file.get()} {
-  SegmentColumnsMeta parsed;
-  if (meta.empty()) {
-    Adopt(std::move(parsed));
-    return;
-  }
-  format_utils::UnpackMeta(
-    [&] {
-      return absl::StrCat("the column metadata of '",
-                          FileName(segment_name, kColFile), "'");
-    },
-    meta,
-    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
-      in.Set<duckdb::DatabaseInstance&>(db);
-      in.ReadOptionalList(
-        kColFieldColumns, "columns",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            const auto& column =
-              parsed.columns.emplace_back(DeserializeColumnMeta(obj));
-            CheckColumnMetaRanges(column, size);
-          });
-        });
-      in.ReadOptionalList(
-        kColFieldRowGroupStarts, "row_group_starts",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          const auto start = list.ReadElement<uint64_t>();
-          if (!(parsed.row_group_starts.empty()
-                  ? start == 0
-                  : start > parsed.row_group_starts.back())) [[unlikely]] {
-            ThrowCorruptedMeta(
-              ".col metadata: row group starts are not increasing from 0");
-          }
-          parsed.row_group_starts.push_back(start);
-        });
-      in.Unset<duckdb::DatabaseInstance>();
-    });
-  Adopt(std::move(parsed));
+  Adopt(std::move(meta));
 }
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                duckdb::shared_ptr<duckdb::InputFile> file,
-                               SegmentColumnsMeta meta)
+                               SegmentMeta meta)
   : _db{&db}, _file{std::move(file)}, _ctx{db, _file.get()} {
   Adopt(std::move(meta));
 }
 
-void SegmentColumns::Adopt(SegmentColumnsMeta meta) {
+void SegmentColumns::Adopt(SegmentMeta meta) {
   const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
   _owned.reserve(meta.columns.size());
   for (auto& column : meta.columns) {

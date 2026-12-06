@@ -42,6 +42,7 @@
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/index/segment_meta.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
@@ -85,8 +86,8 @@ class IndexWriter final {
   bool Empty() const noexcept;
 
   FileTracker& _tracker;
-  format_utils::LazyStream _out{kIdxFile};
-  IndexMeta _meta;
+  format_utils::LazyOutput _out{kIdxFile};
+  SegmentMeta _meta;
 #ifndef IRESEARCH_NO_VECTOR
   std::vector<std::unique_ptr<IvfWriter>> _ivf;
   std::vector<std::unique_ptr<HnswWriter>> _hnsw;

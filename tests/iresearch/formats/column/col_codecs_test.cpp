@@ -34,7 +34,6 @@
 #include <duckdb/common/enum_util.hpp>
 #include <duckdb/common/enums/compression_type.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/immutable_strings.hpp>
@@ -1345,8 +1344,8 @@ std::vector<duckdb::CompressionType> SealAuto(
   duckdb::DatabaseInstance& db, std::span<const irs::WriteChunk> chunks,
   const irs::ColCodecParams& params, irs::codecs::ColumnTuning& tuning,
   const irs::codecs::CodecSet& disabled = {}) {
-  duckdb::MemoryStream out;
-  irs::WriteContext ctx{db.GetBufferManager(), out};
+  tests::WriteScratch scratch{db, TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
   std::vector<duckdb::CompressionType> types;
   const auto flush = [&](const irs::codecs::Codec& codec,
                          duckdb::BaseStatistics, uint64_t, std::string_view,
@@ -1426,8 +1425,8 @@ TEST_F(ColCodecsTest, NamedCodecSealsEverySegment) {
   };
   const auto chunks = Chunks(20000, kWordSoup);
   const auto write_chunks = WriteChunks(chunks);
-  duckdb::MemoryStream out;
-  irs::WriteContext ctx{Db().GetBufferManager(), out};
+  tests::WriteScratch scratch{Db(), TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
   for (const auto choice : choices) {
     irs::codecs::ColumnTuning tuning;
     uint64_t segments = 0;
@@ -4376,7 +4375,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentDictionariesAreRejected) {
                             dir.Root(),
                             kSeg,
                             sizes.file,
-                            sizes.meta,
+                            tests::ColumnsMetaOf(Db(), sizes.file, sizes.meta),
                             duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
@@ -4472,7 +4471,7 @@ TEST_F(ColCodecsTest, CorruptedFsstPlusPrefixesAreRejected) {
                             dir.Root(),
                             kSeg,
                             sizes.file,
-                            sizes.meta,
+                            tests::ColumnsMetaOf(Db(), sizes.file, sizes.meta),
                             duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
@@ -4574,7 +4573,7 @@ TEST_F(ColCodecsTest, CorruptedOnPairDictionariesAreRejected) {
                             dir.Root(),
                             kSeg,
                             sizes.file,
-                            sizes.meta,
+                            tests::ColumnsMetaOf(Db(), sizes.file, sizes.meta),
                             duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
@@ -4737,7 +4736,7 @@ TEST_F(ColCodecsTest, CorruptedFsst12TablesAreRejected) {
                             dir.Root(),
                             kSeg,
                             sizes.file,
-                            sizes.meta,
+                            tests::ColumnsMetaOf(Db(), sizes.file, sizes.meta),
                             duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
@@ -4812,7 +4811,7 @@ TEST_F(ColCodecsTest, CorruptedFrameRangesAreRejectedByPointReads) {
                             dir.Root(),
                             kSeg,
                             sizes.file,
-                            sizes.meta,
+                            tests::ColumnsMetaOf(Db(), sizes.file, sizes.meta),
                             duckdb::MappedFileAccess::RANDOM};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
@@ -5384,8 +5383,8 @@ TEST_F(ColCodecsTest, RoaringBooleanSegmentsCarryTheirOwnStats) {
   };
   const auto seal = [&](std::span<const uint64_t> chunk_ends,
                         const auto& value) {
-    duckdb::MemoryStream out;
-    irs::WriteContext ctx{Db().GetBufferManager(), out};
+    tests::WriteScratch scratch{Db(), TestEnv::MemoryRoot()};
+    auto& ctx = scratch.Ctx();
     std::vector<duckdb::Vector> chunks;
     uint64_t pos = 0;
     for (const auto end : chunk_ends) {
@@ -5640,8 +5639,8 @@ TEST_F(ColCodecsTest, FsstSegmentsFollowAChangeInCompressibility) {
   const auto chunks = WriteChunks(vectors);
   irs::codecs::ColumnTuning tuning;
   std::vector<uint64_t> sizes;
-  duckdb::MemoryStream out;
-  irs::WriteContext ctx{Db().GetBufferManager(), out};
+  tests::WriteScratch scratch{Db(), TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
   const auto flush = [&](const irs::codecs::Codec&, duckdb::BaseStatistics,
                          uint64_t, std::string_view bytes,
                          std::string_view) { sizes.push_back(bytes.size()); };

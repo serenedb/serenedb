@@ -50,6 +50,7 @@
 #include "search/store_commit.h"
 #include "search/store_replay.h"
 #include "server/utils/frame_stream.h"
+#include "storage_versions.hpp"
 
 namespace {
 
@@ -270,17 +271,12 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
   EXPECT_EQ(stream.GetPosition(), record.size());
 }
 
-TEST(SearchLogEntry, AnAddedSegmentRecordsItsFiles) {
+TEST(SearchLogEntry, AnAddedSegmentRecordsItsIdRowsAndVersion) {
   StoreDelta delta;
   auto& added = delta.add.emplace_back();
-  added.files = {.id = 3,
-                 .columns = 1,
-                 .index = 2,
-                 .kinds = irs::kColFile | irs::kIdxFile | irs::kSegFile};
-  added.files.sizes[irs::KindIndex(irs::kColFile)] = 100;
-  added.files.sizes[irs::KindIndex(irs::kIdxFile)] = 200;
-  added.files.sizes[irs::KindIndex(irs::kSegFile)] = 300;
+  added.id = 3;
   added.rows = 5;
+  added.version = tests::SdbVersion(2);
   auto record = Record(delta);
 
   duckdb::DuckDB db{nullptr};
@@ -296,7 +292,10 @@ TEST(SearchLogEntry, AnAddedSegmentRecordsItsFiles) {
                                 object, stream);
   object.End();
   ASSERT_EQ(1, replay.Segments().size());
-  EXPECT_EQ(added.files, replay.Segments().begin()->second.logged.files);
+  const auto& logged = replay.Segments().begin()->second.logged;
+  EXPECT_EQ(added.id, logged.id);
+  EXPECT_EQ(added.rows, logged.rows);
+  EXPECT_EQ(added.version, logged.version);
 }
 
 TEST(SearchLogEntry, APackedRecordIsNeverLargerThanThePlainOne) {

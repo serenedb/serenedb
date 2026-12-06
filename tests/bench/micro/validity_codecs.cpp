@@ -44,6 +44,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using enum duckdb::CompressionType;
@@ -213,9 +215,10 @@ const Seg& GetSeg(size_t layout, Arm arm) {
     SetArm(arm);
     slot->built = Build(tracker, layout);
     SetArm(Arm::Auto);
+    const auto size = tracker.Files()[irs::KindIndex(irs::kColFile)];
     slot->reader = std::make_unique<irs::SegmentColumns>(
-      CsDb(), fs, root.string(), kSeg,
-      tracker.Files()[irs::KindIndex(irs::kColFile)], tracker.Meta().columns,
+      CsDb(), fs, root.string(), kSeg, size,
+      tests::ColumnsMetaOf(CsDb(), size, tracker.Meta().columns),
       duckdb::MappedFileAccess::RANDOM);
     slot->col = slot->reader->Column(kField);
     if (!slot->col) {

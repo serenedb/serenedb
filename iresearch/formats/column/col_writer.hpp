@@ -100,7 +100,7 @@ class ColWriter final {
   duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
-  format_utils::LazyStream _out{kColFile};
+  format_utils::LazyOutput _out{kColFile};
   std::shared_ptr<const SegmentColumns> _reader;
   WriteContext _write_ctx;
   std::vector<ColumnEntry> _columns;

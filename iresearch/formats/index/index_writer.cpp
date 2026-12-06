@@ -41,25 +41,6 @@
 #endif
 
 namespace irs {
-namespace {
-
-void WriteGraphFrames(duckdb::BinarySerializer& graph,
-                      const HnswGraphFrames& frames) {
-  graph.WriteObject(kHnswGraphLevels, "levels",
-                    [&](duckdb::BinarySerializer& object) {
-                      compression::WriteFrames(object, frames.levels);
-                    });
-  graph.WriteObject(kHnswGraphBase, "base",
-                    [&](duckdb::BinarySerializer& object) {
-                      compression::WriteFrames(object, frames.base);
-                    });
-  graph.WriteObject(kHnswGraphUpper, "upper",
-                    [&](duckdb::BinarySerializer& object) {
-                      compression::WriteFrames(object, frames.upper);
-                    });
-}
-
-}  // namespace
 
 IndexWriter::IndexWriter(FileTracker& tracker) : _tracker{tracker} {
   _out.Prepare(tracker);
@@ -107,7 +88,7 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
   return true;
 }
 
-duckdb::WriteStream& IndexWriter::BlocksOut() { return _out; }
+duckdb::WriteStream& IndexWriter::BlocksOut() { return _out.Get(); }
 
 #ifndef IRESEARCH_NO_VECTOR
 void IndexWriter::AddIvf(field_id id, CentroidsTree tree) {
@@ -140,63 +121,9 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
     return {.postings = std::move(postings), .norms = std::move(norms.norms)};
   }
 
-  const auto& written = _meta;
-  _tracker.Meta().index =
-    format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
-      meta.WriteOptionalList(
-        kIdxFieldHnsw, "hnsw", written.hnsw.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          const auto& e = written.hnsw[i];
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            obj.WriteProperty<uint64_t>(0, "id", e.id);
-            obj.WriteProperty<uint64_t>(1, "offset", e.meta.offset);
-            const auto& h = e.meta.header;
-            obj.WriteProperty<uint32_t>(3, "d", h.d);
-            obj.WriteProperty<uint8_t>(4, "metric",
-                                       static_cast<uint8_t>(h.metric));
-            obj.WriteProperty<uint8_t>(5, "quant",
-                                       static_cast<uint8_t>(h.quant));
-            obj.WriteProperty<uint32_t>(6, "ef_construction",
-                                        h.ef_construction);
-            obj.WriteProperty<uint32_t>(7, "record_size", h.record_size);
-            obj.WriteProperty<uint64_t>(8, "rows", h.rows);
-            obj.WriteProperty<bool>(9, "rotated", h.rotated);
-            obj.WriteOptionalObject(
-              kHnswMetaGraphCompression, "graph_compression",
-              e.meta.graph_compression.Packed(),
-              [&](duckdb::BinarySerializer& graph) {
-                WriteGraphFrames(graph, e.meta.graph_compression);
-              });
-          });
-        });
-      meta.WriteOptionalObject(kIdxFieldTerms, "terms",
-                               !written.terms.fields.empty(),
-                               [&](duckdb::BinarySerializer& terms) {
-                                 term_dict::WriteTerms(terms, written.terms);
-                               });
-      meta.WriteOptionalList(
-        kIdxFieldNorms, "norms", norms.specs.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            SerializeNormColumn(obj, norms.specs[i]);
-          });
-        });
-#ifndef IRESEARCH_NO_VECTOR
-      meta.WriteOptionalList(
-        kIdxFieldIvf, "ivf", written.ivf.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          const auto& e = written.ivf[i];
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            obj.WriteProperty<uint64_t>(0, "id", e.id);
-            obj.WriteProperty<uint64_t>(1, "offset", e.tree.NextLevelOffset());
-            obj.WriteProperty<uint64_t>(2, "stats", e.tree.QuantStatsOffset());
-            format_utils::WriteEncoded(
-              obj, 3, "root",
-              [&](duckdb::WriteStream& root) { e.tree.SerializeRoot(root); });
-          });
-        });
-#endif
-    });
+  _meta.norms = std::move(norms.specs);
+  _tracker.Meta().index = format_utils::Serialized(
+    [&](duckdb::BinarySerializer& out) { WriteSegmentIndex(out, _meta); });
   auto file = _out.Opened() ? _out.Close() : nullptr;
   return {
     .file = std::move(file),

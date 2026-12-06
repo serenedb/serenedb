@@ -97,6 +97,7 @@ bool Stopping() noexcept {
 }
 
 void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
+  SDB_IF_FAILURE("search_preload_skipped") { return; }
   std::vector<std::shared_ptr<const StoreVersion>> versions;
   for (const auto& store : stores) {
     if (auto version = store->PreloadState()) {
@@ -236,28 +237,29 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
   return tables;
 }
 
-std::vector<uint64_t> SnapshotSegments(std::span<const TableSnapshot> tables) {
-  std::vector<uint64_t> segments;
+std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
+  std::vector<uint64_t> ids;
   for (const auto& [store, state] : tables) {
     for (const auto& entry : state->entries) {
       if (entry->Piece()) {
         continue;
       }
-      const auto& files = entry->segment->Files();
-      if ((files.kinds & irs::kSegFile) != 0) {
-        segments.push_back(files.id);
+      ids.push_back(entry->Id());
+      const auto* files = entry->segment->ListedFiles();
+      if (!files) {
+        continue;
       }
-      if ((files.kinds & irs::kColumnFiles) != 0) {
-        segments.push_back(files.columns);
+      if ((files->kinds & irs::kColumnFiles) != 0) {
+        ids.push_back(files->columns);
       }
-      if ((files.kinds & irs::kIndexFiles) != 0) {
-        segments.push_back(files.index);
+      if ((files->kinds & irs::kIndexFiles) != 0) {
+        ids.push_back(files->index);
       }
     }
   }
-  absl::c_sort(segments);
-  segments.erase(std::ranges::unique(segments).begin(), segments.end());
-  return segments;
+  absl::c_sort(ids);
+  ids.erase(std::ranges::unique(ids).begin(), ids.end());
+  return ids;
 }
 
 std::vector<catalog::RecordBuffer> SnapshotRecords(

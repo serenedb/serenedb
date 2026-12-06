@@ -604,14 +604,14 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   }
   irs::SegmentFileSizes files{};
   files[irs::KindIndex(irs::kIdxFile)] = size;
-  const auto record =
-    irs::ReadSegment(*dir.Directory(), segment.Base().Files());
+  auto meta = irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Id(),
+                               segment.Base().Version());
   const irs::SegmentIndex idx{zeroed.Db(),
                               zeroed.Fs(),
                               zeroed.Root(),
                               irs::FileName(segment.Id()),
                               files,
-                              record.meta.index,
+                              std::move(meta),
                               zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
@@ -758,13 +758,10 @@ TEST(HnswGraphFormatTest, PackedLinkArraysMustMatchTheLevels) {
 }
 
 TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
-  constexpr std::string_view kSegment = "corrupted";
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
   const auto meta =
-    irs::format_utils::PackMeta([](duckdb::BinarySerializer& footer) {
+    irs::format_utils::Serialized([](duckdb::BinarySerializer& footer) {
       footer.WriteList(
-        irs::kIdxFieldHnsw, "hnsw", 1,
+        irs::kSegHnsw, "hnsw", 1,
         [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
           list.WriteObject([](duckdb::BinarySerializer& obj) {
             obj.WriteProperty<uint64_t>(0, "id", kVec);
@@ -795,9 +792,8 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
           });
         });
     });
-  const irs::SegmentFileSizes files{};
-  ASSERT_SQL_ERROR((irs::SegmentIndex{dir.Db(), dir.Fs(), dir.Root(), kSegment,
-                                      files, meta, dir.Directory()->Hnsw()}),
+  ASSERT_SQL_ERROR(tests::MetaOf(irs::DuckDBEngine::Instance().instance(), {},
+                                 {}, meta),
                    ERRCODE_DATA_CORRUPTED);
 }
 

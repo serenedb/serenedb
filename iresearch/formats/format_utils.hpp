@@ -44,12 +44,9 @@ using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&,
                                           duckdb::InputFileReader&)>;
 using MetaName = absl::FunctionRef<std::string()>;
 
-void Serialize(duckdb::WriteStream& stream, MetaWriter write);
+std::string Serialized(MetaWriter write);
 
-void Deserialize(MetaName what, duckdb::InputFileReader& stream,
-                 MetaReader read);
-
-std::string PackMeta(MetaWriter write);
+std::string PackMeta(std::string object);
 
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
 
@@ -105,6 +102,7 @@ class LazyOutput {
   }
 
   duckdb::shared_ptr<duckdb::InputFile> Close();
+  void Reset() noexcept { _out.reset(); }
 
  private:
   void Open();
@@ -112,33 +110,6 @@ class LazyOutput {
   uint8_t _kind;
   FileTracker* _tracker = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
-};
-
-class LazyStream final : public duckdb::WriteStream {
- public:
-  explicit LazyStream(uint8_t kind) noexcept : _kind{kind} {}
-  LazyStream(const LazyStream&) = delete;
-  LazyStream& operator=(const LazyStream&) = delete;
-
-  void Prepare(FileTracker& tracker) noexcept {
-    SDB_ASSERT(!_out);
-    _tracker = &tracker;
-  }
-
-  bool Opened() const noexcept { return static_cast<bool>(_out); }
-
-  duckdb::shared_ptr<duckdb::InputFile> Close();
-  void Reset() noexcept;
-
- private:
-  void Overflow(duckdb::const_data_ptr_t buffer,
-                duckdb::idx_t write_size) final;
-  void Flush();
-
-  uint8_t _kind;
-  FileTracker* _tracker = nullptr;
-  std::unique_ptr<duckdb::BufferedFileWriter> _out;
-  std::unique_ptr<duckdb::data_t[]> _window;
 };
 
 }  // namespace irs::format_utils

@@ -40,6 +40,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 constexpr irs::field_id kField = 0;
@@ -186,7 +188,8 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   }
   con.Query("SET force_compression = 'auto'");
   c->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), c->fs, kRoot, kSegName, size, meta,
+    CsDb(), c->fs, kRoot, kSegName, size,
+    tests::ColumnsMetaOf(CsDb(), size, meta),
     duckdb::MappedFileAccess::SEQUENTIAL);
   c->col = c->reader->Column(kField);
   if (!c->col) {

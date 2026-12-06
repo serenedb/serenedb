@@ -45,6 +45,8 @@
 #include <string_view>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using irs::bstring;
@@ -214,7 +216,8 @@ void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.meta, data.hnsw);
+    db, fs, data.root, "segment", data.files,
+    tests::MetaOf(db, data.files, {}, data.meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 

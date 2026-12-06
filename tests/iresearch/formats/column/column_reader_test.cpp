@@ -2800,7 +2800,9 @@ TEST_F(ColumnReaderTest, PointReadsPrefetchTheirBlockUnlessRandomAccess) {
                         mem.Root(),
                         "seg",
                         mem.Sizes("seg", irs::kColFile).file,
-                        mem.Sizes("seg", irs::kColFile).meta,
+                        tests::ColumnsMetaOf(
+                          Db(), mem.Sizes("seg", irs::kColFile).file,
+                          mem.Sizes("seg", irs::kColFile).meta),
                         duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& prefetched = fs.mapped->prefetched;
@@ -2857,7 +2859,9 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
                         mem.Root(),
                         "seg",
                         mem.Sizes("seg", irs::kColFile).file,
-                        mem.Sizes("seg", irs::kColFile).meta,
+                        tests::ColumnsMetaOf(
+                          Db(), mem.Sizes("seg", irs::kColFile).file,
+                          mem.Sizes("seg", irs::kColFile).meta),
                         duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& prefetched = fs.mapped->prefetched;
@@ -2943,7 +2947,9 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
                         mem.Root(),
                         "seg",
                         mem.Sizes("seg", irs::kColFile).file,
-                        mem.Sizes("seg", irs::kColFile).meta,
+                        tests::ColumnsMetaOf(
+                          Db(), mem.Sizes("seg", irs::kColFile).file,
+                          mem.Sizes("seg", irs::kColFile).meta),
                         duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& mapping = *fs.mapped;
@@ -3106,7 +3112,9 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
                         mem.Root(),
                         "seg",
                         mem.Sizes("seg", irs::kColFile).file,
-                        mem.Sizes("seg", irs::kColFile).meta,
+                        tests::ColumnsMetaOf(
+                          Db(), mem.Sizes("seg", irs::kColFile).file,
+                          mem.Sizes("seg", irs::kColFile).meta),
                         duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& mapping = *fs.mapped;
@@ -5404,7 +5412,7 @@ std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
     [&](duckdb::BinaryDeserializer& meta, duckdb::InputFileReader&) {
       meta.Set<duckdb::DatabaseInstance&>(db);
       meta.ReadOptionalList(
-        irs::kColFieldColumns, "columns",
+        irs::kSegColumns, "columns",
         [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
           list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
             metas.emplace_back(irs::DeserializeColumnMeta(obj));
@@ -5418,9 +5426,9 @@ std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
 void WriteColumnMetas(const tests::IndexDir& dir, std::string_view segment,
                       std::span<const irs::ColumnMeta> metas) {
   dir.Tracker(segment).Meta().columns =
-    irs::format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
+    irs::format_utils::Serialized([&](duckdb::BinarySerializer& meta) {
       meta.WriteList(
-        irs::kColFieldColumns, "columns", metas.size(),
+        irs::kSegColumns, "columns", metas.size(),
         [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
           list.WriteObject([&](duckdb::BinarySerializer& obj) {
             irs::SerializeColumnMeta(obj, metas[i]);
@@ -5610,9 +5618,9 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
       {
         .file = out->Position(),
         .meta =
-          irs::format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
+          irs::format_utils::Serialized([&](duckdb::BinarySerializer& meta) {
             meta.WriteOptionalList(
-              irs::kColFieldRowGroupStarts, "row_group_starts", starts.size(),
+              irs::kSegRowGroupStarts, "row_group_starts", starts.size(),
               [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
                 list.WriteElement(starts[i]);
               });
@@ -5628,9 +5636,9 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     out->Close();
   }
   dir.Tracker("nseg").Meta().index =
-    irs::format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
+    irs::format_utils::Serialized([&](duckdb::BinarySerializer& meta) {
       meta.WriteOptionalList(
-        irs::kIdxFieldNorms, "norms", norms.size(),
+        irs::kSegNorms, "norms", norms.size(),
         [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
           list.WriteObject([&](duckdb::BinarySerializer& obj) {
             obj.WriteProperty(0, "id", static_cast<uint64_t>(norms[i].id));
@@ -6251,7 +6259,9 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
                                 mem.Root(),
                                 "seg",
                                 mem.Tracker("seg").Files(),
-                                mem.Tracker("seg").Meta().index,
+                                tests::MetaOf(Db(), mem.Tracker("seg").Files(),
+                                              {},
+                                              mem.Tracker("seg").Meta().index),
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
@@ -6300,7 +6310,9 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
                                 mem.Root(),
                                 "seg",
                                 mem.Tracker("seg").Files(),
-                                mem.Tracker("seg").Meta().index,
+                                tests::MetaOf(Db(), mem.Tracker("seg").Files(),
+                                              {},
+                                              mem.Tracker("seg").Meta().index),
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
@@ -6382,7 +6394,9 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
                                 mem.Root(),
                                 "seg",
                                 mem.Tracker("seg").Files(),
-                                mem.Tracker("seg").Meta().index,
+                                tests::MetaOf(Db(), mem.Tracker("seg").Files(),
+                                              {},
+                                              mem.Tracker("seg").Meta().index),
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
@@ -6427,7 +6441,9 @@ TEST_F(ColumnReaderTest,
                                 mem.Root(),
                                 "seg",
                                 mem.Tracker("seg").Files(),
-                                mem.Tracker("seg").Meta().index,
+                                tests::MetaOf(Db(), mem.Tracker("seg").Files(),
+                                              {},
+                                              mem.Tracker("seg").Meta().index),
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
@@ -9286,7 +9302,7 @@ TEST_F(ColumnReaderTest, GathersOfACodecWithoutASelectFunctionScanTheirWindow) {
   irs::SegmentColumns r{Db(),
                         dir.Open(irs::FileName("seg", irs::kColFile),
                                  duckdb::MappedFileAccess::SEQUENTIAL),
-                        irs::SegmentColumnsMeta{.columns = std::move(metas)}};
+                        irs::SegmentMeta{.columns = std::move(metas)}};
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   auto state = col->InitScan(r.Ctx());
@@ -9339,7 +9355,7 @@ TEST_F(ColumnReaderTest, FiltersAcrossTheEndOfAValidityBlockReadTheirRows) {
   irs::SegmentColumns r{Db(),
                         dir.Open(irs::FileName("seg", irs::kColFile),
                                  duckdb::MappedFileAccess::SEQUENTIAL),
-                        irs::SegmentColumnsMeta{.columns = std::move(metas)}};
+                        irs::SegmentMeta{.columns = std::move(metas)}};
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->DataBlocks().size(), 2);
@@ -9397,7 +9413,7 @@ TEST_F(ColumnReaderTest, AFieldlessStructKeepsTheRowsOfItsValidityOnly) {
           irs::codecs::GetCodec(COMPRESSION_EMPTY, validity.InternalType()),
       });
     }
-    irs::SegmentColumnsMeta footer;
+    irs::SegmentMeta footer;
     footer.columns.push_back(std::move(meta));
     return std::make_unique<irs::SegmentColumns>(Db(), nullptr,
                                                  std::move(footer));

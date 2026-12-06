@@ -293,6 +293,23 @@ def test_each_side_loads_alone_and_both_restart_before_the_cases_run(tmp_path, m
                           ("pause", "head"), ("resume", "base"), ("resume", "head"), ("quiet",)]
 
 
+def test_once_a_wait_for_a_quiet_box_runs_out_the_rest_of_the_run_does_not_wait(tmp_path, monkeypatch):
+    limits = []
+    monkeypatch.setattr(box, "busy_cpus", lambda seconds=1.0: 8.0)
+    monkeypatch.setattr(box, "wait_quiet", lambda limit, threshold, log: limits.append(limit) or
+                        {"busy_cpus": 8.0, "waited_s": limit, "quiet": False})
+    spec = {"cases": [("Q1", "SELECT 1")], "timings": {"Q1": 0.01}}
+    opts = runner.Options(pairs=3, quiet_s=600.0)
+    for name in ("first", "second"):
+        fake = FakeBenchmark({"base": spec, "head": spec})
+        env = api.Env(ctx=None, run=None, bench=fake, scale="ci", data_root=tmp_path / "data",
+                      work=tmp_path / "work" / name, prep=None, log=lambda msg: None)
+        result = runner.run_benchmark(env, fake, [api.Side("base", None, ROOT), api.Side("head", None, ROOT)],
+                                      lambda case_id: True, opts, tmp_path / "bench" / name, {})
+        assert result.meta["busy_cpus_max"] == 8.0
+    assert limits[0] == 600.0 and len(limits) > 3 and set(limits[1:]) == {0.0}
+
+
 def test_the_page_cache_is_dropped_and_memory_compacted_directly_or_through_a_privileged_container(tmp_path,
                                                                                                    monkeypatch):
     calls = []
@@ -484,28 +501,31 @@ def test_the_cpus_are_tuned_in_a_privileged_container_that_undoes_it_when_stoppe
 
 @pytest.mark.parametrize("files, during, boost", [
     ({"cpufreq/policy0/scaling_governor": "powersave", "cpufreq/policy1/scaling_governor": "schedutil",
-      "cpufreq/boost": "1"},
+      "cpufreq/boost": "1", "perf_event_paranoid": "4"},
      {"cpufreq/policy0/scaling_governor": "performance", "cpufreq/policy1/scaling_governor": "performance",
-      "cpufreq/boost": "0"}, "off"),
-    ({"intel_pstate/no_turbo": "0", "cpufreq/policy0/scaling_governor": "powersave"},
-     {"intel_pstate/no_turbo": "1", "cpufreq/policy0/scaling_governor": "performance"}, "off"),
+      "cpufreq/boost": "0", "perf_event_paranoid": "2"}, "off"),
+    ({"intel_pstate/no_turbo": "0", "cpufreq/policy0/scaling_governor": "powersave", "perf_event_paranoid": "2"},
+     {"intel_pstate/no_turbo": "1", "cpufreq/policy0/scaling_governor": "performance", "perf_event_paranoid": "2"},
+     "off"),
     ({"cpufreq/policy0/scaling_governor": "powersave", "cpufreq/policy0/scaling_max_freq": "5752000",
       "cpu0/acpi_cppc/nominal_freq": "4300", "cpufreq/policy1/scaling_governor": "powersave",
-      "cpufreq/policy1/scaling_max_freq": "5752000", "cpu1/acpi_cppc/nominal_freq": "4300"},
+      "cpufreq/policy1/scaling_max_freq": "5752000", "cpu1/acpi_cppc/nominal_freq": "4300",
+      "perf_event_paranoid": "-1"},
      {"cpufreq/policy0/scaling_governor": "performance", "cpufreq/policy0/scaling_max_freq": "4300000",
-      "cpufreq/policy1/scaling_governor": "performance", "cpufreq/policy1/scaling_max_freq": "4300000"}, "off"),
+      "cpufreq/policy1/scaling_governor": "performance", "cpufreq/policy1/scaling_max_freq": "4300000",
+      "perf_event_paranoid": "-1"}, "off"),
     ({"cpufreq/policy0/scaling_governor": "powersave"},
      {"cpufreq/policy0/scaling_governor": "performance"}, "on"),
 ])
-def test_the_tuning_turns_boost_off_where_the_cpus_allow_and_restores_everything_it_changed(tmp_path, files, during,
-                                                                                             boost):
+def test_the_tuning_turns_boost_off_and_lowers_perf_event_paranoid_where_it_can_and_restores_everything_it_changed(
+        tmp_path, files, during, boost):
     root = tmp_path / "cpu"
     for path, value in files.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(value + "\n")
     (tmp_path / "latency").write_text("")
     env = {**os.environ, "SDB_TUNE_CPUS": str(root), "SDB_TUNE_STATE": str(tmp_path / "state"),
-           "SDB_TUNE_LATENCY": str(tmp_path / "latency")}
+           "SDB_TUNE_LATENCY": str(tmp_path / "latency"), "SDB_TUNE_PARANOID": str(root / "perf_event_paranoid")}
     proc = subprocess.Popen(["sh", "-c", box.TUNE_SCRIPT.replace("{latency}", "1")], env=env,
                             stdout=subprocess.PIPE, text=True, start_new_session=True)
     try:

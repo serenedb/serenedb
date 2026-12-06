@@ -293,6 +293,9 @@ class Run:
     def quiet(self):
         state = box.wait_quiet(self.opts.quiet_s, self.opts.quiet_cpus, self.log)
         self.busy.append(state["busy_cpus"])
+        if self.opts.quiet_s and not state["quiet"]:
+            self.opts.quiet_s = 0.0
+            self.log(f"the box stayed busy for {state['waited_s']:.0f}s: the rest of the run does not wait for it")
 
     def interleaved(self):
         self.open_all()

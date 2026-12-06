@@ -129,10 +129,11 @@ def parse_args(argv):
                             help="run serened and the benchmark tools on the CPUs of one L3 cache and the client "
                                  "on a core of its own, the same CPUs for both sides")
     bench_args.add_argument("--bench-tune", action=argparse.BooleanOptionalAction, default=None,
-                            help="switch the machine to the performance governor without boost and keep its CPUs "
-                                 "out of idle states deeper than C1 while a benchmark runs, through a privileged "
-                                 "container, and restore them afterwards (default: in CI; it changes the whole "
-                                 "machine)")
+                            help="switch the machine to the performance governor without boost, keep its CPUs "
+                                 "out of idle states deeper than C1 and lower kernel.perf_event_paranoid to 2, so "
+                                 "perf can count and profile the servers, while a benchmark runs, through a "
+                                 "privileged container, and restore them afterwards (default: in CI; it changes "
+                                 "the whole machine)")
     bench_args.add_argument("--bench-profile", nargs="?", const="cases", choices=("cases", "slower"),
                             help="record perf profiles: of every case the run measures (pick them with "
                                  "--test), or only of the slower ones")
@@ -150,8 +151,8 @@ def parse_args(argv):
     bench_args.add_argument("--bench-work", default="",
                             help="where the servers keep their data (default: the unit's directory)")
     bench_args.add_argument("--bench-quiet", type=float, default=None,
-                            help="seconds to wait for other load on the box to stop (default: 600 in CI, "
-                                 "0 elsewhere)")
+                            help="seconds to wait for other load on the box to stop; once a wait runs out, the "
+                                 "rest of the run does not wait (default: 600 in CI, 0 elsewhere)")
     bench_args.add_argument("--bench-drop-caches", action=argparse.BooleanOptionalAction, default=None,
                             help="drop the machine's page cache before each side's setup, and again with memory "
                                  "compacted before the servers restart, so the copies of their code get huge "

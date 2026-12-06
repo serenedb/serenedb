@@ -62,7 +62,7 @@ fi
 machine=shared
 if [[ "$CONFIG" == bench ]]; then
 	machine=exclusive
-	bench+=(--cap-add=PERFMON -e SDB_BENCH_BASE_SHA="${SDB_BENCH_BASE_SHA:-}")
+	bench+=(-e SDB_BENCH_BASE_SHA="${SDB_BENCH_BASE_SHA:-}")
 fi
 out="out/test-$run_name"
 rm -rf "$out"

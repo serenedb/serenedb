@@ -19,6 +19,7 @@ TUNE_SCRIPT = """\
 cpu=${SDB_TUNE_CPUS:-/sys/devices/system/cpu}
 state=${SDB_TUNE_STATE:-/host/serenedb-bench-cpu.state}
 latency=${SDB_TUNE_LATENCY:-/dev/cpu_dma_latency}
+paranoid=${SDB_TUNE_PARANOID:-/proc/sys/kernel/perf_event_paranoid}
 restore() {
   [ -f "$state" ] || return 0
   while read -r file value; do echo "$value" > "$file"; done < "$state"
@@ -42,6 +43,7 @@ else
     change "$p/scaling_max_freq" "$((nominal * 1000))" && boost=off
   done
 fi
+[ "$(cat "$paranoid" 2>/dev/null)" -gt 2 ] 2>/dev/null && change "$paranoid" 2
 [ -w "$latency" ] || { restore; echo "no $latency"; exit 1; }
 exec 3>"$latency"
 printf '%x' {latency} >&3

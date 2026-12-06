@@ -1,0 +1,24 @@
+statement error __internal_row_compare is for internal use only
+SELECT __internal_row_compare(1, 2);
+
+
+statement ok
+CREATE MACRO rci_pick(p) AS CASE p WHEN 5 THEN 'five' WHEN 1 THEN 'one' END;
+
+
+statement ok
+CREATE SEQUENCE rci_pick_seq;
+
+
+query
+SELECT rci_pick(nextval('rci_pick_seq')) AS r;
+----
+r
+one
+
+
+query
+SELECT currval('rci_pick_seq') AS c;
+----
+c
+1

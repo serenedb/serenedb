@@ -49,7 +49,7 @@ on:
         required: false
         default: ''
       BUILD_CONFIG:
-        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config'
+        description: "Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config; PG_REGRESS: true also runs PostgreSQL's regression tests (tests/pg_regress), against serened in every config and against PostgreSQL in perf"
         type: string
         required: false
         default: '{}'
@@ -101,9 +101,11 @@ jobs:
           IRESEARCH_SANITIZERS: ${{ inputs.IRESEARCH_SANITIZERS }}
           BUILD_CONFIG: ${{ inputs.BUILD_CONFIG }}
         run: |
+          PG_REGRESS=$(python3 -c 'import json, os; print(str(json.loads(os.environ["BUILD_CONFIG"] or "{}").get("PG_REGRESS", False)).lower())')
           args=(--duckdb-suites "$DUCKDB_SUITES")
           [[ "$EVERYTHING" != true ]] || args+=(--everything)
           [[ "$CORPUS" != true ]] || args+=(--corpus)
+          [[ "$PG_REGRESS" != true ]] || args+=(--pg-regress)
           [[ "$RE2" != true ]] || args+=(--re2)
           [[ "$CROARING" != true ]] || args+=(--croaring)
           sanitizer=("${args[@]}")
@@ -118,7 +120,7 @@ jobs:
           perf=("${args[@]}")
           if [[ "$EVERYTHING" == true || "$ALL_SUITES" == true ]]; then
             perf+=(--postgres all)
-          elif [[ "$PG" == true ]]; then
+          elif [[ "$PG" == true || "$PG_REGRESS" == true ]]; then
             perf+=(--postgres changed)
           fi
           {

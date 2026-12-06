@@ -19,13 +19,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string_view>
+#include <tuple>
 
-#include "auth/role_closure.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
+#include "pg/catalog/utils/lookup.h"
 #include "pg/progress_registry.h"
 
 namespace sdb::pg {
@@ -34,6 +34,7 @@ namespace {
 constexpr SystemSqlColumn kSdbProgressColumns[] = {
   {"pid", kInt4, 0, false, false, 0, 0, SystemKey::None},
   {"datid", kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"usesysid", kOid, 0, false, false, 0, 0, SystemKey::None},
   {"usename", kName, 0, false, false, kCCollation, 0, SystemKey::None},
   {"datname", kName, 0, false, false, kCCollation, 0, SystemKey::None},
   {"state", kText, 0, false, false, kCCollation, 0, SystemKey::None},
@@ -73,10 +74,16 @@ SystemRows<ProgressSnapshot> LoadSnapshots(SystemScan&) {
   return ProgressRegistry::Instance().GetSnapshots();
 }
 
-constexpr std::tuple kProgressBase{Col<"pid">(&ProgressSnapshot::pid),
-                                   Col<"datid">(&ProgressSnapshot::datid),
-                                   Col<"usename">(&ProgressSnapshot::user),
-                                   Col<"datname">(&ProgressSnapshot::database)};
+constexpr std::tuple kProgressRole{Col<"pid">(&ProgressSnapshot::pid),
+                                   Col<"usesysid">(&ProgressSnapshot::role),
+                                   Col<"usename">(&ProgressSnapshot::user)};
+
+constexpr std::tuple kProgressBase = std::tuple_cat(
+  kProgressRole, std::tuple{Col<"datid">(&ProgressSnapshot::datid),
+                            Col<"datname">(&ProgressSnapshot::database)});
+
+constexpr auto kInsufficientPrivilege = Col<"query">(
+  [](const auto&) { return std::string_view{"<insufficient privilege>"}; });
 
 std::string_view StateName(BackendState state) {
   switch (state) {
@@ -144,10 +151,11 @@ class SdbProgress final : public SystemTableScan<kSdbProgressSql> {
   static constexpr std::tuple kSources{
     ArraySource<ProgressSnapshot>{&LoadSnapshots, {}, {}}};
 
-  static constexpr auto kHidden = Shape<kSql, const ProgressSnapshot>(
-    kProgressBase, Col<"query">([](const auto&) {
-      return std::string_view{"<insufficient privilege>"};
-    }));
+  static constexpr auto kHiddenDatabase =
+    Shape<kSql, const ProgressSnapshot>(kProgressRole, kInsufficientPrivilege);
+
+  static constexpr auto kHidden =
+    Shape<kSql, const ProgressSnapshot>(kProgressBase, kInsufficientPrivilege);
 
   static constexpr auto kIdle =
     Shape<kSql, const ProgressSnapshot>(kProgressBase, kProgressSession);
@@ -159,12 +167,14 @@ class SdbProgress final : public SystemTableScan<kSdbProgressSql> {
     kProgressBase, kProgressSession, kProgressActive, kProgressCommand);
 
   void Row(const ProgressSnapshot& s) {
-    if (!_closure->is_superuser) {
-      const auto* role = _roles->FindByName(s.user);
-      if (!role || !_closure->MemberOf(role->first)) {
-        Emit<kHidden>(s);
-        return;
-      }
+    if (const auto database = FindDatabase(Context(), s.database);
+        database && !Shows(*database)) {
+      Emit<kHiddenDatabase>(s);
+      return;
+    }
+    if (!ShowsActivityOf(s.role, s.database)) {
+      Emit<kHidden>(s);
+      return;
     }
     if (s.status.state != BackendState::Active) {
       Emit<kIdle>(s);
@@ -175,12 +185,6 @@ class SdbProgress final : public SystemTableScan<kSdbProgressSql> {
       Emit<kCommand>(s);
     }
   }
-
- private:
-  std::shared_ptr<const auth::RoleClosure> _closure =
-    auth::SessionClosure(Context());
-  std::shared_ptr<const auth::RoleGraph> _roles =
-    _closure->is_superuser ? nullptr : auth::RolesOf(&Context());
 };
 
 }  // namespace

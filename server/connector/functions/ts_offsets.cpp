@@ -29,6 +29,7 @@
 #include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/execution/expression_executor_state.hpp>
 #include <duckdb/function/scalar_function.hpp>
+#include <duckdb/planner/binder.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
@@ -306,7 +307,8 @@ int64_t EvalOptionalLimit(const duckdb::BindScalarFunctionInput& input,
 std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   duckdb::ClientContext& context, const duckdb::Expression& tsquery_expr,
   ColumnId column_id,
-  const duckdb::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer) {
+  const duckdb::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer,
+  duckdb::optional_ptr<duckdb::Binder> binder) {
   static constexpr duckdb::idx_t kSyntheticTableIdx = 0;
   static constexpr duckdb::idx_t kSyntheticColumnIdx = 0;
 
@@ -325,6 +327,10 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   bound_at_at.SetName(duckdb::Identifier{kTSQueryMatch});
   auto match_expr = duckdb::make_uniq<duckdb::BoundFunctionExpression>(
     std::move(bound_at_at), std::move(at_at_children), nullptr);
+  if (binder) {
+    match_expr->BoundRoleMutable() = binder->BoundRole();
+    match_expr->BoundSearchPathMutable() = binder->BoundSearchPath();
+  }
 
   auto column_getter = [column_id, dict_tokenizer,
                         &context](const duckdb::BoundColumnRefExpression& ref)
@@ -385,7 +391,8 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   bind->dict_tokenizer = BindDictionaryForCall(
     context, input.GetBoundFunction(), *dict, duckdb::LogicalType::VARCHAR);
   bind->filter = BuildFilterFromTSQuery(
-    context, *arguments[2], kStandaloneColumnId, bind->dict_tokenizer);
+    context, *arguments[2], kStandaloneColumnId, bind->dict_tokenizer,
+    input.HasBinder() ? &input.GetBinder() : nullptr);
   constexpr size_t kDefaultOffsetsLimit = 1 << 12;
   bind->limit = kDefaultOffsetsLimit;
   if (arguments.size() == 4) {

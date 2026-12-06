@@ -50,7 +50,8 @@ struct CopyRowError {
 
 class BinaryCopyDecoder {
  public:
-  BinaryCopyDecoder(duckdb::ClientContext& context, pg::CopyInTarget target,
+  BinaryCopyDecoder(duckdb::ClientContext& context,
+                    std::span<const duckdb::LogicalType> types,
                     std::span<const duckdb::column_t> outputs,
                     duckdb::PushedFilters* filters = nullptr,
                     size_t row_number = kNoColumn);
@@ -71,8 +72,9 @@ class BinaryCopyDecoder {
 
  private:
   std::span<std::string_view> Column(size_t column, size_t rows) noexcept {
-    return {_fields.data() + column * STANDARD_VECTOR_SIZE, rows};
+    return {_fields.data() + column * _field_rows, rows};
   }
+  void ReserveFields(size_t rows);
   size_t Walk(std::string_view data, size_t max_rows);
   duckdb::idx_t Decode(duckdb::DataChunk& output, duckdb::idx_t row,
                        size_t rows);
@@ -81,7 +83,6 @@ class BinaryCopyDecoder {
                        const duckdb::SelectionVector* sources) const;
   void FailRow(uint64_t record, std::exception_ptr error, size_t column);
 
-  pg::CopyInTarget _target;
   std::vector<pg::DeserializationFunction<pg::ColumnSink>> _decoders;
   pg::DeserializeContext _dctx;
   std::vector<std::string_view> _fields;
@@ -90,6 +91,8 @@ class BinaryCopyDecoder {
   std::vector<size_t> _sources;
   std::vector<size_t> _texts;
   size_t _row_number;
+  size_t _max_field_rows;
+  size_t _field_rows = 0;
   std::vector<int64_t> _starts;
   uint64_t _segment_base = 0;
   std::span<const int64_t> _row_starts;

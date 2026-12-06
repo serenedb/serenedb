@@ -165,7 +165,8 @@ struct ViewFastPath {
 // Build and lookup must pass the SAME value (CREATE INDEX / persisted opts).
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, duckdb::Catalog& view_catalog,
-  const duckdb::CreateViewInfo& view, std::span<const std::string> key_columns);
+  const duckdb::CreateViewInfo& view, bool as_owner,
+  std::span<const std::string> key_columns);
 
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp);
 

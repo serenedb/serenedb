@@ -17,71 +17,30 @@ statement ok
 SET TimeZone = 'Europe/Berlin';
 
 query
-EXPLAIN SELECT year(tstz) AS y, month(tstz) AS m, count(*) AS c FROM tp GROUP BY 1, 2;
+EXPLAIN (FORMAT compact) SELECT year(tstz) AS y, month(tstz) AS m, count(*) AS c FROM tp GROUP BY 1, 2;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections: y, m, #1                           │
-│ ~750 rows                                       │
-╰────────────────────────┬────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: count_star()                        │
-│ ~750 rows                                       │
-╰────────────────────────┬────────────────────────╯
-╭─ PROJECTION ───────────┴────────────────────────╮
-│ Projections:                                    │
-│ __internal_icu_date_trunc_bucket('month', tstz) │
-│ ~1,501 rows                                     │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Table: tp                                       │
-│ Projections: tstz                               │
-│ ~1,501 rows                                     │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=750) Projections: y, m, #1
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: __internal_icu_date_trunc_bucket('month', tstz)
+      IRESEARCH_SCAN (est=1501) Table: tp; Projections: tstz
 
 query
-EXPLAIN SELECT date_part('hour', tstz) AS h, count(*) AS c FROM tp GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_part('hour', tstz) AS h, count(*) AS c FROM tp GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────╮
-│ Projections: CAST(#0 AS BIGINT), │
-│              c                   │
-│ ~750 rows                        │
-╰─────────────────┬────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──────────╮
-│ Groups: #0                       │
-│ Aggregates: count_star()         │
-│ ~750 rows                        │
-╰─────────────────┬────────────────╯
-╭─ PROJECTION ────┴────────────────╮
-│ Projections: CAST(h AS TINYINT)  │
-│ ~1,501 rows                      │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: tp                        │
-│ Projections: tstz                │
-│ ~1,501 rows                      │
-╰──────────────────────────────────╯
+PROJECTION (est=750) Projections: CAST(#0 AS BIGINT), c
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: CAST(h AS TINYINT)
+      IRESEARCH_SCAN (est=1501) Table: tp; Projections: tstz
 
 query
-EXPLAIN SELECT year(tstz) AS y, count(*) AS c FROM tp_inf GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT year(tstz) AS y, count(*) AS c FROM tp_inf GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~751 rows                │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: y           │
-│ ~1,502 rows              │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: tp_inf            │
-│ Projections: tstz        │
-│ ~1,502 rows              │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=751) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=1502) Projections: y
+    IRESEARCH_SCAN (est=1502) Table: tp_inf; Projections: tstz
 
 query
 SELECT coalesce(year(tstz)::VARCHAR, 'null') AS y, coalesce(month(tstz)::VARCHAR, 'null') AS m, count(*) AS c FROM tp GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 4;

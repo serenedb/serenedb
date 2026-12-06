@@ -8,309 +8,116 @@ statement ok
 INSERT INTO g VALUES (NULL, NULL, NULL, NULL, NULL, -1);
 
 query
-EXPLAIN SELECT b::VARCHAR || '!' AS k, count(*) AS c FROM (SELECT date_trunc('hour', ts) AS b, v FROM g) GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT b::VARCHAR || '!' AS k, count(*) AS c FROM (SELECT date_trunc('hour', ts) AS b, v FROM g) GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections: k, #1                              │
-│ ~25,000 rows                                    │
-╰────────────────────────┬────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: count_star()                        │
-│ ~25,000 rows                                    │
-╰────────────────────────┬────────────────────────╯
-╭─ PROJECTION ───────────┴────────────────────────╮
-│ Projections:                                    │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0) │
-│ ~50,001 rows                                    │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Table: g                                        │
-│ Projections: ts                                 │
-│ ~50,001 rows                                    │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=25000) Projections: k, #1
+  PERFECT_HASH_GROUP_BY (est=25000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=50001) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+      IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
 query
-EXPLAIN SELECT k, count(*) AS c FROM (SELECT date_trunc('hour', ts) AS k, v FROM g UNION ALL SELECT date_trunc('hour', ts), v FROM g WHERE sev < 3) GROUP BY k;
+EXPLAIN (FORMAT compact) SELECT k, count(*) AS c FROM (SELECT date_trunc('hour', ts) AS k, v FROM g UNION ALL SELECT date_trunc('hour', ts), v FROM g WHERE sev < 3) GROUP BY k;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_unbucket(#0, 3600000000, 0), │
-│ #1                                                 │
-│ ~34,940 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──┴─────────────────────────╮
-│ Groups: #0                                         │
-│ Aggregates: count_star()                           │
-│ ~34,940 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ UNION ──────────────────┴─────────────────────────╮
-╰──────────────────────────┬─────────────────────────╯
-                           ├─────────────────────────────────────────────────────╮
-╭─ PROJECTION ─────────────┴─────────────────────────╮  ╭─ PROJECTION ───────────┴────────────────────────╮
-│ Projections:                                       │  │ Projections:                                    │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0)    │  │ __internal_date_trunc_bucket(ts, 3600000000, 0) │
-│ ~50,001 rows                                       │  │ ~10,000 rows                                    │
-╰──────────────────────────┬─────────────────────────╯  ╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴─────────────────────────╮  ╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Table: g                                           │  │ Table: g                                        │
-│ Projections: ts                                    │  │ Projections: ts                                 │
-│ ~50,001 rows                                       │  │ Column Filter: sev < 3                          │
-╰────────────────────────────────────────────────────╯  │ ~10,000 rows                                    │
-                                                        ╰─────────────────────────────────────────────────╯
+PROJECTION (est=34940) Projections: __internal_date_trunc_unbucket(#0, 3600000000, 0), #1
+  PERFECT_HASH_GROUP_BY (est=34940) Groups: #0; Aggregates: count_star()
+    UNION
+      PROJECTION (est=50001) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+        IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
+      PROJECTION (est=10000) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+        IRESEARCH_SCAN (est=10000) Table: g; Projections: ts; Column Filter: (sev < 3)
 
 query
-EXPLAIN SELECT k, count(*) AS c FROM (SELECT date_trunc('hour', ts) AS k, v FROM g UNION ALL SELECT date_trunc('day', ts), v FROM g) GROUP BY k;
+EXPLAIN (FORMAT compact) SELECT k, count(*) AS c FROM (SELECT date_trunc('hour', ts) AS k, v FROM g UNION ALL SELECT date_trunc('day', ts), v FROM g) GROUP BY k;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~43,234 rows             │
-╰─────────────┬────────────╯
-╭─ UNION ─────┴────────────╮
-╰─────────────┬────────────╯
-              ├──────────────────────────────────╮
-╭─ PROJECTION ┴────────────╮  ╭─ PROJECTION ─────┴─────────────────╮
-│ Projections: k           │  │ Projections: date_trunc('day', ts) │
-│ ~50,001 rows             │  │ ~50,001 rows                       │
-╰─────────────┬────────────╯  ╰──────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ─────────╮  ╭─ IRESEARCH_SCAN ─┴─────────────────╮
-│ Table: g                 │  │ Table: g                           │
-│ Projections: ts          │  │ Projections: ts                    │
-│ ~50,001 rows             │  │ ~50,001 rows                       │
-╰──────────────────────────╯  ╰────────────────────────────────────╯
+HASH_GROUP_BY (est=43234) Groups: #0; Aggregates: count_star()
+  UNION
+    PROJECTION (est=50001) Projections: k
+      IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
+    PROJECTION (est=50001) Projections: date_trunc('day', ts)
+      IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
 query
-EXPLAIN SELECT k, count(*) AS c FROM (SELECT date_trunc('hour', ts) AS k FROM g) GROUP BY k;
+EXPLAIN (FORMAT compact) SELECT k, count(*) AS c FROM (SELECT date_trunc('hour', ts) AS k FROM g) GROUP BY k;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_unbucket(#0, 3600000000, 0), │
-│ #1                                                 │
-│ ~31,606 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──┴─────────────────────────╮
-│ Groups: #0                                         │
-│ Aggregates: count_star()                           │
-│ ~31,606 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ─────────────┴─────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0)    │
-│ ~50,001 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴─────────────────────────╮
-│ Table: g                                           │
-│ Projections: ts                                    │
-│ ~50,001 rows                                       │
-╰────────────────────────────────────────────────────╯
+PROJECTION (est=31606) Projections: __internal_date_trunc_unbucket(#0, 3600000000, 0), #1
+  PERFECT_HASH_GROUP_BY (est=31606) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=50001) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+      IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
 query
-EXPLAIN WITH x AS (SELECT date_trunc('hour', ts) AS k, v FROM g), y AS (SELECT * FROM x) SELECT k, sum(v) AS s FROM y GROUP BY k;
+EXPLAIN (FORMAT compact) WITH x AS (SELECT date_trunc('hour', ts) AS k, v FROM g), y AS (SELECT * FROM x) SELECT k, sum(v) AS s FROM y GROUP BY k;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_unbucket(#0, 3600000000, 0), │
-│ #1                                                 │
-│ ~31,606 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──┴─────────────────────────╮
-│ Groups: #0                                         │
-│ Aggregates: sum_no_overflow(#1)                    │
-│ ~31,606 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ─────────────┴─────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0), v │
-│ ~50,001 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴─────────────────────────╮
-│ Table: g                                           │
-│ Projections: ts, v                                 │
-│ ~50,001 rows                                       │
-╰────────────────────────────────────────────────────╯
+PROJECTION (est=31606) Projections: __internal_date_trunc_unbucket(#0, 3600000000, 0), #1
+  PERFECT_HASH_GROUP_BY (est=31606) Groups: #0; Aggregates: sum_no_overflow(#1)
+    PROJECTION (est=50001) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0), v
+      IRESEARCH_SCAN (est=50001) Table: g; Projections: ts, v
 
 query
-EXPLAIN SELECT k, count(*) AS c, min(k) AS m FROM (SELECT date_trunc('hour', ts) AS k FROM g) GROUP BY k;
+EXPLAIN (FORMAT compact) SELECT k, count(*) AS c, min(k) AS m FROM (SELECT date_trunc('hour', ts) AS k FROM g) GROUP BY k;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ───────────╮
-│ Groups: #0                │
-│ Aggregates: count_star(), │
-│             min(#0)       │
-│ ~31,606 rows              │
-╰─────────────┬─────────────╯
-╭─ PROJECTION ┴─────────────╮
-│ Projections: k            │
-│ ~50,001 rows              │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Table: g                  │
-│ Projections: ts           │
-│ ~50,001 rows              │
-╰───────────────────────────╯
+HASH_GROUP_BY (est=31606) Groups: #0; Aggregates: count_star(), min(#0)
+  PROJECTION (est=50001) Projections: k
+    IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
 query
-EXPLAIN SELECT k1, k2, count(*) AS c FROM (SELECT date_trunc('day', ts) AS k1, date_trunc('hour', ts) AS k2 FROM g) GROUP BY k1, k2;
+EXPLAIN (FORMAT compact) SELECT k1, k2, count(*) AS c FROM (SELECT date_trunc('day', ts) AS k1, date_trunc('hour', ts) AS k2 FROM g) GROUP BY k1, k2;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────╮
-│ Projections:                                       │
-│ k1,                                                │
-│ __internal_date_trunc_unbucket(#0, 3600000000, 0), │
-│ #1                                                 │
-│ ~50,000 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──┴─────────────────────────╮
-│ Groups: #0                                         │
-│ Aggregates: count_star()                           │
-│ ~50,000 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ─────────────┴─────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0)    │
-│ ~50,001 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴─────────────────────────╮
-│ Table: g                                           │
-│ Projections: ts                                    │
-│ ~50,001 rows                                       │
-╰────────────────────────────────────────────────────╯
+PROJECTION (est=50000) Projections: k1, __internal_date_trunc_unbucket(#0, 3600000000, 0), #1
+  PERFECT_HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=50001) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+      IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
 query
-EXPLAIN SELECT DISTINCT date_trunc('hour', ts) FROM g;
+EXPLAIN (FORMAT compact) SELECT DISTINCT date_trunc('hour', ts) FROM g;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────╮
-│ Projections:                                      │
-│ __internal_date_trunc_unbucket(#0, 3600000000, 0) │
-│ ~50,001 rows                                      │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ─┴─────────────────────────╮
-│ Groups: #0                                        │
-│ ~50,001 rows                                      │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections:                                      │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0)   │
-│ ~50,001 rows                                      │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Table: g                                          │
-│ Projections: ts                                   │
-│ ~50,001 rows                                      │
-╰───────────────────────────────────────────────────╯
+PROJECTION (est=50001) Projections: __internal_date_trunc_unbucket(#0, 3600000000, 0)
+  PERFECT_HASH_GROUP_BY (est=50001) Groups: #0
+    PROJECTION (est=50001) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+      IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
 query
-EXPLAIN SELECT DISTINCT date_trunc('day', ts), date_trunc('hour', ts) FROM g;
+EXPLAIN (FORMAT compact) SELECT DISTINCT date_trunc('day', ts), date_trunc('hour', ts) FROM g;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────╮
-│ Projections:                                                          │
-│ date_trunc('day', __internal_date_trunc_unbucket(#0, 3600000000, 0)), │
-│ __internal_date_trunc_unbucket(#0, 3600000000, 0)                     │
-│ ~50,001 rows                                                          │
-╰───────────────────────────────────┬───────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ───────────┴───────────────────────────────────╮
-│ Groups: #0                                                            │
-│ ~50,001 rows                                                          │
-╰───────────────────────────────────┬───────────────────────────────────╯
-╭─ PROJECTION ──────────────────────┴───────────────────────────────────╮
-│ Projections:                                                          │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0)                       │
-│ ~50,001 rows                                                          │
-╰───────────────────────────────────┬───────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────┴───────────────────────────────────╮
-│ Table: g                                                              │
-│ Projections: ts                                                       │
-│ ~50,001 rows                                                          │
-╰───────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=50001) Projections: date_trunc('day', __internal_date_trunc_unbucket(#0, 3600000000, 0)), __internal_date_trunc_unbucket(#0, 3600000000, 0)
+  PERFECT_HASH_GROUP_BY (est=50001) Groups: #0
+    PROJECTION (est=50001) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+      IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
 query
-EXPLAIN SELECT DISTINCT k FROM (SELECT strftime(ts, '%Y-%m') AS k FROM g);
+EXPLAIN (FORMAT compact) SELECT DISTINCT k FROM (SELECT strftime(ts, '%Y-%m') AS k FROM g);
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────╮
-│ Projections:                                                      │
-│ strftime(__internal_date_trunc_month_unbucket(#0, 1, 0), '%Y-%m') │
-│ ~50,001 rows                                                      │
-╰─────────────────────────────────┬─────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ─────────┴─────────────────────────────────╮
-│ Groups: #0                                                        │
-│ ~50,001 rows                                                      │
-╰─────────────────────────────────┬─────────────────────────────────╯
-╭─ PROJECTION ────────────────────┴─────────────────────────────────╮
-│ Projections:                                                      │
-│ __internal_date_trunc_month_bucket(ts, 1, 0)                      │
-│ ~50,001 rows                                                      │
-╰─────────────────────────────────┬─────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────┴─────────────────────────────────╮
-│ Table: g                                                          │
-│ Projections: ts                                                   │
-│ ~50,001 rows                                                      │
-╰───────────────────────────────────────────────────────────────────╯
+PROJECTION (est=50001) Projections: strftime(__internal_date_trunc_month_unbucket(#0, 1, 0), '%Y-%m')
+  PERFECT_HASH_GROUP_BY (est=50001) Groups: #0
+    PROJECTION (est=50001) Projections: __internal_date_trunc_month_bucket(ts, 1, 0)
+      IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
 query
-EXPLAIN SELECT DISTINCT ON (date_trunc('hour', ts)) ts FROM g ORDER BY date_trunc('hour', ts);
+EXPLAIN (FORMAT compact) SELECT DISTINCT ON (date_trunc('hour', ts)) ts FROM g ORDER BY date_trunc('hour', ts);
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────╮
-│ Order By: #1 ASC                     │
-│ ~50,001 rows                         │
-╰───────────────────┬──────────────────╯
-╭─ PROJECTION ──────┴──────────────────╮
-│ Projections: #1, #0                  │
-│ ~50,001 rows                         │
-╰───────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ───┴──────────────────╮
-│ Groups: #0                           │
-│ Aggregates: "first"(#1)              │
-│ ~50,001 rows                         │
-╰───────────────────┬──────────────────╯
-╭─ PROJECTION ──────┴──────────────────╮
-│ Projections: #1, #0                  │
-│ ~50,001 rows                         │
-╰───────────────────┬──────────────────╯
-╭─ PROJECTION ──────┴──────────────────╮
-│ Projections: ts,                     │
-│              date_trunc('hour', ts)  │
-│ ~50,001 rows                         │
-╰───────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ──┴──────────────────╮
-│ Table: g                             │
-│ Projections: ts                      │
-│ ~50,001 rows                         │
-╰──────────────────────────────────────╯
+ORDER_BY (est=50001) Order By: #1 ASC
+  PROJECTION (est=50001) Projections: #1, #0
+    HASH_GROUP_BY (est=50001) Groups: #0; Aggregates: "\\"first\\"(#1)"
+      PROJECTION (est=50001) Projections: #1, #0
+        PROJECTION (est=50001) Projections: ts, date_trunc('hour', ts)
+          IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
 query
-EXPLAIN SELECT count(*) FROM (SELECT DISTINCT date_trunc('hour', tstz) FROM g);
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT date_trunc('hour', tstz) FROM g);
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────────────────╮
-│ Aggregates: count_star()                       │
-│ ~1 row                                         │
-╰────────────────────────┬───────────────────────╯
-╭─ PROJECTION ───────────┴───────────────────────╮
-│ Projections:                                   │
-│ __internal_icu_date_trunc_unbucket('hour', #0) │
-│ ~31,606 rows                                   │
-╰────────────────────────┬───────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ┴───────────────────────╮
-│ Groups: #0                                     │
-│ ~31,606 rows                                   │
-╰────────────────────────┬───────────────────────╯
-╭─ PROJECTION ───────────┴───────────────────────╮
-│ Projections:                                   │
-│ __internal_icu_date_trunc_bucket('hour', tstz) │
-│ ~50,001 rows                                   │
-╰────────────────────────┬───────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴───────────────────────╮
-│ Table: g                                       │
-│ Projections: tstz                              │
-│ ~50,001 rows                                   │
-╰────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=31606) Projections: __internal_icu_date_trunc_unbucket('hour', #0)
+    PERFECT_HASH_GROUP_BY (est=31606) Groups: #0
+      PROJECTION (est=50001) Projections: __internal_icu_date_trunc_bucket('hour', tstz)
+        IRESEARCH_SCAN (est=50001) Table: g; Projections: tstz

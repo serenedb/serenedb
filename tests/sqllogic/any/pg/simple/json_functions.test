@@ -281,6 +281,108 @@ SELECT * FROM json_object_keys('null');
 db error: ERROR: cannot call json_object_keys on a scalar
 
 
+# set functions over table rows: values longer than inlined strings, escapes, outer columns
+
+statement ok
+CREATE TABLE jsonfn_texts (id int, name text, doc text)
+
+
+statement ok
+INSERT INTO jsonfn_texts VALUES (1, 'first row with a long name', '{"a key longer than twelve": "a value longer than twelve", "esc\"aped key longer": "esc\"aped value longer than twelve", "n": null, "list longer than twelve": [1, 2, 3, 4, 5]}'), (2, 'second row with a long name', NULL), (3, 'third row with a long name', '{}'), (4, NULL, '{"k": "v", "another key longer than twelve": {"nested": "object"}}')
+
+
+statement ok
+CREATE TABLE jsonfn_jsons AS SELECT id, name, doc::json AS doc FROM jsonfn_texts
+
+
+query
+SELECT d.id, d.name, e.n, e.key, e.value FROM jsonfn_texts d, json_each_text(d.doc::json) WITH ORDINALITY AS e(key, value, n) ORDER BY d.id, e.n;
+----
+id	name	n	key	value
+1	first row with a long name	1	a key longer than twelve	a value longer than twelve
+1	first row with a long name	2	esc"aped key longer	esc"aped value longer than twelve
+1	first row with a long name	3	n	NULL
+1	first row with a long name	4	list longer than twelve	[1, 2, 3, 4, 5]
+4	NULL	1	k	v
+4	NULL	2	another key longer than twelve	{"nested": "object"}
+
+
+query
+SELECT d.id, d.name, e.n, e.key, e.value FROM jsonfn_jsons d, json_each_text(d.doc) WITH ORDINALITY AS e(key, value, n) ORDER BY d.id, e.n;
+----
+id	name	n	key	value
+1	first row with a long name	1	a key longer than twelve	a value longer than twelve
+1	first row with a long name	2	esc"aped key longer	esc"aped value longer than twelve
+1	first row with a long name	3	n	NULL
+1	first row with a long name	4	list longer than twelve	[1, 2, 3, 4, 5]
+4	NULL	1	k	v
+4	NULL	2	another key longer than twelve	{"nested": "object"}
+
+
+query
+SELECT d.id, d.name, k.n, k.key FROM jsonfn_texts d, json_object_keys(d.doc::json) WITH ORDINALITY AS k(key, n) ORDER BY d.id, k.n;
+----
+id	name	n	key
+1	first row with a long name	1	a key longer than twelve
+1	first row with a long name	2	esc"aped key longer
+1	first row with a long name	3	n
+1	first row with a long name	4	list longer than twelve
+4	NULL	1	k
+4	NULL	2	another key longer than twelve
+
+
+query
+SELECT d.id, d.doc::json ->> 'a key longer than twelve' AS text, d.doc::json -> 'list longer than twelve' AS list, j.doc -> 'another key longer than twelve' AS object FROM jsonfn_texts d JOIN jsonfn_jsons j ON j.id = d.id ORDER BY d.id;
+----
+id	text	list	object
+1	a value longer than twelve	[1, 2, 3, 4, 5]	NULL
+2	NULL	NULL	NULL
+3	NULL	NULL	NULL
+4	NULL	NULL	{"nested": "object"}
+
+
+query
+SELECT d.doc::json ->> 'a\b' AS v FROM (VALUES ('{"a\\b": "backslash key value"}')) AS d(doc);
+----
+v
+backslash key value
+
+
+query
+SELECT d.id, e.n, e.value FROM (VALUES (1, '[{"inner": "object longer than twelve"}, "string with \" escape inside", [1, 2, 3, 4, 5, 6, 7], null]')) AS d(id, doc), json_array_elements(d.doc::json) WITH ORDINALITY AS e(value, n) ORDER BY e.n;
+----
+id	n	value
+1	1	{"inner": "object longer than twelve"}
+1	2	"string with \\" escape inside"
+1	3	[1, 2, 3, 4, 5, 6, 7]
+1	4	null
+
+
+query
+SELECT d.id, e.n, e.value FROM (VALUES (1, '["a string longer than twelve", "string with \" escape inside", 12345678901234567890, null]')) AS d(id, doc), json_array_elements_text(d.doc::json) WITH ORDINALITY AS e(value, n) ORDER BY e.n;
+----
+id	n	value
+1	1	a string longer than twelve
+1	2	string with " escape inside
+1	3	12345678901234567890
+1	4	NULL
+
+
+query
+SELECT d.id, count(*) AS items, count(DISTINCT e.value) AS distinct_items, sum(length(e.value)) AS bytes, md5(string_agg(e.value, ',' ORDER BY e.n)) AS digest FROM (SELECT 1 AS id, '[' || string_agg('"element number ' || i || ' of a long array"', ',' ORDER BY i) || ']' AS doc FROM generate_series(1, 5000) AS i) AS d, json_array_elements_text(d.doc::json) WITH ORDINALITY AS e(value, n) GROUP BY d.id;
+----
+id	items	distinct_items	bytes	digest
+1	5000	5000	173893	3bd28f177c28c5072ad26ac6fbfb0426
+
+
+statement ok
+DROP TABLE jsonfn_jsons
+
+
+statement ok
+DROP TABLE jsonfn_texts
+
+
 # JSON values converted to column types
 
 statement ok

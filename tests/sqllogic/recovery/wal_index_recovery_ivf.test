@@ -25,17 +25,10 @@ VACUUM (FLUSH_TABLE) wal_ivf_t;
 
 # Plan check: ANN top-K served by the IVF index in the inverted index.
 query
-EXPLAIN SELECT pk FROM wal_ivf_idx ORDER BY emb <-> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 1;
+EXPLAIN (FORMAT compact) SELECT pk FROM wal_ivf_idx ORDER BY emb <-> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: wal_ivf_idx                │
-│ Lookup: search                    │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 1                            │
-│ Projections: pk                   │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wal_ivf_idx; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 1; Projections: pk
 
 # Pre-crash row reads from the on-disk .cs + graph.
 query

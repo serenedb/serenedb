@@ -111,6 +111,8 @@ class SdbFlags final : public SystemTableScan<kSdbFlagsSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
+  static constexpr bool kSuperuserOnly = true;
+
   static constexpr std::tuple kSources{
     ArraySource<const absl::CommandLineFlag*>{&LoadFlags, {}, {}}};
 

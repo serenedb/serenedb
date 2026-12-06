@@ -699,67 +699,31 @@ id	ts_highlight	ts_highlight
 # PROJECTION runs `ts_highlight(body, #2)` where #2 references the
 # scan-emitted sdb_inverted_index_offsets slot.
 query
-EXPLAIN SELECT id, ts_highlight(body)
+EXPLAIN (FORMAT compact) SELECT id, ts_highlight(body)
 FROM hl_docs_idx WHERE body @@ ts_phrase('fox')
 ORDER BY id;
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────╮
-│ Order By: id ASC                     │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ PROJECTION ──────┴──────────────────╮
-│ Projections: id,                     │
-│              ts_highlight(body, #2)  │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ──┴──────────────────╮
-│ Index: hl_docs_idx                   │
-│ Lookup: search                       │
-│ Index Filter:                        │
-│ ╭─ Term ──────────────╮              │
-│ │ Field: body(string) │              │
-│ │ Value: fox          │              │
-│ ╰─────────────────────╯              │
-│ Offsets: body                        │
-│ Projections:                         │
-│ body, id,                            │
-│ sdb_inverted_index_offsets$<slt:ignore>
-│ ~1 row                               │
-╰──────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, ts_highlight(body, #2)
+    IRESEARCH_SCAN (est=1) Index: hl_docs_idx; Lookup: search; Offsets: body; Projections: body, id, sdb_inverted_index_offsets$body
+      Index Filter:
+        Term {Field: body(string); Value: fox}
 
 # Virtual-column 2-arg form with MaxOffsets in the options string. The
 # options literal stays on the outer call; bind-time parsing pulls
 # MaxOffsets out and applies it inside the synthesised ts_offsets().
 query
-EXPLAIN SELECT id, ts_highlight(body, 'MaxOffsets=3, HighlightAll=true')
+EXPLAIN (FORMAT compact) SELECT id, ts_highlight(body, 'MaxOffsets=3, HighlightAll=true')
 FROM hl_docs_idx WHERE body @@ ts_phrase('fox')
 ORDER BY id;
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────────────────────────╮
-│ Order By: id ASC                                           │
-│ ~1 row                                                     │
-╰──────────────────────────────┬─────────────────────────────╯
-╭─ PROJECTION ─────────────────┴─────────────────────────────╮
-│ Projections:                                               │
-│ id,                                                        │
-│ ts_highlight(body, #2, 'MaxOffsets=3, HighlightAll=true')  │
-│ ~1 row                                                     │
-╰──────────────────────────────┬─────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────┴─────────────────────────────╮
-│ Index: hl_docs_idx                                         │
-│ Lookup: search                                             │
-│ Index Filter:                                              │
-│ ╭─ Term ──────────────╮                                    │
-│ │ Field: body(string) │                                    │
-│ │ Value: fox          │                                    │
-│ ╰─────────────────────╯                                    │
-│ Offsets: body                                              │
-│ Projections:                                               │
-│ body, id, sdb_inverted_index_offsets$<slt:ignore>
-│ ~1 row                                                     │
-╰────────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, ts_highlight(body, #2, 'MaxOffsets=3, HighlightAll=true')
+    IRESEARCH_SCAN (est=1) Index: hl_docs_idx; Lookup: search; Offsets: body; Projections: body, id, sdb_inverted_index_offsets$body
+      Index Filter:
+        Term {Field: body(string); Value: fox}
 
 # --- ts_highlight MaxOffsets behaviour ---
 # Row 5 has many 'fox' / 'quick' tokens; capping the synthesised
@@ -816,7 +780,7 @@ id	to_	bo
 # confirms the SearchScan emits two `sdb_inverted_index_offsets`
 # columns and "Offsets: title, body" appears in the plan summary.
 query
-EXPLAIN SELECT id,
+EXPLAIN (FORMAT compact) SELECT id,
               ts_highlight(title) AS th,
               ts_highlight(body) AS bh
 FROM hl_multi_idx
@@ -824,32 +788,13 @@ WHERE title @@ ts_phrase('fox') AND body @@ ts_phrase('fox')
 ORDER BY id
 ----
 QUERY PLAN
-╭─ ORDER_BY ────────────────────────────────────────╮
-│ Order By: id ASC                                  │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections: id, th, bh                           │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Index: hl_multi_idx                               │
-│ Lookup: search                                    │
-│ Index Filter:                                     │
-│ ╭─ And ────────────────╮                          │
-│ ╰───────────┬──────────╯                          │
-│             ├────────────────────────╮            │
-│ ╭─ Terms ───┴──────────╮  ╭─ Terms ──┴──────────╮ │
-│ │ Field: title(string) │  │ Field: body(string) │ │
-│ │ Values: 'fox'        │  │ Values: 'fox'       │ │
-│ ╰──────────────────────╯  ╰─────────────────────╯ │
-│ Offsets: title, body                              │
-│ Projections:                                      │
-│ title, body, id,                                  │
-│ sdb_inverted_index_offsets$<slt:ignore>
-│ sdb_inverted_index_offsets$<slt:ignore>
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, th, bh
+    IRESEARCH_SCAN (est=1) Index: hl_multi_idx; Lookup: search; Offsets: title, body; Projections: title, body, id, sdb_inverted_index_offsets$title, sdb_inverted_index_offsets$body
+      Index Filter:
+        And
+          Terms {Field: title(string); Values: 'fox'}
+          Terms {Field: body(string); Values: 'fox'}
 
 # Multi-field render with MaxOffsets on one column only. Title renders
 # all hits (default unlimited); body is capped at 4 fox hits.
@@ -1169,41 +1114,25 @@ the quick <b>brown fox jumps</b>
 # child with a NULL placeholder, which is what shows up in the plan.
 
 query
-EXPLAIN SELECT ts_highlight('hl_inplace_dict', doc, ts_phrase('fox'))
+EXPLAIN (FORMAT compact) SELECT ts_highlight('hl_inplace_dict', doc, ts_phrase('fox'))
 FROM hl_dyn
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────╮
-│ Projections:                                                         │
-│ ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::TSQUERY)) │
-│ ~2 rows                                                              │
-╰───────────────────────────────────┬──────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────┴──────────────────────────────────╮
-│ Table: hl_dyn                                                        │
-│ Projections: doc                                                     │
-│ ~2 rows                                                              │
-╰──────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::TSQUERY))
+  IRESEARCH_SCAN (est=2) Table: hl_dyn; Projections: doc
 
 # Standalone form with MaxOffsets in the options string. The limit
 # flows into the inner ts_offsets() as a trailing INTEGER arg (= 2);
 # the outer options literal stays on the outer call so the runtime
 # renderer still sees it.
 query
-EXPLAIN SELECT ts_highlight('hl_inplace_dict', doc,
+EXPLAIN (FORMAT compact) SELECT ts_highlight('hl_inplace_dict', doc,
                             ts_phrase('fox'), 'MaxOffsets=2')
 FROM hl_dyn
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                            │
-│ ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::TSQUERY, 2), 'MaxOffsets=2') │
-│ ~2 rows                                                                                 │
-╰────────────────────────────────────────────┬────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────────────────┴────────────────────────────────────────────╮
-│ Table: hl_dyn                                                                           │
-│ Projections: doc                                                                        │
-│ ~2 rows                                                                                 │
-╰─────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=2) Projections: ts_highlight(doc, ts_offsets('hl_inplace_dict', doc, NULL::TSQUERY, 2), 'MaxOffsets=2')
+  IRESEARCH_SCAN (est=2) Table: hl_dyn; Projections: doc
 
 # Standalone MaxOffsets behaviour: 5-fox body, MaxOffsets=2 caps to
 # the first two highlighted spans.

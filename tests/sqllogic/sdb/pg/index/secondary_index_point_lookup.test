@@ -34,47 +34,17 @@ SET profiling_renderer_settings = {'deterministic': true};
 
 # Selective equality (1 row << 2048) -> runtime Index Scan.
 query
-EXPLAIN ANALYZE SELECT a FROM pudge_pt WHERE b = 12345;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT a FROM pudge_pt WHERE b = 12345;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TABLE_SCAN ──────────────╮
-│ Table: pudge_pt           │
-│ Projections: a            │
-│                           │
-├─ Index Filter Prepare ────┤
-│                           │
-│ Total: 0µs                │
-│ Snapshot: 0µs             │
-│ Segments: 1 of 1          │
-│                           │
-│ ╭─ Term ───────────────╮  │
-│ │ Field: b(numeric)    │  │
-│ │ Value: 12345         │  │
-│ │ Posting Lists: 1     │  │
-│ │ Estimated Matches: 1 │  │
-│ │ Postings: 1          │  │
-│ │ Time: 0µs            │  │
-│ ╰──────────────────────╯  │
-│                           │
-├─ Index Filter Execute ────┤
-│                           │
-│ Total: 0µs                │
-│ Rows: 1                   │
-│                           │
-│ ╭─ docs::InlinePosting ─╮ │
-│ │ Plans: 1              │ │
-│ │ Calls: 49             │ │
-│ │ Plan: 0µs             │ │
-│ │ Time: 0µs             │ │
-│ │ Rows: 1               │ │
-│ ╰───────────────────────╯ │
-│                           │
-├───────────────────────────┤
-│ 1 row                 0µs │
-╰───────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=20000, rows=1, time=0.000000s) Table: pudge_pt; Projections: a
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Term {Field: b(numeric); Value: 12345; Posting Lists: 1; Estimated Matches: 1; Postings: 1; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 1
+        docs::SinglePosting {Plans: 1; Calls: 49; Plan: 0µs; Time: 0µs; Rows: 1}
 
 
 query
@@ -86,47 +56,17 @@ a
 
 # Non-selective (60000 rows >> 2048) -> Sequential Scan.
 query
-EXPLAIN ANALYZE SELECT a FROM pudge_pt WHERE b < 60000;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT a FROM pudge_pt WHERE b < 60000;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TABLE_SCAN ──────────────────╮
-│ Table: pudge_pt               │
-│ Projections: a                │
-│                               │
-├─ Index Filter Prepare ────────┤
-│                               │
-│ Total: 0µs                    │
-│ Snapshot: 0µs                 │
-│ Segments: 1 of 1              │
-│                               │
-│ ╭─ Granular Range ──────────╮ │
-│ │ Field: b(numeric)         │ │
-│ │ Range: <60000             │ │
-│ │ Posting Lists: 54         │ │
-│ │ Estimated Matches: 60,000 │ │
-│ │ Postings: 60,000          │ │
-│ │ Time: 0µs                 │ │
-│ ╰───────────────────────────╯ │
-│                               │
-├─ Index Filter Execute ────────┤
-│                               │
-│ Total: 0µs                    │
-│ Rows: 60,000                  │
-│                               │
-│ ╭─ docs::BooleanBitset ─╮     │
-│ │ Plans: 1              │     │
-│ │ Calls: 49             │     │
-│ │ Plan: 0µs             │     │
-│ │ Time: 0µs             │     │
-│ │ Rows: 60,000          │     │
-│ ╰───────────────────────╯     │
-│                               │
-├───────────────────────────────┤
-│ 60,000 rows               0µs │
-╰───────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=20000, rows=60000, time=0.000000s) Table: pudge_pt; Projections: a
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Granular Range {Field: b(numeric); Range: <60000; Posting Lists: 54; Estimated Matches: 60,000; Postings: 60,000; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 60,000
+        docs::BooleanBitset {Plans: 1; Calls: 49; Plan: 0µs; Time: 0µs; Rows: 60,000}
 
 
 query
@@ -143,47 +83,17 @@ CREATE INDEX pudge_pt_abs ON pudge_pt((abs(b - 50000)));
 
 
 query
-EXPLAIN ANALYZE SELECT a FROM pudge_pt WHERE abs(b - 50000) = 42;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT a FROM pudge_pt WHERE abs(b - 50000) = 42;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TABLE_SCAN ─────────────────────────╮
-│ Table: pudge_pt                      │
-│ Projections: a                       │
-│                                      │
-├─ Index Filter Prepare ───────────────┤
-│                                      │
-│ Total: 0µs                           │
-│ Snapshot: 0µs                        │
-│ Segments: 1 of 1                     │
-│                                      │
-│ ╭─ Term ───────────────────────────╮ │
-│ │ Field: abs((b - 50000))(numeric) │ │
-│ │ Value: 42                        │ │
-│ │ Posting Lists: 1                 │ │
-│ │ Estimated Matches: 2             │ │
-│ │ Postings: 2                      │ │
-│ │ Time: 0µs                        │ │
-│ ╰──────────────────────────────────╯ │
-│                                      │
-├─ Index Filter Execute ───────────────┤
-│                                      │
-│ Total: 0µs                           │
-│ Rows: 2                              │
-│                                      │
-│ ╭─ docs::InlinePosting ─╮            │
-│ │ Plans: 1              │            │
-│ │ Calls: 49             │            │
-│ │ Plan: 0µs             │            │
-│ │ Time: 0µs             │            │
-│ │ Rows: 2               │            │
-│ ╰───────────────────────╯            │
-│                                      │
-├──────────────────────────────────────┤
-│ 2 rows                           0µs │
-╰──────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=20000, rows=2, time=0.000000s) Table: pudge_pt; Projections: a
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Term {Field: abs((b - 50000))(numeric); Value: 42; Posting Lists: 1; Estimated Matches: 2; Postings: 2; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 2
+        docs::Posting {Plans: 1; Calls: 49; Plan: 0µs; Time: 0µs; Rows: 2}
 
 
 query

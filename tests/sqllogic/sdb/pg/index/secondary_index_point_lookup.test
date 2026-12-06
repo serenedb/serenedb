@@ -44,7 +44,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
         Term {Field: b(numeric); Value: 12345; Posting Lists: 1; Estimated Matches: 1; Postings: 1; Time: 0µs}
       Index Filter Execute: Total: 0µs; Rows: 1
-        docs::SinglePosting {Plans: 1; Calls: 49; Plan: 0µs; Time: 0µs; Rows: 1}
+        docs::InlinePosting {Plans: 1; Calls: 49; Plan: 0µs; Time: 0µs; Rows: 1}
 
 
 query
@@ -93,7 +93,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
         Term {Field: abs((b - 50000))(numeric); Value: 42; Posting Lists: 1; Estimated Matches: 2; Postings: 2; Time: 0µs}
       Index Filter Execute: Total: 0µs; Rows: 2
-        docs::Posting {Plans: 1; Calls: 49; Plan: 0µs; Time: 0µs; Rows: 2}
+        docs::InlinePosting {Plans: 1; Calls: 49; Plan: 0µs; Time: 0µs; Rows: 2}
 
 
 query

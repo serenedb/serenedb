@@ -76,27 +76,27 @@ void TupleDataChunk::MergeLastChunkPart(TupleDataSegment &segment) {
 		return;
 	}
 
-	if (segment.layout.AllConstant()) { // No heap and rows align - merge
-		second_to_last.count += last.count;
-		if (segment.chunk_parts.size() == part_ids.End()) {
-			// Can only remove if the part we're merging was the last added chunk part
-			// If not, we just leave it there (no chunk will reference it anyway)
-			segment.chunk_parts.pop_back();
+	if (!segment.layout.AllConstant() && last.total_heap_size != 0) {
+		if (second_to_last.total_heap_size == 0) {
+			second_to_last.heap_block_index = last.heap_block_index;
+			second_to_last.heap_block_offset = last.heap_block_offset;
+			second_to_last.base_heap_ptr = last.base_heap_ptr;
+			second_to_last.total_heap_size = last.total_heap_size;
+		} else if (last.heap_block_index == second_to_last.heap_block_index &&
+		           last.heap_block_offset == second_to_last.heap_block_offset + second_to_last.total_heap_size &&
+		           last.base_heap_ptr == second_to_last.base_heap_ptr) {
+			second_to_last.total_heap_size += last.total_heap_size;
+		} else {
+			return;
 		}
-		part_ids.DecrementMax();
-		return;
 	}
-
-	if (last.heap_block_index == second_to_last.heap_block_index &&
-	    last.heap_block_offset == second_to_last.heap_block_index + second_to_last.total_heap_size &&
-	    last.base_heap_ptr == second_to_last.base_heap_ptr) { // There is a heap and it aligns - merge
-		second_to_last.total_heap_size += last.total_heap_size;
-		second_to_last.count += last.count;
-		if (segment.chunk_parts.size() == part_ids.End()) {
-			segment.chunk_parts.pop_back(); // Same as above
-		}
-		part_ids.DecrementMax();
+	second_to_last.count += last.count;
+	if (segment.chunk_parts.size() == part_ids.End()) {
+		// Can only remove if the part we're merging was the last added chunk part
+		// If not, we just leave it there (no chunk will reference it anyway)
+		segment.chunk_parts.pop_back();
 	}
+	part_ids.DecrementMax();
 }
 
 TupleDataSegment::TupleDataSegment(shared_ptr<TupleDataAllocator> allocator_p)

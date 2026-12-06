@@ -65,6 +65,7 @@
 #include "catalog/persistence/blob.h"
 #include "catalog/transaction.h"
 #include "connector/column_id.h"
+#include "connector/curve_index.h"
 #include "connector/duckdb_reindex_function.h"
 #include "connector/primary_key.h"
 #include "connector/term_dict.h"
@@ -400,6 +401,15 @@ IndexTokenizers::IndexTokenizers(
 ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
   SDB_ASSERT(_config);
   const auto& field = _config->TokenizerOf(field_id);
+  if (field.curve) {
+    return {
+      .analyzer =
+        Tokenizer::TokenizerWrapper{
+          std::make_unique<connector::CurveTokenizer>(*field.curve).release(),
+          Tokenizer::Deleter{}},
+      .features = field.features,
+    };
+  }
   if (!field.tokenizer) {
     return {.analyzer = Tokenizer::TokenizerWrapper{
               std::make_unique<irs::KeywordTokenizer>().release(),
@@ -469,7 +479,12 @@ InvertedIndexConfig::InvertedIndexConfig(
       _owners.try_emplace(field.synthetic_column, owner);
     }
     FieldTokenizer resolved;
-    if (field.HasTextDictionary()) {
+    if (field.curve) {
+      resolved.curve = field.curve;
+      if (irs::curve::TermSize(*field.curve) <= 16) {
+        resolved.features = irs::IndexFeatures::Ranges;
+      }
+    } else if (field.HasTextDictionary()) {
       SDB_ASSERT(field.tokenizer);
       resolved.tokenizer =
         PoolOf(irs::DuckDBEngine::Instance().instance(), *field.tokenizer);

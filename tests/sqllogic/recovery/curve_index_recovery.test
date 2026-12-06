@@ -1,0 +1,49 @@
+control substitution on
+
+statement ok
+CREATE TABLE curve_recovered(id INTEGER PRIMARY KEY, x BIGINT, y BIGINT, z BIGINT, w BIGINT);
+
+statement ok
+CREATE INDEX curve_recovered_idx ON curve_recovered USING inverted(id,
+  (sdb_curve(ROW(x, y, z, w), kind := 'hilbert'))) INCLUDE (x, y, z, w);
+
+statement ok
+INSERT INTO curve_recovered VALUES (1, 0, 0, 0, 9007199254740992), (2, 0, 0, 0, 9007199254740993);
+
+statement ok
+VACUUM (FLUSH_TABLE) curve_recovered;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_restart
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id FROM curve_recovered_idx
+WHERE sdb_curve(ROW(x, y, z, w), kind := 'hilbert') @@ ts_between(
+  ROW(0, 0, 0, 9007199254740993::BIGINT), ROW(0, 0, 0, 9007199254740993::BIGINT), true, true)
+ORDER BY id;
+----
+id
+2
+
+connection after_restart
+statement ok
+INSERT INTO curve_recovered VALUES (3, 0, 0, 0, 9007199254740994), (4, NULL, 0, 0, 9007199254740994);
+
+connection after_restart
+statement ok
+VACUUM (FLUSH_TABLE) curve_recovered;
+
+connection after_restart
+query
+SELECT id FROM curve_recovered_idx
+WHERE sdb_curve(ROW(x, y, z, w), kind := 'hilbert') @@ ts_between(
+  ROW(0, 0, 0, 9007199254740993::BIGINT), ROW(0, 0, 0, 9007199254740994::BIGINT), true, true)
+ORDER BY id;
+----
+id
+2
+3

@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "connector/space_filling_curve.hpp"
 #include "search/search_analyzer_impl.h"
 
 namespace sdb::catalog::persistence {
@@ -71,6 +72,7 @@ struct FieldRecord {
   irs::ColumnOptions column_options;
   duckdb::idx_t text_dictionary = 0;
   std::shared_ptr<irs::analysis::BoundTokenizerOptions> tokenizer;
+  std::optional<irs::curve::Options> curve;
 };
 
 struct UniqueKeyRecord {

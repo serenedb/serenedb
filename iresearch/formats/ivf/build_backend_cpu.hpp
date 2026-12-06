@@ -42,6 +42,10 @@ class CpuIvfBuildBackend final : public IvfBuildBackend {
   std::unique_ptr<IvfVectorCache> MakeVectorCache(size_t /*rows*/) final {
     return nullptr;
   }
+
+  void RegisterTransferBuffer(std::span<float> /*buffer*/) final {}
+
+  void UnregisterTransferBuffer(std::span<float> /*buffer*/) noexcept final {}
 };
 
 }  // namespace irs

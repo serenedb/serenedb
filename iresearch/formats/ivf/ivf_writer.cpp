@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/ivf/ivf_writer.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/random/random.h>
 
 #include <algorithm>
@@ -107,6 +108,11 @@ BuiltIvf IvfBuilder::Compute(IvfBuildBackend& backend,
   {
     std::vector<float> gather;
     gather.reserve(STANDARD_VECTOR_SIZE * d);
+    const std::span<float> batch{gather.data(), gather.capacity()};
+    backend.RegisterTransferBuffer(batch);
+    absl::Cleanup unregister = [&] noexcept {
+      backend.UnregisterTransferBuffer(batch);
+    };
     std::vector<std::span<const float>> cents(
       needs_centroid ? STANDARD_VECTOR_SIZE : 0);
     size_t gathered = 0;

@@ -47,12 +47,17 @@ class CudaIvfBuildBackend final : public IvfBuildBackend {
 
   std::unique_ptr<IvfVectorCache> MakeVectorCache(size_t rows) final;
 
+  void RegisterTransferBuffer(std::span<float> buffer) final;
+
+  void UnregisterTransferBuffer(std::span<float> buffer) noexcept final;
+
  private:
   cuda::FlatSearch& Search();
 
   uint32_t _d;
   std::unique_ptr<cuda::FlatSearch> _search;
   std::unique_ptr<cuda::HostRotation> _rotation;
+  const float* _pinned = nullptr;
 };
 
 }  // namespace irs

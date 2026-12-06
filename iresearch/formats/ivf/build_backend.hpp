@@ -62,6 +62,10 @@ class IvfBuildBackend {
                              const float* rows, size_t n) = 0;
 
   virtual std::unique_ptr<IvfVectorCache> MakeVectorCache(size_t rows) = 0;
+
+  virtual void RegisterTransferBuffer(std::span<float> buffer) = 0;
+
+  virtual void UnregisterTransferBuffer(std::span<float> buffer) noexcept = 0;
 };
 
 std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(const AnnInfo& info,

@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <cuda_runtime_api.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -116,6 +118,12 @@ std::vector<float> EncodeCached(IvfVectorCache& cache, QuantizerWriter& writer,
   }
   cache.FinishPayload(writer, file);
   return Payload(file);
+}
+
+cudaMemoryType MemoryType(const void* data) {
+  cudaPointerAttributes attributes{};
+  EXPECT_EQ(cudaPointerGetAttributes(&attributes, data), cudaSuccess);
+  return attributes.type;
 }
 
 class ivf_cuda_build_backend_test : public ::testing::Test {
@@ -276,5 +284,25 @@ TEST_F(ivf_cuda_build_backend_test, cached_vectors_pack_like_the_cpu) {
     ASSERT_NEAR(want_floats[i], got_floats[i],
                 1e-5f * (1.f + std::fabs(want_floats[i])))
       << "float " << i;
+  }
+}
+
+TEST_F(ivf_cuda_build_backend_test,
+       pins_the_transfer_buffer_until_unregistered) {
+  constexpr uint32_t d = 64;
+  constexpr size_t n = 2048;
+  constexpr size_t k = 100;
+  auto rows = MakeRows(d, n, 10);
+  const auto centroids = MakeRows(d, k, 11);
+  CudaIvfBuildBackend cuda{d};
+  std::vector<uint32_t> got;
+  for (int round = 0; round < 2; ++round) {
+    cuda.RegisterTransferBuffer(rows);
+    EXPECT_EQ(MemoryType(rows.data()), cudaMemoryTypeHost);
+    cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
+                              got);
+    EXPECT_EQ(got.size(), n);
+    cuda.UnregisterTransferBuffer(rows);
+    EXPECT_EQ(MemoryType(rows.data()), cudaMemoryTypeUnregistered);
   }
 }

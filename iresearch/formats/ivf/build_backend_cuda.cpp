@@ -97,4 +97,25 @@ std::unique_ptr<IvfVectorCache> CudaIvfBuildBackend::MakeVectorCache(
   return std::make_unique<cuda::VectorCache>(_d, rows, std::move(data));
 }
 
+void CudaIvfBuildBackend::RegisterTransferBuffer(std::span<float> buffer) {
+  SDB_ASSERT(!_pinned);
+  faiss::gpu::DeviceScope scope{cuda::kDevice};
+  if (cudaHostRegister(buffer.data(), buffer.size_bytes(),
+                       cudaHostRegisterDefault) != cudaSuccess) {
+    cudaGetLastError();
+    return;
+  }
+  _pinned = buffer.data();
+}
+
+void CudaIvfBuildBackend::UnregisterTransferBuffer(
+  std::span<float> buffer) noexcept {
+  if (_pinned != buffer.data()) {
+    return;
+  }
+  faiss::gpu::DeviceScope scope{cuda::kDevice};
+  cudaHostUnregister(buffer.data());
+  _pinned = nullptr;
+}
+
 }  // namespace irs

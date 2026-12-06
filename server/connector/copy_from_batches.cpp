@@ -40,7 +40,6 @@
 #include <duckdb/formats/row_ranges.hpp>
 #include <duckdb/function/table_function.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
-#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -212,7 +211,7 @@ class BinaryRanges {
   bool Read(BinaryRangeScan& scan) {
     const auto range = scan.range;
     if (_ranges->Intake()) {
-      return NextViews(scan, range);
+      return NextPiece(scan, range);
     }
     auto& window = Window(scan);
     const auto begin = _ranges->RangeBegin(range);
@@ -267,7 +266,7 @@ class BinaryRanges {
 
  private:
   bool NextViews(BinaryRangeScan& scan, duckdb::idx_t range) {
-    duckdb::RowIntake intake{Window(scan)};
+    duckdb::RowIntake intake{*scan.window};
     if (!intake.StartViews(range, _stream_bytes, scan.views)) {
       return false;
     }
@@ -331,6 +330,40 @@ class BinaryRanges {
     return carry;
   }
 
+  bool NextPiece(BinaryRangeScan& scan, duckdb::idx_t range) {
+    auto& window = Window(scan);
+    if (_views) {
+      return NextViews(scan, range);
+    }
+    duckdb::RowIntake intake{window};
+    if (!intake.Start(range, _stream_bytes)) {
+      return false;
+    }
+    const auto begin = intake.claim.begin;
+    const auto& bytes = *window.bytes;
+    const std::string_view view{bytes.data, window.read_to - bytes.offset};
+    size_t at = begin - bytes.offset;
+    const auto stop = pg::WalkBinaryRows(view, at, view.size());
+    if (const auto end = bytes.offset + at; end > begin) {
+      intake.Cut(end);
+      scan.batch.offset = begin;
+      scan.batch.AddView({bytes.data + (begin - bytes.offset), end - begin});
+      return true;
+    }
+    const auto left = window.read_to - begin;
+    if (window.read_to < _ranges->Size() &&
+        (stop == pg::BinaryStop::More ||
+         (stop == pg::BinaryStop::Trailer && left == sizeof(int16_t)))) {
+      intake.CarryOn(duckdb::RowSearch{});
+      return true;
+    }
+    intake.Cut(window.read_to);
+    if (auto error = pg::BinaryStopError(stop, view, at, _widths.size())) {
+      scan.error = std::move(error);
+    }
+    return true;
+  }
+
   BinaryRanges(duckdb::ClientContext& context,
                std::unique_ptr<duckdb::ScanFile> file,
                std::span<const duckdb::LogicalType> types)
@@ -358,7 +391,7 @@ class BinaryRanges {
       }
       _file->ReadInOrder();
       _stream_bytes = duckdb::RowInput::StreamBytes(_file->HostStream());
-      SDB_ASSERT(_file->Rows().Viewable());
+      _views = _file->Rows().Viewable();
       _ranges = std::make_unique<duckdb::RowRanges>(
         duckdb::BufferAllocator::Get(context), _file->Rows(), _start, size,
         _stream_bytes);
@@ -454,6 +487,7 @@ class BinaryRanges {
   std::vector<int32_t> _widths;
   size_t _start = 0;
   duckdb::idx_t _stream_bytes = 0;
+  bool _views = false;
   std::atomic_bool _trailer{false};
   std::atomic_bool _halted{false};
   duckdb::RowChain<BinaryStart, BinaryEntry, 1> _chain;

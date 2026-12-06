@@ -36,6 +36,18 @@ CREATE MACRO case_operand_duck.pick(x) AS CASE x WHEN 1 THEN 'one' ELSE 'other' 
 
 
 statement ok
+CREATE MACRO case_operand_duck.pick_row(p) AS CASE p WHEN ROW(1, NULL::int) THEN 'eq' ELSE 'ne' END;
+
+
+query
+SELECT case_operand_duck.pick_row(ROW(x, NULL::int)) AS r FROM (VALUES (1), (2)) v(x) ORDER BY x;
+----
+r
+eq
+ne
+
+
+statement ok
 CREATE TABLE case_operand_duck.checked (a int CHECK (CASE a WHEN 0 THEN false ELSE true END));
 
 
@@ -97,6 +109,15 @@ SELECT case_operand_duck.pick(1) AS one, case_operand_duck.pick(2) AS other;
 ----
 one	other
 one	other
+
+
+connection after_restart
+query
+SELECT case_operand_duck.pick_row(ROW(x, NULL::int)) AS r FROM (VALUES (1), (2)) v(x) ORDER BY x;
+----
+r
+eq
+ne
 
 
 connection after_restart

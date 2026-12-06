@@ -395,6 +395,26 @@ statement error (?i)division by zero
 SELECT ROW(a, 10 / b) < ROW(1, 5) FROM rc_div;
 
 
+statement error (?i)division by zero
+SELECT * FROM (SELECT a, 10 / b AS x FROM rc_div) s WHERE ROW(a, x) < ROW(1, 5);
+
+
+statement ok
+CREATE VIEW rc_div_view AS SELECT a, 10 / b AS x FROM rc_div;
+
+
+statement error (?i)division by zero
+SELECT * FROM rc_div_view WHERE ROW(a, x) < ROW(1, 5);
+
+
+statement error (?i)division by zero
+WITH c AS (SELECT a, 10 / b AS x FROM rc_div) SELECT * FROM c WHERE ROW(a, x) < ROW(1, 5);
+
+
+statement ok
+DROP VIEW rc_div_view;
+
+
 query
 SELECT 'lt' AS op, count(*) AS n FROM rc_cmp WHERE ROW(a, b) < ROW(c, d)
 UNION ALL

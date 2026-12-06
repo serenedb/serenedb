@@ -288,6 +288,24 @@ DEALLOCATE rc_page;
 
 
 statement ok
+PREPARE rc_values(int, int) AS
+SELECT x, y, ROW(x, y) < ROW($1, $2) AS lt FROM (VALUES (1, 1), (1, 3), (2, 0)) t(x, y) ORDER BY x, y;
+
+
+query
+EXECUTE rc_values(1, 2);
+----
+x	y	lt
+1	1	t
+1	3	f
+2	0	f
+
+
+statement ok
+DEALLOCATE rc_values;
+
+
+statement ok
 DROP TABLE rc_many;
 
 

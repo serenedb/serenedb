@@ -122,6 +122,10 @@ statement error (parameter number too large|Parameter numbers must be greater th
 SELECT $99999999999999999999;
 
 
+statement error (parameter number too large|Parameter numbers must be greater than 0)
+SELECT $9223372036854775808;
+
+
 statement error non-integer
 SELECT 1 AS a ORDER BY 0x8000_0000_0000_0000;
 

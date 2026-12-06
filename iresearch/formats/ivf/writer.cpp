@@ -161,14 +161,15 @@ BuiltIvf IvfBuilder::Compute(IvfBuildCoordinator& coordinator,
   valid_rows.reserve(rows);
 
   {
+    std::vector<float> gather;
+    gather.reserve(STANDARD_VECTOR_SIZE * d);
     const auto assigner = coordinator.MakeAssigner({
       .metric = _info.metric,
       .d = d,
       .centroids = centroids.RootCentroids(),
       .max_rows = rows,
+      .buffer = {gather.data(), gather.capacity()},
     });
-    std::vector<float> gather;
-    gather.reserve(STANDARD_VECTOR_SIZE * d);
     std::vector<std::span<const float>> cents(
       needs_centroid ? STANDARD_VECTOR_SIZE : 0);
     size_t gathered = 0;

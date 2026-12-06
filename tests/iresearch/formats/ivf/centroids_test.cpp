@@ -61,6 +61,7 @@ std::unique_ptr<IvfAssigner> CpuAssigner(VectorMetric metric, uint32_t d,
     .d = d,
     .centroids = builder.RootCentroids(),
     .max_rows = std::numeric_limits<size_t>::max(),
+    .buffer = {},
   });
 }
 

@@ -80,7 +80,10 @@ class CudaTrainerStrategy final : public IvfTrainer {
 class CudaAssignerStrategy final : public IvfAssigner {
  public:
   CudaAssignerStrategy(const IvfAssign& stage, cuda::VectorCache& cache)
-    : _d{stage.d}, _cache{cache}, _search{stage.d} {
+    : _d{stage.d},
+      _cache{cache},
+      _search{stage.d},
+      _buffer{cuda::TryRegister(stage.buffer)} {
     _search.LoadCentroids(stage.centroids.data(), stage.centroids.size() / _d);
     _cache = cuda::VectorCache{stage.max_rows, _d};
   }
@@ -99,6 +102,7 @@ class CudaAssignerStrategy final : public IvfAssigner {
   uint32_t _d;
   cuda::VectorCache& _cache;
   cuda::FlatSearch _search;
+  cuda::RegisteredBuffer _buffer;
 };
 
 class CudaGatherEncoderStrategy final : public IvfEncoder {

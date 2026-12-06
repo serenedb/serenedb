@@ -104,6 +104,7 @@ struct IvfAssign {
   uint32_t d;
   std::span<const float> centroids;
   size_t max_rows;
+  std::span<float> buffer;
 };
 
 struct IvfEncode {

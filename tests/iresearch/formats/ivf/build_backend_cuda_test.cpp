@@ -129,7 +129,8 @@ std::vector<uint32_t> Assign(IvfBuildBackend& backend,
                              std::span<const float> rows) {
   std::vector<uint32_t> out;
   backend
-    .Make(IvfAssign{VectorMetric::InnerProduct, d, centroids, rows.size() / d})
+    .Make(
+      IvfAssign{VectorMetric::InnerProduct, d, centroids, rows.size() / d, {}})
     ->Assign(rows, out);
   return out;
 }
@@ -143,7 +144,7 @@ IvfClusters Train(IvfBuildBackend& backend, std::span<const float> rows,
 void AssignInChunks(IvfBuildBackend& backend, std::span<const float> rows,
                     uint32_t d, size_t max_rows) {
   const auto assigner = backend.Make(
-    IvfAssign{VectorMetric::InnerProduct, d, rows.first(4 * d), max_rows});
+    IvfAssign{VectorMetric::InnerProduct, d, rows.first(4 * d), max_rows, {}});
   std::vector<uint32_t> ids;
   while (!rows.empty()) {
     const auto chunk = rows.first(std::min(rows.size(), size_t{1100} * d));
@@ -234,7 +235,7 @@ TEST_F(ivf_cuda_build_backend_test, assigns_like_the_cpu) {
   CudaIvfBuildBackend cuda;
   const auto want = Assign(cpu, centroids, d, rows);
   const auto assigner =
-    cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids, 2 * n});
+    cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids, 2 * n, {}});
   std::vector<uint32_t> got;
   assigner->Assign(rows, got);
   ExpectNearTies(rows, centroids, d, want, got);
@@ -246,6 +247,33 @@ TEST_F(ivf_cuda_build_backend_test, assigns_like_the_cpu) {
 
   EXPECT_EQ(Assign(cuda, std::span{centroids}.first(d), d, rows),
             std::vector<uint32_t>(n, 0));
+}
+
+TEST_F(ivf_cuda_build_backend_test, pins_the_buffer_while_assigning) {
+  constexpr uint32_t d = 64;
+  constexpr size_t n = 2048;
+  constexpr size_t k = 100;
+  const auto rows = MakeRows(d, n, 20);
+  const auto centroids = MakeRows(d, k, 21);
+  auto buffer = rows;
+  const auto memory_type = [&] {
+    cudaPointerAttributes attributes{};
+    EXPECT_EQ(cudaPointerGetAttributes(&attributes, buffer.data()),
+              cudaSuccess);
+    return attributes.type;
+  };
+  CudaIvfBuildBackend cuda;
+  const auto want = Assign(cuda, centroids, d, rows);
+  for (int round = 0; round < 2; ++round) {
+    auto assigner =
+      cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids, n, buffer});
+    EXPECT_EQ(memory_type(), cudaMemoryTypeHost);
+    std::vector<uint32_t> got;
+    assigner->Assign(buffer, got);
+    EXPECT_EQ(got, want);
+    assigner.reset();
+    EXPECT_EQ(memory_type(), cudaMemoryTypeUnregistered);
+  }
 }
 
 TEST_F(ivf_cuda_build_backend_test, assigns_across_tiles_like_the_cpu) {

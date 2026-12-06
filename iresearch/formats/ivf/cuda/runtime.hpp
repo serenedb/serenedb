@@ -25,6 +25,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string_view>
 
 #include "iresearch/formats/ivf/build_backend.hpp"
@@ -81,6 +82,14 @@ PinnedBuffer<T> AllocatePinned(size_t count, std::string_view operation) {
             operation);
   return PinnedBuffer<T>{static_cast<T*>(data)};
 }
+
+struct Unregister {
+  void operator()(void* data) const noexcept { cudaHostUnregister(data); }
+};
+
+using RegisteredBuffer = std::unique_ptr<float[], Unregister>;
+
+RegisteredBuffer TryRegister(std::span<float> buffer);
 
 template<typename T>
 class GrowingBuffer {

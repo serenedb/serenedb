@@ -66,6 +66,15 @@ void* TryDeviceAllocate(size_t bytes, std::string_view operation) {
   return data;
 }
 
+RegisteredBuffer TryRegister(std::span<float> buffer) {
+  if (cudaHostRegister(buffer.data(), buffer.size_bytes(),
+                       cudaHostRegisterDefault) != cudaSuccess) {
+    cudaGetLastError();
+    return {};
+  }
+  return RegisteredBuffer{buffer.data()};
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 
 Context::Context(cublasMath_t math) {

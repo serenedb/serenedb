@@ -229,6 +229,7 @@ Built Build(std::unique_ptr<IvfBuildBackend> backend,
     .d = kDim,
     .centroids = built.nodes[0].centroids,
     .max_rows = kRows,
+    .buffer = {},
   });
   off = 0;
   for (const size_t n : kChunks) {

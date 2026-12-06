@@ -711,9 +711,8 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
         std::vector<uint64_t> got(views.size());
         field.LookupBatch(
           views.size(), [&](size_t i) { return views[i]; },
-          [&](size_t i, const irs::PostingMeta& meta) {
-            got[i] = meta.docs_count;
-          });
+          [&](size_t i, const irs::PostingMeta& meta,
+              irs::TermReader::PositionsOf) { got[i] = meta.docs_count; });
         for (size_t i = 0; i != views.size(); ++i) {
           ++checked;
           if (got[i] != field.Lookup(views[i]).docs_count) {

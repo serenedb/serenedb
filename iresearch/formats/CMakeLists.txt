@@ -142,12 +142,17 @@ target_sources(
 )
 
 if(SDB_IVF_BUILD_CUDA)
-    set(cuda_kernels ivf/cuda/kernels/gather.cu ivf/cuda/kernels/select_best.cu)
+    set(cuda_kernels
+        ivf/cuda/kernels/gather.cu
+        ivf/cuda/kernels/panorama.cu
+        ivf/cuda/kernels/select_best.cu
+    )
     target_sources(
         iresearch
         PRIVATE
             ivf/build_backend_cuda.cpp
             ivf/cuda/flat_search.cpp
+            ivf/cuda/panorama_packer.cpp
             ivf/cuda/payload_loader.cpp
             ivf/cuda/rotation.cpp
             ivf/cuda/runtime.cpp

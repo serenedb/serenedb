@@ -658,41 +658,54 @@ TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   EXPECT_EQ(tiny->Rotation(), nullptr);
 }
 
-TEST(panorama_writer_test, encode_rotated_matches_encode) {
+TEST(panorama_writer_test, continues_a_batch_packed_elsewhere) {
   constexpr uint32_t d = 64;
   constexpr size_t n = 3000;
+  constexpr std::array<size_t, 6> kChunks{5, 1019, 1, 300, 1023, 652};
   const auto points = MakePanoramaData(d, n, 21);
   const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
   auto plain = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
-  auto rotated = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
   plain->Train(points.data(), n);
-  rotated->Train(points.data(), n);
-  ASSERT_NE(rotated->Rotation(), nullptr);
-
-  const auto pca = TrainPcaRotation(points.data(), n, d);
-  ASSERT_TRUE(absl::c_equal(pca, std::span{rotated->Rotation(), pca.size()}));
-  std::vector<float> turned(points.size());
-  ApplyRotation(pca.data(), d, n, points.data(), turned.data());
-
-  constexpr std::array<size_t, 6> kChunks{5, 1019, 1, 300, 1023, 652};
+  ASSERT_EQ(plain->Panorama().batch_size, plain->BlockSetting().group_size);
   const auto want = EncodeChunks(*plain, points, d, kChunks);
-  duckdb::MemoryStream file;
-  size_t off = 0;
-  for (const size_t m : kChunks) {
-    rotated->EncodeRotated(file, turned.data() + off * d, m);
-    off += m;
-  }
-  rotated->Finish(file);
-  const auto got = ReadPayload(file, 0, file.GetPosition());
 
-  ASSERT_EQ(want.size(), got.size());
-  ASSERT_EQ(want.size() % sizeof(float), 0);
-  for (size_t i = 0; i < want.size(); i += sizeof(float)) {
-    float w = 0;
-    float g = 0;
-    std::memcpy(&w, want.data() + i, sizeof(float));
-    std::memcpy(&g, got.data() + i, sizeof(float));
-    ASSERT_NEAR(w, g, 1e-5f * (1.f + std::fabs(w))) << "float " << i / 4;
+  for (size_t packed = 1; packed < kChunks.size(); ++packed) {
+    SCOPED_TRACE(packed);
+    auto donor = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
+    auto writer = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
+    donor->Train(points.data(), n);
+    writer->Train(points.data(), n);
+    duckdb::MemoryStream file;
+    size_t off = 0;
+    for (size_t i = 0; i < packed; ++i) {
+      duckdb::MemoryStream chunk;
+      donor->Encode(chunk, points.data() + off * d, kChunks[i]);
+      writer->WritePacked(file,
+                          {reinterpret_cast<const float*>(chunk.GetData()),
+                           chunk.GetPosition() / sizeof(float)},
+                          donor->PendingLanes());
+      ASSERT_EQ(writer->PendingLanes(), donor->PendingLanes());
+      off += kChunks[i];
+    }
+    if (const size_t pending = writer->PendingLanes(); pending != 0) {
+      writer->Restage(points.data() + (off - pending) * d);
+    }
+    for (size_t i = packed; i < kChunks.size(); ++i) {
+      writer->Encode(file, points.data() + off * d, kChunks[i]);
+      off += kChunks[i];
+    }
+    writer->Finish(file);
+    const auto got = ReadPayload(file, 0, file.GetPosition());
+
+    ASSERT_EQ(want.size(), got.size());
+    ASSERT_EQ(want.size() % sizeof(float), 0);
+    for (size_t i = 0; i < want.size(); i += sizeof(float)) {
+      float w = 0;
+      float g = 0;
+      std::memcpy(&w, want.data() + i, sizeof(float));
+      std::memcpy(&g, got.data() + i, sizeof(float));
+      ASSERT_NEAR(w, g, 1e-5f * (1.f + std::fabs(w))) << "float " << i / 4;
+    }
   }
 }
 

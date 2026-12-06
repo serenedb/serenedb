@@ -76,17 +76,33 @@ class CpuAssignerStrategy final : public IvfAssigner {
 class CpuEncoderStrategy final : public IvfEncoder {
  public:
   explicit CpuEncoderStrategy(const IvfEncode& stage)
-    : _qw{*stage.qw}, _rows{*stage.rows} {}
+    : _qw{*stage.qw},
+      _rows{*stage.rows},
+      _count{stage.assign_order.size()},
+      _unread{_qw.PendingLanes()} {}
 
   void Encode(duckdb::WriteStream& out, size_t first, size_t n) final {
+    ReadPending(first);
     _qw.Encode(out, _rows.Read(first, n), n);
   }
 
-  void Finish(duckdb::WriteStream& out) final { _qw.Finish(out); }
+  void Finish(duckdb::WriteStream& out) final {
+    ReadPending(_count);
+    _qw.Finish(out);
+  }
 
  private:
+  void ReadPending(size_t end) {
+    if (_unread != 0) {
+      _qw.Restage(_rows.Read(end - _unread, _unread));
+      _unread = 0;
+    }
+  }
+
   QuantizerWriter& _qw;
   IvfPayloadRows& _rows;
+  size_t _count;
+  uint32_t _unread;
 };
 
 }  // namespace

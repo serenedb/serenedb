@@ -20,7 +20,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -115,7 +117,9 @@ class FailingBackend final : public IvfBuildBackend {
   }
 
   std::unique_ptr<IvfEncoder> Make(const IvfEncode& stage) final {
-    return MakeStrategy<Encoder>(stage);
+    Step();
+    return std::make_unique<Encoder>(*this, CpuIvfBuildBackend{}.Make(stage),
+                                     *stage.qw);
   }
 
  private:
@@ -159,7 +163,15 @@ class FailingBackend final : public IvfBuildBackend {
   };
 
   struct Encoder final : Strategy<IvfEncoder> {
-    using Strategy<IvfEncoder>::Strategy;
+    Encoder(FailingBackend& backend, std::unique_ptr<IvfEncoder> cpu,
+            QuantizerWriter& qw)
+      : Strategy<IvfEncoder>{backend, std::move(cpu)}, _qw{qw} {}
+
+    ~Encoder() final {
+      if (_qw.PendingLanes() != 0) {
+        _qw.Restage(std::vector<float>(kRows * kDim).data());
+      }
+    }
 
     void Encode(duckdb::WriteStream& out, size_t first, size_t n) final {
       this->_backend.Step();
@@ -170,6 +182,9 @@ class FailingBackend final : public IvfBuildBackend {
       this->_backend.Step();
       this->_cpu->Finish(out);
     }
+
+   private:
+    QuantizerWriter& _qw;
   };
 
   template<typename Strategy, typename Stage>
@@ -193,7 +208,7 @@ class FailingBackend final : public IvfBuildBackend {
 struct Built {
   std::vector<IvfClusters> nodes;
   std::vector<std::vector<uint32_t>> chunks;
-  std::vector<uint8_t> file;
+  std::vector<float> file;
 };
 
 Built Build(std::unique_ptr<IvfBuildBackend> backend,
@@ -242,7 +257,8 @@ Built Build(std::unique_ptr<IvfBuildBackend> backend,
     off += n;
   }
   encoder->Finish(file);
-  built.file = {file.GetData(), file.GetData() + file.GetPosition()};
+  built.file.resize(file.GetPosition() / sizeof(float));
+  std::memcpy(built.file.data(), file.GetData(), file.GetPosition());
   return built;
 }
 
@@ -259,7 +275,12 @@ void ExpectBuilt(const Built& got, const Built& cpu, size_t cpu_begin,
   for (size_t i = 0; i < kChunks.size(); ++i) {
     EXPECT_EQ(got.chunks[i], want(kFirstAssign + i, cpu.chunks[i]));
   }
-  EXPECT_EQ(got.file, cpu.file);
+  ASSERT_EQ(got.file.size(), cpu.file.size());
+  for (size_t i = 0; i < cpu.file.size(); ++i) {
+    ASSERT_NEAR(got.file[i], cpu.file[i],
+                1e-5f * (1.f + std::fabs(cpu.file[i])))
+      << "float " << i;
+  }
 }
 
 }  // namespace

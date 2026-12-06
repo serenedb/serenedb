@@ -67,6 +67,21 @@ DeviceBuffer<T> TryAllocateDevice(size_t count, std::string_view operation) {
     static_cast<T*>(TryDeviceAllocate(count * sizeof(T), operation))};
 }
 
+struct PinnedFree {
+  void operator()(void* data) const noexcept { cudaFreeHost(data); }
+};
+
+template<typename T>
+using PinnedBuffer = std::unique_ptr<T[], PinnedFree>;
+
+template<typename T>
+PinnedBuffer<T> AllocatePinned(size_t count, std::string_view operation) {
+  void* data = nullptr;
+  CheckCuda(cudaHostAlloc(&data, count * sizeof(T), cudaHostAllocDefault),
+            operation);
+  return PinnedBuffer<T>{static_cast<T*>(data)};
+}
+
 template<typename T>
 class GrowingBuffer {
  public:

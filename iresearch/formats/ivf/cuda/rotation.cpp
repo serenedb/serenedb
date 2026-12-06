@@ -20,11 +20,6 @@
 
 #include "iresearch/formats/ivf/cuda/rotation.hpp"
 
-#include <absl/cleanup/cleanup.h>
-
-#include "iresearch/formats/ivf/cuda/payload_loader.hpp"
-#include "iresearch/utils/debug/assert.hpp"
-
 namespace irs::cuda {
 
 Rotation::Rotation(Context& context, uint32_t d, const float* matrix)
@@ -46,31 +41,6 @@ void Rotation::Apply(const float* rows, uint32_t count, float* out) {
                         static_cast<int>(count), d, &kOne, _matrix.get(), d,
                         rows, d, &kZero, out, d),
             "rotating vectors");
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-HostRotation::HostRotation(Context& context, uint32_t d, const float* matrix)
-  : _context{context},
-    _d{d},
-    _rotation{context, d, matrix},
-    _output{AllocateDevice<float>(size_t{kPayloadBatch} * d,
-                                  "allocating rotated vectors")},
-    _rotated(size_t{kPayloadBatch} * d) {}
-
-const float* HostRotation::Apply(const float* rows, uint32_t count) {
-  SDB_ASSERT(count <= kPayloadBatch);
-  absl::Cleanup wait = [&] noexcept {
-    cudaStreamSynchronize(_context.Stream());
-  };
-  _rotation.Apply(rows, count, _output.get());
-  CheckCuda(cudaMemcpyAsync(_rotated.data(), _output.get(),
-                            size_t{count} * _d * sizeof(float),
-                            cudaMemcpyDeviceToHost, _context.Stream()),
-            "downloading rotated vectors");
-  std::move(wait).Cancel();
-  _context.Synchronize("rotating vectors");
-  return _rotated.data();
 }
 
 }  // namespace irs::cuda

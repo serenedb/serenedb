@@ -34,8 +34,8 @@
 #include "iresearch/formats/ivf/build_backend_cpu.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
+#include "iresearch/formats/ivf/cuda/panorama_packer.hpp"
 #include "iresearch/formats/ivf/cuda/payload_loader.hpp"
-#include "iresearch/formats/ivf/cuda/rotation.hpp"
 #include "iresearch/formats/ivf/cuda/vector_cache.hpp"
 #include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -130,30 +130,36 @@ class CudaGatherEncoderStrategy final : public IvfEncoder {
   std::vector<float> _rows;
 };
 
-class CudaRotationEncoderStrategy final : public IvfEncoder {
+class CudaPanoramaEncoderStrategy final : public IvfEncoder {
  public:
-  CudaRotationEncoderStrategy(const IvfEncode& stage, cuda::VectorCache cache)
+  CudaPanoramaEncoderStrategy(const IvfEncode& stage, cuda::VectorCache cache)
     : _qw{*stage.qw},
       _context{CUBLAS_PEDANTIC_MATH},
       _loader{_context, stage, std::move(cache)},
-      _rotation{_context, stage.d, _qw.Rotation()} {}
-
-  void Encode(duckdb::WriteStream& out, size_t first, size_t n) final {
-    SDB_IF_FAILURE("irs::CudaRotationEncoderStrategy::Encode") {
-      throw cuda::CudaException{"rotating vectors: intentional debug error"};
-    }
-    const auto count = static_cast<uint32_t>(n);
-    _qw.EncodeRotated(out, _rotation.Apply(_loader.Load(first, count), count),
-                      n);
+      _packer{_context, stage.d, _qw.Panorama(), _qw.Rotation()} {
+    SDB_ASSERT(_qw.PendingLanes() == 0);
   }
 
-  void Finish(duckdb::WriteStream& out) final { _qw.Finish(out); }
+  void Encode(duckdb::WriteStream& out, size_t first, size_t n) final {
+    SDB_IF_FAILURE("irs::CudaPanoramaEncoderStrategy::Encode") {
+      if (_packer.Pending() != 0) {
+        throw cuda::CudaException{"packing vectors: intentional debug error"};
+      }
+    }
+    const auto count = static_cast<uint32_t>(n);
+    const auto payload = _packer.Pack(_loader.Load(first, count), count);
+    _qw.WritePacked(out, payload, _packer.Pending());
+  }
+
+  void Finish(duckdb::WriteStream& out) final {
+    _qw.WritePacked(out, _packer.Finish(), _packer.Pending());
+  }
 
  private:
   QuantizerWriter& _qw;
   cuda::Context _context;
   cuda::PayloadLoader _loader;
-  cuda::HostRotation _rotation;
+  cuda::PanoramaPacker _packer;
 };
 
 }  // namespace
@@ -194,7 +200,7 @@ std::unique_ptr<IvfEncoder> CudaIvfBuildBackend::Make(const IvfEncode& stage) {
     cache = {};
   }
   if (stage.qw->Rotation()) {
-    return std::make_unique<CudaRotationEncoderStrategy>(stage,
+    return std::make_unique<CudaPanoramaEncoderStrategy>(stage,
                                                          std::move(cache));
   }
   if (cache.Size() != 0) {

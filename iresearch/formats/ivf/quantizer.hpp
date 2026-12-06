@@ -28,6 +28,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/ivf/quantizers/panorama_shape.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
@@ -75,11 +76,15 @@ class QuantizerWriter {
 
   virtual const float* Rotation() const noexcept { return nullptr; }
 
-  virtual void EncodeRotated(duckdb::WriteStream& out, const float* vecs,
-                             size_t n) {
-    SDB_ASSERT(!Rotation());
-    Encode(out, vecs, n);
+  virtual PanoramaShape Panorama() const noexcept { return {}; }
+
+  virtual void WritePacked(duckdb::WriteStream& /*out*/,
+                           std::span<const float> /*payload*/,
+                           uint32_t /*pending*/) {
+    SDB_ASSERT(false);
   }
+
+  virtual void Restage(const float* /*vecs*/) {}
 
   virtual bool EncodeInto(byte_type* /*dst*/, const float* /*vecs*/,
                           size_t /*n*/) {

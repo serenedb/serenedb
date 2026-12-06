@@ -22,7 +22,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 #include "iresearch/formats/ivf/cuda/runtime.hpp"
 
@@ -38,22 +37,6 @@ class Rotation {
   Context& _context;
   uint32_t _d;
   DeviceBuffer<float> _matrix;
-};
-
-////////////////////////////////////////////////////////////////////////////////
-
-class HostRotation {
- public:
-  HostRotation(Context& context, uint32_t d, const float* matrix);
-
-  const float* Apply(const float* rows, uint32_t count);
-
- private:
-  Context& _context;
-  uint32_t _d;
-  Rotation _rotation;
-  DeviceBuffer<float> _output;
-  std::vector<float> _rotated;
 };
 
 }  // namespace irs::cuda

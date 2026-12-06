@@ -309,17 +309,46 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
                     n * size_t{_d} * sizeof(float));
       return;
     }
-    Stage(out, vecs, n, /*rotated=*/false);
+    const size_t batch = _pano->batch_size;
+    for (size_t off = 0; off < n;) {
+      const size_t take = std::min(batch - _pending, n - off);
+      ApplyRotation(_rotation.data(), _d, take, vecs + off * _d,
+                    StageRows() + _pending * size_t{_d});
+      _pending += take;
+      off += take;
+      if (_pending == batch) {
+        WriteBatch(out, _stage.data(), batch);
+        _pending = 0;
+      }
+    }
   }
 
   const float* Rotation() const noexcept final {
     return _pano ? _rotation.data() : nullptr;
   }
 
-  void EncodeRotated(duckdb::WriteStream& out, const float* vecs,
-                     size_t n) final {
-    SDB_ASSERT(_pano);
-    Stage(out, vecs, n, /*rotated=*/true);
+  PanoramaShape Panorama() const noexcept final {
+    if (!_pano) {
+      return {};
+    }
+    return {
+      .batch_size = static_cast<uint32_t>(_pano->batch_size),
+      .levels = static_cast<uint32_t>(_pano->n_levels),
+      .level_width = static_cast<uint32_t>(_pano->level_width_floats),
+    };
+  }
+
+  void WritePacked(duckdb::WriteStream& out, std::span<const float> payload,
+                   uint32_t pending) final {
+    SDB_ASSERT(_pano && pending < _pano->batch_size);
+    out.WriteData(reinterpret_cast<const byte_type*>(payload.data()),
+                  payload.size_bytes());
+    _pending = pending;
+  }
+
+  void Restage(const float* vecs) final {
+    SDB_ASSERT(_pano && _pending != 0);
+    ApplyRotation(_rotation.data(), _d, _pending, vecs, StageRows());
   }
 
   void Finish(duckdb::WriteStream& out) final {
@@ -352,27 +381,11 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
   }
 
  private:
-  void Stage(duckdb::WriteStream& out, const float* vecs, size_t n,
-             bool rotated) {
-    const size_t batch = _pano->batch_size;
+  float* StageRows() {
     if (_stage.empty()) {
-      _stage.resize(batch * size_t{_d});
+      _stage.resize(_pano->batch_size * size_t{_d});
     }
-    for (size_t off = 0; off < n;) {
-      const size_t take = std::min(batch - _pending, n - off);
-      float* destination = _stage.data() + _pending * size_t{_d};
-      if (rotated) {
-        std::copy_n(vecs + off * _d, take * size_t{_d}, destination);
-      } else {
-        ApplyRotation(_rotation.data(), _d, take, vecs + off * _d, destination);
-      }
-      _pending += take;
-      off += take;
-      if (_pending == batch) {
-        WriteBatch(out, _stage.data(), batch);
-        _pending = 0;
-      }
-    }
+    return _stage.data();
   }
 
   void WriteBatch(duckdb::WriteStream& out, const float* src, size_t count) {

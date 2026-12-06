@@ -91,11 +91,11 @@ DROP INDEX ivf_fallback_assign;
 
 
 statement ok
-SET sdb_faults = 'irs::CudaRotationEncoderStrategy::Encode';
+SET sdb_faults = 'irs::CudaPanoramaEncoderStrategy::Encode';
 
 
 statement ok
-CREATE INDEX ivf_fallback_rotate ON ivf_fallback
+CREATE INDEX ivf_fallback_encode ON ivf_fallback
   USING inverted(pk, emb ivf (metric = 'ip', quant = 'none'));
 
 
@@ -109,7 +109,7 @@ RESET sdb_faults;
 
 query
 SELECT count(*) AS same FROM (
-  (SELECT pk FROM ivf_fallback_rotate
+  (SELECT pk FROM ivf_fallback_encode
      ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)
   INTERSECT
   (SELECT pk FROM ivf_fallback
@@ -120,7 +120,7 @@ same
 
 
 statement ok
-DROP INDEX ivf_fallback_rotate;
+DROP INDEX ivf_fallback_encode;
 
 
 statement ok

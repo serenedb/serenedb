@@ -461,6 +461,47 @@ TEST_F(ivf_cuda_build_backend_test, encodes_assigned_rows_without_reading) {
   }
 }
 
+TEST_F(ivf_cuda_build_backend_test, the_cpu_finishes_a_started_payload) {
+  constexpr uint32_t d = 64;
+  constexpr size_t n = 4000;
+  constexpr std::array<size_t, 6> kChunks{5, 1019, 1, 2048, 700, 227};
+  const auto rows = MakeRows(d, n, 18);
+  const auto order = Shuffled(n, 19);
+  const auto ordered = Gathered(rows, order, d);
+  const auto encode = [&](size_t cuda_chunks) {
+    auto writer = MakeQuantizerWriter({.kind = VectorQuantization::None}, d,
+                                      VectorMetric::InnerProduct);
+    writer->Train(rows.data(), n);
+    HostRows source{ordered, d};
+    const IvfEncode stage{d, writer.get(), &source, order};
+    CudaIvfBuildBackend cuda;
+    AssignInChunks(cuda, rows, d, n);
+    auto encoder =
+      cuda_chunks == 0 ? CpuIvfBuildBackend{}.Make(stage) : cuda.Make(stage);
+    duckdb::MemoryStream file;
+    size_t off = 0;
+    for (size_t i = 0; i < kChunks.size(); ++i) {
+      if (i != 0 && i == cuda_chunks) {
+        encoder = CpuIvfBuildBackend{}.Make(stage);
+      }
+      encoder->Encode(file, off, kChunks[i]);
+      off += kChunks[i];
+    }
+    EXPECT_NE(writer->PendingLanes(), 0);
+    if (cuda_chunks == kChunks.size()) {
+      encoder = CpuIvfBuildBackend{}.Make(stage);
+    }
+    encoder->Finish(file);
+    EXPECT_EQ(writer->PendingLanes(), 0);
+    return Payload(file);
+  };
+  const auto want = encode(0);
+  for (size_t cuda_chunks = 1; cuda_chunks <= kChunks.size(); ++cuda_chunks) {
+    SCOPED_TRACE(cuda_chunks);
+    ExpectNear(want, encode(cuda_chunks));
+  }
+}
+
 TEST_F(ivf_cuda_build_backend_test, reads_rows_the_cache_does_not_hold) {
   constexpr uint32_t d = 64;
   constexpr size_t n = 3000;

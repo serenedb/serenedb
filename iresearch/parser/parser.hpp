@@ -25,6 +25,7 @@
 #include <util/utf.h>
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -49,6 +50,7 @@
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_id.hpp"
+#include "iresearch/utils/type_limits.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/utils/wildcard_utils.hpp"
 
@@ -97,6 +99,7 @@ struct ParserContext {
   std::string_view fn_other;
   size_t offs_min{0};
   size_t offs_max{0};
+  bool has_gap{false};
 
   ParserContext(irs::BooleanFilter& root, irs::field_id field_id,
                 irs::DictRef dict, irs::analysis::Tokenizer& tokenizer)
@@ -259,23 +262,47 @@ struct ParserContext {
     *f.mutable_field_id() = FieldId();
     *f.mutable_dict() = Dict();
     phrase = &f;
-    offs_min = 0;
-    offs_max = 0;
+    has_gap = false;
   }
 
   irs::ByPhrase& EndPhrase() {
     SDB_ASSERT(phrase != nullptr);
     auto& f = *phrase;
     phrase = nullptr;
+    if (const auto width = f.options().MaxWidth();
+        width > irs::pos_limits::max()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("the phrase is too wide: its gaps add up to ", width,
+                " positions (at most ", irs::pos_limits::max(), ")"),
+        ERR_HINT("Narrow the gaps: a column value holds at most ",
+                 irs::pos_limits::max(), " token positions."));
+    }
     return f;
   }
 
-  void SetGap(int min, int max) {
-    offs_min = static_cast<size_t>(min);
-    offs_max = static_cast<size_t>(max);
+  void SetGap(size_t min, size_t max) {
+    offs_min = min;
+    offs_max = max;
+    has_gap = true;
   }
 
-  void SetSlop(irs::Filter* f, int slop) {
+  auto Checked(const auto& number) {
+    if (!number.fits) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("number out of range: ", std::string_view{number.text}));
+    }
+    return number.value;
+  }
+
+  void SetSlop(irs::Filter* f, float value) {
+    constexpr auto kMaxSlop = std::numeric_limits<uint16_t>::max();
+    if (value > kMaxSlop) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("slop too large (at most ", kMaxSlop, ")"));
+    }
+    const auto slop = static_cast<irs::PosAttr::value_t>(value);
     auto& options = *irs::utils::downCast<irs::ByPhrase>(*f).mutable_options();
     if (slop > 0 && absl::c_any_of(options, [](const auto& info) {
           return info.offs_min != info.offs_max;
@@ -286,7 +313,7 @@ struct ParserContext {
         ERR_HINT("Use exact gaps (\"quick 2-2 fox\") with ~N, or drop the "
                  "slop."));
     }
-    options.set_slop(static_cast<irs::PosAttr::value_t>(slop));
+    options.set_slop(slop);
   }
 
   // `(...)@k`: how many of the group's optional clauses a document needs.
@@ -335,7 +362,7 @@ struct ParserContext {
         }
       }
       if (end < tokens.size()) {
-        offs_min = offs_max = pos[end] - pos[i];
+        SetGap(pos[end] - pos[i], pos[end] - pos[i]);
       }
       i = end;
     }
@@ -488,8 +515,6 @@ struct ParserContext {
     return out;
   }
 
-  static constexpr size_t kAnyGap = 1U << 24U;
-
   // The clause the grammar has just finished. It stays here until a modifier
   // and a connector have said which bucket it belongs in, and a rule that
   // reads a suffix -- a boost, a fuzziness, `@k` -- still reaches it.
@@ -586,7 +611,7 @@ struct ParserContext {
     bool first = true;
     for (const auto term : fn_terms) {
       if (!first) {
-        SetGap(static_cast<int>(offs_min), static_cast<int>(offs_max));
+        SetGap(offs_min, offs_max);
       }
       first = false;
       AddPhraseTerm(term);
@@ -677,11 +702,9 @@ struct ParserContext {
   Part& Emplace() {
     SDB_ASSERT(phrase != nullptr);
     auto* options = phrase->mutable_options();
-    auto& part = offs_min == 0 && offs_max == 0
-                   ? options->push_back<Part>()
-                   : options->push_back<Part>(offs_min, offs_max);
-    offs_min = 0;
-    offs_max = 0;
+    auto& part = has_gap ? options->push_back<Part>(offs_min, offs_max)
+                         : options->push_back<Part>();
+    has_gap = false;
     return part;
   }
 
@@ -693,7 +716,7 @@ struct ParserContext {
   irs::Filter& ApplyFuzzy(irs::Filter* built, bool has_value, float value) {
     if (built->type() == irs::Type<irs::ByPhrase>::id()) {
       if (has_value) {
-        SetSlop(built, static_cast<int>(value));
+        SetSlop(built, value);
       }
       return *built;
     }
@@ -822,7 +845,7 @@ struct ParserContext {
 
   irs::Filter& EndFnOrdered() {
     RequireTerms("fn:ordered");
-    return FnPhrase(1, kAnyGap);
+    return FnPhrase(1, irs::pos_limits::kOpenGap);
   }
 
   irs::Filter& EndFnMaxGaps(int gaps) {

@@ -81,7 +81,6 @@ PWORD       ([^ \t\r\n"~*?\\]|{ESCAPED})
 "AND"|"&&"                  { return AND; }
 "OR"|"||"                   { return OR; }
 "NOT"|"!"                   { return NOT; }
-"TO"                        { return TO; }
 "fn:ngram"                  { return FN_NGRAM; }
 "fn:phrase"                 { return FN_PHRASE; }
 "fn:or"                     { return FN_OR; }

@@ -203,23 +203,11 @@ CommandTag ExecuteTag(const duckdb::ExecuteStatement& execute,
                       duckdb::ClientContext& context) {
   auto& client_data = duckdb::ClientData::Get(context);
   auto it = client_data.prepared_statements.find(execute.name);
-  if (it == client_data.prepared_statements.end() || !it->second) {
+  if (it == client_data.prepared_statements.end() || !it->second ||
+      !it->second->plan->unbound_statement) {
     return {"EXECUTE", duckdb::StatementType::EXECUTE_STATEMENT};
   }
-  using duckdb::StatementType;
-  const auto inner = it->second->plan->statement_type;
-  switch (inner) {
-    case StatementType::SELECT_STATEMENT:
-      return {"SELECT", inner, true};
-    case StatementType::INSERT_STATEMENT:
-      return {"INSERT", inner, true};
-    case StatementType::UPDATE_STATEMENT:
-      return {"UPDATE", inner, true};
-    case StatementType::DELETE_STATEMENT:
-      return {"DELETE", inner, true};
-    default:
-      return {duckdb::StatementTypeToString(inner), inner};
-  }
+  return BuildCommandTag(*it->second->plan->unbound_statement, context);
 }
 
 }  // namespace

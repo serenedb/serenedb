@@ -1,0 +1,121 @@
+statement ok
+CREATE TABLE tsw (id INTEGER PRIMARY KEY, code VARCHAR, zip VARCHAR);
+
+statement ok
+CREATE INDEX tsw_idx ON tsw USING inverted(code, zip);
+
+statement ok
+INSERT INTO tsw VALUES (1, 'TO', '10001'), (2, 'TG', '12345'), (3, 'TV', '12346'), (4, 'AD', '30301'), (5, 'AE', '94105');
+
+# TO separates the bounds of a range and is a word everywhere else.
+
+query
+SELECT id FROM tsw_idx WHERE code @@ to_tsquery('TO') ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM tsw_idx WHERE code @@ to_tsquery('TV TO') ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT id FROM tsw_idx WHERE code @@ to_tsquery('TO AND NOT TV') ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM tsw_idx WHERE tableoid @@ to_tsquery('code:TO OR code:TV') ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT id FROM tsw_idx WHERE tableoid @@ to_tsquery('code:["TO" TO TV]') ORDER BY id;
+----
+id
+1
+3
+
+statement error
+SELECT id FROM tsw_idx WHERE tableoid @@ to_tsquery('code:[TO TO TV]');
+----
+db error: ERROR: to_tsquery parse error: syntax error<slt:ignore>
+
+
+# A number is a word wherever a word stands.
+
+query
+SELECT id FROM tsw_idx WHERE zip @@ to_tsquery('12345') ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM tsw_idx WHERE zip @@ to_tsquery('12345~1') ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id FROM tsw_idx WHERE tableoid @@ to_tsquery('zip<20000') ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM tsw_idx WHERE tableoid @@ to_tsquery('zip>=30301') ORDER BY id;
+----
+id
+4
+5
+
+query
+SELECT id FROM tsw_idx WHERE tableoid @@ to_tsquery('zip>1.5 AND zip<=12345') ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM tsw_idx WHERE zip @@ to_tsquery('fn:or(12345 94105)') ORDER BY id;
+----
+id
+2
+5
+
+query
+SELECT id FROM tsw_idx WHERE zip @@ to_tsquery('fn:unordered(12345 94105)') ORDER BY id;
+----
+id
+
+query
+SELECT id FROM tsw_idx WHERE zip @@ to_tsquery('fn:atLeast(1 10001 30301 77777)') ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM tsw_idx WHERE zip @@ to_tsquery('fn:fuzzyTerm(12345 1)') ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id FROM tsw_idx WHERE zip @@ to_tsquery('fn:wildcard(94105)') ORDER BY id;
+----
+id
+5
+
+statement ok
+DROP TABLE tsw;

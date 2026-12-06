@@ -661,8 +661,10 @@ PgWireSession<Kind>::PendingStatementEnsured(
   duckdb::unique_ptr<duckdb::SQLStatement> statement,
   const std::shared_ptr<WireSinkContext>& wire) {
   StagePendingCopyProgress(*_connection_ctx, *statement);
-  FillContext(*_connection_ctx, wire->proto);
-  _connection_ctx->wire_sink = wire;
+  if (wire) {
+    FillContext(*_connection_ctx, wire->proto);
+    _connection_ctx->wire_sink = wire;
+  }
   auto pending = _conn->Submit(std::move(statement), DrivenQuery());
   _connection_ctx->wire_sink.reset();
   if (pending && !pending->HasError() &&
@@ -1284,8 +1286,10 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
     const auto tag = _txn_state->StatusByte() == 'E' && IsCommit(*statement)
                        ? sdb::pg::CommandTag{"ROLLBACK", step.type}
                        : step.tag;
-    auto wire = MakeWireContext({});
-    wire->announce_rowdesc = true;
+    const auto wire = step.ends_raw ? MakeWireContext({}) : nullptr;
+    if (wire) {
+      wire->announce_rowdesc = true;
+    }
     ClosingPending pending;
     auto result =
       co_await DriveStatementToResult(std::move(statement), pending, wire);
@@ -1301,8 +1305,10 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
     }
     const auto return_type = result->GetStatementProperties().return_type;
     if (return_type == duckdb::StatementReturnType::QUERY_RESULT) {
-      WriteCommandComplete(this->_send, tag,
-                           wire->rows.load(std::memory_order_relaxed));
+      if (wire) {
+        WriteCommandComplete(this->_send, tag,
+                             wire->rows.load(std::memory_order_relaxed));
+      }
       continue;
     }
     if (step.ends_raw) {

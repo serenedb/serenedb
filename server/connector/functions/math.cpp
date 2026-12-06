@@ -400,19 +400,23 @@ void MakeTimestampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         ERR_MSG(absl::StrFormat("date field value out of range: %d-%02d-%02d",
                                 year, month, day)));
     }
-    if (hour < 0 || hour > 23 || min < 0 || min > 59 || sec < 0.0 ||
-        sec > 60.0) {
+    const auto sec_micros = std::rint(sec * 1'000'000.0);
+    if (hour < 0 || hour > 24 || min < 0 || min > 59 ||
+        !(sec_micros >= 0.0 && sec_micros <= 60'000'000.0)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
                       ERR_MSG("date/time field value out of range"));
     }
-    int32_t whole_sec = static_cast<int32_t>(sec);
-    double frac = sec - whole_sec;
-    int64_t micros = duckdb::Date::EpochMicroseconds(date) +
-                     static_cast<int64_t>(hour) * 3600'000'000LL +
-                     static_cast<int64_t>(min) * 60'000'000LL +
-                     static_cast<int64_t>(whole_sec) * 1'000'000LL +
-                     static_cast<int64_t>(frac * 1'000'000);
-    result_data[row] = micros;
+    const duckdb::dtime_t time{(static_cast<int64_t>(hour) * 60 + min) *
+                                 60'000'000LL +
+                               static_cast<int64_t>(sec_micros)};
+    if (time.value > duckdb::Interval::MICROS_PER_DAY) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+                      ERR_MSG("date/time field value out of range"));
+    }
+    if (!duckdb::Timestamp::TryFromDatetime(date, time, result_data[row])) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("timestamp out of range"));
+    }
   }
 }
 

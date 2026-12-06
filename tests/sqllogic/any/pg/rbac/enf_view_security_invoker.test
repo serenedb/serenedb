@@ -16,6 +16,10 @@
 # granted.
 
 statement ok
+DROP VIEW IF EXISTS evi_bare, evi_on, evi_one, evi_hex, evi_yes, evi_quoted, evi_off, evi_zero, evi_no;
+
+
+statement ok
 DROP VIEW IF EXISTS evi_invoker;
 
 
@@ -131,6 +135,127 @@ id
 2
 
 
+# === The option is a boolean, and its name alone means true ===
+statement ok
+CREATE VIEW evi_bare WITH (security_invoker) AS SELECT id FROM evi_iceberg;
+
+
+statement ok
+CREATE VIEW evi_on WITH (security_invoker = on) AS SELECT id FROM evi_iceberg;
+
+
+statement ok
+CREATE VIEW evi_one WITH (security_invoker = 01) AS SELECT id FROM evi_iceberg;
+
+
+statement ok
+CREATE VIEW evi_hex WITH (security_invoker = 0x1) AS SELECT id FROM evi_iceberg;
+
+
+statement ok
+CREATE VIEW evi_yes WITH (security_invoker = yes) AS SELECT id FROM evi_iceberg;
+
+
+statement ok
+CREATE VIEW evi_quoted WITH (security_invoker = 'T') AS SELECT id FROM evi_iceberg;
+
+
+statement ok
+CREATE VIEW evi_off WITH (security_invoker = off) AS SELECT id FROM evi_iceberg;
+
+
+statement ok
+CREATE VIEW evi_zero WITH (security_invoker = 0) AS SELECT id FROM evi_iceberg;
+
+
+statement ok
+CREATE VIEW evi_no WITH (security_invoker = 'no') AS SELECT id FROM evi_iceberg;
+
+
+statement error
+CREATE VIEW evi_two WITH (security_invoker = 2) AS SELECT id FROM evi_iceberg;
+----
+db error: ERROR: invalid value for boolean option "security_invoker": 2
+
+
+statement error
+CREATE VIEW evi_ten WITH (security_invoker = 1_0) AS SELECT id FROM evi_iceberg;
+----
+db error: ERROR: invalid value for boolean option "security_invoker": 10
+
+
+statement error
+CREATE VIEW evi_float WITH (security_invoker = 1.0) AS SELECT id FROM evi_iceberg;
+----
+db error: ERROR: invalid value for boolean option "security_invoker": 1.0
+
+
+statement error
+CREATE VIEW evi_maybe WITH (security_invoker = maybe) AS SELECT id FROM evi_iceberg;
+----
+db error: ERROR: invalid value for boolean option "security_invoker": maybe
+
+
+statement error
+CREATE VIEW evi_word WITH (security_invoker = 'truely') AS SELECT id FROM evi_iceberg;
+----
+db error: ERROR: invalid value for boolean option "security_invoker": truely
+
+
+statement ok
+GRANT SELECT ON evi_bare, evi_on, evi_one, evi_hex, evi_yes, evi_quoted, evi_off, evi_zero, evi_no TO evi_vedernikoff;
+
+
+connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
+statement error
+SELECT id FROM evi_bare;
+----
+db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
+
+
+connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
+statement error
+SELECT id FROM evi_on;
+----
+db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
+
+
+connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
+statement error
+SELECT id FROM evi_one;
+----
+db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
+
+
+connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
+statement error
+SELECT id FROM evi_hex;
+----
+db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
+
+
+connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
+statement error
+SELECT id FROM evi_yes;
+----
+db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
+
+
+connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
+statement error
+SELECT id FROM evi_quoted;
+----
+db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
+
+
+connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
+query
+SELECT (SELECT count(*) FROM evi_off) AS by_off, (SELECT count(*) FROM evi_zero) AS by_zero, (SELECT count(*) FROM evi_no) AS by_no;
+----
+by_off	by_zero	by_no
+2	2	2
+
+
 # Control: direct base read is still refused.
 onlyif postgres
 connection c_base user=evi_vedernikoff password=evi_vedernikoff_pw
@@ -146,6 +271,10 @@ statement error
 SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: Table with name evi_iceberg does not exist!<slt:ignore>
+
+
+statement ok
+DROP VIEW evi_bare, evi_on, evi_one, evi_hex, evi_yes, evi_quoted, evi_off, evi_zero, evi_no;
 
 
 statement ok

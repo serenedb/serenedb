@@ -133,6 +133,33 @@ SELECT make_timestamp(2024, 1, 1, 0, 0, -1);
 db error: ERROR: date/time field value out of range
 
 
+# make_timestamp past the last timestamp
+
+query
+SELECT make_timestamp(294247, 1, 10, 4, 0, 54.775806) AS last;
+----
+last
+294247-01-10 04:00:54.775806
+
+
+statement error
+SELECT make_timestamp(294247, 1, 10, 4, 0, 54.775807);
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT make_timestamp(294247, 1, 10, 23, 0, 0);
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT make_timestamp(294247, 1, 11, 0, 0, 0);
+----
+db error: ERROR: timestamp out of range
+
+
 statement ok
 SET error_on_division_by_zero = false;
 

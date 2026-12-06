@@ -219,7 +219,7 @@ The earlier of two timestamps.
 
 #### `make_timestamp(bigint, bigint, bigint, bigint, bigint, double)`
 
-The timestamp for the given parts.
+The timestamp for the given parts. The seconds are rounded to the microsecond. 60 seconds is the next minute and hour 24 is midnight of the next day; a time past 24:00:00 is an error.
 
 <SqlLogicTest id="sql/functions/timestamp/make_timestamp_parts" />
 

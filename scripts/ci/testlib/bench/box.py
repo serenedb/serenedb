@@ -1,32 +1,51 @@
 import contextlib
+import functools
 import os
 import platform
+import re
 import socket
 import subprocess
 import time
 from pathlib import Path
 
 DROP_CACHES = Path("/proc/sys/vm/drop_caches")
+COMPACT_MEMORY = Path("/proc/sys/vm/compact_memory")
+PROC = Path("/proc")
 CPUS = Path("/sys/devices/system/cpu")
 IDLE_LATENCY_US = 1
 TUNE_LABEL = "serenedb.tune"
+MAPPING = re.compile(r"^[0-9a-f]+-[0-9a-f]+ ")
 TUNE_SCRIPT = """\
-state=/host/serenedb-bench-cpu.state
+cpu=${SDB_TUNE_CPUS:-/sys/devices/system/cpu}
+state=${SDB_TUNE_STATE:-/host/serenedb-bench-cpu.state}
+latency=${SDB_TUNE_LATENCY:-/dev/cpu_dma_latency}
 restore() {
   [ -f "$state" ] || return 0
   while read -r file value; do echo "$value" > "$file"; done < "$state"
   rm -f "$state"
 }
+change() {
+  [ -e "$1" ] || return 1
+  echo "$1 $(cat "$1")" >> "$state"
+  echo "$2" > "$1"
+}
 restore
 trap 'restore; exit 0' TERM INT
-for f in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
-  [ -e "$f" ] && echo "$f $(cat "$f")"
-done > "$state"
-while read -r file value; do echo performance > "$file"; done < "$state"
-[ -w /dev/cpu_dma_latency ] || { restore; echo "no /dev/cpu_dma_latency"; exit 1; }
-exec 3>/dev/cpu_dma_latency
+: > "$state"
+for f in "$cpu"/cpufreq/policy*/scaling_governor; do change "$f" performance; done
+boost=on
+if change "$cpu/cpufreq/boost" 0 || change "$cpu/intel_pstate/no_turbo" 1; then
+  boost=off
+else
+  for p in "$cpu"/cpufreq/policy*; do
+    nominal=$(cat "$cpu/cpu${p##*policy}/acpi_cppc/nominal_freq" 2>/dev/null) || continue
+    change "$p/scaling_max_freq" "$((nominal * 1000))" && boost=off
+  done
+fi
+[ -w "$latency" ] || { restore; echo "no $latency"; exit 1; }
+exec 3>"$latency"
 printf '%x' {latency} >&3
-echo tuned
+echo "tuned boost=$boost"
 while :; do sleep 3600 & wait $!; done
 """
 
@@ -53,21 +72,48 @@ def evict(paths):
             os.close(fd)
 
 
-def drop_page_cache():
+def drop_page_cache(compact=False):
     os.sync()
     try:
         DROP_CACHES.write_text("3\n")
+        if compact:
+            COMPACT_MEMORY.write_text("1\n")
         return ""
     except OSError:
         pass
     owner = os.environ.get("SDB_DOCKER_OWNER")
+    script = f"sync && echo 3 > {DROP_CACHES}" + (f" && echo 1 > {COMPACT_MEMORY}" if compact else "")
     cmd = ["docker", "run", "--rm", "--privileged", *(["--label", f"serenedb.owner={owner}"] if owner else []),
-           "alpine:3.22", "sh", "-c", f"sync && echo 3 > {DROP_CACHES}"]
+           "alpine:3.22", "sh", "-c", script]
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     except (OSError, subprocess.TimeoutExpired) as e:
         return str(e)
     return "" if res.returncode == 0 else res.stderr.strip()[-200:] or f"exit {res.returncode}"
+
+
+def code_huge_pages(pid, proc=None):
+    rss = huge = 0
+    code = False
+    for line in _read((proc or PROC) / str(pid) / "smaps").splitlines():
+        fields = line.split()
+        if MAPPING.match(line):
+            code = len(fields) == 5 and "x" in fields[1]
+        elif code and fields[:1] == ["Rss:"]:
+            rss += int(fields[1])
+        elif code and fields[:1] == ["AnonHugePages:"]:
+            huge += int(fields[1])
+    return round(100 * huge / rss) if rss else None
+
+
+@functools.cache
+def no_aslr():
+    cmd = ("setarch", platform.machine(), "-R")
+    try:
+        ok = subprocess.run([*cmd, "true"], capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    return cmd if ok else ()
 
 
 def cpu_list(text):
@@ -122,6 +168,7 @@ class Tuning:
     def __init__(self, latency_us=IDLE_LATENCY_US):
         self.latency_us = latency_us
         self.name = ""
+        self.boost = ""
 
     def start(self, wait_s=60.0):
         owner = os.environ.get("SDB_DOCKER_OWNER")
@@ -142,6 +189,7 @@ class Tuning:
         while True:
             logs = self._docker("logs", name)
             if "tuned" in logs.stdout:
+                self.boost = "off" if "boost=off" in logs.stdout else "on"
                 return ""
             if self._docker("inspect", "-f", "{{.State.Running}}", name).stdout.strip() != "true" or \
                     time.monotonic() > deadline:
@@ -206,6 +254,7 @@ def machine():
         "epp": _read("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
         "boost": {"0": "off", "1": "on"}.get(boost, boost),
         "thp": _read("/sys/kernel/mm/transparent_hugepage/enabled"),
+        "aslr": "off" if _read(PROC / "sys/kernel/randomize_va_space") == "0" or no_aslr() else "on",
     }
 
 

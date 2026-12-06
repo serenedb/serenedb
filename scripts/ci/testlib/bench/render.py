@@ -173,6 +173,9 @@ def bench_line(name, rows, meta, two=True):
         tail.append(f"geomean {percent(stats.geomean(ratios))}")
     if same:
         tail.append(f"noise ±{sorted(same)[len(same) // 2] * 100:.1f}%")
+    if meta.get("huge_pages"):
+        tail.append("code on huge pages " + ", ".join(f"{name} {'/'.join(map(str, shares))}%"
+                                                      for name, shares in meta["huge_pages"].items()))
     if meta.get("fatal"):
         return f"- ❌ **{name}** ({meta.get('scale', '')}): {meta['fatal']}"
     text = f"- {mark} **{name}** ({meta.get('scale', '')}): " + ", ".join(parts)
@@ -199,9 +202,12 @@ def header(info, metas=()):
     if box.get("serened_cpus"):
         machine.append(f"serened on CPUs {box['serened_cpus']}")
     if metas and all(m.get("tuned") for m in metas):
-        machine.append("performance governor, C-states up to C1")
+        boost = ", boost off" if all(m.get("boost") == "off" for m in metas) else ""
+        machine.append(f"performance governor{boost}, C-states up to C1")
     elif box.get("governor") and box["governor"] != "performance":
         machine.append(f"governor {box['governor']}")
+    if box.get("aslr") == "off":
+        machine.append("address randomization off")
     if any(machine):
         text += " · " + ", ".join(m for m in machine if m)
     warnings = []

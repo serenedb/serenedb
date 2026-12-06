@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..servers import Server
-from . import pgwire
+from . import box, pgwire
 
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 HEADER = re.compile(r"^--\s*(\S+)\s*(.*)$")
@@ -351,6 +351,11 @@ class Benchmark:
         raise NotImplementedError
 
 
+class BenchServer(Server):
+    def argv(self):
+        return [*box.no_aslr(), *super().argv()]
+
+
 class SqlInstance:
     def __init__(self, server, timeout, setup, limited=True):
         self.server = server
@@ -475,8 +480,8 @@ class SqlBenchmark(Benchmark):
         return h.hexdigest()[:20]
 
     def server(self, env, side):
-        return Server(env.ctx, env.work / side.name, binary=side.bin("serened"), hba=TRUST_HBA,
-                      extra_args=(*self.server_args, *side.args))
+        return BenchServer(env.ctx, env.work / side.name, binary=side.bin("serened"), hba=TRUST_HBA,
+                           extra_args=(*self.server_args, *side.args))
 
     def open(self, env, side):
         if not side.bin("serened").is_file():

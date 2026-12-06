@@ -1817,7 +1817,7 @@ class ExactNode final : public TextNode {
  private:
   static void Size(const TextColumn& column, duckdb::idx_t begin,
                    duckdb::idx_t count, uint32_t* sizes) {
-    const auto& self = *static_cast<const ExactNode*>(column.state);
+    const ExactNode& self = *static_cast<const ExactNode*>(column.state);
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
     const auto null_size = static_cast<uint32_t>(self._null_text.size());
@@ -1830,7 +1830,7 @@ class ExactNode final : public TextNode {
 
   static void Write(const TextColumn& column, duckdb::idx_t begin,
                     duckdb::idx_t count, char** cursors) {
-    const auto& self = *static_cast<const ExactNode*>(column.state);
+    const ExactNode& self = *static_cast<const ExactNode*>(column.state);
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
     for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -1890,7 +1890,7 @@ class AppendedNode final : public TextNode {
  private:
   static void Rows(const void* state, duckdb::idx_t begin, duckdb::idx_t count,
                    std::string& scratch, duckdb::idx_t* offsets) {
-    const auto& self = *static_cast<const AppendedNode*>(state);
+    const AppendedNode& self = *static_cast<const AppendedNode*>(state);
     const duckdb::VectorRows rows{self._args.data->unified};
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = rows.Index(begin + i);

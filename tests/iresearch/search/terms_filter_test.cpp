@@ -225,7 +225,6 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
   // empty prefix test collector call count for field/term/finish
   {
     const Docs docs{1, 21, 31, 32};
-    Costs costs{docs.size()};
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
@@ -255,7 +254,6 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
   // check boost
   {
     const Docs docs{21, 31, 32, 1};
-    const Costs costs{docs.size()};
     const auto filter = MakeFilter(
       kPrefixId, {{"abcd", 0.5f}, {"abcd", 1.f}, {"abc", 1.f}, {"abcy", 1.f}});
 
@@ -266,7 +264,6 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
   // check negative boost
   {
     const Docs docs{21, 31, 32, 1};
-    const Costs costs{docs.size()};
 
     const auto filter = MakeFilter(
       kPrefixId,
@@ -568,7 +565,6 @@ TEST_P(TermsFilterTestCase, min_match) {
       result[doc - 1].second = {2.f};
     }
 
-    const Costs costs{25, 0, 0, 0};
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;

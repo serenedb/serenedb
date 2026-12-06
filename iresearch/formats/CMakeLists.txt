@@ -92,9 +92,12 @@ if(SDB_IVF_BUILD_CUDA)
         iresearch
         PRIVATE
             ivf/build_backend_cuda.cpp
+            ivf/cuda/encoder.cpp
             ivf/cuda/flat_search.cpp
+            ivf/cuda/kernels/gather.cu
             ivf/cuda/rotation.cpp
             ivf/cuda/runtime.cpp
+            ivf/cuda/vector_cache.cpp
     )
     target_compile_definitions(iresearch PRIVATE SDB_IVF_BUILD_CUDA)
     target_link_libraries(iresearch PRIVATE CUDA::cudart_static CUDA::cublas)

@@ -24,6 +24,7 @@
 #include <faiss/gpu/utils/DeviceUtils.h>
 
 #include "iresearch/formats/ivf/cuda/runtime.hpp"
+#include "iresearch/formats/ivf/cuda/vector_cache.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -83,6 +84,17 @@ void CudaIvfBuildBackend::EncodePayload(QuantizerWriter& qw,
     _rotation = std::make_unique<cuda::HostRotation>(_d, matrix);
   }
   qw.EncodeRotated(out, _rotation->Apply(n, rows), n);
+}
+
+std::unique_ptr<IvfVectorCache> CudaIvfBuildBackend::MakeVectorCache(
+  size_t rows) {
+  faiss::gpu::DeviceScope scope{cuda::kDevice};
+  auto data =
+    cuda::TryAllocate(rows * _d * sizeof(float), "allocating the vector cache");
+  if (!data) {
+    return nullptr;
+  }
+  return std::make_unique<cuda::VectorCache>(_d, rows, std::move(data));
 }
 
 }  // namespace irs

@@ -38,14 +38,7 @@ DeviceRows AllocateLargeSample(size_t bytes) {
   if (bytes > free / kSampleFreeMemoryShare) {
     return {};
   }
-  void* data = nullptr;
-  const auto status = cudaMalloc(&data, bytes);
-  if (status == cudaErrorMemoryAllocation) {
-    cudaGetLastError();
-    return {};
-  }
-  CheckCuda(status, "allocating the training sample");
-  return DeviceRows{static_cast<float*>(data)};
+  return TryAllocate(bytes, "allocating the training sample");
 }
 
 }  // namespace

@@ -65,3 +65,9 @@ list(
     REMOVE_ITEM CMAKE_CUDA_IMPLICIT_INCLUDE_DIRECTORIES
     ${sdb_cuda_check_includes}
 )
+
+include_directories(
+    BEFORE
+    SYSTEM
+    "$<$<COMPILE_LANGUAGE:CUDA>:${SDB_CLANG_RESOURCE_DIR}/include/cuda_wrappers>"
+)

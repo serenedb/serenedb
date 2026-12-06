@@ -38,6 +38,10 @@ class CpuIvfBuildBackend final : public IvfBuildBackend {
                      const float* rows, size_t n) final {
     qw.Encode(out, rows, n);
   }
+
+  std::unique_ptr<IvfVectorCache> MakeVectorCache(size_t /*rows*/) final {
+    return nullptr;
+  }
 };
 
 }  // namespace irs

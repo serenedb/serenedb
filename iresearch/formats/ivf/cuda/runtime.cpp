@@ -54,6 +54,17 @@ void CudaFree::operator()(float* data) const noexcept {
   cudaFree(data);
 }
 
+DeviceRows TryAllocate(size_t bytes, std::string_view operation) {
+  void* data = nullptr;
+  const auto status = cudaMalloc(&data, bytes);
+  if (status == cudaErrorMemoryAllocation) {
+    cudaGetLastError();
+    return {};
+  }
+  CheckCuda(status, operation);
+  return DeviceRows{static_cast<float*>(data)};
+}
+
 Context::Context() : _resources{MakeResources(0, 0)} {
   faiss::gpu::DeviceScope scope{kDevice};
   _stream = _resources->getDefaultStream(kDevice);

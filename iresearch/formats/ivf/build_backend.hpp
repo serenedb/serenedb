@@ -34,6 +34,18 @@
 
 namespace irs {
 
+class IvfVectorCache {
+ public:
+  virtual ~IvfVectorCache() = default;
+
+  virtual void Append(const float* rows, size_t n) = 0;
+
+  virtual void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
+                             std::span<const uint32_t> cache_rows) = 0;
+
+  virtual void FinishPayload(QuantizerWriter& qw, duckdb::WriteStream& out) = 0;
+};
+
 class IvfBuildBackend {
  public:
   virtual ~IvfBuildBackend() = default;
@@ -48,6 +60,8 @@ class IvfBuildBackend {
 
   virtual void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
                              const float* rows, size_t n) = 0;
+
+  virtual std::unique_ptr<IvfVectorCache> MakeVectorCache(size_t rows) = 0;
 };
 
 std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(const AnnInfo& info,

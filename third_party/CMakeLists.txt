@@ -354,13 +354,6 @@ if(SDB_IVF_BUILD_CUDA)
     target_include_directories(
         faiss_gpu_objs
         SYSTEM
-        BEFORE
-        PRIVATE
-            "$<$<COMPILE_LANGUAGE:CUDA>:${SDB_CLANG_RESOURCE_DIR}/include/cuda_wrappers>"
-    )
-    target_include_directories(
-        faiss_gpu_objs
-        SYSTEM
         PRIVATE "${CUDAToolkit_LIBRARY_ROOT}/include/cccl"
     )
 endif()

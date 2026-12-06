@@ -57,10 +57,12 @@ struct BuiltIvf {
   bool empty = true;
   uint32_t d = 0;
   std::vector<doc_id_t> cluster_docs;
+  std::vector<uint32_t> cache_rows;
   std::vector<uint64_t> cluster_offsets;
   irs::containers::FlatHashMap<uint32_t, std::span<const float>>
     cluster_centroids;
   CentroidsBuilder centroids;
+  std::unique_ptr<IvfVectorCache> cache;
 };
 
 class QuantizerWriter;
@@ -85,7 +87,8 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
     const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
     const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
       cluster_centroids,
-    bool normalize);
+    bool normalize, IvfVectorCache* cache,
+    std::span<const uint32_t> cache_rows);
   ~IvfTermReader() final;
 
   TermOnlyIterator::ptr iterator() const final;
@@ -122,6 +125,8 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
     _cluster_centroids;
   bool _normalize;
+  IvfVectorCache* _cache;
+  std::span<const uint32_t> _cache_rows;
   size_t _count;
   size_t _term_idx = 0;
   FieldMeta _meta;

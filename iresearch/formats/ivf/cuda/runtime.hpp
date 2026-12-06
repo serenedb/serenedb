@@ -45,6 +45,8 @@ struct CudaFree {
 
 using DeviceRows = std::unique_ptr<float, CudaFree>;
 
+DeviceRows TryAllocate(size_t bytes, std::string_view operation);
+
 class Context {
  public:
   Context();

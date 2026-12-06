@@ -45,6 +45,8 @@ class CudaIvfBuildBackend final : public IvfBuildBackend {
   void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
                      const float* rows, size_t n) final;
 
+  std::unique_ptr<IvfVectorCache> MakeVectorCache(size_t rows) final;
+
  private:
   cuda::FlatSearch& Search();
 

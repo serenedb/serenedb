@@ -22,6 +22,7 @@
 
 #include <duckdb_versions/storage_version.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -33,35 +34,6 @@
 #include "iresearch/utils/lazy.hpp"
 
 namespace irs {
-
-template<typename Reader>
-class LazyPart {
- public:
-  explicit LazyPart(std::shared_ptr<const SegmentFileHold> hold,
-                    std::shared_ptr<const Reader> reader = nullptr) noexcept
-    : _hold{std::move(hold)} {
-    if (reader) {
-      _reader.Get([&] { return std::move(reader); });
-    }
-  }
-  LazyPart(const LazyPart& other) noexcept
-    : LazyPart{other._hold, other._reader.Share()} {}
-  LazyPart& operator=(const LazyPart&) = delete;
-
-  const std::shared_ptr<const SegmentFileHold>& Hold() const noexcept {
-    return _hold;
-  }
-  bool Opened() const noexcept { return _reader.Done(); }
-
-  template<typename Open>
-  const Reader& Get(Open&& open) const {
-    return *_reader.Get(std::forward<Open>(open));
-  }
-
- private:
-  std::shared_ptr<const SegmentFileHold> _hold;
-  Lazy<std::shared_ptr<const Reader>> _reader;
-};
 
 enum class SegmentPart : uint8_t {
   Columns,
@@ -81,17 +53,13 @@ class Segment {
   };
 
  public:
-  using ColumnsPart = LazyPart<SegmentColumns>;
-  using IndexPart = LazyPart<SegmentIndex>;
-
-  struct Parts {
+  struct State {
     SegmentFiles files;
     uint64_t bytes = 0;
-    ColumnsPart columns;
-    IndexPart index;
-    mutable SegmentMeta meta;
-    mutable bool columns_pending = false;
-    mutable bool index_pending = false;
+    std::shared_ptr<const SegmentFileHold> columns_hold;
+    std::shared_ptr<const SegmentFileHold> index_hold;
+    mutable std::optional<ColumnsMeta> columns_meta;
+    mutable std::optional<IndexMeta> index_meta;
   };
 
   Segment(std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
@@ -99,8 +67,10 @@ class Segment {
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
           std::shared_ptr<const SegmentColumns> columns,
           std::shared_ptr<const SegmentIndex> index);
-  Segment(Private, std::shared_ptr<const SegmentFileHold> hold, Parts parts,
-          uint64_t id, doc_id_t docs, duckdb::StorageVersion version);
+  Segment(Private, std::shared_ptr<const SegmentFileHold> hold, State state,
+          std::shared_ptr<const SegmentColumns> columns,
+          std::shared_ptr<const SegmentIndex> index, uint64_t id,
+          doc_id_t docs, duckdb::StorageVersion version);
   Segment(const Segment&) = delete;
   Segment& operator=(const Segment&) = delete;
 
@@ -111,8 +81,8 @@ class Segment {
   duckdb::StorageVersion Version() const noexcept { return _version; }
   const SegmentFiles& Files() const { return Load().files; }
   const SegmentFiles* ListedFiles() const noexcept {
-    const auto* parts = _parts.TryGet();
-    return parts ? &parts->files : nullptr;
+    const auto* state = _state.TryGet();
+    return state ? &state->files : nullptr;
   }
   uint64_t Bytes() const { return Load().bytes; }
   bool InMemory() const noexcept { return !_hold; }
@@ -122,14 +92,8 @@ class Segment {
 
   const SegmentColumns& Columns() const;
   const SegmentIndex& Index() const;
-  bool ColumnsOpened() const noexcept {
-    const auto* parts = _parts.TryGet();
-    return parts && parts->columns.Opened();
-  }
-  bool IndexOpened() const noexcept {
-    const auto* parts = _parts.TryGet();
-    return parts && parts->index.Opened();
-  }
+  bool ColumnsOpened() const noexcept { return _columns.Done(); }
+  bool IndexOpened() const noexcept { return _index.Done(); }
 
   const ColumnReader* Column(field_id field) const {
     return Columns().Column(field);
@@ -150,11 +114,13 @@ class Segment {
     uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
     IndexInputs index, KeptPart kept);
 
-  const Parts& Load() const;
+  const State& Load() const;
   SegmentMeta ReadMeta() const;
 
   std::shared_ptr<const SegmentFileHold> _hold;
-  Lazy<Parts> _parts;
+  Lazy<State> _state;
+  Lazy<std::shared_ptr<const SegmentColumns>> _columns;
+  Lazy<std::shared_ptr<const SegmentIndex>> _index;
   uint64_t _id;
   doc_id_t _docs;
   duckdb::StorageVersion _version;

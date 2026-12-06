@@ -51,7 +51,7 @@ class SegmentIndex final {
   SegmentIndex();
   SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                std::string_view root, std::string_view name,
-               const SegmentFileSizes& sizes, SegmentMeta meta,
+               const SegmentFileSizes& sizes, IndexMeta meta,
                HnswBases& hnsw);
   SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                HnswBases& hnsw);

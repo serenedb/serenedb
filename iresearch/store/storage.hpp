@@ -74,11 +74,6 @@ class ReleasedSegments {
   bool _closed ABSL_GUARDED_BY(_mutex) = false;
 };
 
-struct WrittenMeta {
-  std::string columns;
-  std::string index;
-};
-
 class FileTracker : private util::Noncopyable {
  public:
   explicit FileTracker(duckdb::FileSystem& fs, std::string_view root,
@@ -92,10 +87,6 @@ class FileTracker : private util::Noncopyable {
   uint8_t Kinds() const noexcept { return _kinds; }
   uint64_t Bytes() const noexcept { return _bytes; }
   const SegmentFileSizes& Files() const noexcept { return _files; }
-  template<typename Self>
-  auto&& Meta(this Self&& self) noexcept {
-    return std::forward<Self>(self)._meta;
-  }
 
   void Add(uint8_t kind) noexcept { _kinds |= kind; }
   void Closed(uint8_t kind, uint64_t size) noexcept {
@@ -111,7 +102,6 @@ class FileTracker : private util::Noncopyable {
   std::string _name;
   std::shared_ptr<ReleasedSegments> _released;
   SegmentFileSizes _files{};
-  WrittenMeta _meta;
   uint64_t _bytes = 0;
   uint8_t _kinds = 0;
 };

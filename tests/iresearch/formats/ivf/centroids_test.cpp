@@ -117,7 +117,7 @@ void WriteVectorColumn(const ::tests::IndexDir& dir,
                        std::span<const float> data) {
   const uint64_t n = data.size() / d;
   const auto atype = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, d);
-  ColWriter w{db, dir.Tracker("seg")};
+  ::tests::ColWriter w{db, dir.Tracker("seg")};
   auto& cw = w.OpenColumn(id, atype, {.row_group_size = 4096});
   uint64_t pos = 0;
   while (pos < n) {

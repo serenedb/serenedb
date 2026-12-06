@@ -274,7 +274,7 @@ class TermsReader final : public irs::BasicTermReader {
 
 struct IndexFiles {
   irs::SegmentFileSizes sizes{};
-  std::string meta;
+  tests::PartWriter meta;
 };
 
 IndexFiles Write(std::string_view root, const Terms& terms, Ladder ladder,
@@ -293,8 +293,8 @@ IndexFiles Write(std::string_view root, const Terms& terms, Ladder ladder,
   writer.write(irs::NumericLayout::kNumbers,
                TermsReader{terms, ladder, ranges});
   writer.end();
-  idx.Commit({}, {});
-  return {.sizes = tracker.Files(), .meta = tracker.Meta().index};
+  auto meta = tests::IndexPart(idx.Commit({}, {}).meta);
+  return {.sizes = tracker.Files(), .meta = std::move(meta)};
 }
 
 std::string MemoryRoot() {
@@ -530,7 +530,7 @@ void Prepare(Data& data, const Shape& shape,
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
     db, fs, data.root, "segment", data.files.sizes,
-    tests::MetaOf(db, data.files.sizes, {}, data.files.meta),
+    tests::IndexMetaOf(db, data.files.sizes, data.files.meta),
     data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);

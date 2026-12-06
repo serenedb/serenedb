@@ -342,7 +342,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
   tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
   {
-    irs::ColWriter writer{Db(), dir.Tracker("seg")};
+    tests::ColWriter writer{Db(), dir.Tracker("seg")};
     auto& plain = writer.OpenColumn(
       kPlain, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize,
@@ -467,7 +467,7 @@ int64_t Mixed(uint64_t row) {
 
 void WriteMixedColumn(const tests::IndexDir& dir, irs::field_id id,
                       uint32_t rg_size, uint64_t rows) {
-  irs::ColWriter writer{Db(), dir.Tracker("seg")};
+  tests::ColWriter writer{Db(), dir.Tracker("seg")};
   auto& plain =
     writer.OpenColumn(id, duckdb::LogicalType::BIGINT,
                       {.skip_validity = true, .row_group_size = rg_size});
@@ -609,7 +609,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
   tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
   {
-    irs::ColWriter writer{Db(), dir.Tracker("seg")};
+    tests::ColWriter writer{Db(), dir.Tracker("seg")};
     auto& variants = writer.OpenColumn(kVariant, duckdb::LogicalType::VARIANT(),
                                        {.row_group_size = kRgSize});
     duckdb::Connection con{Db()};

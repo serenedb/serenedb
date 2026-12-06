@@ -117,7 +117,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
   }
   const auto col_type = qr->GetTypes()[0];
   uint64_t size = 0;
-  std::string meta;
+  tests::PartWriter meta;
   {
     irs::FileTracker tracker{blk->fs, kRoot, kSegName};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
@@ -134,7 +134,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     }
     writer.Commit(w);
     size = tracker.Files()[irs::KindIndex(irs::kColFile)];
-    meta = tracker.Meta().columns;
+    meta = tests::ColumnsPart(CsDb(), tracker.Files(), *writer.TakeReader());
   }
   blk->reader = std::make_unique<irs::SegmentColumns>(
     CsDb(), blk->fs, kRoot, kSegName, size,

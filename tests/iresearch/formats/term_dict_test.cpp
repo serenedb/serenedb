@@ -367,7 +367,8 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       .doc_count = docs,
       .index_features = irs::IndexFeatures::None,
     };
-    irs::IndexWriter idx{dir().Tracker(kSegment)};
+    auto& tracker = dir().Tracker(kSegment);
+    irs::IndexWriter idx{tracker};
     irs::term_dict::FieldWriter writer{compaction};
     state.index = &idx;
     const uint64_t keyed = absl::c_count_if(
@@ -395,7 +396,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       writer.write(field->dict, reader);
     }
     writer.end();
-    idx.Commit({}, {});
+    tests::CommitIndex(tracker, idx);
     Open(dir());
   }
 
@@ -426,7 +427,8 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     const auto written = dir().Sizes(kSegment, irs::kIdxFile);
     irs::term_dict::TermsMeta terms;
     irs::format_utils::UnpackMeta(
-      [] { return std::string{"index metadata"}; }, written.meta,
+      [] { return std::string{"index metadata"}; },
+      tests::Serialized(written.meta),
       [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
         in.ReadOptionalObject(
           irs::kSegTerms, "terms", [&](duckdb::BinaryDeserializer& object) {
@@ -437,18 +439,17 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   void RewriteTerms(const irs::term_dict::TermsMeta& terms) {
-    RewriteTermsWith([&](duckdb::BinarySerializer& object) {
+    RewriteTermsWith([terms](duckdb::BinarySerializer& object) {
       irs::term_dict::WriteTerms(object, terms);
     });
   }
 
-  void RewriteTermsWith(
-    absl::FunctionRef<void(duckdb::BinarySerializer&)> write) {
+  void RewriteTermsWith(tests::PartWriter write) {
     _reader.reset();
     dir().Tracker(kSegment).Meta().index =
-      irs::format_utils::Serialized([&](duckdb::BinarySerializer& meta) {
+      [write = std::move(write)](duckdb::BinarySerializer& meta) {
         meta.WriteObject(irs::kSegTerms, "terms", write);
-      });
+      };
   }
 
   static std::vector<irs::bstring> Probes(const std::vector<Entry>& entries) {

@@ -32,6 +32,7 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/file_names.hpp"
@@ -41,36 +42,41 @@ namespace irs {
 
 inline constexpr std::string_view kSegExt = "seg";
 
-struct SegmentMeta {
-  SegmentFiles files;
+struct ColumnsMeta {
   std::vector<ColumnMeta> columns;
   std::vector<uint64_t> row_group_starts;
+};
+
+struct IndexMeta {
   std::vector<HnswEntry> hnsw;
   term_dict::TermsMeta terms;
   std::vector<NormColumnSpec> norms;
   std::vector<IvfEntry> ivf;
 };
 
+struct SegmentMeta {
+  SegmentFiles files;
+  ColumnsMeta columns;
+  IndexMeta index;
+};
+
 struct IndexInputs {
   duckdb::shared_ptr<duckdb::InputFile> file;
-  SegmentMeta meta;
+  IndexMeta meta;
   PostingsInputs postings;
   SegmentNorms norms;
 };
 
-void WriteSegmentColumns(duckdb::BinarySerializer& out,
-                         const SegmentMeta& meta);
+void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta);
 
-void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta);
-
-std::string SealSegment(const SegmentFiles& files, std::string_view columns,
-                        std::string_view index);
+std::string SealSegment(const SegmentFiles& files,
+                        format_utils::MetaWriter parts);
 
 SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db, uint64_t id,
                              std::string_view bytes);
 
 std::string WriteSegment(FileTracker& tracker, const SegmentFiles& files,
-                         std::string_view columns, std::string_view index);
+                         format_utils::MetaWriter parts);
 
 SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                         std::string_view root, uint64_t id,

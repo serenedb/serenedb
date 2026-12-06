@@ -57,7 +57,7 @@ void CheckConsumed(const duckdb::InputFileReader& in,
 
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                            std::string_view root, std::string_view name,
-                           const SegmentFileSizes& sizes, SegmentMeta meta,
+                           const SegmentFileSizes& sizes, IndexMeta meta,
                            HnswBases& hnsw) {
   const auto open = [&](uint8_t kind) {
     return format_utils::OpenInput(fs, root, FileName(name, kind),

@@ -117,7 +117,8 @@ TEST(segment_test, open_segment_without_files) {
                       TestEnv::MemoryRoot()};
   const auto id = irs::NextSegmentId(dir.SegmentIds());
   irs::WriteSegment(dir.Tracker(irs::FileName(id)),
-                    {.id = id, .columns = id, .index = id}, {}, {});
+                    {.id = id, .columns = id, .index = id},
+                    [](duckdb::BinarySerializer&) {});
   const irs::Segment segment{dir.Directory(), id, 0,
                              irs::BuildVersions().written};
   ASSERT_EQ(0, segment.Docs());

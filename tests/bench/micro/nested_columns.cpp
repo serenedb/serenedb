@@ -173,7 +173,8 @@ const Data& GetData(Shape shape) {
   return *slot;
 }
 
-void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0) {
+void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
+           tests::PartWriter* meta = nullptr) {
   irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(kField, data.type);
   uint64_t row = 0;
@@ -190,6 +191,9 @@ void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0) {
     row += chunk->size();
   }
   w.Commit(row);
+  if (meta) {
+    *meta = tests::ColumnsPart(CsDb(), tracker.Files(), *w.TakeReader());
+  }
 }
 
 const std::filesystem::path& SegRoot() {
@@ -289,11 +293,11 @@ const Seg& GetSeg(Shape shape) {
   slot = std::make_unique<Seg>(shape);
   auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
   irs::FileTracker tracker{fs, slot->root, kSeg};
-  Write(tracker, GetData(shape));
+  tests::PartWriter meta;
+  Write(tracker, GetData(shape), 0, &meta);
   const auto size = tracker.Files()[irs::KindIndex(irs::kColFile)];
   slot->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, slot->root, kSeg, size,
-    tests::ColumnsMetaOf(CsDb(), size, tracker.Meta().columns),
+    CsDb(), fs, slot->root, kSeg, size, tests::ColumnsMetaOf(CsDb(), size, meta),
     duckdb::MappedFileAccess::RANDOM);
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {

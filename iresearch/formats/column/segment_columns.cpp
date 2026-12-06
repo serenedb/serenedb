@@ -45,7 +45,7 @@ constinit std::atomic<uint64_t> gNextFileId{1};
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                duckdb::FileSystem& fs, std::string_view root,
                                std::string_view segment_name, uint64_t size,
-                               SegmentMeta meta,
+                               ColumnsMeta meta,
                                duckdb::MappedFileAccess access)
   : _db{&db},
     _file{format_utils::OpenInput(fs, root, FileName(segment_name, kColFile),
@@ -56,12 +56,12 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                duckdb::shared_ptr<duckdb::InputFile> file,
-                               SegmentMeta meta)
+                               ColumnsMeta meta)
   : _db{&db}, _file{std::move(file)}, _ctx{db, _file.get()} {
   Adopt(std::move(meta));
 }
 
-void SegmentColumns::Adopt(SegmentMeta meta) {
+void SegmentColumns::Adopt(ColumnsMeta meta) {
   const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
   _owned.reserve(meta.columns.size());
   for (auto& column : meta.columns) {
@@ -88,6 +88,24 @@ void SegmentColumns::Index(const ColumnReader& column) {
 const ColumnReader* SegmentColumns::Column(field_id id) const noexcept {
   auto it = _by_id.find(id);
   return it == _by_id.end() ? nullptr : it->second;
+}
+
+void WriteSegmentColumns(duckdb::BinarySerializer& out,
+                         const SegmentColumns& columns) {
+  const auto readers = columns.Columns();
+  out.WriteOptionalList(
+    kSegColumns, "columns", readers.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteObject([&](duckdb::BinarySerializer& obj) {
+        SerializeColumn(obj, *readers[i]);
+      });
+    });
+  const auto starts = columns.RowGroupStarts();
+  out.WriteOptionalList(
+    kSegRowGroupStarts, "row_group_starts", starts.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteElement(starts[i]);
+    });
 }
 
 }  // namespace irs

@@ -143,7 +143,7 @@ class ColCodecsTest : public TestBase {
   void Write(const tests::IndexDir& dir, duckdb::CompressionType codec,
              irs::ColCodecParams params, uint64_t rows, uint32_t rg_size,
              const Value& value) {
-    irs::ColWriter w{Db(), dir.Tracker(kSeg), params.tier};
+    tests::ColWriter w{Db(), dir.Tracker(kSeg), params.tier};
     auto& cw = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                             {.row_group_size = rg_size,
                              .compression = codec,
@@ -969,7 +969,7 @@ TEST_F(ColCodecsTest, ColumnLevelOverridesTableLevel) {
     options.codec_params = irs::ColCodecParams{.compression_level = 2};
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg)};
       w.SetFieldOptions(&options);
       auto& cw = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR);
       duckdb::Vector vec{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
@@ -1924,7 +1924,7 @@ TEST_F(ColCodecsTest, TwelveBitSymbolTablesAreStoredOncePerRowGroup) {
     }
     EXPECT_EQ(tables(*source), shares ? kGroups : 0);
     {
-      irs::ColWriter w{Db(), dir.Tracker("copy"), params.tier};
+      tests::ColWriter w{Db(), dir.Tracker("copy"), params.tier};
       auto& cw = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                               {.row_group_size = kRowGroup,
                                .compression = codec,
@@ -2768,7 +2768,7 @@ TEST_F(ColCodecsTest, ACompactionCopiesConstantRowGroupsUnderANamedCodec) {
     EXPECT_EQ(blocks[1].codec->type, codec);
     EXPECT_EQ(blocks.back().codec->type, COMPRESSION_CONSTANT);
     {
-      irs::ColWriter w{Db(), dir.Tracker("copy")};
+      tests::ColWriter w{Db(), dir.Tracker("copy")};
       auto& cw =
         w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                      {.row_group_size = kRowGroup, .compression = codec});
@@ -3730,7 +3730,7 @@ TEST_F(ColCodecsTest, MappedFileNumericCodecs) {
   constexpr irs::field_id kAlp = 3;
   constexpr irs::field_id kBool = 4;
   {
-    irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+    tests::ColWriter w{Db(), dir.Tracker(kSeg)};
     auto& rle =
       w.OpenColumn(kRle, duckdb::LogicalType::BIGINT,
                    {.row_group_size = 4096, .compression = COMPRESSION_RLE});
@@ -3855,7 +3855,7 @@ TEST_F(ColCodecsTest, RleLookupsInEveryOrder) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+    tests::ColWriter w{Db(), dir.Tracker(kSeg)};
     auto& rle =
       w.OpenColumn(kRle, duckdb::LogicalType::BIGINT,
                    {.row_group_size = 4096, .compression = COMPRESSION_RLE});
@@ -5076,7 +5076,7 @@ TEST_F(ColCodecsTest, AlpRdSplitsDoublesWhereTheFewestBitsRemain) {
     expected.reserve(kRows);
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg)};
       auto& cw = w.OpenColumn(kField, duckdb::LogicalType::DOUBLE,
                               {.compression = COMPRESSION_ALPRD});
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -5153,7 +5153,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentHeadersAreIndexCorruption) {
     tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
-      irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg)};
       auto& cw = w.OpenColumn(kField, c.type,
                               {.row_group_size = 4096, .compression = c.codec});
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -5270,7 +5270,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentBodiesAreIndexCorruption) {
     tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
-      irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg)};
       auto& cw = w.OpenColumn(kField, c.type,
                               {.row_group_size = 4096, .compression = c.codec});
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -5623,7 +5623,7 @@ TEST_F(ColCodecsTest, TheWritersTierDecidesOverTheColumnsParams) {
     SCOPED_TRACE(tier == irs::WriteTier::Flush ? "flush" : "merge");
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), tier};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg), tier};
       auto& cw =
         w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                      {.compression = COMPRESSION_AUTO,
@@ -5720,7 +5720,7 @@ TEST_F(ColCodecsTest, SealedRowGroupsReleaseTheirInputs) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+    tests::ColWriter w{Db(), dir.Tracker(kSeg)};
     auto& cw = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                             {.row_group_size = static_cast<uint32_t>(2 * kHalf),
                              .compression = COMPRESSION_LZ4});
@@ -6120,7 +6120,7 @@ TEST_F(ColCodecsTest, ARoaringScanStateMovedBackReloadsItsContainer) {
   const auto truth = [](uint64_t g) { return g / 7 % 3 == 0 || g % 11 == 0; };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+    tests::ColWriter w{Db(), dir.Tracker(kSeg)};
     auto& cw = w.OpenColumn(
       kField, duckdb::LogicalType::BOOLEAN,
       {.row_group_size = kRows, .compression = COMPRESSION_ROARING});
@@ -6448,7 +6448,7 @@ TEST_F(ColCodecsTest, DictionaryFiltersOnABlobColumnMatchTheBytes) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg)};
       auto& cw = w.OpenColumn(kField, duckdb::LogicalType::BLOB,
                               {.row_group_size = 4096, .compression = codec});
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -6598,7 +6598,7 @@ TEST_F(ColCodecsTest, ACompactionUnderANumericCodecNameCopiesTheTextBlocks) {
     const auto name =
       absl::StrCat("copy_", duckdb::CompressionTypeToString(codec));
     {
-      irs::ColWriter w{Db(), dir.Tracker(name)};
+      tests::ColWriter w{Db(), dir.Tracker(name)};
       auto& cw =
         w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                      {.row_group_size = kRowGroup, .compression = codec});
@@ -6654,7 +6654,7 @@ TEST_F(ColCodecsTest, ListElementsFillAnUncompressedBlockAtTheEndOfAVector) {
   };
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), dir.Tracker(kSeg)};
+    tests::ColWriter w{Db(), dir.Tracker(kSeg)};
     auto& cw = w.OpenColumn(kField, type,
                             {.row_group_size = static_cast<uint32_t>(kRows),
                              .distinct = irs::DistinctStats::Exact});

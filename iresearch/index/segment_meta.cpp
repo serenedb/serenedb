@@ -27,7 +27,6 @@
 #include <bit>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <string>
@@ -66,17 +65,6 @@ uint8_t NextKind(uint8_t& kinds) noexcept {
   return kind;
 }
 
-std::string_view Fields(std::string_view object) noexcept {
-  if (object.empty()) {
-    return object;
-  }
-  constexpr auto kEnd = sizeof(duckdb::field_id_t);
-  SDB_ASSERT(object.size() >= kEnd && absl::little_endian::Load16(
-                                        object.data() + object.size() - kEnd) ==
-                                        duckdb::MESSAGE_TERMINATOR_FIELD_ID);
-  return object.substr(0, object.size() - kEnd);
-}
-
 bool InRange(uint64_t offset, uint64_t size, uint64_t end) noexcept {
   return size <= end && offset <= end - size;
 }
@@ -110,8 +98,7 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
 }
 
 void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
-                 SegmentMeta& meta) {
-  const auto size = meta.files.Size(kColFile);
+                 uint64_t size, ColumnsMeta& meta) {
   in.Set<duckdb::DatabaseInstance&>(db);
   in.ReadOptionalList(
     kSegColumns, "columns",
@@ -175,8 +162,7 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
 #endif
 
 void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
-               SegmentMeta& meta) {
-  const auto& sizes = meta.files.sizes;
+               const SegmentFileSizes& sizes, IndexMeta& meta) {
 #ifndef IRESEARCH_NO_VECTOR
   in.ReadOptionalList(
     kSegHnsw, "hnsw",
@@ -260,23 +246,7 @@ std::string ReadBytes(duckdb::FileSystem& fs, std::string_view root,
 
 }  // namespace
 
-void WriteSegmentColumns(duckdb::BinarySerializer& out,
-                         const SegmentMeta& meta) {
-  out.WriteOptionalList(
-    kSegColumns, "columns", meta.columns.size(),
-    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      list.WriteObject([&](duckdb::BinarySerializer& obj) {
-        SerializeColumnMeta(obj, meta.columns[i]);
-      });
-    });
-  out.WriteOptionalList(
-    kSegRowGroupStarts, "row_group_starts", meta.row_group_starts.size(),
-    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      list.WriteElement(meta.row_group_starts[i]);
-    });
-}
-
-void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
+void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta) {
 #ifndef IRESEARCH_NO_VECTOR
   out.WriteOptionalList(
     kSegHnsw, "hnsw", meta.hnsw.size(),
@@ -330,33 +300,24 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
 #endif
 }
 
-std::string SealSegment(const SegmentFiles& files, std::string_view columns,
-                        std::string_view index) {
-  duckdb::MemoryStream raw;
-  {
-    duckdb::BinarySerializer out{raw};
-    out.Begin();
-    out.WritePropertyWithDefault<uint64_t>(kSegColumnFile, "column_file",
-                                           files.columns, files.id);
-    out.WritePropertyWithDefault<uint64_t>(kSegIndexFile, "index_file",
-                                           files.index, files.id);
-    const auto kinds = static_cast<uint8_t>(files.kinds & kPartFiles);
-    out.WritePropertyWithDefault<uint8_t>(kSegKinds, "kinds", kinds, 0);
-    auto rest = kinds;
-    out.WriteOptionalList(
-      kSegSizes, "sizes", static_cast<duckdb::idx_t>(std::popcount(kinds)),
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-        list.WriteElement<uint64_t>(files.sizes[NextKind(rest)]);
-      });
-    for (const auto part : {Fields(columns), Fields(index)}) {
-      raw.WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(part.data()),
-                    part.size());
-    }
-    out.End();
-  }
-  auto bytes =
-    format_utils::PackMeta({reinterpret_cast<const char*>(raw.GetData()),
-                            static_cast<size_t>(raw.GetPosition())});
+std::string SealSegment(const SegmentFiles& files,
+                        format_utils::MetaWriter parts) {
+  auto bytes = format_utils::PackMeta(
+    format_utils::Serialized([&](duckdb::BinarySerializer& out) {
+      out.WritePropertyWithDefault<uint64_t>(kSegColumnFile, "column_file",
+                                             files.columns, files.id);
+      out.WritePropertyWithDefault<uint64_t>(kSegIndexFile, "index_file",
+                                             files.index, files.id);
+      const auto kinds = static_cast<uint8_t>(files.kinds & kPartFiles);
+      out.WritePropertyWithDefault<uint8_t>(kSegKinds, "kinds", kinds, 0);
+      auto rest = kinds;
+      out.WriteOptionalList(
+        kSegSizes, "sizes", static_cast<duckdb::idx_t>(std::popcount(kinds)),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+          list.WriteElement<uint64_t>(files.sizes[NextKind(rest)]);
+        });
+      parts(out);
+    }));
   const auto checksum = absl::little_endian::FromHost32(
     static_cast<uint32_t>(absl::ComputeCrc32c(bytes)));
   bytes.append(reinterpret_cast<const char*>(&checksum), sizeof(checksum));
@@ -404,8 +365,8 @@ SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db, uint64_t id,
       if (rest != 0) {
         Corrupted(id, "lists fewer sizes than files");
       }
-      ReadColumns(in, db, meta);
-      ReadIndex(in, stream, meta);
+      ReadColumns(in, db, files.Size(kColFile), meta.columns);
+      ReadIndex(in, stream, files.sizes, meta.index);
     });
   files.kinds |= kSegFile;
   files.sizes[KindIndex(kSegFile)] = bytes.size();
@@ -413,8 +374,8 @@ SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db, uint64_t id,
 }
 
 std::string WriteSegment(FileTracker& tracker, const SegmentFiles& files,
-                         std::string_view columns, std::string_view index) {
-  auto bytes = SealSegment(files, columns, index);
+                         format_utils::MetaWriter parts) {
+  auto bytes = SealSegment(files, parts);
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
   out->WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(bytes.data()),
                  bytes.size());

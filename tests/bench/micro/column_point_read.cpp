@@ -271,7 +271,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   const auto rows = Rows();
   const auto type = TypeOf(codec);
   uint64_t size = 0;
-  std::string meta;
+  tests::PartWriter meta;
   {
     irs::FileTracker tracker{fs, root, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
@@ -291,7 +291,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
     }
     w.Commit(rows);
     size = tracker.Files()[irs::KindIndex(irs::kColFile)];
-    meta = tracker.Meta().columns;
+    meta = tests::ColumnsPart(CsDb(), tracker.Files(), *w.TakeReader());
   }
   seg->reader = std::make_unique<irs::SegmentColumns>(
     CsDb(), fs, root, kSeg, size,

@@ -167,7 +167,8 @@ const std::vector<duckdb::Vector>& Batches(size_t layout) {
   return batches;
 }
 
-Built Build(irs::FileTracker& tracker, size_t layout) {
+Built Build(irs::FileTracker& tracker, size_t layout,
+            tests::PartWriter* meta = nullptr) {
   const auto& batches = Batches(layout);
   irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(kField, duckdb::LogicalType::INTEGER,
@@ -192,6 +193,9 @@ Built Build(irs::FileTracker& tracker, size_t layout) {
       out.roaring_blocks += block.codec->type == COMPRESSION_ROARING;
     }
   }
+  if (meta) {
+    *meta = tests::ColumnsPart(CsDb(), tracker.Files(), *reader);
+  }
   return out;
 }
 
@@ -213,12 +217,13 @@ const Seg& GetSeg(size_t layout, Arm arm) {
     std::filesystem::create_directories(root);
     irs::FileTracker tracker{fs, root.string(), kSeg};
     SetArm(arm);
-    slot->built = Build(tracker, layout);
+    tests::PartWriter meta;
+    slot->built = Build(tracker, layout, &meta);
     SetArm(Arm::Auto);
     const auto size = tracker.Files()[irs::KindIndex(irs::kColFile)];
     slot->reader = std::make_unique<irs::SegmentColumns>(
       CsDb(), fs, root.string(), kSeg, size,
-      tests::ColumnsMetaOf(CsDb(), size, tracker.Meta().columns),
+      tests::ColumnsMetaOf(CsDb(), size, meta),
       duckdb::MappedFileAccess::RANDOM);
     slot->col = slot->reader->Column(kField);
     if (!slot->col) {

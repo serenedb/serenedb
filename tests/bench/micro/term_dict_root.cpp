@@ -177,7 +177,7 @@ struct Data {
   std::vector<bstring> batches[std::size(kBatchKinds)][std::size(kBatchSizes)];
   std::string root;
   irs::SegmentFileSizes files{};
-  std::string meta;
+  tests::PartWriter meta;
   irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::TermReader* field = nullptr;
@@ -208,9 +208,8 @@ void Write(Data& data) {
   writer.prepare(state, 1);
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
   writer.end();
-  idx.Commit({}, {});
+  data.meta = tests::IndexPart(idx.Commit({}, {}).meta);
   data.files = tracker.Files();
-  data.meta = tracker.Meta().index;
 }
 
 void Open(Data& data) {
@@ -218,7 +217,7 @@ void Open(Data& data) {
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
     db, fs, data.root, "segment", data.files,
-    tests::MetaOf(db, data.files, {}, data.meta), data.hnsw);
+    tests::IndexMetaOf(db, data.files, data.meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 
@@ -263,7 +262,7 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::HnswBases hnsw;
   for (auto _ : state) {
-    auto meta = tests::MetaOf(db, data.files, {}, data.meta);
+    auto meta = tests::IndexMetaOf(db, data.files, data.meta);
     irs::SegmentIndex fields{db, fs, data.root, "segment", data.files,
                              std::move(meta), hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());

@@ -42,9 +42,7 @@
 
 namespace irs {
 
-IndexWriter::IndexWriter(FileTracker& tracker) : _tracker{tracker} {
-  _out.Prepare(tracker);
-}
+IndexWriter::IndexWriter(FileTracker& tracker) { _out.Prepare(tracker); }
 
 IndexWriter::~IndexWriter() = default;
 
@@ -122,8 +120,6 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
   }
 
   _meta.norms = std::move(norms.specs);
-  _tracker.Meta().index = format_utils::Serialized(
-    [&](duckdb::BinarySerializer& out) { WriteSegmentIndex(out, _meta); });
   auto file = _out.Opened() ? _out.Close() : nullptr;
   return {
     .file = std::move(file),

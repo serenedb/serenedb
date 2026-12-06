@@ -366,13 +366,14 @@ TEST_P(FormatTestCase, fields_read_write) {
     tests::MockTermReader term_reader{
       terms, irs::FieldMeta{field.id, field.index_features}};
 
-    irs::IndexWriter idx{dir().Tracker("segment_name")};
+    auto& tracker = dir().Tracker("segment_name");
+    irs::IndexWriter idx{tracker};
     irs::term_dict::FieldWriter writer{/*compaction=*/false};
     state.index = &idx;
     writer.prepare(state, 1);
     writer.write(irs::StringLayout::kStrings, term_reader);
     writer.end();
-    idx.Commit({}, {});
+    tests::CommitIndex(tracker, idx);
   }
 
   // read field
@@ -722,9 +723,13 @@ std::string SegName(uint64_t id) {
 }
 
 uint64_t WriteSeg(const IndexDir& dir, const irs::SegmentFiles& files,
-                  std::string_view columns = {}, std::string_view index = {}) {
+                  const PartWriter& columns = {}) {
   auto& tracker = dir.Tracker(irs::FileName(files.id));
-  irs::WriteSegment(tracker, files, columns, index);
+  irs::WriteSegment(tracker, files, [&](duckdb::BinarySerializer& out) {
+    if (columns) {
+      columns(out);
+    }
+  });
   return tracker.Files()[irs::KindIndex(irs::kSegFile)];
 }
 
@@ -780,10 +785,13 @@ std::string FileList(uint8_t kinds, uint32_t sizes) {
   });
 }
 
-std::string RowGroups(std::vector<uint64_t> starts) {
-  return irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
-    irs::WriteSegmentColumns(out, {.row_group_starts = std::move(starts)});
-  });
+PartWriter RowGroups(const IndexDir& dir, std::vector<uint64_t> starts) {
+  auto columns = std::make_shared<const irs::SegmentColumns>(
+    dir.Db(), nullptr,
+    irs::ColumnsMeta{.row_group_starts = std::move(starts)});
+  return [columns](duckdb::BinarySerializer& out) {
+    irs::WriteSegmentColumns(out, *columns);
+  };
 }
 
 }  // namespace
@@ -803,7 +811,7 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   files.sizes[irs::KindIndex(irs::kPosFile)] = 400;
   files.sizes[irs::KindIndex(irs::kNrmFile)] = 500;
 
-  const auto size = WriteSeg(dir(), files, RowGroups({0, 64}));
+  const auto size = WriteSeg(dir(), files, RowGroups(dir(), {0, 64}));
   ASSERT_EQ(SegBytes(dir(), kId).size(), size);
 
   const auto meta = ReadSeg(dir(), kId);
@@ -817,9 +825,9 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   }
   EXPECT_EQ(0, meta.files.Size(irs::kPayFile));
   EXPECT_EQ(size, meta.files.Size(irs::kSegFile));
-  EXPECT_EQ((std::vector<uint64_t>{0, 64}), meta.row_group_starts);
-  EXPECT_TRUE(meta.columns.empty());
-  EXPECT_TRUE(meta.terms.fields.empty());
+  EXPECT_EQ((std::vector<uint64_t>{0, 64}), meta.columns.row_group_starts);
+  EXPECT_TRUE(meta.columns.columns.empty());
+  EXPECT_TRUE(meta.index.terms.fields.empty());
 }
 
 TEST_P(FormatTestCase, segment_file_names_its_own_files_by_its_id) {
@@ -852,7 +860,7 @@ TEST_P(FormatTestCase, segment_file_damaged) {
   };
   files.sizes[irs::KindIndex(irs::kColFile)] = 10;
   files.sizes[irs::KindIndex(irs::kIdxFile)] = 20;
-  WriteSeg(dir(), files, RowGroups({0}));
+  WriteSeg(dir(), files, RowGroups(dir(), {0}));
   const auto bytes = SegBytes(dir(), 1);
   ReadSeg(dir(), 1);
 
@@ -963,7 +971,7 @@ void RoundTrip(std::string_view segment_name, uint64_t row_count,
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker(segment_name)};
+    tests::ColWriter w{db, dir.Tracker(segment_name)};
     populate(w);
     w.Commit(row_count);
   }
@@ -1117,7 +1125,7 @@ TEST_P(FormatTestCase, columns_rw) {
   };
 
   {
-    irs::ColWriter w{db, dir.Tracker("_1")};
+    tests::ColWriter w{db, dir.Tracker("_1")};
     auto& f0 = irs::tests::OpenBlobColumn(w, kF0);
     auto& f1 = irs::tests::OpenBlobColumn(w, kF1);
     irs::tests::OpenBlobColumn(w, kEmpty);  // empty column in the middle
@@ -1156,7 +1164,7 @@ TEST_P(FormatTestCase, columns_rw) {
   static constexpr irs::field_id kS2F1 = 1;
   static constexpr irs::field_id kS2F2 = 2;
   {
-    irs::ColWriter w{db, dir.Tracker("_2")};
+    tests::ColWriter w{db, dir.Tracker("_2")};
     auto& f0 = irs::tests::OpenBlobColumn(w, kS2F0);
     irs::tests::OpenBlobColumn(w, kS2F1);  // pushed but never written
     auto& f2 = irs::tests::OpenBlobColumn(w, kS2F2);
@@ -1464,7 +1472,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_typed")};
+    tests::ColWriter w{db, dir.Tracker("columns_rw_typed")};
 
     // Typed BIGINT column.
     auto& cw_int = w.OpenColumn(kIntId, duckdb::LogicalType::BIGINT);
@@ -1653,7 +1661,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
   constexpr irs::field_id kRgIntId = 100;
   constexpr irs::field_id kRgStrId = 101;
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_typed_rg")};
+    tests::ColWriter w{db, dir.Tracker("columns_rw_typed_rg")};
     auto& cw_int = w.OpenColumn(kRgIntId, duckdb::LogicalType::BIGINT,
                                 {.row_group_size = 512});
     duckdb::Vector batch{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
@@ -1867,7 +1875,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_bit_mask_rg")};
+    tests::ColWriter w{db, dir.Tracker("columns_rw_bit_mask_rg")};
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
@@ -2037,7 +2045,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_dense_mask_rg")};
+    tests::ColWriter w{db, dir.Tracker("columns_rw_dense_mask_rg")};
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
@@ -2232,7 +2240,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_big_document_rg")};
+    tests::ColWriter w{db, dir.Tracker("columns_rw_big_document_rg")};
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     std::string payload(kSmallPayloadSize, '\0');
@@ -2289,7 +2297,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   IndexDir dir{db, TestEnv::MemoryRoot()};
 
   {
-    irs::ColWriter w{db, dir.Tracker("_rollback_seg")};
+    tests::ColWriter w{db, dir.Tracker("_rollback_seg")};
     irs::tests::OpenBlobColumn(w, /*id=*/1);
     w.Rollback();
   }
@@ -2305,7 +2313,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   static constexpr irs::field_id kIdCol = 7;
   static constexpr irs::field_id kNameCol = 8;
   auto write_seg = [&](const SegSpec& seg, uint64_t prefix) {
-    irs::ColWriter w{db, dir.Tracker(seg.name)};
+    tests::ColWriter w{db, dir.Tracker(seg.name)};
     auto& id_w = irs::tests::OpenBlobColumn(w, kIdCol);
     auto& name_w = irs::tests::OpenBlobColumn(w, kNameCol);
     for (uint64_t i = 0; i < seg.row_count; ++i) {
@@ -2412,7 +2420,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   constexpr uint64_t kBigRows = 2048;
   constexpr std::string_view kBigSeg = "_big";
   {
-    irs::ColWriter w{db, dir.Tracker(kBigSeg)};
+    tests::ColWriter w{db, dir.Tracker(kBigSeg)};
     auto& id_w =
       w.OpenColumn(kIdCol, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     auto& name_w = w.OpenColumn(kNameCol, duckdb::LogicalType::BLOB,
@@ -2603,7 +2611,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("same_col_empty_repeat_rg")};
+    tests::ColWriter w{db, dir.Tracker("same_col_empty_repeat_rg")};
     auto& id_w = w.OpenColumn(kBigIdCol, duckdb::LogicalType::BLOB,
                               {.row_group_size = 512});
     auto& name_w = w.OpenColumn(kBigNameCol, duckdb::LogicalType::BLOB,
@@ -2797,7 +2805,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("sparse_dense_block_rg")};
+    tests::ColWriter w{db, dir.Tracker("sparse_dense_block_rg")};
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
@@ -3035,7 +3043,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("border_case_rg")};
+    tests::ColWriter w{db, dir.Tracker("border_case_rg")};
     auto& dense = w.OpenColumn(kBigDenseId, duckdb::LogicalType::BLOB,
                                {.row_group_size = 512});
     auto& sparse = w.OpenColumn(kBigSparseId, duckdb::LogicalType::BLOB,
@@ -3233,7 +3241,7 @@ TEST_P(FormatTestCase, columns_issue700) {
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("issue700_rg")};
+    tests::ColWriter w{db, dir.Tracker("issue700_rg")};
     auto& cw = w.OpenColumn(kBigColId, duckdb::LogicalType::BLOB,
                             {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {

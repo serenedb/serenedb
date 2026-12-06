@@ -611,7 +611,7 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
                               zeroed.Root(),
                               irs::FileName(segment.Id()),
                               files,
-                              std::move(meta),
+                              std::move(meta.index),
                               zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
@@ -758,8 +758,7 @@ TEST(HnswGraphFormatTest, PackedLinkArraysMustMatchTheLevels) {
 }
 
 TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
-  const auto meta =
-    irs::format_utils::Serialized([](duckdb::BinarySerializer& footer) {
+  const tests::PartWriter meta = [](duckdb::BinarySerializer& footer) {
       footer.WriteList(
         irs::kSegHnsw, "hnsw", 1,
         [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
@@ -791,7 +790,7 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
                             });
           });
         });
-    });
+    };
   ASSERT_SQL_ERROR(tests::MetaOf(irs::DuckDBEngine::Instance().instance(), {},
                                  {}, meta),
                    ERRCODE_DATA_CORRUPTED);

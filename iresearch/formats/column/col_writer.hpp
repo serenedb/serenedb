@@ -96,7 +96,6 @@ class ColWriter final {
 
   static void Close(ColumnEntry& entry);
 
-  FileTracker& _tracker;
   duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;

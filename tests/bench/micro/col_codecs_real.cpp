@@ -293,7 +293,7 @@ bool Stale() { return std::getenv("SDB_BENCH_STALE") != nullptr; }
 
 struct ColFile {
   uint64_t size = 0;
-  std::string meta;
+  tests::PartWriter meta;
 };
 
 struct ColSeg {
@@ -416,7 +416,8 @@ struct Built {
   uint64_t ours = 0;
 };
 
-ColFile ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
+std::shared_ptr<const irs::SegmentColumns> ColWrite(irs::FileTracker& tracker,
+                                                    const ColArm& arm) {
   const auto& data = Data();
   irs::ColWriter w{CsDb(), tracker, Tier()};
   auto& cw = w.OpenColumn(
@@ -431,9 +432,14 @@ ColFile ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
     pos += data.counts[i];
   }
   w.Commit(pos);
+  return w.TakeReader();
+}
+
+ColFile ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
+  const auto written = ColWrite(tracker, arm);
   return {
     .size = tracker.Files()[irs::KindIndex(irs::kColFile)],
-    .meta = tracker.Meta().columns,
+    .meta = tests::ColumnsPart(CsDb(), tracker.Files(), *written),
   };
 }
 
@@ -804,7 +810,7 @@ void ColSeal(benchmark::State& state, const ColArm* arm) {
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    ColBuild(tracker, *arm);
+    ColWrite(tracker, *arm);
     benchmark::DoNotOptimize(&fs);
   }
   duckdb::MemoryFileSystem fs;

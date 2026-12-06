@@ -49,10 +49,10 @@ class SegmentColumns final {
  public:
   SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                  std::string_view root, std::string_view segment_name,
-                 uint64_t size, SegmentMeta meta,
+                 uint64_t size, ColumnsMeta meta,
                  duckdb::MappedFileAccess access);
   SegmentColumns(duckdb::DatabaseInstance& db,
-                 duckdb::shared_ptr<duckdb::InputFile> file, SegmentMeta meta);
+                 duckdb::shared_ptr<duckdb::InputFile> file, ColumnsMeta meta);
   SegmentColumns(duckdb::DatabaseInstance& db,
                  std::vector<std::unique_ptr<ColumnReader>> columns);
 
@@ -75,7 +75,7 @@ class SegmentColumns final {
 
  private:
   void Index(const ColumnReader& column);
-  void Adopt(SegmentMeta meta);
+  void Adopt(ColumnsMeta meta);
 
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
@@ -85,5 +85,8 @@ class SegmentColumns final {
   irs::containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
   std::vector<uint64_t> _row_group_starts;
 };
+
+void WriteSegmentColumns(duckdb::BinarySerializer& out,
+                         const SegmentColumns& columns);
 
 }  // namespace irs

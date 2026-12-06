@@ -119,7 +119,7 @@ class ColCodecCorruptionTest : public TestBase {
              uint64_t& size) {
     tests::IndexDir dir{Db(), path.string()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), irs::WriteTier::Flush};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg), irs::WriteTier::Flush};
       auto& cw = w.OpenColumn(
         kField, c.type, {.row_group_size = kRgSize, .compression = c.codec});
       for (uint64_t pos = 0; pos < c.rows;) {

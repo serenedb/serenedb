@@ -34,16 +34,16 @@
 
 namespace irs::tests {
 
-std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
-                                        std::string_view segment_name) {
-  return std::make_unique<ColWriter>(::irs::DuckDBEngine::Instance().instance(),
-                                     dir.Tracker(segment_name));
+std::unique_ptr<::tests::ColWriter> MakeCsWriter(
+  const ::tests::IndexDir& dir, std::string_view segment_name) {
+  return std::make_unique<::tests::ColWriter>(
+    ::irs::DuckDBEngine::Instance().instance(), dir.Tracker(segment_name));
 }
 
 std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
                                              std::string_view segment_name) {
   const auto written = dir.Sizes(segment_name, kColFile);
-  if (written.meta.empty()) {
+  if (!written.meta) {
     return nullptr;
   }
   return std::make_unique<SegmentColumns>(

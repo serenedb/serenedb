@@ -40,8 +40,7 @@ namespace irs {
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                      WriteTier tier)
-  : _tracker{tracker},
-    _db{&db},
+  : _db{&db},
     _tier{tier},
     _write_ctx{db.GetBufferManager(), _out} {
   _out.Prepare(tracker);
@@ -145,10 +144,10 @@ bool ColWriter::Commit(uint64_t target_row,
   if (_committed) {
     return true;
   }
-  SegmentMeta meta;
+  ColumnsMeta meta;
   if (_columns.empty() && !_out.Opened()) {
     _reader =
-      std::make_shared<const SegmentColumns>(*_db, nullptr, SegmentMeta{});
+      std::make_shared<const SegmentColumns>(*_db, nullptr, ColumnsMeta{});
     _committed = true;
     return true;
   }
@@ -167,8 +166,6 @@ bool ColWriter::Commit(uint64_t target_row,
   for (auto& entry : _columns) {
     meta.columns.push_back(std::move(entry.meta));
   }
-  _tracker.Meta().columns = format_utils::Serialized(
-    [&](duckdb::BinarySerializer& out) { WriteSegmentColumns(out, meta); });
   auto file = _out.Opened() ? _out.Close() : nullptr;
   _reader = std::make_shared<const SegmentColumns>(*_db, std::move(file),
                                                    std::move(meta));

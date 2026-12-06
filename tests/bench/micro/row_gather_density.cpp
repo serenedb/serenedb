@@ -161,7 +161,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   Words words;
   std::mt19937_64 rng{11};
   uint64_t size = 0;
-  std::string meta;
+  tests::PartWriter meta;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
@@ -182,7 +182,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     }
     writer.Commit(c->windows * kWindow);
     size = tracker.Files()[irs::KindIndex(irs::kColFile)];
-    meta = tracker.Meta().columns;
+    meta = tests::ColumnsPart(CsDb(), tracker.Files(), *writer.TakeReader());
   }
   con.Query("SET force_compression = 'auto'");
   c->reader = std::make_unique<irs::SegmentColumns>(

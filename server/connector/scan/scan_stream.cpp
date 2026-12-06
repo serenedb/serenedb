@@ -112,7 +112,7 @@ duckdb::idx_t KeepSampledHits(const ScanGlobalState& g, StreamLocalState& l,
   uint64_t row = 0;
   auto position = g.segments[l.unit.seg].first_row;
   for (duckdb::idx_t i = 0; i != n; ++i) {
-    const uint64_t next = docs[i] - irs::doc_limits::min();
+    const uint64_t next = docs[i];
     position += next - row - DeletedRows(segment, row, next);
     row = next;
     if (g.sampling.KeepsRow(position)) {
@@ -163,7 +163,7 @@ void PushHits(const ScanGlobalState& g, StreamLocalState& l) {
         : l.stop_row;
     const auto width =
       static_cast<irs::doc_id_t>(std::min<uint64_t>(span, end - row));
-    const auto min = irs::doc_limits::min() + static_cast<irs::doc_id_t>(row);
+    const auto min = static_cast<irs::doc_id_t>(row);
     const auto max = min + width;
     auto n = l.scored
                ? irs::utils::downCast<irs::hits::Root>(l.root.get())

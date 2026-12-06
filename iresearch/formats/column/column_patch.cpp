@@ -508,8 +508,7 @@ void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
   std::vector<doc_id_t> rows;
   ForEachChunk([&](uint64_t first, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {
-      const auto doc =
-        static_cast<doc_id_t>(first + offset + doc_limits::min());
+      const auto doc = static_cast<doc_id_t>(first + offset);
       if (!rows.empty() && doc >> 16 != rows.back() >> 16) {
         docs.AddSorted(rows);
         rows.clear();

@@ -214,7 +214,7 @@ class ValueAnalyzer {
     absl::Cleanup discard = [&] { Discard(out); };
     bool ok;
     if constexpr (Consumer::kLayout == TokenLayout::TermsPosOffs) {
-      ok = tokenizer.Fill(value, doc_limits::min(), _writer, ctx);
+      ok = tokenizer.Fill(value, doc_limits::kMin, _writer, ctx);
     } else {
       ok = tokenizer.Fill(value, _writer, ctx);
     }

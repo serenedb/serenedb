@@ -85,14 +85,17 @@ class BooleanWindow : public Root,
           continue;
         }
       }
-      SDB_ASSERT(min <= doc_limits::eof() - detail::kWindowDocs);
-      const doc_id_t max = std::min<doc_id_t>(min + detail::kWindowDocs, end);
+      SDB_ASSERT(min <= doc_limits::kEOF - detail::kWindowDocs);
+      const auto from = std::max(detail::WindowStart(min), _filled);
+      const doc_id_t max = std::min<doc_id_t>(from + detail::kWindowDocs, end);
+      _filled = max;
 
       auto* const words = _mask.data();
-      const auto next = FillClauses(min, max, words);
+      const auto next = FillClauses(from, max, words);
+      words[0] &= HeadMask(min - from);
 
       total += _table.CountAndClear(
-        min, words, static_cast<uint32_t>(detail::WindowWords(min, max)));
+        from, words, static_cast<uint32_t>(detail::WindowWords(from, max)));
 
       if (next >= end) {
         return total;
@@ -121,6 +124,7 @@ class BooleanWindow : public Root,
   }
 
   detail::Scratch _mask{};
+  doc_id_t _filled = doc_limits::kMin;
   [[no_unique_address]] utils::Need<
     kBatches,
     SlackBuf<doc_id_t, doc_limits::kBlockSize, doc_limits::kDocsSlack>> _found;

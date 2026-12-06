@@ -296,7 +296,7 @@ void PipelineTokenizer::ChainSink::DriveTerminal(TokenBatch& batch,
   _src_run_end = 0;
   _scan = 0;
   _cur_parent = kNoParent;
-  _terminal->Fill(fmt, batch.count, doc_limits::min(), *_scratch,
+  _terminal->Fill(fmt, batch.count, doc_limits::kMin, *_scratch,
                   {_out_layout, {.ascii = _ascii && _keeps_ascii}});
   _scratch->Finish();
   FinishSourceBatch(runs.tail_open);
@@ -312,7 +312,7 @@ void PipelineTokenizer::ChainSink::RebaseConsume(TokenBatch& batch,
       const uint32_t first = base;
       const uint32_t end = base + run.ntokens;
       base = end;
-      const auto parent = static_cast<uint32_t>(run.doc - doc_limits::min());
+      const auto parent = static_cast<uint32_t>(run.doc);
       if (parent != _cur_parent) {
         AdvanceToParent(parent);
       }
@@ -596,7 +596,7 @@ bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
   }
   _head->SetAscii(ctx.traits.ascii);
   absl::Cleanup discard = [&] { DiscardLinks(); };
-  if (!_front->Fill(value, doc_limits::min(), _head->writer, ctx)) {
+  if (!_front->Fill(value, doc_limits::kMin, _head->writer, ctx)) {
     return false;
   }
   for (auto& link : _links) {
@@ -620,7 +620,7 @@ bool PipelineTokenizer::Scan(const duckdb::string_t& value, ScanSink& sink,
   _head->SetAscii(traits.ascii);
   auto& head = _head->writer;
   head.BeginScan(&sink);
-  head.BeginValue(doc_limits::min(), value.GetSize());
+  head.BeginValue(doc_limits::kMin, value.GetSize());
   const bool ok = _front->Scan(value, head, traits);
   if (!ok) [[unlikely]] {
     head.RejectValue();

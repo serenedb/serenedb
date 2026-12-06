@@ -111,7 +111,7 @@ class QueryBuilder : public memory::Managed {
       _estimate_matches{estimate},
       _postings{estimate},
       _kind{kind} {
-    SDB_ASSERT(estimate <= segment.Docs());
+    SDB_ASSERT(estimate <= static_cast<uint32_t>(segment.Docs()));
   }
 
   const SegmentView& Segment() const noexcept { return _segment; }

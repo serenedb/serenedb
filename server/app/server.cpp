@@ -54,9 +54,10 @@ ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
           "startup, so the first queries after a cold start pay no code page "
           "faults and the code runs from huge pages. Off, the machine code is "
           "locked in memory instead, or pre-read where locking is not "
-          "permitted, and perf can symbolize it, which it cannot for "
-          "anonymous code. Read-only data is pre-read either way. On by "
-          "default in Release builds, and off in the others.");
+          "permitted. Read-only data is pre-read either way. perf symbolizes "
+          "the remapped code from the /tmp/perf-<pid>.map the server writes "
+          "when started with IRS_PERF_MAP=1. On by default in Release builds, "
+          "and off in the others.");
 
 namespace sdb::app {
 namespace {

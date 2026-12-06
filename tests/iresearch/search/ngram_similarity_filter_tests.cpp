@@ -153,7 +153,7 @@ TEST_P(NGramSimilarityFilterTestCase, all_ngrams_allow_gaps) {
   }
   auto rdr = open_reader();
 
-  const Docs expected{1};
+  const Docs expected{0};
   CheckQuery(MakeFilter(kFieldFieldId, {"1", "2"}, 1.f), expected, Costs{1},
              rdr);
 
@@ -851,7 +851,7 @@ TEST_P(NGramSimilarityFilterTestCase, one_match_case) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"ee", "ss", "qq", "rr", "ff", "never_match"}, 0.1f);
 
-  Docs expected{1, 3, 5, 6, 7, 8, 9, 10, 12};
+  Docs expected{0, 2, 4, 5, 6, 7, 8, 9, 11};
   const size_t expected_size = expected.size();
   {
     tests::PreparedFilter prepared{*tests::Optimized(std::move(filter)), rdr,
@@ -889,7 +889,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_last_test) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"at", "tl", "la", "as", "ll", "never_match"}, 0.5f);
 
-  Docs expected{1, 2, 5, 8, 11, 12, 13};
+  Docs expected{0, 1, 4, 7, 10, 11, 12};
   const size_t expected_size = expected.size();
   {
     tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
@@ -926,7 +926,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_test) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
 
-  Docs expected{1, 2, 5, 8, 11, 12, 13};
+  Docs expected{0, 1, 4, 7, 10, 11, 12};
   const size_t expected_size = expected.size();
   {
     tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
@@ -963,7 +963,7 @@ TEST_P(NGramSimilarityFilterTestCase, not_miss_match_for_tail) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"at", "tl", "la", "as", "ll", "never_match"}, 0.33f);
 
-  Docs expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+  Docs expected{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
   const size_t expected_size = expected.size();
   {
     tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
@@ -1000,7 +1000,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle_test) {
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"at", "never_match", "la", "as", "ll"}, 0.333f);
 
-  Docs expected{1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14};
+  Docs expected{0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13};
   const size_t expected_size = expected.size();
 
   {
@@ -1039,7 +1039,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle2_test) {
     MakeFilter(kFieldFieldId,
                {"at", "never_match", "never_match2", "la", "as", "ll"}, 0.5f);
 
-  Docs expected{1, 2, 5, 8, 11, 12, 13};
+  Docs expected{0, 1, 4, 7, 10, 11, 12};
   const size_t expected_size = expected.size();
 
   {
@@ -1078,7 +1078,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle3_test) {
     kFieldFieldId,
     {"at", "never_match", "tl", "never_match2", "la", "as", "ll"}, 0.28f);
 
-  Docs expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+  Docs expected{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
   const size_t expected_size = expected.size();
 
   {
@@ -1144,7 +1144,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_last_scored_test) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"at", "tl", "la", "as", "ll", "never_match"}, 0.5f);
 
-  Docs expected{1, 2, 5, 8, 11, 12, 13};
+  Docs expected{0, 1, 4, 7, 10, 11, 12};
   size_t finish_count = 0;
   uint64_t finish_docs_with_field = 0;
   uint64_t finish_docs_with_term = 0;
@@ -1201,7 +1201,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_frequency_test) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
 
-  Docs expected{1, 2, 5, 8, 11, 12, 13};
+  Docs expected{0, 1, 4, 7, 10, 11, 12};
   size_t finish_count = 0;
   uint64_t finish_docs_with_field = 0;
   uint64_t finish_docs_with_term = 0;
@@ -1261,7 +1261,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_norm_test) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
 
-  Docs expected{8, 5, 11, 12, 1, 13, 2};
+  Docs expected{7, 4, 10, 11, 0, 12, 1};
 
   irs::Scorer::ptr scorer{std::make_unique<irs::TFIDF>(true)};
 
@@ -1323,7 +1323,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_test) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
 
-  Docs expected{11, 12, 13, 1, 2, 8, 5};
+  Docs expected{10, 11, 12, 0, 1, 7, 4};
 
   irs::Scorer::ptr scorer{std::make_unique<irs::TFIDF>(false)};
 
@@ -1345,7 +1345,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_bm25_test) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
 
-  Docs expected{8, 11, 12, 1, 5, 13, 2};
+  Docs expected{7, 10, 11, 0, 4, 12, 1};
 
   irs::Scorer::ptr scorer{std::make_unique<irs::BM25>()};
 
@@ -1367,7 +1367,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_bm15_test) {
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
 
-  Docs expected{11, 12, 13, 1, 2, 8, 5};
+  Docs expected{10, 11, 12, 0, 1, 7, 4};
 
   irs::Scorer::ptr bm15{std::make_unique<irs::BM25>(irs::BM25::K(), 0.f)};
 
@@ -1387,13 +1387,13 @@ TEST_P(NGramSimilarityFilterTestCase, seek_next) {
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
-  Docs expected{1, 2, 5, 8, 11, 12, 13};
+  Docs expected{0, 1, 4, 7, 10, 11, 12};
   auto expected_it = std::begin(expected);
   {
     tests::PreparedFilter prepared_filter{filter, rdr, nullptr, counter};
     for (size_t i = 0, end = prepared_filter.size(); i < end; ++i) {
       auto docs = prepared_filter.Execute(i);
-      ASSERT_EQ(irs::doc_limits::invalid(), docs->Value());
+      ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
       while (!irs::doc_limits::eof(docs->Next())) {
         ASSERT_EQ(docs->Value(), *expected_it);
         // seek same
@@ -1407,9 +1407,9 @@ TEST_P(NGramSimilarityFilterTestCase, seek_next) {
           ++expected_it;
         }
       }
-      ASSERT_EQ(irs::doc_limits::eof(), docs->Value());
+      ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
       ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(irs::doc_limits::eof(), docs->Value());
+      ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
     }
     ASSERT_EQ(expected_it, std::end(expected));
   }
@@ -1431,21 +1431,21 @@ TEST_P(NGramSimilarityFilterTestCase, seek) {
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
-  Docs seek_tagrets{2, 5, 8, 13};
+  Docs seek_tagrets{1, 4, 7, 12};
   auto seek_it = std::begin(seek_tagrets);
   {
     tests::PreparedFilter prepared_filter{filter, rdr, nullptr, counter};
     for (size_t i = 0, end = prepared_filter.size(); i < end; ++i) {
       while (std::end(seek_tagrets) != seek_it) {
         auto docs = prepared_filter.Execute(i);
-        ASSERT_EQ(irs::doc_limits::invalid(), docs->Value());
+        ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
         auto actual_seeked = docs->Seek(*seek_it);
         if (actual_seeked == *seek_it) {
           ASSERT_EQ(docs->Seek(*seek_it), *seek_it);
           ASSERT_EQ(docs->Seek((*seek_it) - 1), *seek_it);
           ++seek_it;
         }
-        if (actual_seeked == irs::doc_limits::eof()) {
+        if (irs::doc_limits::eof(actual_seeked)) {
           // go try next subreader
           break;
         }

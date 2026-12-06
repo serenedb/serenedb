@@ -37,7 +37,7 @@ class DisjointDisjunction {
     : _leaves{size, std::forward<Init>(init)},
       _heads{size,
              [this](Head& head, size_t i) noexcept {
-               head = {.doc = doc_limits::invalid(), .leaf = &_leaves[i]};
+               head = {.doc = doc_limits::kInvalid, .leaf = &_leaves[i]};
              }},
       _size{size} {}
 
@@ -77,7 +77,7 @@ class DisjointDisjunction {
       }
       SiftDown();
     }
-    return doc_limits::eof();
+    return doc_limits::kEOF;
   }
 
   void SiftDown() noexcept {
@@ -99,7 +99,7 @@ class DisjointDisjunction {
   containers::Fixed<Leaf> _leaves;
   containers::Fixed<Head> _heads;
   size_t _size;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::lead

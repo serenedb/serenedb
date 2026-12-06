@@ -165,13 +165,12 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
   constexpr uint32_t kCapacity = irs::doc_limits::kMinCapacity;
   irs::SlackBuf<irs::doc_id_t, kCapacity, irs::doc_limits::kDocsSlack> docs;
   irs::SlackBuf<irs::score_t, kCapacity, irs::doc_limits::kScoresSlack> scores;
-  const auto end =
-    irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
+  const auto end = segment.Docs();
   uint64_t hits = 0;
   for (auto _ : state) {
     irs::ColumnArgsFetcher fetcher;
     auto plan = query->PlanScored({.scorer = kScorer, .fetcher = fetcher});
-    for (auto window = irs::doc_limits::min(); window < end;
+    for (auto window = irs::doc_limits::kMin; window < end;
          window += irs::detail::kWindowDocs) {
       const auto stop = std::min<irs::doc_id_t>(window + take, end);
       for (auto min = window; min < stop; min += kCapacity) {

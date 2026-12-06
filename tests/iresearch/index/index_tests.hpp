@@ -125,7 +125,7 @@ class IndexTestBase : public virtual TestParamBase<index_test_context> {
   const index_t& index() const { return _index; }
   index_t& index() { return _index; }
 
-  irs::doc_id_t GetPostingsBlockSize() const;
+  uint32_t GetPostingsBlockSize() const;
 
   irs::SegmentSession open_writer(const IndexDir& dir,
                                   OpenMode mode = kOmCreate,

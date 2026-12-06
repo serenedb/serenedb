@@ -106,7 +106,7 @@ size_t Drain(irs::analysis::Tokenizer& stream, std::string_view text) {
   CountingSink counter;
   sink.Bind(counter, nullptr);
   const duckdb::string_t value{text.data(), static_cast<uint32_t>(text.size())};
-  if (!stream.Fill(value, irs::doc_limits::min(), sink,
+  if (!stream.Fill(value, irs::doc_limits::kMin, sink,
                    {irs::TokenLayout::Terms})) {
     sink.Discard();
     return 0;

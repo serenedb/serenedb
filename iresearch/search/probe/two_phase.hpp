@@ -64,8 +64,8 @@ class TwoPhase : public detail::TwoPhaseBase<Slots, Scored> {
   using Base::_slots;
 
  private:
-  doc_id_t _matched = doc_limits::invalid();
-  doc_id_t _least = doc_limits::invalid();
+  doc_id_t _matched = doc_limits::kInvalid;
+  doc_id_t _least = doc_limits::kInvalid;
   [[no_unique_address]] utils::Need<CountsReads, uint32_t> _reads{};
 };
 

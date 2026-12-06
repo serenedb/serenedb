@@ -401,7 +401,7 @@ TEST(WildcardNGramFilterTest, query) {
   static constexpr std::string_view kValues[] = {
     "foobar", "foobaz", "xyz123", "hello", "world",
   };
-  static constexpr irs::doc_id_t kBase = irs::doc_limits::min();
+  static constexpr irs::doc_id_t kBase = irs::doc_limits::kMin;
 
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
@@ -447,13 +447,12 @@ TEST(WildcardNGramFilterTest, query) {
       if (!query || irs::QueryBuilder::IsEmpty(*query)) {
         continue;
       }
-      const auto end =
-        static_cast<irs::doc_id_t>(irs::doc_limits::min() + reader[i].Docs());
-      auto probe = query->PlanProbe({}, end - irs::doc_limits::min());
+      const auto end = reader[i].Docs();
+      auto probe = query->PlanProbe({}, end);
       if (!probe) {
         continue;
       }
-      for (auto doc = irs::doc_limits::min(); doc < end; ++doc) {
+      for (auto doc = irs::doc_limits::kMin; doc < end; ++doc) {
         if (probe->Probe(doc) == doc) {
           probed.push_back(doc);
         }
@@ -538,7 +537,7 @@ TEST(WildcardNGramFilterTest, query) {
 
 TEST(WildcardNGramFilterTest, without_matcher_returns_candidates) {
   static constexpr std::string_view kValues[]{"foobaz", "bazfoo", "hello"};
-  static constexpr irs::doc_id_t kBase = irs::doc_limits::min();
+  static constexpr irs::doc_id_t kBase = irs::doc_limits::kMin;
 
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
@@ -855,7 +854,7 @@ TEST(WildcardNGramFilterTest, query_matches_re2) {
     "(",
     "zzz",
   };
-  static constexpr irs::doc_id_t kBase = irs::doc_limits::min();
+  static constexpr irs::doc_id_t kBase = irs::doc_limits::kMin;
 
   for (const auto n : {size_t{2}, size_t{3}}) {
     irs::analysis::WildcardTokenizer analyzer{nullptr, n};

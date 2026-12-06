@@ -480,9 +480,8 @@ void AppendReplacements(const Slice& slice,
     const auto& segment = *piece.segment;
     const auto* mask = piece.segment->Deleted();
     const auto removed = [&](uint64_t from, uint64_t to) -> uint64_t {
-      return mask ? mask->CountInRange(
-                      static_cast<irs::doc_id_t>(irs::doc_limits::min() + from),
-                      static_cast<irs::doc_id_t>(irs::doc_limits::min() + to))
+      return mask ? mask->CountInRange(static_cast<irs::doc_id_t>(from),
+                                       static_cast<irs::doc_id_t>(to))
                   : 0;
     };
     const uint64_t begin = piece.begin - removed(0, piece.begin);
@@ -498,7 +497,7 @@ void AppendReplacements(const Slice& slice,
         .mask = piece.entry->deleted,
         .rank_begin = static_cast<irs::doc_id_t>(rank),
         .rank_end = static_cast<irs::doc_id_t>(rank + take),
-        .base = static_cast<irs::doc_id_t>(irs::doc_limits::min() + used),
+        .base = static_cast<irs::doc_id_t>(used),
       });
       rank += take;
       used += take;
@@ -814,10 +813,9 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
 void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
                  uint64_t count, std::span<const duckdb::sel_t> live) {
   const auto add = [&](uint64_t first, uint64_t end) {
-    positions.AddRange(
-      static_cast<uint32_t>(index),
-      static_cast<irs::doc_id_t>(irs::doc_limits::min() + first),
-      static_cast<irs::doc_id_t>(irs::doc_limits::min() + end));
+    positions.AddRange(static_cast<uint32_t>(index),
+                       static_cast<irs::doc_id_t>(first),
+                       static_cast<irs::doc_id_t>(end));
   };
   if (live.empty()) {
     add(row, row + count);
@@ -856,16 +854,15 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
       std::array<irs::MaskRun, 64> runs;
       while (const auto count = cursor.ReadRuns(runs)) {
         for (const auto& run : std::span{runs}.first(count)) {
-          ScanLiveRows(
-            context, reader.Segments()[index], run.min - irs::doc_limits::min(),
-            run.max + 1 - irs::doc_limits::min(), source->projections,
-            source->filter_states, source->live, source->chunk,
-            [&](duckdb::DataChunk& chunk, uint64_t row,
-                std::span<const duckdb::sel_t> live) {
-              rows.Append(context, table, chunk);
-              AddLiveRows(positions, index, row, chunk.size(), live);
-              return true;
-            });
+          ScanLiveRows(context, reader.Segments()[index], run.min, run.max + 1,
+                       source->projections, source->filter_states, source->live,
+                       source->chunk,
+                       [&](duckdb::DataChunk& chunk, uint64_t row,
+                           std::span<const duckdb::sel_t> live) {
+                         rows.Append(context, table, chunk);
+                         AddLiveRows(positions, index, row, chunk.size(), live);
+                         return true;
+                       });
         }
       }
     });

@@ -407,7 +407,8 @@ class PhraseIndex : public tests::FamilyIndex {
 
 tests::Families Expected(std::span<const Outcome> outcomes) {
   tests::Families out;
-  for (irs::doc_id_t doc = 0; doc != outcomes.size(); ++doc) {
+  for (irs::doc_id_t doc = 0; static_cast<size_t>(doc) != outcomes.size();
+       ++doc) {
     if (!outcomes[doc].matched) {
       continue;
     }

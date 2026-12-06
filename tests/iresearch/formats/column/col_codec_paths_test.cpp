@@ -338,15 +338,15 @@ class ColCodecPathsTest : public TestBase {
     constexpr duckdb::idx_t kOffset = 5;
     for (const uint64_t step :
          {uint64_t{1}, uint64_t{7}, uint64_t{97}, uint64_t{300}}) {
-      std::vector<uint32_t> batch;
+      std::vector<irs::doc_id_t> batch;
       for (uint64_t g = step / 2; g < c.rows; g += step) {
-        batch.push_back(static_cast<uint32_t>(g));
+        batch.push_back(static_cast<irs::doc_id_t>(g));
         if (batch.size() + kOffset < STANDARD_VECTOR_SIZE &&
             g + step < c.rows) {
           continue;
         }
         duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-        cursor.FetchRows(batch, 0, out, kOffset);
+        cursor.FetchRows(batch, out, kOffset);
         for (size_t k = 0; k < batch.size(); ++k) {
           ASSERT_NO_FATAL_FAILURE(
             ExpectRow(c, rows, out, kOffset + k, batch[k]));

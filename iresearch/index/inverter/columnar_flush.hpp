@@ -45,7 +45,7 @@ struct ScatterScratch {
       ranked{ManagedTypedAllocator<RankedTerm>{rm}},
       ranked_alt{ManagedTypedAllocator<RankedTerm>{rm}},
       radix_counts{ManagedTypedAllocator<uint32_t>{rm}},
-      docs{ManagedTypedAllocator<uint32_t*>{rm}},
+      docs{ManagedTypedAllocator<doc_id_t*>{rm}},
       pos{ManagedTypedAllocator<uint32_t*>{rm}},
       offs_start{ManagedTypedAllocator<uint32_t*>{rm}},
       offs_end{ManagedTypedAllocator<uint32_t*>{rm}} {}
@@ -56,7 +56,7 @@ struct ScatterScratch {
   ManagedVector<RankedTerm> ranked;
   ManagedVector<RankedTerm> ranked_alt;
   ManagedVector<uint32_t> radix_counts;
-  ManagedVector<uint32_t*> docs;
+  ManagedVector<doc_id_t*> docs;
   ManagedVector<uint32_t*> pos;
   ManagedVector<uint32_t*> offs_start;
   ManagedVector<uint32_t*> offs_end;
@@ -83,7 +83,7 @@ class ScatteredField : util::Noncopyable {
   uint32_t KeyWidth() const noexcept { return _width == kNoWidth ? 0 : _width; }
   uint64_t TermBytes() const noexcept { return _term_bytes; }
 
-  uint32_t* const* DocBlocks() const noexcept {
+  doc_id_t* const* DocBlocks() const noexcept {
     return _s->docs.empty() ? nullptr : _s->docs.data();
   }
 
@@ -114,8 +114,8 @@ class ScatteredField : util::Noncopyable {
   void RekeyPastSharedPrefix(std::span<const duckdb::string_t> entries,
                              uint64_t min_key, uint64_t max_key);
   uint64_t PrefixSums();
-  uint32_t** AssignBlocks(ManagedVector<uint32_t*>& col, size_t nblocks,
-                          size_t& next);
+  template<typename T>
+  T** AssignBlocks(ManagedVector<T*>& col, size_t nblocks, size_t& next);
   void RadixSortByKey();
 
   template<bool kRefs, typename Log>
@@ -123,7 +123,7 @@ class ScatteredField : util::Noncopyable {
 
   template<typename Log>
   bool ScatterEntry(const Log& log, const LogEntry& entry, uint32_t ntokens,
-                    doc_id_t doc, uint32_t** docs, uint32_t** positions,
+                    doc_id_t doc, doc_id_t** docs, uint32_t** positions,
                     uint32_t** offs_start, uint32_t** offs_end);
 
   InverterMemory* _mem;

@@ -26,6 +26,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
@@ -46,7 +47,11 @@ class PrunedDisjunction : public Root {
  public:
   static constexpr doc_id_t kExhaustiveWindowsMin = 2;
   static constexpr doc_id_t kExhaustiveWindowsMax = 16;
+  static_assert(irs::detail::kWindowDocs * kExhaustiveWindowsMax <=
+                doc_limits::kHeadroom);
   static constexpr bool kExcludes = !std::is_same_v<Excludes, utils::Empty>;
+  static constexpr bool kCoarse =
+    requires(const Leaf& leaf) { leaf.RootScore(); };
 
   template<typename Init, typename ExcludesArgs>
   PrunedDisjunction(Table table, size_t size, doc_id_t docs, Init&& init,
@@ -65,6 +70,21 @@ class PrunedDisjunction : public Root {
     for (const auto& entry : _entries) {
       _postings += entry.cost;
     }
+    if constexpr (kCoarse) {
+      std::vector<std::pair<score_t, size_t>> roots;
+      roots.reserve(size);
+      for (size_t i = 0; i != size; ++i) {
+        roots.emplace_back(_entries[i].leaf.RootScore(), i);
+      }
+      absl::c_sort(roots);
+      _coarse_sums.reserve(size);
+      double sum = 0;
+      for (size_t rank = 0; rank != size; ++rank) {
+        sum += roots[rank].first;
+        _coarse_sums.push_back(sum);
+        _entries[roots[rank].second].coarse_rank = static_cast<uint32_t>(rank);
+      }
+    }
   }
 
   PrunedDisjunction(PrunedDisjunction&&) = delete;
@@ -79,9 +99,23 @@ class PrunedDisjunction : public Root {
       doc_id_t window_max = ComputeOuterWindow(window_min);
 
       for (;;) {
-        UpdateWindowScores(window_min, window_max);
-        if (!Split(collector.ScoreThreshold())) {
-          window_min = SkipAlone(window_max, collector.ScoreThreshold());
+        const auto threshold = collector.ScoreThreshold();
+        UpdateWindowScores(window_min, window_max, threshold);
+        auto split = Split(threshold);
+        if constexpr (kCoarse) {
+          if (split && _coarse_window && _refining && Refines(threshold)) {
+            const auto non_essential = _first_essential;
+            Refine(window_min, window_max);
+            split = Split(threshold);
+            _useful_refines += static_cast<uint32_t>(
+              !split || _first_essential != non_essential);
+            if (++_refines == kRefineSample) {
+              _refining = _useful_refines * kRefineUseful >= kRefineSample;
+            }
+          }
+        }
+        if (!split) {
+          window_min = SkipAlone(window_max, threshold);
           goto outer;
         }
         const doc_id_t next = ComputeOuterWindow(window_min);
@@ -134,6 +168,8 @@ class PrunedDisjunction : public Root {
     double ratio = 0;
     uint64_t candidates = 0;
     uint64_t probes = 0;
+    uint32_t coarse_rank = 0;
+    bool coarse = false;
   };
 
   template<typename T>
@@ -179,19 +215,64 @@ class PrunedDisjunction : public Root {
     std::make_heap(begin, end, Ahead);
   }
 
-  void UpdateWindowScores(doc_id_t min, doc_id_t max) {
+  void UpdateWindowScores(doc_id_t min, doc_id_t max, score_t threshold) {
+    if constexpr (kCoarse) {
+      const auto budget = static_cast<double>(threshold) * kCoarseShare;
+      while (_coarse_cut != _coarse_sums.size() &&
+             _coarse_sums[_coarse_cut] <= budget) {
+        ++_coarse_cut;
+      }
+      _coarse_window = false;
+    }
     for (auto& entry : _entries) {
+      if constexpr (kCoarse) {
+        entry.coarse = false;
+      }
       if (entry.leaf.Value() >= max) {
         entry.max_score = 0;
         entry.ratio = 0;
         continue;
       }
-      if (entry.leaf.Value() < min) {
-        entry.leaf.AdvanceBlock(min);
+      if constexpr (kCoarse) {
+        if (entry.coarse_rank < _coarse_cut) {
+          entry.coarse = true;
+          _coarse_window = true;
+          entry.max_score = entry.leaf.RootScore();
+          entry.ratio = static_cast<double>(entry.max_score) / entry.cost;
+          continue;
+        }
       }
-      entry.max_score = entry.leaf.MaxScore(max - 1);
-      entry.ratio = static_cast<double>(entry.max_score) / entry.cost;
+      UpdateWindowScore(entry, min, max);
     }
+  }
+
+  IRS_FORCE_INLINE void UpdateWindowScore(Entry& entry, doc_id_t min,
+                                          doc_id_t max) {
+    if (entry.leaf.Value() < min) {
+      entry.leaf.AdvanceBlock(min);
+    }
+    entry.max_score = entry.leaf.MaxScore(max - 1);
+    entry.ratio = static_cast<double>(entry.max_score) / entry.cost;
+  }
+
+  bool Refines(score_t threshold) const noexcept {
+    double exact = 0;
+    for (size_t i = 0; i != _first_essential; ++i) {
+      exact += _sorted[i]->coarse ? 0 : _sorted[i]->max_score;
+    }
+    const auto& next = *_sorted[_first_essential];
+    return exact + (next.coarse ? 0 : next.max_score) <
+           static_cast<double>(threshold);
+  }
+
+  IRS_NO_INLINE void Refine(doc_id_t min, doc_id_t max) {
+    for (auto& entry : _entries) {
+      if (entry.coarse) {
+        entry.coarse = false;
+        UpdateWindowScore(entry, min, max);
+      }
+    }
+    _coarse_window = false;
   }
 
   doc_id_t SkipAlone(doc_id_t min, score_t threshold) {
@@ -256,6 +337,9 @@ class PrunedDisjunction : public Root {
     }
   }
 
+  static constexpr double kCoarseShare = 0.125;
+  static constexpr uint32_t kRefineSample = 64;
+  static constexpr uint32_t kRefineUseful = 8;
   static constexpr double kDrainCost = 1.5;
   static constexpr double kAdmitCost = 0.3;
   static constexpr double kProbeCost = 6;
@@ -370,11 +454,11 @@ class PrunedDisjunction : public Root {
     for (size_t i = _first_essential; i != _sorted.size(); ++i) {
       postings += _sorted[i]->cost;
     }
-    return postings >= _docs_end;
+    return postings >= static_cast<uint32_t>(_docs_end);
   }
 
   doc_id_t ComputeOuterWindow(doc_id_t min) {
-    doc_id_t max = doc_limits::eof();
+    doc_id_t max = doc_limits::kEOF;
     for (size_t i = _first_essential; i != _sorted.size(); ++i) {
       auto& leaf = _sorted[i]->leaf;
       const doc_id_t block_max = leaf.AdvanceBlock(std::max(leaf.Value(), min));
@@ -401,8 +485,8 @@ class PrunedDisjunction : public Root {
 
   struct Lead {
     Entry* entry = nullptr;
-    doc_id_t first = doc_limits::eof();
-    doc_id_t second = doc_limits::eof();
+    doc_id_t first = doc_limits::kEOF;
+    doc_id_t second = doc_limits::kEOF;
   };
 
   Lead FindLead(doc_id_t min = 0) noexcept {
@@ -527,24 +611,85 @@ class PrunedDisjunction : public Root {
     }
   }
 
+  static constexpr uint32_t kDrainBits = 4;
+  static constexpr uint32_t kDrainLanes = 16;
+  static_assert(kDrainLanes >= kDrainBits);
+
   size_t DrainCandidates(doc_id_t min) {
-    size_t count = 0;
+    constexpr auto kBits = irs::detail::kWindowBits;
+    uint64_t live = 0;
     for (size_t i = 0; i != irs::detail::kWindowWords; ++i) {
-      auto word = _mask[i];
-      if (word == 0) {
-        continue;
+      live |= static_cast<uint64_t>(_mask[i] != 0) << i;
+    }
+#ifdef __AVX2__
+    if (_dense_drain) {
+      const auto count = DrainCompress(min, live);
+      _dense_drain = DenseDrain(count, live);
+      return count;
+    }
+#endif
+    size_t count = 0;
+    ForEachSetBit(live, [&](uint32_t i) IRS_FORCE_INLINE {
+      auto word = std::exchange(_mask[i], 0);
+      const auto base = static_cast<doc_id_t>(i * kBits);
+      auto* const scores = _scores + base;
+      auto* const docs_out = _cand_docs + count;
+      auto* const scores_out = _cand_scores + count;
+      const auto bits = static_cast<uint32_t>(std::popcount(word));
+      for (uint32_t j = 0; j != kDrainBits; ++j) {
+        const auto bit =
+          std::min(static_cast<uint32_t>(std::countr_zero(word)), kBits - 1);
+        docs_out[j] = min + base + static_cast<doc_id_t>(bit);
+        scores_out[j] = scores[bit];
+        word &= word - 1;
       }
-      _mask[i] = 0;
-      const size_t base = i * irs::detail::kWindowBits;
-      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
-        const size_t offset = base + bit;
-        _cand_docs[count] = min + static_cast<doc_id_t>(offset);
-        _cand_scores[count] = std::exchange(_scores[offset], 0.f);
-        ++count;
-      });
+      for (uint32_t j = kDrainBits; word != 0; ++j) {
+        const auto bit = static_cast<uint32_t>(std::countr_zero(word));
+        docs_out[j] = min + base + static_cast<doc_id_t>(bit);
+        scores_out[j] = scores[bit];
+        word &= word - 1;
+      }
+      std::fill_n(scores, kBits, 0.f);
+      count += bits;
+    });
+#ifdef __AVX2__
+    _dense_drain = DenseDrain(count, live) && HasAvx512();
+#endif
+    return count;
+  }
+
+#ifdef __AVX2__
+  static bool DenseDrain(size_t count, uint64_t live) noexcept {
+    return count > kDrainBits * static_cast<size_t>(std::popcount(live));
+  }
+
+  IRS_TARGET_AVX512 size_t DrainCompress(doc_id_t min, uint64_t live) {
+    constexpr auto kBits = irs::detail::kWindowBits;
+    const __m512i lanes =
+      _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+    size_t count = 0;
+    for (; live != 0; live = PopBit(live)) {
+      const auto i = static_cast<uint32_t>(std::countr_zero(live));
+      const auto word = std::exchange(_mask[i], 0);
+      const auto base = i * kBits;
+      for (uint32_t q = 0; q != kBits / kDrainLanes; ++q) {
+        const auto keep = static_cast<__mmask16>(word >> (q * kDrainLanes));
+        auto* const scores = _scores + base + q * kDrainLanes;
+        _mm512_storeu_si512(
+          _cand_docs + count,
+          _mm512_maskz_compress_epi32(
+            keep, _mm512_add_epi32(lanes, _mm512_set1_epi32(static_cast<int>(
+                                            min + base + q * kDrainLanes)))));
+        _mm512_storeu_ps(_cand_scores + count, _mm512_maskz_compress_ps(
+                                                 keep, _mm512_load_ps(scores)));
+        _mm512_store_ps(scores, _mm512_setzero_ps());
+        count +=
+          static_cast<uint32_t>(std::popcount(static_cast<uint32_t>(keep)));
+      }
     }
     return count;
   }
+#endif
 
   template<typename Docs, typename Scores>
   static void FilterCompetitive(Docs& docs, Scores& scores,
@@ -590,8 +735,10 @@ class PrunedDisjunction : public Root {
 
   ABSL_CACHELINE_ALIGNED uint64_t _mask[irs::detail::kWindowWords]{};
   ABSL_CACHELINE_ALIGNED score_t _scores[irs::detail::kWindowDocs]{};
-  ABSL_CACHELINE_ALIGNED doc_id_t _cand_docs[irs::detail::kWindowDocs];
-  ABSL_CACHELINE_ALIGNED score_t _cand_scores[irs::detail::kWindowDocs];
+  ABSL_CACHELINE_ALIGNED doc_id_t
+    _cand_docs[irs::detail::kWindowDocs + kDrainLanes];
+  ABSL_CACHELINE_ALIGNED score_t
+    _cand_scores[irs::detail::kWindowDocs + kDrainLanes];
 
   LoserScoreCollector* _collector = nullptr;
   irs::containers::Fixed<Entry> _entries;
@@ -601,6 +748,7 @@ class PrunedDisjunction : public Root {
   size_t _first_required = 0;
   size_t _num_essential = 0;
   bool _has_non_essential = false;
+  bool _dense_drain = false;
   uint32_t _num_candidates = 0;
   uint32_t _num_outer_windows = 0;
   doc_id_t _min_window_size = 1;
@@ -611,6 +759,12 @@ class PrunedDisjunction : public Root {
   double _postings = 0;
   uint32_t _promote_ticks = 0;
   doc_id_t _exhaustive_windows = kExhaustiveWindowsMin;
+  std::vector<double> _coarse_sums;
+  size_t _coarse_cut = 0;
+  uint32_t _refines = 0;
+  uint32_t _useful_refines = 0;
+  bool _coarse_window = false;
+  bool _refining = true;
 };
 
 }  // namespace irs::top

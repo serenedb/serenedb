@@ -47,15 +47,15 @@ namespace irs::detail {
 inline constexpr uint64_t kBitsetDensity = 8;
 
 inline uint64_t SegmentWords(doc_id_t docs_count) noexcept {
-  return uint64_t{docs_count} / BitsetStorage::kBits + 1;
+  return static_cast<uint32_t>(docs_count) / BitsetStorage::kBits + 1;
 }
 
 inline uint64_t SegmentWindows(doc_id_t docs_count) noexcept {
-  return uint64_t{docs_count} / kWindowDocs + 1;
+  return static_cast<uint32_t>(docs_count) / kWindowDocs + 1;
 }
 
 inline bool DensePosting(uint64_t docs, doc_id_t docs_count) noexcept {
-  return docs * kBitsetDensity >= docs_count;
+  return docs * kBitsetDensity >= static_cast<uint64_t>(docs_count);
 }
 
 inline uint64_t FoldRead(uint64_t docs, doc_id_t docs_count,
@@ -68,9 +68,14 @@ inline constexpr uint64_t kProbePostings = 20;
 inline bool ProbeBeatsFold(doc_id_t rarest, doc_id_t densest,
                            doc_id_t docs_count) noexcept {
   const auto words = SegmentWords(docs_count);
-  return uint64_t{rarest} * kProbePostings <=
+  return static_cast<uint64_t>(rarest) * kProbePostings <=
          words + FoldRead(rarest, docs_count, words) +
            FoldRead(densest, docs_count, words);
+}
+
+inline uint64_t BitsetOrigin(uint64_t prev) noexcept {
+  return static_cast<uint64_t>(
+    block_codec::BitsetBase(static_cast<doc_id_t>(prev)));
 }
 
 template<typename Term>
@@ -82,25 +87,23 @@ bool AppliedInPlace(std::span<const Term> clause,
 
 struct OrBits {
   static constexpr auto kBits = BitsetStorage::kBits;
-  static constexpr auto kMin = BitsetStorage::kMin;
   static constexpr bool kOrdered = false;
 
   uint64_t* IRS_RESTRICT words;
 
   IRS_FORCE_INLINE void Run(uint64_t prev, uint32_t len) noexcept {
-    const auto first = static_cast<uint32_t>(prev + 1 - kMin);
+    const auto first = static_cast<uint32_t>(prev + 1);
     roaring::internal::bitset_set_range(words, first, first + len);
   }
 
   IRS_FORCE_INLINE void Bitset(uint64_t prev,
                                const UnalignedWord* IRS_RESTRICT src,
                                uint32_t n, uint64_t) noexcept {
-    OrBlock(words, prev + 1 - kMin, src, n);
+    OrBlock(words, BitsetOrigin(prev), src, n);
   }
 
-  IRS_FORCE_INLINE void Doc(size_t doc) noexcept {
-    const auto offset = doc - kMin;
-    SetBit(words[offset / kBits], offset % kBits);
+  IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
+    SetBit(words[doc / kBits], doc % kBits);
   }
 
   IRS_FORCE_INLINE void Finish(uint32_t) noexcept {}
@@ -108,25 +111,23 @@ struct OrBits {
 
 struct ClearBits {
   static constexpr auto kBits = BitsetStorage::kBits;
-  static constexpr auto kMin = BitsetStorage::kMin;
   static constexpr bool kOrdered = false;
 
   uint64_t* IRS_RESTRICT words;
 
   IRS_FORCE_INLINE void Run(uint64_t prev, uint32_t len) noexcept {
-    const auto first = static_cast<uint32_t>(prev + 1 - kMin);
+    const auto first = static_cast<uint32_t>(prev + 1);
     roaring::internal::bitset_reset_range(words, first, first + len);
   }
 
   IRS_FORCE_INLINE void Bitset(uint64_t prev,
                                const UnalignedWord* IRS_RESTRICT src,
                                uint32_t n, uint64_t) noexcept {
-    ClearBlock(words, prev + 1 - kMin, src, n);
+    ClearBlock(words, BitsetOrigin(prev), src, n);
   }
 
-  IRS_FORCE_INLINE void Doc(size_t doc) noexcept {
-    const auto offset = doc - kMin;
-    UnsetBit(words[offset / kBits], offset % kBits);
+  IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
+    UnsetBit(words[doc / kBits], doc % kBits);
   }
 
   IRS_FORCE_INLINE void Finish(uint32_t) noexcept {}
@@ -134,7 +135,6 @@ struct ClearBits {
 
 struct RetainBits {
   static constexpr auto kBits = BitsetStorage::kBits;
-  static constexpr auto kMin = BitsetStorage::kMin;
   static constexpr bool kOrdered = true;
 
   uint64_t* IRS_RESTRICT words;
@@ -167,8 +167,8 @@ struct RetainBits {
   }
 
   IRS_FORCE_INLINE void Run(uint64_t prev, uint32_t len) noexcept {
-    const uint64_t first = prev + 1 - kMin;
-    const uint64_t last = prev + len - kMin;
+    const uint64_t first = prev + 1;
+    const uint64_t last = prev + len;
     Reach(first);
     const auto word = static_cast<uint32_t>(last / kBits);
     if (word == at) {
@@ -183,19 +183,45 @@ struct RetainBits {
   IRS_FORCE_INLINE void Bitset(uint64_t prev,
                                const UnalignedWord* IRS_RESTRICT src,
                                uint32_t n, uint64_t max) noexcept {
-    const auto first = prev + 1 - kMin;
-    const auto last = max - kMin;
+    const auto first = prev + 1;
     Reach(first);
     words[at] &= keep | (~uint64_t{0} << (first % kBits));
-    RetainBlock(words, first, src, n, last);
-    at = static_cast<uint32_t>(last / kBits);
-    keep = (uint64_t{2} << (last % kBits)) - 1;
+    RetainBlock(words, BitsetOrigin(prev), first, src, n, max);
+    at = static_cast<uint32_t>(max / kBits);
+    keep = (uint64_t{2} << (max % kBits)) - 1;
   }
 
-  IRS_FORCE_INLINE void Doc(size_t doc) noexcept {
-    const auto offset = doc - kMin;
-    Reach(offset);
-    keep |= uint64_t{1} << (offset % kBits);
+  IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
+    Reach(doc);
+    keep |= uint64_t{1} << (doc % kBits);
+  }
+
+  static constexpr uint32_t kSpanWords = 64;
+
+  template<size_t N>
+  IRS_FORCE_INLINE void Docs(const doc_id_t* IRS_RESTRICT docs,
+                             uint32_t len) noexcept {
+    const auto first = static_cast<uint32_t>(docs[0] / kBits);
+    const auto last = static_cast<uint32_t>(docs[len - 1] / kBits);
+    if (last - first >= kSpanWords) [[unlikely]] {
+      for (uint32_t i = 0; i != len; ++i) {
+        Doc(docs[i]);
+      }
+      return;
+    }
+    Reach(docs[0]);
+    uint64_t local[kSpanWords]{};
+    local[0] = keep;
+    VisitDocs<N>(len, [&](uint32_t i) IRS_FORCE_INLINE {
+      const auto doc = static_cast<uint32_t>(docs[i]);
+      local[doc / kBits - first] |= uint64_t{1} << (doc % kBits);
+    });
+    const auto span = last - first;
+    for (uint32_t w = 0; w != span; ++w) {
+      words[first + w] &= local[w];
+    }
+    at = last;
+    keep = local[span];
   }
 
   IRS_FORCE_INLINE void Finish(uint32_t word_count) noexcept {
@@ -214,12 +240,8 @@ inline constexpr uint64_t kFillPrefetch = 512;
 template<typename Input, typename Sink>
 void ReadPosting(const PostingMeta& meta, Input& in, uint32_t* IRS_RESTRICT enc,
                  uint64_t* IRS_RESTRICT holes, doc_id_t* IRS_RESTRICT docs,
-                 bool has_score_bounds, bool has_freq, Sink& sink) {
-  SDB_ASSERT(meta.docs_count > 1);
-
-  if (meta.docs_count <= doc_limits::kBlockSize) {
-    SkipScoreBounds(has_score_bounds, in);
-  }
+                 bool has_freq, Sink& sink) {
+  SDB_ASSERT(!IsInline(meta));
 
   [[maybe_unused]] const byte_type* at = nullptr;
   [[maybe_unused]] const byte_type* fetched = nullptr;
@@ -250,7 +272,9 @@ void ReadPosting(const PostingMeta& meta, Input& in, uint32_t* IRS_RESTRICT enc,
       sink.Bitset(prev, leaf.bitset, leaf.words, leaf.max);
     } else {
       const auto* const data = docs + doc_limits::kBlockSize - len;
-      if constexpr (Sink::kOrdered) {
+      if constexpr (requires { sink.template Docs<N>(data, len); }) {
+        sink.template Docs<N>(data, len);
+      } else if constexpr (Sink::kOrdered) {
         for (uint32_t i = 0; i != len; ++i) {
           sink.Doc(data[i]);
         }
@@ -267,7 +291,7 @@ void ReadPosting(const PostingMeta& meta, Input& in, uint32_t* IRS_RESTRICT enc,
     return leaf.max;
   };
 
-  auto prev = doc_limits::invalid();
+  auto prev = meta.first - 1;
   for (auto blocks = meta.docs_count / doc_limits::kBlockSize; blocks--;) {
     prev = read_leaf.template operator()<doc_limits::kBlockSize>(
       doc_limits::kBlockSize, prev);
@@ -286,14 +310,12 @@ class PostingReader {
   const duckdb::InputFile& File() const noexcept { return *_in.File().get(); }
 
   template<typename Sink>
-  void Read(const PostingMeta& meta, bool has_score_bounds, bool has_freq,
-            Sink& sink) {
+  void Read(const PostingMeta& meta, bool has_freq, Sink& sink) {
     auto& in = _in;
     PrefetchDocs(File(), meta);
     in.Seek(meta.doc_start);
     in.ReadAheadUntil(meta.doc_start + DocExtent(meta));
-    ReadPosting(meta, in, Enc(), Holes(), Docs(), has_score_bounds, has_freq,
-                sink);
+    ReadPosting(meta, in, Enc(), Holes(), Docs(), has_freq, sink);
   }
 
  private:
@@ -309,6 +331,23 @@ class PostingReader {
   [[no_unique_address]] NeedEnc<Input> _enc;
 };
 
+template<typename Sink>
+IRS_FORCE_INLINE void ReadInline(const PostingMeta& meta, Sink& sink) {
+  switch (ShapeOf(meta)) {
+    case PostingShape::Single:
+      sink.Doc(meta.first);
+      break;
+    case PostingShape::Pair:
+      sink.Doc(meta.first);
+      sink.Doc(meta.last);
+      break;
+    default:
+      SDB_ASSERT(ShapeOf(meta) == PostingShape::Range);
+      sink.Run(meta.first - 1, meta.docs_count);
+      break;
+  }
+}
+
 template<typename Term, typename Sink, typename Input>
 void ReadTerms(std::span<const Term> terms, const TermReader* field,
                PostingReader<Input>& r, Sink& sink) {
@@ -323,22 +362,19 @@ void ReadTerms(std::span<const Term> terms, const TermReader* field,
   for (size_t i = 0; i != terms.size(); ++i) {
     const auto& meta = CookieOf(terms[i]);
     SDB_ASSERT(meta.docs_count != 0);
-    if (meta.docs_count == 1) {
-      sink.Doc(doc_limits::min() + meta.doc_delta);
+    if (IsInline(meta)) {
+      ReadInline(meta, sink);
       continue;
     }
-    const auto& own = FieldOf(terms[i], field);
-    r.Read(meta, BoundsOf(own), FreqOf(own), sink);
+    r.Read(meta, FreqOf(FieldOf(terms[i], field)), sink);
   }
 }
 
 inline void ReadFill(FillNode& node, doc_id_t end,
                      uint64_t* IRS_RESTRICT words) {
   constexpr auto kBits = BitsetStorage::kBits;
-  constexpr auto kMin = BitsetStorage::kMin;
-  for (auto min = kMin; min < end;) {
-    const auto next =
-      node.FillOr(min, min + kWindowDocs, words + (min - kMin) / kBits);
+  for (auto min = doc_limits::kMin; min < end;) {
+    const auto next = node.FillOr(min, min + kWindowDocs, words + min / kBits);
     if (next >= end) {
       break;
     }
@@ -404,7 +440,7 @@ BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
     SDB_ASSERT(buckets.masked == nullptr);
   } else if (buckets.masked != nullptr) {
     ResolveDocsMask<P>(*buckets.masked, [&]<DocsMaskType Mask>(Mask mask) {
-      mask.Remove(BitsetStorage::kMin, bits.End(), words);
+      mask.Remove(doc_limits::kMin, bits.End(), words);
     });
   }
   bits.Trim();

@@ -92,6 +92,7 @@ class TermReaderImpl final : public TermReader {
 
   const BlockStore& Store() const noexcept;
   TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
+                               const PostingPositions& positions,
                                TermPostings::ptr reuse) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }

@@ -86,9 +86,9 @@ class FakeFill : public irs::fill::Node {
 
 class FakeLead : public irs::lead::Node {
  public:
-  irs::doc_id_t Next() final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Next() final { return irs::doc_limits::kEOF; }
 
-  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::kEOF; }
 };
 
 class FakeProbe : public irs::probe::Node {

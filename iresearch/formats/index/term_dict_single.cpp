@@ -80,6 +80,7 @@ class SingleIterator : public SeekTermIterator {
   }
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
+  PostingPositions positions() const final { return _field->SinglePositions(); }
 
   TermPostings::ptr postings(IndexFeatures features) const final {
     return ReusePostings(features, {});
@@ -87,7 +88,8 @@ class SingleIterator : public SeekTermIterator {
 
   TermPostings::ptr ReusePostings(IndexFeatures features,
                                   TermPostings::ptr reuse) const final {
-    return _field->PostingsOf(features, _field->SingleMeta(), std::move(reuse));
+    return _field->PostingsOf(features, _field->SingleMeta(),
+                              _field->SinglePositions(), std::move(reuse));
   }
 
  private:
@@ -178,7 +180,7 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term,
                                    FoundTerm found) const {
   for (size_t i = 0; i != count; ++i) {
     if (term(i) == min()) {
-      found(i, _single);
+      found(i, _single.meta, [&] { return _single.pos; });
     }
   }
 }
@@ -186,7 +188,7 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term,
 bool SingleTermReader::CoverRange(bytes_view from, bytes_view to,
                                   TermVisitor visit) const {
   if ((from.empty() || from <= min()) && (to.empty() || min() < to)) {
-    visit(min(), _single);
+    visit(min(), _single.meta);
   }
   return false;
 }
@@ -202,11 +204,11 @@ Attribute* SingleTermReader::GetMutable(TypeInfo::type_id type) noexcept {
            : nullptr;
 }
 
-TermPostings::ptr SingleTermReader::PostingsOf(IndexFeatures features,
-                                               const PostingMeta& meta,
-                                               TermPostings::ptr reuse) const {
+TermPostings::ptr SingleTermReader::PostingsOf(
+  IndexFeatures features, const PostingMeta& meta,
+  const PostingPositions& positions, TermPostings::ptr reuse) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, std::move(reuse));
+                                     positions, std::move(reuse));
 }
 
 }  // namespace irs::term_dict

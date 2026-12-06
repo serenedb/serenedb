@@ -36,7 +36,7 @@ namespace irs::fill {
 class AllDocs {
  public:
   explicit AllDocs(const SegmentView& segment) noexcept
-    : _last{static_cast<doc_id_t>(segment.Docs())} {}
+    : _last{segment.Docs() - 1} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     return FillOrImpl(min, max, mask, [](doc_id_t, doc_id_t) noexcept {});
@@ -57,10 +57,10 @@ class AllDocs {
     doc_id_t begin = 0;
     doc_id_t end = 0;
     if (!Span(min, max, begin, end)) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     roaring::internal::bitset_reset_range(mask, begin - min, end - min);
-    return end > _last ? doc_limits::eof() : end;
+    return end > _last ? doc_limits::kEOF : end;
   }
 
  private:
@@ -70,11 +70,11 @@ class AllDocs {
     doc_id_t begin = 0;
     doc_id_t end = 0;
     if (!Span(min, max, begin, end)) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     roaring::internal::bitset_set_range(mask, begin - min, end - min);
     write(begin - min, end - min);
-    return end > _last ? doc_limits::eof() : end;
+    return end > _last ? doc_limits::kEOF : end;
   }
 
   bool Span(doc_id_t min, doc_id_t max, doc_id_t& begin,

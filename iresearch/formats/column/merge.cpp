@@ -80,7 +80,7 @@ std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
     return {recorded.begin(), recorded.end()};
   }
   std::vector<uint64_t> starts;
-  for (uint64_t start = 0; start < source.reader->Docs();
+  for (uint64_t start = 0; start < static_cast<uint64_t>(source.reader->Docs());
        start += row_group_size) {
     starts.push_back(start);
   }
@@ -153,10 +153,9 @@ RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
     for (size_t i = 0; i != starts.size(); ++i) {
       const auto first = starts[i];
       const auto end = i + 1 != starts.size() ? starts[i + 1] : docs;
-      const auto live =
-        end - first -
-        deleted->CountInRange(static_cast<doc_id_t>(first + doc_limits::min()),
-                              static_cast<doc_id_t>(end + doc_limits::min()));
+      const auto live = end - first -
+                        deleted->CountInRange(static_cast<doc_id_t>(first),
+                                              static_cast<doc_id_t>(end));
       if (live == 0) {
         continue;
       }
@@ -259,7 +258,7 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
     auto& slot = windows[w];
     if (!slot) {
       slot.emplace(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack);
-      const auto first_doc = static_cast<doc_id_t>(pos + doc_limits::min());
+      const auto first_doc = static_cast<doc_id_t>(pos);
       slot->resize(MakeGenericDocsMask(reader.Deleted())
                      .FillLive(first_doc, STANDARD_VECTOR_SIZE, slot->data()));
     }

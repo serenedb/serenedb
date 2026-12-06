@@ -109,7 +109,7 @@ void AppendStoredText(irs::ColumnWriter& cw, irs::doc_id_t doc,
   auto* slots = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v);
   slots[0] = duckdb::StringVector::AddStringOrBlob(v, text.data(), text.size());
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
-  const uint64_t row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
+  const uint64_t row = static_cast<uint64_t>(doc);
   cw.Append(row, v, /*count=*/1);
 }
 
@@ -184,7 +184,7 @@ size_t CountMatches(std::span<const irs::SegmentView> reader,
     if (!plan) {
       continue;
     }
-    count += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+    count += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
   }
   return count;
 }
@@ -344,7 +344,7 @@ void QueryExclusion(std::span<const irs::SegmentView> reader,
 
 // Read back stored field values from the per-segment .col writer. Title
 // and body live as BLOB columns at `kTitleColumnId` / `kBodyColumnId`;
-// each doc-id maps to row `doc_id - doc_limits::min()` in the column.
+// each doc-id maps to row `doc_id` in the column.
 void ReadStoredFields(std::span<const irs::SegmentView> reader) {
   std::cout << "=== Stored Fields ===\n";
   for (size_t seg_idx = 0; seg_idx < reader.size(); ++seg_idx) {
@@ -370,7 +370,7 @@ void ReadStoredFields(std::span<const irs::SegmentView> reader) {
         duckdb::FlatVector::GetData<duckdb::string_t>(title_vec)[0];
       const auto& body_slot =
         duckdb::FlatVector::GetData<duckdb::string_t>(body_vec)[0];
-      const auto doc = static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
+      const auto doc = static_cast<irs::doc_id_t>(row);
       std::cout << "  doc=" << doc << "\n    title: \""
                 << std::string_view{title_slot.GetData(),
                                     static_cast<size_t>(title_slot.GetSize())}

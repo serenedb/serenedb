@@ -337,6 +337,8 @@ class AcceptorIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
+  PostingPositions positions() const final { return _cursor.Positions(); }
+
   TermPostings::ptr postings(IndexFeatures features) const final {
     return ReusePostings(features, {});
   }
@@ -344,6 +346,9 @@ class AcceptorIterator : public SeekTermIterator {
   TermPostings::ptr ReusePostings(IndexFeatures features,
                                   TermPostings::ptr reuse) const final {
     return _cursor.Field().PostingsOf(features, _cursor.Meta(),
+                                      IsSubsetOf(IndexFeatures::Pos, features)
+                                        ? _cursor.Positions()
+                                        : PostingPositions{},
                                       std::move(reuse));
   }
 

@@ -33,11 +33,11 @@ namespace irs::lead {
 class AllDocs {
  public:
   explicit AllDocs(const SegmentView& segment) noexcept
-    : _last{static_cast<doc_id_t>(segment.Docs())} {}
+    : _last{segment.Docs() - 1} {}
 
   doc_id_t Next() noexcept {
     if (_doc >= _last) {
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
     return ++_doc;
   }
@@ -46,13 +46,13 @@ class AllDocs {
     if (target <= _doc) {
       return _doc;
     }
-    return _doc = target > _last ? doc_limits::eof() : target;
+    return _doc = target > _last ? doc_limits::kEOF : target;
   }
 
   uint32_t Gather(doc_id_t& doc, doc_id_t max, doc_id_t* out,
                   uint32_t cap) noexcept {
     SDB_ASSERT(doc == _doc && doc < max);
-    const auto stop = std::min<uint64_t>(max, uint64_t{_last} + 1);
+    const auto stop = std::min(max, _last + 1);
     const auto n = static_cast<uint32_t>(std::min<uint64_t>(cap, stop - doc));
     std::iota(out, out + n, doc);
     _doc = doc + n - 1;
@@ -65,14 +65,14 @@ class AllDocs {
     if (from >= max) {
       return 0;
     }
-    const auto stop = std::min<uint64_t>(max, uint64_t{_last} + 1);
-    Seek(static_cast<doc_id_t>(stop));
-    return stop - from;
+    const auto stop = std::min(max, _last + 1);
+    Seek(stop);
+    return static_cast<uint64_t>(stop - from);
   }
 
  private:
   doc_id_t _last;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::lead

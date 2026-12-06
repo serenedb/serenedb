@@ -484,7 +484,7 @@ void BenchExecuteOnly(benchmark::State& state, const tests::Reader& rdr,
       if (!plan) {
         continue;
       }
-      per_iter += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+      per_iter += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
     }
     benchmark::DoNotOptimize(per_iter);
   }

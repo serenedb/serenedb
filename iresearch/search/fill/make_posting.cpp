@@ -44,10 +44,8 @@ Node::ptr MakePostingDocs(const detail::PostingClause& posting,
   });
 }
 
-Node::ptr MakeSinglePostingDocs(const detail::PostingClause& posting) {
-  SDB_ASSERT(posting.state.cookie.docs_count == 1);
-  return memory::make_managed<Impl<SingleDocs>>(doc_limits::min() +
-                                                posting.state.cookie.doc_delta);
+Node::ptr MakeInlinePostingDocs(const detail::PostingClause& posting) {
+  return memory::make_managed<Impl<InlineDocs>>(posting.state.cookie);
 }
 
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
@@ -96,14 +94,14 @@ Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
   SDB_ASSERT(posting.state.cookie.docs_count == 1);
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& meta = posting.state.cookie;
-  const auto doc = doc_limits::min() + meta.doc_delta;
   if (posting.stats.stats == nullptr) {
-    return memory::make_managed<Impl<SingleDocs>>(doc);
+    return memory::make_managed<Impl<InlineDocs>>(meta);
   }
-  const auto value = detail::SingleDocScore(
-    segment, *posting.state.reader, doc, meta.freq, posting.Args(ctx.fetcher));
-  return memory::make_managed<Impl<ConstantScored<SingleDocs>>>(merge, value,
-                                                                doc);
+  const auto value =
+    detail::SingleDocScore(segment, *posting.state.reader, meta.first,
+                           meta.freq, posting.Args(ctx.fetcher));
+  return memory::make_managed<Impl<ConstantScored<InlineDocs>>>(merge, value,
+                                                                meta);
 }
 
 }  // namespace irs::fill

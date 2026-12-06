@@ -67,7 +67,7 @@ QueryBuilder::ptr MultiTermQuery::Finish(
       entry.boost = kNoBoost;
     }
   }
-  absl::c_sort(terms, [](const auto& l, const auto& r) {
+  query->_state.Sort([](const auto& l, const auto& r) {
     if (l.cookie.docs_count != r.cookie.docs_count) {
       return l.cookie.docs_count > r.cookie.docs_count;
     }
@@ -91,15 +91,17 @@ QueryBuilder::ptr MultiTermQuery::Finish(
 
   if (terms.size() == 1) {
     const auto& entry = terms.front();
-    if (!ctx.KeepsTerms() &&
-        entry.cookie.docs_count == query->_segment.Docs()) {
+    if (!ctx.KeepsTerms() && entry.cookie.docs_count ==
+                               static_cast<uint32_t>(query->_segment.Docs())) {
       return memory::make_tracked<AllQuery>(ctx.memory, query->_segment,
                                             entry.boost * query->_boost);
     }
-    return MakeTermQuery(ctx.memory, query->_segment, query->_state.Reader(),
-                         entry.cookie, entry.boost * query->_boost,
-                         detail::StatsRecord{entry.stats, scorer},
-                         query->_state.HasRangePostings());
+    const auto* positions = query->_state.PositionsAt(0);
+    return MakeTermQuery(
+      ctx.memory, query->_segment, query->_state.Reader(), entry.cookie,
+      entry.boost * query->_boost, detail::StatsRecord{entry.stats, scorer},
+      query->_state.HasRangePostings(),
+      positions != nullptr ? *positions : PostingPositions{});
   }
   query->SetStats(ctx.Record());
   return query;

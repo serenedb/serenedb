@@ -597,7 +597,7 @@ TEST(scan_sink_test, scan_rebinds_a_sink_bound_for_another_fill) {
   EXPECT_EQ(scan(), expected);
 
   const duckdb::string_t column[] = {tests::ToStringT(value)};
-  tests::FillColumn(*pipeline, column, irs::doc_limits::min(), writer,
+  tests::FillColumn(*pipeline, column, irs::doc_limits::kMin, writer,
                     irs::TokenLayout::TermsPos);
   writer.Finish();
   EXPECT_EQ(scan(), expected);

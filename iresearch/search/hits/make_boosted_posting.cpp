@@ -43,7 +43,7 @@ Root::ptr Family::MakeBoosted(
   const auto& boost = should.front();
   const auto& meta = lead.state.cookie;
   const auto& boost_meta = boost.state.cookie;
-  if (meta.docs_count <= 1 || meta.docs_count < boost_meta.docs_count ||
+  if (IsInline(meta) || meta.docs_count < boost_meta.docs_count ||
       lead.stats.stats == nullptr || boost.stats.stats == nullptr) {
     return {};
   }

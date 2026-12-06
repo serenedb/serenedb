@@ -58,6 +58,15 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
   const auto& lead = irs::detail::FieldOf(terms.front(), nullptr);
   const auto* const doc = irs::detail::DocOf(lead);
   const auto size = terms.size();
+  const auto docs = static_cast<doc_id_t>(segment.Docs());
+  const uint64_t lead_docs = terms.front().state.cookie.docs_count;
+  const auto walks =
+    !PruneByBounds(ctx) ? Walks::Always
+    : !irs::detail::DenseConjunction(terms, docs) &&
+        (size == 2 || lead_docs * irs::detail::kScoreFirstInverse >=
+                        static_cast<uint32_t>(docs))
+      ? Walks::Never
+      : Walks::Learned;
   return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
     using Lead = PostingPrunedLead<Input>;
     using Clause = PostingPrunedClause<Input>;
@@ -68,7 +77,6 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
       leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(&ctx.fetcher));
     };
-    const auto docs = static_cast<doc_id_t>(segment.Docs());
     std::vector<size_t> joined;
     joined.reserve(size - 1);
     for (size_t i = 1; i != size; ++i) {
@@ -84,15 +92,14 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
                         const auto& joined_args) -> Root::ptr {
       if (excludes.empty() && exclude_filters.empty()) {
         return MakeShape<PrunedConjunction, Lead, Others, Joined, utils::Empty>(
-          ctx, ctx.fetcher, !PruneByBounds(ctx), size, init, joined_args,
+          ctx, walks, ctx.fetcher, size, init, joined_args,
           std::forward_as_tuple());
       }
-      const uint64_t lead = terms.front().state.cookie.docs_count;
       return irs::detail::BuildBlockExcludes<Root::ptr, P>(
-        excludes, exclude_filters, nullptr, segment, lead, lead,
+        excludes, exclude_filters, nullptr, segment, lead_docs, lead_docs,
         [&]<typename Exclude>(auto&& negated) -> Root::ptr {
           return MakeShape<PrunedConjunction, Lead, Others, Joined, Exclude>(
-            ctx, ctx.fetcher, !PruneByBounds(ctx), size, init, joined_args,
+            ctx, walks, ctx.fetcher, size, init, joined_args,
             std::forward<decltype(negated)>(negated));
         });
     };

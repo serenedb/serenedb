@@ -36,7 +36,7 @@
 namespace irs::detail {
 
 inline constexpr size_t kWindowWords = 64;
-inline constexpr doc_id_t kWindowBits = BitsRequired<uint64_t>();
+inline constexpr uint32_t kWindowBits = BitsRequired<uint64_t>();
 inline constexpr doc_id_t kWindowDocs = kWindowWords * kWindowBits;
 inline constexpr uint32_t kSparseInverse = BitsRequired<doc_id_t>();
 inline constexpr uint32_t kSparseWindow = kWindowDocs / kSparseInverse;
@@ -45,7 +45,7 @@ inline constexpr uint64_t kProbeSteps =
   std::countr_zero(doc_limits::kBlockSize) + 2;
 inline constexpr uint32_t kProbeWindow = kWindowDocs / kProbeSteps;
 
-static_assert(kWindowDocs < doc_limits::eof());
+static_assert(kWindowDocs <= doc_limits::kHeadroom);
 
 struct ABSL_CACHELINE_ALIGNED Scratch {
   uint64_t words[kWindowWords];
@@ -63,6 +63,10 @@ struct ABSL_CACHELINE_ALIGNED Scratch {
 template<typename T>
 using WindowBuf = SlackBuf<T, kWindowDocs, 0>;
 
+IRS_FORCE_INLINE constexpr doc_id_t WindowStart(doc_id_t doc) noexcept {
+  return doc & ~static_cast<doc_id_t>(kWindowBits - 1);
+}
+
 IRS_FORCE_INLINE constexpr size_t WindowWords(doc_id_t min,
                                               doc_id_t max) noexcept {
   SDB_ASSERT(min < max);
@@ -72,11 +76,10 @@ IRS_FORCE_INLINE constexpr size_t WindowWords(doc_id_t min,
 
 IRS_FORCE_INLINE constexpr bool NextWindow(doc_id_t min, doc_id_t next,
                                            doc_id_t& target) noexcept {
-  const auto after = min + kWindowDocs;
-  if (after < min) {
+  if (min > doc_limits::kEOF - kWindowDocs) {
     return false;
   }
-  target = std::max(next, after);
+  target = std::max(next, min + kWindowDocs);
   return true;
 }
 
@@ -206,16 +209,25 @@ inline IRS_FORCE_INLINE void And(uint64_t* IRS_RESTRICT dst,
   }
 }
 
-inline IRS_FORCE_INLINE uint32_t FoldAnd(uint64_t* IRS_RESTRICT dst,
+inline IRS_FORCE_INLINE uint32_t LiveWords(const uint64_t* IRS_RESTRICT src,
+                                           size_t words) noexcept {
+  uint32_t live = 0;
+  for (size_t w = 0; w != words; ++w) {
+    live += static_cast<uint32_t>(src[w] != 0);
+  }
+  return live;
+}
+
+inline IRS_FORCE_INLINE uint32_t AndLive(uint64_t* IRS_RESTRICT dst,
                                          const uint64_t* IRS_RESTRICT src,
                                          size_t words) noexcept {
-  uint32_t card = 0;
+  uint32_t live = 0;
   for (size_t w = 0; w != words; ++w) {
     const auto word = dst[w] & src[w];
     dst[w] = word;
-    card += static_cast<uint32_t>(std::popcount(word));
+    live += static_cast<uint32_t>(word != 0);
   }
-  return card;
+  return live;
 }
 
 inline IRS_FORCE_INLINE uint32_t FoldAndNot(uint64_t* IRS_RESTRICT dst,

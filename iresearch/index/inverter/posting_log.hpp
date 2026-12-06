@@ -55,7 +55,8 @@ class RunLog {
   IRS_FORCE_INLINE void BeginDoc(doc_id_t doc) {
     if (!_runs.empty()) {
       auto& run = _runs.back();
-      const auto last_doc = run.first_doc + run.ndocs - 1;
+      const auto last_doc =
+        run.first_doc + static_cast<doc_id_t>(run.ndocs) - 1;
       if (doc == last_doc) {
         return;
       }
@@ -415,7 +416,7 @@ class PostingLog<TokenLayout::TermsPosOffs> final : public PostingLogPosBase {
   LogColumn _offs_len;
   ManagedVector<uint32_t> _entry_offs_start;
   ManagedVector<uint32_t> _entry_offs_end;
-  doc_id_t _offs_doc{doc_limits::invalid()};
+  doc_id_t _offs_doc{doc_limits::kInvalid};
   uint32_t _offs_prev = 0;
 };
 

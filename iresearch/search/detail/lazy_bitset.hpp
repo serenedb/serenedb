@@ -39,13 +39,12 @@ namespace irs::detail {
 class LazyBitset {
  public:
   static constexpr auto kBits = BitsetStorage::kBits;
-  static constexpr auto kMin = BitsetStorage::kMin;
 
   LazyBitset(BitsetStorage&& set, GenericDocsMask&& mask,
              TableFilter* table = nullptr) noexcept
     : _set{std::move(set)},
       _mask{std::move(mask)},
-      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
+      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))},
       _filled{_set.End()} {
     Drop(0, _set.WordCount());
     if (table) {
@@ -54,8 +53,8 @@ class LazyBitset {
       auto* const words = _set.Words();
       for (uint32_t first = 0, n = _set.WordCount(); first < n;
            first += kWindowWords) {
-        table->Narrow(kMin + static_cast<doc_id_t>(first) * kBits,
-                      words + first, words + first, nullptr,
+        table->Narrow(static_cast<doc_id_t>(first) * kBits, words + first,
+                      words + first, nullptr,
                       std::min<uint32_t>(kWindowWords, n - first));
       }
     }
@@ -66,7 +65,7 @@ class LazyBitset {
     : _set{docs_count, memory::kAllocateOnly},
       _node{std::move(node)},
       _mask{std::move(mask)},
-      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
+      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))},
       _table{table} {
     SDB_ASSERT(_node);
     SDB_ASSERT(!_table || _table->Foldable());
@@ -75,7 +74,7 @@ class LazyBitset {
   LazyBitset(doc_id_t docs_count, GenericDocsMask&& mask, TableFilter* table)
     : _set{docs_count, memory::kAllocateOnly},
       _mask{std::move(mask)},
-      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
+      _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))},
       _table{table} {
     SDB_ASSERT(!_table || _table->Foldable());
   }
@@ -105,7 +104,7 @@ class LazyBitset {
     auto* const words = _set.Words();
     do {
       const auto min = _filled;
-      const auto first = (min - kMin) / kBits;
+      const auto first = min / kBits;
       doc_id_t next;
       if (_node) {
         std::fill_n(words + first, kWindowWords, uint64_t{0});
@@ -142,24 +141,23 @@ class LazyBitset {
   uint64_t Count() {
     const auto end = _set.End();
     Reach(end);
-    if (end <= kMin) {
+    if (end == 0) {
       return 0;
     }
-    return CountBitRange(_set.Words(), 0, end - kMin);
+    return CountBitRange(_set.Words(), 0, end);
   }
 
   bool Contains(doc_id_t doc) {
     SDB_ASSERT(doc_limits::valid(doc));
     Reach(doc + 1);
-    const auto offset = doc - kMin;
-    return CheckBit(_set.Words()[offset / kBits], offset % kBits);
+    return CheckBit(_set.Words()[doc / kBits], doc % kBits);
   }
 
   doc_id_t Probe(doc_id_t target) {
     const auto end = _set.End();
     for (;;) {
       if (target >= end) {
-        return doc_limits::eof();
+        return doc_limits::kEOF;
       }
       if (target < _filled) {
         const auto stop = std::min(_filled, end);
@@ -178,12 +176,12 @@ class LazyBitset {
   static doc_id_t NextIn(const uint64_t* IRS_RESTRICT words, doc_id_t from,
                          doc_id_t stop) noexcept {
     if (from >= stop) {
-      return doc_limits::invalid();
+      return doc_limits::kInvalid;
     }
-    const auto count = (stop - 1 - kMin) / kBits + 1;
-    const auto at = NextSetBit(words, from - kMin, count);
-    const auto doc = kMin + at;
-    return doc < stop ? static_cast<doc_id_t>(doc) : doc_limits::invalid();
+    const auto count = (stop - 1) / kBits + 1;
+    const auto at = NextSetBit(words, from, count);
+    return at < static_cast<uint64_t>(stop) ? static_cast<doc_id_t>(at)
+                                            : doc_limits::kInvalid;
   }
 
   void Zero(doc_id_t from, doc_id_t to) noexcept {
@@ -191,8 +189,8 @@ class LazyBitset {
       return;
     }
     auto* const words = _set.Words();
-    std::fill(words + (from - kMin) / kBits,
-              words + (to - kMin + kBits - 1) / kBits, uint64_t{0});
+    std::fill(words + from / kBits, words + (to + kBits - 1) / kBits,
+              uint64_t{0});
   }
 
   void Drop(size_t first, size_t last) noexcept {
@@ -203,9 +201,8 @@ class LazyBitset {
     if (first >= last) {
       return;
     }
-    _mask.Remove(static_cast<doc_id_t>(kMin + first * kBits),
-                 static_cast<doc_id_t>(kMin + last * kBits),
-                 _set.Words() + first);
+    _mask.Remove(static_cast<doc_id_t>(first * kBits),
+                 static_cast<doc_id_t>(last * kBits), _set.Words() + first);
   }
 
   void Finish() noexcept {
@@ -219,7 +216,7 @@ class LazyBitset {
   GenericDocsMask _mask;
   bool _has_removals = false;
   TableFilter* _table = nullptr;
-  doc_id_t _filled = kMin;
+  doc_id_t _filled = doc_limits::kMin;
 };
 
 inline LazyBitset MakeDocSet(const QueryBuilder* query, doc_id_t docs_count,
@@ -239,11 +236,12 @@ inline LazyBitset MakeDocSet(const QueryBuilder* query, doc_id_t docs_count,
 class CountAgainst {
  public:
   static constexpr auto kBits = BitsetStorage::kBits;
-  static constexpr auto kMin = BitsetStorage::kMin;
   static constexpr bool kOrdered = true;
 
   CountAgainst(LazyBitset& set, doc_id_t min, doc_id_t max) noexcept
-    : _set{&set}, _min{min}, _max{max} {}
+    : _set{&set},
+      _min{static_cast<uint64_t>(min)},
+      _max{static_cast<uint64_t>(max)} {}
 
   uint64_t Total() const noexcept { return _total; }
 
@@ -260,16 +258,17 @@ class CountAgainst {
       return;
     }
     _set->Reach(static_cast<doc_id_t>(end));
-    _total += CountBitRange(_set->Words(), begin - kMin, end - kMin);
+    _total += CountBitRange(_set->Words(), begin, end);
   }
 
   IRS_FORCE_INLINE void Bitset(uint64_t prev,
                                const UnalignedWord* IRS_RESTRICT src,
                                uint32_t n, uint64_t max) {
     _set->Reach(static_cast<doc_id_t>(max + 1));
-    const auto begin = prev + 1;
+    const auto begin = static_cast<uint64_t>(
+      block_codec::BitsetBase(static_cast<doc_id_t>(prev)));
     if (begin >= _min && begin + uint64_t{n} * kBits <= _max) [[likely]] {
-      _total += CountBlock(_set->Words(), begin - kMin, src, n);
+      _total += CountBlock(_set->Words(), begin, src, n);
       return;
     }
     const auto* const live = _set->Words();
@@ -279,21 +278,19 @@ class CountAgainst {
         if (doc < _min || doc >= _max) {
           return;
         }
-        const auto offset = doc - kMin;
         _total +=
-          static_cast<uint64_t>(CheckBit(live[offset / kBits], offset % kBits));
+          static_cast<uint64_t>(CheckBit(live[doc / kBits], doc % kBits));
       });
     }
   }
 
-  IRS_FORCE_INLINE void Doc(size_t doc) {
+  IRS_FORCE_INLINE void Doc(uint32_t doc) {
     if (doc < _min || doc >= _max) [[unlikely]] {
       return;
     }
     _set->Reach(static_cast<doc_id_t>(doc + 1));
-    const auto offset = doc - kMin;
-    _total += static_cast<uint64_t>(
-      CheckBit(_set->Words()[offset / kBits], offset % kBits));
+    _total +=
+      static_cast<uint64_t>(CheckBit(_set->Words()[doc / kBits], doc % kBits));
   }
 
  private:

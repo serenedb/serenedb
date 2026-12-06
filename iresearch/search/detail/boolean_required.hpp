@@ -140,6 +140,15 @@ Result<Family> MakeConjunction(
                : Family::MakePosting(must.front(), segment, ctx, merge);
     }
     if constexpr (!kScoredPlan<Family, Ctx>) {
+      if (must_filters.empty() &&
+          FoldBeatsWindow(
+            must.size(),
+            [&](size_t i) -> uint64_t { return CookieOf(must[i]).docs_count; },
+            static_cast<doc_id_t>(segment.Docs()))) {
+        if (auto folded = MakeBitset<Family, P>({.must = must}, segment, ctx)) {
+          return folded;
+        }
+      }
       if (auto windowed = MakeWindowConjunction<Family, P>(must, must_filters,
                                                            segment, ctx)) {
         return windowed;

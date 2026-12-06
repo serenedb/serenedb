@@ -93,7 +93,7 @@ void IvfVectorReader::Seek(uint64_t row) {
 
 const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
   SDB_ASSERT(count >= 1);
-  const uint64_t row0 = static_cast<uint64_t>(first) - doc_limits::min();
+  const uint64_t row0 = static_cast<uint64_t>(first);
   if (count > _cap) {
     _cap = count;
     _cache =

@@ -162,6 +162,7 @@ class RecordCursor {
   void Reset() noexcept { _entry = kNoEntry; }
   bool Holds(uint32_t entry) const noexcept { return _entry == entry; }
   const PostingMeta& Meta() const noexcept { return _meta; }
+  PostingPositions Positions() const { return _decoder.Positions(); }
 
   const PostingMeta& Read(const TermReaderImpl& field, const BlockView& view,
                           uint32_t block, uint32_t entry) {
@@ -277,6 +278,11 @@ class Cursor {
       return _records.Meta();
     }
     return _records.Read(*_field, _entries.View(), _block, entry);
+  }
+
+  PostingPositions Positions() {
+    Meta();
+    return _records.Positions();
   }
 
  private:

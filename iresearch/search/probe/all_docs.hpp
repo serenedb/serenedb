@@ -28,10 +28,10 @@ namespace irs::probe {
 class AllDocs {
  public:
   explicit AllDocs(const SegmentView& segment) noexcept
-    : _last{static_cast<doc_id_t>(segment.Docs())} {}
+    : _last{segment.Docs() - 1} {}
 
   doc_id_t Probe(doc_id_t target) noexcept {
-    return target > _last ? doc_limits::eof() : target;
+    return target > _last ? doc_limits::kEOF : target;
   }
 
  private:

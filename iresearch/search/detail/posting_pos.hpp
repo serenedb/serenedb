@@ -61,31 +61,37 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
 
   PostingPos() = default;
 
-  explicit PostingPos(const PostingMeta& meta, const duckdb::InputFile* doc_in,
-                      IndexFeatures layout, const duckdb::InputFile& pos_in,
+  explicit PostingPos(const PostingMeta& meta,
+                      const PostingPositions& positions,
+                      const duckdb::InputFile* doc_in, IndexFeatures layout,
+                      const duckdb::InputFile& pos_in,
                       const duckdb::InputFile* pay_in) {
-    Prepare(meta, doc_in, layout, pos_in, pay_in);
+    Prepare(meta, positions, doc_in, layout, pos_in, pay_in);
   }
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
-               IndexFeatures layout, const duckdb::InputFile& pos_in,
+  void Prepare(const PostingMeta& meta, const PostingPositions& positions,
+               const duckdb::InputFile* doc_in, IndexFeatures layout,
+               const duckdb::InputFile& pos_in,
                const duckdb::InputFile* pay_in) {
     SDB_ASSERT(IsSubsetOf(IndexFeatures::Pos, layout));
     SDB_ASSERT(!Offs || IsSubsetOf(IndexFeatures::Offs, layout));
     _docs_count = meta.docs_count;
     if (!this->OpenList(meta, doc_in, layout, Bounds)) {
-      this->SetSingle(meta);
+      this->SetInline(meta);
     }
-    PreparePositions(_pos, meta, pos_in, pay_in);
+    this->Walk().Position(positions);
+    PreparePositions(_pos, meta, positions, pos_in, pay_in);
   }
 
   void PreparePositions(Position& pos, const PostingMeta& meta,
+                        const PostingPositions& positions,
                         const duckdb::InputFile& pos_in,
                         const duckdb::InputFile* pay_in) {
     const DocState state{
       .pos_in = &pos_in,
       .pay_in = pay_in,
-      .term_state = &meta,
+      .positions = &positions,
+      .freq = meta.freq,
       .enc_buf = Enc(),
     };
     pos.Prepare(state);
@@ -139,7 +145,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
   IRS_FORCE_INLINE doc_id_t Next() {
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeafDelta(_last);
     }
@@ -158,7 +164,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
 
     if (_last < target && !SeekToLeaf(target)) [[unlikely]] {
       _left_in_leaf = 0;
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     static constexpr uint32_t kGroup = 8;
@@ -197,7 +203,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
     }
 
     _left_in_leaf = 0;
-    return _doc = doc_limits::eof();
+    return _doc = doc_limits::kEOF;
   }
 
   IRS_FORCE_INLINE doc_id_t Seek(doc_id_t target) {
@@ -207,7 +213,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
 
     if (_last < target && !SeekToLeaf(target)) [[unlikely]] {
       _left_in_leaf = 0;
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     const auto left = _left_in_leaf;
@@ -225,7 +231,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
     }
 
     _left_in_leaf = 0;
-    return _doc = doc_limits::eof();
+    return _doc = doc_limits::kEOF;
   }
 
  private:

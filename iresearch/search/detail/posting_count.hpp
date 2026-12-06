@@ -52,7 +52,7 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     this->SetFreqLen(has_freq);
     if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {
-      _doc = this->SetSingle(meta);
+      _doc = this->SetInline(meta);
     }
   }
 
@@ -68,7 +68,7 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
       if (_left_in_leaf != 0) {
         const auto* it = ScanNotBelow(end - _left_in_leaf, end, min);
         while (it != end && *it < max) {
-          ++counts[*it - min];
+          ++counts[static_cast<uint32_t>(*it - min)];
           ++it;
         }
         _left_in_leaf = static_cast<uint32_t>(end - it);
@@ -77,7 +77,7 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
         }
       }
       if (_left_in_list == 0) {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeafDelta(_last);
       if (_last < min) {

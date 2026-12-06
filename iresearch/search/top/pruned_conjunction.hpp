@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -40,6 +41,12 @@
 
 namespace irs::top {
 
+enum class Walks : uint8_t {
+  Never,
+  Learned,
+  Always,
+};
+
 template<typename Lead, typename Others, typename Joined, typename Excludes,
          typename Table>
 class PrunedConjunction : public Root {
@@ -49,7 +56,7 @@ class PrunedConjunction : public Root {
   static constexpr bool kJoined = !std::is_same_v<Joined, utils::Empty>;
 
   template<typename Init, typename JoinedArgs, typename ExcludesArgs>
-  PrunedConjunction(Table table, ColumnArgsFetcher& fetcher, bool exhaustive,
+  PrunedConjunction(Table table, Walks walks, ColumnArgsFetcher& fetcher,
                     size_t size, Init&& init, JoinedArgs&& joined,
                     ExcludesArgs&& excludes)
     : _others{fetcher, size - 1,
@@ -57,21 +64,22 @@ class PrunedConjunction : public Root {
       _joined{std::make_from_tuple<Joined>(std::forward<JoinedArgs>(joined))},
       _excludes{
         std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
-      _exhaustive{exhaustive},
+      _walks{walks},
       _admit{table} {
     SDB_ASSERT(size > 1);
     init(_lead, 0);
   }
 
   template<typename LeadArgs, typename OthersArgs, typename ExcludesArgs>
-  PrunedConjunction(Table table, ColumnArgsFetcher& fetcher, size_t size,
-                    std::piecewise_construct_t, LeadArgs&& lead,
+  PrunedConjunction(Table table, Walks walks, ColumnArgsFetcher& fetcher,
+                    size_t size, std::piecewise_construct_t, LeadArgs&& lead,
                     OthersArgs&& others, ExcludesArgs&& excludes)
     : _lead{std::make_from_tuple<Lead>(std::forward<LeadArgs>(lead))},
       _others{fetcher, size - 1, std::piecewise_construct,
               std::forward<OthersArgs>(others)},
       _excludes{
         std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
+      _walks{walks},
       _admit{table} {
     SDB_ASSERT(size > 1);
   }
@@ -81,7 +89,7 @@ class PrunedConjunction : public Root {
 
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
     if constexpr (kDocFirst) {
-      if (_exhaustive) {
+      if (_walks == Walks::Always) {
         Walk(_lead.Seek(min), max - 1, std::numeric_limits<score_t>::max(),
              collector);
         FlushBatch(collector);
@@ -106,16 +114,18 @@ class PrunedConjunction : public Root {
       }
 
       if constexpr (kDocFirst) {
-        doc = _lead.Seek(doc);
-        if (threshold <= others_max) {
-          last = std::max(last, std::min(_lead.SpanLast(_span), max - 1));
-          _span = std::min(_span * 2, kMaxSpan);
-          doc = Walk(doc, last, others_max, collector);
+        if (_walks != Walks::Never) {
+          doc = _lead.Seek(doc);
+          if (threshold <= others_max) {
+            last = std::max(last, std::min(_lead.SpanLast(_span), max - 1));
+            _span = std::min(_span * 2, kMaxSpan);
+            doc = Walk(doc, last, others_max, collector);
+            continue;
+          }
+          doc = ScoreOrWalk(doc, last, max, threshold, lead_max, others_max,
+                            collector);
           continue;
         }
-        doc = ScoreOrWalk(doc, last, max, threshold, lead_max, others_max,
-                          collector);
-        continue;
       }
       ScoreFirst(last, others_max, collector);
       doc = _lead.Value();
@@ -134,9 +144,7 @@ class PrunedConjunction : public Root {
   static constexpr uint32_t kMaxInterval = 256;
   static constexpr uint32_t kScoreFirstEvidence = 128;
   static constexpr uint64_t kDocsPerSavedRead = 32;
-  static constexpr bool kDocFirst = requires(Lead& lead) {
-    lead.Freq();
-  } && !std::is_same_v<typename Others::LeafType, ErasedClause>;
+  static constexpr bool kDocFirst = requires(Lead& lead) { lead.Freq(); };
 
   struct Bucket {
     uint64_t sf_range = 0;
@@ -177,14 +185,14 @@ class PrunedConjunction : public Root {
       } else {
         _span = 1;
       }
-      const uint64_t range = last - doc + 1;
+      const uint64_t range = static_cast<uint32_t>(last - doc) + 1;
       doc = Walk(doc, last, std::numeric_limits<score_t>::max(), collector);
       bucket.doc_reads = bucket.doc_reads / 2 + _others.TakeReads();
       bucket.doc_range = bucket.doc_range / 2 + range;
       return doc;
     }
     _span = 1;
-    const uint64_t range = last - doc + 1;
+    const uint64_t range = static_cast<uint32_t>(last - doc) + 1;
     FlushBatch(collector);
     const auto [seen, dropped] = ScoreFirst(last, others_max, collector);
     bucket.sf_seen = bucket.sf_seen / 2 + seen;
@@ -283,8 +291,9 @@ class PrunedConjunction : public Root {
   }
 
   uint32_t WindowMembers(doc_id_t min, doc_id_t last) {
-    const auto max = static_cast<doc_id_t>(std::min<uint64_t>(
-      uint64_t{last} + 1, uint64_t{min} + irs::detail::kWindowDocs));
+    const auto max = last - min < irs::detail::kWindowDocs
+                       ? last + 1
+                       : min + irs::detail::kWindowDocs;
     uint32_t n = 0;
     _lead.ForEachDocs(max, [&](const doc_id_t* docs, const uint32_t* freqs,
                                uint32_t len) IRS_FORCE_INLINE {
@@ -309,13 +318,14 @@ class PrunedConjunction : public Root {
         return true;
       }
     };
-    if (uint64_t{n} * irs::detail::kSparseInverse < max - min) {
+    if (uint64_t{n} * irs::detail::kSparseInverse <
+        static_cast<uint32_t>(max - min)) {
       return kExcludes ? keep(included) : n;
     }
     irs::detail::PutDocs(min, _window_docs, n, _mask.data());
     _joined.Restrict(min, max, _mask.data());
     const auto members = keep([&](doc_id_t member) IRS_FORCE_INLINE {
-      const auto offset = member - min;
+      const auto offset = static_cast<uint32_t>(member - min);
       return CheckBit(_mask[offset / irs::detail::kWindowBits],
                       offset % irs::detail::kWindowBits) &&
              included(member);
@@ -382,7 +392,7 @@ class PrunedConjunction : public Root {
   [[no_unique_address]] utils::Need<kDocFirst, std::array<Bucket, kBuckets>>
     _buckets;
   uint32_t _span = 1;
-  bool _exhaustive = false;
+  Walks _walks;
   [[no_unique_address]] Admit<Table> _admit;
 };
 

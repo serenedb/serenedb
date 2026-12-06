@@ -371,20 +371,12 @@ id
 7
 
 query
-EXPLAIN SELECT id FROM prim_types_idx WHERE (content->'val') IS NULL;
+EXPLAIN (FORMAT compact) SELECT id FROM prim_types_idx WHERE (content->'val') IS NULL;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: prim_types_idx                 │
-│ Lookup: search                        │
-│ Index Filter:                         │
-│ ╭─ Term ────────────────────────────╮ │
-│ │ Field: ("content" -> 'val')(null) │ │
-│ │ Value:                            │ │
-│ ╰───────────────────────────────────╯ │
-│ Projections: id                       │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: prim_types_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: "(\\"content\\" -> 'val')(null)"; Value: }
 
 query
 SELECT id FROM prim_types WHERE (content->'val') IS NOT NULL ORDER BY id;
@@ -461,20 +453,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM num_str_split_idx WHERE (content->'val')::double = 42;
+EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE (content->'val')::double = 42;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: num_str_split_idx                 │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ Term ───────────────────────────────╮ │
-│ │ Field: ("content" -> 'val')(numeric) │ │
-│ │ Value: 42                            │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: "(\\"content\\" -> 'val')(numeric)"; Value: 42}
 
 
 query
@@ -484,20 +468,12 @@ id
 4
 
 query
-EXPLAIN SELECT id FROM num_str_split_idx WHERE (content->'val')::bool = true;
+EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE (content->'val')::bool = true;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: num_str_split_idx              │
-│ Lookup: search                        │
-│ Index Filter:                         │
-│ ╭─ Term ────────────────────────────╮ │
-│ │ Field: ("content" -> 'val')(bool) │ │
-│ │ Value: true                       │ │
-│ ╰───────────────────────────────────╯ │
-│ Projections: id                       │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: "(\\"content\\" -> 'val')(bool)"; Value: true}
 
 query
 SELECT id FROM num_str_split_idx WHERE content->>'val' = '42' ORDER BY id;
@@ -508,17 +484,10 @@ id
 
 # Indexed expression is not used, need to read all fields
 query
-EXPLAIN SELECT id FROM num_str_split_idx WHERE content->>'val' = '42';
+EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE content->>'val' = '42';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: num_str_split_idx       │
-│ Lookup: search                 │
-│ Projections: id                │
-│ Column Filter:                 │
-│ (content ->> 'val') = '42'     │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id; Column Filter: ((content ->> 'val') = '42')
 
 query
 SELECT id FROM num_str_split_idx WHERE content->>'val' = 'true' ORDER BY id;
@@ -529,17 +498,10 @@ id
 
 # Indexed expression is not used, need to read all fields
 query
-EXPLAIN SELECT id FROM num_str_split_idx WHERE content->>'val' = 'true';
+EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE content->>'val' = 'true';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: num_str_split_idx       │
-│ Lookup: search                 │
-│ Projections: id                │
-│ Column Filter:                 │
-│ (content ->> 'val') = 'true'   │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id; Column Filter: ((content ->> 'val') = 'true')
 
 # Same JSON path indexed once, but two tokenizers are in flight at the
 # same time: the user-configured keyword tokenizer for string

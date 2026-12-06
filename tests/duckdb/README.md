@@ -58,7 +58,7 @@ The first-parent history of a version branch, oldest first:
 1. upstream `main` at the update;
 2. DuckDB's own patches for that extension, the files under `.github/patches/extensions/<ext>/` of the new duckdb, one `duckdb ext patch: <file>` commit each, in file order. They adapt the extension to DuckDB `main`'s API, and upstream applies them itself sooner or later: a patch whose content upstream already has (`git patch-id --stable`) is dropped, never re-applied;
 3. real merges of the repo's release branches (`v2.0-cyanoptera`, then `v1.5-variegata`, where it has them), with every conflict resolved inside the merge commit. This tip is the **boundary**: `<boundary>..HEAD` is exactly our patchset;
-4. our patchset: linear, one concern per commit, conventional-commit subjects, every commit formatted on its own;
+4. our patchset: linear, one commit per topic, conventional-commit subjects, every commit formatted on its own;
 5. duckdb only: one `regen:` commit with everything the generators produce.
 
 Upstream merges pull requests as merge commits (duckdb's PR titles are the merge subjects), so `git log --first-parent` reads as one entry per PR.
@@ -112,6 +112,12 @@ An update is reviewed patchset by patchset. Every fork whose upstream is in the 
 
 Upstream did not move: the boundaries of 2026-10-06 stand, and every fork's tree is its 2026-10-06 head's. Each patchset was rebuilt one commit per concern, and duckdb's ends with one `regen:` commit in place of the sixteen its pull requests had added.
 
+### The update of 2026-12-05
+
+Upstream did not move: the boundaries of 2026-10-06 stand. Every patchset is regrouped by topic, and duckdb's generated files leave every commit for one `regen:` commit at the end, in place of the 21 of its pull requests. duckdb goes from 2104 commits to 165, 34 of them upstream cherry-picks, httpfs from 47 to 6, postgres from 34 to 11, azure from 28 to 4, database-connector from 10 to 3, inet from 7 to 2, iceberg from 58 to 8 and spatial from 23 to 6.
+
+Every fork's tree is its `v2026.10.20` head's, but duckdb's, which differs in two places: compact plans honor the `deterministic` renderer setting, which the EXPLAIN ANALYZE tests need now that they print `FORMAT compact`, and `block_codecs.hpp` loses a blank line that `format.py` removes. `buffer_pool.cpp` and `standard_buffer_manager.cpp` no longer carry the tail of a removed function after its closing brace, which a `v2026.10.20` commit had left there for the next one to delete.
+
 ### Arrow, Avro and Markdown, in-tree since 2026-11-30
 
 Three extensions are the duckdb fork's own code, each with its tests under `test/sql/<name>` and their data under `data/<name>`. Each is a copy of its fork's head of 2026-11-30, the fork keeping its history, and started from the upstream commit below. Our patchsets had rewritten most of each, so none is updated from upstream any more.
@@ -160,6 +166,7 @@ Then regenerate, format, build, run every suite here and the serenedb sqllogic, 
 
 Rules for the rebuilt series:
 
+- Group the series by topic: the area a commit's subject names, its fixes and speedups included. Where a commit of another topic changes lines a topic wrote, the topic continues after it as `part k of n`, and topics that keep splitting each other become one. Upstream cherry-picks stay their own commits. Every commit is whole: no file in it is a broken mix of two versions.
 - Resolve conflicts toward the final state; history is free. Fold a fix into the commit that introduced the problem (`fixup!` + autosquash), drop what upstream has (compare content with `git patch-id --stable`, never reachability: rewritten copies of upstream commits are not reachable from upstream), and keep a commit we still need even when upstream has a similar change, reduced to what upstream lacks.
 - Nothing of ours is lost. Before pushing, account for every commit of the previous series in every fork, the pull requests merged after its update included: carried (same patch-id or subject), folded into another commit, or superseded by upstream, naming the upstream code that does the same. Then compare the two series as net diffs against their boundaries: a line ours added that is gone from the new tree needs one of those explanations, and passing tests are not one. Where upstream built the same thing as we did (WAL group commit, the curl client), keep upstream's design and port our improvements onto it (parallel syncs on network file systems, no body copies) instead of keeping only upstream's.
 - No settings or pragmas that do nothing. A setting that upstream keeps only for DuckDB compatibility (a deprecated no-op, one "kept for legacy compatibility", a selector with one choice in our build) is deleted, together with its tests, goldens and docs, so `SET` reports it as unknown.

@@ -357,18 +357,13 @@ COPY (SELECT * FROM (VALUES
 # DOCS_TEST_BODY
 
 query
-EXPLAIN
+EXPLAIN (FORMAT compact)
 SELECT name
 FROM read_csv('${__TEST_DIR__}/data_import_and_export_csv_overview_example_013_1_prices_csv.csv')
 WHERE price > 100;
 ----
 QUERY PLAN
-╭─ READ_CSV ─────────────────╮
-│ Function: READ_CSV         │
-│ Projections: name          │
-│ Column Filter: price > 100 │
-│ ~1 row                     │
-╰────────────────────────────╯
+READ_CSV (est=1) Function: READ_CSV; Projections: name; Column Filter: (price > 100)
 
 query
 SELECT name

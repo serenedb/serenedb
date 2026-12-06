@@ -98,28 +98,12 @@ red	2
 # The dictionary scan runs on the table's own store and names the column, not
 # the allocated term field.
 query
-EXPLAIN SELECT unnest(ts_dict_agg(tag)), unnest(ts_dict_count(tag)) FROM t
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(tag)), unnest(ts_dict_count(tag)) FROM t
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────╮
-│ Projections:                                        │
-│ UNNEST(ts_dict_agg(tag)),                           │
-│ CAST(sdb_inverted_index_term_count$tag AS INTEGER)  │
-│ ~1 row                                              │
-╰──────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ──────────┴──────────────────────────╮
-│ Groups: #0                                          │
-│ Aggregates: sum(#1)                                 │
-│ ~1 row                                              │
-╰──────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴──────────────────────────╮
-│ Table: t                                            │
-│ TsDict: tag                                         │
-│ Projections:                                        │
-│ sdb_inverted_index_term$tag,                        │
-│ sdb_inverted_index_term_count$tag                   │
-│ ~2 rows                                             │
-╰─────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: UNNEST(ts_dict_agg(tag)), CAST(sdb_inverted_index_term_count$tag AS INTEGER)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Table: t; TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
 
 # Faceted against the bare table: the doc predicate is claimed into the
 # dictionary scan exactly as through the index relation.
@@ -210,32 +194,14 @@ n	lo	hi
 2	blue	red
 
 query
-EXPLAIN SELECT tag, count(*) AS n FROM t WHERE an @@ 'quick' GROUP BY tag
+EXPLAIN (FORMAT compact) SELECT tag, count(*) AS n FROM t WHERE an @@ 'quick' GROUP BY tag
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: tag,                  │
-│              CAST(#1 AS BIGINT)    │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ HASH_GROUP_BY ──┴─────────────────╮
-│ Groups: #0                         │
-│ Aggregates: sum(#1)                │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ─┴─────────────────╮
-│ Table: t                           │
-│ Index Filter:                      │
-│ ╭─ Term ────────────╮              │
-│ │ Field: an(string) │              │
-│ │ Value: quick      │              │
-│ ╰───────────────────╯              │
-│ TsDict: tag                        │
-│ Projections:                       │
-│ sdb_inverted_index_term$tag,       │
-│ sdb_inverted_index_term_count$tag  │
-│ ~2 rows                            │
-╰────────────────────────────────────╯
+PROJECTION (est=1) Projections: tag, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Table: t; TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
+      Index Filter:
+        Term {Field: an(string); Value: quick}
 
 
 # GROUPING SETS facets on a search table: one dictionary pass over several
@@ -277,33 +243,14 @@ shoe	NULL	1
 NULL	acme	2
 
 query
-EXPLAIN SELECT cat, brand, count(*) AS n FROM g
+EXPLAIN (FORMAT compact) SELECT cat, brand, count(*) AS n FROM g
 GROUP BY GROUPING SETS ((cat), (brand))
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────╮
-│ Projections: cat, brand, CAST(#2 AS BIGINT)                                       │
-│ ~3 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ─────────────────────────┴─────────────────────────────────────────╮
-│ Groups: #0, #1                                                                    │
-│ Aggregates: sum(#2)                                                               │
-│ ~3 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ PROJECTION ────────────────────────────┴─────────────────────────────────────────╮
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term$brand,                       │
-│ COALESCE(sdb_inverted_index_term_count$cat, sdb_inverted_index_term_count$brand)  │
-│ ~4 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────────┴─────────────────────────────────────────╮
-│ Table: g                                                                          │
-│ TsDict: cat, brand                                                                │
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat,                   │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand                │
-│ ~4 rows                                                                           │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: cat, brand, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=3) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=4) Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$brand, COALESCE(sdb_inverted_index_term_count$cat, sdb_inverted_index_term_count$brand)
+      IRESEARCH_SCAN (est=4) Table: g; TsDict: cat, brand; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat, sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
 
 # The keys served by two different indexes.
 statement ok

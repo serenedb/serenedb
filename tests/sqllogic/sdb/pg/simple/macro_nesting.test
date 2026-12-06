@@ -222,34 +222,18 @@ r
 {0.24375,0.26875,0.29375}
 
 query
-EXPLAIN SELECT mn_mix([0.1, 0.2, 0.3]::DOUBLE[], [0.4, 0.5, 0.6]::DOUBLE[], range::DOUBLE / 4) FROM range(3)
+EXPLAIN (FORMAT compact) SELECT mn_mix([0.1, 0.2, 0.3]::DOUBLE[], [0.4, 0.5, 0.6]::DOUBLE[], range::DOUBLE / 4) FROM range(3)
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                                                                                                                    │
-│ invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4)) │
-│ ~3 rows                                                                                                                                                                                                         │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ RANGE ────────────────────────────────────────────────────────────────────────────────────────────────┴────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Function: RANGE                                                                                                                                                                                                 │
-│ ~3 rows                                                                                                                                                                                                         │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4))
+  RANGE (est=3) Function: RANGE
 
 query
-EXPLAIN SELECT mn_mix(mn_mix([0.1, 0.2, 0.3]::DOUBLE[], [0.4, 0.5, 0.6]::DOUBLE[], range::DOUBLE / 4), [0.7, 0.8, 0.9]::DOUBLE[], range::DOUBLE / 4) FROM range(3)
+EXPLAIN (FORMAT compact) SELECT mn_mix(mn_mix([0.1, 0.2, 0.3]::DOUBLE[], [0.4, 0.5, 0.6]::DOUBLE[], range::DOUBLE / 4), [0.7, 0.8, 0.9]::DOUBLE[], range::DOUBLE / 4) FROM range(3)
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                                                                                                                                                                                                                                                                                                                 │
-│ invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_1_0_1, 0_macro_argument_1_0_2, 0_macro_argument_1_0_3, 0_macro_argument_1_1: list_value((array_extract(0_macro_argument_0_0, 1) + (0_macro_argument_1_0_1 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 2) + (0_macro_argument_1_0_2 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 3) +                 │
-│ (0_macro_argument_1_0_3 * 0_macro_argument_1_1))), (0.7 - array_extract(0_macro_argument_0_0, 1)), (0.8 - array_extract(0_macro_argument_0_0, 2)), (0.9 - array_extract(0_macro_argument_0_0, 3)), (CAST(range AS DOUBLE) // 4), 0_macro_argument_0_0), invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 +    │
-│ (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4)), range)                                                                                                                                                                                                                                                                                                                                        │
-│ ~3 rows                                                                                                                                                                                                                                                                                                                                                                                                      │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ RANGE ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Function: RANGE                                                                                                                                                                                                                                                                                                                                                                                              │
-│ ~3 rows                                                                                                                                                                                                                                                                                                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_1_0_1, 0_macro_argument_1_0_2, 0_macro_argument_1_0_3, 0_macro_argument_1_1: list_value((array_extract(0_macro_argument_0_0, 1) + (0_macro_argument_1_0_1 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 2) + (0_macro_argument_1_0_2 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 3) + (0_macro_argument_1_0_3 * 0_macro_argument_1_1))), (0.7 - array_extract(0_macro_argument_0_0, 1)), (0.8 - array_extract(0_macro_argument_0_0, 2)), (0.9 - array_extract(0_macro_argument_0_0, 3)), (CAST(range AS DOUBLE) // 4), 0_macro_argument_0_0), invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4)), range)
+  RANGE (est=3) Function: RANGE
 
 statement ok
 CREATE MACRO mn_sva(a, b) AS (SELECT [a[1] + b[1], a[2] + b[2], a[3] + b[3]])
@@ -272,20 +256,11 @@ r
 {0.24375,0.26875,0.29375}
 
 query
-EXPLAIN SELECT mn_smix(mn_smix([0.1, 0.2, 0.3]::DOUBLE[], [0.4, 0.5, 0.6]::DOUBLE[], range::DOUBLE / 4), [0.7, 0.8, 0.9]::DOUBLE[], range::DOUBLE / 4) FROM range(3)
+EXPLAIN (FORMAT compact) SELECT mn_smix(mn_smix([0.1, 0.2, 0.3]::DOUBLE[], [0.4, 0.5, 0.6]::DOUBLE[], range::DOUBLE / 4), [0.7, 0.8, 0.9]::DOUBLE[], range::DOUBLE / 4) FROM range(3)
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                                                                                                                                                                                                                                                                                                                 │
-│ invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_1_0_1, 0_macro_argument_1_0_2, 0_macro_argument_1_0_3, 0_macro_argument_1_1: list_value((array_extract(0_macro_argument_0_0, 1) + (0_macro_argument_1_0_1 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 2) + (0_macro_argument_1_0_2 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 3) +                 │
-│ (0_macro_argument_1_0_3 * 0_macro_argument_1_1))), (0.7 - array_extract(0_macro_argument_0_0, 1)), (0.8 - array_extract(0_macro_argument_0_0, 2)), (0.9 - array_extract(0_macro_argument_0_0, 3)), (CAST(range AS DOUBLE) // 4), 0_macro_argument_0_0), invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 +    │
-│ (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4)), range)                                                                                                                                                                                                                                                                                                                                        │
-│ ~3 rows                                                                                                                                                                                                                                                                                                                                                                                                      │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ RANGE ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Function: RANGE                                                                                                                                                                                                                                                                                                                                                                                              │
-│ ~3 rows                                                                                                                                                                                                                                                                                                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_1_0_1, 0_macro_argument_1_0_2, 0_macro_argument_1_0_3, 0_macro_argument_1_1: list_value((array_extract(0_macro_argument_0_0, 1) + (0_macro_argument_1_0_1 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 2) + (0_macro_argument_1_0_2 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 3) + (0_macro_argument_1_0_3 * 0_macro_argument_1_1))), (0.7 - array_extract(0_macro_argument_0_0, 1)), (0.8 - array_extract(0_macro_argument_0_0, 2)), (0.9 - array_extract(0_macro_argument_0_0, 3)), (CAST(range AS DOUBLE) // 4), 0_macro_argument_0_0), invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4)), range)
+  RANGE (est=3) Function: RANGE
 
 statement ok
 CREATE MACRO mn_qual(x) AS pg_catalog.abs(x) + pg_catalog.abs(x)
@@ -471,17 +446,11 @@ r
 100
 
 query
-EXPLAIN SELECT mn_rand() FROM range(3)
+EXPLAIN (FORMAT compact) SELECT mn_rand() FROM range(3)
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────╮
-│ Projections: random() │
-│ ~3 rows               │
-╰───────────┬───────────╯
-╭─ RANGE ───┴───────────╮
-│ Function: RANGE       │
-│ ~3 rows               │
-╰───────────────────────╯
+PROJECTION (est=3) Projections: random()
+  RANGE (est=3) Function: RANGE
 
 statement ok
 CREATE TABLE mn_defaults (id int, r double DEFAULT mn_rand() CHECK (mn_rand() >= 0))
@@ -611,123 +580,49 @@ r
 f
 
 query
-EXPLAIN SELECT mn_branch(i > 0, i + 1) FROM range(3) t(i)
+EXPLAIN (FORMAT compact) SELECT mn_branch(i > 0, i + 1) FROM range(3) t(i)
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                                                     │
-│ invoke(lambda 0_macro_argument_0_0: CASE  WHEN ((i > 0)) THEN ((0_macro_argument_0_0 + 0_macro_argument_0_0)) ELSE NULL::BIGINT END, (i + 1), i) │
-│ ~3 rows                                                                                                                                          │
-╰─────────────────────────────────────────────────────────────────────────┬────────────────────────────────────────────────────────────────────────╯
-╭─ RANGE ─────────────────────────────────────────────────────────────────┴────────────────────────────────────────────────────────────────────────╮
-│ Function: RANGE                                                                                                                                  │
-│ ~3 rows                                                                                                                                          │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: CASE  WHEN ((i > 0)) THEN ((0_macro_argument_0_0 + 0_macro_argument_0_0)) ELSE NULL::BIGINT END, (i + 1), i)
+  RANGE (est=3) Function: RANGE
 
 query
-EXPLAIN SELECT mn_from(i + 1) FROM range(3) t(i)
+EXPLAIN (FORMAT compact) SELECT mn_from(i + 1) FROM range(3) t(i)
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __duckdb_delim_24        │
-│ Table Index: 24                    │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~3 rows                            │
-╰──────────────────┬─────────────────╯
-                   ├────────────────────────────────────────╮
-╭─ RANGE ──────────┴─────────────────╮  ╭─ PROJECTION ──────┴──────────────────╮
-│ Function: RANGE                    │  │ Projections: #1                      │
-│ ~3 rows                            │  │ ~3 rows                              │
-╰────────────────────────────────────╯  ╰───────────────────┬──────────────────╯
-                                        ╭─ HASH_JOIN ───────┴──────────────────╮
-                                        │ Join Type: SINGLE                    │
-                                        │ Conditions: i IS NOT DISTINCT FROM i │
-                                        │ ~3 rows                              │
-                                        ╰───────────────────┬──────────────────╯
-                                                            ├──────────────────────────────────────╮
-                                        ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ PROJECTION ───┴───────────────╮
-                                        │ CTE Index: 24                        │  │ Projections:                   │
-                                        │ ~3 rows                              │  │ (#0 + #0) + CAST(v AS BIGINT), │
-                                        ╰──────────────────────────────────────╯  │ i                              │
-                                                                                  │ ~1 row                         │
-                                                                                  ╰────────────────┬───────────────╯
-                                                                                  ╭─ PROJECTION ───┴───────────────╮
-                                                                                  │ Projections: i + 1, v, i       │
-                                                                                  │ ~1 row                         │
-                                                                                  ╰────────────────┬───────────────╯
-                                                                                  ╭─ CROSS_PRODUCT ┴───────────────╮
-                                                                                  ╰────────────────┬───────────────╯
-                                                                                                   ├─────────────────────────────╮
-                                                                                  ╭─ HASH_GROUP_BY ┴───────────────╮  ╭─ COLUMN_DATA_SCAN ─╮
-                                                                                  │ Groups: #0                     │  │ ~1 row             │
-                                                                                  │ ~1 row                         │  ╰────────────────────╯
-                                                                                  ╰────────────────┬───────────────╯
-                                                                                  ╭─ CTE_SCAN ─────┴───────────────╮
-                                                                                  │ CTE Index: 24                  │
-                                                                                  │ ~3 rows                        │
-                                                                                  ╰────────────────────────────────╯
+CTE (est=3) CTE Name: __duckdb_delim_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+  RANGE (est=3) Function: RANGE
+  PROJECTION (est=3) Projections: #1
+    HASH_JOIN (est=3) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i
+      CTE_SCAN (est=3) CTE Index: 24
+      PROJECTION (est=1) Projections: ((#0 + #0) + CAST(v AS BIGINT)), i
+        PROJECTION (est=1) Projections: (i + 1), v, i
+          CROSS_PRODUCT
+            HASH_GROUP_BY (est=1) Groups: #0
+              CTE_SCAN (est=3) CTE Index: 24
+            COLUMN_DATA_SCAN (est=1)
 
 query
-EXPLAIN SELECT mn_below(i + 1) FROM range(3) t(i)
+EXPLAIN (FORMAT compact) SELECT mn_below(i + 1) FROM range(3) t(i)
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __duckdb_delim_18        │
-│ Table Index: 18                    │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~3 rows                            │
-╰──────────────────┬─────────────────╯
-                   ├───────────────────────────────────────╮
-╭─ RANGE ──────────┴─────────────────╮  ╭─ CTE ────────────┴─────────────────╮
-│ Function: RANGE                    │  │ CTE Name: __duckdb_delim_dedup_16  │
-│ ~3 rows                            │  │ Table Index: 16                    │
-╰────────────────────────────────────╯  │ Execution Mode: PIPELINE_DEPENDENT │
-                                        │ ~3 rows                            │
-                                        ╰──────────────────┬─────────────────╯
-                                                           ├────────────────────────────────────────╮
-                                        ╭─ HASH_GROUP_BY ──┴─────────────────╮  ╭─ PROJECTION ──────┴──────────────────╮
-                                        │ Groups: #0                         │  │ Projections: #1                      │
-                                        │ ~1 row                             │  │ ~3 rows                              │
-                                        ╰──────────────────┬─────────────────╯  ╰───────────────────┬──────────────────╯
-                                        ╭─ CTE_SCAN ───────┴─────────────────╮  ╭─ HASH_JOIN ───────┴──────────────────╮
-                                        │ CTE Index: 18                      │  │ Join Type: SINGLE                    │
-                                        │ ~3 rows                            │  │ Conditions: i IS NOT DISTINCT FROM i │
-                                        ╰────────────────────────────────────╯  │ ~3 rows                              │
-                                                                                ╰───────────────────┬──────────────────╯
-                                                                                                    ├─────────────────────────────────────────╮
-                                                                                ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ PROJECTION ──────┴───────────────────╮
-                                                                                │ CTE Index: 18                        │  │ Projections: (max(v) + #1) + #1, i    │
-                                                                                │ ~3 rows                              │  │ ~1 row                                │
-                                                                                ╰──────────────────────────────────────╯  ╰───────────────────┬───────────────────╯
-                                                                                                                          ╭─ PROJECTION ──────┴───────────────────╮
-                                                                                                                          │ Projections: max(v), i + 1, i         │
-                                                                                                                          │ ~1 row                                │
-                                                                                                                          ╰───────────────────┬───────────────────╯
-                                                                                                                          ╭─ HASH_JOIN ───────┴───────────────────╮
-                                                                                                                          │ Join Type: LEFT                       │
-                                                                                                                          │ Conditions: i IS NOT DISTINCT FROM #0 │
-                                                                                                                          │ ~1 row                                │
-                                                                                                                          ╰───────────────────┬───────────────────╯
-                                                                                                                                              ├───────────────────────────────────╮
-                                                                                                                          ╭─ CTE_SCAN ────────┴───────────────────╮  ╭─ HASH_GROUP_BY ─────────╮
-                                                                                                                          │ CTE Index: 16                         │  │ Groups: #0              │
-                                                                                                                          │ ~1 row                                │  │ Aggregates: max(#1)     │
-                                                                                                                          ╰───────────────────────────────────────╯  │ ~0 rows                 │
-                                                                                                                                                                     ╰────────────┬────────────╯
-                                                                                                                                                                     ╭─ PROJECTION ────────────╮
-                                                                                                                                                                     │ Projections: i, v       │
-                                                                                                                                                                     │ ~1 row                  │
-                                                                                                                                                                     ╰────────────┬────────────╯
-                                                                                                                                                                     ╭─ NESTED_LOOP_JOIN ──────╮
-                                                                                                                                                                     │ Join Type: INNER        │
-                                                                                                                                                                     │ Conditions: v < (i + 1) │
-                                                                                                                                                                     │ ~1 row                  │
-                                                                                                                                                                     ╰────────────┬────────────╯
-                                                                                                                                                                                  ├───────────────────────╮
-                                                                                                                                                                     ╭─ RANGE ────┴────────────╮  ╭─ CTE_SCAN ────╮
-                                                                                                                                                                     │ Function: RANGE         │  │ CTE Index: 16 │
-                                                                                                                                                                     │ ~4 rows                 │  │ ~1 row        │
-                                                                                                                                                                     ╰─────────────────────────╯  ╰───────────────╯
+CTE (est=3) CTE Name: __duckdb_delim_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  RANGE (est=3) Function: RANGE
+  CTE (est=3) CTE Name: __duckdb_delim_dedup_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=1) Groups: #0
+      CTE_SCAN (est=3) CTE Index: 18
+    PROJECTION (est=3) Projections: #1
+      HASH_JOIN (est=3) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i
+        CTE_SCAN (est=3) CTE Index: 18
+        PROJECTION (est=1) Projections: ((max(v) + #1) + #1), i
+          PROJECTION (est=1) Projections: max(v), (i + 1), i
+            HASH_JOIN (est=1) Join Type: LEFT; Conditions: i IS NOT DISTINCT FROM #0
+              CTE_SCAN (est=1) CTE Index: 16
+              HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+                PROJECTION (est=1) Projections: i, v
+                  NESTED_LOOP_JOIN (est=1) Join Type: INNER; Conditions: v < (i + 1)
+                    RANGE (est=4) Function: RANGE
+                    CTE_SCAN (est=1) CTE Index: 16
 
 statement ok
 CREATE MACRO mn_sub(x) AS x + (SELECT count(*) FROM range(3) r(v) WHERE v < x)
@@ -1001,18 +896,11 @@ i	a	b
 1	5	5
 
 query
-EXPLAIN SELECT mn_ov_caller(i + 1) FROM range(2) t(i)
+EXPLAIN (FORMAT compact) SELECT mn_ov_caller(i + 1) FROM range(2) t(i)
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                      │
-│ invoke(lambda 0_macro_argument_0_0: ((1 + 0_macro_argument_0_0) + 0_macro_argument_0_0), (i + 1)) │
-│ ~2 rows                                                                                           │
-╰─────────────────────────────────────────────────┬─────────────────────────────────────────────────╯
-╭─ RANGE ─────────────────────────────────────────┴─────────────────────────────────────────────────╮
-│ Function: RANGE                                                                                   │
-│ ~2 rows                                                                                           │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=2) Projections: invoke(lambda 0_macro_argument_0_0: ((1 + 0_macro_argument_0_0) + 0_macro_argument_0_0), (i + 1))
+  RANGE (est=2) Function: RANGE
 
 statement ok
 CREATE MACRO mn_scaled(x, d := 1, e := 10) AS x + d * e

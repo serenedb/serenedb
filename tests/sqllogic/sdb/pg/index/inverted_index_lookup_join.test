@@ -28,32 +28,15 @@ statement ok
 RESET threads;
 
 query
-EXPLAIN SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ─────────────────────╮
-│ Key: rowid                        │
-│ ~3 rows                           │
-╰─────────────────┬─────────────────╯
-                  ├───────────────────────────────╮
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ────╮
-│ Top: 3                            │  │ Index: lj_idx       │
-│ Order By: id DESC                 │  │ Lookup: search      │
-│ ~3 rows                           │  │ Projections: body,  │
-╰─────────────────┬─────────────────╯  │              title  │
-╭─ IRESEARCH_SCAN ┴─────────────────╮  │ ~3 rows             │
-│ Index: lj_idx                     │  ╰─────────────────────╯
-│ Lookup: search                    │
-│ Index Filter:                     │
-│ ╭─ Term ──────────────╮           │
-│ │ Field: body(string) │           │
-│ │ Value: fox          │           │
-│ ╰─────────────────────╯           │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (id > ?) │
-│ Projections: id, rowid            │
-│ ~600 rows                         │
-╰───────────────────────────────────╯
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: id DESC
+    IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id > ?); Projections: id, rowid
+      Index Filter:
+        Term {Field: body(string); Value: fox}
+  IRESEARCH_SCAN (est=3) Index: lj_idx; Lookup: search; Projections: body, title
 
 query
 SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3;
@@ -67,42 +50,19 @@ statement ok
 SET late_materialization_lookup_max_rows = 0;
 
 query
-EXPLAIN SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ ORDER_BY ────────────────╮
-│ Order By: id DESC         │
-│ ~600 rows                 │
-╰─────────────┬─────────────╯
-╭─ PROJECTION ┴─────────────╮
-│ Projections: id, title,   │
-│              body         │
-│ ~600 rows                 │
-╰─────────────┬─────────────╯
-╭─ HASH_JOIN ─┴─────────────╮
-│ Join Type: SEMI           │
-│ Conditions: rowid = rowid │
-│ ~600 rows                 │
-╰─────────────┬─────────────╯
-              ├──────────────────────────────────╮
-╭─ IRESEARCH_SCAN ──────────╮  ╭─ TOP_N ─────────┴─────────────────╮
-│ Index: lj_idx             │  │ Top: 3                            │
-│ Lookup: search            │  │ Order By: id DESC                 │
-│ Index Filter:             │  │ ~3 rows                           │
-│ ╭─ Term ──────────────╮   │  ╰─────────────────┬─────────────────╯
-│ │ Field: body(string) │   │  ╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ │ Value: fox          │   │  │ Index: lj_idx                     │
-│ ╰─────────────────────╯   │  │ Lookup: search                    │
-│ Projections: body, id,    │  │ Index Filter:                     │
-│              title, rowid │  │ ╭─ Term ──────────────╮           │
-│ ~600 rows                 │  │ │ Field: body(string) │           │
-╰───────────────────────────╯  │ │ Value: fox          │           │
-                               │ ╰─────────────────────╯           │
-                               │ Column Filter:                    │
-                               │ optional: Dynamic Filter (id > ?) │
-                               │ Projections: id, rowid            │
-                               │ ~600 rows                         │
-                               ╰───────────────────────────────────╯
+ORDER_BY (est=600) Order By: id DESC
+  PROJECTION (est=600) Projections: id, title, body
+    HASH_JOIN (est=600) Join Type: SEMI; Conditions: rowid = rowid
+      IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Projections: body, id, title, rowid
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+      TOP_N (est=3) Top: 3; Order By: id DESC
+        IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id > ?); Projections: id, rowid
+          Index Filter:
+            Term {Field: body(string); Value: fox}
 
 query
 SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3;
@@ -116,33 +76,15 @@ statement ok
 RESET late_materialization_lookup_max_rows;
 
 query
-EXPLAIN SELECT id, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT id, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ───────────────────────────────────────────╮
-│ Key: rowid                                              │
-│ ~5 rows                                                 │
-╰────────────────────────────┬────────────────────────────╯
-                             ├──────────────────────────────────────────╮
-╭─ TOP_N ────────────────────┴────────────────────────────╮  ╭─ IRESEARCH_SCAN ───╮
-│ Top: 5                                                  │  │ Index: lj_idx      │
-│ Order By: #0 ASC                                        │  │ Lookup: search     │
-│ ~5 rows                                                 │  │ Projections: body, │
-╰────────────────────────────┬────────────────────────────╯  │              id    │
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮  │ ~5 rows            │
-│ Index: lj_idx                                           │  ╰────────────────────╯
-│ Lookup: search                                          │
-│ Index Filter:                                           │
-│ ╭─ Term ──────────────╮                                 │
-│ │ Field: body(string) │                                 │
-│ │ Value: fox          │                                 │
-│ ╰─────────────────────╯                                 │
-│ Column Filter:                                          │
-│ optional: Dynamic Filter (sdb_inverted_index_score < ?) │
-│ Score: bm25(k1=1.2, b=0.75)                             │
-│ Projections: sdb_inverted_index_score, rowid            │
-│ ~600 rows                                               │
-╰─────────────────────────────────────────────────────────╯
+LOOKUP_JOIN (est=5) Key: rowid
+  TOP_N (est=5) Top: 5; Order By: #0 ASC
+    IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, rowid
+      Index Filter:
+        Term {Field: body(string); Value: fox}
+  IRESEARCH_SCAN (est=5) Index: lj_idx; Lookup: search; Projections: body, id
 
 query
 SELECT count(*), count(*) FILTER (WHERE body = 'red fox pad' || id)
@@ -158,322 +100,93 @@ statement ok
 SET threads = 1;
 
 query
-EXPLAIN ANALYZE SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ LOOKUP_JOIN ────────────────────────────╮
-│ Key: rowid                               │
-│ 5 rows                               0µs │
-╰─────────────────────┬────────────────────╯
-                      ├──────────────────────────────────╮
-╭─ TOP_N ─────────────┴────────────────────╮  ╭─ TABLE_SCAN ────────╮
-│ Top: 5                                   │  │ Index: lj_idx       │
-│ Order By: #0 ASC                         │  │ Lookup: search      │
-│ 5 rows                               0µs │  │ Projections: body,  │
-╰─────────────────────┒┎───────────────────╯  │              id,    │
-╭─ TABLE_SCAN ────────┚┖───────────────────╮  │              title  │
-│ Index: lj_idx                            │  │ 5 rows          0µs │
-│ Lookup: search                           │  ╰─────────────────────╯
-│ Score: bm25(k1=1.2, b=0.75)              │
-│ Projections: sdb_inverted_index_score,   │
-│              rowid                       │
-│                                          │
-├─ Index Filter Prepare ───────────────────┤
-│                                          │
-│ Total: 0µs                               │
-│ Snapshot: 0µs                            │
-│ Segments: 1 of 1                         │
-│ Stats: 0µs                               │
-│                                          │
-│ ╭─ Term ───────────────────╮             │
-│ │ Field: body(string)      │             │
-│ │ Value: fox               │             │
-│ │ Posting Lists: 1         │             │
-│ │ Estimated Matches: 1,000 │             │
-│ │ Postings: 1,000          │             │
-│ │ Time: 0µs                │             │
-│ ╰──────────────────────────╯             │
-│                                          │
-├─ Index Filter Execute ───────────────────┤
-│                                          │
-│ Total: 0µs                               │
-│ Rows: 1,000                              │
-│                                          │
-│ ╭─ hits::Posting ─╮                      │
-│ │ Plans: 1        │                      │
-│ │ Calls: 2        │                      │
-│ │ Plan: 0µs       │                      │
-│ │ Time: 0µs       │                      │
-│ │ Rows: 1,000     │                      │
-│ ╰─────────────────╯                      │
-│                                          │
-├─ Column Filter ──────────────────────────┤
-│                                          │
-│ ╭─ Score ──────────────────────────────╮ │
-│ │ Field: score                         │ │
-│ │ Check:                               │ │
-│ │ optional: Dynamic Filter (score < ?) │ │
-│ ╰──────────────────────────────────────╯ │
-│                                          │
-├──────────────────────────────────────────┤
-│ 1,000 rows                           0µs │
-╰──────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    LOOKUP_JOIN (est=5, rows=5, time=0.000000s) Key: rowid
+      TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: #0 ASC
+        TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, rowid
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
+            Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 1,000
+            hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+          Column Filter:
+            Score {Field: score; Check: optional: Dynamic Filter (score < ?)}
+      TABLE_SCAN (est=5, rows=5, time=0.000000s) Index: lj_idx; Lookup: search; Projections: body, id, title
 
 query
-EXPLAIN ANALYZE SELECT title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC, id LIMIT 3;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC, id LIMIT 3;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ LOOKUP_JOIN ─────────────────────────────╮
-│ Key: rowid                                │
-│ 3 rows                                0µs │
-╰─────────────────────┬─────────────────────╯
-                      ├───────────────────────────────────╮
-╭─ TOP_N ─────────────┴─────────────────────╮  ╭─ TABLE_SCAN ────────╮
-│ Top: 3                                    │  │ Index: lj_idx       │
-│ Order By: #0 DESC, #1 ASC                 │  │ Lookup: search      │
-│ 3 rows                                0µs │  │ Projections: body,  │
-╰─────────────────────┒┎────────────────────╯  │              title  │
-╭─ TABLE_SCAN ────────┚┖────────────────────╮  │ 3 rows          0µs │
-│ Index: lj_idx                             │  ╰─────────────────────╯
-│ Lookup: search                            │
-│ Score: bm25(k1=1.2, b=0.75)               │
-│ Projections: sdb_inverted_index_score,    │
-│              id, rowid                    │
-│                                           │
-├─ Index Filter Prepare ────────────────────┤
-│                                           │
-│ Total: 0µs                                │
-│ Snapshot: 0µs                             │
-│ Segments: 1 of 1                          │
-│ Stats: 0µs                                │
-│                                           │
-│ ╭─ Term ───────────────────╮              │
-│ │ Field: body(string)      │              │
-│ │ Value: fox               │              │
-│ │ Posting Lists: 1         │              │
-│ │ Estimated Matches: 1,000 │              │
-│ │ Postings: 1,000          │              │
-│ │ Time: 0µs                │              │
-│ ╰──────────────────────────╯              │
-│                                           │
-├─ Index Filter Execute ────────────────────┤
-│                                           │
-│ Total: 0µs                                │
-│ Rows: 1,000                               │
-│                                           │
-│ ╭─ hits::Posting ─╮                       │
-│ │ Plans: 1        │                       │
-│ │ Calls: 2        │                       │
-│ │ Plan: 0µs       │                       │
-│ │ Time: 0µs       │                       │
-│ │ Rows: 1,000     │                       │
-│ ╰─────────────────╯                       │
-│                                           │
-├─ Column Filter ───────────────────────────┤
-│                                           │
-│ ╭─ Score ───────────────────────────────╮ │
-│ │ Field: score                          │ │
-│ │ Check:                                │ │
-│ │ optional: Dynamic Filter (score >= ?) │ │
-│ ╰───────────────────────────────────────╯ │
-│                                           │
-├───────────────────────────────────────────┤
-│ 1,000 rows                            0µs │
-╰───────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    LOOKUP_JOIN (est=3, rows=3, time=0.000000s) Key: rowid
+      TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: #0 DESC, #1 ASC
+        TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, id, rowid
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
+            Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 1,000
+            hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+          Column Filter:
+            Score {Field: score; Check: optional: Dynamic Filter (score >= ?)}
+      TABLE_SCAN (est=3, rows=3, time=0.000000s) Index: lj_idx; Lookup: search; Projections: body, title
 
 query
-EXPLAIN ANALYZE SELECT id, title, n FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT id, title, n FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ LOOKUP_JOIN ────────────────────────────╮
-│ Key: rowid                               │
-│ 5 rows                               0µs │
-╰─────────────────────┬────────────────────╯
-                      ├──────────────────────────────────╮
-╭─ TOP_N ─────────────┴────────────────────╮  ╭─ TABLE_SCAN ────────╮
-│ Top: 5                                   │  │ Index: lj_idx       │
-│ Order By: #0 ASC                         │  │ Lookup: search      │
-│ 5 rows                               0µs │  │ Projections: id,    │
-╰─────────────────────┒┎───────────────────╯  │              title, │
-╭─ TABLE_SCAN ────────┚┖───────────────────╮  │              n      │
-│ Index: lj_idx                            │  │ 5 rows          0µs │
-│ Lookup: search                           │  ╰─────────────────────╯
-│ Score: bm25(k1=1.2, b=0.75)              │
-│ Projections: sdb_inverted_index_score,   │
-│              rowid                       │
-│                                          │
-├─ Index Filter Prepare ───────────────────┤
-│                                          │
-│ Total: 0µs                               │
-│ Snapshot: 0µs                            │
-│ Segments: 1 of 1                         │
-│ Stats: 0µs                               │
-│                                          │
-│ ╭─ Term ───────────────────╮             │
-│ │ Field: body(string)      │             │
-│ │ Value: fox               │             │
-│ │ Posting Lists: 1         │             │
-│ │ Estimated Matches: 1,000 │             │
-│ │ Postings: 1,000          │             │
-│ │ Time: 0µs                │             │
-│ ╰──────────────────────────╯             │
-│                                          │
-├─ Index Filter Execute ───────────────────┤
-│                                          │
-│ Total: 0µs                               │
-│ Rows: 1,000                              │
-│                                          │
-│ ╭─ hits::Posting ─╮                      │
-│ │ Plans: 1        │                      │
-│ │ Calls: 2        │                      │
-│ │ Plan: 0µs       │                      │
-│ │ Time: 0µs       │                      │
-│ │ Rows: 1,000     │                      │
-│ ╰─────────────────╯                      │
-│                                          │
-├─ Column Filter ──────────────────────────┤
-│                                          │
-│ ╭─ Score ──────────────────────────────╮ │
-│ │ Field: score                         │ │
-│ │ Check:                               │ │
-│ │ optional: Dynamic Filter (score < ?) │ │
-│ ╰──────────────────────────────────────╯ │
-│                                          │
-├──────────────────────────────────────────┤
-│ 1,000 rows                           0µs │
-╰──────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    LOOKUP_JOIN (est=5, rows=5, time=0.000000s) Key: rowid
+      TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: #0 ASC
+        TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, rowid
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
+            Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 1,000
+            hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+          Column Filter:
+            Score {Field: score; Check: optional: Dynamic Filter (score < ?)}
+      TABLE_SCAN (est=5, rows=5, time=0.000000s) Index: lj_idx; Lookup: search; Projections: id, title, n
 
 statement ok
 SET disabled_optimizers = 'late_materialization';
 
 query
-EXPLAIN ANALYZE SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TOP_N ──────────────────────────────────╮
-│ Top: 5                                   │
-│ Order By: #3 ASC                         │
-│ 5 rows                               0µs │
-╰─────────────────────┒┎───────────────────╯
-╭─ TABLE_SCAN ────────┚┖───────────────────╮
-│ Index: lj_idx                            │
-│ Lookup: search                           │
-│ Score: bm25(k1=1.2, b=0.75)              │
-│ Projections: id, title, body,            │
-│              sdb_inverted_index_score    │
-│                                          │
-├─ Index Filter Prepare ───────────────────┤
-│                                          │
-│ Total: 0µs                               │
-│ Snapshot: 0µs                            │
-│ Segments: 1 of 1                         │
-│ Stats: 0µs                               │
-│                                          │
-│ ╭─ Term ───────────────────╮             │
-│ │ Field: body(string)      │             │
-│ │ Value: fox               │             │
-│ │ Posting Lists: 1         │             │
-│ │ Estimated Matches: 1,000 │             │
-│ │ Postings: 1,000          │             │
-│ │ Time: 0µs                │             │
-│ ╰──────────────────────────╯             │
-│                                          │
-├─ Index Filter Execute ───────────────────┤
-│                                          │
-│ Total: 0µs                               │
-│ Rows: 1,000                              │
-│                                          │
-│ ╭─ hits::Posting ─╮                      │
-│ │ Plans: 1        │                      │
-│ │ Calls: 2        │                      │
-│ │ Plan: 0µs       │                      │
-│ │ Time: 0µs       │                      │
-│ │ Rows: 1,000     │                      │
-│ ╰─────────────────╯                      │
-│                                          │
-├─ Column Filter ──────────────────────────┤
-│                                          │
-│ ╭─ Score ──────────────────────────────╮ │
-│ │ Field: score                         │ │
-│ │ Check:                               │ │
-│ │ optional: Dynamic Filter (score < ?) │ │
-│ ╰──────────────────────────────────────╯ │
-│                                          │
-├──────────────────────────────────────────┤
-│ 1,000 rows                           0µs │
-╰──────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: #3 ASC
+      TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, title, body, sdb_inverted_index_score
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
+          Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 1,000
+          hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+        Column Filter:
+          Score {Field: score; Check: optional: Dynamic Filter (score < ?)}
 
 query
-EXPLAIN ANALYZE SELECT title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC, id LIMIT 3;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC, id LIMIT 3;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TOP_N ───────────────────────────────────╮
-│ Top: 3                                    │
-│ Order By: #2 DESC, #3 ASC                 │
-│ 3 rows                                0µs │
-╰─────────────────────┒┎────────────────────╯
-╭─ TABLE_SCAN ────────┚┖────────────────────╮
-│ Index: lj_idx                             │
-│ Lookup: search                            │
-│ Score: bm25(k1=1.2, b=0.75)               │
-│ Projections: title, body,                 │
-│              sdb_inverted_index_score, id │
-│                                           │
-├─ Index Filter Prepare ────────────────────┤
-│                                           │
-│ Total: 0µs                                │
-│ Snapshot: 0µs                             │
-│ Segments: 1 of 1                          │
-│ Stats: 0µs                                │
-│                                           │
-│ ╭─ Term ───────────────────╮              │
-│ │ Field: body(string)      │              │
-│ │ Value: fox               │              │
-│ │ Posting Lists: 1         │              │
-│ │ Estimated Matches: 1,000 │              │
-│ │ Postings: 1,000          │              │
-│ │ Time: 0µs                │              │
-│ ╰──────────────────────────╯              │
-│                                           │
-├─ Index Filter Execute ────────────────────┤
-│                                           │
-│ Total: 0µs                                │
-│ Rows: 1,000                               │
-│                                           │
-│ ╭─ hits::Posting ─╮                       │
-│ │ Plans: 1        │                       │
-│ │ Calls: 2        │                       │
-│ │ Plan: 0µs       │                       │
-│ │ Time: 0µs       │                       │
-│ │ Rows: 1,000     │                       │
-│ ╰─────────────────╯                       │
-│                                           │
-├─ Column Filter ───────────────────────────┤
-│                                           │
-│ ╭─ Score ───────────────────────────────╮ │
-│ │ Field: score                          │ │
-│ │ Check:                                │ │
-│ │ optional: Dynamic Filter (score >= ?) │ │
-│ ╰───────────────────────────────────────╯ │
-│                                           │
-├───────────────────────────────────────────┤
-│ 1,000 rows                            0µs │
-╰───────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: #2 DESC, #3 ASC
+      TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: title, body, sdb_inverted_index_score, id
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
+          Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 1,000
+          hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+        Column Filter:
+          Score {Field: score; Check: optional: Dynamic Filter (score >= ?)}
 
 statement ok
 RESET disabled_optimizers;
@@ -498,78 +211,34 @@ id	title	n
 9	title-9-long-enough-to-not-inline	90
 
 query
-EXPLAIN SELECT id, title FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT id, title FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC LIMIT 5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: lj_idx               │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 5                      │
-│ Projections: id, title      │
-│ ~600 rows                   │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 5; Projections: id, title
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 query
-EXPLAIN SELECT n FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT n FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id LIMIT 3;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ─────────────────────╮
-│ Key: rowid                        │
-│ ~3 rows                           │
-╰─────────────────┬─────────────────╯
-                  ├──────────────────────────────╮
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ─╮
-│ Top: 3                            │  │ Index: lj_idx    │
-│ Order By: #0 ASC                  │  │ Lookup: search   │
-│ ~3 rows                           │  │ Projections: n   │
-╰─────────────────┬─────────────────╯  │ ~3 rows          │
-╭─ IRESEARCH_SCAN ┴─────────────────╮  ╰──────────────────╯
-│ Index: lj_idx                     │
-│ Lookup: search                    │
-│ Index Filter:                     │
-│ ╭─ Term ──────────────╮           │
-│ │ Field: body(string) │           │
-│ │ Value: fox          │           │
-│ ╰─────────────────────╯           │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (id < ?) │
-│ Projections: id, rowid            │
-│ ~600 rows                         │
-╰───────────────────────────────────╯
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: #0 ASC
+    IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id < ?); Projections: id, rowid
+      Index Filter:
+        Term {Field: body(string); Value: fox}
+  IRESEARCH_SCAN (est=3) Index: lj_idx; Lookup: search; Projections: n
 
 query
-EXPLAIN SELECT n, title FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT n, title FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ─────────────────────╮
-│ Key: rowid                        │
-│ ~3 rows                           │
-╰─────────────────┬─────────────────╯
-                  ├───────────────────────────────╮
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ────╮
-│ Top: 3                            │  │ Index: lj_idx       │
-│ Order By: #0 DESC                 │  │ Lookup: search      │
-│ ~3 rows                           │  │ Projections: n,     │
-╰─────────────────┬─────────────────╯  │              title  │
-╭─ IRESEARCH_SCAN ┴─────────────────╮  │ ~3 rows             │
-│ Index: lj_idx                     │  ╰─────────────────────╯
-│ Lookup: search                    │
-│ Index Filter:                     │
-│ ╭─ Term ──────────────╮           │
-│ │ Field: body(string) │           │
-│ │ Value: fox          │           │
-│ ╰─────────────────────╯           │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (id > ?) │
-│ Projections: id, rowid            │
-│ ~600 rows                         │
-╰───────────────────────────────────╯
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: #0 DESC
+    IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id > ?); Projections: id, rowid
+      Index Filter:
+        Term {Field: body(string); Value: fox}
+  IRESEARCH_SCAN (est=3) Index: lj_idx; Lookup: search; Projections: n, title
 
 query
 SELECT n, title FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3;
@@ -580,41 +249,16 @@ n	title
 29940	title-2994-long-enough-to-not-inline
 
 query
-EXPLAIN SELECT id, title, round(BM25(lj_idx.tableoid), 3) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id, title, round(BM25(lj_idx.tableoid), 3) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────╮
-│ Projections:                           │
-│ id, title,                             │
-│ round(sdb_inverted_index_score, 3)     │
-│ ~600 rows                              │
-╰────────────────────┬───────────────────╯
-╭─ LOOKUP_JOIN ──────┴───────────────────╮
-│ Key: rowid                             │
-│ ~3 rows                                │
-╰────────────────────┬───────────────────╯
-                     ├─────────────────────────────────╮
-╭─ TOP_N ────────────┴───────────────────╮  ╭─ IRESEARCH_SCAN ────╮
-│ Top: 3                                 │  │ Index: lj_idx       │
-│ Order By: n DESC                       │  │ Lookup: search      │
-│ ~3 rows                                │  │ Projections: id,    │
-╰────────────────────┬───────────────────╯  │              title  │
-╭─ IRESEARCH_SCAN ───┴───────────────────╮  │ ~3 rows             │
-│ Index: lj_idx                          │  ╰─────────────────────╯
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Term ──────────────╮                │
-│ │ Field: body(string) │                │
-│ │ Value: fox          │                │
-│ ╰─────────────────────╯                │
-│ Column Filter:                         │
-│ optional: Dynamic Filter (n > ?)       │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: n,                        │
-│              sdb_inverted_index_score, │
-│              rowid                     │
-│ ~600 rows                              │
-╰────────────────────────────────────────╯
+PROJECTION (est=600) Projections: id, title, round(sdb_inverted_index_score, 3)
+  LOOKUP_JOIN (est=3) Key: rowid
+    TOP_N (est=3) Top: 3; Order By: n DESC
+      IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (n > ?); Score: bm25(k1=1.2, b=0.75); Projections: n, sdb_inverted_index_score, rowid
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=3) Index: lj_idx; Lookup: search; Projections: id, title
 
 query
 SELECT id, title, n FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
@@ -628,41 +272,16 @@ statement ok
 SET sdb_lookup_join_source_hop = true;
 
 query
-EXPLAIN SELECT id, title, round(BM25(lj_idx.tableoid), 3) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id, title, round(BM25(lj_idx.tableoid), 3) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────╮
-│ Projections:                           │
-│ id, title,                             │
-│ round(sdb_inverted_index_score, 3)     │
-│ ~600 rows                              │
-╰────────────────────┬───────────────────╯
-╭─ LOOKUP_JOIN ──────┴───────────────────╮
-│ Key: rowid                             │
-│ ~3 rows                                │
-╰────────────────────┬───────────────────╯
-                     ├─────────────────────────────────╮
-╭─ TOP_N ────────────┴───────────────────╮  ╭─ IRESEARCH_SCAN ────╮
-│ Top: 3                                 │  │ Index: lj_idx       │
-│ Order By: n DESC                       │  │ Lookup: search      │
-│ ~3 rows                                │  │ Projections: id,    │
-╰────────────────────┬───────────────────╯  │              title  │
-╭─ IRESEARCH_SCAN ───┴───────────────────╮  │ ~3 rows             │
-│ Index: lj_idx                          │  ╰─────────────────────╯
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Term ──────────────╮                │
-│ │ Field: body(string) │                │
-│ │ Value: fox          │                │
-│ ╰─────────────────────╯                │
-│ Column Filter:                         │
-│ optional: Dynamic Filter (n > ?)       │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: n,                        │
-│              sdb_inverted_index_score, │
-│              rowid                     │
-│ ~600 rows                              │
-╰────────────────────────────────────────╯
+PROJECTION (est=600) Projections: id, title, round(sdb_inverted_index_score, 3)
+  LOOKUP_JOIN (est=3) Key: rowid
+    TOP_N (est=3) Top: 3; Order By: n DESC
+      IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (n > ?); Score: bm25(k1=1.2, b=0.75); Projections: n, sdb_inverted_index_score, rowid
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=3) Index: lj_idx; Lookup: search; Projections: id, title
 
 query
 SELECT id, title, n FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
@@ -679,32 +298,15 @@ statement ok
 CREATE INDEX lj_inc_idx ON lj_docs USING inverted (body lj_words, n) INCLUDE (n, title);
 
 query
-EXPLAIN SELECT title FROM lj_inc_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT title FROM lj_inc_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ────────────────────╮
-│ Key: rowid                       │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-                  ├──────────────────────────────╮
-╭─ TOP_N ─────────┴────────────────╮  ╭─ IRESEARCH_SCAN ───╮
-│ Top: 3                           │  │ Index: lj_inc_idx  │
-│ Order By: #0 DESC                │  │ Lookup: search     │
-│ ~3 rows                          │  │ Projections: title │
-╰─────────────────┬────────────────╯  │ ~3 rows            │
-╭─ IRESEARCH_SCAN ┴────────────────╮  ╰────────────────────╯
-│ Index: lj_inc_idx                │
-│ Lookup: search                   │
-│ Index Filter:                    │
-│ ╭─ Term ──────────────╮          │
-│ │ Field: body(string) │          │
-│ │ Value: fox          │          │
-│ ╰─────────────────────╯          │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (n > ?) │
-│ Projections: n, rowid            │
-│ ~600 rows                        │
-╰──────────────────────────────────╯
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: #0 DESC
+    IRESEARCH_SCAN (est=600) Index: lj_inc_idx; Lookup: search; Column Filter: optional: Dynamic Filter (n > ?); Projections: n, rowid
+      Index Filter:
+        Term {Field: body(string); Value: fox}
+  IRESEARCH_SCAN (est=3) Index: lj_inc_idx; Lookup: search; Projections: title
 
 query
 SELECT title FROM lj_inc_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
@@ -718,40 +320,16 @@ statement ok
 DROP INDEX lj_inc_idx;
 
 query
-EXPLAIN SELECT n, ts_highlight(body, ts_offsets(body)) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT n, ts_highlight(body, ts_offsets(body)) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────╮
-│ Projections:                                         │
-│ n,                                                   │
-│ ts_highlight(body, sdb_inverted_index_offsets$body)  │
-│ ~600 rows                                            │
-╰───────────────────────────┬──────────────────────────╯
-╭─ LOOKUP_JOIN ─────────────┴──────────────────────────╮
-│ Key: rowid                                           │
-│ ~2 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-                            ├───────────────────────────────────────╮
-╭─ TOP_N ───────────────────┴──────────────────────────╮  ╭─ IRESEARCH_SCAN ──╮
-│ Top: 2                                               │  │ Index: lj_idx     │
-│ Order By: n DESC                                     │  │ Lookup: search    │
-│ ~2 rows                                              │  │ Projections: body │
-╰───────────────────────────┬──────────────────────────╯  │ ~2 rows           │
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮  ╰───────────────────╯
-│ Index: lj_idx                                        │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Term ──────────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Value: fox          │                              │
-│ ╰─────────────────────╯                              │
-│ Column Filter:                                       │
-│ optional: Dynamic Filter (n > ?)                     │
-│ Offsets: body                                        │
-│ Projections:                                         │
-│ n, sdb_inverted_index_offsets$body, rowid            │
-│ ~600 rows                                            │
-╰──────────────────────────────────────────────────────╯
+PROJECTION (est=600) Projections: n, ts_highlight(body, sdb_inverted_index_offsets$body)
+  LOOKUP_JOIN (est=2) Key: rowid
+    TOP_N (est=2) Top: 2; Order By: n DESC
+      IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (n > ?); Offsets: body; Projections: n, sdb_inverted_index_offsets$body, rowid
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=2) Index: lj_idx; Lookup: search; Projections: body
 
 query
 SELECT n, ts_highlight(body, ts_offsets(body)) FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 2;
@@ -774,29 +352,15 @@ statement ok
 RESET disabled_optimizers;
 
 query
-EXPLAIN SELECT title FROM lj_idx WHERE body @@ ts_phrase('cat') LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT title FROM lj_idx WHERE body @@ ts_phrase('cat') LIMIT 5;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ───────────╮
-│ Key: rowid              │
-│ ~5 rows                 │
-╰────────────┬────────────╯
-             ├──────────────────────────╮
-╭─ STREAMING_LIMIT ───────╮  ╭─ IRESEARCH_SCAN ───╮
-│ Limit: 5                │  │ Index: lj_idx      │
-│ ~0 rows                 │  │ Lookup: search     │
-╰────────────┬────────────╯  │ Projections: title │
-╭─ IRESEARCH_SCAN ────────╮  │ ~5 rows            │
-│ Index: lj_idx           │  ╰────────────────────╯
-│ Lookup: search          │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: body(string) │ │
-│ │ Value: cat          │ │
-│ ╰─────────────────────╯ │
-│ Projections: rowid      │
-│ ~600 rows               │
-╰─────────────────────────╯
+LOOKUP_JOIN (est=5) Key: rowid
+  STREAMING_LIMIT (est=0) Limit: 5
+    IRESEARCH_SCAN (est=600) Index: lj_idx; Lookup: search; Projections: rowid
+      Index Filter:
+        Term {Field: body(string); Value: cat}
+  IRESEARCH_SCAN (est=5) Index: lj_idx; Lookup: search; Projections: title
 
 query
 SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline')
@@ -891,69 +455,30 @@ SELECT i,
 FROM range(5000) t(i);
 
 query
-EXPLAIN SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ──────────────────────────────╮
-│ Key: rowid                                 │
-│ ~3 rows                                    │
-╰──────────────────────┬─────────────────────╯
-                       ├──────────────────────────────────╮
-╭─ TOP_N ──────────────┴─────────────────────╮  ╭─ IRESEARCH_SCAN ─╮
-│ Top: 3                                     │  │ Index: lj_hits   │
-│ Order By: event_time ASC                   │  │ Projections: id, │
-│ ~3 rows                                    │  │              c1, │
-╰──────────────────────┬─────────────────────╯  │              c2, │
-╭─ IRESEARCH_SCAN ─────┴─────────────────────╮  │              c3  │
-│ Table: lj_hits                             │  │ ~3 rows          │
-│ Projections: url, event_time, rowid        │  ╰──────────────────╯
-│ Column Filter:                             │
-│ contains(url, 'google'),                   │
-│ optional: Dynamic Filter (event_time < ?)  │
-│ ~1,000 rows                                │
-╰────────────────────────────────────────────╯
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: event_time ASC
+    IRESEARCH_SCAN (est=1000) Table: lj_hits; Projections: url, event_time, rowid; Column Filter: contains(url, 'google'), optional: Dynamic Filter (event_time < ?)
+  IRESEARCH_SCAN (est=3) Index: lj_hits; Projections: id, c1, c2, c3
 
 query
-EXPLAIN ANALYZE SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ LOOKUP_JOIN ─────────────────────────────────────────────────────────────────────╮
-│ Key: rowid                                                                        │
-│ 3 rows                                                                        0µs │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-                                          ├──────────────────────────────────────────────────────╮
-╭─ TOP_N ─────────────────────────────────┴─────────────────────────────────────────╮  ╭─ TABLE_SCAN ─────╮
-│ Top: 3                                                                            │  │ Index: lj_hits   │
-│ Order By: event_time ASC                                                          │  │ Projections: id, │
-│ 3 rows                                                                        0µs │  │              c1, │
-╰─────────────────────────────────────────┒┎────────────────────────────────────────╯  │              c2, │
-╭─ TABLE_SCAN ────────────────────────────┚┖────────────────────────────────────────╮  │              c3  │
-│ Table: lj_hits                                                                    │  │ 3 rows       0µs │
-│ Projections: url, event_time, rowid                                               │  ╰──────────────────╯
-│                                                                                   │
-├─ Index Filter Prepare ────────────────────────────────────────────────────────────┤
-│                                                                                   │
-│ Total: 0µs                                                                        │
-│ Snapshot: 0µs                                                                     │
-│ Segments: 1 of 1                                                                  │
-│                                                                                   │
-├─ Column Filter ───────────────────────────────────────────────────────────────────┤
-│                                                                                   │
-│ ╭─ And ──────────────────────────╮                                                │
-│ ╰────────────────┬───────────────╯                                                │
-│                  ├────────────────────────────────────────╮                       │
-│ ╭─ Column ───────┴───────────────╮  ╭─ Dynamic Column ────┴─────────────────────╮ │
-│ │ Field: url                     │  │ Field: event_time                         │ │
-│ │ Check: contains(url, 'google') │  │ Check:                                    │ │
-│ ╰────────────────────────────────╯  │ optional: Dynamic Filter (event_time < ?) │ │
-│                                     ╰───────────────────────────────────────────╯ │
-│                                                                                   │
-├───────────────────────────────────────────────────────────────────────────────────┤
-│ 715 rows                                                                      0µs │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    LOOKUP_JOIN (est=3, rows=3, time=0.000000s) Key: rowid
+      TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: event_time ASC
+        TABLE_SCAN (est=1000, rows=715, time=0.000000s) Table: lj_hits; Projections: url, event_time, rowid
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            And
+              Column {Field: url; Check: contains(url, 'google')}
+              Dynamic Column {Field: event_time; Check: optional: Dynamic Filter (event_time < ?)}
+      TABLE_SCAN (est=3, rows=3, time=0.000000s) Index: lj_hits; Projections: id, c1, c2, c3
 
 query
 SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
@@ -967,41 +492,19 @@ statement ok
 SET disabled_optimizers = 'late_materialization';
 
 query
-EXPLAIN ANALYZE SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TOP_N ───────────────────────────────────────────────────────────────────────────╮
-│ Top: 3                                                                            │
-│ Order By: event_time ASC                                                          │
-│ 3 rows                                                                        0µs │
-╰─────────────────────────────────────────┒┎────────────────────────────────────────╯
-╭─ TABLE_SCAN ────────────────────────────┚┖────────────────────────────────────────╮
-│ Table: lj_hits                                                                    │
-│ Projections: id, url, event_time, c1, c2, c3                                      │
-│                                                                                   │
-├─ Index Filter Prepare ────────────────────────────────────────────────────────────┤
-│                                                                                   │
-│ Total: 0µs                                                                        │
-│ Snapshot: 0µs                                                                     │
-│ Segments: 1 of 1                                                                  │
-│                                                                                   │
-├─ Column Filter ───────────────────────────────────────────────────────────────────┤
-│                                                                                   │
-│ ╭─ And ──────────────────────────╮                                                │
-│ ╰────────────────┬───────────────╯                                                │
-│                  ├────────────────────────────────────────╮                       │
-│ ╭─ Column ───────┴───────────────╮  ╭─ Dynamic Column ────┴─────────────────────╮ │
-│ │ Field: url                     │  │ Field: event_time                         │ │
-│ │ Check: contains(url, 'google') │  │ Check:                                    │ │
-│ ╰────────────────────────────────╯  │ optional: Dynamic Filter (event_time < ?) │ │
-│                                     ╰───────────────────────────────────────────╯ │
-│                                                                                   │
-├───────────────────────────────────────────────────────────────────────────────────┤
-│ 715 rows                                                                      0µs │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: event_time ASC
+      TABLE_SCAN (est=1000, rows=715, time=0.000000s) Table: lj_hits; Projections: id, url, event_time, c1, c2, c3
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          And
+            Column {Field: url; Check: contains(url, 'google')}
+            Dynamic Column {Field: event_time; Check: optional: Dynamic Filter (event_time < ?)}
 
 query
 SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
@@ -1118,95 +621,41 @@ statement ok
 CREATE INDEX lj_v_att_idx ON lj_v_att USING inverted (body lj_words, n) INCLUDE (n);
 
 query
-EXPLAIN SELECT title, n FROM lj_v_parquet_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_v_parquet_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT title, n FROM lj_v_parquet_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_v_parquet_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ───────────────────────────────────────────╮
-│ Key: file_row_number                                    │
-│ ~5 rows                                                 │
-╰────────────────────────────┬────────────────────────────╯
-                             ├──────────────────────────────────────────────────────────╮
-╭─ LOOKUP_JOIN ──────────────┴────────────────────────────╮                  ╭─ INDEX_SOURCE ─────╮
-│ Key: iresearch_pk                                       │                  │ Lookup: parquet    │
-│ ~5 rows                                                 │                  │ Projections: title │
-╰────────────────────────────┬────────────────────────────╯                  │ ~5 rows            │
-                             ├────────────────────────────────────────────╮  ╰────────────────────╯
-╭─ TOP_N ────────────────────┴────────────────────────────╮  ╭─ IRESEARCH_SCAN ────────╮
-│ Top: 5                                                  │  │ Index: lj_v_parquet_idx │
-│ Order By: #0 ASC                                        │  │ Projections: n, pk      │
-│ ~5 rows                                                 │  │ ~5 rows                 │
-╰────────────────────────────┬────────────────────────────╯  ╰─────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮
-│ Index: lj_v_parquet_idx                                 │
-│ Index Filter:                                           │
-│ ╭─ Term ──────────────╮                                 │
-│ │ Field: body(string) │                                 │
-│ │ Value: fox          │                                 │
-│ ╰─────────────────────╯                                 │
-│ Column Filter:                                          │
-│ optional: Dynamic Filter (sdb_inverted_index_score < ?) │
-│ Score: bm25(k1=1.2, b=0.75)                             │
-│ Projections: sdb_inverted_index_score, iresearch_pk     │
-│ ~600 rows                                               │
-╰─────────────────────────────────────────────────────────╯
+LOOKUP_JOIN (est=5) Key: file_row_number
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    TOP_N (est=5) Top: 5; Order By: #0 ASC
+      IRESEARCH_SCAN (est=600) Index: lj_v_parquet_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: lj_v_parquet_idx; Projections: n, pk
+  INDEX_SOURCE (est=5) Lookup: parquet; Projections: title
 
 query
-EXPLAIN SELECT title, n FROM lj_v_glob_idx LIMIT 2500 OFFSET 7;
+EXPLAIN (FORMAT compact) SELECT title, n FROM lj_v_glob_idx LIMIT 2500 OFFSET 7;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ────────────────────╮
-│ Key: file_index, file_row_number │
-│ ~2,500 rows                      │
-╰─────────────────┬────────────────╯
-                  ├──────────────────────────────────────────────╮
-╭─ LOOKUP_JOIN ───┴────────────────╮                 ╭─ INDEX_SOURCE ───────╮
-│ Key: iresearch_pk                │                 │ Lookup: glob parquet │
-│ ~2,500 rows                      │                 │ Projections: title   │
-╰─────────────────┬────────────────╯                 │ ~2,500 rows          │
-                  ├───────────────────────────────╮  ╰──────────────────────╯
-╭─ STREAMING_LIMIT ────────────────╮  ╭─ IRESEARCH_SCAN ─────╮
-│ Limit: 2500                      │  │ Index: lj_v_glob_idx │
-│ Offset: 7                        │  │ Projections: n, pk   │
-│ ~0 rows                          │  │ ~2,500 rows          │
-╰─────────────────┬────────────────╯  ╰──────────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Index: lj_v_glob_idx             │
-│ Projections: iresearch_pk        │
-│ ~3,000 rows                      │
-╰──────────────────────────────────╯
+LOOKUP_JOIN (est=2500) Key: file_index, file_row_number
+  LOOKUP_JOIN (est=2500) Key: iresearch_pk
+    STREAMING_LIMIT (est=0) Limit: 2500; Offset: 7
+      IRESEARCH_SCAN (est=3000) Index: lj_v_glob_idx; Projections: iresearch_pk
+    IRESEARCH_SCAN (est=2500) Index: lj_v_glob_idx; Projections: n, pk
+  INDEX_SOURCE (est=2500) Lookup: glob parquet; Projections: title
 
 query
-EXPLAIN SELECT title, n FROM lj_v_att_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_v_att_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT title, n FROM lj_v_att_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_v_att_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ───────────────────────────────────────────╮
-│ Key: rowid                                              │
-│ ~5 rows                                                 │
-╰────────────────────────────┬────────────────────────────╯
-                             ├────────────────────────────────────────────────────────╮
-╭─ LOOKUP_JOIN ──────────────┴────────────────────────────╮                ╭─ INDEX_SOURCE ─────╮
-│ Key: iresearch_pk                                       │                │ Lookup: duckdb     │
-│ ~5 rows                                                 │                │ Projections: title │
-╰────────────────────────────┬────────────────────────────╯                │ ~5 rows            │
-                             ├──────────────────────────────────────────╮  ╰────────────────────╯
-╭─ TOP_N ────────────────────┴────────────────────────────╮  ╭─ IRESEARCH_SCAN ────╮
-│ Top: 5                                                  │  │ Index: lj_v_att_idx │
-│ Order By: #0 ASC                                        │  │ Projections: n, pk  │
-│ ~5 rows                                                 │  │ ~5 rows             │
-╰────────────────────────────┬────────────────────────────╯  ╰─────────────────────╯
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮
-│ Index: lj_v_att_idx                                     │
-│ Index Filter:                                           │
-│ ╭─ Term ──────────────╮                                 │
-│ │ Field: body(string) │                                 │
-│ │ Value: fox          │                                 │
-│ ╰─────────────────────╯                                 │
-│ Column Filter:                                          │
-│ optional: Dynamic Filter (sdb_inverted_index_score < ?) │
-│ Score: bm25(k1=1.2, b=0.75)                             │
-│ Projections: sdb_inverted_index_score, iresearch_pk     │
-│ ~600 rows                                               │
-╰─────────────────────────────────────────────────────────╯
+LOOKUP_JOIN (est=5) Key: rowid
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    TOP_N (est=5) Top: 5; Order By: #0 ASC
+      IRESEARCH_SCAN (est=600) Index: lj_v_att_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: lj_v_att_idx; Projections: n, pk
+  INDEX_SOURCE (est=5) Lookup: duckdb; Projections: title
 
 query
 SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline' AND body = 'red fox pad' || n // 10)
@@ -1340,36 +789,16 @@ statement ok
 CREATE INDEX lj_v_text_idx ON lj_v_text USING inverted (content lj_words);
 
 query
-EXPLAIN SELECT parse_filename(filename), content FROM lj_v_text_idx WHERE content @@ ts_phrase('fox') ORDER BY BM25(lj_v_text_idx.tableoid) ASC LIMIT 1;
+EXPLAIN (FORMAT compact) SELECT parse_filename(filename), content FROM lj_v_text_idx WHERE content @@ ts_phrase('fox') ORDER BY BM25(lj_v_text_idx.tableoid) ASC LIMIT 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────╮
-│ Projections: parse_filename(filename), content          │
-│ ~1 row                                                  │
-╰────────────────────────────┬────────────────────────────╯
-╭─ LOOKUP_JOIN ──────────────┴────────────────────────────╮
-│ Key: iresearch_pk                                       │
-│ ~1 row                                                  │
-╰────────────────────────────┬────────────────────────────╯
-                             ├────────────────────────────────────────────╮
-╭─ TOP_N ────────────────────┴────────────────────────────╮  ╭─ IRESEARCH_SCAN ───────╮
-│ Top: 1                                                  │  │ Index: lj_v_text_idx   │
-│ Order By: sdb_inverted_index_score ASC                  │  │ Lookup: glob text      │
-│ ~1 row                                                  │  │ Projections: content,  │
-╰────────────────────────────┬────────────────────────────╯  │              filename  │
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮  │ ~1 row                 │
-│ Index: lj_v_text_idx                                    │  ╰────────────────────────╯
-│ Index Filter:                                           │
-│ ╭─ Term ─────────────────╮                              │
-│ │ Field: content(string) │                              │
-│ │ Value: fox             │                              │
-│ ╰────────────────────────╯                              │
-│ Column Filter:                                          │
-│ optional: Dynamic Filter (sdb_inverted_index_score < ?) │
-│ Score: bm25(k1=1.2, b=0.75)                             │
-│ Projections: sdb_inverted_index_score, iresearch_pk     │
-│ ~1 row                                                  │
-╰─────────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: parse_filename(filename), content
+  LOOKUP_JOIN (est=1) Key: iresearch_pk
+    TOP_N (est=1) Top: 1; Order By: sdb_inverted_index_score ASC
+      IRESEARCH_SCAN (est=1) Index: lj_v_text_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
+        Index Filter:
+          Term {Field: content(string); Value: fox}
+    IRESEARCH_SCAN (est=1) Index: lj_v_text_idx; Lookup: glob text; Projections: content, filename
 
 query
 SELECT parse_filename(filename), content FROM lj_v_text_idx WHERE content @@ ts_phrase('fox') ORDER BY BM25(lj_v_text_idx.tableoid) ASC LIMIT 1;
@@ -1387,30 +816,14 @@ statement count 4
 INSERT INTO lj_vec VALUES (1, [100, 0, 0]::FLOAT[3]), (2, [50, 50, 50]::FLOAT[3]), (3, [50, 25, 50]::FLOAT[3]), (4, [50, 50, 100]::FLOAT[3]);
 
 query
-EXPLAIN SELECT id FROM lj_vec_idx ORDER BY emb <=> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id FROM lj_vec_idx ORDER BY emb <=> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 3;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ───────────────────╮
-│ Key: rowid                      │
-│ ~3 rows                         │
-╰────────────────┬────────────────╯
-                 ├─────────────────────────────╮
-╭─ TOP_N ────────┴────────────────╮  ╭─ IRESEARCH_SCAN ──╮
-│ Top: 3                          │  │ Index: lj_vec_idx │
-│ Order By: #0 ASC                │  │ Lookup: search    │
-│ ~3 rows                         │  │ Projections: id   │
-╰────────────────┬────────────────╯  │ ~3 rows           │
-╭─ PROJECTION ───┴────────────────╮  ╰───────────────────╯
-│ Projections: emb <=> [1, 0, 0], │
-│              rowid, emb         │
-│ ~4 rows                         │
-╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Index: lj_vec_idx               │
-│ Lookup: search                  │
-│ Projections: emb, rowid         │
-│ ~4 rows                         │
-╰─────────────────────────────────╯
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: #0 ASC
+    PROJECTION (est=4) Projections: (emb <=> [1, 0, 0]), rowid, emb
+      IRESEARCH_SCAN (est=4) Index: lj_vec_idx; Lookup: search; Projections: emb, rowid
+  IRESEARCH_SCAN (est=3) Index: lj_vec_idx; Lookup: search; Projections: id
 
 query
 SELECT id FROM lj_vec_idx ORDER BY emb <=> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 3;

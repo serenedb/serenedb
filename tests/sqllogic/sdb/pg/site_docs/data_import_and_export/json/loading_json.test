@@ -509,18 +509,13 @@ COPY (SELECT * FROM (VALUES
 # DOCS_TEST_BODY
 
 query
-EXPLAIN
+EXPLAIN (FORMAT compact)
 SELECT name
 FROM read_json('${__TEST_DIR__}/data_import_and_export_json_loading_json_example_021_1_prices_json.json')
 WHERE price > 100;
 ----
 QUERY PLAN
-╭─ READ_JSON ────────────────╮
-│ Function: READ_JSON        │
-│ Projections: name          │
-│ Column Filter: price > 100 │
-│ ~1 row                     │
-╰────────────────────────────╯
+READ_JSON (est=1) Function: READ_JSON; Projections: name; Column Filter: (price > 100)
 
 # DOCS_TEST: example_022
 

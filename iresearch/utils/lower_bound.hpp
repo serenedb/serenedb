@@ -33,6 +33,7 @@
 #include <limits>
 #include <type_traits>
 
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
 
@@ -98,9 +99,14 @@ template<size_t N, typename T>
 IRS_FORCE_INLINE size_t
 LowerBoundGroup(const T* begin, std::type_identity_t<T> value) noexcept {
   static_assert(N > kLowerBoundGroup && N % kLowerBoundGroup == 0);
+  if constexpr (std::is_signed_v<T>) {
+    SDB_ASSERT(value >= 0);
+  }
+  const auto key = static_cast<uint32_t>(value);
   size_t group = 0;
   for (size_t g = 1; g != N / kLowerBoundGroup; ++g) {
-    group += static_cast<size_t>(begin[g * kLowerBoundGroup - 1] < value);
+    group += static_cast<size_t>(
+      static_cast<uint32_t>(begin[g * kLowerBoundGroup - 1]) < key);
   }
   return group;
 }

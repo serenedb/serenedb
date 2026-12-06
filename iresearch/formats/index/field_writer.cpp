@@ -424,8 +424,7 @@ void FieldWriter::end() {
   Cut();
   _pw.End();
   if (!_heads.empty()) {
-    auto& out = Out();
-    const auto blocks_end = out.Position();
+    const auto blocks_end = _out ? _out->Position() : 0;
     uint32_t ordinal = 0;
     size_t gated = 0;
     bstring prefix;

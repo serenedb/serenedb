@@ -116,6 +116,9 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
   auto& terms = meta.terms;
   _store.Open(_file.get(), duckdb::BufferManager::GetBufferManager(db));
   const auto& heads = terms.fields;
+  if (terms.blocks != 0) {
+    missing();
+  }
   if (!heads.empty()) {
     _store.Bind(terms);
   }

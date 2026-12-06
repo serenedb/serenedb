@@ -43,6 +43,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "index_dir.hpp"
@@ -262,7 +263,9 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::HnswBases hnsw;
   for (auto _ : state) {
-    irs::SegmentIndex fields{db, fs, data.root, "segment", data.files, hnsw};
+    auto meta = tests::MetaOf(db, data.files, {}, data.meta);
+    irs::SegmentIndex fields{db, fs, data.root, "segment", data.files,
+                             std::move(meta), hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }

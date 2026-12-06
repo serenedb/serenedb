@@ -31,7 +31,6 @@
 #include <duckdb/common/enum_util.hpp>
 #include <duckdb/common/enums/compression_type.hpp>
 #include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/planner/expression/bound_comparison_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
@@ -285,7 +284,7 @@ class ColNumericCodecTest : public TestBase {
              irs::ColCodecParams params, uint64_t rows, uint32_t rg_size,
              const Gen& gen,
              duckdb::CompressionType compression = COMPRESSION_AUTO) {
-    irs::ColWriter w{Db(), dir.Tracker(kSeg), params.tier};
+    tests::ColWriter w{Db(), dir.Tracker(kSeg), params.tier};
     auto& cw = w.OpenColumn(kField, type,
                             {.row_group_size = rg_size,
                              .compression = compression,
@@ -1216,7 +1215,7 @@ TEST_F(ColNumericCodecTest, FrameHeadersWithImpossibleWidthsAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    ::tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
       Write(dir, c.type, {.tier = irs::WriteTier::Flush}, 4096, 4096, c.gen,
@@ -1268,7 +1267,7 @@ TEST_F(ColNumericCodecTest,
   };
   uint64_t offset = 0;
   uint64_t size = 0;
-  irs::FileSizes sizes;
+  ::tests::WrittenFile sizes;
   {
     tests::IndexDir dir{Db(), path.string()};
     Write(dir, duckdb::LogicalType::INTEGER, {.tier = irs::WriteTier::Flush},
@@ -1337,7 +1336,7 @@ TEST_F(ColNumericCodecTest, FrameHeadersOfBitPackedFloatsAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    ::tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
       Write(dir, duckdb::LogicalType::FLOAT, {.tier = irs::WriteTier::Flush},
@@ -1392,7 +1391,7 @@ TEST_F(ColNumericCodecTest, CorruptedRunCountIsRejected) {
   });
   uint64_t offset = 0;
   uint64_t size = 0;
-  irs::FileSizes sizes;
+  ::tests::WrittenFile sizes;
   uint64_t rows = 0;
   duckdb::CompressionType block_codec = COMPRESSION_AUTO;
   {
@@ -1447,7 +1446,7 @@ TEST_F(ColNumericCodecTest, DictBitpackingBaseBeyondTheDictionaryIsRejected) {
   });
   uint64_t offset = 0;
   uint64_t size = 0;
-  irs::FileSizes sizes;
+  ::tests::WrittenFile sizes;
   uint64_t rows = 0;
   duckdb::CompressionType block_codec = COMPRESSION_AUTO;
   {
@@ -2493,7 +2492,7 @@ TEST_F(ColNumericCodecTest, FloatRowGroupsKeepTheirMinAndMax) {
                  duckdb::CompressionTypeToString(codec));
     const auto write = [&](const tests::IndexDir& dir,
                            duckdb::CompressionType compression) {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), irs::WriteTier::Merge};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg), irs::WriteTier::Merge};
       auto& cw = w.OpenColumn(
         kField, type, {.row_group_size = 8192, .compression = compression});
       for (uint64_t pos = 0; pos < kRows;) {
@@ -4072,7 +4071,7 @@ TEST_F(ColNumericCodecTest, ConstantRowGroupsKeepZeroSigns) {
     };
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), tier};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg), tier};
       auto& cw = w.OpenColumn(
         kField, type,
         {.row_group_size = kRowGroup, .codec_params = {.tier = tier}});
@@ -4143,7 +4142,7 @@ TEST_F(ColNumericCodecTest, FloatSpecialsKeepTheirBits) {
     };
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), tier};
+      tests::ColWriter w{Db(), dir.Tracker(kSeg), tier};
       auto& cw = w.OpenColumn(
         kField, type, {.row_group_size = 4096, .codec_params = {.tier = tier}});
       for (uint64_t pos = 0; pos < kRows;) {
@@ -4215,7 +4214,7 @@ TEST_F(ColNumericCodecTest, CorruptedFrameTableIsRejected) {
   };
   uint64_t offset = 0;
   uint64_t size = 0;
-  irs::FileSizes sizes;
+  ::tests::WrittenFile sizes;
   uint64_t rows = 0;
   duckdb::CompressionType block_codec = COMPRESSION_AUTO;
   {
@@ -4519,7 +4518,7 @@ TEST_F(ColNumericCodecTest, DamagedFrameTablesAndFramesAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    ::tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -4707,7 +4706,7 @@ TEST_F(ColNumericCodecTest, SegmentsWithOffsetsOutsideTheirBytesAreRejected) {
     constexpr uint64_t kRows = 4096;
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    ::tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
       Write(dir, c.type, {.tier = irs::WriteTier::Flush}, kRows, kRows, c.gen,
@@ -5299,8 +5298,8 @@ VariantSegment CompressVariant(duckdb::DatabaseInstance& db,
   for (const auto& v : vectors) {
     chunks.push_back(irs::RefChunk(v, v.size()));
   }
-  duckdb::MemoryStream out;
-  irs::WriteContext ctx{db.GetBufferManager(), out};
+  tests::WriteScratch scratch{db, TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
   VariantSegment segment{.rows = values.size()};
   size_t flushed = 0;
   const auto flush = [&](const irs::codecs::Codec&, duckdb::BaseStatistics,
@@ -5421,8 +5420,8 @@ TEST_F(ColNumericCodecTest, BitPackedFramesAtAnUnalignedAddressAreRejected) {
 
 TEST_F(ColNumericCodecTest, WideValuesGiveEmptyStatisticsForANonNumericType) {
   const duckdb::LogicalType type = duckdb::LogicalType::HUGEINT;
-  duckdb::MemoryStream out;
-  irs::WriteContext ctx{Db().GetBufferManager(), out};
+  tests::WriteScratch scratch{Db(), TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
   const auto flush = [](const irs::codecs::Codec&, duckdb::BaseStatistics,
                         uint64_t, std::string_view, std::string_view) {};
   irs::codecs::ColumnTuning tuning;
@@ -5496,7 +5495,7 @@ void WriteValues(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
                  uint64_t rows, uint32_t rg_size, duckdb::CompressionType codec,
                  const ValueAt& value,
                  irs::DistinctStats distinct = irs::DistinctStats::None) {
-  irs::ColWriter w{db, dir.Tracker(kSeg), tier};
+  tests::ColWriter w{db, dir.Tracker(kSeg), tier};
   auto& cw = w.OpenColumn(kField, type,
                           {.row_group_size = rg_size,
                            .compression = codec,

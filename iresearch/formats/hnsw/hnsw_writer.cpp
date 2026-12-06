@@ -41,7 +41,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"

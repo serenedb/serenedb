@@ -47,6 +47,8 @@
 #include <string_view>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using enum duckdb::CompressionType;
@@ -165,7 +167,7 @@ struct Seg {
 };
 
 uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
-               uint64_t rows) {
+               uint64_t rows, tests::PartWriter* meta = nullptr) {
   irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(
     kField, duckdb::LogicalType::VARCHAR,
@@ -187,6 +189,9 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
   for (const auto& block : reader->Column(kField)->DataBlocks()) {
     bytes += block.byte_size;
   }
+  if (meta) {
+    *meta = tests::ColumnsPart(CsDb(), tracker.Files(), *reader);
+  }
   return bytes;
 }
 
@@ -199,9 +204,11 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
     const auto root = MakeSegDirectory(corpus, arm);
     irs::FileTracker tracker{fs, root, kSeg};
-    slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows);
+    tests::PartWriter meta;
+    slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows, &meta);
+    const auto size = tracker.Files()[irs::KindIndex(irs::kColFile)];
     slot->reader = std::make_unique<irs::SegmentColumns>(
-      CsDb(), fs, root, kSeg, tracker.Files()[irs::KindIndex(irs::kColFile)],
+      CsDb(), fs, root, kSeg, size, tests::ColumnsMetaOf(CsDb(), size, meta),
       duckdb::MappedFileAccess::RANDOM);
     slot->col = slot->reader->Column(kField);
     if (slot->col == nullptr) {

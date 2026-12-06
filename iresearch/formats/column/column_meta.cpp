@@ -22,15 +22,23 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/types.hpp>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/variant_column_reader.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
+
+struct VariantRowGroup {
+  uint64_t rows = 0;
+  const ColumnReader* unshredded = nullptr;
+  const ColumnReader* shredded = nullptr;
+};
 
 void SerializeColumnBlockMeta(duckdb::BinarySerializer& s,
                               const ColumnBlockMeta& m) {
@@ -71,7 +79,7 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
 
 template<typename T, typename Write>
 void WriteObjects(duckdb::BinarySerializer& s, duckdb::field_id_t id,
-                  const char* tag, const std::vector<T>& items, Write&& write) {
+                  const char* tag, std::span<const T> items, Write&& write) {
   s.WriteOptionalList(
     id, tag, items.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -101,28 +109,48 @@ void ReadBlockMetas(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
 
 }  // namespace
 
-void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta) {
-  s.WriteProperty(0, "id", meta.id);
-  s.WriteProperty(1, "type", meta.type);
-  WriteObjects(s, 2, "data", meta.data, SerializeColumnBlockMeta);
-  WriteObjects(s, 3, "validity", meta.validity, SerializeColumnBlockMeta);
-  WriteObjects(s, 4, "children", meta.children, SerializeColumnMeta);
-  WriteObjects(s, 5, "variant_rgs", meta.variant_rgs,
-               [](duckdb::BinarySerializer& obj, const VariantRgMeta& rg) {
-                 obj.WriteProperty(0, "row_count", rg.row_count);
+void SerializeColumn(duckdb::BinarySerializer& s, const ColumnReader& column) {
+  SDB_ASSERT(!column.Patched());
+  s.WriteProperty(0, "id", column.Id());
+  s.WriteProperty(1, "type", column.Type());
+  WriteObjects(s, 2, "data", column.DataBlocks(), SerializeColumnBlockMeta);
+  const auto* validity = column.Validity();
+  WriteObjects(s, 3, "validity",
+               validity ? validity->DataBlocks()
+                        : std::span<const ColumnBlockMeta>{},
+               SerializeColumnBlockMeta);
+  WriteObjects(s, 4, "children", column.Children(),
+               [](duckdb::BinarySerializer& obj,
+                  const std::unique_ptr<ColumnReader>& child) {
+                 SerializeColumn(obj, *child);
+               });
+  std::vector<VariantRowGroup> rgs;
+  if (column.Type().id() == duckdb::LogicalTypeId::VARIANT) {
+    static_cast<const VariantColumnReader&>(column).VisitRowGroups(
+      [&](uint64_t rows, const ColumnReader& unshredded,
+          const ColumnReader* shredded) {
+        rgs.push_back({.rows = rows,
+                       .unshredded = &unshredded,
+                       .shredded = shredded});
+      });
+  }
+  WriteObjects(s, 5, "variant_rgs", std::span<const VariantRowGroup>{rgs},
+               [](duckdb::BinarySerializer& obj, const VariantRowGroup& rg) {
+                 obj.WriteProperty(0, "row_count", rg.rows);
                  obj.WriteObject(
                    1, "unshredded", [&](duckdb::BinarySerializer& unshredded) {
-                     SerializeColumnMeta(unshredded, *rg.unshredded);
+                     SerializeColumn(unshredded, *rg.unshredded);
                    });
                  obj.WriteOptionalObject(
                    2, "shredded", rg.shredded != nullptr,
                    [&](duckdb::BinarySerializer& shredded) {
-                     SerializeColumnMeta(shredded, *rg.shredded);
+                     SerializeColumn(shredded, *rg.shredded);
                    });
                });
-  s.WritePropertyWithDefault(7, "distinct", meta.distinct);
+  s.WritePropertyWithDefault<const duckdb::DistinctStatistics*>(
+    7, "distinct", column.Distinct(), nullptr);
   s.WritePropertyWithDefault<uint8_t>(8, "compression_level",
-                                      meta.compression_level, 0);
+                                      column.CompressionLevel(), 0);
 }
 
 ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {

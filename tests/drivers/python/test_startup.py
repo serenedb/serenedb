@@ -323,6 +323,54 @@ def test_a_component_failing_to_start_stops_the_ones_before_it(
     assert "ready for business" not in output, output
 
 
+PRELOAD_FAULT = "search_preload_skipped"
+
+
+def _segment_files(datadir: Path) -> set[str]:
+    return {path.name for path in (datadir / "segments").iterdir()}
+
+
+def _execute(server: _Server, *statements: str) -> None:
+    with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
+                         dbname="postgres", autocommit=True) as conn:
+        for statement in statements:
+            conn.execute(statement)
+
+
+@pytest.mark.faults
+def test_dropping_an_unread_segment_removes_every_file_it_lists(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server,
+                 "CREATE TABLE kept (id BIGINT, body TEXT) "
+                 "WITH (compaction_interval = 0)",
+                 "INSERT INTO kept SELECT i, 'w' || i FROM range(0, 1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) kept")
+        columns = {name for name in _segment_files(datadir)
+                   if name.endswith(".col")}
+        _execute(server, "CREATE INDEX kept_idx ON kept USING inverted (body)")
+    finally:
+        server.stop()
+    assert len(columns) == 1
+    written = _segment_files(datadir)
+    assert columns < written, written
+    assert any(name.endswith(".idx") for name in written), written
+
+    server = _Server(datadir, env={"SDB_FAULTS": PRELOAD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server, "DROP TABLE kept")
+        deadline = time.monotonic() + 30
+        while _segment_files(datadir) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert _segment_files(datadir) == set(), server.output()
+    finally:
+        server.stop()
+
+
 def _setting(server: _Server, name: str) -> str:
     with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
                          dbname="postgres") as conn:

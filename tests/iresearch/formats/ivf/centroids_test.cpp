@@ -48,16 +48,17 @@ using namespace irs;
 
 namespace {
 
-// Writes [IVFHeader][root level][layer blobs...] exactly as
-// CentroidsBuilder::Serialize does: nodes coarsest-first, each layer's
-// centroids followed by its child_offsets (size+1, absolute) unless it is the
-// leaf layer.
-uint64_t WriteTree(duckdb::WriteStream& out, VectorMetric metric, uint32_t d,
+uint64_t WriteTree(duckdb::WriteStream& out, std::string& root,
+                   VectorMetric metric, uint32_t d,
                    std::span<const CentroidsNode> nodes) {
+  duckdb::MemoryStream head;
+  IVFHeader{.metric = metric, .d = d}.Serialize(head);
+  head.Write<uint64_t>(nodes.front().level);
+  nodes.front().Serialize(head);
+  root.assign(reinterpret_cast<const char*>(head.GetData()),
+              head.GetPosition());
   const uint64_t offset = out.Position();
-  IVFHeader{.metric = metric, .d = d}.Serialize(out);
-  out.Write<uint64_t>(nodes.front().level);
-  for (const auto& node : nodes) {
+  for (const auto& node : nodes.subspan(1)) {
     node.Serialize(out);
   }
   return offset;
@@ -116,7 +117,7 @@ void WriteVectorColumn(const ::tests::IndexDir& dir,
                        std::span<const float> data) {
   const uint64_t n = data.size() / d;
   const auto atype = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, d);
-  ColWriter w{db, dir.Tracker("seg")};
+  ::tests::ColWriter w{db, dir.Tracker("seg")};
   auto& cw = w.OpenColumn(id, atype, {.row_group_size = 4096});
   uint64_t pos = 0;
   while (pos < n) {
@@ -151,20 +152,20 @@ std::vector<float> MakeRowMajor(uint32_t d, uint64_t n) {
   return data;
 }
 
+CentroidsTree Written(const CentroidsBuilder& builder,
+                      duckdb::MemoryStream& file) {
+  const auto tree = builder.Serialize(file);
+  duckdb::MemoryStream root;
+  tree.SerializeRoot(root);
+  return CentroidsTree::Deserialize(
+    {reinterpret_cast<const char*>(root.GetData()),
+     static_cast<size_t>(root.GetPosition())},
+    tree.NextLevelOffset());
+}
+
 size_t BuiltRootSize(const CentroidsBuilder& builder) {
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
-  const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
-  duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  return CentroidsTree::Deserialize(in, byte_size).RootSize();
+  return Written(builder, file).RootSize();
 }
 
 void ExpectQueriesRouteToTrueNn(const CentroidsBuilder& builder,
@@ -182,18 +183,10 @@ void ExpectQueriesRouteToTrueNn(const CentroidsBuilder& builder,
   }
 
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
+  auto tree = Written(builder, file);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  in.Seek(tree.NextLevelOffset());
 
   for (size_t q = 0; q < n; ++q) {
     const std::span<const float> query{data.data() + q * d, d};
@@ -263,19 +256,11 @@ TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
   }
 
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
+  auto tree = Written(builder, file);
 
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  in.Seek(tree.NextLevelOffset());
 
   for (size_t i = 0; i < n; ++i) {
     const std::span<const float> q{data.data() + i * d, d};
@@ -284,6 +269,50 @@ TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
     ASSERT_EQ(ids.size(), 1u) << "row " << i;
     EXPECT_EQ(ids[0], build_id[i]) << "row " << i;
   }
+}
+
+TEST(centroids_builder_test, root_reads_back_as_built) {
+  constexpr uint32_t d = 4;
+  const auto data = MakeClusters(d, /*n_clusters=*/64, /*per_cluster=*/3);
+  const size_t n = data.size() / d;
+  const auto builder = CentroidsBuilder::CreateFromSample(
+    data, d, VectorMetric::L2Sqr, DeepParams());
+  duckdb::MemoryStream file;
+  file.Write<uint8_t>(1);
+  const auto built = builder.Serialize(file);
+  ASSERT_LT(1, built.Levels());
+  const auto bytes = [](const CentroidsTree& tree) {
+    duckdb::MemoryStream root;
+    tree.SerializeRoot(root);
+    return std::string(reinterpret_cast<const char*>(root.GetData()),
+                       root.GetPosition());
+  };
+  const auto reread =
+    CentroidsTree::Deserialize(bytes(built), built.NextLevelOffset());
+  EXPECT_EQ(bytes(built), bytes(reread));
+  EXPECT_EQ(built.Levels(), reread.Levels());
+  EXPECT_EQ(built.NextLevelOffset(), reread.NextLevelOffset());
+
+  const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
+  duckdb::InputFileReader in{*input};
+  for (size_t i = 0; i < n; ++i) {
+    const std::span<const float> q{data.data() + i * d, d};
+    std::vector<uint32_t> from_built;
+    std::vector<uint32_t> from_reread;
+    built.Search(q, in, /*nprobe=*/2, from_built, nullptr);
+    reread.Search(q, in, /*nprobe=*/2, from_reread, nullptr);
+    EXPECT_EQ(from_built, from_reread) << "row " << i;
+  }
+
+  const auto empty = CentroidsBuilder::CreateFromSample(
+                       {}, d, VectorMetric::L2Sqr, {.posting_size = 1024})
+                       .Serialize(file);
+  ASSERT_EQ(0, empty.RootSize());
+  const auto empty_reread =
+    CentroidsTree::Deserialize(bytes(empty), empty.NextLevelOffset());
+  EXPECT_EQ(0, empty_reread.RootSize());
+  EXPECT_EQ(1, empty_reread.Levels());
+  EXPECT_EQ(d, empty_reread.Dim());
 }
 
 // The optional gathered-centroid span returns, per vector, the same centroid
@@ -302,18 +331,10 @@ TEST(centroids_builder_test, gathered_centroid_matches_search) {
     builder.AssignCentroids({reordered.data(), reordered.size()}, d, gathered);
 
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
+  auto tree = Written(builder, file);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  in.Seek(tree.NextLevelOffset());
 
   for (size_t j = 0; j < n; ++j) {
     ASSERT_EQ(gathered[j].size(), d);
@@ -349,18 +370,14 @@ TEST(centroids_node_test, zero_size_window_emits_early_leaf) {
   nodes.emplace_back(std::move(root));
   nodes.emplace_back(std::move(leaf));
 
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    offset = WriteTree(out, VectorMetric::L2Sqr, d, nodes);
-    byte_size = out.Position() - offset;
-  }
+  std::string root_bytes;
+  const uint64_t offset =
+    WriteTree(file, root_bytes, VectorMetric::L2Sqr, d, nodes);
 
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
   in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  auto tree = CentroidsTree::Deserialize(root_bytes, offset);
 
   // Query near the early leaf (root row 0) -> its global id 0.
   {
@@ -436,18 +453,10 @@ TEST(centroids_builder_test, single_cluster_has_mean_centroid) {
   }
 
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
+  auto tree = Written(builder, file);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  in.Seek(tree.NextLevelOffset());
   const std::span<const float> q{data.data(), d};
   std::vector<uint32_t> ids;
   tree.Search(q, in, /*nprobe=*/1, ids, nullptr);
@@ -469,7 +478,10 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
                    dir.Fs(),
                    dir.Root(),
                    "seg",
-                   dir.Sizes("seg", kColFile),
+                   dir.Sizes("seg", kColFile).file,
+                   ::tests::ColumnsMetaOf(dir.Db(),
+                                          dir.Sizes("seg", kColFile).file,
+                                          dir.Sizes("seg", kColFile).meta),
                    duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
@@ -496,7 +508,10 @@ TEST(centroids_builder_test,
                    dir.Fs(),
                    dir.Root(),
                    "seg",
-                   dir.Sizes("seg", kColFile),
+                   dir.Sizes("seg", kColFile).file,
+                   ::tests::ColumnsMetaOf(dir.Db(),
+                                          dir.Sizes("seg", kColFile).file,
+                                          dir.Sizes("seg", kColFile).meta),
                    duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
@@ -533,18 +548,10 @@ TEST(centroids_builder_test, cosine_multilevel_build_search_id_consistency) {
   }
 
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
+  auto tree = Written(builder, file);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  in.Seek(tree.NextLevelOffset());
 
   for (size_t i = 0; i < n; ++i) {
     const std::span<const float> q{data.data() + i * d, d};
@@ -615,18 +622,10 @@ TEST(centroids_builder_test, three_level_build_search_id_consistency) {
   }
 
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
+  auto tree = Written(builder, file);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  in.Seek(tree.NextLevelOffset());
   EXPECT_GE(tree.Levels(), 3u);
   EXPECT_LE(tree.RootSize(), 4u);
 
@@ -649,26 +648,14 @@ TEST(centroids_builder_test, open_reads_exactly_the_root_level) {
     const auto builder = CentroidsBuilder::CreateFromSample(
       sample, d, VectorMetric::L2Sqr, params);
     duckdb::MemoryStream file;
-    CentroidsSpan span;
-    uint64_t tree_end = 0;
-    {
-      auto& out = file;
-      out.Write<uint64_t>(0);
-      span = builder.Serialize(out);
-      tree_end = out.Position();
-      out.Write<uint64_t>(0);
-    }
-    const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
-    duckdb::InputFileReader in{*input};
-    in.Seek(span.offset);
-    const auto tree = CentroidsTree::Deserialize(in, span.root_byte_size);
+    file.Write<uint64_t>(0);
+    const auto tree = Written(builder, file);
+    const uint64_t tree_end = file.GetPosition();
+    file.Write<uint64_t>(0);
     levels = tree.Levels();
     root_size = tree.RootSize();
 
-    EXPECT_EQ(levels == 1, span.offset + span.root_byte_size == tree_end);
-    if (root_size != 0) {
-      EXPECT_EQ(span.offset + span.root_byte_size, in.Position());
-    }
+    EXPECT_EQ(levels == 1, tree.NextLevelOffset() == tree_end);
   };
 
   check(data, {.posting_size = 1, .max_fanout = 4});
@@ -692,18 +679,10 @@ TEST(centroids_builder_test, multilevel_search_recall_matches_bruteforce) {
     CentroidsBuilder::CreateFromSample(data, d, VectorMetric::L2Sqr, params);
 
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
+  auto tree = Written(builder, file);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  in.Seek(tree.NextLevelOffset());
 
   // Enumerate every leaf id + centroid via an all-covering probe.
   std::vector<uint32_t> leaf_ids;
@@ -898,17 +877,12 @@ TEST(centroids_node_test, beam_escapes_greedy_trap) {
   constexpr uint32_t d = 1;
   const auto nodes = MakeGreedyTrapTree(d);
 
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    offset = WriteTree(out, VectorMetric::L2Sqr, d, nodes);
-    byte_size = out.Position() - offset;
-  }
+  std::string root;
+  const uint64_t offset = WriteTree(file, root, VectorMetric::L2Sqr, d, nodes);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
   in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  auto tree = CentroidsTree::Deserialize(root, offset);
   ASSERT_EQ(tree.Levels(), 3u);
 
   const std::vector<float> q{4.9f};
@@ -962,17 +936,13 @@ TEST(centroids_node_test, full_nprobe_reaches_every_leaf_under_wide_root) {
   nodes.emplace_back(std::move(mid));
   nodes.emplace_back(std::move(leaf));
 
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    offset = WriteTree(out, VectorMetric::L2Sqr, d, nodes);
-    byte_size = out.Position() - offset;
-  }
+  std::string root_bytes;
+  const uint64_t offset =
+    WriteTree(file, root_bytes, VectorMetric::L2Sqr, d, nodes);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
   in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  auto tree = CentroidsTree::Deserialize(root_bytes, offset);
   ASSERT_EQ(tree.Levels(), 3u);
 
   std::vector<uint32_t> all(2 * kRows);
@@ -1001,18 +971,10 @@ TEST(centroids_builder_test, beam_recall_on_boundary_queries) {
     CentroidsBuilder::CreateFromSample(data, d, VectorMetric::L2Sqr, params);
 
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
+  auto tree = Written(builder, file);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  in.Seek(tree.NextLevelOffset());
   ASSERT_GE(tree.Levels(), 3u);
 
   const auto n = static_cast<uint32_t>(data.size() / d);
@@ -1226,18 +1188,10 @@ TEST(centroids_builder_test,
   }
 
   duckdb::MemoryStream file;
-  uint64_t offset;
-  uint64_t byte_size;
-  {
-    auto& out = file;
-    const auto span = builder.Serialize(out);
-    offset = span.offset;
-    byte_size = span.root_byte_size;
-  }
+  auto tree = Written(builder, file);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   duckdb::InputFileReader in{*input};
-  in.Seek(offset);
-  auto tree = CentroidsTree::Deserialize(in, byte_size);
+  in.Seek(tree.NextLevelOffset());
 
   size_t matches = 0;
   for (size_t i = 0; i < n; ++i) {
@@ -1287,18 +1241,7 @@ TEST(centroids_builder_test, root_fanout_capped_at_max_fanout) {
     auto builder =
       CentroidsBuilder::CreateFromSample(data, d, VectorMetric::L2Sqr, params);
     duckdb::MemoryStream file;
-    uint64_t offset;
-    uint64_t byte_size;
-    {
-      auto& out = file;
-      const auto span = builder.Serialize(out);
-      offset = span.offset;
-      byte_size = span.root_byte_size;
-    }
-    const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
-    duckdb::InputFileReader in{*input};
-    in.Seek(offset);
-    auto tree = CentroidsTree::Deserialize(in, byte_size);
+    const auto tree = Written(builder, file);
     return std::pair{tree.Levels(), tree.RootSize()};
   };
 

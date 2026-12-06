@@ -10,7 +10,7 @@ CREATE INDEX fpm_tag ON fpm USING inverted (tag);
 
 
 statement ok
-SET sdb_faults = 'irs::FooterMetaUnpacked';
+SET sdb_faults = 'irs::MetaUnpacked';
 
 
 statement ok

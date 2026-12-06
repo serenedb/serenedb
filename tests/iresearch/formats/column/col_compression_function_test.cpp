@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <cstring>
 #include <duckdb.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -119,7 +118,7 @@ class FlushedBlocks {
                      _file.size());
       out->Close();
     }
-    irs::ColFooter footer;
+    irs::ColumnsMeta footer;
     footer.columns.push_back(std::move(_meta));
     return irs::SegmentColumns{
       dir.Db(), dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL),
@@ -243,8 +242,8 @@ class ColCompressionFunctionTest : public ::testing::Test {
   std::vector<duckdb::CompressionType> Blocks(
     const duckdb::LogicalType& type, duckdb::CompressionType method,
     irs::WriteTier tier, irs::codecs::CodecSet disabled = {}) {
-    duckdb::MemoryStream out;
-    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
+    auto& ctx = scratch.Ctx();
     std::vector<duckdb::CompressionType> blocks;
     const auto flush = [&](const irs::codecs::Codec& codec,
                            duckdb::BaseStatistics, uint64_t, std::string_view,
@@ -278,8 +277,8 @@ class ColCompressionFunctionTest : public ::testing::Test {
   void Checkpoint(const duckdb::LogicalType& type, const Rows& rows,
                   irs::ColCodecParams params, irs::codecs::CodecSet disabled,
                   bool contested, FlushedBlocks& blocks, Run&& run) {
-    duckdb::MemoryStream out;
-    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
+    auto& ctx = scratch.Ctx();
     const auto flush = [&](const irs::codecs::Codec& codec,
                            duckdb::BaseStatistics stats, uint64_t count,
                            std::string_view bytes, std::string_view shared) {
@@ -715,8 +714,8 @@ TEST_F(ColCompressionFunctionTest,
   const Rows rows{type, RepeatedUrls(5000, 700)};
   FlushedBlocks blocks{type};
   size_t segments = 0;
-  duckdb::MemoryStream out;
-  irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+  tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
   const auto flush = [&](const irs::codecs::Codec& codec,
                          duckdb::BaseStatistics stats, uint64_t count,
                          std::string_view bytes, std::string_view shared) {
@@ -841,8 +840,8 @@ TEST_F(ColCompressionFunctionTest,
   };
   const auto store = [&] {
     Stored stored;
-    duckdb::MemoryStream out;
-    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
+    auto& ctx = scratch.Ctx();
     const auto flush = [&](const irs::codecs::Codec& codec,
                            duckdb::BaseStatistics stats, uint64_t,
                            std::string_view bytes, std::string_view) {

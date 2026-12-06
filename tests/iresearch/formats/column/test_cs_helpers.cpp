@@ -34,31 +34,34 @@
 
 namespace irs::tests {
 
-std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
-                                        std::string_view segment_name) {
-  return std::make_unique<ColWriter>(::irs::DuckDBEngine::Instance().instance(),
-                                     dir.Tracker(segment_name));
+std::unique_ptr<::tests::ColWriter> MakeCsWriter(
+  const ::tests::IndexDir& dir, std::string_view segment_name) {
+  return std::make_unique<::tests::ColWriter>(
+    ::irs::DuckDBEngine::Instance().instance(), dir.Tracker(segment_name));
 }
 
 std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
                                              std::string_view segment_name) {
-  if (!dir.Has(FileName(segment_name, irs::kColFile))) {
+  const auto written = dir.Sizes(segment_name, kColFile);
+  if (!written.meta) {
     return nullptr;
   }
   return std::make_unique<SegmentColumns>(
-    dir.Db(), dir.Fs(), dir.Root(), segment_name,
-    dir.Sizes(segment_name, kColFile), duckdb::MappedFileAccess::SEQUENTIAL);
+    dir.Db(), dir.Fs(), dir.Root(), segment_name, written.file,
+    ::tests::ColumnsMetaOf(dir.Db(), written.file, written.meta),
+    duckdb::MappedFileAccess::SEQUENTIAL);
 }
 
 SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
                              std::string_view segment_name) {
+  const auto written = dir.Sizes(segment_name, kColFile);
   return SegmentColumns{dir.Db(),
                         dir.Fs(),
                         dir.Root(),
                         segment_name,
-                        dir.Has(FileName(segment_name, irs::kColFile))
-                          ? dir.Sizes(segment_name, kColFile)
-                          : FileSizes{},
+                        written.file,
+                        ::tests::ColumnsMetaOf(dir.Db(), written.file,
+                                               written.meta),
                         duckdb::MappedFileAccess::SEQUENTIAL};
 }
 

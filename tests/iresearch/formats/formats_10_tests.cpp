@@ -27,7 +27,7 @@
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/posting/reader.hpp>
@@ -722,13 +722,14 @@ TEST_P(Format10TestCase, ires336) {
   field_meta.id = kFieldId;
   {
     tests::MockTermReader term_reader{trms, field_meta};
-    irs::IndexWriter idx{dir->Tracker(segment_name)};
+    auto& tracker = dir->Tracker(segment_name);
+    irs::IndexWriter idx{tracker};
     irs::term_dict::FieldWriter fw{/*compaction=*/true};
     flush_state.index = &idx;
     fw.prepare(flush_state, 1);
     fw.write(irs::StringLayout::kStrings, term_reader);
     fw.end();
-    idx.Commit({}, {});
+    tests::CommitIndex(tracker, idx);
   }
 
   const auto index = dir->OpenIndex(segment_name);

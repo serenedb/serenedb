@@ -28,6 +28,8 @@
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <functional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/index/vector_distance.hpp"
@@ -155,8 +157,8 @@ class CentroidsTree {
   CentroidsTree& operator=(const CentroidsTree&) = delete;
   CentroidsTree& operator=(CentroidsTree&&) = default;
 
-  static CentroidsTree Deserialize(duckdb::InputFileReader& in,
-                                   uint64_t root_byte_size);
+  static CentroidsTree Deserialize(std::string_view root, uint64_t offset);
+  void SerializeRoot(duckdb::WriteStream& out) const;
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,
@@ -167,6 +169,7 @@ class CentroidsTree {
   bool Empty() const noexcept { return _head.d == 0; }
   size_t Levels() const noexcept { return _root.level + 1; }
   size_t RootSize() const noexcept { return _root.size; }
+  uint64_t NextLevelOffset() const noexcept { return _next_level_offset; }
 
   void SetQuantStatsOffset(uint64_t offset) noexcept { _stats_offset = offset; }
   uint64_t QuantStatsOffset() const noexcept { return _stats_offset; }
@@ -176,11 +179,6 @@ class CentroidsTree {
   CentroidsNode _root;
   size_t _next_level_offset;
   uint64_t _stats_offset = 0;
-};
-
-struct CentroidsSpan {
-  size_t offset = 0;
-  size_t root_byte_size = 0;
 };
 
 struct AssignedCentroids {
@@ -216,7 +214,7 @@ class CentroidsBuilder {
     std::vector<float> sample, uint32_t d, VectorMetric metric,
     const CentroidsBuildParams& params = {});
 
-  CentroidsSpan Serialize(duckdb::WriteStream& out) const;
+  CentroidsTree Serialize(duckdb::WriteStream& out) const;
 
   AssignedCentroids AssignCentroids(
     std::span<float> data, size_t d,

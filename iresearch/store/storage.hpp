@@ -35,6 +35,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
@@ -45,6 +46,7 @@ namespace irs {
 struct ReleasedSegment {
   std::string name;
   uint8_t kinds = 0;
+  uint64_t owner = 0;
 };
 
 class ReleasedSegments {
@@ -54,7 +56,7 @@ class ReleasedSegments {
     absl::AnyInvocable<void(std::vector<ReleasedSegment>) noexcept>;
 
   void Acquire() noexcept { _held.fetch_add(1, std::memory_order_relaxed); }
-  void Release(std::string name, uint8_t kinds);
+  void Release(std::string name, uint8_t kinds, uint64_t owner);
 
   std::vector<ReleasedSegment> Take();
   void Return(std::vector<ReleasedSegment> segments);
@@ -87,9 +89,9 @@ class FileTracker : private util::Noncopyable {
   const SegmentFileSizes& Files() const noexcept { return _files; }
 
   void Add(uint8_t kind) noexcept { _kinds |= kind; }
-  void Closed(uint8_t kind, FileSizes sizes) noexcept {
-    _files[KindIndex(kind)] = sizes;
-    _bytes += sizes.file;
+  void Closed(uint8_t kind, uint64_t size) noexcept {
+    _files[KindIndex(kind)] = size;
+    _bytes += size;
   }
   void Remove() noexcept;
   void Disown() noexcept { _kinds = 0; }
@@ -99,7 +101,7 @@ class FileTracker : private util::Noncopyable {
   std::string _root;
   std::string _name;
   std::shared_ptr<ReleasedSegments> _released;
-  SegmentFileSizes _files;
+  SegmentFileSizes _files{};
   uint64_t _bytes = 0;
   uint8_t _kinds = 0;
 };
@@ -134,8 +136,5 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
 
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
                       std::span<const std::string> names);
-
-void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
-                    ReleasedSegments& released);
 
 }  // namespace irs

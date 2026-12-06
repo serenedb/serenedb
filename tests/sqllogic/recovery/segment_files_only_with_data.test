@@ -20,6 +20,7 @@ GROUP BY ALL ORDER BY kind;
 ----
 kind	files
 col	1
+seg	1
 
 
 statement ok
@@ -46,6 +47,7 @@ GROUP BY ALL ORDER BY kind;
 kind	files
 col	2
 idx	1
+seg	2
 
 
 statement ok
@@ -64,7 +66,8 @@ GROUP BY ALL ORDER BY kind;
 kind	files
 col	3
 doc	1
-idx	2
+idx	1
+seg	3
 
 
 statement ok

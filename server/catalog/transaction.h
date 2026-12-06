@@ -236,7 +236,7 @@ class Transactions final {
   struct Checkpoint {
     Lsn covered = 0;
     uint64_t oids = 0;
-    std::vector<uint64_t> segments;
+    std::vector<uint64_t> file_ids;
     std::vector<RecordBuffer> records;
     bool unchanged = false;
   };

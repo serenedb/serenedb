@@ -59,6 +59,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 constexpr irs::field_id kField = 0;
@@ -114,7 +116,8 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     std::abort();
   }
   const auto col_type = qr->GetTypes()[0];
-  irs::FileSizes sizes;
+  uint64_t size = 0;
+  tests::PartWriter meta;
   {
     irs::FileTracker tracker{blk->fs, kRoot, kSegName};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
@@ -130,10 +133,12 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
       pos += take;
     }
     writer.Commit(w);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    size = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    meta = tests::ColumnsPart(CsDb(), tracker.Files(), *writer.TakeReader());
   }
   blk->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), blk->fs, kRoot, kSegName, sizes,
+    CsDb(), blk->fs, kRoot, kSegName, size,
+    tests::ColumnsMetaOf(CsDb(), size, meta),
     duckdb::MappedFileAccess::SEQUENTIAL);
   const auto* col = blk->reader->Column(kField);
   if (col == nullptr) {

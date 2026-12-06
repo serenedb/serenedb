@@ -22,7 +22,6 @@
 
 #include <cstdint>
 #include <duckdb/common/constants.hpp>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,12 +36,6 @@ struct TextHead {
   uint64_t total_freq = 0;
   field_id norm = field_limits::invalid();
   bool has_score_bounds = false;
-};
-
-struct IvfHead {
-  uint64_t tree = 0;
-  uint64_t stats = 0;
-  uint64_t root_size = 0;
 };
 
 struct FieldHead {
@@ -64,7 +57,6 @@ struct FieldHead {
   std::string fsst_table;
   std::string index;
   TextHead text;
-  std::optional<IvfHead> ivf;
   std::vector<FieldHead> levels;
   bool single_valued = false;
 };

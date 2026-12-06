@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/main/database.hpp>
 #include <memory>
@@ -70,7 +71,7 @@ class SegmentDirectory {
 class SegmentFileHold {
  public:
   SegmentFileHold(std::shared_ptr<const SegmentDirectory> directory,
-                  uint64_t number, uint8_t kinds);
+                  uint64_t number, uint8_t kinds, uint64_t owner);
   SegmentFileHold(const SegmentFileHold&) = delete;
   SegmentFileHold& operator=(const SegmentFileHold&) = delete;
   ~SegmentFileHold();
@@ -78,11 +79,15 @@ class SegmentFileHold {
   const std::shared_ptr<const SegmentDirectory>& Directory() const noexcept {
     return _directory;
   }
+  void Narrow(uint8_t kinds) const noexcept {
+    _kinds.store(kinds, std::memory_order_relaxed);
+  }
 
  private:
   std::shared_ptr<const SegmentDirectory> _directory;
   uint64_t _number;
-  uint8_t _kinds;
+  uint64_t _owner;
+  mutable std::atomic_uint8_t _kinds;
 };
 
 }  // namespace irs

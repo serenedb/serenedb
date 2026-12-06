@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <duckdb/common/types/column/column_data_collection.hpp>
+#include <duckdb_versions/storage_version.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
@@ -60,10 +61,11 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out);
 
 struct LoggedSegment {
-  uint64_t Id() const noexcept { return files.Id(); }
+  uint64_t Id() const noexcept { return id; }
 
-  irs::SegmentFiles files;
+  uint64_t id = 0;
   irs::doc_id_t rows = 0;
+  duckdb::StorageVersion version = duckdb::StorageVersion::INVALID;
 };
 
 using ChunkVisit = absl::FunctionRef<void(duckdb::DataChunk& chunk)>;

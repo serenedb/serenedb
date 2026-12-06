@@ -53,97 +53,20 @@ void CheckConsumed(const duckdb::InputFileReader& in,
   }
 }
 
-#ifndef IRESEARCH_NO_VECTOR
-void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
-                     std::string_view filename, HnswGraphFrames& frames) {
-  graph.ReadObject(kHnswGraphLevels, "levels",
-                   [&](duckdb::BinaryDeserializer& object) {
-                     frames.levels = compression::ReadFrames(object);
-                   });
-  graph.ReadObject(kHnswGraphBase, "base",
-                   [&](duckdb::BinaryDeserializer& object) {
-                     frames.base = compression::ReadFrames(object);
-                   });
-  graph.ReadObject(kHnswGraphUpper, "upper",
-                   [&](duckdb::BinaryDeserializer& object) {
-                     frames.upper = compression::ReadFrames(object);
-                   });
-  if (!frames.Packed()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                    ERR_MSG("HNSW graph in ", filename, " has no levels"));
-  }
-}
-#endif
-
-IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
-                        std::string_view filename, FileSizes sizes,
-                        uint64_t norms_size) {
-  IdxFooter footer;
-  format_utils::ReadFooter(
-    file, filename, sizes,
-    [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
-#ifndef IRESEARCH_NO_VECTOR
-      in.ReadOptionalList(
-        kIdxFieldHnsw, "hnsw",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            auto& entry = footer.hnsw.emplace_back(HnswEntry{
-              .id = obj.ReadProperty<uint64_t>(0, "id"),
-              .meta =
-                {
-                  .offset = obj.ReadProperty<uint64_t>(1, "offset"),
-                  .header =
-                    {
-                      .d = obj.ReadProperty<uint32_t>(3, "d"),
-                      .metric = static_cast<VectorMetric>(
-                        obj.ReadProperty<uint8_t>(4, "metric")),
-                      .quant = static_cast<VectorQuantization>(
-                        obj.ReadProperty<uint8_t>(5, "quant")),
-                      .ef_construction =
-                        obj.ReadProperty<uint32_t>(6, "ef_construction"),
-                      .record_size =
-                        obj.ReadProperty<uint32_t>(7, "record_size"),
-                      .rows = obj.ReadProperty<uint64_t>(8, "rows"),
-                      .rotated = obj.ReadProperty<bool>(9, "rotated"),
-                    },
-                },
-            });
-            obj.ReadOptionalObject(
-              kHnswMetaGraphCompression, "graph_compression",
-              [&](duckdb::BinaryDeserializer& graph) {
-                ReadGraphFrames(graph, filename, entry.meta.graph_compression);
-              });
-          });
-        });
-#endif
-      in.ReadOptionalObject(
-        kIdxFieldTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
-          footer.terms = term_dict::ReadTerms(terms, data_size);
-        });
-      in.ReadOptionalList(
-        kIdxFieldNorms, "norms",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            footer.norms.push_back(DeserializeNormColumn(obj, norms_size));
-          });
-        });
-    });
-  return footer;
-}
-
 }  // namespace
 
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                           std::string_view root, std::string_view segment,
-                           const SegmentFileSizes& sizes, HnswBases& hnsw) {
+                           std::string_view root, std::string_view name,
+                           const SegmentFileSizes& sizes, IndexMeta meta,
+                           HnswBases& hnsw) {
   const auto open = [&](uint8_t kind) {
-    return sizes[KindIndex(kind)].file == 0
-             ? nullptr
-             : fs.OpenInputFile(fs.JoinPath(root, FileName(segment, kind)),
-                                duckdb::MappedFileAccess::RANDOM);
+    return format_utils::OpenInput(fs, root, FileName(name, kind),
+                                   sizes[KindIndex(kind)],
+                                   duckdb::MappedFileAccess::RANDOM);
   };
   IndexInputs inputs{
     .file = open(kIdxFile),
+    .meta = std::move(meta),
     .postings =
       {
         .doc = open(kDocFile),
@@ -151,18 +74,13 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
         .pay = open(kPayFile),
       },
   };
-  if (inputs.file) {
-    inputs.footer = ReadIdxFooter(*inputs.file, FileName(segment, kIdxFile),
-                                  sizes[KindIndex(kIdxFile)],
-                                  sizes[KindIndex(kNrmFile)].file);
-    inputs.norms = SegmentNorms{open(kNrmFile), inputs.footer.norms};
-  }
-  Adopt(db, std::move(inputs), hnsw);
+  inputs.norms = SegmentNorms{open(kNrmFile), inputs.meta.norms};
+  Adopt(db, std::move(inputs), hnsw, name);
 }
 
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                            HnswBases& hnsw) {
-  Adopt(db, std::move(inputs), hnsw);
+  Adopt(db, std::move(inputs), hnsw, {});
 }
 
 SegmentIndex::SegmentIndex() = default;
@@ -170,26 +88,37 @@ SegmentIndex::SegmentIndex() = default;
 SegmentIndex::~SegmentIndex() = default;
 
 void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
-                         HnswBases& hnsw) {
+                         HnswBases& hnsw, std::string_view name) {
   _file = std::move(inputs.file);
   OpenNorms(std::move(inputs.norms));
-  auto& footer = inputs.footer;
+  auto& meta = inputs.meta;
+  const auto missing = [&] {
+    if (!_file) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                      ERR_MSG("the index metadata of segment '", name,
+                              "' refers to a missing `.idx` file"));
+    }
+  };
 #ifndef IRESEARCH_NO_VECTOR
-  for (auto& [id, meta] : footer.hnsw) {
+  for (auto& [id, entry] : meta.hnsw) {
+    missing();
     _hnsw.emplace(
-      id, std::make_unique<HnswIndex>(std::move(meta), id, hnsw, *_file));
+      id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw, *_file));
+  }
+  for (auto& entry : meta.ivf) {
+    missing();
+    _centroids.emplace(entry.id,
+                       std::make_unique<CentroidsTree>(std::move(entry.tree)));
   }
 #else
-  SDB_ASSERT(footer.hnsw.empty());
+  SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
 #endif
-  const auto& terms = footer.terms;
+  auto& terms = meta.terms;
   _store.Open(_file.get(), duckdb::BufferManager::GetBufferManager(db));
-  if (!_store.Opened()) {
-    SDB_ENSURE(terms.fields.empty(),
-               "term dictionary: fields but no `.idx` stream");
-    return;
-  }
   const auto& heads = terms.fields;
+  if (terms.blocks != 0) {
+    missing();
+  }
   if (!heads.empty()) {
     _store.Bind(terms);
   }
@@ -204,18 +133,6 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
   bstring prefix;
   uint32_t ordinal = 0;
   for (const auto& head : heads) {
-    if (head.ivf) {
-#ifndef IRESEARCH_NO_VECTOR
-      duckdb::InputFileReader body{*_file};
-      body.Seek(head.ivf->tree);
-      auto tree = CentroidsTree::Deserialize(body, head.ivf->root_size);
-      tree.SetQuantStatsOffset(head.ivf->stats);
-      _centroids.emplace(head.id,
-                         std::make_unique<CentroidsTree>(std::move(tree)));
-#else
-      SDB_ASSERT(false);
-#endif
-    }
     if (head.term_count == 1) {
       AddDict(head.id, _singles.emplace_back(*this, head));
       continue;

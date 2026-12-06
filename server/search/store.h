@@ -312,7 +312,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     std::vector<SegmentReplacement> replacements);
 
   StoreReplay* Replay();
-  void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
+  bool CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
                         duckdb::TaskExecutor& replays);
   bool FinishReplay();

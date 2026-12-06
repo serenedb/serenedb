@@ -28,7 +28,7 @@
 #include <fstream>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_reader.hpp>
@@ -43,7 +43,10 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+
+#include "index_dir.hpp"
 
 namespace {
 
@@ -174,6 +177,7 @@ struct Data {
   std::vector<bstring> batches[std::size(kBatchKinds)][std::size(kBatchSizes)];
   std::string root;
   irs::SegmentFileSizes files{};
+  tests::PartWriter meta;
   irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::TermReader* field = nullptr;
@@ -204,7 +208,7 @@ void Write(Data& data) {
   writer.prepare(state, 1);
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
   writer.end();
-  idx.Commit({}, {});
+  data.meta = tests::IndexPart(idx.Commit({}, {}).meta);
   data.files = tracker.Files();
 }
 
@@ -212,7 +216,8 @@ void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
+    db, fs, data.root, "segment", data.files,
+    tests::IndexMetaOf(db, data.files, data.meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 
@@ -257,7 +262,9 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::HnswBases hnsw;
   for (auto _ : state) {
-    irs::SegmentIndex fields{db, fs, data.root, "segment", data.files, hnsw};
+    auto meta = tests::IndexMetaOf(db, data.files, data.meta);
+    irs::SegmentIndex fields{db, fs, data.root, "segment", data.files,
+                             std::move(meta), hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }

@@ -108,7 +108,6 @@ struct ColumnMeta {
   uint8_t compression_level = 0;
 };
 
-void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta);
 ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d);
 
 struct VariantScanState;
@@ -217,6 +216,9 @@ class ColumnReader {
   const ColumnReader& StructField(size_t i) const noexcept {
     SDB_ASSERT(i < _children.size());
     return *_children[i];
+  }
+  std::span<const std::unique_ptr<ColumnReader>> Children() const noexcept {
+    return _children;
   }
 
   template<typename Visitor>
@@ -512,6 +514,8 @@ class ColumnReader {
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };
+
+void SerializeColumn(duckdb::BinarySerializer& s, const ColumnReader& column);
 
 inline duckdb::Vector& ResetScratch(
   std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,

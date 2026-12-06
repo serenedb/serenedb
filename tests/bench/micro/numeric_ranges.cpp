@@ -35,7 +35,7 @@
 #include <filesystem>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/segment.hpp>
@@ -50,6 +50,8 @@
 #include <string>
 #include <system_error>
 #include <vector>
+
+#include "index_dir.hpp"
 
 namespace {
 
@@ -270,8 +272,13 @@ class TermsReader final : public irs::BasicTermReader {
   bool _ranges;
 };
 
-irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
-                            Ladder ladder, bool ranges, uint64_t rows) {
+struct IndexFiles {
+  irs::SegmentFileSizes sizes{};
+  tests::PartWriter meta;
+};
+
+IndexFiles Write(std::string_view root, const Terms& terms, Ladder ladder,
+                 bool ranges, uint64_t rows) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, root, "segment"};
@@ -286,8 +293,8 @@ irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
   writer.write(irs::NumericLayout::kNumbers,
                TermsReader{terms, ladder, ranges});
   writer.end();
-  idx.Commit({}, {});
-  return tracker.Files();
+  auto meta = tests::IndexPart(idx.Commit({}, {}).meta);
+  return {.sizes = tracker.Files(), .meta = std::move(meta)};
 }
 
 std::string MemoryRoot() {
@@ -409,7 +416,7 @@ struct Data {
   std::vector<uint32_t> shifts;
   Terms terms;
   std::string root;
-  irs::SegmentFileSizes files{};
+  IndexFiles files;
   irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::TermReader* field = nullptr;
@@ -522,7 +529,9 @@ void Prepare(Data& data, const Shape& shape,
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
+    db, fs, data.root, "segment", data.files.sizes,
+    tests::IndexMetaOf(db, data.files.sizes, data.files.meta),
+    data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }

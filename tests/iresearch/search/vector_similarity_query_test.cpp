@@ -26,7 +26,7 @@
 #include <duckdb/common/vector/array_vector.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -524,7 +524,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("seg")};
+    tests::ColWriter w{db, dir.Tracker("seg")};
     auto& cw = w.OpenColumn(
       kId, vtype,
       {.row_group_size = kRowGroup, .compression = COMPRESSION_UNCOMPRESSED});

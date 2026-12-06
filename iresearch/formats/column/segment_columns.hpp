@@ -37,6 +37,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment_meta.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
@@ -44,21 +45,14 @@ namespace irs {
 
 inline constexpr std::string_view kFormatExt = "col";
 
-inline constexpr duckdb::field_id_t kColFieldColumns = 0;
-inline constexpr duckdb::field_id_t kColFieldRowGroupStarts = 3;
-
-struct ColFooter {
-  std::vector<ColumnMeta> columns;
-  std::vector<uint64_t> row_group_starts;
-};
-
 class SegmentColumns final {
  public:
   SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                  std::string_view root, std::string_view segment_name,
-                 FileSizes sizes, duckdb::MappedFileAccess access);
+                 uint64_t size, ColumnsMeta meta,
+                 duckdb::MappedFileAccess access);
   SegmentColumns(duckdb::DatabaseInstance& db,
-                 duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
+                 duckdb::shared_ptr<duckdb::InputFile> file, ColumnsMeta meta);
   SegmentColumns(duckdb::DatabaseInstance& db,
                  std::vector<std::unique_ptr<ColumnReader>> columns);
 
@@ -81,7 +75,7 @@ class SegmentColumns final {
 
  private:
   void Index(const ColumnReader& column);
-  void Adopt(ColFooter footer);
+  void Adopt(ColumnsMeta meta);
 
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
@@ -91,5 +85,8 @@ class SegmentColumns final {
   irs::containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
   std::vector<uint64_t> _row_group_starts;
 };
+
+void WriteSegmentColumns(duckdb::BinarySerializer& out,
+                         const SegmentColumns& columns);
 
 }  // namespace irs

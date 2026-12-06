@@ -39,8 +39,10 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/index/segment_meta.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
@@ -61,11 +63,13 @@ class IndexWriter final {
 
   duckdb::WriteStream& BlocksOut();
 
-  void AddIvf(field_id id, term_dict::IvfHead ivf);
+#ifndef IRESEARCH_NO_VECTOR
+  void AddIvf(field_id id, CentroidsTree tree);
 
   void AddHnsw(field_id id, HnswMeta meta);
+#endif
 
-  void SetTerms(term_dict::TermsMeta terms) noexcept;
+  void SetTerms(term_dict::TermsMeta terms);
 
   bool BuildVectors(const SegmentColumns& columns,
                     const IndexFieldOptions* options,
@@ -79,12 +83,10 @@ class IndexWriter final {
   IndexInputs Commit(PostingsInputs postings, WrittenNorms norms);
 
  private:
-  void EnsureOut();
   bool Empty() const noexcept;
 
-  FileTracker& _tracker;
-  std::unique_ptr<duckdb::BufferedFileWriter> _out;
-  IdxFooter _footer;
+  format_utils::LazyOutput _out{kIdxFile};
+  IndexMeta _meta;
 #ifndef IRESEARCH_NO_VECTOR
   std::vector<std::unique_ptr<IvfWriter>> _ivf;
   std::vector<std::unique_ptr<HnswWriter>> _hnsw;

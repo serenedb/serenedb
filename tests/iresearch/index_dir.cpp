@@ -30,6 +30,7 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
@@ -195,7 +196,7 @@ Reader Reader::Reopen(
     SDB_ASSERT(!segment->InMemory());
     reopened._segments.push_back({
       .segment = std::make_shared<const irs::Segment>(
-        directory, segment->Docs(), segment->Files()),
+        directory, segment->Id(), segment->Docs(), segment->Version()),
       .deleted = deleted,
     });
   }
@@ -285,42 +286,67 @@ std::vector<std::string> IndexDir::Files() const {
   return files;
 }
 
-irs::FileTracker& IndexDir::Tracker(std::string_view segment) const {
+SegmentTracker& IndexDir::Tracker(std::string_view segment) const {
   absl::MutexLock lock{&_state->trackers_mutex};
   auto& tracker = _state->trackers[segment];
   if (!tracker) {
-    tracker = std::make_unique<irs::FileTracker>(Fs(), Root(), segment);
+    tracker = std::make_unique<SegmentTracker>(Fs(), Root(), segment);
   }
   return *tracker;
 }
 
-irs::FileSizes IndexDir::Sizes(std::string_view segment, uint8_t kind) const {
-  return Tracker(segment).Files()[irs::KindIndex(kind)];
+namespace {
+
+PartWriter* PartMeta(SegmentTracker& tracker, uint8_t kind) {
+  if (kind == irs::kColFile) {
+    return &tracker.Meta().columns;
+  }
+  return kind == irs::kIdxFile ? &tracker.Meta().index : nullptr;
+}
+
+}  // namespace
+
+WrittenFile IndexDir::Sizes(std::string_view segment, uint8_t kind) const {
+  auto& tracker = Tracker(segment);
+  const auto* meta = PartMeta(tracker, kind);
+  return {
+    .file = tracker.Files()[irs::KindIndex(kind)],
+    .meta = meta ? *meta : PartWriter{},
+  };
 }
 
 void IndexDir::Adopt(std::string_view segment, uint8_t kind,
-                     irs::FileSizes sizes) const {
+                     const WrittenFile& written) const {
   auto& tracker = Tracker(segment);
-  tracker.Add(kind);
-  tracker.Closed(kind, sizes);
+  if (written.file != 0) {
+    tracker.Add(kind);
+    tracker.Closed(kind, written.file);
+  }
+  if (auto* meta = PartMeta(tracker, kind)) {
+    *meta = written.meta;
+  }
 }
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
   std::string_view segment) const {
+  auto& tracker = Tracker(segment);
   return std::make_unique<irs::SegmentIndex>(
-    Db(), Fs(), Root(), segment, Tracker(segment).Files(), Directory()->Hnsw());
+    Db(), Fs(), Root(), segment, tracker.Files(),
+    IndexMetaOf(Db(), tracker.Files(), tracker.Meta().index),
+    Directory()->Hnsw());
 }
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(
   std::string_view segment, irs::WrittenNorms norms) const {
-  irs::IndexWriter idx{Tracker(segment)};
-  idx.Commit({}, std::move(norms));
+  auto& tracker = Tracker(segment);
+  irs::IndexWriter idx{tracker};
+  CommitIndex(tracker, idx, {}, std::move(norms));
   return OpenIndex(segment);
 }
 
 size_t IndexDir::RemoveReleased() const {
   const auto before = Files();
-  irs::RemoveReleased(Fs(), Root(), *Released());
+  irs::RemoveReleased(Db(), Fs(), Root(), *Released());
   const auto after = Files();
   const irs::containers::FlatHashSet<std::string_view> kept{after.begin(),
                                                             after.end()};
@@ -404,6 +430,109 @@ IndexDir IndexDir::Reopen() const {
   absl::MutexLock lock{&reopened._state->segments->mutex};
   reopened._state->segments->committed = std::move(committed);
   return reopened;
+}
+
+irs::SegmentMeta MetaOf(duckdb::DatabaseInstance& db,
+                        const irs::SegmentFileSizes& sizes,
+                        const PartWriter& columns, const PartWriter& index) {
+  irs::SegmentFiles files{.sizes = sizes};
+  for (size_t kind = 0; kind != irs::kFileKinds; ++kind) {
+    if (sizes[kind] != 0) {
+      files.kinds |= static_cast<uint8_t>(1U << kind);
+    }
+  }
+  return irs::ParseSegmentMeta(
+    db, files.id,
+    irs::SealSegment(files, [&](duckdb::BinarySerializer& out) {
+      if (columns) {
+        columns(out);
+      }
+      if (index) {
+        index(out);
+      }
+    }));
+}
+
+irs::ColumnsMeta ColumnsMetaOf(duckdb::DatabaseInstance& db, uint64_t size,
+                               const PartWriter& columns) {
+  irs::SegmentFileSizes sizes{};
+  sizes[irs::KindIndex(irs::kColFile)] = size;
+  return MetaOf(db, sizes, columns, {}).columns;
+}
+
+irs::IndexMeta IndexMetaOf(duckdb::DatabaseInstance& db,
+                           const irs::SegmentFileSizes& sizes,
+                           const PartWriter& index) {
+  auto files = sizes;
+  files[irs::KindIndex(irs::kColFile)] = 0;
+  return MetaOf(db, files, {}, index).index;
+}
+
+std::string Serialized(const PartWriter& part) {
+  return irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
+    if (part) {
+      part(out);
+    }
+  });
+}
+
+PartWriter ColumnsPart(duckdb::DatabaseInstance& db,
+                       const irs::SegmentFileSizes& sizes,
+                       const irs::SegmentColumns& columns) {
+  auto copy = std::make_shared<const irs::SegmentColumns>(
+    db, nullptr,
+    ColumnsMetaOf(db, sizes[irs::KindIndex(irs::kColFile)],
+                  [&](duckdb::BinarySerializer& out) {
+                    irs::WriteSegmentColumns(out, columns);
+                  }));
+  return [copy](duckdb::BinarySerializer& out) {
+    irs::WriteSegmentColumns(out, *copy);
+  };
+}
+
+PartWriter IndexPart(irs::IndexMeta meta) {
+  return [meta = std::make_shared<const irs::IndexMeta>(std::move(meta))](
+           duckdb::BinarySerializer& out) {
+    irs::WriteSegmentIndex(out, *meta);
+  };
+}
+
+ColWriter::ColWriter(duckdb::DatabaseInstance& db, SegmentTracker& tracker,
+                     irs::WriteTier tier)
+  : _writer{db, tracker, tier}, _tracker{tracker} {}
+
+bool ColWriter::Commit(uint64_t rows) {
+  return Commit(rows, [] { return true; });
+}
+
+bool ColWriter::Commit(uint64_t rows, absl::FunctionRef<bool()> progress) {
+  if (!_writer.Commit(rows, progress)) {
+    return false;
+  }
+  if (auto reader = _writer.TakeReader()) {
+    if (!reader->Columns().empty() ||
+        (_tracker.Kinds() & irs::kColFile) != 0) {
+      _tracker.Meta().columns =
+        ColumnsPart(_writer.Database(), _tracker.Files(), *reader);
+    }
+    _reader = std::move(reader);
+  }
+  return true;
+}
+
+void CommitIndex(SegmentTracker& tracker, irs::IndexWriter& index,
+                 irs::PostingsInputs postings, irs::WrittenNorms norms) {
+  auto inputs = index.Commit(std::move(postings), std::move(norms));
+  const auto& meta = inputs.meta;
+  if (inputs.file || !meta.terms.fields.empty() || !meta.norms.empty() ||
+      !meta.hnsw.empty() || !meta.ivf.empty()) {
+    tracker.Meta().index = IndexPart(std::move(inputs.meta));
+  }
+}
+
+WriteScratch::WriteScratch(duckdb::DatabaseInstance& db, std::string_view root)
+  : _dir{db, root}, _ctx{db.GetBufferManager(), _out} {
+  _out.Prepare(_dir.Tracker("scratch"));
 }
 
 }  // namespace tests

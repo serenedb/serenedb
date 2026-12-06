@@ -56,6 +56,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 enum class Shape {
@@ -134,7 +136,8 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
   auto seg = std::make_unique<Seg>();
   seg->rows = Rows();
   const auto type = TypeOf(shape);
-  irs::FileSizes sizes;
+  uint64_t size = 0;
+  tests::PartWriter meta;
   {
     irs::FileTracker tracker{seg->fs, kRoot, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
@@ -150,10 +153,13 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
       pos += take;
     }
     w.Commit(seg->rows);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    size = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    meta = tests::ColumnsPart(CsDb(), tracker.Files(), *w.TakeReader());
   }
   seg->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), seg->fs, kRoot, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
+    CsDb(), seg->fs, kRoot, kSeg, size,
+    tests::ColumnsMetaOf(CsDb(), size, meta),
+    duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (seg->col == nullptr) {
     std::fprintf(stderr, "BuildSeg: column missing\n");

@@ -40,6 +40,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using enum duckdb::CompressionType;
@@ -268,7 +270,8 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   const auto root = BenchDir(codec).string();
   const auto rows = Rows();
   const auto type = TypeOf(codec);
-  irs::FileSizes sizes;
+  uint64_t size = 0;
+  tests::PartWriter meta;
   {
     irs::FileTracker tracker{fs, root, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
@@ -287,10 +290,13 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
       pos += take;
     }
     w.Commit(rows);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    size = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    meta = tests::ColumnsPart(CsDb(), tracker.Files(), *w.TakeReader());
   }
   seg->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, root, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
+    CsDb(), fs, root, kSeg, size,
+    tests::ColumnsMetaOf(CsDb(), size, meta),
+    duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (!seg->col) {
     std::fprintf(stderr, "BuildSeg: column missing\n");

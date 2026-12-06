@@ -612,6 +612,8 @@ class PrunedDisjunction : public Root {
   }
 
   static constexpr uint32_t kDrainBits = 4;
+  static constexpr uint32_t kDrainLanes = 16;
+  static_assert(kDrainLanes >= kDrainBits);
 
   size_t DrainCandidates(doc_id_t min) {
     constexpr auto kBits = irs::detail::kWindowBits;
@@ -619,6 +621,13 @@ class PrunedDisjunction : public Root {
     for (size_t i = 0; i != irs::detail::kWindowWords; ++i) {
       live |= static_cast<uint64_t>(_mask[i] != 0) << i;
     }
+#ifdef __AVX2__
+    if (_dense_drain) {
+      const auto count = DrainCompress(min, live);
+      _dense_drain = DenseDrain(count, live);
+      return count;
+    }
+#endif
     size_t count = 0;
     ForEachSetBit(live, [&](uint32_t i) IRS_FORCE_INLINE {
       auto word = std::exchange(_mask[i], 0);
@@ -643,8 +652,44 @@ class PrunedDisjunction : public Root {
       std::fill_n(scores, kBits, 0.f);
       count += bits;
     });
+#ifdef __AVX2__
+    _dense_drain = DenseDrain(count, live) && HasAvx512();
+#endif
     return count;
   }
+
+#ifdef __AVX2__
+  static bool DenseDrain(size_t count, uint64_t live) noexcept {
+    return count > kDrainBits * static_cast<size_t>(std::popcount(live));
+  }
+
+  IRS_TARGET_AVX512 size_t DrainCompress(doc_id_t min, uint64_t live) {
+    constexpr auto kBits = irs::detail::kWindowBits;
+    const __m512i lanes =
+      _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+    size_t count = 0;
+    for (; live != 0; live = PopBit(live)) {
+      const auto i = static_cast<uint32_t>(std::countr_zero(live));
+      const auto word = std::exchange(_mask[i], 0);
+      const auto base = i * kBits;
+      for (uint32_t q = 0; q != kBits / kDrainLanes; ++q) {
+        const auto keep = static_cast<__mmask16>(word >> (q * kDrainLanes));
+        auto* const scores = _scores + base + q * kDrainLanes;
+        _mm512_storeu_si512(
+          _cand_docs + count,
+          _mm512_maskz_compress_epi32(
+            keep, _mm512_add_epi32(lanes, _mm512_set1_epi32(static_cast<int>(
+                                            min + base + q * kDrainLanes)))));
+        _mm512_storeu_ps(_cand_scores + count, _mm512_maskz_compress_ps(
+                                                 keep, _mm512_load_ps(scores)));
+        _mm512_store_ps(scores, _mm512_setzero_ps());
+        count +=
+          static_cast<uint32_t>(std::popcount(static_cast<uint32_t>(keep)));
+      }
+    }
+    return count;
+  }
+#endif
 
   template<typename Docs, typename Scores>
   static void FilterCompetitive(Docs& docs, Scores& scores,
@@ -691,9 +736,9 @@ class PrunedDisjunction : public Root {
   ABSL_CACHELINE_ALIGNED uint64_t _mask[irs::detail::kWindowWords]{};
   ABSL_CACHELINE_ALIGNED score_t _scores[irs::detail::kWindowDocs]{};
   ABSL_CACHELINE_ALIGNED doc_id_t
-    _cand_docs[irs::detail::kWindowDocs + kDrainBits];
+    _cand_docs[irs::detail::kWindowDocs + kDrainLanes];
   ABSL_CACHELINE_ALIGNED score_t
-    _cand_scores[irs::detail::kWindowDocs + kDrainBits];
+    _cand_scores[irs::detail::kWindowDocs + kDrainLanes];
 
   LoserScoreCollector* _collector = nullptr;
   irs::containers::Fixed<Entry> _entries;
@@ -703,6 +748,7 @@ class PrunedDisjunction : public Root {
   size_t _first_required = 0;
   size_t _num_essential = 0;
   bool _has_non_essential = false;
+  bool _dense_drain = false;
   uint32_t _num_candidates = 0;
   uint32_t _num_outer_windows = 0;
   doc_id_t _min_window_size = 1;

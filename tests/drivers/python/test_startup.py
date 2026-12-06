@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
@@ -232,6 +233,78 @@ SEARCH_FAULT = "search_start_throws"
 SUBSCRIPTIONS_FAULT = "subscriptions_start_throws"
 JOBS_FAULT = "jobs_start_throws"
 LISTENERS_FAULT = "listeners_start_throws"
+CHMOD_FAULT = "server_directory_chmod_fails"
+
+
+def test_a_directory_open_to_other_users_is_made_private(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o755)
+    datadir.chmod(0o755)
+    _run_until_ready(datadir)
+    assert datadir.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.faults
+def test_a_directory_the_server_cannot_make_private_still_starts(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o775)
+    datadir.chmod(0o775)
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.stop()
+    assert f"directory '{datadir}' stays accessible to other users" in \
+        server.output(), server.output()
+    assert datadir.stat().st_mode & 0o777 == 0o775
+
+
+@pytest.mark.faults
+def test_a_directory_every_user_can_write_stops_the_start(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o777)
+    datadir.chmod(0o777)
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.proc.wait(timeout=60) == 1, server.output()
+    finally:
+        server.stop()
+    assert "which every user can write to, private to the server's user" in \
+        server.output(), server.output()
+    assert "ready for business" not in server.output(), server.output()
+
+
+@pytest.mark.faults
+def test_a_planted_pg_version_does_not_count_as_a_server(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o777)
+    datadir.chmod(0o777)
+    (datadir / "PG_VERSION").symlink_to("/proc/self/environ")
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.proc.wait(timeout=60) == 1, server.output()
+    finally:
+        server.stop()
+    assert "which every user can write to, private to the server's user" in \
+        server.output(), server.output()
+
+
+@pytest.mark.faults
+def test_a_server_already_in_a_directory_every_user_can_write_starts(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir)
+    datadir.chmod(0o777)
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.stop()
+    assert f"directory '{datadir}' stays accessible to other users" in \
+        server.output(), server.output()
 
 
 @pytest.mark.faults
@@ -486,6 +559,31 @@ def test_unknown_unix_socket_group(tmp_path: Path, socket_dir: Path) -> None:
         server.stop()
 
 
+@pytest.mark.parametrize(("listen", "message"), [
+    ("postgres://127.0.0.1:{port}?proxy_from=10.0.0.0/8",
+     "'proxy_from' needs proxy_protocol in endpoint"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require",
+     "needs proxy_from: the addresses of the proxies trusted to send a "
+     "client's address"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require&proxy_from=nowhere",
+     "invalid proxy_from in endpoint"),
+    ("postgres://{socket_dir}?proxy_protocol=optional&proxy_from=10.0.0.1",
+     "'proxy_from' is not valid on a unix endpoint"),
+])
+def test_a_proxy_listener_without_trusted_proxies_is_refused(
+        tmp_path: Path, socket_dir: Path, listen: str, message: str) -> None:
+    reserved = reserve_port()
+    server = _Server(tmp_path / "data",
+                     listen.format(port=reserved.getsockname()[1],
+                                   socket_dir=socket_dir))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert message in server.output(), server.output()
+    finally:
+        server.stop()
+        reserved.close()
+
+
 @pytest.mark.parametrize("port", ["0", "65536", "70000"])
 def test_unix_socket_port_out_of_range(tmp_path: Path, socket_dir: Path,
                                        port: str) -> None:
@@ -628,6 +726,48 @@ def test_startup_parameters_on_a_unix_socket(tmp_path: Path,
                     "unix_startup", "5s")
     finally:
         server.stop()
+
+
+def test_copy_and_binds_on_a_unix_socket_and_over_tls(tmp_path: Path,
+                                                       socket_dir: Path) -> None:
+    pem = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
+    reserved = reserve_port()
+    tls_port = reserved.getsockname()[1]
+    server = _Server(tmp_path / "data",
+                     f"postgres://{socket_dir}?port=5432,"
+                     f"postgres://127.0.0.1:{tls_port}?sslmode=require"
+                     f"&cert={pem}&key={pem}")
+    targets = [{"host": str(socket_dir), "port": 5432},
+               {"host": "127.0.0.1", "port": tls_port, "sslmode": "require"}]
+    try:
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                psycopg.connect(user="postgres", dbname="postgres",
+                                **targets[0]).close()
+                break
+            except psycopg.OperationalError:
+                assert (server.proc.poll() is None
+                        and time.monotonic() < deadline), server.output()
+                time.sleep(0.2)
+        _wait_listening(server, tls_port)
+        for k, target in enumerate(targets):
+            with psycopg.connect(user="postgres", dbname="postgres",
+                                 autocommit=True, **target) as conn:
+                table = f"transport_copy_{k}"
+                conn.execute(f"CREATE TABLE {table} (x INT, label TEXT)")
+                with conn.cursor() as cur:
+                    with cur.copy(f"COPY {table} FROM STDIN") as cp:
+                        cp.write(b"1\tone\n")
+                        time.sleep(0.2)
+                        cp.write(b"2\ttwo\n")
+                    cur.execute(f"SELECT count(*), sum(x) FROM {table}")
+                    assert cur.fetchone() == (2, 3)
+                    cur.execute("SELECT %b::numeric + 1", [Decimal("1.5")])
+                    assert cur.fetchone() == (Decimal("2.5"),)
+    finally:
+        server.stop()
+        reserved.close()
 
 
 def _qemu_x86_64() -> str | None:

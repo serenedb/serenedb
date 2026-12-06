@@ -65,7 +65,5 @@ j
 {"a": [1, 2.5, "x", true, null]}
 
 
-statement error
+statement error invalid input syntax for type json
 SELECT jsonin('{"a": }');
-----
-db error: ERROR: Invalid input syntax for type json: {"a": }

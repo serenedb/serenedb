@@ -81,6 +81,9 @@ Passing a `LIST` of keys extracts them all in a single pass, which is faster and
 
 The following scalar JSON functions can be used to gain information about the stored JSON values.
 With the exception of `json_valid(json)`, all JSON functions produce an error when invalid JSON is supplied.
+A function given a path reads only the keys on its way and returns the value it leads to as written, with the white space outside strings removed: numbers keep their text (`1.50` stays `1.50`), and an error elsewhere in the document or inside that value goes unnoticed. Wildcards and `..` return their matches in document order. With `SET json_strict_paths = true` the function checks the whole document first:
+
+<SqlLogicTest id="data_import_and_export/json/json_functions/example_056" />
 
 We support two kinds of notations to describe locations within JSON: [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901) and JSONPath.
 

@@ -25,6 +25,8 @@
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <span>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
@@ -38,6 +40,20 @@
 #endif
 
 namespace irs {
+namespace {
+
+std::span<const byte_type> IndexBytes(const term_dict::FieldHead& head) {
+  return std::span{ViewCast<byte_type>(std::string_view{head.index})};
+}
+
+void CheckConsumed(const duckdb::InputFileReader& in,
+                   const term_dict::FieldHead& head) {
+  if (in.Available() != 0) {
+    term_dict::Corrupted("dictionary index", head.id);
+  }
+}
+
+}  // namespace
 
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                            std::string_view root, std::string_view name,
@@ -102,8 +118,6 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
   const auto& heads = terms.fields;
   if (!heads.empty()) {
     _store.Bind(terms);
-    _separators = std::move(terms.separators);
-    _store.Account(term_dict::SeparatorBytes(*_separators));
   }
   OpenPostings(std::move(inputs.postings));
   _by_id.reserve(heads.size());
@@ -113,21 +127,29 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
     keyed += head.term_count == 1 ? 0 : 1 + head.levels.size();
   }
   _keyed.reserve(keyed);
-  SDB_ASSERT(terms.dicts.size() == keyed);
-  auto dict = terms.dicts.begin();
+  bstring prefix;
+  uint32_t ordinal = 0;
   for (const auto& head : heads) {
     if (head.term_count == 1) {
       AddDict(head.id, _singles.emplace_back(*this, head));
       continue;
     }
-    auto& own = *dict++;
+    const uint32_t own = ordinal++;
     const auto first = _keyed.size();
     for (const auto& level : head.levels) {
-      _keyed.emplace_back(*this, level, std::move(*dict++));
+      prefix.clear();
+      term_dict::AppendOrdinal(prefix, ordinal++, terms.ordinal_bytes);
+      duckdb::InputFileReader in{IndexBytes(level)};
+      _keyed.emplace_back(*this, level, prefix, in);
+      CheckConsumed(in, level);
     }
     const std::span<const term_dict::TermReaderImpl> levels{
       _keyed.data() + first, head.levels.size()};
-    AddDict(head.id, _keyed.emplace_back(*this, head, std::move(own), levels));
+    prefix.clear();
+    term_dict::AppendOrdinal(prefix, own, terms.ordinal_bytes);
+    duckdb::InputFileReader in{IndexBytes(head)};
+    AddDict(head.id, _keyed.emplace_back(*this, head, prefix, in, levels));
+    CheckConsumed(in, head);
   }
 }
 

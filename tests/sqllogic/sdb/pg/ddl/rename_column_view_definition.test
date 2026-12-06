@@ -66,16 +66,16 @@ query
 SELECT viewname, definition FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'rcv%' ORDER BY viewname;
 ----
 viewname	definition
-rcv_cte	WITH c AS (SELECT a2 AS a FROM rcv_t) SELECT a FROM c;
-rcv_function	SELECT rcv_t.a2 AS a, r."range" AS g FROM rcv_t , "range"(2) AS r;
-rcv_grouped	SELECT a2 AS a, count_star() AS n FROM rcv_t GROUP BY a2 HAVING (count(a2) > 0) ORDER BY a2;
-rcv_join	SELECT rcv_t.a2 AS a, rcv_u.a AS ua, x FROM (rcv_t INNER JOIN rcv_u ON ((rcv_t.a2 = rcv_u.a)));
-rcv_qualify	SELECT a2 AS a FROM rcv_t QUALIFY (row_number() OVER (ORDER BY a2 DESC) = 1);
-rcv_recursive	WITH RECURSIVE r (n) AS ((SELECT a2 AS a FROM rcv_t WHERE (a2 = 1)) UNION ALL (SELECT (n + 1) FROM r WHERE (n < 3))) SELECT n FROM r;
-rcv_scalar	SELECT (SELECT max(a2) FROM rcv_t) AS m;
-rcv_star	SELECT * FROM (SELECT rcv_t.* FROM rcv_t) AS rcv_star(a, b);
-rcv_subquery	SELECT s.a FROM (SELECT a2 AS a FROM rcv_t) AS s;
-rcv_union	(SELECT a2 AS a FROM rcv_t) UNION ALL (SELECT 5 AS a);
+rcv_cte	WITH c AS (SELECT a2 AS a FROM public.rcv_t) SELECT a FROM c;
+rcv_function	SELECT rcv_t.a2 AS a, r."range" AS g FROM public.rcv_t , "range"(2) AS r;
+rcv_grouped	SELECT a2 AS a, count_star() AS n FROM public.rcv_t GROUP BY a2 HAVING (count(a2) > 0) ORDER BY a2;
+rcv_join	SELECT rcv_t.a2 AS a, rcv_u.a AS ua, x FROM (public.rcv_t INNER JOIN public.rcv_u ON ((rcv_t.a2 = rcv_u.a)));
+rcv_qualify	SELECT a2 AS a FROM public.rcv_t QUALIFY (row_number() OVER (ORDER BY a2 DESC) = 1);
+rcv_recursive	WITH RECURSIVE r (n) AS ((SELECT a2 AS a FROM public.rcv_t WHERE (a2 = 1)) UNION ALL (SELECT (n + 1) FROM r WHERE (n < 3))) SELECT n FROM r;
+rcv_scalar	SELECT (SELECT max(a2) FROM public.rcv_t) AS m;
+rcv_star	SELECT * FROM (SELECT rcv_t.* FROM public.rcv_t) AS rcv_star(a, b);
+rcv_subquery	SELECT s.a FROM (SELECT a2 AS a FROM public.rcv_t) AS s;
+rcv_union	(SELECT a2 AS a FROM public.rcv_t) UNION ALL (SELECT 5 AS a);
 
 
 query

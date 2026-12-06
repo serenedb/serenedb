@@ -20,13 +20,10 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
 #include <cstdint>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <iterator>
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
@@ -44,7 +41,7 @@ class BlockStore {
   BlockStore& operator=(const BlockStore&) = delete;
 
   void Open(const duckdb::InputFile* in, duckdb::BufferManager& buffers);
-  void Bind(TermsMeta& terms);
+  void Bind(const TermsMeta& terms);
   void Account(uint64_t bytes) {
     if (bytes != 0) {
       _buffers->ReserveMemory(bytes);
@@ -64,14 +61,11 @@ class BlockStore {
     return std::min(page * kPage, _blocks_end);
   }
 
-  const byte_type* CopyBlock(uint32_t block) const noexcept;
-
  private:
   const duckdb::InputFile* _in = nullptr;
   duckdb::BufferManager* _buffers = nullptr;
   const byte_type* _base = nullptr;
   std::vector<uint32_t> _pages;
-  std::vector<BlockCopy> _copies;
   uint64_t _first_page = 0;
   uint64_t _blocks_end = 0;
   uint64_t _reserved = 0;

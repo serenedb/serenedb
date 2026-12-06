@@ -27,6 +27,7 @@
 #include <string_view>
 #include <vector>
 
+#include "network/pg/hba.h"
 #include "network/proxy_protocol.h"
 #include "server/utils/asio_ns.h"
 
@@ -73,6 +74,7 @@ struct ListenSpec {
   std::optional<uint32_t> keepcnt;
   std::optional<uint32_t> max_connections;
   ProxyMode proxy = ProxyMode::Off;
+  std::vector<pg::hba::AddrMatcher> proxy_from;
 
   std::shared_ptr<const ListenOptions> options;
 };

@@ -31,8 +31,8 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_head.hpp"
 #include "iresearch/formats/index/term_dict_index.hpp"
+#include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/formats/index/term_dict_store.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
@@ -52,7 +52,8 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(SegmentIndex& owner, const FieldHead& head, DictIndex index,
+  TermReaderImpl(SegmentIndex& owner, const FieldHead& head, bytes_view prefix,
+                 duckdb::ReadStream& in,
                  std::span<const TermReaderImpl> levels = {});
 
   SeekTermIterator::ptr iterator() const final;
@@ -94,7 +95,7 @@ class TermReaderImpl final : public TermReader {
                                TermPostings::ptr reuse) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
-  bool Small() const noexcept { return _index.Small(); }
+  bool OneBlock() const noexcept { return _index.OneBlock(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }
   const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst.get(); }
   uint32_t FirstEntry() const noexcept { return _first_entry; }
@@ -116,7 +117,6 @@ class TermReaderImpl final : public TermReader {
   uint64_t _terms;
   uint64_t _docs;
   DictIndex _index;
-  const byte_type* _small = nullptr;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;

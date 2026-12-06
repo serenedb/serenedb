@@ -221,11 +221,7 @@ add_executable(
 )
 target_link_libraries(
     iresearch-tests
-    PRIVATE
-        iresearch-test-support
-        iresearch-test-writer
-        search-benchmark-common
-        zxc::zxc_lib
+    PRIVATE iresearch-test-support iresearch-test-writer search-benchmark-common
 )
 target_include_directories(
     iresearch-tests

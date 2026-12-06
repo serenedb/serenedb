@@ -1,0 +1,151 @@
+statement ok
+DROP ROLE IF EXISTS ehro_probe;
+
+
+statement ok
+CREATE ROLE ehro_probe LOGIN PASSWORD 'ehro_pw';
+
+
+statement ok
+CREATE SCHEMA ehro_secret;
+
+
+statement ok
+CREATE SCHEMA ehro;
+
+
+statement ok
+GRANT USAGE ON SCHEMA ehro TO ehro_probe;
+
+
+statement ok
+CREATE TYPE ehro_secret.mood AS ENUM ('happy', 'sad');
+
+
+statement ok
+CREATE TABLE ehro.typed (m ehro_secret.mood);
+
+
+statement ok
+GRANT SELECT ON ehro.typed TO ehro_probe;
+
+
+statement ok
+CREATE TABLE ehro.idt (id int, k int);
+
+
+statement ok
+CREATE SEQUENCE ehro.idt_seq OWNED BY ehro.idt.k;
+
+
+statement ok
+GRANT SELECT ON ehro.idt TO ehro_probe;
+
+
+statement ok
+CREATE TABLE ehro.parent_hidden (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE ehro.child (id int, pid int REFERENCES ehro.parent_hidden (id));
+
+
+statement ok
+GRANT SELECT ON ehro.child TO ehro_probe;
+
+
+statement ok
+CREATE TABLE ehro.owner_hidden (id int, k int);
+
+
+statement ok
+CREATE SEQUENCE ehro.vis_seq OWNED BY ehro.owner_hidden.k;
+
+
+statement ok
+GRANT USAGE ON SEQUENCE ehro.vis_seq TO ehro_probe;
+
+
+statement ok
+CREATE TABLE ehro.base_hidden (x int);
+
+
+statement ok
+CREATE VIEW ehro.v AS SELECT x FROM ehro.base_hidden;
+
+
+statement ok
+GRANT SELECT ON ehro.v TO ehro_probe;
+
+
+statement ok
+CREATE TABLE ehro.hidden_oids AS SELECT oid::bigint AS o FROM pg_class WHERE oid IN ('ehro.parent_hidden'::regclass, 'ehro.owner_hidden'::regclass, 'ehro.base_hidden'::regclass) UNION ALL SELECT indexrelid::bigint FROM pg_index WHERE indrelid = 'ehro.parent_hidden'::regclass UNION ALL SELECT 'ehro_secret.mood'::regtype::oid::bigint;
+
+
+statement ok
+GRANT SELECT ON ehro.hidden_oids TO ehro_probe;
+
+
+query
+SELECT count(*) AS n FROM pg_depend WHERE refobjid IN (SELECT o FROM ehro.hidden_oids) AND objid IN ('ehro.typed'::regclass::oid, 'ehro.vis_seq'::regclass::oid, (SELECT oid FROM pg_constraint WHERE conrelid = 'ehro.child'::regclass AND contype = 'f'), (SELECT oid FROM pg_rewrite WHERE ev_class = 'ehro.v'::regclass));
+----
+n
+5
+
+
+connection c_ehro user=ehro_probe password=ehro_pw
+query
+SELECT count(*) AS n FROM pg_depend WHERE refobjid IN (SELECT o FROM ehro.hidden_oids);
+----
+n
+0
+
+
+connection c_ehro user=ehro_probe password=ehro_pw
+query
+SELECT count(*) AS n FROM pg_depend WHERE objid = 'ehro.vis_seq'::regclass;
+----
+n
+1
+
+
+connection c_ehro user=ehro_probe password=ehro_pw
+query
+SELECT pg_get_serial_sequence('ehro.idt', 'k') AS seq;
+----
+seq
+NULL
+
+
+connection c_ehro user=ehro_probe password=ehro_pw
+query
+SELECT column_name, data_type, udt_schema, udt_name FROM information_schema.columns WHERE table_schema = 'ehro' AND table_name = 'typed';
+----
+column_name	data_type	udt_schema	udt_name
+m	USER-DEFINED	NULL	NULL
+
+
+query
+SELECT pg_get_serial_sequence('ehro.idt', 'k') AS seq;
+----
+seq
+ehro.idt_seq
+
+
+query
+SELECT column_name, data_type, udt_schema, udt_name FROM information_schema.columns WHERE table_schema = 'ehro' AND table_name = 'typed';
+----
+column_name	data_type	udt_schema	udt_name
+m	USER-DEFINED	ehro_secret	mood
+
+
+statement ok
+DROP SCHEMA ehro CASCADE;
+
+
+statement ok
+DROP SCHEMA ehro_secret CASCADE;
+
+
+statement ok
+DROP ROLE ehro_probe;

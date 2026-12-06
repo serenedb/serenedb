@@ -36,66 +36,23 @@ SET sdb_index_profile_nodes = true;
 
 
 query
-EXPLAIN ANALYZE
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT count(*)
 FROM columns_idx
 WHERE body @@ 'city' AND year >= 2020;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ UNGROUPED_AGGREGATE ──────────────────╮
-│ Aggregates: count_star()               │
-│ 1 row                              0µs │
-╰────────────────────┒┎──────────────────╯
-╭─ TABLE_SCAN ───────┚┖──────────────────╮
-│ Index: columns_idx                     │
-│ Lookup: search                         │
-│ Output: row-count only                 │
-│                                        │
-├─ Index Filter Prepare ─────────────────┤
-│                                        │
-│ Total: 0µs                             │
-│ Snapshot: 0µs                          │
-│ Segments: 1 of 1                       │
-│                                        │
-│ ╭─ Term ───────────────────╮           │
-│ │ Field: body(string)      │           │
-│ │ Value: city              │           │
-│ │ Posting Lists: 1         │           │
-│ │ Estimated Matches: 8,572 │           │
-│ │ Postings: 8,572          │           │
-│ │ Time: 0µs                │           │
-│ ╰──────────────────────────╯           │
-│                                        │
-├─ Index Filter Execute ─────────────────┤
-│                                        │
-│ Total: 0µs                             │
-│ Rows: 2,664                            │
-│                                        │
-│ ╭─ count::Walk<detail::PostingLead> ─╮ │
-│ │ Plans: 1                           │ │
-│ │ Calls: 3                           │ │
-│ │ Plan: 0µs                          │ │
-│ │ Time: 0µs                          │ │
-│ │ Rows: 2,664                        │ │
-│ ╰────────────────────────────────────╯ │
-│                                        │
-├─ Column Filter ────────────────────────┤
-│                                        │
-│ Rows: 8,572                            │
-│ Rows Removed: 5,908                    │
-│ Time: 0µs                              │
-│                                        │
-│ ╭─ Column ────────────╮                │
-│ │ Field: year         │                │
-│ │ Check: year >= 2020 │                │
-│ ╰─────────────────────╯                │
-│                                        │
-├────────────────────────────────────────┤
-│ 2,664 rows                         0µs │
-╰────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=800, rows=2664, time=0.000000s) Index: columns_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 8,572; Postings: 8,572; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 2,664
+          count::Walk<detail::PostingLead> {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 2,664}
+        Column Filter: Rows: 8,572; Rows Removed: 5,908; Time: 0µs
+          Column {Field: year; Check: year >= 2020}
 
 
 query
@@ -108,7 +65,7 @@ checked	kept
 
 
 query
-EXPLAIN ANALYZE
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT id
 FROM columns_idx
 WHERE body @@ 'city' AND year >= 2020
@@ -116,123 +73,41 @@ ORDER BY bm25(columns_idx.tableoid) DESC
 LIMIT 5;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TABLE_SCAN ─────────────────╮
-│ Index: columns_idx           │
-│ Lookup: search               │
-│ Score: bm25(k1=1.2, b=0.75)  │
-│ Top: 5, optimized            │
-│ Projections: id              │
-│                              │
-├─ Index Filter Prepare ───────┤
-│                              │
-│ Total: 0µs                   │
-│ Snapshot: 0µs                │
-│ Segments: 1 of 1             │
-│ Stats: 0µs                   │
-│                              │
-│ ╭─ Term ───────────────────╮ │
-│ │ Field: body(string)      │ │
-│ │ Value: city              │ │
-│ │ Posting Lists: 1         │ │
-│ │ Estimated Matches: 8,572 │ │
-│ │ Postings: 8,572          │ │
-│ │ Time: 0µs                │ │
-│ ╰──────────────────────────╯ │
-│                              │
-├─ Index Filter Execute ───────┤
-│                              │
-│ Total: 0µs                   │
-│ Rows: 2,664                  │
-│                              │
-│ ╭─ top::Posting ─╮           │
-│ │ Plans: 1       │           │
-│ │ Calls: 1       │           │
-│ │ Plan: 0µs      │           │
-│ │ Time: 0µs      │           │
-│ │ Rows: 2,664    │           │
-│ ╰────────────────╯           │
-│                              │
-├─ Column Filter ──────────────┤
-│                              │
-│ Rows: 8,572                  │
-│ Rows Removed: 5,908          │
-│ Time: 0µs                    │
-│                              │
-│ ╭─ Column ────────────╮      │
-│ │ Field: year         │      │
-│ │ Check: year >= 2020 │      │
-│ ╰─────────────────────╯      │
-│                              │
-├──────────────────────────────┤
-│ 5 rows                   0µs │
-╰──────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=800, rows=5, time=0.000000s) Index: columns_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 5, optimized; Projections: id
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
+        Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 8,572; Postings: 8,572; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 2,664
+        top::Posting {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 2,664}
+      Column Filter: Rows: 8,572; Rows Removed: 5,908; Time: 0µs
+        Column {Field: year; Check: year >= 2020}
 
 
 query
-EXPLAIN ANALYZE
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT id
 FROM columns_idx
 WHERE body @@ 'york' AND year = 2025
 ORDER BY id;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ ORDER_BY ───────────────────╮
-│ Order By: id ASC             │
-│ 95 rows                  0µs │
-╰───────────────┒┎─────────────╯
-╭─ TABLE_SCAN ──┚┖─────────────╮
-│ Index: columns_idx           │
-│ Lookup: search               │
-│ Projections: id              │
-│                              │
-├─ Index Filter Prepare ───────┤
-│                              │
-│ Total: 0µs                   │
-│ Snapshot: 0µs                │
-│ Segments: 1 of 1             │
-│                              │
-│ ╭─ Term ───────────────────╮ │
-│ │ Field: body(string)      │ │
-│ │ Value: york              │ │
-│ │ Posting Lists: 1         │ │
-│ │ Estimated Matches: 8,572 │ │
-│ │ Postings: 8,572          │ │
-│ │ Time: 0µs                │ │
-│ ╰──────────────────────────╯ │
-│                              │
-├─ Index Filter Execute ───────┤
-│                              │
-│ Total: 0µs                   │
-│ Rows: 8,572                  │
-│                              │
-│ ╭─ docs::Posting ─╮          │
-│ │ Plans: 1        │          │
-│ │ Calls: 10       │          │
-│ │ Plan: 0µs       │          │
-│ │ Time: 0µs       │          │
-│ │ Rows: 8,572     │          │
-│ ╰─────────────────╯          │
-│                              │
-├─ Column Filter ──────────────┤
-│                              │
-│ ╭─ Column ───────────╮       │
-│ │ Field: year        │       │
-│ │ Check: year = 2025 │       │
-│ ╰────────────────────╯       │
-│                              │
-├──────────────────────────────┤
-│ 95 rows                  0µs │
-╰──────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    ORDER_BY (est=134, rows=95, time=0.000000s) Order By: id ASC
+      TABLE_SCAN (est=134, rows=95, time=0.000000s) Index: columns_idx; Lookup: search; Projections: id
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Term {Field: body(string); Value: york; Posting Lists: 1; Estimated Matches: 8,572; Postings: 8,572; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 8,572
+          docs::Posting {Plans: 1; Calls: 10; Plan: 0µs; Time: 0µs; Rows: 8,572}
+        Column Filter:
+          Column {Field: year; Check: year = 2025}
 
 
 query
-EXPLAIN ANALYZE
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT id
 FROM columns_idx
 WHERE body @@ 'city' AND bm25(columns_idx.tableoid) > 0.5
@@ -240,63 +115,19 @@ ORDER BY id
 LIMIT 3;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TOP_N ──────────────────────────────────────────────────────────────╮
-│ Top: 3                                                               │
-│ Order By: id ASC                                                     │
-│ 3 rows                                                           0µs │
-╰───────────────────────────────────┒┎─────────────────────────────────╯
-╭─ TABLE_SCAN ──────────────────────┚┖─────────────────────────────────╮
-│ Index: columns_idx                                                   │
-│ Lookup: search                                                       │
-│ Score: bm25(k1=1.2, b=0.75)                                          │
-│ Min Score: 0.5                                                       │
-│ Projections: id                                                      │
-│                                                                      │
-├─ Index Filter Prepare ───────────────────────────────────────────────┤
-│                                                                      │
-│ Total: 0µs                                                           │
-│ Snapshot: 0µs                                                        │
-│ Segments: 1 of 1                                                     │
-│ Stats: 0µs                                                           │
-│                                                                      │
-│ ╭─ Term ───────────────────╮                                         │
-│ │ Field: body(string)      │                                         │
-│ │ Value: city              │                                         │
-│ │ Posting Lists: 1         │                                         │
-│ │ Estimated Matches: 8,572 │                                         │
-│ │ Postings: 8,572          │                                         │
-│ │ Time: 0µs                │                                         │
-│ ╰──────────────────────────╯                                         │
-│                                                                      │
-├─ Index Filter Execute ───────────────────────────────────────────────┤
-│                                                                      │
-│ Total: 0µs                                                           │
-│ Rows: 8,572                                                          │
-│                                                                      │
-│ ╭─ hits::Posting ─╮                                                  │
-│ │ Plans: 1        │                                                  │
-│ │ Calls: 10       │                                                  │
-│ │ Plan: 0µs       │                                                  │
-│ │ Time: 0µs       │                                                  │
-│ │ Rows: 8,572     │                                                  │
-│ ╰─────────────────╯                                                  │
-│                                                                      │
-├─ Column Filter ──────────────────────────────────────────────────────┤
-│                                                                      │
-│ ╭─ And ────────────────────────────────────╮                         │
-│ ╰─────────────────────┬────────────────────╯                         │
-│                       ├──────────────────────────────────╮           │
-│ ╭─ Dynamic Column ────┴────────────────────╮  ╭─ Score ──┴─────────╮ │
-│ │ Field: id                                │  │ Field: score       │ │
-│ │ Check: optional: Dynamic Filter (id < ?) │  │ Check: score > 0.5 │ │
-│ ╰──────────────────────────────────────────╯  ╰────────────────────╯ │
-│                                                                      │
-├──────────────────────────────────────────────────────────────────────┤
-│ 878 rows                                                         0µs │
-╰──────────────────────────────────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: id ASC
+      TABLE_SCAN (est=800, rows=878, time=0.000000s) Index: columns_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Min Score: 0.5; Projections: id
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
+          Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 8,572; Postings: 8,572; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 8,572
+          hits::Posting {Plans: 1; Calls: 10; Plan: 0µs; Time: 0µs; Rows: 8,572}
+        Column Filter:
+          And
+            Dynamic Column {Field: id; Check: optional: Dynamic Filter (id < ?)}
+            Score {Field: score; Check: score > 0.5}
 
 
 statement ok
@@ -312,69 +143,26 @@ SET disabled_optimizers = 'compressed_materialization';
 
 
 query
-EXPLAIN ANALYZE
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT count(*)
 FROM columns_idx d JOIN columns_years y ON d.year = y.year
 WHERE d.body @@ 'city';
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ UNGROUPED_AGGREGATE ─────────────────────────────────────────────────╮
-│ Aggregates: count_star()                                              │
-│ 1 row                                                             0µs │
-╰───────────────────────────────────┒┎──────────────────────────────────╯
-╭─ HASH_JOIN ───────────────────────┚┖──────────────────────────────────╮
-│ Join Type: INNER                                                      │
-│ Conditions: year = year                                               │
-│ 190 rows                                                          0µs │
-╰───────────────────────────────────┰┰──────────────────────────────────╯
-                                    ┃┠──────────────────────────────────────────────────╮
-╭─ TABLE_SCAN ──────────────────────┚┖──────────────────────────────────╮  ╭─ TABLE_SCAN ───────────╮
-│ Index: columns_idx                                                    │  │ Table: columns_years   │
-│ Lookup: search                                                        │  │ Projections: year      │
-│ Projections: year                                                     │  │                        │
-│                                                                       │  ├─ Index Filter Prepare ─┤
-├─ Index Filter Prepare ────────────────────────────────────────────────┤  │                        │
-│                                                                       │  │ Total: 0µs             │
-│ Total: 0µs                                                            │  │ Snapshot: 0µs          │
-│ Snapshot: 0µs                                                         │  │ Segments: 1 of 1       │
-│ Segments: 1 of 1                                                      │  │                        │
-│                                                                       │  ├────────────────────────┤
-│ ╭─ Term ───────────────────╮                                          │  │ 2 rows             0µs │
-│ │ Field: body(string)      │                                          │  ╰────────────────────────╯
-│ │ Value: city              │                                          │
-│ │ Posting Lists: 1         │                                          │
-│ │ Estimated Matches: 8,572 │                                          │
-│ │ Postings: 8,572          │                                          │
-│ │ Time: 0µs                │                                          │
-│ ╰──────────────────────────╯                                          │
-│                                                                       │
-├─ Index Filter Execute ────────────────────────────────────────────────┤
-│                                                                       │
-│ Total: 0µs                                                            │
-│ Rows: 8,572                                                           │
-│                                                                       │
-│ ╭─ docs::Posting ─╮                                                   │
-│ │ Plans: 1        │                                                   │
-│ │ Calls: 10       │                                                   │
-│ │ Plan: 0µs       │                                                   │
-│ │ Time: 0µs       │                                                   │
-│ │ Rows: 8,572     │                                                   │
-│ ╰─────────────────╯                                                   │
-│                                                                       │
-├─ Column Filter ───────────────────────────────────────────────────────┤
-│                                                                       │
-│ ╭─ Column ──────────────────────────────────────────────────────────╮ │
-│ │ Field: year                                                       │ │
-│ │ Check:                                                            │ │
-│ │ (year >= 2001) AND (year <= 2002) AND optional: year IN PRF(year) │ │
-│ ╰───────────────────────────────────────────────────────────────────╯ │
-│                                                                       │
-├───────────────────────────────────────────────────────────────────────┤
-│ 190 rows                                                          0µs │
-╰───────────────────────────────────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      HASH_JOIN (est=266, rows=190, time=0.000000s) Join Type: INNER; Conditions: year = year
+        TABLE_SCAN (est=4000, rows=190, time=0.000000s) Index: columns_idx; Lookup: search; Projections: year
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 8,572; Postings: 8,572; Time: 0µs}
+          Index Filter Execute: Total: 0µs; Rows: 8,572
+            docs::Posting {Plans: 1; Calls: 10; Plan: 0µs; Time: 0µs; Rows: 8,572}
+          Column Filter:
+            Column {Field: year; Check: (year >= 2001) AND (year <= 2002) AND optional: year IN PRF(year)}
+        TABLE_SCAN (est=2, rows=2, time=0.000000s) Table: columns_years; Projections: year
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
 statement ok
@@ -453,67 +241,23 @@ FROM range(0, 2000) t(i);
 
 
 query
-EXPLAIN ANALYZE
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT count(*)
 FROM columns_places
 WHERE ST_Intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.5,37 55.5,37 55))'::GEOMETRY('OGC:CRS84'));
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ UNGROUPED_AGGREGATE ──────╮
-│ Aggregates: count_star()   │
-│ 1 row                  0µs │
-╰──────────────┒┎────────────╯
-╭─ TABLE_SCAN ─┚┖────────────╮
-│ Table: columns_places      │
-│ Output: row-count only     │
-│                            │
-├─ Index Filter Prepare ─────┤
-│                            │
-│ Total: 0µs                 │
-│ Snapshot: 0µs              │
-│ Segments: 1 of 1           │
-│                            │
-│ ╭─ Geo ──────────────────╮ │
-│ │ Field: geo(string)     │ │
-│ │ Op: Intersects         │ │
-│ │ Shape: S2Polygon       │ │
-│ │ Verify: false          │ │
-│ │ Estimated Matches: 640 │ │
-│ │ Time: 0µs              │ │
-│ ╰────────────────────────╯ │
-│                            │
-├─ Index Filter Execute ─────┤
-│                            │
-│ Total: 0µs                 │
-│ Rows: 520                  │
-│                            │
-│ ╭─ count::BooleanBitset ─╮ │
-│ │ Plans: 1               │ │
-│ │ Calls: 3               │ │
-│ │ Plan: 0µs              │ │
-│ │ Time: 0µs              │ │
-│ │ Rows: 520              │ │
-│ ╰────────────────────────╯ │
-│                            │
-├─ Column Filter ────────────┤
-│                            │
-│ Rows: 640                  │
-│ Rows Removed: 120          │
-│ Time: 0µs                  │
-│                            │
-│ ╭─ Geo ────────────────╮   │
-│ │ Field: geo(string)   │   │
-│ │ Op: Intersects       │   │
-│ │ Shape: S2Polygon     │   │
-│ │ Verify: table filter │   │
-│ ╰──────────────────────╯   │
-│                            │
-├────────────────────────────┤
-│ 520 rows               0µs │
-╰────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=400, rows=520, time=0.000000s) Table: columns_places; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: false; Estimated Matches: 640; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 520
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 520}
+        Column Filter: Rows: 640; Rows Removed: 120; Time: 0µs
+          Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: table filter}
 
 
 statement ok
@@ -534,7 +278,7 @@ FROM range(3000) t(i);
 
 
 query
-EXPLAIN ANALYZE
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT pk
 FROM columns_vectors
 WHERE cat = 4 AND num < 2000 AND tag @@ 'even'
@@ -542,71 +286,19 @@ ORDER BY emb <-> [1500.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8]
 LIMIT 4;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TABLE_SCAN ───────────────────────────────────────────────────────────────────────╮
-│ Table: columns_vectors                                                             │
-│ Index or Column Filter: num < 2000, cat = 4                                        │
-│ Score: l2_distance(emb, FLOAT[8])                                                  │
-│ Top: 4                                                                             │
-│ Projections: pk                                                                    │
-│                                                                                    │
-├─ Index Filter Prepare ─────────────────────────────────────────────────────────────┤
-│                                                                                    │
-│ Total: 0µs                                                                         │
-│ Snapshot: 0µs                                                                      │
-│ Segments: 1 of 1                                                                   │
-│                                                                                    │
-│ ╭─ Vector Similarity ──────╮                                                       │
-│ │ Field: emb               │                                                       │
-│ │ Metric: l2               │                                                       │
-│ │ Top: 4                   │                                                       │
-│ │ Estimated Matches: 3,000 │                                                       │
-│ │ Total: 0µs               │                                                       │
-│ │ Time: 0µs                │                                                       │
-│ ╰─────────────┬────────────╯                                                       │
-│ ╭─ And ───────┴────────────╮                                                       │
-│ │ Posting Lists: 2         │                                                       │
-│ │ Estimated Matches: 101   │                                                       │
-│ │ Postings: 1,800          │                                                       │
-│ │ Total: 0µs               │                                                       │
-│ │ Time: 0µs                │                                                       │
-│ ╰─────────────┬────────────╯                                                       │
-│               ├──────────────────────────┬──────────────────────────╮              │
-│ ╭─ Terms ─────┴────────────╮  ╭─ Terms ──┴─────────╮  ╭─ Granular Range ─────────╮ │
-│ │ Field: cat(numeric)      │  │ Field: tag(string) │  │ Field: num(numeric)      │ │
-│ │ Values: 4                │  │ Values: 'even'     │  │ Range: <2000             │ │
-│ ╰──────────────────────────╯  ╰────────────────────╯  │ Posting Lists: 49        │ │
-│                                                       │ Estimated Matches: 2,000 │ │
-│                                                       │ Postings: 1,000          │ │
-│                                                       │ Time: 0µs                │ │
-│                                                       ╰──────────────────────────╯ │
-│                                                                                    │
-├─ Index Filter Execute ─────────────────────────────────────────────────────────────┤
-│                                                                                    │
-│ Total: 0µs                                                                         │
-│ Rows: 160                                                                          │
-│                                                                                    │
-│ ╭─ ann::HnswHits ───────────────────╮                                              │
-│ │ Plans: 1                          │                                              │
-│ │ Calls: 1                          │                                              │
-│ │ Plan: 0µs                         │                                              │
-│ │ Total: 0µs                        │                                              │
-│ │ Time: 0µs                         │                                              │
-│ │ Rows: 160                         │                                              │
-│ ╰─────────────────┬─────────────────╯                                              │
-│ ╭─ fill::Impl<fill::BooleanWindow> ─╮                                              │
-│ │ Filter: And                       │                                              │
-│ │ Plans: 1                          │                                              │
-│ │ Calls: 1                          │                                              │
-│ │ Time: 0µs                         │                                              │
-│ │ Rows: 200                         │                                              │
-│ ╰───────────────────────────────────╯                                              │
-│                                                                                    │
-├────────────────────────────────────────────────────────────────────────────────────┤
-│ 4 rows                                                                         0µs │
-╰────────────────────────────────────────────────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=600, rows=4, time=0.000000s) Table: columns_vectors; Index or Column Filter: (num < 2000), (cat = 4); Score: l2_distance(emb, FLOAT[8]); Top: 4; Projections: pk
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 4; Estimated Matches: 3,000; Total: 0µs; Time: 0µs}
+          And {Posting Lists: 2; Estimated Matches: 101; Postings: 1,800; Total: 0µs; Time: 0µs}
+            Terms {Field: cat(numeric); Values: 4}
+            Terms {Field: tag(string); Values: 'even'}
+            Granular Range {Field: num(numeric); Range: <2000; Posting Lists: 49; Estimated Matches: 2,000; Postings: 1,000; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 160
+        ann::HnswHits {Plans: 1; Calls: 1; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 160}
+          fill::Impl<fill::BooleanWindow> {Filter: And; Plans: 1; Calls: 1; Time: 0µs; Rows: 200}
 
 
 query
@@ -635,7 +327,7 @@ SET sdb_hnsw_column_filter = 'read';
 
 
 query
-EXPLAIN ANALYZE
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT pk
 FROM columns_vectors
 WHERE cat = 4 AND num < 2000 AND tag @@ 'even'
@@ -643,76 +335,22 @@ ORDER BY emb <-> [1500.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8]
 LIMIT 4;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TABLE_SCAN ───────────────────────────────────────────────────────────────────────╮
-│ Table: columns_vectors                                                             │
-│ Score: l2_distance(emb, FLOAT[8])                                                  │
-│ Top: 4                                                                             │
-│ Projections: pk                                                                    │
-│                                                                                    │
-├─ Index Filter Prepare ─────────────────────────────────────────────────────────────┤
-│                                                                                    │
-│ Total: 0µs                                                                         │
-│ Snapshot: 0µs                                                                      │
-│ Segments: 1 of 1                                                                   │
-│                                                                                    │
-│ ╭─ Vector Similarity ──────╮                                                       │
-│ │ Field: emb               │                                                       │
-│ │ Metric: l2               │                                                       │
-│ │ Top: 4                   │                                                       │
-│ │ Estimated Matches: 3,000 │                                                       │
-│ │ Total: 0µs               │                                                       │
-│ │ Time: 0µs                │                                                       │
-│ ╰─────────────┬────────────╯                                                       │
-│ ╭─ And ───────┴────────────╮                                                       │
-│ │ Posting Lists: 2         │                                                       │
-│ │ Estimated Matches: 101   │                                                       │
-│ │ Postings: 1,800          │                                                       │
-│ │ Total: 0µs               │                                                       │
-│ │ Time: 0µs                │                                                       │
-│ ╰─────────────┬────────────╯                                                       │
-│               ├──────────────────────────┬──────────────────────────╮              │
-│ ╭─ Terms ─────┴────────────╮  ╭─ Terms ──┴─────────╮  ╭─ Granular Range ─────────╮ │
-│ │ Field: cat(numeric)      │  │ Field: tag(string) │  │ Field: num(numeric)      │ │
-│ │ Values: 4                │  │ Values: 'even'     │  │ Range: <2000             │ │
-│ ╰──────────────────────────╯  ╰────────────────────╯  │ Posting Lists: 49        │ │
-│                                                       │ Estimated Matches: 2,000 │ │
-│                                                       │ Postings: 1,000          │ │
-│                                                       │ Time: 0µs                │ │
-│                                                       ╰──────────────────────────╯ │
-│                                                                                    │
-├─ Index Filter Execute ─────────────────────────────────────────────────────────────┤
-│                                                                                    │
-│ Total: 0µs                                                                         │
-│ Rows: 160                                                                          │
-│                                                                                    │
-│ ╭─ ann::HnswHits ─╮                                                                │
-│ │ Plans: 1        │                                                                │
-│ │ Calls: 1        │                                                                │
-│ │ Plan: 0µs       │                                                                │
-│ │ Time: 0µs       │                                                                │
-│ │ Rows: 160       │                                                                │
-│ ╰─────────────────╯                                                                │
-│                                                                                    │
-├─ Column Filter ────────────────────────────────────────────────────────────────────┤
-│                                                                                    │
-│ Rows: 1,551                                                                        │
-│ Rows Removed: 1,341                                                                │
-│ Time: 0µs                                                                          │
-│                                                                                    │
-│ ╭─ And ─────────────╮                                                              │
-│ ╰─────────┬─────────╯                                                              │
-│           ├─────────────────────╮                                                  │
-│ ╭─ Column ┴─────────╮  ╭─ Column ───────╮                                          │
-│ │ Field: num        │  │ Field: cat     │                                          │
-│ │ Check: num < 2000 │  │ Check: cat = 4 │                                          │
-│ ╰───────────────────╯  ╰────────────────╯                                          │
-│                                                                                    │
-├────────────────────────────────────────────────────────────────────────────────────┤
-│ 4 rows                                                                         0µs │
-╰────────────────────────────────────────────────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=600, rows=4, time=0.000000s) Table: columns_vectors; Score: l2_distance(emb, FLOAT[8]); Top: 4; Projections: pk
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 4; Estimated Matches: 3,000; Total: 0µs; Time: 0µs}
+          And {Posting Lists: 2; Estimated Matches: 101; Postings: 1,800; Total: 0µs; Time: 0µs}
+            Terms {Field: cat(numeric); Values: 4}
+            Terms {Field: tag(string); Values: 'even'}
+            Granular Range {Field: num(numeric); Range: <2000; Posting Lists: 49; Estimated Matches: 2,000; Postings: 1,000; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 160
+        ann::HnswHits {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 160}
+      Column Filter: Rows: 1,551; Rows Removed: 1,341; Time: 0µs
+        And
+          Column {Field: num; Check: num < 2000}
+          Column {Field: cat; Check: cat = 4}
 
 
 statement ok
@@ -741,7 +379,7 @@ FROM range(300) t(i);
 
 
 query
-EXPLAIN ANALYZE
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT pk
 FROM columns_rows_idx
 WHERE label = 'even' OR grp = 3
@@ -749,53 +387,13 @@ ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8]
 LIMIT 4;
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TABLE_SCAN ─────────────────────────────╮
-│ Index: columns_rows_idx                  │
-│ Lookup: search                           │
-│ Score: l2_distance(emb, FLOAT[8])        │
-│ Top: 4                                   │
-│ Projections: pk                          │
-│                                          │
-├─ Index Filter Prepare ───────────────────┤
-│                                          │
-│ Total: 0µs                               │
-│ Snapshot: 0µs                            │
-│ Segments: 1 of 1                         │
-│                                          │
-│ ╭─ Vector Similarity ────╮               │
-│ │ Field: emb             │               │
-│ │ Metric: l2             │               │
-│ │ Top: 4                 │               │
-│ │ Estimated Matches: 300 │               │
-│ │ Time: 0µs              │               │
-│ ╰────────────────────────╯               │
-│                                          │
-├─ Index Filter Execute ───────────────────┤
-│                                          │
-│ Total: 0µs                               │
-│ Rows: 147                                │
-│                                          │
-│ ╭─ ann::ExactChain ─╮                    │
-│ │ Plans: 1          │                    │
-│ │ Calls: 1          │                    │
-│ │ Plan: 0µs         │                    │
-│ │ Time: 0µs         │                    │
-│ │ Rows: 147         │                    │
-│ ╰───────────────────╯                    │
-│                                          │
-├─ Column Filter ──────────────────────────┤
-│                                          │
-│ Rows: 256                                │
-│ Rows Removed: 109                        │
-│ Time: 0µs                                │
-│                                          │
-│ ╭─ Row ────────────────────────────────╮ │
-│ │ Check: (label = 'even') OR (grp = 3) │ │
-│ ╰──────────────────────────────────────╯ │
-│                                          │
-├──────────────────────────────────────────┤
-│ 4 rows                               0µs │
-╰──────────────────────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=300, rows=4, time=0.000000s) Index: columns_rows_idx; Lookup: search; Score: l2_distance(emb, FLOAT[8]); Top: 4; Projections: pk
+      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Vector Similarity {Field: emb; Metric: l2; Top: 4; Estimated Matches: 300; Time: 0µs}
+      Index Filter Execute: Total: 0µs; Rows: 147
+        ann::ExactChain {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 147}
+      Column Filter: Rows: 256; Rows Removed: 109; Time: 0µs
+        Row {Check: (label = 'even') OR (grp = 3)}

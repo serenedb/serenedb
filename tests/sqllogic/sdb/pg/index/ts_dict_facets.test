@@ -68,28 +68,12 @@ green	2
 red	3
 
 query
-EXPLAIN SELECT cat, count(cat) AS n FROM ft_idx GROUP BY cat 
+EXPLAIN (FORMAT compact) SELECT cat, count(cat) AS n FROM ft_idx GROUP BY cat 
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$cat, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: ft_idx                             │
-│ Lookup: search                            │
-│ TsDict: cat                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$cat,              │
-│ sdb_inverted_index_term_count$cat         │
-│ ~3 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 query T
 SELECT cat FROM ft_idx GROUP BY cat ORDER BY cat
@@ -100,20 +84,11 @@ green
 red
 
 query
-EXPLAIN SELECT cat FROM ft_idx GROUP BY cat 
+EXPLAIN (FORMAT compact) SELECT cat FROM ft_idx GROUP BY cat 
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────────────╮
-│ Groups: #0                               │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: ft_idx                            │
-│ Lookup: search                           │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~3 rows                                  │
-╰──────────────────────────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0
+  IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query TI
 SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
@@ -124,34 +99,14 @@ red	3
 green	2
 
 query
-EXPLAIN SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
 ORDER BY n DESC, cat LIMIT 2
 ----
 QUERY PLAN
-╭─ TOP_N ───────────────────────────────────╮
-│ Top: 2                                    │
-│ Order By: n DESC, cat ASC                 │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ PROJECTION ────────┴─────────────────────╮
-│ Projections: sdb_inverted_index_term$cat, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: ft_idx                             │
-│ Lookup: search                            │
-│ TsDict: cat                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$cat,              │
-│ sdb_inverted_index_term_count$cat         │
-│ ~3 rows                                   │
-╰───────────────────────────────────────────╯
+TOP_N (est=1) Top: 2; Order By: n DESC, cat ASC
+  PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
+    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+      IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 query TI
 SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
@@ -162,33 +117,14 @@ green	2
 red	3
 
 query
-EXPLAIN SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
 HAVING count(*) > 1 
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$cat, │
-│              CAST(#1 AS BIGINT)           │
-│ ~0 rows                                   │
-╰─────────────────────┬─────────────────────╯
-╭─ FILTER ────────────┴─────────────────────╮
-│ Expression: CAST(#1 AS BIGINT) > 1        │
-│ ~0 rows                                   │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: ft_idx                             │
-│ Lookup: search                            │
-│ TsDict: cat                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$cat,              │
-│ sdb_inverted_index_term_count$cat         │
-│ ~3 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=0) Projections: cat, CAST(#1 AS BIGINT)
+  FILTER (est=0) Expression: (CAST(#1 AS BIGINT) > 1)
+    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+      IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 # Same-field WHERE composes: acceptor or post-filter over the terms.
 query TI
@@ -199,34 +135,15 @@ cat	n
 red	3
 
 query
-EXPLAIN SELECT cat, count(*) AS n FROM ft_idx WHERE cat LIKE 'r%'
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM ft_idx WHERE cat LIKE 'r%'
 GROUP BY cat 
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$cat, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: ft_idx                             │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Starts With ──────╮                    │
-│ │ Field: cat(string) │                    │
-│ │ Prefix: r          │                    │
-│ ╰────────────────────╯                    │
-│ TsDict: cat                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$cat,              │
-│ sdb_inverted_index_term_count$cat         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
+      Index Filter:
+        Starts With {Field: cat(string); Prefix: r}
 
 query TI
 SELECT cat, count(*) AS n FROM ft_idx WHERE cat = 'blue' OR length(cat) = 5
@@ -237,56 +154,22 @@ blue	1
 green	2
 
 query
-EXPLAIN SELECT cat, count(*) AS n FROM ft_idx WHERE cat = 'blue' OR length(cat) = 5
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM ft_idx WHERE cat = 'blue' OR length(cat) = 5
 GROUP BY cat 
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────────────╮
-│ Projections: sdb_inverted_index_term$cat, CAST(#1 AS BIGINT)                        │
-│ ~1 row                                                                              │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ──────────────────────────┴──────────────────────────────────────────╮
-│ Groups: #0                                                                          │
-│ Aggregates: sum(#1)                                                                 │
-│ ~1 row                                                                              │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ FILTER ─────────────────────────────────┴──────────────────────────────────────────╮
-│ Expression:                                                                         │
-│ (sdb_inverted_index_term$cat = 'blue') OR (length(sdb_inverted_index_term$cat) = 5) │
-│ ~1 row                                                                              │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────────────┴──────────────────────────────────────────╮
-│ Index: ft_idx                                                                       │
-│ Lookup: search                                                                      │
-│ TsDict: cat                                                                         │
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat                      │
-│ ~3 rows                                                                             │
-╰─────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    FILTER (est=1) Expression: ((sdb_inverted_index_term$cat = 'blue') OR (length(sdb_inverted_index_term$cat) = 5))
+      IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 query
-EXPLAIN SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$cat, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: ft_idx                             │
-│ Lookup: search                            │
-│ TsDict: cat                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$cat,              │
-│ sdb_inverted_index_term_count$cat         │
-│ ~3 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 # A nullable column converts for the bare facet shape: the scan synthesizes
 # the NULL group from the column's null-marker field. count(col), any WHERE
@@ -301,28 +184,12 @@ y	1
 z	1
 
 query
-EXPLAIN SELECT opt, count(*) AS n FROM ft_idx GROUP BY opt
+EXPLAIN (FORMAT compact) SELECT opt, count(*) AS n FROM ft_idx GROUP BY opt
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$opt, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: ft_idx                             │
-│ Lookup: search                            │
-│ TsDict: opt                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$opt,              │
-│ sdb_inverted_index_term_count$opt         │
-│ ~3 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: opt, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
 
 query T
 SELECT opt FROM ft_idx GROUP BY opt ORDER BY opt NULLS FIRST
@@ -334,20 +201,11 @@ y
 z
 
 query
-EXPLAIN SELECT opt FROM ft_idx GROUP BY opt 
+EXPLAIN (FORMAT compact) SELECT opt FROM ft_idx GROUP BY opt 
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────────────╮
-│ Groups: #0                               │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: ft_idx                            │
-│ Lookup: search                           │
-│ TsDict: opt                              │
-│ Projections: sdb_inverted_index_term$opt │
-│ ~3 rows                                  │
-╰──────────────────────────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0
+  IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: opt; Projections: sdb_inverted_index_term$opt
 
 query TI
 SELECT opt, count(opt) AS n FROM ft_idx GROUP BY opt ORDER BY opt NULLS FIRST
@@ -359,20 +217,11 @@ y	1
 z	1
 
 query
-EXPLAIN SELECT opt, count(opt) AS n FROM ft_idx GROUP BY opt 
+EXPLAIN (FORMAT compact) SELECT opt, count(opt) AS n FROM ft_idx GROUP BY opt 
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ───────╮
-│ Groups: #0            │
-│ Aggregates: count(#0) │
-│ ~2 rows               │
-╰───────────┬───────────╯
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: ft_idx         │
-│ Lookup: search        │
-│ Projections: opt      │
-│ ~6 rows               │
-╰───────────────────────╯
+HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count(#0)
+  IRESEARCH_SCAN (est=6) Index: ft_idx; Lookup: search; Projections: opt
 
 query TI
 SELECT opt, count(*) AS n FROM ft_idx WHERE opt IS NULL GROUP BY opt
@@ -381,25 +230,13 @@ opt	n
 NULL	1
 
 query
-EXPLAIN SELECT opt, count(*) AS n FROM ft_idx WHERE opt IS NULL GROUP BY opt
+EXPLAIN (FORMAT compact) SELECT opt, count(*) AS n FROM ft_idx WHERE opt IS NULL GROUP BY opt
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: ft_idx            │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Term ───────────╮     │
-│ │ Field: opt(null) │     │
-│ │ Value:           │     │
-│ ╰──────────────────╯     │
-│ Projections: opt         │
-│ ~1 row                   │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: ft_idx; Lookup: search; Projections: opt
+    Index Filter:
+      Term {Field: opt(null); Value: }
 
 query TII
 SELECT cat, count(*) AS n, sum(id) AS s FROM ft_idx GROUP BY cat ORDER BY cat
@@ -410,21 +247,11 @@ green	2	8
 red	3	9
 
 query
-EXPLAIN SELECT cat, count(*) AS n, sum(id) AS s FROM ft_idx GROUP BY cat 
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n, sum(id) AS s FROM ft_idx GROUP BY cat 
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ───────────╮
-│ Groups: #0                │
-│ Aggregates: count_star(), │
-│             sum(#1)       │
-│ ~2 rows                   │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: ft_idx             │
-│ Lookup: search            │
-│ Projections: cat, id      │
-│ ~6 rows                   │
-╰───────────────────────────╯
+HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star(), sum(#1)
+  IRESEARCH_SCAN (est=6) Index: ft_idx; Lookup: search; Projections: cat, id
 
 query TI
 SELECT cat, count(*) AS n FROM ft_idx WHERE id < 3 GROUP BY cat ORDER BY cat
@@ -434,21 +261,11 @@ green	1
 red	1
 
 query
-EXPLAIN SELECT cat, count(*) AS n FROM ft_idx WHERE id < 3 GROUP BY cat 
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM ft_idx WHERE id < 3 GROUP BY cat 
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: ft_idx            │
-│ Lookup: search           │
-│ Projections: cat         │
-│ Column Filter: id < 3    │
-│ ~1 row                   │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: ft_idx; Lookup: search; Projections: cat; Column Filter: (id < 3)
 
 # Deletions: 'blue' dies with row 4 and 'red' loses row 5; facet counts are
 # live-exact on the still-dirty segment.
@@ -593,20 +410,11 @@ quick brown fox	1
 quick red fox	1
 
 query
-EXPLAIN SELECT descr, count(*) AS n FROM ftx_idx GROUP BY descr
+EXPLAIN (FORMAT compact) SELECT descr, count(*) AS n FROM ftx_idx GROUP BY descr
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: ftx_idx           │
-│ Lookup: search           │
-│ Projections: descr       │
-│ ~3 rows                  │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=3) Index: ftx_idx; Lookup: search; Projections: descr
 
 # A fully index-claimable WHERE converts even when it is a tsquery on another
 # field: the conjuncts compile into the scan's document filter and each term
@@ -640,35 +448,15 @@ billing	2
 auth	1
 
 query
-EXPLAIN SELECT scope, count(*) AS n FROM ffw_idx
+EXPLAIN (FORMAT compact) SELECT scope, count(*) AS n FROM ffw_idx
 WHERE body @@ ts_regexp('charg.*') GROUP BY scope
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────╮
-│ Projections:                         │
-│ sdb_inverted_index_term$scope,       │
-│ CAST(#1 AS BIGINT)                   │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ───┴──────────────────╮
-│ Groups: #0                           │
-│ Aggregates: sum(#1)                  │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ──┴──────────────────╮
-│ Index: ffw_idx                       │
-│ Lookup: search                       │
-│ Index Filter:                        │
-│ ╭─ Automaton ─────────╮              │
-│ │ Field: body(string) │              │
-│ │ Pattern: charg.*    │              │
-│ ╰─────────────────────╯              │
-│ TsDict: scope                        │
-│ Projections:                         │
-│ sdb_inverted_index_term$scope,       │
-│ sdb_inverted_index_term_count$scope  │
-│ ~3 rows                              │
-╰──────────────────────────────────────╯
+PROJECTION (est=1) Projections: scope, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: ffw_idx; Lookup: search; TsDict: scope; Projections: sdb_inverted_index_term$scope, sdb_inverted_index_term_count$scope
+      Index Filter:
+        Automaton {Field: body(string); Pattern: charg.*}
 
 # Same-field tsquery WHERE converts when it compiles to a term acceptor.
 query TI
@@ -678,34 +466,14 @@ scope	n
 auth	2
 
 query
-EXPLAIN SELECT scope, count(*) AS n FROM ffw_idx WHERE scope @@ 'auth' GROUP BY scope
+EXPLAIN (FORMAT compact) SELECT scope, count(*) AS n FROM ffw_idx WHERE scope @@ 'auth' GROUP BY scope
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────╮
-│ Projections:                         │
-│ sdb_inverted_index_term$scope,       │
-│ CAST(#1 AS BIGINT)                   │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ───┴──────────────────╮
-│ Groups: #0                           │
-│ Aggregates: sum(#1)                  │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ──┴──────────────────╮
-│ Index: ffw_idx                       │
-│ Lookup: search                       │
-│ Index Filter:                        │
-│ ╭─ Term ───────────────╮             │
-│ │ Field: scope(string) │             │
-│ │ Value: auth          │             │
-│ ╰──────────────────────╯             │
-│ TsDict: scope                        │
-│ Projections:                         │
-│ sdb_inverted_index_term$scope,       │
-│ sdb_inverted_index_term_count$scope  │
-│ ~1 row                               │
-╰──────────────────────────────────────╯
+PROJECTION (est=1) Projections: scope, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: ffw_idx; Lookup: search; TsDict: scope; Projections: sdb_inverted_index_term$scope, sdb_inverted_index_term_count$scope
+      Index Filter:
+        Term {Field: scope(string); Value: auth}
 
 # Mixed conjuncts: the same-field scalar rides the term routes while the
 # cross-field tsquery claims as the document filter.
@@ -719,58 +487,28 @@ billing	2
 auth	1
 
 query
-EXPLAIN SELECT scope, count(*) AS n FROM ffw_idx
+EXPLAIN (FORMAT compact) SELECT scope, count(*) AS n FROM ffw_idx
 WHERE scope != 'net' AND body @@ ts_regexp('charg.*')
 GROUP BY scope 
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────╮
-│ Projections:                                      │
-│ sdb_inverted_index_term$scope, CAST(#1 AS BIGINT) │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ HASH_GROUP_BY ─────────┴─────────────────────────╮
-│ Groups: #0                                        │
-│ Aggregates: sum(#1)                               │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Index: ffw_idx                                    │
-│ Lookup: search                                    │
-│ Index Filter:                                     │
-│ ╭─ Bool ──────────────╮                           │
-│ ╰──────────┬──────────╯                           │
-│            ├─────────────────────────╮            │
-│ ╭─ Must ───┴──────────╮  ╭─ Must Not ┴──────────╮ │
-│ ╰──────────┬──────────╯  ╰───────────┬──────────╯ │
-│ ╭─ Automaton ─────────╮  ╭─ Terms ───┴──────────╮ │
-│ │ Field: body(string) │  │ Field: scope(string) │ │
-│ │ Pattern: charg.*    │  │ Values: 'net'        │ │
-│ ╰─────────────────────╯  ╰──────────────────────╯ │
-│ TsDict: scope                                     │
-│ Projections:                                      │
-│ sdb_inverted_index_term$scope,                    │
-│ sdb_inverted_index_term_count$scope               │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: scope, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: ffw_idx; Lookup: search; TsDict: scope; Projections: sdb_inverted_index_term$scope, sdb_inverted_index_term_count$scope
+      Index Filter:
+        Bool
+          Must
+            Automaton {Field: body(string); Pattern: charg.*}
+          Must Not
+            Terms {Field: scope(string); Values: 'net'}
 
 # A conjunct the index cannot claim (id is not indexed) falls back.
 query
-EXPLAIN SELECT scope, count(*) AS n FROM ffw_idx WHERE id < 3 GROUP BY scope
+EXPLAIN (FORMAT compact) SELECT scope, count(*) AS n FROM ffw_idx WHERE id < 3 GROUP BY scope
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: ffw_idx           │
-│ Lookup: search           │
-│ Projections: scope       │
-│ Column Filter: id < 3    │
-│ ~1 row                   │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: ffw_idx; Lookup: search; Projections: scope; Column Filter: (id < 3)
 
 # Nullable facet column under a cross-field WHERE: the NULL group is counted
 # from the null-marker field restricted by the document filter, and groups
@@ -806,63 +544,25 @@ y	1
 NULL	1
 
 query
-EXPLAIN SELECT opt, count(*) AS n FROM fnw_idx WHERE body @@ 'green'
+EXPLAIN (FORMAT compact) SELECT opt, count(*) AS n FROM fnw_idx WHERE body @@ 'green'
 GROUP BY opt 
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$opt, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: fnw_idx                            │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Term ──────────────╮                   │
-│ │ Field: body(string) │                   │
-│ │ Value: green        │                   │
-│ ╰─────────────────────╯                   │
-│ TsDict: opt                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$opt,              │
-│ sdb_inverted_index_term_count$opt         │
-│ ~2 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: opt, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: fnw_idx; Lookup: search; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
+      Index Filter:
+        Term {Field: body(string); Value: green}
 
 query
-EXPLAIN SELECT opt, count(*) AS n FROM fnw_idx WHERE body @@ 'red' GROUP BY opt
+EXPLAIN (FORMAT compact) SELECT opt, count(*) AS n FROM fnw_idx WHERE body @@ 'red' GROUP BY opt
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$opt, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: fnw_idx                            │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Term ──────────────╮                   │
-│ │ Field: body(string) │                   │
-│ │ Value: red          │                   │
-│ ╰─────────────────────╯                   │
-│ TsDict: opt                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$opt,              │
-│ sdb_inverted_index_term_count$opt         │
-│ ~2 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: opt, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: fnw_idx; Lookup: search; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
+      Index Filter:
+        Term {Field: body(string); Value: red}
 
 # Same-field WHERE on a nullable column keeps falling back: SQL drops the
 # NULL rows while the term routes would still synthesize the NULL group.
@@ -873,25 +573,13 @@ opt	n
 x	2
 
 query
-EXPLAIN SELECT opt, count(*) AS n FROM fnw_idx WHERE opt = 'x' GROUP BY opt
+EXPLAIN (FORMAT compact) SELECT opt, count(*) AS n FROM fnw_idx WHERE opt = 'x' GROUP BY opt
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: fnw_idx           │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Term ─────────────╮   │
-│ │ Field: opt(string) │   │
-│ │ Value: x           │   │
-│ ╰────────────────────╯   │
-│ Projections: opt         │
-│ ~1 row                   │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: fnw_idx; Lookup: search; Projections: opt
+    Index Filter:
+      Term {Field: opt(string); Value: x}
 
 # GROUPING SETS over singleton NOT NULL keyword columns convert to one
 # multi-field term scan: each set's terms come from its own dictionary and the
@@ -924,35 +612,14 @@ NULL	blue	2
 NULL	red	3
 
 query
-EXPLAIN SELECT brand, color, count(*) AS n FROM gsf_idx
+EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n FROM gsf_idx
 GROUP BY GROUPING SETS ((brand), (color))
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$color, CAST(#2 AS BIGINT)    │
-│ ~4 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ──────────────────────────┴──────────────────────────────────────────╮
-│ Groups: #0, #1                                                                      │
-│ Aggregates: sum(#2)                                                                 │
-│ ~4 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ PROJECTION ─────────────────────────────┴──────────────────────────────────────────╮
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$color,                       │
-│ COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)  │
-│ ~5 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────────────┴──────────────────────────────────────────╮
-│ Index: gsf_idx                                                                      │
-│ Lookup: search                                                                      │
-│ TsDict: brand, color                                                                │
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand,                 │
-│ sdb_inverted_index_term$color, sdb_inverted_index_term_count$color                  │
-│ ~5 rows                                                                             │
-╰─────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=4) Projections: brand, color, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=4) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=5) Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term$color, COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)
+      IRESEARCH_SCAN (est=5) Index: gsf_idx; Lookup: search; TsDict: brand, color; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand, sdb_inverted_index_term$color, sdb_inverted_index_term_count$color
 
 # Filtered grouping sets: the claimed document filter restricts every set.
 query TTI
@@ -969,41 +636,17 @@ NULL	blue	2
 NULL	red	2
 
 query
-EXPLAIN SELECT brand, color, count(*) AS n FROM gsf_idx
+EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n FROM gsf_idx
 WHERE body @@ ts_regexp('charg.*')
 GROUP BY GROUPING SETS ((brand), (color))
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$color, CAST(#2 AS BIGINT)    │
-│ ~4 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ──────────────────────────┴──────────────────────────────────────────╮
-│ Groups: #0, #1                                                                      │
-│ Aggregates: sum(#2)                                                                 │
-│ ~4 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ PROJECTION ─────────────────────────────┴──────────────────────────────────────────╮
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$color,                       │
-│ COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)  │
-│ ~5 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────────────┴──────────────────────────────────────────╮
-│ Index: gsf_idx                                                                      │
-│ Lookup: search                                                                      │
-│ Index Filter:                                                                       │
-│ ╭─ Automaton ─────────╮                                                             │
-│ │ Field: body(string) │                                                             │
-│ │ Pattern: charg.*    │                                                             │
-│ ╰─────────────────────╯                                                             │
-│ TsDict: brand, color                                                                │
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand,                 │
-│ sdb_inverted_index_term$color, sdb_inverted_index_term_count$color                  │
-│ ~5 rows                                                                             │
-╰─────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=4) Projections: brand, color, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=4) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=5) Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term$color, COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)
+      IRESEARCH_SCAN (est=5) Index: gsf_idx; Lookup: search; TsDict: brand, color; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand, sdb_inverted_index_term$color, sdb_inverted_index_term_count$color
+        Index Filter:
+          Automaton {Field: body(string); Pattern: charg.*}
 
 # WHERE on a grouping-set column converts when it compiles to a term
 # acceptor: it prunes its own set's enumeration and is re-claimed into the
@@ -1033,99 +676,41 @@ NULL	blue	1
 NULL	red	1
 
 query
-EXPLAIN SELECT brand, color, count(*) AS n FROM gsf_idx
+EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n FROM gsf_idx
 WHERE brand != 'acme' AND body @@ ts_regexp('charg.*')
 GROUP BY GROUPING SETS ((brand), (color))
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$color, CAST(#2 AS BIGINT)    │
-│ ~2 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ──────────────────────────┴──────────────────────────────────────────╮
-│ Groups: #0, #1                                                                      │
-│ Aggregates: sum(#2)                                                                 │
-│ ~2 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ PROJECTION ─────────────────────────────┴──────────────────────────────────────────╮
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$color,                       │
-│ COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)  │
-│ ~3 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────────────┴──────────────────────────────────────────╮
-│ Index: gsf_idx                                                                      │
-│ Lookup: search                                                                      │
-│ Index Filter:                                                                       │
-│ ╭─ Bool ──────────────╮                                                             │
-│ ╰──────────┬──────────╯                                                             │
-│            ├─────────────────────────╮                                              │
-│ ╭─ Must ───┴──────────╮  ╭─ Must Not ┴──────────╮                                   │
-│ ╰──────────┬──────────╯  ╰───────────┬──────────╯                                   │
-│ ╭─ Automaton ─────────╮  ╭─ Terms ───┴──────────╮                                   │
-│ │ Field: body(string) │  │ Field: brand(string) │                                   │
-│ │ Pattern: charg.*    │  │ Values: 'acme'       │                                   │
-│ ╰─────────────────────╯  ╰──────────────────────╯                                   │
-│ Index Filter(brand):                                                                │
-│ ╭─ Not ────────────────╮                                                            │
-│ ╰───────────┬──────────╯                                                            │
-│ ╭─ Terms ───┴──────────╮                                                            │
-│ │ Field: brand(string) │                                                            │
-│ │ Values: 'acme'       │                                                            │
-│ ╰──────────────────────╯                                                            │
-│ TsDict: brand, color                                                                │
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand,                 │
-│ sdb_inverted_index_term$color, sdb_inverted_index_term_count$color                  │
-│ ~3 rows                                                                             │
-╰─────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=2) Projections: brand, color, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=3) Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term$color, COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)
+      IRESEARCH_SCAN (est=3) Index: gsf_idx; Lookup: search; TsDict: brand, color; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand, sdb_inverted_index_term$color, sdb_inverted_index_term_count$color
+        Index Filter:
+          Bool
+            Must
+              Automaton {Field: body(string); Pattern: charg.*}
+            Must Not
+              Terms {Field: brand(string); Values: 'acme'}
+        Index Filter(brand):
+          Not
+            Terms {Field: brand(string); Values: 'acme'}
 
 query
-EXPLAIN SELECT brand, color, count(*) AS n FROM gsf_idx
+EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n FROM gsf_idx
 WHERE brand != 'acme'
 GROUP BY GROUPING SETS ((brand), (color))
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$color, CAST(#2 AS BIGINT)    │
-│ ~2 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ──────────────────────────┴──────────────────────────────────────────╮
-│ Groups: #0, #1                                                                      │
-│ Aggregates: sum(#2)                                                                 │
-│ ~2 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ PROJECTION ─────────────────────────────┴──────────────────────────────────────────╮
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$color,                       │
-│ COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)  │
-│ ~3 rows                                                                             │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────────────┴──────────────────────────────────────────╮
-│ Index: gsf_idx                                                                      │
-│ Lookup: search                                                                      │
-│ Index Filter:                                                                       │
-│ ╭─ Not ────────────────╮                                                            │
-│ ╰───────────┬──────────╯                                                            │
-│ ╭─ Terms ───┴──────────╮                                                            │
-│ │ Field: brand(string) │                                                            │
-│ │ Values: 'acme'       │                                                            │
-│ ╰──────────────────────╯                                                            │
-│ Index Filter(brand):                                                                │
-│ ╭─ Not ────────────────╮                                                            │
-│ ╰───────────┬──────────╯                                                            │
-│ ╭─ Terms ───┴──────────╮                                                            │
-│ │ Field: brand(string) │                                                            │
-│ │ Values: 'acme'       │                                                            │
-│ ╰──────────────────────╯                                                            │
-│ TsDict: brand, color                                                                │
-│ Projections:                                                                        │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand,                 │
-│ sdb_inverted_index_term$color, sdb_inverted_index_term_count$color                  │
-│ ~3 rows                                                                             │
-╰─────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=2) Projections: brand, color, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=3) Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term$color, COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)
+      IRESEARCH_SCAN (est=3) Index: gsf_idx; Lookup: search; TsDict: brand, color; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand, sdb_inverted_index_term$color, sdb_inverted_index_term_count$color
+        Index Filter:
+          Not
+            Terms {Field: brand(string); Values: 'acme'}
+        Index Filter(brand):
+          Not
+            Terms {Field: brand(string); Values: 'acme'}
 
 # A conjunct the index cannot claim keeps falling back with sets too.
 query TTI
@@ -1140,40 +725,22 @@ NULL	blue	1
 NULL	red	1
 
 query
-EXPLAIN SELECT brand, color, count(*) AS n FROM gsf_idx
+EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n FROM gsf_idx
 WHERE id < 3
 GROUP BY GROUPING SETS ((brand), (color))
 ----
 QUERY PLAN
-╭─ CTE ─────────────────────────────────╮
-│ CTE Name: __grouping_sets_input_cte_7 │
-│ Table Index: 7                        │
-│ Execution Mode: PIPELINE_DEPENDENT    │
-│ ~0 rows                               │
-╰───────────────────┬───────────────────╯
-                    ├─────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ──┴───────────────────╮  ╭─ UNION ──────┴──────────────╮
-│ Index: gsf_idx                        │  ╰──────────────┬──────────────╯
-│ Lookup: search                        │                 ├────────────────────────────────╮
-│ Projections: brand, color             │  ╭─ PROJECTION ─┴──────────────╮  ╭─ PROJECTION ─┴──────────────╮
-│ Column Filter: id < 3                 │  │ Projections: #0,            │  │ Projections: NULL::VARCHAR, │
-│ ~1 row                                │  │              NULL::VARCHAR, │  │              #0, #1         │
-╰───────────────────────────────────────╯  │              #1             │  │ ~0 rows                     │
-                                           │ ~0 rows                     │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ HASH_GROUP_BY ─────────────╮
-                                           ╭─ HASH_GROUP_BY ─────────────╮  │ Groups: #0                  │
-                                           │ Groups: #0                  │  │ Aggregates: count_star()    │
-                                           │ Aggregates: count_star()    │  │ ~0 rows                     │
-                                           │ ~0 rows                     │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ PROJECTION ─┴──────────────╮
-                                           ╭─ PROJECTION ─┴──────────────╮  │ Projections: color          │
-                                           │ Projections: brand          │  │ ~1 row                      │
-                                           │ ~1 row                      │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ CTE_SCAN ───┴──────────────╮
-                                           ╭─ CTE_SCAN ───┴──────────────╮  │ CTE Index: 7                │
-                                           │ CTE Index: 7                │  │ ~1 row                      │
-                                           │ ~1 row                      │  ╰─────────────────────────────╯
-                                           ╰─────────────────────────────╯
+CTE (est=0) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=1) Index: gsf_idx; Lookup: search; Projections: brand, color; Column Filter: (id < 3)
+  UNION
+    PROJECTION (est=0) Projections: #0, NULL::VARCHAR, #1
+      HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=1) Projections: brand
+          CTE_SCAN (est=1) CTE Index: 7
+    PROJECTION (est=0) Projections: NULL::VARCHAR, #0, #1
+      HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=1) Projections: color
+          CTE_SCAN (est=1) CTE Index: 7
 
 # Non-singleton and empty sets fall back.
 query TTI
@@ -1190,39 +757,24 @@ NULL	red	3
 NULL	NULL	5
 
 query
-EXPLAIN SELECT brand, color, count(*) AS n FROM gsf_idx
+EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n FROM gsf_idx
 GROUP BY GROUPING SETS ((brand), (color), ())
 ----
 QUERY PLAN
-╭─ CTE ─────────────────────────────────╮
-│ CTE Name: __grouping_sets_input_cte_7 │
-│ Table Index: 7                        │
-│ Execution Mode: PIPELINE_DEPENDENT    │
-│ ~5 rows                               │
-╰───────────────────┬───────────────────╯
-                    ├─────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ──┴───────────────────╮  ╭─ UNION ──────┴──────────────╮
-│ Index: gsf_idx                        │  ╰──────────────┬──────────────╯
-│ Lookup: search                        │                 ├────────────────────────────────┬────────────────────────────────╮
-│ Projections: brand, color             │  ╭─ PROJECTION ─┴──────────────╮  ╭─ PROJECTION ─┴──────────────╮  ╭─ PROJECTION ─┴──────────────╮
-│ ~5 rows                               │  │ Projections: #0,            │  │ Projections: NULL::VARCHAR, │  │ Projections: NULL::VARCHAR, │
-╰───────────────────────────────────────╯  │              NULL::VARCHAR, │  │              #0, #1         │  │              NULL::VARCHAR, │
-                                           │              #1             │  │ ~2 rows                     │  │              #0             │
-                                           │ ~2 rows                     │  ╰──────────────┬──────────────╯  │ ~1 row                      │
-                                           ╰──────────────┬──────────────╯  ╭─ HASH_GROUP_BY ─────────────╮  ╰──────────────┬──────────────╯
-                                           ╭─ HASH_GROUP_BY ─────────────╮  │ Groups: #0                  │  ╭─ UNGROUPED_AGGREGATE ───────╮
-                                           │ Groups: #0                  │  │ Aggregates: count_star()    │  │ Aggregates: count_star()    │
-                                           │ Aggregates: count_star()    │  │ ~2 rows                     │  │ ~1 row                      │
-                                           │ ~2 rows                     │  ╰──────────────┬──────────────╯  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ PROJECTION ─┴──────────────╮  ╭─ CTE_SCAN ───┴──────────────╮
-                                           ╭─ PROJECTION ─┴──────────────╮  │ Projections: color          │  │ CTE Index: 7                │
-                                           │ Projections: brand          │  │ ~5 rows                     │  │ ~5 rows                     │
-                                           │ ~5 rows                     │  ╰──────────────┬──────────────╯  ╰─────────────────────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ CTE_SCAN ───┴──────────────╮
-                                           ╭─ CTE_SCAN ───┴──────────────╮  │ CTE Index: 7                │
-                                           │ CTE Index: 7                │  │ ~5 rows                     │
-                                           │ ~5 rows                     │  ╰─────────────────────────────╯
-                                           ╰─────────────────────────────╯
+CTE (est=5) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=5) Index: gsf_idx; Lookup: search; Projections: brand, color
+  UNION
+    PROJECTION (est=2) Projections: #0, NULL::VARCHAR, #1
+      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=5) Projections: brand
+          CTE_SCAN (est=5) CTE Index: 7
+    PROJECTION (est=2) Projections: NULL::VARCHAR, #0, #1
+      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=5) Projections: color
+          CTE_SCAN (est=5) CTE Index: 7
+    PROJECTION (est=1) Projections: NULL::VARCHAR, NULL::VARCHAR, #0
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+        CTE_SCAN (est=5) CTE Index: 7
 
 query TTI
 SELECT brand, color, count(*) AS n FROM gsf_idx
@@ -1236,22 +788,12 @@ bolt	red	2
 core	blue	1
 
 query
-EXPLAIN SELECT brand, color, count(*) AS n FROM gsf_idx
+EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n FROM gsf_idx
 GROUP BY GROUPING SETS ((brand, color))
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0, #1           │
-│ Aggregates: count_star() │
-│ ~3 rows                  │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: gsf_idx           │
-│ Lookup: search           │
-│ Projections: brand,      │
-│              color       │
-│ ~5 rows                  │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=3) Groups: #0, #1; Aggregates: count_star()
+  IRESEARCH_SCAN (est=5) Index: gsf_idx; Lookup: search; Projections: brand, color
 
 # GROUPING() markers fall back.
 query TTII
@@ -1267,39 +809,21 @@ NULL	blue	2	1
 NULL	red	3	1
 
 query
-EXPLAIN SELECT brand, color, count(*) AS n, GROUPING(brand) AS g FROM gsf_idx
+EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n, GROUPING(brand) AS g FROM gsf_idx
 GROUP BY GROUPING SETS ((brand), (color))
 ----
 QUERY PLAN
-╭─ CTE ─────────────────────────────────╮
-│ CTE Name: __grouping_sets_input_cte_7 │
-│ Table Index: 7                        │
-│ Execution Mode: PIPELINE_DEPENDENT    │
-│ ~4 rows                               │
-╰───────────────────┬───────────────────╯
-                    ├─────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ──┴───────────────────╮  ╭─ UNION ──────┴──────────────╮
-│ Index: gsf_idx                        │  ╰──────────────┬──────────────╯
-│ Lookup: search                        │                 ├────────────────────────────────╮
-│ Projections: brand, color             │  ╭─ PROJECTION ─┴──────────────╮  ╭─ PROJECTION ─┴──────────────╮
-│ ~5 rows                               │  │ Projections: #0,            │  │ Projections: NULL::VARCHAR, │
-╰───────────────────────────────────────╯  │              NULL::VARCHAR, │  │              #0, #1, 1      │
-                                           │              #1, 0          │  │ ~2 rows                     │
-                                           │ ~2 rows                     │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ HASH_GROUP_BY ─────────────╮
-                                           ╭─ HASH_GROUP_BY ─────────────╮  │ Groups: #0                  │
-                                           │ Groups: #0                  │  │ Aggregates: count_star()    │
-                                           │ Aggregates: count_star()    │  │ ~2 rows                     │
-                                           │ ~2 rows                     │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ PROJECTION ─┴──────────────╮
-                                           ╭─ PROJECTION ─┴──────────────╮  │ Projections: color          │
-                                           │ Projections: brand          │  │ ~5 rows                     │
-                                           │ ~5 rows                     │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ CTE_SCAN ───┴──────────────╮
-                                           ╭─ CTE_SCAN ───┴──────────────╮  │ CTE Index: 7                │
-                                           │ CTE Index: 7                │  │ ~5 rows                     │
-                                           │ ~5 rows                     │  ╰─────────────────────────────╯
-                                           ╰─────────────────────────────╯
+CTE (est=4) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=5) Index: gsf_idx; Lookup: search; Projections: brand, color
+  UNION
+    PROJECTION (est=2) Projections: #0, NULL::VARCHAR, #1, 0
+      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=5) Projections: brand
+          CTE_SCAN (est=5) CTE Index: 7
+    PROJECTION (est=2) Projections: NULL::VARCHAR, #0, #1, 1
+      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=5) Projections: color
+          CTE_SCAN (est=5) CTE Index: 7
 
 # One nullable key among the sets converts: its genuine NULL group is the
 # only all-NULL group key, so it cannot collide with the other sets' padding.
@@ -1327,35 +851,14 @@ NULL	x	2
 NULL	NULL	1
 
 query
-EXPLAIN SELECT brand, opt, count(*) AS n FROM gsn_idx
+EXPLAIN (FORMAT compact) SELECT brand, opt, count(*) AS n FROM gsn_idx
 GROUP BY GROUPING SETS ((brand), (opt))
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$opt, CAST(#2 AS BIGINT)    │
-│ ~2 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ─────────────────────────┴─────────────────────────────────────────╮
-│ Groups: #0, #1                                                                    │
-│ Aggregates: sum(#2)                                                               │
-│ ~2 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ PROJECTION ────────────────────────────┴─────────────────────────────────────────╮
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term$opt,                       │
-│ COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$opt)  │
-│ ~3 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────────┴─────────────────────────────────────────╮
-│ Index: gsn_idx                                                                    │
-│ Lookup: search                                                                    │
-│ TsDict: brand, opt                                                                │
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand,               │
-│ sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt                    │
-│ ~3 rows                                                                           │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=2) Projections: brand, opt, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=3) Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term$opt, COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$opt)
+      IRESEARCH_SCAN (est=3) Index: gsn_idx; Lookup: search; TsDict: brand, opt; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand, sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
 
 # GROUP BY over an indexed keyword expression converts: the group key
 # resolves to the expression's own term dictionary and the NULL group rides
@@ -1383,37 +886,16 @@ lc	n
 red	2
 
 query
-EXPLAIN SELECT lower(cat) AS lc, count(*) AS n FROM fex_idx
+EXPLAIN (FORMAT compact) SELECT lower(cat) AS lc, count(*) AS n FROM fex_idx
 WHERE split_by_non_alpha(body, case := 'lower') @@ 'alpha'
 GROUP BY lower(cat)
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections:                                    │
-│ sdb_inverted_index_term$lower(cat),             │
-│ CAST(#1 AS BIGINT)                              │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ HASH_GROUP_BY ────────┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: sum(#1)                             │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Index: fex_idx                                  │
-│ Lookup: search                                  │
-│ Index Filter:                                   │
-│ ╭─ Term ──────────────────────────────────────╮ │
-│ │ Field:                                      │ │
-│ │ split_by_non_alpha(body, "case" := 'lower') │ │
-│ │ Value: alpha                                │ │
-│ ╰─────────────────────────────────────────────╯ │
-│ TsDict: lower(cat)                              │
-│ Projections:                                    │
-│ sdb_inverted_index_term$lower(cat),             │
-│ sdb_inverted_index_term_count$lower(cat)        │
-│ ~2 rows                                         │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: lc, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: fex_idx; Lookup: search; TsDict: lower(cat); Projections: sdb_inverted_index_term$lower(cat), sdb_inverted_index_term_count$lower(cat)
+      Index Filter:
+        Term {Field: "split_by_non_alpha(body, \\"case\\" := 'lower')"; Value: alpha}
 
 # The indexed expression projected by a subquery directly over the scan
 # (no WHERE in between) converts too.
@@ -1427,31 +909,14 @@ blue	1
 red	2
 
 query
-EXPLAIN SELECT lc, count(*) AS n
+EXPLAIN (FORMAT compact) SELECT lc, count(*) AS n
 FROM (SELECT lower(cat) AS lc FROM fex_idx) q
 GROUP BY lc
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections:                              │
-│ sdb_inverted_index_term$lower(cat),       │
-│ CAST(#1 AS BIGINT)                        │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: fex_idx                            │
-│ Lookup: search                            │
-│ TsDict: lower(cat)                        │
-│ Projections:                              │
-│ sdb_inverted_index_term$lower(cat),       │
-│ sdb_inverted_index_term_count$lower(cat)  │
-│ ~2 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: lc, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: fex_idx; Lookup: search; TsDict: lower(cat); Projections: sdb_inverted_index_term$lower(cat), sdb_inverted_index_term_count$lower(cat)
 
 statement ok
 CREATE TABLE fes(id INTEGER PRIMARY KEY, cat VARCHAR NOT NULL,
@@ -1476,36 +941,16 @@ lc	n
 red	2
 
 query
-EXPLAIN SELECT lc, count(*) AS n FROM fes_idx
+EXPLAIN (FORMAT compact) SELECT lc, count(*) AS n FROM fes_idx
 WHERE split_by_non_alpha(body, case := 'lower') @@ 'alpha'
 GROUP BY lc
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections: sdb_inverted_index_term$lc,        │
-│              CAST(#1 AS BIGINT)                 │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ HASH_GROUP_BY ────────┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: sum(#1)                             │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Index: fes_idx                                  │
-│ Lookup: search                                  │
-│ Index Filter:                                   │
-│ ╭─ Term ──────────────────────────────────────╮ │
-│ │ Field:                                      │ │
-│ │ split_by_non_alpha(body, "case" := 'lower') │ │
-│ │ Value: alpha                                │ │
-│ ╰─────────────────────────────────────────────╯ │
-│ TsDict: lc                                      │
-│ Projections:                                    │
-│ sdb_inverted_index_term$lc,                     │
-│ sdb_inverted_index_term_count$lc                │
-│ ~2 rows                                         │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: lc, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: fes_idx; Lookup: search; TsDict: lc; Projections: sdb_inverted_index_term$lc, sdb_inverted_index_term_count$lc
+      Index Filter:
+        Term {Field: "split_by_non_alpha(body, \\"case\\" := 'lower')"; Value: alpha}
 
 # Expression keys join grouping sets as the single nullable key.
 statement ok
@@ -1532,35 +977,14 @@ NULL	acme	2
 NULL	bolt	1
 
 query
-EXPLAIN SELECT lower(cat) AS lc, brand, count(*) AS n FROM fexs_idx
+EXPLAIN (FORMAT compact) SELECT lower(cat) AS lc, brand, count(*) AS n FROM fexs_idx
 GROUP BY GROUPING SETS ((lower(cat)), (brand))
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                             │
-│ sdb_inverted_index_term$lower(cat), sdb_inverted_index_term$brand, CAST(#2 AS BIGINT)    │
-│ ~3 rows                                                                                  │
-╰─────────────────────────────────────────────┬────────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ─────────────────────────────┴────────────────────────────────────────────╮
-│ Groups: #0, #1                                                                           │
-│ Aggregates: sum(#2)                                                                      │
-│ ~3 rows                                                                                  │
-╰─────────────────────────────────────────────┬────────────────────────────────────────────╯
-╭─ PROJECTION ────────────────────────────────┴────────────────────────────────────────────╮
-│ Projections:                                                                             │
-│ sdb_inverted_index_term$lower(cat), sdb_inverted_index_term$brand,                       │
-│ COALESCE(sdb_inverted_index_term_count$lower(cat), sdb_inverted_index_term_count$brand)  │
-│ ~4 rows                                                                                  │
-╰─────────────────────────────────────────────┬────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────────────┴────────────────────────────────────────────╮
-│ Index: fexs_idx                                                                          │
-│ Lookup: search                                                                           │
-│ TsDict: lower(cat), brand                                                                │
-│ Projections:                                                                             │
-│ sdb_inverted_index_term$lower(cat), sdb_inverted_index_term_count$lower(cat),            │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand                       │
-│ ~4 rows                                                                                  │
-╰──────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: lc, brand, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=3) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=4) Projections: sdb_inverted_index_term$lower(cat), sdb_inverted_index_term$brand, COALESCE(sdb_inverted_index_term_count$lower(cat), sdb_inverted_index_term_count$brand)
+      IRESEARCH_SCAN (est=4) Index: fexs_idx; Lookup: search; TsDict: lower(cat), brand; Projections: sdb_inverted_index_term$lower(cat), sdb_inverted_index_term_count$lower(cat), sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
 
 # Two keys without a NOT NULL proof fall back.
 statement ok
@@ -1583,39 +1007,21 @@ NULL	q	2
 NULL	NULL	1
 
 query
-EXPLAIN SELECT a, lower(b) AS lb, count(*) AS n FROM ftwo_idx
+EXPLAIN (FORMAT compact) SELECT a, lower(b) AS lb, count(*) AS n FROM ftwo_idx
 GROUP BY GROUPING SETS ((a), (lower(b)))
 ----
 QUERY PLAN
-╭─ CTE ─────────────────────────────────╮
-│ CTE Name: __grouping_sets_input_cte_7 │
-│ Table Index: 7                        │
-│ Execution Mode: PIPELINE_DEPENDENT    │
-│ ~2 rows                               │
-╰───────────────────┬───────────────────╯
-                    ├─────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ──┴───────────────────╮  ╭─ UNION ──────┴──────────────╮
-│ Index: ftwo_idx                       │  ╰──────────────┬──────────────╯
-│ Lookup: search                        │                 ├────────────────────────────────╮
-│ Projections: a, b                     │  ╭─ PROJECTION ─┴──────────────╮  ╭─ PROJECTION ─┴──────────────╮
-│ ~2 rows                               │  │ Projections: #0,            │  │ Projections: NULL::VARCHAR, │
-╰───────────────────────────────────────╯  │              NULL::VARCHAR, │  │              #0, #1         │
-                                           │              #1             │  │ ~1 row                      │
-                                           │ ~1 row                      │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ HASH_GROUP_BY ─────────────╮
-                                           ╭─ HASH_GROUP_BY ─────────────╮  │ Groups: #0                  │
-                                           │ Groups: #0                  │  │ Aggregates: count_star()    │
-                                           │ Aggregates: count_star()    │  │ ~1 row                      │
-                                           │ ~1 row                      │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ PROJECTION ─┴──────────────╮
-                                           ╭─ PROJECTION ─┴──────────────╮  │ Projections: lower(b)       │
-                                           │ Projections: a              │  │ ~2 rows                     │
-                                           │ ~2 rows                     │  ╰──────────────┬──────────────╯
-                                           ╰──────────────┬──────────────╯  ╭─ CTE_SCAN ───┴──────────────╮
-                                           ╭─ CTE_SCAN ───┴──────────────╮  │ CTE Index: 7                │
-                                           │ CTE Index: 7                │  │ ~2 rows                     │
-                                           │ ~2 rows                     │  ╰─────────────────────────────╯
-                                           ╰─────────────────────────────╯
+CTE (est=2) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=2) Index: ftwo_idx; Lookup: search; Projections: a, b
+  UNION
+    PROJECTION (est=1) Projections: #0, NULL::VARCHAR, #1
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=2) Projections: a
+          CTE_SCAN (est=2) CTE Index: 7
+    PROJECTION (est=1) Projections: NULL::VARCHAR, #0, #1
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+        PROJECTION (est=2) Projections: lower(b)
+          CTE_SCAN (est=2) CTE Index: 7
 
 # The nullable set key's NULL group stays filter-exact under a claimable
 # WHERE, and its zero-count groups vanish.
@@ -1646,40 +1052,16 @@ NULL	core	1
 NULL	NULL	1
 
 query
-EXPLAIN SELECT opt, brand, count(*) AS n FROM gsnw_idx WHERE body @@ 'red'
+EXPLAIN (FORMAT compact) SELECT opt, brand, count(*) AS n FROM gsnw_idx WHERE body @@ 'red'
 GROUP BY GROUPING SETS ((opt), (brand))
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$opt, sdb_inverted_index_term$brand, CAST(#2 AS BIGINT)    │
-│ ~4 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ─────────────────────────┴─────────────────────────────────────────╮
-│ Groups: #0, #1                                                                    │
-│ Aggregates: sum(#2)                                                               │
-│ ~4 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ PROJECTION ────────────────────────────┴─────────────────────────────────────────╮
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$opt, sdb_inverted_index_term$brand,                       │
-│ COALESCE(sdb_inverted_index_term_count$opt, sdb_inverted_index_term_count$brand)  │
-│ ~5 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────────┴─────────────────────────────────────────╮
-│ Index: gsnw_idx                                                                   │
-│ Lookup: search                                                                    │
-│ Index Filter:                                                                     │
-│ ╭─ Term ──────────────╮                                                           │
-│ │ Field: body(string) │                                                           │
-│ │ Value: red          │                                                           │
-│ ╰─────────────────────╯                                                           │
-│ TsDict: opt, brand                                                                │
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt,                   │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand                │
-│ ~5 rows                                                                           │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=4) Projections: opt, brand, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=4) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=5) Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term$brand, COALESCE(sdb_inverted_index_term_count$opt, sdb_inverted_index_term_count$brand)
+      IRESEARCH_SCAN (est=5) Index: gsnw_idx; Lookup: search; TsDict: opt, brand; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt, sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
+        Index Filter:
+          Term {Field: body(string); Value: red}
 
 # A view-backed inverted index (over read_parquet, another view, ...) has no
 # catalog table, so its keys carry no NOT NULL proof -- every key rides its
@@ -1718,38 +1100,17 @@ INFO	1
 NULL	1
 
 query
-EXPLAIN SELECT SeverityText AS sev, count(*) AS n FROM fvw_idx
+EXPLAIN (FORMAT compact) SELECT SeverityText AS sev, count(*) AS n FROM fvw_idx
 WHERE split_by_non_alpha(Body, case := 'lower') @@ ts_any(['error', 'failed'])
 GROUP BY SeverityText
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections:                                    │
-│ sdb_inverted_index_term$severitytext,           │
-│ CAST(#1 AS BIGINT)                              │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ HASH_GROUP_BY ────────┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: sum(#1)                             │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Index: fvw_idx                                  │
-│ Index Filter:                                   │
-│ ╭─ Or ────────────────────────────────────────╮ │
-│ ╰──────────────────────┬──────────────────────╯ │
-│ ╭─ Terms ──────────────┴──────────────────────╮ │
-│ │ Field:                                      │ │
-│ │ split_by_non_alpha(body, "case" := 'lower') │ │
-│ │ Values: 'error', 'failed'                   │ │
-│ ╰─────────────────────────────────────────────╯ │
-│ TsDict: severitytext                            │
-│ Projections:                                    │
-│ sdb_inverted_index_term$severitytext,           │
-│ sdb_inverted_index_term_count$severitytext      │
-│ ~2 rows                                         │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: fvw_idx; TsDict: severitytext; Projections: sdb_inverted_index_term$severitytext, sdb_inverted_index_term_count$severitytext
+      Index Filter:
+        Or
+          Terms {Field: "split_by_non_alpha(body, \\"case\\" := 'lower')"; Values: 'error', 'failed'}
 
 query TI
 SELECT SeverityText AS sev, count(*) AS n FROM fvw_idx
@@ -1769,24 +1130,12 @@ n
 2
 
 query
-EXPLAIN SELECT count(DISTINCT SeverityText) FROM fvw_idx
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT SeverityText) FROM fvw_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────╮
-│ Aggregates: count(#0)                │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ───┴──────────────────╮
-│ Groups: #0                           │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ──┴──────────────────╮
-│ Index: fvw_idx                       │
-│ TsDict: severitytext                 │
-│ Projections:                         │
-│ sdb_inverted_index_term$severitytext │
-│ ~2 rows                              │
-╰──────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  HASH_GROUP_BY (est=1) Groups: #0
+    IRESEARCH_SCAN (est=2) Index: fvw_idx; TsDict: severitytext; Projections: sdb_inverted_index_term$severitytext
 
 query TT
 SELECT min(SeverityText) AS lo, max(SeverityText) AS hi FROM fvw_idx
@@ -1795,20 +1144,11 @@ lo	hi
 ERROR	INFO
 
 query
-EXPLAIN SELECT min(SeverityText), max(SeverityText) FROM fvw_idx
+EXPLAIN (FORMAT compact) SELECT min(SeverityText), max(SeverityText) FROM fvw_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────╮
-│ Aggregates: min(#0), max(#0)         │
-│ ~1 row                               │
-╰───────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ──┴──────────────────╮
-│ Index: fvw_idx                       │
-│ TsDict: severitytext                 │
-│ Projections:                         │
-│ sdb_inverted_index_term$severitytext │
-│ ~2 rows                              │
-╰──────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=2) Index: fvw_idx; TsDict: severitytext; Projections: sdb_inverted_index_term$severitytext
 
 # array_agg keeps a NULL element the term dictionary has none for, and the view
 # can't prove NOT NULL, so it stays a document scan (result still correct).
@@ -1819,32 +1159,14 @@ lst
 {ERROR,INFO,NULL}
 
 query
-EXPLAIN SELECT array_agg(DISTINCT SeverityText) FROM fvw_idx
+EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT SeverityText) FROM fvw_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────────╮
-│ Aggregates: array_agg(#0)              │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ PROJECTION ───────┴───────────────────╮
-│ Projections:                           │
-│ __internal_decompress_string(#0)       │
-│ ~2 rows                                │
-╰────────────────────┬───────────────────╯
-╭─ HASH_GROUP_BY ────┴───────────────────╮
-│ Groups: #0                             │
-│ ~2 rows                                │
-╰────────────────────┬───────────────────╯
-╭─ PROJECTION ───────┴───────────────────╮
-│ Projections:                           │
-│ __internal_compress_string_ubigint(#0) │
-│ ~4 rows                                │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: fvw_idx                         │
-│ Projections: severitytext              │
-│ ~4 rows                                │
-╰────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
+  PROJECTION (est=2) Projections: __internal_decompress_string(#0)
+    HASH_GROUP_BY (est=2) Groups: #0
+      PROJECTION (est=4) Projections: __internal_compress_string_ubigint(severitytext)
+        IRESEARCH_SCAN (est=4) Index: fvw_idx; Projections: severitytext
 
 # Explicit ts_dict_agg reads the dictionary terms directly (no NULL element).
 query T
@@ -1876,28 +1198,12 @@ green	2
 red	3
 
 query
-EXPLAIN SELECT cat, count(*) AS n FROM fconst_idx WHERE true GROUP BY cat
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM fconst_idx WHERE true GROUP BY cat
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$cat, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: fconst_idx                         │
-│ Lookup: search                            │
-│ TsDict: cat                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$cat,              │
-│ sdb_inverted_index_term_count$cat         │
-│ ~3 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: fconst_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 query TI
 SELECT cat, count(*) AS n FROM fconst_idx WHERE 1=1 GROUP BY cat ORDER BY cat
@@ -1908,28 +1214,12 @@ green	2
 red	3
 
 query
-EXPLAIN SELECT cat, count(*) AS n FROM fconst_idx WHERE true AND 1=1 GROUP BY cat
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM fconst_idx WHERE true AND 1=1 GROUP BY cat
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$cat, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: fconst_idx                         │
-│ Lookup: search                            │
-│ TsDict: cat                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$cat,              │
-│ sdb_inverted_index_term_count$cat         │
-│ ~3 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: fconst_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 query TI
 SELECT cat, count(*) AS n FROM fconst_idx WHERE false GROUP BY cat ORDER BY cat
@@ -1940,16 +1230,11 @@ cat	n
 # it is a real conjunct (not folded away), so the scan runs and eliminates
 # every row.
 query
-EXPLAIN SELECT cat, count(*) AS n FROM fconst_idx WHERE false GROUP BY cat
+EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM fconst_idx WHERE false GROUP BY cat
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~0 rows                  │
-╰─────────────┬────────────╯
-╭─ EMPTY_RESULT ───────────╮
-╰──────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+  EMPTY_RESULT
 
 # The same folding applies on the GROUPING SETS path (multiple singleton
 # keyword keys): a constant-true WHERE is transparent and the multi-field term
@@ -1979,35 +1264,14 @@ NULL	north	3
 NULL	south	2
 
 query
-EXPLAIN SELECT cat, region, count(*) AS n FROM fgs_idx WHERE true
+EXPLAIN (FORMAT compact) SELECT cat, region, count(*) AS n FROM fgs_idx WHERE true
   GROUP BY GROUPING SETS ((cat),(region))
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                       │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term$region, CAST(#2 AS BIGINT)    │
-│ ~5 rows                                                                            │
-╰──────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ──────────────────────────┴─────────────────────────────────────────╮
-│ Groups: #0, #1                                                                     │
-│ Aggregates: sum(#2)                                                                │
-│ ~5 rows                                                                            │
-╰──────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ PROJECTION ─────────────────────────────┴─────────────────────────────────────────╮
-│ Projections:                                                                       │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term$region,                       │
-│ COALESCE(sdb_inverted_index_term_count$cat, sdb_inverted_index_term_count$region)  │
-│ ~6 rows                                                                            │
-╰──────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────────────┴─────────────────────────────────────────╮
-│ Index: fgs_idx                                                                     │
-│ Lookup: search                                                                     │
-│ TsDict: cat, region                                                                │
-│ Projections:                                                                       │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat,                    │
-│ sdb_inverted_index_term$region, sdb_inverted_index_term_count$region               │
-│ ~6 rows                                                                            │
-╰────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=5) Projections: cat, region, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=5) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=6) Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$region, COALESCE(sdb_inverted_index_term_count$cat, sdb_inverted_index_term_count$region)
+      IRESEARCH_SCAN (est=6) Index: fgs_idx; Lookup: search; TsDict: cat, region; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat, sdb_inverted_index_term$region, sdb_inverted_index_term_count$region
 
 query TTI
 SELECT cat, region, count(*) AS n FROM fgs_idx WHERE 1=1

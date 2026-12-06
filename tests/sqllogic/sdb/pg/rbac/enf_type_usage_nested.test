@@ -1,0 +1,92 @@
+statement ok
+DROP TABLE IF EXISTS etn_src;
+
+
+statement ok
+DROP ROLE IF EXISTS etn_r;
+
+
+statement ok
+DROP TYPE IF EXISTS etn_mood;
+
+
+statement ok
+CREATE TYPE etn_mood AS ENUM ('calm', 'busy');
+
+
+statement ok
+CREATE TABLE etn_src (l etn_mood[], m MAP(etn_mood, INTEGER), s STRUCT(x etn_mood), u UNION(x etn_mood, n INTEGER));
+
+
+statement ok
+REVOKE USAGE ON TYPE etn_mood FROM PUBLIC;
+
+
+statement ok
+CREATE ROLE etn_r LOGIN PASSWORD 'etn_pw';
+
+
+statement ok
+GRANT SELECT ON etn_src TO etn_r;
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO etn_r;
+
+
+connection c_etn user=etn_r password=etn_pw
+statement error
+CREATE TABLE etn_list AS SELECT l FROM etn_src;
+----
+db error: ERROR: permission denied for type etn_mood
+
+
+connection c_etn user=etn_r password=etn_pw
+statement error
+CREATE TABLE etn_map AS SELECT m FROM etn_src;
+----
+db error: ERROR: permission denied for type etn_mood
+
+
+connection c_etn user=etn_r password=etn_pw
+statement error
+CREATE TABLE etn_struct AS SELECT s FROM etn_src;
+----
+db error: ERROR: permission denied for type etn_mood
+
+
+connection c_etn user=etn_r password=etn_pw
+statement error
+CREATE TABLE etn_union AS SELECT u FROM etn_src;
+----
+db error: ERROR: permission denied for type etn_mood
+
+
+statement ok
+GRANT USAGE ON TYPE etn_mood TO etn_r;
+
+
+connection c_etn user=etn_r password=etn_pw
+statement ok
+CREATE TABLE etn_list AS SELECT l, m, s, u FROM etn_src;
+
+
+connection c_etn user=etn_r password=etn_pw
+statement ok
+DROP TABLE etn_list;
+
+
+statement ok
+REVOKE CREATE ON SCHEMA public FROM etn_r;
+
+
+statement ok
+DROP TABLE etn_src;
+
+
+statement ok
+DROP TYPE etn_mood;
+
+
+statement ok
+DROP ROLE etn_r;

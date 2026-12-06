@@ -24,12 +24,9 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/constants.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
 #include <span>
-#include <string>
 
-#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
@@ -335,40 +332,11 @@ void FieldWriter::WriteBlock(uint64_t size) {
   if (pages != 1) {
     _spans.push_back({.block = _blocks, .extra = pages - 1});
   }
-  if (!_copies.empty() && _copies.back().block == _blocks) {
-    auto& bytes = _copies.back().bytes;
-    bytes.reserve(size_t{pages} * kPage);
-    bytes.resize_and_overwrite(size, [&](char* data, size_t capacity) {
-      duckdb::MemoryStream block{reinterpret_cast<duckdb::data_ptr_t>(data),
-                                 capacity};
-      _encoder.Serialize(block, _records);
-      return static_cast<size_t>(block.GetPosition());
-    });
-    out.WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(bytes.data()),
-                  bytes.size());
-  } else {
-    _encoder.Serialize(out, _records);
-  }
+  _encoder.Serialize(out, _records);
   SDB_ENSURE(out.Position() == position + pad + size,
              "term dictionary: block of ", out.Position() - position - pad,
              " bytes, sized as ", size);
   ++_blocks;
-}
-
-void FieldWriter::PadCopies() {
-  auto span = _spans.begin();
-  for (auto& copy : _copies) {
-    if (copy.block + 1 == _blocks) {
-      break;
-    }
-    while (span != _spans.end() && span->block < copy.block) {
-      ++span;
-    }
-    const uint64_t pages =
-      1 + (span != _spans.end() && span->block == copy.block ? span->extra : 0);
-    SDB_ASSERT(copy.bytes.size() <= pages * kPage);
-    copy.bytes.resize(pages * kPage);
-  }
 }
 
 void FieldWriter::EndField(field_id id, const FieldProperties& props,
@@ -415,11 +383,7 @@ void FieldWriter::EndKeyed(FieldHead& head) {
   head.first_record = _first_record;
   head.last_block = _blocks;
   head.last_entry = last;
-  if (_first_block == _blocks) {
-    if (_copies.empty() || _copies.back().block != _blocks) {
-      _copies.push_back({.block = _blocks});
-    }
-  } else {
+  if (_first_block != _blocks) {
     FeedIndex();
     if (_index.Gated()) {
       _sections.push_back(_index.Finish());
@@ -444,7 +408,6 @@ void FieldWriter::Reset() noexcept {
   _last.clear();
   _separators = {};
   _sections.clear();
-  _copies.clear();
   _first_page = 0;
   _blocks = 0;
   _ordinal = 0;
@@ -461,46 +424,48 @@ void FieldWriter::end() {
   Cut();
   _pw.End();
   if (!_heads.empty()) {
-    const auto blocks_end = _out ? _out->Position() : 0;
-    PadCopies();
-    auto separators =
-      std::make_unique<const Separators>(std::move(_separators));
-    std::vector<DictIndex> dicts;
+    auto& out = Out();
+    const auto blocks_end = out.Position();
+    uint32_t ordinal = 0;
     size_t gated = 0;
     bstring prefix;
-    const auto add_dict = [&](const FieldHead& head) {
+    duckdb::MemoryStream section;
+    const auto write_index = [&](FieldHead& head) {
       prefix.clear();
-      AppendOrdinal(prefix, static_cast<uint32_t>(dicts.size()),
-                    _ordinal_bytes);
+      AppendOrdinal(prefix, ordinal++, _ordinal_bytes);
       const uint32_t blocks = head.last_block - head.first_block + 1;
+      if (blocks == 1) {
+        return;
+      }
       DictSections sections;
-      if (blocks != 1 && GatesTerms(head.member, head.width)) {
+      if (GatesTerms(head.member, head.width)) {
         sections = std::move(_sections[gated++]);
       }
-      dicts.emplace_back(head, prefix, blocks, *separators,
-                         std::move(sections));
+      section.Rewind();
+      DictIndex{head, prefix, blocks, _separators, std::move(sections)}.Write(
+        section);
+      head.index.assign(reinterpret_cast<const char*>(section.GetData()),
+                        section.GetPosition());
     };
-    for (const auto& head : _heads) {
+    for (auto& head : _heads) {
       if (head.term_count == 1) {
         continue;
       }
-      add_dict(head);
-      for (const auto& level : head.levels) {
-        add_dict(level);
+      write_index(head);
+      for (auto& level : head.levels) {
+        write_index(level);
       }
     }
     SDB_ASSERT(gated == _sections.size());
-    _idx->SetTerms(TermsMeta{
+    TermsMeta terms{
       .blocks = _blocks,
       .first_page = _first_page,
       .spans = std::move(_spans),
       .blocks_end = blocks_end,
       .fields = std::move(_heads),
       .ordinal_bytes = _ordinal_bytes,
-      .separators = std::move(separators),
-      .dicts = std::move(dicts),
-      .copies = std::move(_copies),
-    });
+    };
+    _idx->SetTerms(std::move(terms));
   }
   Reset();
   _idx = nullptr;

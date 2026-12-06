@@ -212,8 +212,7 @@ void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
 #endif
   in.ReadOptionalObject(
     kSegTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
-      meta.terms =
-        term_dict::ReadTerms(terms, stream, sizes[KindIndex(kIdxFile)]);
+      meta.terms = term_dict::ReadTerms(terms, sizes[KindIndex(kIdxFile)]);
     });
   in.ReadOptionalList(
     kSegNorms, "norms",

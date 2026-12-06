@@ -3,8 +3,8 @@
 # scripts/format.py, generators and Makefile targets with their pinned tools. No rule about what is
 # formatted or generated is copied here.
 #
-# Directories: duckdb, duckdb_avro, duckdb_azure, duckdb_httpfs, duckdb_iceberg, duckdb_inet,
-# duckdb_markdown, duckdb_postgres, duckdb_spatial and database-connector (submodules under third_party/)
+# Directories: duckdb, duckdb_azure, duckdb_httpfs, duckdb_iceberg, duckdb_inet, duckdb_postgres,
+# duckdb_spatial and database-connector (submodules under third_party/)
 # and duckdb_clickhouse (in-tree). Without <dir> arguments, every checked-out one.
 #
 # scripts/duckdb_family.sh format [--check] [--staged | --all] [<dir>...]
@@ -72,8 +72,8 @@ SELF=$(realpath "${BASH_SOURCE[0]}")
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 THIRD_PARTY="$REPO_ROOT/third_party"
 DUCKDB="$THIRD_PARTY/duckdb"
-SUBMODULES=(duckdb duckdb_avro duckdb_azure duckdb_httpfs duckdb_iceberg duckdb_inet duckdb_markdown duckdb_postgres
-	duckdb_spatial database-connector)
+SUBMODULES=(duckdb duckdb_azure duckdb_httpfs duckdb_iceberg duckdb_inet
+	duckdb_postgres duckdb_spatial database-connector)
 INTREE=(duckdb_clickhouse)
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/serenedb-duckdb"
 FORMAT_VENV="$CACHE/format-venv"
@@ -394,6 +394,7 @@ fetch_dir() {
 	if [[ ! -e "$path/.git" ]]; then
 		mkdir -p "$path"
 		git -C "$path" init -q
+		git -C "$path" remote add origin "$url"
 	fi
 	if ! git -C "$path" rev-parse --verify --quiet HEAD >/dev/null; then
 		checkout=1

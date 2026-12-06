@@ -27,30 +27,18 @@ statement ok
 SET explain_output = 'all'
 
 query
-EXPLAIN SELECT 1
+EXPLAIN (FORMAT compact) SELECT 1
 ----
 QUERY PLAN
 logical_plan
-╭─ PROJECTION ───╮
-│ Expressions: 1 │
-╰────────┬───────╯
-╭─ DUMMY_SCAN ───╮
-╰────────────────╯
+PROJECTION Expressions: 1
+  DUMMY_SCAN
 logical_opt
-╭─ PROJECTION ───╮
-│ Expressions: 1 │
-│ ~1 row         │
-╰────────┬───────╯
-╭─ DUMMY_SCAN ───╮
-│ ~1 row         │
-╰────────────────╯
+PROJECTION (est=1) Expressions: 1
+  DUMMY_SCAN (est=1)
 physical_plan
-╭─ PROJECTION ───╮
-│ Projections: 1 │
-│ ~1 row         │
-╰────────┬───────╯
-╭─ DUMMY_SCAN ───╮
-╰────────────────╯
+PROJECTION (est=1) Projections: 1
+  DUMMY_SCAN
 
 query
 EXPLAIN (FORMAT json) SELECT 1

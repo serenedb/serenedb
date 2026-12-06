@@ -9,9 +9,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### Apache-2.0
 
 * [Abseil](https://abseil.io): `third_party/abseil-cpp/LICENSE`
-* [Apache Avro C](https://avro.apache.org): `third_party/avro/lang/c/LICENSE`, `third_party/avro/lang/c/NOTICE`
 * [Apache Parquet](https://parquet.apache.org): `third_party/duckdb/third_party/parquet/LICENSE`
-* [Apache Thrift](https://thrift.apache.org): `third_party/duckdb/third_party/thrift/thrift/LICENSE`
 * [clickhouse-cpp](https://github.com/ClickHouse/clickhouse-cpp): `third_party/clickhouse-cpp/LICENSE`
 * [FastPFor](https://github.com/lemire/FastPFor): `third_party/duckdb/third_party/fastpforlib/LICENSE`
 * [IResearch](https://github.com/iresearch-toolkit/iresearch): `iresearch/LICENSE`
@@ -47,7 +45,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [jemalloc](https://jemalloc.net): `third_party/jemalloc/COPYING`
 * [linenoise](https://github.com/antirez/linenoise): `third_party/duckdb/tools/shell/linenoise/LICENSE`
 * [LZ4](https://lz4.org): `third_party/lz4/lib/LICENSE`
-* [protozero](https://github.com/mapbox/protozero): `third_party/protozero/LICENSE.md`
 
 ### BSD-2-Clause OR BSL-1.0
 
@@ -60,7 +57,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [RE2](https://github.com/google/re2): `third_party/re2/LICENSE`
 * [Snappy](https://github.com/google/snappy): `third_party/snappy/COPYING`
 * [Snowball](https://snowballstem.org): `third_party/libstemmer_c/COPYING`
-* [ZXC](https://github.com/serenedb/zxc): `third_party/zxc/LICENSE`
 
 ### BSD-3-Clause OR GPL-2.0-only
 
@@ -92,12 +88,13 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [CityHash](https://github.com/google/cityhash): `third_party/clickhouse-cpp/clickhouse/cityhash/COPYING`
 * [database-connector](https://github.com/duckdb/database-connector): `third_party/database-connector/LICENSE`
 * [DuckDB](https://duckdb.org): `third_party/duckdb/LICENSE`
-* [duckdb-avro](https://github.com/duckdb/duckdb-avro): `third_party/duckdb_avro/LICENSE`
+* [duckdb-avro](https://github.com/duckdb/duckdb-avro): `third_party/duckdb/extension/avro/LICENSE`
 * [duckdb-azure](https://github.com/duckdb/duckdb-azure): `third_party/duckdb_azure/LICENSE`
 * [duckdb-httpfs](https://github.com/duckdb/duckdb-httpfs): `third_party/duckdb_httpfs/LICENSE`
 * [duckdb-iceberg](https://github.com/duckdb/duckdb-iceberg): `third_party/duckdb_iceberg/LICENSE`
 * [duckdb-inet](https://github.com/duckdb/duckdb-inet): `third_party/duckdb_inet/LICENSE`
-* [duckdb-markdown](https://github.com/teaguesterling/duckdb_markdown): `third_party/duckdb_markdown/LICENSE`
+* [duckdb-markdown](https://github.com/teaguesterling/duckdb_markdown): `third_party/duckdb/extension/markdown/LICENSE`
+* [duckdb-nanoarrow](https://github.com/duckdb/duckdb-nanoarrow): `third_party/duckdb/extension/arrow/LICENSE`
 * [duckdb-postgres](https://github.com/duckdb/duckdb-postgres): `third_party/duckdb_postgres/LICENSE`
 * [duckdb-spatial](https://github.com/duckdb/duckdb-spatial): `third_party/duckdb_spatial/LICENSE`
 * [Faiss](https://github.com/facebookresearch/faiss): `third_party/faiss/LICENSE`
@@ -106,7 +103,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [FSST](https://github.com/cwida/fsst): `third_party/duckdb/third_party/fsst/LICENSE`
 * [GeographicLib](https://geographiclib.sourceforge.io): `third_party/geographiclib-c/LICENSE.txt`
 * [HyperLogLog](https://github.com/duckdb/duckdb/tree/main/third_party/hyperloglog): `third_party/duckdb/third_party/hyperloglog/LICENSE`
-* [Jansson](https://github.com/akheron/jansson): `third_party/jansson/LICENSE`
 * [Jaro-Winkler](https://github.com/maxbachmann/jarowinkler-cpp): `third_party/duckdb/third_party/jaro_winkler/LICENSE`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`
@@ -116,7 +112,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [skiplist](https://github.com/paulross/skiplist): `third_party/duckdb/third_party/skiplist/LICENSE`
 * [vergesort](https://github.com/Morwenn/vergesort): `third_party/duckdb/third_party/vergesort/LICENSE`
 * [YACLib](https://github.com/YACLib/YACLib): `third_party/yaclib/LICENSE`
-* [yyjson](https://github.com/ibireme/yyjson): `third_party/duckdb/third_party/yyjson/LICENSE`
 
 ### MIT AND Unicode-DFS-2015
 

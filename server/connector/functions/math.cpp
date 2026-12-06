@@ -189,10 +189,7 @@ void DivDoubleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         ERR_MSG("division by zero"));
       }
       double truncated = std::trunc(y / x);
-      if (truncated <
-            static_cast<double>(std::numeric_limits<int64_t>::min()) ||
-          truncated >
-            static_cast<double>(std::numeric_limits<int64_t>::max())) {
+      if (!(truncated >= -0x1p63 && truncated < 0x1p63)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                         ERR_MSG("bigint out of range"));
       }

@@ -20,42 +20,20 @@ statement ok
 CREATE TABLE edge_rows AS SELECT TIMESTAMP '2025-01-01 00:00:00' + INTERVAL (i * 97) SECOND AS ts, (TIMESTAMP '2025-01-01 00:00:00' + INTERVAL (i * 97) SECOND)::TIMESTAMPTZ AS tstz, (TIMESTAMP '2025-01-01 00:00:00' + INTERVAL (i * 97) SECOND)::TIME AS tm, (i % 97)::INTEGER AS id, i AS v FROM range(3000) t(i);
 
 query
-EXPLAIN SELECT strftime(ts, '%H:%M') AS k, count(*) AS c FROM edge_inf GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT strftime(ts, '%H:%M') AS k, count(*) AS c FROM edge_inf GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~2 rows                  │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: k           │
-│ ~4 rows                  │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: edge_inf          │
-│ Projections: ts          │
-│ ~4 rows                  │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=4) Projections: k
+    IRESEARCH_SCAN (est=4) Table: edge_inf; Projections: ts
 
 query
-EXPLAIN SELECT date_trunc('hour', ts)::TIME AS k, count(*) AS c FROM edge_inf GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts)::TIME AS k, count(*) AS c FROM edge_inf GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~2 rows                  │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: k           │
-│ ~4 rows                  │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: edge_inf          │
-│ Projections: ts          │
-│ ~4 rows                  │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=4) Projections: k
+    IRESEARCH_SCAN (est=4) Table: edge_inf; Projections: ts
 
 query
 SELECT coalesce(strftime(ts, '%H:%M'), 'null') AS k, count(*) AS c, sum(v) AS s FROM edge_inf GROUP BY 1 ORDER BY 1;

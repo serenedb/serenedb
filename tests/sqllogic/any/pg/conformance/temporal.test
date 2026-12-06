@@ -128,8 +128,7 @@ micros
 123456
 
 # ---------------------------------------------------------------------------
-# make_time: rounds sub-us on BOTH DBs -> AGREE.
-# make_timestamp: PG rounds, SereneDB truncates -> DIVERGES (see below).
+# make_time and make_timestamp: round sub-us on BOTH DBs -> AGREE.
 # ---------------------------------------------------------------------------
 query
 SELECT make_time(11, 30, 0.123456) AS mt;

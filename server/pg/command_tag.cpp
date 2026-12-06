@@ -203,8 +203,7 @@ CommandTag ExecuteTag(const duckdb::ExecuteStatement& execute,
                       duckdb::ClientContext& context) {
   auto& client_data = duckdb::ClientData::Get(context);
   auto it = client_data.prepared_statements.find(execute.name);
-  if (it == client_data.prepared_statements.end() || !it->second ||
-      !it->second->plan->unbound_statement) {
+  if (it == client_data.prepared_statements.end() || !it->second) {
     return {"EXECUTE", duckdb::StatementType::EXECUTE_STATEMENT};
   }
   return BuildCommandTag(*it->second->plan->unbound_statement, context);

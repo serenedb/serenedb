@@ -83,6 +83,7 @@ add_executable(
     connector/scan_profile_test.cpp
     connector/scram_client_test.cpp
     connector/search_filter_printer_test.cpp
+    connector/space_filling_curve_test.cpp
     connector/subscription_lsn_test.cpp
     connector/ts_query_codec_test.cpp
     connector/vector_explain_test.cpp

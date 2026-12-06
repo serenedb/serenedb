@@ -71,6 +71,14 @@ SELECT ("row"(r1.c0, CAST(2 AS INTEGER)) < "row"(CAST(1 AS INTEGER), CAST(3 AS I
 
 
 query
+EXPLAIN (FORMAT compact) SELECT x FROM generate_series(1, 9) t(x) WHERE ROW(x, 2) < ROW(5, 3) AND ROW(x, x) >= ROW(2, 0)
+----
+QUERY PLAN
+FILTER (est=1) Expression: ((ROW(x, 2) < ROW(5, 3)) AND (ROW(x, x) >= ROW(2, 0)))
+  GENERATE_SERIES (est=9) Function: GENERATE_SERIES
+
+
+query
 EXPLAIN (SQL) SELECT CASE ROW(x, NULL::int) WHEN ROW(1, NULL::int) THEN 'm' END AS c FROM (SELECT 1 AS x) t
 ----
 QUERY PLAN

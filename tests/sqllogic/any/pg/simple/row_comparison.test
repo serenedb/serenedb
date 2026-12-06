@@ -8,6 +8,14 @@ NULL	NULL	t	t	t	t	f
 
 
 query
+SELECT ROW(NULL, 1) = ROW(1, 2) AS eq_differs, ROW(NULL, 1) = ROW(NULL, 1) AS eq_null,
+       ROW(NULL, 1) <> ROW(1, 2) AS ne_differs, ROW(NULL, 1) <> ROW(NULL, 1) AS ne_null;
+----
+eq_differs	eq_null	ne_differs	ne_null
+f	NULL	t	NULL
+
+
+query
 SELECT count(*) AS n FROM (VALUES (1, NULL), (1, 2), (2, 3)) t(a, b) WHERE (a, b) = (1, NULL::int);
 ----
 n
@@ -388,6 +396,14 @@ n
 1156
 
 
+query
+WITH x AS NOT MATERIALIZED (SELECT ROW(a, 10 / (b + 1)) < ROW(c, d) AS v FROM rc_cmp)
+SELECT count(*) AS n FROM x x1, x x2 WHERE x1.v AND x2.v;
+----
+n
+900
+
+
 statement ok
 CREATE TABLE rc_merge_target (id int, v text);
 
@@ -445,7 +461,7 @@ INSERT INTO rc_lazy VALUES (1, NULL), (1, 2), (2, NULL);
 
 
 query
-SELECT a, b, ROW(a, abs(b)) < ROW(1, 5) AS lt FROM rc_lazy ORDER BY a, b;
+SELECT a, b, ROW(a, 10 / b) < ROW(1, 6) AS lt FROM rc_lazy ORDER BY a, b;
 ----
 a	b	lt
 1	2	t
@@ -455,9 +471,16 @@ a	b	lt
 
 query
 SELECT sum(CASE WHEN ROW(a, b) < ROW(c, d) THEN 1 ELSE 0 END) AS lt,
-       sum(CASE WHEN a = 0 THEN 0 WHEN ROW(a, b) > ROW(c, d) THEN 1 ELSE 0 END) AS gt_nonzero,
-       sum(CASE WHEN a > 1 THEN CASE WHEN ROW(a, b) < ROW(c, d) THEN 1 ELSE 0 END ELSE 0 END) AS lt_above_one
+       sum(CASE WHEN a = 0 THEN 0 WHEN ROW(a, b) > ROW(c, d) THEN 1 ELSE 0 END) AS gt_nonzero
 FROM rc_cmp;
 ----
-lt	gt_nonzero	lt_above_one
-34	57	7
+lt	gt_nonzero
+34	57
+
+
+query
+SELECT sum(CASE WHEN a > 1 THEN CASE WHEN ROW(a, b) < ROW(c, d) THEN 1 ELSE 0 END ELSE 0 END) AS lt_above_one
+FROM rc_cmp;
+----
+lt_above_one
+7

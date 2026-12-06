@@ -108,6 +108,15 @@ id	is_empty
 
 
 query
+SELECT array_to_string('{"1 2","3"}'::int2vector[], ',') AS vectors,
+       array_to_string('1 2 3'::int2vector, ',') AS one_vector,
+       array_to_string('{"1 2","3"}'::oidvector[], ';') AS oids;
+----
+vectors	one_vector	oids
+1 2,3	1,2,3	1 2;3
+
+
+query
 SELECT array_position(ARRAY[10, 20, 30, 40], 30);
 ----
 array_position

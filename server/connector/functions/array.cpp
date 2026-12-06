@@ -424,6 +424,9 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   }
   int32_t depth = 0;
   for (;;) {
+    if (depth != 0 && type->HasAlias()) {
+      break;
+    }
     if (type->id() == duckdb::LogicalTypeId::LIST) {
       type = &duckdb::ListType::GetChildType(*type);
     } else if (type->id() == duckdb::LogicalTypeId::ARRAY) {

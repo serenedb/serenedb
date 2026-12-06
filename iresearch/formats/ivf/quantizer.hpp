@@ -32,6 +32,7 @@
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
@@ -71,6 +72,14 @@ class QuantizerWriter {
 
   virtual void Encode(duckdb::WriteStream& out, const float* vecs,
                       size_t n) = 0;
+
+  virtual const float* Rotation() const noexcept { return nullptr; }
+
+  virtual void EncodeRotated(duckdb::WriteStream& out, const float* vecs,
+                             size_t n) {
+    SDB_ASSERT(!Rotation());
+    Encode(out, vecs, n);
+  }
 
   virtual bool EncodeInto(byte_type* /*dst*/, const float* /*vecs*/,
                           size_t /*n*/) {

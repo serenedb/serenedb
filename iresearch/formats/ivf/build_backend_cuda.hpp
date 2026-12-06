@@ -23,6 +23,7 @@
 #include <memory>
 
 #include "iresearch/formats/ivf/build_backend.hpp"
+#include "iresearch/formats/ivf/cuda/vector_cache.hpp"
 
 namespace irs {
 
@@ -35,6 +36,9 @@ class CudaIvfBuildBackend final : public IvfBuildBackend {
   std::unique_ptr<IvfAssigner> Make(const IvfAssign& stage) final;
 
   std::unique_ptr<IvfEncoder> Make(const IvfEncode& stage) final;
+
+ private:
+  cuda::VectorCache _cache;
 };
 
 }  // namespace irs

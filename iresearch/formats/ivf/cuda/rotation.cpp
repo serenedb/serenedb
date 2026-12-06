@@ -22,16 +22,10 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include <algorithm>
-
-#include "iresearch/vector/size.hpp"
+#include "iresearch/formats/ivf/cuda/payload_loader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::cuda {
-namespace {
-
-constexpr uint32_t kCapacity = STANDARD_VECTOR_SIZE;
-
-}  // namespace
 
 Rotation::Rotation(Context& context, uint32_t d, const float* matrix)
   : _context{context},
@@ -56,40 +50,27 @@ void Rotation::Apply(const float* rows, uint32_t count, float* out) {
 
 ////////////////////////////////////////////////////////////////////////////////
 
-HostRotation::HostRotation(uint32_t d, const float* matrix)
-  : _d{d},
-    _context{CUBLAS_PEDANTIC_MATH},
-    _rotation{_context, d, matrix},
-    _input{AllocateDevice<float>(size_t{kCapacity} * d,
-                                 "allocating vectors to rotate")},
-    _output{AllocateDevice<float>(size_t{kCapacity} * d,
-                                  "allocating rotated vectors")} {}
+HostRotation::HostRotation(Context& context, uint32_t d, const float* matrix)
+  : _context{context},
+    _d{d},
+    _rotation{context, d, matrix},
+    _output{AllocateDevice<float>(size_t{kPayloadBatch} * d,
+                                  "allocating rotated vectors")},
+    _rotated(size_t{kPayloadBatch} * d) {}
 
-const float* HostRotation::Apply(size_t n, const float* rows) {
-  _rotated.resize(n * _d);
-  for (size_t off = 0; off < n;) {
-    const auto count =
-      static_cast<uint32_t>(std::min<size_t>(kCapacity, n - off));
-    Rotate(count, rows + off * _d, _rotated.data() + off * _d);
-    off += count;
-  }
-  return _rotated.data();
-}
-
-void HostRotation::Rotate(uint32_t count, const float* rows, float* out) {
-  const auto bytes = Bytes(count);
+const float* HostRotation::Apply(const float* rows, uint32_t count) {
+  SDB_ASSERT(count <= kPayloadBatch);
   absl::Cleanup wait = [&] noexcept {
     cudaStreamSynchronize(_context.Stream());
   };
-  CheckCuda(cudaMemcpyAsync(_input.get(), rows, bytes, cudaMemcpyHostToDevice,
-                            _context.Stream()),
-            "uploading vectors to rotate");
-  _rotation.Apply(_input.get(), count, _output.get());
-  CheckCuda(cudaMemcpyAsync(out, _output.get(), bytes, cudaMemcpyDeviceToHost,
-                            _context.Stream()),
+  _rotation.Apply(rows, count, _output.get());
+  CheckCuda(cudaMemcpyAsync(_rotated.data(), _output.get(),
+                            size_t{count} * _d * sizeof(float),
+                            cudaMemcpyDeviceToHost, _context.Stream()),
             "downloading rotated vectors");
   std::move(wait).Cancel();
   _context.Synchronize("rotating vectors");
+  return _rotated.data();
 }
 
 }  // namespace irs::cuda

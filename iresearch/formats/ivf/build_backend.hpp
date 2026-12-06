@@ -52,6 +52,13 @@ struct IvfClusters {
   std::vector<uint32_t> assigned;
 };
 
+class IvfPayloadRows {
+ public:
+  virtual ~IvfPayloadRows() = default;
+
+  virtual const float* Read(size_t first, size_t n) = 0;
+};
+
 ////////////////////////////////////////////////////////////////////////////////
 
 class IvfTrainer {
@@ -74,8 +81,9 @@ class IvfEncoder {
  public:
   virtual ~IvfEncoder() = default;
 
-  virtual void Encode(duckdb::WriteStream& out, const float* rows,
-                      size_t n) = 0;
+  virtual void Encode(duckdb::WriteStream& out, size_t first, size_t n) = 0;
+
+  virtual void Finish(duckdb::WriteStream& out) = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -95,6 +103,7 @@ struct IvfAssign {
   VectorMetric metric;
   uint32_t d;
   std::span<const float> centroids;
+  size_t max_rows;
 };
 
 struct IvfEncode {
@@ -103,6 +112,8 @@ struct IvfEncode {
 
   uint32_t d;
   QuantizerWriter* qw;
+  IvfPayloadRows* rows;
+  std::span<const uint32_t> assign_order;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

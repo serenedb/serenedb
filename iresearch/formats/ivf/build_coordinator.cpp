@@ -68,8 +68,12 @@ void IvfBuildCoordinator::AssignerProxy::Assign(std::span<const float> rows,
 }
 
 void IvfBuildCoordinator::EncoderProxy::Encode(duckdb::WriteStream& out,
-                                               const float* rows, size_t n) {
-  _step.Run([&](IvfEncoder& encoder) { encoder.Encode(out, rows, n); });
+                                               size_t first, size_t n) {
+  _step.Run([&](IvfEncoder& encoder) { encoder.Encode(out, first, n); });
+}
+
+void IvfBuildCoordinator::EncoderProxy::Finish(duckdb::WriteStream& out) {
+  _step.Run([&](IvfEncoder& encoder) { encoder.Finish(out); });
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -22,6 +22,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -51,7 +52,7 @@ constexpr IvfTrain kTrain{.metric = VectorMetric::InnerProduct, .d = kDim};
 constexpr size_t kFirstTrain = 1;
 constexpr size_t kFirstAssign = kFirstTrain + kNodes.size() + 1;
 constexpr size_t kFirstEncode = kFirstAssign + kChunks.size() + 1;
-constexpr size_t kSteps = kFirstEncode + kChunks.size();
+constexpr size_t kSteps = kFirstEncode + kChunks.size() + 1;
 
 std::vector<float> MakeRows(size_t n, uint32_t seed) {
   std::mt19937 rng{seed};
@@ -69,6 +70,18 @@ std::vector<uint32_t> Mark(std::vector<uint32_t> ids) {
   }
   return ids;
 }
+
+class HostRows final : public IvfPayloadRows {
+ public:
+  explicit HostRows(std::span<const float> rows) : _rows{rows} {}
+
+  const float* Read(size_t first, size_t n) final {
+    return _rows.subspan(first * kDim, n * kDim).data();
+  }
+
+ private:
+  std::span<const float> _rows;
+};
 
 struct Trace {
   size_t steps = 0;
@@ -148,9 +161,14 @@ class FailingBackend final : public IvfBuildBackend {
   struct Encoder final : Strategy<IvfEncoder> {
     using Strategy<IvfEncoder>::Strategy;
 
-    void Encode(duckdb::WriteStream& out, const float* rows, size_t n) final {
+    void Encode(duckdb::WriteStream& out, size_t first, size_t n) final {
       this->_backend.Step();
-      this->_cpu->Encode(out, rows, n);
+      this->_cpu->Encode(out, first, n);
+    }
+
+    void Finish(duckdb::WriteStream& out) final {
+      this->_backend.Step();
+      this->_cpu->Finish(out);
     }
   };
 
@@ -195,6 +213,7 @@ Built Build(std::unique_ptr<IvfBuildBackend> backend,
     .metric = VectorMetric::InnerProduct,
     .d = kDim,
     .centroids = built.nodes[0].centroids,
+    .max_rows = kRows,
   });
   off = 0;
   for (const size_t n : kChunks) {
@@ -207,14 +226,22 @@ Built Build(std::unique_ptr<IvfBuildBackend> backend,
   const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
   auto qw = MakeQuantizerWriter(none, kDim, VectorMetric::InnerProduct);
   qw->Train(rows.data(), kRows);
-  const auto encoder = coordinator.MakeEncoder({.d = kDim, .qw = qw.get()});
+  HostRows payload{rows};
+  std::vector<uint32_t> order(kRows);
+  std::iota(order.begin(), order.end(), 0);
+  const auto encoder = coordinator.MakeEncoder({
+    .d = kDim,
+    .qw = qw.get(),
+    .rows = &payload,
+    .assign_order = order,
+  });
   duckdb::MemoryStream file;
   off = 0;
   for (const size_t n : kChunks) {
-    encoder->Encode(file, rows.data() + off * kDim, n);
+    encoder->Encode(file, off, n);
     off += n;
   }
-  qw->Finish(file);
+  encoder->Finish(file);
   built.file = {file.GetData(), file.GetData() + file.GetPosition()};
   return built;
 }
@@ -300,6 +327,8 @@ TEST(ivf_build_coordinator_test, frees_the_encoder_when_its_field_ends) {
   constexpr size_t kBatch = 1024;
   const auto rows = MakeRows(kBatch + 1, 5);
   const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
+  std::vector<uint32_t> order(kBatch + 1);
+  std::iota(order.begin(), order.end(), 0);
   for (const size_t pending : {size_t{0}, size_t{1}}) {
     SCOPED_TRACE(pending);
     auto qw = MakeQuantizerWriter(none, kDim, VectorMetric::InnerProduct);
@@ -307,22 +336,26 @@ TEST(ivf_build_coordinator_test, frees_the_encoder_when_its_field_ends) {
     Trace trace;
     IvfBuildCoordinator coordinator{
       std::make_unique<FailingBackend<IvfBackendException>>(kSteps, trace)};
-    auto encoder = coordinator.MakeEncoder({.d = kDim, .qw = qw.get()});
+    auto payload = std::make_unique<HostRows>(rows);
+    auto encoder = coordinator.MakeEncoder({
+      .d = kDim,
+      .qw = qw.get(),
+      .rows = payload.get(),
+      .assign_order = std::span{order}.first(kBatch + pending),
+    });
     duckdb::MemoryStream file;
-    encoder->Encode(file, rows.data(), kBatch + pending);
+    encoder->Encode(file, 0, kBatch + pending);
     ASSERT_EQ(qw->PendingLanes(), pending);
     ASSERT_EQ(trace.strategies, 1);
 
-    const IvfTermReader field{std::move(encoder),
+    const IvfTermReader field{std::move(payload),
+                              std::move(encoder),
                               /*postings_id=*/1,
                               /*cluster_docs=*/{},
                               /*cluster_offsets=*/{},
                               qw.get(),
-                              /*vectors=*/nullptr,
-                              /*ctx=*/nullptr,
                               kDim,
-                              /*cluster_centroids=*/nullptr,
-                              /*normalize=*/false};
+                              /*cluster_centroids=*/nullptr};
     const tests::IndexDir dir{TestEnv::MemoryRoot()};
     PostingsWriter postings;
     postings.Prepare({.tracker = dir.Tracker("segment"), .doc_count = 1});

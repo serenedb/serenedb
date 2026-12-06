@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <cuda_runtime_api.h>
 
 #include <algorithm>
@@ -27,12 +28,15 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/ivf/build_backend_cpu.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
+#include "iresearch/formats/ivf/cuda/payload_loader.hpp"
 #include "iresearch/formats/ivf/cuda/rotation.hpp"
+#include "iresearch/formats/ivf/cuda/vector_cache.hpp"
 #include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -75,37 +79,80 @@ class CudaTrainerStrategy final : public IvfTrainer {
 
 class CudaAssignerStrategy final : public IvfAssigner {
  public:
-  explicit CudaAssignerStrategy(const IvfAssign& stage)
-    : _d{stage.d}, _search{stage.d} {
+  CudaAssignerStrategy(const IvfAssign& stage, cuda::VectorCache& cache)
+    : _d{stage.d}, _cache{cache}, _search{stage.d} {
     _search.LoadCentroids(stage.centroids.data(), stage.centroids.size() / _d);
+    _cache = cuda::VectorCache{stage.max_rows, _d};
   }
 
   void Assign(std::span<const float> rows, std::vector<uint32_t>& out) final {
+    absl::Cleanup drop_cache = [&] noexcept { _cache = {}; };
     SDB_IF_FAILURE("irs::CudaAssignerStrategy::Assign") {
       throw cuda::CudaException{"assigning vectors: intentional debug error"};
     }
-    _search.AssignRows(rows.data(), rows.size() / _d, out);
+    const size_t n = rows.size() / _d;
+    _search.AssignRows(rows.data(), n, _cache.Append(n), out);
+    std::move(drop_cache).Cancel();
   }
 
  private:
   uint32_t _d;
+  cuda::VectorCache& _cache;
   cuda::FlatSearch _search;
+};
+
+class CudaGatherEncoderStrategy final : public IvfEncoder {
+ public:
+  CudaGatherEncoderStrategy(const IvfEncode& stage, cuda::VectorCache cache)
+    : _d{stage.d},
+      _qw{*stage.qw},
+      _context{CUBLAS_DEFAULT_MATH},
+      _loader{_context, stage, std::move(cache)},
+      _rows(size_t{cuda::kPayloadBatch} * _d) {}
+
+  void Encode(duckdb::WriteStream& out, size_t first, size_t n) final {
+    cuda::CheckCuda(
+      cudaMemcpyAsync(
+        _rows.data(), _loader.Load(first, static_cast<uint32_t>(n)),
+        n * _d * sizeof(float), cudaMemcpyDeviceToHost, _context.Stream()),
+      "downloading cached vectors");
+    _context.Synchronize("gathering cached vectors");
+    _qw.Encode(out, _rows.data(), n);
+  }
+
+  void Finish(duckdb::WriteStream& out) final { _qw.Finish(out); }
+
+ private:
+  uint32_t _d;
+  QuantizerWriter& _qw;
+  cuda::Context _context;
+  cuda::PayloadLoader _loader;
+  std::vector<float> _rows;
 };
 
 class CudaRotationEncoderStrategy final : public IvfEncoder {
  public:
-  explicit CudaRotationEncoderStrategy(const IvfEncode& stage)
-    : _qw{*stage.qw}, _rotation{stage.d, _qw.Rotation()} {}
+  CudaRotationEncoderStrategy(const IvfEncode& stage, cuda::VectorCache cache)
+    : _qw{*stage.qw},
+      _context{CUBLAS_PEDANTIC_MATH},
+      _loader{_context, stage, std::move(cache)},
+      _rotation{_context, stage.d, _qw.Rotation()} {}
 
-  void Encode(duckdb::WriteStream& out, const float* rows, size_t n) final {
+  void Encode(duckdb::WriteStream& out, size_t first, size_t n) final {
     SDB_IF_FAILURE("irs::CudaRotationEncoderStrategy::Encode") {
       throw cuda::CudaException{"rotating vectors: intentional debug error"};
     }
-    _qw.EncodeRotated(out, _rotation.Apply(n, rows), n);
+    const auto count = static_cast<uint32_t>(n);
+    _qw.EncodeRotated(out, _rotation.Apply(_loader.Load(first, count), count),
+                      n);
   }
+
+  void Finish(duckdb::WriteStream& out) final { _qw.Finish(out); }
 
  private:
   QuantizerWriter& _qw;
+  cuda::Context _context;
+  cuda::PayloadLoader _loader;
   cuda::HostRotation _rotation;
 };
 
@@ -138,14 +185,22 @@ std::unique_ptr<IvfAssigner> CudaIvfBuildBackend::Make(const IvfAssign& stage) {
   if (stage.centroids.size() <= stage.d) {
     return CpuIvfBuildBackend{}.Make(stage);
   }
-  return std::make_unique<CudaAssignerStrategy>(stage);
+  return std::make_unique<CudaAssignerStrategy>(stage, _cache);
 }
 
 std::unique_ptr<IvfEncoder> CudaIvfBuildBackend::Make(const IvfEncode& stage) {
-  if (!stage.qw->Rotation()) {
-    return CpuIvfBuildBackend{}.Make(stage);
+  auto cache = std::exchange(_cache, {});
+  if (cache.Size() != stage.assign_order.size()) {
+    cache = {};
   }
-  return std::make_unique<CudaRotationEncoderStrategy>(stage);
+  if (stage.qw->Rotation()) {
+    return std::make_unique<CudaRotationEncoderStrategy>(stage,
+                                                         std::move(cache));
+  }
+  if (cache.Size() != 0) {
+    return std::make_unique<CudaGatherEncoderStrategy>(stage, std::move(cache));
+  }
+  return CpuIvfBuildBackend{}.Make(stage);
 }
 
 }  // namespace irs

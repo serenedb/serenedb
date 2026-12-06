@@ -22,13 +22,17 @@
 #include <absl/cleanup/cleanup.h>
 #include <cuda_runtime_api.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <numeric>
 #include <random>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/ivf/build_backend_cpu.hpp"
@@ -79,6 +83,41 @@ void ExpectNearTies(std::span<const float> rows,
   }
 }
 
+std::vector<uint32_t> Shuffled(size_t n, uint32_t seed) {
+  std::vector<uint32_t> order(n);
+  std::iota(order.begin(), order.end(), 0);
+  std::shuffle(order.begin(), order.end(), std::mt19937{seed});
+  return order;
+}
+
+std::vector<float> Gathered(std::span<const float> rows,
+                            std::span<const uint32_t> order, uint32_t d) {
+  std::vector<float> out;
+  out.reserve(rows.size());
+  for (const uint32_t row : order) {
+    const auto values = rows.subspan(size_t{row} * d, d);
+    out.insert(out.end(), values.begin(), values.end());
+  }
+  return out;
+}
+
+class HostRows final : public IvfPayloadRows {
+ public:
+  HostRows(std::span<const float> rows, uint32_t d) : _rows{rows}, _d{d} {}
+
+  const float* Read(size_t first, size_t n) final {
+    ++_reads;
+    return _rows.subspan(first * _d, n * _d).data();
+  }
+
+  size_t Reads() const noexcept { return _reads; }
+
+ private:
+  std::span<const float> _rows;
+  uint32_t _d;
+  size_t _reads = 0;
+};
+
 std::vector<float> Payload(duckdb::MemoryStream& file) {
   std::vector<float> floats(file.GetPosition() / sizeof(float));
   std::memcpy(floats.data(), file.GetData(), floats.size() * sizeof(float));
@@ -89,7 +128,8 @@ std::vector<uint32_t> Assign(IvfBuildBackend& backend,
                              std::span<const float> centroids, uint32_t d,
                              std::span<const float> rows) {
   std::vector<uint32_t> out;
-  backend.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids})
+  backend
+    .Make(IvfAssign{VectorMetric::InnerProduct, d, centroids, rows.size() / d})
     ->Assign(rows, out);
   return out;
 }
@@ -100,19 +140,57 @@ IvfClusters Train(IvfBuildBackend& backend, std::span<const float> rows,
     ->Train(rows, k, /*niter=*/10, /*seed=*/11);
 }
 
+void AssignInChunks(IvfBuildBackend& backend, std::span<const float> rows,
+                    uint32_t d, size_t max_rows) {
+  const auto assigner = backend.Make(
+    IvfAssign{VectorMetric::InnerProduct, d, rows.first(4 * d), max_rows});
+  std::vector<uint32_t> ids;
+  while (!rows.empty()) {
+    const auto chunk = rows.first(std::min(rows.size(), size_t{1100} * d));
+    assigner->Assign(chunk, ids);
+    rows = rows.subspan(chunk.size());
+  }
+}
+
 std::vector<float> EncodeChunks(IvfBuildBackend& backend,
-                                QuantizerWriter& writer,
-                                std::span<const float> rows, uint32_t d) {
+                                QuantizerWriter& writer, IvfPayloadRows& rows,
+                                std::span<const uint32_t> order, uint32_t d) {
   constexpr std::array<size_t, 5> kChunks{7, 2048, 1, 900, 44};
-  const auto encoder = backend.Make(IvfEncode{d, &writer});
+  const auto encoder = backend.Make(IvfEncode{d, &writer, &rows, order});
   duckdb::MemoryStream file;
   size_t off = 0;
   for (const size_t m : kChunks) {
-    encoder->Encode(file, rows.data() + off * d, m);
+    encoder->Encode(file, off, m);
     off += m;
   }
-  writer.Finish(file);
+  EXPECT_EQ(off, order.size());
+  encoder->Finish(file);
   return Payload(file);
+}
+
+struct Encoded {
+  std::unique_ptr<QuantizerWriter> writer;
+  std::vector<float> payload;
+  size_t reads;
+};
+
+Encoded Encode(IvfBuildBackend& backend, std::span<const float> rows,
+               std::span<const uint32_t> order, uint32_t d) {
+  auto writer = MakeQuantizerWriter({.kind = VectorQuantization::None}, d,
+                                    VectorMetric::InnerProduct);
+  writer->Train(rows.data(), rows.size() / d);
+  const auto ordered = Gathered(rows, order, d);
+  HostRows source{ordered, d};
+  auto payload = EncodeChunks(backend, *writer, source, order, d);
+  return {std::move(writer), std::move(payload), source.Reads()};
+}
+
+void ExpectNear(std::span<const float> want, std::span<const float> got) {
+  ASSERT_EQ(want.size(), got.size());
+  for (size_t i = 0; i < want.size(); ++i) {
+    ASSERT_NEAR(want[i], got[i], 1e-5f * (1.f + std::fabs(want[i])))
+      << "float " << i;
+  }
 }
 
 template<typename T>
@@ -156,7 +234,7 @@ TEST_F(ivf_cuda_build_backend_test, assigns_like_the_cpu) {
   CudaIvfBuildBackend cuda;
   const auto want = Assign(cpu, centroids, d, rows);
   const auto assigner =
-    cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids});
+    cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids, 2 * n});
   std::vector<uint32_t> got;
   assigner->Assign(rows, got);
   ExpectNearTies(rows, centroids, d, want, got);
@@ -284,7 +362,8 @@ TEST_F(ivf_cuda_build_backend_test, finishes_copies_before_an_error) {
     std::vector<uint32_t> out(n, kNoCentroid);
     const auto lock = PageLock(out);
     search.LoadCentroids(rows.data(), n);
-    EXPECT_THROW(search.AssignRows(rows.data(), n, out), IvfBackendException);
+    EXPECT_THROW(search.AssignRows(rows.data(), n, /*cached=*/nullptr, out),
+                 IvfBackendException);
     EXPECT_EQ(absl::c_count(out, kNoCentroid), 0);
   }
 }
@@ -355,35 +434,60 @@ TEST_F(ivf_cuda_build_backend_test, encodes_like_the_cpu) {
   constexpr uint32_t d = 64;
   constexpr size_t n = 3000;
   const auto rows = MakeRows(d, n, 4);
-  const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
-  auto cpu_writer = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
-  auto cuda_writer = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
-  cpu_writer->Train(rows.data(), n);
-  cuda_writer->Train(rows.data(), n);
-  ASSERT_NE(cuda_writer->Rotation(), nullptr);
+  const auto order = Shuffled(n, 14);
   CpuIvfBuildBackend cpu;
   CudaIvfBuildBackend cuda;
-  const auto want = EncodeChunks(cpu, *cpu_writer, rows, d);
-  const auto got = EncodeChunks(cuda, *cuda_writer, rows, d);
-  ASSERT_EQ(want.size(), got.size());
-  for (size_t i = 0; i < want.size(); ++i) {
-    ASSERT_NEAR(want[i], got[i], 1e-5f * (1.f + std::fabs(want[i])))
-      << "float " << i;
+  const auto want = Encode(cpu, rows, order, d);
+  const auto got = Encode(cuda, rows, order, d);
+  ASSERT_NE(got.writer->Rotation(), nullptr);
+  EXPECT_NE(got.reads, 0);
+  ExpectNear(want.payload, got.payload);
+}
+
+TEST_F(ivf_cuda_build_backend_test, encodes_assigned_rows_without_reading) {
+  constexpr size_t n = 3000;
+  const auto order = Shuffled(n, 9);
+  for (const uint32_t d : {32U, 64U}) {
+    SCOPED_TRACE(d);
+    const auto rows = MakeRows(d, n, 8);
+    CpuIvfBuildBackend cpu;
+    CudaIvfBuildBackend cuda;
+    AssignInChunks(cuda, rows, d, n + 5);
+    const auto want = Encode(cpu, rows, order, d);
+    const auto got = Encode(cuda, rows, order, d);
+    EXPECT_EQ(got.writer->Rotation() != nullptr, d == 64);
+    EXPECT_EQ(got.reads, 0);
+    ExpectNear(want.payload, got.payload);
   }
+}
+
+TEST_F(ivf_cuda_build_backend_test, reads_rows_the_cache_does_not_hold) {
+  constexpr uint32_t d = 64;
+  constexpr size_t n = 3000;
+  constexpr size_t kTooManyRows = size_t{1} << 40;
+  const auto rows = MakeRows(d, n, 15);
+  const auto order = Shuffled(n, 16);
+  CpuIvfBuildBackend cpu;
+  const auto want = Encode(cpu, rows, order, d);
+  const auto expect_read = [&](std::span<const float> assigned,
+                               size_t max_rows) {
+    CudaIvfBuildBackend cuda;
+    AssignInChunks(cuda, assigned, d, max_rows);
+    const auto got = Encode(cuda, rows, order, d);
+    EXPECT_NE(got.reads, 0);
+    ExpectNear(want.payload, got.payload);
+  };
+  expect_read(rows, kTooManyRows);
+  expect_read(std::span{rows}.first(1100 * d), n);
 }
 
 TEST_F(ivf_cuda_build_backend_test, encodes_unrotated_rows_unchanged) {
   constexpr uint32_t d = 32;
   constexpr size_t n = 3000;
   const auto rows = MakeRows(d, n, 5);
-  const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
-  auto cpu_writer = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
-  auto cuda_writer = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
-  cpu_writer->Train(rows.data(), n);
-  cuda_writer->Train(rows.data(), n);
-  ASSERT_EQ(cuda_writer->Rotation(), nullptr);
-  CpuIvfBuildBackend cpu;
+  const auto order = Shuffled(n, 17);
   CudaIvfBuildBackend cuda;
-  EXPECT_EQ(EncodeChunks(cpu, *cpu_writer, rows, d),
-            EncodeChunks(cuda, *cuda_writer, rows, d));
+  const auto got = Encode(cuda, rows, order, d);
+  ASSERT_EQ(got.writer->Rotation(), nullptr);
+  EXPECT_EQ(got.payload, Gathered(rows, order, d));
 }

@@ -103,9 +103,14 @@ void FlatSearch::AssignSample(std::vector<uint32_t>& out) {
   SearchAndDownload(_rows, _sample.get(), _n, out);
 }
 
-void FlatSearch::AssignRows(const float* rows, size_t n,
+void FlatSearch::AssignRows(const float* rows, size_t n, float* cached,
                             std::vector<uint32_t>& out) {
-  SearchAndDownload(rows, nullptr, n, out);
+  if (cached) {
+    CheckCuda(cudaMemcpyAsync(cached, rows, n * _d * sizeof(float),
+                              cudaMemcpyHostToDevice, _context.Stream()),
+              "caching vectors");
+  }
+  SearchAndDownload(rows, cached, n, out);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

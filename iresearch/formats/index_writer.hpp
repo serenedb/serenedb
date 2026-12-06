@@ -89,11 +89,11 @@ class IndexWriter final {
 
   format_utils::LazyOutput _out{kIdxFile};
   SegmentMeta _meta;
+  std::optional<ReadContext> _ctx;
 #ifndef IRESEARCH_NO_VECTOR
   std::vector<std::unique_ptr<IvfWriter>> _ivf;
   std::vector<std::unique_ptr<HnswWriter>> _hnsw;
 #endif
-  std::optional<ReadContext> _ctx;
   std::vector<const BasicTermReader*> _clusters;
   const Workers* _workers = nullptr;
 };

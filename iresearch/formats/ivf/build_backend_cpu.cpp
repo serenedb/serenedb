@@ -62,8 +62,10 @@ class CpuAssignerStrategy final : public IvfAssigner {
   explicit CpuAssignerStrategy(const IvfAssign& stage) : _stage{stage} {}
 
   void Assign(std::span<const float> rows, std::vector<uint32_t>& out) final {
-    const auto [metric, d, centroids] = _stage;
-    AssignNearestRows(metric, rows.data(), rows.size() / d, centroids.data(),
+    const auto& centroids = _stage.centroids;
+    const uint32_t d = _stage.d;
+    AssignNearestRows(_stage.metric, rows.data(), rows.size() / d,
+                      centroids.data(),
                       static_cast<uint32_t>(centroids.size() / d), d, out);
   }
 
@@ -73,14 +75,18 @@ class CpuAssignerStrategy final : public IvfAssigner {
 
 class CpuEncoderStrategy final : public IvfEncoder {
  public:
-  explicit CpuEncoderStrategy(QuantizerWriter& qw) : _qw{qw} {}
+  explicit CpuEncoderStrategy(const IvfEncode& stage)
+    : _qw{*stage.qw}, _rows{*stage.rows} {}
 
-  void Encode(duckdb::WriteStream& out, const float* rows, size_t n) final {
-    _qw.Encode(out, rows, n);
+  void Encode(duckdb::WriteStream& out, size_t first, size_t n) final {
+    _qw.Encode(out, _rows.Read(first, n), n);
   }
+
+  void Finish(duckdb::WriteStream& out) final { _qw.Finish(out); }
 
  private:
   QuantizerWriter& _qw;
+  IvfPayloadRows& _rows;
 };
 
 }  // namespace
@@ -96,7 +102,7 @@ std::unique_ptr<IvfAssigner> CpuIvfBuildBackend::Make(const IvfAssign& stage) {
 }
 
 std::unique_ptr<IvfEncoder> CpuIvfBuildBackend::Make(const IvfEncode& stage) {
-  return std::make_unique<CpuEncoderStrategy>(*stage.qw);
+  return std::make_unique<CpuEncoderStrategy>(stage);
 }
 
 }  // namespace irs

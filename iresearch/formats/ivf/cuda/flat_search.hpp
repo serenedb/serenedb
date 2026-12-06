@@ -43,7 +43,8 @@ class FlatSearch final : public KMeansAssigner {
 
   void AssignSample(std::vector<uint32_t>& out);
 
-  void AssignRows(const float* rows, size_t n, std::vector<uint32_t>& out);
+  void AssignRows(const float* rows, size_t n, float* cached,
+                  std::vector<uint32_t>& out);
 
  private:
   void Search(const float* host_rows, const float* device_rows, size_t n);

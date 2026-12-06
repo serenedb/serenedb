@@ -113,7 +113,9 @@ class IvfBuildCoordinator::EncoderProxy final : public IvfEncoder {
   EncoderProxy(IvfBuildCoordinator& coordinator, const IvfEncode& stage)
     : _step{coordinator, stage} {}
 
-  void Encode(duckdb::WriteStream& out, const float* rows, size_t n) final;
+  void Encode(duckdb::WriteStream& out, size_t first, size_t n) final;
+
+  void Finish(duckdb::WriteStream& out) final;
 
  private:
   Step<IvfEncode> _step;

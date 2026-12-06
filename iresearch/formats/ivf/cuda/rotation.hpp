@@ -44,19 +44,14 @@ class Rotation {
 
 class HostRotation {
  public:
-  HostRotation(uint32_t d, const float* matrix);
+  HostRotation(Context& context, uint32_t d, const float* matrix);
 
-  const float* Apply(size_t n, const float* rows);
+  const float* Apply(const float* rows, uint32_t count);
 
  private:
-  void Rotate(uint32_t count, const float* rows, float* out);
-
-  size_t Bytes(size_t rows) const noexcept { return rows * _d * sizeof(float); }
-
+  Context& _context;
   uint32_t _d;
-  Context _context;
   Rotation _rotation;
-  DeviceBuffer<float> _input;
   DeviceBuffer<float> _output;
   std::vector<float> _rotated;
 };

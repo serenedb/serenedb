@@ -52,6 +52,7 @@ struct BuiltIvf {
   bool empty = true;
   uint32_t d = 0;
   std::vector<doc_id_t> cluster_docs;
+  std::vector<uint32_t> assign_order;
   std::vector<uint64_t> cluster_offsets;
   irs::containers::FlatHashMap<uint32_t, std::span<const float>>
     cluster_centroids;
@@ -75,13 +76,11 @@ class IvfBuilder {
 class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
  public:
   IvfTermReader(
-    std::unique_ptr<IvfEncoder> encoder, field_id postings_id,
-    std::span<const doc_id_t> cluster_docs,
-    std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
-    const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
+    std::unique_ptr<IvfPayloadRows> rows, std::unique_ptr<IvfEncoder> encoder,
+    field_id postings_id, std::span<const doc_id_t> cluster_docs,
+    std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw, uint32_t d,
     const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
-      cluster_centroids,
-    bool normalize);
+      cluster_centroids);
   ~IvfTermReader() final;
 
   TermOnlyIterator& iterator() const final;
@@ -111,14 +110,12 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   }
 
  private:
+  std::unique_ptr<IvfPayloadRows> _rows;
   std::unique_ptr<IvfEncoder> _encoder;
   std::span<const doc_id_t> _cluster_docs;
   std::span<const uint64_t> _cluster_offsets;
   QuantizerWriter* _qw;
-  const ColumnReader* _vectors;
-  ReadContext* _ctx;
   uint32_t _d;
-  bool _normalize;
   const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
     _cluster_centroids;
   size_t _count;

@@ -109,7 +109,7 @@ def top_growth(text):
 
 def fold(data, out):
     perf = perf_binary()
-    proc = subprocess.Popen([perf, "script", "-i", str(data), "-F", "comm,ip,sym"],
+    proc = subprocess.Popen([perf, "script", "-i", str(data), "-F", "comm,ip,sym", "--no-inline"],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
     stacks = Counter()
     comm = None

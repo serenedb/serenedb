@@ -542,6 +542,31 @@ def test_the_tuning_turns_boost_off_and_lowers_perf_event_paranoid_where_it_can_
     assert not (tmp_path / "state").exists()
 
 
+REAP_DOCKER = r"""#!/bin/sh
+echo "$*" >> "$DOCKER_LOG"
+if [ "$1" = ps ]; then
+  case " $* " in
+    *" label=serenedb.tune "*) echo sdb-bench-tune-7 ;;
+    *) printf 'sdb-bench-tune-7\nci-runner-shard\n' ;;
+  esac
+fi
+"""
+
+
+def test_reaping_a_jobs_containers_stops_its_cpu_tuning_first_so_that_the_tuning_restores_the_machine(tmp_path):
+    (tmp_path / "docker").write_text(REAP_DOCKER)
+    (tmp_path / "docker").chmod(0o755)
+    log = tmp_path / "docker.log"
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "DOCKER_LOG": str(log)}
+    res = subprocess.run(["bash", str(ROOT / "scripts" / "ci" / "reap_owned_docker.sh"), "ci-runner"], env=env,
+                         capture_output=True, text=True)
+    assert res.returncode == 0, res.stdout + res.stderr
+    calls = log.read_text().splitlines()
+    stop, remove = "stop -t 30 sdb-bench-tune-7", "rm -fv sdb-bench-tune-7 ci-runner-shard"
+    assert stop in calls and remove in calls and calls.index(stop) < calls.index(remove)
+    assert not any(call.startswith("stop") and "ci-runner-shard" in call for call in calls)
+
+
 class Reloading(FakeBenchmark):
     def __init__(self, sides):
         super().__init__(sides)

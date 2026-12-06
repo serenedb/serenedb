@@ -32,6 +32,7 @@
 #include <deque>
 #include <duckdb/common/enums/checkpoint_abort.hpp>
 #include <duckdb/common/error_data.hpp>
+#include <duckdb/common/optional_ptr.hpp>
 #include <duckdb/main/attached_database.hpp>
 #include <duckdb/transaction/transaction.hpp>
 #include <duckdb/transaction/transaction_manager.hpp>
@@ -157,7 +158,7 @@ class SessionTransaction final {
 
   void PrepareCommit(duckdb::ClientContext& context);
   void Commit(duckdb::ClientContext& context);
-  void Rollback() noexcept;
+  void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
 
  private:
   void Release() noexcept;
@@ -207,6 +208,7 @@ class Transactions final {
   Log* GetLog() noexcept { return _log.get(); }
 
   void SetReplaying(bool replaying) noexcept { _replaying = replaying; }
+  bool Replaying() const noexcept { return _replaying; }
   std::optional<Lsn> CommitEnd(duckdb::transaction_t commit)
     ABSL_LOCKS_EXCLUDED(_sequence_mutex);
 

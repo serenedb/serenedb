@@ -21,7 +21,9 @@
 #include "pg/copy_in_batches.h"
 
 #include <algorithm>
+#include <chrono>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::pg {
@@ -30,12 +32,29 @@ using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
 
 namespace {
 
-constexpr uint64_t kWindowFactor = 16;
+constexpr uint64_t kWindowFactor = 4;
+constexpr int64_t kSpinWhilePushedWithin = 1'000'000;
+constexpr int64_t kSpinFor = 250'000;
+constexpr int kRelaxesPerCheck = 32;
 
 void Wake(const std::vector<duckdb::InterruptState>& waiters) {
   for (const auto& waiter : waiters) {
     waiter.Callback();
   }
+}
+
+int64_t SteadyNanos() noexcept {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+           std::chrono::steady_clock::now().time_since_epoch())
+    .count();
+}
+
+void Relax() noexcept {
+#if defined(__x86_64__) || defined(__i386__)
+  __builtin_ia32_pause();
+#elif defined(__aarch64__)
+  asm volatile("yield");
+#endif
 }
 
 }  // namespace
@@ -48,6 +67,16 @@ bool CopyInBatches::Full() const {
          _pushed - _watermark >= _capacity * kWindowFactor;
 }
 
+bool CopyInBatches::Starving() const {
+  Guard guard{_waiters.lock};
+  return _parked != 0 && _taken == _pushed && !_finished && !_aborted;
+}
+
+bool CopyInBatches::Pending() const {
+  Guard guard{_waiters.lock};
+  return _taken != _pushed || _finished || _aborted || _error;
+}
+
 bool CopyInBatches::NeedSpace() {
   std::vector<duckdb::InterruptState> waiters;
   {
@@ -56,15 +85,10 @@ bool CopyInBatches::NeedSpace() {
       return false;
     }
     _space_waiter = true;
-    waiters = TakeWaitersIfQueued();
+    waiters = TakeWaiters(_pushed - _taken);
   }
   Wake(waiters);
   return true;
-}
-
-size_t CopyInBatches::RetainedBytes() const {
-  Guard guard{_waiters.lock};
-  return _retained_bytes;
 }
 
 void CopyInBatches::Push(std::unique_ptr<CopyBatch> batch,
@@ -76,7 +100,6 @@ void CopyInBatches::Push(std::unique_ptr<CopyBatch> batch,
       return;
     }
     batch->seq = _pushed;
-    _retained_bytes += batch->bytes;
     _window.emplace_back(std::move(batch));
     _done.emplace_back(0);
     if (released.head) {
@@ -84,9 +107,33 @@ void CopyInBatches::Push(std::unique_ptr<CopyBatch> batch,
     }
     ++_pushed;
     ++_outstanding;
-    if (_pushed - _taken >= kCopyWakeBacklog) {
-      waiters = TakeOneWaiter();
-    }
+    _last_push.store(SteadyNanos(), std::memory_order_relaxed);
+    _changes.fetch_add(1, std::memory_order_release);
+    waiters = TakeWaiters(1);
+  }
+  Wake(waiters);
+}
+
+bool CopyInBatches::ParkUntilPush(const duckdb::InterruptState& state) {
+  Guard guard{_waiters.lock};
+  if (_taken != _pushed || _finished || _aborted || _nudged || _error) {
+    return false;
+  }
+  _waiters.BlockTask(state);
+  ++_parked;
+  return true;
+}
+
+void CopyInBatches::Parked() const {
+  Starve();
+  SDB_PARK_ONCE_ON_FAILURE("pause_copy_take_blocked");
+}
+
+void CopyInBatches::WakeParked() {
+  std::vector<duckdb::InterruptState> waiters;
+  {
+    Guard guard{_waiters.lock};
+    waiters = TakeAllWaiters();
   }
   Wake(waiters);
 }
@@ -95,19 +142,16 @@ void CopyInBatches::Release(message::Chain released) {
   if (!released.head) {
     return;
   }
-  Guard guard{_waiters.lock};
-  if (_pushed != _watermark) {
-    _released.emplace_back(_pushed - 1, std::move(released));
-  }
-}
-
-void CopyInBatches::Flush() {
-  std::vector<duckdb::InterruptState> waiters;
   {
     Guard guard{_waiters.lock};
-    waiters = TakeWaitersIfQueued();
+    if (_pushed != _watermark) {
+      _released.emplace_back(_pushed - 1, std::move(released));
+      return;
+    }
   }
-  Wake(waiters);
+  if (_pool) {
+    _pool->Give(std::move(released));
+  }
 }
 
 void CopyInBatches::Finish() {
@@ -115,7 +159,7 @@ void CopyInBatches::Finish() {
   {
     Guard guard{_waiters.lock};
     _finished = true;
-    waiters = _waiters.TakeBlockedTasks();
+    waiters = TakeAllWaiters();
   }
   Wake(waiters);
 }
@@ -127,7 +171,7 @@ void CopyInBatches::Fail(std::exception_ptr error) {
     if (!_error) {
       _error = std::move(error);
     }
-    waiters = _waiters.TakeBlockedTasks();
+    waiters = TakeAllWaiters();
   }
   Wake(waiters);
 }
@@ -139,7 +183,6 @@ void CopyInBatches::Abort() {
     Guard guard{_waiters.lock};
     _aborted = true;
     while (_pushed != _taken) {
-      _retained_bytes -= _window.back()->bytes;
       _window.pop_back();
       _done.pop_back();
       --_pushed;
@@ -153,7 +196,7 @@ void CopyInBatches::Abort() {
       }
     }
     space = std::exchange(_space_waiter, false);
-    waiters = _waiters.TakeBlockedTasks();
+    waiters = TakeAllWaiters();
   }
   Wake(waiters);
   if (space) {
@@ -166,45 +209,60 @@ bool CopyInBatches::Aborted() const {
   return _aborted;
 }
 
-CopyTake CopyInBatches::Take(duckdb::TableFunctionInput& input, size_t max,
-                             std::vector<CopyBatchLease>& out) {
-  Lock lock{_waiters.lock};
-  for (;;) {
-    ThrowIfFailed(lock);
-    if (TakeReady(max, out)) {
-      return CopyTake::Batches;
-    }
-    if (_finished || _aborted) {
-      return CopyTake::End;
-    }
-    if (CanPark(input) && _waiters.BlockTask(*input.interrupt_state)) {
-      input.async_result = duckdb::AsyncResultType::BLOCKED;
-      lock.unlock();
-      SDB_PARK_ONCE_ON_FAILURE("pause_copy_take_blocked");
-      return CopyTake::Blocked;
-    }
-    WaitForPush(lock);
+void CopyInBatches::Nudge() {
+  std::vector<duckdb::InterruptState> waiters;
+  {
+    Guard guard{_waiters.lock};
+    _nudged = true;
+    waiters = TakeAllWaiters();
   }
+  Wake(waiters);
 }
 
-bool CopyInBatches::TryTake(size_t max, std::vector<CopyBatchLease>& out) {
-  Lock lock{_waiters.lock};
-  ThrowIfFailed(lock);
-  return TakeReady(max, out);
+bool CopyInBatches::Ended() const {
+  Guard guard{_waiters.lock};
+  return _finished || _aborted;
 }
 
 CopyBatchLease CopyInBatches::Next() {
   Lock lock{_waiters.lock};
+  bool spin = true;
   for (;;) {
-    ThrowIfFailed(lock);
     if (_taken != _pushed) {
       return CopyBatchLease{*this, *_window[_taken++ - _watermark]};
     }
-    if (_finished || _aborted) {
+    ThrowIfFailed(lock);
+    if (_finished || _aborted || std::exchange(_nudged, false)) {
       return {};
     }
+    if (spin) {
+      spin = SpinForPush(lock);
+      continue;
+    }
     WaitForPush(lock);
+    spin = true;
   }
+}
+
+bool CopyInBatches::SpinForPush(Lock& lock) {
+  const auto now = SteadyNanos();
+  const auto last = _last_push.load(std::memory_order_relaxed);
+  if (now - last > kSpinWhilePushedWithin) {
+    return false;
+  }
+  const auto deadline = std::min(last + kSpinWhilePushedWithin, now + kSpinFor);
+  const auto seen = _changes.load(std::memory_order_acquire);
+  lock.unlock();
+  bool changed = false;
+  do {
+    for (int i = 0; i < kRelaxesPerCheck; ++i) {
+      Relax();
+    }
+    changed = _changes.load(std::memory_order_acquire) != seen;
+  } while (!changed && SteadyNanos() < deadline);
+  SDB_PARK_ONCE_ON_FAILURE("pause_copy_take_spun");
+  lock.lock();
+  return changed;
 }
 
 void CopyInBatches::Done(uint64_t seq) {
@@ -217,7 +275,6 @@ void CopyInBatches::Done(uint64_t seq) {
     --_outstanding;
     while (!_done.empty() && _done.front() != 0) {
       _done.pop_front();
-      _retained_bytes -= _window.front()->bytes;
       finished.emplace_back(std::move(_window.front()));
       _window.pop_front();
       ++_watermark;
@@ -230,43 +287,35 @@ void CopyInBatches::Done(uint64_t seq) {
       space = std::exchange(_space_waiter, false);
     }
   }
+  if (_pool) {
+    for (auto& chain : chunks) {
+      _pool->Give(std::move(chain));
+    }
+  }
   if (space) {
     _space.Set();
   }
 }
 
-bool CopyInBatches::TakeReady(size_t max, std::vector<CopyBatchLease>& out) {
-  if (_taken == _pushed) {
-    return false;
+std::vector<duckdb::InterruptState> CopyInBatches::TakeWaiters(uint64_t count) {
+  if (_parked == 0 || count == 0) {
+    return {};
   }
-  const auto end = _taken + std::min<uint64_t>(max, _pushed - _taken);
-  while (_taken != end) {
-    out.emplace_back(*this, *_window[_taken - _watermark]);
-    ++_taken;
-  }
-  return true;
-}
-
-std::vector<duckdb::InterruptState> CopyInBatches::TakeOneWaiter() {
-  auto waiters = _waiters.TakeBlockedTasks();
-  for (size_t i = 1; i < waiters.size(); ++i) {
-    _waiters.BlockTask(waiters[i]);
-  }
-  waiters.resize(std::min<size_t>(waiters.size(), 1));
+  auto waiters = _waiters.TakeBlockedTasks(count);
+  _parked -= waiters.size();
   return waiters;
 }
 
-std::vector<duckdb::InterruptState> CopyInBatches::TakeWaitersIfQueued() {
-  if (_taken == _pushed) {
-    return {};
-  }
+std::vector<duckdb::InterruptState> CopyInBatches::TakeAllWaiters() {
+  _parked = 0;
+  _changes.fetch_add(1, std::memory_order_release);
   return _waiters.TakeBlockedTasks();
 }
 
-bool CopyInBatches::CanPark(const duckdb::TableFunctionInput& input) {
-  return input.interrupt_state &&
-         input.results_execution_mode ==
-           duckdb::AsyncResultsExecutionMode::TASK_EXECUTOR;
+void CopyInBatches::Starve() const {
+  if (_on_starve) {
+    _on_starve();
+  }
 }
 
 void CopyInBatches::ThrowIfFailed(Lock& lock) {
@@ -281,8 +330,14 @@ void CopyInBatches::WaitForPush(Lock& lock) {
   auto signal = duckdb::make_shared_ptr<duckdb::InterruptDoneSignalState>();
   _waiters.BlockTask(duckdb::InterruptState{
     duckdb::weak_ptr<duckdb::InterruptDoneSignalState>{signal}});
+  ++_parked;
   lock.unlock();
-  signal->Await();
+  Starve();
+  SDB_PARK_ONCE_ON_FAILURE("pause_copy_take_blocked");
+  {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    signal->Await();
+  }
   lock.lock();
 }
 

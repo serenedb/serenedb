@@ -31,8 +31,6 @@ extern const Codec kDictLz4Codec;
 extern const Codec kLz4Codec;
 extern const Codec kDictZstdCodec;
 extern const Codec kZstdCodec;
-extern const Codec kDictZxcCodec;
-extern const Codec kZxcCodec;
 extern const Codec kDictFsstFrontCodec;
 extern const Codec kFsstFrontCodec;
 extern const Codec kDictFsstPlusCodec;

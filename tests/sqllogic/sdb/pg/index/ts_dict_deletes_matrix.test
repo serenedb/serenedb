@@ -67,38 +67,16 @@ elder	1	1
 fig	1	1
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term,
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term,
                unnest(ts_dict_count(body)) AS docs,
                unnest(ts_dict_freq(body)) AS freq
 FROM ddm_idx ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────╮
-│ Order By: term ASC                                   │
-│ ~3 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ term,                                                │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER), │
-│ CAST(sdb_inverted_index_term_freq$body AS BIGINT)    │
-│ ~3 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1), sum(#2)                         │
-│ ~3 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: ddm_idx                                       │
-│ Lookup: search                                       │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body,                  │
-│ sdb_inverted_index_term_freq$body                    │
-│ ~6 rows                                              │
-╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=3) Order By: term ASC
+  PROJECTION (est=3) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT)
+    HASH_GROUP_BY (est=3) Groups: #0; Aggregates: sum(#1), sum(#2)
+      IRESEARCH_SCAN (est=6) Index: ddm_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body
 
 query TT
 SELECT unnest(ts_dict_agg(body)) AS term,
@@ -133,20 +111,11 @@ hi
 red
 
 query
-EXPLAIN SELECT ts_dict_max(cat) AS hi FROM ddm_idx
+EXPLAIN (FORMAT compact) SELECT ts_dict_max(cat) AS hi FROM ddm_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: max(#0)                      │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: ddm_idx                           │
-│ Lookup: search                           │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
+  IRESEARCH_SCAN (est=1) Index: ddm_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query T
 SELECT ts_dict_min(body) AS lo FROM ddm_idx

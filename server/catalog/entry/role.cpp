@@ -20,22 +20,29 @@
 
 #include "catalog/entry/role.h"
 
-#include <absl/algorithm/container.h>
-
-#include <duckdb/common/exception.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
+#include <duckdb/catalog/permissions.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/static_strings.hpp>
 #include <string_view>
-#include <utility>
 
-#include "auth/role_closure.h"
-#include "catalog/cluster.h"
 #include "network/credentials.h"
 #include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
+#include "query/config.h"
 
 namespace sdb::catalog {
+namespace {
+
+bool HashesEmptyPassword(std::string_view role, std::string_view password) {
+  if (network::IsMd5Verifier(password)) {
+    return network::VerifyCleartextAgainstMd5(password, role, "");
+  }
+  const auto verifier = network::ParseScramVerifier(password);
+  return verifier && network::VerifyCleartextAgainstScram(*verifier, "");
+}
+
+}  // namespace
 
 void RequireUnreservedRoleName(const duckdb::Identifier& name) {
   const auto& text = name.GetIdentifierName();
@@ -51,9 +58,20 @@ void RequireUnreservedRoleName(const duckdb::Identifier& name) {
   }
 }
 
-std::string StoredPassword(std::string_view password) {
+std::string StoredPassword(duckdb::ClientContext& context,
+                           std::string_view role, std::string_view password) {
+  if (password.empty() || HashesEmptyPassword(role, password)) {
+    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+      ERR_MSG("empty string is not a valid password, clearing password")));
+    return {};
+  }
   if (network::IsScramVerifier(password) || network::IsMd5Verifier(password)) {
     return std::string{password};
+  }
+  if (GetEnumSetting<PasswordEncryption>(context, "password_encryption") ==
+      PasswordEncryption::Md5) {
+    return network::BuildMd5Verifier(role, password);
   }
   auto verifier = network::BuildScramVerifierString(password);
   if (!verifier) {
@@ -64,175 +82,10 @@ std::string StoredPassword(std::string_view password) {
 }
 
 duckdb::idx_t GrantorOfMembership(duckdb::ClientContext& context) {
-  const auto role = ConnectionContext::Get(context).GetRoleId();
-  if (auth::ClosureFor(&context, role)->is_superuser) {
+  if (duckdb::Role(context).is_superuser) {
     return pg::kRootUser;
   }
-  return role;
-}
-
-RoleCatalogEntry::RoleCatalogEntry(duckdb::Catalog& catalog,
-                                   duckdb::CreateRoleInfo& info)
-  : duckdb::InCatalogEntry{duckdb::CatalogType::ROLE_ENTRY, catalog,
-                           info.GetQualifiedName().Name(), info.oid},
-    _options{info.options},
-    _conn_limit{info.conn_limit},
-    _valid_until{info.valid_until},
-    _password{info.password},
-    _member_of{info.member_of},
-    _config{info.config} {
-  comment = info.comment;
-  tags = info.tags;
-  permissions = info.permissions;
-}
-
-duckdb::unique_ptr<duckdb::CreateInfo> RoleCatalogEntry::GetInfo() const {
-  auto info = duckdb::make_uniq<duckdb::CreateRoleInfo>();
-  info->SetName(name);
-  info->options = _options;
-  info->conn_limit = _conn_limit;
-  info->valid_until = _valid_until;
-  info->password = _password;
-  info->member_of = _member_of;
-  info->config = _config;
-  info->comment = comment;
-  info->tags = tags;
-  return std::move(info);
-}
-
-duckdb::unique_ptr<duckdb::CatalogEntry> RoleCatalogEntry::Copy(
-  duckdb::ClientContext& context) const {
-  auto info = GetInfo();
-  return duckdb::make_uniq<RoleCatalogEntry>(
-    catalog, info->Cast<duckdb::CreateRoleInfo>());
-}
-
-namespace {
-
-std::string_view ConfigKey(std::string_view entry) {
-  return entry.substr(0, entry.find('='));
-}
-
-}  // namespace
-
-duckdb::unique_ptr<duckdb::CatalogEntry> RoleCatalogEntry::AlterEntry(
-  duckdb::ClientContext& context, duckdb::AlterInfo& info) {
-  if (info.type != duckdb::AlterType::ALTER_ROLE) {
-    return duckdb::InCatalogEntry::AlterEntry(context, info);
-  }
-  auto& alter = info.Cast<duckdb::AlterRoleInfo>();
-  if (!alter.new_name.empty()) {
-    RequireUnreservedRoleName(alter.new_name);
-    const auto& session = ConnectionContext::Get(context);
-    if (oid == session.GetRoleId() || oid == session.GetSessionRoleId()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("session user cannot be renamed"));
-    }
-    if (oid == pg::kRootUser) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_OBJECT_IN_USE),
-        ERR_MSG("cannot rename role \"", name.GetIdentifierName(),
-                "\" because it is required by the database system"));
-    }
-  }
-  if (alter.set_password) {
-    alter.password =
-      alter.null_password ? std::string{} : StoredPassword(alter.password);
-  }
-  if (!alter.grant_role.empty() && alter.grant_role_id == 0) {
-    const duckdb::Identifier granted{alter.grant_role};
-    auto target = catalog.Cast<ClusterCatalog>()
-                    .Set(duckdb::CatalogType::ROLE_ENTRY)
-                    .Get(catalog.GetCatalogTransaction(context), granted);
-    if (!target) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("role \"", granted.GetIdentifierName(), "\" does not exist"));
-    }
-    if (!alter.revoke &&
-        (oid == target->oid ||
-         auth::ComputeRoleClosure(*auth::RolesOf(&context), target->oid)
-           .IsMember(oid))) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
-        ERR_MSG("role \"", target->name.GetIdentifierName(),
-                "\" is a member of role \"", name.GetIdentifierName(), "\""));
-    }
-    alter.grant_role_id = target->oid;
-    if (!alter.grantor_id) {
-      alter.grantor_id = GrantorOfMembership(context);
-    }
-  }
-  auto copy = GetInfo();
-  auto& next = copy->Cast<duckdb::CreateRoleInfo>();
-  next.options = (next.options | alter.set_options) & ~alter.clear_options;
-  if (alter.set_password) {
-    next.password = alter.password;
-  }
-  if (alter.set_conn_limit) {
-    next.conn_limit = alter.conn_limit;
-  }
-  if (alter.set_valid_until) {
-    next.valid_until = alter.valid_until;
-  }
-  if (!alter.new_name.empty()) {
-    next.SetName(alter.new_name);
-  }
-  if (alter.reset_all_config) {
-    next.config.clear();
-  }
-  for (const auto& key : alter.reset_config) {
-    std::erase_if(next.config, [&](std::string_view entry) {
-      return ConfigKey(entry) == key;
-    });
-  }
-  for (const auto& entry : alter.set_config) {
-    const auto key = ConfigKey(entry);
-    auto it = absl::c_find_if(
-      next.config, [&](std::string_view e) { return ConfigKey(e) == key; });
-    if (it == next.config.end()) {
-      next.config.emplace_back(entry);
-    } else {
-      *it = entry;
-    }
-  }
-  if (alter.grant_role_id != 0) {
-    auto it =
-      absl::c_find_if(next.member_of, [&](const duckdb::Membership& member) {
-        return member.role == alter.grant_role_id;
-      });
-    if (alter.revoke && !alter.option_only) {
-      if (it != next.member_of.end()) {
-        next.member_of.erase(it);
-      }
-    } else if (!alter.revoke || it != next.member_of.end()) {
-      auto edge =
-        it != next.member_of.end()
-          ? *it
-          : duckdb::Membership{
-              .role = alter.grant_role_id,
-              .grantor = alter.grantor_id,
-              .admin_option = false,
-              .inherit_option = HasOption(next.options, RoleOption::Inherit),
-              .set_option = true,
-            };
-      if (alter.admin_option != -1) {
-        edge.admin_option = alter.admin_option == 1;
-      }
-      if (alter.inherit_option != -1) {
-        edge.inherit_option = alter.inherit_option == 1;
-      }
-      if (alter.set_option != -1) {
-        edge.set_option = alter.set_option == 1;
-      }
-      if (it == next.member_of.end()) {
-        next.member_of.emplace_back(edge);
-      } else {
-        *it = edge;
-      }
-    }
-  }
-  return duckdb::make_uniq<RoleCatalogEntry>(catalog, next);
+  return ConnectionContext::Get(context).GetRoleId();
 }
 
 }  // namespace sdb::catalog

@@ -12,11 +12,10 @@ The HTTP listener (`--listen 'http://...?api=...'`) compresses response bodies w
 | Brotli | `br` | supported by every modern browser; compresses at quality 5 |
 | gzip | `gzip` | understood by every HTTP client and browser; `x-gzip` is accepted as the same coding |
 | Deflate | `deflate` | the zlib-wrapped format RFC 9110 defines; a request body in raw deflate, which some clients send under this name, is accepted too |
-| ZXC | `zxc` | [serenedb/zxc](https://github.com/serenedb/zxc), the fastest decode; not an IANA-registered coding, so only clients that opt in ask for it |
-| LZ4 frame | `lz4` | fastest to compress; same caveat as `zxc` |
+| LZ4 frame | `lz4` | fastest to compress; not an IANA-registered coding, so only clients that opt in ask for it |
 | Snappy | `snappy` | the raw block format, as Prometheus remote write sends it; a body is compressed or decompressed whole, so a streamed response is sent only once it is complete |
 
-Server preference is the order above: `zstd`, `br`, `gzip`, `deflate`, `zxc`, `lz4`, `snappy`. It picks between codings the client accepts equally: the client's own `q` weights come first, so `Accept-Encoding: gzip;q=1.0, zstd;q=0.1` answers gzip.
+Server preference is the order above: `zstd`, `br`, `gzip`, `deflate`, `lz4`, `snappy`. It picks between codings the client accepts equally: the client's own `q` weights come first, so `Accept-Encoding: gzip;q=1.0, zstd;q=0.1` answers gzip.
 
 A response is compressed when all of these hold:
 
@@ -39,7 +38,6 @@ The ranges stop below each library's maximum. Higher levels compress a few perce
 | `zstd` | -131072 (fastest) to 8 | 3 |
 | `br` | 1 to 6 | 5 |
 | `gzip`, `deflate` | 1 to 9 | 6 |
-| `zxc` | 1 to 7 | 3 |
 | `lz4` | 0 (fast) to 9 (high compression) | 0 |
 
 A request body's `Content-Encoding` may carry a level too: a numeric level is ignored, and a malformed one (`gzip(x)`) answers `415 Unsupported Media Type`.

@@ -5,91 +5,32 @@ statement ok
 CREATE TABLE hours AS SELECT TIMESTAMP '2024-01-01 00:00:00' + INTERVAL (i * 37) MINUTE AS ts, (i % 1000)::INTEGER AS v FROM range(0, 30000) t(i);
 
 query
-EXPLAIN SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM hours GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM hours GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_unbucket(#0, 3600000000, 0), │
-│ #1                                                 │
-│ ~15,000 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──┴─────────────────────────╮
-│ Groups: #0                                         │
-│ Aggregates: count_star()                           │
-│ ~15,000 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ─────────────┴─────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0)    │
-│ ~30,000 rows                                       │
-╰──────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴─────────────────────────╮
-│ Table: hours                                       │
-│ Projections: ts                                    │
-│ ~30,000 rows                                       │
-╰────────────────────────────────────────────────────╯
+PROJECTION (est=15000) Projections: __internal_date_trunc_unbucket(#0, 3600000000, 0), #1
+  PERFECT_HASH_GROUP_BY (est=15000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=30000) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+      IRESEARCH_SCAN (est=30000) Table: hours; Projections: ts
 
 query
-EXPLAIN SELECT date_trunc('hour', ts) AS h, count(*) AS c, sum(v) AS s, avg(v) AS a, min(v) AS lo, max(v) AS hi FROM hours GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts) AS h, count(*) AS c, sum(v) AS s, avg(v) AS a, min(v) AS lo, max(v) AS hi FROM hours GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────╮
-│ Projections:                                 │
-│ 0, c, s,                                     │
-│ "/"(CAST(#2 AS DOUBLE), CAST(#1 AS DOUBLE)), │
-│ lo, hi                                       │
-│ ~15,000 rows                                 │
-╰───────────────────────┬──────────────────────╯
-╭─ HASH_GROUP_BY ───────┴──────────────────────╮
-│ Groups: #0                                   │
-│ Aggregates: count_star(),                    │
-│             sum_no_overflow(#1), min(#1),    │
-│             max(#1)                          │
-│ ~15,000 rows                                 │
-╰───────────────────────┬──────────────────────╯
-╭─ PROJECTION ──────────┴──────────────────────╮
-│ Projections: h, v                            │
-│ ~30,000 rows                                 │
-╰───────────────────────┬──────────────────────╯
-╭─ IRESEARCH_SCAN ──────┴──────────────────────╮
-│ Table: hours                                 │
-│ Projections: ts, v                           │
-│ ~30,000 rows                                 │
-╰──────────────────────────────────────────────╯
+PROJECTION (est=15000) Projections: "0, c, s, \\"/\\"(CAST(#2 AS DOUBLE), CAST(#1 AS DOUBLE)), lo, hi"
+  HASH_GROUP_BY (est=15000) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1), min(#1), max(#1)
+    PROJECTION (est=30000) Projections: h, v
+      IRESEARCH_SCAN (est=30000) Table: hours; Projections: ts, v
 
 query
-EXPLAIN SELECT date_trunc('day', ts) AS d, count(*) AS c, sum(v) AS s, avg(v) AS a, min(v) AS lo, max(v) AS hi FROM hours GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('day', ts) AS d, count(*) AS c, sum(v) AS s, avg(v) AS a, min(v) AS lo, max(v) AS hi FROM hours GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────╮
-│ Projections:                                        │
-│ 0, c, s,                                            │
-│ "/"(CAST(#3 AS DOUBLE), CAST(#6 AS DOUBLE)), lo, hi │
-│ ~15,000 rows                                        │
-╰──────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ─────────────┴──────────────────────────╮
-│ Projections:                                        │
-│ __internal_date_trunc_unbucket(#0, 86400000000, 0), │
-│ #1, #2, #2, #3, #4, #1                              │
-│ ~15,000 rows                                        │
-╰──────────────────────────┬──────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──┴──────────────────────────╮
-│ Groups: #0                                          │
-│ Aggregates: count_star(), sum_no_overflow(#1),      │
-│             min(#1), max(#1)                        │
-│ ~15,000 rows                                        │
-╰──────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ─────────────┴──────────────────────────╮
-│ Projections:                                        │
-│ __internal_date_trunc_bucket(ts, 86400000000, 0), v │
-│ ~30,000 rows                                        │
-╰──────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴──────────────────────────╮
-│ Table: hours                                        │
-│ Projections: ts, v                                  │
-│ ~30,000 rows                                        │
-╰─────────────────────────────────────────────────────╯
+PROJECTION (est=15000) Projections: "0, c, s, \\"/\\"(CAST(#3 AS DOUBLE), CAST(#6 AS DOUBLE)), lo, hi"
+  PROJECTION (est=15000) Projections: __internal_date_trunc_unbucket(#0, 86400000000, 0), #1, #2, #2, #3, #4, #1
+    PERFECT_HASH_GROUP_BY (est=15000) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1), min(#1), max(#1)
+      PROJECTION (est=30000) Projections: __internal_date_trunc_bucket(ts, 86400000000, 0), v
+        IRESEARCH_SCAN (est=30000) Table: hours; Projections: ts, v
 
 query
 SELECT count(*) AS groups, sum(c) AS rows_total, min(h)::VARCHAR AS first, max(h)::VARCHAR AS last FROM (SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM hours GROUP BY 1);
@@ -123,30 +64,13 @@ statement ok
 SET TimeZone = 'Europe/Berlin';
 
 query
-EXPLAIN SELECT last_day(tstz) AS d, count(*) AS c FROM ld GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT last_day(tstz) AS d, count(*) AS c FROM ld GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────────────╮
-│ Projections:                                               │
-│ last_day(__internal_icu_date_trunc_unbucket('month', #0)), │
-│ #1                                                         │
-│ ~750 rows                                                  │
-╰──────────────────────────────┬─────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──────┴─────────────────────────────╮
-│ Groups: #0                                                 │
-│ Aggregates: count_star()                                   │
-│ ~750 rows                                                  │
-╰──────────────────────────────┬─────────────────────────────╯
-╭─ PROJECTION ─────────────────┴─────────────────────────────╮
-│ Projections:                                               │
-│ __internal_icu_date_trunc_bucket('month', tstz)            │
-│ ~1,501 rows                                                │
-╰──────────────────────────────┬─────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────┴─────────────────────────────╮
-│ Table: ld                                                  │
-│ Projections: tstz                                          │
-│ ~1,501 rows                                                │
-╰────────────────────────────────────────────────────────────╯
+PROJECTION (est=750) Projections: last_day(__internal_icu_date_trunc_unbucket('month', #0)), #1
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: __internal_icu_date_trunc_bucket('month', tstz)
+      IRESEARCH_SCAN (est=1501) Table: ld; Projections: tstz
 
 query
 SELECT coalesce(last_day(ts)::VARCHAR, 'null') AS d, count(*) AS c FROM ld GROUP BY 1 ORDER BY 1 LIMIT 4;

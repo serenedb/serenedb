@@ -1,0 +1,165 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS spe_pg_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name IN (''spe_taken'', ''spe_main'')');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'DROP PUBLICATION IF EXISTS spe_pub, spe_pub2, spe_remote_pub');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'DROP TABLE IF EXISTS spe_items, spe_more, spe_remote_only');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'CREATE TABLE spe_items (id integer PRIMARY KEY, v text)');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'CREATE TABLE spe_more (id integer PRIMARY KEY)');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'CREATE TABLE spe_remote_only (id integer PRIMARY KEY)');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'CREATE PUBLICATION spe_pub FOR TABLE spe_items');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'CREATE PUBLICATION spe_pub2 FOR TABLE spe_items, spe_more');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'CREATE PUBLICATION spe_remote_pub FOR TABLE spe_remote_only');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'SELECT pg_create_logical_replication_slot(''spe_taken'', ''pgoutput'')');
+
+
+statement ok
+CREATE TABLE spe_items (id INTEGER PRIMARY KEY, v TEXT);
+
+
+statement ok
+CREATE TABLE spe_more (id INTEGER PRIMARY KEY);
+
+
+statement error
+CREATE SUBSCRIPTION spe_remote CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION spe_remote_pub;
+----
+db error: ERROR: relation "public.spe_remote_only" does not exist
+
+
+statement error
+CREATE SUBSCRIPTION spe_taken CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION spe_pub WITH (slot_name = 'spe_taken');
+----
+db error: ERROR: could not create replication slot "spe_taken": replication slot "spe_taken" already exists
+
+
+statement ok
+CREATE SUBSCRIPTION spe_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION spe_pub, spe_missing WITH (slot_name = 'spe_main');
+
+
+query ok retry 120 backoff 250ms
+SELECT r.srsubstate AS state FROM pg_subscription_rel r JOIN pg_subscription s ON s.oid = r.srsubid JOIN pg_class c ON c.oid = r.srrelid WHERE s.subname = 'spe_sub' AND c.relname = 'spe_items';
+----
+state
+r
+
+
+statement ok
+ALTER SUBSCRIPTION spe_sub SET PUBLICATION spe_pub2, spe_missing, spe_missing_too;
+
+
+query
+SELECT subpublications FROM pg_subscription WHERE subname = 'spe_sub';
+----
+subpublications
+{spe_pub2,spe_missing,spe_missing_too}
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'INSERT INTO spe_items VALUES (1, ''one'')');
+
+
+query ok retry 120 backoff 250ms
+SELECT id, v FROM spe_items ORDER BY id;
+----
+id	v
+1	one
+
+
+query ok retry 120 backoff 250ms
+SELECT pg_replication_origin_progress('pg_' || oid, false) > '0/1'::pg_lsn AS advanced FROM pg_subscription WHERE subname = 'spe_sub';
+----
+advanced
+t
+
+
+statement error
+ALTER SUBSCRIPTION spe_sub SKIP (lsn = '0/1');
+----
+db error: ERROR: skip WAL location (LSN 0/1) must be greater than origin LSN <slt:ignore>
+
+
+statement ok
+ALTER SUBSCRIPTION spe_sub DISABLE;
+
+
+statement ok retry 40 backoff 250ms
+ALTER SUBSCRIPTION spe_sub SET (failover = true);
+
+
+query
+SELECT failover FROM spe_pg_${__DATABASE__}.pg_catalog.pg_replication_slots WHERE slot_name = 'spe_main';
+----
+failover
+t
+
+
+statement ok
+ALTER SUBSCRIPTION spe_sub SET (slot_name = 'spe_gone');
+
+
+statement error
+ALTER SUBSCRIPTION spe_sub SET (failover = false);
+----
+db error: ERROR: could not alter replication slot "spe_gone": replication slot "spe_gone" does not exist
+
+
+statement error
+DROP SUBSCRIPTION spe_sub;
+----
+db error: ERROR: could not drop replication slot "spe_gone" on publisher: replication slot "spe_gone" does not exist
+
+
+statement ok
+ALTER SUBSCRIPTION spe_sub SET (slot_name = NONE);
+
+
+statement ok
+DROP SUBSCRIPTION spe_sub;
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name IN (''spe_taken'', ''spe_main'')');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'DROP PUBLICATION spe_pub, spe_pub2, spe_remote_pub');
+
+
+statement ok
+CALL postgres_execute('spe_pg_${__DATABASE__}', 'DROP TABLE spe_items, spe_more, spe_remote_only');
+
+
+statement ok
+DETACH spe_pg_${__DATABASE__};

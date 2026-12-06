@@ -36,6 +36,7 @@ namespace sdb::formats {
 namespace {
 
 constexpr size_t kWords = STANDARD_VECTOR_SIZE / 64;
+constexpr size_t kFieldBudget = size_t{1} << 20;
 
 size_t FirstSet(const uint64_t* words, size_t count) {
   for (size_t word = 0; word < count; ++word) {
@@ -49,15 +50,16 @@ size_t FirstSet(const uint64_t* words, size_t count) {
 }  // namespace
 
 BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
-                                     pg::CopyInTarget target,
+                                     std::span<const duckdb::LogicalType> types,
                                      std::span<const duckdb::column_t> outputs,
                                      duckdb::PushedFilters* filters,
                                      size_t row_number)
-  : _target{std::move(target)},
-    _fields(_target.types.size() * STANDARD_VECTOR_SIZE),
-    _failed(kWords),
-    _outputs(_target.types.size(), kNoColumn),
+  : _failed(kWords),
+    _outputs(types.size(), kNoColumn),
     _row_number{row_number},
+    _max_field_rows{
+      std::clamp<size_t>(kFieldBudget / std::max<size_t>(types.size(), 1), 1,
+                         STANDARD_VECTOR_SIZE)},
     _starts(STANDARD_VECTOR_SIZE),
     _filters{filters} {
   _sources.assign(outputs.size(), kNoColumn);
@@ -67,21 +69,29 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
       _sources[i] = outputs[i];
     }
   }
-  for (size_t column = 0; column < _target.types.size(); ++column) {
+  for (size_t column = 0; column < types.size(); ++column) {
     if (_outputs[column] != kNoColumn &&
-        _target.types[column].id() == duckdb::LogicalTypeId::VARCHAR) {
+        types[column].id() == duckdb::LogicalTypeId::VARCHAR) {
       _texts.push_back(column);
     }
   }
   if (_filters) {
     _gathered.resize(STANDARD_VECTOR_SIZE);
   }
-  _decoders.reserve(_target.types.size());
-  for (const auto& type : _target.types) {
+  _decoders.reserve(types.size());
+  for (const auto& type : types) {
     _decoders.push_back(
       pg::GetDeserialization<pg::ColumnSink>(type, pg::VarFormat::Binary));
   }
   pg::FillDeserializeContext(context, _dctx);
+}
+
+void BinaryCopyDecoder::ReserveFields(size_t rows) {
+  if (rows <= _field_rows) {
+    return;
+  }
+  _field_rows = std::min(std::bit_ceil(rows), _max_field_rows);
+  _fields.assign(_decoders.size() * _field_rows, {});
 }
 
 void BinaryCopyDecoder::Start(const pg::CopyBatch& batch,
@@ -259,7 +269,13 @@ duckdb::idx_t BinaryCopyDecoder::Parse(duckdb::DataChunk& output,
       _pos = 0;
       continue;
     }
-    auto rows = Walk(data, STANDARD_VECTOR_SIZE - row);
+    const auto columns = _decoders.size();
+    const auto room = std::min<size_t>(
+      {STANDARD_VECTOR_SIZE - row, _max_field_rows,
+       (data.size() - _pos) / (sizeof(int16_t) + columns * sizeof(int32_t)) +
+         1});
+    ReserveFields(room);
+    auto rows = Walk(data, room);
     size_t bad_column = kNoColumn;
     std::string_view bad_field;
     for (const auto column : _texts) {

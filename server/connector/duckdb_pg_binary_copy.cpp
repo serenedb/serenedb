@@ -196,7 +196,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
   if (!file) {
     file = OpenCopyFromFile(context, bind.path);
   }
-  return InitCopyFromGlobal(context, std::move(file),
+  return InitCopyFromGlobal(context, input, std::move(file),
                             pg::CopyInTarget{
                               .source = bind.source,
                               .types = {bind.types.begin(), bind.types.end()},

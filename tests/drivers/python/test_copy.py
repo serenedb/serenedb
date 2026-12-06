@@ -1733,8 +1733,11 @@ _PGCOPY_EXTENDED = (b"PGCOPY\n\xff\r\n\x00" + struct.pack("!ii", 0, 8) +
     ([bytes([byte]) for byte in _PGCOPY_EXTENDED], 1),
     ([bytes([byte]) for byte in _PGCOPY_HEADER + _PGCOPY_NULL_ROW +
       _PGCOPY_ROW + b"\xff\xff"], 2),
+    ([_PGCOPY_HEADER + _PGCOPY_ROW[:5],
+      _PGCOPY_ROW[5:] + _PGCOPY_NULL_ROW + b"\xff\xff"], 2),
 ], ids=["header_only", "header_and_trailer", "rows_apart",
-        "extension_byte_by_byte", "null_byte_by_byte"])
+        "extension_byte_by_byte", "null_byte_by_byte",
+        "row_ends_with_the_next_row"])
 def test_binary_copy_from_stdin_takes_any_split_of_the_stream(
         conn: psycopg.Connection, table_name: str, chunks: list[bytes],
         loaded: int) -> None:

@@ -278,11 +278,7 @@ option(
     OFF
 )
 
-option(
-    SDB_STATIC
-    "link executables statically, or link CUDA libraries statically into the shared IVF module"
-    OFF
-)
+option(SDB_STATIC "link executables statically" OFF)
 
 option(
     SDB_VTUNE
@@ -659,6 +655,10 @@ link_libraries(
     $<BUILD_LOCAL_INTERFACE:cxxabi_static>
     $<BUILD_LOCAL_INTERFACE:cxx_static>
 )
+
+if(SDB_IVF_BUILD_CUDA)
+    include(IvfCuda)
+endif()
 
 ################################################################################
 ## 3RD PARTY

@@ -2,6 +2,7 @@
 /// DISCLAIMER
 ///
 /// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
 /// You may obtain a copy of the License at
@@ -19,36 +20,38 @@
 
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
 #include <memory>
 
-#include "faiss/Clustering.h"
-#include "faiss/Index.h"
-#include "iresearch/formats/ivf/cuda/bridge.hpp"
+#include "iresearch/formats/ivf/device.hpp"
 
 namespace irs {
 
-class IvfCudaIndex : public faiss::Index {
+class CudaIvfDevice final : public IvfDevice {
  public:
-  explicit IvfCudaIndex(uint32_t dimensions)
-    : Index{dimensions, faiss::METRIC_INNER_PRODUCT} {}
+  explicit CudaIvfDevice(uint32_t d);
+  ~CudaIvfDevice() final;
 
-  virtual void TrainClustering(faiss::Clustering& clustering,
-                               faiss::idx_t count, const float* vectors) = 0;
-  virtual sdb_ivf_cuda_training_stats TrainingStats() const = 0;
-};
+  static bool Available();
 
-std::unique_ptr<IvfCudaIndex> MakeIvfCudaIndex(uint32_t dimensions,
-                                               size_t* gpu_batches);
+  std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d,
+                                 size_t k, const KMeansParams& params) final;
 
-class IvfCudaPca {
- public:
-  IvfCudaPca(int32_t dimensions, int32_t capacity, const float* matrix);
-  void Apply(int32_t count, const float* vectors, float* output) const;
+  void AssignNearest(VectorMetric metric, std::span<const float> centroids,
+                     size_t d, std::span<const float> rows,
+                     std::vector<uint32_t>& out) final;
+
+  void Encode(QuantizerWriter& qw, duckdb::WriteStream& out, const float* rows,
+              size_t n) final;
 
  private:
-  std::unique_ptr<sdb_ivf_cuda_pca, decltype(&sdb_ivf_cuda_pca_destroy)> _pca;
+  class Search;
+  class Rotation;
+
+  Search& GetSearch();
+
+  uint32_t _d;
+  std::unique_ptr<Search> _search;
+  std::unique_ptr<Rotation> _rotation;
 };
 
 }  // namespace irs

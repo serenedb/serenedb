@@ -23,15 +23,12 @@
 #include <absl/random/random.h>
 
 #include <algorithm>
-#include <chrono>
-#include <cstdlib>
 #include <cstring>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <pcg_random.hpp>
 #include <span>
-#include <string_view>
 #include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
@@ -42,12 +39,10 @@
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
-#include "iresearch/formats/ivf/ivf_cuda.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/log.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -70,7 +65,8 @@ struct DocRowView {
 
 }  // namespace
 
-BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
+BuiltIvf IvfBuilder::Compute(IvfDevice& device,
+                             const ColumnReader& vector_column,
                              ReadContext& ctx, QuantizerWriter* qw) const {
   SDB_ASSERT(qw);
   const auto d = static_cast<uint32_t>(vector_column.ArraySize());
@@ -89,37 +85,12 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
   const bool sample_train = train_cap != 0 && !stream_train;
   const bool train_residuals = sample_train && needs_centroid;
 
-  using Clock = std::chrono::steady_clock;
-  static const bool profile =
-    static_cast<bool>(std::getenv("SDB_IVF_BUILD_PROFILE"));
-  Clock::duration training_time{};
-  Clock::duration assignment_time{};
-  size_t gpu_batches = 0;
-  std::unique_ptr<IvfCudaIndex> assignment;
-  IvfCudaIndex* root_assignment = nullptr;
-#ifdef SDB_IVF_BUILD_CUDA
-  static const bool cpu_training =
-    static_cast<bool>(std::getenv("SDB_IVF_CPU_TRAINING"));
-  static const bool assign_root_on_cuda = [] {
-    const auto* mode = std::getenv("SDB_IVF_FINAL_ASSIGNMENT_CUDA");
-    return mode && std::string_view{mode} == "root";
-  }();
-  if (!cpu_training && _info.metric == VectorMetric::InnerProduct &&
-      _info.quant.kind == VectorQuantization::None) {
-    assignment = MakeIvfCudaIndex(d, profile ? &gpu_batches : nullptr);
-    if (assign_root_on_cuda) {
-      root_assignment = assignment.get();
-    }
-  }
-#endif
   auto centroids = CentroidsBuilder::Create(
-    vector_column, ctx, rows, _info.metric, d,
+    device, vector_column, ctx, rows, _info.metric, d,
     CentroidsBuildParams{
       .posting_size = _info.posting_size,
       .sample_factor = _info.sample_factor,
       .min_train_sample = needs_centroid ? kMinCentroidTrainSample : 0,
-      .assignment = assignment.get(),
-      .training_time = profile ? &training_time : nullptr,
     });
   const size_t n_clusters = centroids.NumClusters();
 
@@ -155,15 +126,10 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
       if (normalize) {
         NormalizeRows(gather.data(), gathered, d);
       }
-      const auto start = profile ? Clock::now() : Clock::time_point{};
       auto assigned = centroids.AssignCentroids(
-        {gather.data(), gathered * d}, d,
+        device, {gather.data(), gathered * d}, d,
         needs_centroid ? std::span{cents.data(), gathered}
-                       : std::span<std::span<const float>>{},
-        root_assignment);
-      if (profile) {
-        assignment_time += Clock::now() - start;
-      }
+                       : std::span<std::span<const float>>{});
       SDB_ASSERT(assigned.ids.size() == gathered);
       const size_t base = doc_cluster.size();
       doc_cluster.resize(base + gathered);
@@ -240,23 +206,6 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
 
   result.centroids = std::move(centroids);
   result.empty = false;
-  if (profile) {
-    using std::chrono::duration_cast;
-    using std::chrono::microseconds;
-    const auto stats =
-      assignment ? assignment->TrainingStats() : sdb_ivf_cuda_training_stats{};
-    SDB_DEBUG(
-      IRESEARCH, "IVF build profile rows=", valid_rows.size(),
-      " train_us=", duration_cast<microseconds>(training_time).count(),
-      " assign_us=", duration_cast<microseconds>(assignment_time).count(),
-      " gpu_batches=", gpu_batches,
-      " small_sample_bytes=", stats.small_sample_bytes,
-      " large_sample_bytes=", stats.large_sample_bytes,
-      " large_sample_uploads=", stats.large_sample_uploads,
-      " paged_sample_bytes=", stats.paged_sample_bytes,
-      " largest_sample_bytes=", stats.largest_sample_bytes,
-      " large_cache_fallbacks=", stats.large_cache_fallbacks);
-  }
   return result;
 }
 
@@ -347,13 +296,15 @@ class IvfTermIterator final : public TermOnlyIterator {
 };
 
 IvfTermReader::IvfTermReader(
-  field_id postings_id, std::span<const doc_id_t> cluster_docs,
+  IvfDevice& device, field_id postings_id,
+  std::span<const doc_id_t> cluster_docs,
   std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
   const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
   const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
     cluster_centroids,
   bool normalize)
-  : _cluster_docs{cluster_docs},
+  : _device{device},
+    _cluster_docs{cluster_docs},
     _cluster_offsets{cluster_offsets},
     _qw{qw},
     _vectors{vectors},
@@ -402,7 +353,7 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
     if (_normalize) {
       NormalizeRows(vecs, m, _d);
     }
-    _qw->Encode(out, vecs, m);
+    _device.Encode(*_qw, out, vecs, m);
     b += m;
   }
 }
@@ -417,12 +368,17 @@ void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
   auto qw = MakeQuantizerWriter(
     _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
 
+  auto device = MakeIvfDevice(_info, d);
   IvfBuilder builder{_info};
-  auto built = builder.Compute(col, ctx, qw.get());
+  auto built = builder.Compute(*device, col, ctx, qw.get());
   if (built.empty) {
     return;
   }
-  _result = Result{.qw = std::move(qw), .data = std::move(built)};
+  _result = Result{
+    .device = std::move(device),
+    .qw = std::move(qw),
+    .data = std::move(built),
+  };
   _built = true;
 }
 
@@ -444,10 +400,10 @@ const BasicTermReader* IvfWriter::ClusterReader(
   }
   if (!_reader) {
     _reader = std::make_unique<IvfTermReader>(
-      _info.index_id, _result.data.cluster_docs, _result.data.cluster_offsets,
-      _result.qw.get(), col_reader.Column(_info.column_id), &ctx,
-      _result.data.d, &_result.data.cluster_centroids,
-      _info.metric == VectorMetric::Cosine);
+      *_result.device, _info.index_id, _result.data.cluster_docs,
+      _result.data.cluster_offsets, _result.qw.get(),
+      col_reader.Column(_info.column_id), &ctx, _result.data.d,
+      &_result.data.cluster_centroids, _info.metric == VectorMetric::Cosine);
   }
   return _reader.get();
 }

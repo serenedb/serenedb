@@ -109,6 +109,8 @@ target_sources(
         hnsw/hnsw_writer.cpp
         ivf/centroids.cpp
         ivf/clustering.cpp
+        ivf/device.cpp
+        ivf/device_cpu.cpp
         ivf/ivf_reader.cpp
         ivf/ivf_writer.cpp
         ivf/quantizer.cpp
@@ -122,12 +124,7 @@ target_sources(
 )
 
 if(SDB_IVF_BUILD_CUDA)
-    target_sources(iresearch PRIVATE ivf/ivf_cuda.cpp)
-    set_source_files_properties(
-        "${CMAKE_CURRENT_SOURCE_DIR}/ivf/ivf_writer.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/ivf/quantizers/panorama.cpp"
-        TARGET_DIRECTORY iresearch
-        PROPERTIES COMPILE_DEFINITIONS SDB_IVF_BUILD_CUDA=1
-    )
-    target_link_libraries(iresearch PRIVATE sdb_ivf_cuda)
+    target_sources(iresearch PRIVATE ivf/device_cuda.cpp)
+    target_compile_definitions(iresearch PRIVATE SDB_IVF_BUILD_CUDA)
+    target_link_libraries(iresearch PRIVATE CUDA::cudart_static CUDA::cublas)
 endif()

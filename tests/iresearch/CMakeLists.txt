@@ -237,6 +237,9 @@ target_link_libraries(
     iresearch-tests
     PUBLIC iresearch-test-support iresearch-test-writer search-benchmark-common
 )
+if(SDB_IVF_BUILD_CUDA)
+    target_sources(iresearch-tests PRIVATE formats/ivf/device_cuda_test.cpp)
+endif()
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(

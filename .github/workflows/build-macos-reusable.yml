@@ -140,6 +140,7 @@ jobs:
             -DSDB_SANITIZE=
 
       - name: Build
+        timeout-minutes: 160
         run: ninja -k 0 -C build serenedb serenedb-tests
 
       - name: Save ccache

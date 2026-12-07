@@ -88,8 +88,8 @@ jobs:
     timeout-minutes: 660
     outputs:
       digest: ${{ steps.build.outputs.digest }}
-      base: ${{ steps.build.outputs.base }}
-      base_digest: ${{ steps.build.outputs.base_digest }}
+      base: ${{ steps.base.outputs.base }}
+      base_digest: ${{ steps.base.outputs.base_digest }}
       remote: ${{ steps.plan.outputs.remote }}
       shards: ${{ steps.plan.outputs.shards }}
       runs: ${{ steps.plan.outputs.runs }}
@@ -126,27 +126,38 @@ jobs:
           DOCKER_PASSWORD: ${{ secrets.DOCKER_HUB_TOKEN }}
         run: ./build_images.sh arch
 
-      - name: Build
-        id: build
+      - name: Build the merge base
+        id: base
+        if: inputs.BASE != ''
         env:
           BASE: ${{ inputs.BASE }}
         run: |
           set -f
-          if [[ -n "$BASE" ]]; then
-            ./scripts/ci/build_base.sh "$BASE" "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }} || exit 1
-          fi
-          ./scripts/ci/build_bundle.sh "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
+          ./scripts/ci/build_base.sh "$BASE" "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
 
-      - name: Publish the bundles
-        if: inputs.PUBLISH
+      - name: Publish the merge base's bundle
+        if: inputs.PUBLISH && steps.base.outputs.base_digest != ''
         env:
-          DIGESTS: ${{ steps.build.outputs.base_digest }} ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.base.outputs.base_digest }}
         run: |
           source scripts/ci/config.sh
           sdb_config "${{ inputs.CONFIG }}"
-          for digest in $DIGESTS; do
-            python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$digest"
-          done
+          python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
+
+      - name: Build
+        id: build
+        run: |
+          set -f
+          ./scripts/ci/build_bundle.sh "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
+
+      - name: Publish the bundle
+        if: inputs.PUBLISH
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          source scripts/ci/config.sh
+          sdb_config "${{ inputs.CONFIG }}"
+          python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
 
       - name: Plan the tests, and publish the bundle when test jobs run them
         id: plan

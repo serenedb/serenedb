@@ -43,6 +43,27 @@ else
 	build=(-v "$bundle:$bundle")
 	test_args=(--build-dir "$bundle")
 fi
+bench=()
+if [[ -n "${SDB_BENCH_BASELINE:-}" ]]; then
+	if [[ -d "$SDB_BENCH_BASELINE" ]]; then
+		baseline=$(realpath "$SDB_BENCH_BASELINE")
+	else
+		baseline=$(python3 scripts/ci/ci.py fetch --config "$CONFIG" --arch "$ARCH" --digest "$SDB_BENCH_BASELINE") || exit 1
+		exec {baseline_lock}<"$baseline/.complete" && flock -s "$baseline_lock" || exit 1
+	fi
+	bench+=(-v "$baseline:$baseline")
+	test_args+=(--bench-baseline "$baseline")
+fi
+: "${SDB_BENCH_DATA:=/mnt/data/bench}"
+mkdir -p "$SDB_BENCH_DATA" 2>/dev/null || true
+if [[ -d "$SDB_BENCH_DATA" ]]; then
+	bench+=(-v "$SDB_BENCH_DATA:$SDB_BENCH_DATA" -e "SDB_BENCH_DATA=$SDB_BENCH_DATA")
+fi
+machine=shared
+if [[ "$CONFIG" == bench ]]; then
+	machine=exclusive
+	bench+=(-e SDB_BENCH_BASE_SHA="${SDB_BENCH_BASE_SHA:-}")
+fi
 out="out/test-$run_name"
 rm -rf "$out"
 mkdir -p "$out" out/home out/sockets out/tmp
@@ -60,13 +81,13 @@ done
 pass=()
 for var in SEARCHBENCH_S3_KEY_ID SEARCHBENCH_S3_SECRET BIGLAKE_PROJECT BIGLAKE_CATALOG \
 	BIGLAKE_CLIENT_EMAIL BIGLAKE_PRIVATE_KEY BIGLAKE_PRIVATE_KEY_ID SDB_STORE_HOST \
-	SDB_FUZZ_SEED SDB_CANCEL_SEED; do
+	SDB_FUZZ_SEED SDB_CANCEL_SEED RUNNER_NAME; do
 	[[ -n "${!var:-}" ]] && pass+=(-e "$var")
 done
 mkdir -p /mnt/data/searchbench 2>/dev/null || true
 
 docker rm -fv "$name" >/dev/null 2>&1 || true
-docker run --rm --name "$name" \
+./scripts/ci/machine.sh "$machine" docker run --rm --name "$name" \
 	--label "serenedb.owner=$SDB_DOCKER_OWNER" \
 	--user "$(id -u):$(id -g)" \
 	--group-add "$(stat -c '%g' /var/run/docker.sock)" \
@@ -83,6 +104,7 @@ docker run --rm --name "$name" \
 	-v "$WORKSPACE:$WORKSPACE" -w "$WORKSPACE" \
 	-v "$WORKSPACE/out/passwd:/etc/passwd:ro" -v "$WORKSPACE/out/group:/etc/group:ro" \
 	"${build[@]}" \
+	"${bench[@]}" \
 	"${timing_mount[@]}" \
 	-v /var/run/docker.sock:/var/run/docker.sock \
 	-v /mnt/data/searchbench:/mnt/data/searchbench \

@@ -170,6 +170,7 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
 
 @pytest.mark.parametrize("config,args,targets", [
     ("perf", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game"),
+    ("bench", [], "serenedb search-benchmark-game"),
     ("dev", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game "
                 "croaring-tests iresearch-load-tests iresearch-tests re2-tests serenedb-tests "
                 "unittest"),

@@ -39,7 +39,7 @@ RUN \
       bison flex libfl-dev \
       dh-make fakeroot \
       python3 python3-dev python3-pip perl \
-      git gcc g++ binutils coreutils bash \
+      git gcc g++ binutils coreutils bash linux-perf \
       postgresql-client-18 \
       pgbackrest=2.59.3-1.pgdg26.04+1 \
       systemd \

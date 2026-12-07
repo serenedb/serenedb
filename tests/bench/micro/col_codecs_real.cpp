@@ -899,6 +899,10 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
 }
 
 void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
+  if (like && Data().type.InternalType() != duckdb::PhysicalType::VARCHAR) {
+    state.SkipWithError("LIKE needs a VARCHAR column");
+    return;
+  }
   auto& seg = GetColSeg(arm);
   const auto rows = Data().rows;
   const auto filter = MakeFilter(like);

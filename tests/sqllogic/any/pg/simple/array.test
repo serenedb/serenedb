@@ -244,6 +244,16 @@ ints_wide	ints_tight	one	texts_wide	texts_tight	marked	empty_marks	skipped_ints	
 
 
 query
+SELECT array_to_string(ARRAY[-1, 22, -333, 4444, 55555555555]::int8[], ',') AS signed_widths,
+       array_to_string(ARRAY[1, NULL, 3]::int8[], ' <a long separator> ', '*') AS long_glue,
+       array_to_string(ARRAY[-1, 22, NULL, 4444, 55555555555]::int8[], ' <a long separator> ', '*') AS long_glue_widths,
+       array_to_string(ARRAY[7, 8, 9]::int8[], ' <a long separator> ') AS long_glue_plain;
+----
+signed_widths	long_glue	long_glue_widths	long_glue_plain
+-1,22,-333,4444,55555555555	1 <a long separator> * <a long separator> 3	-1 <a long separator> 22 <a long separator> * <a long separator> 4444 <a long separator> 55555555555	7 <a long separator> 8 <a long separator> 9
+
+
+query
 SELECT id, array_to_string(a, ',') AS ints, array_to_string(b, ', ') AS texts
 FROM (VALUES (1, ARRAY[1, 2], ARRAY['a', 'b']),
              (2, NULL, NULL),

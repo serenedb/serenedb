@@ -668,20 +668,25 @@ template<typename Leaf, bool Nullable>
   const auto* leaves = input.leaves.GetData<typename Leaf::Type>();
   const auto* nulls = input.leaves.validity.GetData();
   const auto valid = [&](const typename Leaf::Type* value) {
-    return !Nullable || RowIsValid(nulls, value - leaves);
+    if constexpr (Nullable) {
+      return RowIsValid(nulls, value - leaves);
+    } else {
+      return true;
+    }
   };
   const auto& separator = input.glues.GetData<duckdb::string_t>()[0];
   const std::string_view glue{separator.GetData(), separator.GetSize()};
   uint64_t padded_glue = 0;
   std::memcpy(&padded_glue, glue.data(), glue.size());
   std::optional<std::string_view> null_text;
-  if (Nullable && input.null_texts &&
-      input.null_texts->validity.RowIsValid(0)) {
-    const auto& text = input.null_texts->GetData<duckdb::string_t>()[0];
-    null_text.emplace(text.GetData(), text.GetSize());
+  if constexpr (Nullable) {
+    if (input.null_texts && input.null_texts->validity.RowIsValid(0)) {
+      const auto& text = input.null_texts->GetData<duckdb::string_t>()[0];
+      null_text.emplace(text.GetData(), text.GetSize());
+    }
   }
-  const duckdb::string_t empty{"", 0};
-  for (duckdb::idx_t row = 0; row < input.count; ++row) {
+  const auto row_count = input.count;
+  for (duckdb::idx_t row = 0; row < row_count; ++row) {
     const auto index = lists.Index(row);
     if (!lists.IsValid(index)) {
       validity.SetInvalid(row);
@@ -690,7 +695,7 @@ template<typename Leaf, bool Nullable>
     auto& text = texts[row];
     const auto entry = lists.data[index];
     if (entry.length == 0) {
-      text = empty;
+      text = duckdb::string_t{0U};
       continue;
     }
     const auto* values = leaves + entry.offset;
@@ -770,8 +775,8 @@ template<typename Leaf>
                             ? Values<duckdb::string_t>{*input.null_texts}
                             : Values<duckdb::string_t>{};
   const Values<typename Leaf::Type> leaves{input.leaves};
-  const duckdb::string_t empty{"", 0};
-  for (duckdb::idx_t row = 0; row < input.count; ++row) {
+  const auto row_count = input.count;
+  for (duckdb::idx_t row = 0; row < row_count; ++row) {
     const auto index = lists.Index(row);
     const auto glue_index = glues.Index(row);
     if (!lists.IsValid(index) || !glues.IsValid(glue_index)) {
@@ -781,7 +786,7 @@ template<typename Leaf>
     auto& text = texts[row];
     const auto entry = lists.data[index];
     if (entry.length == 0) {
-      text = empty;
+      text = duckdb::string_t{0U};
       continue;
     }
     std::string_view null_text;

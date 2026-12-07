@@ -21,6 +21,7 @@
 #include "connector/functions/array.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/numeric/int128.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -95,6 +96,7 @@ struct ArrayLevels {
 
   ArrayLevels(duckdb::Vector& array, int32_t ndims, duckdb::idx_t count)
     : formats(ndims) {
+    levels.reserve(ndims);
     auto* vector = &array;
     for (int32_t d = 0; d < ndims; d++) {
       vector->ToUnifiedFormat(count, formats[d]);
@@ -453,7 +455,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
       picks = static_cast<duckdb::idx_t>(sample);
     }
-    if (__uint128_t{entry.offset - base} + entry.length > kMaxSelectable) {
+    if (absl::uint128{entry.offset - base} + entry.length > kMaxSelectable) {
       flush();
       base = entry.offset;
     }
@@ -467,7 +469,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       const auto j =
         i +
         static_cast<duckdb::idx_t>(
-          (__uint128_t{random.NextRandomInteger64()} * (entry.length - i)) >>
+          (absl::uint128{random.NextRandomInteger64()} * (entry.length - i)) >>
           64);
       std::swap(items[i], items[j]);
     }
@@ -556,12 +558,12 @@ size_t TextLength(T value) {
 }
 
 template<typename T, bool Nullable>
-IRS_NO_INLINE __uint128_t ExactRowSize(const T* values,
-                                       duckdb::VectorRows leaves,
-                                       duckdb::list_entry_t entry,
-                                       const duckdb::string_t* null_string,
-                                       size_t delimiter_size) {
-  __uint128_t size = 0;
+IRS_NO_INLINE absl::uint128 ExactRowSize(const T* values,
+                                         duckdb::VectorRows leaves,
+                                         duckdb::list_entry_t entry,
+                                         const duckdb::string_t* null_string,
+                                         size_t delimiter_size) {
+  absl::uint128 size = 0;
   size_t parts = 0;
   for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
     if constexpr (Nullable) {
@@ -577,7 +579,7 @@ IRS_NO_INLINE __uint128_t ExactRowSize(const T* values,
     ++parts;
   }
   if (parts > 1) {
-    size += __uint128_t{parts - 1} * delimiter_size;
+    size += absl::uint128{parts - 1} * delimiter_size;
   }
   return size;
 }
@@ -591,7 +593,7 @@ size_t CheckedRowSize(const T* values, duckdb::VectorRows leaves,
                                               null_string, delimiter_size);
   if (size > duckdb::string_t::MAX_STRING_SIZE) {
     duckdb::string_t::ThrowTooLarge(static_cast<size_t>(
-      std::min<__uint128_t>(size, std::numeric_limits<size_t>::max())));
+      std::min<absl::uint128>(size, std::numeric_limits<size_t>::max())));
   }
   return static_cast<size_t>(size);
 }

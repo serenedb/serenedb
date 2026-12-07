@@ -86,11 +86,18 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayDepthBind(
 }
 
 struct ArrayLevels {
+  struct Level {
+    duckdb::VectorRows rows;
+    const duckdb::list_entry_t* entries;
+  };
+
   ArrayLevels(duckdb::Vector& array, int32_t ndims, duckdb::idx_t count)
     : formats(ndims) {
     auto* vector = &array;
     for (int32_t d = 0; d < ndims; d++) {
       vector->ToUnifiedFormat(count, formats[d]);
+      levels.push_back({duckdb::VectorRows{formats[d]},
+                        formats[d].GetData<duckdb::list_entry_t>()});
       if (d + 1 < ndims) {
         vector = &duckdb::ListVector::GetEntry(*vector);
       }
@@ -100,12 +107,12 @@ struct ArrayLevels {
   template<typename Visit>
   bool Walk(duckdb::idx_t row, Visit&& visit) const {
     auto index = row;
-    for (const auto& format : formats) {
-      const auto mapped = format.sel->get_index(index);
-      if (!format.validity.RowIsValid(mapped)) {
+    for (const auto& level : levels) {
+      const auto mapped = level.rows.Index(index);
+      if (!level.rows.Valid(mapped)) {
         return false;
       }
-      const auto& entry = format.GetData<duckdb::list_entry_t>()[mapped];
+      const auto& entry = level.entries[mapped];
       if (entry.length == 0) {
         return false;
       }
@@ -116,6 +123,7 @@ struct ArrayLevels {
   }
 
   std::vector<duckdb::UnifiedVectorFormat> formats;
+  std::vector<Level> levels;
 };
 
 void ArrayNdimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -124,16 +132,18 @@ void ArrayNdimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                       .BindInfo()
                       ->Cast<SimpleIntBindData>();
   if (bind_data.ndims > 1) {
-    const ArrayLevels levels{args.data[0], bind_data.ndims, args.size()};
+    const auto ndims = bind_data.ndims;
+    const auto count = args.size();
+    const ArrayLevels levels{args.data[0], ndims, count};
     result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
     auto* result_data = duckdb::FlatVector::GetDataMutable<int32_t>(result);
     auto& result_validity = duckdb::FlatVector::ValidityMutable(result);
-    for (duckdb::idx_t i = 0; i < args.size(); i++) {
+    for (duckdb::idx_t i = 0; i < count; i++) {
       if (!levels.Walk(i, [](duckdb::idx_t) {})) {
         result_validity.SetInvalid(i);
         continue;
       }
-      result_data[i] = bind_data.ndims;
+      result_data[i] = ndims;
     }
     return;
   }

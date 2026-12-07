@@ -24,6 +24,7 @@
 #include <iresearch/analysis/pipeline_tokenizer.hpp>
 #include <iresearch/analysis/sql_tokenizer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 
 #include "bound_config.hpp"
@@ -133,18 +134,20 @@ TEST(SqlTokenizerTest, emptyListAcceptsValueWithoutTokens) {
 }
 
 TEST(SqlTokenizerTest, pipelineNullDropKeepsStackedPositions) {
-  std::vector<irs::analysis::Tokenizer::ptr> stages;
-  stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
-    tests::MakeCtx()));
-  stages.emplace_back(irs::analysis::NGramTokenizer::Make(
-    {.min_gram = 2,
-     .max_gram = 3,
-     .preserve_original = false,
-     .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8},
-    tests::MakeCtx()));
-  stages.emplace_back(
-    tests::MakeBound(Sql("CASE WHEN length(input) >= 3 THEN input END")));
+  std::vector<irs::analysis::Tokenizer*> stages;
+  irs::PushOwned(stages,
+                 irs::analysis::DelimitedTokenizer::Make(
+                   irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+                   tests::MakeCtx()));
+  irs::PushOwned(stages, irs::analysis::NGramTokenizer::Make(
+                           {.min_gram = 2,
+                            .max_gram = 3,
+                            .preserve_original = false,
+                            .stream_bytes_type =
+                              irs::analysis::NGramTokenizer::InputType::UTF8},
+                           tests::MakeCtx()));
+  irs::PushOwned(stages, tests::MakeBound(
+                           Sql("CASE WHEN length(input) >= 3 THEN input END")));
   irs::analysis::PipelineTokenizer pipe{std::move(stages)};
   pipe.Bind(tests::EngineContext());
   const auto tokens =

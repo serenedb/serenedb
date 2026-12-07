@@ -40,6 +40,7 @@
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -356,11 +357,18 @@ struct BitsetBuckets {
       fills{arena},
       exclude_fills{arena} {}
 
+  BitsetBuckets(BitsetBuckets&&) = default;
+
+  ~BitsetBuckets() {
+    DestroyEach(fills);
+    DestroyEach(exclude_fills);
+  }
+
   ArenaAllocator* arena;
   ArenaAppender<Clauses> must;
   ArenaAppender<PostingClause> must_not;
-  ArenaVector<FillNode::ptr> fills;
-  ArenaVector<FillNode::ptr> exclude_fills;
+  ArenaVector<FillNode*> fills;
+  ArenaVector<FillNode*> exclude_fills;
   const SegmentView* masked = nullptr;
 
   size_t Seed(doc_id_t docs_count) const noexcept {

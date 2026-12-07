@@ -25,9 +25,11 @@
 #include <cstdint>
 #include <span>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
@@ -96,8 +98,18 @@ struct FilterClause {
 };
 
 struct Clauses {
+  Clauses() = default;
+  Clauses(Clauses&& other) noexcept = default;
+  Clauses& operator=(Clauses&& other) noexcept {
+    Clauses dropped{std::move(*this)};
+    terms = std::move(other.terms);
+    filters = std::exchange(other.filters, {});
+    return *this;
+  }
+  ~Clauses() noexcept { DeleteEach(filters); }
+
   std::vector<TermClause> terms;
-  std::vector<Filter::ptr> filters;
+  std::vector<Filter*> filters;
 
   size_t size() const noexcept { return terms.size() + filters.size(); }
   bool empty() const noexcept { return terms.empty() && filters.empty(); }
@@ -121,7 +133,7 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
     return Bucket(occur).terms;
   }
 
-  std::span<const Filter::ptr> Filters(Occur occur) const noexcept {
+  std::span<Filter* const> Filters(Occur occur) const noexcept {
     return Bucket(occur).filters;
   }
 
@@ -153,8 +165,8 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
       for (auto& term : bucket.terms) {
         to.Add(std::move(term), occur);
       }
-      for (auto& child : bucket.filters) {
-        to.Add(std::move(child), occur);
+      for (auto*& child : bucket.filters) {
+        to.Add(Filter::ptr{std::exchange(child, nullptr)}, occur);
       }
       bucket.terms.clear();
       bucket.filters.clear();

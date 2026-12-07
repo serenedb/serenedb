@@ -52,6 +52,7 @@
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -155,10 +156,12 @@ irs::analysis::Tokenizer::ptr MakeText() {
 }
 
 irs::analysis::Tokenizer::ptr MakeStem() {
-  std::vector<irs::analysis::Tokenizer::ptr> children;
-  children.push_back(irs::analysis::TextTokenizer::Make({}, tests::MakeCtx()));
-  children.push_back(irs::analysis::StemmingTokenizer::Make(
-    {.locale = duckdb::text::Locale::FromName("en")}, tests::MakeCtx()));
+  std::vector<irs::analysis::Tokenizer*> children;
+  irs::PushOwned(children,
+                 irs::analysis::TextTokenizer::Make({}, tests::MakeCtx()));
+  irs::PushOwned(children, irs::analysis::StemmingTokenizer::Make(
+                             {.locale = duckdb::text::Locale::FromName("en")},
+                             tests::MakeCtx()));
   return std::make_unique<irs::analysis::PipelineTokenizer>(
     std::move(children));
 }

@@ -24,6 +24,7 @@
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::count {
@@ -40,6 +41,8 @@ class TermCountsOf final : public TermCounts {
       _doc{doc},
       _layout{layout},
       _bounds{bounds} {}
+
+  ~TermCountsOf() final { DestroyEach(_probes); }
 
   uint64_t Count(const PostingMeta& term, doc_id_t min, doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
@@ -69,7 +72,8 @@ class TermCountsOf final : public TermCounts {
     auto& slot = _probes[ordinal];
     if (!slot) {
       slot = MakeArenaUnique<detail::PostingProbe<Input>>(_scratch, term, _doc,
-                                                          _layout, _bounds);
+                                                          _layout, _bounds)
+               .release();
     }
     return Scan(*slot, min, max);
   }
@@ -119,7 +123,7 @@ class TermCountsOf final : public TermCounts {
 
   detail::LazyBitset& _set;
   ArenaAllocator& _scratch;
-  ArenaVector<ArenaUniquePtr<detail::PostingProbe<Input>>> _probes;
+  ArenaVector<detail::PostingProbe<Input>*> _probes;
   detail::PostingReader<Input> _reader;
   const duckdb::InputFile* _doc;
   IndexFeatures _layout;

@@ -102,8 +102,8 @@ const TermReader& FieldOf(const Term& term, const TermReader* field) noexcept {
 
 template<typename Term, typename TermCb, typename QueryCb>
 bool VisitOrderedOf(std::span<const Term> terms,
-                    std::span<const QueryBuilder::ptr> filters, bool ascending,
-                    size_t skip, size_t limit, TermCb&& term_cb,
+                    std::span<const QueryBuilder* const> filters,
+                    bool ascending, size_t skip, size_t limit, TermCb&& term_cb,
                     QueryCb&& query_cb) {
   size_t t = 0;
   size_t q = 0;
@@ -131,7 +131,7 @@ bool VisitOrderedOf(std::span<const Term> terms,
 
 template<typename Term>
 bool HeadIsTerm(std::span<const Term> terms,
-                std::span<const QueryBuilder::ptr> filters) noexcept {
+                std::span<const QueryBuilder* const> filters) noexcept {
   if (filters.empty()) {
     return true;
   }
@@ -143,7 +143,7 @@ bool HeadIsTerm(std::span<const Term> terms,
 
 template<typename Term>
 uint64_t HeadEstimate(std::span<const Term> terms,
-                      std::span<const QueryBuilder::ptr> filters) noexcept {
+                      std::span<const QueryBuilder* const> filters) noexcept {
   return HeadIsTerm(terms, filters) ? CookieOf(terms.front()).docs_count
                                     : filters.front()->EstimateMax();
 }
@@ -162,7 +162,7 @@ inline uint64_t ChildCandidates(const QueryBuilder& child) noexcept {
 
 template<typename Term>
 uint64_t HeadCandidates(std::span<const Term> terms,
-                        std::span<const QueryBuilder::ptr> filters) noexcept {
+                        std::span<const QueryBuilder* const> filters) noexcept {
   return HeadIsTerm(terms, filters) ? CookieOf(terms.front()).docs_count
                                     : ChildCandidates(*filters.front());
 }

@@ -21,6 +21,7 @@
 #include "iresearch/formats/column/hot_column_reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <duckdb/common/operator/comparison_operators.hpp>
@@ -42,6 +43,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/duckdb_engine.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -220,12 +222,13 @@ void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
     UpdateDistinct(out, mode, chunk.data, chunk.count, _hashes, _buffers);
     return;
   }
-  auto& full = _full_distinct[chunk.data.GetBufferRef().get()];
-  if (!full) {
-    full = std::make_unique<duckdb::DistinctStatistics>();
-    UpdateDistinct(*full, mode, chunk.data, chunk.count, _hashes, _buffers);
+  const auto [it, fresh] =
+    _full_distinct.try_emplace(chunk.data.GetBufferRef().get());
+  if (fresh) {
+    UpdateDistinct(it->second, mode, chunk.data, chunk.count, _hashes,
+                   _buffers);
   }
-  out.Merge(*full);
+  out.Merge(it->second);
 }
 
 ColumnReader::Owned HotColumnReader::Make(duckdb::DatabaseInstance& db,
@@ -376,6 +379,7 @@ ArenaUniquePtr<HotColumnReader> HotColumnReader::Build(
   duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats,
   ArenaAllocator& arena) {
   Children children;
+  absl::Cleanup destroy = [&] noexcept { DestroyEach(children); };
   if (column.type.InternalType() == duckdb::PhysicalType::STRUCT &&
       column.type.id() != duckdb::LogicalTypeId::VARIANT) {
     const auto& child_types = duckdb::StructType::GetChildTypes(column.type);
@@ -392,7 +396,7 @@ ArenaUniquePtr<HotColumnReader> HotColumnReader::Build(
             return WriteChunk{duckdb::Vector::Ref(entries[i]), chunk.count};
           }),
       };
-      children[i] = Build(db, std::move(child), stats, arena);
+      children[i] = Build(db, std::move(child), stats, arena).release();
     }
   } else if (column.type.id() == duckdb::LogicalTypeId::ARRAY) {
     const auto size = duckdb::ArrayType::GetSize(column.type);
@@ -409,7 +413,7 @@ ArenaUniquePtr<HotColumnReader> HotColumnReader::Build(
         }),
     };
     children = Children{arena, 1};
-    children[0] = Build(db, std::move(child), stats, arena);
+    children[0] = Build(db, std::move(child), stats, arena).release();
   }
   BlockMetas blocks;
   if (HasOwnBlocks(column.type)) {

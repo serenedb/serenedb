@@ -124,7 +124,7 @@ class HitBatcher {
     irs::ColumnReader::ScanState state;
     ArenaUniquePtr<irs::ColumnReader::PointReader> point;
     ArenaUniquePtr<ExtractBinding> extract_binding;
-    std::array<ArenaUniquePtr<irs::ColumnReader::VectorScratch>, 2> scratch;
+    std::array<std::optional<irs::ColumnReader::VectorScratch>, 2> scratch;
   };
 
   enum class Pending : uint8_t {

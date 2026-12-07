@@ -63,8 +63,7 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
     lang == "tr" || lang == "az" || lang == "lt" || lang == "el";
   PipelineTokenizer::Options pipeline;
   const auto add = [&](TokenizerOptions cfg) {
-    pipeline.children.push_back(
-      std::make_unique<TokenizerOptions>(std::move(cfg)));
+    pipeline.children.emplace_back(std::move(cfg));
   };
   add({TextTokenizer::Options{.convert = locale_case ? irs::Case::None
                                                      : opts.case_convert}});

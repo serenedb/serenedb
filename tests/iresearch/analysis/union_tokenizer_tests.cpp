@@ -25,6 +25,7 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -126,8 +127,8 @@ TEST(union_tokenizer_test, single_sub) {
   auto text = MakeText("en_US.UTF-8", irs::Case::Lower, /*stemming=*/false);
   ASSERT_NE(nullptr, text);
 
-  std::vector<irs::analysis::Tokenizer::ptr> options;
-  options.emplace_back(std::move(text));
+  std::vector<irs::analysis::Tokenizer*> options;
+  irs::PushOwned(options, std::move(text));
   irs::analysis::UnionTokenizer u(std::move(options));
 
   const UnionTokens expected{
@@ -144,9 +145,9 @@ TEST(union_tokenizer_test, text_plus_ngram) {
   auto ngram = MakeNGram(3, 3, /*preserve_original=*/false);
   ASSERT_NE(nullptr, ngram);
 
-  std::vector<irs::analysis::Tokenizer::ptr> options;
-  options.emplace_back(std::move(text));
-  options.emplace_back(std::move(ngram));
+  std::vector<irs::analysis::Tokenizer*> options;
+  irs::PushOwned(options, std::move(text));
+  irs::PushOwned(options, std::move(ngram));
   irs::analysis::UnionTokenizer u(std::move(options));
 
   const UnionTokens expected{
@@ -165,9 +166,9 @@ TEST(union_tokenizer_test, two_text_tokenizers_homogeneous) {
   auto text_none = MakeText("en_US.UTF-8", irs::Case::None, /*stemming=*/false);
   ASSERT_NE(nullptr, text_none);
 
-  std::vector<irs::analysis::Tokenizer::ptr> options;
-  options.emplace_back(std::move(text_lower));
-  options.emplace_back(std::move(text_none));
+  std::vector<irs::analysis::Tokenizer*> options;
+  irs::PushOwned(options, std::move(text_lower));
+  irs::PushOwned(options, std::move(text_none));
   irs::analysis::UnionTokenizer u(std::move(options));
 
   const UnionTokens expected{
@@ -188,9 +189,9 @@ TEST(union_tokenizer_test, unequal_token_counts) {
   auto text2 = MakeText("en_US.UTF-8", irs::Case::Lower, /*stemming=*/false);
   ASSERT_NE(nullptr, text2);
 
-  std::vector<irs::analysis::Tokenizer::ptr> options;
-  options.emplace_back(std::move(text));   // sub 0: stopwords filtered
-  options.emplace_back(std::move(text2));  // sub 1: all words
+  std::vector<irs::analysis::Tokenizer*> options;
+  irs::PushOwned(options, std::move(text));   // sub 0: stopwords filtered
+  irs::PushOwned(options, std::move(text2));  // sub 1: all words
   irs::analysis::UnionTokenizer u(std::move(options));
 
   // Input: "quick brown fox"
@@ -209,8 +210,8 @@ TEST(union_tokenizer_test, no_offset_attr) {
   auto text = MakeText("en_US.UTF-8", irs::Case::Lower, /*stemming=*/false);
   ASSERT_NE(nullptr, text);
 
-  std::vector<irs::analysis::Tokenizer::ptr> options;
-  options.emplace_back(std::move(text));
+  std::vector<irs::analysis::Tokenizer*> options;
+  irs::PushOwned(options, std::move(text));
   irs::analysis::UnionTokenizer u(std::move(options));
 
   ASSERT_FALSE(u.Traits().offsets);
@@ -220,8 +221,8 @@ TEST(union_tokenizer_test, get_mutable_non_core) {
   auto text = MakeText("en_US.UTF-8", irs::Case::Lower, /*stemming=*/false);
   ASSERT_NE(nullptr, text);
 
-  std::vector<irs::analysis::Tokenizer::ptr> options;
-  options.emplace_back(std::move(text));
+  std::vector<irs::analysis::Tokenizer*> options;
+  irs::PushOwned(options, std::move(text));
   irs::analysis::UnionTokenizer u(std::move(options));
 
   ASSERT_FALSE(u.Traits().offsets);
@@ -232,9 +233,9 @@ TEST(union_tokenizer_test, VisitMembers) {
   auto text = MakeText("en_US.UTF-8", irs::Case::Lower, /*stemming=*/false);
   auto ngram = MakeNGram(2, 3, /*preserve_original=*/false);
 
-  std::vector<irs::analysis::Tokenizer::ptr> options;
-  options.emplace_back(std::move(text));
-  options.emplace_back(std::move(ngram));
+  std::vector<irs::analysis::Tokenizer*> options;
+  irs::PushOwned(options, std::move(text));
+  irs::PushOwned(options, std::move(ngram));
   irs::analysis::UnionTokenizer u(std::move(options));
 
   AssertUnionMembers(u, {irs::Type<irs::analysis::TextTokenizer>::id(),
@@ -244,15 +245,15 @@ TEST(union_tokenizer_test, VisitMembers) {
 TEST(union_tokenizer_test, options_construction) {
   irs::analysis::UnionTokenizer::Options opts;
 
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    tests::TextChainConfig({.convert = irs::Case::Lower, .stemming = false})));
+  opts.children.emplace_back(
+    tests::TextChainConfig({.convert = irs::Case::Lower, .stemming = false}));
 
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
+  opts.children.emplace_back(
     irs::analysis::TokenizerOptions{irs::analysis::NGramTokenizer::Options{
       .min_gram = 3,
       .max_gram = 3,
       .preserve_original = false,
-    }}));
+    }});
 
   auto stream =
     tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
@@ -276,9 +277,8 @@ TEST(union_tokenizer_test, construct_empty_children) {
 }
 
 TEST(union_tokenizer_test, construct_null_child) {
-  // Defensive: a children vector containing a null pointer is rejected.
   irs::analysis::UnionTokenizer::Options opts;
-  opts.children.push_back(nullptr);
+  opts.children.emplace_back();
   ASSERT_ANY_THROW(
     tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)}));
 }
@@ -297,8 +297,8 @@ TEST(union_tokenizer_test, reset_twice) {
   auto text = MakeText("en_US.UTF-8", irs::Case::Lower, /*stemming=*/false);
   ASSERT_NE(nullptr, text);
 
-  std::vector<irs::analysis::Tokenizer::ptr> options;
-  options.emplace_back(std::move(text));
+  std::vector<irs::analysis::Tokenizer*> options;
+  irs::PushOwned(options, std::move(text));
   irs::analysis::UnionTokenizer u(std::move(options));
 
   {
@@ -329,9 +329,9 @@ class OverflowingFailingTokenizer final
 }  // namespace
 
 TEST(union_tokenizer_test, failed_child_contributes_nothing_after_flush) {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
-  subs.push_back(std::make_unique<OverflowingFailingTokenizer>());
-  subs.push_back(std::make_unique<irs::KeywordTokenizer>());
+  std::vector<irs::analysis::Tokenizer*> subs;
+  irs::PushOwned(subs, std::make_unique<OverflowingFailingTokenizer>());
+  irs::PushOwned(subs, std::make_unique<irs::KeywordTokenizer>());
   irs::analysis::UnionTokenizer u(std::move(subs));
 
   const UnionTokens expected{{"x", 1, 1}};
@@ -340,10 +340,10 @@ TEST(union_tokenizer_test, failed_child_contributes_nothing_after_flush) {
 
 TEST(union_tokenizer_test, column_fill_matches_pull) {
   auto make_union = [] {
-    std::vector<irs::analysis::Tokenizer::ptr> subs;
-    subs.push_back(
-      MakeText("en_US.UTF-8", irs::Case::Lower, /*stemming=*/false));
-    subs.push_back(MakeNGram(3, 3, /*preserve_original=*/false));
+    std::vector<irs::analysis::Tokenizer*> subs;
+    irs::PushOwned(
+      subs, MakeText("en_US.UTF-8", irs::Case::Lower, /*stemming=*/false));
+    irs::PushOwned(subs, MakeNGram(3, 3, /*preserve_original=*/false));
     return std::make_unique<irs::analysis::UnionTokenizer>(std::move(subs));
   };
   auto pull_stream = make_union();

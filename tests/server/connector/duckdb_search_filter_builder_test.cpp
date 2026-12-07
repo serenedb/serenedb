@@ -825,8 +825,8 @@ class SearchFilterBuilderTest : public ::testing::Test {
             for (auto& term : bucket.terms) {
               root.Add(std::move(term), occur);
             }
-            for (auto& child : bucket.filters) {
-              root.Add(std::move(child), occur);
+            for (auto*& child : bucket.filters) {
+              root.Add(irs::Filter::ptr{std::exchange(child, nullptr)}, occur);
             }
           }
         }
@@ -888,7 +888,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
           return;
         }
         const_cast<irs::Filter&>(f).VisitChildren(
-          [&](irs::Filter::ptr& child, bool) {
+          [&](irs::Filter*& child, bool) {
             if (child) {
               self(*child, out, depth + 1);
             }

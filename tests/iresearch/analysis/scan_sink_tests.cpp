@@ -30,6 +30,7 @@
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <limits>
 #include <optional>
 #include <random>
@@ -202,8 +203,7 @@ TokenizerOptions Icu(IcuTextTokenizer::Options::Separate separate,
 Tokenizer::ptr Pipeline(std::vector<TokenizerOptions> stages) {
   PipelineTokenizer::Options opts;
   for (auto& stage : stages) {
-    opts.children.emplace_back(
-      std::make_unique<TokenizerOptions>(std::move(stage)));
+    opts.children.emplace_back(std::move(stage));
   }
   return tests::MakeBound(TokenizerOptions{std::move(opts)});
 }
@@ -517,9 +517,10 @@ TEST(scan_sink_test, cjk_scan_stops_early) {
 }
 
 TEST(scan_sink_test, failed_scan_rejects_the_value) {
-  std::vector<Tokenizer::ptr> stages;
-  stages.emplace_back(std::make_unique<FailOnMarker>());
-  stages.emplace_back(
+  std::vector<Tokenizer*> stages;
+  irs::PushOwned(stages, std::make_unique<FailOnMarker>());
+  irs::PushOwned(
+    stages,
     tests::MakeBound(TokenizerOptions{NormalizingTokenizer::Options{
       .locale = duckdb::text::Locale::FromName("en"), .accent = false}}));
   const auto pipeline = std::make_unique<PipelineTokenizer>(std::move(stages));
@@ -535,9 +536,10 @@ TEST(scan_sink_test, failed_scan_rejects_the_value) {
 }
 
 TEST(scan_sink_test, unbind_drops_what_a_thrown_scan_left) {
-  std::vector<Tokenizer::ptr> stages;
-  stages.emplace_back(std::make_unique<ThrowOnMarker>());
-  stages.emplace_back(
+  std::vector<Tokenizer*> stages;
+  irs::PushOwned(stages, std::make_unique<ThrowOnMarker>());
+  irs::PushOwned(
+    stages,
     tests::MakeBound(TokenizerOptions{NormalizingTokenizer::Options{
       .locale = duckdb::text::Locale::FromName("en"), .accent = false}}));
   const auto pipeline = std::make_unique<PipelineTokenizer>(std::move(stages));

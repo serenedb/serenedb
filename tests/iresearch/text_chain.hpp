@@ -45,7 +45,7 @@ inline irs::analysis::TokenizerOptions TextChainConfig(TextChain chain) {
   const auto locale = duckdb::text::Locale::FromName(chain.locale.c_str());
   PipelineTokenizer::Options opts;
   const auto add = [&](TokenizerOptions cfg) {
-    opts.children.push_back(std::make_unique<TokenizerOptions>(std::move(cfg)));
+    opts.children.emplace_back(std::move(cfg));
   };
   add({TextTokenizer::Options{.convert = chain.convert}});
   if (!chain.accent) {

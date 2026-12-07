@@ -77,14 +77,14 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
 
  private:
   class ShrinkHandle;
-  using Idle = std::vector<std::pair<Tokenizer::ptr, size_t>>;
+  using Idle = std::vector<std::pair<Tokenizer*, size_t>>;
 
   static size_t MaxIdle() noexcept;
 
   static void Release(const duckdb::shared_ptr<TokenizerPool>& pool,
                       Tokenizer::ptr tokenizer) noexcept;
 
-  Idle Drain() noexcept;
+  void Drain() noexcept;
 
   duckdb::weak_ptr<duckdb::DatabaseInstance> _db;
   BoundTokenizerOptions _config;

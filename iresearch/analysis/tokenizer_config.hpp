@@ -20,7 +20,10 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <memory>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -36,6 +39,7 @@
 #include "icu_text_tokenizer.hpp"
 #include "iresearch/analysis/keyword_tokenizer.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -167,17 +171,19 @@ inline Tokenizer::ptr CreateTokenizer(
   return bound ? CreateTokenizer(*bound, cache) : nullptr;
 }
 
-inline std::vector<Tokenizer::ptr> CreateTokenizers(
-  std::span<const std::unique_ptr<TokenizerOptions>> children,
+inline std::vector<Tokenizer*> CreateTokenizers(
+  std::span<const std::optional<TokenizerOptions>> children,
   duckdb::SharedObjectCache& cache) {
-  std::vector<Tokenizer::ptr> tokenizers;
+  std::vector<Tokenizer*> tokenizers;
+  absl::Cleanup drop = [&] noexcept { DeleteEach(tokenizers); };
   tokenizers.reserve(children.size());
   for (const auto& child : children) {
     SDB_ASSERT(child);
     auto tokenizer = CreateTokenizer(*child, cache);
     SDB_ENSURE(tokenizer);
-    tokenizers.push_back(std::move(tokenizer));
+    PushOwned(tokenizers, std::move(tokenizer));
   }
+  std::move(drop).Cancel();
   return tokenizers;
 }
 
@@ -189,6 +195,11 @@ inline void BindChild(std::unique_ptr<TokenizerOptions>& child,
                       const duckdb::LogicalType& input, BindContext& ctx) {
   child = std::make_unique<TokenizerOptions>(
     BindConfig(std::move(*child), input, ctx));
+}
+
+inline void BindChild(std::optional<TokenizerOptions>& child,
+                      const duckdb::LogicalType& input, BindContext& ctx) {
+  *child = BindConfig(std::move(*child), input, ctx);
 }
 
 }  // namespace irs::analysis

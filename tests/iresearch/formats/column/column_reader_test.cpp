@@ -1219,11 +1219,10 @@ void ExpectConcatReadsItsParts(
 
   irs::SegmentColumns reader{
     db, [&](irs::ArenaAllocator& arena) {
-      return irs::SegmentColumns::Readers{
-        arena, 1, [&](irs::ColumnReader::Owned& column, size_t) {
-          column = irs::HotColumnReader::Concat(
-            db, kId, type, irs::DistinctStats::Exact, parts, arena);
-        }};
+      return irs::MakeColumnReaders(arena, 1, [&](size_t) {
+        return irs::HotColumnReader::Concat(
+          db, kId, type, irs::DistinctStats::Exact, parts, arena);
+      });
     }};
   const auto* concat = reader.Column(kId);
   ASSERT_NE(nullptr, concat);

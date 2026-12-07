@@ -56,7 +56,7 @@ class Subtract final : public Root {
 };
 
 Root::ptr MakeSubtractConjunction(std::span<const detail::PostingClause> terms,
-                                  std::span<const QueryBuilder::ptr> filters,
+                                  std::span<const QueryBuilder* const> filters,
                                   const SegmentView& segment,
                                   const Context& ctx);
 Root::ptr MakeSubtractDisjunction(const detail::PostingClause& first,

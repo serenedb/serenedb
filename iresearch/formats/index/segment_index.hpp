@@ -92,22 +92,22 @@ class SegmentIndex final {
 
   void Adopt(IndexInputs inputs, HnswBases& hnsw);
   void AddDict(field_id field, ArenaUniquePtr<const TermReader> dict);
+  void Drop() noexcept;
 
   LocalBudget _budget;
   ArenaAllocator _arena{_budget};
   duckdb::shared_ptr<duckdb::InputFile> _file;
   term_dict::BlockStore _store{Allocator()};
-  TrackedVector<ArenaUniquePtr<const TermReader>> _readers{Allocator()};
+  TrackedVector<const TermReader*> _readers{Allocator()};
   PostingsReader _postings;
   SegmentNorms _norms;
   TrackedVector<const TermReader*> _dicts{Allocator()};
   containers::TrackedFlatHashMap<field_id, FieldDicts> _by_id{Allocator()};
   TrackedVector<field_id> _ids{Allocator()};
 #ifndef IRESEARCH_NO_VECTOR
-  containers::TrackedFlatHashMap<field_id, ArenaUniquePtr<HnswIndex>> _hnsw{
+  containers::TrackedFlatHashMap<field_id, HnswIndex*> _hnsw{Allocator()};
+  containers::TrackedFlatHashMap<field_id, CentroidsTree*> _centroids{
     Allocator()};
-  containers::TrackedFlatHashMap<field_id, ArenaUniquePtr<CentroidsTree>>
-    _centroids{Allocator()};
 #endif
 };
 

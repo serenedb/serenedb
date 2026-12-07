@@ -533,9 +533,8 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
       const auto operation = absl::StrCat(name, "()");
       pg::TokenizerOptionsList children;
       if (wrapper) {
-        children.emplace_back(
-          std::make_unique<irs::analysis::TokenizerOptions>(pg::BuildStage(
-            pg::tokenizer_options::kKeywordGroup.name, {}, {}, operation)));
+        children.emplace_back(pg::BuildStage(
+          pg::tokenizer_options::kKeywordGroup.name, {}, {}, operation));
       }
       return pg::BuildStage(group.name, ToOptions(std::move(given)),
                             std::move(children), operation);
@@ -624,8 +623,7 @@ TokenizerValue MakeUnion(std::vector<TokenizerValue> branches) {
     const std::string_view separator = value.definition.size() == 1 ? "" : ", ";
     absl::StrAppend(&value.definition, separator, branch.definition);
     absl::StrAppend(&value.full_definition, separator, branch.full_definition);
-    children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-      std::move(branch.options)));
+    children.emplace_back(std::move(branch.options));
   }
   value.definition.push_back(']');
   value.full_definition.push_back(']');
@@ -964,8 +962,7 @@ duckdb::unique_ptr<duckdb::FunctionData> MakeValue(
     Definition(name, base ? base->full_definition : "", given, true);
   pg::TokenizerOptionsList children;
   if (base) {
-    children.emplace_back(std::make_unique<irs::analysis::TokenizerOptions>(
-      std::move(base->options)));
+    children.emplace_back(std::move(base->options));
   }
   value.options = pg::BuildStage(group.name, ToOptions(std::move(given)),
                                  std::move(children), operation);
@@ -992,13 +989,12 @@ void AppendStage(pg::TokenizerOptionsList& stages,
   if (auto* pipeline = std::get_if<irs::analysis::PipelineTokenizer::Options>(
         &options.config)) {
     for (auto& child : pipeline->children) {
-      irs::analysis::PipelineTokenizer::AppendStage(stages, std::move(child));
+      SDB_ASSERT(child);
+      irs::analysis::PipelineTokenizer::AppendStage(stages, std::move(*child));
     }
     return;
   }
-  irs::analysis::PipelineTokenizer::AppendStage(
-    stages,
-    std::make_unique<irs::analysis::TokenizerOptions>(std::move(options)));
+  irs::analysis::PipelineTokenizer::AppendStage(stages, std::move(options));
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> BindPipe(

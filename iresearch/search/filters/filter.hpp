@@ -233,7 +233,7 @@ class Filter : public RootCounted {
 
   virtual TypeInfo::type_id type() const noexcept = 0;
 
-  using ChildVisitor = absl::FunctionRef<void(Filter::ptr&, bool negated)>;
+  using ChildVisitor = absl::FunctionRef<void(Filter*&, bool negated)>;
 
   virtual void VisitChildren(ChildVisitor) {}
 

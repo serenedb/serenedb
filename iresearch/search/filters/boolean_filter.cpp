@@ -21,6 +21,7 @@
 #include "boolean_filter.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <utility>
@@ -62,8 +63,10 @@ const Scorer* ClauseScorer(const Scorer* scorer, const Scorer* own) {
 
 class AllOfPredicate final : public TermPredicate {
  public:
-  explicit AllOfPredicate(std::vector<TermPredicate::ptr>&& preds) noexcept
+  explicit AllOfPredicate(std::vector<TermPredicate*>&& preds) noexcept
     : _preds{std::move(preds)} {}
+
+  ~AllOfPredicate() noexcept final { DeleteEach(_preds); }
 
   bool Accepts(bytes_view term) const final {
     return absl::c_all_of(_preds,
@@ -71,14 +74,16 @@ class AllOfPredicate final : public TermPredicate {
   }
 
  private:
-  std::vector<TermPredicate::ptr> _preds;
+  std::vector<TermPredicate*> _preds;
 };
 
 class MinMatchPredicate final : public TermPredicate {
  public:
-  MinMatchPredicate(std::vector<TermPredicate::ptr>&& preds,
+  MinMatchPredicate(std::vector<TermPredicate*>&& preds,
                     size_t min_match) noexcept
     : _preds{std::move(preds)}, _min_match{min_match} {}
+
+  ~MinMatchPredicate() noexcept final { DeleteEach(_preds); }
 
   bool Accepts(bytes_view term) const final {
     size_t matched = 0;
@@ -91,7 +96,7 @@ class MinMatchPredicate final : public TermPredicate {
   }
 
  private:
-  std::vector<TermPredicate::ptr> _preds;
+  std::vector<TermPredicate*> _preds;
   size_t _min_match;
 };
 
@@ -133,12 +138,12 @@ bool SingleField(std::span<const TermClause> terms) noexcept {
   });
 }
 
-TermPredicate::ptr CombinePredicates(std::vector<TermPredicate::ptr>&& preds) {
+TermPredicate::ptr CombinePredicates(std::vector<TermPredicate*>&& preds) {
   if (preds.empty()) {
     return nullptr;
   }
   if (preds.size() == 1) {
-    return std::move(preds.front());
+    return TermPredicate::ptr{std::exchange(preds.front(), nullptr)};
   }
   return std::make_unique<AllOfPredicate>(std::move(preds));
 }
@@ -162,13 +167,12 @@ class TermSetPredicate final : public TermPredicate {
 };
 
 bool CompileBucketInto(const Clauses& clauses,
-                       std::vector<TermPredicate::ptr>& preds,
-                       bool fuse_terms) {
+                       std::vector<TermPredicate*>& preds, bool fuse_terms) {
   if (fuse_terms && clauses.terms.size() > 1 && SingleField(clauses.terms)) {
-    preds.push_back(std::make_unique<TermSetPredicate>(clauses.terms));
+    PushOwned(preds, std::make_unique<TermSetPredicate>(clauses.terms));
   } else {
     for (const auto& term : clauses.terms) {
-      preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
+      PushOwned(preds, MakeTermPredicate(TermAcceptor{term.term}));
     }
   }
   return absl::c_all_of(clauses.filters, [&](const auto& filter) {
@@ -176,7 +180,7 @@ bool CompileBucketInto(const Clauses& clauses,
     if (!pred) {
       return false;
     }
-    preds.push_back(std::move(pred));
+    PushOwned(preds, std::move(pred));
     return true;
   });
 }
@@ -215,7 +219,7 @@ void BooleanFilter::Add(Filter::ptr filter, Occur occur) {
     filter->SetScorer(nullptr);
     filter->SetBoost(kNoBoost);
   }
-  Bucket(occur).filters.emplace_back(std::move(filter));
+  PushOwned(Bucket(occur).filters, std::move(filter));
 }
 
 void BooleanFilter::SetMinShouldMatch(uint32_t value) noexcept {
@@ -229,36 +233,41 @@ TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
     return nullptr;
   }
 
-  std::vector<TermPredicate::ptr> preds;
+  std::vector<TermPredicate*> preds;
+  absl::Cleanup drop_preds = [&] noexcept { DeleteEach(preds); };
   preds.reserve(_must.size() + _must_not.size() + 1);
 
   if (!CompileBucketInto(_must, preds, false)) {
     return nullptr;
   }
 
-  std::vector<TermPredicate::ptr> excluded;
+  std::vector<TermPredicate*> excluded;
+  absl::Cleanup drop_excluded = [&] noexcept { DeleteEach(excluded); };
   excluded.reserve(_must_not.size());
   if (!CompileBucketInto(_must_not, excluded, true)) {
     return nullptr;
   }
-  for (auto& pred : excluded) {
-    preds.push_back(std::make_unique<NegatedPredicate>(std::move(pred)));
+  for (auto*& pred : excluded) {
+    PushOwned(preds, std::make_unique<NegatedPredicate>(
+                       TermPredicate::ptr{std::exchange(pred, nullptr)}));
   }
 
   if (!_should.empty()) {
     if (_min_should_match == 0 || _min_should_match > _should.size()) {
       return nullptr;
     }
-    std::vector<TermPredicate::ptr> optional;
+    std::vector<TermPredicate*> optional;
+    absl::Cleanup drop_optional = [&] noexcept { DeleteEach(optional); };
     optional.reserve(_should.size());
     if (!CompileBucketInto(_should, optional, _min_should_match == 1)) {
       return nullptr;
     }
     if (optional.size() == 1) {
-      preds.push_back(std::move(optional.front()));
+      PushOwned(preds,
+                TermPredicate::ptr{std::exchange(optional.front(), nullptr)});
     } else {
-      preds.push_back(std::make_unique<MinMatchPredicate>(std::move(optional),
-                                                          _min_should_match));
+      PushOwned(preds, std::make_unique<MinMatchPredicate>(std::move(optional),
+                                                           _min_should_match));
     }
   }
 
@@ -275,15 +284,16 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   if (_must.empty() || !_should.empty()) {
     return Filter::CompileTermIterator(reader, arena);
   }
-  std::vector<TermPredicate::ptr> preds;
+  std::vector<TermPredicate*> preds;
+  absl::Cleanup drop_preds = [&] noexcept { DeleteEach(preds); };
   preds.reserve(_must.size() + _must_not.size());
   TermIterator::ptr lead = nullptr;
-  std::span<const Filter::ptr> rest{_must.filters};
+  std::span<Filter* const> rest{_must.filters};
   if (!_must.terms.empty()) {
     const std::span terms{_must.terms};
     lead = MakeArenaUnique<TermsIterator>(arena, arena, reader, terms.first(1));
     for (const auto& term : terms.subspan(1)) {
-      preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
+      PushOwned(preds, MakeTermPredicate(TermAcceptor{term.term}));
     }
   } else {
     lead = _must.filters.front()->CompileTermIterator(reader, arena);
@@ -297,18 +307,18 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
     if (!pred) {
       return Filter::CompileTermIterator(reader, arena);
     }
-    preds.push_back(std::move(pred));
+    PushOwned(preds, std::move(pred));
   }
   for (const auto& term : _must_not.terms) {
-    preds.push_back(std::make_unique<NegatedPredicate>(
-      MakeTermPredicate(TermAcceptor{term.term})));
+    PushOwned(preds, std::make_unique<NegatedPredicate>(
+                       MakeTermPredicate(TermAcceptor{term.term})));
   }
   for (const auto& child : _must_not.filters) {
     auto pred = child->CompileTermPredicate();
     if (!pred) {
       return Filter::CompileTermIterator(reader, arena);
     }
-    preds.push_back(std::make_unique<NegatedPredicate>(std::move(pred)));
+    PushOwned(preds, std::make_unique<NegatedPredicate>(std::move(pred)));
   }
   auto predicate = CombinePredicates(std::move(preds));
   if (!predicate) {
@@ -337,7 +347,7 @@ bool BooleanFilter::equals(const Filter& rhs) const noexcept {
       _merge_type != typed_rhs._merge_type) {
     return false;
   }
-  const auto same = [](const Filter::ptr& lhs, const Filter::ptr& rhs) {
+  const auto same = [](const Filter* lhs, const Filter* rhs) {
     return (lhs == nullptr) == (rhs == nullptr) && (!lhs || *lhs == *rhs);
   };
   return absl::c_all_of(kAllOccur, [&](Occur occur) {
@@ -352,7 +362,8 @@ PrepareCollector::ptr BooleanFilter::MakeCollectorImpl(const Scorer* scorer,
                                                        StatsArena& stats,
                                                        uint32_t threads) const {
   auto& arena = stats.Arena();
-  ArenaVector<PrepareCollector::ptr> children{arena};
+  ArenaVector<PrepareCollector*> children{arena};
+  absl::Cleanup drop = [&] noexcept { DestroyEach(children); };
   WalkClauses(
     *this,
     [&](std::span<const TermClause> run, Occur occur) {
@@ -361,13 +372,13 @@ PrepareCollector::ptr BooleanFilter::MakeCollectorImpl(const Scorer* scorer,
         children.push_back(nullptr);
         return;
       }
-      children.push_back(MakeArenaUnique<ByTermsCollector>(
-        arena, own, run.size(), stats, threads));
+      PushOwned(children, MakeArenaUnique<ByTermsCollector>(
+                            arena, own, run.size(), stats, threads));
     },
     [&](const Filter& filter, Occur occur) {
-      children.push_back(occur == Occur::MustNot
-                           ? nullptr
-                           : filter.MakeCollector(*scorer, stats, threads));
+      PushOwned(children, occur == Occur::MustNot
+                            ? nullptr
+                            : filter.MakeCollector(*scorer, stats, threads));
     });
   return MakeArenaUnique<CompoundCollector>(arena, scorer, std::move(children));
 }
@@ -518,7 +529,7 @@ bool ContainsNegation(Filter& filter) {
     return true;
   }
   bool found = false;
-  filter.VisitChildren([&](Filter::ptr& child, bool) {
+  filter.VisitChildren([&](Filter*& child, bool) {
     found = found || (child && ContainsNegation(*child));
   });
   return found;

@@ -203,11 +203,10 @@ WrittenSegment SegmentWriter::Seal() {
   auto columns = std::make_shared<const SegmentColumns>(
     _directory->Db(), [&](ArenaAllocator& arena) {
       auto staged = _col_writer->Snapshot(_docs, arena);
-      return SegmentColumns::Readers{
-        arena, staged.size(), [&](ColumnReader::Owned& reader, size_t i) {
-          reader = HotColumnReader::Make(_directory->Db(), std::move(staged[i]),
-                                         &stats, arena);
-        }};
+      return MakeColumnReaders(arena, staged.size(), [&](size_t i) {
+        return HotColumnReader::Make(_directory->Db(), std::move(staged[i]),
+                                     &stats, arena);
+      });
     });
   auto index = std::make_shared<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/false, TrackedAlloc()};

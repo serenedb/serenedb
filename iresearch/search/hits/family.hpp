@@ -111,9 +111,9 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
                         ScoreMergeType, score_t score);
 
   static Result MakeBoosted(std::span<const irs::detail::PostingClause> must,
-                            std::span<const QueryBuilder::ptr> must_filters,
+                            std::span<const QueryBuilder* const> must_filters,
                             std::span<const irs::detail::PostingClause> should,
-                            std::span<const QueryBuilder::ptr> should_filters,
+                            std::span<const QueryBuilder* const> should_filters,
                             const SegmentView& segment, const Context& ctx,
                             ScoreMergeType merge, score_t absorbed);
 

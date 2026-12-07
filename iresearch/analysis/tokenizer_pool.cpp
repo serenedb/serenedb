@@ -68,15 +68,19 @@ TokenizerPool::TokenizerPool(duckdb::DatabaseInstance& db,
     _handle_key{absl::StrCat(ShrinkHandle::ObjectType(), "-", absl::Hex{this})},
     _max_idle{max_idle} {}
 
-TokenizerPool::~TokenizerPool() noexcept = default;
+TokenizerPool::~TokenizerPool() noexcept { Drain(); }
 
-TokenizerPool::Idle TokenizerPool::Drain() noexcept {
+void TokenizerPool::Drain() noexcept {
   Idle victims;
-  absl::MutexLock lock{&_mutex};
-  std::swap(victims, _idle);
-  _bytes = 0;
-  _handle_registered = false;
-  return victims;
+  {
+    absl::MutexLock lock{&_mutex};
+    std::swap(victims, _idle);
+    _bytes = 0;
+    _handle_registered = false;
+  }
+  for (auto& [tokenizer, _] : victims) {
+    delete tokenizer;
+  }
 }
 
 TokenizerPool::Lease TokenizerPool::Acquire(
@@ -87,7 +91,7 @@ TokenizerPool::Lease TokenizerPool::Acquire(
   {
     absl::MutexLock lock{&pool->_mutex};
     if (!pool->_idle.empty()) {
-      tokenizer = std::move(pool->_idle.back().first);
+      tokenizer.reset(pool->_idle.back().first);
       pool->_bytes -= pool->_idle.back().second;
       pool->_idle.pop_back();
     }
@@ -120,7 +124,8 @@ void TokenizerPool::Release(const duckdb::shared_ptr<TokenizerPool>& pool,
     }
     const size_t bytes = tokenizer->MemoryUsage();
     pool->_bytes += bytes;
-    pool->_idle.emplace_back(std::move(tokenizer), bytes);
+    pool->_idle.emplace_back(tokenizer.get(), bytes);
+    tokenizer.release();
     if (!pool->_handle_registered) {
       pool->_handle_registered = true;
       handle_bytes = std::max<size_t>(pool->_bytes, 1);

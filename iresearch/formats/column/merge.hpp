@@ -49,8 +49,9 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
                const IndexFieldOptions* field_options,
                absl::FunctionRef<bool()> progress);
 
-containers::Fixed<ColumnReader::Owned> ConcatInMemory(
-  duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
-  const IndexFieldOptions* field_options, ArenaAllocator& arena);
+ColumnReader::Children ConcatInMemory(duckdb::DatabaseInstance& db,
+                                      std::span<const MergeSource> sources,
+                                      const IndexFieldOptions* field_options,
+                                      ArenaAllocator& arena);
 
 }  // namespace irs

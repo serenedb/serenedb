@@ -134,7 +134,7 @@ irs::BooleanFilter& AsComplement(irs::BooleanFilter& node) {
 
 size_t CountChildren(irs::Filter& filter) {
   size_t count = 0;
-  filter.VisitChildren([&](irs::Filter::ptr&, bool) { ++count; });
+  filter.VisitChildren([&](irs::Filter*&, bool) { ++count; });
   return count;
 }
 

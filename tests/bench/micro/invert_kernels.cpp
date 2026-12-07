@@ -1881,8 +1881,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
 
   analysis::PipelineTokenizer::Options popts;
   auto add = [&](analysis::TokenizerOptions cfg) {
-    popts.children.push_back(
-      std::make_unique<analysis::TokenizerOptions>(std::move(cfg)));
+    popts.children.emplace_back(std::move(cfg));
   };
   {
     analysis::TokenizerOptions c;

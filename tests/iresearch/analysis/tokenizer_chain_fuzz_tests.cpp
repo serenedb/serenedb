@@ -58,14 +58,10 @@ Tokenizer::ptr Build(const TokenizerOptions& config) {
   return tokenizer;
 }
 
-std::unique_ptr<TokenizerOptions> Child(const Spec& spec) {
-  return std::make_unique<TokenizerOptions>(spec.config());
-}
-
 TokenizerOptions Chain(std::span<const Spec* const> stages) {
   PipelineTokenizer::Options opts;
   for (const auto* spec : stages) {
-    opts.children.push_back(Child(*spec));
+    opts.children.emplace_back(spec->config());
   }
   return TokenizerOptions{std::move(opts)};
 }
@@ -73,7 +69,7 @@ TokenizerOptions Chain(std::span<const Spec* const> stages) {
 TokenizerOptions Branches(std::span<const Spec* const> members) {
   UnionTokenizer::Options opts;
   for (const auto* spec : members) {
-    opts.children.push_back(Child(*spec));
+    opts.children.emplace_back(spec->config());
   }
   return TokenizerOptions{std::move(opts)};
 }
@@ -250,10 +246,9 @@ TEST(TokenizerChainFuzz, NestedPipelineEqualsFlatPipeline) {
     std::uniform_int_distribution<size_t> cut{1, stages.size() - 1};
     const auto split = cut(rng);
     PipelineTokenizer::Options nested;
-    nested.children.push_back(std::make_unique<TokenizerOptions>(
-      Chain(std::span{stages}.first(split))));
+    nested.children.emplace_back(Chain(std::span{stages}.first(split)));
     for (const auto* spec : std::span{stages}.subspan(split)) {
-      nested.children.push_back(Child(*spec));
+      nested.children.emplace_back(spec->config());
     }
     auto flat = Build(Chain(stages));
     auto grouped = Build(TokenizerOptions{std::move(nested)});

@@ -30,6 +30,7 @@
 #include <iresearch/search/docs/family.hpp>
 #include <iresearch/search/fill/make.hpp>
 #include <iresearch/search/queries/term_state.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -50,6 +51,8 @@ struct TsDictLocalState final : public ScanLocalState {
   explicit TsDictLocalState(std::span<const TsDictField> fields) noexcept
     : fields{fields} {}
 
+  ~TsDictLocalState() final { irs::DestroyEach(_term_counts_cache); }
+
   std::span<const TsDictField> fields;
   CountMode count_mode = CountMode::Meta;
   const irs::QueryBuilder* where_query = nullptr;
@@ -63,6 +66,7 @@ struct TsDictLocalState final : public ScanLocalState {
 
   void ReleasePlans() final {
     _term_counts = nullptr;
+    irs::DestroyEach(_term_counts_cache);
     _term_counts_cache.clear();
     _live.reset();
     plan_memory.Rewind();
@@ -96,7 +100,7 @@ struct TsDictLocalState final : public ScanLocalState {
   ColFilterVerify _col_verify;
   std::optional<irs::detail::LazyBitset> _live;
   irs::count::TermCounts* _term_counts = nullptr;
-  std::vector<irs::count::TermCounts::ptr> _term_counts_cache;
+  std::vector<irs::count::TermCounts*> _term_counts_cache;
   irs::QueryBuilder::ptr _all_query;
   bool _null_pending = false;
   const TsDictField* _field = nullptr;
@@ -278,9 +282,10 @@ void TsDictLocalState::BindTermCounts(const irs::TermReader& reader) {
   auto& slot = _term_counts_cache[field];
   if (!slot) {
     slot =
-      irs::count::MakeTermCounts(plan_memory, Live(), reader, reader.size());
+      irs::count::MakeTermCounts(plan_memory, Live(), reader, reader.size())
+        .release();
   }
-  _term_counts = slot.get();
+  _term_counts = slot;
 }
 
 irs::detail::LazyBitset& TsDictLocalState::Live() {

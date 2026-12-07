@@ -21,6 +21,7 @@
 #include "iresearch/formats/column/column_reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <atomic>
@@ -231,7 +232,6 @@ ColumnReader::ColumnReader(ArenaAllocator& arena, field_id id,
   : _type{std::move(type)},
     _validity{std::move(validity)},
     _validity_view{_validity.get()},
-    _children{std::move(children)},
     _array_size{_type.id() == duckdb::LogicalTypeId::ARRAY
                   ? duckdb::ArrayType::GetSize(_type)
                   : 0},
@@ -239,6 +239,8 @@ ColumnReader::ColumnReader(ArenaAllocator& arena, field_id id,
     _segments{std::move(segments)},
     _touched{arena.Allocate<std::atomic<bool>>(_segments.size()),
              _segments.size()} {
+  absl::Cleanup destroy = [this] noexcept { DestroyEach(_children); };
+  _children = std::move(children);
   std::uninitialized_value_construct(_touched.begin(), _touched.end());
   const std::span<uint64_t> offsets{
     arena.Allocate<uint64_t>(_segments.size() + 1), _segments.size() + 1};
@@ -258,6 +260,7 @@ ColumnReader::ColumnReader(ArenaAllocator& arena, field_id id,
   }
   _offsets = offsets;
   FinishStats(std::move(stats));
+  std::move(destroy).Cancel();
 }
 
 void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {
@@ -1951,9 +1954,10 @@ ArenaUniquePtr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
     validity->_file_id = file_id;
   }
 
-  Children children{arena, meta.children.size(), [&](Owned& child, size_t i) {
-                      child = Make(std::move(meta.children[i]), file_id, arena);
-                    }};
+  auto children = MakeColumnReaders(arena, meta.children.size(), [&](size_t i) {
+    return Make(std::move(meta.children[i]), file_id, arena);
+  });
+  absl::Cleanup destroy = [&] noexcept { DestroyEach(children); };
 
   ArenaUniquePtr<ColumnReader> col;
   switch (meta.type.id()) {

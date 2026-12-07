@@ -30,6 +30,7 @@
 #include <duckdb/planner/expression.hpp>
 #include <duckdb/storage/shared_object_cache.hpp>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -154,7 +155,7 @@ struct MakeContext {
 template<typename T, typename Config>
 struct ChildOptions {
   using Owner = T;
-  std::vector<std::unique_ptr<Config>> children;
+  std::vector<std::optional<Config>> children;
 };
 
 template<typename T, typename Config>

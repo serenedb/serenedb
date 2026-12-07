@@ -60,9 +60,9 @@ auto ScoreFor(const Ctx& ctx, ScoreMergeType merge, score_t absorbed) {
 template<typename Family, typename P, typename Ctx>
 Result<Family> MakeConjunction(
   std::span<const PostingClause> must,
-  std::span<const QueryBuilder::ptr> must_filters,
+  std::span<const QueryBuilder* const> must_filters,
   std::span<const PostingClause> should,
-  std::span<const QueryBuilder::ptr> should_filters, Terms uniformity,
+  std::span<const QueryBuilder* const> should_filters, Terms uniformity,
   uint32_t min_match, const SegmentView& segment, const Ctx& ctx,
   ScoreMergeType merge, score_t absorbed) {
   const bool no_must = must.empty() && must_filters.empty();
@@ -201,9 +201,9 @@ Result<Family> MakeConjunction(
 template<typename Family, typename Ctx, typename P>
 Result<Family> RequiredMaker<Family, Ctx, P>::Make(
   std::span<const PostingClause> must,
-  std::span<const QueryBuilder::ptr> must_filters,
+  std::span<const QueryBuilder* const> must_filters,
   std::span<const PostingClause> should,
-  std::span<const QueryBuilder::ptr> should_filters, Terms uniformity,
+  std::span<const QueryBuilder* const> should_filters, Terms uniformity,
   uint32_t min_match, const SegmentView& segment, const Ctx& ctx,
   ScoreMergeType merge, score_t absorbed) {
   const bool optional = (!should.empty() || !should_filters.empty()) &&

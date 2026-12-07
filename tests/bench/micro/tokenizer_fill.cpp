@@ -51,6 +51,7 @@
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
 #include <iresearch/index/inverter/columnar_flush.hpp>
 #include <iresearch/index/inverter/fields_inverter.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <memory>
 #include <random>
 #include <span>
@@ -1067,9 +1068,9 @@ Tokenizer::ptr MakeSqlSplitLower() {
 }
 
 Tokenizer::ptr MakeUnion2() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(MakeDelimiter());
-  subs.push_back(KeywordTokenizer::Make({}, tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, MakeDelimiter());
+  irs::PushOwned(subs, KeywordTokenizer::Make({}, tests::MakeCtx()));
   return std::make_unique<UnionTokenizer>(std::move(subs));
 }
 
@@ -1400,26 +1401,30 @@ Tokenizer::ptr MakeSolrSynonymsLarge() {
 }
 
 Tokenizer::ptr MakePipelineTextImpl(bool seg_lower) {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(TextTokenizer::Make(
-    {.convert = seg_lower ? irs::Case::Lower : irs::Case::None},
-    tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs,
+                 TextTokenizer::Make(
+                   {.convert = seg_lower ? irs::Case::Lower : irs::Case::None},
+                   tests::MakeCtx()));
   {
     NormalizingTokenizer::Options o;
     o.locale = duckdb::text::Locale::FromName("en");
     o.case_convert = seg_lower ? Case::None : Case::Lower;
     o.accent = false;
-    subs.push_back(NormalizingTokenizer::Make(std::move(o), tests::MakeCtx()));
+    irs::PushOwned(subs,
+                   NormalizingTokenizer::Make(std::move(o), tests::MakeCtx()));
   }
   {
     StopwordsTokenizer::Options s;
     s.mask = {"the", "and", "of", "a"};
-    subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
+    irs::PushOwned(subs,
+                   StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
   }
   {
     StemmingTokenizer::Options o;
     o.locale = duckdb::text::Locale::FromName("en");
-    subs.push_back(StemmingTokenizer::Make(std::move(o), tests::MakeCtx()));
+    irs::PushOwned(subs,
+                   StemmingTokenizer::Make(std::move(o), tests::MakeCtx()));
   }
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
@@ -1428,23 +1433,22 @@ Tokenizer::ptr MakePipelineText() { return MakePipelineTextImpl(false); }
 Tokenizer::ptr MakePipelineTextSegLower() { return MakePipelineTextImpl(true); }
 
 Tokenizer::ptr MakePipelineSegNGram() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(
-    TextTokenizer::Make({.convert = irs::Case::Lower}, tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(
+    subs, TextTokenizer::Make({.convert = irs::Case::Lower}, tests::MakeCtx()));
   NGramTokenizer::Options o;
   o.min_gram = 3;
   o.max_gram = 3;
   o.preserve_original = false;
   o.stream_bytes_type = NGramTokenizer::InputType::UTF8;
-  subs.push_back(NGramTokenizer::Make(std::move(o), tests::MakeCtx()));
+  irs::PushOwned(subs, NGramTokenizer::Make(std::move(o), tests::MakeCtx()));
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
 Tokenizer::ptr MakePipelineT2() {
   PipelineTokenizer::Options popts;
   auto add = [&](TokenizerOptions cfg) {
-    popts.children.push_back(
-      std::make_unique<TokenizerOptions>(std::move(cfg)));
+    popts.children.emplace_back(std::move(cfg));
   };
   {
     TokenizerOptions c;
@@ -1464,14 +1468,14 @@ Tokenizer::ptr MakePipelineT2() {
 }
 
 Tokenizer::ptr MakePipelineT2NGram() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(DelimitedTokenizer::Make({","}, tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, DelimitedTokenizer::Make({","}, tests::MakeCtx()));
   NGramTokenizer::Options o;
   o.min_gram = 2;
   o.max_gram = 3;
   o.preserve_original = false;
   o.stream_bytes_type = NGramTokenizer::InputType::UTF8;
-  subs.push_back(NGramTokenizer::Make(std::move(o), tests::MakeCtx()));
+  irs::PushOwned(subs, NGramTokenizer::Make(std::move(o), tests::MakeCtx()));
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
@@ -1485,59 +1489,65 @@ std::string PipelineSynText() {
 }
 
 Tokenizer::ptr MakePipelineT2Syn() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(DelimitedTokenizer::Make({","}, tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, DelimitedTokenizer::Make({","}, tests::MakeCtx()));
   StopwordsTokenizer::Options s;
   s.mask = {"field1", "field3", "field5", "field7"};
-  subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
-  subs.push_back(SolrSynonymsTokenizer::Make(
-    {.synonyms_text = PipelineSynText()}, tests::MakeCtx()));
+  irs::PushOwned(subs,
+                 StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
+  irs::PushOwned(
+    subs, SolrSynonymsTokenizer::Make({.synonyms_text = PipelineSynText()},
+                                      tests::MakeCtx()));
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
 Tokenizer::ptr MakePipelineT2RewriteImpl(bool with_stem) {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(DelimitedTokenizer::Make({","}, tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, DelimitedTokenizer::Make({","}, tests::MakeCtx()));
   {
     NormalizingTokenizer::Options o;
     o.locale = duckdb::text::Locale::FromName("en");
     o.case_convert = Case::Lower;
     o.accent = false;
-    subs.push_back(NormalizingTokenizer::Make(std::move(o), tests::MakeCtx()));
+    irs::PushOwned(subs,
+                   NormalizingTokenizer::Make(std::move(o), tests::MakeCtx()));
   }
   if (with_stem) {
     StemmingTokenizer::Options o;
     o.locale = duckdb::text::Locale::FromName("en");
-    subs.push_back(StemmingTokenizer::Make(std::move(o), tests::MakeCtx()));
+    irs::PushOwned(subs,
+                   StemmingTokenizer::Make(std::move(o), tests::MakeCtx()));
   }
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 Tokenizer::ptr MakePipelineT2Coll() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(DelimitedTokenizer::Make({","}, tests::MakeCtx()));
-  subs.push_back(CollationTokenizer::Make(
-    {.locale = duckdb::text::Locale::FromName("en_US.UTF-8")},
-    tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, DelimitedTokenizer::Make({","}, tests::MakeCtx()));
+  irs::PushOwned(subs,
+                 CollationTokenizer::Make(
+                   {.locale = duckdb::text::Locale::FromName("en_US.UTF-8")},
+                   tests::MakeCtx()));
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
 Tokenizer::ptr MakePipelineSegStop() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(
-    TextTokenizer::Make({.convert = irs::Case::None}, tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(
+    subs, TextTokenizer::Make({.convert = irs::Case::None}, tests::MakeCtx()));
   {
     StopwordsTokenizer::Options o;
     o.mask = {"the", "and", "of", "a"};
-    subs.push_back(StopwordsTokenizer::Make(std::move(o), tests::MakeCtx()));
+    irs::PushOwned(subs,
+                   StopwordsTokenizer::Make(std::move(o), tests::MakeCtx()));
   }
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
 Tokenizer::ptr MakePipelineSegThen(Tokenizer::ptr stage) {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(
-    TextTokenizer::Make({.convert = irs::Case::Lower}, tests::MakeCtx()));
-  subs.push_back(std::move(stage));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(
+    subs, TextTokenizer::Make({.convert = irs::Case::Lower}, tests::MakeCtx()));
+  irs::PushOwned(subs, std::move(stage));
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
@@ -1570,17 +1580,17 @@ Tokenizer::ptr MakeHtmlStripJoin() {
 }
 
 Tokenizer::ptr MakePipelineHtmlSplit() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(HtmlStripTokenizer::Make({}, tests::MakeCtx()));
-  subs.push_back(SplitByNonAlphaTokenizer::Make({.case_convert = Case::Lower},
-                                                tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, HtmlStripTokenizer::Make({}, tests::MakeCtx()));
+  irs::PushOwned(subs, SplitByNonAlphaTokenizer::Make(
+                         {.case_convert = Case::Lower}, tests::MakeCtx()));
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
 Tokenizer::ptr MakePipelineHtmlText() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(HtmlStripTokenizer::Make({}, tests::MakeCtx()));
-  subs.push_back(TextTokenizer::Make({}, tests::MakeCtx()));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, HtmlStripTokenizer::Make({}, tests::MakeCtx()));
+  irs::PushOwned(subs, TextTokenizer::Make({}, tests::MakeCtx()));
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
@@ -1588,20 +1598,21 @@ Tokenizer::ptr MakePipelineT2Norm() { return MakePipelineT2RewriteImpl(false); }
 Tokenizer::ptr MakePipelineT2Stem() { return MakePipelineT2RewriteImpl(true); }
 
 Tokenizer::ptr MakePipelineT2Sql() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(DelimitedTokenizer::Make({","}, tests::MakeCtx()));
-  subs.push_back(MakeSql("upper(input)"));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, DelimitedTokenizer::Make({","}, tests::MakeCtx()));
+  irs::PushOwned(subs, MakeSql("upper(input)"));
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
 Tokenizer::ptr MakePipelineSqlSplitNorm() {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(MakeSql("string_split(input, ',')"));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, MakeSql("string_split(input, ',')"));
   NormalizingTokenizer::Options o;
   o.locale = duckdb::text::Locale::FromName("en");
   o.case_convert = Case::Lower;
   o.accent = false;
-  subs.push_back(NormalizingTokenizer::Make(std::move(o), tests::MakeCtx()));
+  irs::PushOwned(subs,
+                 NormalizingTokenizer::Make(std::move(o), tests::MakeCtx()));
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 

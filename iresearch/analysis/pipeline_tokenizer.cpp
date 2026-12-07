@@ -24,12 +24,16 @@
 
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/utils/misc.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -74,9 +78,9 @@ TokenTraits ChainTraits(const Stages& stages, TraitsOfStage traits_of) {
 
 }  // namespace
 
-PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
+PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer*>&& options)
   : Tokenizer{ChainTraits(
-      options, [](const Tokenizer::ptr& stage) { return stage->Traits(); })} {
+      options, [](const Tokenizer* stage) { return stage->Traits(); })} {
   // One visit per stage: validate it against what the stage before it
   // produces and classify it into the segment being built.
   SDB_ASSERT(options.size() > 1);
@@ -123,8 +127,7 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
       }
     }
   }
-  _pipeline = std::move(options);
-  _front = _pipeline.front().get();
+  _front = options.front();
   _interpose = segment_first != _filters.size();
   if (_interpose) {
     const bool first = specs.empty();
@@ -146,6 +149,7 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
   }
   _chain = _interpose ? _links.size() - 1 : _links.size();
   _head = &_links.front();
+  _pipeline = std::exchange(options, {});
 }
 
 PipelineTokenizer::~PipelineTokenizer() {
@@ -154,6 +158,7 @@ PipelineTokenizer::~PipelineTokenizer() {
     TrackedAllocator<ChainSink>{Allocator()}.deallocate(_links.data(),
                                                         _links.size());
   }
+  DeleteEach(_pipeline);
 }
 
 void PipelineTokenizer::BuildLinks(std::span<const LinkSpec> specs) {
@@ -499,6 +504,7 @@ IRS_NO_INLINE void PipelineTokenizer::ChainSink::Deliver(
 Tokenizer::ptr PipelineTokenizer::Make(const Options& options,
                                        const MakeContext& ctx) {
   auto stages = CreateTokenizers(options.children, ctx.cache);
+  absl::Cleanup drop = [&] noexcept { DeleteEach(stages); };
   if (stages.empty()) {
     return std::make_unique<EmptyTokenizer>();
   }
@@ -529,8 +535,7 @@ TokenizerOptions PipelineTokenizer::Bind(Options def,
     }
     auto bound = BindConfig(std::move(*child), stage_input, ctx);
     stage_input = duckdb::LogicalType{bound.term_type};
-    AppendStage(out.children,
-                std::make_unique<TokenizerOptions>(std::move(bound)));
+    AppendStage(out.children, std::move(bound));
   }
   if (out.children.size() == 1) {
     return std::move(*out.children.front());
@@ -539,13 +544,12 @@ TokenizerOptions PipelineTokenizer::Bind(Options def,
 }
 
 void PipelineTokenizer::AppendStage(
-  std::vector<std::unique_ptr<TokenizerOptions>>& stages,
-  std::unique_ptr<TokenizerOptions> stage) {
-  SDB_ASSERT(stage);
-  if (!stages.empty() && TraitsOf(*stage).keyword) {
+  std::vector<std::optional<TokenizerOptions>>& stages,
+  TokenizerOptions stage) {
+  if (!stages.empty() && TraitsOf(stage).keyword) {
     return;
   }
-  stages.push_back(std::move(stage));
+  stages.emplace_back(std::move(stage));
 }
 
 void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,

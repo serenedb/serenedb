@@ -21,22 +21,26 @@
 #include "union_tokenizer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <span>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
 
-UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
-  : Tokenizer{kTraits}, _subs{std::move(options)} {
-  for (size_t i = 0; i < _subs.size(); ++i) {
-    SDB_ASSERT(_subs[i]);
-    const auto traits = _subs[i]->Traits();
+UnionTokenizer::UnionTokenizer(std::vector<Tokenizer*>&& options)
+  : Tokenizer{kTraits} {
+  for (size_t i = 0; i < options.size(); ++i) {
+    SDB_ASSERT(options[i]);
+    const auto traits = options[i]->Traits();
     if (traits.store) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("union: child ", i,
@@ -44,6 +48,7 @@ UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
                               "union cannot deliver"));
     }
   }
+  _subs = std::exchange(options, {});
 }
 
 TokenizerOptions UnionTokenizer::Bind(Options def,
@@ -68,11 +73,15 @@ TokenizerOptions UnionTokenizer::Bind(Options def,
 
 Tokenizer::ptr UnionTokenizer::Make(const Options& options,
                                     const MakeContext& ctx) {
-  return std::make_unique<UnionTokenizer>(
-    CreateTokenizers(options.children, ctx.cache));
+  auto subs = CreateTokenizers(options.children, ctx.cache);
+  absl::Cleanup drop = [&] noexcept { DeleteEach(subs); };
+  return std::make_unique<UnionTokenizer>(std::move(subs));
 }
 
-UnionTokenizer::~UnionTokenizer() { _state.Free(Allocator()); }
+UnionTokenizer::~UnionTokenizer() {
+  _state.Free(Allocator());
+  DeleteEach(_subs);
+}
 
 void UnionTokenizer::SubTokens::Consume(TokenBatch& batch, DocRuns) {
   const auto count = batch.count;

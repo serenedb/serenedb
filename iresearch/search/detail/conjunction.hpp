@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <limits>
 #include <span>
@@ -40,13 +41,14 @@
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
+#include "iresearch/utils/owned.hpp"
 
 namespace irs::detail {
 
 template<typename Result, typename P = NoPins, typename Term, typename Scoring,
          typename ProbeClause, typename LeadClause, typename Make>
 Result BuildConjunction(PlanMemory& memory, std::span<const Term> terms,
-                        std::span<const QueryBuilder::ptr> filters,
+                        std::span<const QueryBuilder* const> filters,
                         const TermReader* field, const SegmentView& segment,
                         const Scoring& scoring, ProbeClause&& probe_clause,
                         LeadClause&& lead_clause, Make&& make) {
@@ -114,12 +116,13 @@ Result BuildConjunction(PlanMemory& memory, std::span<const Term> terms,
 
   const auto build_erased = [&]<typename Head>(auto&& head) -> Result {
     auto local = ArenaAllocator{memory.Account()};
-    ArenaVector<ProbeNode::ptr> probes{local};
+    ArenaVector<ProbeNode*> probes{local};
+    absl::Cleanup drop = [&] noexcept { DestroyEach(probes); };
     const auto take = [&](ProbeNode::ptr node) {
       if (!node) {
         return false;
       }
-      probes.emplace_back(std::move(node));
+      PushOwned(probes, std::move(node));
       return true;
     };
     if (!VisitOrderedOf(
@@ -136,10 +139,11 @@ Result BuildConjunction(PlanMemory& memory, std::span<const Term> terms,
     const auto dynamic = [&] -> Result {
       return make.template operator()<Head, probe::AndLeaves<probe::Erased>>(
         std::forward<decltype(head)>(head),
-        std::forward_as_tuple(memory, probes.size(),
-                              [&](probe::Erased& leaf, size_t i) {
-                                leaf = probe::Erased{std::move(probes[i])};
-                              }));
+        std::forward_as_tuple(
+          memory, probes.size(), [&](probe::Erased& leaf, size_t i) {
+            leaf =
+              probe::Erased{ProbeNode::ptr{std::exchange(probes[i], nullptr)}};
+          }));
     };
     if constexpr (kScored) {
       if (probes.size() != 1) {
@@ -147,14 +151,16 @@ Result BuildConjunction(PlanMemory& memory, std::span<const Term> terms,
       }
       return make.template operator()<Head, probe::Erased>(
         std::forward<decltype(head)>(head),
-        std::forward_as_tuple(std::move(probes.front())));
+        std::forward_as_tuple(
+          ProbeNode::ptr{std::exchange(probes.front(), nullptr)}));
     } else {
       return Resolve<ArityAxis<kTailArity, kTailFloor>>(
         probes.size(), [&]<size_t N> -> Result {
           if constexpr (N == 1) {
             return make.template operator()<Head, probe::Erased>(
               std::forward<decltype(head)>(head),
-              std::forward_as_tuple(std::move(probes.front())));
+              std::forward_as_tuple(
+                ProbeNode::ptr{std::exchange(probes.front(), nullptr)}));
           } else if constexpr (N != kAnyArity) {
             return [&]<size_t... I>(std::index_sequence<I...>) {
               return make
@@ -162,7 +168,8 @@ Result BuildConjunction(PlanMemory& memory, std::span<const Term> terms,
                   std::forward<decltype(head)>(head),
                   std::forward_as_tuple(
                     std::piecewise_construct,
-                    std::forward_as_tuple(std::move(probes[I]))...));
+                    std::forward_as_tuple(
+                      ProbeNode::ptr{std::exchange(probes[I], nullptr)})...));
             }(std::make_index_sequence<N>{});
           } else {
             return dynamic();

@@ -702,21 +702,20 @@ void AddHtmlStrip(std::vector<Spec>& out) {
       SplitByNonAlphaTokenizer::Options{.case_convert = irs::Case::Lower}}));
     return subs;
   };
-  Add(out,
-      {.name = "pipeline[strip_html,split_by_non_alpha]",
-       .config =
-         [] {
-           PipelineTokenizer::Options opts;
-           opts.children.push_back(Child(Cfg{HtmlStripTokenizer::Options{}}));
-           opts.children.push_back(Child(Cfg{SplitByNonAlphaTokenizer::Options{
-             .case_convert = irs::Case::Lower}}));
-           return Cfg{std::move(opts)};
-         },
-       .dict = dict,
-       .native = WordValues(),
-       .model = Model::Chain,
-       .model_children = children,
-       .cost = 2});
+  Add(out, {.name = "pipeline[strip_html,split_by_non_alpha]",
+            .config =
+              [] {
+                PipelineTokenizer::Options opts;
+                opts.children.push_back(Cfg{HtmlStripTokenizer::Options{}});
+                opts.children.push_back(Cfg{SplitByNonAlphaTokenizer::Options{
+                  .case_convert = irs::Case::Lower}});
+                return Cfg{std::move(opts)};
+              },
+            .dict = dict,
+            .native = WordValues(),
+            .model = Model::Chain,
+            .model_children = children,
+            .cost = 2});
 }
 
 void AddFilterTokens(std::vector<Spec>& out) {
@@ -758,33 +757,32 @@ void AddFilterTokens(std::vector<Spec>& out) {
       Cfg{FilterTokensTokenizer::Options{.min_length = 2, .max_length = 6}}));
     return subs;
   };
-  Add(out,
-      {.name = "pipeline[text,filter_tokens]",
-       .config =
-         [] {
-           PipelineTokenizer::Options opts;
-           opts.children.push_back(
-             Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
-           opts.children.push_back(Child(Cfg{FilterTokensTokenizer::Options{
-             .min_length = 2, .max_length = 6}}));
-           return Cfg{std::move(opts)};
-         },
-       .dict = Merge({WordDict(), BreakDict()}),
-       .native = WordValues(),
-       .model = Model::Chain,
-       .model_children = children,
-       .cost = 2});
+  Add(out, {.name = "pipeline[text,filter_tokens]",
+            .config =
+              [] {
+                PipelineTokenizer::Options opts;
+                opts.children.push_back(
+                  Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}});
+                opts.children.push_back(Cfg{FilterTokensTokenizer::Options{
+                  .min_length = 2, .max_length = 6}});
+                return Cfg{std::move(opts)};
+              },
+            .dict = Merge({WordDict(), BreakDict()}),
+            .native = WordValues(),
+            .model = Model::Chain,
+            .model_children = children,
+            .cost = 2});
   Add(out,
       {.name = "pipeline[text,filter_tokens,predicate]",
        .config =
          [] {
            PipelineTokenizer::Options opts;
            opts.children.push_back(
-             Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
-           opts.children.push_back(Child(Cfg{FilterTokensTokenizer::Options{
-             .min_length = 2, .predicate = "input NOT IN ('the', 'quick')"}}));
+             Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}});
+           opts.children.push_back(Cfg{FilterTokensTokenizer::Options{
+             .min_length = 2, .predicate = "input NOT IN ('the', 'quick')"}});
            opts.children.push_back(
-             Child(Cfg{StopwordsTokenizer::Options{.mask = {"brown"}}}));
+             Cfg{StopwordsTokenizer::Options{.mask = {"brown"}}});
            return Cfg{std::move(opts)};
          },
        .dict = Merge({WordDict(), BreakDict()}),
@@ -856,22 +854,22 @@ void AddStopwords(std::vector<Spec>& out) {
 Cfg TextStopwordsPathCfg() {
   PipelineTokenizer::Options opts;
   opts.children.push_back(
-    Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
-  opts.children.push_back(Child(Cfg{StopwordsTokenizer::Options{
-    .stopwords_path = (FixtureDir() / "text_stopwords" / "en").string()}}));
+    Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}});
+  opts.children.push_back(Cfg{StopwordsTokenizer::Options{
+    .stopwords_path = (FixtureDir() / "text_stopwords" / "en").string()}});
   return Cfg{std::move(opts)};
 }
 
 Cfg TextEdgeNGramCfg() {
   PipelineTokenizer::Options opts;
   opts.children.push_back(
-    Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
-  opts.children.push_back(Child(Cfg{NGramTokenizer::Options{
+    Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}});
+  opts.children.push_back(Cfg{NGramTokenizer::Options{
     .min_gram = 2,
     .max_gram = 4,
     .preserve_original = true,
     .stream_bytes_type = NGramTokenizer::InputType::UTF8,
-    .ngram_mode = NGramTokenizer::NGramMode::Prefix}}));
+    .ngram_mode = NGramTokenizer::NGramMode::Prefix}});
   return Cfg{std::move(opts)};
 }
 
@@ -1273,9 +1271,9 @@ void AddPipeline(std::vector<Spec>& out) {
             .config =
               [] {
                 PipelineTokenizer::Options opts;
-                opts.children.push_back(Child(Cfg{TextTokenizer::Options{}}));
-                opts.children.push_back(Child(Cfg{StopwordsTokenizer::Options{
-                  .mask = {"the", "a", "an", "of", "and"}}}));
+                opts.children.push_back(Cfg{TextTokenizer::Options{}});
+                opts.children.push_back(Cfg{StopwordsTokenizer::Options{
+                  .mask = {"the", "a", "an", "of", "and"}}});
                 return Cfg{std::move(opts)};
               },
             .dict = Merge({WordDict(), StopwordDict()}),
@@ -1295,9 +1293,9 @@ void AddPipeline(std::vector<Spec>& out) {
               [] {
                 PipelineTokenizer::Options opts;
                 opts.children.push_back(
-                  Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
-                opts.children.push_back(Child(Cfg{NormalizingTokenizer::Options{
-                  .locale = Loc("en"), .case_convert = irs::Case::Lower}}));
+                  Cfg{DelimitedTokenizer::Options{.delimiter = ","}});
+                opts.children.push_back(Cfg{NormalizingTokenizer::Options{
+                  .locale = Loc("en"), .case_convert = irs::Case::Lower}});
                 return Cfg{std::move(opts)};
               },
             .dict = {",", "Straße", "İ", "\""},
@@ -1318,9 +1316,9 @@ void AddPipeline(std::vector<Spec>& out) {
               [] {
                 PipelineTokenizer::Options opts;
                 opts.children.push_back(
-                  Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
-                opts.children.push_back(Child(Cfg{NGramTokenizer::Options{
-                  .min_gram = 2, .max_gram = 3, .preserve_original = false}}));
+                  Cfg{DelimitedTokenizer::Options{.delimiter = ","}});
+                opts.children.push_back(Cfg{NGramTokenizer::Options{
+                  .min_gram = 2, .max_gram = 3, .preserve_original = false}});
                 return Cfg{std::move(opts)};
               },
             .dict = {",", "\""},
@@ -1336,52 +1334,50 @@ void AddPipeline(std::vector<Spec>& out) {
                 return subs;
               },
             .cost = 8});
-  Add(out,
-      {.name = "pipeline[text,stem,collation]",
-       .config =
-         [] {
-           PipelineTokenizer::Options opts;
-           opts.children.push_back(
-             Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
-           opts.children.push_back(Child(
-             Cfg{StemmingTokenizer::Options{.locale = Loc("en_US.UTF-8")}}));
-           opts.children.push_back(Child(
-             Cfg{CollationTokenizer::Options{.locale = Loc("en_US.UTF-8")}}));
-           return Cfg{std::move(opts)};
-         },
-       .dict = Merge({WordDict(), BreakDict()}),
-       .native = WordValues(),
-       .cost = 4});
-  Add(out,
-      {.name = "pipeline[segmentation,synonyms,stopwords]",
-       .config =
-         [] {
-           PipelineTokenizer::Options opts;
-           opts.children.push_back(Child(Cfg{TextTokenizer::Options{}}));
-           opts.children.push_back(Child(Cfg{SolrSynonymsTokenizer::Options{
-             .synonyms_text = std::string{kSolrSynonyms}}}));
-           opts.children.push_back(
-             Child(Cfg{StopwordsTokenizer::Options{.mask = {"the", "a"}}}));
-           return Cfg{std::move(opts)};
-         },
-       .dict = Merge({WordDict(), StopwordDict()}),
-       .native = WordValues(),
-       .model = Model::Chain,
-       .model_children =
-         [] {
-           std::vector<Ptr> subs;
-           subs.push_back(MakeChild(Cfg{TextTokenizer::Options{}}));
-           subs.push_back(MakeChild(Cfg{SolrSynonymsTokenizer::Options{
-             .synonyms_text = std::string{kSolrSynonyms}}}));
-           subs.push_back(
-             MakeChild(Cfg{StopwordsTokenizer::Options{.mask = {"the", "a"}}}));
-           return subs;
-         },
-       .cost = 4});
+  Add(out, {.name = "pipeline[text,stem,collation]",
+            .config =
+              [] {
+                PipelineTokenizer::Options opts;
+                opts.children.push_back(
+                  Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}});
+                opts.children.push_back(Cfg{
+                  StemmingTokenizer::Options{.locale = Loc("en_US.UTF-8")}});
+                opts.children.push_back(Cfg{
+                  CollationTokenizer::Options{.locale = Loc("en_US.UTF-8")}});
+                return Cfg{std::move(opts)};
+              },
+            .dict = Merge({WordDict(), BreakDict()}),
+            .native = WordValues(),
+            .cost = 4});
+  Add(out, {.name = "pipeline[segmentation,synonyms,stopwords]",
+            .config =
+              [] {
+                PipelineTokenizer::Options opts;
+                opts.children.push_back(Cfg{TextTokenizer::Options{}});
+                opts.children.push_back(Cfg{SolrSynonymsTokenizer::Options{
+                  .synonyms_text = std::string{kSolrSynonyms}}});
+                opts.children.push_back(
+                  Cfg{StopwordsTokenizer::Options{.mask = {"the", "a"}}});
+                return Cfg{std::move(opts)};
+              },
+            .dict = Merge({WordDict(), StopwordDict()}),
+            .native = WordValues(),
+            .model = Model::Chain,
+            .model_children =
+              [] {
+                std::vector<Ptr> subs;
+                subs.push_back(MakeChild(Cfg{TextTokenizer::Options{}}));
+                subs.push_back(MakeChild(Cfg{SolrSynonymsTokenizer::Options{
+                  .synonyms_text = std::string{kSolrSynonyms}}}));
+                subs.push_back(MakeChild(
+                  Cfg{StopwordsTokenizer::Options{.mask = {"the", "a"}}}));
+                return subs;
+              },
+            .cost = 4});
   Add(out, {.name = "pipeline[single]", .config = [] {
               PipelineTokenizer::Options opts;
               opts.children.push_back(
-                Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
+                Cfg{DelimitedTokenizer::Options{.delimiter = ","}});
               return Cfg{std::move(opts)};
             }});
 }
@@ -1391,10 +1387,10 @@ void AddUnion(std::vector<Spec>& out) {
             .config =
               [] {
                 UnionTokenizer::Options opts;
-                opts.children.push_back(Child(
-                  Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
-                opts.children.push_back(Child(Cfg{NGramTokenizer::Options{
-                  .min_gram = 3, .max_gram = 3, .preserve_original = false}}));
+                opts.children.push_back(
+                  Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}});
+                opts.children.push_back(Cfg{NGramTokenizer::Options{
+                  .min_gram = 3, .max_gram = 3, .preserve_original = false}});
                 return Cfg{std::move(opts)};
               },
             .dict = WordDict(),
@@ -1404,9 +1400,9 @@ void AddUnion(std::vector<Spec>& out) {
             .config =
               [] {
                 UnionTokenizer::Options opts;
-                opts.children.push_back(Child(Cfg{TextTokenizer::Options{}}));
-                opts.children.push_back(Child(Cfg{
-                  CollationTokenizer::Options{.locale = Loc("en_US.UTF-8")}}));
+                opts.children.push_back(Cfg{TextTokenizer::Options{}});
+                opts.children.push_back(Cfg{
+                  CollationTokenizer::Options{.locale = Loc("en_US.UTF-8")}});
                 return Cfg{std::move(opts)};
               },
             .dict = WordDict(),
@@ -1418,7 +1414,7 @@ void AddUnion(std::vector<Spec>& out) {
                 UnionTokenizer::Options opts;
                 for (const auto* d : {",", ";", "|"}) {
                   opts.children.push_back(
-                    Child(Cfg{DelimitedTokenizer::Options{.delimiter = d}}));
+                    Cfg{DelimitedTokenizer::Options{.delimiter = d}});
                 }
                 return Cfg{std::move(opts)};
               },

@@ -627,8 +627,9 @@ class CreateTSDictionaryOptions : public OptionsParser {
 
   std::unique_ptr<irs::analysis::TokenizerOptions> TakeBaseAnalyzer() {
     auto children = TakeChildren();
-    SDB_ASSERT(children.size() == 1);
-    return std::move(children.front());
+    SDB_ASSERT(children.size() == 1 && children.front());
+    return std::make_unique<irs::analysis::TokenizerOptions>(
+      std::move(*children.front()));
   }
 
   irs::analysis::WildcardTokenizer::Options BuildWildcard() {

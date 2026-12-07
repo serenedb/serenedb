@@ -22,6 +22,7 @@
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/filter_tokens_tokenizer.hpp>
 #include <iresearch/analysis/pipeline_tokenizer.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <random>
 #include <string>
@@ -69,12 +70,13 @@ size_t RefChars(std::string_view value) {
 }
 
 irs::analysis::PipelineTokenizer SplitThenFilter(Options opts) {
-  std::vector<irs::analysis::Tokenizer::ptr> stages;
-  stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
-    tests::MakeCtx()));
-  stages.emplace_back(
-    FilterTokensTokenizer::Make(Bind(std::move(opts)), tests::MakeCtx()));
+  std::vector<irs::analysis::Tokenizer*> stages;
+  irs::PushOwned(stages,
+                 irs::analysis::DelimitedTokenizer::Make(
+                   irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+                   tests::MakeCtx()));
+  irs::PushOwned(stages, FilterTokensTokenizer::Make(Bind(std::move(opts)),
+                                                     tests::MakeCtx()));
   return irs::analysis::PipelineTokenizer{std::move(stages)};
 }
 

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
@@ -48,6 +49,7 @@
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -203,12 +205,12 @@ class ColumnReader {
   };
 
   using Owned = ArenaUniquePtr<const ColumnReader>;
-  using Children = containers::Fixed<Owned>;
+  using Children = containers::Fixed<const ColumnReader*>;
   using BlockMetas = containers::Fixed<ColumnBlockMeta>;
 
   ColumnReader(ArenaAllocator& arena, field_id id, duckdb::LogicalType type,
                BlockMetas&& segments, Owned validity, Children&& children);
-  virtual ~ColumnReader() = default;
+  virtual ~ColumnReader() { DestroyEach(_children); }
 
   static ArenaUniquePtr<ColumnReader> Make(ColumnMeta&& meta, uint64_t file_id,
                                            ArenaAllocator& arena);
@@ -244,7 +246,7 @@ class ColumnReader {
             _type.id() == duckdb::LogicalTypeId::LIST ||
             _type.id() == duckdb::LogicalTypeId::MAP) &&
                !_children.empty()
-             ? _children.front().get()
+             ? _children.front()
              : nullptr;
   }
   uint64_t ArraySize() const noexcept { return _array_size; }
@@ -546,6 +548,18 @@ class ColumnReader {
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };
+
+template<typename Make>
+ColumnReader::Children MakeColumnReaders(ArenaAllocator& arena, size_t count,
+                                         Make&& make) {
+  ColumnReader::Children readers{arena, count};
+  absl::Cleanup destroy = [&] noexcept { DestroyEach(readers); };
+  for (size_t i = 0; i != count; ++i) {
+    readers[i] = make(i).release();
+  }
+  std::move(destroy).Cancel();
+  return readers;
+}
 
 inline duckdb::Vector& ResetScratch(
   std::optional<ColumnReader::VectorScratch>& slot, const auto& type,

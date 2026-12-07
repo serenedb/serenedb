@@ -22,7 +22,6 @@
 
 #include <iresearch/analysis/tokenizer.hpp>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,9 +30,9 @@
 
 namespace tests {
 
-inline std::optional<std::vector<AnalyzerToken>> ChainReference(
-  std::span<const irs::analysis::Tokenizer::ptr> children,
-  std::string_view value, irs::TokenLayout layout) {
+template<typename Children>
+std::optional<std::vector<AnalyzerToken>> ChainReference(
+  const Children& children, std::string_view value, irs::TokenLayout layout) {
   SDB_ASSERT(!children.empty());
   auto toks = Analyze(*children.front(), value, layout);
   if (!toks) {
@@ -91,9 +90,9 @@ inline std::optional<std::vector<AnalyzerToken>> ChainReference(
   return toks;
 }
 
-inline std::optional<std::vector<std::string>> ChainReferenceTerms(
-  std::span<const irs::analysis::Tokenizer::ptr> children,
-  std::string_view value) {
+template<typename Children>
+std::optional<std::vector<std::string>> ChainReferenceTerms(
+  const Children& children, std::string_view value) {
   auto toks = ChainReference(children, value, irs::TokenLayout::Terms);
   if (!toks) {
     return std::nullopt;

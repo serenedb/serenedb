@@ -79,7 +79,7 @@ bool HasNested(const irs::Filter& filter) {
   }
   bool nested = false;
   const_cast<irs::Filter&>(filter).VisitChildren(
-    [&](irs::Filter::ptr& child, bool) {
+    [&](irs::Filter*& child, bool) {
       if (!nested && child && HasNested(*child)) {
         nested = true;
       }

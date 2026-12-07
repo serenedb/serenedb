@@ -198,22 +198,21 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
   }
   auto segment_columns = std::make_shared<const irs::SegmentColumns>(
     db, [&](irs::ArenaAllocator& arena) {
-      return irs::SegmentColumns::Readers{
-        arena, columns.size(), [&](irs::ColumnReader::Owned& reader, size_t i) {
-          reader = irs::HotColumnReader::Make(
-            db,
-            irs::StagedColumn{
-              .id = columns[i],
-              .type = types[i],
-              .chunks = irs::MakeChunks(
-                arena, chunks.size(),
-                [&](size_t c) {
-                  return irs::WriteChunk{duckdb::Vector::Ref(chunks[c].data[i]),
-                                         chunks[c].size()};
-                }),
-            },
-            nullptr, arena);
-        }};
+      return irs::MakeColumnReaders(arena, columns.size(), [&](size_t i) {
+        return irs::HotColumnReader::Make(
+          db,
+          irs::StagedColumn{
+            .id = columns[i],
+            .type = types[i],
+            .chunks = irs::MakeChunks(
+              arena, chunks.size(),
+              [&](size_t c) {
+                return irs::WriteChunk{duckdb::Vector::Ref(chunks[c].data[i]),
+                                       chunks[c].size()};
+              }),
+          },
+          nullptr, arena);
+      });
     });
   return irs::MakeRootShared<const irs::Segment>(
     id, static_cast<irs::doc_id_t>(rows.Count()), 0, std::move(segment_columns),

@@ -22,8 +22,10 @@
 
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <tuple>
+#include <vector>
 
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
@@ -50,13 +52,12 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
                                BindContext& ctx);
   static TokenTraits ResolveTraits(const Options& options);
-  static void AppendStage(
-    std::vector<std::unique_ptr<TokenizerOptions>>& stages,
-    std::unique_ptr<TokenizerOptions> stage);
+  static void AppendStage(std::vector<std::optional<TokenizerOptions>>& stages,
+                          TokenizerOptions stage);
 
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 
-  explicit PipelineTokenizer(std::vector<Tokenizer::ptr> children);
+  explicit PipelineTokenizer(std::vector<Tokenizer*>&& children);
 
   ~PipelineTokenizer() final;
 
@@ -311,7 +312,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   void BindLinks(TokenSink& sink, TokenLayout layout, bool column);
   IRS_NO_INLINE void DiscardLinks() noexcept;
 
-  std::vector<Tokenizer::ptr> _pipeline;
+  std::vector<Tokenizer*> _pipeline;
   Tokenizer* _front = nullptr;
   BlockTraits _wanted_traits{};
   // Whether any non-front child reads the ascii block fact: only then is a

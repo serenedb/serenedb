@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/index/segment_index.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstring>
@@ -33,6 +34,7 @@
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #ifndef IRESEARCH_NO_VECTOR
@@ -172,17 +174,36 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
       sizes[KindIndex(kNrmFile)].file, Allocator(), regions);
     inputs.norms = {.file = open(kNrmFile), .specs = inputs.footer.norms};
   }
+  absl::Cleanup drop = [this] noexcept { Drop(); };
   Adopt(std::move(inputs), hnsw);
+  std::move(drop).Cancel();
 }
 
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                            HnswBases& hnsw) {
+  absl::Cleanup drop = [this] noexcept { Drop(); };
   Adopt(std::move(inputs), hnsw);
+  std::move(drop).Cancel();
 }
 
 SegmentIndex::SegmentIndex() = default;
 
-SegmentIndex::~SegmentIndex() = default;
+SegmentIndex::~SegmentIndex() { Drop(); }
+
+void SegmentIndex::Drop() noexcept {
+#ifndef IRESEARCH_NO_VECTOR
+  for (auto& [_, tree] : _centroids) {
+    std::destroy_at(tree);
+  }
+  _centroids.clear();
+  for (auto& [_, index] : _hnsw) {
+    std::destroy_at(index);
+  }
+  _hnsw.clear();
+#endif
+  DestroyEach(_readers);
+  _readers.clear();
+}
 
 void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
   _file = std::move(inputs.file);
@@ -190,8 +211,10 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
   auto& footer = inputs.footer;
 #ifndef IRESEARCH_NO_VECTOR
   for (auto& [id, meta] : footer.hnsw) {
-    _hnsw.emplace(id, MakeArenaUnique<HnswIndex>(_arena, std::move(meta), id,
-                                                 hnsw, *_file));
+    auto index =
+      MakeArenaUnique<HnswIndex>(_arena, std::move(meta), id, hnsw, *_file);
+    _hnsw.emplace(id, index.get());
+    index.release();
   }
 #else
   SDB_ASSERT(footer.hnsw.empty());
@@ -220,8 +243,9 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
       auto tree =
         CentroidsTree::Deserialize(body, head.ivf->root_size, Allocator());
       tree.SetQuantStatsOffset(head.ivf->stats);
-      _centroids.emplace(
-        head.id, MakeArenaUnique<CentroidsTree>(_arena, std::move(tree)));
+      auto owned = MakeArenaUnique<CentroidsTree>(_arena, std::move(tree));
+      _centroids.emplace(head.id, owned.get());
+      owned.release();
 #else
       SDB_ASSERT(false);
 #endif
@@ -245,8 +269,7 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
       auto reader = MakeArenaUnique<term_dict::TermReaderImpl>(
         _arena, *this, level, prefix.View(), in);
       CheckConsumed(in, level);
-      levels[i] = reader.get();
-      _readers.push_back(std::move(reader));
+      levels[i] = PushOwned(_readers, std::move(reader));
     }
     const term_dict::OrdinalPrefix prefix{own, terms->ordinal_bytes};
     duckdb::InputFileReader in{IndexBytes(head)};
@@ -258,9 +281,7 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
 
 void SegmentIndex::AddDict(field_id field,
                            ArenaUniquePtr<const TermReader> dict) {
-  const auto* raw = dict.get();
-  _readers.push_back(std::move(dict));
-  _dicts.push_back(raw);
+  _dicts.push_back(PushOwned(_readers, std::move(dict)));
   ++_by_id
       .try_emplace(
         field, FieldDicts{.first = static_cast<uint32_t>(_dicts.size() - 1)})
@@ -284,7 +305,7 @@ const HnswIndex* SegmentIndex::Hnsw(
   return nullptr;
 #else
   const auto it = _hnsw.find(field);
-  return it == _hnsw.end() ? nullptr : it->second.get();
+  return it == _hnsw.end() ? nullptr : it->second;
 #endif
 }
 
@@ -294,7 +315,7 @@ const CentroidsTree* SegmentIndex::Centroids(
   return nullptr;
 #else
   const auto it = _centroids.find(field);
-  return it == _centroids.end() ? nullptr : it->second.get();
+  return it == _centroids.end() ? nullptr : it->second;
 #endif
 }
 

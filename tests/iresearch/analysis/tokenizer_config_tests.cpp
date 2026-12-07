@@ -180,22 +180,19 @@ std::vector<Rejected> RejectedConfigs() {
 
   Collect(out, "pipeline/null_child", [] {
     PipelineTokenizer::Options opts;
-    opts.children.push_back(
-      Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
-    opts.children.push_back(nullptr);
+    opts.children.push_back(Cfg{DelimitedTokenizer::Options{.delimiter = ","}});
+    opts.children.emplace_back();
     return Cfg{std::move(opts)};
   });
   Collect(out, "pipeline/store_stage", [] {
     PipelineTokenizer::Options opts;
-    opts.children.push_back(
-      Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
-    opts.children.push_back(
-      Child(Cfg{WildcardTokenizer::Options{.ngram_size = 3}}));
+    opts.children.push_back(Cfg{DelimitedTokenizer::Options{.delimiter = ","}});
+    opts.children.push_back(Cfg{WildcardTokenizer::Options{.ngram_size = 3}});
     return Cfg{std::move(opts)};
   });
   Collect(out, "union/null_child", [] {
     UnionTokenizer::Options opts;
-    opts.children.push_back(nullptr);
+    opts.children.emplace_back();
     return Cfg{std::move(opts)};
   });
 
@@ -354,10 +351,10 @@ TEST(TokenizerOptions, ACloneKeepsEveryOptionOfANestedTokenizer) {
   wildcard.ngram_size = 5;
   wildcard.base_analyzer = Child(Cfg{std::move(shingle)});
   UnionTokenizer::Options members;
-  members.children.push_back(Child(Cfg{std::move(wildcard)}));
-  members.children.push_back(Child(Cfg{ShingleTokenizer::Options{}}));
+  members.children.push_back(Cfg{std::move(wildcard)});
+  members.children.push_back(Cfg{ShingleTokenizer::Options{}});
   PipelineTokenizer::Options stages;
-  stages.children.push_back(Child(Cfg{std::move(members)}));
+  stages.children.push_back(Cfg{std::move(members)});
   const Cfg config{std::move(stages)};
   EXPECT_EQ(Pack(Clone(config)), Pack(config));
 }
@@ -369,14 +366,14 @@ TEST(TokenizerOptions, ALambdaStageOrAPredicateRunsSqlWhereverItIsNested) {
   const auto keyword = [] { return Cfg{irs::KeywordTokenizer::Options{}}; };
   const auto stages = [](Cfg a, Cfg b) {
     PipelineTokenizer::Options opts;
-    opts.children.push_back(Child(std::move(a)));
-    opts.children.push_back(Child(std::move(b)));
+    opts.children.push_back(std::move(a));
+    opts.children.push_back(std::move(b));
     return Cfg{std::move(opts)};
   };
   const auto members = [](Cfg a, Cfg b) {
     UnionTokenizer::Options opts;
-    opts.children.push_back(Child(std::move(a)));
-    opts.children.push_back(Child(std::move(b)));
+    opts.children.push_back(std::move(a));
+    opts.children.push_back(std::move(b));
     return Cfg{std::move(opts)};
   };
   const auto shingles = [](std::unique_ptr<Cfg> base) {
@@ -471,7 +468,7 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
   const auto text = [] { return Cfg{TextTokenizer::Options{}}; };
   const auto pipeline = [](auto... stages) {
     PipelineTokenizer::Options opts;
-    (opts.children.push_back(Child(stages())), ...);
+    (opts.children.push_back(stages()), ...);
     return Cfg{std::move(opts)};
   };
   for (const auto& cfg : {pipeline(keyword, bytes), pipeline(bytes, text)}) {
@@ -499,8 +496,8 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
 TEST(TokenizerOptions, AUnionTakesTheTypeItsMembersShare) {
   const auto members = [](Cfg a, Cfg b) {
     UnionTokenizer::Options opts;
-    opts.children.push_back(Child(std::move(a)));
-    opts.children.push_back(Child(std::move(b)));
+    opts.children.push_back(std::move(a));
+    opts.children.push_back(std::move(b));
     return Cfg{std::move(opts)};
   };
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR,

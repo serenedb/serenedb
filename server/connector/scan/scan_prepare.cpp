@@ -71,9 +71,10 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     const auto& filter = !UsesColumnForms(g, segment) ? *g.filter
                          : index_only                 ? *index_only
                                                       : MatchAllFilter();
-    g.queries[seg_idx] = g.vector_scorer == nullptr
-                           ? irs::PrepareMasked(filter, segment, ctx)
-                           : irs::PrepareFilter(*g.filter, segment, ctx);
+    g.queries[seg_idx] =
+      (g.vector_scorer == nullptr ? irs::PrepareMasked(filter, segment, ctx)
+                                  : irs::PrepareFilter(*g.filter, segment, ctx))
+        .release();
     if (g.head_prefetch_min != 0) {
       irs::PrefetchPostingHeads(*g.queries[seg_idx], g.head_prefetch_min);
     }

@@ -232,15 +232,15 @@ std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
 
 }  // namespace
 
-containers::Fixed<ColumnReader::Owned> ConcatInMemory(
-  duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
-  const IndexFieldOptions* field_options, ArenaAllocator& arena) {
+ColumnReader::Children ConcatInMemory(duckdb::DatabaseInstance& db,
+                                      std::span<const MergeSource> sources,
+                                      const IndexFieldOptions* field_options,
+                                      ArenaAllocator& arena) {
   SDB_ASSERT(absl::c_none_of(
     sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
   const auto ordered = OrderedColumns(sources, field_options);
-  containers::Fixed<ColumnReader::Owned> columns{arena, ordered.size()};
   std::vector<HotColumnPart> parts(sources.size());
-  for (size_t c = 0; c != ordered.size(); ++c) {
+  return MakeColumnReaders(arena, ordered.size(), [&](size_t c) {
     const auto& [id, first_col] = ordered[c];
     for (size_t i = 0; i < sources.size(); ++i) {
       const auto& s = sources[i];
@@ -249,10 +249,9 @@ containers::Fixed<ColumnReader::Owned> ConcatInMemory(
     const auto distinct = field_options
                             ? field_options->GetColumnOptions(id).distinct
                             : DistinctStats::None;
-    columns[c] = HotColumnReader::Concat(db, id, first_col->Type(), distinct,
-                                         parts, arena);
-  }
-  return columns;
+    return HotColumnReader::Concat(db, id, first_col->Type(), distinct, parts,
+                                   arena);
+  });
 }
 
 bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,

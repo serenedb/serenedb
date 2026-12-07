@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -84,7 +85,8 @@ TokenizerOptions BindTemplate(Options options, const duckdb::LogicalType& input,
 }
 
 using Child = std::unique_ptr<TokenizerOptions>;
-using Children = std::vector<Child>;
+using Stage = std::optional<TokenizerOptions>;
+using Children = std::vector<Stage>;
 
 template<typename Field>
 Field CloneField(const Field& field) {
@@ -93,6 +95,13 @@ Field CloneField(const Field& field) {
 
 Child CloneField(const Child& child) {
   return child ? std::make_unique<TokenizerOptions>(Clone(*child)) : nullptr;
+}
+
+Stage CloneField(const Stage& child) {
+  if (!child) {
+    return std::nullopt;
+  }
+  return Clone(*child);
 }
 
 Children CloneField(const Children& children) {
@@ -115,9 +124,11 @@ auto TokenizerFields(const Children& children) { return std::tie(children); }
 
 bool AnyRunsSql(const Child& child) { return child && RunsSql(*child); }
 
+bool AnyRunsSql(const Stage& child) { return child && RunsSql(*child); }
+
 bool AnyRunsSql(const Children& children) {
   return absl::c_any_of(children,
-                        [](const Child& child) { return AnyRunsSql(child); });
+                        [](const Stage& child) { return AnyRunsSql(child); });
 }
 
 }  // namespace

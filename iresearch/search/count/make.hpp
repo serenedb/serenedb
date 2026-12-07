@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstdint>
 #include <span>
 
@@ -29,6 +31,7 @@
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/query_memory.hpp"
 
 namespace irs::count {
@@ -44,16 +47,18 @@ Root::ptr MakeTermCount(PlanMemory& memory,
 
 Root::ptr MakeSum(PlanMemory& memory, Root::ptr lhs, Root::ptr rhs);
 
-Root::ptr MakeSum(PlanMemory& memory, containers::Fixed<Root::ptr>&& parts);
+Root::ptr MakeSum(PlanMemory& memory, containers::Fixed<Root*>&& parts);
 
 template<typename Term>
 Root::ptr MakeTermsSum(std::span<const Term> terms, const TermReader* field,
                        const Context& ctx) {
-  containers::Fixed<Root::ptr> counts{
-    ctx.memory, terms.size(), [&](Root::ptr& count, size_t i) {
-      count = MakeTermCount(ctx.memory, detail::ClauseOf(terms[i], field),
-                            ctx.partial);
-    }};
+  containers::Fixed<Root*> counts{ctx.memory, terms.size()};
+  absl::Cleanup drop = [&] noexcept { DestroyEach(counts); };
+  for (size_t i = 0; i != counts.size(); ++i) {
+    counts[i] =
+      MakeTermCount(ctx.memory, detail::ClauseOf(terms[i], field), ctx.partial)
+        .release();
+  }
   return MakeSum(ctx.memory, std::move(counts));
 }
 

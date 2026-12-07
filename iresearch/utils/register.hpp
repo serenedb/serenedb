@@ -48,7 +48,11 @@ class GenericRegister : public Singleton<RegisterType> {
   using pred_type = Pred;
   using visitor_t = std::function<bool(const key_type& key)>;
 
-  virtual ~GenericRegister() = default;
+  virtual ~GenericRegister() {
+    for (auto* handle : _so_handles) {
+      ::dlclose(handle);
+    }
+  }
 
   // @return the entry registered under the key and inf an insertion took place
   std::pair<entry_type, bool> set(const key_type& key,
@@ -110,8 +114,7 @@ class GenericRegister : public Singleton<RegisterType> {
     {
       std::lock_guard lock(_mutex);
 
-      this_ptr->_so_handles.emplace_back(handle,
-                                         [](void* h) -> void { ::dlclose(h); });
+      this_ptr->_so_handles.push_back(handle);
     }
 
     if (!this_ptr->add_so_handle(handle)) {
@@ -159,7 +162,7 @@ class GenericRegister : public Singleton<RegisterType> {
   mutable absl::Mutex _mutex{absl::kConstInit};
   irs::containers::NodeHashMap<key_type, entry_type, hash_type, pred_type>
     _reg_map;
-  std::vector<std::unique_ptr<void, std::function<void(void*)>>> _so_handles;
+  std::vector<void*> _so_handles;
 };
 
 // A generic_registrar capable of storing an associated tag for each entry

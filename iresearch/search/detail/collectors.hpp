@@ -43,6 +43,7 @@
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -368,21 +369,21 @@ class AllCollector final : public PrepareCollector {
 class CompoundCollector final : public PrepareCollector {
  public:
   CompoundCollector(const Scorer* scorer,
-                    ArenaVector<PrepareCollector::ptr>&& children) noexcept
+                    ArenaVector<PrepareCollector*>&& children) noexcept
     : PrepareCollector{scorer}, _children{std::move(children)} {}
+
+  ~CompoundCollector() final { DestroyEach(_children); }
 
   CompoundCollector* AsCompound() noexcept final { return this; }
 
-  PrepareCollector* Child(size_t i) const noexcept {
-    return _children[i].get();
-  }
+  PrepareCollector* Child(size_t i) const noexcept { return _children[i]; }
 
   auto Size() const noexcept { return _children.size(); }
 
   void Finish(StatsArena& stats) final;
 
  private:
-  ArenaVector<PrepareCollector::ptr> _children;
+  ArenaVector<PrepareCollector*> _children;
 };
 
 }  // namespace irs

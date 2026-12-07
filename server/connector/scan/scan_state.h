@@ -60,6 +60,7 @@
 #include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
 #include <iresearch/utils/containers/tracked_buffer.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <limits>
@@ -408,6 +409,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     irs::QueryMemory memory{budget};
   };
 
+  ~ScanGlobalState() final { irs::DestroyEach(queries); }
+
   irs::LocalBudget budget;
   const ScanBindData* scan = nullptr;
   duckdb::ClientContext* client_context = nullptr;
@@ -493,7 +496,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool needs_terms = false;
   absl::Mutex query_arenas_mutex;
   std::deque<QueryArena> query_arenas ABSL_GUARDED_BY(query_arenas_mutex);
-  std::vector<irs::QueryBuilder::ptr> queries;
+  std::vector<const irs::QueryBuilder*> queries;
   std::optional<irs::StatsArena> stats_arena;
   std::optional<irs::PreparedCollector> collector;
   irs::explain::StatsIndex explain_stats{budget};

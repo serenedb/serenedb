@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
+
 #include <span>
 
 #include "iresearch/index/segment_view.hpp"
@@ -34,6 +36,7 @@
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/owned.hpp"
 
 namespace irs::count {
 
@@ -216,8 +219,10 @@ class AllCount final : public Root {
 
 class Sum final : public Root {
  public:
-  explicit Sum(containers::Fixed<Root::ptr>&& parts) noexcept
+  explicit Sum(containers::Fixed<Root*>&& parts) noexcept
     : _parts{std::move(parts)} {}
+
+  ~Sum() final { DestroyEach(_parts); }
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
     uint64_t count = 0;
@@ -236,7 +241,7 @@ class Sum final : public Root {
   }
 
  private:
-  containers::Fixed<Root::ptr> _parts;
+  containers::Fixed<Root*> _parts;
 };
 
 }  // namespace
@@ -250,14 +255,15 @@ Root::ptr MakeTermCount(PlanMemory& memory,
   return MakeArenaUnique<TermCount>(memory, memory, posting, partial);
 }
 
-Root::ptr MakeSum(PlanMemory& memory, containers::Fixed<Root::ptr>&& parts) {
+Root::ptr MakeSum(PlanMemory& memory, containers::Fixed<Root*>&& parts) {
   return MakeArenaUnique<Sum>(memory, std::move(parts));
 }
 
 Root::ptr MakeSum(PlanMemory& memory, Root::ptr lhs, Root::ptr rhs) {
-  containers::Fixed<Root::ptr> parts{memory, 2};
-  parts[0] = std::move(lhs);
-  parts[1] = std::move(rhs);
+  containers::Fixed<Root*> parts{memory, 2};
+  absl::Cleanup drop = [&] noexcept { DestroyEach(parts); };
+  parts[0] = lhs.release();
+  parts[1] = rhs.release();
   return MakeSum(memory, std::move(parts));
 }
 

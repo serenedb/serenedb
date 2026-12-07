@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <duckdb/common/fault_points.hpp>
@@ -37,6 +39,7 @@
 #include "iresearch/search/top/union_member.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::top {
@@ -45,7 +48,7 @@ template<bool kExcludes, typename Leaf, typename P = NoPins, typename Init>
 Root::ptr MakeDisjunctionOf(
   Init& init, size_t size, uint64_t postings,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters,
+  std::span<const QueryBuilder* const> exclude_filters,
   const SegmentView& segment, const Context& ctx) {
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if constexpr (kExcludes) {
@@ -71,10 +74,10 @@ Root::ptr MakeDisjunctionOf(
 
 template<bool kExcludes, typename Term, typename P>
 Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
-  std::span<const Term> terms, std::span<const QueryBuilder::ptr> filters,
+  std::span<const Term> terms, std::span<const QueryBuilder* const> filters,
   irs::detail::Terms uniformity, const TermReader* field, const Scorer* scorer,
   score_t boost, std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters,
+  std::span<const QueryBuilder* const> exclude_filters,
   const SegmentView& segment, const Context& ctx, ScoreMergeType merge,
   uint32_t min_match) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
@@ -95,7 +98,8 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
   if (!filters.empty()) {
     const auto size = terms.size() + filters.size();
     auto scratch = ArenaAllocator{ctx.memory.Account()};
-    containers::Fixed<UnionMember::ptr> members{scratch, size};
+    containers::Fixed<UnionMember*> members{scratch, size};
+    absl::Cleanup drop = [&] noexcept { DestroyEach(members); };
     const std::span costs{scratch.Allocate<uint32_t>(size), size};
     uint64_t postings = 0;
     for (size_t i = 0; i != terms.size(); ++i) {
@@ -103,18 +107,20 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
         irs::detail::ClauseOf(terms[i], field, scorer, boost);
       const auto& own = *posting.state.reader;
       const auto* const doc = irs::detail::DocOf(own);
-      members[i] = Resolve<P>(
-        irs::detail::DocOf(own), [&]<typename Input> -> UnionMember::ptr {
-          return MakeArenaUnique<TermUnionMember<Input>>(
-            ctx.memory, posting.state.cookie, doc, irs::detail::LayoutOf(own),
-            segment, own, posting.Args(ctx.memory, &ctx.fetcher));
-        });
+      members[i] = Resolve<P>(irs::detail::DocOf(own),
+                              [&]<typename Input> -> UnionMember::ptr {
+                                return MakeArenaUnique<TermUnionMember<Input>>(
+                                  ctx.memory, posting.state.cookie, doc,
+                                  irs::detail::LayoutOf(own), segment, own,
+                                  posting.Args(ctx.memory, &ctx.fetcher));
+                              })
+                     .release();
       costs[i] = posting.state.cookie.docs_count;
       postings += costs[i];
     }
     for (size_t j = 0; j != filters.size(); ++j) {
       const auto i = terms.size() + j;
-      members[i] = MakeUnionMember(*filters[j], ctx);
+      members[i] = MakeUnionMember(*filters[j], ctx).release();
       if (!members[i]) {
         return {};
       }
@@ -122,7 +128,7 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
       postings += costs[i];
     }
     const auto init = [&](ErasedUnionLeaf& leaf, size_t i) {
-      leaf.Reset(std::move(members[i]));
+      leaf.Reset(UnionMember::ptr{std::exchange(members[i], nullptr)});
       return costs[i];
     };
     return MakeDisjunctionOf<kExcludes, ErasedUnionLeaf, P>(

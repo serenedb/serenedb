@@ -146,7 +146,7 @@ Filter::ptr MergeRangeBounds(const Range& lo, const Range& hi,
 template<typename Range>
 bool MergeComplementaryRanges(BooleanFilter& node, const OptimizeContext& ctx) {
   auto& children = node.Bucket(Occur::Must).filters;
-  const auto is_range = [](const Filter::ptr& child) {
+  const auto is_range = [](const Filter* child) {
     return child->type() == Type<Range>::id();
   };
   std::vector<bool> consumed(children.size(), false);
@@ -179,15 +179,16 @@ bool MergeComplementaryRanges(BooleanFilter& node, const OptimizeContext& ctx) {
         continue;
       }
       const auto* scorer = children[i]->GetScorer();
+      Filter::ptr merged;
       if (same) {
-        children[i] =
-          MergeSameBounds(lo, hi, min_only, node.MergeType(), scores);
+        merged = MergeSameBounds(lo, hi, min_only, node.MergeType(), scores);
       } else if (min_only) {
-        children[i] = MergeRangeBounds(lo, hi, node.MergeType(), scores);
+        merged = MergeRangeBounds(lo, hi, node.MergeType(), scores);
       } else {
-        children[i] = MergeRangeBounds(hi, lo, node.MergeType(), scores);
+        merged = MergeRangeBounds(hi, lo, node.MergeType(), scores);
       }
-      children[i]->SetScorer(scorer);
+      merged->SetScorer(scorer);
+      delete std::exchange(children[i], merged.release());
       consumed[j] = true;
       changed = true;
       break;
@@ -196,16 +197,12 @@ bool MergeComplementaryRanges(BooleanFilter& node, const OptimizeContext& ctx) {
   if (!changed) {
     return false;
   }
-  auto out = children.begin();
   for (size_t i = 0; i < consumed.size(); ++i) {
-    if (!consumed[i]) {
-      if (out != children.begin() + static_cast<ptrdiff_t>(i)) {
-        *out = std::move(children[i]);
-      }
-      ++out;
+    if (consumed[i]) {
+      delete std::exchange(children[i], nullptr);
     }
   }
-  children.erase(out, children.end());
+  std::erase(children, nullptr);
   return true;
 }
 
@@ -312,11 +309,11 @@ bool Covers(const Filter& wider, const Filter& narrower) noexcept {
          bytes_view{FuzzyOptions(narrower).prefix}.starts_with(prefix->term);
 }
 
-size_t DropRedundant(std::vector<Filter::ptr>& filters, bool required) {
+size_t DropRedundant(std::vector<Filter*>& filters, bool required) {
   std::vector<const Filter*> fuzzies;
-  for (const auto& child : filters) {
+  for (const auto* child : filters) {
     if (IsFuzzy(*child)) {
-      fuzzies.push_back(child.get());
+      fuzzies.push_back(child);
     }
   }
   if (fuzzies.empty()) {
@@ -324,8 +321,8 @@ size_t DropRedundant(std::vector<Filter::ptr>& filters, bool required) {
   }
   std::vector<const Filter*> live;
   live.reserve(filters.size());
-  for (const auto& child : filters) {
-    live.push_back(child.get());
+  for (const auto* child : filters) {
+    live.push_back(child);
   }
   return EraseFilters(filters, [&](const Filter& child) {
     const bool redundant =
@@ -341,7 +338,7 @@ size_t DropRedundant(std::vector<Filter::ptr>& filters, bool required) {
   });
 }
 
-bool CoveredTerm(std::span<const Filter::ptr> filters,
+bool CoveredTerm(std::span<Filter* const> filters,
                  const TermClause& clause) noexcept {
   return AnyFilter(
     filters, [&](const Filter& child) { return CoversTerm(child, clause); });
@@ -349,7 +346,7 @@ bool CoveredTerm(std::span<const Filter::ptr> filters,
 
 class PrefixIndex {
  public:
-  bool Build(std::span<const Filter::ptr> filters, size_t min_count) {
+  bool Build(std::span<Filter* const> filters, size_t min_count) {
     size_t count = 0;
     for (const auto& child : filters) {
       count += static_cast<size_t>(AsPrefix(*child) != nullptr);
@@ -361,7 +358,7 @@ class PrefixIndex {
     for (const auto& child : filters) {
       if (const auto* prefix = AsPrefix(*child); prefix != nullptr) {
         const auto [field, dict] = KeyOf(*child);
-        _map.try_emplace(Key{field, dict, prefix->term}, Entry{child.get()});
+        _map.try_emplace(Key{field, dict, prefix->term}, Entry{child});
       }
     }
     for (auto& [key, entry] : _map) {

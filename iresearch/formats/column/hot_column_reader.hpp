@@ -30,7 +30,6 @@
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -59,8 +58,7 @@ class HotChunkStats final {
  private:
   duckdb::Allocator _buffers;
   containers::NodeHashMap<const void*, duckdb::BaseStatistics> _full;
-  containers::FlatHashMap<const void*,
-                          std::unique_ptr<duckdb::DistinctStatistics>>
+  containers::NodeHashMap<const void*, duckdb::DistinctStatistics>
     _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };

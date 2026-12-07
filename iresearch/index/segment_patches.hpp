@@ -31,6 +31,7 @@
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -65,10 +66,14 @@ class SegmentPatches {
     explicit Overlay(TrackedAllocator<> alloc,
                      std::span<const FieldPatch> fields,
                      const Segment& segment);
+    ~Overlay() {
+      DestroyEach(patched);
+      DestroyEach(nulls);
+    }
 
     ArenaAllocator arena;
-    containers::Fixed<ColumnReader::Owned> nulls;
-    containers::Fixed<ColumnReader::Owned> patched;
+    containers::Fixed<const ColumnReader*> nulls;
+    containers::Fixed<const ColumnReader*> patched;
     TrackedVector<const ColumnReader*> columns;
     containers::TrackedFlatHashMap<field_id, const ColumnReader*> by_field;
   };

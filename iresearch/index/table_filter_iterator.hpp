@@ -47,6 +47,7 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/query_memory.hpp"
 
 namespace duckdb {
@@ -227,6 +228,7 @@ class ColFilterChain {
       _bound->rows = {};
       _bound->cols = {};
       _bound->scans = {};
+      DestroyEach(_bound->points);
       _bound->points = {};
       _bound->arena.Rewind();
     }
@@ -359,17 +361,18 @@ class ColFilterChain {
     duckdb::DataChunk* chunk = nullptr;
     std::span<const irs::ColumnReader*> readers;
     std::span<irs::ColumnReader::ScanState> scans;
-    std::span<ArenaUniquePtr<irs::ColumnReader::PointReader>> points;
+    std::span<irs::ColumnReader::PointReader*> points;
     std::span<ColFilterLeaf> leaves;
   };
 
   struct Bound {
     explicit Bound(BudgetRef budget) noexcept : arena{budget} {}
+    ~Bound() { DestroyEach(points); }
 
     ArenaAllocator arena;
     containers::Fixed<Col> cols;
     containers::Fixed<irs::ColumnReader::ScanState> scans;
-    containers::Fixed<ArenaUniquePtr<irs::ColumnReader::PointReader>> points;
+    containers::Fixed<irs::ColumnReader::PointReader*> points;
     std::span<Row> rows;
   };
 

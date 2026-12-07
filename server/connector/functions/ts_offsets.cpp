@@ -40,6 +40,7 @@
 #include <iresearch/analysis/union_tokenizer.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -155,12 +156,14 @@ struct IndexField {
 };
 
 struct OffsetsLocalState final : duckdb::FunctionLocalState {
+  ~OffsetsLocalState() final { irs::DestroyEach(leaves); }
+
   highlight::MemoryIndex memory_index;
   IndexField field;
   irs::LocalBudget budget;
   irs::QueryMemory query_memory{budget};
   irs::PlanMemory plan_memory{budget};
-  std::vector<irs::QueryBuilder::ptr> leaves;
+  std::vector<const irs::QueryBuilder*> leaves;
 };
 
 auto& EnsureField(duckdb::ClientContext& context,
@@ -252,6 +255,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   const auto view = segment.View();
   auto& leaves = local_state.leaves;
   absl::Cleanup clear_leaves = [&] {
+    irs::DestroyEach(leaves);
     leaves.clear();
     local_state.plan_memory.Rewind();
     local_state.query_memory.Rewind();
@@ -259,7 +263,9 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   irs::PreparePositiveLeaves(
     *bind.filter, view,
     {.memory = local_state.query_memory, .needs_terms = true},
-    [&](irs::QueryBuilder::ptr query) { leaves.push_back(std::move(query)); });
+    [&](irs::QueryBuilder::ptr query) {
+      irs::PushOwned(leaves, std::move(query));
+    });
   FieldEntry entry{.id = field.Id()};
   OffsetsCollector visitor{std::span{&entry, 1}};
   for (const auto& query : leaves) {

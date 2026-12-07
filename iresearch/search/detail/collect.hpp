@@ -42,6 +42,7 @@
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
+#include "iresearch/utils/owned.hpp"
 
 namespace irs::detail {
 
@@ -85,14 +86,14 @@ inline auto PlanLeadDocs(PlanMemory& memory) noexcept {
 
 template<typename Term>
 bool CollectFills(PlanMemory& memory, std::span<const Term> terms,
-                  std::span<const QueryBuilder::ptr> filters,
+                  std::span<const QueryBuilder* const> filters,
                   const TermReader* field, const SegmentView& segment,
-                  ArenaVector<FillNode::ptr>& nodes) {
+                  ArenaVector<FillNode*>& nodes) {
   const auto take = [&](FillNode::ptr node) {
     if (!node) {
       return false;
     }
-    nodes.emplace_back(std::move(node));
+    PushOwned(nodes, std::move(node));
     return true;
   };
   return VisitOrderedOf(
@@ -107,7 +108,7 @@ bool CollectFills(PlanMemory& memory, std::span<const Term> terms,
 
 template<typename Term>
 uint64_t IncludeCandidates(std::span<const Term> terms,
-                           std::span<const QueryBuilder::ptr> filters,
+                           std::span<const QueryBuilder* const> filters,
                            const SegmentView& segment) noexcept {
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   uint64_t candidates = docs_count;
@@ -124,7 +125,7 @@ uint64_t IncludeCandidates(std::span<const Term> terms,
 
 template<typename Term>
 uint64_t LeadCandidates(std::span<const Term> terms,
-                        std::span<const QueryBuilder::ptr> filters,
+                        std::span<const QueryBuilder* const> filters,
                         doc_id_t docs_count) noexcept {
   uint64_t candidates = 0;
   for (size_t i = 0; i != terms.size(); ++i) {
@@ -155,7 +156,7 @@ bool BatchedConjunction(std::span<const Term> terms,
 
 template<typename Term>
 bool WindowTerms(std::span<const Term> terms,
-                 std::span<const QueryBuilder::ptr> filters,
+                 std::span<const QueryBuilder* const> filters,
                  const TermReader* field, const duckdb::InputFile*& doc) {
   if (terms.empty() || !filters.empty()) {
     return false;

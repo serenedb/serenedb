@@ -60,6 +60,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/tracked.hpp>
@@ -1755,7 +1756,7 @@ bool IsAcceptorTreeOn(irs::Filter& filter, irs::field_id field) {
         ++clauses;
       }
     }
-    node.VisitChildren([&](irs::Filter::ptr& child, bool) {
+    node.VisitChildren([&](irs::Filter*& child, bool) {
       ok = ok && child && IsAcceptorTreeOn(*child, field);
       ++clauses;
     });
@@ -1948,6 +1949,8 @@ class TsDictFilterClaim {
     }
   }
 
+  ~TsDictFilterClaim() noexcept { irs::DeleteEach(_having_and); }
+
   void Claim() {
     RouteConjuncts();
     ValidateResiduals();
@@ -2112,7 +2115,7 @@ class TsDictFilterClaim {
         if (IsCompilableAcceptorOn(*one,
                                    _bind_data.ts_dict.requests[f].field_id)) {
           if (!_having_and[f]) {
-            _having_and[f] = std::make_unique<irs::BooleanFilter>();
+            _having_and[f] = std::make_unique<irs::BooleanFilter>().release();
           }
           _having_and[f]->Add(std::move(one), irs::Occur::Must);
           _routes[i] = TsDictRoute::HavingFast;
@@ -2151,7 +2154,7 @@ class TsDictFilterClaim {
       if (!_having_and[f] || _having_and[f]->Size(irs::Occur::Must) == 0) {
         continue;
       }
-      irs::Filter::ptr fused = std::move(_having_and[f]);
+      irs::Filter::ptr fused{std::exchange(_having_and[f], nullptr)};
       Optimize(fused, true);
       if (fused->type() == irs::Type<irs::BooleanFilter>::id()) {
         auto& children = irs::utils::downCast<irs::BooleanFilter>(*fused)
@@ -2268,7 +2271,7 @@ class TsDictFilterClaim {
   std::vector<TsDictRoute> _routes;
   std::vector<bool> _multi_term;
   std::vector<bool> _row_origin;
-  std::vector<std::unique_ptr<irs::BooleanFilter>> _having_and;
+  std::vector<irs::BooleanFilter*> _having_and;
   std::unique_ptr<irs::BooleanFilter> _where_and;
   irs::containers::FlatHashSet<irs::field_id> _enum_fields;
 };

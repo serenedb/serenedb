@@ -184,9 +184,10 @@ void ApplyDeferral(Filter::ptr& root, const OptimizeContext& ctx) {
   auto scope = ctx;
   scope.scorer = ScorerOf(*root, ctx);
   bool deferred = false;
-  for (auto& child :
+  for (auto*& child :
        downCast<BooleanFilter>(*root).Bucket(Occur::Must).filters) {
-    deferred |= Defer(child, scope);
+    deferred |=
+      WithSlot(child, [&](Filter::ptr& slot) { return Defer(slot, scope); });
   }
   if (deferred) {
     RunRules(root, ctx);

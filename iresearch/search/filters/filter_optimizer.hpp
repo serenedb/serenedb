@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
@@ -36,6 +37,7 @@
 #include "iresearch/search/filters/deferral.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/owned.hpp"
 
 namespace irs {
 
@@ -56,7 +58,7 @@ namespace optimizer {
 
 void ApplyDeferral(Filter::ptr& root, const OptimizeContext& ctx);
 
-size_t EraseFilters(std::vector<Filter::ptr>& filters, auto predicate) {
+size_t EraseFilters(std::vector<Filter*>& filters, auto predicate) {
   auto tail = filters.begin();
   for (auto it = tail, end = filters.end(); it != end; ++it) {
     if (!predicate(**it)) {
@@ -67,45 +69,56 @@ size_t EraseFilters(std::vector<Filter::ptr>& filters, auto predicate) {
     }
   }
   const auto erased = static_cast<size_t>(std::distance(tail, filters.end()));
+  DeleteEach(std::span{tail, filters.end()});
   filters.erase(tail, filters.end());
   return erased;
 }
 
-bool AnyFilter(std::span<const Filter::ptr> filters, auto predicate) {
-  return absl::c_any_of(
-    filters, [&](const Filter::ptr& child) { return predicate(*child); });
+bool AnyFilter(std::span<Filter* const> filters, auto predicate) {
+  return absl::c_any_of(filters,
+                        [&](const Filter* child) { return predicate(*child); });
 }
 
 }  // namespace optimizer
+
+decltype(auto) WithSlot(Filter*& child, auto&& visit) {
+  Filter::ptr slot{std::exchange(child, nullptr)};
+  absl::Cleanup restore = [&] noexcept { child = slot.release(); };
+  return visit(slot);
+}
 
 template<typename Visit>
 void TraverseFilter(Filter::ptr& root, Visit&& visit) {
   SDB_ASSERT(root);
   struct Frame {
-    Filter::ptr* slot;
+    Filter** slot;
     bool children_visited;
     bool negated;
   };
 
+  Filter* top = root.release();
+  absl::Cleanup restore = [&] noexcept { root.reset(top); };
   absl::InlinedVector<Frame, 16> stack;
-  stack.emplace_back(&root, false, false);
+  stack.emplace_back(&top, false, false);
   while (!stack.empty()) {
     auto& frame = stack.back();
     if (frame.children_visited) {
-      const auto* scorer = (**frame.slot).GetScorer();
-      visit(*frame.slot, frame.negated);
-      if (scorer != nullptr && *frame.slot) {
-        const auto* lowered = (**frame.slot).GetScorer();
-        if (lowered == nullptr || lowered == &DefaultConstScore()) {
-          (**frame.slot).SetScorer(scorer);
+      WithSlot(*frame.slot, [&](Filter::ptr& slot) {
+        const auto* scorer = slot->GetScorer();
+        visit(slot, frame.negated);
+        if (scorer != nullptr && slot) {
+          const auto* lowered = slot->GetScorer();
+          if (lowered == nullptr || lowered == &DefaultConstScore()) {
+            slot->SetScorer(scorer);
+          }
         }
-      }
+      });
       stack.pop_back();
       continue;
     }
     frame.children_visited = true;
     const bool negated = frame.negated;
-    (**frame.slot).VisitChildren([&](Filter::ptr& child, bool child_negated) {
+    (**frame.slot).VisitChildren([&](Filter*& child, bool child_negated) {
       if (child) {
         stack.emplace_back(&child, false, negated || child_negated);
       }

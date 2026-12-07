@@ -237,7 +237,7 @@ inline void EnsureIncludeSides(irs::Filter& filter) {
     return;
   }
   auto& node = irs::utils::downCast<irs::BooleanFilter>(filter);
-  node.VisitChildren([](irs::Filter::ptr& child, bool) {
+  node.VisitChildren([](irs::Filter*& child, bool) {
     if (child) {
       EnsureIncludeSides(*child);
     }

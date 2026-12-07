@@ -21,6 +21,7 @@
 #include "iresearch/search/filters/boolean_rules.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
@@ -28,6 +29,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -53,6 +55,7 @@
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
@@ -176,8 +179,8 @@ void MoveClauses(BooleanFilter& to, Occur occur, Clauses& from) {
     to.Add(std::move(term), occur);
   }
   from.terms.clear();
-  for (auto& filter : from.filters) {
-    to.Add(std::move(filter), occur);
+  for (auto*& filter : from.filters) {
+    to.Add(Filter::ptr{std::exchange(filter, nullptr)}, occur);
   }
   from.filters.clear();
 }
@@ -230,14 +233,13 @@ bool Unreachable(const BooleanFilter& node) noexcept {
   return node.MinShouldMatch() > node.Size(Occur::Should);
 }
 
-size_t DedupFilters(std::vector<Filter::ptr>& filters) {
+size_t DedupFilters(std::vector<Filter*>& filters) {
   const auto before = filters.size();
   for (size_t i = 0; i < filters.size(); ++i) {
     const auto& keep = *filters[i];
-    filters.erase(
-      std::remove_if(filters.begin() + i + 1, filters.end(),
-                     [&](const Filter::ptr& child) { return *child == keep; }),
-      filters.end());
+    EraseFilters(filters, [&](const Filter& child) {
+      return &child != &keep && child == keep;
+    });
   }
   return before - filters.size();
 }
@@ -250,17 +252,16 @@ bool NormalizeTerms(BooleanFilter& node, bool scored) {
   for (const auto occur : kAllOccur) {
     auto& filters = node.Bucket(occur).filters;
     const auto tail = std::partition(
-      filters.begin(), filters.end(), [](const Filter::ptr& child) {
-        return child->type() != Type<ByTerm>::id();
-      });
+      filters.begin(), filters.end(),
+      [](const Filter* child) { return child->type() != Type<ByTerm>::id(); });
     if (tail == filters.end()) {
       continue;
     }
-    std::vector<Filter::ptr> terms{std::make_move_iterator(tail),
-                                   std::make_move_iterator(filters.end())};
+    std::vector<Filter*> terms{tail, filters.end()};
     filters.erase(tail, filters.end());
-    for (auto& term : terms) {
-      node.Add(std::move(term), occur);
+    absl::Cleanup drop = [&] noexcept { DeleteEach(terms); };
+    for (auto*& term : terms) {
+      node.Add(Filter::ptr{std::exchange(term, nullptr)}, occur);
     }
     if (occur != Occur::Should || node.MinShouldMatch() <= 1) {
       DedupTerms(node.Bucket(occur).terms,
@@ -331,7 +332,7 @@ bool BooleanAbsorbRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     const auto keeps =
       !required.terms.empty() ||
       absl::c_any_of(required.filters,
-                     [&](const Filter::ptr& child) { return !spare(*child); });
+                     [&](const Filter* child) { return !spare(*child); });
     if (keeps) {
       changed |= EraseFilters(required.filters, spare) != 0;
     }
@@ -342,9 +343,8 @@ bool BooleanAbsorbRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     const auto includes_only_all =
       node.Size(Occur::MustNot) != 0 && required.terms.empty() &&
       (node.MinShouldMatch() == 0 || node.Size(Occur::Should) == 0) &&
-      absl::c_all_of(required.filters, [](const Filter::ptr& child) {
-        return IsAllDocs(*child);
-      });
+      absl::c_all_of(required.filters,
+                     [](const Filter* child) { return IsAllDocs(*child); });
     if (!includes_only_all) {
       changed |= EraseFilters(required.filters, IsAllDocs) != 0;
     }
@@ -421,7 +421,7 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
 
     dropped += EraseFilters(should.filters, [&](const Filter& child) {
       const auto survivor =
-        absl::c_find_if(other.filters, [&](const Filter::ptr& candidate) {
+        absl::c_find_if(other.filters, [&](const Filter* candidate) {
           return *candidate == child &&
                  (!by_scorer || candidate->GetScorer() == child.GetScorer());
         });
@@ -593,8 +593,8 @@ bool BooleanNullMarkerRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
   std::erase_if(excluded.terms, [&](const TermClause& clause) {
     return vacuous(clause.field, clause.dict);
   });
-  std::erase_if(excluded.filters, [&](const Filter::ptr& child) {
-    const auto leaf = RequiringLeafFieldOf(*child);
+  EraseFilters(excluded.filters, [&](const Filter& child) {
+    const auto leaf = RequiringLeafFieldOf(child);
     return vacuous(leaf.field, leaf.dict);
   });
   return excluded.size() != before;
@@ -617,12 +617,14 @@ bool BooleanFlattenRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     SDB_UNREACHABLE();
   };
 
-  absl::InlinedVector<std::pair<Occur, Filter::ptr>, 4> nested;
+  absl::InlinedVector<std::pair<Occur, Filter*>, 4> nested;
+  absl::Cleanup drop = [&] noexcept { DeleteEach(std::views::values(nested)); };
   for (const auto occur : kAllOccur) {
-    for (auto& child : node.Bucket(occur).filters) {
+    for (auto*& child : node.Bucket(occur).filters) {
       const auto* inner = AsNested(*child, node, occur, ctx);
       if (inner != nullptr && dissolves(occur, *inner)) {
-        nested.emplace_back(occur, std::move(child));
+        nested.emplace_back(occur, child);
+        child = nullptr;
       }
     }
   }
@@ -630,8 +632,7 @@ bool BooleanFlattenRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     return false;
   }
   for (const auto occur : kAllOccur) {
-    std::erase_if(node.Bucket(occur).filters,
-                  [](const Filter::ptr& child) { return child == nullptr; });
+    std::erase(node.Bucket(occur).filters, nullptr);
   }
 
   for (auto& [occur, child] : nested) {
@@ -658,7 +659,7 @@ bool BooleanFlattenRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     }
     inner.Bucket(Occur::Should) = std::exchange(excluded, Clauses{});
     inner.SetMinShouldMatch(1);
-    node.Add(std::move(child), Occur::Must);
+    node.Add(Filter::ptr{std::exchange(child, nullptr)}, Occur::Must);
   }
   return true;
 }
@@ -695,7 +696,7 @@ bool BooleanSingleClauseRule::Apply(Filter::ptr& slot,
   auto& child = *bucket.filters.front();
   FoldBoost(child, node.GetBoost(), ctx.scored);
   child.SetScorer(ResolveScorer(child.GetScorer(), node.GetScorer()));
-  slot = std::move(bucket.filters.front());
+  slot = Filter::ptr{std::exchange(bucket.filters.front(), nullptr)};
   return true;
 }
 
@@ -1129,8 +1130,9 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
       if (is_term(index)) {
         conjunction->Add(std::move(must.terms[index]), Occur::Must);
       } else {
-        conjunction->Add(std::move(must.filters[index - term_count]),
-                         Occur::Must);
+        conjunction->Add(
+          Filter::ptr{std::exchange(must.filters[index - term_count], nullptr)},
+          Occur::Must);
       }
     }
     residual = std::move(conjunction);
@@ -1160,16 +1162,12 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
     }
   }
   must.terms.erase(terms_out, must.terms.end());
-  auto filters_out = must.filters.begin();
   for (size_t i = 0; i != must.filters.size(); ++i) {
-    if (!dead[term_count + i]) {
-      if (filters_out != must.filters.begin() + static_cast<ptrdiff_t>(i)) {
-        *filters_out = std::move(must.filters[i]);
-      }
-      ++filters_out;
+    if (dead[term_count + i]) {
+      delete std::exchange(must.filters[i], nullptr);
     }
   }
-  must.filters.erase(filters_out, must.filters.end());
+  std::erase(must.filters, nullptr);
 
   if (must.empty() && node.Size(Occur::MustNot) == 0) {
     slot = std::move(fused_filter);

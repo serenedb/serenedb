@@ -305,7 +305,7 @@ irs::analysis::Tokenizer& PhraseAnalyzer(const FilterContext& ctx,
 
 void PlanPhrases(irs::Filter& root, duckdb::ClientContext& context,
                  absl::FunctionRef<PhraseField(irs::field_id)> field_of) {
-  root.VisitChildren([&](irs::Filter::ptr& child, bool) {
+  root.VisitChildren([&](irs::Filter*& child, bool) {
     if (child->type() != irs::Type<irs::ByPhrase>::id()) {
       PlanPhrases(*child, context, field_of);
       return;
@@ -332,7 +332,7 @@ void PlanPhrases(irs::Filter& root, duckdb::ClientContext& context,
     if (const auto* scorer = phrase.GetScorer()) {
       lowered->SetScorer(scorer);
     }
-    child = std::move(lowered);
+    delete std::exchange(child, lowered.release());
   });
 }
 

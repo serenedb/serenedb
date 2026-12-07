@@ -21,6 +21,7 @@
 #pragma once
 
 #include <tuple>
+#include <vector>
 
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
@@ -49,8 +50,8 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
 
   static constexpr std::string_view type_name() noexcept { return "union"; }
 
-  explicit UnionTokenizer(std::vector<Tokenizer::ptr> children);
-  ~UnionTokenizer() override;
+  explicit UnionTokenizer(std::vector<Tokenizer*>&& children);
+  ~UnionTokenizer() final;
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<UnionTokenizer>::id();
@@ -177,7 +178,7 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   template<TokenLayout Layout>
   void EmitMerged(TokenSink& sink, duckdb::string_t raw);
 
-  std::vector<Tokenizer::ptr> _subs;
+  std::vector<Tokenizer*> _subs;
   ValueAnalyzer _analyzer{Allocator()};
   SubTokens _tokens{Allocator()};
   containers::TrackedBuffer<Sub> _state;

@@ -21,6 +21,7 @@
 #include "iresearch/index/segment_patches.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include "iresearch/formats/column/column_reader.hpp"
 
@@ -30,10 +31,14 @@ SegmentPatches::Overlay::Overlay(TrackedAllocator<> alloc,
                                  std::span<const FieldPatch> fields,
                                  const Segment& segment)
   : arena{alloc.Budget()}, columns{alloc}, by_field{alloc} {
+  absl::Cleanup destroy = [this] noexcept {
+    DestroyEach(patched);
+    DestroyEach(nulls);
+  };
   const auto& base = segment.Columns();
   if (!fields.empty()) {
-    nulls = containers::Fixed<ColumnReader::Owned>{arena, fields.size()};
-    patched = containers::Fixed<ColumnReader::Owned>{arena, fields.size()};
+    nulls = containers::Fixed<const ColumnReader*>{arena, fields.size()};
+    patched = containers::Fixed<const ColumnReader*>{arena, fields.size()};
   }
   for (size_t i = 0; i != fields.size(); ++i) {
     const auto& [field, patch] = fields[i];
@@ -41,12 +46,15 @@ SegmentPatches::Overlay::Overlay(TrackedAllocator<> alloc,
     if (column) {
       SDB_ASSERT(column->Type() == patch->Type());
     } else {
-      nulls[i] = MakeArenaUnique<NullColumnReader>(
-        arena, base.Database(), field, patch->Type(), segment.Docs(), arena);
-      column = nulls[i].get();
+      nulls[i] =
+        MakeArenaUnique<NullColumnReader>(arena, base.Database(), field,
+                                          patch->Type(), segment.Docs(), arena)
+          .release();
+      column = nulls[i];
     }
     patched[i] =
-      MakeArenaUnique<PatchedColumnReader>(arena, *column, patch, arena);
+      MakeArenaUnique<PatchedColumnReader>(arena, *column, patch, arena)
+        .release();
   }
   const auto index = [&](const ColumnReader& column) {
     by_field.emplace(column.Id(), &column);
@@ -64,6 +72,7 @@ SegmentPatches::Overlay::Overlay(TrackedAllocator<> alloc,
       index(*column);
     }
   }
+  std::move(destroy).Cancel();
 }
 
 const SegmentPatches::Overlay& SegmentPatches::Get(

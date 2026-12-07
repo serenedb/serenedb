@@ -206,8 +206,8 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   auto& scans = _bound->scans;
   scans = containers::Fixed<irs::ColumnReader::ScanState>{arena, row_fields};
   auto& points = _bound->points;
-  points = containers::Fixed<ArenaUniquePtr<irs::ColumnReader::PointReader>>{
-    arena, row_fields};
+  points =
+    containers::Fixed<irs::ColumnReader::PointReader*>{arena, row_fields};
   auto* rows = arena.Allocate<Row>(row_count);
   auto* readers = arena.Allocate<const irs::ColumnReader*>(row_fields);
   size_t c = 0;
@@ -575,8 +575,10 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
         continue;
       }
       if (!r.points[j]) {
-        r.points[j] = MakeArenaUnique<irs::ColumnReader::PointReader>(
-          _bound->arena, *_col_reader, *reader, _read_ctx->Allocator(), true);
+        r.points[j] =
+          MakeArenaUnique<irs::ColumnReader::PointReader>(
+            _bound->arena, *_col_reader, *reader, _read_ctx->Allocator(), true)
+            .release();
       }
       r.points[j]->FetchRow(row, vector, 0);
     }

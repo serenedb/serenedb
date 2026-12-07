@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
@@ -37,6 +39,7 @@
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -53,11 +56,13 @@ inline uint64_t ExecuteTopK(std::span<const SegmentView> reader,
   StatsArena stats_arena{budget};
   PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
   QueryMemory query_memory{budget};
-  containers::Fixed<QueryBuilder::ptr> queries{query_memory, reader.size()};
+  containers::Fixed<const QueryBuilder*> queries{query_memory, reader.size()};
+  absl::Cleanup drop = [&] noexcept { DestroyEach(queries); };
   for (size_t i = 0; i != reader.size(); ++i) {
-    queries[i] = PrepareMasked(
-      filter, reader[i],
-      {.memory = query_memory, .collector = collector_tree.Get()});
+    queries[i] =
+      PrepareMasked(filter, reader[i],
+                    {.memory = query_memory, .collector = collector_tree.Get()})
+        .release();
   }
   collector_tree.Finish();
 
@@ -69,7 +74,7 @@ inline uint64_t ExecuteTopK(std::span<const SegmentView> reader,
   for (uint32_t seg_idx = 0; seg_idx != queries.size(); ++seg_idx) {
     fetcher.Clear();
     plan_memory.Rewind();
-    const auto* query = queries[seg_idx].get();
+    const auto* query = queries[seg_idx];
     collector.SetSegment(seg_idx);
     if (!query) {
       continue;

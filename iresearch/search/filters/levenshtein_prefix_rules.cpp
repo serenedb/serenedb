@@ -71,7 +71,7 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
       if (ctx.HasAnalyzer(prefix.field_id())) {
         continue;
       }
-      prefixes.emplace_back(children[i].get(), prefix.field_id(),
+      prefixes.emplace_back(children[i], prefix.field_id(),
                             prefix.options().term, children[i]->GetScorer(),
                             prefix.GetBoost());
     }
@@ -123,10 +123,9 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
     opts.prefix.assign(target, 0, best->term.size());
     opts.term.assign(target, best->term.size());
   }
-  auto it = std::remove_if(
-    children.begin(), children.end(),
-    [&](const auto& child) { return remove_prefixes.erase(child.get()) == 1; });
-  children.erase(it, children.end());
+  EraseFilters(children, [&](const Filter& child) {
+    return remove_prefixes.erase(&child) == 1;
+  });
 
   return changed;
 }

@@ -378,7 +378,7 @@ duckdb::Vector& HitBatcher::Scratch(Column& c) {
     c.scratch_idx ^= 1;
     auto& s = c.scratch[c.scratch_idx];
     if (!s) {
-      s = MakeArenaUnique<irs::ColumnReader::VectorScratch>(_arena, c.out_type);
+      s.emplace(c.out_type);
       return s->vector;
     }
     return s->Reset();

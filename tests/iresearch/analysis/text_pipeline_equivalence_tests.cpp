@@ -28,6 +28,7 @@
 #include <iresearch/analysis/stopwords_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <map>
 #include <string>
 #include <utf8proc_wrapper.hpp>
@@ -69,15 +70,16 @@ Tokenizer::ptr MakeStem() {
 Tokenizer::ptr MakePipelineTextEn(
   const duckdb::text::Locale& seg_locale = duckdb::text::Locale{}) {
   const bool icu = !seg_locale.IsBogus();
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(MakeHead(seg_locale));
-  subs.push_back(MakeNorm(icu));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, MakeHead(seg_locale));
+  irs::PushOwned(subs, MakeNorm(icu));
   {
     StopwordsTokenizer::Options s;
     s.mask = kStopwords;
-    subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
+    irs::PushOwned(subs,
+                   StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
   }
-  subs.push_back(MakeStem());
+  irs::PushOwned(subs, MakeStem());
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
 
@@ -87,15 +89,16 @@ Tokenizer::ptr MakeIcuTextEn() {
 
 Tokenizer::ptr MakePipelineTextEnNGram(size_t min_gram, size_t max_gram,
                                        bool preserve_original) {
-  std::vector<Tokenizer::ptr> subs;
-  subs.push_back(MakeHead(duckdb::text::Locale{}));
-  subs.push_back(MakeNorm(false));
+  std::vector<Tokenizer*> subs;
+  irs::PushOwned(subs, MakeHead(duckdb::text::Locale{}));
+  irs::PushOwned(subs, MakeNorm(false));
   {
     StopwordsTokenizer::Options s;
     s.mask = kStopwords;
-    subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
+    irs::PushOwned(subs,
+                   StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
   }
-  subs.push_back(MakeStem());
+  irs::PushOwned(subs, MakeStem());
   {
     NGramTokenizer::Options o;
     o.min_gram = min_gram;
@@ -103,7 +106,7 @@ Tokenizer::ptr MakePipelineTextEnNGram(size_t min_gram, size_t max_gram,
     o.preserve_original = preserve_original;
     o.stream_bytes_type = NGramTokenizer::InputType::UTF8;
     o.ngram_mode = NGramTokenizer::NGramMode::Prefix;
-    subs.push_back(NGramTokenizer::Make(std::move(o), tests::MakeCtx()));
+    irs::PushOwned(subs, NGramTokenizer::Make(std::move(o), tests::MakeCtx()));
   }
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
@@ -290,11 +293,12 @@ TEST(TextPipelineEquivalenceTest, loaded_stopwords_match_inline) {
   }
 
   const auto make = [&](StopwordsTokenizer::Options stop) {
-    std::vector<Tokenizer::ptr> subs;
-    subs.push_back(MakeHead(duckdb::text::Locale{}));
-    subs.push_back(MakeNorm(false));
-    subs.push_back(StopwordsTokenizer::Make(std::move(stop), tests::MakeCtx()));
-    subs.push_back(MakeStem());
+    std::vector<Tokenizer*> subs;
+    irs::PushOwned(subs, MakeHead(duckdb::text::Locale{}));
+    irs::PushOwned(subs, MakeNorm(false));
+    irs::PushOwned(subs,
+                   StopwordsTokenizer::Make(std::move(stop), tests::MakeCtx()));
+    irs::PushOwned(subs, MakeStem());
     return std::make_unique<PipelineTokenizer>(std::move(subs));
   };
   auto inline_mask = make({.mask = {"the", "and", "of", "a", "over", "under"}});

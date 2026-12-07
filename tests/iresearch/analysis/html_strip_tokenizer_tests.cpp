@@ -21,6 +21,7 @@
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/html_strip_tokenizer.hpp>
 #include <iresearch/analysis/pipeline_tokenizer.hpp>
+#include <iresearch/utils/owned.hpp>
 #include <string>
 #include <vector>
 
@@ -235,12 +236,13 @@ TEST(html_strip_tokenizer_test, join_inline_tags) {
 }
 
 TEST(html_strip_tokenizer_test, pipeline_offsets_point_into_markup) {
-  std::vector<irs::analysis::Tokenizer::ptr> stages;
-  stages.emplace_back(
-    irs::analysis::HtmlStripTokenizer::Make({}, tests::MakeCtx()));
-  stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
-    tests::MakeCtx()));
+  std::vector<irs::analysis::Tokenizer*> stages;
+  irs::PushOwned(stages,
+                 irs::analysis::HtmlStripTokenizer::Make({}, tests::MakeCtx()));
+  irs::PushOwned(stages,
+                 irs::analysis::DelimitedTokenizer::Make(
+                   irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+                   tests::MakeCtx()));
   irs::analysis::PipelineTokenizer pipe(std::move(stages));
   ASSERT_TRUE(pipe.Traits().offsets);
   const std::string data = "<p>Hello <b>big world</b></p>";
@@ -252,12 +254,13 @@ TEST(html_strip_tokenizer_test, pipeline_offsets_point_into_markup) {
 }
 
 TEST(html_strip_tokenizer_test, pipeline_offsets_cover_decoded_words) {
-  std::vector<irs::analysis::Tokenizer::ptr> stages;
-  stages.emplace_back(irs::analysis::HtmlStripTokenizer::Make(
-    {.join_inline_tags = true}, tests::MakeCtx()));
-  stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
-    tests::MakeCtx()));
+  std::vector<irs::analysis::Tokenizer*> stages;
+  irs::PushOwned(stages, irs::analysis::HtmlStripTokenizer::Make(
+                           {.join_inline_tags = true}, tests::MakeCtx()));
+  irs::PushOwned(stages,
+                 irs::analysis::DelimitedTokenizer::Make(
+                   irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+                   tests::MakeCtx()));
   irs::analysis::PipelineTokenizer pipe(std::move(stages));
   const std::string data = "<p>Fish &amp; chips, caf&eacute; Hel<b>lo</b></p>";
   const auto tokens = tests::Analyze(pipe, data);

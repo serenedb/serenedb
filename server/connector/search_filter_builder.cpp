@@ -2009,7 +2009,7 @@ Claim ClaimOf(irs::BooleanFilter& scope) {
       return claim;
     }
     if (clauses[0]->type() != irs::Type<irs::BooleanFilter>::id()) {
-      claim.leaf = clauses[0].get();
+      claim.leaf = clauses[0];
       return claim;
     }
     claim.group = &irs::utils::downCast<irs::BooleanFilter>(*clauses[0]);

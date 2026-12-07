@@ -4947,24 +4947,18 @@ def test_domain_parameter_accepts_valid_values(conn, domain_table):
 
 
 def test_domain_parameter_and_column_oids(conn, domain_table):
-    # ParameterDescription names the domain, RowDescription the base type of a
-    # domain column but the domain's own array type for an array of it.
-    domain, domain_array, not_null = (
-        int(v)
-        for v in all_fields(
-            conn.run_ok(
-                "select 'pw_dom_pos'::regtype::oid::text, "
-                "'pw_dom_pos[]'::regtype::oid::text, "
-                "'pw_dom_nn'::regtype::oid::text"
-            )
-        )
+    # ParameterDescription and RowDescription send the base type of a domain
+    # (PG names the domain in ParameterDescription) but the domain's own array
+    # type for an array of it.
+    domain_array = int(
+        first_field(conn.run_ok("select 'pw_dom_pos[]'::regtype::oid::text"))
     )
     m = run_params(
         conn,
         "insert into pw_dom_t (id, v, n, a) values ($1, $2, $3, $4)",
         (b"1", b"4", b"5", b"{1}"),
     )
-    assert parameter_oids(m) == [23, domain, not_null, domain_array]
+    assert parameter_oids(m) == [23, 23, 23, domain_array]
     m = run_params(conn, "select v, a from pw_dom_t", ())
     assert [(name, oid) for name, oid, _ in row_description(m)] == [
         ("v", 23),

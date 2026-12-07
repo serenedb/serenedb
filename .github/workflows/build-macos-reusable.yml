@@ -140,8 +140,9 @@ jobs:
             -DSDB_SANITIZE=
 
       - name: Build
-        timeout-minutes: 160
-        run: ninja -k 0 -C build serenedb serenedb-tests
+        run: |
+          (sleep 9600 && pkill -INT -x ninja) > /dev/null 2>&1 &
+          ninja -k 0 -C build serenedb serenedb-tests
 
       - name: Save ccache
         if: ${{ !cancelled() }}

@@ -530,8 +530,7 @@ void Prepare(Data& data, const Shape& shape,
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
     db, fs, data.root, "segment", data.files.sizes,
-    tests::IndexMetaOf(db, data.files.sizes, data.files.meta),
-    data.hnsw);
+    tests::IndexMetaOf(db, data.files.sizes, data.files.meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }

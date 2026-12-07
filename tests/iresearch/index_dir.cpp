@@ -442,8 +442,7 @@ irs::SegmentMeta MetaOf(duckdb::DatabaseInstance& db,
     }
   }
   return irs::ParseSegmentMeta(
-    db, files.id,
-    irs::SealSegment(files, [&](duckdb::BinarySerializer& out) {
+    db, files.id, irs::SealSegment(files, [&](duckdb::BinarySerializer& out) {
       if (columns) {
         columns(out);
       }
@@ -490,10 +489,9 @@ PartWriter ColumnsPart(duckdb::DatabaseInstance& db,
 }
 
 PartWriter IndexPart(irs::IndexMeta meta) {
-  return [meta = std::make_shared<const irs::IndexMeta>(std::move(meta))](
-           duckdb::BinarySerializer& out) {
-    irs::WriteSegmentIndex(out, *meta);
-  };
+  return
+    [meta = std::make_shared<const irs::IndexMeta>(std::move(meta))](
+      duckdb::BinarySerializer& out) { irs::WriteSegmentIndex(out, *meta); };
 }
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, SegmentTracker& tracker,
@@ -509,8 +507,7 @@ bool ColWriter::Commit(uint64_t rows, absl::FunctionRef<bool()> progress) {
     return false;
   }
   if (auto reader = _writer.TakeReader()) {
-    if (!reader->Columns().empty() ||
-        (_tracker.Kinds() & irs::kColFile) != 0) {
+    if (!reader->Columns().empty() || (_tracker.Kinds() & irs::kColFile) != 0) {
       _tracker.Meta().columns =
         ColumnsPart(_writer.Database(), _tracker.Files(), *reader);
     }

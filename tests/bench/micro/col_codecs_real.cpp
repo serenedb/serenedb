@@ -327,8 +327,7 @@ void MakeSegDirectory(ColSeg& seg, const ColArm& arm) {
 void OpenReader(ColSeg& seg) {
   seg.reader = std::make_unique<irs::SegmentColumns>(
     CsDb(), duckdb::FileSystem::GetFileSystem(CsDb()), seg.path.string(), kSeg,
-    seg.file.size,
-    tests::ColumnsMetaOf(CsDb(), seg.file.size, seg.file.meta),
+    seg.file.size, tests::ColumnsMetaOf(CsDb(), seg.file.size, seg.file.meta),
     duckdb::MappedFileAccess::RANDOM);
   seg.col = seg.reader->Column(kField);
   if (seg.col == nullptr) {

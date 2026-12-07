@@ -40,9 +40,7 @@ namespace irs {
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                      WriteTier tier)
-  : _db{&db},
-    _tier{tier},
-    _write_ctx{db.GetBufferManager(), _out} {
+  : _db{&db}, _tier{tier}, _write_ctx{db.GetBufferManager(), _out} {
   _out.Prepare(tracker);
 }
 

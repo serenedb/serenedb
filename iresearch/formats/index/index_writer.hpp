@@ -42,9 +42,9 @@
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
-#include "iresearch/index/segment_meta.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/segment_meta.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 

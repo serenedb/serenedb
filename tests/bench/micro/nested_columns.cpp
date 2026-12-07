@@ -297,8 +297,8 @@ const Seg& GetSeg(Shape shape) {
   Write(tracker, GetData(shape), 0, &meta);
   const auto size = tracker.Files()[irs::KindIndex(irs::kColFile)];
   slot->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, slot->root, kSeg, size, tests::ColumnsMetaOf(CsDb(), size, meta),
-    duckdb::MappedFileAccess::RANDOM);
+    CsDb(), fs, slot->root, kSeg, size,
+    tests::ColumnsMetaOf(CsDb(), size, meta), duckdb::MappedFileAccess::RANDOM);
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {
     std::fprintf(stderr, "column missing\n");

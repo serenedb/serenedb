@@ -55,14 +55,14 @@ std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
 SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
                              std::string_view segment_name) {
   const auto written = dir.Sizes(segment_name, kColFile);
-  return SegmentColumns{dir.Db(),
-                        dir.Fs(),
-                        dir.Root(),
-                        segment_name,
-                        written.file,
-                        ::tests::ColumnsMetaOf(dir.Db(), written.file,
-                                               written.meta),
-                        duckdb::MappedFileAccess::SEQUENTIAL};
+  return SegmentColumns{
+    dir.Db(),
+    dir.Fs(),
+    dir.Root(),
+    segment_name,
+    written.file,
+    ::tests::ColumnsMetaOf(dir.Db(), written.file, written.meta),
+    duckdb::MappedFileAccess::SEQUENTIAL};
 }
 
 uint64_t ColFileId(SegmentColumns& reader, const ColumnReader& col) {

@@ -167,8 +167,10 @@ void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
   in.ReadOptionalList(
     kSegHnsw, "hnsw",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        auto& entry = meta.hnsw.emplace_back(HnswEntry{
+      list
+        .ReadObject(
+          [&](duckdb::BinaryDeserializer& obj) {
+            auto& entry = meta.hnsw.emplace_back(HnswEntry{
           .id = obj.ReadProperty<uint64_t>(0, "id"),
           .meta =
             {
@@ -188,12 +190,12 @@ void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
                 },
             },
         });
-        obj.ReadOptionalObject(kHnswMetaGraphCompression, "graph_compression",
-                               [&](duckdb::BinaryDeserializer& graph) {
-                                 ReadGraphFrames(graph,
-                                                 entry.meta.graph_compression);
-                               });
-      });
+            obj.ReadOptionalObject(
+              kHnswMetaGraphCompression, "graph_compression",
+              [&](duckdb::BinaryDeserializer& graph) {
+                ReadGraphFrames(graph, entry.meta.graph_compression);
+              });
+          });
     });
 #endif
   in.ReadOptionalObject(

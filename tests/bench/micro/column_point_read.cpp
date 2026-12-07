@@ -294,8 +294,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
     meta = tests::ColumnsPart(CsDb(), tracker.Files(), *w.TakeReader());
   }
   seg->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, root, kSeg, size,
-    tests::ColumnsMetaOf(CsDb(), size, meta),
+    CsDb(), fs, root, kSeg, size, tests::ColumnsMetaOf(CsDb(), size, meta),
     duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (!seg->col) {

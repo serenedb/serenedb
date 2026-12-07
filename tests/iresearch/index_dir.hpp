@@ -21,17 +21,17 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include <absl/synchronization/mutex.h>
-
 #include <absl/functional/function_ref.h>
+#include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
+#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <functional>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/flush_state.hpp>
@@ -49,7 +49,6 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/string.hpp>
-#include <functional>
 #include <memory>
 #include <set>
 #include <span>

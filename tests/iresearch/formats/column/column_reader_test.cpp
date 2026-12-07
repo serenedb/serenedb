@@ -2795,15 +2795,15 @@ TEST_F(ColumnReaderTest, PointReadsPrefetchTheirBlockUnlessRandomAccess) {
   }
 
   ScriptedFileSystem fs{mem.Fs()};
-  irs::SegmentColumns r{Db(),
-                        fs,
-                        mem.Root(),
-                        "seg",
-                        mem.Sizes("seg", irs::kColFile).file,
-                        tests::ColumnsMetaOf(
-                          Db(), mem.Sizes("seg", irs::kColFile).file,
-                          mem.Sizes("seg", irs::kColFile).meta),
-                        duckdb::MappedFileAccess::SEQUENTIAL};
+  irs::SegmentColumns r{
+    Db(),
+    fs,
+    mem.Root(),
+    "seg",
+    mem.Sizes("seg", irs::kColFile).file,
+    tests::ColumnsMetaOf(Db(), mem.Sizes("seg", irs::kColFile).file,
+                         mem.Sizes("seg", irs::kColFile).meta),
+    duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& prefetched = fs.mapped->prefetched;
   const auto& col = *r.Column(kS);
@@ -2854,15 +2854,15 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
   }
 
   ScriptedFileSystem fs{mem.Fs()};
-  irs::SegmentColumns r{Db(),
-                        fs,
-                        mem.Root(),
-                        "seg",
-                        mem.Sizes("seg", irs::kColFile).file,
-                        tests::ColumnsMetaOf(
-                          Db(), mem.Sizes("seg", irs::kColFile).file,
-                          mem.Sizes("seg", irs::kColFile).meta),
-                        duckdb::MappedFileAccess::SEQUENTIAL};
+  irs::SegmentColumns r{
+    Db(),
+    fs,
+    mem.Root(),
+    "seg",
+    mem.Sizes("seg", irs::kColFile).file,
+    tests::ColumnsMetaOf(Db(), mem.Sizes("seg", irs::kColFile).file,
+                         mem.Sizes("seg", irs::kColFile).meta),
+    duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& prefetched = fs.mapped->prefetched;
   const auto& col = *r.Column(kS);
@@ -2942,15 +2942,15 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
   }
 
   ScriptedFileSystem fs{mem.Fs()};
-  irs::SegmentColumns r{Db(),
-                        fs,
-                        mem.Root(),
-                        "seg",
-                        mem.Sizes("seg", irs::kColFile).file,
-                        tests::ColumnsMetaOf(
-                          Db(), mem.Sizes("seg", irs::kColFile).file,
-                          mem.Sizes("seg", irs::kColFile).meta),
-                        duckdb::MappedFileAccess::SEQUENTIAL};
+  irs::SegmentColumns r{
+    Db(),
+    fs,
+    mem.Root(),
+    "seg",
+    mem.Sizes("seg", irs::kColFile).file,
+    tests::ColumnsMetaOf(Db(), mem.Sizes("seg", irs::kColFile).file,
+                         mem.Sizes("seg", irs::kColFile).meta),
+    duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& mapping = *fs.mapped;
   ASSERT_TRUE(absl::c_any_of(r.Column(kRuns)->DataBlocks(),
@@ -3107,15 +3107,15 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   }
 
   ScriptedFileSystem fs{mem.Fs()};
-  irs::SegmentColumns r{Db(),
-                        fs,
-                        mem.Root(),
-                        "seg",
-                        mem.Sizes("seg", irs::kColFile).file,
-                        tests::ColumnsMetaOf(
-                          Db(), mem.Sizes("seg", irs::kColFile).file,
-                          mem.Sizes("seg", irs::kColFile).meta),
-                        duckdb::MappedFileAccess::SEQUENTIAL};
+  irs::SegmentColumns r{
+    Db(),
+    fs,
+    mem.Root(),
+    "seg",
+    mem.Sizes("seg", irs::kColFile).file,
+    tests::ColumnsMetaOf(Db(), mem.Sizes("seg", irs::kColFile).file,
+                         mem.Sizes("seg", irs::kColFile).meta),
+    duckdb::MappedFileAccess::SEQUENTIAL};
   ASSERT_NE(fs.mapped, nullptr);
   auto& mapping = *fs.mapped;
   const auto& col = *r.Column(kWide);
@@ -5426,9 +5426,8 @@ std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
 void WriteColumnMetas(const tests::IndexDir& dir, std::string_view segment,
                       std::vector<irs::ColumnMeta> metas) {
   dir.Tracker(segment).Meta().columns =
-    [columns = std::make_shared<const irs::ColumnsMeta>(
-       irs::ColumnsMeta{.columns = std::move(metas)})](
-      duckdb::BinarySerializer& out) {
+    [columns = std::make_shared<const irs::ColumnsMeta>(irs::ColumnsMeta{
+       .columns = std::move(metas)})](duckdb::BinarySerializer& out) {
       irs::WriteSegmentColumns(out, *columns);
     };
 }
@@ -5609,19 +5608,18 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     auto out = dir.Create(irs::FileName("nseg", irs::kColFile));
     out->WriteData(reinterpret_cast<const irs::byte_type*>(data.data()),
                    data.size());
-    dir.Adopt(
-      "nseg", irs::kColFile,
-      {
-        .file = out->Position(),
-        .meta =
-          [&](duckdb::BinarySerializer& meta) {
-            meta.WriteOptionalList(
-              irs::kSegRowGroupStarts, "row_group_starts", starts.size(),
-              [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-                list.WriteElement(starts[i]);
+    dir.Adopt("nseg", irs::kColFile,
+              {
+                .file = out->Position(),
+                .meta =
+                  [&](duckdb::BinarySerializer& meta) {
+                    meta.WriteOptionalList(
+                      irs::kSegRowGroupStarts, "row_group_starts",
+                      starts.size(),
+                      [&](duckdb::BinarySerializer::List& list,
+                          duckdb::idx_t i) { list.WriteElement(starts[i]); });
+                  },
               });
-          },
-      });
     out->Close();
   }
   {
@@ -5632,21 +5630,21 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     out->Close();
   }
   dir.Tracker("nseg").Meta().index = [&](duckdb::BinarySerializer& meta) {
-      meta.WriteOptionalList(
-        irs::kSegNorms, "norms", norms.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            obj.WriteProperty(0, "id", static_cast<uint64_t>(norms[i].id));
-            obj.WriteList(
-              1, "regions", norms[i].meta.regions.size(),
-              [&](duckdb::BinarySerializer::List& regions, duckdb::idx_t k) {
-                regions.WriteObject([&](duckdb::BinarySerializer& region) {
-                  WriteNormRegion(region, norms[i].meta.regions[k]);
-                });
+    meta.WriteOptionalList(
+      irs::kSegNorms, "norms", norms.size(),
+      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+        list.WriteObject([&](duckdb::BinarySerializer& obj) {
+          obj.WriteProperty(0, "id", static_cast<uint64_t>(norms[i].id));
+          obj.WriteList(
+            1, "regions", norms[i].meta.regions.size(),
+            [&](duckdb::BinarySerializer::List& regions, duckdb::idx_t k) {
+              regions.WriteObject([&](duckdb::BinarySerializer& region) {
+                WriteNormRegion(region, norms[i].meta.regions[k]);
               });
-          });
+            });
         });
-    };
+      });
+  };
   if (error.empty()) {
     irs::tests::OpenColReader(dir, "nseg");
     const auto index = dir.OpenIndex("nseg");
@@ -6249,15 +6247,15 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
   mem.CommitNorms("seg", w.Commit(kDocs));
 
   ScriptedFileSystem fs{mem.Fs()};
-  const irs::SegmentIndex index{Db(),
-                                fs,
-                                mem.Root(),
-                                "seg",
-                                mem.Tracker("seg").Files(),
-                                tests::IndexMetaOf(
-                                  Db(), mem.Tracker("seg").Files(),
-                                  mem.Tracker("seg").Meta().index),
-                                mem.Directory()->Hnsw()};
+  const irs::SegmentIndex index{
+    Db(),
+    fs,
+    mem.Root(),
+    "seg",
+    mem.Tracker("seg").Files(),
+    tests::IndexMetaOf(Db(), mem.Tracker("seg").Files(),
+                       mem.Tracker("seg").Meta().index),
+    mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
   ASSERT_NE(nr, nullptr);
@@ -6300,15 +6298,15 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
   mem.CommitNorms("seg", w.Commit(kDocs));
 
   ScriptedFileSystem fs{mem.Fs()};
-  const irs::SegmentIndex index{Db(),
-                                fs,
-                                mem.Root(),
-                                "seg",
-                                mem.Tracker("seg").Files(),
-                                tests::IndexMetaOf(
-                                  Db(), mem.Tracker("seg").Files(),
-                                  mem.Tracker("seg").Meta().index),
-                                mem.Directory()->Hnsw()};
+  const irs::SegmentIndex index{
+    Db(),
+    fs,
+    mem.Root(),
+    "seg",
+    mem.Tracker("seg").Files(),
+    tests::IndexMetaOf(Db(), mem.Tracker("seg").Files(),
+                       mem.Tracker("seg").Meta().index),
+    mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
   ASSERT_NE(nr, nullptr);
@@ -6384,15 +6382,15 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
   mem.CommitNorms("seg", w.Commit(kDocs));
 
   ScriptedFileSystem fs{mem.Fs()};
-  const irs::SegmentIndex index{Db(),
-                                fs,
-                                mem.Root(),
-                                "seg",
-                                mem.Tracker("seg").Files(),
-                                tests::IndexMetaOf(
-                                  Db(), mem.Tracker("seg").Files(),
-                                  mem.Tracker("seg").Meta().index),
-                                mem.Directory()->Hnsw()};
+  const irs::SegmentIndex index{
+    Db(),
+    fs,
+    mem.Root(),
+    "seg",
+    mem.Tracker("seg").Files(),
+    tests::IndexMetaOf(Db(), mem.Tracker("seg").Files(),
+                       mem.Tracker("seg").Meta().index),
+    mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
   ASSERT_NE(nr, nullptr);
@@ -6431,15 +6429,15 @@ TEST_F(ColumnReaderTest,
   mem.CommitNorms("seg", w.Commit(kDocs));
 
   ScriptedFileSystem fs{mem.Fs()};
-  const irs::SegmentIndex index{Db(),
-                                fs,
-                                mem.Root(),
-                                "seg",
-                                mem.Tracker("seg").Files(),
-                                tests::IndexMetaOf(
-                                  Db(), mem.Tracker("seg").Files(),
-                                  mem.Tracker("seg").Meta().index),
-                                mem.Directory()->Hnsw()};
+  const irs::SegmentIndex index{
+    Db(),
+    fs,
+    mem.Root(),
+    "seg",
+    mem.Tracker("seg").Files(),
+    tests::IndexMetaOf(Db(), mem.Tracker("seg").Files(),
+                       mem.Tracker("seg").Meta().index),
+    mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
   ASSERT_NE(nr, nullptr);

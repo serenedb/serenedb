@@ -69,8 +69,8 @@ class Segment {
           std::shared_ptr<const SegmentIndex> index);
   Segment(Private, std::shared_ptr<const SegmentFileHold> hold, State state,
           std::shared_ptr<const SegmentColumns> columns,
-          std::shared_ptr<const SegmentIndex> index, uint64_t id,
-          doc_id_t docs, duckdb::StorageVersion version);
+          std::shared_ptr<const SegmentIndex> index, uint64_t id, doc_id_t docs,
+          duckdb::StorageVersion version);
   Segment(const Segment&) = delete;
   Segment& operator=(const Segment&) = delete;
 

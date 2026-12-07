@@ -759,41 +759,41 @@ TEST(HnswGraphFormatTest, PackedLinkArraysMustMatchTheLevels) {
 
 TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
   const tests::PartWriter meta = [](duckdb::BinarySerializer& footer) {
-      footer.WriteList(
-        irs::kSegHnsw, "hnsw", 1,
-        [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-          list.WriteObject([](duckdb::BinarySerializer& obj) {
-            obj.WriteProperty<uint64_t>(0, "id", kVec);
-            obj.WriteProperty<uint64_t>(1, "offset", 0);
-            obj.WriteProperty<uint32_t>(3, "d", kDim);
-            obj.WriteProperty<uint8_t>(
-              4, "metric", static_cast<uint8_t>(irs::VectorMetric::L2Sqr));
-            obj.WriteProperty<uint8_t>(
-              5, "quant", static_cast<uint8_t>(irs::VectorQuantization::None));
-            obj.WriteProperty<uint32_t>(6, "ef_construction", 64);
-            obj.WriteProperty<uint32_t>(7, "record_size", 0);
-            obj.WriteProperty<uint64_t>(8, "rows", 1);
-            obj.WriteProperty<bool>(9, "rotated", false);
-            obj.WriteObject(irs::kHnswMetaGraphCompression, "graph_compression",
-                            [](duckdb::BinarySerializer& graph) {
-                              for (const auto& [field, tag] :
-                                   {std::pair{irs::kHnswGraphLevels, "levels"},
-                                    std::pair{irs::kHnswGraphBase, "base"},
-                                    std::pair{irs::kHnswGraphUpper, "upper"}}) {
-                                graph.WriteObject(
-                                  field, tag,
-                                  [](duckdb::BinarySerializer& frames) {
-                                    irs::compression::WriteFrames(
-                                      frames, irs::compression::Frames{});
-                                  });
-                              }
-                            });
-          });
+    footer.WriteList(
+      irs::kSegHnsw, "hnsw", 1,
+      [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+        list.WriteObject([](duckdb::BinarySerializer& obj) {
+          obj.WriteProperty<uint64_t>(0, "id", kVec);
+          obj.WriteProperty<uint64_t>(1, "offset", 0);
+          obj.WriteProperty<uint32_t>(3, "d", kDim);
+          obj.WriteProperty<uint8_t>(
+            4, "metric", static_cast<uint8_t>(irs::VectorMetric::L2Sqr));
+          obj.WriteProperty<uint8_t>(
+            5, "quant", static_cast<uint8_t>(irs::VectorQuantization::None));
+          obj.WriteProperty<uint32_t>(6, "ef_construction", 64);
+          obj.WriteProperty<uint32_t>(7, "record_size", 0);
+          obj.WriteProperty<uint64_t>(8, "rows", 1);
+          obj.WriteProperty<bool>(9, "rotated", false);
+          obj.WriteObject(irs::kHnswMetaGraphCompression, "graph_compression",
+                          [](duckdb::BinarySerializer& graph) {
+                            for (const auto& [field, tag] :
+                                 {std::pair{irs::kHnswGraphLevels, "levels"},
+                                  std::pair{irs::kHnswGraphBase, "base"},
+                                  std::pair{irs::kHnswGraphUpper, "upper"}}) {
+                              graph.WriteObject(
+                                field, tag,
+                                [](duckdb::BinarySerializer& frames) {
+                                  irs::compression::WriteFrames(
+                                    frames, irs::compression::Frames{});
+                                });
+                            }
+                          });
         });
-    };
-  ASSERT_SQL_ERROR(tests::MetaOf(irs::DuckDBEngine::Instance().instance(), {},
-                                 {}, meta),
-                   ERRCODE_DATA_CORRUPTED);
+      });
+  };
+  ASSERT_SQL_ERROR(
+    tests::MetaOf(irs::DuckDBEngine::Instance().instance(), {}, {}, meta),
+    ERRCODE_DATA_CORRUPTED);
 }
 
 INSTANTIATE_TEST_SUITE_P(

@@ -212,11 +212,9 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                            std::vector<ColumnBlockMeta> segments,
                            std::unique_ptr<ColumnReader> validity,
                            std::vector<std::unique_ptr<ColumnReader>> children)
-  : ColumnReader{id,
-                 std::move(type),
+  : ColumnReader{id, std::move(type),
                  std::span<const ColumnBlockMeta>{segments},
-                 std::move(validity),
-                 std::move(children)} {
+                 std::move(validity), std::move(children)} {
   _owned_segments = std::move(segments);
 }
 

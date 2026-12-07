@@ -263,8 +263,8 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
   irs::HnswBases hnsw;
   for (auto _ : state) {
     auto meta = tests::IndexMetaOf(db, data.files, data.meta);
-    irs::SegmentIndex fields{db, fs, data.root, "segment", data.files,
-                             std::move(meta), hnsw};
+    irs::SegmentIndex fields{
+      db, fs, data.root, "segment", data.files, std::move(meta), hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }

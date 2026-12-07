@@ -67,6 +67,7 @@
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -428,7 +429,7 @@ class FilterVerdicts {
   static_assert(kAccepted == kRejected + 1);
   static constexpr uint8_t kPending = 3;
 
-  std::vector<uint8_t> _verdicts;
+  ScratchVector<uint8_t> _verdicts;
   std::vector<uint32_t> _pending;
   EntryRange _range{};
   idx_t _matches = 0;
@@ -529,38 +530,51 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& EntryLengths(
-    StringLength length) {
-    auto& lengths = entry_lengths[std::to_underlying(length)];
-    if (lengths) {
-      return lengths;
+  template<typename Fill, typename... Suffix>
+  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& CachedArray(
+    duckdb::buffer_ptr<duckdb::DictionaryEntry>& array,
+    const duckdb::LogicalType& type, uint64_t count, uint64_t bytes,
+    Fill&& fill, const Suffix&... suffix) {
+    if (array) {
+      return array;
     }
     std::string key;
     if (Touched(cache_slot)) {
-      key = LengthsKey(length);
+      key = SegmentCacheKey<DecodedDictionary>(
+        cache_slot.file_id, cache_slot.file_offset, suffix...);
       if (const auto hit = cache_slot.cache->Get<DecodedDictionary>(key)) {
-        lengths = hit->Dictionary();
-        return lengths;
+        array = hit->Dictionary();
+        return array;
       }
     }
-    const uint32_t n = entries.header.entry_count;
-    lengths = duckdb::DictionaryVector::CreateReusableDictionary(
-      duckdb::LogicalType::BIGINT, n);
-    FillLengths(
-      length, {duckdb::FlatVector::GetDataMutable<int64_t>(lengths->data), n});
-    if (nullable) {
-      duckdb::FlatVector::ValidityMutable(lengths->data).SetInvalid(kNullEntry);
-    }
-    const uint64_t bytes = uint64_t{n} * (sizeof(int64_t) + 1);
+    array = duckdb::DictionaryVector::CreateReusableDictionary(type, count);
+    fill(array->data);
     if (SecondTouch(cache_slot) && HasRoom(cache_slot, bytes)) {
       if (key.empty()) {
-        key = LengthsKey(length);
+        key = SegmentCacheKey<DecodedDictionary>(
+          cache_slot.file_id, cache_slot.file_offset, suffix...);
       }
       cache_slot.cache->Put(
         std::move(key),
-        duckdb::make_shared_ptr<DecodedDictionary>(lengths, bytes));
+        duckdb::make_shared_ptr<DecodedDictionary>(array, bytes));
     }
-    return lengths;
+    return array;
+  }
+
+  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& EntryLengths(
+    StringLength length, bool walk) {
+    const uint32_t n = entries.header.entry_count;
+    return CachedArray(
+      entry_lengths[std::to_underlying(length)], duckdb::LogicalType::BIGINT, n,
+      uint64_t{n} * (sizeof(int64_t) + 1),
+      [&](duckdb::Vector& data) {
+        FillLengths(
+          length, {duckdb::FlatVector::GetDataMutable<int64_t>(data), n}, walk);
+        if (nullable) {
+          duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);
+        }
+      },
+      "#", static_cast<uint32_t>(length));
   }
 
   bool LengthsReady(StringLength length) const noexcept {
@@ -569,24 +583,54 @@ struct DictionaryScan final : SegmentScanState {
            (full && CountsBytes(length, ascii));
   }
 
-  std::string LengthsKey(StringLength length) const {
-    return SegmentCacheKey<DecodedDictionary>(cache_slot.file_id,
-                                              cache_slot.file_offset, "#",
-                                              static_cast<uint32_t>(length));
+  const uint32_t* EntryOffsets() {
+    const uint32_t count = entries.header.entry_count - kFirstEntry;
+    const auto& offsets = CachedArray(
+      entry_offsets, duckdb::LogicalType::UINTEGER, uint64_t{count} + 1,
+      (uint64_t{count} + 1) * sizeof(uint32_t),
+      [&](duckdb::Vector& data) {
+        auto* starts = duckdb::FlatVector::GetDataMutable<uint32_t>(data);
+        uint32_t end = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+          starts[i] = end;
+          end += entries.values[kFirstEntry + i].GetSize();
+        }
+        starts[count] = end;
+        SDB_ASSERT(end == decoded_heap.size());
+      },
+      "#offsets");
+    return duckdb::FlatVector::GetData<uint32_t>(offsets->data);
   }
 
-  void FillLengths(StringLength length, std::span<int64_t> out) {
+  template<typename Visit>
+  bool WalkEntries(Visit&& visit) {
+    if constexpr (requires { entries.leaf->Walk(entries, visit); }) {
+      entries.leaf->Walk(entries, visit);
+      return true;
+    } else {
+      return false;
+    }
+  }
+
+  void FillLengths(StringLength length, std::span<int64_t> out, bool walk) {
     const auto n = static_cast<uint32_t>(out.size());
     out[kNullEntry] = 0;
     if (!full && DecodeFree(kCodec, length, ascii)) {
       entries.length_reader.Read(kFirstEntry, n - kFirstEntry,
                                  out.data() + kFirstEntry);
     } else {
-      EnsureDictionary();
-      const auto* values = entries.values;
       DispatchLength(
         CountsBytes(length, ascii) ? StringLength::Bytes : StringLength::Chars,
         [&]<StringLength L>() {
+          if (walk && !full &&
+              WalkEntries([&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
+                out[e] = LengthOf(
+                  L, string_t{v.data(), static_cast<uint32_t>(v.size())});
+              })) {
+            return;
+          }
+          EnsureDictionary();
+          const auto* values = entries.values;
           for (uint32_t e = kFirstEntry; e < n; ++e) {
             out[e] = LengthOf(L, values[e]);
           }
@@ -597,7 +641,8 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  bool ResolveLengths(const duckdb::Expression& expr, bool every_entry) {
+  bool ResolveLengths(const duckdb::Expression& expr, bool every_entry,
+                      bool walk) {
     const auto cmp = LengthComparisonOf(expr);
     if (!cmp) {
       return false;
@@ -606,8 +651,8 @@ struct DictionaryScan final : SegmentScanState {
     if (!every_entry && !LengthsReady(cmp->length)) {
       return false;
     }
-    const auto* lengths =
-      duckdb::FlatVector::GetData<int64_t>(EntryLengths(cmp->length)->data);
+    const auto* lengths = duckdb::FlatVector::GetData<int64_t>(
+      EntryLengths(cmp->length, walk)->data);
     cmp->Resolve([&](auto pass) IRS_FORCE_INLINE {
       verdicts.AcceptWhere(n, nullable ? kFirstEntry : kNullEntry,
                            [&](uint32_t e)
@@ -661,8 +706,12 @@ struct DictionaryScan final : SegmentScanState {
     if (entries.header.entry_count == kFirstEntry) {
       return kFirstEntry;
     }
-    if (!full && DecodeFree(kCodec, StringLength::Bytes, ascii)) {
-      return kFirstEntry + (entries.length_reader.At(kFirstEntry) == 0);
+    if constexpr (kCodec == ByteCodec::Lz4 || kCodec == ByteCodec::Zstd ||
+                  kCodec == ByteCodec::Fsst || kCodec == ByteCodec::Fsst12 ||
+                  kCodec == ByteCodec::OnPair) {
+      if (!full) {
+        return kFirstEntry + (entries.length_reader.At(kFirstEntry) == 0);
+      }
     }
     EnsureEntries(1, 1, [](idx_t) { return kFirstEntry; });
     return kFirstEntry + entries.values[kFirstEntry].Empty();
@@ -718,11 +767,13 @@ struct DictionaryScan final : SegmentScanState {
         }
         if (const auto cmp = LengthComparisonOf(expr)) {
           const auto empty = cmp->Emptiness();
-          return empty && entries.header.sorted != 0 &&
-                 ResolveConstant(*empty
-                                   ? duckdb::ExpressionType::COMPARE_EQUAL
-                                   : duckdb::ExpressionType::COMPARE_NOTEQUAL,
-                                 duckdb::Value{""}, out);
+          if (!empty || entries.header.sorted == 0) {
+            return false;
+          }
+          const auto end = EmptyEnd();
+          out = Normalize(
+            {*empty ? EntryRange{kFirstEntry, end} : EntryRange{end, n}});
+          return true;
         }
         return entries.header.sorted != 0 &&
                ResolveComparison(expr.Cast<duckdb::BoundFunctionExpression>(),
@@ -927,7 +978,7 @@ struct DictionaryScan final : SegmentScanState {
     }
     static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
       DictionaryScan& s) {
-      return s.EntryLengths(L);
+      return s.EntryLengths(L, true);
     }
     template<typename F>
     IRS_FORCE_INLINE static void Rows(DictionaryScan& s, bool whole,
@@ -1046,7 +1097,7 @@ struct DictionaryScan final : SegmentScanState {
         verdicts.Accept(ranges, dict_count);
       } else {
         bound = nullptr;
-        if (!ResolveLengths(expr, every_entry)) {
+        if (!ResolveLengths(expr, every_entry, state.expression != nullptr)) {
           if (every_entry) {
             FilterEveryEntry(expr, filter_state);
           } else {
@@ -1115,19 +1166,10 @@ struct DictionaryScan final : SegmentScanState {
     }
     const uint32_t count = n - kFirstEntry;
     SDB_ASSERT(decoded_heap.size() <= std::numeric_limits<uint32_t>::max());
-    bounds.resize(2 * uint64_t{count});
-    auto* starts = bounds.data();
-    auto* ends = starts + count;
-    uint32_t end = 0;
-    for (uint32_t i = 0; i < count; ++i) {
-      starts[i] = end;
-      end += entries.values[kFirstEntry + i].GetSize();
-      ends[i] = end;
-    }
-    SDB_ASSERT(end == decoded_heap.size());
+    const auto* starts = EntryOffsets();
     matches.resize(count);
-    const auto matched =
-      contains->Find(decoded_heap.data(), starts, ends, count, matches.data());
+    const auto matched = contains->Find(decoded_heap.data(), starts, starts + 1,
+                                        count, matches.data());
     const bool first_found = matched != 0 && matches[0] == 0;
     idx_t next = 0;
     verdicts.AcceptWhere(
@@ -1204,8 +1246,8 @@ struct DictionaryScan final : SegmentScanState {
   idx_t code_sel_size = 0;
   RowCodes code_frames;
   FilterVerdicts verdicts;
-  std::vector<uint32_t> bounds;
-  std::vector<uint32_t> matches;
+  duckdb::buffer_ptr<duckdb::DictionaryEntry> entry_offsets;
+  ScratchVector<uint32_t> matches;
   duckdb::shared_ptr<duckdb::DynamicFilterData> bound;
   duckdb::idx_t bound_version = 0;
 };

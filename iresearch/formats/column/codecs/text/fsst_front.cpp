@@ -766,6 +766,26 @@ struct Scan {
                        [&](uint32_t, std::string_view v) { return before(v); });
   }
 
+  template<typename Frames, typename Visit>
+  void Walk(Frames& s, Visit&& visit) {
+    for (uint32_t f = 0; f < s.frames.size(); ++f) {
+      const auto& m = s.frames[f];
+      const auto end = s.FrameEnd(f);
+      if (s.decoded[f]) {
+        for (auto e = m.first_entry; e < end; ++e) {
+          visit(e, s.values[e].AsView());
+        }
+        continue;
+      }
+      WalkInPlace(decoder, s.Data(), s.length_reader, lcps, m.first_entry, end,
+                  m.comp_off, CompEnd(m), probe,
+                  [&](uint32_t e, std::string_view v) {
+                    visit(e, v);
+                    return true;
+                  });
+    }
+  }
+
   uint64_t HeapBytes() const noexcept { return group_heap_bytes; }
 
   fsst::Decoder<Impl> decoder;

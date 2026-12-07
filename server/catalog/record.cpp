@@ -1061,6 +1061,12 @@ std::vector<std::vector<uint8_t>> CompactHistory(
     const auto it = live.find(Key{catalog, oid});
     return it == live.end() ? kNoLife : it->second;
   };
+  const auto scope_of = [&](duckdb::idx_t catalog, duckdb::idx_t oid) {
+    const auto life = life_of(catalog, oid);
+    return life != kNoLife || catalog == ClusterCatalog::kRecordId
+             ? life
+             : life_of(ClusterCatalog::kRecordId, catalog);
+  };
   const auto state_key = [&](size_t life, duckdb::idx_t catalog,
                              duckdb::idx_t oid, duckdb::idx_t relation) {
     return life == kNoLife
@@ -1109,10 +1115,11 @@ std::vector<std::vector<uint8_t>> CompactHistory(
         }
         case ChangeKind::Drop: {
           const auto life = life_of(change.catalog, change.oid);
-          change_life.push_back(life);
           if (life == kNoLife) {
+            change_life.push_back(scope_of(change.catalog, change.oid));
             break;
           }
+          change_life.push_back(life);
           end(life, at);
           end_all(owned, key, at);
           if (change.catalog == ClusterCatalog::kRecordId) {
@@ -1121,7 +1128,7 @@ std::vector<std::vector<uint8_t>> CompactHistory(
           break;
         }
         default:
-          change_life.push_back(life_of(change.catalog, change.oid));
+          change_life.push_back(scope_of(change.catalog, change.oid));
           break;
       }
     }

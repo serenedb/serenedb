@@ -418,7 +418,7 @@ class AcceptorIterator : public SeekTermIterator {
     _cur = Cur::kNone;
     _bound.assign(field.KeyPrefix());
     _bound.append(term);
-    if (bytes_view{_bound} > field.Index().MaxKey()) {
+    if (term > field.Index().MaxTerm()) {
       return false;
     }
     return _trie ? StartTrie() : StartBlocks();
@@ -673,7 +673,8 @@ class AcceptorIterator : public SeekTermIterator {
       return false;
     }
     if (_exit == Exit::kBeyond) {
-      if (_targets.Key() > field.Index().MaxKey() || _at + 1 >= blocks) {
+      if (_targets.Key().substr(_k) > field.Index().MaxTerm() ||
+          _at + 1 >= blocks) {
         return false;
       }
       _probe.Assign(_targets.Key());

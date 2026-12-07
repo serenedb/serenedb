@@ -33,7 +33,7 @@ namespace irs::term_dict {
 
 class SingleTermReader final : public TermReader {
  public:
-  SingleTermReader(SegmentReader& owner, const FieldHead& head);
+  SingleTermReader(SegmentReader& owner, FieldHead&& head);
 
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;

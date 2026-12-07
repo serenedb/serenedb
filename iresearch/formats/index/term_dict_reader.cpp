@@ -137,14 +137,19 @@ class TermIteratorImpl : public SeekTermIterator {
 
 }  // namespace
 
-TermReaderImpl::TermReaderImpl(SegmentReader& owner, const FieldHead& head,
-                               bytes_view prefix, duckdb::ReadStream& in,
+TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
+                               bytes_view prefix,
                                std::span<const TermReaderImpl> levels)
   : _owner{&owner},
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
-    _index{head, prefix, BlocksOf(owner.Store(), head), in},
+    _index{prefix,
+           std::move(head.min),
+           std::move(head.max),
+           BlocksOf(owner.Store(), head),
+           GatesTerms(head.member, head.width),
+           std::move(head.index)},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;

@@ -225,7 +225,8 @@ class Cursor {
       _entries.Next();
       return;
     }
-    _entries.LowerBound(_probe.Assign(_field->Index().MinKey()));
+    _entries.LowerBound(
+      _probe.Assign(_field->KeyPrefix(), _field->Index().MinTerm()));
     SDB_ASSERT(_entries.Entry() == _field->FirstEntry());
   }
 

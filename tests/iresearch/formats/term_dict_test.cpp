@@ -2283,10 +2283,10 @@ TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
     ERRCODE_FEATURE_NOT_SUPPORTED);
   refused([](Terms& t) { t.fields[1].term_count = 0; },
           ERRCODE_INDEX_CORRUPTED);
-  refused([](Terms& t) { t.fields[1].index.clear(); }, ERRCODE_INDEX_CORRUPTED);
-  refused([](Terms& t) { t.fields[1].index.push_back('x'); },
+  refused([](Terms& t) { t.fields[1].index = {}; }, ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[1].index.masks.push_back(0); },
           ERRCODE_INDEX_CORRUPTED);
-  refused([](Terms& t) { t.fields[2].record.clear(); },
+  refused([](Terms& t) { t.fields[2].record.size = 0; },
           ERRCODE_INDEX_CORRUPTED);
   refused([](Terms& t) { t.ordinal_bytes = 0; }, ERRCODE_FEATURE_NOT_SUPPORTED);
   refused(
@@ -2345,11 +2345,13 @@ TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
     serializer.Begin();
     irs::term_dict::WriteTerms(serializer, copy);
     serializer.End();
-    stream.Rewind();
-    duckdb::BinaryDeserializer deserializer{stream};
+    duckdb::InputFileReader reader{
+      std::span{stream.GetData(), stream.GetPosition()}};
+    duckdb::BinaryDeserializer deserializer{reader};
     deserializer.Begin();
-    ASSERT_SQL_ERROR(irs::term_dict::ReadTerms(deserializer, copy.blocks_end),
-                     ERRCODE_INDEX_CORRUPTED);
+    ASSERT_SQL_ERROR(
+      irs::term_dict::ReadTerms(deserializer, reader, copy.blocks_end),
+      ERRCODE_INDEX_CORRUPTED);
   }
 
   const auto refused_field = [&](auto&& write_field,
@@ -3998,15 +4000,17 @@ std::unique_ptr<Prefixed> MakePrefixed(std::vector<irs::bstring> terms,
   auto& head = out->head;
   head.id = 7;
   head.term_count = out->terms.size();
-  head.min = irs::ViewCast<char>(irs::bytes_view{out->terms.front()});
-  head.max = irs::ViewCast<char>(irs::bytes_view{out->terms.back()});
+  head.min = out->terms.front();
+  head.max = out->terms.back();
   constexpr auto kAll = ~uint64_t{0};
+  const auto blocks = out->blocks.back() + 1;
   out->index = std::make_unique<irs::term_dict::DictIndex>(
-    head, key_prefix, out->blocks.back() + 1, out->separators,
-    irs::term_dict::DictSections{
-      .draft = builder.Finish(),
-      .held = {.words = {kAll, kAll, kAll, kAll}},
-    });
+    key_prefix, head.min, head.max, blocks, true,
+    irs::term_dict::BuildTrie(head, key_prefix, blocks, out->separators,
+                              irs::term_dict::DictSections{
+                                .draft = builder.Finish(),
+                                .held = {.words = {kAll, kAll, kAll, kAll}},
+                              }));
   return out;
 }
 
@@ -4300,16 +4304,21 @@ void AssertSeparatorRouting(std::vector<irs::bstring> separators,
   head.id = 9;
   head.member = irs::DictMember::Numbers;
   head.term_count = views.size() + 1;
-  head.min = irs::ViewCast<char>(min);
-  head.max = irs::ViewCast<char>(max);
+  head.min = min;
+  head.max = max;
   const auto blocks = static_cast<uint32_t>(views.size() + 1);
-  const irs::term_dict::DictIndex written{head, {}, blocks, owned, {}};
+  const auto trie = irs::term_dict::BuildTrie(head, {}, blocks, owned, {});
   duckdb::MemoryStream stream;
-  written.Write(stream);
+  irs::term_dict::WriteTrie(stream, trie, false);
   const auto size = stream.GetPosition();
-  stream.Rewind();
-  const irs::term_dict::DictIndex read{head, {}, blocks, stream};
-  ASSERT_EQ(size, stream.GetPosition());
+  duckdb::InputFileReader reader{std::span{stream.GetData(), size}};
+  const irs::term_dict::DictIndex written{{},     head.min, head.max,
+                                          blocks, false,    trie};
+  const irs::term_dict::DictIndex read{
+    {},       head.min,
+    head.max, blocks,
+    false,    irs::term_dict::ReadTrie(reader, size, blocks, false, head.id)};
+  ASSERT_EQ(0, reader.Available());
   ASSERT_EQ(Describe(written.Trie()), Describe(read.Trie()));
   const auto chain = min.substr(0, irs::CommonPrefixLength(min, max));
   ASSERT_EQ(chain, written.Trie().Chain());
@@ -4487,11 +4496,13 @@ std::unique_ptr<MaskedIndex> IndexBlocks(
   auto& head = out->head;
   head.id = 7;
   head.term_count = terms;
-  head.min = irs::ViewCast<char>(irs::bytes_view{blocks.front().front()});
-  head.max = irs::ViewCast<char>(irs::bytes_view{blocks.back().back()});
+  head.min = blocks.front().front();
+  head.max = blocks.back().back();
+  const auto count = static_cast<uint32_t>(blocks.size());
+  head.index = irs::term_dict::BuildTrie(head, {}, count, out->separators,
+                                         builder.Finish());
   out->index = std::make_unique<irs::term_dict::DictIndex>(
-    head, irs::bytes_view{}, static_cast<uint32_t>(blocks.size()),
-    out->separators, builder.Finish());
+    irs::bytes_view{}, head.min, head.max, count, true, head.index);
   return out;
 }
 
@@ -4569,14 +4580,31 @@ TEST(TermDictIndexTest, an_index_reads_back_as_written) {
          wide,
        }) {
     const auto dict = IndexBlocks(blocks);
+    const auto& head = dict->head;
     const auto& written = *dict->index;
     duckdb::MemoryStream stream;
-    written.Write(stream);
+    irs::term_dict::WriteTrie(stream, head.index, true);
     const auto size = stream.GetPosition();
-    stream.Rewind();
+    duckdb::InputFileReader reader{std::span{stream.GetData(), size}};
     const irs::term_dict::DictIndex read{
-      dict->head, {}, written.Blocks(), stream};
-    ASSERT_EQ(size, stream.GetPosition());
+      {},
+      head.min,
+      head.max,
+      written.Blocks(),
+      true,
+      irs::term_dict::ReadTrie(reader, size, written.Blocks(), true, head.id)};
+    ASSERT_EQ(0, reader.Available());
+    {
+      duckdb::InputFileReader shorter{std::span{stream.GetData(), size}};
+      ASSERT_SQL_ERROR(irs::term_dict::ReadTrie(
+                         shorter, size + 1, written.Blocks(), true, head.id),
+                       ERRCODE_INDEX_CORRUPTED);
+      stream.Write<uint8_t>(0);
+      duckdb::InputFileReader longer{std::span{stream.GetData(), size + 1}};
+      ASSERT_SQL_ERROR(irs::term_dict::ReadTrie(
+                         longer, size + 1, written.Blocks(), true, head.id),
+                       ERRCODE_INDEX_CORRUPTED);
+    }
     ASSERT_EQ(written.Trie().Nodes(), read.Trie().Nodes());
     ASSERT_EQ(written.Trie().Chain(), read.Trie().Chain());
     ASSERT_EQ(written.Trie().Separators(), read.Trie().Separators());

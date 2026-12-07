@@ -20,9 +20,7 @@
 
 #include "iresearch/formats/index/term_dict_single.hpp"
 
-#include <cstring>
 #include <limits>
-#include <string_view>
 #include <utility>
 
 #include "iresearch/formats/index/term_dict_cursor.hpp"
@@ -119,10 +117,10 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
 
 }  // namespace
 
-SingleTermReader::SingleTermReader(SegmentReader& owner, const FieldHead& head)
+SingleTermReader::SingleTermReader(SegmentReader& owner, FieldHead&& head)
   : _owner{&owner},
     _meta{head.id, head.features},
-    _term{ViewCast<byte_type>(std::string_view{head.min})},
+    _term{std::move(head.min)},
     _has_score_bounds{head.text.has_score_bounds} {
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
@@ -133,15 +131,11 @@ SingleTermReader::SingleTermReader(SegmentReader& owner, const FieldHead& head)
              " exceeds uint32_t::max");
   _freq.value = static_cast<uint32_t>(head.text.total_freq);
 
-  const auto corrupted = [&] { Corrupted("record", head.id); };
-  const auto size = head.record.size();
-  if (head.width > kMaxStride || size > kMaxRecordBytes) {
-    corrupted();
-  }
-  std::array<byte_type, kMaxRecordBytes> record{};
-  std::memcpy(record.data(), head.record.data(), size);
-  if (PostingsReader::decode(record.data(), head.features, _single) != size) {
-    corrupted();
+  const auto& record = head.record;
+  if (head.width > kMaxStride ||
+      PostingsReader::decode(record.bytes.data(), head.features, _single) !=
+        record.size) {
+    Corrupted("record", head.id);
   }
 }
 

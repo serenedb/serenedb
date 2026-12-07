@@ -39,8 +39,8 @@ class ColFilterLeafTestCase : public tests::FilterTestCaseBase {
  protected:
   static Docs Members(const irs::Filter& filter,
                       const irs::SegmentView& segment) {
-    irs::QueryMemory query_memory;
-    irs::PlanMemory plan_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     irs::ColFilterLeaf leaf{query_memory, plan_memory, filter, segment};
     const auto end =
       irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());

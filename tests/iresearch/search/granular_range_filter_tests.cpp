@@ -1290,7 +1290,8 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         }
         const auto* terms = segment.Field(kPk, irs::NumericLayout::kNumbers);
         ASSERT_NE(nullptr, terms);
-        auto it = terms->iterator();
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
+        auto it = terms->iterator(arena);
         while (it->next()) {
           const auto pk =
             irs::numeric_utils::DecodeNumericTerm<int64_t>(it->value());

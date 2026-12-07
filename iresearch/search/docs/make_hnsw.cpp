@@ -18,21 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <utility>
+#include <span>
 
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/make.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
-#include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace irs::docs {
 namespace {
 
-class HnswHits : public Root {
+class HnswHits final : public Root {
  public:
-  explicit HnswHits(memory::ArenaVector<ScoreDoc>&& hits)
-    : _hits{std::move(hits)} {}
+  explicit HnswHits(std::span<const ScoreDoc> hits) : _hits{hits} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
     uint32_t n = 0;
@@ -50,14 +48,14 @@ class HnswHits : public Root {
   }
 
  private:
-  memory::ArenaVector<ScoreDoc> _hits;
+  std::span<const ScoreDoc> _hits;
   size_t _pos = 0;
 };
 
 }  // namespace
 
 Root::ptr Family::Make(const HnswQuery& query, const Context& ctx) {
-  return ctx.memory.Make<HnswHits>(query.RunSearch(ctx.memory));
+  return MakeArenaUnique<HnswHits>(ctx.memory, query.RunSearch(ctx.memory));
 }
 
 }  // namespace irs::docs

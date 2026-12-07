@@ -22,17 +22,12 @@
 
 #include <algorithm>
 #include <iresearch/utils/assert.hpp>
-#include <limits>
 
 namespace sdb::message {
 
-FrameStream::FrameStream(uint32_t frame_bytes, duckdb::Allocator* allocator)
+FrameStream::FrameStream(uint32_t frame_bytes)
   : _frame_bytes{frame_bytes},
-    _buffer{frame_bytes,
-            frame_bytes,
-            std::numeric_limits<size_t>::max(),
-            {},
-            allocator},
+    _buffer{frame_bytes, frame_bytes},
     _writer{_buffer} {
   SDB_ASSERT(frame_bytes != 0);
 }

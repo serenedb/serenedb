@@ -38,9 +38,8 @@ struct EmptyQueryBuilder : public QueryBuilderImpl<EmptyQueryBuilder> {
   score_t Boost() const noexcept final { return kNoBoost; }
 };
 
-QueryBuilder::ptr QueryBuilder::Empty() {
-  static EmptyQueryBuilder query;
-  return memory::to_managed<QueryBuilder>(query);
+QueryBuilder::ptr QueryBuilder::Empty(QueryMemory& memory) {
+  return MakeArenaUnique<EmptyQueryBuilder>(memory);
 }
 
 bool QueryBuilder::IsEmpty(const QueryBuilder& query) noexcept {
@@ -55,20 +54,18 @@ PrepareCollector::ptr Filter::MakeCollectorImpl(const Scorer*, StatsArena&,
 Filter::ptr Filter::empty() { return std::make_unique<Empty>(); }
 
 TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader,
-                                              TrackedAllocator<>) const {
+                                              ArenaAllocator& arena) const {
   auto predicate = CompileTermPredicate();
   if (!predicate) {
     return nullptr;
   }
-  auto it = reader.iterator();
-  SDB_ASSERT(it);
-  return memory::make_managed<FilteredTermIterator>(std::move(it),
-                                                    std::move(predicate));
+  return MakeArenaUnique<FilteredTermIterator>(arena, reader.iterator(arena),
+                                               std::move(predicate));
 }
 
 QueryBuilder::ptr Empty::PrepareSegment(const SegmentView&,
-                                        const PrepareContext&) const {
-  return QueryBuilder::Empty();
+                                        const PrepareContext& ctx) const {
+  return QueryBuilder::Empty(ctx.memory);
 }
 
 }  // namespace irs

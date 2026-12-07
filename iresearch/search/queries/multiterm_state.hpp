@@ -29,6 +29,7 @@
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -42,8 +43,7 @@ class MultiTermState {
     const byte_type* stats = nullptr;
   };
 
-  explicit MultiTermState(QueryMemory& memory)
-    : _terms{memory.Arena()}, _walked{memory.Scratch()} {}
+  explicit MultiTermState(QueryMemory& memory) : _terms{memory.Account()} {}
 
   void Prepare(const TermReader* reader) {
     SDB_ASSERT(reader);
@@ -51,7 +51,7 @@ class MultiTermState {
     _reader = reader;
   }
 
-  bool Empty() const noexcept { return _terms.empty() && _walked.empty(); }
+  bool Empty() const noexcept { return _terms.empty(); }
   const auto* Reader() const noexcept { return _reader; }
 
   void MarkRangePostings() noexcept { _range_postings = true; }
@@ -59,25 +59,23 @@ class MultiTermState {
 
   void Push(const PostingMeta& cookie, score_t boost,
             const byte_type* stats = nullptr) {
-    _walked.emplace_back(cookie, boost, stats);
+    _terms.emplace_back(cookie, boost, stats);
   }
 
-  auto& Walked() noexcept { return _walked; }
+  std::span<Entry> Walked() noexcept { return _terms; }
 
-  void Seal() {
-    _terms.reserve(_walked.size());
-    _terms.assign(_walked.begin(), _walked.end());
-    _walked = memory::ArenaVector<Entry>{_walked.get_allocator()};
+  void Seal() { _terms.shrink_to_fit(); }
+
+  void Release() noexcept {
+    TrackedVector<Entry>{_terms.get_allocator()}.swap(_terms);
   }
 
-  const auto& Terms() const noexcept { return _terms; }
+  std::span<const Entry> Terms() const noexcept { return _terms; }
   auto TermsSize() const { return _terms.size(); }
 
  private:
   const TermReader* _reader = nullptr;
-
-  memory::ArenaVector<Entry> _terms;
-  memory::ArenaVector<Entry> _walked;
+  TrackedVector<Entry> _terms;
   bool _range_postings = false;
 };
 

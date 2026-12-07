@@ -20,11 +20,11 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -32,29 +32,25 @@ namespace irs {
 
 class StatsArena {
  public:
-  StatsArena() = default;
-  explicit StatsArena(TrackedAllocator<> account) : _budget{account} {}
+  explicit StatsArena(LocalBudget& budget) : _arena{budget} {}
 
   StatsArena(const StatsArena&) = delete;
   StatsArena& operator=(const StatsArena&) = delete;
 
   byte_type* Allocate(size_t bytes) {
     SDB_ASSERT(bytes >= 1);
-    auto* raw = _arena.AllocateAligned(bytes);
+    auto* raw = static_cast<byte_type*>(
+      _arena.AllocateAligned(bytes, alignof(std::max_align_t)));
     std::memset(raw, 0, bytes);
     return raw;
   }
 
-  TrackedAllocator<> Allocator() noexcept {
-    return TrackedAllocator<>{_budget};
-  }
+  TrackedAllocator<> Allocator() noexcept { return _arena.Account(); }
+
+  ArenaAllocator& Arena() noexcept { return _arena; }
 
  private:
-  static constexpr duckdb::idx_t kInitialCapacity = 128;
-
-  LocalBudget _budget;
-  duckdb::Allocator _allocator{DuckAllocator(Allocator())};
-  duckdb::ArenaAllocator _arena{_allocator, kInitialCapacity};
+  ArenaAllocator _arena;
 };
 
 }  // namespace irs

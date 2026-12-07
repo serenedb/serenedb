@@ -64,21 +64,21 @@ ByPhrase MakePhraseFilter(irs::field_id field, DictRef dict,
 QueryBuilder::ptr Wrap(const SegmentView& segment, const PrepareContext& ctx,
                        score_t boost,
                        const std::shared_ptr<const re2::RE2>& matcher,
-                       field_id store_field_id, QueryBuilder::ptr&& approx) {
+                       field_id store_field_id, QueryBuilder::ptr approx) {
   if (!approx || QueryBuilder::IsEmpty(*approx)) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   if (!matcher || !field_limits::valid(store_field_id)) {
-    auto query =
-      ctx.memory.Make<ApproxQuery>(segment, std::move(approx), boost);
+    auto query = MakeArenaUnique<ApproxQuery>(ctx.memory, segment,
+                                              std::move(approx), boost);
     query->SetStats(ctx.Record());
     return query;
   }
   if (!segment.Column(store_field_id)) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
-  auto query = ctx.memory.Make<WildcardNGramQuery>(
-    segment, matcher, std::move(approx), store_field_id, boost);
+  auto query = MakeArenaUnique<WildcardNGramQuery>(
+    ctx.memory, segment, matcher, std::move(approx), store_field_id, boost);
   query->SetStats(ctx.Record());
   return query;
 }
@@ -152,7 +152,7 @@ class GramQueryPreparer {
       case GramQuery::Kind::All:
         return MakeAllQuery(_segment, _sub_ctx, kNoBoost);
       case GramQuery::Kind::None:
-        return QueryBuilder::Empty();
+        return QueryBuilder::Empty(_ctx.memory);
       case GramQuery::Kind::Literal:
         return PrepareLiteral(NextGrams());
       case GramQuery::Kind::And:
@@ -175,7 +175,7 @@ class GramQueryPreparer {
         return builder.Finish();
       }
     }
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(_ctx.memory);
   }
 
  private:
@@ -249,7 +249,7 @@ bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms) {
 PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
                                                          StatsArena& stats,
                                                          uint32_t) const {
-  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
+  return MakeArenaUnique<AllCollector>(stats.Arena(), scorer, stats);
 }
 
 QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
@@ -266,14 +266,19 @@ QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
 
 ByWildcardNGramOptions::ByWildcardNGramOptions(
   std::string_view like, analysis::WildcardTokenizer& analyzer,
-  bool has_positions, bool bytes)
+  bool has_positions, bool bytes, SharedBudget& session)
   : ByWildcardNGramOptions{
       ViewCast<byte_type>(std::string_view{LikeRegexp(like, false)}),
-      RegexpSyntax::Perl, analyzer, has_positions, bytes} {}
+      RegexpSyntax::Perl,
+      analyzer,
+      has_positions,
+      bytes,
+      session} {}
 
 ByWildcardNGramOptions::ByWildcardNGramOptions(
   bytes_view regexp, RegexpSyntax regexp_syntax,
-  analysis::WildcardTokenizer& analyzer, bool has_positions, bool bytes)
+  analysis::WildcardTokenizer& analyzer, bool has_positions, bool bytes,
+  SharedBudget& session)
   : pattern{regexp},
     syntax{regexp_syntax},
     has_pos{has_positions},
@@ -296,7 +301,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
       {},
     });
   }
-  LocalBudget budget;
+  LocalBudget budget{session};
   ValueAnalyzer value_analyzer{TrackedAllocator<>{budget}};
   ValueTokens tokens{TrackedAllocator<>{budget}};
   const bool decided =

@@ -20,8 +20,7 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/json_leaf.hpp>
 #include <iterator>
 #include <random>
@@ -35,7 +34,8 @@ using irs::JsonLeafReader;
 
 class JsonLeafReaderTest : public ::testing::Test {
  protected:
-  duckdb::ArenaAllocator _strings{duckdb::Allocator::DefaultAllocator()};
+  irs::LocalBudget _budget;
+  irs::ArenaAllocator _strings{_budget};
   JsonLeafReader _reader{_strings};
 };
 
@@ -80,10 +80,25 @@ TEST_F(JsonLeafReaderTest, decoded_strings_live_until_the_arena_resets) {
   EXPECT_EQ("internationalization\n", first.string);
   EXPECT_EQ("zzzzzzzzzzzzzzzzzzzz\n", second.string);
   EXPECT_EQ(longer + "\n", third.string);
-  _strings.Reset();
+  _strings.Rewind();
   const auto after = _reader.Read(R"("cleared\t")");
   ASSERT_EQ(JsonLeafKind::String, after.kind);
   EXPECT_EQ("cleared\t", after.string);
+}
+
+TEST_F(JsonLeafReaderTest, only_decoded_strings_stay_in_the_arena) {
+  const auto kept = _reader.Read(R"("line\nbreak")");
+  ASSERT_EQ(JsonLeafKind::String, kept.kind);
+  EXPECT_EQ(kept.string.size(), _strings.SizeInBytes());
+  const std::string large = "[" + std::string(size_t{1} << 16, ' ') + "1]";
+  const std::string plain = "\"" + std::string(size_t{1} << 16, 'x') + "\"";
+  for (int i = 0; i != 4; ++i) {
+    ASSERT_EQ(JsonLeafKind::Composite, _reader.Read(large).kind);
+    ASSERT_EQ(JsonLeafKind::Number, _reader.Read("12345.5").kind);
+    ASSERT_EQ(JsonLeafKind::String, _reader.Read(plain).kind);
+  }
+  EXPECT_EQ(kept.string.size(), _strings.SizeInBytes());
+  EXPECT_EQ("line\nbreak", kept.string);
 }
 
 TEST_F(JsonLeafReaderTest, scalars) {

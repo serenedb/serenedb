@@ -20,8 +20,6 @@
 
 #include <algorithm>
 #include <span>
-#include <utility>
-#include <vector>
 
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
@@ -31,20 +29,18 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace irs::ann {
 namespace {
 
-class HnswHits : public Root {
+class HnswHits final : public Root {
  public:
-  HnswHits(memory::ArenaVector<ScoreDoc>&& hits,
-           memory::ArenaVector<score_t>&& spreads, const SegmentView& segment,
-           ColumnArgsFetcher& fetcher, irs::detail::TableFilter* table,
-           const irs::detail::ScoreArgs& args)
-    : _hits{std::move(hits)},
-      _spreads{std::move(spreads)},
+  HnswHits(std::span<const ScoreDoc> hits, std::span<const score_t> spreads,
+           const SegmentView& segment, ColumnArgsFetcher& fetcher,
+           irs::detail::TableFilter* table, const irs::detail::ScoreArgs& args)
+    : _hits{hits},
+      _spreads{spreads},
       _fetcher{fetcher},
       _table{table},
       _boost{args.boost} {
@@ -82,8 +78,8 @@ class HnswHits : public Root {
   }
 
  private:
-  memory::ArenaVector<ScoreDoc> _hits;
-  memory::ArenaVector<score_t> _spreads;
+  std::span<const ScoreDoc> _hits;
+  std::span<const score_t> _spreads;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
@@ -99,7 +95,7 @@ namespace irs {
 ann::Root::ptr HnswQuery::PlanAnn(const ann::Context& ctx) const {
   auto* const narrow =
     ctx.table && !ctx.table->Foldable() ? ctx.table : nullptr;
-  memory::ArenaVector<score_t> spreads{ctx.memory.Scratch()};
+  std::span<score_t> spreads;
   auto hits = RunSearch(ctx.memory, ctx.table, ctx.columns, &spreads);
   if (hits.empty()) {
     return ann::MakeEmpty(ctx.memory);
@@ -110,8 +106,8 @@ ann::Root::ptr HnswQuery::PlanAnn(const ann::Context& ctx) const {
                                .stats = record.stats,
                                .fetcher = &ctx.fetcher,
                                .boost = Boost()};
-  return ctx.memory.Make<ann::HnswHits>(std::move(hits), std::move(spreads),
-                                        Segment(), ctx.fetcher, narrow, args);
+  return MakeArenaUnique<ann::HnswHits>(ctx.memory, hits, spreads, Segment(),
+                                        ctx.fetcher, narrow, args);
 }
 
 }  // namespace irs

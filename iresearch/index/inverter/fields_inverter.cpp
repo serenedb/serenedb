@@ -66,10 +66,8 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
     return lhs->first < rhs->first;
   });
 
-  auto allocator = DuckAllocator(state.alloc);
-  InverterMemory mem{allocator};
   ScatterScratch scratch{state.alloc};
-  ScatteredField scattered{mem, scratch};
+  ScatteredField scattered{scratch};
   ColumnarTermReader terms;
 
   fw.prepare(state, keyed_dicts);
@@ -79,9 +77,10 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
     for (const auto member : LayoutMembers(entry.layout)) {
       const DictRef dict{.layout = entry.layout, .member = member};
       if (!IsTermMember(member)) {
-        if (const auto& docs = _docs[entry.docs + DocIndex(member)];
+        if (const std::span<const doc_id_t> docs =
+              _docs[entry.docs + DocIndex(member)];
             !docs.empty()) {
-          fw.WriteSlot(id, dict, {docs.data(), docs.size()});
+          fw.WriteSlot(id, dict, docs);
         }
         continue;
       }

@@ -30,7 +30,6 @@
 #include <duckdb/common/helper.hpp>
 #include <limits>
 #include <span>
-#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -42,7 +41,7 @@
 #include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_values.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -169,10 +168,16 @@ inline double ScoreOf(uint64_t bytes, size_t rows) noexcept {
 
 struct LeafSamples {
   explicit LeafSamples(TrackedAllocator<> alloc)
-    : frames{alloc}, bytes{alloc} {}
+    : frames{alloc},
+      bytes{
+        TrackedScratchVector<char>{alloc},
+        TrackedScratchVector<char>{alloc},
+        TrackedScratchVector<char>{alloc},
+        TrackedScratchVector<char>{alloc},
+      } {}
 
   TrackedVector<uint32_t> frames;
-  TrackedVector<TrackedString> bytes;
+  TrackedScratchVector<char> bytes[kSampleFrames];
 };
 
 struct Analysis {
@@ -203,7 +208,7 @@ struct NumericScratch final : State {
   LeafSamples samples;
   TrackedScratchVector<uint8_t> frame;
   TrackedScratchVector<uint8_t> shuffled;
-  TrackedString out;
+  TrackedScratchVector<char> out;
 };
 
 struct FrameStore {
@@ -219,7 +224,6 @@ uint64_t EstimateLeaf(const Geometry& geometry, uint32_t items,
   const uint64_t total = uint64_t{items} * item_bytes;
   const auto count = std::min<uint32_t>(geometry.frames, kSampleFrames);
   samples.frames.resize(count);
-  samples.bytes.resize(count, TrackedString{samples.bytes.get_allocator()});
   for (uint32_t k = 0; k < count; ++k) {
     samples.frames[k] =
       static_cast<uint32_t>(uint64_t{k} * geometry.frames / count);
@@ -241,7 +245,7 @@ uint64_t EstimateLeaf(const Geometry& geometry, uint32_t items,
     compressed += std::min(stored.size(), bytes.size());
     read += bytes.size();
     if (stored.size() < bytes.size()) {
-      samples.bytes[k].assign(stored.data(), stored.size());
+      samples.bytes[k].assign(stored.begin(), stored.end());
     } else {
       samples.bytes[k].clear();
     }
@@ -259,7 +263,8 @@ class SegmentWriter {
   using U = Bits<sizeof(T)>;
 
   SegmentWriter(Shape shape, const Geometry& geometry, uint64_t direct_bytes,
-                std::span<const uint8_t> dictionary, TrackedString& out)
+                std::span<const uint8_t> dictionary,
+                TrackedScratchVector<char>& out)
     : _shape{shape},
       _geometry{geometry},
       _out{out},
@@ -268,7 +273,7 @@ class SegmentWriter {
     if (direct_bytes != 0) {
       _out.reserve(geometry.off_data + direct_bytes);
     }
-    _out.resize(geometry.off_data);
+    _out.resize(geometry.off_data, char{0});
     if constexpr (sizeof(T) > 1) {
       if (!dictionary.empty()) {
         std::memcpy(_out.data() + DictionaryOffset(), dictionary.data(),
@@ -306,7 +311,7 @@ class SegmentWriter {
       const auto& stored = samples->bytes[_sample++];
       if (!stored.empty()) {
         m.frame.raw_len = raw_len;
-        _out.append(stored);
+        _out.insert(_out.end(), stored.begin(), stored.end());
         m.frame.comp_len = static_cast<uint32_t>(stored.size());
         return;
       }
@@ -317,12 +322,13 @@ class SegmentWriter {
     if (compressible) {
       const auto stored = CompressLeaf(store.leaf, data, bytes);
       if (stored.size() < bytes.size()) {
-        _out.append(stored.data(), stored.size());
+        _out.insert(_out.end(), stored.begin(), stored.end());
         m.frame.comp_len = static_cast<uint32_t>(stored.size());
         return;
       }
     }
-    _out.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    const auto* plain = reinterpret_cast<const char*>(bytes.data());
+    _out.insert(_out.end(), plain, plain + bytes.size());
     m.frame.comp_len = m.frame.raw_len;
   }
 
@@ -395,7 +401,7 @@ class SegmentWriter {
  private:
   Shape _shape;
   Geometry _geometry;
-  TrackedString& _out;
+  TrackedScratchVector<char>& _out;
   TrackedVector<NumericFrameMeta> _metas;
   size_t _sample = 0;
 };
@@ -403,8 +409,9 @@ class SegmentWriter {
 template<typename T>
 void FlushNumeric(const Codec& codec, ColumnDataCheckpointData& data) {
   const auto& values = data.Get<Values<T>>();
+  const auto& out = data.Get<NumericScratch>().out;
   data.flush(codec, values.Stats(data.type), values.Size(),
-             data.Get<NumericScratch>().out, {});
+             {out.data(), out.size()}, {});
 }
 
 struct Items {
@@ -527,8 +534,8 @@ class Frames final : public State {
         } else {
           const std::span<const uint8_t> raw =
             _transform.Frame(begin, count, scratch.frame);
-          scratch.out.append(reinterpret_cast<const char*>(raw.data()),
-                             raw.size());
+          const auto* plain = reinterpret_cast<const char*>(raw.data());
+          scratch.out.insert(scratch.out.end(), plain, plain + raw.size());
         }
         writer.Close(m);
         continue;
@@ -630,7 +637,7 @@ uint64_t SteppedBytes(const BitpackingBlocks<Bits<sizeof(T)>>& blocks,
 template<typename T>
 void AppendStepped(BitpackingBlocks<Bits<sizeof(T)>>& blocks, Values<T>& values,
                    NumericFrameMeta& m, uint32_t begin, uint32_t count,
-                   TrackedString& out) {
+                   TrackedScratchVector<char>& out) {
   const size_t first = begin / kBlockValues;
   m.base = blocks.FrameStep(first);
   if (!ArithmeticFrame<T>(blocks, values, begin, count)) {

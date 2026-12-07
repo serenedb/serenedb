@@ -25,7 +25,6 @@
 #include <atomic>
 #include <cstdint>
 #include <duckdb/common/time_point.hpp>
-#include <list>
 #include <memory>
 #include <random>
 #include <span>
@@ -34,7 +33,7 @@
 
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/tracked_row.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -79,8 +78,8 @@ class QueryProfile {
   };
 
   struct OwnedChecks {
-    std::unique_ptr<detail::TableFilter> table;
-    std::unique_ptr<detail::TableFilter> columns;
+    ArenaUniquePtr<detail::TableFilter> table;
+    ArenaUniquePtr<detail::TableFilter> columns;
   };
 
   class Counter {
@@ -152,13 +151,15 @@ class QueryProfile {
    public:
     using Ptr = typename Base::ptr;
 
-    Profiled(Ptr inner, Executed& slot, OwnedChecks checks = {})
-      : _checks{std::move(checks)}, _inner{std::move(inner)}, _counter{slot} {}
+    Profiled(Ptr inner, Executed& slot)
+      : _inner{std::move(inner)}, _counter{slot} {}
 
     Ptr Release() {
       _counter.Unplan();
       return std::move(_inner);
     }
+
+    void Own(OwnedChecks&& checks) noexcept { _checks = std::move(checks); }
 
    protected:
     OwnedChecks _checks;
@@ -168,6 +169,9 @@ class QueryProfile {
 
   QueryProfile(TrackedAllocator<> account,
                std::span<const Filter* const> filters, bool nested);
+  QueryProfile(const QueryProfile&) = delete;
+  QueryProfile& operator=(const QueryProfile&) = delete;
+  ~QueryProfile();
 
   QueryBuilder::ptr Prepare(const Filter& filter, const SegmentView& segment,
                             const PrepareContext& ctx);
@@ -184,14 +188,14 @@ class QueryProfile {
 
   bool WrapsRoot(uint32_t id) const noexcept { return id == 0 || _nested; }
 
-  std::unique_ptr<detail::TableFilter> WrapTableChecks(
-    detail::TableFilter*& checks) {
-    return WrapChecks(checks, _checks.table);
+  void WrapTableChecks(PlanMemory& memory, detail::TableFilter*& checks,
+                       OwnedChecks& owned) {
+    owned.table = WrapChecks(memory, checks, _checks.table);
   }
 
-  std::unique_ptr<detail::TableFilter> WrapColumnChecks(
-    detail::TableFilter*& checks) {
-    return WrapChecks(checks, _checks.columns);
+  void WrapColumnChecks(PlanMemory& memory, detail::TableFilter*& checks,
+                        OwnedChecks& owned) {
+    owned.columns = WrapChecks(memory, checks, _checks.columns);
   }
 
   static uint64_t WindowDocs(const uint64_t* mask, doc_id_t min,
@@ -203,7 +207,7 @@ class QueryProfile {
       return node;
     }
     auto& slot = Plan(id, typeid(*node));
-    return memory.Make<Wrapper>(std::move(node), slot);
+    return MakeArenaUnique<Wrapper>(memory, std::move(node), slot);
   }
 
   lead::Node::ptr Wrap(PlanMemory& memory, lead::Node::ptr node, uint32_t id);
@@ -211,33 +215,33 @@ class QueryProfile {
   fill::Node::ptr Wrap(PlanMemory& memory, fill::Node::ptr node, uint32_t id);
 
   docs::Root::ptr WrapRoot(PlanMemory& memory, docs::Root::ptr root,
-                           uint32_t id, uint64_t ticks, OwnedChecks checks);
+                           uint32_t id, uint64_t ticks, OwnedChecks&& checks);
   hits::Root::ptr WrapRoot(PlanMemory& memory, hits::Root::ptr root,
-                           uint32_t id, uint64_t ticks, OwnedChecks checks);
+                           uint32_t id, uint64_t ticks, OwnedChecks&& checks);
   count::Root::ptr WrapRoot(PlanMemory& memory, count::Root::ptr root,
-                            uint32_t id, uint64_t ticks, OwnedChecks checks);
+                            uint32_t id, uint64_t ticks, OwnedChecks&& checks);
   top::Root::ptr WrapRoot(PlanMemory& memory, top::Root::ptr root, uint32_t id,
-                          uint64_t ticks, OwnedChecks checks);
+                          uint64_t ticks, OwnedChecks&& checks);
   ann::Root::ptr WrapRoot(PlanMemory& memory, ann::Root::ptr root, uint32_t id,
-                          uint64_t ticks, OwnedChecks checks);
+                          uint64_t ticks, OwnedChecks&& checks);
   fill::Node::ptr WrapRoot(PlanMemory& memory, fill::Node::ptr root,
-                           uint32_t id, uint64_t ticks, OwnedChecks checks);
+                           uint32_t id, uint64_t ticks, OwnedChecks&& checks);
 
  private:
-  std::unique_ptr<detail::TableFilter> WrapChecks(detail::TableFilter*& checks,
-                                                  CheckCounts& counts);
+  ArenaUniquePtr<detail::TableFilter> WrapChecks(PlanMemory& memory,
+                                                 detail::TableFilter*& checks,
+                                                 CheckCounts& counts);
 
   template<typename Wrapper, typename Ptr>
   Ptr WrapRootAs(PlanMemory& memory, Ptr root, uint32_t id, uint64_t ticks,
-                 OwnedChecks checks);
-
-  using ExecutedList = std::list<Executed, TrackedAllocator<Executed>>;
+                 OwnedChecks&& checks);
 
   LocalBudget _budget;
-  containers::TrackedFlatHashMap<const Filter*, uint32_t> _ids;
-  TrackedVector<Prepared> _nodes;
+  ArenaAllocator _arena;
+  ArenaFlatHashMap<const Filter*, uint32_t> _ids{_arena};
+  std::span<Prepared> _nodes;
   mutable absl::Mutex _mutex;
-  TrackedVector<ExecutedList> _executed;
+  std::span<containers::TrackedRow<Executed*>> _executed;
   RootChecks _checks;
   uint32_t _size = 0;
   uint64_t _timer_ticks = 0;
@@ -275,20 +279,20 @@ auto ProfileRoot(const QueryBuilder& query, const Context& ctx, Make&& make) {
   }
   const auto node = query.ProfileNode();
   auto profiled = ctx;
-  QueryProfile::OwnedChecks checks;
+  QueryProfile::OwnedChecks owned;
   if (profile->WrapsRoot(node)) {
     if constexpr (requires { profiled.table; }) {
-      checks.table = profile->WrapTableChecks(profiled.table);
+      profile->WrapTableChecks(ctx.memory, profiled.table, owned);
     }
     if constexpr (requires { profiled.columns; }) {
-      checks.columns = profile->WrapColumnChecks(profiled.columns);
+      profile->WrapColumnChecks(ctx.memory, profiled.columns, owned);
     }
   }
   const auto start = duckdb::TimePoint::Now();
   auto root = make(profiled);
   const auto ticks = static_cast<uint64_t>(duckdb::TimePoint::Now() - start);
   return profile->WrapRoot(ctx.memory, std::move(root), node, ticks,
-                           std::move(checks));
+                           std::move(owned));
 }
 
 template<typename Make>

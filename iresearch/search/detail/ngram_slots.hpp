@@ -43,8 +43,8 @@ class NGramSlots {
   template<typename Init>
   NGramSlots(PlanMemory& memory, size_t size, Init&& init, uint32_t min_match,
              size_t total_terms)
-    : _leaves{memory.Arena(), size, std::forward<Init>(init)},
-      _live{memory.Arena(), size,
+    : _leaves{memory, size, std::forward<Init>(init)},
+      _live{memory, size,
             [this](Leaf*& slot, size_t i) noexcept { slot = &_leaves[i]; }},
       _live_count{size},
       _matcher{memory, size, total_terms, min_match},

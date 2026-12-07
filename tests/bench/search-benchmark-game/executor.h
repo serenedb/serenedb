@@ -134,8 +134,9 @@ class Executor {
   irs::Scorer* _scorer_ptr{_scorer.get()};
   irs::analysis::Tokenizer::ptr _tokenizer;
   tests::Reader _reader;
-  irs::QueryMemory _query_memory;
-  irs::PlanMemory _plan_memory;
+  irs::LocalBudget _budget;
+  irs::QueryMemory _query_memory{_budget};
+  irs::PlanMemory _plan_memory{_budget};
 };
 
 }  // namespace bench

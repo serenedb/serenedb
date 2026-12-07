@@ -35,7 +35,6 @@
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/client_context_state.hpp>
 #include <exception>
-#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -274,8 +273,7 @@ class AIWork {
 
   virtual size_t Size() const = 0;
 
-  virtual irs::TrackedString Body(size_t k,
-                                  irs::TrackedAllocator<> alloc) const = 0;
+  virtual std::string Body(size_t k) const = 0;
 
   virtual void Decode(size_t k, simdjson::ondemand::object& reply,
                       std::string_view raw) = 0;
@@ -292,7 +290,7 @@ class BatchWork : public ScalarWork {
  public:
   size_t Size() const final { return _batches.size(); }
 
-  irs::TrackedString Body(size_t k, irs::TrackedAllocator<> alloc) const final;
+  std::string Body(size_t k) const final;
 
   void Decode(size_t k, simdjson::ondemand::object& reply,
               std::string_view raw) final;
@@ -302,10 +300,9 @@ class BatchWork : public ScalarWork {
  protected:
   void QueueBatches(size_t n, size_t batch_size);
 
-  virtual irs::TrackedString BatchBody(size_t begin, size_t size,
-                                       irs::TrackedAllocator<> alloc) const = 0;
+  virtual std::string BatchBody(size_t begin, size_t size) const = 0;
 
-  virtual irs::TrackedString ProbeBody(irs::TrackedAllocator<> alloc) const = 0;
+  virtual std::string ProbeBody() const = 0;
 
   virtual void DecodeBatch(size_t begin, size_t size,
                            simdjson::ondemand::object& reply,

@@ -51,8 +51,8 @@ Root::ptr PhraseMaker<M, Query>::Make(PlanMemory& memory, const Query& query) {
   static constexpr bool kCount = M == detail::PhraseMatch::Slop;
   return detail::BuildPhrase<M, kCount, true, false>(
     memory, query, [&]<typename Slots>(auto&&... args) -> Root::ptr {
-      return memory.Make<Impl<Phrase<Slots>>>(
-        std::forward<decltype(args)>(args)...);
+      return MakeArenaUnique<Impl<Phrase<Slots>>>(
+        memory, std::forward<decltype(args)>(args)...);
     });
 }
 
@@ -71,13 +71,13 @@ Root::ptr NGramMaker<M>::Make(PlanMemory& memory,
       if constexpr (M == detail::NGramMatch::All) {
         using Slots = detail::NGramAllSlots<Leaf, 0, false, true>;
         using Node = Impl<NGram<Slots>>;
-        return memory.Make<Node>(memory, metas, h.doc, h.Layout(), *h.pos,
-                                 h.pay, query.TotalTerms());
+        return MakeArenaUnique<Node>(memory, memory, metas, h.doc, h.Layout(),
+                                     *h.pos, h.pay, query.TotalTerms());
       } else {
         using Slots = detail::NGramSlots<Leaf, false, true>;
         using Node = Impl<NGram<Slots>>;
-        return memory.Make<Node>(
-          memory, metas.size(),
+        return MakeArenaUnique<Node>(
+          memory, memory, metas.size(),
           [&](Leaf& leaf, size_t i) {
             leaf.Prepare(metas[i], h.doc, h.Layout(), *h.pos, h.pay);
           },
@@ -100,7 +100,8 @@ inline offsets::Root::ptr MakePostingOffsets(PlanMemory& memory,
     return Resolve(h.doc, [&]<typename Input> -> offsets::Root::ptr {
       using Leaf = detail::PostingPos<Input, Bounds, true>;
       using Impl = offsets::Impl<offsets::Posting<Leaf>>;
-      return memory.Make<Impl>(meta, h.doc, h.Layout(), *h.pos, h.pay);
+      return MakeArenaUnique<Impl>(memory, meta, h.doc, h.Layout(), *h.pos,
+                                   h.pay);
     });
   });
 }

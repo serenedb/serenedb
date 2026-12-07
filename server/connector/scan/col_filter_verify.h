@@ -26,7 +26,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
-#include <memory>
+#include <optional>
 #include <span>
 
 namespace duckdb {
@@ -89,7 +89,7 @@ class ColFilterVerify : public irs::detail::TableFilter {
   double Share() const final;
 
  private:
-  irs::TrackedUniquePtr<irs::ReadContext> _ctx;
+  std::optional<irs::ReadContext> _ctx;
   irs::ColFilterChain _chain;
   std::span<const irs::ColFilterSpec> _active;
   const duckdb::TableFilter* _score_filter = nullptr;

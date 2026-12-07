@@ -30,12 +30,14 @@
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <string_view>
 #include <type_traits>
 
 #include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -63,6 +65,19 @@ void ReadArray(duckdb::ReadStream& in, auto& values) {
     in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(std::data(values)),
                 std::size(values) * sizeof(T));
   }
+}
+
+template<typename T>
+std::span<T> ReadSpan(duckdb::ReadStream& in, ArenaAllocator& arena) {
+  static_assert(std::is_trivially_copyable_v<T>);
+  const auto size = in.Read<uint64_t>();
+  if (size == 0) {
+    return {};
+  }
+  const std::span<T> values{arena.Allocate<T>(size), size};
+  in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(values.data()),
+              size * sizeof(T));
+  return values;
 }
 
 constexpr uint64_t PackedBytes(uint64_t count, uint32_t bits) noexcept {
@@ -151,12 +166,23 @@ constexpr uint64_t OrdinalLimit(uint32_t ordinal_bytes) noexcept {
   return uint64_t{1} << (8 * ordinal_bytes);
 }
 
-void AppendOrdinal(auto& out, uint32_t ordinal, uint32_t ordinal_bytes) {
-  SDB_ASSERT(ordinal_bytes != 0 && ordinal_bytes <= kMaxOrdinalBytes);
-  SDB_ASSERT(ordinal < OrdinalLimit(ordinal_bytes));
-  byte_type bytes[kMaxOrdinalBytes];
-  absl::big_endian::Store32(bytes, ordinal);
-  out.append(bytes + kMaxOrdinalBytes - ordinal_bytes, ordinal_bytes);
-}
+class OrdinalPrefix {
+ public:
+  OrdinalPrefix() = default;
+  OrdinalPrefix(uint32_t ordinal, uint32_t ordinal_bytes) noexcept
+    : _size{ordinal_bytes} {
+    SDB_ASSERT(ordinal_bytes != 0 && ordinal_bytes <= kMaxOrdinalBytes);
+    SDB_ASSERT(ordinal < OrdinalLimit(ordinal_bytes));
+    absl::big_endian::Store32(_bytes.data(), ordinal);
+  }
+
+  bytes_view View() const noexcept {
+    return {_bytes.data() + kMaxOrdinalBytes - _size, _size};
+  }
+
+ private:
+  std::array<byte_type, kMaxOrdinalBytes> _bytes{};
+  uint32_t _size = 0;
+};
 
 }  // namespace irs::term_dict

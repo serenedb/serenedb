@@ -121,9 +121,7 @@ class BlockCollector final : public irs::TokenConsumer, public irs::StoreSink {
   }
 
   irs::LocalBudget budget;
-  duckdb::Allocator allocator =
-    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-  irs::TokenSink writer{allocator};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   std::vector<Result> rows;
   std::vector<duckdb::string_t> raw;
   std::vector<std::string> raw_expected;
@@ -714,8 +712,7 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
   } counter;
 
   irs::LocalBudget budget;
-  auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-  irs::TokenSink writer{allocator};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   writer.Bind(counter, nullptr);
   const auto step = std::max<size_t>(1, std::min(width, kMaxBlock));
   duckdb::Vector vec{duckdb::LogicalType::VARCHAR};

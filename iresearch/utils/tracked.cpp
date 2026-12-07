@@ -30,29 +30,25 @@
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/string_util.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/duckdb_engine.hpp"
-#include "iresearch/utils/fault_hits.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
 
 struct BudgetAllocatorData final : duckdb::PrivateAllocatorData {
-  explicit BudgetAllocatorData(LocalBudget& budget) noexcept : budget{budget} {}
+  explicit BudgetAllocatorData(BudgetRef budget) noexcept : budget{budget} {}
 
-  LocalBudget& budget;
+  BudgetRef budget;
 };
 
-LocalBudget& BudgetOf(duckdb::PrivateAllocatorData* data) noexcept {
+BudgetRef BudgetOf(duckdb::PrivateAllocatorData* data) noexcept {
   return data->Cast<BudgetAllocatorData>().budget;
 }
 
 duckdb::data_ptr_t ChargedAllocate(duckdb::PrivateAllocatorData* data,
                                    duckdb::idx_t size) {
-  auto& budget = BudgetOf(data);
+  const auto budget = BudgetOf(data);
   budget.Charge(size);
   absl::Cleanup release = [&] { budget.Free(size); };
   auto* p = duckdb::Allocator::DefaultAllocate(data, size);
@@ -72,7 +68,7 @@ duckdb::data_ptr_t ChargedReallocate(duckdb::PrivateAllocatorData* data,
                                      duckdb::data_ptr_t p,
                                      duckdb::idx_t old_size,
                                      duckdb::idx_t size) {
-  auto& budget = BudgetOf(data);
+  const auto budget = BudgetOf(data);
   if (size <= old_size) {
     auto* r = duckdb::Allocator::DefaultReallocate(data, p, old_size, size);
     if (r) {
@@ -90,7 +86,7 @@ duckdb::data_ptr_t ChargedReallocate(duckdb::PrivateAllocatorData* data,
 }
 
 template<typename Allocate>
-void* Tracked(LocalBudget& budget, size_t size, Allocate&& allocate) noexcept {
+void* Tracked(BudgetRef budget, size_t size, Allocate&& allocate) noexcept {
   try {
     budget.Charge(size);
     absl::Cleanup release = [&] { budget.Free(size); };
@@ -108,54 +104,62 @@ void* Tracked(LocalBudget& budget, size_t size, Allocate&& allocate) noexcept {
   }
 }
 
-duckdb::TempBufferPoolReservation ReserveMemory(duckdb::MemoryTag tag,
-                                                size_t size) {
-  SDB_IF_FAILURE("irs::ReserveMemory") {
-    if (FaultHitFires("irs::ReserveMemory")) {
-      throw duckdb::OutOfMemoryException(
-        "failed to reserve memory data of size %s (fault point)",
-        duckdb::StringUtil::BytesToHumanReadableString(size));
-    }
-  }
-  auto* manager = DuckDBEngine::TrackingBufferManager();
-  SDB_ENSURE(manager, "tracked memory is allocated while no engine runs");
-  return manager->ReserveMemory(tag, size);
-}
-
-void FreeReservedMemory(duckdb::MemoryTag tag, size_t size) noexcept {
-  if (auto* manager = DuckDBEngine::TrackingBufferManager()) {
-    manager->FreeReservedMemory(tag, size);
-  }
-}
-
 }  // namespace
 
-void MemoryBudget::Charge(size_t bytes) {
-  if (!TryAttach(bytes)) [[unlikely]] {
-    Exceeded(bytes, Used());
+void SharedBudget::Charge(size_t bytes) {
+  Attach(bytes);
+  if (_parent) {
+    absl::Cleanup undo = [&] {
+      _used.fetch_sub(bytes, std::memory_order_relaxed);
+    };
+    _parent->Charge(bytes);
+    std::move(undo).Cancel();
   }
-  absl::Cleanup undo = [&] { Detach(bytes); };
-  auto room = ReserveMemory(kMemoryTag, bytes);
-  room.size = 0;
-  std::move(undo).Cancel();
 }
 
-void MemoryBudget::Free(size_t bytes) noexcept {
-  Detach(bytes);
-  FreeReservedMemory(kMemoryTag, bytes);
+void SharedBudget::Free(size_t bytes) noexcept {
+  for (auto* budget = this; budget; budget = budget->_parent) {
+    SDB_ASSERT(bytes <= budget->Used());
+    budget->_used.fetch_sub(bytes, std::memory_order_relaxed);
+  }
 }
 
-void MemoryBudget::Admit(size_t bytes) const {
-  if (const auto used = Used(); used + bytes > Limit()) {
+void SharedBudget::Admit(size_t bytes) const {
+  for (const auto* budget = this; budget; budget = budget->_parent) {
+    budget->Check(bytes, budget->Used(), budget->Limit());
+  }
+}
+
+void SharedBudget::Attach(size_t bytes) {
+  const auto limit = Limit();
+  auto used = _used.load(std::memory_order_relaxed);
+  if (limit == kUnlimited) {
+    Check(bytes, used, limit);
+    _used.fetch_add(bytes, std::memory_order_relaxed);
+    return;
+  }
+  do {
+    Check(bytes, used, limit);
+  } while (!_used.compare_exchange_weak(used, used + bytes,
+                                        std::memory_order_relaxed));
+}
+
+void SharedBudget::Check(size_t bytes, size_t used, size_t limit) const {
+  if (!_parent) {
+    SDB_IF_FAILURE("irs::ReserveMemory") {
+      throw duckdb::OutOfMemoryException(
+        "failed to reserve memory data of size %s (fault point)",
+        duckdb::StringUtil::BytesToHumanReadableString(bytes));
+    }
+  }
+  if (bytes > limit || used > limit - bytes) [[unlikely]] {
     Exceeded(bytes, used);
   }
-  auto room = ReserveMemory(kMemoryTag, bytes);
 }
 
-void MemoryBudget::Exceeded(size_t bytes, size_t used) const {
+void SharedBudget::Exceeded(size_t bytes, size_t used) const {
   throw duckdb::OutOfMemoryException(
-    "failed to allocate data of size %s (the session's memory limit: %s/%s "
-    "used)",
+    "failed to allocate data of size %s (memory limit: %s/%s used)",
     duckdb::StringUtil::BytesToHumanReadableString(bytes),
     duckdb::StringUtil::BytesToHumanReadableString(used),
     duckdb::StringUtil::BytesToHumanReadableString(Limit()));
@@ -166,6 +170,19 @@ LocalBudget::~LocalBudget() {
   if (_held != 0) {
     _parent->Free(_held);
   }
+}
+
+LocalBudget& LocalBudget::operator=(LocalBudget&& other) noexcept {
+  if (this != &other) {
+    SDB_ASSERT(_used == 0);
+    if (_held != 0) {
+      _parent->Free(_held);
+    }
+    _parent = other._parent;
+    _held = std::exchange(other._held, 0);
+    _used = std::exchange(other._used, 0);
+  }
+  return *this;
 }
 
 void LocalBudget::Grow(size_t shortfall) {
@@ -218,12 +235,11 @@ void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept {
 }
 
 void* TrackedMallocHook(void* budget, size_t size) noexcept {
-  return TrackedMalloc(TrackedAllocator<>{*static_cast<LocalBudget*>(budget)},
-                       size);
+  return TrackedMalloc(TrackedAllocator<>{BudgetRef::FromOpaque(budget)}, size);
 }
 
 void TrackedFreeHook(void* budget, void* p) noexcept {
-  TrackedFree(TrackedAllocator<>{*static_cast<LocalBudget*>(budget)}, p);
+  TrackedFree(TrackedAllocator<>{BudgetRef::FromOpaque(budget)}, p);
 }
 
 void ThrowAllocationFailure(std::string_view message) {

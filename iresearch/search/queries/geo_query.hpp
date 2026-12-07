@@ -69,7 +69,7 @@ class GeoVerifier {
 template<typename Parser, typename Acceptor>
 class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
  public:
-  GeoQuery(const SegmentView& segment, QueryBuilder::ptr&& cells,
+  GeoQuery(const SegmentView& segment, QueryBuilder::ptr cells,
            field_id store_field_id, Parser&& parser, Acceptor&& acceptor,
            score_t boost) noexcept
     : QueryBuilderImpl<GeoQuery>{segment},

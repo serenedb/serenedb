@@ -127,10 +127,8 @@ Embeddings ParseEmbeddings(const EmbeddingBindData& bind,
   return embeddings;
 }
 
-irs::TrackedString BuildBody(const EmbeddingBindData& bind,
-                             std::string_view model,
-                             std::span<const std::string_view> texts,
-                             irs::TrackedAllocator<> alloc) {
+std::string BuildBody(const EmbeddingBindData& bind, std::string_view model,
+                      std::span<const std::string_view> texts) {
   size_t total = 64 + model.size();
   for (const auto text : texts) {
     total += text.size() + 4;
@@ -155,7 +153,7 @@ irs::TrackedString BuildBody(const EmbeddingBindData& bind,
   }
   builder.end_array();
   builder.end_object();
-  return irs::TrackedString{builder.view().value(), alloc};
+  return std::string{builder.view().value()};
 }
 
 class EmbeddingWork : public BatchWork {
@@ -213,15 +211,14 @@ class EmbeddingWork : public BatchWork {
   }
 
  private:
-  irs::TrackedString BatchBody(size_t begin, size_t size,
-                               irs::TrackedAllocator<> alloc) const final {
+  std::string BatchBody(size_t begin, size_t size) const final {
     return BuildBody(_bind, _model,
-                     std::span{_inputs.texts}.subspan(begin, size), alloc);
+                     std::span{_inputs.texts}.subspan(begin, size));
   }
 
-  irs::TrackedString ProbeBody(irs::TrackedAllocator<> alloc) const final {
+  std::string ProbeBody() const final {
     const std::string_view probe[] = {"x"};
-    return BuildBody(_bind, _model, probe, alloc);
+    return BuildBody(_bind, _model, probe);
   }
 
   void DecodeBatch(size_t begin, size_t size, simdjson::ondemand::object& reply,

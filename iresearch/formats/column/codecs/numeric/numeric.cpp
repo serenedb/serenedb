@@ -62,7 +62,7 @@
 #include "iresearch/formats/column/codecs/numeric/wide.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/enum_name.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -203,7 +203,7 @@ class DeltaBitpacking {
   uint64_t Bytes() { return SteppedBytes<T>(_blocks, _values); }
 
   void Append(NumericFrameMeta& m, uint32_t begin, uint32_t count,
-              TrackedString& out) {
+              TrackedScratchVector<char>& out) {
     AppendStepped<T>(_blocks, _values, m, begin, count, out);
   }
 
@@ -578,7 +578,7 @@ class DictBitpacking {
   }
 
   void Append(NumericFrameMeta&, uint32_t begin, uint32_t count,
-              TrackedString& out) {
+              TrackedScratchVector<char>& out) {
     _blocks.Append(Codes(), begin / kBlockValues,
                    (size_t{count} + kBlockValues - 1) / kBlockValues, Stored(),
                    out);
@@ -839,33 +839,34 @@ struct RangeVerdict {
 
 template<typename R>
 struct ScanState final : SegmentScanState {
-  ScanState(const ColumnSegment& segment, duckdb::BufferHandle handle_p)
-    : alloc{segment.ctx.Allocator()},
+  ScanState(const ColumnSegment& segment, duckdb::BufferHandle handle_p,
+            ArenaAllocator& arena_p)
+    : arena{&arena_p},
       handle{std::move(handle_p)},
       frames{OpenReader<R>(handle.Ptr(), segment)} {}
 
   EntryBatch<typename R::Value>& Batch(const duckdb::LogicalType& type) {
     if (!batch) [[unlikely]] {
-      batch = MakeTrackedUnique<EntryBatch<typename R::Value>>(alloc, type);
+      batch = MakeArenaUnique<EntryBatch<typename R::Value>>(*arena, type);
     }
     return *batch;
   }
 
-  TrackedAllocator<> alloc;
+  ArenaAllocator* arena;
 
   duckdb::BufferHandle handle;
   R frames;
   duckdb::unique_ptr<duckdb::BaseStatistics> filter_stats;
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
-  TrackedUniquePtr<EntryBatch<typename R::Value>> batch;
+  ArenaUniquePtr<EntryBatch<typename R::Value>> batch;
   [[no_unique_address]] typename R::Matches matches;
 };
 
 template<typename R>
-SegmentScanStatePtr InitScan(const ColumnSegment& segment) {
-  return MakeScanState<ScanState<R>>(segment.ctx.Allocator(), segment,
-                                     segment.Pin());
+SegmentScanStatePtr InitScan(const ColumnSegment& segment,
+                             ArenaAllocator& arena) {
+  return MakeArenaUnique<ScanState<R>>(arena, segment, segment.Pin(), arena);
 }
 
 template<typename R>
@@ -1221,10 +1222,11 @@ struct FetchCache final : SegmentScanState {
 };
 
 template<typename R>
-IRS_NO_INLINE TrackedUniquePtr<FetchCache<R>> NewFetchCache(
-  const ColumnSegment& segment, ColumnFetchState& state) {
-  return MakeScanState<FetchCache<R>>(
-    segment.ctx.Allocator(), state.GetOrInsertHandle(segment).Ptr(), segment);
+IRS_NO_INLINE ArenaUniquePtr<FetchCache<R>> NewFetchCache(
+  const ColumnSegment& segment, ColumnFetchState& state,
+  ArenaAllocator& arena) {
+  return MakeArenaUnique<FetchCache<R>>(
+    arena, state.GetOrInsertHandle(segment).Ptr(), segment);
 }
 
 template<typename R>
@@ -1233,10 +1235,12 @@ IRS_NO_INLINE void FetchRowList(const ColumnSegment& segment,
                                 idx_t count, duckdb::Vector& result,
                                 const duckdb::SelectionVector& result_sel,
                                 idx_t result_offset) {
-  auto& frames = state
-                   .GetOrCreateSegmentState<FetchCache<R>>(
-                     [&] { return NewFetchCache<R>(segment, state); })
-                   .frames;
+  auto& frames =
+    state
+      .GetOrCreateSegmentState<FetchCache<R>>([&](ArenaAllocator& arena) {
+        return NewFetchCache<R>(segment, state, arena);
+      })
+      .frames;
   auto* data = duckdb::FlatVector::GetDataMutable<typename R::Value>(result);
   frames.FetchRows(rows, count, data, result_sel, result_offset);
 }
@@ -1252,10 +1256,12 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   const auto row = static_cast<uint64_t>(rows[0]);
   const auto at = result_offset + result_sel.get_index(0);
   SDB_ASSERT(row < segment.count);
-  auto& frames = state
-                   .GetOrCreateSegmentState<FetchCache<R>>(
-                     [&] { return NewFetchCache<R>(segment, state); })
-                   .frames;
+  auto& frames =
+    state
+      .GetOrCreateSegmentState<FetchCache<R>>([&](ArenaAllocator& arena) {
+        return NewFetchCache<R>(segment, state, arena);
+      })
+      .frames;
   auto* data =
     duckdb::FlatVector::GetDataMutableUnsafe<typename R::Value>(result);
   data[at] = frames.Fetch(row, kNoRow);
@@ -1361,7 +1367,7 @@ bool CompressWide(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& out = wide.out;
   if (wide.narrow) {
     out.resize(sizeof(WideHeader));
-    out.append(low);
+    out.insert(out.end(), low.begin(), low.end());
   } else {
     if (!CompressPart(kInner, codec, *wide.high)) {
       return false;
@@ -1370,10 +1376,12 @@ bool CompressWide(const Codec& codec, ColumnDataCheckpointData& data) {
     out.assign(sizeof(WideHeader) + duckdb::AlignValue<size_t, 8>(low.size()),
                '\0');
     std::memcpy(out.data() + sizeof(WideHeader), low.data(), low.size());
-    out.append(wide.high->bytes);
+    const auto high = wide.high->bytes;
+    out.insert(out.end(), high.begin(), high.end());
   }
   std::memcpy(out.data(), &header, sizeof(WideHeader));
-  data.flush(codec, wide.Stats(data.type), data.rows.count, out, {});
+  data.flush(codec, wide.Stats(data.type), data.rows.count,
+             {out.data(), out.size()}, {});
   return true;
 }
 
@@ -1397,7 +1405,8 @@ bool CompressWideEntries(const Codec& codec, ColumnDataCheckpointData& data) {
   if (entries.out.empty()) {
     return false;
   }
-  data.flush(codec, entries.Stats(data.type), data.rows.count, entries.out, {});
+  data.flush(codec, entries.Stats(data.type), data.rows.count,
+             {entries.out.data(), entries.out.size()}, {});
   return true;
 }
 

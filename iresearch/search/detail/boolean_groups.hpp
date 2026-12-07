@@ -45,7 +45,7 @@ struct BooleanGroups {
   std::span<const QueryBuilder::ptr> must_filters;
   std::span<const PostingClause> should;
   std::span<const QueryBuilder::ptr> should_filters;
-  memory::ArenaVector<FillNode::ptr>* should_fills = nullptr;
+  ArenaVector<FillNode::ptr>* should_fills = nullptr;
   std::span<const PostingClause> must_not;
   std::span<const QueryBuilder::ptr> must_not_filters;
 };
@@ -170,7 +170,7 @@ class ThresholdGroup {
   ThresholdGroup(PlanMemory& memory, std::piecewise_construct_t,
                  LeavesArgs&& leaves, uint32_t min_match, score_t constant)
     : _leaves{std::make_from_tuple<Leaves>(std::forward<LeavesArgs>(leaves))},
-      _planes{memory.Arena(), size_t{min_match} * kWindowWords},
+      _planes{memory, size_t{min_match} * kWindowWords},
       _constant{constant},
       _min_match{min_match} {
     SDB_ASSERT(_min_match > 1);

@@ -125,8 +125,6 @@ NormalizingTokenizer::NormalizingTokenizer(Options options,
                                            duckdb::SharedObjectCache& cache)
   : _options{std::move(options)},
     _transform{MakeTransformOptions(_options), cache},
-    _scratch_allocator{DuckAllocator(Scratch())},
-    _transform_buf{_scratch_allocator},
     _norm_buf{Scratch()},
     _decompose_buf{Scratch()} {
   const char* locale_name = _options.locale.GetName().c_str();

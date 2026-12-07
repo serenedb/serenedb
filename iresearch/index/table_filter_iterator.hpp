@@ -106,11 +106,18 @@ struct ColFilterSpec {
 // every use goes through Reset(), so one per filter is enough.
 class ColFilterStateCache {
  public:
-  explicit ColFilterStateCache(TrackedAllocator<> account)
-    : _budget{account}, _chunks{DuckAllocator(Allocator())} {}
+  explicit ColFilterStateCache(LocalBudget& budget) noexcept
+    : _entries{TrackedAllocator<>{budget}},
+      _query{budget},
+      _plan{budget},
+      _leaves{TrackedAllocator<>{budget}} {}
 
-  TrackedAllocator<> Allocator() noexcept {
-    return TrackedAllocator<>{_budget};
+  ColFilterStateCache(const ColFilterStateCache&) = delete;
+  ColFilterStateCache& operator=(const ColFilterStateCache&) = delete;
+  ~ColFilterStateCache();
+
+  TrackedAllocator<> Allocator() const noexcept {
+    return _entries.get_allocator();
   }
 
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
@@ -123,26 +130,33 @@ class ColFilterStateCache {
   duckdb::DataChunk& Chunk(const duckdb::TableFilter& filter,
                            std::span<const duckdb::LogicalType> types);
   std::span<ColFilterLeaf> Leaves(
-    const duckdb::TableFilter& filter, const SegmentView& segment,
+    const SegmentView& segment,
     std::span<const std::shared_ptr<const Filter>> leaves);
 
  private:
   struct Entry {
     const duckdb::TableFilter* filter = nullptr;
     duckdb::unique_ptr<duckdb::TableFilterState> state;
-    TrackedUniquePtr<irs::ColumnReader::VectorScratch> scratch;
-    TrackedUniquePtr<duckdb::DataChunk> chunk;
-    std::unique_ptr<QueryMemory> query_memory;
-    std::unique_ptr<PlanMemory> plan_memory;
-    std::vector<ColFilterLeaf> leaves;
+    irs::ColumnReader::VectorScratch* scratch = nullptr;
+    duckdb::DataChunk* chunk = nullptr;
     std::optional<bool> admits_null;
+  };
+
+  struct Buffers {
+    explicit Buffers(TrackedAllocator<> account)
+      : allocator{DuckAllocator(account)} {}
+
+    duckdb::Allocator allocator;
   };
 
   Entry& Find(const duckdb::TableFilter& filter);
 
-  LocalBudget _budget;
-  duckdb::Allocator _chunks;
-  TrackedVector<Entry> _entries{Allocator()};
+  std::optional<Buffers> _buffers;
+  TrackedVector<Entry> _entries;
+  QueryMemory _query;
+  PlanMemory _plan;
+  TrackedVector<containers::Fixed<ColFilterLeaf>> _leaves;
+  const SegmentView* _leaves_segment = nullptr;
 };
 
 // One segment's bound `.col` filters plus the per-block filter chain shared
@@ -162,7 +176,7 @@ class ColFilterChain {
     // materialization of the first slot (Sliced), the rest Reference it
     // zero-copy. Empty => filter-only: decodes into `scratch` purely to
     // evaluate the predicate.
-    std::vector<duckdb::idx_t> output_slots;
+    std::span<duckdb::idx_t> output_slots;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
@@ -190,14 +204,14 @@ class ColFilterChain {
     // DICTIONARY view over codec-owned buffers), so every use goes through
     // VectorScratch::Reset() -- never reuse it dirty. Cache-owned.
     irs::ColumnReader::VectorScratch* scratch = nullptr;
-    TrackedUniquePtr<irs::ColumnReader::PointReader> point;
-    TrackedUniquePtr<irs::ColumnReader::VectorScratch> point_scratch;
+    ArenaUniquePtr<irs::ColumnReader::PointReader> point;
+    ArenaUniquePtr<irs::ColumnReader::VectorScratch> point_scratch;
     duckdb::ExpressionFilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
     std::span<const std::string_view> extract_path;
     const duckdb::LogicalType* extract_type = nullptr;
-    TrackedUniquePtr<irs::ExtractBinding> extract;
+    ArenaUniquePtr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
   };
@@ -210,8 +224,11 @@ class ColFilterChain {
   }
   void Clear() noexcept {
     if (_bound) {
-      _bound->cols.clear();
-      _bound->rows.clear();
+      _bound->rows = {};
+      _bound->cols = {};
+      _bound->scans = {};
+      _bound->points = {};
+      _bound->arena.Rewind();
     }
   }
   // The column whose blocks bound a window; null when only row-gather
@@ -338,26 +355,26 @@ class ColFilterChain {
     duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
 
   struct Row {
-    explicit Row(TrackedAllocator<> alloc)
-      : readers{alloc}, scans{alloc}, points{alloc} {}
-
     duckdb::TableFilterState* state = nullptr;
     duckdb::DataChunk* chunk = nullptr;
-    TrackedVector<const irs::ColumnReader*> readers;
-    TrackedVector<irs::ColumnReader::ScanState> scans;
-    TrackedVector<TrackedUniquePtr<irs::ColumnReader::PointReader>> points;
+    std::span<const irs::ColumnReader*> readers;
+    std::span<irs::ColumnReader::ScanState> scans;
+    std::span<ArenaUniquePtr<irs::ColumnReader::PointReader>> points;
     std::span<ColFilterLeaf> leaves;
   };
 
   struct Bound {
-    explicit Bound(TrackedAllocator<> alloc) : cols{alloc}, rows{alloc} {}
+    explicit Bound(BudgetRef budget) noexcept : arena{budget} {}
 
-    TrackedVector<Col> cols;
-    TrackedVector<Row> rows;
+    ArenaAllocator arena;
+    containers::Fixed<Col> cols;
+    containers::Fixed<irs::ColumnReader::ScanState> scans;
+    containers::Fixed<ArenaUniquePtr<irs::ColumnReader::PointReader>> points;
+    std::span<Row> rows;
   };
 
   std::span<Row> Rows() noexcept {
-    return _bound ? std::span<Row>{_bound->rows} : std::span<Row>{};
+    return _bound ? _bound->rows : std::span<Row>{};
   }
 
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);

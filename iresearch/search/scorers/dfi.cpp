@@ -20,7 +20,6 @@
 
 #include "dfi.hpp"
 
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -43,10 +42,10 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -150,22 +149,22 @@ struct DFITermsFormula {
 
   score_t boost;
   score_t min_ratio;
-  absl::InlinedVector<Term, 4, TrackedAllocator<Term>> terms;
+  std::span<const Term> terms;
 };
 
 template<DFIMeasure M>
-DFITermsFormula<M> DFITermsOf(TrackedAllocator<> alloc, score_t boost,
+DFITermsFormula<M> DFITermsOf(ArenaAllocator& arena, score_t boost,
                               std::span<const score_t> ratios) {
-  DFITermsFormula<M> formula{
+  using Term = typename DFITermsFormula<M>::Term;
+  auto* terms = arena.Allocate<Term>(ratios.size());
+  for (size_t i = 0; i != ratios.size(); ++i) {
+    terms[i] = {ratios[i], Measure<M>::Inverse(ratios[i])};
+  }
+  return {
     .boost = boost,
     .min_ratio = std::ranges::min(ratios),
-    .terms = decltype(DFITermsFormula<M>::terms){alloc},
+    .terms = {terms, ratios.size()},
   };
-  formula.terms.reserve(ratios.size());
-  for (const auto ratio : ratios) {
-    formula.terms.push_back({ratio, Measure<M>::Inverse(ratio)});
-  }
-  return formula;
 }
 
 }  // namespace
@@ -181,7 +180,7 @@ ScoreFunction DFI::PrepareScorer(const ScoreContext& ctx) const {
       ctx, *stats_cast(ctx.stats),
       [&](score_t ratio) { return DFIFormula<M>{ctx.boost, ratio}; },
       [&](std::span<const score_t> ratios) {
-        return DFITermsOf<M>(ctx.memory.Allocator(), ctx.boost, ratios);
+        return DFITermsOf<M>(ctx.memory, ctx.boost, ratios);
       });
   });
 }
@@ -244,7 +243,8 @@ ScoreBoundWriter::ptr DFI::PrepareScoreBoundWriter() const {
 }
 
 ScoreBoundSource::ptr DFI::PrepareScoreBoundSource(PlanMemory& memory) const {
-  return memory.Make<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
+  return MakeArenaUnique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>(
+    memory);
 }
 
 bool DFI::Compatible(const ScorerOptions& persisted) const noexcept {

@@ -212,15 +212,17 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
     EXPECT_EQ(expected_freq->value, actual_freq->value);
   }
   const auto features = expected.meta().index_features;
-  auto e = expected.iterator();
-  auto a = actual.iterator();
+  LocalBudget arena_budget;
+  ArenaAllocator arena{arena_budget};
+  auto e = expected.iterator(arena);
+  auto a = actual.iterator(arena);
   while (e->next()) {
     ASSERT_TRUE(a->next());
     ASSERT_EQ(e->value(), a->value());
     EXPECT_EQ(e->cookie().docs_count, a->cookie().docs_count);
     EXPECT_EQ(e->cookie().freq, a->cookie().freq);
-    EXPECT_EQ(ReadPostings(*e->postings(features), features),
-              ReadPostings(*a->postings(features), features));
+    EXPECT_EQ(ReadPostings(e->postings(features), features),
+              ReadPostings(a->postings(features), features));
     EXPECT_EQ(expected.Lookup(e->value()).docs_count,
               actual.Lookup(e->value()).docs_count);
     std::vector<doc_id_t> expected_docs;
@@ -519,7 +521,9 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
   const auto description = MakeParametricDescription(1, false);
   const auto walk = [&](const TermReader& field, const auto& acceptor) {
     std::vector<std::pair<std::string, byte_type>> terms;
-    auto it = field.iterator(acceptor, TestAlloc());
+    LocalBudget arena_budget;
+    ArenaAllocator arena{arena_budget};
+    auto it = field.iterator(acceptor, arena);
     const auto* payload = irs::get<PayAttr>(*it);
     EXPECT_NE(nullptr, payload);
     if (!payload) {
@@ -558,14 +562,16 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   const auto fields = sealed.View().Fields(kKeyword);
   ASSERT_EQ(1, fields.size());
   const auto& field = *fields.front();
+  LocalBudget arena_budget;
+  ArenaAllocator arena{arena_budget};
   std::vector<std::string> terms;
-  for (auto it = field.iterator(); it->next();) {
+  for (auto it = field.iterator(arena); it->next();) {
     terms.emplace_back(ViewCast<char>(it->value()));
   }
   ASSERT_EQ(17, terms.size());
   ASSERT_TRUE(absl::c_is_sorted(terms));
 
-  auto it = field.iterator();
+  auto it = field.iterator(arena);
   EXPECT_EQ(SeekResult::Found,
             it->seek_ge(ViewCast<byte_type>(std::string_view{terms[5]})));
   EXPECT_EQ(terms[5], ViewCast<char>(it->value()));

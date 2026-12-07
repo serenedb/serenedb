@@ -20,28 +20,24 @@
 
 #pragma once
 
-#include <absl/container/inlined_vector.h>
-
 #include <duckdb/common/types/string_type.hpp>
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/analysis/text/dict/string_table.hpp"
-#include "iresearch/analysis/text/term_view.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/string.hpp"
-#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
-using ExpandedTerms = TrackedVector<TrackedVector<TrackedBstring>>;
+using ExpandedTerms = std::span<const std::span<const duckdb::string_t>>;
 
 struct PhraseWordStat {
   uint64_t docs = 0;
@@ -50,12 +46,13 @@ struct PhraseWordStat {
 
 bool IsStandalone(const ByPhraseOptions& phrase) noexcept;
 bool HasPatternParts(const ByPhraseOptions& phrase) noexcept;
-TrackedVector<PhraseWordStat> PhraseWordStats(TrackedAllocator<> alloc,
-                                              const ByPhraseOptions& phrase,
-                                              const TermReader& reader);
-TrackedVector<PhraseWordStat> PhraseWordStats(
-  TrackedAllocator<> alloc, const ByPhraseOptions& phrase,
-  std::span<const SegmentView> segments, field_id field, DictRef dict);
+std::span<PhraseWordStat> PhraseWordStats(ArenaAllocator& arena,
+                                          const ByPhraseOptions& phrase,
+                                          const TermReader& reader);
+std::span<PhraseWordStat> PhraseWordStats(ArenaAllocator& arena,
+                                          const ByPhraseOptions& phrase,
+                                          std::span<const SegmentView> segments,
+                                          field_id field, DictRef dict);
 
 struct CompiledPhrase {
   static constexpr uint32_t kMaxBits = 64;
@@ -69,14 +66,14 @@ struct CompiledPhrase {
   };
 
   struct Accept {
-    absl::InlinedVector<uint32_t, 4> slots;
+    std::span<const uint32_t> slots;
     uint64_t mask = 0;
   };
 
   struct Slop {
     PosAttr::value_t max = 0;
-    TrackedVector<int64_t> offsets;
-    TrackedVector<detail::slop::GroupPair> pairs;
+    std::span<const int64_t> offsets;
+    std::span<const detail::slop::GroupPair> pairs;
   };
 
   struct Anchor {
@@ -91,25 +88,22 @@ struct CompiledPhrase {
       uint64_t bit = 0;
     };
 
-    TrackedVector<Extra> extras;
+    std::span<const Extra> extras;
     uint64_t wild = 0;
     uint64_t last = 0;
   };
 
-  CompiledPhrase(const ByPhraseOptions& phrase, ExpandedTerms expanded,
-                 std::span<const PhraseWordStat> words,
-                 TrackedAllocator<> alloc);
+  CompiledPhrase(ArenaAllocator& arena, const ByPhraseOptions& phrase,
+                 ExpandedTerms expanded, std::span<const PhraseWordStat> words);
 
   CompiledPhrase(CompiledPhrase&&) = delete;
   CompiledPhrase& operator=(CompiledPhrase&&) = delete;
 
-  TrackedVector<Slot> slots;
-  TrackedVector<TrackedBstring> terms;
+  containers::Fixed<Slot> slots;
+  std::span<const duckdb::string_t> terms;
   Slop slop;
-  analysis::dict::StringMap<std::string_view, Accept,
-                            containers::TrackedFlatHashMap>
-    accept;
-  TrackedVector<uint32_t> pattern_slots;
+  analysis::dict::StringMap<std::string_view, Accept, ArenaFlatHashMap> accept;
+  std::span<const uint32_t> pattern_slots;
   std::optional<Anchor> anchor;
   std::optional<Automaton> automaton;
 };

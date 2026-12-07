@@ -26,7 +26,6 @@
 #include <cstring>
 #include <functional>
 #include <span>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -294,7 +293,7 @@ class RleBitpacking {
   }
 
   void Append(NumericFrameMeta& m, uint32_t begin, uint32_t count,
-              TrackedString& out) {
+              TrackedScratchVector<char>& out) {
     const size_t first = begin / kBlockValues;
     const size_t blocks = (size_t{count} + kBlockValues - 1) / kBlockValues;
     m.frame.first_entry = _runs.rows[begin];

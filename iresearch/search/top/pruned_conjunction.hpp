@@ -42,7 +42,7 @@ namespace irs::top {
 
 template<typename Lead, typename Others, typename Joined, typename Excludes,
          typename Table>
-class PrunedConjunction : public Root {
+class PrunedConjunction final : public Root {
  public:
   static constexpr uint32_t kChunk = kScoreBlock;
   static constexpr bool kExcludes = !std::is_same_v<Excludes, utils::Empty>;

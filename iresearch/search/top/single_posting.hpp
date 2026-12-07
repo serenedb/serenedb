@@ -31,7 +31,7 @@
 namespace irs::top {
 
 template<typename Table>
-class SinglePosting : public Root {
+class SinglePosting final : public Root {
  public:
   explicit SinglePosting(Table table) noexcept : _admit{table} {}
 

@@ -315,7 +315,7 @@ class FrameReader {
     if (m.frame.comp_len == m.frame.raw_len) {
       return Data(m);
     }
-    ScratchVector<uint8_t> admitted;
+    duckdb::shared_ptr<DecodedFrame> admitted;
     if (_cache && Admitted()) {
       if (_segment_key.empty()) {
         _segment_key =
@@ -330,8 +330,8 @@ class FrameReader {
       const auto room = _scan ? _cache->GetMaxMemoryRacy() / kScanCacheDivisor
                               : _cache->GetMaxMemoryRacy();
       if (_cache->GetCurrentMemoryRacy() + m.frame.raw_len <= room) {
-        admitted.resize(m.frame.raw_len);
-        dst = admitted.data();
+        admitted = duckdb::make_shared_ptr<DecodedFrame>(m.frame.raw_len);
+        dst = admitted->Data();
       }
     }
     if (!dst) {
@@ -353,8 +353,8 @@ class FrameReader {
     if (!ok) [[unlikely]] {
       ThrowCorrupted("numeric", "frame is inconsistent");
     }
-    if (!admitted.empty()) {
-      held = duckdb::make_shared_ptr<DecodedFrame>(std::move(admitted));
+    if (admitted) {
+      held = std::move(admitted);
       _cache->Put(_key, held);
     }
     return dst;

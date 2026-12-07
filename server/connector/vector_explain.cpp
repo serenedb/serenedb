@@ -140,7 +140,7 @@ DistanceText DistanceTextOf(const VectorScorerOptions& vs,
   };
 }
 
-irs::explain::Node ExplainDistance(irs::TrackedAllocator<> alloc,
+irs::explain::Node ExplainDistance(irs::ArenaAllocator& arena,
                                    const VectorScorerOptions& vs,
                                    const DistanceText& text,
                                    std::optional<irs::score_t> returned,
@@ -149,7 +149,7 @@ irs::explain::Node ExplainDistance(irs::TrackedAllocator<> alloc,
     .role = irs::explain::Role::Weight,
     .scorer = text.function,
     .subject = {.field = vs.field_id},
-    .details = irs::TrackedVector<irs::explain::Node>{alloc},
+    .arena = &arena,
   };
   if (!stored) {
     out.value = std::numeric_limits<irs::score_t>::quiet_NaN();
@@ -168,25 +168,23 @@ irs::explain::Node ExplainDistance(irs::TrackedAllocator<> alloc,
   return out;
 }
 
-DistanceExplainer::DistanceExplainer(irs::TrackedAllocator<> account,
-                                     const irs::SegmentView& segment,
+DistanceExplainer::DistanceExplainer(const irs::SegmentView& segment,
                                      const VectorScorerOptions& vs,
-                                     std::string_view column)
-  : _budget{account},
-    _vs{vs},
+                                     std::string_view column,
+                                     irs::TrackedAllocator<> alloc)
+  : _vs{vs},
     _text{DistanceTextOf(vs, column)},
-    _reader{StoredVectors(segment, vs), irs::TrackedAllocator<>{_budget}} {
+    _reader{StoredVectors(segment, vs), alloc} {
   const auto& stored = *segment.Column(vs.field_id);
   if (irs::detail::MayHaveNullRows(stored)) {
-    _validity.emplace(segment.Base().Columns(), stored,
-                      irs::TrackedAllocator<>{_budget});
+    _validity.emplace(segment.Base().Columns(), stored, alloc);
   }
 }
 
 irs::explain::Node DistanceExplainer::Explain(
-  irs::doc_id_t doc, std::optional<irs::score_t> returned) {
-  return ExplainDistance(irs::TrackedAllocator<>{_budget}, _vs, _text, returned,
-                         Stored(doc));
+  irs::ArenaAllocator& arena, irs::doc_id_t doc,
+  std::optional<irs::score_t> returned) {
+  return ExplainDistance(arena, _vs, _text, returned, Stored(doc));
 }
 
 std::optional<irs::score_t> DistanceExplainer::Stored(irs::doc_id_t doc) {

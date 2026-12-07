@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -91,16 +92,18 @@ TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
   });
 }
 
-void LayoutSlop(CompiledPhrase& phrase) {
+void LayoutSlop(ArenaAllocator& arena, CompiledPhrase& phrase) {
   const auto& slots = phrase.slots;
   auto& slop = phrase.slop;
   const auto n = static_cast<uint32_t>(slots.size());
-  slop.offsets.assign(n, 0);
+  const std::span offsets{arena.Allocate<int64_t>(n), n};
+  offsets[0] = 0;
   for (uint32_t i = 1; i != n; ++i) {
-    slop.offsets[i] = slop.offsets[i - 1] + slots[i].offs_max;
+    offsets[i] = offsets[i - 1] + slots[i].offs_max;
   }
+  slop.offsets = offsets;
 
-  TrackedVector<uint32_t> groups(n, phrase.slots.get_allocator());
+  const std::span groups{arena.Allocate<uint32_t>(n), n};
   absl::c_iota(groups, uint32_t{0});
   const auto find = [&](uint32_t x) {
     return detail::slop::FindGroup(
@@ -115,7 +118,7 @@ void LayoutSlop(CompiledPhrase& phrase) {
   for (const auto p : phrase.pattern_slots) {
     groups[find(p)] = find(phrase.pattern_slots.front());
     for (const auto& term : phrase.terms) {
-      if (slots[p].pattern->Accepts(term)) {
+      if (slots[p].pattern->Accepts(term.AsBytesView())) {
         groups[find(phrase.accept.Find(term)->slots.front())] = find(p);
       }
     }
@@ -123,16 +126,17 @@ void LayoutSlop(CompiledPhrase& phrase) {
   for (uint32_t i = 0; i != n; ++i) {
     groups[i] = find(i);
   }
-  detail::slop::BuildGroupPairs(
-    n, [&](size_t i) { return groups[i]; }, slop.pairs);
+  ArenaAppender<detail::slop::GroupPair> pairs{arena};
+  detail::slop::BuildGroupPairs(n, [&](size_t i) { return groups[i]; }, pairs);
+  slop.pairs = pairs.Finish();
 }
 
-void LayoutAutomaton(CompiledPhrase& phrase) {
-  CompiledPhrase::Automaton layout{
-    .extras =
-      TrackedVector<CompiledPhrase::Automaton::Extra>{
-        phrase.slots.get_allocator()},
-  };
+void LayoutAutomaton(ArenaAllocator& arena, CompiledPhrase& phrase) {
+  const auto n = phrase.slots.size();
+  const std::span extras{arena.Allocate<CompiledPhrase::Automaton::Extra>(n),
+                         n};
+  size_t extra = 0;
+  CompiledPhrase::Automaton layout;
   uint64_t bit = 0;
   for (size_t k = 0; k != phrase.slots.size(); ++k) {
     auto& slot = phrase.slots[k];
@@ -150,18 +154,67 @@ void LayoutAutomaton(CompiledPhrase& phrase) {
         for (auto j = prev + slot.offs_min - 1; j + 2 <= bit; ++j) {
           range |= uint64_t{1} << j;
         }
-        layout.extras.emplace_back(range, uint64_t{1} << bit);
+        extras[extra++] = {.range = range, .bit = uint64_t{1} << bit};
       }
     }
     slot.bit = uint64_t{1} << bit;
   }
+  layout.extras = extras.first(extra);
   layout.last = uint64_t{1} << bit;
   phrase.accept.ForEachMapped([&](CompiledPhrase::Accept& entry) {
     for (const auto slot : entry.slots) {
       entry.mask |= phrase.slots[slot].bit;
     }
   });
-  phrase.automaton = std::move(layout);
+  phrase.automaton = layout;
+}
+
+size_t TermCount(const ByPhraseOptions& phrase, ExpandedTerms expanded) {
+  size_t count = 0;
+  size_t part = 0;
+  for (const auto& info : phrase) {
+    switch (ByPhraseOptions::KindOf(info.part)) {
+      case SlotKind::Term: {
+        const auto* shingle = std::get_if<ShingleOptions>(&info.part);
+        count += shingle ? shingle->words.size() : 1;
+      } break;
+      case SlotKind::Set:
+        count += std::get<TermSetOptions>(info.part).terms.size();
+        break;
+      case SlotKind::Expansion:
+        if (part < expanded.size()) {
+          count += expanded[part].size();
+        }
+        break;
+    }
+    ++part;
+  }
+  return count;
+}
+
+void IndexTerms(ArenaAllocator& arena, CompiledPhrase& phrase,
+                std::span<const uint32_t> term_slots) {
+  auto& accept = phrase.accept;
+  const auto terms = phrase.terms;
+  accept.Reserve(terms);
+  for (const auto& term : terms) {
+    ++accept[term].mask;
+  }
+  const std::span listed{arena.Allocate<uint32_t>(terms.size()), terms.size()};
+  size_t offset = 0;
+  accept.ForEachMapped([&](CompiledPhrase::Accept& entry) {
+    entry.slots = {listed.data() + offset, 0};
+    offset += entry.mask;
+    entry.mask = 0;
+  });
+  for (size_t i = 0; i != terms.size(); ++i) {
+    auto& slots = accept[terms[i]].slots;
+    if (slots.empty() || slots.back() != term_slots[i]) {
+      listed[static_cast<size_t>(slots.data() - listed.data()) + slots.size()] =
+        term_slots[i];
+      slots = {slots.data(), slots.size() + 1};
+    }
+  }
 }
 
 std::optional<CompiledPhrase::Anchor> AnchorOf(
@@ -205,28 +258,35 @@ bool IsAnchored(const ByPhraseOptions& phrase) noexcept {
                           [](const auto& info) { return info.offs_min == 0; }));
 }
 
+std::span<PhraseWordStat> NoWordStats(ArenaAllocator& arena,
+                                      const ByPhraseOptions& phrase) {
+  const auto n = WordCount(phrase);
+  const std::span words{arena.Allocate<PhraseWordStat>(n), n};
+  absl::c_fill(words, PhraseWordStat{});
+  return words;
+}
+
 }  // namespace
 
-TrackedVector<PhraseWordStat> PhraseWordStats(TrackedAllocator<> alloc,
-                                              const ByPhraseOptions& phrase,
-                                              const TermReader& reader) {
-  TrackedVector<PhraseWordStat> words{alloc};
+std::span<PhraseWordStat> PhraseWordStats(ArenaAllocator& arena,
+                                          const ByPhraseOptions& phrase,
+                                          const TermReader& reader) {
   if (!IsAnchored(phrase)) {
-    return words;
+    return {};
   }
-  words.resize(WordCount(phrase));
+  const auto words = NoWordStats(arena, phrase);
   AddWordStats(phrase, reader, words);
   return words;
 }
 
-TrackedVector<PhraseWordStat> PhraseWordStats(
-  TrackedAllocator<> alloc, const ByPhraseOptions& phrase,
-  std::span<const SegmentView> segments, field_id field, DictRef dict) {
-  TrackedVector<PhraseWordStat> words{alloc};
+std::span<PhraseWordStat> PhraseWordStats(ArenaAllocator& arena,
+                                          const ByPhraseOptions& phrase,
+                                          std::span<const SegmentView> segments,
+                                          field_id field, DictRef dict) {
   if (!IsAnchored(phrase)) {
-    return words;
+    return {};
   }
-  words.resize(WordCount(phrase));
+  const auto words = NoWordStats(arena, phrase);
   for (const auto& segment : segments) {
     if (const auto* reader = segment.Field(field, dict)) {
       AddWordStats(phrase, *reader, words);
@@ -264,32 +324,30 @@ bool HasPatternParts(const ByPhraseOptions& phrase) noexcept {
   });
 }
 
-CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
+CompiledPhrase::CompiledPhrase(ArenaAllocator& arena,
+                               const ByPhraseOptions& phrase,
                                ExpandedTerms expanded,
-                               std::span<const PhraseWordStat> words,
-                               TrackedAllocator<> alloc)
-  : slots{alloc},
-    terms{alloc},
-    slop{
-      .max = phrase.slop(),
-      .offsets = TrackedVector<int64_t>{alloc},
-      .pairs = TrackedVector<detail::slop::GroupPair>{alloc},
-    },
-    accept{alloc},
-    pattern_slots{alloc} {
+                               std::span<const PhraseWordStat> words)
+  : slop{.max = phrase.slop()}, accept{ArenaStlAllocator<char>{arena}} {
   SDB_ASSERT(!expanded.empty() || IsStandalone(phrase));
   const auto n = static_cast<uint32_t>(WordCount(phrase));
-  slots.resize(n);
-  TrackedVector<uint32_t> term_slots{alloc};
-  TrackedVector<std::optional<size_t>> word_of(n, alloc);
+  slots = containers::Fixed<Slot>{arena, n};
+  const auto count = TermCount(phrase, expanded);
+  const std::span owned_terms{arena.Allocate<duckdb::string_t>(count), count};
+  const std::span term_slots{arena.Allocate<uint32_t>(count), count};
+  const std::span patterns{arena.Allocate<uint32_t>(n), n};
+  size_t term = 0;
+  size_t pattern = 0;
   uint32_t slot = 0;
-  const auto add = [&](auto&& term) {
-    terms.emplace_back(std::forward<decltype(term)>(term), alloc);
-    term_slots.emplace_back(slot);
+  const auto add = [&](duckdb::string_t value) {
+    owned_terms[term] = value;
+    term_slots[term] = slot;
+    ++term;
   };
   const auto add_word = [&](bytes_view word) {
-    word_of[slot] = terms.size();
-    add(word);
+    const auto value = ArenaString(arena, word);
+    slots[slot].word = value;
+    add(value);
   };
   size_t part = 0;
   for (const auto& info : phrase) {
@@ -310,46 +368,36 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
         }
       } break;
       case SlotKind::Set:
-        for (const auto& term : std::get<TermSetOptions>(info.part).terms) {
-          add(term);
+        for (const auto& value : std::get<TermSetOptions>(info.part).terms) {
+          add(ArenaString(arena, bytes_view{value}));
         }
         break;
       case SlotKind::Expansion:
         if (part < expanded.size()) {
-          for (auto& term : expanded[part]) {
-            add(std::move(term));
+          for (const auto value : expanded[part]) {
+            add(value);
           }
-        } else if (auto pattern =
-                     PatternOf(info.part, phrase.word_separator())) {
-          slots[slot].pattern = std::move(pattern);
-          pattern_slots.emplace_back(slot);
+        } else if (auto owned = PatternOf(info.part, phrase.word_separator())) {
+          slots[slot].pattern = std::move(owned);
+          patterns[pattern++] = slot;
         }
         break;
     }
     ++slot;
     ++part;
   }
-  accept.Reserve(terms);
-  for (size_t i = 0; i != terms.size(); ++i) {
-    auto& listed = accept[terms[i]].slots;
-    if (listed.empty() || listed.back() != term_slots[i]) {
-      listed.emplace_back(term_slots[i]);
-    }
-  }
-  for (uint32_t i = 0; i != n; ++i) {
-    if (word_of[i]) {
-      slots[i].word =
-        MakeTermView(ViewCast<char>(bytes_view{terms[*word_of[i]]}));
-    }
-  }
+  SDB_ASSERT(term == count);
+  terms = owned_terms;
+  pattern_slots = patterns.first(pattern);
+  IndexTerms(arena, *this, term_slots);
 
   if (!IsAnchored(phrase)) {
     if (slop.max != 0 && n > 1) {
-      LayoutSlop(*this);
+      LayoutSlop(arena, *this);
     }
     return;
   }
-  LayoutAutomaton(*this);
+  LayoutAutomaton(arena, *this);
   anchor = AnchorOf(slots, words);
 }
 

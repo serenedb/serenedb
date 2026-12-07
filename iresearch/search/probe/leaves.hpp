@@ -22,9 +22,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <span>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 #include "iresearch/search/probe/concept.hpp"
 #include "iresearch/search/scorers/make_probe.hpp"
@@ -55,7 +55,7 @@ class AndLeaves {
  public:
   template<typename Init>
   AndLeaves(PlanMemory& memory, size_t size, Init&& init)
-    : _leaves{memory.Arena(), size, std::forward<Init>(init)} {
+    : _leaves{memory, size, std::forward<Init>(init)} {
     SDB_ASSERT(_leaves.size() > 1);
   }
 
@@ -83,7 +83,7 @@ class AndLeaves {
     }
   }
 
-  void CollectScorers(memory::ArenaVector<ScoreFunction>& out) {
+  void CollectScorers(ArenaAppender<ScoreFunction>& out) {
     for (auto& leaf : _leaves) {
       leaf.CollectScorers(out);
     }
@@ -104,8 +104,7 @@ class OrLeaves {
 
   template<typename Init>
   OrLeaves(PlanMemory& memory, size_t size, Init&& init)
-    : _leaves{memory.Arena(), size, std::forward<Init>(init)},
-      _held{memory.Arena(), size} {
+    : _leaves{memory, size, std::forward<Init>(init)}, _held{memory, size} {
     SDB_ASSERT(!_leaves.empty());
   }
 
@@ -202,9 +201,9 @@ class ThresholdLeaves {
   template<typename Init>
   ThresholdLeaves(PlanMemory& memory, size_t size, Init&& init,
                   uint32_t min_match)
-    : _probes{memory.Arena(), size, std::forward<Init>(init)},
-      _held{memory.Arena(), size},
-      _matched{memory.Arena(), min_match},
+    : _probes{memory, size, std::forward<Init>(init)},
+      _held{memory, size},
+      _matched{memory, min_match},
       _min_match{min_match} {
     SDB_ASSERT(_min_match > 1);
     SDB_ASSERT(_probes.size() >= _min_match);
@@ -287,8 +286,7 @@ class BoostLeaves {
 
   template<typename Init>
   BoostLeaves(PlanMemory& memory, size_t size, Init&& init)
-    : _leaves{memory.Arena(), size, std::forward<Init>(init)},
-      _held{memory.Arena(), size} {
+    : _leaves{memory, size, std::forward<Init>(init)}, _held{memory, size} {
     SDB_ASSERT(!_leaves.empty());
   }
 
@@ -314,14 +312,15 @@ class BoostLeaves {
   }
 
   ScoreFunction PrepareScore(PlanMemory& memory, ScoreMergeType inner,
-                             ScoreFunction&& required, score_t absorbed) {
-    memory::ArenaVector<ScoreFunction> probed{memory.Scratch()};
-    probed.reserve(_leaves.size());
-    for (auto& leaf : _leaves) {
-      probed.emplace_back(leaf.PrepareScore());
+                             ScoreFunction required, score_t absorbed) {
+    auto local = ArenaAllocator{memory.Account()};
+    const std::span probed{local.Allocate<ScoreFunction>(_leaves.size()),
+                           _leaves.size()};
+    for (size_t i = 0; i != _leaves.size(); ++i) {
+      probed[i] = _leaves[i].PrepareScore();
     }
-    return detail::MakeProbeScore(memory, inner, std::move(required),
-                                  std::move(probed), _held.data(), absorbed);
+    return detail::MakeProbeScore(memory, inner, required, probed, _held.data(),
+                                  absorbed);
   }
 
  private:
@@ -334,7 +333,7 @@ class NoLeaves {
  public:
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t target) noexcept { return target; }
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t) noexcept {}
-  void CollectScorers(memory::ArenaVector<ScoreFunction>&) const noexcept {}
+  void CollectScorers(ArenaAppender<ScoreFunction>&) const noexcept {}
 };
 
 }  // namespace irs::probe

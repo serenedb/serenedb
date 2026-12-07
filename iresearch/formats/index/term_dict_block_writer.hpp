@@ -27,12 +27,13 @@
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <limits>
 #include <memory>
-#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/index/term_dict_block_format.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -54,7 +55,7 @@ struct VarColumns {
 
   TrackedVector<uint32_t> lcps;
   TrackedVector<uint32_t> lens;
-  TrackedBstring suffixes;
+  TrackedScratchVector<byte_type> suffixes;
   uint64_t suffix_bytes = 0;
   TrackedVector<uint32_t> restarts;
   Misfits misfits{};
@@ -74,7 +75,7 @@ struct BlockBuilder {
   explicit BlockBuilder(TrackedAllocator<> alloc)
     : keys{alloc}, ends{alloc}, columns{alloc} {}
 
-  TrackedBstring keys;
+  TrackedScratchVector<byte_type> keys;
   TrackedVector<uint32_t> ends;
   VarColumns columns;
   uint64_t size = 0;
@@ -89,10 +90,10 @@ struct BlockBuilder {
 class BlockEncoder {
  public:
   explicit BlockEncoder(TrackedAllocator<> alloc)
-    : _block{alloc}, _fsst{alloc}, _scratch{alloc} {}
+    : _block{alloc}, _scratch{alloc} {}
 
   void StartField(const BasicTermReader& reader, uint32_t width) noexcept;
-  TrackedString TakeFsstTable() noexcept;
+  std::string_view FsstTable() const noexcept;
   void EndField() noexcept;
 
   bool Empty() const noexcept { return _block.ends.empty(); }
@@ -109,10 +110,9 @@ class BlockEncoder {
 
  private:
   struct Fsst {
-    explicit Fsst(TrackedAllocator<> alloc) noexcept : table{alloc} {}
-
     FsstEncoder encoder;
-    TrackedString table;
+    std::array<char, FSST_MAXHEADER> table;
+    size_t table_size = 0;
     const BasicTermReader* reader = nullptr;
     bool trained = false;
     bool used = false;
@@ -128,7 +128,7 @@ class BlockEncoder {
         coded_lengths{alloc},
         coded_starts{alloc} {}
 
-    TrackedBstring coded;
+    TrackedScratchVector<byte_type> coded;
     VarColumns encoded;
     TrackedVector<VarEntry> entries;
     TrackedVector<size_t> lengths;

@@ -42,7 +42,7 @@ class TermAcceptorSource {
   virtual bool ok() const noexcept = 0;
 
   virtual SeekTermIterator::ptr Iterator(const TermReader& reader,
-                                         TrackedAllocator<> alloc) const = 0;
+                                         ArenaAllocator& arena) const = 0;
 
   virtual TermPredicate::ptr Predicate() const = 0;
 

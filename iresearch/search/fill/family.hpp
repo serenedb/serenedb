@@ -80,22 +80,24 @@ struct Family {
 
   template<typename Node, typename... Args>
   static Result Docs(const DocsContext& ctx, Args&&... args) {
-    return ctx.memory.Make<ByWalkDocs<Node>>(std::forward<Args>(args)...);
+    return MakeArenaUnique<ByWalkDocs<Node>>(ctx.memory,
+                                             std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Constant(const ScoredContext& ctx, score_t value,
                          Args&&... args) {
     auto& memory = MemoryOf(ctx);
-    return memory.Make<WalkConstantScored<Node>>(ctx.merge, *ctx.scored.fetcher,
-                                                 memory, value,
-                                                 std::forward<Args>(args)...);
+    return MakeArenaUnique<WalkConstantScored<Node>>(
+      memory, ctx.merge, *ctx.scored.fetcher, memory, value,
+      std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Scored(const ScoredContext& ctx, Args&&... args) {
-    return MemoryOf(ctx).Make<ByWalkScored<Node>>(
-      ctx.merge, *ctx.scored.fetcher, std::forward<Args>(args)...);
+    return MakeArenaUnique<ByWalkScored<Node>>(MemoryOf(ctx), ctx.merge,
+                                               *ctx.scored.fetcher,
+                                               std::forward<Args>(args)...);
   }
 
   static constexpr bool kRoot = false;
@@ -115,8 +117,9 @@ struct Family {
   static Result MakeWindow(const Ctx& ctx, ScoreMergeType, Score score,
                            Args&&... args) {
     using Window = BooleanWindow<Lead, Others, Optional, Excludes, Score>;
-    return MemoryOf(ctx).template Make<Impl<Window>>(
-      std::piecewise_construct, std::forward<Args>(args)..., score);
+    return MakeArenaUnique<Impl<Window>>(MemoryOf(ctx),
+                                         std::piecewise_construct,
+                                         std::forward<Args>(args)..., score);
   }
 
   template<typename Lead, typename Probes, typename Optional, typename Excludes,
@@ -125,11 +128,12 @@ struct Family {
                            Args&&... args) {
     using Sparse = lead::BooleanSparse<Lead, Probes, Optional, Excludes, Score>;
     if constexpr (std::is_same_v<Score, utils::Empty>) {
-      return MemoryOf(ctx).template Make<ByWalkDocs<Sparse>>(
-        std::piecewise_construct, std::forward<Args>(args)..., score);
+      return MakeArenaUnique<ByWalkDocs<Sparse>>(
+        MemoryOf(ctx), std::piecewise_construct, std::forward<Args>(args)...,
+        score);
     } else {
-      return MemoryOf(ctx).template Make<ByWalkScored<Sparse>>(
-        merge, *Scoring(ctx).fetcher, std::piecewise_construct,
+      return MakeArenaUnique<ByWalkScored<Sparse>>(
+        MemoryOf(ctx), merge, *Scoring(ctx).fetcher, std::piecewise_construct,
         std::forward<Args>(args)..., score);
     }
   }
@@ -183,8 +187,8 @@ struct Family {
   static Result WrapMerge(PlanMemory& memory, ScoreMergeType merge,
                           Result child) {
     return Resolve(merge, [&]<ScoreMergeType Merge> -> Result {
-      return memory.Make<ByWindowScored<Erased, Merge>>(
-        Erased{std::move(child)});
+      return MakeArenaUnique<ByWindowScored<Erased, Merge>>(
+        memory, Erased{std::move(child)});
     });
   }
 };

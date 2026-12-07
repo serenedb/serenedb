@@ -39,8 +39,8 @@ namespace {
 Root::ptr MakeLiveCount(PlanMemory& memory, const SegmentView& segment) {
   return ResolveDocsMask(segment,
                          [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
-                           return memory.Make<LiveCount<Mask>>(
-                             std::move(docs_mask), LiveEnd(segment));
+                           return MakeArenaUnique<LiveCount<Mask>>(
+                             memory, std::move(docs_mask), LiveEnd(segment));
                          });
 }
 
@@ -55,8 +55,8 @@ Root::ptr MakeLiveTerm(PlanMemory& memory, const detail::PostingClause& term,
   return ResolveDocsMask(
     segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
       return Resolve(detail::DocOf(field), [&]<typename Input> -> Root::ptr {
-        return memory.Make<LiveTermCount<Mask, Input>>(
-          std::move(docs_mask), meta, doc, detail::LayoutOf(field),
+        return MakeArenaUnique<LiveTermCount<Mask, Input>>(
+          memory, std::move(docs_mask), meta, doc, detail::LayoutOf(field),
           many && detail::BoundsOf(field), many && detail::FreqOf(field));
       });
     });
@@ -78,7 +78,8 @@ Root::ptr Family::MakeNegation(const BooleanQuery& query,
     if (exclude_terms.size() == 1 && split.rest.empty()) {
       if (auto live =
             MakeLiveTerm(ctx.memory, exclude_terms.front(), segment)) {
-        return ctx.memory.Make<Subtract>(MakeLiveCount(ctx.memory, segment),
+        return MakeArenaUnique<Subtract>(ctx.memory,
+                                         MakeLiveCount(ctx.memory, segment),
                                          std::move(live), ctx.partial);
       }
     }
@@ -112,8 +113,8 @@ Root::ptr Family::MakeNegation(const BooleanQuery& query,
   if (!excluded) {
     return {};
   }
-  return ctx.memory.Make<Subtract>(
-    MakeAllCount(ctx.memory, static_cast<doc_id_t>(segment.Docs())),
+  return MakeArenaUnique<Subtract>(
+    ctx.memory, MakeAllCount(ctx.memory, static_cast<doc_id_t>(segment.Docs())),
     std::move(excluded), ctx.partial);
 }
 

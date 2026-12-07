@@ -89,7 +89,9 @@ void ValidateTerms(
   ASSERT_EQ(term_size, terms.size());
   ASSERT_EQ(index_features, terms.meta().index_features);
 
-  for (auto term_itr = terms.iterator(); term_itr->next();) {
+  irs::LocalBudget budget;
+  irs::ArenaAllocator arena{budget};
+  for (auto term_itr = terms.iterator(arena); term_itr->next();) {
     auto itr = expected_terms.find(static_cast<T>(term_itr->value()));
 
     ASSERT_NE(expected_terms.end(), itr);
@@ -1765,7 +1767,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
       // doc4's columns are still on disk; the live-docs mask hides it.
       // Use docs_iterator() to confirm only one local doc id is live.
       std::vector<irs::doc_id_t> live;
-      irs::PlanMemory memory;
+      irs::LocalBudget budget;
+      irs::PlanMemory memory{budget};
       auto it = segment.DocsIterator(memory);
       for (auto doc = it->Next(); !irs::doc_limits::eof(doc);
            doc = it->Next()) {
@@ -2127,7 +2130,9 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
     if (!terms) {
       return docs;
     }
-    auto it = terms->iterator();
+    irs::LocalBudget budget;
+    irs::ArenaAllocator arena{budget};
+    auto it = terms->iterator(arena);
     while (it->next()) {
       auto postings = ::tests::Docs(it->postings(irs::IndexFeatures::None));
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
@@ -2237,7 +2242,9 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
     if (!terms) {
       return docs;
     }
-    auto it = terms->iterator();
+    irs::LocalBudget budget;
+    irs::ArenaAllocator arena{budget};
+    auto it = terms->iterator(arena);
     while (it->next()) {
       auto postings = ::tests::Docs(it->postings(irs::IndexFeatures::None));
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);

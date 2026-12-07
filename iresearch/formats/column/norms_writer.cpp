@@ -64,15 +64,21 @@ void SerializeNormColumn(duckdb::BinarySerializer& out,
 
 SegmentNormsWriter::SegmentNormsWriter(FileTracker& tracker,
                                        TrackedAllocator<> alloc)
-  : _alloc{alloc} {
+  : _arena{alloc.Budget()}, _writers{alloc}, _by_id{alloc}, _regions{alloc} {
   _out.Prepare(tracker);
+}
+
+SegmentNormsWriter::~SegmentNormsWriter() {
+  for (auto& regions : _regions) {
+    regions.Free(_regions.get_allocator());
+  }
 }
 
 NormColumnWriter& SegmentNormsWriter::Add(field_id id,
                                           uint32_t row_group_size) {
-  auto& writer = *_writers.emplace_back(MakeTrackedUnique<NormColumnWriter>(
-    _alloc, id, row_group_size,
-    [this]() -> duckdb::WriteStream& { return _out.Get(); }, _alloc));
+  auto& writer = *_writers.emplace_back(MakeTrackedOwned<NormColumnWriter>(
+    _writers.get_allocator(), id, row_group_size,
+    [this]() -> duckdb::WriteStream& { return _out.Get(); }, _arena));
   _by_id.emplace(id, &writer);
   return writer;
 }
@@ -92,25 +98,31 @@ NormColumnWriter& SegmentNormsWriter::Stream(field_id id) {
 }
 
 WrittenNorms SegmentNormsWriter::Commit(uint64_t rows) {
-  WrittenNorms written;
-  written.specs.reserve(_writers.size());
-  for (auto& writer : _writers) {
+  size_t count = 0;
+  for (const auto& writer : _writers) {
     if (writer->RowCount() < rows) {
       writer->PadTo(rows);
     }
     writer->Finalize();
     SDB_ASSERT(writer->Meta().row_count == rows);
-    if (!writer->Meta().regions.empty()) {
-      written.specs.push_back({.id = writer->Id(), .meta = writer->TakeMeta()});
-    }
+    count += !writer->Meta().regions.empty();
   }
-  if (!written.specs.empty()) {
-    written.norms =
-      SegmentNorms{_out.Opened() ? _out.Close() : nullptr, written.specs};
+  const std::span<NormColumnSpec> specs{
+    count == 0 ? nullptr : _arena.Allocate<NormColumnSpec>(count), count};
+  _regions.reserve(_regions.size() + count);
+  auto spec = specs.begin();
+  for (const auto& writer : _writers) {
+    if (const auto meta = writer->Meta(); !meta.regions.empty()) {
+      *spec++ = {.id = writer->Id(), .meta = meta};
+      _regions.emplace_back(writer->TakeRegions());
+    }
   }
   _writers.clear();
   _by_id.clear();
-  return written;
+  if (specs.empty()) {
+    return {};
+  }
+  return {.file = _out.Opened() ? _out.Close() : nullptr, .specs = specs};
 }
 
 }  // namespace irs

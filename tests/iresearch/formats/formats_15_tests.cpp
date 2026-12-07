@@ -46,7 +46,7 @@
 
 namespace {
 
-struct FreqScorerContext : public irs::ScoreOperator {
+struct FreqScorerContext final : public irs::ScoreOperator {
   FreqScorerContext(const irs::FreqBlockAttr* freq) : freq_source{freq} {}
 
   template<irs::ScoreMergeType MergeType = irs::ScoreMergeType::Noop>
@@ -91,7 +91,8 @@ struct FreqScorer : irs::ScorerBase<void> {
 
   irs::ScoreBoundSource::ptr PrepareScoreBoundSource(
     irs::PlanMemory& memory) const final {
-    return memory.Make<irs::FreqNormSource<irs::kScoreBoundFreq>>();
+    return irs::MakeArenaUnique<irs::FreqNormSource<irs::kScoreBoundFreq>>(
+      memory);
   }
 
   bool HasScoreBounds() const noexcept final { return true; }
@@ -109,28 +110,28 @@ class MockPostingsField final : public irs::TermReader {
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
-  irs::SeekTermIterator::ptr iterator() const final {
-    return irs::SeekTermIterator::empty();
+  irs::SeekTermIterator::ptr iterator(irs::ArenaAllocator& arena) const final {
+    return irs::SeekTermIterator::empty(arena);
   }
   irs::SeekTermIterator::ptr iterator(const irs::RegexpAcceptor&,
-                                      irs::TrackedAllocator<>) const final {
-    return irs::SeekTermIterator::empty();
+                                      irs::ArenaAllocator& arena) const final {
+    return irs::SeekTermIterator::empty(arena);
   }
   irs::SeekTermIterator::ptr iterator(const irs::LevenshteinAcceptor&,
-                                      irs::TrackedAllocator<>) const final {
-    return irs::SeekTermIterator::empty();
+                                      irs::ArenaAllocator& arena) const final {
+    return irs::SeekTermIterator::empty(arena);
   }
   irs::SeekTermIterator::ptr iterator(const irs::LevenshteinPrefixAcceptor&,
-                                      irs::TrackedAllocator<>) const final {
-    return irs::SeekTermIterator::empty();
+                                      irs::ArenaAllocator& arena) const final {
+    return irs::SeekTermIterator::empty(arena);
   }
   irs::SeekTermIterator::ptr iterator(const irs::RegexpConjunction&,
-                                      irs::TrackedAllocator<>) const final {
-    return irs::SeekTermIterator::empty();
+                                      irs::ArenaAllocator& arena) const final {
+    return irs::SeekTermIterator::empty(arena);
   }
   irs::SeekTermIterator::ptr iterator(const irs::FuzzyConjunction&,
-                                      irs::TrackedAllocator<>) const final {
-    return irs::SeekTermIterator::empty();
+                                      irs::ArenaAllocator& arena) const final {
+    return irs::SeekTermIterator::empty(arena);
   }
   void ReadDocs(irs::bytes_view, Acceptor) const final {}
   void ReadDocs(const irs::PostingMeta&, Acceptor) const final {}
@@ -355,7 +356,7 @@ class Format15TestCase : public tests::FormatTestCase {
     return irs::IndexFeatures::None != (field_features & kFreq);
   }
 
-  mutable irs::PlanMemory _memory;
+  mutable irs::PlanMemory _memory{TestAlloc().Budget()};
 };
 
 Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
@@ -429,10 +430,12 @@ void Format15TestCase::AssertPostingsWalk(irs::PostingsReader& reader,
                                           irs::IndexFeatures field_features,
                                           irs::IndexFeatures features,
                                           const irs::PostingMeta& meta) {
-  auto postings = reader.Postings(field_features, features, meta,
-                                  HasScoreBounds(field_features));
-  ASSERT_NE(nullptr, postings);
-  auto actual = tests::Docs(std::move(postings), features);
+  irs::LocalBudget arena_budget;
+  irs::ArenaAllocator arena{arena_budget};
+  irs::PostingsSlot slot{.arena = &arena};
+  auto& postings = reader.Postings(field_features, features, meta,
+                                   HasScoreBounds(field_features), slot);
+  auto actual = tests::Docs(postings, features);
 
   TestPostings expected{docs, features};
   const bool has_freq = irs::IndexFeatures::None != (features & kFreq);
@@ -628,8 +631,8 @@ void Format15TestCase::AssertPostings(DocsView docs,
                               HasScoreBounds(field_features), docs.size()};
       const bool expected_pruned =
         HasScoreBounds(field_features) && docs.size() > GetPostingsBlockSize();
-      irs::PlanMemory memory;
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      irs::PlanMemory memory{TestAlloc().Budget()};
+      TestFetcher fetcher;
       ASSERT_EQ(expected_pruned,
                 MakePruned(memory, field, meta, scorer, fetcher, 1) != nullptr);
     }
@@ -671,8 +674,8 @@ void Format15TestCase::AssertPruned(DocsView docs, uint32_t threshold) {
   MockPostingsField field{field_meta, reader->Handles(), true, docs.size()};
 
   const auto k = static_cast<uint32_t>(docs.size() + 1);
-  irs::PlanMemory memory;
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  TestFetcher fetcher;
   auto root = MakePruned(memory, field, meta, scorer, fetcher, k);
   ASSERT_NE(nullptr, root);
 
@@ -950,8 +953,8 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   field_meta.index_features = kFreq;
   MockPostingsField field{field_meta, scripted.Handles(), true, docs.size()};
   const auto k = static_cast<uint32_t>(docs.size() + 1);
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
-  irs::PlanMemory memory;
+  TestFetcher fetcher;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   auto root = MakePruned(memory, field, meta, scorer, fetcher, k);
   ASSERT_NE(nullptr, root);
   std::atomic<irs::score_t> score_threshold{

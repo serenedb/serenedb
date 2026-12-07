@@ -175,28 +175,6 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   search_path.Set(std::move(paths), duckdb::CatalogSetPathType::SET_DIRECTLY);
 }
 
-irs::MemoryBudget& SessionMemory(duckdb::ClientContext& context) {
-  const auto account = context.GetMemoryAccount();
-  return account ? static_cast<irs::MemoryBudget&>(*account) : irs::gRootBudget;
-}
-
-irs::MemoryBudget& ConnectionContext::Memory() {
-  const auto limit = duckdb::ClientConfig::GetConfig(*this).memory_limit;
-  if (!limit.IsValid()) {
-    return irs::gRootBudget;
-  }
-  _memory->SetLimit(limit.GetIndex());
-  return *_memory;
-}
-
-duckdb::shared_ptr<duckdb::MemoryAccount>
-ConnectionContext::GetMemoryAccount() {
-  if (&Memory() == &irs::gRootBudget) {
-    return nullptr;
-  }
-  return _memory;
-}
-
 ConnectionContext::~ConnectionContext() {
   _commit_pass.reset();
   if (!duckdb::Exception::UncaughtException()) {

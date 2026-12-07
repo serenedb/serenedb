@@ -27,8 +27,10 @@
 #include <absl/hash/hash.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -37,10 +39,10 @@
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -82,10 +84,12 @@ using TermMap =
   irs::containers::TrackedFlatHashMap<bytes_view, T, TermHash, TermEq>;
 
 template<typename T, typename Make>
-T& Intern(TermMap<T>& terms, MemoryArena& keys, bytes_view term, size_t prefix,
-          Make&& make) {
+T& Intern(TermMap<T>& terms, ArenaAllocator& keys, bytes_view term,
+          size_t prefix, Make&& make) {
   const auto bytes = prefix + term.size();
-  auto* const mem = keys.Allocate<byte_type>(bytes);
+  auto* const mem = static_cast<byte_type*>(
+    prefix == 0 ? keys.Allocate(bytes)
+                : keys.AllocateAligned(bytes, alignof(std::max_align_t)));
   bool inserted = false;
   const auto it = terms.lazy_emplace(term, [&](const auto& ctor) noexcept {
     if (!term.empty()) {
@@ -95,7 +99,7 @@ T& Intern(TermMap<T>& terms, MemoryArena& keys, bytes_view term, size_t prefix,
     inserted = true;
   });
   if (!inserted) {
-    keys.ShrinkLast(bytes);
+    keys.Shrink(mem, bytes, 0);
   }
   return it->second;
 }
@@ -122,23 +126,11 @@ inline void Accumulate(TermCollector& into,
   into.total_term_freq += from.total_term_freq;
 }
 
-class TermCounts {
- public:
-  TermCounts(MemoryArena& keys, TrackedAllocator<> alloc)
-    : _keys{&keys}, _terms{alloc} {}
-
-  void Collect(bytes_view term, const PostingMeta& meta) {
-    Intern(_terms, *_keys, term, 0, [](byte_type*) noexcept {
-      return TermCollector{};
-    }).Collect(meta);
-  }
-
-  const TermMap<TermCollector>& Terms() const noexcept { return _terms; }
-
- private:
-  MemoryArena* _keys;
-  TermMap<TermCollector> _terms;
-};
+template<typename Thread>
+containers::Fixed<Thread> PerThread(StatsArena& stats, uint32_t threads) {
+  return {stats.Arena(), threads, std::piecewise_construct,
+          [&](size_t) { return std::tuple{stats.Allocator()}; }};
+}
 
 struct alignas(ABSL_CACHELINE_SIZE) CounterBlock {
   static constexpr size_t kTerms =
@@ -150,8 +142,8 @@ struct alignas(ABSL_CACHELINE_SIZE) CounterBlock {
 
 class CounterSlots {
  public:
-  CounterSlots(TrackedAllocator<> alloc, uint32_t threads, size_t terms)
-    : _blocks{alloc, static_cast<size_t>(threads) * BlocksPerThread(terms)},
+  CounterSlots(ArenaAllocator& arena, uint32_t threads, size_t terms)
+    : _blocks{arena, static_cast<size_t>(threads) * BlocksPerThread(terms)},
       _per_thread{BlocksPerThread(terms)},
       _terms{terms},
       _threads{threads} {
@@ -209,7 +201,7 @@ class CompoundCollector;
 
 class PrepareCollector {
  public:
-  using ptr = TrackedUniquePtr<PrepareCollector>;
+  using ptr = ArenaUniquePtr<PrepareCollector>;
   using TermAt = absl::FunctionRef<bytes_view(size_t i)>;
 
   explicit PrepareCollector(const Scorer* scorer) noexcept : _scorer{scorer} {
@@ -253,7 +245,7 @@ class FieldPrepareCollector : public PrepareCollector {
  protected:
   FieldPrepareCollector(const Scorer* scorer, StatsArena& stats,
                         uint32_t threads, size_t terms, bool own_slot)
-    : PrepareCollector{scorer}, _counters{stats.Allocator(), threads, terms} {
+    : PrepareCollector{scorer}, _counters{stats.Arena(), threads, terms} {
     if (own_slot) {
       _stats = stats.Allocate(StatsSlot(scorer));
     }
@@ -313,13 +305,12 @@ class ExpandedSlotsCollector final : public SlotsCollector {
     : SlotsCollector{scorer, terms, stats, threads},
       _account{stats.Allocator()},
       _expanded_size{expanded},
-      _threads{_account, threads, std::piecewise_construct,
-               [&](size_t) { return std::tuple{_account, expanded}; }} {}
+      _threads{PerThread<Thread>(stats, threads)} {}
 
-  template<typename Self>
-  auto& Expanded(this Self& self, uint32_t thread, size_t i) noexcept {
-    SDB_ASSERT(i < self._expanded_size);
-    return self._threads[thread].terms[i];
+  void CollectExpanded(uint32_t thread, size_t slot, bytes_view term,
+                       const PostingMeta& meta) {
+    SDB_ASSERT(slot < _expanded_size);
+    _threads[thread].Collect(static_cast<uint32_t>(slot), term, meta);
   }
 
   void VisitExpanded(
@@ -333,17 +324,27 @@ class ExpandedSlotsCollector final : public SlotsCollector {
 
  private:
   struct Thread {
-    Thread(TrackedAllocator<> account, size_t expanded)
+    explicit Thread(TrackedAllocator<> account)
       : budget{account},
-        keys{TrackedAllocator<>{budget}},
-        terms{account, expanded, std::piecewise_construct, [&](size_t) {
-                return std::tuple<MemoryArena&, TrackedAllocator<>>{
-                  keys, TrackedAllocator<>{budget}};
-              }} {}
+        keys{budget},
+        terms{TrackedAllocator<>{budget}},
+        key{TrackedAllocator<byte_type>{budget}} {}
+
+    void Collect(uint32_t slot, bytes_view term, const PostingMeta& meta) {
+      key.resize(sizeof(slot) + term.size());
+      std::memcpy(key.data(), &slot, sizeof(slot));
+      if (!term.empty()) {
+        std::memcpy(key.data() + sizeof(slot), term.data(), term.size());
+      }
+      Intern(terms, keys, key, 0, [](byte_type*) noexcept {
+        return TermCollector{};
+      }).Collect(meta);
+    }
 
     LocalBudget budget;
-    MemoryArena keys;
-    containers::Fixed<TermCounts> terms;
+    ArenaAllocator keys;
+    TermMap<TermCollector> terms;
+    TrackedBstring key;
   };
 
   template<typename Visitor>
@@ -366,12 +367,9 @@ class AllCollector final : public PrepareCollector {
 
 class CompoundCollector final : public PrepareCollector {
  public:
-  CompoundCollector(const Scorer* scorer, StatsArena& stats) noexcept
-    : PrepareCollector{scorer}, _children{stats.Allocator()} {}
-
-  void Add(PrepareCollector::ptr child) {
-    _children.emplace_back(std::move(child));
-  }
+  CompoundCollector(const Scorer* scorer,
+                    ArenaVector<PrepareCollector::ptr>&& children) noexcept
+    : PrepareCollector{scorer}, _children{std::move(children)} {}
 
   CompoundCollector* AsCompound() noexcept final { return this; }
 
@@ -384,7 +382,7 @@ class CompoundCollector final : public PrepareCollector {
   void Finish(StatsArena& stats) final;
 
  private:
-  TrackedVector<PrepareCollector::ptr> _children;
+  ArenaVector<PrepareCollector::ptr> _children;
 };
 
 }  // namespace irs

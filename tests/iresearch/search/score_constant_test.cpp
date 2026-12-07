@@ -232,8 +232,8 @@ TEST_P(ScoreConstantTest, folds_only_what_reads_nothing_per_document) {
       ASSERT_NE(nullptr, reader);
       ASSERT_NE(nullptr, irs::detail::DocOf(*reader));
 
-      irs::PlanMemory memory;
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      irs::PlanMemory memory{TestAlloc().Budget()};
+      TestFetcher fetcher;
       const irs::detail::ScoreArgs args{.memory = &memory,
                                         .scorer = scorer.get(),
                                         .stats = prepared.Stats().stats,
@@ -263,7 +263,7 @@ TEST_P(ScoreConstantTest, every_combination_executes) {
         irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
 
       tests::PreparedFilter prepared{filter, index, scorer.get()};
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(0, fetcher);
       ASSERT_NE(nullptr, docs);
       auto score = docs->PrepareScore();
@@ -317,8 +317,8 @@ TEST_P(ScoreConstantTest, every_root_answers_every_combination) {
                     irs::doc_limits::kScoresSlack>
         scores;
       {
-        irs::PlanMemory plan_memory;
-        irs::ColumnArgsFetcher fetcher{TestAlloc()};
+        irs::PlanMemory plan_memory{TestAlloc().Budget()};
+        TestFetcher fetcher;
         auto plan = query->PlanScored(
           {.memory = plan_memory, .scorer = *scorer, .fetcher = fetcher});
         ASSERT_NE(nullptr, plan);
@@ -338,8 +338,8 @@ TEST_P(ScoreConstantTest, every_root_answers_every_combination) {
         EXPECT_EQ(2, seen);
       }
       {
-        irs::PlanMemory plan_memory;
-        irs::ColumnArgsFetcher fetcher{TestAlloc()};
+        irs::PlanMemory plan_memory{TestAlloc().Budget()};
+        TestFetcher fetcher;
         auto plan = query->PlanTop({.memory = plan_memory,
                                     .scorer = *scorer,
                                     .fetcher = fetcher,
@@ -388,7 +388,7 @@ TEST_P(ScoreConstantTest, constant_over_freq_field_steps_over_full_blocks) {
   filter.SetMinShouldMatch(1);
 
   tests::PreparedFilter prepared{filter, index, scorer.get()};
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   ASSERT_NE(nullptr, docs);
 
@@ -420,8 +420,8 @@ TEST_P(ScoreConstantTest, bm25_degrades_to_freq_one_norm_one) {
   ASSERT_NE(nullptr, reader);
   ASSERT_NE(nullptr, irs::detail::DocOf(*reader));
 
-  irs::PlanMemory memory;
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  TestFetcher fetcher;
   const irs::detail::ScoreArgs args{.memory = &memory,
                                     .scorer = scorer.get(),
                                     .stats = prepared.Stats().stats,

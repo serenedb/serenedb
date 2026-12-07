@@ -105,19 +105,20 @@ class BooleanSparse {
                                     _score.absorbed);
     } else {
       auto& memory = *_score.memory;
-      memory::ArenaVector<ScoreFunction> scorers{memory.Scratch()};
+      auto local = ArenaAllocator{memory.Account()};
+      ArenaAppender<ScoreFunction> scorers{local};
       if constexpr (kMusts) {
         _musts.CollectScorers(scorers);
       }
       if constexpr (kOptional) {
         detail::AppendScorer(scorers, OptionalScore());
       }
-      return detail::MakeConjunctionScore(memory, _score.inner,
-                                          std::move(scorers), _score.absorbed);
+      return detail::MakeConjunctionScore(memory, _score.inner, scorers.View(),
+                                          _score.absorbed);
     }
   }
 
-  void CollectScorers(memory::ArenaVector<ScoreFunction>& out)
+  void CollectScorers(ArenaAppender<ScoreFunction>& out)
     requires(kScored || kInherited)
   {
     if constexpr (kInherited) {

@@ -208,7 +208,7 @@ class VectorSimilarityQueryTest : public ::testing::Test {
                          TestEnv::MemoryRoot()};
   tests::Reader _reader;
   irs::ByVectorSimilarity _filter;
-  irs::ColumnArgsFetcher _fetcher{TestAlloc()};
+  TestFetcher _fetcher;
   std::optional<::tests::PreparedFilter> _prepared;
 };
 
@@ -273,7 +273,7 @@ TEST_F(VectorSimilarityQueryTest, ScoredLeadAndProbe) {
   }
   {
     SCOPED_TRACE("probe");
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto probe = prepared.Query(0)->PlanProbe(
       {.memory = plan_memory, .scorer = &scorer, .fetcher = &_fetcher}, _docs);
     ASSERT_NE(nullptr, probe);
@@ -309,7 +309,7 @@ TEST_F(VectorSimilarityQueryTest, KnnScoresAreTheSameInHitsLeadAndTop) {
 
   {
     SCOPED_TRACE("hits");
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto hits = query->PlanScored(
       {.memory = plan_memory, .scorer = scorer, .fetcher = _fetcher});
     ASSERT_NE(nullptr, hits);
@@ -324,7 +324,7 @@ TEST_F(VectorSimilarityQueryTest, KnnScoresAreTheSameInHitsLeadAndTop) {
   }
   {
     SCOPED_TRACE("ann");
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto ann = query->PlanAnn({.memory = plan_memory,
                                .scorer = scorer,
                                .fetcher = _fetcher,
@@ -428,8 +428,8 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
   for (const bool inclusive : {false, true}) {
     SCOPED_TRACE(inclusive);
     const auto filter = MakeExactFilter(150.f, 9.f, inclusive);
-    irs::QueryMemory query_memory;
-    irs::PlanMemory plan_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     const auto query = filter.PrepareSegment(segment, {.memory = query_memory});
     ASSERT_NE(nullptr, query);
     std::vector<irs::doc_id_t> want;
@@ -509,7 +509,7 @@ TEST_P(RerankExactDistancesTest, Rerank) {
        {1u, 2u, 3u, 40u, 64u, 65u, 66u, 128u, 129u, 200u, 299u, 300u}) {
     hits.push_back({.doc = doc});
   }
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   irs::RerankExactDistances(plan_memory, segment, *segment.Column(kVec), kDim,
                             query, irs::VectorMetric::L2Sqr, hits);
   for (const auto& hit : hits) {

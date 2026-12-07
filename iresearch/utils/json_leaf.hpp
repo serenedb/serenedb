@@ -20,13 +20,14 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
 #include <simdjson.h>
 
 #include <cstdint>
 #include <cstring>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <string_view>
+
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs {
 
@@ -50,8 +51,8 @@ struct JsonLeaf {
 
 class JsonLeafReader {
  public:
-  explicit JsonLeafReader(duckdb::ArenaAllocator& strings) noexcept
-    : _strings{strings} {}
+  explicit JsonLeafReader(ArenaAllocator& strings) noexcept
+    : _strings{strings}, _padded{strings.Account()} {}
 
   JsonLeaf Read(std::string_view json) {
     if (json.size() > 1 && json.front() == '"' && json.back() == '"') {
@@ -79,15 +80,15 @@ class JsonLeafReader {
       return {};
     }
     const auto capacity = body.size() + simdjson::SIMDJSON_PADDING;
-    const auto size = 2 * capacity + 2;
-    auto* const out = _strings.Allocate(size);
-    auto* const in = out + capacity;
+    _padded.resize(capacity + 2);
+    auto* const in = _padded.data();
     std::memcpy(in, body.data(), body.size());
     in[body.size()] = '"';
     in[body.size() + 1] = '"';
     std::memset(in + body.size() + 2, 0, simdjson::SIMDJSON_PADDING);
+    auto* const out = _strings.Allocate<uint8_t>(capacity);
     const auto string = Unescape(in, out);
-    _strings.ShrinkHead(size - string.size());
+    _strings.Shrink(out, capacity, string.size());
     if (!string.data()) {
       return {};
     }
@@ -105,10 +106,10 @@ class JsonLeafReader {
 
   JsonLeaf ValueOf(std::string_view json) {
     const auto size = json.size() + simdjson::SIMDJSON_PADDING;
-    auto* const padded = reinterpret_cast<char*>(_strings.Allocate(size));
+    _padded.resize(size);
+    auto* const padded = reinterpret_cast<char*>(_padded.data());
     std::memcpy(padded, json.data(), json.size());
     std::memset(padded + json.size(), 0, simdjson::SIMDJSON_PADDING);
-    absl::Cleanup release = [&] { _strings.ShrinkHead(size); };
     simdjson::ondemand::document doc;
     simdjson::ondemand::json_type type{};
     if (_parser.iterate(simdjson::padded_string_view{padded, json.size(), size})
@@ -139,7 +140,8 @@ class JsonLeafReader {
   }
 
   simdjson::ondemand::parser _parser;
-  duckdb::ArenaAllocator& _strings;
+  ArenaAllocator& _strings;
+  TrackedScratchVector<uint8_t> _padded;
 };
 
 }  // namespace irs

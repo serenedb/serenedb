@@ -29,7 +29,7 @@
 namespace irs {
 namespace {
 
-struct EmptyParentsNode : ParentDocs {
+struct EmptyParentsNode final : ParentDocs {
   doc_id_t Next() final { return doc_limits::eof(); }
 
   doc_id_t Seek(doc_id_t) final { return doc_limits::eof(); }
@@ -38,14 +38,13 @@ struct EmptyParentsNode : ParentDocs {
 };
 
 ParentDocs::ptr EmptyParentDocs(PlanMemory& memory) {
-  return memory.Make<ParentDocs, EmptyParentsNode>();
+  return MakeArenaUnique<EmptyParentsNode>(memory);
 }
 
 }  // namespace
 
 ByNestedQuery::ByNestedQuery(const SegmentView& segment, ParentProvider parent,
-                             QueryBuilder::ptr&& child,
-                             ScoreMergeType merge_type,
+                             QueryBuilder::ptr child, ScoreMergeType merge_type,
                              ByNestedOptions::MatchType match,
                              score_t constant) noexcept
   : QueryBuilderImpl{segment, EstimateOf(segment, match, *child),

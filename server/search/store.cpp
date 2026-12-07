@@ -56,7 +56,6 @@
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <utility>
 
@@ -539,9 +538,8 @@ bool Store::MergePiecesLocked(
   for (const auto& piece : pieces) {
     docs += piece->Docs();
   }
-  irs::LocalBudget budget;
   irs::MergeWriter merger{_pieces, MergeOptions(field_options.get()),
-                          irs::TrackedAllocator<>{budget}};
+                          irs::TrackedAllocator<>{irs::gRootBudget}};
   merger.Reset(views);
   irs::WrittenSegment written;
   if (docs < field_options->row_group_size) {
@@ -631,9 +629,8 @@ bool Store::WriteOutLocked() {
   const auto field_options = CompactionOptions();
   const auto views = Store::PieceView(pieces, /*keep_deleted=*/false);
   const auto id = irs::NextSegmentId(*catalog::SegmentIds());
-  irs::LocalBudget budget;
   irs::MergeWriter merger{_writes, MergeOptions(field_options.get()),
-                          irs::TrackedAllocator<>{budget}};
+                          irs::TrackedAllocator<>{irs::gRootBudget}};
   merger.Reset(views);
   auto written = merger.Flush(id, [] { return true; }, &BuildWorkers());
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
@@ -702,7 +699,6 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
       irs::LocalBudget budget;
-      auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
       irs::ReadContext ctx{entry->segment->Columns(),
                            irs::TrackedAllocator<>{budget}};
       std::vector<irs::ColumnReader::ScanState> scans;
@@ -711,7 +707,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
         scans.push_back(reader->InitScan(ctx));
       }
       duckdb::DataChunk chunk;
-      chunk.Initialize(allocator, types);
+      chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
       for (irs::doc_id_t first = 0; first < entry->Docs();) {
         const auto count =
           std::min<irs::doc_id_t>(entry->Docs() - first, STANDARD_VECTOR_SIZE);
@@ -841,9 +837,8 @@ absl::Status Store::CompactUnsafeImpl(
       entries.push_back(cold->entries[segment - cold->Segments().data()]);
     }
     const auto id = irs::NextSegmentId(*catalog::SegmentIds());
-    irs::LocalBudget budget;
     irs::MergeWriter merger{_writes, MergeOptions(field_options),
-                            irs::TrackedAllocator<>{budget}};
+                            irs::TrackedAllocator<>{irs::gRootBudget}};
     merger.Reset(views);
     auto written = merger.Flush(id, progress, &workers);
     if (!written.segment) {
@@ -859,13 +854,9 @@ absl::Status Store::CompactUnsafeImpl(
     CommitReplace(Ids(entries), Folded(entries), std::move(added),
                   std::move(maps), 0, /*logged=*/true);
   } catch (const std::exception& e) {
-    const duckdb::ErrorData error{e};
-    auto message = absl::StrCat("compaction of table ", _id,
-                                " failed: ", error.RawMessage());
-    if (error.Type() == duckdb::ExceptionType::OUT_OF_MEMORY) {
-      return absl::ResourceExhaustedError(std::move(message));
-    }
-    return absl::InternalError(std::move(message));
+    return absl::InternalError(
+      absl::StrCat("compaction of table ", _id,
+                   " failed: ", duckdb::ErrorData{e}.RawMessage()));
   }
   return absl::OkStatus();
 }

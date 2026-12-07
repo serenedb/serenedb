@@ -20,6 +20,8 @@
 
 #include "iresearch/search/detail/term_acceptor.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <memory>
 #include <span>
@@ -40,7 +42,7 @@ namespace {
 
 class LiteralSetIterator : public SeekTermIterator {
  public:
-  LiteralSetIterator(SeekTermIterator::ptr&& impl,
+  LiteralSetIterator(SeekTermIterator::ptr impl,
                      std::shared_ptr<const RegexpAcceptor> acceptor) noexcept
     : _impl{std::move(impl)},
       _acceptor{std::move(acceptor)},
@@ -56,13 +58,13 @@ class LiteralSetIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     return _impl->postings(features);
   }
 
   bool next() final {
     while (_next != _literals.size()) {
-      if (_impl->seek(_literals[_next++])) {
+      if (_impl->seek(_literals[_next++].AsBytesView())) {
         return true;
       }
     }
@@ -71,10 +73,10 @@ class LiteralSetIterator : public SeekTermIterator {
 
   SeekResult seek_ge(bytes_view target) final {
     _next = static_cast<size_t>(
-      std::lower_bound(_literals.begin(), _literals.end(), target,
-                       [](const TrackedBstring& literal, bytes_view key) {
-                         return bytes_view{literal} < key;
-                       }) -
+      absl::c_lower_bound(_literals, target,
+                          [](const duckdb::string_t& literal, bytes_view key) {
+                            return literal.AsBytesView() < key;
+                          }) -
       _literals.begin());
     if (!next()) {
       return SeekResult::End;
@@ -89,7 +91,7 @@ class LiteralSetIterator : public SeekTermIterator {
  private:
   SeekTermIterator::ptr _impl;
   std::shared_ptr<const RegexpAcceptor> _acceptor;
-  std::span<const TrackedBstring> _literals;
+  std::span<const duckdb::string_t> _literals;
   size_t _next{0};
 };
 
@@ -101,21 +103,22 @@ class LiteralSetSource final : public TermAcceptorSource {
   bool ok() const noexcept final { return true; }
 
   SeekTermIterator::ptr Iterator(const TermReader& reader,
-                                 TrackedAllocator<> alloc) const final {
+                                 ArenaAllocator& arena) const final {
     if (_acceptor->Literals().empty()) {
-      return SeekTermIterator::empty();
+      return SeekTermIterator::empty(arena);
     }
-    return memory::MakeTrackedManaged<SeekTermIterator, LiteralSetIterator>(
-      alloc, reader.iterator(), _acceptor);
+    return MakeArenaUnique<LiteralSetIterator>(arena, reader.iterator(arena),
+                                               _acceptor);
   }
 
   TermPredicate::ptr Predicate() const final {
     return MakeTermPredicate([acceptor = _acceptor](bytes_view term) {
       const auto literals = acceptor->Literals();
-      return std::binary_search(literals.begin(), literals.end(), term,
-                                [](const auto& lhs, const auto& rhs) {
-                                  return bytes_view{lhs} < bytes_view{rhs};
-                                });
+      const auto it = absl::c_lower_bound(
+        literals, term, [](const duckdb::string_t& literal, bytes_view key) {
+          return literal.AsBytesView() < key;
+        });
+      return it != literals.end() && it->AsBytesView() == term;
     });
   }
 
@@ -131,11 +134,11 @@ class PatternSource final : public TermAcceptorSource {
   bool ok() const noexcept final { return _acceptor->ok(); }
 
   SeekTermIterator::ptr Iterator(const TermReader& reader,
-                                 TrackedAllocator<> alloc) const final {
+                                 ArenaAllocator& arena) const final {
     if (!_acceptor->ok()) {
-      return SeekTermIterator::empty();
+      return SeekTermIterator::empty(arena);
     }
-    return reader.iterator(*_acceptor, alloc);
+    return reader.iterator(*_acceptor, arena);
   }
 
   TermPredicate::ptr Predicate() const final {
@@ -161,8 +164,8 @@ class WalkSource final : public TermAcceptorSource {
   bool ok() const noexcept final { return true; }
 
   SeekTermIterator::ptr Iterator(const TermReader& reader,
-                                 TrackedAllocator<> alloc) const final {
-    return reader.iterator(*_acceptor, alloc);
+                                 ArenaAllocator& arena) const final {
+    return reader.iterator(*_acceptor, arena);
   }
 
   TermPredicate::ptr Predicate() const final {
@@ -187,7 +190,7 @@ class FuzzySource final : public TermAcceptorSource {
   bool ok() const noexcept final { return true; }
 
   SeekTermIterator::ptr Iterator(const TermReader& reader,
-                                 TrackedAllocator<> alloc) const final {
+                                 ArenaAllocator& arena) const final {
     _once.Call([this] {
       if (_acceptor->LowerBound().empty()) {
         _dfa = _acceptor->Visit([&]<typename A>(const A& typed)
@@ -198,9 +201,9 @@ class FuzzySource final : public TermAcceptorSource {
       }
     });
     if (_dfa) {
-      return reader.iterator(*_dfa, alloc);
+      return reader.iterator(*_dfa, arena);
     }
-    return reader.iterator(*_acceptor, alloc);
+    return reader.iterator(*_acceptor, arena);
   }
 
   TermPredicate::ptr Predicate() const final {
@@ -266,14 +269,14 @@ class ConjunctionSource final : public TermAcceptorSource {
   bool ok() const noexcept final { return true; }
 
   SeekTermIterator::ptr Iterator(const TermReader& reader,
-                                 TrackedAllocator<> alloc) const final {
-    auto it = _driver ? _driver->Iterator(reader, alloc)
-                      : reader.IteratorUntil(_bounds.upper);
+                                 ArenaAllocator& arena) const final {
+    auto it = _driver ? _driver->Iterator(reader, arena)
+                      : reader.IteratorUntil(_bounds.upper, arena);
     if (!_residual && _bounds.lower.empty() && _bounds.upper.empty()) {
       return it;
     }
-    return memory::MakeTrackedManaged<SeekTermIterator, BoundedTermIterator>(
-      alloc, std::move(it), _bounds.lower, _bounds.upper,
+    return MakeArenaUnique<BoundedTermIterator>(
+      arena, arena, std::move(it), _bounds.lower, _bounds.upper,
       _residual ? _residual->predicate.get() : nullptr);
   }
 

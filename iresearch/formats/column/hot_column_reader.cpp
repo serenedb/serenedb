@@ -217,20 +217,21 @@ void HotChunkStats::Seed(const WriteChunk& chunk,
 void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
                                   duckdb::DistinctStatistics& out) {
   if (chunk.count != STANDARD_VECTOR_SIZE) {
-    UpdateDistinct(out, mode, chunk.data, chunk.count, _hashes);
+    UpdateDistinct(out, mode, chunk.data, chunk.count, _hashes, _buffers);
     return;
   }
   auto& full = _full_distinct[chunk.data.GetBufferRef().get()];
   if (!full) {
     full = std::make_unique<duckdb::DistinctStatistics>();
-    UpdateDistinct(*full, mode, chunk.data, chunk.count, _hashes);
+    UpdateDistinct(*full, mode, chunk.data, chunk.count, _hashes, _buffers);
   }
   out.Merge(*full);
 }
 
-TrackedUniquePtr<ColumnReader> HotColumnReader::Make(
-  duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats,
-  TrackedAllocator<> alloc) {
+ColumnReader::Owned HotColumnReader::Make(duckdb::DatabaseInstance& db,
+                                          StagedColumn&& column,
+                                          HotChunkStats* stats,
+                                          ArenaAllocator& arena) {
   duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
   if (stats && column.distinct != DistinctStats::None) {
     distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
@@ -238,28 +239,28 @@ TrackedUniquePtr<ColumnReader> HotColumnReader::Make(
       stats->MergeDistinct(column.distinct, chunk, *distinct);
     }
   }
-  auto reader = Build(db, std::move(column), stats, alloc);
+  auto reader = Build(db, std::move(column), stats, arena);
   reader->_distinct = std::move(distinct);
   return reader;
 }
 
-TrackedUniquePtr<ColumnReader> HotColumnReader::Concat(
+ColumnReader::Owned HotColumnReader::Concat(
   duckdb::DatabaseInstance& db, field_id id, const duckdb::LogicalType& type,
   DistinctStats distinct, std::span<const HotColumnPart> parts,
-  TrackedAllocator<> alloc) {
+  ArenaAllocator& arena) {
+  const auto alloc = arena.Account();
   uint64_t left = 0;
   for (const auto& part : parts) {
     left += part.rows;
   }
-  StagedColumn column{
-    .id = id, .type = type, .chunks = TrackedVector<WriteChunk>{alloc}};
-  HotChunkStats stats;
+  TrackedVector<WriteChunk> chunks{alloc};
+  HotChunkStats stats{alloc};
   std::optional<WriteChunk> pending;
   duckdb::idx_t capacity = 0;
   const auto flush = [&] {
     if (pending) {
       duckdb::FlatVector::SetSize(pending->data, pending->count);
-      column.chunks.push_back(std::move(*pending));
+      chunks.push_back(std::move(*pending));
       pending.reset();
     }
   };
@@ -294,6 +295,7 @@ TrackedUniquePtr<ColumnReader> HotColumnReader::Concat(
     }
   };
   duckdb::shared_ptr<duckdb::DistinctStatistics> merged;
+  auto buffers = DuckAllocator(alloc);
   duckdb::Vector hashes{duckdb::LogicalType::HASH, nullptr};
   if (distinct != DistinctStats::None) {
     merged = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
@@ -318,7 +320,7 @@ TrackedUniquePtr<ColumnReader> HotColumnReader::Concat(
         part.column->Scan(state, values, take);
         append(&values, take);
         if (merged) {
-          UpdateDistinct(*merged, distinct, values, take, hashes);
+          UpdateDistinct(*merged, distinct, values, take, hashes, buffers);
         }
         row += take;
       }
@@ -335,8 +337,8 @@ TrackedUniquePtr<ColumnReader> HotColumnReader::Concat(
         continue;
       }
       flush();
-      const auto& shared = column.chunks.emplace_back(
-        duckdb::Vector::Ref(chunk.data), chunk.count);
+      const auto& shared =
+        chunks.emplace_back(duckdb::Vector::Ref(chunk.data), chunk.count);
       if (!blocks.empty()) {
         stats.Seed(shared, blocks[i].statistics);
       }
@@ -351,87 +353,105 @@ TrackedUniquePtr<ColumnReader> HotColumnReader::Concat(
       continue;
     }
     for (const auto& chunk : hot._chunks) {
-      UpdateDistinct(*merged, distinct, chunk.data, chunk.count, hashes);
+      UpdateDistinct(*merged, distinct, chunk.data, chunk.count, hashes,
+                     buffers);
     }
   }
   flush();
   SDB_ASSERT(left == 0);
-  auto reader = Build(db, std::move(column), &stats, alloc);
+  auto reader = Build(
+    db,
+    StagedColumn{
+      .id = id,
+      .type = type,
+      .chunks = MakeChunks(arena, chunks.size(),
+                           [&](size_t i) { return std::move(chunks[i]); }),
+    },
+    &stats, arena);
   reader->_distinct = std::move(merged);
   return reader;
 }
 
-TrackedUniquePtr<HotColumnReader> HotColumnReader::Build(
+ArenaUniquePtr<HotColumnReader> HotColumnReader::Build(
   duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats,
-  TrackedAllocator<> alloc) {
-  std::vector<TrackedUniquePtr<ColumnReader>> children;
+  ArenaAllocator& arena) {
+  Children children;
   if (column.type.InternalType() == duckdb::PhysicalType::STRUCT &&
       column.type.id() != duckdb::LogicalTypeId::VARIANT) {
     const auto& child_types = duckdb::StructType::GetChildTypes(column.type);
-    children.reserve(child_types.size());
+    children = Children{arena, child_types.size()};
     for (size_t i = 0; i < child_types.size(); ++i) {
-      StagedColumn child{.id = column.id,
-                         .type = child_types[i].second,
-                         .chunks = TrackedVector<WriteChunk>{alloc}};
-      child.chunks.reserve(column.chunks.size());
-      for (const auto& chunk : column.chunks) {
-        const auto& entries = duckdb::StructVector::GetEntries(chunk.data);
-        child.chunks.push_back(
-          WriteChunk{duckdb::Vector::Ref(entries[i]), chunk.count});
-      }
-      children.push_back(Build(db, std::move(child), stats, alloc));
+      StagedColumn child{
+        .id = column.id,
+        .type = child_types[i].second,
+        .chunks = MakeChunks(
+          arena, column.chunks.size(),
+          [&](size_t c) {
+            const auto& chunk = column.chunks[c];
+            const auto& entries = duckdb::StructVector::GetEntries(chunk.data);
+            return WriteChunk{duckdb::Vector::Ref(entries[i]), chunk.count};
+          }),
+      };
+      children[i] = Build(db, std::move(child), stats, arena);
     }
   } else if (column.type.id() == duckdb::LogicalTypeId::ARRAY) {
     const auto size = duckdb::ArrayType::GetSize(column.type);
-    StagedColumn child{.id = column.id,
-                       .type = duckdb::ArrayType::GetChildType(column.type),
-                       .chunks = TrackedVector<WriteChunk>{alloc}};
-    child.chunks.reserve(column.chunks.size());
-    for (const auto& chunk : column.chunks) {
-      child.chunks.push_back(WriteChunk{
-        duckdb::Vector::Ref(duckdb::ArrayVector::GetChild(chunk.data)),
-        chunk.count * size});
-    }
-    children.push_back(Build(db, std::move(child), stats, alloc));
+    StagedColumn child{
+      .id = column.id,
+      .type = duckdb::ArrayType::GetChildType(column.type),
+      .chunks = MakeChunks(
+        arena, column.chunks.size(),
+        [&](size_t c) {
+          const auto& chunk = column.chunks[c];
+          return WriteChunk{
+            duckdb::Vector::Ref(duckdb::ArrayVector::GetChild(chunk.data)),
+            chunk.count * size};
+        }),
+    };
+    children = Children{arena, 1};
+    children[0] = Build(db, std::move(child), stats, arena);
   }
-  TrackedVector<ColumnBlockMeta> blocks{alloc};
+  BlockMetas blocks;
   if (HasOwnBlocks(column.type)) {
     const auto* codec =
       codecs::GetCodec(duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
                        column.type.InternalType());
     SDB_ASSERT(codec);
-    blocks.reserve(column.chunks.size());
-    for (const auto& chunk : column.chunks) {
-      blocks.push_back(ColumnBlockMeta{
-        .statistics = stats
-                        ? stats->Get(column.type, chunk)
-                        : duckdb::BaseStatistics::CreateUnknown(column.type),
-        .tuple_count = chunk.count,
-        .codec = codec,
+    blocks =
+      MakeArray<ColumnBlockMeta>(arena, column.chunks.size(), [&](size_t i) {
+        const auto& chunk = column.chunks[i];
+        return ColumnBlockMeta{
+          .statistics = stats
+                          ? stats->Get(column.type, chunk)
+                          : duckdb::BaseStatistics::CreateUnknown(column.type),
+          .tuple_count = chunk.count,
+          .codec = codec,
+        };
       });
-    }
   }
-  return MakeTrackedUnique<HotColumnReader>(
-    alloc, column.id, std::move(column.type), std::move(blocks),
+  return MakeArenaUnique<HotColumnReader>(
+    arena, arena, column.id, std::move(column.type), std::move(blocks),
     std::move(column.chunks), std::move(children));
 }
 
-HotColumnReader::HotColumnReader(
-  field_id id, duckdb::LogicalType type, TrackedVector<ColumnBlockMeta> blocks,
-  TrackedVector<WriteChunk> chunks,
-  std::vector<TrackedUniquePtr<ColumnReader>> children)
-  : ColumnReader{id, std::move(type), std::move(blocks), nullptr,
-                 std::move(children)},
-    _chunks{std::move(chunks)},
-    _starts{MetadataAllocator()} {
+HotColumnReader::HotColumnReader(ArenaAllocator& arena, field_id id,
+                                 duckdb::LogicalType type, BlockMetas&& blocks,
+                                 containers::Fixed<WriteChunk> chunks,
+                                 Children&& children)
+  : ColumnReader{arena,           id,
+                 std::move(type), std::move(blocks),
+                 nullptr,         std::move(children)},
+    _chunks{std::move(chunks)} {
   _in_memory = true;
-  _starts.reserve(_chunks.size() + 1);
+  const std::span<uint64_t> starts{arena.Allocate<uint64_t>(_chunks.size() + 1),
+                                   _chunks.size() + 1};
   uint64_t rows = 0;
-  _starts.push_back(rows);
-  for (const auto& chunk : _chunks) {
-    rows += chunk.count;
-    _starts.push_back(rows);
+  starts[0] = rows;
+  for (size_t i = 0; i != _chunks.size(); ++i) {
+    rows += _chunks[i].count;
+    starts[i + 1] = rows;
   }
+  _starts = starts;
   _row_count = rows;
   if (DataBlocks().empty()) {
     _stats = duckdb::BaseStatistics::CreateUnknown(_type).ToUnique();

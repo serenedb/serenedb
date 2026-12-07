@@ -676,12 +676,12 @@ int Main(int argc, char** argv) {
       const size_t kBatches = 256;
       uint64_t total = 0;
       uint64_t setup = 0;
-      PlanMemory plan;
+      PlanMemory plan{budget};
       for (size_t qi = 0; qi < kQ; ++qi) {
         const std::span<const float> q{queries.data() + (qi % nq) * d, d};
         const auto s0 = std::chrono::steady_clock::now();
         plan.Rewind();
-        auto cb = stats->MakeCodebook(plan.Allocator(), q);
+        auto cb = stats->MakeCodebook(TrackedAllocator<>{budget}, q);
         auto reader = MakeQuantizerReader(&plan, cb);
         reader->StartCluster(centroid.empty() ? nullptr : centroid.data());
         setup += static_cast<uint64_t>(

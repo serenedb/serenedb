@@ -279,8 +279,8 @@ class BooleanWindowTest : public tests::IndexTestBase {
     auto reader = open_reader();
     ASSERT_EQ(1, reader.size());
     const auto& segment = reader[0];
-    irs::QueryMemory query_memory;
-    irs::PlanMemory plan_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
     ASSERT_NE(nullptr, query);
     const auto end = irs::doc_limits::min() + kDocs;
@@ -457,7 +457,7 @@ TEST_P(BooleanWindowTest, sparse_prefixes_walk_their_documents) {
   Build();
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
-  irs::QueryMemory query_memory;
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
   auto query =
     irs::PrepareMasked(*PrefixOf("tag"), reader[0], {.memory = query_memory});
   ASSERT_NE(nullptr, query);
@@ -468,7 +468,7 @@ TEST_P(BooleanWindowTest, sparse_prefixes_walk_their_documents) {
     }
   }
   const auto end = irs::doc_limits::min() + kDocs;
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   auto docs = query->PlanDocs({.memory = plan_memory});
   ASSERT_NE(nullptr, docs);
   std::vector<doc_id_t> buf(end + irs::doc_limits::kDocsSlack);
@@ -499,8 +499,8 @@ TEST_P(BooleanWindowTest, sifting_leaves_the_next_window_intact) {
   ASSERT_EQ(1, reader.size());
   const Phrase phrase{"half", "dense"};
   auto filter = PhraseOf(phrase);
-  irs::QueryMemory query_memory;
-  irs::PlanMemory plan_memory;
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   auto query = irs::PrepareMasked(*filter, reader[0], {.memory = query_memory});
   ASSERT_NE(nullptr, query);
   const auto member = [&](doc_id_t doc) {
@@ -570,7 +570,8 @@ TEST_P(BooleanWindowTest, union_merges_every_block_kind) {
     std::vector<irs::PostingMeta> metas;
     std::vector<doc_id_t> expected;
     for (const auto term : terms) {
-      auto it = field->iterator();
+      irs::ArenaAllocator arena{TestAlloc().Budget()};
+      auto it = field->iterator(arena);
       ASSERT_TRUE(it && it->seek(irs::ViewCast<irs::byte_type>(term)));
       metas.push_back(it->cookie());
     }
@@ -579,7 +580,7 @@ TEST_P(BooleanWindowTest, union_merges_every_block_kind) {
         expected.push_back(irs::doc_limits::min() + i);
       }
     }
-    irs::PlanMemory memory;
+    irs::PlanMemory memory{TestAlloc().Budget()};
     irs::Resolve(doc, [&]<typename Input> {
       using Leaf = irs::detail::PostingLead<Input>;
       const auto make = [&] {

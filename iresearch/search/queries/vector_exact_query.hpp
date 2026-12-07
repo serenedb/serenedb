@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <optional>
 #include <span>
 
@@ -28,7 +30,7 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
-#include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
@@ -37,7 +39,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   ExactVectorQuery(QueryMemory& memory, const SegmentView& segment,
                    const ColumnReader& column, const SegmentColumns& columns,
                    std::span<const float> query, VectorMetric metric,
-                   score_t boost, VectorPrefilter&& prefilter,
+                   score_t boost, VectorPrefilter prefilter,
                    AnnExactCodes codes = {},
                    std::optional<score_t> threshold = {},
                    bool inclusive = false)
@@ -47,12 +49,13 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
       _columns{&columns},
       _prefilter{std::move(prefilter)},
       _codes{std::move(codes)},
-      _query{memory.Arena(), query.size(),
-             [&](float& slot, size_t i) noexcept { slot = query[i]; }},
+      _query{memory.Allocate<float>(query.size()), query.size()},
       _metric{metric},
       _boost{boost},
       _threshold{threshold},
-      _inclusive{inclusive} {}
+      _inclusive{inclusive} {
+    absl::c_copy(query, _query.begin());
+  }
 
   const ColumnReader& Column() const noexcept { return *_column; }
   const SegmentColumns& Columns() const noexcept { return *_columns; }
@@ -78,7 +81,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   const SegmentColumns* _columns;
   VectorPrefilter _prefilter;
   AnnExactCodes _codes;
-  containers::Fixed<float> _query;
+  std::span<float> _query;
   VectorMetric _metric;
   score_t _boost;
   std::optional<score_t> _threshold;

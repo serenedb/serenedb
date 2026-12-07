@@ -47,7 +47,7 @@ class ExactScanner {
                const QueryBuilder* prefilter, bool admits_missing)
     : _reader{query.Column(), query.Columns(),
               static_cast<uint32_t>(query.Column().ArraySize()),
-              memory.Allocator()},
+              memory.Account()},
       _threshold{query.Threshold()},
       _inclusive{query.Inclusive()},
       _keep_missing{admits_missing && !_threshold} {
@@ -60,7 +60,7 @@ class ExactScanner {
       _matches = docs::MakeRoot(*prefilter, {.memory = memory});
     }
     if (const auto& column = query.Column(); MayHaveNullRows(column)) {
-      _validity.emplace(query.Columns(), column, memory.Allocator());
+      _validity.emplace(query.Columns(), column, memory.Account());
     }
   }
 
@@ -198,7 +198,7 @@ class ExactScanner {
   }
 
   RawVectorReader _reader;
-  docs::Root::ptr _matches;
+  docs::Root::ptr _matches = nullptr;
   SlackBuf<doc_id_t, kWindowDocs, doc_limits::kDocsSlack> _window;
   uint32_t _at = 0;
   uint32_t _len = 0;

@@ -26,8 +26,10 @@
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
@@ -86,7 +88,7 @@ struct HnswEntry {
 struct IdxFooter {
   std::vector<HnswEntry> hnsw;
   std::optional<term_dict::TermsMeta> terms;
-  std::vector<NormColumnSpec> norms;
+  std::span<const NormColumnSpec> norms;
 };
 
 struct PostingsInputs {
@@ -99,7 +101,7 @@ struct IndexInputs {
   duckdb::shared_ptr<duckdb::InputFile> file;
   IdxFooter footer;
   PostingsInputs postings;
-  SegmentNorms norms;
+  WrittenNorms norms;
 };
 
 }  // namespace irs

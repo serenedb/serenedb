@@ -2537,7 +2537,7 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   const auto suffix = [](const irs::RegexpAcceptor& a) {
     std::vector<std::string> suffixes;
     for (const auto& s : a.RequiredSuffixes()) {
-      suffixes.emplace_back(irs::ViewCast<char>(irs::bytes_view{s}));
+      suffixes.emplace_back(s.AsView());
     }
     std::sort(suffixes.begin(), suffixes.end());
     std::string joined;
@@ -2582,11 +2582,9 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   const irs::RegexpAcceptor fused{mixed};
   EXPECT_EQ("ed|ing|ska", suffix(fused));
   ASSERT_EQ(2, fused.ExemptKeys().size());
-  EXPECT_EQ("auto",
-            irs::ViewCast<char>(irs::bytes_view{fused.ExemptKeys()[0].key}));
+  EXPECT_EQ("auto", fused.ExemptKeys()[0].key.AsView());
   EXPECT_TRUE(fused.ExemptKeys()[0].prefix);
-  EXPECT_EQ("zeta",
-            irs::ViewCast<char>(irs::bytes_view{fused.ExemptKeys()[1].key}));
+  EXPECT_EQ("zeta", fused.ExemptKeys()[1].key.AsView());
   EXPECT_FALSE(fused.ExemptKeys()[1].prefix);
 
   const Part covered[] = {
@@ -2596,14 +2594,11 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   };
   const irs::RegexpAcceptor normalized{covered};
   ASSERT_EQ(3, normalized.ExemptKeys().size());
-  EXPECT_EQ(
-    "au", irs::ViewCast<char>(irs::bytes_view{normalized.ExemptKeys()[0].key}));
+  EXPECT_EQ("au", normalized.ExemptKeys()[0].key.AsView());
   EXPECT_FALSE(normalized.ExemptKeys()[0].prefix);
-  EXPECT_EQ("auto", irs::ViewCast<char>(
-                      irs::bytes_view{normalized.ExemptKeys()[1].key}));
+  EXPECT_EQ("auto", normalized.ExemptKeys()[1].key.AsView());
   EXPECT_TRUE(normalized.ExemptKeys()[1].prefix);
-  EXPECT_EQ("zeta", irs::ViewCast<char>(
-                      irs::bytes_view{normalized.ExemptKeys()[2].key}));
+  EXPECT_EQ("zeta", normalized.ExemptKeys()[2].key.AsView());
   EXPECT_TRUE(normalized.ExemptKeys()[2].prefix);
 
   const Part open[] = {
@@ -2859,7 +2854,7 @@ TEST_F(RegexpUtilsTest, finite_language) {
     EXPECT_TRUE(a.Finite()) << pattern;
     std::vector<std::string> out;
     for (const auto& literal : a.Literals()) {
-      out.emplace_back(irs::ViewCast<char>(irs::bytes_view{literal}));
+      out.emplace_back(literal.AsView());
     }
     return out;
   };

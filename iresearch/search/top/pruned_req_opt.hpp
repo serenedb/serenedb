@@ -35,7 +35,7 @@
 namespace irs::top {
 
 template<typename Lead, typename Optional, typename Table>
-class PrunedReqOpt : public Root {
+class PrunedReqOpt final : public Root {
  public:
   static constexpr uint32_t kChunk = kScoreBlock;
   static constexpr uint64_t kLeapfrogCost = 2;

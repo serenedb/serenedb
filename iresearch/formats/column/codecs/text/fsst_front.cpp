@@ -34,7 +34,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -74,10 +73,9 @@ struct Fsst12 {
     return Exported{alloc};
   }
 
-  static Encoding* Create(TrackedAllocator<> alloc, size_t n, size_t* lengths,
+  static Encoding* Create(size_t n, size_t* lengths,
                           const unsigned char** strings) {
-    return Created(
-      duckdb_fsst12_create_advanced(n, lengths, strings, TrackedFsst(alloc)));
+    return Created(duckdb_fsst12_create(n, lengths, strings, 0));
   }
 
   static void Destroy(Encoding* encoder) noexcept {
@@ -189,7 +187,8 @@ uint64_t ChainCapacity(PackedReader& lengths, PackedReader& lcps,
 
 template<typename Impl>
 uint64_t DecodeSuffix(const fsst::Decoder<Impl>& fsst, const char* in,
-                      uint64_t enc, uint64_t lcp, TrackedString& buf) {
+                      uint64_t enc, uint64_t lcp,
+                      TrackedScratchVector<char>& buf) {
   const auto room = enc * fsst::kMaxExpansion;
   auto* at = Reserve(buf, lcp + room) + lcp;
   const auto dec = enc == 0 ? 0 : fsst.Decode(in, enc, at, room);
@@ -266,7 +265,7 @@ template<typename Impl, typename Visit>
 uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
                      PackedReader& lengths, PackedReader& lcps, uint32_t first,
                      uint32_t end, uint64_t enc_off, uint64_t enc_end,
-                     TrackedString& buf, Visit&& visit) {
+                     TrackedScratchVector<char>& buf, Visit&& visit) {
   uint64_t len = 0;
   for (auto e = first; e < end; ++e) {
     const uint64_t lcp = e == first ? 0 : lcps.At(e);
@@ -293,7 +292,7 @@ template<typename Impl>
 ChainTail DecodeChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
                            PackedReader& lengths, PackedReader& lcps,
                            uint32_t restart, uint32_t entry, uint64_t enc_off,
-                           uint64_t enc_end, TrackedString& buf,
+                           uint64_t enc_end, TrackedScratchVector<char>& buf,
                            uint64_t& walked) {
   const uint32_t n = entry - restart + 1;
   SDB_ASSERT(n <= kChainRestart);
@@ -341,7 +340,7 @@ ChainTail DecodeChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
 template<typename Impl>
 void ImportSymbols(fsst::Decoder<Impl>& decoder, const ColumnSegment& segment,
                    const Header& h, duckdb::const_data_ptr_t base,
-                   TrackedString& copy) {
+                   TrackedScratchVector<char>& copy) {
   const auto table = SymbolTable(segment, h, base, copy);
   if (table.empty()) {
     return;
@@ -790,8 +789,8 @@ struct Scan {
   static_assert(kChainRestart <= 8 * sizeof(uint16_t));
   uint64_t group_heap_bytes = 0;
   uint32_t group_frame = kNoFrame;
-  TrackedString probe;
-  TrackedString chain;
+  TrackedScratchVector<char> probe;
+  TrackedScratchVector<char> chain;
 };
 
 template<typename Impl>
@@ -849,7 +848,7 @@ struct Fetch {
   PackedReader lcps{nullptr, 0};
   PackedReader offsets{nullptr, 0};
   ChainGroups groups;
-  TrackedString chain;
+  TrackedScratchVector<char> chain;
   uint64_t walked = 0;
 };
 

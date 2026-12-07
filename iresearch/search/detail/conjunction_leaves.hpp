@@ -94,7 +94,7 @@ class ConjunctionLeaves {
                     Estimate&& estimate, Make&& make, Emit&& emit)
     : ConjunctionLeaves{
         memory,
-        SortBy(Order{memory.Scratch(), size,
+        SortBy(Order{memory, size,
                      [&](uint32_t& j, size_t i) noexcept { j = index(i); }},
                estimate),
         make, emit} {}
@@ -150,7 +150,7 @@ class ConjunctionLeaves {
   template<typename Make, typename Emit>
   ConjunctionLeaves(PlanMemory& memory, const Order& order, Make& make,
                     Emit& emit)
-    : _leaves{memory.Arena(), order.size(), std::piecewise_construct,
+    : _leaves{memory, order.size(), std::piecewise_construct,
               [&](size_t i) { return make(order[i]); }} {
     SDB_ASSERT(!_leaves.empty());
     for (size_t i = 0; i != _leaves.size(); ++i) {

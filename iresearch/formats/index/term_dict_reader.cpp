@@ -65,8 +65,8 @@ uint32_t BlocksOf(const BlockStore& store, const FieldHead& head) {
 
 class TermIteratorImpl : public SeekTermIterator {
  public:
-  explicit TermIteratorImpl(const TermReaderImpl& field) noexcept
-    : _cursor{field} {}
+  TermIteratorImpl(ArenaAllocator& arena, const TermReaderImpl& field) noexcept
+    : _cursor{field}, _postings{.arena = &arena} {}
 
   void ReadaheadUntil(uint32_t end) noexcept {
     _cursor.ReadaheadUntil(end, true);
@@ -102,14 +102,8 @@ class TermIteratorImpl : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      std::move(reuse));
+  TermPostings& postings(IndexFeatures features) final {
+    return _cursor.Field().PostingsOf(features, _cursor.Meta(), _postings);
   }
 
  private:
@@ -131,6 +125,7 @@ class TermIteratorImpl : public SeekTermIterator {
   }
 
   mutable Cursor _cursor;
+  PostingsSlot _postings;
   TermAttr _term;
   Position _position = Position::Before;
 };
@@ -138,15 +133,15 @@ class TermIteratorImpl : public SeekTermIterator {
 }  // namespace
 
 TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
-                               bytes_view prefix, const Separators& separators,
+                               bytes_view prefix, SeparatorsView separators,
                                duckdb::ReadStream& in,
-                               std::span<const TermReaderImpl> levels)
+                               std::span<const TermReaderImpl* const> levels)
   : _owner{&owner},
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
     _index{head,       prefix, BlocksOf(owner.Store(), head),
-           separators, in,     owner.Allocator()},
+           separators, in,     owner.Arena()},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;
@@ -168,14 +163,13 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
   _first_entry = head.first_entry;
   _first_record = head.first_record;
   _last_entry = head.last_entry;
-  if (const auto& table = head.fsst_table; !table.empty()) {
-    _fsst = MakeTrackedUnique<duckdb_fsst_decoder_t>(owner.Allocator());
-    const auto consumed = duckdb_fsst_import(
-      _fsst.get(), reinterpret_cast<const unsigned char*>(table.data()),
-      table.size());
+  if (const auto table = head.fsst_table.AsBytesView(); !table.empty()) {
+    auto* fsst = ArenaNew<duckdb_fsst_decoder_t>(owner.Arena());
+    const auto consumed = duckdb_fsst_import(fsst, table.data(), table.size());
     if (consumed != table.size()) {
       Corrupted("FSST table", head.id);
     }
+    _fsst = fsst;
   }
   if (Small()) {
     _small = store.CopyBlock(_first_block);
@@ -252,12 +246,13 @@ const byte_type* TermReaderImpl::PinBlock(size_t block,
   return pinned.pinned.Ptr() + (offset - pinned.start);
 }
 
-SeekTermIterator::ptr TermReaderImpl::iterator() const {
-  return memory::make_managed<TermIteratorImpl>(*this);
+SeekTermIterator::ptr TermReaderImpl::iterator(ArenaAllocator& arena) const {
+  return MakeArenaUnique<TermIteratorImpl>(arena, arena, *this);
 }
 
-SeekTermIterator::ptr TermReaderImpl::IteratorUntil(bytes_view upper) const {
-  auto it = memory::make_managed<TermIteratorImpl>(*this);
+SeekTermIterator::ptr TermReaderImpl::IteratorUntil(
+  bytes_view upper, ArenaAllocator& arena) const {
+  auto it = MakeArenaUnique<TermIteratorImpl>(arena, arena, *this);
   if (!upper.empty() && !Small()) {
     it->ReadaheadUntil(_index.BlockEnd(upper));
   }

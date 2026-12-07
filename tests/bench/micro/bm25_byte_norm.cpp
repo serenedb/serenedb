@@ -144,7 +144,7 @@ struct Params {
 // and NormT select which of the two conversions is signed; both operands are
 // the same bits either way, only the lowering differs.
 template<typename FreqT, typename NormT>
-struct FullNormScore : irs::ScoreOperator {
+struct FullNormScore final : irs::ScoreOperator {
   FullNormScore(Params p, const Block& b) noexcept
     : num{p.num},
       norm_const{p.norm_const},
@@ -203,7 +203,7 @@ struct FullNormScore : irs::ScoreOperator {
 
 // Byte norm, table holds c1: only the convert+FMA turns into a table load, the
 // rest of bm25.cpp's algebra is untouched.
-struct ByteC1Score : irs::ScoreOperator {
+struct ByteC1Score final : irs::ScoreOperator {
   ByteC1Score(Params p, const Block& b, const score_t* table) noexcept
     : num{p.num}, freq{&b.freq_attr}, norm{b.norm8.data()}, c1s{table} {}
 
@@ -256,7 +256,7 @@ struct ByteC1Score : irs::ScoreOperator {
 };
 
 // Byte norm, table holds 1/c1 and the algebra is Lucene's.
-struct ByteInvScore : irs::ScoreOperator {
+struct ByteInvScore final : irs::ScoreOperator {
   ByteInvScore(Params p, const Block& b, const score_t* table) noexcept
     : num{p.num}, freq{&b.freq_attr}, norm{b.norm8.data()}, inv{table} {}
 
@@ -310,7 +310,7 @@ struct ByteInvScore : irs::ScoreOperator {
 // Same as ByteInvScore, but the table loads are hoisted into their own loop so
 // the arithmetic loop has no gather in it -- the shape Lucene's bulk scorer
 // uses, and the only way a table lookup can vectorize without vgatherdps.
-struct ByteInvSplitScore : irs::ScoreOperator {
+struct ByteInvSplitScore final : irs::ScoreOperator {
   ByteInvSplitScore(Params p, const Block& b, const score_t* table) noexcept
     : num{p.num}, freq{&b.freq_attr}, norm{b.norm8.data()}, inv{table} {}
 
@@ -450,7 +450,8 @@ Harness MakeHarness(irs::PlanMemory& memory, Variant v, int64_t seed) {
 // time is directly comparable across shapes.
 template<Variant V, Shape S>
 void Bm(benchmark::State& state) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   auto h = MakeHarness(memory, V, state.range(0));
   std::array<score_t, kPostingBlock> out{};
   // Opaque even to LTO: the runtime shape must not learn its trip count.

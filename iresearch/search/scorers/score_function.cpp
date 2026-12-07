@@ -41,7 +41,7 @@ IRS_FORCE_INLINE void ConstantScoreImpl(score_t* res, scores_size_t n,
   }
 }
 
-class ConstantScore : public ScoreOperatorOf<ConstantScore> {
+class ConstantScore final : public ScoreOperatorOf<ConstantScore> {
  public:
   explicit ConstantScore(score_t value) noexcept : _value{value} {}
 

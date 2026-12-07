@@ -21,7 +21,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/status/status.h>
 
-#include <duckdb/main/client_context.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -29,7 +28,6 @@
 #include <iresearch/utils/string.hpp>
 #include <tuple>
 
-#include "pg/connection_context.h"
 #include "ts_common.hpp"
 
 namespace sdb::connector {
@@ -63,8 +61,9 @@ namespace {
 
 template<typename Tokens>
 void AnalyzeText(irs::analysis::Tokenizer& analyzer, std::string_view text,
-                 Tokens& tokens, irs::TrackedAllocator<> alloc) {
-  irs::ValueAnalyzer value_analyzer{alloc};
+                 Tokens& tokens) {
+  irs::LocalBudget budget;
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -158,10 +157,10 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
     return;
   }
   const uint32_t value_min_match = require_all ? 0 : TakeMinMatch(ctx);
-  irs::LocalBudget budget{SessionMemory(ctx.client_context)};
+  irs::LocalBudget budget;
   irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{
     ctx.tokenizer.Traits(), irs::TrackedAllocator<>{budget}};
-  AnalyzeText(ctx.tokenizer, text, tokens, irs::TrackedAllocator<>{budget});
+  AnalyzeText(ctx.tokenizer, text, tokens);
   if (tokens.terms().empty()) {
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
     return;
@@ -177,10 +176,10 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
 
 void BuildFtsWord(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info, std::string_view text) {
-  irs::LocalBudget budget{SessionMemory(ctx.client_context)};
+  irs::LocalBudget budget;
   irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{
     ctx.tokenizer.Traits(), irs::TrackedAllocator<>{budget}};
-  AnalyzeText(ctx.tokenizer, text, tokens, irs::TrackedAllocator<>{budget});
+  AnalyzeText(ctx.tokenizer, text, tokens);
   const auto pos = tokens.pos();
   if (!pos.empty() && pos.front() != pos.back()) {
     BuildFtsPhrase(parent, ctx, column_info, text);

@@ -82,7 +82,8 @@ Result<Family> ExclusionWindowMaker<Family, Ctx, P>::Make(
     }
     auto& memory = Family::MemoryOf(ctx);
     const duckdb::InputFile* doc = nullptr;
-    memory::ArenaVector<FillNode::ptr> rest{memory.Scratch()};
+    auto local = ArenaAllocator{memory.Account()};
+    ArenaVector<FillNode::ptr> rest{local};
     if (!CollectDense(terms, filters, nullptr, doc, rest,
                       [&](const QueryBuilder& filter) {
                         return filter.PlanFill(Family::Scoring(ctx), merge);

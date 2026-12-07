@@ -47,7 +47,8 @@ class MaskQuery : public QueryBuilder {
                              uint64_t) const final {
     return ResolveDocsMask(
       _segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> probe::Node::ptr {
-        return ctx.memory.Make<probe::Impl<Mask>>(std::move(docs_mask));
+        return MakeArenaUnique<probe::Impl<Mask>>(ctx.memory,
+                                                  std::move(docs_mask));
       });
   }
 
@@ -55,7 +56,8 @@ class MaskQuery : public QueryBuilder {
                            ScoreMergeType) const final {
     return ResolveDocsMask(
       _segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> fill::Node::ptr {
-        return ctx.memory.Make<fill::Impl<Mask>>(std::move(docs_mask));
+        return MakeArenaUnique<fill::Impl<Mask>>(ctx.memory,
+                                                 std::move(docs_mask));
       });
   }
 
@@ -82,7 +84,7 @@ QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
   }
 
   auto& memory = ctx.memory;
-  auto mask = memory.Make<MaskQuery>(segment, masked);
+  auto mask = MakeArenaUnique<MaskQuery>(memory, segment, masked);
   auto* const profile = query->Profile();
   const auto node = query->ProfileNode();
   QueryBuilder::ptr result;

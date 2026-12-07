@@ -22,12 +22,14 @@
 
 #include <cstdint>
 #include <duckdb/common/constants.hpp>
+#include <duckdb/common/types/string_type.hpp>
 #include <optional>
-#include <string>
-#include <vector>
+#include <span>
+#include <string_view>
 
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -52,9 +54,6 @@ struct IvfHead {
 };
 
 struct FieldHead {
-  explicit FieldHead(TrackedAllocator<> alloc)
-    : min{alloc}, max{alloc}, record{alloc}, fsst_table{alloc}, levels{alloc} {}
-
   field_id id = field_limits::invalid();
   DictLayout layout = DictLayout::String;
   DictMember member = DictMember::Strings;
@@ -62,19 +61,19 @@ struct FieldHead {
   uint64_t term_count = 0;
   uint64_t doc_count = 0;
   uint32_t width = 0;
-  TrackedString min;
-  TrackedString max;
-  TrackedString record;
+  duckdb::string_t min{std::string_view{}};
+  duckdb::string_t max{std::string_view{}};
+  duckdb::string_t record{std::string_view{}};
   uint32_t first_block = 0;
   uint32_t first_entry = 0;
   uint32_t first_record = 0;
   uint32_t last_block = 0;
   uint32_t last_entry = 0;
-  TrackedString fsst_table;
+  duckdb::string_t fsst_table{std::string_view{}};
   Section index;
   TextHead text;
   std::optional<IvfHead> ivf;
-  TrackedVector<FieldHead> levels;
+  std::span<FieldHead> levels;
   bool single_valued = false;
 };
 
@@ -84,8 +83,12 @@ struct SpanningBlock {
 };
 
 struct TermsMeta {
-  explicit TermsMeta(TrackedAllocator<> alloc) : spans{alloc}, fields{alloc} {}
+  explicit TermsMeta(TrackedAllocator<> alloc)
+    : arena{MakeTrackedUnique<ArenaAllocator>(alloc, alloc.Budget())},
+      spans{alloc},
+      fields{alloc} {}
 
+  TrackedUniquePtr<ArenaAllocator> arena;
   uint32_t blocks = 0;
   uint64_t first_page = 0;
   TrackedVector<SpanningBlock> spans;

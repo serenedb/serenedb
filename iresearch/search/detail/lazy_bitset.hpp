@@ -31,6 +31,7 @@
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -41,9 +42,9 @@ class LazyBitset {
   static constexpr auto kBits = BitsetStorage::kBits;
   static constexpr auto kMin = BitsetStorage::kMin;
 
-  LazyBitset(BitsetStorage&& set, GenericDocsMask&& mask,
+  LazyBitset(BitsetStorage set, GenericDocsMask&& mask,
              TableFilter* table = nullptr) noexcept
-    : _set{std::move(set)},
+    : _set{set},
       _mask{std::move(mask)},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
       _filled{_set.End()} {
@@ -61,9 +62,9 @@ class LazyBitset {
     }
   }
 
-  LazyBitset(PlanMemory& memory, FillNode::ptr&& node, doc_id_t docs_count,
+  LazyBitset(PlanMemory& memory, FillNode::ptr node, doc_id_t docs_count,
              GenericDocsMask&& mask, TableFilter* table = nullptr)
-    : _set{memory.Scratch(), docs_count, memory::kAllocateOnly},
+    : _set{memory, docs_count, memory::kAllocateOnly},
       _node{std::move(node)},
       _mask{std::move(mask)},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
@@ -74,7 +75,7 @@ class LazyBitset {
 
   LazyBitset(PlanMemory& memory, doc_id_t docs_count, GenericDocsMask&& mask,
              TableFilter* table)
-    : _set{memory.Scratch(), docs_count, memory::kAllocateOnly},
+    : _set{memory, docs_count, memory::kAllocateOnly},
       _mask{std::move(mask)},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
       _table{table} {
@@ -211,12 +212,12 @@ class LazyBitset {
 
   void Finish() noexcept {
     _set.Trim();
-    _node.reset();
+    _node = nullptr;
     _table = nullptr;
   }
 
   BitsetStorage _set;
-  FillNode::ptr _node;
+  FillNode::ptr _node = nullptr;
   GenericDocsMask _mask;
   bool _has_removals = false;
   TableFilter* _table = nullptr;

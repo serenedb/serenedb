@@ -190,7 +190,7 @@ void CollectSegment(const tests::PreparedFilter& prepared, size_t i,
   cost = prepared.Estimate(i);
 
   if (prepared.Scorer() != nullptr) {
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(i, fetcher);
     ASSERT_NE(nullptr, docs);
     auto score = docs->PrepareScore();

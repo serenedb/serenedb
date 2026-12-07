@@ -39,11 +39,9 @@
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <utility>
 
 #include "catalog/transaction.h"
-#include "pg/connection_context.h"
 #include "search/store.h"
 #include "search/version_chain.tpp"
 
@@ -191,39 +189,33 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
   const duckdb::ColumnDataCollection& rows,
   std::span<const irs::field_id> columns) {
   const auto& types = rows.Types();
+  std::vector<duckdb::DataChunk> chunks(rows.ChunkCount());
+  for (duckdb::idx_t c = 0; c < rows.ChunkCount(); ++c) {
+    rows.InitializeScanChunk(duckdb::Allocator::DefaultAllocator(), chunks[c]);
+    rows.FetchChunk(c, chunks[c]);
+  }
+  auto segment_columns = std::make_shared<const irs::SegmentColumns>(
+    db, [&](irs::ArenaAllocator& arena) {
+      return irs::SegmentColumns::Readers{
+        arena, columns.size(), [&](irs::ColumnReader::Owned& reader, size_t i) {
+          reader = irs::HotColumnReader::Make(
+            db,
+            irs::StagedColumn{
+              .id = columns[i],
+              .type = types[i],
+              .chunks = irs::MakeChunks(
+                arena, chunks.size(),
+                [&](size_t c) {
+                  return irs::WriteChunk{duckdb::Vector::Ref(chunks[c].data[i]),
+                                         chunks[c].size()};
+                }),
+            },
+            nullptr, arena);
+        }};
+    });
   return std::make_shared<const irs::Segment>(
-    id, static_cast<irs::doc_id_t>(rows.Count()), 0,
-    std::make_unique<const irs::SegmentColumns>(
-      db,
-      [&](irs::TrackedAllocator<> alloc) {
-        std::vector<irs::StagedColumn> staged;
-        staged.reserve(columns.size());
-        for (size_t i = 0; i < columns.size(); ++i) {
-          staged.push_back(irs::StagedColumn{
-            .id = columns[i],
-            .type = types[i],
-            .chunks = irs::TrackedVector<irs::WriteChunk>{alloc},
-          });
-        }
-        for (duckdb::idx_t c = 0; c < rows.ChunkCount(); ++c) {
-          duckdb::DataChunk chunk;
-          rows.InitializeScanChunk(irs::DuckDBEngine::TrackingAllocator(),
-                                   chunk);
-          rows.FetchChunk(c, chunk);
-          for (size_t i = 0; i < staged.size(); ++i) {
-            staged[i].chunks.push_back(irs::WriteChunk{
-              duckdb::Vector::Ref(chunk.data[i]), chunk.size()});
-          }
-        }
-        std::vector<irs::TrackedUniquePtr<irs::ColumnReader>> readers;
-        readers.reserve(staged.size());
-        for (auto& column : staged) {
-          readers.push_back(
-            irs::HotColumnReader::Make(db, std::move(column), nullptr, alloc));
-        }
-        return readers;
-      }),
-    std::make_unique<const irs::SegmentIndex>());
+    id, static_cast<irs::doc_id_t>(rows.Count()), 0, std::move(segment_columns),
+    std::make_shared<const irs::SegmentIndex>());
 }
 
 using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
@@ -314,15 +306,13 @@ void MapEntries(const irs::DocMap& map, std::span<const uint64_t> rows,
   if (mapped.empty()) {
     return;
   }
-  irs::TrackedVector<uint64_t> target_rows{mapped.get_allocator()};
+  std::vector<uint64_t> target_rows;
   target_rows.reserve(mapped.size());
-  irs::TrackedVector<duckdb::sel_t> picked{mapped.get_allocator()};
-  picked.reserve(mapped.size());
+  duckdb::SelectionVector sel{mapped.size()};
   for (size_t k = 0; k < mapped.size(); ++k) {
     target_rows.push_back(mapped[k].row);
-    picked.push_back(static_cast<duckdb::sel_t>(mapped[k].index));
+    sel.set_index(k, mapped[k].index);
   }
-  const duckdb::SelectionVector sel{picked.data(), picked.size()};
   emit(std::span<const uint64_t>{target_rows},
        duckdb::Vector{values, sel, mapped.size()});
 }
@@ -330,21 +320,20 @@ void MapEntries(const irs::DocMap& map, std::span<const uint64_t> rows,
 void FollowPatch(const StoreVersion& state, uint64_t id, irs::field_id field,
                  const duckdb::LogicalType& type,
                  std::span<const uint64_t> rows, const duckdb::Vector& values,
-                 std::vector<SegmentPatch>& out,
-                 irs::TrackedAllocator<> alloc) {
+                 std::vector<SegmentPatch>& out) {
   const auto* moved = FindMoved(state, id);
   SDB_ASSERT(!moved || !FindEntry(state, id));
   if (!moved) {
     AddSegmentPatch(out, id, field, type, rows, values);
     return;
   }
-  irs::TrackedVector<irs::MappedRow> mapped{alloc};
+  irs::LocalBudget budget;
+  irs::TrackedVector<irs::MappedRow> mapped{irs::TrackedAllocator<>{budget}};
   for (const auto& map : moved->maps) {
     MapEntries(
       map, rows, values, mapped,
       [&](std::span<const uint64_t> target_rows, const duckdb::Vector& picked) {
-        FollowPatch(state, map.target, field, type, target_rows, picked, out,
-                    alloc);
+        FollowPatch(state, map.target, field, type, target_rows, picked, out);
       });
   }
 }
@@ -361,8 +350,6 @@ bool PatchesCurrent(const StoreVersion& state,
 
 std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
                                         std::vector<SegmentPatch> patches) {
-  irs::LocalBudget budget;
-  const irs::TrackedAllocator<> alloc{budget};
   std::vector<SegmentPatch> result;
   std::vector<SegmentPatch> next;
   for (auto& patch : patches) {
@@ -371,9 +358,12 @@ std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
       next.push_back(std::move(patch));
     } else {
       for (const auto& [field, column] : patch.fields) {
-        const auto entries = column->EntriesSince(nullptr, alloc);
+        irs::LocalBudget budget;
+        const auto entries =
+          column->EntriesSince(nullptr, irs::TrackedAllocator<>{budget},
+                               duckdb::Allocator::DefaultAllocator());
         FollowPatch(state, patch.segment, field, column->Type(), entries.rows,
-                    entries.values, next, alloc);
+                    entries.values, next);
       }
     }
     MergeSegmentPatches(result, std::move(next));
@@ -383,14 +373,26 @@ std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
 
 void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
                   const irs::ColumnPatch::Entries& entries,
-                  const irs::DocMap& map, std::vector<irs::FieldPatch>& out,
-                  irs::TrackedAllocator<> alloc) {
-  irs::TrackedVector<irs::MappedRow> mapped{alloc};
+                  const irs::DocMap& map, std::vector<irs::FieldPatch>& out) {
+  irs::LocalBudget budget;
+  irs::TrackedVector<irs::MappedRow> mapped{irs::TrackedAllocator<>{budget}};
   MapEntries(
     map, entries.rows, entries.values, mapped,
     [&](std::span<const uint64_t> target_rows, const duckdb::Vector& picked) {
       MergeField(out, field, type, target_rows, picked);
     });
+}
+
+void ApplyPatches(StoreEntry& entry, std::span<const irs::FieldPatch> added,
+                  irs::Parallel parallel) {
+  std::vector<irs::FieldPatch> fields;
+  if (entry.patches) {
+    fields.assign(entry.patches->Fields().begin(),
+                  entry.patches->Fields().end());
+  }
+  MergePatches(fields, added, parallel);
+  entry.patches =
+    std::make_shared<const irs::SegmentPatches>(std::move(fields));
 }
 
 std::shared_ptr<const irs::DocumentMask> RowsOf(const SegmentPatch& patch) {
@@ -431,29 +433,48 @@ bool DeletesAll(const irs::DocumentMask* deleted, const irs::DocumentMask& docs,
 
 }  // namespace
 
+void MergePatches(std::vector<irs::FieldPatch>& patches,
+                  std::span<const irs::FieldPatch> added,
+                  irs::Parallel parallel) {
+  for (const auto& [field, patch] : added) {
+    const auto it = absl::c_lower_bound(
+      patches, field, [](const irs::FieldPatch& entry, irs::field_id id) {
+        return entry.field < id;
+      });
+    if (it != patches.end() && it->field == field) {
+      it->patch = irs::ColumnPatch::Merge(it->patch.get(), *patch, parallel);
+    } else {
+      patches.insert(
+        it, {
+              .field = field,
+              .patch = irs::ColumnPatch::Merge(nullptr, *patch, parallel),
+            });
+    }
+  }
+}
+
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out) {
-  irs::LocalBudget budget;
-  const irs::TrackedAllocator<> alloc{budget};
   for (const auto& [field, patch] : patches) {
     if (!patch->Overlaps(first, end)) {
       continue;
     }
-    const auto entries = patch->EntriesSince(nullptr, alloc);
+    irs::LocalBudget budget;
+    const auto entries =
+      patch->EntriesSince(nullptr, irs::TrackedAllocator<>{budget},
+                          duckdb::Allocator::DefaultAllocator());
     const auto& rows = entries.rows;
     const auto begin = absl::c_lower_bound(rows, first) - rows.begin();
     const auto stop = absl::c_lower_bound(rows, end) - rows.begin();
     if (begin == stop) {
       continue;
     }
-    irs::TrackedVector<uint64_t> sliced_rows{alloc};
-    irs::TrackedVector<duckdb::sel_t> picked{alloc};
-    picked.reserve(static_cast<size_t>(stop - begin));
+    std::vector<uint64_t> sliced_rows;
+    duckdb::SelectionVector sel{static_cast<duckdb::idx_t>(stop - begin)};
     for (auto i = begin; i < stop; ++i) {
-      picked.push_back(static_cast<duckdb::sel_t>(i));
+      sel.set_index(sliced_rows.size(), i);
       sliced_rows.push_back(rows[i] - first);
     }
-    const duckdb::SelectionVector sel{picked.data(), picked.size()};
     MergeField(out, field, patch->Type(), sliced_rows,
                duckdb::Vector{entries.values, sel, sliced_rows.size()});
   }
@@ -604,11 +625,12 @@ void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
   const auto fields = std::move(it->fields);
   patches.erase(it);
   irs::LocalBudget budget;
-  const irs::TrackedAllocator<> alloc{budget};
   std::vector<irs::ColumnPatch::Entries> entries;
   entries.reserve(fields.size());
   for (const auto& [field, patch] : fields) {
-    entries.push_back(patch->EntriesSince(nullptr, alloc));
+    entries.push_back(
+      patch->EntriesSince(nullptr, irs::TrackedAllocator<>{budget},
+                          duckdb::Allocator::DefaultAllocator()));
   }
   std::vector<SegmentPatch> carried;
   for (const auto& map : maps) {
@@ -618,7 +640,7 @@ void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
     SegmentPatch target{.segment = map.target};
     for (size_t f = 0; f != fields.size(); ++f) {
       CarryEntries(fields[f].field, fields[f].patch->Type(), entries[f], map,
-                   target.fields, alloc);
+                   target.fields);
     }
     if (!target.fields.empty()) {
       carried.push_back(std::move(target));
@@ -777,13 +799,12 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     if (it == own_patches.end()) {
       return committed;
     }
-    irs::LocalBudget budget;
-    irs::TrackedVector<irs::FieldPatch> fields{irs::TrackedAllocator<>{budget}};
+    std::vector<irs::FieldPatch> fields;
     if (committed) {
       fields.assign(committed->Fields().begin(), committed->Fields().end());
     }
     MergePatches(fields, it->fields);
-    return std::make_shared<const irs::SegmentPatches>(fields);
+    return std::make_shared<const irs::SegmentPatches>(std::move(fields));
   };
   auto view = std::make_unique<StoreVersion>();
   view->moved = state.moved;
@@ -1107,44 +1128,6 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   return delta;
 }
 
-void Store::MergeAhead(duckdb::ClientContext& context,
-                       StoreCommit& commit) const {
-  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
-  irs::TrackedVector<std::shared_ptr<const StoreEntry>> bases(
-    commit.patches.size(), irs::TrackedAllocator<>{session});
-  {
-    absl::MutexLock lock{&_state_mutex};
-    const auto& state = *Head().state;
-    EntryIds ids;
-    for (const auto& patch : commit.patches) {
-      ids.push_back(patch.segment);
-    }
-    const EntryPositions positions{state.entries, std::move(ids)};
-    for (size_t p = 0; p != commit.patches.size(); ++p) {
-      if (const auto i = positions[commit.patches[p].segment];
-          i != state.entries.size()) {
-        bases[p] = state.entries[i];
-      }
-    }
-  }
-  const auto parallel = irs::On(context);
-  parallel(commit.patches.size(), [&](size_t p) {
-    auto& patch = commit.patches[p];
-    irs::LocalBudget budget{irs::TrackedAllocator<>{session}};
-    irs::TrackedVector<irs::FieldPatch> fields{irs::TrackedAllocator<>{budget}};
-    const auto& base = bases[p];
-    if (base && base->patches) {
-      fields.assign(base->patches->Fields().begin(),
-                    base->patches->Fields().end());
-    }
-    MergePatches(fields, patch.fields, parallel);
-    patch.merged = std::make_shared<const irs::SegmentPatches>(fields);
-    if (base) {
-      patch.merged->Prepare(*base->segment);
-    }
-  });
-}
-
 bool Store::Apply(duckdb::ClientContext& context, Tick tick,
                   StoreCommit&& commit) {
   absl::MutexLock lock{&_state_mutex};
@@ -1169,7 +1152,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   struct EntryChange {
     size_t index = 0;
     std::vector<const irs::DocumentMask*> deletes;
-    SegmentPatch* patch = nullptr;
+    const SegmentPatch* patch = nullptr;
     std::shared_ptr<StoreEntry> rewritten;
   };
   std::vector<EntryChange> changes;
@@ -1199,7 +1182,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     }
   }
   bool tracked = false;
-  for (auto& patch : commit.patches) {
+  for (const auto& patch : commit.patches) {
     if (const auto i = positions[patch.segment]; i != entries.size()) {
       auto& entry = change(i);
       SDB_ASSERT(!entry.patch);
@@ -1217,8 +1200,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     }
     ForgetSettled(*entry, oldest);
     if (change.patch) {
-      SDB_ASSERT(change.patch->merged);
-      entry->patches = std::move(change.patch->merged);
+      ApplyPatches(*entry, change.patch->fields, parallel);
       if (change.index < committed) {
         entry->patched.emplace_back(tick, RowsOf(*change.patch));
       }
@@ -1248,8 +1230,6 @@ Store::Replacement Store::PrepareReplace(
   std::vector<std::shared_ptr<StoreEntry>>&& added,
   std::vector<irs::DocMap>&& maps, uint64_t memory_below) const {
   SDB_ASSERT(folded.size() == replaced.size());
-  irs::LocalBudget budget;
-  const irs::TrackedAllocator<> alloc{budget};
   absl::MutexLock lock{&_state_mutex};
   const auto& state = *Head().state;
   Replacement replacement{.added = std::move(added), .maps = std::move(maps)};
@@ -1293,14 +1273,17 @@ Store::Replacement Store::PrepareReplace(
       if (since == patch.get()) {
         continue;
       }
-      const auto entries = patch->EntriesSince(since, alloc);
+      irs::LocalBudget budget;
+      const auto entries =
+        patch->EntriesSince(since, irs::TrackedAllocator<>{budget},
+                            duckdb::Allocator::DefaultAllocator());
       if (entries.rows.empty()) {
         continue;
       }
       for (const auto& map : replacement.maps) {
         if (map.source == replaced[r]) {
           CarryEntries(field, patch->Type(), entries, map,
-                       carried_patches[map.target], alloc);
+                       carried_patches[map.target]);
         }
       }
     }
@@ -1329,7 +1312,8 @@ Store::Replacement Store::PrepareReplace(
     if (auto it = carried_patches.find(entry->Id());
         it != carried_patches.end() && !it->second.empty()) {
       SDB_ASSERT(!entry->patches);
-      entry->patches = std::make_shared<const irs::SegmentPatches>(it->second);
+      entry->patches =
+        std::make_shared<const irs::SegmentPatches>(std::move(it->second));
     }
     if (auto it = carried_rows.find(entry->Id()); it != carried_rows.end()) {
       for (auto& [tick, rows] : it->second) {

@@ -32,11 +32,16 @@ void RerankExactDistances(PlanMemory& memory, const SegmentView& segment,
                           const ColumnReader& vector_column, uint32_t d,
                           std::span<const float> query, VectorMetric metric,
                           std::span<ScoreDoc> hits) {
+  const auto account = memory.Account();
   detail::RawVectorReader reader{vector_column, segment.Base().Columns(), d,
-                                 memory.Allocator()};
+                                 account};
   reader.SetQuery(query, metric);
-  memory::ArenaVector<doc_id_t> docs(hits.size(), memory.Scratch());
-  memory::ArenaVector<score_t> scores(hits.size(), memory.Scratch());
+  const auto doc_buf =
+    MakeTrackedUniqueForOverwrite<doc_id_t[]>(account, hits.size());
+  const auto score_buf =
+    MakeTrackedUniqueForOverwrite<score_t[]>(account, hits.size());
+  const std::span<doc_id_t> docs{doc_buf.get(), hits.size()};
+  const std::span<score_t> scores{score_buf.get(), hits.size()};
   for (size_t i = 0; i < hits.size(); ++i) {
     docs[i] = hits[i].doc;
   }

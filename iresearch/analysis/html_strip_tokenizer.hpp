@@ -20,8 +20,7 @@
 
 #pragma once
 
-#include <string>
-
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "tokenizer.hpp"
 
@@ -52,7 +51,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
 
  private:
   Options _options;
-  TrackedString _word;
+  TrackedScratchVector<char> _word;
 };
 
 }  // namespace irs::analysis

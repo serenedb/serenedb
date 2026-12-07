@@ -400,7 +400,7 @@ void KeyProbe::ForEach(std::string_view key,
 }
 
 void KeyProbe::ForEachSorted(
-  std::span<const std::string_view> keys, irs::TrackedVector<uint32_t>& rest,
+  std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
   absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const {
   SDB_ASSERT(keys.size() <= STANDARD_VECTOR_SIZE);
   SDB_ASSERT(_hots.empty());
@@ -444,8 +444,9 @@ void ForEachSegmentKey(
     std::unique_ptr<const irs::DocumentMask> merged;
     const irs::DocumentMask* gone = nullptr;
     irs::SeekTermIterator::ptr terms;
-    irs::TermPostings::ptr postings;
   };
+  irs::LocalBudget budget;
+  irs::ArenaAllocator arena{budget};
   std::vector<Cursor> cursors;
   cursors.reserve(segments.size());
   std::vector<size_t> heap;
@@ -455,7 +456,7 @@ void ForEachSegmentKey(
     if (!reader) {
       continue;
     }
-    auto terms = reader->iterator();
+    auto terms = reader->iterator(arena);
     if (!terms) {
       continue;
     }
@@ -500,10 +501,9 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
-      cursor.postings = cursor.terms->ReusePostings(irs::IndexFeatures::None,
-                                                    std::move(cursor.postings));
+      auto& postings = cursor.terms->postings(irs::IndexFeatures::None);
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
-      while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
+      while (const auto n = postings.NextDocs(docs, nullptr)) {
         rows += n - gone.CountMasked(docs, n);
       }
     }

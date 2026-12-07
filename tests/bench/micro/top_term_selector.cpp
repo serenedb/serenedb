@@ -73,7 +73,7 @@ class SeekTermIterator : public irs::SeekTermIterator {
 
   irs::bytes_view value() const noexcept final { return _value.value; }
 
-  irs::TermPostings::ptr postings(irs::IndexFeatures /*features*/) const final {
+  irs::TermPostings& postings(irs::IndexFeatures /*features*/) final {
     return irs::TermPostings::empty();
   }
 
@@ -97,7 +97,8 @@ struct State {
 
 void BmTopTermCollector(benchmark::State& state) {
   using collector_type = irs::TopTermsSelector<irs::TopTermState<int>>;
-  collector_type collector(64, TestAlloc());  // same as collector(1)
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  collector_type collector(64, arena);
   irs::EmptyTermReader term_reader(42);
   tests::EmptySegment segment(100);
 

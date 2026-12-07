@@ -40,7 +40,7 @@ namespace {
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& bind = input.bind_data->Cast<ScanBindData>();
-  auto state = duckdb::make_uniq<ScanGlobalState>(context);
+  auto state = duckdb::make_uniq<ScanGlobalState>();
   InitScanState(*state, &context, bind, input);
   state->scan = &bind;
   state->view = bind.Read(context);
@@ -54,21 +54,18 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
 
 struct LookupLocalState final : duckdb::LocalTableFunctionState,
                                 FetchLocalState {
-  using FetchLocalState::FetchLocalState;
-
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;
   std::unique_ptr<duckdb::Vector> pk;
-  irs::TrackedVector<duckdb::idx_t> order{
-    irs::TrackedAllocator<>{fetch_budget}};
-  irs::TrackedVector<irs::ScoreDoc> hits{irs::TrackedAllocator<>{fetch_budget}};
+  std::vector<duckdb::idx_t> order;
+  std::vector<irs::ScoreDoc> hits;
 };
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* global_state) {
   const auto& g = global_state->Cast<ScanGlobalState>();
-  auto state = duckdb::make_uniq<LookupLocalState>(g.Account());
+  auto state = duckdb::make_uniq<LookupLocalState>();
   state->tmp.Initialize(context.client, g.projected_types);
   state->fetched.Initialize(context.client, g.projected_types);
   return state;
@@ -95,8 +92,7 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
       .segment_idx = RowPositionIndex(static_cast<uint64_t>(address))};
   }
   if (g.remote) {
-    PrefetchColumns(g, l, l.hits,
-                    FetchUnitsOf(g, l.hits, l.hits.get_allocator()));
+    PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
   }
   l.fetched.Reset();
   duckdb::idx_t appended = 0;

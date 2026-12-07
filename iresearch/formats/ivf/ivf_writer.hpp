@@ -37,7 +37,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -94,7 +94,7 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
                 const ClusterCentroids* cluster_centroids, bool normalize);
   ~IvfTermReader() final;
 
-  TermOnlyIterator::ptr iterator() const final;
+  TermOnlyIterator& iterator() const final;
   field_id id() const final { return _meta.id; }
   FieldProperties properties() const final { return _meta; }
 
@@ -147,7 +147,7 @@ class IvfWriter final {
 
  private:
   struct Result {
-    TrackedUniquePtr<QuantizerWriter> qw;
+    std::unique_ptr<QuantizerWriter> qw;
     BuiltIvf data;
   };
 

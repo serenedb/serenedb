@@ -20,6 +20,9 @@
 
 #include "iresearch/formats/index/term_dict_store.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
+#include <cstddef>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <string_view>
@@ -27,10 +30,8 @@
 
 namespace irs::term_dict {
 
-void BlockStore::Open(const duckdb::InputFile* in,
-                      duckdb::BufferManager& buffers) {
+void BlockStore::Open(const duckdb::InputFile* in) {
   _in = in;
-  _buffers = &buffers;
   if (_in) {
     _base = _in->Data();
   }
@@ -40,10 +41,13 @@ bytes_view BlockStore::Copy(uint64_t offset, uint64_t size) {
   const auto [it, inserted] = _copies.try_emplace(offset);
   auto& copy = it->second;
   if (inserted) {
-    copy = _buffers->GetBufferAllocator().Allocate(size);
-    _pending.push_back({.offset = offset, .size = size, .data = copy.get()});
+    absl::Cleanup forget = [&] { _copies.erase(it); };
+    copy = static_cast<byte_type*>(
+      _copied.AllocateAligned(size, alignof(std::max_align_t)));
+    _pending.push_back({.offset = offset, .size = size, .data = copy});
+    std::move(forget).Cancel();
   }
-  return {copy.get(), size};
+  return {copy, size};
 }
 
 const byte_type* BlockStore::CopyBlock(uint32_t block) {

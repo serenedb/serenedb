@@ -34,7 +34,6 @@
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/main/database_manager.hpp>
-#include <duckdb/planner/extension_callback.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
 
 #include "iresearch/utils/assert.hpp"
@@ -110,21 +109,14 @@ void DuckDBEngine::Configure(duckdb::DBConfig& config) {
 }
 
 void DuckDBEngine::Initialize(DBConfigMutator mutator) {
-  struct UntrackOnShutdown final : duckdb::ExtensionCallback {
-    void OnDatabaseShutdown(duckdb::DatabaseInstance&) final {
-      gBufferManager.store(nullptr, std::memory_order_release);
-    }
-  };
   SDB_ASSERT(!_instance);
   duckdb::DBConfig config;
   Configure(config);
   mutator(config);
 
   _instance = duckdb::DuckDB::CreateEmpty(&config)->instance;
-  gBufferManager.store(&duckdb::BufferManager::GetBufferManager(*_instance),
-                       std::memory_order_release);
-  duckdb::ExtensionCallback::Register(
-    _instance->config, duckdb::make_shared_ptr<UntrackOnShutdown>());
+  gBufferAllocator =
+    &duckdb::BufferManager::GetBufferManager(*_instance).GetBufferAllocator();
   // Attached iceberg tables read CURRENT metadata: the default txn-start
   // time travel errors out any catalog enumeration that walks a table
   // created after the reader's transaction began.
@@ -155,12 +147,6 @@ void DuckDBEngine::CloseDatabases() {
   duckdb::DatabaseManager::Get(*_instance).ResetDatabases();
 }
 
-duckdb::Allocator& DuckDBEngine::TrackingAllocator() noexcept {
-  auto* manager = TrackingBufferManager();
-  return manager ? manager->GetBufferAllocator()
-                 : duckdb::Allocator::DefaultAllocator();
-}
-
 void DuckDBEngine::CloseUserDatabases() {
   if (!_instance) {
     return;
@@ -176,6 +162,7 @@ void DuckDBEngine::CloseUserDatabases() {
 void DuckDBEngine::Shutdown() {
   log::SetLogger(nullptr);
   _instance.reset();
+  gBufferAllocator = nullptr;
 }
 
 duckdb::DatabaseInstance& DuckDBEngine::instance() {

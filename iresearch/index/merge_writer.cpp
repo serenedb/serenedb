@@ -29,7 +29,6 @@
 
 #include <bit>
 #include <duckdb/common/exception.hpp>
-#include <duckdb/common/fault_points.hpp>
 #include <optional>
 #include <span>
 #include <vector>
@@ -56,8 +55,8 @@
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/misc.hpp"
@@ -68,8 +67,6 @@
 
 namespace irs {
 namespace {
-
-using DocIdMapT = TrackedVector<doc_id_t>;
 
 struct MergedMember {
   IndexFeatures features = IndexFeatures::None;
@@ -121,9 +118,8 @@ class ProgressTracker {
 class CompoundPostings : public TermPostings {
  public:
   struct PostingsT {
-    TermPostings::ptr it;
+    TermPostings* it;
     const DocRemap* remap;
-    size_t source;
   };
   using IteratorsT = TrackedVector<PostingsT>;
 
@@ -174,7 +170,7 @@ class CompoundPostings : public TermPostings {
 
 uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
   for (; _current_itr < _iterators.size(); ++_current_itr) {
-    auto& [it, remap, source] = _iterators[_current_itr];
+    auto& [it, remap] = _iterators[_current_itr];
     uint32_t n = 0;
     if (remap->id_map.empty()) {
       n = it->NextDocs(docs, freqs);
@@ -237,7 +233,8 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   CompoundTermIterator(const MergeWriter::FlushProgress& progress,
                        TrackedAllocator<> alloc)
-    : _term_iterator_mask{alloc},
+    : _arena{alloc.Budget()},
+      _term_iterator_mask{alloc},
       _term_iterators{alloc},
       _doc_itr{progress, alloc},
       _progress{progress, kProgressStepTerms} {}
@@ -252,6 +249,7 @@ class CompoundTermIterator : public TermOnlyIterator {
     _doc_itr.Clear();
     _term_iterator_mask.clear();
     _term_iterators.clear();
+    _arena.Rewind();
   }
 
   const FieldMeta& Meta() const noexcept { return *_meta; }
@@ -265,7 +263,7 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   bool next() final;
 
-  TermPostings::ptr postings(IndexFeatures features) const final;
+  TermPostings& postings(IndexFeatures) final;
 
   bytes_view value() const noexcept final { return _current_term; }
 
@@ -273,25 +271,21 @@ class CompoundTermIterator : public TermOnlyIterator {
   struct TermIteratorImpl {
     SeekTermIterator::ptr it;
     const DocRemap* remap;
-    mutable TermPostings::ptr postings;
   };
 
+  ArenaAllocator _arena;
   bytes_view _current_term;
   const FieldMeta* _meta{};
   TrackedVector<size_t> _term_iterator_mask;
   TrackedVector<TermIteratorImpl> _term_iterators;
-  mutable CompoundPostings _doc_itr;
+  CompoundPostings _doc_itr;
   ProgressTracker _progress;
 };
 
 void CompoundTermIterator::Add(const TermReader& reader,
                                const DocRemap& remap) {
-  auto it = reader.iterator();
-  SDB_ASSERT(it);
-  if (it) [[likely]] {
-    _term_iterator_mask.emplace_back(_term_iterators.size());
-    _term_iterators.emplace_back(std::move(it), &remap);
-  }
+  _term_iterator_mask.emplace_back(_term_iterators.size());
+  _term_iterators.emplace_back(reader.iterator(_arena), &remap);
 }
 
 bool CompoundTermIterator::next() {
@@ -307,7 +301,7 @@ bool CompoundTermIterator::next() {
     auto& it = _term_iterators[itr_id].it;
     SDB_ASSERT(it);
     if (!it->next()) {
-      it.reset();
+      it = nullptr;
     }
   }
 
@@ -338,31 +332,20 @@ bool CompoundTermIterator::next() {
   return !IsNull(_current_term);
 }
 
-TermPostings::ptr CompoundTermIterator::postings(
-  IndexFeatures /*features*/) const {
+TermPostings& CompoundTermIterator::postings(IndexFeatures) {
   auto add_iterators = [this](CompoundPostings::IteratorsT& itrs) {
-    const auto* const empty = TermPostings::empty().get();
-    for (auto& entry : itrs) {
-      if (entry.it.get() != empty) {
-        _term_iterators[entry.source].postings = std::move(entry.it);
-      }
-    }
     itrs.clear();
     itrs.reserve(_term_iterator_mask.size());
-    for (auto& itr_id : _term_iterator_mask) {
-      auto& term_itr = _term_iterators[itr_id];
+    for (const auto itr_id : _term_iterator_mask) {
+      const auto& term_itr = _term_iterators[itr_id];
       SDB_ASSERT(term_itr.it);
-      auto it = term_itr.it->ReusePostings(Meta().index_features,
-                                           std::move(term_itr.postings));
-      SDB_ASSERT(it);
-      if (it) [[likely]] {
-        itrs.emplace_back(std::move(it), term_itr.remap, itr_id);
-      }
+      itrs.emplace_back(&term_itr.it->postings(Meta().index_features),
+                        term_itr.remap);
     }
   };
 
   _doc_itr.Reset(add_iterators, Meta().index_features);
-  return memory::to_managed<TermPostings>(_doc_itr);
+  return _doc_itr;
 }
 
 class CompoundFieldIterator final : public BasicTermReader {
@@ -399,7 +382,7 @@ class CompoundFieldIterator final : public BasicTermReader {
   void SampleTerms(
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
-  TermOnlyIterator::ptr iterator() const final;
+  TermOnlyIterator& iterator() const final;
 
   bool Aborted() const {
     return !static_cast<bool>(_progress) || _term_itr.Aborted();
@@ -525,12 +508,12 @@ void CompoundFieldIterator::SampleTerms(
   }
 }
 
-TermOnlyIterator::ptr CompoundFieldIterator::iterator() const {
+TermOnlyIterator& CompoundFieldIterator::iterator() const {
   _term_itr.Reset(Meta());
   for (const auto& segment : _field_iterator_mask) {
     _term_itr.Add(*(segment.reader), *(_field_iterators[segment.itr_id].remap));
   }
-  return memory::to_managed<TermOnlyIterator>(_term_itr);
+  return _term_itr;
 }
 
 bool ComputeFieldMeta(FieldMetaMapT& field_meta_map,
@@ -581,9 +564,9 @@ uint64_t KeyedDicts(const FieldMetaMapT& field_meta_map) noexcept {
   return count;
 }
 
-doc_id_t ComputeDocIds(DocIdMapT& doc_id_map, const SegmentView& reader,
-                       doc_id_t next_id) {
-  doc_id_map.resize(reader.Docs() + doc_limits::min(), doc_limits::eof());
+doc_id_t ComputeDocIds(std::span<doc_id_t>& doc_id_map,
+                       const SegmentView& reader, doc_id_t next_id) {
+  SDB_ASSERT(doc_id_map.size() == reader.Docs() + doc_limits::min());
   auto mask = MakeGenericDocsMask(reader);
   uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
   const auto end = LiveEnd(reader);
@@ -743,10 +726,10 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
     const auto dict = field_itr.Dict();
     const DictKey key{.id = field_itr.Meta().id, .member = dict.member};
     if (!IsTermMember(dict.member)) {
-      if (auto terms = field_itr.iterator(); terms->next()) {
-        SDB_ASSERT(terms->value() == kSlotTerm);
+      if (auto& terms = field_itr.iterator(); terms.next()) {
+        SDB_ASSERT(terms.value() == kSlotTerm);
         field_writer.WriteSlot(key.id, dict,
-                               *terms->postings(IndexFeatures::None));
+                               terms.postings(IndexFeatures::None));
       }
       continue;
     }
@@ -770,12 +753,40 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
   return !field_itr.Aborted();
 }
 
+void CarveIdMaps(std::span<MergeWriter::ReaderCtx> readers,
+                 TrackedUniquePtr<doc_id_t[]>& pool, TrackedAllocator<> alloc) {
+  if (pool) {
+    return;
+  }
+  size_t total = 0;
+  for (const auto& ctx : readers) {
+    if (ctx.reader->LiveDocs() != ctx.reader->Docs()) {
+      total += ctx.reader->Docs() + doc_limits::min();
+    }
+  }
+  if (total == 0) {
+    return;
+  }
+  pool = MakeTrackedUniqueForOverwrite<doc_id_t[]>(alloc, total);
+  absl::c_fill(std::span{pool.get(), total}, doc_limits::eof());
+  size_t offset = 0;
+  for (auto& ctx : readers) {
+    if (ctx.reader->LiveDocs() != ctx.reader->Docs()) {
+      const size_t size = ctx.reader->Docs() + doc_limits::min();
+      ctx.remap.id_map = {pool.get() + offset, size};
+      offset += size;
+    }
+  }
+}
+
 bool ComputeDocMappingsAndFieldMeta(std::span<MergeWriter::ReaderCtx> readers,
-                                    doc_id_t& docs,
+                                    TrackedUniquePtr<doc_id_t[]>& id_maps,
+                                    TrackedAllocator<> alloc, doc_id_t& docs,
                                     FieldMetaMapT& field_meta_map,
                                     CompoundFieldIterator& fields_itr,
                                     IndexFeatures& index_features,
                                     const IndexFieldOptions* field_options) {
+  CarveIdMaps(readers, id_maps, alloc);
   doc_id_t base_id = doc_limits::min();
   for (auto& reader_ctx : readers) {
     SDB_ASSERT(reader_ctx.reader);
@@ -830,18 +841,18 @@ MergeWriter::MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
     _field_options{options.field_options} {}
 
 void MergeWriter::Reset(std::span<const SegmentView> sources) {
+  for (auto& ctx : _readers) {
+    ctx.remap.id_map = {};
+  }
+  _id_maps.reset();
   _readers.reserve(_readers.size() + sources.size());
   for (const auto& source : sources) {
-    _readers.emplace_back(source, _alloc);
+    _readers.push_back(ReaderCtx{.reader = &source});
   }
 }
 
 WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
                                   const Workers* workers) {
-  SDB_IF_FAILURE("MergeWriter::Flush") {
-    throw duckdb::OutOfMemoryException(
-      "failed to allocate memory for a merge (fault point)");
-  }
   bool result = false;
   FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
                       _directory->Released()};
@@ -858,9 +869,9 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
                                    _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
   doc_id_t docs = 0;
-  if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
-                                      fields_itr, index_features,
-                                      _field_options) ||
+  if (!ComputeDocMappingsAndFieldMeta(_readers, _id_maps, _alloc, docs,
+                                      field_meta_map, fields_itr,
+                                      index_features, _field_options) ||
       !progress_callback()) {
     return {};
   }
@@ -893,9 +904,10 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
 
   PostingsInputs postings;
   if (docs != 0) {
+    const SegmentNorms readable{_alloc, norms.file, norms.specs};
     const FlushState state{
       .tracker = tracker,
-      .norms = &norms.norms,
+      .norms = &readable,
       .scorer = _scorer,
       .doc_count = docs,
       .index_features = index_features,
@@ -903,13 +915,12 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
       .clusters = idx.Clusters(),
       .alloc = _alloc,
     };
-    auto field_writer = MakeTrackedUnique<term_dict::FieldWriter>(
-      _alloc, /*compaction=*/true, _alloc);
-    if (!WriteFields(*field_writer, state, fields_itr, merged_norm_ids,
+    term_dict::FieldWriter field_writer{/*compaction=*/true, _alloc};
+    if (!WriteFields(field_writer, state, fields_itr, merged_norm_ids,
                      KeyedDicts(field_meta_map))) {
       return {};
     }
-    postings = field_writer->TakePostings();
+    postings = field_writer.TakePostings();
   }
   auto inputs = idx.Commit(std::move(postings), std::move(norms));
   if (!progress_callback() || docs == 0) {
@@ -931,9 +942,9 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
                                    _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
   doc_id_t docs = 0;
-  if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
-                                      fields_itr, index_features,
-                                      _field_options) ||
+  if (!ComputeDocMappingsAndFieldMeta(_readers, _id_maps, _alloc, docs,
+                                      field_meta_map, fields_itr,
+                                      index_features, _field_options) ||
       docs == 0) {
     return {};
   }
@@ -944,11 +955,11 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
     MergeNorms(norms_writer, sources, field_meta_map, _field_options, _alloc);
   auto norms = norms_writer.Commit(docs);
   auto columns = std::make_shared<const SegmentColumns>(
-    _directory->Db(), [&](TrackedAllocator<> alloc) {
-      return ConcatInMemory(_directory->Db(), sources, _field_options, alloc);
+    _directory->Db(), [&](ArenaAllocator& arena) {
+      return ConcatInMemory(_directory->Db(), sources, _field_options, arena);
     });
   auto index = std::make_shared<SegmentIndex>();
-  PieceFieldWriter field_writer{*index, /*compaction=*/true};
+  PieceFieldWriter field_writer{*index, /*compaction=*/true, _alloc};
   const FlushState state{
     .tracker = tracker,
     .doc_count = docs,
@@ -959,9 +970,8 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
                    KeyedDicts(field_meta_map))) {
     return {};
   }
-  return MakePiece(*_directory, tracker, id, docs, std::move(columns),
-                   std::move(norms.norms), std::move(index),
-                   field_writer.TakePostings(), nullptr);
+  return MakePiece(*_directory, tracker, id, docs, std::move(columns), norms,
+                   std::move(index), field_writer.TakePostings(), nullptr);
 }
 
 }  // namespace irs

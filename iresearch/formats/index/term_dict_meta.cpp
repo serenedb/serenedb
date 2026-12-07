@@ -124,8 +124,8 @@ bool Empty(const TextHead& text) noexcept {
 
 void WriteSlot(duckdb::BinarySerializer& out, const FieldHead& head) {
   SDB_ASSERT(head.term_count == 1 && head.features == IndexFeatures::None &&
-             head.min.empty() && Empty(head.text) && head.levels.empty());
-  WriteBytes(out, kSlotRecord, "record", head.record);
+             head.min.Empty() && Empty(head.text) && head.levels.empty());
+  WriteBytes(out, kSlotRecord, "record", head.record.AsView());
 }
 
 void WriteText(duckdb::BinarySerializer& out, const TextHead& text) {
@@ -148,11 +148,11 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
     out.WriteProperty<uint64_t>(kDictDocCount, "doc_count", head.doc_count);
   }
   out.WritePropertyWithDefault<uint32_t>(kDictWidth, "width", head.width, 0);
-  WriteOptionalBytes(out, kDictMin, "min", head.min);
+  WriteOptionalBytes(out, kDictMin, "min", head.min.AsView());
   if (head.term_count == 1) {
-    WriteBytes(out, kDictRecord, "record", head.record);
+    WriteBytes(out, kDictRecord, "record", head.record.AsView());
   } else {
-    WriteBytes(out, kDictMax, "max", head.max);
+    WriteBytes(out, kDictMax, "max", head.max.AsView());
     out.WriteProperty<uint32_t>(kDictFirstBlock, "first_block",
                                 head.first_block);
     out.WritePropertyWithDefault<uint32_t>(kDictFirstEntry, "first_entry",
@@ -169,8 +169,8 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
     out.WritePropertyWithDefault<bool>(kDictSingleValued, "single_valued",
                                        head.single_valued, false);
   }
-  SDB_ASSERT(head.term_count != 1 || head.fsst_table.empty());
-  WriteOptionalBytes(out, kDictFsst, "fsst_table", head.fsst_table);
+  SDB_ASSERT(head.term_count != 1 || head.fsst_table.Empty());
+  WriteOptionalBytes(out, kDictFsst, "fsst_table", head.fsst_table.AsView());
   SDB_ASSERT(
     head.levels.empty() ||
     (IsSubsetOf(IndexFeatures::Ranges, head.features) && head.width != 0));
@@ -219,10 +219,12 @@ void WriteField(duckdb::BinarySerializer& out,
   });
 }
 
-void ReadSlot(duckdb::BinaryDeserializer& in, FieldHead& head) {
+void ReadSlot(duckdb::BinaryDeserializer& in, FieldHead& head,
+              ArenaAllocator& arena) {
   head.term_count = 1;
-  head.record = in.ReadProperty<std::string>(kSlotRecord, "record");
-  if (head.record.empty()) {
+  head.record =
+    ArenaString(arena, in.ReadProperty<std::string>(kSlotRecord, "record"));
+  if (head.record.Empty()) {
     Corrupted("record", head.id);
   }
 }
@@ -236,7 +238,8 @@ void ReadText(duckdb::BinaryDeserializer& in, TextHead& text) {
     kTextNorm, "norm", field_limits::invalid());
 }
 
-void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
+void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head,
+               ArenaAllocator& arena) {
   const auto features =
     in.ReadPropertyWithExplicitDefault<uint32_t>(kDictFeatures, "features", 0);
   if ((features & ~static_cast<uint32_t>(IndexFeatures::Max)) != 0) {
@@ -253,14 +256,17 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
   }
   head.width =
     in.ReadPropertyWithExplicitDefault<uint32_t>(kDictWidth, "width", 0);
-  head.min = in.ReadPropertyWithDefault<std::string>(kDictMin, "min");
+  head.min = ArenaString(
+    arena, in.ReadPropertyWithDefault<std::string>(kDictMin, "min"));
   if (head.term_count == 1) {
-    head.record = in.ReadProperty<std::string>(kDictRecord, "record");
-    if (head.record.empty()) {
+    head.record =
+      ArenaString(arena, in.ReadProperty<std::string>(kDictRecord, "record"));
+    if (head.record.Empty()) {
       Corrupted("record", head.id);
     }
   } else {
-    head.max = in.ReadProperty<std::string>(kDictMax, "max");
+    head.max =
+      ArenaString(arena, in.ReadProperty<std::string>(kDictMax, "max"));
     head.first_block =
       in.ReadProperty<uint32_t>(kDictFirstBlock, "first_block");
     head.first_entry = in.ReadPropertyWithExplicitDefault<uint32_t>(
@@ -278,29 +284,31 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
   head.single_valued =
     head.term_count == 1 || in.ReadPropertyWithExplicitDefault<bool>(
                               kDictSingleValued, "single_valued", false);
-  head.fsst_table =
-    in.ReadPropertyWithDefault<std::string>(kDictFsst, "fsst_table");
-  if (head.term_count == 1 && !head.fsst_table.empty()) {
+  head.fsst_table = ArenaString(
+    arena, in.ReadPropertyWithDefault<std::string>(kDictFsst, "fsst_table"));
+  if (head.term_count == 1 && !head.fsst_table.Empty()) {
     Corrupted("FSST table", head.id);
   }
+  ArenaAppender<FieldHead> levels{arena};
   in.ReadOptionalList(
     kDictLevels, "levels",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& object) {
-        if (head.levels.size() == kMaxRangeLevels) {
+        if (levels.size() == kMaxRangeLevels) {
           Corrupted("range level", head.id);
         }
-        auto& level = head.levels.emplace_back(head.levels.get_allocator());
+        auto& level = levels.emplace_back();
         level.id = head.id;
         level.layout = head.layout;
         level.member = head.member;
-        ReadKeyed(object, level);
+        ReadKeyed(object, level, arena);
         if (level.term_count < 2 || level.width != head.width ||
             level.features != head.features || !level.levels.empty()) {
           Corrupted("range level", head.id);
         }
       });
     });
+  head.levels = levels.Finish();
   head.index.size =
     in.ReadPropertyWithExplicitDefault<uint64_t>(kDictIndex, "index", 0);
   in.ReadOptionalObject(kDictIvf, "ivf", [&](duckdb::BinaryDeserializer& ivf) {
@@ -322,8 +330,8 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
   }
 }
 
-void ReadField(duckdb::BinaryDeserializer& in,
-               TrackedVector<FieldHead>& fields) {
+void ReadField(duckdb::BinaryDeserializer& in, TrackedVector<FieldHead>& fields,
+               ArenaAllocator& arena) {
   const auto id = in.ReadProperty<uint64_t>(kFieldId, "id");
   if (!fields.empty() && fields.back().id >= id) {
     Corrupted("field order", id);
@@ -336,19 +344,19 @@ void ReadField(duckdb::BinaryDeserializer& in,
   const auto first = fields.size();
   in.ReadObject(kFieldDicts, "dicts", [&](duckdb::BinaryDeserializer& members) {
     for (const auto member : LayoutMembers(static_cast<DictLayout>(layout))) {
-      members.ReadOptionalObject(
-        DictProperty(member), MemberTag(member),
-        [&](duckdb::BinaryDeserializer& object) {
-          auto& head = fields.emplace_back(fields.get_allocator());
-          head.id = id;
-          head.layout = static_cast<DictLayout>(layout);
-          head.member = member;
-          if (IsTermMember(member)) {
-            ReadKeyed(object, head);
-          } else {
-            ReadSlot(object, head);
-          }
-        });
+      members.ReadOptionalObject(DictProperty(member), MemberTag(member),
+                                 [&](duckdb::BinaryDeserializer& object) {
+                                   auto& head = fields.emplace_back();
+                                   head.id = id;
+                                   head.layout =
+                                     static_cast<DictLayout>(layout);
+                                   head.member = member;
+                                   if (IsTermMember(member)) {
+                                     ReadKeyed(object, head, arena);
+                                   } else {
+                                     ReadSlot(object, head, arena);
+                                   }
+                                 });
     }
   });
   if (fields.size() == first) {
@@ -424,10 +432,11 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size,
     });
   terms.blocks_end = in.ReadPropertyWithExplicitDefault<uint64_t>(
     kTermsBlocksEnd, "blocks_end", 0);
+  auto& arena = *terms.arena;
   in.ReadList(kTermsFields, "fields",
               [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
                 list.ReadObject([&](duckdb::BinaryDeserializer& field) {
-                  ReadField(field, terms.fields);
+                  ReadField(field, terms.fields, arena);
                 });
               });
   terms.ordinal_bytes = in.ReadPropertyWithExplicitDefault<uint32_t>(

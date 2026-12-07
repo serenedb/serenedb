@@ -30,7 +30,6 @@
 #include <limits>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -47,6 +46,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -104,9 +104,9 @@ class CompressionState final : public SortedCompressionState<Rows> {
   void Cleave(uint32_t first_entry);
 
   fsst::Encoder<fsst::Fsst8>& _codec;
-  TrackedString _encoded;
-  TrackedString _prefixes;
-  TrackedString _side;
+  TrackedScratchVector<char> _encoded;
+  TrackedScratchVector<char> _prefixes;
+  TrackedScratchVector<char> _side;
   TrackedVector<uint32_t> _encoded_lengths;
   TrackedVector<std::string_view> _codes;
   TrackedVector<uint32_t> _shared;
@@ -209,7 +209,7 @@ struct Scan : EntryScan {
   std::string_view Prefix(uint32_t id) const noexcept {
     return id == 0
              ? std::string_view{}
-             : std::string_view{heap}.substr(
+             : std::string_view{heap.data(), heap.size()}.substr(
                  prefix_ends[id - 1], prefix_ends[id] - prefix_ends[id - 1]);
   }
 
@@ -269,7 +269,7 @@ struct Scan : EntryScan {
   fsst::Decoder<fsst::Fsst8> decoder;
   Prefixes prefixes;
   PackedReader ids{nullptr, 0};
-  TrackedString heap;
+  TrackedScratchVector<char> heap;
   TrackedVector<uint64_t> prefix_ends;
 };
 
@@ -338,7 +338,7 @@ struct Fetch {
   Prefixes prefixes;
   PackedReader ids{nullptr, 0};
   ChainGroups groups;
-  TrackedString buf;
+  TrackedScratchVector<char> buf;
   uint64_t walked = 0;
 };
 
@@ -353,10 +353,10 @@ size_t SharedCodes(std::string_view a, std::string_view b) noexcept {
   return n;
 }
 
-void AppendU32(TrackedString& out, uint32_t value) {
+void AppendU32(TrackedScratchVector<char>& out, uint32_t value) {
   char bytes[sizeof(uint32_t)];
   duckdb::Store<uint32_t>(value, duckdb::data_ptr_cast(bytes));
-  out.append(bytes, sizeof(bytes));
+  out.insert(out.end(), bytes, bytes + sizeof(bytes));
 }
 
 template<typename Rows>
@@ -373,19 +373,16 @@ void CompressionState<Rows>::FinalizeCompress() {
   for (const auto& entry : entries) {
     total += entry.GetSize();
   }
-  fsst::Encoded encoded;
-  _encoded.resize_and_overwrite(
-    fsst::kEncodeExpansion * total + fsst::kEncodeSlack,
-    [&](char* out, size_t capacity) {
-      encoded =
-        _codec.Encode(entries, _shared, out, capacity, _encoded_lengths);
-      return encoded.bytes;
-    });
+  _encoded.resize(fsst::kEncodeExpansion * total + fsst::kEncodeSlack);
+  const auto encoded = _codec.Encode(entries, _shared, _encoded.data(),
+                                     _encoded.size(), _encoded_lengths);
+  _encoded.resize(encoded.bytes);
   SDB_ENSURE(encoded.strings == n, "fsst: compression ran out of space");
   _codes.resize(n);
+  const std::string_view codes{_encoded.data(), _encoded.size()};
   uint64_t at = 0;
   for (size_t i = 0; i < n; ++i) {
-    _codes[i] = std::string_view{_encoded}.substr(at, _encoded_lengths[i]);
+    _codes[i] = codes.substr(at, _encoded_lengths[i]);
     at += _encoded_lengths[i];
   }
   _ids.assign(first_entry + n, 0);
@@ -424,12 +421,12 @@ void CompressionState<Rows>::FinalizeCompress() {
     close(Written());
   }
   const auto table = _codec.SymbolTable();
-  _side.assign(table);
+  _side.assign(table.begin(), table.end());
   AppendU32(_side, static_cast<uint32_t>(_ends.size()));
   for (const auto end : _ends) {
     AppendU32(_side, end);
   }
-  _side.append(_prefixes);
+  _side.insert(_side.end(), _prefixes.begin(), _prefixes.end());
   _ids.resize(
     duckdb::BitpackingPrimitives::RoundUpToAlgorithmGroupSize(EntryCount(rows)),
     0);
@@ -441,7 +438,7 @@ void CompressionState<Rows>::FinalizeCompress() {
       .max_length = max_length,
       .lcps = _ids,
       .max_lcp = static_cast<uint32_t>(_ends.size()),
-      .symtab = _side,
+      .symtab = {_side.data(), _side.size()},
       .dictionary_size = static_cast<uint32_t>(table.size()),
     },
     *_out);
@@ -520,7 +517,8 @@ void CompressionState<Rows>::Cleave(uint32_t first_entry) {
       continue;
     }
     const auto id = static_cast<uint32_t>(_ends.size()) + 1;
-    _prefixes.append(_codes[first].substr(0, _lcp[mid]));
+    const auto shared = _codes[first].substr(0, _lcp[mid]);
+    _prefixes.insert(_prefixes.end(), shared.begin(), shared.end());
     _ends.push_back(static_cast<uint32_t>(_prefixes.size()));
     for (auto i = first; i <= last; ++i) {
       _shared[i] = _lcp[mid];

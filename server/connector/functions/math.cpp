@@ -54,7 +54,6 @@
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <duckdb/planner/expression_binder.hpp>
 #include <icu-datefunc.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -972,7 +971,7 @@ void ClampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 struct ClampSortKeyState final : duckdb::FunctionLocalState {
   ClampSortKeyState() {
-    keys.Initialize(irs::DuckDBEngine::TrackingAllocator(),
+    keys.Initialize(duckdb::Allocator::DefaultAllocator(),
                     {duckdb::LogicalType::BLOB, duckdb::LogicalType::BLOB,
                      duckdb::LogicalType::BLOB});
   }

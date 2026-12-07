@@ -38,7 +38,7 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
   const auto& own = *posting.state.reader;
   const auto args = posting.Args(ctx.memory, &ctx.fetcher);
   if (meta.docs_count == 1) {
-    auto root = ctx.memory.Make<SinglePosting>();
+    auto root = MakeArenaUnique<SinglePosting>(ctx.memory);
     root->Prepare(meta, segment, own, args);
     return root;
   }
@@ -51,8 +51,8 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
       });
   }
   return Resolve(doc, [&]<typename Input> -> Root::ptr {
-    auto root = ctx.memory.Make<Posting<Input, utils::Empty, utils::Empty>>(
-      std::piecewise_construct, std::forward_as_tuple(),
+    auto root = MakeArenaUnique<Posting<Input, utils::Empty, utils::Empty>>(
+      ctx.memory, std::piecewise_construct, std::forward_as_tuple(),
       std::forward_as_tuple());
     root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),
                   irs::detail::BoundsOf(own));

@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <span>
 #include <vector>
@@ -33,7 +32,9 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -41,23 +42,27 @@ class SegmentIndex;
 
 class PieceTermReader final : public TermReader {
  public:
+  struct Entry {
+    uint32_t begin = 0;
+    uint32_t size = 0;
+    PostingMeta meta;
+  };
+
   PieceTermReader(const SegmentIndex& owner, FieldMeta meta, uint32_t width,
-                  TrackedAllocator<> alloc) noexcept;
+                  bytes_view terms, std::span<const Entry> entries,
+                  uint64_t docs, uint64_t total_freq);
 
-  void Add(bytes_view term, const PostingMeta& meta);
-  void Seal(uint64_t docs, uint64_t total_freq);
-
-  SeekTermIterator::ptr iterator() const final;
+  SeekTermIterator::ptr iterator(ArenaAllocator& arena) const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a,
-                                 TrackedAllocator<> alloc) const final;
+                                 ArenaAllocator& arena) const final;
   SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a,
-                                 TrackedAllocator<> alloc) const final;
+                                 ArenaAllocator& arena) const final;
   SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor& a,
-                                 TrackedAllocator<> alloc) const final;
+                                 ArenaAllocator& arena) const final;
   SeekTermIterator::ptr iterator(const RegexpConjunction& a,
-                                 TrackedAllocator<> alloc) const final;
+                                 ArenaAllocator& arena) const final;
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
-                                 TrackedAllocator<> alloc) const final;
+                                 ArenaAllocator& arena) const final;
 
   PostingMeta Lookup(bytes_view term) const final;
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
@@ -81,7 +86,7 @@ class PieceTermReader final : public TermReader {
 
   bytes_view TermOf(size_t i) const noexcept {
     const auto& entry = _entries[i];
-    return bytes_view{_terms}.substr(entry.begin, entry.size);
+    return _terms.substr(entry.begin, entry.size);
   }
   const PostingMeta& MetaAt(size_t i) const noexcept {
     return _entries[i].meta;
@@ -89,31 +94,24 @@ class PieceTermReader final : public TermReader {
   size_t LowerBound(bytes_view term) const noexcept;
   size_t Find(bytes_view term) const noexcept;
 
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               TermPostings::ptr reuse) const;
-
-  size_t Bytes() const noexcept {
-    return _terms.capacity() + _entries.capacity() * sizeof(Entry);
-  }
+  TermPostings& PostingsOf(IndexFeatures features, const PostingMeta& meta,
+                           PostingsSlot& slot) const;
+  void VisitPostings(IndexFeatures features, const PostingMeta& meta,
+                     absl::FunctionRef<void(TermPostings&)> visit) const;
 
  private:
-  struct Entry {
-    uint32_t begin = 0;
-    uint32_t size = 0;
-    PostingMeta meta;
-  };
-
   const SegmentIndex* _owner;
   FieldMeta _meta;
-  TrackedBstring _terms;
-  TrackedVector<Entry> _entries;
+  bytes_view _terms;
+  std::span<const Entry> _entries;
   uint64_t _docs = 0;
   FreqAttr _freq;
 };
 
 class PieceFieldWriter final : public FieldSink {
  public:
-  PieceFieldWriter(SegmentIndex& fields, bool compaction) noexcept;
+  PieceFieldWriter(SegmentIndex& fields, bool compaction,
+                   TrackedAllocator<> alloc);
 
   void prepare(const FlushState& state, uint64_t keyed_dicts) final;
   void write(DictRef dict, const BasicTermReader& reader) final;
@@ -125,11 +123,15 @@ class PieceFieldWriter final : public FieldSink {
   PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
 
  private:
-  PieceTermReader& BeginSlot(field_id id, DictRef dict);
-  void EndSlot(PieceTermReader& field, const PostingMeta& posting);
+  void BeginField() noexcept;
+  void Add(bytes_view term, const PostingMeta& posting);
+  void BeginSlot();
+  void EndSlot(field_id id, DictRef dict, const PostingMeta& posting);
 
   PostingsWriter _pw;
   SegmentIndex* _fields;
+  TrackedScratchVector<byte_type> _terms;
+  TrackedVector<PieceTermReader::Entry> _entries;
   const bool _compaction;
 };
 

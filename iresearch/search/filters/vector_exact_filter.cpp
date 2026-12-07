@@ -38,11 +38,11 @@ QueryBuilder::ptr PrepareExactVectors(
   const auto* column = segment.Column(column_id);
   if (!column || !column->Child() || column->ArraySize() != query.size() ||
       column->RowCount() == 0) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
-  QueryBuilder::ptr inner;
+  QueryBuilder::ptr inner = nullptr;
   if (!PrepareInnerFilter(inner_filter, segment, ctx, inner)) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   AnnExactCodes codes;
   if (const auto* hnsw = segment.Hnsw(ann_id)) {
@@ -52,9 +52,9 @@ QueryBuilder::ptr PrepareExactVectors(
   if (radius != std::numeric_limits<float>::max()) {
     threshold = RadiusThreshold(metric, radius);
   }
-  auto built = ctx.memory.Make<ExactVectorQuery>(
-    ctx.memory, segment, *column, segment.Base().Columns(), query, metric,
-    ctx.boost * boost,
+  auto built = MakeArenaUnique<ExactVectorQuery>(
+    ctx.memory, ctx.memory, segment, *column, segment.Base().Columns(), query,
+    metric, ctx.boost * boost,
     PrefilterOf(std::move(inner), index_part, has_column_part, segment, ctx),
     std::move(codes), threshold, inclusive);
   built->SetStats(ctx.Record());
@@ -73,7 +73,7 @@ QueryBuilder::ptr ByVectorExact::PrepareSegment(
 PrepareCollector::ptr ByVectorExact::MakeCollectorImpl(const Scorer* scorer,
                                                        StatsArena& stats,
                                                        uint32_t) const {
-  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
+  return MakeArenaUnique<AllCollector>(stats.Arena(), scorer, stats);
 }
 
 }  // namespace irs

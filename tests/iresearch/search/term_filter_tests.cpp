@@ -132,7 +132,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     // without boost
     {
       tests::PreparedFilter prep{filter, rdr, &scorer};
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prep.ExecuteScored(0, fetcher);
 
       auto score = docs->PrepareScore();
@@ -156,7 +156,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
       filter.SetBoost(value);
 
       tests::PreparedFilter prep{filter, rdr, &scorer};
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prep.ExecuteScored(0, fetcher);
       auto score = docs->PrepareScore();
 
@@ -472,7 +472,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
 
       std::set<irs::doc_id_t> expected{31, 32};
       tests::PreparedFilter prep{filter, rdr, &scorer};
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prep.ExecuteScored(0, fetcher);
 
       auto score = docs->PrepareScore();

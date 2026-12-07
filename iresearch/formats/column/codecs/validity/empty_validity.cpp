@@ -30,7 +30,9 @@ namespace {
 
 using duckdb::idx_t;
 
-SegmentScanStatePtr InitScan(const ColumnSegment&) { return nullptr; }
+SegmentScanStatePtr InitScan(const ColumnSegment&, ArenaAllocator&) {
+  return nullptr;
+}
 
 void Scan(const ColumnSegment&, ColumnScanState&, idx_t, duckdb::Vector&, idx_t,
           duckdb::ScanVectorType) {}

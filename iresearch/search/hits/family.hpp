@@ -89,8 +89,8 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
                                     const SegmentView& segment,
                                     const TermReader& own,
                                     const irs::detail::ScoreRecipe& recipe) {
-    auto root = ctx.memory.Make<Posting<Input, utils::Empty, Exclude>>(
-      std::piecewise_construct, std::forward_as_tuple(),
+    auto root = MakeArenaUnique<Posting<Input, utils::Empty, Exclude>>(
+      ctx.memory, std::piecewise_construct, std::forward_as_tuple(),
       std::forward<ExcludeArgs>(negated));
     root->Prepare(posting.state.cookie, doc, segment, own,
                   recipe.Args(posting.stats, posting.boost),

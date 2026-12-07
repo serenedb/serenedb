@@ -34,7 +34,9 @@
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_key.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -44,7 +46,7 @@ struct Separators {
   explicit Separators(TrackedAllocator<> alloc)
     : arena{alloc}, offsets(1, 0, alloc) {}
 
-  TrackedBstring arena;
+  TrackedScratchVector<byte_type> arena;
   TrackedVector<uint32_t> offsets;
 };
 
@@ -55,17 +57,17 @@ struct SeparatorsView {
   std::span<const uint32_t> offsets{kNoSeparators};
 };
 
-inline SeparatorsView Slice(const Separators& separators, size_t from,
+inline SeparatorsView Slice(SeparatorsView separators, size_t from,
                             size_t count) noexcept {
   SDB_ASSERT(from + count < separators.offsets.size());
   return {
-    .arena = separators.arena.data(),
-    .offsets = std::span{separators.offsets}.subspan(from, count + 1),
+    .arena = separators.arena,
+    .offsets = separators.offsets.subspan(from, count + 1),
   };
 }
 
 inline SeparatorsView Slice(const Separators& separators) noexcept {
-  return Slice(separators, 0, separators.offsets.size() - 1);
+  return {.arena = separators.arena.data(), .offsets = separators.offsets};
 }
 
 inline size_t SeparatorCount(SeparatorsView separators) noexcept {
@@ -103,28 +105,22 @@ class EytzingerRoot : public SeparatorRoot {
     uint32_t rank;
   };
 
-  explicit EytzingerRoot(SeparatorsView separators, TrackedAllocator<> alloc);
+  explicit EytzingerRoot(SeparatorsView separators, ArenaAllocator& arena);
   EytzingerRoot(SeparatorsView separators, duckdb::ReadStream& in,
-                TrackedAllocator<> alloc);
-  EytzingerRoot(EytzingerRoot&&) noexcept = default;
-  EytzingerRoot& operator=(EytzingerRoot&&) noexcept = default;
+                ArenaAllocator& arena);
 
   void Write(duckdb::WriteStream& out) const;
 
   using SeparatorRoot::NotAfter;
   size_t Find(Probe key) const noexcept;
   size_t FindFrom(size_t from, Probe key) const noexcept;
-  size_t MemoryBytes() const noexcept {
-    return _storage.capacity() * sizeof(Node);
-  }
+  size_t MemoryBytes() const noexcept { return (_count + 1) * sizeof(Node); }
 
  private:
-  Node* Place();
   bool NotAfter(const Node& node, Probe key) const noexcept;
   size_t Outside(bytes_view key) const noexcept;
   size_t Resolve(size_t k) const noexcept;
 
-  TrackedVector<Node> _storage;
   const Node* _nodes = nullptr;
   bytes_view _prefix;
   size_t _count = 0;
@@ -132,10 +128,10 @@ class EytzingerRoot : public SeparatorRoot {
 
 class TreeRoot : public SeparatorRoot {
  public:
-  explicit TreeRoot(TrackedAllocator<> alloc) : _nodes{alloc}, _levels{alloc} {}
-  explicit TreeRoot(SeparatorsView separators, TrackedAllocator<> alloc);
+  TreeRoot() = default;
+  explicit TreeRoot(SeparatorsView separators, ArenaAllocator& arena);
   TreeRoot(SeparatorsView separators, duckdb::ReadStream& in,
-           TrackedAllocator<> alloc);
+           ArenaAllocator& arena);
 
   void Write(duckdb::WriteStream& out) const;
 
@@ -145,8 +141,7 @@ class TreeRoot : public SeparatorRoot {
   size_t FindFrom(size_t from, Probe key) const noexcept;
   bool NotAfter(size_t block, Probe key) const noexcept;
   size_t MemoryBytes() const noexcept {
-    return _nodes.capacity() * sizeof(Node) +
-           _levels.capacity() * sizeof(size_t);
+    return _nodes.size_bytes() + _levels.size_bytes();
   }
 
  private:
@@ -171,17 +166,20 @@ class TreeRoot : public SeparatorRoot {
   }
 
   bytes_view _prefix;
-  TrackedVector<Node> _nodes;
-  TrackedVector<size_t> _levels;
+  std::span<const Node> _nodes;
+  std::span<const size_t> _levels;
   size_t _leaves = 0;
   size_t _count = 0;
 };
 
 class ArtRoot : public SeparatorRoot {
  public:
-  explicit ArtRoot(SeparatorsView separators, TrackedAllocator<> alloc);
+  explicit ArtRoot(SeparatorsView separators, ArenaAllocator& arena);
   ArtRoot(SeparatorsView separators, duckdb::ReadStream& in,
-          TrackedAllocator<> alloc);
+          ArenaAllocator& arena);
+  explicit ArtRoot(SeparatorsView separators,
+                   std::span<const uint64_t> words) noexcept
+    : SeparatorRoot{separators}, _words{words} {}
 
   void Write(duckdb::WriteStream& out) const;
 
@@ -189,17 +187,13 @@ class ArtRoot : public SeparatorRoot {
   size_t FindFrom(size_t from, Probe key) const noexcept {
     return std::max(from, Find(key));
   }
-  size_t MemoryBytes() const noexcept {
-    return _words.capacity() * sizeof(uint64_t);
-  }
-  uint64_t Visits() const noexcept { return _visits; }
+  size_t MemoryBytes() const noexcept { return _words.size_bytes(); }
 
  private:
   size_t Leaf(const uint64_t* child, size_t depth,
               bytes_view key) const noexcept;
 
-  TrackedVector<uint64_t> _words;
-  uint64_t _visits = 0;
+  std::span<const uint64_t> _words;
 };
 
 class Root {
@@ -214,11 +208,10 @@ class Root {
   }
 
  public:
-  explicit Root(TrackedAllocator<> alloc)
-    : _root{std::in_place_type<TreeRoot>, alloc} {}
-  Root(SeparatorsView separators, bool fixed, TrackedAllocator<> alloc);
+  Root() = default;
+  Root(SeparatorsView separators, bool fixed, ArenaAllocator& arena);
   Root(SeparatorsView separators, duckdb::ReadStream& in,
-       TrackedAllocator<> alloc);
+       ArenaAllocator& arena);
 
   void Write(duckdb::WriteStream& out) const;
 

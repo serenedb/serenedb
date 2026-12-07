@@ -31,8 +31,10 @@ struct Context {
   doc_id_t span = 0;
 };
 
-struct Root : memory::Managed, memory::ArenaOnly {
-  using ptr = memory::managed_ptr<Root>;
+struct Root : memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<Root>;
+
+  virtual ~Root() = default;
 
   virtual uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* out) = 0;
 };

@@ -110,7 +110,7 @@ TEST_P(RawTfIndexTest, scores_match_freq) {
 
   tests::PreparedFilter prepared{filter, index, impl.get()};
 
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 

@@ -88,14 +88,14 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
       }
       auto info = *options->GetColumnOptions(ann).ann_info;
       if (info.kind == AnnKind::Hnsw) {
-        auto& hnsw = *_hnsw.emplace_back(MakeTrackedUnique<HnswWriter>(
-          _alloc, std::move(info), bases, _alloc));
+        auto& hnsw = *_hnsw.emplace_back(
+          std::make_unique<HnswWriter>(std::move(info), bases, _alloc));
         hnsw.Compute(*column, *_ctx, donors, workers);
         continue;
       }
       SDB_ASSERT(info.kind == AnnKind::Ivf);
       auto& ivf = *_ivf.emplace_back(
-        MakeTrackedUnique<IvfWriter>(_alloc, std::move(info), _alloc));
+        std::make_unique<IvfWriter>(std::move(info), _alloc));
       ivf.Compute(*column, *_ctx);
       if (const auto* clusters = ivf.ClusterReader(*_ctx, columns)) {
         _clusters.push_back(clusters);
@@ -150,7 +150,7 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
   }
 #endif
   if (Empty() && !_out && norms.specs.empty()) {
-    return {.postings = std::move(postings), .norms = std::move(norms.norms)};
+    return {.postings = std::move(postings), .norms = std::move(norms)};
   }
 
   EnsureOut();
@@ -204,7 +204,7 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
     .file = std::move(file),
     .footer = std::move(_footer),
     .postings = std::move(postings),
-    .norms = std::move(norms.norms),
+    .norms = std::move(norms),
   };
 }
 

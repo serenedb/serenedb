@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <duckdb/storage/arena_allocator.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -28,6 +27,7 @@
 
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -120,17 +120,21 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
  private:
   class ChainSink final : public TokenConsumer {
    public:
-    ChainSink(PipelineTokenizer& owner, TokenExpander* expander,
+    ChainSink(TrackedAllocator<> alloc, TokenExpander* expander,
               Tokenizer* terminal, bool dense, bool stable)
-      : writer{owner._scratch_allocator},
+      : writer{alloc},
         _expander{expander},
         _terminal{terminal},
-        _owner{owner},
+        _arena{alloc.Budget()},
         _in_dense{dense},
         _child_dense{terminal && !terminal->Traits().explicit_pos},
         _stable{stable} {
       writer.Bind(*this, nullptr);
       _rebase.link = this;
+    }
+
+    TrackedAllocator<> get_allocator() const noexcept {
+      return _arena.Account();
     }
 
     void SetFilters(std::span<TokenStage* const> filters) noexcept {
@@ -142,8 +146,8 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _out_layout = out_layout;
       _brackets = brackets;
       if (_terminal && !_scratch) {
-        _scratch = MakeTrackedUnique<TokenSink>(_owner.Scratch(),
-                                                _owner._scratch_allocator);
+        _scratch =
+          MakeTrackedUnique<TokenSink>(_arena.Account(), _arena.Account());
         _scratch->Bind(_rebase, nullptr);
       }
     }
@@ -158,7 +162,8 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     void SetThrough(TokenConsumer* through) {
       _through = through;
       if (through && !_cruns) {
-        _cruns = std::make_unique<DocRun[]>(TokenBatch::kCapacity + 1);
+        _cruns = MakeTrackedUniqueForOverwrite<DocRun[]>(
+          _arena.Account(), TokenBatch::kCapacity + 1);
       }
     }
 
@@ -261,7 +266,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
     std::span<TokenStage* const> _filters;
     TokenConsumer* _through = nullptr;
-    std::unique_ptr<DocRun[]> _cruns;
+    TrackedUniquePtr<DocRun[]> _cruns;
     TokenExpander* _expander;
     Tokenizer* _terminal;
     TokenSink* _out = nullptr;
@@ -273,10 +278,9 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     doc_id_t _first_doc = 0;
     ChainPos _pos;
     ChildPos _cp;
-    PipelineTokenizer& _owner;
     TrackedUniquePtr<TokenSink> _scratch;
     Rebase _rebase;
-    duckdb::ArenaAllocator _arena{_owner._scratch_allocator};
+    ArenaAllocator _arena;
     TokenLayout _out_layout{};
     doc_id_t _open_doc = 0;
     uint32_t _cur_parent = 0;
@@ -303,8 +307,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   // mixed block worth refining per value.
   bool _split_mixed_blocks = false;
   std::vector<TokenStage*> _filters;
-  duckdb::Allocator _scratch_allocator{DuckAllocator(Scratch())};
-  std::vector<TrackedUniquePtr<ChainSink>> _links;
+  TrackedVector<TrackedOwnedPtr<ChainSink>> _links{Scratch()};
   ChainSink* _head = nullptr;
   size_t _chain = 0;
   bool _interpose = false;

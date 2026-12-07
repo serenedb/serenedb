@@ -25,7 +25,7 @@
 namespace irs::docs {
 namespace {
 
-class ExactDocs : public Root {
+class ExactDocs final : public Root {
  public:
   explicit ExactDocs(PlanMemory& memory, const ExactVectorQuery& query)
     : _scanner{memory, query, true} {}
@@ -50,7 +50,7 @@ class ExactDocs : public Root {
 }  // namespace
 
 Root::ptr Family::Make(const ExactVectorQuery& query, const Context& ctx) {
-  return ctx.memory.Make<ExactDocs>(ctx.memory, query);
+  return MakeArenaUnique<ExactDocs>(ctx.memory, ctx.memory, query);
 }
 
 }  // namespace irs::docs

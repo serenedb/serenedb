@@ -36,7 +36,7 @@ ZSTD_customMem ZstdMemory(TrackedAllocator<> alloc) noexcept {
   return {
     .customAlloc = TrackedMallocHook,
     .customFree = TrackedFreeHook,
-    .opaque = &alloc.Budget(),
+    .opaque = alloc.Budget().Opaque(),
   };
 }
 

@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
-#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -73,10 +72,11 @@ class Raw {
             size_t{count} * sizeof(T)};
   }
 
-  void Append(uint32_t begin, uint32_t count, TrackedString& out) {
+  void Append(uint32_t begin, uint32_t count, TrackedScratchVector<char>& out) {
     _values.Rows().ForEachPart(
       begin, size_t{begin} + count, [&](const auto* part, size_t take) {
-        out.append(reinterpret_cast<const char*>(part), take * sizeof(T));
+        const auto* bytes = reinterpret_cast<const char*>(part);
+        out.insert(out.end(), bytes, bytes + take * sizeof(T));
       });
   }
 
@@ -177,7 +177,7 @@ class Bitpacking {
   uint64_t Bytes() { return SteppedBytes<T>(_blocks, _values); }
 
   void Append(NumericFrameMeta& m, uint32_t begin, uint32_t count,
-              TrackedString& out) {
+              TrackedScratchVector<char>& out) {
     AppendStepped<T>(_blocks, _values, m, begin, count, out);
   }
 

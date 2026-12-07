@@ -836,7 +836,7 @@ irs::BooleanFilter MakeDisjunctionEquivalentN(
 // access to the test helpers.
 struct BenchPrepared {
   std::unique_ptr<irs::QueryMemory> memory =
-    std::make_unique<irs::QueryMemory>();
+    std::make_unique<irs::QueryMemory>(TestAlloc().Budget());
   std::vector<irs::QueryBuilder::ptr> queries;
 
   bool AnyNull() const noexcept {
@@ -893,7 +893,7 @@ template<typename MakeFn>
     return;
   }
 
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   size_t per_iter = 0;
 #ifdef SLOP_PROFILE
   // Collect callgrind counts only over the timed loop (index build and
@@ -1006,7 +1006,7 @@ template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
     doc_buf;
   std::array<irs::offsets::Range, 256> range_buf;
 
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   size_t docs_per_iter = 0;
   size_t matches_per_iter = 0;
 #ifdef SLOP_PROFILE

@@ -23,12 +23,15 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/col_writer.hpp"
@@ -73,7 +76,7 @@ void SyncSegments(std::span<const WrittenSegment> segments);
 WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
                          std::shared_ptr<const SegmentColumns> columns,
-                         SegmentNorms norms,
+                         const WrittenNorms& norms,
                          std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted);
@@ -170,8 +173,9 @@ class SegmentWriter {
 
   bool Valid() const noexcept { return _valid; }
   std::string_view Error() const noexcept { return _error; }
-  duckdb::Allocator& Allocator() const noexcept { return _fields.Allocator(); }
-  ColWriter* Columns() noexcept { return _col_writer.get(); }
+  ColWriter* Columns() noexcept {
+    return _col_writer ? &*_col_writer : nullptr;
+  }
   size_t MemoryActive() const noexcept;
   size_t StagedColumnBytes() const noexcept {
     return _col_writer ? _col_writer->StagedBytes() : 0;
@@ -267,18 +271,15 @@ class SegmentWriter {
       return false;
     }
     if (!_token_sink) {
-      _token_sink = MakeTrackedUnique<TokenSink>(TrackedAlloc(), Allocator());
+      _token_sink.emplace(TrackedAlloc());
     }
     Target target{*this, *slot};
     _token_sink->Discard();
     _token_sink->Bind(target, store);
-    try {
-      func(*slot, *_token_sink);
-      _token_sink->Finish();
-    } catch (...) {
-      _token_sink->Discard();
-      throw;
-    }
+    absl::Cleanup discard = [&] { _token_sink->Discard(); };
+    func(*slot, *_token_sink);
+    _token_sink->Finish();
+    std::move(discard).Cancel();
     return _valid;
   }
 
@@ -295,10 +296,10 @@ class SegmentWriter {
   SegmentWriterOptions _options;
   std::shared_ptr<const IndexFieldOptions> _field_options;
   std::optional<FileTracker> _tracker;
-  TrackedUniquePtr<ColWriter> _col_writer;
+  std::optional<ColWriter> _col_writer;
   std::optional<SegmentNormsWriter> _norms_writer;
-  TrackedUniquePtr<term_dict::FieldWriter> _field_writer;
-  TrackedUniquePtr<TokenSink> _token_sink;
+  std::optional<term_dict::FieldWriter> _field_writer;
+  std::optional<TokenSink> _token_sink;
   FieldsInverter _fields;
   DocumentMaskBuilder _removed;
   std::vector<field_id> _copied_columns;

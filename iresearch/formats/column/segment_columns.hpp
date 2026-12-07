@@ -39,7 +39,9 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -49,14 +51,14 @@ inline constexpr duckdb::field_id_t kColFieldColumns = 0;
 inline constexpr duckdb::field_id_t kColFieldRowGroupStarts = 3;
 
 struct ColFooter {
-  std::vector<ColumnMeta> columns;
-  std::vector<uint64_t> row_group_starts;
+  std::span<ColumnMeta> columns;
+  std::span<const uint64_t> row_group_starts;
 };
 
 class SegmentColumns final {
  public:
-  using Build = absl::FunctionRef<std::vector<TrackedUniquePtr<ColumnReader>>(
-    TrackedAllocator<> alloc)>;
+  using Readers = containers::Fixed<ArenaUniquePtr<const ColumnReader>>;
+  using Build = absl::FunctionRef<Readers(ArenaAllocator& arena)>;
 
   SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                  std::string_view root, std::string_view segment_name,
@@ -83,17 +85,19 @@ class SegmentColumns final {
   }
 
  private:
-  void Index(const ColumnReader& column);
+  void Index(Readers readers);
   void Adopt(ColFooter footer);
 
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
   LocalBudget _budget;
+  ArenaAllocator _arena{_budget};
   ReadContext _ctx;
-  std::vector<TrackedUniquePtr<ColumnReader>> _owned;
-  std::vector<const ColumnReader*> _columns;
-  irs::containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
-  std::vector<uint64_t> _row_group_starts;
+  Readers _readers;
+  std::span<const ColumnReader* const> _columns;
+  containers::TrackedFlatHashMap<field_id, const ColumnReader*> _by_id{
+    _arena.Account()};
+  std::span<const uint64_t> _row_group_starts;
 };
 
 }  // namespace irs

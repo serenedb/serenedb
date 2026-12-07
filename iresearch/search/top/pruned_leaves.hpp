@@ -58,17 +58,17 @@ class PrunedLeaves {
   PrunedLeaves(PlanMemory& memory, ColumnArgsFetcher& fetcher, size_t size,
                LeavesArgs&&... leaves)
     : _fetcher{fetcher},
-      _leaves{memory.Arena(), size, std::forward<LeavesArgs>(leaves)...},
-      _scorers{memory.Arena(), size,
+      _leaves{memory, size, std::forward<LeavesArgs>(leaves)...},
+      _scorers{memory, size,
                [&](ScoreFunction& scorer, size_t i) {
                  scorer = Scorer(memory, _leaves[i]);
                }},
-      _remaining{memory.Arena(), size},
-      _suffix{memory.Arena(), size},
-      _order{memory.Arena(), size},
-      _required{memory.Arena(), size},
-      _held{memory.Arena(), size},
-      _rows{memory.Arena(), size} {}
+      _remaining{memory, size},
+      _suffix{memory, size},
+      _order{memory, size},
+      _required{memory, size},
+      _held{memory, size},
+      _rows{memory, size} {}
 
   PrunedLeaves(PrunedLeaves&&) = delete;
   PrunedLeaves& operator=(PrunedLeaves&&) = delete;

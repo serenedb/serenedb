@@ -40,12 +40,6 @@
 
 namespace irs::detail {
 
-struct FetcherDestroy {
-  void operator()(ColumnArgsFetcher* p) const noexcept { std::destroy_at(p); }
-};
-
-using ArenaFetcher = std::unique_ptr<ColumnArgsFetcher, FetcherDestroy>;
-
 class PlainChild {
  public:
   explicit PlainChild(lead::Node::ptr child) noexcept
@@ -64,14 +58,14 @@ class PlainChild {
   void Take(doc_id_t) noexcept {}
 
  private:
-  lead::Node::ptr _child;
+  lead::Node::ptr _child = nullptr;
   doc_id_t _doc = doc_limits::invalid();
 };
 
 class ScoredChild {
  public:
-  ScoredChild(PlanMemory& memory, lead::Node::ptr child, ArenaFetcher fetcher,
-              ScoreMergeType merge)
+  ScoredChild(PlanMemory& memory, lead::Node::ptr child,
+              ArenaUniquePtr<ColumnArgsFetcher> fetcher, ScoreMergeType merge)
     : _child{std::move(child)},
       _fetcher{std::move(fetcher)},
       _memory{&memory},
@@ -130,8 +124,8 @@ class ScoredChild {
   ABSL_CACHELINE_ALIGNED score_t _parents[kScoreBlock]{};
   ABSL_CACHELINE_ALIGNED score_t _batch[kScoreBlock];
   ABSL_CACHELINE_ALIGNED doc_id_t _docs[kScoreBlock];
-  lead::Node::ptr _child;
-  ArenaFetcher _fetcher;
+  lead::Node::ptr _child = nullptr;
+  ArenaUniquePtr<ColumnArgsFetcher> _fetcher;
   PlanMemory* _memory;
   ScoreFunction _score;
   doc_id_t _doc = doc_limits::invalid();
@@ -259,7 +253,7 @@ class PredRule {
   }
 
  private:
-  lead::Node::ptr _pred;
+  lead::Node::ptr _pred = nullptr;
 };
 
 template<typename Child, typename Rule>
@@ -301,7 +295,7 @@ class NestedSlots {
  private:
   Child _child;
   [[no_unique_address]] Rule _rule;
-  ParentDocs::ptr _parent;
+  ParentDocs::ptr _parent = nullptr;
   doc_id_t _doc = doc_limits::invalid();
 };
 

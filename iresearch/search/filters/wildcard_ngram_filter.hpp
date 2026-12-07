@@ -83,7 +83,7 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
  public:
   WildcardNGramQuery(const SegmentView& segment,
                      std::shared_ptr<const re2::RE2> matcher,
-                     QueryBuilder::ptr&& approx, field_id store_field_id,
+                     QueryBuilder::ptr approx, field_id store_field_id,
                      score_t boost)
     : QueryBuilderImpl{segment, approx->EstimateMax(), QueryKind::Other},
       _matcher{std::move(matcher)},
@@ -162,10 +162,10 @@ struct ByWildcardNGramOptions {
 
   ByWildcardNGramOptions(std::string_view like,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes = false);
+                         bool has_positions, bool bytes, SharedBudget& session);
   ByWildcardNGramOptions(bytes_view regexp, RegexpSyntax regexp_syntax,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes = false);
+                         bool has_positions, bool bytes, SharedBudget& session);
 };
 
 class ByWildcardNGram final : public FilterWithField<ByWildcardNGramOptions> {

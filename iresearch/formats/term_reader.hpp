@@ -30,6 +30,7 @@
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
@@ -49,6 +50,12 @@ struct PostingsHandles {
   const duckdb::InputFile* pay = nullptr;
 };
 
+struct PostingsSlot {
+  ArenaAllocator* arena;
+  ArenaUniquePtr<TermPostings> stream;
+  IndexFeatures enabled = IndexFeatures::None;
+};
+
 struct TermReader : public AttributeProvider {
   using ptr = std::unique_ptr<TermReader>;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
@@ -57,10 +64,11 @@ struct TermReader : public AttributeProvider {
   using FoundTerm = absl::FunctionRef<void(size_t, const PostingMeta&)>;
 
   // Returns an iterator over terms for a field.
-  virtual SeekTermIterator::ptr iterator() const = 0;
+  virtual SeekTermIterator::ptr iterator(ArenaAllocator& arena) const = 0;
 
-  virtual SeekTermIterator::ptr IteratorUntil(bytes_view) const {
-    return iterator();
+  virtual SeekTermIterator::ptr IteratorUntil(bytes_view,
+                                              ArenaAllocator& arena) const {
+    return iterator(arena);
   }
 
   // Feeds `acceptor` the documents containing `term`, stopping when it returns
@@ -88,20 +96,19 @@ struct TermReader : public AttributeProvider {
                           TermVisitor visit) const = 0;
 
   virtual SeekTermIterator::ptr iterator(const RegexpAcceptor& acceptor,
-                                         TrackedAllocator<> alloc) const = 0;
+                                         ArenaAllocator& arena) const = 0;
 
   virtual SeekTermIterator::ptr iterator(const LevenshteinAcceptor& acceptor,
-                                         TrackedAllocator<> alloc) const = 0;
+                                         ArenaAllocator& arena) const = 0;
 
   virtual SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor& acceptor,
-    TrackedAllocator<> alloc) const = 0;
+    const LevenshteinPrefixAcceptor& acceptor, ArenaAllocator& arena) const = 0;
 
   virtual SeekTermIterator::ptr iterator(const RegexpConjunction& acceptor,
-                                         TrackedAllocator<> alloc) const = 0;
+                                         ArenaAllocator& arena) const = 0;
 
   virtual SeekTermIterator::ptr iterator(const FuzzyConjunction& acceptor,
-                                         TrackedAllocator<> alloc) const = 0;
+                                         ArenaAllocator& arena) const = 0;
 
   // Returns field metadata.
   virtual const FieldMeta& meta() const = 0;
@@ -141,16 +148,17 @@ void ReadPostingDocs(const Field& field, const PostingMeta& meta,
     acceptor(doc_limits::min() + meta.doc_delta);
     return;
   }
-  auto docs_it = field.PostingsOf(IndexFeatures::None, meta, {});
-  doc_id_t docs[doc_limits::kBlockSize];
-  while (const auto n = docs_it->NextDocs(docs, nullptr)) {
-    for (uint32_t i = 0; i != n; ++i) {
-      SDB_ASSERT(doc_limits::valid(docs[i]));
-      if (!acceptor(docs[i])) {
-        return;
+  field.VisitPostings(IndexFeatures::None, meta, [&](TermPostings& docs_it) {
+    doc_id_t docs[doc_limits::kBlockSize];
+    while (const auto n = docs_it.NextDocs(docs, nullptr)) {
+      for (uint32_t i = 0; i != n; ++i) {
+        SDB_ASSERT(doc_limits::valid(docs[i]));
+        if (!acceptor(docs[i])) {
+          return;
+        }
       }
     }
-  }
+  });
 }
 
 }  // namespace irs

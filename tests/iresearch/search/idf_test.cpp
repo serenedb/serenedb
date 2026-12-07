@@ -136,7 +136,7 @@ std::map<irs::doc_id_t, irs::score_t> IdfIndexTest::Score(
 
   tests::PreparedFilter prepared{filter, index, impl.get()};
 
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 

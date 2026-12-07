@@ -32,21 +32,20 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
 
-TrackedVector<float> NormalizedQuery(TrackedAllocator<> alloc,
-                                     std::span<const float> query,
-                                     VectorMetric metric, uint32_t d) {
-  TrackedVector<float> q{query.begin(), query.end(), alloc};
-  if (metric == VectorMetric::Cosine) {
-    TrackedVector<float> normalized(q.size(), alloc);
-    duckdb::L2NormalizeOp::Operation(q.data(), normalized.data(), d);
-    q = std::move(normalized);
+std::span<const float> NormalizedQuery(TrackedVector<float>& normalized,
+                                       std::span<const float> query,
+                                       VectorMetric metric, uint32_t d) {
+  if (metric != VectorMetric::Cosine) {
+    return query;
   }
-  return q;
+  normalized.resize(query.size());
+  duckdb::L2NormalizeOp::Operation(query.data(), normalized.data(), d);
+  return normalized;
 }
 
 }  // namespace
@@ -69,11 +68,12 @@ std::shared_ptr<const HnswData> HnswIndex::Load(Parallel parallel) const {
       }
     };
     const auto read_rotation = [&] {
-      auto rotation = MakeBasis(
-        size_t{_meta.header.d} * _meta.header.d, [&](std::span<float> out) {
-          in.ReadOnce(reinterpret_cast<byte_type*>(out.data()),
-                      out.size() * sizeof(float));
-        });
+      auto rotation = MakeBasis([&](TrackedAllocator<> box) {
+        TrackedVector<float> out(size_t{_meta.header.d} * _meta.header.d, box);
+        in.ReadOnce(reinterpret_cast<byte_type*>(out.data()),
+                    out.size() * sizeof(float));
+        return out;
+      });
       data->rotation = _bases.Share(_field, std::move(rotation));
     };
     if (_meta.header.quant == VectorQuantization::None) {
@@ -140,26 +140,27 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
                                            AnnQueryCache* cache) const {
   SDB_ASSERT(opts.query.size() == _meta.header.d);
   if (_meta.header.rows == 0) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   auto data = Load(ctx.parallel);
   if (!data || data->graph.Empty()) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
-  QueryBuilder::ptr inner;
+  QueryBuilder::ptr inner = nullptr;
   if (!PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
-  QueryBuilder::ptr index_part;
+  QueryBuilder::ptr index_part = nullptr;
   if (opts.has_column_part) {
     SDB_ASSERT(limits.ef != 0);
     const bool prepared =
       PrepareInnerFilter(opts.index_part, segment, ctx, index_part);
     SDB_ASSERT(prepared);
   }
-  auto built = ctx.memory.Make<HnswQuery>(
-    ctx.memory, segment, std::move(data), opts, _meta.header.record_size,
-    limits, ctx.boost, std::move(inner), std::move(index_part), cache);
+  auto built = MakeArenaUnique<HnswQuery>(
+    ctx.memory, ctx.memory, segment, std::move(data), opts,
+    _meta.header.record_size, limits, ctx.boost, std::move(inner),
+    std::move(index_part), cache);
   built->SetStats(ctx.Record());
   return built;
 }
@@ -176,12 +177,14 @@ AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
   if (!data || !data->stats || data->codes.empty()) {
     return {};
   }
-  const auto alloc = ctx.memory.Allocator();
-  const auto normalized = NormalizedQuery(alloc, query, metric, _meta.header.d);
-  const auto panorama =
-    data->rotation
-      ? RotateQuery(nullptr, data->rotation, data->byte_rotation, normalized)
-      : nullptr;
+  const auto account = ctx.memory.Account();
+  TrackedVector<float> normalized_query{account};
+  const auto normalized =
+    NormalizedQuery(normalized_query, query, metric, _meta.header.d);
+  const auto panorama = data->rotation
+                          ? RotateQuery(account, nullptr, data->rotation,
+                                        data->byte_rotation, normalized)
+                          : nullptr;
   auto bound = data->stats->MakeCodeBound(
     panorama ? panorama->rotated : normalized, metric);
   if (!bound) {

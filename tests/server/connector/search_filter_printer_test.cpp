@@ -35,8 +35,8 @@ class Unprintable final : public irs::Filter {
   }
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SegmentView&, const irs::PrepareContext&) const final {
-    return irs::QueryBuilder::Empty();
+    const irs::SegmentView&, const irs::PrepareContext& ctx) const final {
+    return irs::QueryBuilder::Empty(ctx.memory);
   }
 
   irs::TypeInfo::type_id type() const noexcept final {

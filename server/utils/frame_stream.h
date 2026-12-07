@@ -33,8 +33,7 @@ namespace sdb::message {
 
 class FrameStream final : public duckdb::WriteStream {
  public:
-  explicit FrameStream(uint32_t frame_bytes,
-                       duckdb::Allocator* allocator = nullptr);
+  explicit FrameStream(uint32_t frame_bytes);
   FrameStream(const FrameStream&) = delete;
   FrameStream& operator=(const FrameStream&) = delete;
 

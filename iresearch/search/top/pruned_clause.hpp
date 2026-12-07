@@ -23,14 +23,17 @@
 #include <utility>
 
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
 
-struct PrunedClause : memory::Managed, memory::ArenaOnly {
-  using ptr = memory::managed_ptr<PrunedClause>;
+struct PrunedClause : memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<PrunedClause>;
+
+  virtual ~PrunedClause() = default;
 
   virtual doc_id_t Probe(doc_id_t target) = 0;
   virtual doc_id_t AdvanceBlock(doc_id_t target) = 0;
@@ -41,7 +44,7 @@ struct PrunedClause : memory::Managed, memory::ArenaOnly {
 };
 
 template<typename Leaf>
-class PrunedClauseImpl : public PrunedClause {
+class PrunedClauseImpl final : public PrunedClause {
  public:
   template<typename... Args>
   explicit PrunedClauseImpl(Args&&... args)
@@ -107,7 +110,7 @@ class ErasedClause {
   uint32_t TakeReads() { return _node->TakeReads(); }
 
  private:
-  PrunedClause::ptr _node;
+  PrunedClause::ptr _node = nullptr;
 };
 
 class ErasedProbeClause : public ErasedClause {

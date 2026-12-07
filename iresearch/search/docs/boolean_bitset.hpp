@@ -33,7 +33,7 @@
 
 namespace irs::docs {
 
-class BooleanBitset : public Root {
+class BooleanBitset final : public Root {
  public:
   explicit BooleanBitset(detail::BitsetStorage&& set) noexcept
     : _set{std::move(set)} {}
@@ -81,8 +81,8 @@ struct BitsetNode<docs::Root::ptr> {
   static docs::Root::ptr Make(PlanMemory& memory, BitsetBuckets&& buckets,
                               const duckdb::InputFile* doc, doc_id_t docs_count,
                               TableFilter*) {
-    return memory.Make<docs::BooleanBitset>(
-      BuildBitset<P>(memory, buckets, doc, docs_count));
+    return MakeArenaUnique<docs::BooleanBitset>(
+      memory, BuildBitset<P>(memory, buckets, doc, docs_count));
   }
 };
 

@@ -27,20 +27,23 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <duckdb/common/types/string_type.hpp>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/byte_set.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 #include "re2/prog.h"
 
 namespace irs {
+
+inline constexpr ArenaChunks kDfaChunks{.largest = size_t{64} << 10};
 
 class RegexpAcceptor {
  public:
@@ -95,7 +98,7 @@ class RegexpAcceptor {
   };
 
   struct ExemptKey {
-    TrackedBstring key;
+    duckdb::string_t key;
     bool prefix;
   };
 
@@ -117,27 +120,27 @@ class RegexpAcceptor {
 
   bool ok() const noexcept { return _start && !_start->dead; }
 
-  std::string_view Error() const noexcept { return _error; }
+  std::string_view Error() const noexcept { return _error.AsView(); }
 
   State Start() const noexcept { return _start; }
 
-  bytes_view LowerBound() const noexcept { return _lower; }
+  bytes_view LowerBound() const noexcept { return _lower.AsBytesView(); }
 
   bool MatchesByLiteral() const noexcept { return _contained; }
 
-  std::span<const TrackedBstring> RequiredSuffixes() const noexcept {
+  std::span<const duckdb::string_t> RequiredSuffixes() const noexcept {
     return _suffixes;
   }
 
   std::span<const ExemptKey> ExemptKeys() const noexcept { return _exempt; }
 
-  bytes_view RequiredInfix() const noexcept { return _infix; }
+  bytes_view RequiredInfix() const noexcept { return _infix.AsBytesView(); }
 
   const KeyBytes& Bytes() const noexcept { return _bytes; }
 
   bool Finite() const noexcept { return _finite; }
 
-  std::span<const TrackedBstring> Literals() const noexcept {
+  std::span<const duckdb::string_t> Literals() const noexcept {
     return _literals;
   }
 
@@ -204,7 +207,6 @@ class RegexpAcceptor {
  private:
   static constexpr size_t kMaxBoundLength = 32;
   static constexpr size_t kFloodRows = 256;
-  static constexpr size_t kChunkBytes = size_t{64} << 10;
 
   void Compile(bytes_view pattern, RegexpSyntax syntax, bool wildcard,
                int64_t max_mem);
@@ -247,18 +249,19 @@ class RegexpAcceptor {
   bool Simulate(State from, bytes_view rest) const;
 
   mutable LocalBudget _budget;
+  mutable ArenaAllocator _arena{_budget, kDfaChunks};
   std::unique_ptr<re2::Prog> _prog;
   std::array<uint8_t, kMaxLabel + 1> _bytemap{};
   std::array<uint8_t, kMaxLabel + 1> _representative{};
   uint32_t _classes{0};
   State _start{nullptr};
-  TrackedBstring _lower{TrackedAllocator<>{_budget}};
-  TrackedVector<TrackedBstring> _suffixes{TrackedAllocator<>{_budget}};
-  TrackedVector<ExemptKey> _exempt{TrackedAllocator<>{_budget}};
-  TrackedBstring _infix{TrackedAllocator<>{_budget}};
-  TrackedVector<TrackedBstring> _literals{TrackedAllocator<>{_budget}};
+  duckdb::string_t _lower{std::string_view{}};
+  std::span<const duckdb::string_t> _suffixes;
+  std::span<const ExemptKey> _exempt;
+  duckdb::string_t _infix{std::string_view{}};
+  std::span<const duckdb::string_t> _literals;
   KeyBytes _bytes;
-  TrackedString _error{TrackedAllocator<>{_budget}};
+  duckdb::string_t _error{std::string_view{}};
   bool _finite{false};
   bool _text{true};
   bool _contained{false};
@@ -267,11 +270,6 @@ class RegexpAcceptor {
   mutable absl::Mutex _mutex;
   mutable containers::TrackedFlatHashMap<std::string_view, Row*> _rows{
     TrackedAllocator<>{_budget}};
-  mutable TrackedVector<TrackedVector<std::byte>> _chunks{
-    TrackedAllocator<>{_budget}};
-  mutable size_t _chunk_used{kChunkBytes};
-  mutable size_t _chunk_size{kChunkBytes};
-  mutable size_t _arena_bytes{0};
   mutable size_t _dfa_mem{0};
   mutable Row* _dead{nullptr};
   mutable Row* _unknown{nullptr};

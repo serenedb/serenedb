@@ -87,8 +87,7 @@ template<typename Term>
 bool CollectFills(PlanMemory& memory, std::span<const Term> terms,
                   std::span<const QueryBuilder::ptr> filters,
                   const TermReader* field, const SegmentView& segment,
-                  memory::ArenaVector<FillNode::ptr>& nodes) {
-  nodes.reserve(nodes.size() + terms.size() + filters.size());
+                  ArenaVector<FillNode::ptr>& nodes) {
   const auto take = [&](FillNode::ptr node) {
     if (!node) {
       return false;

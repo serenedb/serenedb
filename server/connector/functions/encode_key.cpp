@@ -24,17 +24,16 @@
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 
 #include "connector/constraint_keys.h"
 
 namespace sdb::connector {
 namespace {
 
-void EncodeKeyFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+void EncodeKeyFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
-  KeyEncoder{irs::DuckDBEngine::TrackingAllocator(), args.GetTypes()}.Encode(
-    args, result);
+  KeyEncoder{duckdb::Allocator::Get(state.GetContext()), args.GetTypes()}
+    .Encode(args, result);
 }
 
 }  // namespace

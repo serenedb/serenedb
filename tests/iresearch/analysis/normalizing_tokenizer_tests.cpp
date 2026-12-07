@@ -412,8 +412,8 @@ std::string ReferenceNorm(
   const auto form = ReferenceForm(opts.form);
   const auto renormalize =
     opts.form == NormForm::NfkcCf ? NormalizationForm::NFKC : form;
-  duckdb::text::CodePoints chars;
-  duckdb::text::CodePoints token;
+  std::vector<uint32_t> chars;
+  std::vector<uint32_t> token;
   duckdb::text::DecodeUtf8(value, chars);
   Normalizer::Normalize(form, chars.data(), chars.size(), token);
   const auto language = opts.locale.GetLanguage();

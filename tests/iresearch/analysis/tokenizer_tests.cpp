@@ -507,7 +507,7 @@ class CopyValueTokenizer final
 TEST(token_sink_tests, value_analyzer_charges_its_account) {
   constexpr size_t kMiB = size_t{1} << 20;
   CopyValueTokenizer stream;
-  irs::MemoryBudget session{kMiB};
+  irs::SharedBudget session{kMiB};
   {
     irs::LocalBudget budget{session};
     irs::ValueAnalyzer analyzer{irs::TrackedAllocator<>{budget}};

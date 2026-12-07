@@ -20,7 +20,6 @@
 
 #include "indri_dirichlet.hpp"
 
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -38,10 +37,10 @@
 #include "iresearch/search/scorers/lm_similarity.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -100,21 +99,20 @@ struct IndriTermsFormula {
 
   score_t boost;
   score_t mu;
-  absl::InlinedVector<score_t, 4, TrackedAllocator<score_t>> mu_ps;
+  std::span<const score_t> mu_ps;
 };
 
-IndriTermsFormula IndriTermsOf(TrackedAllocator<> alloc, score_t boost,
-                               score_t mu, std::span<const score_t> shares) {
-  IndriTermsFormula formula{
+IndriTermsFormula IndriTermsOf(ArenaAllocator& arena, score_t boost, score_t mu,
+                               std::span<const score_t> shares) {
+  auto* mu_ps = arena.Allocate<score_t>(shares.size());
+  for (size_t i = 0; i != shares.size(); ++i) {
+    mu_ps[i] = mu * shares[i];
+  }
+  return {
     .boost = boost,
     .mu = mu,
-    .mu_ps = decltype(IndriTermsFormula::mu_ps){alloc},
+    .mu_ps = {mu_ps, shares.size()},
   };
-  formula.mu_ps.reserve(shares.size());
-  for (const auto share : shares) {
-    formula.mu_ps.push_back(mu * share);
-  }
-  return formula;
 }
 
 }  // namespace
@@ -133,7 +131,7 @@ ScoreFunction IndriDirichlet::PrepareScorer(const ScoreContext& ctx) const {
     ctx, *stats_cast(ctx.stats),
     [&](score_t share) { return IndriOf(ctx.boost, _mu, share); },
     [&](std::span<const score_t> shares) {
-      return IndriTermsOf(ctx.memory.Allocator(), ctx.boost, _mu, shares);
+      return IndriTermsOf(ctx.memory, ctx.boost, _mu, shares);
     });
 }
 

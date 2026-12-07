@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <atomic>
 #include <duckdb.hpp>
 #include <memory>
 
@@ -29,6 +28,8 @@ namespace irs {
 class DuckDBEngine {
  public:
   static DuckDBEngine& Instance();
+
+  ~DuckDBEngine() { Shutdown(); }
 
   using DBConfigMutator = void (*)(duckdb::DBConfig&);
   static void NoopMutator(duckdb::DBConfig&) noexcept {}
@@ -50,18 +51,15 @@ class DuckDBEngine {
   duckdb::DatabaseInstance& instance();
   duckdb::unique_ptr<duckdb::Connection> CreateConnection();
 
-  static duckdb::BufferManager* TrackingBufferManager() noexcept {
-    return gBufferManager.load(std::memory_order_acquire);
+  static duckdb::Allocator& TrackingAllocator() noexcept {
+    return *gBufferAllocator;
   }
-
-  static duckdb::Allocator& TrackingAllocator() noexcept;
 
  private:
   DuckDBEngine() = default;
 
   duckdb::shared_ptr<duckdb::DatabaseInstance> _instance;
-  inline static constinit std::atomic<duckdb::BufferManager*> gBufferManager{
-    nullptr};
+  inline static constinit duckdb::Allocator* gBufferAllocator = nullptr;
 };
 
 }  // namespace irs

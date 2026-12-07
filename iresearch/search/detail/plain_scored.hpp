@@ -208,7 +208,7 @@ class PlainProbeScored {
 
   ScoreFunction PrepareScore() { return ScoreFunction::Default(); }
 
-  void CollectScorers(memory::ArenaVector<ScoreFunction>&) const noexcept {}
+  void CollectScorers(ArenaAppender<ScoreFunction>&) const noexcept {}
 
  private:
   PostingProbe<InputType> _leaf;

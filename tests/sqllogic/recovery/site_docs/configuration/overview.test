@@ -22,7 +22,7 @@ WHERE name = 'memory_limit';
 # DOCS_TEST_BODY
 
 statement ok
-SET GLOBAL memory_limit = '10GB';
+SET memory_limit = '10GB';
 
 # DOCS_TEST: example_004
 
@@ -129,7 +129,7 @@ FROM sdb_settings();
 # DOCS_TEST_BODY
 
 statement ok
-RESET GLOBAL memory_limit;
+RESET memory_limit;
 
 # DOCS_TEST: example_017
 

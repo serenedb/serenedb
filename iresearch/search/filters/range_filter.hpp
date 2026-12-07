@@ -99,7 +99,8 @@ class ByRange : public FilterWithField<ByRangeOptions> {
   ByRange() noexcept { SetScorer(&DefaultConstScore()); }
 
   static void visit(const SegmentView& segment, const TermReader& reader,
-                    const ByRangeOptions& options, FilterVisitor& visitor);
+                    const ByRangeOptions& options, FilterVisitor& visitor,
+                    ArenaAllocator& arena);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
@@ -115,7 +116,7 @@ class ByRange : public FilterWithField<ByRangeOptions> {
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader,
-                                        TrackedAllocator<> alloc) const final;
+                                        ArenaAllocator& arena) const final;
 };
 
 }  // namespace irs

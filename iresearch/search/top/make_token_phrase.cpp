@@ -41,15 +41,14 @@ namespace irs::top {
 namespace {
 
 template<typename Input, typename Table>
-class PrunedTokenPhrase : public Root {
+class PrunedTokenPhrase final : public Root {
   static constexpr uint32_t kBatch = 64;
 
  public:
   PrunedTokenPhrase(Table table, const TokenPhraseQuery& query,
-                    lead::Node::ptr&& approx,
-                    const irs::detail::ScoreArgs& args)
+                    lead::Node::ptr approx, const irs::detail::ScoreArgs& args)
     : _approx{std::move(approx)},
-      _rows{query, true, args.memory->Allocator()},
+      _rows{query, true, *args.memory},
       _fetcher{*args.fetcher},
       _admit{table} {
     const auto& field = query.Reader();

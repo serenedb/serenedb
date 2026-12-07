@@ -69,13 +69,15 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
                    segment, own, posting.Args(ctx.memory, &ctx.fetcher));
     };
     const auto docs = static_cast<doc_id_t>(segment.Docs());
-    memory::ArenaVector<size_t> joined{ctx.memory.Scratch()};
-    joined.reserve(size - 1);
+    auto local = ArenaAllocator{ctx.memory.Account()};
+    auto* const sparse = local.Allocate<size_t>(size - 1);
+    size_t sparse_count = 0;
     for (size_t i = 1; i != size; ++i) {
       if (!irs::detail::DensePosting(terms[i].state.cookie.docs_count, docs)) {
-        joined.push_back(i);
+        sparse[sparse_count++] = i;
       }
     }
+    const std::span joined{sparse, sparse_count};
     const auto prepare_joined = [&](irs::detail::PostingFill<Input>& leaf,
                                     size_t i) {
       irs::detail::PreparePlain(leaf, terms[joined[i]], nullptr, doc);

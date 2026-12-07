@@ -46,7 +46,7 @@
 namespace irs::top {
 namespace {
 
-class ProfiledMember : public QueryProfile::Profiled<UnionMember> {
+class ProfiledMember final : public QueryProfile::Profiled<UnionMember> {
  public:
   ProfiledMember(UnionMember::ptr inner, QueryProfile::Executed& slot)
     : Profiled{std::move(inner), slot} {
@@ -106,7 +106,7 @@ class ProfiledMember : public QueryProfile::Profiled<UnionMember> {
   }
 };
 
-class ProfiledClause : public QueryProfile::Profiled<PrunedClause> {
+class ProfiledClause final : public QueryProfile::Profiled<PrunedClause> {
  public:
   using Profiled::Profiled;
 
@@ -195,15 +195,17 @@ UnionMember::ptr MakeConstantMember(const QueryBuilder& query,
   const auto docs_count = static_cast<doc_id_t>(multi.Segment().Docs());
   if (irs::detail::TakeBitset<irs::detail::LeadNode::ptr>(terms, doc,
                                                           docs_count)) {
-    auto buckets = irs::detail::DisjunctionBuckets(ctx.memory, terms, field);
-    return ctx.memory.Make<ConstantUnionMember<lead::BitsetDocs>>(
-      score, irs::detail::BuildBitset(ctx.memory, buckets, doc, docs_count));
+    auto local = ArenaAllocator{ctx.memory.Account()};
+    auto buckets = irs::detail::DisjunctionBuckets(local, terms, field);
+    return MakeArenaUnique<ConstantUnionMember<lead::BitsetDocs>>(
+      ctx.memory, score,
+      irs::detail::BuildBitset(ctx.memory, buckets, doc, docs_count));
   }
   auto docs = multi.PlanLead({.memory = ctx.memory});
   if (!docs) {
     return {};
   }
-  return ctx.memory.Make<ConstantUnionMember<lead::Erased>>(score,
+  return MakeArenaUnique<ConstantUnionMember<lead::Erased>>(ctx.memory, score,
                                                             std::move(docs));
 }
 
@@ -233,7 +235,9 @@ PrunedClause::ptr MakeConjunctionClause(const QueryBuilder& query,
       }));
 }
 
-Root::ptr MakeEmpty(PlanMemory& memory) { return memory.Make<Empty>(); }
+Root::ptr MakeEmpty(PlanMemory& memory) {
+  return MakeArenaUnique<Empty>(memory);
+}
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {

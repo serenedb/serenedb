@@ -28,7 +28,8 @@ namespace irs::docs {
 
 Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
                           ScoreMergeType, score_t) {
-  return ctx.memory.Make<All>(static_cast<doc_id_t>(segment.Docs()));
+  return MakeArenaUnique<All>(ctx.memory,
+                              static_cast<doc_id_t>(segment.Docs()));
 }
 
 }  // namespace irs::docs

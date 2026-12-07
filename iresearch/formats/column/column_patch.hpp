@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cstdint>
+#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/main/database.hpp>
@@ -48,8 +49,10 @@ class ColumnPatch final {
 
   struct Chunk {
     Chunk(const duckdb::LogicalType& type, duckdb::idx_t capacity);
+    Chunk(Chunk&&) = delete;
 
-    LocalBudget budget;
+    LocalBudget budget{gRootBudget};
+    duckdb::Allocator buffers;
     TrackedVector<uint16_t> offsets;
     duckdb::Vector values;
     duckdb::BaseStatistics stats;
@@ -84,8 +87,8 @@ class ColumnPatch final {
   uint64_t Bytes() const noexcept { return _bytes; }
   const duckdb::BaseStatistics& Stats() const noexcept { return _stats; }
 
-  Entries EntriesSince(const ColumnPatch* since,
-                       TrackedAllocator<> alloc) const;
+  Entries EntriesSince(const ColumnPatch* since, TrackedAllocator<> alloc,
+                       duckdb::Allocator& buffers) const;
 
   const Chunk* FindChunk(uint64_t chunk) const noexcept;
   bool Overlaps(uint64_t first, uint64_t last) const noexcept;
@@ -147,7 +150,7 @@ class NullColumnReader final : public ColumnReader {
  public:
   NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
                    const duckdb::LogicalType& type, uint64_t rows,
-                   TrackedAllocator<> alloc);
+                   ArenaAllocator& arena);
 
   uint64_t RowGroupEnd(uint64_t) const noexcept final { return _row_count; }
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
@@ -186,10 +189,7 @@ class PatchedColumnReader final : public ColumnReader {
  public:
   PatchedColumnReader(const ColumnReader& base,
                       std::shared_ptr<const ColumnPatch> patch,
-                      TrackedAllocator<> alloc);
-  PatchedColumnReader(TrackedUniquePtr<ColumnReader> base,
-                      std::shared_ptr<const ColumnPatch> patch,
-                      TrackedAllocator<> alloc);
+                      ArenaAllocator& arena);
 
   uint64_t RowGroupEnd(uint64_t row) const noexcept final {
     return _patch_base->RowGroupEnd(row);
@@ -233,7 +233,6 @@ class PatchedColumnReader final : public ColumnReader {
                      duckdb::idx_t hits, duckdb::Vector& out,
                      duckdb::idx_t at) const;
 
-  TrackedUniquePtr<ColumnReader> _owned;
   std::shared_ptr<const ColumnPatch> _patch;
 };
 

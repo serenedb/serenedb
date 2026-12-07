@@ -39,11 +39,13 @@
 #include "iresearch/search/explain/explanation.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -88,7 +90,7 @@ struct FieldCollector;
 struct TermCollector;
 
 struct ScoreBoundSource : AttributeProvider, memory::ArenaOnly {
-  using ptr = memory::managed_ptr<ScoreBoundSource>;
+  using ptr = ArenaUniquePtr<ScoreBoundSource>;
 
   virtual void Read(bytes_view bytes) = 0;
 

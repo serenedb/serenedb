@@ -36,7 +36,6 @@
 #include <duckdb/planner/expression_binder.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 
 #include "connector/index_expression.hpp"
 
@@ -49,7 +48,7 @@ const duckdb::OrderModifiers kKeyOrder{duckdb::OrderType::ASCENDING,
 duckdb::vector<duckdb::Value> DecodeKey(
   std::string_view key, const duckdb::vector<duckdb::LogicalType>& types) {
   duckdb::DataChunk chunk;
-  chunk.Initialize(irs::DuckDBEngine::TrackingAllocator(), types, 1);
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types, 1);
   duckdb::vector<duckdb::OrderModifiers> modifiers(types.size(), kKeyOrder);
   duckdb::CreateSortKeyHelpers::DecodeSortKey(duckdb::string_t::Unsafe(key),
                                               chunk, 0, modifiers);
@@ -133,7 +132,7 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
     prepared.executor.AddExpression(*part);
     prepared.parts.push_back(std::move(part));
   }
-  auto& allocator = irs::DuckDBEngine::TrackingAllocator();
+  auto& allocator = duckdb::Allocator::Get(*_context);
   prepared.input.Initialize(allocator, types);
   prepared.encoder.emplace(allocator, types);
   prepared.keys.Initialize(allocator, {duckdb::LogicalType::BLOB});

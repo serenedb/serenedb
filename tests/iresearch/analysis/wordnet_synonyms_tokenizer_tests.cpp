@@ -18,6 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
@@ -35,26 +38,32 @@ using WordnetSynonymsTokenizer = irs::analysis::WordnetSynonymsTokenizer;
 
 namespace {
 
-using SynonymsEntries = std::initializer_list<
-  std::pair<std::string_view, WordnetSynonymsTokenizer::SynonymsGroups>>;
+using SynonymsGroups = std::vector<std::string_view>;
+using SynonymsEntries =
+  std::initializer_list<std::pair<std::string_view, SynonymsGroups>>;
 
-// Builds an ad-hoc State from literal entries so tests can drive the
-// tokenizer without re-parsing.
 duckdb::shared_ptr<const WordnetSynonymsTokenizer::State> StateFromMap(
   SynonymsEntries entries) {
-  auto state = duckdb::make_shared_ptr<WordnetSynonymsTokenizer::State>();
+  std::string text;
   for (const auto& [word, groups] : entries) {
-    state->mapping[word] = groups;
+    const auto escaped = absl::StrReplaceAll(word, {{"'", "''"}});
+    for (const auto id : groups) {
+      absl::StrAppend(&text, "s(", id, ",1,'", escaped, "',v,1,0).\n");
+    }
   }
-  return state;
+  return duckdb::shared_ptr<const WordnetSynonymsTokenizer::State>{
+    WordnetSynonymsTokenizer::MakeState(text)};
 }
 
-WordnetSynonymsTokenizer::SynonymsMap MakeMap(SynonymsEntries entries) {
-  WordnetSynonymsTokenizer::SynonymsMap map;
+void ExpectMapping(std::string_view text, SynonymsEntries entries) {
+  const auto state = WordnetSynonymsTokenizer::MakeState(text);
+  ASSERT_EQ(entries.size(), state->mapping.Size());
   for (const auto& [word, groups] : entries) {
-    map[word] = groups;
+    const auto* group = state->mapping.Find(word);
+    ASSERT_NE(nullptr, group) << word;
+    const auto ids = state->Ids(*group);
+    EXPECT_EQ(groups, SynonymsGroups(ids.begin(), ids.end())) << word;
   }
-  return map;
 }
 
 }  // namespace
@@ -80,7 +89,7 @@ TEST(wordnet_synonyms_tests, test_masking) {
   {
     std::string data0 = "come";
     std::string data1 = "advance";
-    WordnetSynonymsTokenizer::SynonymsGroups group{"100000002"};
+    SynonymsGroups group{"100000002"};
 
     WordnetSynonymsTokenizer stream(StateFromMap({{"come", {"100000002"}}}));
     ASSERT_EQ(irs::Type<WordnetSynonymsTokenizer>::id(), stream.type());
@@ -211,45 +220,34 @@ TEST(wordnet_synonyms_tests, test_homonyms_double_reset) {
 TEST(wordnet_synonyms_tests, parsing_one_line) {
   {
     std::string data0("s(100000002,1,'come',v,1,0).");
-    const auto input = WordnetSynonymsTokenizer::Parse(data0);
-    const auto expected = MakeMap({{"come", {"100000002"}}});
-    ASSERT_EQ(expected, input);
+    ExpectMapping(data0, {{"come", {"100000002"}}});
   }
 }
 
 TEST(wordnet_synonyms_tests, parsing_unescapes_quotes) {
   {
     std::string data0("s(100000002,1,'o''clock',v,1,0).");
-    const auto input = WordnetSynonymsTokenizer::Parse(data0);
-    const auto expected = MakeMap({{"o'clock", {"100000002"}}});
-    ASSERT_EQ(expected, input);
+    ExpectMapping(data0, {{"o'clock", {"100000002"}}});
   }
 
   {
     std::string data0(
       "s(100000002,1,'aladdin''s_lamp',v,1,0).\ns(100000003,1,'lamp',n,1,"
       "0).");
-    const auto input = WordnetSynonymsTokenizer::Parse(data0);
-    const auto expected =
-      MakeMap({{"aladdin's_lamp", {"100000002"}}, {"lamp", {"100000003"}}});
-    ASSERT_EQ(expected, input);
+    ExpectMapping(data0,
+                  {{"aladdin's_lamp", {"100000002"}}, {"lamp", {"100000003"}}});
   }
 
   {
     std::string data0("s(100000004,1,'rock''n''roll''s_heyday',n,1,0).");
-    const auto input = WordnetSynonymsTokenizer::Parse(data0);
-    const auto expected = MakeMap({{"rock'n'roll's_heyday", {"100000004"}}});
-    ASSERT_EQ(expected, input);
+    ExpectMapping(data0, {{"rock'n'roll's_heyday", {"100000004"}}});
   }
 }
 
 TEST(wordnet_synonyms_tests, parsing_empty) {
   {
     std::string data0("");
-    const auto input = WordnetSynonymsTokenizer::Parse(data0);
-
-    const WordnetSynonymsTokenizer::SynonymsMap expected;
-    ASSERT_EQ(expected, input);
+    ExpectMapping(data0, {});
   }
 }
 
@@ -257,51 +255,41 @@ TEST(wordnet_synonyms_tests, parsing_some_lines) {
   std::string data0(
     "s(100000002,1,'come',v,1,0).\ns(100000002,2,'advance',v,1,0).\n\ns("
     "100000002,3,'approach',v,1,0).\ns(100000003,1,'release',v,1,0).");
-  const auto input = WordnetSynonymsTokenizer::Parse(data0);
-
-  const auto expected = MakeMap({
-    {"come", {"100000002"}},
-    {"advance", {"100000002"}},
-    {"approach", {"100000002"}},
-    {"release", {"100000003"}},
-  });
-  ASSERT_EQ(expected, input);
+  ExpectMapping(data0, {
+                         {"come", {"100000002"}},
+                         {"advance", {"100000002"}},
+                         {"approach", {"100000002"}},
+                         {"release", {"100000003"}},
+                       });
 }
 
 TEST(wordnet_synonyms_tests, parsing_short_version) {
   std::string data0("s(301380267,1,'aerial',s).");
-  const auto input = WordnetSynonymsTokenizer::Parse(data0);
-
-  const auto expected = MakeMap({{"aerial", {"301380267"}}});
-  ASSERT_EQ(expected, input);
+  ExpectMapping(data0, {{"aerial", {"301380267"}}});
 }
 
 TEST(wordnet_synonyms_tests, parsing_homonym_diffrent_synset_order) {
   std::string data0(
     "s(100000001,1,'word0',v,1,0).\ns(100000002,2,'word0',v,1,0).\n\ns("
     "100000004,3,'word0',v,1,0).\ns(100000003,1,'word0',v,1,0).");
-  const auto input = WordnetSynonymsTokenizer::Parse(data0);
-  const auto expected =
-    MakeMap({{"word0", {"100000001", "100000002", "100000003", "100000004"}}});
-  ASSERT_EQ(expected, input);
+  ExpectMapping(
+    data0, {{"word0", {"100000001", "100000002", "100000003", "100000004"}}});
 }
 
 TEST(wordnet_synonyms_tests, parsing_duplicate_synsets) {
   std::string data0(
     "s(100000002,1,'word1',v,1,0).\ns(100000003,1,'word2',v,1,0).\ns(100000002,"
     "1,'word1',v,1,0).\n");
-  const auto input = WordnetSynonymsTokenizer::Parse(data0);
-  const auto expected = MakeMap({
-    {"word1", {"100000002"}},
-    {"word2", {"100000003"}},
-  });
-  ASSERT_EQ(expected, input);
+  ExpectMapping(data0, {
+                         {"word1", {"100000002"}},
+                         {"word2", {"100000003"}},
+                       });
 }
 
 TEST(wordnet_synonyms_tests, parsing_broken_short_line) {
   for (std::string data0 : {std::string("a"), std::string("go")}) {
     try {
-      WordnetSynonymsTokenizer::Parse(data0);
+      WordnetSynonymsTokenizer::MakeState(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
       EXPECT_EQ(e.message(),
@@ -321,7 +309,7 @@ TEST(wordnet_synonyms_tests, parsing_broken_synonym) {
                             std::string("s(100000002,1, ,v,1,0)."),
                             std::string("s(100000002,1,a,v,1,0).")}) {
     try {
-      WordnetSynonymsTokenizer::Parse(data0);
+      WordnetSynonymsTokenizer::MakeState(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
       EXPECT_EQ(e.message(),
@@ -335,7 +323,7 @@ TEST(wordnet_synonyms_tests, parsing_broken_synonym) {
 TEST(wordnet_synonyms_tests, parsing_broken_second_line) {
   std::string data0("s(100000002,1,'come',v,1,0).\nasd");
   try {
-    WordnetSynonymsTokenizer::Parse(data0);
+    WordnetSynonymsTokenizer::MakeState(data0);
     FAIL() << "expected irs::SqlException";
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.message(),
@@ -347,7 +335,7 @@ TEST(wordnet_synonyms_tests, parsing_broken_second_line) {
 TEST(wordnet_synonyms_tests, parsing_broken_line_more_param) {
   std::string data0("s(100000002,1,'come',v,1,0,2).\n");
   try {
-    WordnetSynonymsTokenizer::Parse(data0);
+    WordnetSynonymsTokenizer::MakeState(data0);
     FAIL() << "expected irs::SqlException";
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.message(),
@@ -359,7 +347,7 @@ TEST(wordnet_synonyms_tests, parsing_broken_line_more_param) {
 TEST(wordnet_synonyms_tests, parsing_broken_line_less_param) {
   std::string data0("s(100000002,1,'come').\n");
   try {
-    WordnetSynonymsTokenizer::Parse(data0);
+    WordnetSynonymsTokenizer::MakeState(data0);
     FAIL() << "expected irs::SqlException";
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.message(),
@@ -391,6 +379,20 @@ TEST(wordnet_synonyms_tests, make_state_owning_storage) {
     ASSERT_TRUE(terms.has_value());
     ASSERT_EQ((std::vector<std::string>{"missing"}), *terms);
   }
+}
+
+TEST(wordnet_synonyms_tests, state_bytes_are_counted_through_root) {
+  const auto before = TrackedMemory();
+  auto state = duckdb::shared_ptr<const WordnetSynonymsTokenizer::State>{
+    WordnetSynonymsTokenizer::MakeState(
+      "s(100000002,1,'come',v,1,0).\ns(100000002,2,'advance',v,1,0).")};
+  EXPECT_GT(TrackedMemory(), before);
+  EXPECT_GT(state->GetEstimatedCacheMemory().GetIndex(), 0u);
+  auto other = state;
+  state.reset();
+  EXPECT_GT(TrackedMemory(), before);
+  other.reset();
+  EXPECT_EQ(before, TrackedMemory());
 }
 
 TEST(wordnet_synonyms_tests, make_state_invalid_input) {
@@ -487,10 +489,7 @@ TEST(wordnet_synonyms_tokenizer_tests, native_fills_match_pull) {
 TEST(wordnet_synonyms_tests, parsing_crlf_lines) {
   std::string data0(
     "s(100000002,1,'come',v,1,0).\r\ns(100000002,2,'advance',v,1,0).\r\n");
-  const auto input = WordnetSynonymsTokenizer::Parse(data0);
-  const auto expected =
-    MakeMap({{"come", {"100000002"}}, {"advance", {"100000002"}}});
-  ASSERT_EQ(expected, input);
+  ExpectMapping(data0, {{"come", {"100000002"}}, {"advance", {"100000002"}}});
 }
 
 TEST(wordnet_synonyms_tests, state_is_shared_between_instances) {

@@ -38,7 +38,8 @@ namespace hits {
 template<template<typename...> typename Shape, typename... Parts,
          typename... Args>
 Root::ptr MakeShape(const Context& ctx, Args&&... args) {
-  return ctx.memory.Make<Shape<Parts...>>(std::forward<Args>(args)...);
+  return MakeArenaUnique<Shape<Parts...>>(ctx.memory,
+                                          std::forward<Args>(args)...);
 }
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx);

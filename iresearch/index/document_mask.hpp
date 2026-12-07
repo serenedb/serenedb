@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -214,9 +215,9 @@ class DocumentMaskBuilder final {
   void AddShifted(const DocumentMaskBuilder& other, doc_id_t offset);
   void Merge(const DocumentMaskBuilder& other);
   void Merge(const DocumentMask& published);
-  static std::vector<DocumentMaskBuilder> Union(
-    std::span<std::vector<DocumentMaskBuilder>> groups,
-    Parallel parallel = Serial);
+  static void Union(std::span<DocumentMaskBuilder* const> builders,
+                    std::span<const size_t> bounds, ArenaAllocator& arena,
+                    Parallel parallel = Serial);
   void Subtract(const DocumentMask& mask);
 
   using Bitset = roaring::internal::bitset_container_t;

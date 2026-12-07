@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <duckdb/common/types/selection_vector.hpp>
+#include <duckdb/common/types/uuid.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -77,11 +78,10 @@ struct EntryFrames {
       return;
     }
     LoadFrames();
+    dictionary = ScanDictionary(type, header.entry_count);
     if constexpr (kDedup) {
-      dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
-        type, header.entry_count);
-    } else {
-      dictionary = ScanDictionary(type, header.entry_count);
+      dictionary->id =
+        duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID());
     }
     auto& dict_data = dictionary->data;
     values = duckdb::FlatVector::GetDataMutable<string_t>(dict_data);
@@ -362,8 +362,9 @@ struct FetchFrames {
 };
 
 template<typename Scan>
-SegmentScanStatePtr InitScan(const ColumnSegment& segment) {
-  return MakeScanState<Scan>(segment.ctx.Allocator(), segment, segment.Pin());
+SegmentScanStatePtr InitScan(const ColumnSegment& segment,
+                             ArenaAllocator& arena) {
+  return MakeArenaUnique<Scan>(arena, segment, segment.Pin());
 }
 
 template<typename Scan>
@@ -416,10 +417,10 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   using Fetch = typename Scan::Fetch;
   auto& handle = state.GetOrInsertHandle(segment);
   auto* base = handle.GetDataMutable();
-  auto& fetch = state.GetOrCreateSegmentState<Fetch>([&] {
-    return MakeScanState<Fetch>(segment.ctx.Allocator(),
-                                segment.ctx.Allocator());
-  });
+  auto& fetch =
+    state.GetOrCreateSegmentState<Fetch>([&](ArenaAllocator& arena) {
+      return MakeArenaUnique<Fetch>(arena, segment.ctx.Allocator());
+    });
   auto& frames = fetch.frames;
   if (frames.Switch(segment, base, Scan::kShape)) {
     fetch.Reset(segment);

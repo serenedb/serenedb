@@ -113,8 +113,8 @@ Result BuildConjunction(PlanMemory& memory, std::span<const Term> terms,
   };
 
   const auto build_erased = [&]<typename Head>(auto&& head) -> Result {
-    memory::ArenaVector<ProbeNode::ptr> probes{memory.Scratch()};
-    probes.reserve(rest_size);
+    auto local = ArenaAllocator{memory.Account()};
+    ArenaVector<ProbeNode::ptr> probes{local};
     const auto take = [&](ProbeNode::ptr node) {
       if (!node) {
         return false;

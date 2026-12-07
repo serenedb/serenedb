@@ -26,6 +26,7 @@
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -34,6 +35,7 @@
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/table_filter_iterator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -119,11 +121,10 @@ class HitBatcher {
     // fresh Vector per batch.
     uint8_t scratch_idx = 0;
     duckdb::LogicalType out_type;
-    irs::TrackedUniquePtr<irs::ColumnReader::ScanState> state;
-    irs::TrackedUniquePtr<irs::ColumnReader::PointReader> point;
-    irs::TrackedUniquePtr<ExtractBinding> extract_binding;
-    std::array<irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>, 2>
-      scratch;
+    irs::ColumnReader::ScanState state;
+    ArenaUniquePtr<irs::ColumnReader::PointReader> point;
+    ArenaUniquePtr<ExtractBinding> extract_binding;
+    std::array<ArenaUniquePtr<irs::ColumnReader::VectorScratch>, 2> scratch;
   };
 
   enum class Pending : uint8_t {
@@ -169,11 +170,13 @@ class HitBatcher {
   const bool _prefetch;
   irs::TrackedAllocator<> _alloc;
 
-  irs::TrackedUniquePtr<irs::ReadContext> _ctx;
+  std::optional<irs::ReadContext> _ctx;
   const irs::SegmentColumns* _col_reader = nullptr;
-  irs::TrackedVector<Column> _columns{_alloc};
+  irs::ArenaAllocator _arena{_alloc.Budget()};
+  irs::containers::Fixed<Column> _column_store;
+  std::span<Column> _columns;
   irs::TrackedVector<duckdb::FileRange> _extents{_alloc};
-  irs::TrackedVector<duckdb::idx_t> _absent{_alloc};
+  std::span<duckdb::idx_t> _absent;
   uint32_t _seg_idx = 0;
   const irs::ColumnReader* _rg_col = nullptr;
 
@@ -183,8 +186,7 @@ class HitBatcher {
   // Score staging IS the output: the emitted batch's chunk References the
   // staged vector (no copy), so batches ping-pong between two cache-backed
   // buffers -- Compact() flips and carries the leftover tail across.
-  std::array<irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>, 2>
-    _score_bufs;
+  std::array<std::optional<irs::ColumnReader::VectorScratch>, 2> _score_bufs;
   uint8_t _score_idx = 0;
   duckdb::idx_t _len = 0;
   duckdb::idx_t _group = 0;
@@ -196,7 +198,7 @@ class HitBatcher {
   // Codec scans may zero-copy the output (e.g. FixedSizeScan SetData's the
   // vector straight at the pinned block), so every batch goes through
   // VectorScratch::Reset() -- a stale pointer outlives the segment's pins.
-  irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch> _pk_out;
+  std::optional<irs::ColumnReader::VectorScratch> _pk_out;
 
   // Pushed table filters: the per-segment chain rebuilt by BeginSegment from
   // the segment's active specs. `_score_filter` is the (computed) score-column

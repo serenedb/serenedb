@@ -20,7 +20,6 @@
 
 #include "lm_dirichlet.hpp"
 
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -41,8 +40,8 @@
 #include "iresearch/search/scorers/scorer_options.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -77,21 +76,20 @@ struct LmDirTermsFormula {
 
   score_t boost;
   double mu_inv;
-  absl::InlinedVector<double, 4, TrackedAllocator<double>> mu_p_invs;
+  std::span<const double> mu_p_invs;
 };
 
-LmDirTermsFormula LmDirTermsOf(TrackedAllocator<> alloc, score_t boost,
-                               score_t mu, std::span<const score_t> shares) {
-  LmDirTermsFormula formula{
+LmDirTermsFormula LmDirTermsOf(ArenaAllocator& arena, score_t boost, score_t mu,
+                               std::span<const score_t> shares) {
+  auto* mu_p_invs = arena.Allocate<double>(shares.size());
+  for (size_t i = 0; i != shares.size(); ++i) {
+    mu_p_invs[i] = 1 / (double{mu} * shares[i]);
+  }
+  return {
     .boost = boost,
     .mu_inv = 1 / double{mu},
-    .mu_p_invs = decltype(LmDirTermsFormula::mu_p_invs){alloc},
+    .mu_p_invs = {mu_p_invs, shares.size()},
   };
-  formula.mu_p_invs.reserve(shares.size());
-  for (const auto share : shares) {
-    formula.mu_p_invs.push_back(1 / (double{mu} * share));
-  }
-  return formula;
 }
 
 }  // namespace
@@ -109,7 +107,7 @@ ScoreFunction LMDirichlet::PrepareScorer(const ScoreContext& ctx) const {
     ctx, *stats_cast(ctx.stats),
     [&](score_t share) { return LmDirOf(ctx.boost, _mu, share); },
     [&](std::span<const score_t> shares) {
-      return LmDirTermsOf(ctx.memory.Allocator(), ctx.boost, _mu, shares);
+      return LmDirTermsOf(ctx.memory, ctx.boost, _mu, shares);
     });
 }
 
@@ -147,7 +145,8 @@ ScoreBoundWriter::ptr LMDirichlet::PrepareScoreBoundWriter() const {
 
 ScoreBoundSource::ptr LMDirichlet::PrepareScoreBoundSource(
   PlanMemory& memory) const {
-  return memory.Make<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
+  return MakeArenaUnique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>(
+    memory);
 }
 
 bool LMDirichlet::Compatible(const ScorerOptions& persisted) const noexcept {

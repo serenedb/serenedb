@@ -21,7 +21,6 @@
 #include "connector/functions/metrics.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/numeric/int128.h>
 
 #include <algorithm>
@@ -41,17 +40,12 @@
 #include <duckdb/main/extension/extension_loader.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <limits>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
-#include <utility>
-
-#include "connector/functions/aggregate_box.h"
-#include "pg/connection_context.h"
+#include <vector>
 
 // Aggregates over OpenTelemetry metrics. Users see them in
 // docs/sql/functions/aggregates/index.md, "Counter and Histogram Aggregates".
@@ -105,57 +99,25 @@ struct Sample {
 struct BucketSample {
   int64_t ts;
   double total = 0;
-  irs::TrackedVector<double> counts;
+  std::vector<double> counts;
 };
-
-BucketSample Copy(const BucketSample& sample, irs::TrackedAllocator<> alloc) {
-  return {sample.ts, sample.total,
-          irs::TrackedVector<double>(sample.counts, alloc)};
-}
-
-struct SessionBindData final : duckdb::FunctionData {
-  explicit SessionBindData(irs::MemoryBudget& session) noexcept
-    : session{session} {}
-
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<SessionBindData>(session);
-  }
-
-  bool Equals(const duckdb::FunctionData& other) const final {
-    return &session == &other.Cast<SessionBindData>().session;
-  }
-
-  irs::MemoryBudget& session;
-};
-
-duckdb::unique_ptr<duckdb::FunctionData> BindSession(
-  duckdb::BindAggregateFunctionInput& input) {
-  return duckdb::make_uniq<SessionBindData>(
-    ConnectionContext::Get(input.GetClientContext()).Memory());
-}
 
 // An aggregate state is one pointer: DuckDB copies states as raw bytes, so
 // they can't hold a vector. Allocated on the first row, freed in Destroy.
 template<typename T>
 struct Boxed {
-  mutable AggregateBox<T>* box;
+  T* data;
 };
 
-using SeriesState = Boxed<irs::TrackedVector<Sample>>;
-using BucketsState = Boxed<irs::TrackedVector<BucketSample>>;
-
-template<typename T, typename... Args>
-AggregateBox<T>* NewBox(duckdb::AggregateInputData& input, Args&&... args) {
-  return MakeBox<T>(input.bind_data->Cast<SessionBindData>().session,
-                    input.allocator, std::forward<Args>(args)...);
-}
+using SeriesState = Boxed<std::vector<Sample>>;
+using BucketsState = Boxed<std::vector<BucketSample>>;
 
 template<typename T>
-T& Unbox(Boxed<T>& state, duckdb::AggregateInputData& input) {
-  if (!state.box) {
-    state.box = NewBox<T>(input);
+T& Unbox(Boxed<T>& state) {
+  if (!state.data) {
+    state.data = new T;
   }
-  return state.box->data;
+  return *state.data;
 }
 
 // Combine may move the source's data out instead of copying it: DuckDB then
@@ -167,75 +129,40 @@ bool MayMove(const duckdb::AggregateInputData& input) {
 }
 
 template<typename T>
-void CopyInto(const irs::TrackedVector<T>& from, irs::TrackedVector<T>& into) {
-  if constexpr (std::is_trivially_copyable_v<T>) {
-    into.insert(into.end(), from.begin(), from.end());
-  } else {
-    for (const auto& item : from) {
-      into.push_back(Copy(item, into.get_allocator()));
-    }
-  }
+T* Take(T& source, const duckdb::AggregateInputData& input) {
+  return MayMove(input) ? new T{std::move(source)} : new T{source};
 }
 
 template<typename T>
-AggregateBox<T>* Clone(const T& data, duckdb::AggregateInputData& input) {
-  return NewBox<T>(input, data);
-}
-
-template<typename T>
-AggregateBox<irs::TrackedVector<T>>* Clone(const irs::TrackedVector<T>& data,
-                                           duckdb::AggregateInputData& input) {
-  auto* box = NewBox<irs::TrackedVector<T>>(input);
-  absl::Cleanup destroy = [&] noexcept { std::destroy_at(box); };
-  CopyInto(data, box->data);
-  std::move(destroy).Cancel();
-  return box;
-}
-
-template<typename T>
-bool Adopt(const Boxed<T>& source, Boxed<T>& target,
-           duckdb::AggregateInputData& input) {
-  if (target.box) {
-    return false;
-  }
-  target.box = MayMove(input) ? std::exchange(source.box, nullptr)
-                              : Clone(source.box->data, input);
-  return true;
-}
-
-template<typename T, typename Samples>
-void AppendSamples(const Boxed<T>& source, Boxed<T>& target,
-                   const duckdb::AggregateInputData& input, Samples samples) {
-  auto& from = samples(source.box->data);
-  auto& into = samples(target.box->data);
+void Append(std::vector<T>& source, std::vector<T>& target,
+            const duckdb::AggregateInputData& input) {
   if (!MayMove(input)) {
-    CopyInto(from, into);
+    target.insert(target.end(), source.begin(), source.end());
     return;
   }
-  if (into.size() < from.size()) {
-    CopyInto(into, from);
-    std::destroy_at(target.box);
-    target.box = std::exchange(source.box, nullptr);
-    return;
+  if (target.size() < source.size()) {
+    std::swap(target, source);
   }
-  CopyInto(from, into);
-  from = std::remove_reference_t<decltype(from)>(from.get_allocator());
+  target.insert(target.end(), std::make_move_iterator(source.begin()),
+                std::make_move_iterator(source.end()));
+  source = std::vector<T>{};
 }
 
 template<typename T>
-void Append(const Boxed<irs::TrackedVector<T>>& source,
-            Boxed<irs::TrackedVector<T>>& target,
-            duckdb::AggregateInputData& input) {
-  if (!source.box || Adopt(source, target, input)) {
+void Append(const Boxed<std::vector<T>>& source, Boxed<std::vector<T>>& target,
+            const duckdb::AggregateInputData& input) {
+  if (!source.data) {
     return;
   }
-  AppendSamples(
-    source, target, input,
-    [](irs::TrackedVector<T>& samples) -> auto& { return samples; });
+  if (!target.data) {
+    target.data = Take(*source.data, input);
+    return;
+  }
+  Append(*source.data, *target.data, input);
 }
 
 template<typename T, typename Rank>
-void Normalize(irs::TrackedVector<T>& samples, Rank rank) {
+void Normalize(std::vector<T>& samples, Rank rank) {
   absl::c_sort(samples, [&](const T& lhs, const T& rhs) {
     return lhs.ts != rhs.ts ? lhs.ts < rhs.ts : rank(lhs) > rank(rhs);
   });
@@ -287,14 +214,12 @@ Line Regression(std::span<const Sample> samples, int64_t origin,
 struct BoxedOperation {
   template<typename State>
   static void Initialize(State& state) {
-    state.box = nullptr;
+    state.data = nullptr;
   }
 
   template<typename State>
   static void Destroy(State& state, duckdb::AggregateInputData&) {
-    if (state.box) {
-      std::destroy_at(state.box);
-    }
+    delete state.data;
   }
 
   static bool IgnoreNull() { return true; }
@@ -352,9 +277,9 @@ template<Counter Kind, int64_t TicksPerSecond>
 struct CounterOperation : BoxedOperation {
   template<typename A, typename B, typename State, typename Op>
   static void Operation(State& state, const A& value, const B& ts,
-                        duckdb::AggregateBinaryInput& binary) {
+                        duckdb::AggregateBinaryInput&) {
     if (!std::isnan(value) && IsFinite(ts)) {
-      Unbox(state, binary.input).emplace_back(ts, value);
+      Unbox(state).emplace_back(ts, value);
     }
   }
 
@@ -367,11 +292,11 @@ struct CounterOperation : BoxedOperation {
   template<typename Result, typename State>
   static void Finalize(State& state, Result& target,
                        duckdb::AggregateFinalizeData& finalize) {
-    if (!state.box) {
+    if (!state.data) {
       finalize.ReturnNull();
       return;
     }
-    auto& samples = state.box->data;
+    auto& samples = *state.data;
     Normalize(samples, [](const Sample& sample) { return sample.value; });
     if constexpr (CountsEvents(Kind)) {
       Result events = 0;
@@ -391,13 +316,8 @@ struct CounterOperation : BoxedOperation {
 };
 
 struct Prediction {
-  Prediction(irs::TrackedAllocator<> alloc, double seconds)
-    : seconds{seconds}, samples{alloc} {}
-  Prediction(irs::TrackedAllocator<> alloc, const Prediction& other)
-    : seconds{other.seconds}, samples(other.samples, alloc) {}
-
-  double seconds;
-  irs::TrackedVector<Sample> samples;
+  double seconds = 0;
+  std::vector<Sample> samples;
 };
 
 using PredictionState = Boxed<Prediction>;
@@ -414,36 +334,38 @@ struct PredictOperation : BoxedOperation {
   template<typename State, typename Op>
   static void Combine(const State& source, State& target,
                       duckdb::AggregateInputData& input) {
-    if (!source.box || Adopt(source, target, input)) {
+    if (!source.data) {
       return;
     }
-    if (!SameValue(source.box->data.seconds, target.box->data.seconds)) {
+    if (!target.data) {
+      target.data = Take(*source.data, input);
+      return;
+    }
+    if (!SameValue(source.data->seconds, target.data->seconds)) {
       ThrowMixedSeconds();
     }
-    AppendSamples(source, target, input, [](Prediction& prediction) -> auto& {
-      return prediction.samples;
-    });
+    Append(source.data->samples, target.data->samples, input);
   }
 
   template<typename Result, typename State>
   static void Finalize(State& state, Result& target,
                        duckdb::AggregateFinalizeData& finalize) {
-    if (!state.box) {
+    if (!state.data) {
       finalize.ReturnNull();
       return;
     }
-    auto& samples = state.box->data.samples;
+    auto& samples = state.data->samples;
     Normalize(samples, [](const Sample& sample) { return sample.value; });
     if (samples.size() < 2) {
       finalize.ReturnNull();
       return;
     }
     const auto line = Regression(samples, samples.back().ts, TicksPerSecond);
-    target = line.intercept + line.slope * state.box->data.seconds;
+    target = line.intercept + line.slope * state.data->seconds;
   }
 };
 
-void PredictUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData& input,
+void PredictUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData&,
                    duckdb::idx_t, duckdb::Vector& states, duckdb::idx_t count) {
   duckdb::UnifiedVectorFormat values;
   duckdb::UnifiedVectorFormat times;
@@ -467,13 +389,13 @@ void PredictUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData& input,
         !IsFinite(ts[t])) {
       continue;
     }
-    auto*& box = state[targets.sel->get_index(i)]->box;
-    if (!box) {
-      box = NewBox<Prediction>(input, seconds[s]);
-    } else if (!SameValue(box->data.seconds, seconds[s])) {
+    auto*& data = state[targets.sel->get_index(i)]->data;
+    if (!data) {
+      data = new Prediction{.seconds = seconds[s]};
+    } else if (!SameValue(data->seconds, seconds[s])) {
       ThrowMixedSeconds();
     }
-    box->data.samples.emplace_back(ts[t], value[v]);
+    data->samples.emplace_back(ts[t], value[v]);
   }
 }
 
@@ -489,18 +411,17 @@ struct BucketsOperation : BoxedOperation {
   template<typename Result, typename State>
   static void Finalize(State& state, Result& target,
                        duckdb::AggregateFinalizeData& finalize) {
-    if (!state.box) {
+    if (!state.data) {
       finalize.ReturnNull();
       return;
     }
-    auto& samples = state.box->data;
+    auto& samples = *state.data;
     Normalize(samples, [](const BucketSample& sample) { return sample.total; });
     if (samples.size() < 2) {
       finalize.ReturnNull();
       return;
     }
-    irs::TrackedVector<double> increase(samples.front().counts.size(),
-                                        state.box->Allocator());
+    std::vector<double> increase(samples.front().counts.size());
     for (size_t i = 1; i < samples.size(); ++i) {
       const auto& previous = samples[i - 1].counts;
       const auto& current = samples[i].counts;
@@ -527,7 +448,7 @@ struct BucketsOperation : BoxedOperation {
   }
 };
 
-void BucketsUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData& input,
+void BucketsUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData&,
                    duckdb::idx_t, duckdb::Vector& states, duckdb::idx_t count) {
   duckdb::UnifiedVectorFormat lists;
   duckdb::UnifiedVectorFormat times;
@@ -551,24 +472,19 @@ void BucketsUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData& input,
       continue;
     }
     const auto& entry = entries[list];
-    const auto bucket = [&](duckdb::idx_t j) {
-      const auto value = values.sel->get_index(entry.offset + j);
-      return values.validity.RowIsValid(value) ? counts[value] : 0;
-    };
-    double total = 0;
-    for (duckdb::idx_t j = 0; j != entry.length; ++j) {
-      total += bucket(j);
-    }
-    if (std::isnan(total)) {
-      continue;
-    }
-    auto& samples = Unbox(*state[targets.sel->get_index(i)], input);
-    auto& sample = samples.emplace_back(
-      ts[time], total, irs::TrackedVector<double>(samples.get_allocator()));
+    BucketSample sample{.ts = ts[time]};
     sample.counts.reserve(entry.length);
     for (duckdb::idx_t j = 0; j != entry.length; ++j) {
-      sample.counts.push_back(bucket(j));
+      const auto value = values.sel->get_index(entry.offset + j);
+      const double bucket =
+        values.validity.RowIsValid(value) ? counts[value] : 0;
+      sample.counts.push_back(bucket);
+      sample.total += bucket;
     }
+    if (std::isnan(sample.total)) {
+      continue;
+    }
+    Unbox(*state[targets.sel->get_index(i)]).push_back(std::move(sample));
   }
 }
 
@@ -640,16 +556,9 @@ bool SameArguments(const Arguments& lhs, const Arguments& rhs) {
 // The bucket counts of a group added up. Its rows must share the arguments and
 // explicit_bounds.
 struct Histogram {
-  explicit Histogram(irs::TrackedAllocator<> alloc)
-    : bounds{alloc}, counts{alloc} {}
-  Histogram(irs::TrackedAllocator<> alloc, const Histogram& other)
-    : arguments{other.arguments},
-      bounds(other.bounds, alloc),
-      counts(other.counts, alloc) {}
-
   Arguments arguments{};
-  irs::TrackedVector<double> bounds;
-  irs::TrackedVector<double> counts;
+  std::vector<double> bounds;
+  std::vector<double> counts;
 };
 
 using HistogramState = Boxed<Histogram>;
@@ -806,20 +715,24 @@ struct HistogramOperation : BoxedOperation {
   template<typename State, typename Op>
   static void Combine(const State& source, State& target,
                       duckdb::AggregateInputData& input) {
-    if (!source.box || Adopt(source, target, input)) {
+    if (!source.data) {
       return;
     }
-    Merge<Kind>(source.box->data, target.box->data);
+    if (!target.data) {
+      target.data = Take(*source.data, input);
+      return;
+    }
+    Merge<Kind>(*source.data, *target.data);
   }
 
   template<typename Result, typename State>
   static void Finalize(State& state, Result& target,
                        duckdb::AggregateFinalizeData& finalize) {
-    if (!state.box) {
+    if (!state.data) {
       finalize.ReturnNull();
       return;
     }
-    const auto result = Evaluate<Kind>(state.box->data);
+    const auto result = Evaluate<Kind>(*state.data);
     if (!result) {
       finalize.ReturnNull();
       return;
@@ -855,7 +768,7 @@ class ArgumentRows {
 // The first row of a group fixes and validates the bounds; later rows must
 // repeat them.
 template<Shape Kind>
-void HistogramUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData& input,
+void HistogramUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData&,
                      duckdb::idx_t, duckdb::Vector& states,
                      duckdb::idx_t count) {
   constexpr auto kArity = Arity(Kind);
@@ -917,7 +830,7 @@ void HistogramUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData& input,
     if (nan) {
       continue;
     }
-    auto& histogram = Unbox(*state[targets.sel->get_index(i)], input);
+    auto& histogram = Unbox(*state[targets.sel->get_index(i)]);
     if (histogram.counts.empty()) {
       histogram.arguments = row_arguments;
       histogram.bounds.reserve(bound_entry.length);
@@ -967,16 +880,8 @@ constexpr int32_t kMaxExponentialScale = 20;
 
 // counts[k] is bucket offset + k.
 struct ExponentialBuckets {
-  explicit ExponentialBuckets(irs::TrackedAllocator<> alloc) : counts{alloc} {}
-  ExponentialBuckets(irs::TrackedAllocator<> alloc,
-                     const ExponentialBuckets& other)
-    : offset{other.offset}, counts(other.counts, alloc) {}
-  ExponentialBuckets(const ExponentialBuckets&) = delete;
-  ExponentialBuckets(ExponentialBuckets&&) noexcept = default;
-  ExponentialBuckets& operator=(ExponentialBuckets&&) noexcept = default;
-
   int64_t offset = 0;
-  irs::TrackedVector<double> counts;
+  std::vector<double> counts;
 };
 
 int64_t Last(const ExponentialBuckets& buckets) {
@@ -990,15 +895,6 @@ double At(const ExponentialBuckets& buckets, int64_t index) {
 }
 
 struct ExponentialHistogram {
-  explicit ExponentialHistogram(irs::TrackedAllocator<> alloc)
-    : positive{alloc}, negative{alloc} {}
-  ExponentialHistogram(irs::TrackedAllocator<> alloc,
-                       const ExponentialHistogram& other)
-    : scale{other.scale},
-      zero{other.zero},
-      positive{alloc, other.positive},
-      negative{alloc, other.negative} {}
-
   int32_t scale = 0;
   double zero = 0;
   ExponentialBuckets positive;
@@ -1057,7 +953,7 @@ void Downscale(ExponentialBuckets& buckets, int32_t shift) {
   if (shift == 0 || buckets.counts.empty()) {
     return;
   }
-  ExponentialBuckets downscaled{buckets.counts.get_allocator()};
+  ExponentialBuckets downscaled;
   Add(downscaled, buckets, shift, 1);
   buckets = std::move(downscaled);
 }
@@ -1399,15 +1295,7 @@ class ExponentialRows {
 
 // The histograms of a group added up. Its rows must share the arguments.
 struct ExponentialAggregate {
-  ExponentialAggregate(irs::TrackedAllocator<> alloc,
-                       const Arguments& arguments,
-                       const ExponentialHistogram& histogram)
-    : arguments{arguments}, histogram{alloc, histogram} {}
-  ExponentialAggregate(irs::TrackedAllocator<> alloc,
-                       const ExponentialAggregate& other)
-    : ExponentialAggregate{alloc, other.arguments, other.histogram} {}
-
-  Arguments arguments;
+  Arguments arguments{};
   ExponentialHistogram histogram;
 };
 
@@ -1438,25 +1326,27 @@ struct ExponentialOperation : BoxedOperation {
   template<typename State, typename Op>
   static void Combine(const State& source, State& target,
                       duckdb::AggregateInputData& input) {
-    if (!source.box || Adopt(source, target, input)) {
+    if (!source.data) {
       return;
     }
-    auto& from = source.box->data;
-    auto& into = target.box->data;
-    if (!SameArguments<Kind>(from.arguments, into.arguments)) {
+    if (!target.data) {
+      target.data = Take(*source.data, input);
+      return;
+    }
+    if (!SameArguments<Kind>(source.data->arguments, target.data->arguments)) {
       ThrowMixedArguments<Kind>();
     }
-    Merge(into.histogram, from.histogram, 1);
+    Merge(target.data->histogram, source.data->histogram, 1);
   }
 
   template<typename Result, typename State>
   static void Finalize(State& state, Result& target,
                        duckdb::AggregateFinalizeData& finalize) {
-    if (!state.box) {
+    if (!state.data) {
       finalize.ReturnNull();
       return;
     }
-    const auto result = Evaluate<Kind>(state.box->data);
+    const auto result = Evaluate<Kind>(*state.data);
     if (!result) {
       finalize.ReturnNull();
       return;
@@ -1466,9 +1356,9 @@ struct ExponentialOperation : BoxedOperation {
 };
 
 template<Shape Kind>
-void ExponentialUpdate(duckdb::Vector inputs[],
-                       duckdb::AggregateInputData& input, duckdb::idx_t,
-                       duckdb::Vector& states, duckdb::idx_t count) {
+void ExponentialUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData&,
+                       duckdb::idx_t, duckdb::Vector& states,
+                       duckdb::idx_t count) {
   constexpr auto kArity = Arity(Kind);
   const ArgumentRows arguments{inputs, kArity};
   const ExponentialRows rows{inputs[kArity], Name(Kind)};
@@ -1477,22 +1367,22 @@ void ExponentialUpdate(duckdb::Vector inputs[],
   const auto* state =
     duckdb::UnifiedVectorFormat::GetData<ExponentialState*>(targets);
   Arguments row_arguments{};
-  irs::LocalBudget scratch{input.bind_data->Cast<SessionBindData>().session};
-  ExponentialHistogram row{irs::TrackedAllocator<>{scratch}};
+  ExponentialHistogram row;
   for (duckdb::idx_t i = 0; i < count; ++i) {
     if (!arguments.Read(i, row_arguments) || !rows.Read(i, row) ||
         std::isnan(Total(row))) {
       continue;
     }
-    auto*& box = state[targets.sel->get_index(i)]->box;
-    if (!box) {
-      box = NewBox<ExponentialAggregate>(input, row_arguments, row);
+    auto*& data = state[targets.sel->get_index(i)]->data;
+    if (!data) {
+      data =
+        new ExponentialAggregate{.arguments = row_arguments, .histogram = row};
       continue;
     }
-    if (!SameArguments<Kind>(row_arguments, box->data.arguments)) {
+    if (!SameArguments<Kind>(row_arguments, data->arguments)) {
       ThrowMixedArguments<Kind>();
     }
-    Merge(box->data.histogram, row, 1);
+    Merge(data->histogram, row, 1);
   }
 }
 
@@ -1505,13 +1395,7 @@ struct ExponentialSample {
   ExponentialHistogram histogram;
 };
 
-ExponentialSample Copy(const ExponentialSample& sample,
-                       irs::TrackedAllocator<> alloc) {
-  return {sample.ts, sample.total,
-          ExponentialHistogram{alloc, sample.histogram}};
-}
-
-using ExponentialSeriesState = Boxed<irs::TrackedVector<ExponentialSample>>;
+using ExponentialSeriesState = Boxed<std::vector<ExponentialSample>>;
 
 bool Decreased(const ExponentialBuckets& previous,
                const ExponentialBuckets& current) {
@@ -1582,19 +1466,18 @@ struct ExponentialIncreaseOperation : BoxedOperation {
 
   template<typename State>
   static void Finalize(State& state, duckdb::AggregateFinalizeData& finalize) {
-    if (!state.box) {
+    if (!state.data) {
       finalize.ReturnNull();
       return;
     }
-    auto& samples = state.box->data;
+    auto& samples = *state.data;
     Normalize(samples,
               [](const ExponentialSample& sample) { return sample.total; });
     if (samples.size() < 2) {
       finalize.ReturnNull();
       return;
     }
-    irs::TrackedVector<const ExponentialHistogram*> histograms{
-      state.box->Allocator()};
+    std::vector<const ExponentialHistogram*> histograms;
     histograms.reserve(samples.size());
     for (const auto& sample : samples) {
       histograms.push_back(&sample.histogram);
@@ -1603,8 +1486,7 @@ struct ExponentialIncreaseOperation : BoxedOperation {
     for (auto& sample : samples) {
       Downscale(sample.histogram, scale);
     }
-    ExponentialHistogram increase{state.box->Allocator()};
-    increase.scale = scale;
+    ExponentialHistogram increase{.scale = scale};
     for (size_t i = 1; i < samples.size(); ++i) {
       const auto& previous = samples[i - 1].histogram;
       const auto& current = samples[i].histogram;
@@ -1622,7 +1504,7 @@ struct ExponentialIncreaseOperation : BoxedOperation {
 };
 
 void ExponentialIncreaseUpdate(duckdb::Vector inputs[],
-                               duckdb::AggregateInputData& input, duckdb::idx_t,
+                               duckdb::AggregateInputData&, duckdb::idx_t,
                                duckdb::Vector& states, duckdb::idx_t count) {
   const ExponentialRows rows{inputs[0], "otel_increase"};
   duckdb::UnifiedVectorFormat times;
@@ -1632,8 +1514,7 @@ void ExponentialIncreaseUpdate(duckdb::Vector inputs[],
   const auto* ts = duckdb::UnifiedVectorFormat::GetData<int64_t>(times);
   const auto* state =
     duckdb::UnifiedVectorFormat::GetData<ExponentialSeriesState*>(targets);
-  irs::LocalBudget scratch{input.bind_data->Cast<SessionBindData>().session};
-  ExponentialHistogram row{irs::TrackedAllocator<>{scratch}};
+  ExponentialHistogram row;
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto time = times.sel->get_index(i);
     if (!times.validity.RowIsValid(time) || !IsFinite(ts[time]) ||
@@ -1644,9 +1525,7 @@ void ExponentialIncreaseUpdate(duckdb::Vector inputs[],
     if (std::isnan(total)) {
       continue;
     }
-    auto& samples = Unbox(*state[targets.sel->get_index(i)], input);
-    samples.emplace_back(ts[time], total,
-                         ExponentialHistogram{samples.get_allocator(), row});
+    Unbox(*state[targets.sel->get_index(i)]).emplace_back(ts[time], total, row);
   }
 }
 
@@ -1684,7 +1563,7 @@ duckdb::AggregateFunction MakeAggregate(
     finalize,
     duckdb::FunctionNullHandling::DEFAULT_NULL_HANDLING,
     nullptr,
-    BindSession,
+    nullptr,
     duckdb::AggregateFunction::StateDestroy<State, Op>,
   };
   function.SetOrderDependent(

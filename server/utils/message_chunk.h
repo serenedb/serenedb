@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <new>
 #include <span>
@@ -31,9 +30,9 @@ namespace sdb::message {
 
 class Chunk {
  public:
-  static Chunk* Create(size_t capacity, duckdb::Allocator* allocator) {
+  static Chunk* Create(size_t capacity) {
     SDB_ASSERT(capacity != 0);
-    return new Chunk{capacity, allocator};
+    return new Chunk{capacity};
   }
 
   Chunk* AppendChunk(Chunk* chunk) {
@@ -85,28 +84,20 @@ class Chunk {
   uint8_t* WritableData() { return _data; }
 
   ~Chunk() {
-    if (!_data) {
-      return;
-    }
-    if (_allocator) {
-      _allocator->FreeData(_data, _capacity);
-    } else {
+    if (_data) {
       ::operator delete(_data, _capacity);
     }
   }
 
  private:
-  Chunk(size_t capacity, duckdb::Allocator* allocator)
-    : _data{allocator ? allocator->AllocateData(capacity)
-                      : static_cast<uint8_t*>(::operator new(capacity))},
-      _capacity{capacity},
-      _allocator{allocator} {}
+  Chunk(size_t capacity)
+    : _data{static_cast<uint8_t*>(::operator new(capacity))},
+      _capacity{capacity} {}
 
   uint8_t* _data;
   size_t _begin{0};
   size_t _end{0};
   size_t _capacity;
-  duckdb::Allocator* _allocator;
   Chunk* _next{nullptr};
 };
 

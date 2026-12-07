@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <memory>
-
 #include "iresearch/search/count/term_counts.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
@@ -31,12 +29,13 @@
 namespace irs::count {
 
 template<typename Input>
-class TermCountsOf : public TermCounts {
+class TermCountsOf final : public TermCounts {
  public:
   TermCountsOf(PlanMemory& memory, detail::LazyBitset& set,
                const duckdb::InputFile* doc, IndexFeatures layout, bool bounds)
     : _set{set},
-      _probes{memory.Scratch()},
+      _scratch{memory},
+      _probes{memory},
       _reader{doc},
       _doc{doc},
       _layout{layout},
@@ -64,15 +63,13 @@ class TermCountsOf : public TermCounts {
       detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
       return Scan(posting, min, max);
     }
-    if (_probes.size() <= ordinal) {
-      _probes.resize(ordinal + 1);
+    while (_probes.size() <= ordinal) {
+      _probes.emplace_back(nullptr);
     }
     auto& slot = _probes[ordinal];
     if (!slot) {
-      MemoryArena& arena = _probes.get_allocator().Arena();
-      slot =
-        Probe{std::construct_at(arena.Allocate<detail::PostingProbe<Input>>(1),
-                                term, _doc, _layout, _bounds)};
+      slot = MakeArenaUnique<detail::PostingProbe<Input>>(_scratch, term, _doc,
+                                                          _layout, _bounds);
     }
     return Scan(*slot, min, max);
   }
@@ -120,15 +117,9 @@ class TermCountsOf : public TermCounts {
     }
   }
 
-  struct DestroyProbe {
-    void operator()(detail::PostingProbe<Input>* p) const noexcept {
-      std::destroy_at(p);
-    }
-  };
-  using Probe = std::unique_ptr<detail::PostingProbe<Input>, DestroyProbe>;
-
   detail::LazyBitset& _set;
-  memory::ArenaVector<Probe> _probes;
+  ArenaAllocator& _scratch;
+  ArenaVector<ArenaUniquePtr<detail::PostingProbe<Input>>> _probes;
   detail::PostingReader<Input> _reader;
   const duckdb::InputFile* _doc;
   IndexFeatures _layout;

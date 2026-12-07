@@ -24,9 +24,7 @@
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/search/detail/geo_parsers.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <memory>
-#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -36,28 +34,36 @@ namespace sdb::connector {
 namespace {
 
 struct GeoCheckData {
-  explicit GeoCheckData(const irs::GeoFilterOptionsBase& options)
-    : parser{irs::ParserOf(options, irs::TrackedAllocator<>{budget})},
-      acceptor{options.plan->acceptor} {}
+  GeoCheckData(const irs::GeoFilterOptionsBase& options,
+               const irs::GeoAcceptor& acceptor)
+    : parser{irs::ParserOf(options, arena, irs::TrackedAllocator<>{budget})},
+      acceptor{acceptor} {}
 
   irs::LocalBudget budget;
+  irs::ArenaAllocator arena{budget};
   irs::GeoParser parser;
   irs::GeoAcceptor acceptor;
 };
 
+irs::GeoParser CopyParser(const irs::GeoParser& parser,
+                          irs::TrackedAllocator<> alloc) {
+  return std::visit(
+    [&]<typename Parser>(const Parser& p) {
+      if constexpr (std::uses_allocator_v<Parser, irs::TrackedAllocator<>>) {
+        return irs::GeoParser{std::in_place_type<Parser>, p, alloc};
+      } else {
+        return irs::GeoParser{std::in_place_type<Parser>, p};
+      }
+    },
+    parser);
+}
+
 using GeoCheckBind = SharedCheckBind<GeoCheckData>;
 
 struct GeoCheckState final : duckdb::FunctionLocalState {
-  GeoCheckState(irs::MemoryBudget& session, const GeoCheckData& data)
+  explicit GeoCheckState(const GeoCheckData& data)
     : data{data},
-      budget{session},
-      parser{std::visit(
-        [&](const auto& p) -> irs::GeoParser {
-          return std::make_obj_using_allocator<
-            std::remove_cvref_t<decltype(p)>>(irs::TrackedAllocator<>{budget},
-                                              p);
-        },
-        data.parser)} {
+      parser{CopyParser(data.parser, irs::TrackedAllocator<>{budget})} {
     std::visit([&](const auto& p) { irs::SeedShape(p, shape); }, parser);
   }
 
@@ -90,9 +96,9 @@ DeferredCheck MakeGeoCheck(const irs::Filter& source,
                            const duckdb::LogicalType& type) {
   SDB_ASSERT(options.plan);
   auto bind = duckdb::make_uniq<GeoCheckBind>(
-    std::make_shared<const GeoCheckData>(options));
+    std::make_shared<const GeoCheckData>(options, options.plan->acceptor));
   return Split(source, column, type, "sdb_geo_check", CheckGeo, std::move(bind),
-               InitSessionCheck<GeoCheckState, GeoCheckData>);
+               InitCheck<GeoCheckState, GeoCheckData>);
 }
 
 }  // namespace sdb::connector

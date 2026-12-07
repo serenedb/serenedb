@@ -258,10 +258,12 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
     });
   g.ahead_bytes =
     std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
-  irs::ColFilterStateCache states{g.Account()};
+  irs::LocalBudget budget;
+  irs::ColFilterStateCache states{budget};
   irs::ColFilterClassification cls;
   RowGroupChecks checks;
-  irs::TrackedVector<duckdb::FileRange> extents{states.Allocator()};
+  irs::TrackedVector<duckdb::FileRange> extents{
+    irs::TrackedAllocator<>{budget}};
   uint64_t rg_bytes = 0;
   for (auto i = g.segment_order.begin();
        i != g.segment_order.end() && rg_bytes == 0; ++i) {

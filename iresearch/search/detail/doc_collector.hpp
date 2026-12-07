@@ -49,27 +49,27 @@ inline uint64_t ExecuteTopK(std::span<const SegmentView> reader,
                             std::span<ScoreDoc> hits) {
   SDB_ASSERT(k == hits.size());
 
-  StatsArena stats_arena;
+  LocalBudget budget;
+  StatsArena stats_arena{budget};
   PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
-  QueryMemory query_memory;
-  memory::ArenaVector<QueryBuilder::ptr> queries{query_memory.Arena()};
-  queries.reserve(reader.size());
-  for (auto& segment : reader) {
-    queries.emplace_back(PrepareMasked(
-      filter, segment,
-      {.memory = query_memory, .collector = collector_tree.Get()}));
+  QueryMemory query_memory{budget};
+  containers::Fixed<QueryBuilder::ptr> queries{query_memory, reader.size()};
+  for (size_t i = 0; i != reader.size(); ++i) {
+    queries[i] = PrepareMasked(
+      filter, reader[i],
+      {.memory = query_memory, .collector = collector_tree.Get()});
   }
   collector_tree.Finish();
 
   std::atomic<score_t> score_threshold{std::numeric_limits<score_t>::lowest()};
   LoserScoreCollector collector{score_threshold, hits,
-                                query_memory.Allocator()};
-  PlanMemory plan_memory;
-  ColumnArgsFetcher fetcher{plan_memory.Allocator()};
+                                TrackedAllocator<>{budget}};
+  PlanMemory plan_memory{budget};
+  ColumnArgsFetcher fetcher{TrackedAllocator<>{budget}};
   for (uint32_t seg_idx = 0; seg_idx != queries.size(); ++seg_idx) {
     fetcher.Clear();
     plan_memory.Rewind();
-    auto& query = queries[seg_idx];
+    const auto* query = queries[seg_idx].get();
     collector.SetSegment(seg_idx);
     if (!query) {
       continue;

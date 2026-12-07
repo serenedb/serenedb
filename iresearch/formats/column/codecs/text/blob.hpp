@@ -37,7 +37,6 @@
 #include <duckdb/storage/table/column_segment.hpp>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -193,15 +192,11 @@ void ResetCompressor(TrackedAllocator<> alloc, std::optional<Compressor>& codec,
 }
 
 template<typename Codec>
-size_t CompressedSize(std::string_view raw, TrackedString& scratch,
+size_t CompressedSize(std::string_view raw, TrackedScratchVector<char>& scratch,
                       typename Codec::Compressor& codec) {
   const auto bound = Codec::Bound(raw.size());
-  size_t n = 0;
-  scratch.resize_and_overwrite(bound, [&](char* buf, size_t) {
-    n = codec.Compress(raw.data(), raw.size(), buf, bound);
-    return n;
-  });
-  return n;
+  scratch.resize(bound);
+  return codec.Compress(raw.data(), raw.size(), scratch.data(), bound);
 }
 
 template<typename Codec, typename Rows>
@@ -269,7 +264,7 @@ class CompressionState {
       if (_layout == FrameDictionary::Local &&
           _spans.size() >= kLocalMinFrames) {
         _spans.Sizes(_sizes);
-        _trained = _codec->Train(_frame, _sizes);
+        _trained = _codec->Train({_frame.data(), _frame.size()}, _sizes);
       }
     }
     CompressRest();
@@ -312,7 +307,8 @@ class CompressionState {
     if (_spans.Add(entry, size)) {
       Closed();
     }
-    _frame.append(value.GetData(), size);
+    const auto* bytes = value.GetData();
+    _frame.insert(_frame.end(), bytes, bytes + size);
   }
 
   bool EndsBatchFrame(uint32_t entry) const noexcept {
@@ -340,9 +336,10 @@ class CompressionState {
     }
     _frame.clear();
     for (size_t i = 0; i < rows.entries.size() && _frame.size() < frame; ++i) {
-      _frame.append(rows.entries[i].GetData(), rows.entries[i].GetSize());
+      const auto entry = rows.entries[i].AsView();
+      _frame.insert(_frame.end(), entry.begin(), entry.end());
     }
-    AddSample(hist, _frame);
+    AddSample(hist, {_frame.data(), _frame.size()});
     _frame.clear();
   }
 
@@ -424,8 +421,8 @@ class CompressionState {
   }
 
   std::string_view Slice(size_t i) const noexcept {
-    return std::string_view{_frame}.substr(_spans[i].offset - _packed,
-                                           _spans[i].raw);
+    return std::string_view{_frame.data(), _frame.size()}.substr(
+      _spans[i].offset - _packed, _spans[i].raw);
   }
 
   uint64_t Written() const noexcept { return _out->bytes.Size(); }
@@ -493,9 +490,9 @@ class CompressionState {
   uint64_t _first_row = 0;
   size_t _counted = 0;
   uint64_t _packed = 0;
-  TrackedString _frame;
+  TrackedScratchVector<char> _frame;
   Segment* _out = nullptr;
-  TrackedString _scratch;
+  TrackedScratchVector<char> _scratch;
   FrameSpans _spans;
   TrackedVector<size_t> _sizes;
   TrackedVector<FrameMeta> _frames;
@@ -507,10 +504,10 @@ inline constexpr double kEstimateSlack = 0.02;
 inline constexpr double kSortedGain = 0.06;
 
 inline void ConcatEntries(const Profile& p, size_t first, size_t end,
-                          TrackedString& out) {
+                          TrackedScratchVector<char>& out) {
   for (auto k = first; k < end; ++k) {
-    const auto entry = EntryOf(p, k);
-    out.append(entry.GetData(), entry.GetSize());
+    const auto entry = EntryOf(p, k).AsView();
+    out.insert(out.end(), entry.begin(), entry.end());
   }
 }
 
@@ -585,13 +582,13 @@ class SizeEstimator {
   std::string_view Assemble(const Profile& p, size_t first, size_t end) {
     _frame.clear();
     ConcatEntries(p, first, end, _frame);
-    return _frame;
+    return {_frame.data(), _frame.size()};
   }
 
   std::optional<typename Codec::Compressor> _codec;
   uint8_t _level = 0;
-  TrackedString _frame;
-  TrackedString _scratch;
+  TrackedScratchVector<char> _frame;
+  TrackedScratchVector<char> _scratch;
   TrackedVector<size_t> _sizes;
 };
 
@@ -669,10 +666,7 @@ class TrialSizes final : public State {
   }
 
  private:
-  struct Spans {
-    FrameShape frame;
-    FrameSpans spans;
-  };
+  static constexpr size_t kFrameShapes = 2;
 
   struct FramesBytes {
     uint8_t level;
@@ -685,7 +679,7 @@ class TrialSizes final : public State {
       : codes{alloc},
         locals{alloc},
         bytes{alloc},
-        spans{alloc},
+        spans{FrameSpans{alloc}, FrameSpans{alloc}},
         frames{alloc} {}
 
     bool done = false;
@@ -695,8 +689,9 @@ class TrialSizes final : public State {
     TrackedVector<uint32_t> codes;
     TrackedScratchVector<uint32_t> locals;
     uint64_t codes_bytes = 0;
-    TrackedString bytes;
-    TrackedVector<Spans> spans;
+    TrackedScratchVector<char> bytes;
+    FrameSpans spans[kFrameShapes];
+    size_t split = 0;
     TrackedVector<FramesBytes> frames;
   };
 
@@ -799,22 +794,23 @@ class TrialSizes final : public State {
       rows.bytes.reserve(p.raw);
       ConcatEntries(p, 0, p.codes.size(), rows.bytes);
     }
-    return rows.bytes;
+    return {rows.bytes.data(), rows.bytes.size()};
   }
 
   static const FrameSpans& Split(ShapeRows& rows, FrameShape frame) {
     static_assert(kFrameRawBytes != kFsstFrameRawBytes &&
                   kFrameRawBytes != kFrameDictionaryBytes);
-    const auto it = absl::c_find_if(rows.spans, [&](const Spans& s) {
-      SDB_ASSERT(s.frame.frame != frame.frame || s.frame.first == frame.first);
-      return s.frame.frame == frame.frame;
+    const auto used = std::span{rows.spans}.first(rows.split);
+    const auto it = absl::c_find_if(used, [&](const FrameSpans& s) {
+      SDB_ASSERT(s.Shape().frame != frame.frame ||
+                 s.Shape().first == frame.first);
+      return s.Shape().frame == frame.frame;
     });
-    if (it != rows.spans.end()) {
-      return it->spans;
+    if (it != used.end()) {
+      return *it;
     }
-    auto& split =
-      rows.spans.emplace_back(frame, FrameSpans{rows.spans.get_allocator()})
-        .spans;
+    SDB_ASSERT(rows.split < kFrameShapes);
+    auto& split = rows.spans[rows.split++];
     split.Reset(frame);
     for (size_t i = 0; i < rows.profile.codes.size(); ++i) {
       split.Add(i, EntryOf(rows.profile, i).GetSize());
@@ -1030,7 +1026,7 @@ struct Fetch {
 
   void Open(uint32_t lo, const FrameMeta& f, bool batched) {
     if (raw.size() < f.raw_len) {
-      raw.resize_and_overwrite(f.raw_len, [](char*, size_t n) { return n; });
+      raw.resize(f.raw_len);
     }
     frame = lo;
     first_entry = f.first_entry;
@@ -1089,7 +1085,7 @@ struct Fetch {
   uint32_t hits = 0;
   bool dense = false;
   size_t decoded = 0;
-  TrackedString raw;
+  TrackedScratchVector<char> raw;
   TrackedVector<uint32_t> offsets;
   const char* frame_data = nullptr;
   uint64_t decoded_total = 0;
@@ -1281,7 +1277,7 @@ struct Scan {
       ThrowCorrupted("text", "entry lengths are inconsistent");
     }
     if (raw.size() < m.raw_len) {
-      raw.resize_and_overwrite(m.raw_len, [](char*, size_t n) { return n; });
+      raw.resize(m.raw_len);
     }
     const auto got = inflater.Inflate(s.header, s.base, m, f, raw.data(), end);
     if (got.size() < end) [[unlikely]] {
@@ -1315,7 +1311,7 @@ struct Scan {
   uint64_t HeapBytes() const noexcept { return 0; }
 
   FrameInflater<Codec> inflater;
-  TrackedString raw;
+  TrackedScratchVector<char> raw;
   TrackedVector<uint32_t> ends;
 };
 

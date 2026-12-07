@@ -22,17 +22,17 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/storage/arena_allocator.hpp>
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace irs::analysis {
 
-IRS_FORCE_INLINE inline duckdb::string_t ReplaceTerm(
-  duckdb::string_t term, std::string_view bytes,
-  duckdb::ArenaAllocator& arena) {
+IRS_FORCE_INLINE inline duckdb::string_t ReplaceTerm(duckdb::string_t term,
+                                                     std::string_view bytes,
+                                                     ArenaAllocator& arena) {
   const auto size = static_cast<uint32_t>(bytes.size());
   if (size <= duckdb::string_t::INLINE_LENGTH) {
     return MakeTermView(bytes);
@@ -40,19 +40,19 @@ IRS_FORCE_INLINE inline duckdb::string_t ReplaceTerm(
   if (bytes.data() == term.GetData() && size == term.GetSize()) {
     return term;
   }
-  auto* mem = arena.Allocate(std::max<size_t>(size, kTermViewSlack));
+  auto* mem = arena.Allocate<byte_type>(std::max<size_t>(size, kTermViewSlack));
   std::memcpy(mem, bytes.data(), size);
   return MakeTermViewPadded(mem, size);
 }
 
 template<bool ToLower>
 IRS_FORCE_INLINE inline duckdb::string_t CaseConvertTermAscii(
-  duckdb::string_t term, duckdb::ArenaAllocator& arena) {
+  duckdb::string_t term, ArenaAllocator& arena) {
   const uint32_t size = term.GetSize();
   if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
     return CaseConvertTermViewAscii<ToLower>(term);
   }
-  auto* mem = arena.Allocate(std::max<size_t>(size, kTermViewSlack));
+  auto* mem = arena.Allocate<byte_type>(std::max<size_t>(size, kTermViewSlack));
   casing::CaseConvertAsciiTerm<ToLower>(reinterpret_cast<char*>(mem),
                                         term.GetData(), size);
   return MakeTermViewPadded(mem, size);
@@ -70,7 +70,7 @@ struct TypedTokenStage : TokenStage {
   bool ProcessTokens(TokenBatch& batch, BatchCtx& ctx) final {
     auto& impl = static_cast<Impl&>(*this);
     uint64_t* const valid = ctx.valid;
-    duckdb::ArenaAllocator& arena = ctx.arena;
+    ArenaAllocator& arena = ctx.arena;
     SDB_ASSERT(valid);
     return DispatchFill(
       impl, TokenLayout::Terms, ctx.traits,
@@ -101,7 +101,7 @@ struct TypedTokenStage : TokenStage {
   class StageSink final {
    public:
     duckdb::string_t* _slot;
-    duckdb::ArenaAllocator* _arena;
+    ArenaAllocator* _arena;
     bool _emitted = false;
 
     IRS_FORCE_INLINE bool Emitted() const noexcept { return _emitted; }
@@ -127,7 +127,8 @@ struct TypedTokenStage : TokenStage {
       if (size <= duckdb::string_t::INLINE_LENGTH) {
         *_slot = MakeTermView(data, size, limit);
       } else {
-        auto* mem = _arena->Allocate(std::max<size_t>(size, kTermViewSlack));
+        auto* mem =
+          _arena->Allocate<byte_type>(std::max<size_t>(size, kTermViewSlack));
         std::memcpy(mem, data, size);
         *_slot = MakeTermViewPadded(mem, size);
       }
@@ -155,12 +156,12 @@ struct TypedTokenStage : TokenStage {
         std::memcpy(tmp, &n, sizeof n);
         *_slot = std::bit_cast<duckdb::string_t>(tmp);
       } else {
-        auto* mem = _arena->Allocate(std::max(size, kTermViewSlack));
+        auto* mem = _arena->Allocate<byte_type>(std::max(size, kTermViewSlack));
         const auto n = static_cast<uint32_t>(build(mem));
         SDB_ASSERT(n <= size);
         *_slot = MakeTermViewPadded(mem, n);
-        _arena->ShrinkHead(std::max(size, kTermViewSlack) -
-                           std::max<size_t>(n, kTermViewSlack));
+        _arena->Shrink(mem, std::max(size, kTermViewSlack),
+                       std::max<size_t>(n, kTermViewSlack));
       }
       _emitted = true;
     }

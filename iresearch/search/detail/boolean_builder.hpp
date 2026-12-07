@@ -193,8 +193,8 @@ Result<Family> MakeWindowOfNodes(std::span<const PostingClause> terms,
                                  std::span<const QueryBuilder::ptr> filters,
                                  const SegmentView& segment, const Ctx& ctx) {
   auto& memory = Family::MemoryOf(ctx);
-  memory::ArenaVector<FillNode::ptr> nodes{memory.Scratch()};
-  nodes.reserve(terms.size() + filters.size());
+  auto local = ArenaAllocator{memory.Account()};
+  ArenaVector<FillNode::ptr> nodes{local};
   const auto take = [&](FillNode::ptr node) {
     if (!node) {
       return false;
@@ -250,7 +250,7 @@ template<typename Family, typename P = NoPins, typename Term, typename Scoring,
 Result<Family> MakeWindowDisjunction(std::span<const Term> terms,
                                      const TermReader* field,
                                      const duckdb::InputFile* doc,
-                                     memory::ArenaVector<FillNode::ptr>& rest,
+                                     ArenaVector<FillNode::ptr>& rest,
                                      const Scoring& scoring, const Ctx& ctx,
                                      score_t absorbed) {
   return BuildWindowSet<Result<Family>, P>(
@@ -374,7 +374,8 @@ Result BuildNegationWindow(PlanMemory& memory, std::span<const Term> terms,
       return make.template operator()<Lead, utils::Empty>(
         std::forward<decltype(lead)>(lead), std::forward_as_tuple());
     }
-    memory::ArenaVector<FillNode::ptr> nodes{memory.Scratch()};
+    auto local = ArenaAllocator{memory.Account()};
+    ArenaVector<FillNode::ptr> nodes{local};
     if (!CollectFills(memory, terms, split.rest, nullptr, segment, nodes)) {
       return {};
     }
@@ -489,7 +490,7 @@ Result<Family> MakeWindowExclusion(
 template<typename Family, typename P = NoPins, typename Scoring, typename Ctx>
 Result<Family> MakeWindowThreshold(std::span<const PostingClause> terms,
                                    const duckdb::InputFile* doc,
-                                   memory::ArenaVector<FillNode::ptr>& rest,
+                                   ArenaVector<FillNode::ptr>& rest,
                                    uint32_t min_match, const Scoring& scoring,
                                    const Ctx& ctx, score_t absorbed) {
   auto& memory = Family::MemoryOf(ctx);
@@ -704,7 +705,7 @@ Result<Family> MakeDisjunction(std::span<const Term> terms,
                                score_t absorbed) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   const duckdb::InputFile* doc = nullptr;
-  memory::ArenaVector<FillNode::ptr> rest{Family::MemoryOf(ctx).Scratch()};
+  ArenaVector<FillNode::ptr> rest{Family::MemoryOf(ctx)};
   if (!CollectDense(terms, filters, field, doc, rest,
                     [&](const QueryBuilder& child) {
                       return PlanFillOf<Family>(child, ctx, scoring);
@@ -736,7 +737,8 @@ Result<Family> MakeThreshold(std::span<const PostingClause> terms,
                              score_t absorbed) {
   SDB_ASSERT(min_match > 1);
   const duckdb::InputFile* doc = nullptr;
-  memory::ArenaVector<FillNode::ptr> rest{Family::MemoryOf(ctx).Scratch()};
+  auto local = ArenaAllocator{Family::MemoryOf(ctx).Account()};
+  ArenaVector<FillNode::ptr> rest{local};
   if (!CollectDense(terms, filters, nullptr, doc, rest,
                     [&](const QueryBuilder& child) {
                       return PlanFillOf<Family>(child, ctx, scoring);

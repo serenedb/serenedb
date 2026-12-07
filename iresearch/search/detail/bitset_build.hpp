@@ -346,31 +346,33 @@ inline void ReadFill(FillNode& node, doc_id_t end,
   }
 }
 
-using Clauses = memory::ArenaVector<PostingClause>;
+using Clauses = std::span<const PostingClause>;
 
 struct BitsetBuckets {
-  explicit BitsetBuckets(PlanMemory& memory)
-    : must{memory.Scratch()},
-      must_not{memory.Scratch()},
-      fills{memory.Scratch()},
-      exclude_fills{memory.Scratch()} {}
+  explicit BitsetBuckets(ArenaAllocator& arena)
+    : arena{&arena},
+      must{arena},
+      must_not{arena},
+      fills{arena},
+      exclude_fills{arena} {}
 
-  memory::ArenaVector<Clauses> must;
-  Clauses must_not;
-  memory::ArenaVector<FillNode::ptr> fills;
-  memory::ArenaVector<FillNode::ptr> exclude_fills;
+  ArenaAllocator* arena;
+  ArenaAppender<Clauses> must;
+  ArenaAppender<PostingClause> must_not;
+  ArenaVector<FillNode::ptr> fills;
+  ArenaVector<FillNode::ptr> exclude_fills;
   const SegmentView* masked = nullptr;
 
   size_t Seed(doc_id_t docs_count) const noexcept {
-    if (must.empty() || must.front().size() > 1) {
+    const auto clauses = must.View();
+    if (clauses.empty() || clauses.front().size() > 1) {
       return 0;
     }
-    if (!AppliedInPlace(std::span<const PostingClause>{must.front()},
-                        docs_count)) {
+    if (!AppliedInPlace(clauses.front(), docs_count)) {
       return 0;
     }
-    for (size_t i = 1; i != must.size(); ++i) {
-      if (must[i].size() > 1) {
+    for (size_t i = 1; i != clauses.size(); ++i) {
+      if (clauses[i].size() > 1) {
         return i;
       }
     }
@@ -381,7 +383,7 @@ struct BitsetBuckets {
     if (!fills.empty() || !exclude_fills.empty()) {
       return true;
     }
-    for (const auto& clause : must) {
+    for (const auto& clause : must.View()) {
       if (clause.size() > 1) {
         return true;
       }
@@ -390,9 +392,7 @@ struct BitsetBuckets {
   }
 
   bool DenseLead(doc_id_t docs_count) const noexcept {
-    return must.size() == 1 &&
-           AppliedInPlace(std::span<const PostingClause>{must.front()},
-                          docs_count);
+    return must.size() == 1 && AppliedInPlace(must.View().front(), docs_count);
   }
 };
 
@@ -405,7 +405,7 @@ BitsetStorage BuildBitset(PlanMemory& memory, BitsetBuckets& buckets,
                           const duckdb::InputFile* doc, doc_id_t docs_count) {
   SDB_ASSERT(!buckets.must.empty() || !buckets.fills.empty());
   SDB_ASSERT(buckets.fills.empty() || buckets.must.size() <= 1);
-  BitsetStorage bits{memory.Scratch(), docs_count};
+  BitsetStorage bits{memory, docs_count};
   FillBitset(memory, buckets, doc, docs_count, bits);
   auto* const words = bits.Words();
 

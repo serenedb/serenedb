@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
+#include <deque>
 #include <span>
 #include <string>
 
@@ -38,7 +39,8 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/inverter/posting_log.hpp"
 #include "iresearch/index/inverter/term_dictionary.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -55,15 +57,11 @@ namespace term_dict {
 class FieldWriter;
 }
 
-struct InverterMemory {
-  duckdb::Allocator& allocator;
-};
-
 class FieldInverter : util::Noncopyable {
  public:
   using TermIds = std::span<uint32_t, TokenBatch::kCapacity>;
 
-  FieldInverter(field_id id, duckdb::ArenaAllocator& arena, TermIds term_ids,
+  FieldInverter(field_id id, ArenaAllocator& arena, TermIds term_ids,
                 TrackedAllocator<> alloc, IndexFeatures index_features,
                 SegmentNormsWriter* norms,
                 const IndexFieldOptions* field_options)
@@ -763,8 +761,8 @@ struct TermMember {
   uint32_t last_terms = 0;
 };
 
-using TermMembers = TrackedDeque<TermMember>;
-using DocMembers = TrackedDeque<TrackedVector<doc_id_t>>;
+using TermMembers = TrackedVector<TermMember>;
+using DocMembers = std::deque<TrackedVector<doc_id_t>>;
 
 inline constexpr size_t kTermMembers = 2;
 inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
@@ -818,8 +816,7 @@ class MemberDocs {
   }
 
   std::span<const doc_id_t> Of(DictMember member) const noexcept {
-    const auto& docs = Docs(member);
-    return {docs.data(), docs.size()};
+    return Docs(member);
   }
 
  private:
@@ -842,19 +839,16 @@ class MemberDocs {
 
 class FieldsInverter : util::Noncopyable {
  public:
-  FieldsInverter(InverterMemory mem, TrackedAllocator<> alloc)
-    : _mem{mem},
-      _arena{mem.allocator},
-      _fields{alloc},
+  explicit FieldsInverter(TrackedAllocator<> alloc)
+    : _alloc{alloc},
+      _arena{alloc.Budget()},
       _terms{alloc},
-      _docs{alloc},
       _fields_map{alloc} {}
 
   void SetNormsWriter(SegmentNormsWriter* w) noexcept { _norms = w; }
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept {
     _field_options = field_options;
   }
-  duckdb::Allocator& Allocator() const noexcept { return _mem.allocator; }
 
   FieldInverter* Emplace(field_id id, DictRef dict,
                          IndexFeatures index_features) {
@@ -864,9 +858,8 @@ class FieldsInverter : util::Noncopyable {
       return member.field;
     }
 
-    auto& field =
-      _fields.emplace_back(id, _arena, _term_ids, _fields.get_allocator(),
-                           index_features, _norms, _field_options);
+    auto& field = _fields.emplace_back(id, _arena, _term_ids, _alloc,
+                                       index_features, _norms, _field_options);
     member.field = &field;
     if (member.last_terms) {
       field.ReserveTerms(member.last_terms);
@@ -904,10 +897,10 @@ class FieldsInverter : util::Noncopyable {
       }
     }
     for (auto& docs : _docs) {
-      docs = TrackedVector<doc_id_t>{docs.get_allocator()};
+      docs = TrackedVector<doc_id_t>{_alloc};
     }
     _fields.clear();
-    _arena.Reset();
+    _arena.Rewind();
   }
 
  private:
@@ -932,7 +925,7 @@ class FieldsInverter : util::Noncopyable {
       };
       _terms.resize(entry.terms + kTermMembers);
       for (size_t n = kDocMembers; n != 0; --n) {
-        _docs.emplace_back(_docs.get_allocator());
+        _docs.emplace_back(_alloc);
       }
       std::move(undo).Cancel();
       it->second = entry;
@@ -954,10 +947,10 @@ class FieldsInverter : util::Noncopyable {
     return size;
   }
 
-  InverterMemory _mem;
-  duckdb::ArenaAllocator _arena;
+  TrackedAllocator<> _alloc;
+  ArenaAllocator _arena;
   std::array<uint32_t, TokenBatch::kCapacity> _term_ids;
-  TrackedDeque<FieldInverter> _fields;
+  std::deque<FieldInverter> _fields;
   TermMembers _terms;
   DocMembers _docs;
   FieldsMap _fields_map;

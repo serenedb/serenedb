@@ -25,7 +25,7 @@
 namespace irs::count {
 namespace {
 
-class ExactCount : public Root {
+class ExactCount final : public Root {
  public:
   ExactCount(PlanMemory& memory, const ExactVectorQuery& query,
              detail::TableFilter* table)
@@ -56,7 +56,7 @@ class ExactCount : public Root {
 }  // namespace
 
 Root::ptr Family::Make(const ExactVectorQuery& query, const Context& ctx) {
-  return ctx.memory.Make<ExactCount>(ctx.memory, query, ctx.table);
+  return MakeArenaUnique<ExactCount>(ctx.memory, ctx.memory, query, ctx.table);
 }
 
 }  // namespace irs::count

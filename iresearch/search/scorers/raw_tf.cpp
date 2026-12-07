@@ -43,7 +43,7 @@ struct RawTfFormula {
 };
 
 template<bool HasScale>
-struct RawTfScore : public ScoreOperatorOf<RawTfScore<HasScale>> {
+struct RawTfScore final : public ScoreOperatorOf<RawTfScore<HasScale>> {
   RawTfScore(score_t boost, const FreqBlockAttr* freq,
              const score_t* scale) noexcept
     : freq{freq}, scale{scale}, formula{boost} {
@@ -94,7 +94,7 @@ ScoreBoundWriter::ptr RawTF::PrepareScoreBoundWriter() const {
 }
 
 ScoreBoundSource::ptr RawTF::PrepareScoreBoundSource(PlanMemory& memory) const {
-  return memory.Make<FreqNormSource<kScoreBoundFreq>>();
+  return MakeArenaUnique<FreqNormSource<kScoreBoundFreq>>(memory);
 }
 
 bool RawTF::Compatible(const ScorerOptions& persisted) const noexcept {

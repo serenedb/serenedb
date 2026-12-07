@@ -20,21 +20,18 @@
 
 #pragma once
 
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/vector.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/json_leaf.hpp"
-#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class RowValues {
  public:
-  explicit RowValues(TrackedAllocator<> alloc)
-    : _allocator{DuckAllocator(alloc)} {}
+  explicit RowValues(TrackedAllocator<> alloc) : _strings{alloc.Budget()} {}
 
   void Bind(duckdb::Vector& values, duckdb::idx_t count);
 
@@ -70,8 +67,7 @@ class RowValues {
     }
     const auto leaf = _reader.Read(value.AsView());
     if (leaf.kind == JsonLeafKind::String) {
-      visit(duckdb::string_t{leaf.string.data(),
-                             static_cast<uint32_t>(leaf.string.size())});
+      visit(duckdb::string_t{leaf.string});
     }
   }
 
@@ -81,8 +77,7 @@ class RowValues {
   duckdb::LogicalTypeId _type = duckdb::LogicalTypeId::VARCHAR;
   uint64_t _array_size = 0;
   bool _json = false;
-  duckdb::Allocator _allocator;
-  duckdb::ArenaAllocator _strings{_allocator};
+  ArenaAllocator _strings;
   JsonLeafReader _reader{_strings};
 };
 

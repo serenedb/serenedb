@@ -33,7 +33,7 @@
 
 namespace irs::hits {
 
-class All : public Root {
+class All final : public Root {
  public:
   All(ColumnArgsFetcher& fetcher, doc_id_t count, ScoreFunction score) noexcept
     : _end{doc_limits::min() + count},

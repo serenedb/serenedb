@@ -53,15 +53,18 @@ struct Scanned final : SegmentScanState {
   bool accepted = false;
 };
 
-SegmentScanStatePtr InitScan(const ColumnSegment& segment) {
-  auto scanned = MakeScanState<Scanned>(segment.ctx.Allocator());
+SegmentScanStatePtr InitScan(const ColumnSegment& segment,
+                             ArenaAllocator& arena) {
+  auto scanned = MakeArenaUnique<Scanned>(arena);
   if (segment.size != 0) {
     scanned->bytes = segment.Pin();
   }
   return scanned;
 }
 
-SegmentScanStatePtr InitValidityScan(const ColumnSegment&) { return nullptr; }
+SegmentScanStatePtr InitValidityScan(const ColumnSegment&, ArenaAllocator&) {
+  return nullptr;
+}
 
 const duckdb::BufferHandle* Bytes(ColumnScanState& state) noexcept {
   const auto& bytes = state.scan_state->Cast<Scanned>().bytes;

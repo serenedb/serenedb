@@ -8,7 +8,6 @@ target_sources(
         cpu_features.cpp
         crash_handler.cpp
         duckdb_engine.cpp
-        fault_hits.cpp
         huge_page_allocator.cpp
         index_utils.cpp
         levenshtein_default_pdp.cpp

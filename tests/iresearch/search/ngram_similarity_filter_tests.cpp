@@ -259,7 +259,7 @@ TEST_P(NGramSimilarityFilterTestCase, scored_one_ngram_present) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   tests::PreparedFilter prepared{filter, rdr, &sort};
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   ASSERT_NE(nullptr, docs);
   auto score_function = docs->PrepareScore();
@@ -293,9 +293,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_1) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
       ASSERT_FALSE(irs::doc_limits::eof(docs->Value()));
@@ -336,9 +336,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_2) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -379,9 +379,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_3) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -421,9 +421,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_4) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -466,9 +466,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_5) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -507,9 +507,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_6) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -551,9 +551,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_7) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -594,9 +594,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_8) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -639,9 +639,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_9) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -691,9 +691,9 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_10) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       EXPECT_TRUE(!irs::doc_limits::eof(docs->Next()));
       EXPECT_FALSE(irs::doc_limits::eof(docs->Value()));
       EXPECT_DOUBLE_EQ(1., scale);
@@ -985,7 +985,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle3_test) {
   }
 }
 
-struct TestScoreFunctionImpl : public irs::ScoreOperator {
+struct TestScoreFunctionImpl final : public irs::ScoreOperator {
   TestScoreFunctionImpl(std::vector<size_t>* f, const irs::FreqBlockAttr* p,
                         std::vector<irs::score_t>* b,
                         const irs::ScaleBlockAttr* sa) noexcept

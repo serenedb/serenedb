@@ -49,9 +49,9 @@ size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
 }
 
 duckdb::Vector& GatherScratch(
-  irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>& slot,
-  const duckdb::LogicalType& type, irs::TrackedAllocator<> alloc) {
-  auto& scratch = ResetScratch(slot, type, alloc);
+  std::optional<irs::ColumnReader::VectorScratch>& slot,
+  const duckdb::LogicalType& type) {
+  auto& scratch = ResetScratch(slot, type);
   duckdb::FlatVector::ValidityMutable(scratch).Reset();
   return scratch;
 }
@@ -93,7 +93,7 @@ void ExtractBinding::Bind(const irs::ColumnReader& column,
                           const duckdb::LogicalType& scan_type,
                           duckdb::ClientContext* context) {
   _reader = &column;
-  _state = std::make_unique<irs::ColumnReader::ScanState>(column.InitScan(ctx));
+  _state = column.InitScan(ctx);
   _extract_path = path;
   _extract_scan_type = scan_type;
   _context = context;
@@ -102,7 +102,7 @@ void ExtractBinding::Bind(const irs::ColumnReader& column,
 
 void ExtractBinding::Resolve() {
   const auto* leaf = _reader;
-  auto* leaf_st = _state.get();
+  auto* leaf_st = &_state;
   for (size_t pi = 0; pi < _extract_path.size(); ++pi) {
     if (leaf->Type().id() == duckdb::LogicalTypeId::VARIANT) {
       _extract_kind = ExtractKind::Variant;
@@ -225,7 +225,7 @@ void ExtractBinding::ExtractLeaf(const Rows& rows, duckdb::Vector& out_vec,
     }
     return;
   }
-  auto& scratch = GatherScratch(_scratch, leaf.Type(), Allocator());
+  auto& scratch = GatherScratch(_scratch, leaf.Type());
   if (fastpath) {
     leaf.Scan(leaf_state, scratch, n);
   } else {
@@ -316,18 +316,18 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
           irs::column_internal::GatherRows(*leaf, *leaf_scan, local, out_vec,
                                            out_off, entire_group);
         } else {
-          auto& scratch = GatherScratch(_scratch, leaf_type, Allocator());
+          auto& scratch = GatherScratch(_scratch, leaf_type);
           irs::column_internal::GatherRows(*leaf, *leaf_scan, local, scratch, 0,
                                            /*whole_output=*/true);
           PlaceCast(scratch, scan_type, out_vec, out_off, glen, _casted,
                     entire_group);
         }
       } else {
-        auto& variant = GatherScratch(_variant, VariantType(), Allocator());
+        auto& variant = GatherScratch(_variant, VariantType());
         irs::column_internal::GatherRows(variant_col, variant_state,
                                          Sub(rows, i, glen), variant, 0,
                                          /*whole_output=*/true);
-        auto& extracted = ResetScratch(_extracted, VariantType(), Allocator());
+        auto& extracted = ResetScratch(_extracted, VariantType());
         duckdb::VariantUtils::VariantExtract(variant, ComponentsSuffix(skip),
                                              extracted, glen);
         PlaceCast(extracted, scan_type, out_vec, out_off, glen, _casted,
@@ -338,12 +338,12 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
     return;
   }
 
-  auto& variant = GatherScratch(_variant, VariantType(), Allocator());
+  auto& variant = GatherScratch(_variant, VariantType());
   irs::column_internal::GatherRows(column, variant_state, rows, variant, 0);
 
   const bool direct_out = variant_out && entire && at == 0;
   auto& extracted =
-    direct_out ? out_vec : ResetScratch(_extracted, VariantType(), Allocator());
+    direct_out ? out_vec : ResetScratch(_extracted, VariantType());
   duckdb::VariantUtils::VariantExtract(variant, ComponentsSuffix(skip),
                                        extracted, n);
 
@@ -359,13 +359,12 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
 void ExtractBinding::PlaceCast(
   duckdb::Vector& src, const duckdb::LogicalType& scan_type,
   duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n,
-  irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>& slot,
-  bool entire) const {
+  std::optional<irs::ColumnReader::VectorScratch>& slot, bool entire) const {
   if (entire && at == 0) {
     duckdb::VectorOperations::Cast(*_context, src, out_vec, n);
     return;
   }
-  auto& casted = ResetScratch(slot, scan_type, Allocator());
+  auto& casted = ResetScratch(slot, scan_type);
   duckdb::VectorOperations::Cast(*_context, src, casted, n);
   duckdb::VectorOperations::Copy(casted, out_vec, n, 0, at);
 }

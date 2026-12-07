@@ -24,6 +24,7 @@
 #include <span>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -34,8 +35,10 @@ struct Range {
   uint32_t end;
 };
 
-struct Root : memory::Managed, memory::ArenaOnly {
-  using ptr = memory::managed_ptr<Root>;
+struct Root : memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<Root>;
+
+  virtual ~Root() = default;
 
   virtual uint32_t Run(doc_id_t doc, std::span<Range> out) = 0;
 };

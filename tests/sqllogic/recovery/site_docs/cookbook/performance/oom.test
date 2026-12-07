@@ -10,7 +10,7 @@ SELECT 1;
 
 
 statement ok
-SET GLOBAL memory_limit = '4GB';
+SET memory_limit = '4GB';
 
 
 statement ok

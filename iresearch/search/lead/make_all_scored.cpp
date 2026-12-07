@@ -30,7 +30,7 @@ namespace irs::lead {
 Node::ptr MakeAllScored(PlanMemory& memory, const SegmentView& segment,
                         score_t score) {
   using Node = ConstantScored<AllDocs>;
-  return memory.Make<Impl<Node>>(memory, score, segment);
+  return MakeArenaUnique<Impl<Node>>(memory, memory, score, segment);
 }
 
 }  // namespace irs::lead

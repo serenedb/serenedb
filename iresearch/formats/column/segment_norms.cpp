@@ -88,19 +88,22 @@ NormRegionMeta DeserializeNormRegion(duckdb::BinaryDeserializer& d, field_id id,
 }  // namespace
 
 NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
-                                     uint64_t file_size) {
+                                     uint64_t file_size,
+                                     ArenaAllocator& arena) {
   NormColumnSpec spec{
     .id = static_cast<field_id>(in.ReadProperty<uint64_t>(0, "id")),
   };
   auto& meta = spec.meta;
-  in.ReadList(1, "regions",
-              [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-                list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-                  const auto& r = meta.regions.emplace_back(
-                    DeserializeNormRegion(obj, spec.id, file_size));
-                  meta.row_count += r.stats.rows;
-                });
-              });
+  ArenaAppender<NormRegionMeta> regions{arena};
+  in.ReadList(
+    1, "regions", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+        const auto& r =
+          regions.emplace_back(DeserializeNormRegion(obj, spec.id, file_size));
+        meta.row_count += r.stats.rows;
+      });
+    });
+  meta.regions = regions.Finish();
   if (meta.regions.empty() || meta.row_count > doc_limits::kMaxDocs)
     [[unlikely]] {
     ThrowCorrupted(".nrm reader: norms of field id ", spec.id, " hold ",
@@ -110,18 +113,26 @@ NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
   return spec;
 }
 
-SegmentNorms::SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
+SegmentNorms::SegmentNorms(TrackedAllocator<> alloc,
+                           duckdb::shared_ptr<duckdb::InputFile> file,
                            std::span<const NormColumnSpec> specs)
   : _file{std::move(file)} {
-  _columns.reserve(specs.size());
+  if (specs.empty()) {
+    return;
+  }
+  _columns = MakeTrackedUnique<Columns>(alloc, alloc.Budget());
+  auto& arena = _columns->arena;
+  auto& readers = _columns->readers;
+  readers =
+    containers::Fixed<ArenaUniquePtr<NormColumnReader>>{arena, specs.size()};
   _by_id.reserve(specs.size());
-  for (const auto& spec : specs) {
-    auto column =
-      std::make_unique<NormColumnReader>(spec.id, spec.meta, _file.get());
-    if (!_by_id.emplace(spec.id, column.get()).second) [[unlikely]] {
+  for (size_t i = 0; i != specs.size(); ++i) {
+    const auto& spec = specs[i];
+    readers[i] = MakeArenaUnique<NormColumnReader>(arena, spec.id, spec.meta,
+                                                   _file.get(), arena);
+    if (!_by_id.emplace(spec.id, readers[i].get()).second) [[unlikely]] {
       ThrowCorrupted(".nrm reader: duplicate norms of field id ", spec.id);
     }
-    _columns.push_back(std::move(column));
   }
 }
 
@@ -130,15 +141,16 @@ const NormColumnReader* SegmentNorms::Column(field_id id) const noexcept {
   return it == _by_id.end() ? nullptr : it->second;
 }
 
-NormReader::ptr SegmentNorms::Reader(field_id id,
-                                     TrackedAllocator<> alloc) const {
+TrackedUniquePtr<NormReader> SegmentNorms::Reader(
+  field_id id, TrackedAllocator<> alloc) const {
   const auto* column = Column(id);
-  return column ? MakePersistedNormReader(*column, alloc) : NormReader::ptr{};
+  return column ? MakePersistedNormReader(*column, alloc)
+                : TrackedUniquePtr<NormReader>{};
 }
 
 NormReader::ptr SegmentNorms::Reader(PlanMemory& memory, field_id id) const {
   const auto* column = Column(id);
-  return column ? MakePersistedNormReader(memory, *column) : NormReader::ptr{};
+  return column ? MakePersistedNormReader(memory, *column) : nullptr;
 }
 
 }  // namespace irs

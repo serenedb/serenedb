@@ -12,7 +12,7 @@ The `SET` statement modifies the provided SereneDB [configuration option](../../
 
 ## Examples
 
-Cap the memory the statements of the current session hold at 10 GB:
+Update the `memory_limit` configuration value:
 
 <SqlLogicTest id="sql/statements/set/index/example_001" />
 
@@ -68,14 +68,6 @@ Run the I/O of one transaction's queries without async tasks:
 
 <SqlLogicTest id="sql/statements/set/index/example_012" />
 
-### Memory limit
-
-What `memory_limit` changes depends on the scope it is set in. `SET GLOBAL memory_limit` sets the memory the whole server may hold. A session value (`SET memory_limit`, `SET SESSION memory_limit`) or a transaction value (`SET LOCAL memory_limit`) caps the memory the statements of that session or transaction hold, in search index queries and in joins, aggregations and sorts: a statement that needs more fails with `failed to allocate data of size ... (the session's memory limit: ... used)`, while joins, aggregations and sorts first write to the temporary directory when one is set. Search index writes count against the server's limit only. Other sessions are not affected, and a value larger than the server's limit has no effect beyond it. A percentage, such as `'50%'`, is of the server's limit. `SHOW memory_limit` returns the session's value when one is set and the server's limit otherwise. `RESET memory_limit` returns the session to the server's limit, `RESET GLOBAL memory_limit` sets the server's limit back to its default.
-
-Cap the memory of one transaction's statements at 1 GiB:
-
-<SqlLogicTest id="sql/statements/set/index/memory_limit" />
-
 ### Time Zone
 
 `SET TIME ZONE` sets the `TimeZone` option. It takes a zone name such as `'Europe/Berlin'` or `'UTC'`, a number of hours east of Greenwich such as `5` or `-3.5`, or an interval such as `INTERVAL '+05:30' HOUR TO MINUTE` or `INTERVAL '5' HOUR` for a fixed offset east of Greenwich. A zone name written as an offset, such as `'+05:00'`, counts hours west of Greenwich, as POSIX time zone names do. A zone the server does not know is an error.
@@ -102,7 +94,7 @@ Configuration options can have different scopes:
 -   `SESSION`: Configuration value is used (or reset) only for the current session attached to a SereneDB instance.
 -   `LOCAL`: Configuration value is used only until the current transaction ends, then the session value returns. `SET LOCAL` outside a transaction block is an error.
 
-When not specified, the default scope for the configuration option is used; the Scope column of the [Configuration Reference](../../../configuration/overview.md#configuration-reference) gives it for each option. The `sdb_` search settings and `integer_division` default to the session. Engine options such as `default_null_order` and `preserve_insertion_order` default to `GLOBAL`, so a plain `SET` changes them for every session on the server; write `SET SESSION` to keep the change to your own. A few options, such as `checkpoint_threshold`, exist only globally: `SET SESSION` and `SET LOCAL` refuse them with `option "<name>" cannot be set locally`. `threads`, `async_threads` and `memory_limit` take all three scopes, see [Threads](#threads), [Async threads](#async-threads) and [Memory limit](#memory-limit).
+When not specified, the default scope for the configuration option is used; the Scope column of the [Configuration Reference](../../../configuration/overview.md#configuration-reference) gives it for each option. The `sdb_` search settings and `integer_division` default to the session. Engine options such as `default_null_order` and `preserve_insertion_order` default to `GLOBAL`, so a plain `SET` changes them for every session on the server; write `SET SESSION` to keep the change to your own. A few options, such as `memory_limit`, exist only globally: `SET SESSION` and `SET LOCAL` refuse them with `option "<name>" cannot be set locally`. `threads` and `async_threads` take all three scopes, see [Threads](#threads) and [Async threads](#async-threads).
 
 ## Configuration
 

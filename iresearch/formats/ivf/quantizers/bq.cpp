@@ -22,6 +22,7 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <pcg_random.hpp>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
@@ -436,10 +437,10 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+  std::unique_ptr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> alloc) const final {
-    auto out = MakeTrackedUnique<BinaryQuantizerWriter>(
-      alloc, _lay.d, _lay.bits, _lay.half, _query_bits, alloc);
+    auto out = std::make_unique<BinaryQuantizerWriter>(
+      _lay.d, _lay.bits, _lay.half, _query_bits, alloc);
     out->_model = _model;
     out->_ready = true;
     return out;
@@ -671,8 +672,9 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
     }
   }
 
-  QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc,
-                                  PlanMemory* plan) const final;
+  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
+  std::unique_ptr<QuantizerReader> MakeReader(
+    TrackedAllocator<> alloc) const final;
 
   const std::shared_ptr<const BinaryQuantizerStats<M>>& StatsPtr()
     const noexcept {
@@ -737,7 +739,7 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
 };
 
 template<VectorMetric M>
-class BinaryQuantizerReader : public QuantizerReader {
+class BinaryQuantizerReader final : public QuantizerReader {
  public:
   BinaryQuantizerReader(TrackedAllocator<> alloc,
                         std::shared_ptr<const BinaryQuantizerCodebook<M>> cb)
@@ -807,10 +809,9 @@ class BinaryQuantizerReader : public QuantizerReader {
 
   bool SetQuery(std::span<const float> query) final {
     if (!_own) {
-      _own = MakeTrackedUnique<BinaryQuantizerCodebook<M>>(
-        Allocator(), Allocator(), _cb->StatsPtr(), query, _cb->QueryBits(),
-        _cb->Symmetric());
-      _cur = _own.get();
+      _own.emplace(Allocator(), _cb->StatsPtr(), query, _cb->QueryBits(),
+                   _cb->Symmetric());
+      _cur = &*_own;
     } else {
       _own->Rekey(query);
     }
@@ -863,12 +864,11 @@ class BinaryQuantizerReader : public QuantizerReader {
     const BinaryQuantizerCodebook<M>* est = _cur;
     if (_cur->Binary()) {
       if (!_fine) {
-        _fine = MakeTrackedUnique<BinaryQuantizerCodebook<M>>(
-          Allocator(), Allocator(), _cb->StatsPtr(), _cur->Query(), 8U, false);
+        _fine.emplace(Allocator(), _cb->StatsPtr(), _cur->Query(), 8U, false);
       } else {
         _fine->Rekey(_cur->Query());
       }
-      est = _fine.get();
+      est = &*_fine;
     }
     const auto& stats = _cb->Stats();
     const float* step0 = stats.Model(kBqStep0);
@@ -898,8 +898,8 @@ class BinaryQuantizerReader : public QuantizerReader {
 
   std::shared_ptr<const BinaryQuantizerCodebook<M>> _cb;
   const BinaryQuantizerCodebook<M>* _cur;
-  TrackedUniquePtr<BinaryQuantizerCodebook<M>> _own;
-  TrackedUniquePtr<BinaryQuantizerCodebook<M>> _fine;
+  std::optional<BinaryQuantizerCodebook<M>> _own;
+  std::optional<BinaryQuantizerCodebook<M>> _fine;
   BqLayout _lay;
   float _error_slope = 0.f;
   float _error_var = 0.f;
@@ -908,9 +908,16 @@ class BinaryQuantizerReader : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr BinaryQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc, PlanMemory* plan) const {
+  PlanMemory& plan) const {
   return MakeReaderT<BinaryQuantizerCodebook<M>, BinaryQuantizerReader<M>>(
-    this, alloc, plan);
+    this, plan);
+}
+
+template<VectorMetric M>
+std::unique_ptr<QuantizerReader> BinaryQuantizerCodebook<M>::MakeReader(
+  TrackedAllocator<> alloc) const {
+  return MakeReaderT<BinaryQuantizerCodebook<M>, BinaryQuantizerReader<M>>(
+    this, alloc);
 }
 
 template<VectorMetric M>
@@ -942,11 +949,11 @@ BinaryQuantizerStats<M>::MakeRangeCodebook(TrackedAllocator<> alloc,
 
 }  // namespace
 
-TrackedUniquePtr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
-                                                   VectorMetric metric,
-                                                   uint32_t d, uint32_t nb_bits,
-                                                   bool half_bit,
-                                                   uint32_t query_bits) {
+std::unique_ptr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
+                                                  VectorMetric metric,
+                                                  uint32_t d, uint32_t nb_bits,
+                                                  bool half_bit,
+                                                  uint32_t query_bits) {
   return MakeWriterWithMetric<BinaryQuantizerWriter>(alloc, metric, d, nb_bits,
                                                      half_bit, query_bits);
 }

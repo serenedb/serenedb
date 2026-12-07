@@ -36,7 +36,6 @@
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/string_utils.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -283,8 +282,8 @@ void Clear(BlockBuilder& block) noexcept {
   block.kind = BlockKind::Var;
 }
 
-TrackedVector<unsigned char*> SampleStarts(TrackedBstring& arena,
-                                           std::span<const size_t> lengths) {
+TrackedVector<unsigned char*> SampleStarts(
+  TrackedScratchVector<byte_type>& arena, std::span<const size_t> lengths) {
   TrackedVector<unsigned char*> starts(lengths.size(), arena.get_allocator());
   auto* start = arena.data();
   for (size_t i = 0; i != lengths.size(); ++i) {
@@ -294,12 +293,13 @@ TrackedVector<unsigned char*> SampleStarts(TrackedBstring& arena,
   return starts;
 }
 
-bool Compresses(duckdb_fsst_encoder_t* encoder, TrackedBstring& arena,
+bool Compresses(duckdb_fsst_encoder_t* encoder,
+                TrackedScratchVector<byte_type>& arena,
                 TrackedVector<size_t>& lengths, uint64_t table_size) {
   const TrackedAllocator<> alloc = arena.get_allocator();
   auto starts = SampleStarts(arena, lengths);
   const uint64_t raw = arena.size();
-  TrackedBstring out(7 + 2 * raw, 0, alloc);
+  TrackedScratchVector<byte_type> out(7 + 2 * raw, alloc);
   TrackedVector<size_t> out_lengths(lengths.size(), alloc);
   TrackedVector<unsigned char*> out_starts(lengths.size(), alloc);
   const size_t done = duckdb_fsst_compress(
@@ -330,7 +330,8 @@ void AppendEntry(VarColumns& columns, bool restart, size_t lcp,
   columns.lens.push_back(len);
   columns.suffix_bytes += suffix.size();
   if (coded) {
-    columns.suffixes.append(suffix);
+    columns.suffixes.insert(columns.suffixes.end(), suffix.begin(),
+                            suffix.end());
   }
 }
 
@@ -475,7 +476,8 @@ void Serialize(const BlockBuilder& block, const BlockRecords& records,
       WriteColumn(out, columns.lens, shape.len_width);
     }
     if (block.kind == BlockKind::VarFsst) {
-      const bytes_view suffixes{columns.suffixes};
+      const bytes_view suffixes{columns.suffixes.data(),
+                                columns.suffixes.size()};
       for (size_t i = 0; i != restarts.size(); ++i) {
         const size_t end =
           i + 1 == restarts.size() ? suffixes.size() : restarts[i + 1];
@@ -533,7 +535,7 @@ duckdb_fsst_encoder_t* BlockEncoder::Encoder() {
 
 void BlockEncoder::TrainFsst() {
   const TrackedAllocator<> alloc = _block.keys.get_allocator();
-  TrackedBstring arena{alloc};
+  TrackedScratchVector<byte_type> arena{alloc};
   TrackedVector<size_t> lengths{alloc};
   _fsst.reader->SampleTerms(
     kFsstSampleBytes, [&](std::span<const bytes_view> run) {
@@ -541,7 +543,7 @@ void BlockEncoder::TrainFsst() {
         const auto suffix =
           run[i].substr(CommonPrefixLength(run[i - 1], run[i]));
         if (!suffix.empty()) {
-          arena.append(suffix);
+          arena.insert(arena.end(), suffix.begin(), suffix.end());
           lengths.push_back(suffix.size());
         }
       }
@@ -551,15 +553,14 @@ void BlockEncoder::TrainFsst() {
   }
   auto starts = SampleStarts(arena, lengths);
   FsstEncoder encoder{codecs::text::fsst::Created(
-    duckdb_fsst_create_advanced(lengths.size(), lengths.data(), starts.data(),
-                                0, codecs::text::fsst::TrackedFsst(alloc)))};
-  unsigned char table[FSST_MAXHEADER];
-  const auto table_size = duckdb_fsst_export(encoder.get(), table);
+    duckdb_fsst_create(lengths.size(), lengths.data(), starts.data(), 0))};
+  const auto table_size = duckdb_fsst_export(
+    encoder.get(), reinterpret_cast<unsigned char*>(_fsst.table.data()));
   if (!Compresses(encoder.get(), arena, lengths, table_size)) {
     return;
   }
   _fsst.encoder = std::move(encoder);
-  _fsst.table.assign(reinterpret_cast<const char*>(table), table_size);
+  _fsst.table_size = table_size;
 }
 
 void BlockEncoder::EncodeEntries(VarColumns& columns, uint32_t from,
@@ -589,7 +590,7 @@ void BlockEncoder::EncodeEntries(VarColumns& columns, uint32_t from,
   _scratch.coded_lengths.resize(n);
   _scratch.coded_starts.resize(n);
   if (n != 0) {
-    utils::StrResizeAmortized(_scratch.coded, 7 * n + 2 * raw);
+    _scratch.coded.resize(7 * n + 2 * raw);
     const size_t done = duckdb_fsst_compress(
       _fsst.encoder.get(), n, _scratch.lengths.data(), _scratch.starts.data(),
       _scratch.coded.size(), _scratch.coded.data(),
@@ -626,7 +627,7 @@ bytes_view BlockEncoder::EncodeSuffix(bytes_view suffix) {
   SDB_ASSERT(!suffix.empty());
   size_t length = suffix.size();
   auto* input = const_cast<unsigned char*>(suffix.data());
-  utils::StrResizeAmortized(_scratch.coded, 7 + 2 * length);
+  _scratch.coded.resize(7 + 2 * length);
   size_t out_length = 0;
   unsigned char* out = nullptr;
   const size_t done = duckdb_fsst_compress(
@@ -643,15 +644,19 @@ void BlockEncoder::StartField(const BasicTermReader& reader,
   _width = width;
 }
 
-TrackedString BlockEncoder::TakeFsstTable() noexcept {
+std::string_view BlockEncoder::FsstTable() const noexcept {
   if (_fsst.used) {
-    return std::move(_fsst.table);
+    return {_fsst.table.data(), _fsst.table_size};
   }
-  return TrackedString{_fsst.table.get_allocator()};
+  return {};
 }
 
 void BlockEncoder::EndField() noexcept {
-  _fsst = Fsst{_fsst.table.get_allocator()};
+  _fsst.encoder.reset();
+  _fsst.table_size = 0;
+  _fsst.reader = nullptr;
+  _fsst.trained = false;
+  _fsst.used = false;
 }
 
 bytes_view BlockEncoder::Key(uint32_t entry) const noexcept {
@@ -662,9 +667,9 @@ bool BlockEncoder::Append(bytes_view prefix, bytes_view term, uint64_t records,
                           bool codes) {
   auto& block = _block;
   const auto at = block.keys.size();
-  block.keys.append(prefix);
-  block.keys.append(term);
-  const auto key = bytes_view{block.keys}.substr(at);
+  block.keys.insert(block.keys.end(), prefix.begin(), prefix.end());
+  block.keys.insert(block.keys.end(), term.begin(), term.end());
+  const bytes_view key{block.keys.data() + at, block.keys.size() - at};
   const bool fixed =
     _width != 0 &&
     (block.ends.empty() ||

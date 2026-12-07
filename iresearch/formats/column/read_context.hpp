@@ -34,7 +34,6 @@
 #include "iresearch/formats/column/internal/block_manager.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {

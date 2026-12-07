@@ -26,12 +26,12 @@
 #include <duckdb/common/types/string_type.hpp>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -123,7 +123,7 @@ class Table {
 
   [[noreturn]] static void Corrupted();
 
-  TrackedString _bytes;
+  TrackedScratchVector<char> _bytes;
   TrackedScratchVector<uint32_t> _tokens;
   uint32_t _count = 0;
   uint32_t _mask = 0;
@@ -139,7 +139,7 @@ class Codec {
   void Encode(std::span<const duckdb::string_t> entries,
               std::span<uint16_t> codes, std::span<uint32_t> counts) const;
 
-  void Export(TrackedString& table) const;
+  void Export(TrackedScratchVector<char>& table) const;
 
   uint8_t Bits() const noexcept { return _bits; }
 
@@ -165,9 +165,12 @@ class Codec {
 
   static constexpr size_t kPairLengths = size_t{1} << 16;
 
-  containers::TrackedFlatHashMap<std::string, uint32_t> _ids;
+  ArenaAllocator _arena;
+  containers::TrackedFlatHashMap<duckdb::string_t, uint32_t, StringKeyHash,
+                                 StringKeyEq>
+    _ids;
   TrackedVector<uint16_t> _lengths;
-  TrackedVector<std::string> _tokens;
+  TrackedVector<duckdb::string_t> _tokens;
   TrackedVector<uint32_t> _order;
   containers::TrackedFlatHashMap<uint32_t, uint8_t> _pairs;
   TrackedVector<Key> _keys;

@@ -318,8 +318,8 @@ Result BuildExcludeProbes(PlanMemory& memory, std::span<const Term> metas,
       }
     }
   }
-  memory::ArenaVector<probe::Erased> probes{memory.Scratch()};
-  probes.reserve(metas.size() + filters.size());
+  auto local = ArenaAllocator{memory.Account()};
+  ArenaVector<probe::Erased> probes{local};
   const auto ask = [&](const PostingClause& posting,
                        const QueryBuilder* child) noexcept {
     auto node = ProbeOf(memory, posting, child, segment, candidates);
@@ -352,7 +352,8 @@ Result BuildExcludeFills(PlanMemory& memory, std::span<const Term> metas,
                          std::span<const QueryBuilder::ptr> filters,
                          const TermReader* field, const SegmentView& segment,
                          Make&& make) {
-  memory::ArenaVector<FillNode::ptr> fills{memory.Scratch()};
+  auto local = ArenaAllocator{memory.Account()};
+  ArenaVector<FillNode::ptr> fills{local};
   if (!CollectFills(memory, metas, filters, field, segment, fills)) {
     return {};
   }
@@ -520,11 +521,10 @@ Result BuildExcludeBitset(PlanMemory& memory, std::span<const Term> metas,
                           std::span<const QueryBuilder::ptr> filters,
                           const TermReader* field, const SegmentView& segment,
                           const duckdb::InputFile* doc, Make&& make) {
-  BitsetBuckets buckets{memory};
-  auto& clause = buckets.must.emplace_back(buckets.must.get_allocator());
-  clause.reserve(metas.size());
-  for (size_t i = 0; i != metas.size(); ++i) {
-    clause.emplace_back(ClauseOf(metas[i], field));
+  auto local = ArenaAllocator{memory.Account()};
+  BitsetBuckets buckets{local};
+  if (!metas.empty()) {
+    buckets.must.emplace_back(ClausesOf(local, metas, field));
   }
   for (const auto& child : filters) {
     SDB_ASSERT(child);
@@ -533,9 +533,6 @@ Result BuildExcludeBitset(PlanMemory& memory, std::span<const Term> metas,
       return {};
     }
     buckets.fills.emplace_back(std::move(node));
-  }
-  if (clause.empty()) {
-    buckets.must.clear();
   }
   return make(BuildBitset<P>(memory, buckets, doc,
                              static_cast<doc_id_t>(segment.Docs())));

@@ -262,7 +262,7 @@ struct EntryScan {
   ChainGroups groups;
   TrackedVector<uint8_t> entry_decoded;
   uint64_t entry_heap_bytes = 0;
-  TrackedString probe;
+  TrackedScratchVector<char> probe;
 };
 
 duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
@@ -276,7 +276,7 @@ Header SegmentHeader(duckdb::const_data_ptr_t base,
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
                              duckdb::const_data_ptr_t base,
-                             TrackedString& copy);
+                             TrackedScratchVector<char>& copy);
 
 struct EntryRange {
   uint32_t lo;
@@ -298,7 +298,7 @@ inline uint64_t DictionaryBytes(const Header& h) noexcept {
   return h.raw_bytes + uint64_t{h.entry_count} * (sizeof(duckdb::string_t) + 1);
 }
 
-inline char* Reserve(TrackedString& scratch, uint64_t bytes) {
+inline char* Reserve(TrackedScratchVector<char>& scratch, uint64_t bytes) {
   if (scratch.size() < bytes) {
     scratch.resize(std::max<uint64_t>(bytes, scratch.size() * 2));
   }

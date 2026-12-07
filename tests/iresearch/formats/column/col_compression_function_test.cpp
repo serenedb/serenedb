@@ -77,10 +77,7 @@ uint64_t Mix(uint64_t g) noexcept {
 
 class FlushedBlocks {
  public:
-  explicit FlushedBlocks(const duckdb::LogicalType& type) {
-    _meta.id = kField;
-    _meta.type = type;
-  }
+  explicit FlushedBlocks(const duckdb::LogicalType& type) : _type{type} {}
 
   void Add(const irs::codecs::Codec& codec, duckdb::BaseStatistics stats,
            uint64_t rows, std::string_view bytes, std::string_view shared) {
@@ -91,7 +88,7 @@ class FlushedBlocks {
       _shared_offset = Append(shared);
       _shared = shared;
     }
-    auto& block = _meta.data.emplace_back(irs::ColumnBlockMeta{
+    auto& block = _blocks.emplace_back(irs::ColumnBlockMeta{
       .statistics = std::move(stats),
       .tuple_count = rows,
       .codec = &codec,
@@ -108,7 +105,7 @@ class FlushedBlocks {
 
   template<typename Self>
   auto& Blocks(this Self& self) noexcept {
-    return self._meta.data;
+    return self._blocks;
   }
 
   irs::SegmentColumns Open(const tests::IndexDir& dir) {
@@ -119,11 +116,17 @@ class FlushedBlocks {
                      _file.size());
       out->Close();
     }
-    irs::ColFooter footer;
-    footer.columns.push_back(std::move(_meta));
+    irs::LocalBudget arena_budget{TestAlloc()};
+    irs::ArenaAllocator arena{arena_budget};
+    irs::ColumnMeta meta;
+    meta.id = kField;
+    meta.type = _type;
+    meta.data = irs::MakeArray<irs::ColumnBlockMeta>(
+      arena, _blocks.size(), [&](size_t i) { return std::move(_blocks[i]); });
+    _blocks.clear();
     return irs::SegmentColumns{
       dir.Db(), dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL),
-      std::move(footer)};
+      irs::ColFooter{.columns = {&meta, 1}}};
   }
 
  private:
@@ -134,7 +137,8 @@ class FlushedBlocks {
     return at;
   }
 
-  irs::ColumnMeta _meta{TestAlloc()};
+  duckdb::LogicalType _type;
+  std::vector<irs::ColumnBlockMeta> _blocks;
   std::string _file;
   std::string _shared;
   uint64_t _shared_offset = 0;

@@ -22,42 +22,27 @@
 
 #pragma once
 
+#include <span>
+#include <type_traits>
+
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
 struct TermReader;
 
 struct PostingsState {
-  explicit PostingsState(MemoryArena& arena) : metas{arena} {}
-
-  PostingsState(MemoryArena& arena, const PostingsState& from)
-    : metas{from.metas.begin(), from.metas.end(), arena},
-      reader{from.reader},
-      handles{from.handles} {}
-
-  memory::ArenaVector<PostingMeta> metas;
-  const TermReader* reader{};
+  std::span<const PostingMeta> metas;
+  const TermReader* reader = nullptr;
   detail::PhraseHandles handles;
 };
 
-struct NGramState : PostingsState {
-  using PostingsState::PostingsState;
-};
+struct NGramState : PostingsState {};
 
 struct PhraseState : PostingsState {
-  explicit PhraseState(MemoryArena& arena)
-    : PostingsState{arena}, boosts{arena}, offsets{arena} {}
-
-  PhraseState(MemoryArena& arena, const PhraseState& from)
-    : PostingsState{arena, from},
-      boosts{from.boosts.begin(), from.boosts.end(), arena},
-      offsets{from.offsets.begin(), from.offsets.end(), arena} {}
-
   size_t Slots() const noexcept {
     SDB_ASSERT(!offsets.empty());
     return offsets.size() - 1;
@@ -67,13 +52,11 @@ struct PhraseState : PostingsState {
     return metas.size() == Slots() && boosts.empty();
   }
 
-  memory::ArenaVector<score_t> boosts;
-  memory::ArenaVector<uint32_t> offsets;
+  std::span<const score_t> boosts;
+  std::span<const uint32_t> offsets;
 };
 
-static_assert(std::is_nothrow_move_constructible_v<NGramState>);
-static_assert(std::is_nothrow_move_assignable_v<NGramState>);
-static_assert(std::is_nothrow_move_constructible_v<PhraseState>);
-static_assert(std::is_nothrow_move_assignable_v<PhraseState>);
+static_assert(std::is_trivially_copyable_v<NGramState>);
+static_assert(std::is_trivially_copyable_v<PhraseState>);
 
 }  // namespace irs

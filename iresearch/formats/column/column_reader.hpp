@@ -20,11 +20,15 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/enums/scan_vector_type.hpp>
+#include <duckdb/common/serializer/serialization_traits.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/types/vector_cache.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -32,14 +36,20 @@
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -89,34 +99,57 @@ struct ColumnBlockMeta {
   uint64_t shared_size = 0;
 };
 
+template<typename T, typename Make>
+containers::Fixed<T> MakeArray(ArenaAllocator& arena, size_t count,
+                               Make&& make) {
+  return containers::Fixed<T>{arena, count, std::piecewise_construct,
+                              [&](size_t i) { return std::tuple<T>{make(i)}; }};
+}
+
 struct ColumnMeta;
 
 struct VariantRgMeta {
   uint64_t row_count = 0;
-  TrackedUniquePtr<ColumnMeta> unshredded;
-  TrackedUniquePtr<ColumnMeta> shredded;
+  ArenaUniquePtr<ColumnMeta> unshredded;
+  ArenaUniquePtr<ColumnMeta> shredded;
 };
 
 struct ColumnMeta {
-  explicit ColumnMeta(TrackedAllocator<> alloc)
-    : data{alloc}, validity{alloc}, children{alloc}, variant_rgs{alloc} {}
-
   field_id id = 0;
   duckdb::LogicalType type;
-  TrackedVector<ColumnBlockMeta> data;
-  TrackedVector<ColumnBlockMeta> validity;
-  TrackedVector<ColumnMeta> children;
-  TrackedVector<VariantRgMeta> variant_rgs;
+  containers::Fixed<ColumnBlockMeta> data;
+  containers::Fixed<ColumnBlockMeta> validity;
+  containers::Fixed<ColumnMeta> children;
+  containers::Fixed<VariantRgMeta> variant_rgs;
   duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
   uint8_t compression_level = 0;
 };
 
 void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta);
 ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d,
-                                 TrackedAllocator<> alloc);
+                                 ArenaAllocator& arena,
+                                 ArenaAllocator& data_arena);
+containers::Fixed<ColumnMeta> DeserializeColumnMetas(
+  duckdb::BinaryDeserializer& d, duckdb::field_id_t id, const char* tag,
+  ArenaAllocator& arena, ArenaAllocator& data_arena,
+  absl::FunctionRef<void(const ColumnMeta&)> check);
 
-struct VariantScanState;
-struct ListScanState;
+inline constexpr ArenaChunks kBlockChunks{.first = 512};
+
+struct OpenedBlock {
+  explicit OpenedBlock(BudgetRef budget) : arena{budget, kBlockChunks} {}
+  OpenedBlock(const OpenedBlock&) = delete;
+  OpenedBlock& operator=(const OpenedBlock&) = delete;
+
+  TrackedAllocator<> get_allocator() const noexcept { return arena.Account(); }
+
+  ArenaAllocator arena;
+  ArenaUniquePtr<codecs::ColumnSegment> segment;
+  ArenaUniquePtr<codecs::SegmentScanState> scan;
+  ArenaUniquePtr<codecs::ColumnFetchState> fetch;
+};
+
+struct ScanMemory;
 
 class ColumnReader {
  public:
@@ -136,33 +169,30 @@ class ColumnReader {
   };
 
   struct ScanState {
+    struct Fetch {
+      codecs::ColumnSegment* segment = nullptr;
+      codecs::ColumnFetchState* state = nullptr;
+    };
+
     ScanState();
-    ScanState(ScanState&&);
-    ScanState& operator=(ScanState&&);
+    explicit ScanState(std::shared_ptr<ReadContext> context);
+    ScanState(ScanState&&) noexcept;
+    ScanState& operator=(ScanState&&) noexcept;
     ~ScanState();
 
     std::shared_ptr<ReadContext> ctx;
+    TrackedOwnedPtr<ScanMemory> memory;
     codecs::ColumnScanState st;
     BlockWindow window{};
-    std::unique_ptr<codecs::SharedScanState> shared_state;
-    std::vector<std::unique_ptr<codecs::ColumnSegment>> segments;
-    std::vector<ScanState> child_states;
-    std::unique_ptr<VariantScanState> variant;
+    codecs::ColumnSegment* segment = nullptr;
+    std::span<ScanState> child_states;
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
-    TrackedUniquePtr<VectorScratch> scanned;
-    TrackedUniquePtr<ListScanState> list;
-    struct Fetch {
-      std::unique_ptr<codecs::ColumnSegment> segment;
-      codecs::ColumnFetchState state;
-    };
     Fetch fetch;
     BlockWindow fetch_window{};
-    std::vector<Fetch> retired_fetches;
-    std::vector<ScanState> retired_states;
   };
 
   struct SubColumn {
@@ -171,15 +201,16 @@ class ColumnReader {
     uint64_t first_row = 0;
   };
 
-  ColumnReader(field_id id, duckdb::LogicalType type,
-               TrackedVector<ColumnBlockMeta> segments,
-               TrackedUniquePtr<ColumnReader> validity,
-               std::vector<TrackedUniquePtr<ColumnReader>> children);
+  using Owned = ArenaUniquePtr<const ColumnReader>;
+  using Children = containers::Fixed<Owned>;
+  using BlockMetas = containers::Fixed<ColumnBlockMeta>;
+
+  ColumnReader(ArenaAllocator& arena, field_id id, duckdb::LogicalType type,
+               BlockMetas&& segments, Owned validity, Children&& children);
   virtual ~ColumnReader() = default;
 
-  static TrackedUniquePtr<ColumnReader> Make(ColumnMeta&& meta,
-                                             uint64_t file_id,
-                                             TrackedAllocator<> alloc);
+  static ArenaUniquePtr<ColumnReader> Make(ColumnMeta&& meta, uint64_t file_id,
+                                           ArenaAllocator& arena);
 
   field_id Id() const noexcept { return _id; }
   const duckdb::LogicalType& Type() const noexcept { return _type; }
@@ -251,10 +282,8 @@ class ColumnReader {
     return false;
   }
 
-  std::unique_ptr<codecs::ColumnSegment> OpenSegment(size_t block,
-                                                     ReadContext& ctx) const {
-    return Open(block, ctx);
-  }
+  TrackedUniquePtr<codecs::ColumnSegment> OpenSegment(size_t block,
+                                                      ReadContext& ctx) const;
 
   ScanState InitScan(ReadContext& ctx) const {
     return InitScan(
@@ -335,19 +364,16 @@ class ColumnReader {
 
    protected:
     struct OpenBlock {
-      std::unique_ptr<codecs::ColumnSegment> segment;
-      codecs::ColumnFetchState state;
+      TrackedOwnedPtr<OpenedBlock> opened;
       uint64_t bytes = 0;
       uint64_t last_use = 0;
     };
 
     struct Blocks {
-      Blocks(const ColumnReader* reader, TrackedAllocator<> alloc)
-        : reader{reader},
-          open(reader ? reader->DataBlocks().size() : 0, alloc) {}
+      Blocks(const ColumnReader* reader, TrackedAllocator<> alloc);
 
       const ColumnReader* reader;
-      TrackedVector<OpenBlock> open;
+      TrackedUniquePtr<OpenBlock[]> open;
       BlockWindow window{};
     };
 
@@ -364,6 +390,7 @@ class ColumnReader {
     void FetchPoints(std::span<const uint32_t> ids, uint32_t first_id,
                      duckdb::Vector& out, duckdb::idx_t out_offset);
     void Evict(uint64_t incoming);
+    void Close(OpenBlock& block) noexcept;
 
     ReadContext _ctx;
     const ColumnReader* _reader;
@@ -402,8 +429,7 @@ class ColumnReader {
     void FetchDocs(std::span<const doc_id_t> docs) {
       SDB_ASSERT(docs.size() <= STANDARD_VECTOR_SIZE);
       if (!_batch) {
-        _batch = MakeTrackedUnique<VectorScratch>(Allocator(),
-                                                  duckdb::LogicalType::BLOB);
+        _batch.emplace(duckdb::LogicalType::BLOB);
       }
       PointReader::FetchRows(docs, doc_limits::min(), _batch->Reset(), 0);
     }
@@ -421,14 +447,11 @@ class ColumnReader {
     }
 
     VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
-    TrackedUniquePtr<VectorScratch> _batch;
+    std::optional<VectorScratch> _batch;
   };
 
  protected:
   void FinishStats(duckdb::BaseStatistics stats);
-  TrackedAllocator<> MetadataAllocator() const noexcept {
-    return _segments.get_allocator();
-  }
 
   duckdb::idx_t ScanVector(ScanState& s, duckdb::Vector& result,
                            duckdb::idx_t count,
@@ -447,10 +470,10 @@ class ColumnReader {
   uint64_t _file_id = 0;
   duckdb::LogicalType _type;
   uint64_t _row_count = 0;
-  TrackedUniquePtr<ColumnReader> _validity;
+  Owned _validity;
   const ColumnReader* _validity_view = nullptr;
-  std::vector<TrackedUniquePtr<ColumnReader>> _children;
-  std::vector<SubColumn> _row_group_columns;
+  Children _children;
+  std::span<const SubColumn> _row_group_columns;
   uint64_t _array_size = 0;
   duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
   duckdb::unique_ptr<duckdb::BaseStatistics> _stats;
@@ -464,8 +487,10 @@ class ColumnReader {
                            duckdb::ScanVectorType scan_type,
                            duckdb::idx_t result_offset) const;
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
-  std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
-                                              ScanState* s = nullptr) const;
+  codecs::ColumnSegment Segment(size_t block, ReadContext& ctx) const;
+  ArenaUniquePtr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
+                                             ArenaAllocator& arena,
+                                             ScanState* s = nullptr) const;
   bool NextSegment(BlockWindow& w) const noexcept;
   bool FetchSparse(ScanState& s, uint64_t anchor,
                    const duckdb::SelectionVector& sel, duckdb::idx_t hits,
@@ -514,19 +539,18 @@ class ColumnReader {
                                            duckdb::Vector& result) const;
 
   field_id _id;
-  TrackedVector<ColumnBlockMeta> _segments;
-  TrackedVector<uint64_t> _offsets;
-  mutable TrackedVector<std::atomic<bool>> _touched;
+  BlockMetas _segments;
+  std::span<const uint64_t> _offsets;
+  std::span<std::atomic<bool>> _touched;
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };
 
 inline duckdb::Vector& ResetScratch(
-  TrackedUniquePtr<ColumnReader::VectorScratch>& slot, const auto& type,
-  TrackedAllocator<> alloc, duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
+  std::optional<ColumnReader::VectorScratch>& slot, const auto& type,
+  duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
   if (!slot || slot->cache.GetCapacity().GetIndex() < capacity) {
-    slot = MakeTrackedUnique<ColumnReader::VectorScratch>(
-      alloc, type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
+    slot.emplace(type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
   }
   return slot->Reset();
 }

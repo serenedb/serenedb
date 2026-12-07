@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
@@ -70,7 +71,7 @@ class RangeWriter final {
     explicit Level(TrackedAllocator<> alloc)
       : starts{alloc}, metas{alloc}, group{alloc}, held{alloc} {}
 
-    TrackedBstring starts;
+    TrackedScratchVector<byte_type> starts;
     TrackedVector<PostingMeta> metas;
     RangePosting group;
     RangePosting held;

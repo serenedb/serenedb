@@ -20,7 +20,6 @@
 
 #include "lm_jelinek_mercer.hpp"
 
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
@@ -40,8 +39,8 @@
 #include "iresearch/search/scorers/scorer_options.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -74,21 +73,20 @@ struct LmJmTermsFormula {
 
   score_t boost;
   score_t num;
-  absl::InlinedVector<double, 4, TrackedAllocator<double>> denom_invs;
+  std::span<const double> denom_invs;
 };
 
-LmJmTermsFormula LmJmTermsOf(TrackedAllocator<> alloc, score_t boost,
+LmJmTermsFormula LmJmTermsOf(ArenaAllocator& arena, score_t boost,
                              score_t lambda, std::span<const score_t> shares) {
-  LmJmTermsFormula formula{
+  auto* denom_invs = arena.Allocate<double>(shares.size());
+  for (size_t i = 0; i != shares.size(); ++i) {
+    denom_invs[i] = 1 / (static_cast<double>(lambda) * shares[i]);
+  }
+  return {
     .boost = boost,
     .num = 1.f - lambda,
-    .denom_invs = decltype(LmJmTermsFormula::denom_invs){alloc},
+    .denom_invs = {denom_invs, shares.size()},
   };
-  formula.denom_invs.reserve(shares.size());
-  for (const auto share : shares) {
-    formula.denom_invs.push_back(1 / (static_cast<double>(lambda) * share));
-  }
-  return formula;
 }
 
 }  // namespace
@@ -104,7 +102,7 @@ ScoreFunction LMJelinekMercer::PrepareScorer(const ScoreContext& ctx) const {
     ctx, *stats_cast(ctx.stats),
     [&](score_t share) { return LmJmOf(ctx.boost, _lambda, share); },
     [&](std::span<const score_t> shares) {
-      return LmJmTermsOf(ctx.memory.Allocator(), ctx.boost, _lambda, shares);
+      return LmJmTermsOf(ctx.memory, ctx.boost, _lambda, shares);
     });
 }
 
@@ -138,7 +136,8 @@ ScoreBoundWriter::ptr LMJelinekMercer::PrepareScoreBoundWriter() const {
 
 ScoreBoundSource::ptr LMJelinekMercer::PrepareScoreBoundSource(
   PlanMemory& memory) const {
-  return memory.Make<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
+  return MakeArenaUnique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>(
+    memory);
 }
 
 bool LMJelinekMercer::Compatible(

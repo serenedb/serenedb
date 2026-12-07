@@ -41,12 +41,12 @@ zxc_allocator_t ZxcMemory(TrackedAllocator<> alloc) noexcept {
   return {
     .alloc =
       [](void* opaque, size_t size, size_t alignment) {
-        const TrackedAllocator<> alloc{*static_cast<LocalBudget*>(opaque)};
+        const TrackedAllocator<> alloc{BudgetRef::FromOpaque(opaque)};
         return alignment ? TrackedAlignedMalloc(alloc, size, alignment)
                          : TrackedMalloc(alloc, size);
       },
     .free = TrackedFreeHook,
-    .opaque = &alloc.Budget(),
+    .opaque = alloc.Budget().Opaque(),
   };
 }
 

@@ -128,7 +128,7 @@ std::map<irs::doc_id_t, irs::score_t> PerNodeScorerTest::Score(
 
   tests::PreparedFilter prepared{filter, index, &root};
 
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 
@@ -185,7 +185,7 @@ TEST_P(PerNodeScorerTest, an_unscored_node_keeps_the_callers_scorer_out) {
   auto term = ScoredTerm("cat", raw_boost);
   ASSERT_EQ(&raw_boost, term->GetScorer());
 
-  irs::StatsArena stats_arena;
+  irs::StatsArena stats_arena{TestBudget()};
 
   // The node's own scorer wins for its whole subtree.
   auto scored = term->MakeCollector(raw_tf, stats_arena, 1);

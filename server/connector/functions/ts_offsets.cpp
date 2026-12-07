@@ -42,7 +42,6 @@
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/query_memory.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -116,10 +115,11 @@ class SortingOffsetTokenizer final
 
  private:
   catalog::Tokenizer::TokenizerWrapper _inner;
-  irs::ValueAnalyzer _analyzer{Scratch()};
+  irs::LocalBudget _budget;
+  irs::ValueAnalyzer _analyzer{irs::TrackedAllocator<>{_budget}};
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> _tokens{
-    irs::TokenTraits{.offsets = true}, Scratch()};
-  irs::TrackedVector<uint32_t> _order{Scratch()};
+    irs::TokenTraits{.offsets = true}, irs::TrackedAllocator<>{_budget}};
+  std::vector<uint32_t> _order;
 };
 
 catalog::Tokenizer::TokenizerWrapper EnsureOffsets(
@@ -157,6 +157,9 @@ struct IndexField {
 struct OffsetsLocalState final : duckdb::FunctionLocalState {
   highlight::MemoryIndex memory_index;
   IndexField field;
+  irs::LocalBudget budget;
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   std::vector<irs::QueryBuilder::ptr> leaves;
 };
 
@@ -216,8 +219,6 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   }
 
   auto& field = EnsureField(state.GetContext(), local_state, bind);
-  irs::LocalBudget session{ConnectionContext::Get(state.GetContext()).Memory()};
-  const irs::TrackedAllocator<> account{session};
 
   SDB_ASSERT(args.ColumnCount() >= 2);
   auto bodies = args.data[1].Values<duckdb::string_t>();
@@ -248,22 +249,27 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   });
 
   const auto view = segment.View();
-  irs::QueryMemory query_memory{account};
   auto& leaves = local_state.leaves;
-  absl::Cleanup clear_leaves = [&] { leaves.clear(); };
+  absl::Cleanup clear_leaves = [&] {
+    leaves.clear();
+    local_state.plan_memory.Rewind();
+    local_state.query_memory.Rewind();
+  };
   irs::PreparePositiveLeaves(
-    *bind.filter, view, {.memory = query_memory, .needs_terms = true},
+    *bind.filter, view,
+    {.memory = local_state.query_memory, .needs_terms = true},
     [&](irs::QueryBuilder::ptr query) { leaves.push_back(std::move(query)); });
-  FieldEntry entry{.id = field.Id(), .state = FieldState{account}};
+  FieldEntry entry{.id = field.Id()};
   OffsetsCollector visitor{std::span{&entry, 1}};
   for (const auto& query : leaves) {
     query->Visit(visitor, irs::kNoBoost);
   }
 
-  irs::TrackedVector<highlight::HitRange> offsets{account};
+  std::vector<highlight::HitRange> offsets;
   for (duckdb::idx_t r = 0; r < count; ++r) {
     const auto target = static_cast<irs::doc_id_t>(irs::doc_limits::min() + r);
-    FillRowOffsets(entry.state, target, bind.limit, offsets);
+    FillRowOffsets(local_state.plan_memory, entry.state, target, bind.limit,
+                   offsets);
     WriteRowOffsets(result, r, offsets);
   }
 }

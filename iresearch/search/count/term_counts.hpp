@@ -36,8 +36,10 @@ class LazyBitset;
 }  // namespace irs::detail
 namespace irs::count {
 
-struct TermCounts : memory::Managed, memory::ArenaOnly {
-  using ptr = memory::managed_ptr<TermCounts>;
+struct TermCounts : memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<TermCounts>;
+
+  virtual ~TermCounts() = default;
 
   static constexpr uint32_t kNoOrdinal = std::numeric_limits<uint32_t>::max();
 

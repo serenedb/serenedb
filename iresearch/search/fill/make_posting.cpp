@@ -39,17 +39,17 @@ Node::ptr MakePostingDocs(PlanMemory& memory,
   const auto& own = *posting.state.reader;
   const auto* const doc = detail::DocOf(own);
   return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
-    return memory.Make<Impl<detail::PostingFill<Input>>>(
-      posting.state.cookie, doc, detail::LayoutOf(own), detail::BoundsOf(own),
-      detail::FreqOf(own));
+    return MakeArenaUnique<Impl<detail::PostingFill<Input>>>(
+      memory, posting.state.cookie, doc, detail::LayoutOf(own),
+      detail::BoundsOf(own), detail::FreqOf(own));
   });
 }
 
 Node::ptr MakeSinglePostingDocs(PlanMemory& memory,
                                 const detail::PostingClause& posting) {
   SDB_ASSERT(posting.state.cookie.docs_count == 1);
-  return memory.Make<Impl<SingleDocs>>(doc_limits::min() +
-                                       posting.state.cookie.doc_delta);
+  return MakeArenaUnique<Impl<SingleDocs>>(
+    memory, doc_limits::min() + posting.state.cookie.doc_delta);
 }
 
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
@@ -68,8 +68,8 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
   if (posting.stats.stats == nullptr) {
     return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
       using Leaf = detail::PlainFillScored<Input>;
-      return memory.Make<Impl<Leaf>>(meta, doc, detail::LayoutOf(own), bounds,
-                                     freq);
+      return MakeArenaUnique<Impl<Leaf>>(memory, meta, doc,
+                                         detail::LayoutOf(own), bounds, freq);
     });
   }
 
@@ -79,16 +79,17 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
     return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
       using Approx = detail::PostingFill<Input>;
       using Node = ConstantScored<Approx>;
-      return memory.Make<Impl<Node>>(merge, value, meta, doc,
-                                     detail::LayoutOf(own), bounds, freq);
+      return MakeArenaUnique<Impl<Node>>(memory, merge, value, meta, doc,
+                                         detail::LayoutOf(own), bounds, freq);
     });
   }
 
   return detail::ResolveFillScored<Node::ptr>(
     doc, freq && ScoresPerDoc(posting.stats.scorer), merge,
     [&]<typename Leaf, typename> -> Node::ptr {
-      return memory.Make<Impl<Leaf>>(meta, doc, bounds, segment, own,
-                                     posting.Args(memory, ctx.fetcher));
+      return MakeArenaUnique<Impl<Leaf>>(memory, meta, doc, bounds, segment,
+                                         own,
+                                         posting.Args(memory, ctx.fetcher));
     });
 }
 
@@ -101,12 +102,13 @@ Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
   const auto& meta = posting.state.cookie;
   const auto doc = doc_limits::min() + meta.doc_delta;
   if (posting.stats.stats == nullptr) {
-    return ctx.memory.Make<Impl<SingleDocs>>(doc);
+    return MakeArenaUnique<Impl<SingleDocs>>(ctx.memory, doc);
   }
   const auto value =
     detail::SingleDocScore(segment, *posting.state.reader, doc, meta.freq,
                            posting.Args(ctx.memory, ctx.fetcher));
-  return ctx.memory.Make<Impl<ConstantScored<SingleDocs>>>(merge, value, doc);
+  return MakeArenaUnique<Impl<ConstantScored<SingleDocs>>>(ctx.memory, merge,
+                                                           value, doc);
 }
 
 }  // namespace irs::fill

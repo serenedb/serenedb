@@ -45,6 +45,6 @@ using ScratchVector = std::vector<T, DefaultInitAllocator<T>>;
 
 template<typename T>
 using TrackedScratchVector =
-  std::vector<T, TrackedAllocator<T, TrackedPolicy::DefaultInit>>;
+  std::vector<T, TrackedAllocator<T, DefaultInitAllocator<T>>>;
 
 }  // namespace irs

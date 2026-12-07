@@ -174,13 +174,13 @@ TEST(SearchLogEntry, BlobsThatDoNotPayAreWrittenFromTheirStagedBytes) {
     const auto record = PackedRecord(staged);
     const auto& chunks = staged.rows.front();
     EXPECT_FALSE(chunks.scan);
-    ASSERT_TRUE(chunks.staged.slots.get());
+    ASSERT_TRUE(chunks.staged.slots);
     EXPECT_TRUE(irs::compression::IsPlain(chunks.staged));
     const auto& values = staged.segments.front().staged;
     ASSERT_EQ(values.size(), 2u);
     for (const auto& value : values) {
       ASSERT_TRUE(value);
-      ASSERT_TRUE(value->slots.get());
+      ASSERT_TRUE(value->slots);
       EXPECT_TRUE(irs::compression::IsPlain(*value));
     }
     EXPECT_EQ(record, Record(plain)) << rows;
@@ -226,7 +226,8 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
                             irs::compression::kZstd1, kFrame, 1,
                             [&](size_t, irs::compression::FrameVisitor visit) {
                               raw.ForEachFrame(visit);
-                            })
+                            },
+                            irs::TrackedAllocator<>{irs::gRootBudget})
                             .front());
   rows.scan = nullptr;
   ASSERT_FALSE(irs::compression::IsPlain(rows.staged));

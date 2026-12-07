@@ -61,7 +61,6 @@ add_executable(
     striped_counters_test.cpp
     catalog/log_test.cpp
     catalog/pins_test.cpp
-    catalog/snapshot_test.cpp
     catalog/entry/tokenizer_test.cpp
     catalog/entry/inverted_index_config_test.cpp
     connector/ai_functions_test.cpp
@@ -79,7 +78,6 @@ add_executable(
     connector/row_position_deduplicator_test.cpp
     connector/row_position_test.cpp
     connector/scan_profile_test.cpp
-    connector/scan_units_test.cpp
     connector/scram_client_test.cpp
     connector/search_filter_printer_test.cpp
     connector/subscription_lsn_test.cpp

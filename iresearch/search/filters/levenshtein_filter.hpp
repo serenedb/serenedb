@@ -146,7 +146,7 @@ class LevenshteinAutomatonFilter final
     DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost);
 
   static field_visitor visitor(const LevenshteinAutomatonOptions& options,
-                               TrackedAllocator<> alloc);
+                               ArenaAllocator& arena);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
@@ -158,7 +158,7 @@ class LevenshteinAutomatonFilter final
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader,
-                                        TrackedAllocator<> alloc) const final;
+                                        ArenaAllocator& arena) const final;
 };
 
 Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,

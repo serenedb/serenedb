@@ -28,7 +28,6 @@
 #include "connector/score_emit.h"
 #include "connector/vector_explain.h"
 #include "gtest/gtest.h"
-#include "test_alloc.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -46,6 +45,12 @@ VectorScorerOptions Options(irs::VectorMetric metric, ScoreEmit emit) {
     .natural_order = duckdb::OrderType::ASCENDING,
     .nprobe = 0,
   };
+}
+
+irs::ArenaAllocator& Arena() {
+  static irs::LocalBudget budget;
+  static irs::ArenaAllocator arena{budget};
+  return arena;
 }
 
 irs::score_t ValueOf(const irs::explain::Node& node) {
@@ -81,7 +86,7 @@ TEST(vector_explain, names_the_function_the_query_ranks_by) {
     auto vs = Options(metric, emit);
     vs.exact = true;
     const auto text = DistanceTextOf(vs, "emb");
-    const auto node = ExplainDistance(TestAlloc(), vs, text, -1.f, -1.f);
+    const auto node = ExplainDistance(Arena(), vs, text, -1.f, -1.f);
     EXPECT_EQ(irs::explain::Role::Weight, node.role);
     EXPECT_EQ(name, node.scorer);
     EXPECT_EQ(1u, node.subject.field);
@@ -95,7 +100,7 @@ TEST(vector_explain, a_norm_names_no_query_vector) {
   EXPECT_EQ("l2_distance", DistanceTextOf(l2, "emb").function);
   l2.query_vector = {0.f, 0.f};
   const auto text = DistanceTextOf(l2, "emb");
-  const auto node = ExplainDistance(TestAlloc(), l2, text, -4.f, -4.f);
+  const auto node = ExplainDistance(Arena(), l2, text, -4.f, -4.f);
   EXPECT_EQ("l2_norm", node.scorer);
   EXPECT_EQ("sqrt(sum(emb[i]^2))", node.expression);
   auto l1 = Options(L1, ZeroMinus);
@@ -108,7 +113,7 @@ TEST(vector_explain, an_exact_distance_lists_only_the_dimensions) {
   auto vs = Options(L2Sqr, SqrtNeg);
   vs.exact = true;
   const auto text = DistanceTextOf(vs, "emb");
-  const auto node = ExplainDistance(TestAlloc(), vs, text, -0.25f, -0.25f);
+  const auto node = ExplainDistance(Arena(), vs, text, -0.25f, -0.25f);
   EXPECT_EQ(0.5f, ValueOf(node));
   EXPECT_EQ("sqrt(sum((emb[i] - query[i])^2))", node.expression);
   EXPECT_EQ("computed from the row's stored vector", node.note);
@@ -123,7 +128,7 @@ TEST(vector_explain, a_search_shows_the_exact_distance_and_its_parameters) {
   vs.top_k = 3;
   vs.rescore_width = 2.f;
   auto text = DistanceTextOf(vs, "emb");
-  auto node = ExplainDistance(TestAlloc(), vs, text, -0.36f, -0.25f);
+  auto node = ExplainDistance(Arena(), vs, text, -0.36f, -0.25f);
   EXPECT_EQ("found by an ivf search over sq8 codes", node.note);
   EXPECT_EQ(std::sqrt(0.36f), ValueOf(node));
   ASSERT_NE(nullptr, Detail(node, "exact"));
@@ -135,20 +140,19 @@ TEST(vector_explain, a_search_shows_the_exact_distance_and_its_parameters) {
   EXPECT_EQ(nullptr, Detail(node, "nprobe"));
 
   vs.nprobe = 8;
-  node = ExplainDistance(TestAlloc(), vs, text, -0.36f, -0.25f);
+  node = ExplainDistance(Arena(), vs, text, -0.36f, -0.25f);
   ASSERT_NE(nullptr, Detail(node, "nprobe"));
   EXPECT_EQ(8u, std::get<uint64_t>(Detail(node, "nprobe")->value));
 
   vs.rescore_all = true;
-  EXPECT_EQ(nullptr,
-            Detail(ExplainDistance(TestAlloc(), vs, text, -0.36f, -0.25f),
-                   "rescore_width"));
+  EXPECT_EQ(nullptr, Detail(ExplainDistance(Arena(), vs, text, -0.36f, -0.25f),
+                            "rescore_width"));
 
   vs.kind = irs::AnnKind::Hnsw;
   vs.quant = irs::VectorQuantization::None;
   vs.ef_search = 40;
   text = DistanceTextOf(vs, "emb");
-  node = ExplainDistance(TestAlloc(), vs, text, -0.25f, -0.25f);
+  node = ExplainDistance(Arena(), vs, text, -0.25f, -0.25f);
   EXPECT_EQ("found by an hnsw search", node.note);
   ASSERT_NE(nullptr, Detail(node, "ef_search"));
   EXPECT_EQ(40u, std::get<uint64_t>(Detail(node, "ef_search")->value));
@@ -161,7 +165,7 @@ TEST(vector_explain, a_range_search_shows_its_radius) {
   vs.radius = 0.9f;
   vs.nprobe = 8;
   const auto text = DistanceTextOf(vs, "emb");
-  auto node = ExplainDistance(TestAlloc(), vs, text, std::nullopt, -0.25f);
+  auto node = ExplainDistance(Arena(), vs, text, std::nullopt, -0.25f);
   EXPECT_EQ(0.5f, ValueOf(node));
   ASSERT_NE(nullptr, Detail(node, "radius"));
   EXPECT_EQ(0.9f, ValueOf(*Detail(node, "radius")));
@@ -171,7 +175,7 @@ TEST(vector_explain, a_range_search_shows_its_radius) {
   EXPECT_EQ(nullptr, Detail(node, "k"));
 
   vs.radius_inclusive = true;
-  node = ExplainDistance(TestAlloc(), vs, text, std::nullopt, -0.25f);
+  node = ExplainDistance(Arena(), vs, text, std::nullopt, -0.25f);
   EXPECT_EQ("the largest distance the search returns",
             Detail(node, "radius")->note);
 }
@@ -181,7 +185,7 @@ TEST(vector_explain, a_row_without_a_vector_has_no_distance) {
   vs.exact = true;
   const auto text = DistanceTextOf(vs, "emb");
   const auto node = ExplainDistance(
-    TestAlloc(), vs, text, std::numeric_limits<irs::score_t>::quiet_NaN(),
+    Arena(), vs, text, std::numeric_limits<irs::score_t>::quiet_NaN(),
     std::nullopt);
   EXPECT_TRUE(std::isnan(ValueOf(node)));
   EXPECT_EQ("cosine_distance", node.scorer);

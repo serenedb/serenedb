@@ -31,18 +31,18 @@ void FillBitset(PlanMemory& memory, BitsetBuckets& buckets,
     PostingReader<Input> reader{doc};
     if (!buckets.must.empty()) {
       OrBits or_seed{words};
-      ReadTerms(std::span<const PostingClause>{buckets.must[seed]}, nullptr,
-                reader, or_seed);
+      ReadTerms(buckets.must.View()[seed], nullptr, reader, or_seed);
     }
     for (auto& node : buckets.fills) {
       SDB_ASSERT(node);
       ReadFill(*node, bits.End(), words);
     }
 
+    auto local = ArenaAllocator{memory.Account()};
     std::optional<BitsetStorage> scratch;
     const auto open_scratch = [&]() -> uint64_t* {
       if (!scratch) {
-        scratch.emplace(memory.Scratch(), docs_count);
+        scratch.emplace(local, docs_count);
       } else {
         std::fill_n(scratch->Words(), scratch->Alloc(), uint64_t{0});
       }
@@ -53,7 +53,7 @@ void FillBitset(PlanMemory& memory, BitsetBuckets& buckets,
       if (i == seed) {
         continue;
       }
-      const std::span<const PostingClause> clause{buckets.must[i]};
+      const auto clause = buckets.must.View()[i];
       SDB_ASSERT(!clause.empty());
       if (AppliedInPlace(clause, docs_count)) {
         RetainBits retain{words};
@@ -71,8 +71,8 @@ void FillBitset(PlanMemory& memory, BitsetBuckets& buckets,
 
     if (!buckets.must_not.empty()) {
       ClearBits clear{words};
-      ReadTerms(std::span<const PostingClause>{buckets.must_not}, nullptr,
-                reader, clear);
+      ReadTerms(std::span<const PostingClause>{buckets.must_not.View()},
+                nullptr, reader, clear);
     }
     if (!buckets.exclude_fills.empty()) {
       auto* const other = open_scratch();

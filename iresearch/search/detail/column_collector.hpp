@@ -29,7 +29,7 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -52,7 +52,7 @@ class ColumnArgsFetcher {
       std::move(forget).Cancel();
       return nullptr;
     }
-    auto* norms = memory.Scratch().Allocate<uint32_t>(kPostingBlock);
+    auto* norms = memory.Allocate<uint32_t>(kPostingBlock);
     _columns.emplace_back(std::move(reader), norms);
     std::move(forget).Cancel();
     it->second = norms;
@@ -103,7 +103,7 @@ class ColumnArgsFetcher {
 
  private:
   struct Entry {
-    NormReader::ptr reader;
+    NormReader::ptr reader = nullptr;
     uint32_t* norms = nullptr;
   };
 

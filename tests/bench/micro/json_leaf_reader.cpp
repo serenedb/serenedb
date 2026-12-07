@@ -24,8 +24,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/json_leaf.hpp>
 #include <random>
 #include <span>
@@ -105,12 +104,13 @@ std::vector<std::string> Numbers() {
 }
 
 void Read(benchmark::State& state, const std::vector<std::string>& values) {
-  duckdb::ArenaAllocator strings{duckdb::Allocator::DefaultAllocator()};
+  irs::LocalBudget budget;
+  irs::ArenaAllocator strings{budget};
   irs::JsonLeafReader reader{strings};
   Instructions counter;
   const auto before = counter.Read();
   for (auto _ : state) {
-    strings.Reset();
+    strings.Rewind();
     for (const auto& value : values) {
       const auto leaf = reader.Read(value);
       benchmark::DoNotOptimize(leaf);

@@ -23,7 +23,6 @@
 #include <absl/cleanup/cleanup.h>
 #include <libstemmer.h>
 
-#include <cstring>
 #include <utility>
 
 namespace irs::analysis::dict {
@@ -41,28 +40,34 @@ std::optional<std::string_view> StemUncached(sb_stemmer* stemmer,
                           static_cast<size_t>(sb_stemmer_length(stemmer))};
 }
 
-const char* StemCache::Store(duckdb::ArenaAllocator& arena,
-                             std::string_view stem) {
-  auto* data = arena.Allocate(stem.size());
-  std::memcpy(data, stem.data(), stem.size());
-  return reinterpret_cast<const char*>(data);
-}
-
 void StemCache::Compact() {
-  duckdb::ArenaAllocator survivors{_allocator};
+  struct LongEntry {
+    duckdb::string_t word;
+    duckdb::string_t stem;
+  };
+  ArenaAllocator survivors{_arena.Account()};
   absl::Cleanup forget = [&] {
     _stems.Clear();
-    _arena.Destroy();
+    _arena.Release();
   };
+  ArenaAppender<LongEntry> long_words{survivors};
+  _stems.ForEachLong(
+    [&](const duckdb::string_t& word, const duckdb::string_t& stem) {
+      long_words.push_back({ArenaString(survivors, word.AsView()),
+                            ArenaString(survivors, stem.AsView())});
+    });
+  _stems.ClearLong();
   _stems.ForEachMapped([&](duckdb::string_t& stem) {
-    if (!stem.IsInlined()) {
-      const auto size = static_cast<uint32_t>(stem.GetSize());
-      stem = duckdb::string_t{Store(survivors, {stem.GetData(), size}), size};
-    }
+    stem = ArenaString(survivors, stem.AsView());
   });
+  _arena.Release();
+  _stems.ForEachMapped(
+    [&](duckdb::string_t& stem) { stem = ArenaString(_arena, stem.AsView()); });
+  for (const auto& [word, stem] : long_words.View()) {
+    _stems[ArenaString(_arena, word.AsView())] =
+      ArenaString(_arena, stem.AsView());
+  }
   std::move(forget).Cancel();
-  _arena.Destroy();
-  survivors.Move(_arena);
 }
 
 const duckdb::string_t& StemCache::Insert(const duckdb::string_t& word,
@@ -71,11 +76,11 @@ const duckdb::string_t& StemCache::Insert(const duckdb::string_t& word,
     _stems.EraseHalf();
     Compact();
   }
-  const auto size = static_cast<uint32_t>(stem.size());
-  const auto stored = size <= duckdb::string_t::INLINE_LENGTH
-                        ? duckdb::string_t{stem.data(), size}
-                        : duckdb::string_t{Store(_arena, stem), size};
-  auto& entry = _stems[word];
+  const auto stored = ArenaString(_arena, stem);
+  const auto key = detail::TableOf(word.AsView()) == detail::kFixedClasses
+                     ? ArenaString(_arena, word.AsView())
+                     : word;
+  auto& entry = _stems[key];
   entry = stored;
   return entry;
 }

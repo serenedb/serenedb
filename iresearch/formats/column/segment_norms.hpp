@@ -29,6 +29,8 @@
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/query_memory.hpp"
 
@@ -37,23 +39,37 @@ namespace irs {
 inline constexpr std::string_view kNormExt = "nrm";
 
 NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
-                                     uint64_t file_size);
+                                     uint64_t file_size, ArenaAllocator& arena);
+
+struct WrittenNorms {
+  duckdb::shared_ptr<duckdb::InputFile> file;
+  std::span<const NormColumnSpec> specs;
+};
 
 class SegmentNorms final {
  public:
   SegmentNorms() = default;
-  SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
+  SegmentNorms(TrackedAllocator<> alloc,
+               duckdb::shared_ptr<duckdb::InputFile> file,
                std::span<const NormColumnSpec> specs);
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
 
   const NormColumnReader* Column(field_id id) const noexcept;
-  NormReader::ptr Reader(field_id id, TrackedAllocator<> alloc) const;
+  TrackedUniquePtr<NormReader> Reader(field_id id,
+                                      TrackedAllocator<> alloc) const;
   NormReader::ptr Reader(PlanMemory& memory, field_id id) const;
 
  private:
+  struct Columns {
+    explicit Columns(BudgetRef budget) : arena{budget} {}
+
+    ArenaAllocator arena;
+    containers::Fixed<ArenaUniquePtr<NormColumnReader>> readers;
+  };
+
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  std::vector<std::unique_ptr<NormColumnReader>> _columns;
+  TrackedUniquePtr<Columns> _columns;
   containers::FlatHashMap<field_id, const NormColumnReader*> _by_id;
 };
 

@@ -53,10 +53,10 @@ QueryBuilder::ptr MakeTermQuery(QueryMemory& memory, const SegmentView& segment,
                                 const PostingMeta& meta, score_t boost,
                                 detail::StatsRecord stats, bool range_posting) {
   if (meta.docs_count == 0) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(memory);
   }
-  return memory.Make<TermQuery>(segment, reader, meta, boost, stats,
-                                range_posting);
+  return MakeArenaUnique<TermQuery>(memory, segment, reader, meta, boost, stats,
+                                    range_posting);
 }
 
 }  // namespace irs

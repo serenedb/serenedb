@@ -69,9 +69,10 @@ typename Family::Result MakeConstantRows(const MultiTermQuery& query,
                                          const TermReader& field,
                                          const Ctx& ctx, ScoreMergeType merge) {
   auto& memory = Family::MemoryOf(ctx);
-  memory::ArenaVector<FillNode::ptr> rows{memory.Scratch()};
-  rows.emplace_back(query.PlanFill({.memory = memory}, ScoreMergeType::Noop));
-  if (!rows.front()) {
+  auto local = ArenaAllocator{memory.Account()};
+  ArenaVector<FillNode::ptr> rows{local};
+  if (!rows.emplace_back(
+        query.PlanFill({.memory = memory}, ScoreMergeType::Noop))) {
     return {};
   }
   const TermScoring absorb{
@@ -116,9 +117,11 @@ typename Family::Result MakeConstantBitset(
     return {};
   }
   auto& memory = Family::MemoryOf(ctx);
+  auto local = ArenaAllocator{memory.Account()};
   return MakeConstantBitsetNode<Result>(
-    memory, DisjunctionBuckets(memory, terms, &field), doc, docs_count,
-    AllDocsScoreOf(query, Family::Scoring(ctx)));
+    memory,
+    DisjunctionBuckets(BucketsArena<Result>(memory, local), terms, &field), doc,
+    docs_count, AllDocsScoreOf(query, Family::Scoring(ctx)));
 }
 
 template<typename Family, typename Ctx>

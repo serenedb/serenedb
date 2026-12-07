@@ -25,6 +25,7 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -32,8 +33,10 @@
 
 namespace irs::probe {
 
-struct Node : memory::Managed, memory::ArenaOnly {
-  using ptr = memory::managed_ptr<Node>;
+struct Node : memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<Node>;
+
+  virtual ~Node() = default;
 
   virtual doc_id_t Probe(doc_id_t target) = 0;
 

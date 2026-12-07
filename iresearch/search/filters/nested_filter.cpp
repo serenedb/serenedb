@@ -66,12 +66,12 @@ PrepareCollector::ptr ByNestedFilter::MakeCollectorImpl(
     return nullptr;
   }
 
-  auto compound =
-    MakeTrackedUnique<CompoundCollector>(stats.Allocator(), scorer, stats);
+  auto& arena = stats.Arena();
+  ArenaVector<PrepareCollector::ptr> children{arena};
   const auto* const order = GetOrder(match, scorer);
-  compound->Add(order != nullptr ? child->MakeCollector(*order, stats, threads)
-                                 : nullptr);
-  return compound;
+  children.push_back(order ? child->MakeCollector(*order, stats, threads)
+                           : nullptr);
+  return MakeArenaUnique<CompoundCollector>(arena, scorer, std::move(children));
 }
 
 QueryBuilder::ptr ByNestedFilter::PrepareSegment(
@@ -79,7 +79,7 @@ QueryBuilder::ptr ByNestedFilter::PrepareSegment(
   auto& [parent, child, match, merge_type] = options();
 
   if (!parent || !child || !IsValidMatch(match)) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
 
   auto* compound =
@@ -95,11 +95,12 @@ QueryBuilder::ptr ByNestedFilter::PrepareSegment(
   auto prepared_child = PrepareFilter(*child, segment, child_ctx);
 
   if (!prepared_child) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
 
-  auto query = ctx.memory.Make<ByNestedQuery>(
-    segment, parent, std::move(prepared_child), merge_type, match, sub_boost);
+  auto query = MakeArenaUnique<ByNestedQuery>(ctx.memory, segment, parent,
+                                              std::move(prepared_child),
+                                              merge_type, match, sub_boost);
   query->SetStats(ctx.Record());
   return query;
 }

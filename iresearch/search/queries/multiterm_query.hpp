@@ -40,7 +40,7 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
 
   MultiTermState& State() noexcept { return _state; }
 
-  static QueryBuilder::ptr Finish(memory::managed_ptr<MultiTermQuery> query,
+  static QueryBuilder::ptr Finish(ArenaUniquePtr<MultiTermQuery> query,
                                   const PrepareContext& ctx);
 
   const MultiTermState& State() const noexcept { return _state; }

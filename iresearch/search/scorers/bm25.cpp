@@ -66,7 +66,7 @@ struct Bm15Formula {
 };
 
 template<bool HasScale>
-struct Bm15Score : public ScoreOperatorOf<Bm15Score<HasScale>> {
+struct Bm15Score final : public ScoreOperatorOf<Bm15Score<HasScale>> {
   Bm15Score(score_t boost, const BM25Stats& stats, const FreqBlockAttr* freq,
             const score_t* scale) noexcept
     : scale{scale},
@@ -100,7 +100,7 @@ struct Bm25Formula {
 };
 
 template<bool HasScale>
-struct Bm25Score : public ScoreOperatorOf<Bm25Score<HasScale>> {
+struct Bm25Score final : public ScoreOperatorOf<Bm25Score<HasScale>> {
   Bm25Score(score_t boost, const BM25Stats& stats, const FreqBlockAttr* freq,
             const uint32_t* norm, const score_t* scale) noexcept
     : scale{scale},
@@ -246,10 +246,11 @@ ScoreBoundSource::ptr BM25::PrepareScoreBoundSource(PlanMemory& memory) const {
   }
   if (IsBM15()) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MaxFreq);
-    return memory.Make<FreqNormSource<kScoreBoundFreq>>();
+    return MakeArenaUnique<FreqNormSource<kScoreBoundFreq>>(memory);
   }
   SDB_ASSERT(BoundTypeOf(GetOptions()) != ScoreBoundType::None);
-  return memory.Make<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
+  return MakeArenaUnique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>(
+    memory);
 }
 
 bool BM25::Compatible(const ScorerOptions& persisted) const noexcept {

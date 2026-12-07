@@ -30,8 +30,6 @@
 #include <duckdb/common/types/string_type.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/tracked_hash.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <string_view>
 
 namespace sdb::search {
@@ -71,22 +69,16 @@ class HotKeys {
 
  private:
   struct Field {
-    explicit Field(irs::TrackedAllocator<> alloc)
-      : newest{alloc}, previous{alloc} {}
-
-    irs::containers::TrackedFlatHashMap<HashedKey, irs::doc_id_t, HashedKeyHash,
-                                        HashedKeyEq>
+    irs::containers::FlatHashMap<HashedKey, irs::doc_id_t, HashedKeyHash,
+                                 HashedKeyEq>
       newest;
-    irs::containers::TrackedFlatHashMap<irs::doc_id_t, irs::doc_id_t> previous;
+    irs::containers::FlatHashMap<irs::doc_id_t, irs::doc_id_t> previous;
   };
 
   mutable absl::Mutex _mutex;
-  irs::LocalBudget _budget;
-  duckdb::Allocator _allocator =
-    irs::DuckAllocator(irs::TrackedAllocator<>{_budget});
-  irs::containers::TrackedFlatHashMap<irs::field_id, Field> _fields
-    ABSL_GUARDED_BY(_mutex){irs::TrackedAllocator<>{_budget}};
-  duckdb::StringHeap _keys ABSL_GUARDED_BY(_mutex){_allocator};
+  irs::containers::FlatHashMap<irs::field_id, Field> _fields
+    ABSL_GUARDED_BY(_mutex);
+  duckdb::StringHeap _keys ABSL_GUARDED_BY(_mutex);
 };
 
 }  // namespace sdb::search

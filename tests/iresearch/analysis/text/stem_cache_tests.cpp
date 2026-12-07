@@ -118,7 +118,7 @@ TEST_F(StemCacheTest, memory_grows_and_respects_caps) {
 }
 
 TEST(StemCacheBudgetTest, charges_its_account) {
-  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
     StemCache cache{irs::TrackedAllocator<>{budget}};
@@ -132,7 +132,7 @@ TEST(StemCacheBudgetTest, charges_its_account) {
 }
 
 TEST(StemCacheBudgetTest, refused_insert_leaves_no_entry) {
-  irs::MemoryBudget session{kMiB};
+  irs::SharedBudget session{kMiB};
   {
     irs::LocalBudget budget{session};
     StemCache cache{irs::TrackedAllocator<>{budget}};
@@ -149,7 +149,7 @@ TEST(StemCacheBudgetTest, refused_insert_leaves_no_entry) {
 }
 
 TEST(StemCacheBudgetTest, long_word_keys_charge_its_account) {
-  irs::MemoryBudget session{kMiB};
+  irs::SharedBudget session{kMiB};
   {
     irs::LocalBudget budget{session};
     StemCache cache{irs::TrackedAllocator<>{budget}};
@@ -170,7 +170,7 @@ TEST(StemCacheBudgetTest, failed_compaction_empties_the_cache) {
   constexpr size_t kEntries = size_t{1} << 16;
   const std::string stem(32, 's');
   const auto word = [](size_t i) { return absl::StrCat("w", i); };
-  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
+  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
   {
     irs::LocalBudget budget{session};
     StemCache cache{irs::TrackedAllocator<>{budget}};
@@ -205,10 +205,23 @@ TEST(StemCacheBudgetTest, failed_compaction_empties_the_cache) {
     EXPECT_EQ(nullptr, cache.Find(irs::MakeTermView("overflow")));
 
     budget.Free(held);
-    session.SetLimit(irs::MemoryBudget::kUnlimited - 1);
+    session.SetLimit(irs::SharedBudget::kUnlimited - 1);
     EXPECT_EQ(stem, cache.Insert(irs::MakeTermView(word(0)), stem).AsView());
   }
   EXPECT_EQ(0, session.Used());
+}
+
+TEST_F(StemCacheTest, compaction_keeps_long_words) {
+  constexpr size_t kEntries = size_t{1} << 16;
+  const std::string word(40, 'w');
+  const std::string stem(32, 's');
+  const auto long_word = irs::MakeTermView(word);
+  cache.Insert(long_word, stem);
+  for (size_t i = 0; i < kEntries; ++i) {
+    cache.Insert(irs::MakeTermView(absl::StrCat("w", i)), "s");
+  }
+  ASSERT_NE(nullptr, cache.Find(long_word));
+  EXPECT_EQ(stem, cache.Find(long_word)->AsView());
 }
 
 }  // namespace

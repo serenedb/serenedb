@@ -40,7 +40,7 @@ bool Disjoint(TrackedAllocator<> alloc,
 bool ShouldSums(const BooleanQuery& query, const Context& ctx);
 
 template<typename Make>
-class WholeCount : public Root {
+class WholeCount final : public Root {
  public:
   WholeCount(uint64_t count, doc_id_t reach, Make make)
     : _count{count}, _reach{reach}, _make{std::move(make)} {}
@@ -63,12 +63,13 @@ class WholeCount : public Root {
   uint64_t _count;
   doc_id_t _reach;
   Make _make;
-  Root::ptr _rest;
+  Root::ptr _rest = nullptr;
 };
 
 template<typename Make>
 Root::ptr MakeWholeCount(uint64_t count, const Context& ctx, Make make) {
-  return ctx.memory.Make<WholeCount<Make>>(count, ctx.span, std::move(make));
+  return MakeArenaUnique<WholeCount<Make>>(ctx.memory, count, ctx.span,
+                                           std::move(make));
 }
 
 }  // namespace irs::count

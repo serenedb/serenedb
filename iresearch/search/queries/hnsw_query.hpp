@@ -21,10 +21,7 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 #include <span>
-#include <utility>
-#include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
@@ -33,8 +30,6 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
-#include "iresearch/utils/blocking_once.hpp"
-#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -45,13 +40,13 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   HnswQuery(QueryMemory& memory, const SegmentView& segment,
             std::shared_ptr<const HnswData> data,
             const VectorFilterOptions& opts, uint32_t record_size,
-            HnswSearchLimits limits, score_t boost, QueryBuilder::ptr&& inner,
-            QueryBuilder::ptr&& index_part, AnnQueryCache* cache);
+            HnswSearchLimits limits, score_t boost, QueryBuilder::ptr inner,
+            QueryBuilder::ptr index_part, AnnQueryCache* cache);
 
-  memory::ArenaVector<ScoreDoc> RunSearch(
-    PlanMemory& memory, detail::TableFilter* table = nullptr,
-    detail::TableFilter* columns = nullptr,
-    memory::ArenaVector<score_t>* spreads = nullptr) const;
+  std::span<ScoreDoc> RunSearch(PlanMemory& memory,
+                                detail::TableFilter* table = nullptr,
+                                detail::TableFilter* columns = nullptr,
+                                std::span<score_t>* spreads = nullptr) const;
 
   ann::Root::ptr PlanAnn(const ann::Context& ctx) const final;
 
@@ -71,25 +66,21 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
                    detail::TableFilter* columns,
                    HnswSearchScratch& scratch) const;
 
-  void PrepareDistance(TrackedAllocator<> alloc) const;
-
   bool ScansByColumn() const;
 
   void ScanColumn(PlanMemory& memory, HnswSearchScratch& scratch) const;
 
-  void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
-             memory::ArenaVector<score_t>& spreads) const;
+  std::span<score_t> Widen(QuantizerReader& reader,
+                           HnswSearchScratch& scratch) const;
 
   std::shared_ptr<const HnswData> _data;
-  mutable std::shared_ptr<const QuantizerCodebook> _codebook;
-  mutable std::shared_ptr<const PanoramaQuery> _panorama;
-  mutable BlockingOnce _distance_prepared;
-  AnnQueryCache* _cache;
+  std::shared_ptr<const PanoramaQuery> _panorama;
+  std::shared_ptr<const QuantizerCodebook> _codebook;
   QueryBuilder::ptr _inner;
   QueryBuilder::ptr _index_part;
   uint64_t _index_part_postings;
   const ColumnReader* _exact;
-  containers::Fixed<float> _query;
+  std::span<float> _query;
   VectorMetric _metric;
   uint32_t _d;
   uint32_t _record_size;

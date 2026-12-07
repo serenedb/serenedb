@@ -159,7 +159,8 @@ class FilterPrepareFixture : public benchmark::Fixture {
   irs::TFIDF _tfidf;
 
   std::vector<std::string> _term_pool;
-  irs::QueryMemory _memory;
+  irs::LocalBudget _budget;
+  irs::QueryMemory _memory{_budget};
 };
 
 template<typename Filter, void (*Configure)(Filter&), bool Scored = false,
@@ -336,10 +337,11 @@ void RunPrepare(irs::QueryMemory& memory, const irs::Filter::ptr& filter,
   // No scorer means this variant does not score, so it builds no collector at
   // all -- which is what an unscored prepare now costs.
   memory.Rewind();
+  irs::LocalBudget stats_budget{memory.Account()};
   std::optional<irs::StatsArena> stats;
   std::optional<irs::PreparedCollector> collector;
   if (scorer != nullptr) {
-    stats.emplace();
+    stats.emplace(stats_budget);
     collector.emplace(*filter, *scorer, *stats, 1);
   }
   std::vector<irs::QueryBuilder::ptr> queries;

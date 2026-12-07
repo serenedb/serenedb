@@ -25,7 +25,6 @@
 #include <cstdint>
 #include <cstring>
 #include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <limits>
 #include <magic_enum/magic_enum_switch.hpp>
 #include <span>
@@ -37,11 +36,13 @@
 #include "iresearch/analysis/text/case/case.hpp"
 #include "iresearch/analysis/text/term_view.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/utf8_character_utils.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
@@ -166,17 +167,18 @@ concept EmitTag = std::is_integral_v<T> || std::is_same_v<T, Offs>;
 
 class ArenaTerm final : util::Noncopyable {
  public:
-  ArenaTerm(duckdb::ArenaAllocator& arena, size_t capacity)
+  ArenaTerm(ArenaAllocator& arena, size_t capacity)
     : _arena{arena},
       _capacity{std::max(capacity, kTermViewSlack)},
-      _data{arena.Allocate(_capacity)} {}
+      _data{arena.Allocate<byte_type>(_capacity)} {}
 
   byte_type* Data() const noexcept { return _data; }
   size_t Capacity() const noexcept { return _capacity; }
 
   void Grow(size_t needed) {
     const auto capacity = std::max(needed, 2 * _capacity);
-    _data = _arena.Reallocate(_data, _capacity, capacity);
+    _data = static_cast<byte_type*>(
+      _arena.Reallocate(_data, _capacity, capacity, alignof(byte_type)));
     _capacity = capacity;
   }
 
@@ -186,23 +188,24 @@ class ArenaTerm final : util::Noncopyable {
     if (size <= duckdb::string_t::INLINE_LENGTH) {
       const auto term =
         MakeTermView(chars, static_cast<uint32_t>(size), chars + _capacity);
-      _arena.ShrinkHead(_capacity);
+      _arena.Shrink(_data, _capacity, 0);
       return term;
     }
     const auto term = MakeTermViewPadded(_data, static_cast<uint32_t>(size));
-    _arena.ShrinkHead(_capacity - std::max(size, kTermViewSlack));
+    _arena.Shrink(_data, _capacity, std::max(size, kTermViewSlack));
     return term;
   }
 
  private:
-  duckdb::ArenaAllocator& _arena;
+  ArenaAllocator& _arena;
   size_t _capacity;
   byte_type* _data;
 };
 
 class TokenSink : util::Noncopyable {
  public:
-  explicit TokenSink(duckdb::Allocator& alloc) : _arena{alloc} {}
+  explicit TokenSink(TrackedAllocator<> alloc)
+    : _arena{alloc.Budget(), {.keep = kMaxRetainedArenaBytes}} {}
 
   const TokenBatch& Batch() const noexcept { return _batch; }
 
@@ -403,8 +406,8 @@ class TokenSink : util::Noncopyable {
       const auto n = static_cast<uint32_t>(build(mem));
       SDB_ASSERT(n <= size);
       StoreTermViewPadded(&_batch.terms[i], mem, n);
-      _arena.ShrinkHead(std::max(size, kTermViewSlack) -
-                        std::max<size_t>(n, kTermViewSlack));
+      _arena.Shrink(mem, std::max(size, kTermViewSlack),
+                    std::max<size_t>(n, kTermViewSlack));
     }
     FillLanes<L>(i, rest...);
   }
@@ -568,11 +571,11 @@ class TokenSink : util::Noncopyable {
 
  private:
   IRS_FORCE_INLINE byte_type* AllocateTerm(size_t size) {
-    return _arena.Allocate(std::max(size, kTermViewSlack));
+    return _arena.Allocate<byte_type>(std::max(size, kTermViewSlack));
   }
 
   IRS_FORCE_INLINE byte_type* AllocateStaged(size_t size) {
-    return _arena.Allocate(size + kTermViewSlack);
+    return _arena.Allocate<byte_type>(size + kTermViewSlack);
   }
 
   IRS_NO_INLINE duckdb::string_t CopyTerm(const char* data, uint32_t size) {
@@ -676,11 +679,7 @@ class TokenSink : util::Noncopyable {
   void Reset() {
     _batch.count = 0;
     _nruns = 0;
-    _arena.Reset();
-    if (const auto* head = _arena.GetHead();
-        head && head->maximum_size > kMaxRetainedArenaBytes) [[unlikely]] {
-      _arena.Destroy();
-    }
+    _arena.Rewind();
     if (_run_start != kOutsideValue) {
       _run_start = 0;
     }
@@ -700,7 +699,7 @@ class TokenSink : util::Noncopyable {
 
   TokenBatch _batch;
   DocRun _runs[kMaxRuns];
-  duckdb::ArenaAllocator _arena;
+  ArenaAllocator _arena;
   TokenConsumer* _consumer = &Noop();
   StoreSink* _store_consumer = nullptr;
   RejectSink* _rejects = nullptr;

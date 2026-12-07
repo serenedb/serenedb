@@ -46,7 +46,7 @@ inline constexpr irs::field_id kDate = 5;
 inline constexpr irs::field_id kCustomer = 6;
 inline constexpr irs::field_id kChild = 99;
 
-struct ChildIterator : irs::lead::Node {
+struct ChildIterator final : irs::lead::Node {
  public:
   ChildIterator(std::unique_ptr<tests::PreparedFilter> prepared,
                 std::set<irs::doc_id_t> parents)
@@ -83,9 +83,9 @@ struct ChildIterator : irs::lead::Node {
   irs::doc_id_t _doc = irs::doc_limits::invalid();
 };
 
-class PrevDocWrapper : public irs::ParentDocs {
+class PrevDocWrapper final : public irs::ParentDocs {
  public:
-  explicit PrevDocWrapper(irs::lead::Node::ptr&& it) noexcept
+  explicit PrevDocWrapper(irs::lead::Node::ptr it) noexcept
     : _it{std::move(it)} {
     SDB_ASSERT(_it);
   }
@@ -99,11 +99,11 @@ class PrevDocWrapper : public irs::ParentDocs {
   irs::doc_id_t Prev() const noexcept final { return _doc; }
 
  private:
-  irs::lead::Node::ptr _it;
+  irs::lead::Node::ptr _it = nullptr;
   irs::doc_id_t _doc = irs::doc_limits::invalid();
 };
 
-class VectorDocs : public irs::lead::Node {
+class VectorDocs final : public irs::lead::Node {
  public:
   explicit VectorDocs(std::vector<irs::doc_id_t>&& docs) noexcept
     : _docs{std::move(docs)} {}
@@ -135,7 +135,7 @@ struct DocIdScorer : public irs::ScorerBase<void> {
     return irs::IndexFeatures::None;
   }
 
-  struct ScorerContext : irs::ScoreOperator {
+  struct ScorerContext final : irs::ScoreOperator {
     explicit ScorerContext(const tests::DocBlockAttr* doc) noexcept
       : doc{doc} {}
 
@@ -173,7 +173,7 @@ struct DocIdScorer : public irs::ScorerBase<void> {
 // Stream over a sorted vector of parent doc-ids whose `Prev` names the
 // *previous* parent (so a join can compute the first candidate child as
 // `prev_parent + 1`).
-class ParentDocIterator : public irs::ParentDocs {
+class ParentDocIterator final : public irs::ParentDocs {
  public:
   explicit ParentDocIterator(std::vector<irs::doc_id_t>&& parents)
     : _parents{std::move(parents)} {}
@@ -223,7 +223,7 @@ auto MakeParentProvider(irs::field_id id) {
                                   parents.push_back(doc);
                                   return true;
                                 });
-    return memory.Make<irs::ParentDocs, ParentDocIterator>(std::move(parents));
+    return irs::MakeArenaUnique<ParentDocIterator>(memory, std::move(parents));
   };
 }
 
@@ -662,8 +662,8 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
   opts.match = [&](irs::PlanMemory& memory,
                    const irs::SegmentView& segment) -> irs::lead::Node::ptr {
     const irs::All all;
-    return memory.Make<irs::lead::Node, ChildIterator>(
-      std::make_unique<tests::PreparedFilter>(all, segment, nullptr),
+    return irs::MakeArenaUnique<ChildIterator>(
+      memory, std::make_unique<tests::PreparedFilter>(all, segment, nullptr),
       std::set{6U, 13U, 15U, 20U});
   };
 
@@ -675,8 +675,8 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
     return [&](irs::PlanMemory& memory,
                const irs::SegmentView& segment) -> irs::lead::Node::ptr {
       const irs::All all;
-      return memory.Make<irs::lead::Node, ChildIterator>(
-        std::make_unique<tests::PreparedFilter>(all, segment, nullptr),
+      return irs::MakeArenaUnique<ChildIterator>(
+        memory, std::make_unique<tests::PreparedFilter>(all, segment, nullptr),
         std::set{6U, 13U, 15U, 20U});
     };
   };
@@ -1375,9 +1375,9 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
 
   opts.parent = [](irs::PlanMemory& memory,
                    const irs::SegmentView&) -> irs::ParentDocs::ptr {
-    return memory.Make<irs::ParentDocs, PrevDocWrapper>(
-      memory.Make<irs::lead::Node, VectorDocs>(
-        std::vector<irs::doc_id_t>{6, 8, 13, 20}));
+    return irs::MakeArenaUnique<PrevDocWrapper>(
+      memory, irs::MakeArenaUnique<VectorDocs>(
+                memory, std::vector<irs::doc_id_t>{6, 8, 13, 20}));
   };
 
   MakeParentProvider(kParent);
@@ -1390,9 +1390,9 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
   auto make_parent = []() -> irs::ParentProvider {
     return [](irs::PlanMemory& memory,
               const irs::SegmentView&) -> irs::ParentDocs::ptr {
-      return memory.Make<irs::ParentDocs, PrevDocWrapper>(
-        memory.Make<irs::lead::Node, VectorDocs>(
-          std::vector<irs::doc_id_t>{6, 8, 13, 20}));
+      return irs::MakeArenaUnique<PrevDocWrapper>(
+        memory, irs::MakeArenaUnique<VectorDocs>(
+                  memory, std::vector<irs::doc_id_t>{6, 8, 13, 20}));
     };
   };
 

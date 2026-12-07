@@ -33,7 +33,6 @@
 #include <limits>
 #include <numeric>
 #include <optional>
-#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -85,7 +84,7 @@ class CompressionState final : public SortedCompressionState<Rows> {
             uint64_t region);
 
   Codec _codec;
-  TrackedString _side;
+  TrackedScratchVector<char> _side;
   TrackedVector<uint16_t> _codes;
 };
 
@@ -212,7 +211,7 @@ struct Fetch {
 
   Table table;
   ChainGroups groups;
-  TrackedString buf;
+  TrackedScratchVector<char> buf;
   uint64_t walked = 0;
 };
 
@@ -318,12 +317,9 @@ bool Table::Open(std::string_view table) {
   if (at != bytes.size()) {
     return false;
   }
-  _bytes.resize_and_overwrite(bytes.size() + kMaxToken,
-                              [&](char* out, size_t size) {
-                                std::memcpy(out, bytes.data(), bytes.size());
-                                std::memset(out + bytes.size(), 0, kMaxToken);
-                                return size;
-                              });
+  _bytes.resize(bytes.size() + kMaxToken);
+  std::memcpy(_bytes.data(), bytes.data(), bytes.size());
+  std::memset(_bytes.data() + bytes.size(), 0, kMaxToken);
   _count = count;
   _mask = static_cast<uint32_t>((uint64_t{1} << _bits) - 1);
   return true;
@@ -332,7 +328,8 @@ bool Table::Open(std::string_view table) {
 void Table::Corrupted() { ThrowCorrupted("text", "entry is inconsistent"); }
 
 Codec::Codec(TrackedAllocator<> alloc)
-  : _ids{alloc},
+  : _arena{alloc.Budget()},
+    _ids{alloc},
     _lengths(kPairLengths, alloc),
     _tokens{alloc},
     _order{alloc},
@@ -345,6 +342,7 @@ Codec::Codec(TrackedAllocator<> alloc)
 void Codec::Reset() {
   _ids.clear();
   _tokens.clear();
+  _arena.Rewind();
   _pairs.clear();
   absl::c_fill(_lengths, 0);
   for (uint32_t b = 0; b < kSingles; ++b) {
@@ -355,9 +353,9 @@ void Codec::Reset() {
 
 uint32_t Codec::Insert(std::string_view token) {
   const auto [it, fresh] =
-    _ids.try_emplace(token, static_cast<uint32_t>(_tokens.size()));
+    EmplaceString(_ids, _arena, token, static_cast<uint32_t>(_tokens.size()));
   SDB_ASSERT(fresh);
-  _tokens.emplace_back(token);
+  _tokens.push_back(it->first);
   if (token.size() > 1) {
     _lengths[static_cast<uint8_t>(token[0]) |
              (static_cast<uint8_t>(token[1]) << 8)] |=
@@ -443,18 +441,15 @@ void Codec::Train(std::span<const duckdb::string_t> entries, uint64_t raw) {
 void Codec::Finalize() {
   _order.resize(_tokens.size());
   std::iota(_order.begin(), _order.end(), 0);
-  absl::c_stable_sort(
-    _order, [&](uint32_t a, uint32_t b) { return _tokens[a] < _tokens[b]; });
-  TrackedVector<std::string> sorted{_tokens.get_allocator()};
+  absl::c_stable_sort(_order, [&](uint32_t a, uint32_t b) {
+    return _tokens[a].AsView() < _tokens[b].AsView();
+  });
+  TrackedVector<duckdb::string_t> sorted{_tokens.get_allocator()};
   sorted.reserve(_tokens.size());
   for (const auto t : _order) {
-    sorted.emplace_back(std::move(_tokens[t]));
+    sorted.push_back(_tokens[t]);
   }
   _tokens = std::move(sorted);
-  _ids.clear();
-  for (uint32_t id = 0; id < _tokens.size(); ++id) {
-    _ids.try_emplace(_tokens[id], id);
-  }
   _pairs.clear();
   _bits =
     static_cast<uint8_t>(std::max<int>(1, std::bit_width(_tokens.size() - 1)));
@@ -462,7 +457,7 @@ void Codec::Finalize() {
   _keys.resize(n);
   _firsts.assign(65537, 0);
   for (uint32_t t = 0; t < n; ++t) {
-    _keys[t] = KeyOf(_tokens[t]);
+    _keys[t] = KeyOf(_tokens[t].AsView());
     ++_firsts[static_cast<uint32_t>(_keys[t] >> 112) + 1];
   }
   for (uint32_t p = 1; p < _firsts.size(); ++p) {
@@ -471,15 +466,16 @@ void Codec::Finalize() {
   _chains.resize(n);
   _stack.clear();
   for (uint32_t t = 0; t < n; ++t) {
-    const std::string_view token = _tokens[t];
-    while (!_stack.empty() && !token.starts_with(_tokens[_stack.back()])) {
+    const auto token = _tokens[t].AsView();
+    while (!_stack.empty() &&
+           !token.starts_with(_tokens[_stack.back()].AsView())) {
       _stack.pop_back();
     }
     _stack.push_back(t);
     auto& chain = _chains[t];
     chain.lens = 0;
     for (const auto s : _stack) {
-      const auto len = _tokens[s].size();
+      const size_t len = _tokens[s].GetSize();
       chain.lens |= static_cast<uint16_t>(1u << (len - 1));
       for (auto l = len; l <= kMaxToken; ++l) {
         chain.ids[l - 1] = static_cast<uint16_t>(s);
@@ -585,7 +581,7 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
   }
 }
 
-void Codec::Export(TrackedString& table) const {
+void Codec::Export(TrackedScratchVector<char>& table) const {
   table.assign(kSymbolTableHeader, '\0');
   table[0] = static_cast<char>(_bits);
   duckdb::Store<uint32_t>(
@@ -597,10 +593,11 @@ void Codec::Export(TrackedString& table) const {
   for (size_t t = 0; t < _tokens.size(); ++t) {
     table[at + t / 2] =
       static_cast<char>(static_cast<uint8_t>(table[at + t / 2]) |
-                        ((_tokens[t].size() - 1) << (4 * (t % 2))));
+                        ((_tokens[t].GetSize() - 1) << (4 * (t % 2))));
   }
   for (const auto& token : _tokens) {
-    table.append(token);
+    const auto bytes = token.AsView();
+    table.insert(table.end(), bytes.begin(), bytes.end());
   }
 }
 
@@ -656,7 +653,7 @@ void CompressionState<Rows>::FinalizeCompress() {
       .codec = kCodec,
       .frames = _frames,
       .max_length = max_codes,
-      .symtab = _side,
+      .symtab = {_side.data(), _side.size()},
     },
     *_out);
 }

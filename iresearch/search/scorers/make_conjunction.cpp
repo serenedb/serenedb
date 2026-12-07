@@ -20,6 +20,8 @@
 
 #include "iresearch/search/scorers/make_conjunction.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -28,14 +30,14 @@ namespace irs::detail {
 namespace {
 
 template<ScoreMergeType Inner, bool HasConst>
-class ConjunctionScore
+class ConjunctionScore final
   : public ScoreOperatorOf<ConjunctionScore<Inner, HasConst>, false> {
   static_assert(Inner != ScoreMergeType::Noop);
 
  public:
-  explicit ConjunctionScore(
-    score_t constant, memory::ArenaVector<ScoreFunction>&& children) noexcept
-    : _constant{constant}, _children{std::move(children)} {
+  ConjunctionScore(score_t constant,
+                   std::span<const ScoreFunction> children) noexcept
+    : _constant{constant}, _children{children} {
     SDB_ASSERT(_children.size() > (HasConst ? 0 : 1));
   }
 
@@ -112,37 +114,38 @@ class ConjunctionScore
   }
 
   [[no_unique_address]] utils::Need<HasConst, score_t> _constant;
-  memory::ArenaVector<ScoreFunction> _children;
+  std::span<const ScoreFunction> _children;
 };
 
-void DropDefaults(memory::ArenaVector<ScoreFunction>& children) {
-  std::erase_if(children, [](const ScoreFunction& s) { return s.IsDefault(); });
+bool IsScored(const ScoreFunction& score) noexcept {
+  return !score.IsDefault();
 }
 
 }  // namespace
 
-ScoreFunction MakeConjunctionScore(
-  PlanMemory& memory, ScoreMergeType inner,
-  memory::ArenaVector<ScoreFunction>&& children, score_t constant) {
-  DropDefaults(children);
+ScoreFunction MakeConjunctionScore(PlanMemory& memory, ScoreMergeType inner,
+                                   std::span<const ScoreFunction> all,
+                                   score_t constant) {
+  const auto count = static_cast<size_t>(absl::c_count_if(all, IsScored));
+  if (count == 0) {
+    return constant != 0 ? ScoreFunction::Constant(memory, constant)
+                         : ScoreFunction::Default();
+  }
+  if (constant == 0 && count == 1) {
+    return *absl::c_find_if(all, IsScored);
+  }
+  auto* kept = memory.Allocate<ScoreFunction>(count);
+  absl::c_copy_if(all, kept, IsScored);
+  const std::span<const ScoreFunction> children{kept, count};
   if (constant != 0) {
-    if (children.empty()) {
-      return ScoreFunction::Constant(memory, constant);
-    }
     return Resolve(inner, [&]<ScoreMergeType M> {
-      return ScoreFunction::Make<ConjunctionScore<M, true>>(
-        memory, constant, std::move(children));
+      return ScoreFunction::Make<ConjunctionScore<M, true>>(memory, constant,
+                                                            children);
     });
-  }
-  if (children.empty()) {
-    return ScoreFunction::Default();
-  }
-  if (children.size() == 1) {
-    return std::move(children.front());
   }
   return Resolve(inner, [&]<ScoreMergeType M> {
     return ScoreFunction::Make<ConjunctionScore<M, false>>(memory, constant,
-                                                           std::move(children));
+                                                           children);
   });
 }
 

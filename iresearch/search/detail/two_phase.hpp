@@ -159,7 +159,7 @@ class TwoPhaseBase {
     return _score.Spreads();
   }
 
-  void CollectScorers(memory::ArenaVector<ScoreFunction>& out)
+  void CollectScorers(ArenaAppender<ScoreFunction>& out)
     requires Scored
   {
     AppendScorer(out, PrepareScore());

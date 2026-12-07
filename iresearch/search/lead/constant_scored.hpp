@@ -60,7 +60,7 @@ class ConstantScored {
     return ScoreFunction::Constant(_memory, _constant);
   }
 
-  void CollectScorers(memory::ArenaVector<ScoreFunction>& out) {
+  void CollectScorers(ArenaAppender<ScoreFunction>& out) {
     detail::AppendScorer(out, PrepareScore());
   }
 

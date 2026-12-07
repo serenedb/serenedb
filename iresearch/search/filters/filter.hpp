@@ -51,6 +51,7 @@
 #include "iresearch/search/scorers/unscored.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/string.hpp"
@@ -95,9 +96,9 @@ enum class QueryKind : uint32_t {
   Ann,
 };
 
-class QueryBuilder : public memory::Managed, public memory::ArenaOnly {
+class QueryBuilder : public memory::ArenaOnly {
  public:
-  using ptr = memory::managed_ptr<const QueryBuilder>;
+  using ptr = ArenaUniquePtr<const QueryBuilder>;
 
   QueryBuilder(const SegmentView& segment) noexcept
     : _segment{segment},
@@ -147,9 +148,9 @@ class QueryBuilder : public memory::Managed, public memory::ArenaOnly {
 
   uint32_t ProfileNode() const noexcept { return _profile_node; }
 
-  ~QueryBuilder() override = default;
+  virtual ~QueryBuilder() = default;
 
-  static QueryBuilder::ptr Empty();
+  static QueryBuilder::ptr Empty(QueryMemory& memory);
 
   static bool IsEmpty(const QueryBuilder& query) noexcept;
 
@@ -239,7 +240,7 @@ class Filter {
   virtual TermPredicate::ptr CompileTermPredicate() const { return nullptr; }
 
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader,
-                                                TrackedAllocator<> alloc) const;
+                                                ArenaAllocator& arena) const;
 
   static Filter::ptr empty();
 
@@ -266,11 +267,11 @@ class PreparedCollector {
   PrepareCollector* Get() const noexcept { return _root.get(); }
 
   const Scorer* GetScorer() const noexcept {
-    return _root != nullptr ? _root->GetScorer() : nullptr;
+    return _root ? _root->GetScorer() : nullptr;
   }
 
   void Finish() {
-    if (_root != nullptr) {
+    if (_root) {
       _root->Finish(_stats);
     }
   }
@@ -333,9 +334,8 @@ class FilterWithField : public FilterWithOptions<Options> {
     if (!reader) {
       return;
     }
-    LocalBudget budget;
-    if (auto terms =
-          this->CompileTermIterator(*reader, TrackedAllocator<>{budget})) {
+    auto local = ArenaAllocator{out.Arena().Account()};
+    if (auto terms = this->CompileTermIterator(*reader, local)) {
       out.AddAll(*reader, *terms);
     }
   }

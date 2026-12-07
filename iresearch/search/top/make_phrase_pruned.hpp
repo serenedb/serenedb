@@ -72,8 +72,8 @@ UnionMember::ptr PhraseMaker<M, Query>::Member(const Query& query,
                                                const Context& ctx) {
   return BuildPrunedPhrase<M, UnionMember::ptr>(
     query, ctx, [&]<typename Slots>(auto&&... args) -> UnionMember::ptr {
-      auto member = ctx.memory.Make<PhraseUnionMember<Slots>>(
-        std::forward<decltype(args)>(args)...);
+      auto member = MakeArenaUnique<PhraseUnionMember<Slots>>(
+        ctx.memory, std::forward<decltype(args)>(args)...);
       if (!member->Bounded()) {
         return {};
       }
@@ -86,8 +86,8 @@ PrunedClause::ptr PhraseMaker<M, Query>::Clause(const Query& query,
                                                 const Context& ctx) {
   return BuildPrunedPhrase<M, PrunedClause::ptr>(
     query, ctx, [&]<typename Slots>(auto&&... args) -> PrunedClause::ptr {
-      return ctx.memory.Make<PrunedClauseImpl<PhrasePrunedClause<Slots>>>(
-        std::forward<decltype(args)>(args)...);
+      return MakeArenaUnique<PrunedClauseImpl<PhrasePrunedClause<Slots>>>(
+        ctx.memory, std::forward<decltype(args)>(args)...);
     });
 }
 

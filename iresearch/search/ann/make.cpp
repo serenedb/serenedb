@@ -24,14 +24,16 @@
 namespace irs::ann {
 namespace {
 
-class Empty : public Root {
+class Empty final : public Root {
  public:
   void Run(Collector&) final {}
 };
 
 }  // namespace
 
-Root::ptr MakeEmpty(PlanMemory& memory) { return memory.Make<Empty>(); }
+Root::ptr MakeEmpty(PlanMemory& memory) {
+  return MakeArenaUnique<Empty>(memory);
+}
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {

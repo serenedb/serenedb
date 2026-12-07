@@ -50,7 +50,7 @@ class RunLog {
     uint32_t ndocs;
   };
 
-  RunLog(duckdb::ArenaAllocator& blocks, TrackedAllocator<> alloc)
+  RunLog(ArenaAllocator& blocks, TrackedAllocator<> alloc)
     : _runs{alloc}, _doc_tokens{blocks, alloc} {}
 
   IRS_FORCE_INLINE void BeginDoc(doc_id_t doc) {
@@ -158,7 +158,7 @@ class PostingLogBase : util::Noncopyable {
   }
 
  protected:
-  PostingLogBase(duckdb::ArenaAllocator& blocks, TrackedAllocator<> alloc)
+  PostingLogBase(ArenaAllocator& blocks, TrackedAllocator<> alloc)
     : _term_ids{blocks, alloc},
       _runlog{blocks, alloc},
       _refs{blocks, alloc},
@@ -231,7 +231,7 @@ class PostingLogPosBase : public PostingLogBase {
   }
 
  protected:
-  PostingLogPosBase(duckdb::ArenaAllocator& blocks, TrackedAllocator<> alloc)
+  PostingLogPosBase(ArenaAllocator& blocks, TrackedAllocator<> alloc)
     : PostingLogBase{blocks, alloc},
       _pos{blocks, alloc},
       _explicit_words{alloc},
@@ -310,7 +310,7 @@ class PostingLog<TokenLayout::Terms> final : public PostingLogBase {
  public:
   static constexpr TokenLayout kLayout = TokenLayout::Terms;
 
-  PostingLog(duckdb::ArenaAllocator& blocks, TrackedAllocator<> alloc)
+  PostingLog(ArenaAllocator& blocks, TrackedAllocator<> alloc)
     : PostingLogBase{blocks, alloc} {}
 
   IRS_FORCE_INLINE void PushOne(doc_id_t doc, uint32_t term_id) {
@@ -335,7 +335,7 @@ class PostingLog<TokenLayout::TermsPos> final : public PostingLogPosBase {
  public:
   static constexpr TokenLayout kLayout = TokenLayout::TermsPos;
 
-  PostingLog(duckdb::ArenaAllocator& blocks, TrackedAllocator<> alloc)
+  PostingLog(ArenaAllocator& blocks, TrackedAllocator<> alloc)
     : PostingLogPosBase{blocks, alloc} {}
 
   using PostingLogPosBase::PushBatch;
@@ -347,7 +347,7 @@ class PostingLog<TokenLayout::TermsPosOffs> final : public PostingLogPosBase {
  public:
   static constexpr TokenLayout kLayout = TokenLayout::TermsPosOffs;
 
-  PostingLog(duckdb::ArenaAllocator& blocks, TrackedAllocator<> alloc)
+  PostingLog(ArenaAllocator& blocks, TrackedAllocator<> alloc)
     : PostingLogPosBase{blocks, alloc},
       _offs_delta{blocks, alloc},
       _offs_len{blocks, alloc},
@@ -428,7 +428,7 @@ static_assert(static_cast<size_t>(TokenLayout::Terms) == 0 &&
               static_cast<size_t>(TokenLayout::TermsPos) == 1 &&
               static_cast<size_t>(TokenLayout::TermsPosOffs) == 2);
 
-inline PostingLogVariant MakePostingLog(duckdb::ArenaAllocator& blocks,
+inline PostingLogVariant MakePostingLog(ArenaAllocator& blocks,
                                         TrackedAllocator<> alloc,
                                         TokenLayout layout) {
   return Resolve(layout, [&]<TokenLayout L>() {

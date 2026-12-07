@@ -53,6 +53,15 @@ ColumnReader::PointReader::PointReader(const SegmentColumns& col_reader,
     _local{alloc},
     _fetched{alloc} {}
 
+ColumnReader::PointReader::Blocks::Blocks(const ColumnReader* reader,
+                                          TrackedAllocator<> alloc)
+  : reader{reader} {
+  const size_t count = reader ? reader->DataBlocks().size() : 0;
+  if (count != 0) {
+    open = MakeTrackedUniqueForOverwrite<OpenBlock[]>(alloc, count);
+  }
+}
+
 ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   Blocks& blocks, uint64_t row) {
   auto& window = blocks.window;
@@ -61,15 +70,26 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   }
   auto& block = blocks.open[window.block];
   block.last_use = ++_uses;
-  if (!block.segment) {
+  if (!block.opened) {
     const auto bytes = blocks.reader->_segments[window.block].byte_size;
     Evict(bytes);
-    block.segment = blocks.reader->Open(window.block, _ctx);
+    const auto alloc = _ctx.Allocator();
+    auto opened = MakeTrackedOwned<OpenedBlock>(alloc, alloc.Budget());
+    opened->segment = blocks.reader->Open(window.block, _ctx, opened->arena);
+    opened->fetch =
+      MakeArenaUnique<codecs::ColumnFetchState>(opened->arena, &opened->arena);
+    _open.push_back(&block);
+    block.opened = std::move(opened);
     block.bytes = bytes;
     _open_bytes += bytes;
-    _open.push_back(&block);
   }
   return block;
+}
+
+void ColumnReader::PointReader::Close(OpenBlock& block) noexcept {
+  block.opened.reset();
+  _open_bytes -= block.bytes;
+  block.bytes = 0;
 }
 
 void ColumnReader::PointReader::Evict(uint64_t incoming) {
@@ -79,11 +99,7 @@ void ColumnReader::PointReader::Evict(uint64_t incoming) {
       absl::c_min_element(_open, [](const OpenBlock* l, const OpenBlock* r) {
         return l->last_use < r->last_use;
       });
-    auto& block = **oldest;
-    block.state = codecs::ColumnFetchState{};
-    block.segment.reset();
-    _open_bytes -= block.bytes;
-    block.bytes = 0;
+    Close(**oldest);
     *oldest = _open.back();
     _open.pop_back();
   }
@@ -93,7 +109,7 @@ IRS_FORCE_INLINE void ColumnReader::PointReader::FetchOne(
   Blocks& blocks, uint64_t row, duckdb::Vector& out, duckdb::idx_t out_offset) {
   auto& block = Block(blocks, row);
   const duckdb::idx_t local = row - blocks.window.begin;
-  FetchSegmentRows(*block.segment, block.state, &local, 1, out,
+  FetchSegmentRows(*block.opened->segment, *block.opened->fetch, &local, 1, out,
                    *duckdb::FlatVector::IncrementalSelectionVector(),
                    out_offset);
 }
@@ -151,13 +167,14 @@ void ColumnReader::PointReader::FetchBlock(OpenBlock& block,
                                            duckdb::Vector& out,
                                            const duckdb::SelectionVector& sel,
                                            duckdb::idx_t offset) {
-  FetchSegmentRows(*block.segment, block.state, _local.data(), _local.size(),
-                   out, sel, offset);
-  if (!BorrowsBlockStrings(*block.segment)) {
+  const std::span<const duckdb::idx_t> local = _local;
+  FetchSegmentRows(*block.opened->segment, *block.opened->fetch, local.data(),
+                   local.size(), out, sel, offset);
+  if (!BorrowsBlockStrings(*block.opened->segment)) {
     return;
   }
   auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out);
-  for (size_t k = 0; k < _local.size(); ++k) {
+  for (size_t k = 0; k < local.size(); ++k) {
     auto& value = data[offset + sel.get_index(k)];
     if (!value.IsInlined()) {
       value = duckdb::StringVector::AddStringOrBlob(out, value);
@@ -213,20 +230,21 @@ void ColumnReader::PointReader::FetchStoredRows(std::span<const uint32_t> ids,
       _fetched.push_back(i);
     }
   }
-  if (_fetched.size() == count) {
+  const std::span<const duckdb::idx_t> fetched = _fetched;
+  if (fetched.size() == count) {
     FetchBlocks(_data, ids, first_id, out, out_offset);
     return;
   }
   auto& sel = column_internal::Allocated(_sel);
-  for (size_t i = 0; i < _fetched.size();) {
-    auto& block = Block(_data, ids[_fetched[i]] - first_id);
+  for (size_t i = 0; i < fetched.size();) {
+    auto& block = Block(_data, ids[fetched[i]] - first_id);
     const uint64_t begin = _data.window.begin + first_id;
     const uint64_t end = _data.window.end + first_id;
     _local.clear();
     auto j = i;
-    for (; j < _fetched.size() && ids[_fetched[j]] < end; ++j) {
-      sel.set_index(_local.size(), out_offset + _fetched[j]);
-      _local.push_back(ids[_fetched[j]] - begin);
+    for (; j < fetched.size() && ids[fetched[j]] < end; ++j) {
+      sel.set_index(_local.size(), out_offset + fetched[j]);
+      _local.push_back(ids[fetched[j]] - begin);
     }
     FetchBlock(block, out, sel, 0);
     i = j;

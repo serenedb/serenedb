@@ -26,7 +26,7 @@ namespace irs::hits {
 
 Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
                           ScoreMergeType, score_t score) {
-  return ctx.memory.Make<All>(ctx.fetcher,
+  return MakeArenaUnique<All>(ctx.memory, ctx.fetcher,
                               static_cast<doc_id_t>(segment.Docs()),
                               ScoreFunction::Constant(ctx.memory, score));
 }

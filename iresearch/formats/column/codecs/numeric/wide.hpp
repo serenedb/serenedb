@@ -40,7 +40,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -52,7 +51,8 @@
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/internal/write_chunk.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -262,7 +262,7 @@ struct WideValues final : State {
   TrackedScratchVector<uint64_t> highs;
   std::optional<WidePart> low;
   std::optional<WidePart> high;
-  TrackedString out;
+  TrackedScratchVector<char> out;
 
   bool WithoutRuns(ColumnDataCheckpointData& data) {
     if (!runs_checked) {
@@ -605,7 +605,7 @@ struct WideEntries final : State {
 
   bool has_null = false;
   TrackedVector<W> values;
-  TrackedString out;
+  TrackedScratchVector<char> out;
 
  private:
   static uint32_t Cap(const ColumnDataCheckpointData& data) noexcept {
@@ -672,7 +672,7 @@ struct WideEntries final : State {
       codes.get_allocator(), {codes.data(), codes.size()},
       [&](duckdb::CompressionType codec, std::string_view bytes) {
         header.codes = codec;
-        out.append(bytes);
+        out.insert(out.end(), bytes.begin(), bytes.end());
       });
     SDB_ASSERT(CodesCodec(header.codes));
     std::memcpy(out.data(), &header, sizeof(WideHeader));

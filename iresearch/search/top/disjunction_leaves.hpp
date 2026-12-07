@@ -42,7 +42,7 @@ class DisjunctionLead {
 
   template<typename Init>
   DisjunctionLead(PlanMemory& memory, size_t size, Init&& init)
-    : _leaves{memory.Arena(), size, std::forward<Init>(init)} {
+    : _leaves{memory, size, std::forward<Init>(init)} {
     SDB_ASSERT(!_leaves.empty());
   }
 

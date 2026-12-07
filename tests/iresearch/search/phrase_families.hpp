@@ -140,7 +140,7 @@ class FamilyIndex {
     PreparedFilter prepared{filter, _reader, &scorer};
     std::map<irs::doc_id_t, irs::score_t> out;
     for (size_t i = 0; i != prepared.size(); ++i) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score = docs->PrepareScore();
       while (!irs::doc_limits::eof(docs->Next())) {
@@ -169,7 +169,7 @@ class FamilyIndex {
           continue;
         }
         const auto end = End(i);
-        irs::PlanMemory plan_memory;
+        irs::PlanMemory plan_memory{TestAlloc().Budget()};
         out.count += query->PlanCount({.memory = plan_memory})
                        ->Run(irs::doc_limits::min(), end);
 
@@ -210,9 +210,9 @@ class FamilyIndex {
         continue;
       }
       const auto end = End(i);
-      irs::PlanMemory plan_memory;
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
       {
-        irs::ColumnArgsFetcher fetcher{TestAlloc()};
+        TestFetcher fetcher;
         auto hits = query->PlanScored(
           {.memory = plan_memory, .scorer = scorer, .fetcher = fetcher});
         std::vector<irs::doc_id_t> docs(irs::detail::kWindowDocs +
@@ -229,7 +229,7 @@ class FamilyIndex {
         }
       }
       {
-        irs::ColumnArgsFetcher fetcher{TestAlloc()};
+        TestFetcher fetcher;
         auto fill = query->PlanFill(
           {.memory = plan_memory, .scorer = &scorer, .fetcher = &fetcher},
           irs::ScoreMergeType::Sum);
@@ -247,7 +247,7 @@ class FamilyIndex {
         }
       }
       {
-        irs::ColumnArgsFetcher fetcher{TestAlloc()};
+        TestFetcher fetcher;
         auto probe = query->PlanProbe(
           {.memory = plan_memory, .scorer = &scorer, .fetcher = &fetcher},
           end - irs::doc_limits::min());
@@ -264,7 +264,7 @@ class FamilyIndex {
         }
       }
       {
-        irs::ColumnArgsFetcher fetcher{TestAlloc()};
+        TestFetcher fetcher;
         auto top = query->PlanTop({.memory = plan_memory,
                                    .scorer = scorer,
                                    .fetcher = fetcher,

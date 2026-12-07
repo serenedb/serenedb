@@ -33,7 +33,7 @@
 #include <duckdb/main/settings.hpp>
 #include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <iresearch/utils/containers/tracked_hash.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -104,13 +104,9 @@ struct TsLexizeBindData final : public duckdb::FunctionData {
 };
 
 struct TsLexizeLocalState final : public duckdb::FunctionLocalState {
-  explicit TsLexizeLocalState(irs::MemoryBudget& account) : budget{account} {}
-
   catalog::Tokenizer::TokenizerWrapper wrapper;
   irs::LocalBudget budget;
-  duckdb::Allocator allocator =
-    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-  irs::TokenSink writer{allocator};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
 };
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitTsLexizeLocalState(
@@ -118,8 +114,7 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitTsLexizeLocalState(
   duckdb::FunctionData* bind_data) {
   auto& dict =
     std::get<catalog::TokenizerRef>(bind_data->Cast<TsLexizeBindData>().state);
-  auto local = duckdb::make_uniq<TsLexizeLocalState>(
-    ConnectionContext::Get(state.GetContext()).Memory());
+  auto local = duckdb::make_uniq<TsLexizeLocalState>();
   local->wrapper = AcquireTokenizer(state.GetContext(), *dict);
   return local;
 }
@@ -147,26 +142,21 @@ void TsLexizeArrayFunctionConstant(duckdb::DataChunk& args,
                                    duckdb::Vector& result) {
   auto& local = duckdb::ExecuteFunctionState::GetFunctionState(state)
                   ->Cast<TsLexizeLocalState>();
-  TokenizeListRows(*local.wrapper, local.writer,
-                   irs::TrackedAllocator<>{local.budget}, args.data[ValueArg],
+  TokenizeListRows(*local.wrapper, local.writer, args.data[ValueArg],
                    args.size(), result);
 }
 
 struct DictionaryGroups {
-  explicit DictionaryGroups(irs::TrackedAllocator<> alloc)
-    : names{alloc}, rows{alloc} {}
-
-  irs::TrackedVector<std::string_view> names;
-  irs::TrackedVector<irs::TrackedVector<uint32_t>> rows;
+  std::vector<std::string_view> names;
+  std::vector<std::vector<uint32_t>> rows;
 };
 
 template<typename HasValue>
-DictionaryGroups GroupByDictionary(irs::TrackedAllocator<> alloc,
-                                   const duckdb::UnifiedVectorFormat& dicts,
+DictionaryGroups GroupByDictionary(const duckdb::UnifiedVectorFormat& dicts,
                                    uint32_t count, ListTokenSink& sink,
                                    HasValue has_value) {
-  DictionaryGroups groups{alloc};
-  irs::containers::TrackedFlatHashMap<std::string_view, uint32_t> index{alloc};
+  DictionaryGroups groups;
+  irs::containers::FlatHashMap<std::string_view, uint32_t> index;
   const auto* names =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(dicts);
   for (uint32_t r = 0; r < count; ++r) {
@@ -180,7 +170,7 @@ DictionaryGroups GroupByDictionary(irs::TrackedAllocator<> alloc,
       index.try_emplace(name, static_cast<uint32_t>(groups.names.size()));
     if (inserted) {
       groups.names.push_back(name);
-      groups.rows.emplace_back(alloc);
+      groups.rows.emplace_back();
     }
     groups.rows[it->second].push_back(r);
   }
@@ -199,17 +189,15 @@ void TsLexizeFunctionDynamic(duckdb::DataChunk& args,
 
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::ListVector::SetListSize(result, 0);
-  irs::LocalBudget budget{ConnectionContext::Get(state.GetContext()).Memory()};
-  auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-  irs::TokenSink writer{allocator};
+  irs::LocalBudget budget;
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   ListTokenSink sink{
     result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
     duckdb::FlatVector::ValidityMutable(result), writer};
   sink.ResetRows(count);
-  const auto groups = GroupByDictionary(
-    irs::TrackedAllocator<>{budget}, dicts, count, sink, [&](uint32_t r) {
-      return texts.validity.RowIsValid(texts.sel->get_index(r));
-    });
+  const auto groups = GroupByDictionary(dicts, count, sink, [&](uint32_t r) {
+    return texts.validity.RowIsValid(texts.sel->get_index(r));
+  });
   for (size_t g = 0; g < groups.names.size(); ++g) {
     const auto& rows = groups.rows[g];
     auto dict = LookupTokenizerDict(state.GetContext(), groups.names[g]);
@@ -242,18 +230,16 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
 
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::ListVector::SetListSize(result, 0);
-  irs::LocalBudget budget{ConnectionContext::Get(state.GetContext()).Memory()};
-  auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-  irs::TokenSink writer{allocator};
+  irs::LocalBudget budget;
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   ListTokenSink sink{
     result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
     duckdb::FlatVector::ValidityMutable(result), writer};
   sink.ResetRows(count);
-  const auto groups = GroupByDictionary(
-    irs::TrackedAllocator<>{budget}, dicts, count, sink, [&](uint32_t r) {
-      return lists.validity.RowIsValid(lists.sel->get_index(r));
-    });
-  irs::TrackedVector<uint32_t> owners{irs::TrackedAllocator<>{budget}};
+  const auto groups = GroupByDictionary(dicts, count, sink, [&](uint32_t r) {
+    return lists.validity.RowIsValid(lists.sel->get_index(r));
+  });
+  std::vector<uint32_t> owners;
   for (size_t g = 0; g < groups.names.size(); ++g) {
     owners.clear();
     duckdb::idx_t total = 0;

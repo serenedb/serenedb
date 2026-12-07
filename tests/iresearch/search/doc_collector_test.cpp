@@ -50,7 +50,7 @@ struct DocIdScorer : irs::ScorerBase<void> {
     return irs::IndexFeatures::Freq;
   }
 
-  struct ScorerContext : irs::ScoreOperator {
+  struct ScorerContext final : irs::ScoreOperator {
     explicit ScorerContext(irs::doc_id_t divisor) noexcept : divisor{divisor} {}
 
     template<irs::ScoreMergeType MergeType = irs::ScoreMergeType::Noop>
@@ -439,8 +439,8 @@ TEST_P(DocCollectorTestCase, test_lead_all_walks_live_docs) {
   size_t walked = 0;
   for (auto& segment : reader) {
     ASSERT_LT(segment.LiveDocs(), segment.Docs());
-    irs::QueryMemory query_memory;
-    irs::PlanMemory plan_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
     ASSERT_NE(nullptr, query);
     auto lead = query->PlanLead({.memory = plan_memory});
@@ -501,8 +501,8 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
     size_t counted = 0;
     for (auto& segment : reader) {
       ASSERT_LT(segment.LiveDocs(), segment.Docs());
-      irs::QueryMemory query_memory;
-      irs::PlanMemory plan_memory;
+      irs::QueryMemory query_memory{TestAlloc().Budget()};
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
       auto query =
         irs::PrepareMasked(filter, segment, {.memory = query_memory});
       ASSERT_NE(nullptr, query);
@@ -552,8 +552,8 @@ TEST_P(DocCollectorTestCase, test_count_all_skips_deleted) {
   size_t counted = 0;
   for (auto& segment : reader) {
     ASSERT_LT(segment.LiveDocs(), segment.Docs());
-    irs::QueryMemory query_memory;
-    irs::PlanMemory plan_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
     ASSERT_NE(nullptr, query);
 
@@ -606,8 +606,8 @@ TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
       irs::Occur::Should);
   }
   filter.SetMinShouldMatch(1);
-  irs::QueryMemory query_memory;
-  irs::PlanMemory plan_memory;
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
   ASSERT_NE(nullptr, query);
 

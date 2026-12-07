@@ -167,7 +167,8 @@ irs::Filter::ptr ParseQuery(std::string_view query_str,
 size_t CountMatches(std::span<const irs::SegmentView> reader,
                     const irs::Filter& filter) {
   // Counting does not score, so there is no collector and no statistics.
-  irs::QueryMemory query_memory;
+  irs::LocalBudget budget;
+  irs::QueryMemory query_memory{budget};
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
   for (auto& segment : reader) {
@@ -175,7 +176,7 @@ size_t CountMatches(std::span<const irs::SegmentView> reader,
       filter.PrepareSegment(segment, {.memory = query_memory}));
   }
 
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{budget};
   size_t count = 0;
   for (auto& query : queries) {
     plan_memory.Rewind();
@@ -195,8 +196,9 @@ size_t CountMatches(std::span<const irs::SegmentView> reader,
 std::shared_ptr<const irs::DocRemoval> MatchingDocs(
   std::span<const irs::SegmentView> reader, const irs::Filter& filter) {
   irs::DocRemovalBuilder removal;
-  irs::QueryMemory query_memory;
-  irs::PlanMemory plan_memory;
+  irs::LocalBudget budget;
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   for (uint32_t index = 0; index != reader.size(); ++index) {
     query_memory.Rewind();
     plan_memory.Rewind();

@@ -120,8 +120,8 @@ Result BuildProbeLeaves(PlanMemory& memory, std::span<const Term> terms,
       }
     });
   }
-  memory::ArenaVector<probe::Erased> leaves{memory.Scratch()};
-  leaves.reserve(terms.size() + filters.size());
+  auto local = ArenaAllocator{memory.Account()};
+  ArenaVector<probe::Erased> leaves{local};
   const auto ask = [&](const PostingClause& posting,
                        const QueryBuilder* child) noexcept {
     auto node = clause(posting, child, interrogations);

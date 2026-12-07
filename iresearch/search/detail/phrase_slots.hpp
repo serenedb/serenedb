@@ -64,9 +64,8 @@ struct PhraseTerms {
     const bool distinct = absl::c_none_of(
       intervals.subspan(1),
       [](const TermInterval& interval) { return interval.offs_min == 0; });
-    leaves =
-      containers::Fixed<uint32_t>{memory.Scratch(), metas.size() - repeated};
-    repeats = containers::Fixed<Repeat>{memory.Scratch(), repeated};
+    leaves = containers::Fixed<uint32_t>{memory, metas.size() - repeated};
+    repeats = containers::Fixed<Repeat>{memory, repeated};
     auto* leaf = leaves.begin();
     auto* repeat = repeats.begin();
     for (uint32_t slot = 0; slot != metas.size(); ++slot) {
@@ -110,7 +109,7 @@ class PhraseSlots {
               const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
               Args&&... args)
     : _matcher{memory, terms.metas.size(), std::forward<Args>(args)...},
-      _repeats{memory.Arena(), terms.repeats.size()},
+      _repeats{memory, terms.repeats.size()},
       _leaves{memory,
               terms.LeafCount(),
               [&](size_t i) { return terms.Leaf(i); },
@@ -136,7 +135,7 @@ class PhraseSlots {
                   }
                 }
               }},
-      _gates{memory.Arena(), _leaves.Size()} {
+      _gates{memory, _leaves.Size()} {
     static_assert(!kVariadic);
     SDB_ASSERT(terms.metas.size() == intervals.size());
     SDB_ASSERT(terms.metas.size() > 1);
@@ -152,7 +151,7 @@ class PhraseSlots {
               const duckdb::InputFile* doc_in, IndexFeatures layout,
               const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
               Args&&... args)
-    : _terms{memory.Arena(), metas.size(), std::piecewise_construct,
+    : _terms{memory, metas.size(), std::piecewise_construct,
              [&](size_t i) {
                return std::forward_as_tuple(metas[i], doc_in, layout, pos_in,
                                             pay_in);
@@ -175,7 +174,7 @@ class PhraseSlots {
               [&](uint32_t j, Slot& slot) {
                 _matcher.Position(j) = {&slot.Positions(), intervals[j]};
               }},
-      _gates{memory.Arena(), _leaves.Size()} {
+      _gates{memory, _leaves.Size()} {
     static_assert(kVariadic);
     SDB_ASSERT(offsets.size() == intervals.size() + 1);
     SDB_ASSERT(offsets.back() == metas.size());

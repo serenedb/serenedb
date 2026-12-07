@@ -82,7 +82,7 @@ bool RunsItsArgument(std::string_view name) {
 std::string ShapeName(const std::type_info& type) {
   const auto demangled = absl::debugging_internal::DemangleString(type.name());
   std::string_view shape = demangled;
-  absl::ConsumePrefix(&shape, "irs::memory::OnArena<");
+  absl::ConsumePrefix(&shape, "irs::memory::OnHeap<");
   const std::pair<std::string_view, std::string_view> parts =
     absl::StrSplit(shape, absl::MaxSplits('<', 1));
   auto name = ClassName(parts.first);
@@ -151,14 +151,14 @@ std::unique_ptr<irs::IndexSource> ProfileLookup(
   return std::make_unique<ProfiledLookup>(*profile, std::move(source));
 }
 
-ScanProfile::ScanProfile(irs::TrackedAllocator<> account,
-                         irs::FilterTree filter, ScanChecks checks,
+ScanProfile::ScanProfile(irs::FilterTree filter, ScanChecks checks,
                          std::string lookup_source, bool nested,
                          uint64_t snapshot_ticks)
   : _filter{std::move(filter)},
     _checks{std::move(checks)},
     _lookup_source{std::move(lookup_source)},
-    _query{account, FiltersOf(_filter), nested},
+    _query{irs::TrackedAllocator<>{irs::gRootBudget}, FiltersOf(_filter),
+           nested},
     _snapshot_ticks{snapshot_ticks} {}
 
 void ScanProfile::FinishInit() {

@@ -123,8 +123,6 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     void Set(uint32_t, uint32_t) noexcept final {}
   };
 
-  inline static NoBoundSource gNoBoundSource;
-
  public:
   bool PrepareCommon(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                      IndexFeatures layout, const SegmentView& segment,
@@ -145,7 +143,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     } else {
       _bound_func = ScoreFunction::Constant(
         *args.memory, std::numeric_limits<score_t>::max());
-      _bound_source = memory::to_managed<ScoreBoundSource>(gNoBoundSource);
+      _bound_source = MakeArenaUnique<NoBoundSource>(*args.memory);
     }
 
     this->MakeScore(segment, field, args);
@@ -477,7 +475,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   }
 
   ScoreFunction _bound_func;
-  ScoreBoundSource::ptr _bound_source;
+  ScoreBoundSource::ptr _bound_source = nullptr;
   std::array<uint32_t, kCachedBlocks> _cached;
   std::array<score_t, kCachedBlocks> _cached_scores;
   std::array<uint32_t, kCachedRuns> _cached_runs;

@@ -22,12 +22,12 @@
 
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
+#include <span>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
@@ -37,17 +37,10 @@ class ColumnReader;
 class QuantizerCodebook;
 
 struct VectorState {
-  explicit VectorState(MemoryArena& arena)
-    : cookies{arena},
-      pay_starts{arena},
-      pay_lanes{arena},
-      cluster_counts{arena},
-      cluster_centroids{arena} {}
-
   const TermReader* reader = nullptr;
   const ColumnReader* vector_column = nullptr;
   const SegmentColumns* col_reader = nullptr;
-  memory::ArenaVector<PostingMeta> cookies;
+  std::span<PostingMeta> cookies;
   const duckdb::InputFile* payload = nullptr;
   uint64_t estimation = 0;
 
@@ -55,12 +48,12 @@ struct VectorState {
   uint32_t d = 0;
   uint32_t top_k = 0;
   float rescore_width = 0.f;
-  memory::ArenaVector<uint64_t> pay_starts;
-  memory::ArenaVector<uint32_t> pay_lanes;
-  memory::ArenaVector<uint32_t> cluster_counts;
+  std::span<uint64_t> pay_starts;
+  std::span<uint32_t> pay_lanes;
+  std::span<uint32_t> cluster_counts;
 
   std::shared_ptr<const QuantizerCodebook> codebook;
-  memory::ArenaVector<float> cluster_centroids;
+  std::span<float> cluster_centroids;
 };
 
 }  // namespace irs

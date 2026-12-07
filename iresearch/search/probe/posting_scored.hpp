@@ -69,7 +69,7 @@ class PostingProbeScored : public PostingLeaf<InputType, kProbeScoredShape> {
 
   ScoreFunction PrepareScore() { return this->MakeDeferredScore(); }
 
-  void CollectScorers(memory::ArenaVector<ScoreFunction>& out) {
+  void CollectScorers(ArenaAppender<ScoreFunction>& out) {
     AppendScorer(out, PrepareScore());
   }
 

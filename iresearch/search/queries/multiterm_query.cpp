@@ -58,9 +58,9 @@ void PrefetchPostings(const TermReader& reader,
 
 }  // namespace
 
-QueryBuilder::ptr MultiTermQuery::Finish(
-  memory::managed_ptr<MultiTermQuery> query, const PrepareContext& ctx) {
-  auto& walked = query->_state.Walked();
+QueryBuilder::ptr MultiTermQuery::Finish(ArenaUniquePtr<MultiTermQuery> query,
+                                         const PrepareContext& ctx) {
+  const auto walked = query->_state.Walked();
   const auto* const scorer = ctx.Record().scorer;
   if (IsConstantScore(scorer)) {
     for (auto& entry : walked) {
@@ -80,7 +80,8 @@ QueryBuilder::ptr MultiTermQuery::Finish(
     sum += entry.cookie.docs_count;
   }
   if (sum == 0) {
-    return QueryBuilder::Empty();
+    query->_state.Release();
+    return QueryBuilder::Empty(ctx.memory);
   }
   query->_estimate_min = terms.front().cookie.docs_count;
   query->_estimate_max = ClampEstimate(sum, query->_segment);
@@ -92,10 +93,11 @@ QueryBuilder::ptr MultiTermQuery::Finish(
   }
 
   if (terms.size() == 1) {
-    const auto& entry = terms.front();
+    const auto entry = terms.front();
+    query->_state.Release();
     if (!ctx.KeepsTerms() &&
         entry.cookie.docs_count == query->_segment.Docs()) {
-      return ctx.memory.Make<AllQuery>(query->_segment,
+      return MakeArenaUnique<AllQuery>(ctx.memory, query->_segment,
                                        entry.boost * query->_boost);
     }
     return MakeTermQuery(ctx.memory, query->_segment, query->_state.Reader(),

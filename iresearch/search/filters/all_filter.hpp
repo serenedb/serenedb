@@ -63,7 +63,7 @@ class All : public Filter {
   }
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader,
-                                        TrackedAllocator<> alloc) const final;
+                                        ArenaAllocator& arena) const final;
 };
 
 QueryBuilder::ptr MakeAllQuery(const SegmentView& segment,

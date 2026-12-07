@@ -417,8 +417,9 @@ class ScalarQuantizerCodebook final : public QuantizerCodebook {
       _stats{std::move(stats)},
       _query(query.begin(), query.end(), TrackedAllocator<>{_budget}) {}
 
-  QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc,
-                                  PlanMemory* plan) const final;
+  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
+  std::unique_ptr<QuantizerReader> MakeReader(
+    TrackedAllocator<> alloc) const final;
 
   const faiss::ScalarQuantizer& Sq() const noexcept { return _stats->Sq(); }
   std::span<const float> Query() const noexcept { return _query; }
@@ -430,7 +431,7 @@ class ScalarQuantizerCodebook final : public QuantizerCodebook {
 };
 
 template<VectorMetric M>
-class ScalarQuantizerReader : public QuantizerReader {
+class ScalarQuantizerReader final : public QuantizerReader {
  public:
   ScalarQuantizerReader(TrackedAllocator<> alloc,
                         std::shared_ptr<const ScalarQuantizerCodebook<M>> cb)
@@ -706,9 +707,16 @@ class ScalarQuantizerReader : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr ScalarQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc, PlanMemory* plan) const {
+  PlanMemory& plan) const {
   return MakeReaderT<ScalarQuantizerCodebook<M>, ScalarQuantizerReader<M>>(
-    this, alloc, plan);
+    this, plan);
+}
+
+template<VectorMetric M>
+std::unique_ptr<QuantizerReader> ScalarQuantizerCodebook<M>::MakeReader(
+  TrackedAllocator<> alloc) const {
+  return MakeReaderT<ScalarQuantizerCodebook<M>, ScalarQuantizerReader<M>>(
+    this, alloc);
 }
 
 template<VectorMetric M>
@@ -720,10 +728,10 @@ std::shared_ptr<const QuantizerCodebook> ScalarQuantizerStats<M>::MakeCodebook(
 
 }  // namespace
 
-TrackedUniquePtr<QuantizerWriter> MakeScalarWriter(TrackedAllocator<> alloc,
-                                                   uint32_t d,
-                                                   VectorQuantization quant) {
-  return MakeTrackedUnique<ScalarQuantizerWriter>(alloc, d, quant, alloc);
+std::unique_ptr<QuantizerWriter> MakeScalarWriter(TrackedAllocator<> alloc,
+                                                  uint32_t d,
+                                                  VectorQuantization quant) {
+  return std::make_unique<ScalarQuantizerWriter>(d, quant, alloc);
 }
 
 std::shared_ptr<const QuantizerStats> MakeScalarStats(

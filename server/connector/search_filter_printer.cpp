@@ -263,7 +263,7 @@ struct PhrasePartVisitor : util::Noncopyable {
 template<typename Options>
 std::string_view GeoVerify(const Options& options) {
   return field_limits::valid(options.store_field_id) &&
-             PlanGeo(options)->kind == GeoPlan::Kind::Cells
+             PlanGeo(options, irs::LocalBudget{})->kind == GeoPlan::Kind::Cells
            ? "inline"
            : "false";
 }

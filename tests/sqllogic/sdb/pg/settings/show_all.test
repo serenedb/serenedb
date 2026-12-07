@@ -186,14 +186,14 @@ match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RE
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
-max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its statements hold within it.
+max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 max_sync_workers_per_subscription	2	How many tables one subscription copies at the same time during its initial synchronization. Server-wide, superuser only.
-max_temp_directory_size	<slt:ignore>	The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).
+max_temp_directory_size	90% of available disk space	The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).
 max_vacuum_tasks	100	The maximum number of vacuum tasks to schedule during a checkpoint.
 max_wal_size	1GB	Size of the write-ahead log (WAL) written since the last snapshot at which the server writes a new snapshot and removes the WAL files it covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part of it a restart replays. Default '1GB'. Server-global.
-memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its statements hold within it.
+memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.
 nested_loop_join_threshold	5	The maximum number of rows on either table to choose a nested loop join.
@@ -538,14 +538,14 @@ match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RE
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
-max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its statements hold within it.
+max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 max_sync_workers_per_subscription	2	How many tables one subscription copies at the same time during its initial synchronization. Server-wide, superuser only.
-max_temp_directory_size	<slt:ignore>	The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).
+max_temp_directory_size	90% of available disk space	The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).
 max_vacuum_tasks	100	The maximum number of vacuum tasks to schedule during a checkpoint.
 max_wal_size	1GB	Size of the write-ahead log (WAL) written since the last snapshot at which the server writes a new snapshot and removes the WAL files it covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part of it a restart replays. Default '1GB'. Server-global.
-memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its statements hold within it.
+memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.
 nested_loop_join_threshold	5	The maximum number of rows on either table to choose a nested loop join.

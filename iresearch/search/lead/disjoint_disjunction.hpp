@@ -35,8 +35,8 @@ class DisjointDisjunction {
  public:
   template<typename Init>
   DisjointDisjunction(PlanMemory& memory, size_t size, Init&& init)
-    : _leaves{memory.Arena(), size, std::forward<Init>(init)},
-      _heads{memory.Arena(), size,
+    : _leaves{memory, size, std::forward<Init>(init)},
+      _heads{memory, size,
              [this](Head& head, size_t i) noexcept {
                head = {.doc = doc_limits::invalid(), .leaf = &_leaves[i]};
              }},

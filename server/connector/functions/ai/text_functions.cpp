@@ -630,8 +630,8 @@ class TextWork final : public ScalarWork {
 
   size_t Size() const final { return _done ? 0 : _inputs.texts.size(); }
 
-  irs::TrackedString Body(size_t k, irs::TrackedAllocator<> alloc) const final {
-    return BuildChatBody(_body, _inputs.texts[k], alloc);
+  std::string Body(size_t k) const final {
+    return BuildChatBody(_body, _inputs.texts[k]);
   }
 
   void Decode(size_t k, simdjson::ondemand::object& reply,

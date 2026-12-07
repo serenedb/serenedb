@@ -20,19 +20,9 @@
 
 #pragma once
 
-#include <fsst_allocator.h>
-
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text::fsst {
-
-inline duckdb_fsst_allocator_t TrackedFsst(TrackedAllocator<> alloc) noexcept {
-  return {
-    .alloc = TrackedMallocHook,
-    .free = TrackedFreeHook,
-    .opaque = &alloc.Budget(),
-  };
-}
 
 template<typename Encoding>
 Encoding* Created(Encoding* encoder) {

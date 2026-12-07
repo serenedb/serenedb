@@ -22,13 +22,13 @@
 
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "iresearch/search/count/root.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/query_memory.hpp"
 
 namespace irs::count {
@@ -44,17 +44,16 @@ Root::ptr MakeTermCount(PlanMemory& memory,
 
 Root::ptr MakeSum(PlanMemory& memory, Root::ptr lhs, Root::ptr rhs);
 
-Root::ptr MakeSum(PlanMemory& memory, memory::ArenaVector<Root::ptr>&& parts);
+Root::ptr MakeSum(PlanMemory& memory, containers::Fixed<Root::ptr>&& parts);
 
 template<typename Term>
 Root::ptr MakeTermsSum(std::span<const Term> terms, const TermReader* field,
                        const Context& ctx) {
-  memory::ArenaVector<Root::ptr> counts{ctx.memory.Arena()};
-  counts.reserve(terms.size());
-  for (const auto& term : terms) {
-    counts.push_back(
-      MakeTermCount(ctx.memory, detail::ClauseOf(term, field), ctx.partial));
-  }
+  containers::Fixed<Root::ptr> counts{
+    ctx.memory, terms.size(), [&](Root::ptr& count, size_t i) {
+      count = MakeTermCount(ctx.memory, detail::ClauseOf(terms[i], field),
+                            ctx.partial);
+    }};
   return MakeSum(ctx.memory, std::move(counts));
 }
 

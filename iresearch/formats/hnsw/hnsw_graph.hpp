@@ -45,7 +45,6 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
 #include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -74,57 +73,9 @@ enum class HnswWalks : uint8_t {
   Many,
 };
 
-// NOLINTBEGIN
-template<typename T = void>
-class HnswScratchAllocator {
- public:
-  using value_type = T;
-  using propagate_on_container_copy_assignment = std::false_type;
-  using propagate_on_container_move_assignment = std::false_type;
-  using propagate_on_container_swap = std::false_type;
-  using is_always_equal = std::false_type;
-
-  HnswScratchAllocator(TrackedAllocator<> alloc) noexcept
-    : _budget{&alloc.Budget()} {}
-  HnswScratchAllocator(MemoryArena& arena) noexcept : _arena{&arena} {}
-
-  template<typename U>
-  HnswScratchAllocator(const HnswScratchAllocator<U>& other) noexcept
-    : _budget{other.Budget()}, _arena{other.Arena()} {}
-
-  T* allocate(size_t n) {
-    if (_arena) {
-      return _arena->Allocate<T>(n);
-    }
-    return TrackedAllocator<T>{*_budget}.allocate(n);
-  }
-
-  void deallocate(T* p, size_t n) noexcept {
-    if (!_arena) {
-      TrackedAllocator<T>{*_budget}.deallocate(p, n);
-    }
-  }
-
-  LocalBudget* Budget() const noexcept { return _budget; }
-  MemoryArena* Arena() const noexcept { return _arena; }
-
-  friend bool operator==(const HnswScratchAllocator& lhs,
-                         const HnswScratchAllocator& rhs) noexcept {
-    return lhs._budget == rhs._budget && lhs._arena == rhs._arena;
-  }
-
- private:
-  LocalBudget* _budget = nullptr;
-  MemoryArena* _arena = nullptr;
-};
-// NOLINTEND
-
-template<typename T>
-using TrackedHnswScratchVector = std::vector<T, HnswScratchAllocator<T>>;
-
 class HnswVisited {
  public:
-  explicit HnswVisited(HnswScratchAllocator<> alloc) noexcept
+  explicit HnswVisited(TrackedAllocator<> alloc) noexcept
     : _words{alloc}, _dirty{alloc}, _slots{alloc}, _used{alloc} {}
 
   void Reset(size_t n, size_t visits, HnswWalks walks) {
@@ -238,7 +189,7 @@ class HnswVisited {
       _dense = true;
       return;
     }
-    TrackedHnswScratchVector<uint32_t> slots(size, 0, _slots.get_allocator());
+    TrackedVector<uint32_t> slots(size, 0, _slots.get_allocator());
     _shift = 64 - std::countr_zero(size);
     const auto mask = size - 1;
     for (auto& used : _used) {
@@ -253,10 +204,10 @@ class HnswVisited {
     _slots = std::move(slots);
   }
 
-  TrackedHnswScratchVector<uint64_t> _words;
-  TrackedHnswScratchVector<uint32_t> _dirty;
-  TrackedHnswScratchVector<uint32_t> _slots;
-  TrackedHnswScratchVector<uint32_t> _used;
+  TrackedVector<uint64_t> _words;
+  TrackedVector<uint32_t> _dirty;
+  TrackedVector<uint32_t> _slots;
+  TrackedVector<uint32_t> _used;
   size_t _n = 0;
   int _shift = 0;
   bool _table = false;
@@ -283,7 +234,7 @@ struct HnswFrontierOrder {
 };
 
 struct HnswSearchScratch {
-  explicit HnswSearchScratch(HnswScratchAllocator<> alloc) noexcept
+  explicit HnswSearchScratch(TrackedAllocator<> alloc) noexcept
     : visited{alloc},
       visited_hop2{alloc},
       nearest{alloc},
@@ -296,13 +247,13 @@ struct HnswSearchScratch {
 
   HnswVisited visited;
   HnswVisited visited_hop2;
-  TrackedHnswScratchVector<HnswCandidate> nearest;
-  TrackedHnswScratchVector<HnswCandidate> frontier;
-  TrackedHnswScratchVector<uint32_t> batch;
-  TrackedHnswScratchVector<uint32_t> hop;
-  TrackedHnswScratchVector<uint32_t> bridges;
-  TrackedHnswScratchVector<uint32_t> hop2;
-  TrackedHnswScratchVector<score_t> scores;
+  TrackedVector<HnswCandidate> nearest;
+  TrackedVector<HnswCandidate> frontier;
+  TrackedVector<uint32_t> batch;
+  TrackedVector<uint32_t> hop;
+  TrackedVector<uint32_t> bridges;
+  TrackedVector<uint32_t> hop2;
+  TrackedVector<score_t> scores;
   uint64_t scored = 0;
   double admit_share = 1.0;
   uint64_t admitted = 0;
@@ -692,8 +643,7 @@ IRS_FORCE_INLINE void HnswBatchUnvisited(std::span<const uint32_t> links,
 }
 
 inline IRS_FORCE_INLINE void HnswKeepNearest(
-  TrackedHnswScratchVector<HnswCandidate>& nearest, HnswCandidate cand,
-  uint32_t ef) {
+  TrackedVector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
   nearest.push_back(cand);
   std::push_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
   if (nearest.size() > ef) {

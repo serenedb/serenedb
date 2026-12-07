@@ -27,7 +27,7 @@
 
 namespace irs {
 
-class ScaleScore : public ScoreOperatorOf<ScaleScore> {
+class ScaleScore final : public ScoreOperatorOf<ScaleScore> {
  public:
   ScaleScore(const score_t* scale, score_t constant) noexcept
     : _constant{constant}, _scale{scale} {

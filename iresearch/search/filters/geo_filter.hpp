@@ -24,7 +24,9 @@
 #include <s2/s2cap.h>
 #include <s2/s2region_term_indexer.h>
 
+#include <duckdb/common/types/string_type.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -34,7 +36,6 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/geo/coding.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
-#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -109,7 +110,7 @@ struct GeoPlan {
   };
 
   Kind kind = Kind::Empty;
-  TrackedVector<TrackedString> terms;
+  std::span<const duckdb::string_t> terms;
   GeoAcceptor acceptor;
 };
 
@@ -179,8 +180,10 @@ class GeoDistanceFilter final
                                           uint32_t threads) const final;
 };
 
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options);
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options,
+                                       LocalBudget budget);
 
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoDistanceFilterOptions& options);
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoDistanceFilterOptions& options,
+                                       LocalBudget budget);
 
 }  // namespace irs

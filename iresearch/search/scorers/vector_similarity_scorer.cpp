@@ -27,7 +27,7 @@
 namespace irs {
 namespace {
 
-class VectorScore : public ScoreOperatorOf<VectorScore, false> {
+class VectorScore final : public ScoreOperatorOf<VectorScore, false> {
  public:
   VectorScore(const score_t* block, score_t boost) noexcept
     : _block{block}, _boost{boost} {

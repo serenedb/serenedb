@@ -45,7 +45,8 @@ Root::ptr MakeSubtractDisjunction(const detail::PostingClause& first,
   if (!conjunction) {
     return {};
   }
-  return ctx.memory.Make<Subtract>(
+  return MakeArenaUnique<Subtract>(
+    ctx.memory,
     MakeSum(ctx.memory, MakeTermCount(ctx.memory, *rarest, ctx.partial),
             MakeTermCount(ctx.memory, *densest, ctx.partial)),
     std::move(conjunction), ctx.partial);

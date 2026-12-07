@@ -53,6 +53,7 @@
 #include "iresearch/formats/column/codecs/numeric/alp_scan.tpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_rows.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -368,7 +369,7 @@ uint64_t DryCompressToEstimateSize(std::span<const T> input_vector,
 }
 
 template<typename T>
-void FindTopKCombinations(std::span<const TrackedVector<T>> vectors_sampled,
+void FindTopKCombinations(const containers::FlatRows<T>& vectors_sampled,
                           AlpCompressionData<T>& compression_data) {
   constexpr uint8_t kMaxExponent = AlpTypedConstants<T>::kMaxExponent;
   constexpr idx_t kExactTypeBitSize = sizeof(T) * 8;
@@ -378,7 +379,8 @@ void FindTopKCombinations(std::span<const TrackedVector<T>> vectors_sampled,
     appearances{};
   AlpEncodingIndices previous_best{.exponent = kMaxExponent,
                                    .factor = kMaxExponent};
-  for (const auto& sampled_vector : vectors_sampled) {
+  for (size_t v = 0; v < vectors_sampled.size(); ++v) {
+    const auto sampled_vector = vectors_sampled[v];
     const idx_t n_samples = sampled_vector.size();
     const idx_t best_total_bits =
       (n_samples * (kExactTypeBitSize + kExceptionPositionSize * 8)) +
@@ -609,8 +611,8 @@ struct AlpAnalyzeState {
   idx_t vectors_sampled_count = 0;
   idx_t total_values_count = 0;
   idx_t vectors_count = 0;
-  TrackedVector<TrackedVector<T>> rowgroup_sample;
-  TrackedVector<TrackedVector<T>> complete_vectors_sampled;
+  containers::FlatRows<T> rowgroup_sample;
+  containers::FlatRows<T> complete_vectors_sampled;
   AlpCompressionData<T> compression_data;
 };
 
@@ -629,12 +631,9 @@ void AlpSample(AlpAnalyzeState<T>& analyze_state, const duckdb::Vector& input) {
   const auto sampling_params = alp::GetSamplingParameters(count);
 
   uint16_t current_vector_null_positions[kVectorSize] = {};
-  TrackedVector<T> current_vector_values(
-    sampling_params.n_lookup_values,
-    analyze_state.complete_vectors_sampled.get_allocator());
-  TrackedVector<T> current_vector_sample(
-    sampling_params.n_sampled_values,
-    analyze_state.rowgroup_sample.get_allocator());
+  T* current_vector_values = analyze_state.complete_vectors_sampled
+                               .AppendRow(sampling_params.n_lookup_values)
+                               .data();
 
   idx_t nulls_idx = 0;
   if (!values.CanHaveNull()) {
@@ -649,10 +648,13 @@ void AlpSample(AlpAnalyzeState<T>& analyze_state, const duckdb::Vector& input) {
       nulls_idx += !entry.IsValid();
     }
     alp::FindAndReplaceNullsInVector<T>(
-      current_vector_values.data(), current_vector_null_positions,
+      current_vector_values, current_vector_null_positions,
       sampling_params.n_lookup_values, nulls_idx);
   }
 
+  T* current_vector_sample =
+    analyze_state.rowgroup_sample.AppendRow(sampling_params.n_sampled_values)
+      .data();
   idx_t sample_idx = 0;
   for (idx_t i = 0; i < sampling_params.n_lookup_values;
        i += sampling_params.n_sampled_increments) {
@@ -660,43 +662,40 @@ void AlpSample(AlpAnalyzeState<T>& analyze_state, const duckdb::Vector& input) {
   }
   SDB_ASSERT(sample_idx == sampling_params.n_sampled_values);
 
-  analyze_state.complete_vectors_sampled.push_back(
-    std::move(current_vector_values));
-  analyze_state.rowgroup_sample.push_back(std::move(current_vector_sample));
   ++analyze_state.vectors_sampled_count;
 }
 
 template<typename T>
-TrackedUniquePtr<AlpAnalyzeState<T>> AlpSampleRowGroup(
-  TrackedAllocator<> alloc, std::span<const WriteChunk> chunks) {
-  auto analyze_state = MakeTrackedUnique<AlpAnalyzeState<T>>(alloc, alloc);
+void AlpSampleRowGroup(AlpAnalyzeState<T>& analyze_state,
+                       std::span<const WriteChunk> chunks) {
   for (const auto& chunk : chunks) {
-    AlpSample(*analyze_state, chunk.data);
+    AlpSample(analyze_state, chunk.data);
   }
-  FindTopKCombinations<T>(analyze_state->rowgroup_sample,
-                          analyze_state->compression_data);
-  return analyze_state;
+  FindTopKCombinations<T>(analyze_state.rowgroup_sample,
+                          analyze_state.compression_data);
 }
 
 template<typename T>
 struct RowGroupSample final : State {
   static constexpr StateId kId = StateId::AlpSample;
 
-  explicit RowGroupSample(ColumnDataCheckpointData& data)
-    : state{AlpSampleRowGroup<T>(data.alloc, data.rows.chunks)} {}
+  explicit RowGroupSample(ColumnDataCheckpointData& data) : state{data.alloc} {
+    AlpSampleRowGroup(state, data.rows.chunks);
+  }
 
-  TrackedUniquePtr<AlpAnalyzeState<T>> state;
+  AlpAnalyzeState<T> state;
 };
 
 template<typename T>
 idx_t AlpAnalyzeChunks(ColumnDataCheckpointData& data) {
-  auto& analyze_state = *data.template Get<RowGroupSample<T>>().state;
+  auto& analyze_state = data.template Get<RowGroupSample<T>>().state;
 
   idx_t total_bytes_used = 0;
   idx_t current_bytes_used_in_segment = 0;
   idx_t compressed_values = 0;
-  for (const auto& vector_to_compress :
-       analyze_state.complete_vectors_sampled) {
+  const auto& sampled = analyze_state.complete_vectors_sampled;
+  for (size_t v = 0; v < sampled.size(); ++v) {
+    const auto vector_to_compress = sampled[v];
     Compress<T, true>(vector_to_compress.data(), vector_to_compress.size(),
                       nullptr, 0, analyze_state.compression_data);
     const idx_t uncompressed_size =
@@ -930,7 +929,7 @@ uint64_t AlpCompressChunks(const Codec& codec,
                            ColumnDataCheckpointData& checkpoint_data) {
   AlpCompressionState<T> state{
     codec, checkpoint_data,
-    *checkpoint_data.template Get<RowGroupSample<T>>().state};
+    checkpoint_data.template Get<RowGroupSample<T>>().state};
   for (const auto& chunk : checkpoint_data.rows.chunks) {
     state.Append(chunk.data);
   }
@@ -1014,19 +1013,19 @@ struct AlpScanState final : SegmentScanState {
   using VectorState = AlpVectorState<T>;
 
   AlpScanState(duckdb::BufferHandle handle_p, const ColumnSegment& segment,
-               TrackedUniquePtr<VectorState> vector_state_p = nullptr)
-    : alloc{segment.ctx.Allocator()},
+               ArenaAllocator& arena_p, VectorState* vector_state_p = nullptr)
+    : arena{&arena_p},
       handle{std::move(handle_p)},
       count{segment.count},
       layout{ReadAlpSegmentLayout(handle.Ptr(), segment.size, count)},
-      vector_state{std::move(vector_state_p)} {}
+      vector_state{vector_state_p} {}
 
-  TrackedAllocator<> alloc;
+  ArenaAllocator* arena;
   duckdb::BufferHandle handle;
   idx_t count = 0;
   alp::SegmentLayout layout;
   idx_t total_value_count = 0;
-  TrackedUniquePtr<VectorState> vector_state;
+  VectorState* vector_state;
   duckdb::unique_ptr<duckdb::BaseStatistics> filter_group_stats;
 };
 

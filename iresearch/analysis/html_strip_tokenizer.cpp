@@ -304,7 +304,7 @@ template<TokenLayout Layout>
 class TextRuns {
  public:
   TextRuns(TokenSink& sink, const char* base, const char* end,
-           TrackedString& word) noexcept
+           TrackedScratchVector<char>& word) noexcept
     : _sink{sink}, _base{base}, _end{end}, _word{word} {}
 
   void EmitRaw(const char* first, const char* last) {
@@ -453,7 +453,7 @@ class TextRuns {
   TokenSink& _sink;
   const char* _base;
   const char* _end;
-  TrackedString& _word;
+  TrackedScratchVector<char>& _word;
   size_t _word_size = 0;
   const char* _word_first = nullptr;
   const char* _word_last = nullptr;

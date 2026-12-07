@@ -198,9 +198,9 @@ std::vector<irs::ScoreDoc> ScoreHits(const tests::Reader& reader,
                                      const irs::Filter& filter,
                                      const irs::Scorer& scorer, bool masked,
                                      bool prune, size_t k) {
-  irs::StatsArena stats_arena;
+  irs::StatsArena stats_arena{TestBudget()};
   irs::PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
-  irs::QueryMemory query_memory;
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
   std::vector<irs::QueryBuilder::ptr> queries;
   for (const auto& segment : reader) {
     const irs::PrepareContext ctx{.memory = query_memory,
@@ -213,8 +213,8 @@ std::vector<irs::ScoreDoc> ScoreHits(const tests::Reader& reader,
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
   irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
-  irs::PlanMemory plan_memory;
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
+  TestFetcher fetcher;
   for (uint32_t i = 0; i != queries.size(); ++i) {
     fetcher.Clear();
     plan_memory.Rewind();
@@ -414,10 +414,10 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
     filter.Add(Clause(kThird, "y"), irs::Occur::Should);
     filter.Add(Clause(kRare, "y"), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
-    irs::StatsArena stats_arena;
+    irs::StatsArena stats_arena{TestBudget()};
     irs::PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
     for (const auto& segment : reader) {
-      irs::QueryMemory query_memory;
+      irs::QueryMemory query_memory{TestAlloc().Budget()};
       auto nested =
         irs::PrepareMasked(filter, segment, {.memory = query_memory});
       ASSERT_NE(nullptr, nested);
@@ -451,8 +451,8 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
 
   static void CheckUnmaskedCount(const irs::Filter& filter,
                                  const irs::SegmentView& segment) {
-    irs::QueryMemory query_memory;
-    irs::PlanMemory plan_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto query = filter.PrepareSegment(segment, {.memory = query_memory});
     if (!query) {
       return;
@@ -477,8 +477,8 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
 
   static std::vector<doc_id_t> Expected(const irs::Filter& filter,
                                         const irs::SegmentView& segment) {
-    irs::QueryMemory query_memory;
-    irs::PlanMemory plan_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto unmasked = filter.PrepareSegment(segment, {.memory = query_memory});
     std::vector<doc_id_t> docs;
     if (!unmasked) {
@@ -512,8 +512,8 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
   static void CheckSegment(const irs::Filter& filter,
                            const irs::SegmentView& segment,
                            const std::vector<doc_id_t>& expected) {
-    irs::QueryMemory query_memory;
-    irs::PlanMemory plan_memory;
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
     ASSERT_NE(nullptr, query);
     const auto end =

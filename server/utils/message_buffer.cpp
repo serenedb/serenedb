@@ -25,10 +25,8 @@
 namespace sdb::message {
 
 Buffer::Buffer(size_t min_growth, size_t max_growth, size_t flush_size,
-               std::function<void(SequenceView)> flush_callback,
-               duckdb::Allocator* allocator)
+               std::function<void(SequenceView)> flush_callback)
   : _flush_callback{std::move(flush_callback)},
-    _allocator{allocator},
     _flush_size{flush_size},
     _max_growth{max_growth},
     _growth{min_growth} {
@@ -270,7 +268,7 @@ Chunk* Buffer::CreateChunk(size_t size) const {
   }
   size = std::max(size, _growth);
   _growth = std::min(_max_growth, _growth * 2);
-  return Chunk::Create(size, _allocator);
+  return Chunk::Create(size);
 }
 
 void Buffer::FreeTill(const Chunk* end) {

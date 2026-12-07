@@ -40,7 +40,7 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
                                          const TermReader* reader,
                                          const bytes_view term) {
   if (!reader) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   auto* const collector =
     ctx.collector ? &irs::utils::downCast<ByTermsCollector>(*ctx.collector)
@@ -51,7 +51,7 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
   }
   const auto meta = reader->Lookup(term);
   if (meta.docs_count == 0) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   if (collector) {
     collector->Term(ctx.thread, 0).Collect(meta);
@@ -72,8 +72,8 @@ bool ByTerm::Prefetch(const SegmentView& segment) const {
 PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,
                                                 StatsArena& stats,
                                                 uint32_t threads) const {
-  return MakeTrackedUnique<ByTermsCollector>(stats.Allocator(), scorer, 1,
-                                             stats, threads);
+  return MakeArenaUnique<ByTermsCollector>(stats.Arena(), scorer, size_t{1},
+                                           stats, threads);
 }
 
 void ByTerm::ExplainStats(const PrepareCollector* collector,
@@ -88,8 +88,8 @@ TermPredicate::ptr ByTerm::CompileTermPredicate() const {
 }
 
 TermIterator::ptr ByTerm::CompileTermIterator(const TermReader& reader,
-                                              TrackedAllocator<>) const {
-  return memory::make_managed<ByTermIterator>(reader, options().term);
+                                              ArenaAllocator& arena) const {
+  return MakeArenaUnique<ByTermIterator>(arena, arena, reader, options().term);
 }
 
 }  // namespace irs

@@ -70,7 +70,7 @@ class HnswWriter final {
   TrackedVector<float> _norms;
   TrackedVector<float> _tails;
   TrackedVector<byte_type> _codes;
-  TrackedUniquePtr<QuantizerWriter> _qw;
+  std::unique_ptr<QuantizerWriter> _qw;
   TrackedVector<float> _centroid;
   uint32_t _d = 0;
   uint32_t _record_size = 0;

@@ -238,8 +238,9 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
     _pano->compute_query_cum_sums(_query.data(), _cums.data());
   }
 
-  QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc,
-                                  PlanMemory* plan) const final;
+  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
+  std::unique_ptr<QuantizerReader> MakeReader(
+    TrackedAllocator<> alloc) const final;
 
   uint32_t Dim() const noexcept { return _stats->Dim(); }
   uint32_t Levels() const noexcept { return _levels; }
@@ -263,7 +264,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
 };
 
 template<VectorMetric M>
-class PanoramaQuantizerReader : public QuantizerReader {
+class PanoramaQuantizerReader final : public QuantizerReader {
  public:
   PanoramaQuantizerReader(
     TrackedAllocator<> alloc,
@@ -373,9 +374,16 @@ class PanoramaQuantizerReader : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr PanoramaQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc, PlanMemory* plan) const {
+  PlanMemory& plan) const {
   return MakeReaderT<PanoramaQuantizerCodebook<M>, PanoramaQuantizerReader<M>>(
-    this, alloc, plan);
+    this, plan);
+}
+
+template<VectorMetric M>
+std::unique_ptr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader(
+  TrackedAllocator<> alloc) const {
+  return MakeReaderT<PanoramaQuantizerCodebook<M>, PanoramaQuantizerReader<M>>(
+    this, alloc);
 }
 
 template<VectorMetric M>
@@ -399,10 +407,10 @@ std::shared_ptr<const QuantizerStats> MakePanoramaStats(VectorMetric metric,
   return stats;
 }
 
-TrackedUniquePtr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
-                                                     uint32_t d,
-                                                     VectorMetric metric) {
-  return MakeTrackedUnique<PanoramaQuantizerWriter>(alloc, d, metric, alloc);
+std::unique_ptr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
+                                                    uint32_t d,
+                                                    VectorMetric metric) {
+  return std::make_unique<PanoramaQuantizerWriter>(d, metric, alloc);
 }
 
 }  // namespace irs::quantizers

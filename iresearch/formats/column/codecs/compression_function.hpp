@@ -48,6 +48,7 @@
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -99,21 +100,12 @@ struct ColumnSegment {
   SharedScanState* shared_state = nullptr;
 };
 
-using SegmentScanStatePtr = TrackedUniquePtr<SegmentScanState>;
-
-template<typename T, typename... Args>
-TrackedUniquePtr<T> MakeScanState(TrackedAllocator<> alloc, Args&&... args) {
-  auto state = MakeTrackedUnique<T>(alloc, std::forward<Args>(args)...);
-  SDB_ASSERT(static_cast<void*>(static_cast<SegmentScanState*>(state.get())) ==
-             static_cast<void*>(state.get()));
-  return state;
-}
+using SegmentScanStatePtr = ArenaUniquePtr<SegmentScanState>;
 
 struct ColumnScanState {
   uint64_t GetPositionInSegment() const noexcept { return offset_in_column; }
 
-  SegmentScanStatePtr scan_state;
-  std::vector<SegmentScanStatePtr> previous_states;
+  SegmentScanState* scan_state = nullptr;
   uint64_t offset_in_column = 0;
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
@@ -126,11 +118,13 @@ struct ColumnFetchState {
   template<typename T, typename Create>
   IRS_FORCE_INLINE T& GetOrCreateSegmentState(Create&& create) {
     if (!segment_state) {
-      segment_state = create();
+      SDB_ASSERT(arena);
+      segment_state = create(*arena);
     }
     return segment_state->template Cast<T>();
   }
 
+  ArenaAllocator* arena = nullptr;
   duckdb::BufferHandle handle;
   SegmentScanStatePtr segment_state;
 };
@@ -217,11 +211,7 @@ struct ColumnDataCheckpointData {
   S& Get(Args&&... args) {
     auto& state = states[std::to_underlying(S::kId)];
     if (!state) {
-      auto created =
-        MakeTrackedUnique<S>(alloc, *this, std::forward<Args>(args)...);
-      SDB_ASSERT(static_cast<void*>(static_cast<State*>(created.get())) ==
-                 static_cast<void*>(created.get()));
-      state = std::move(created);
+      state = std::make_unique<S>(*this, std::forward<Args>(args)...);
     }
     return static_cast<S&>(*state);
   }
@@ -241,7 +231,7 @@ struct ColumnDataCheckpointData {
   bool contested = false;
   uint8_t option = 0;
   WriteRows rows;
-  std::array<TrackedUniquePtr<State>, magic_enum::enum_count<StateId>()> states;
+  std::array<std::unique_ptr<State>, magic_enum::enum_count<StateId>()> states;
 };
 
 inline double ScoreOfBytes(uint64_t bytes,
@@ -284,7 +274,8 @@ class CompressedSegment {
 };
 
 struct DecompressionFunction {
-  SegmentScanStatePtr (*init_scan)(const ColumnSegment& segment) = nullptr;
+  SegmentScanStatePtr (*init_scan)(const ColumnSegment& segment,
+                                   ArenaAllocator& arena) = nullptr;
   void (*scan)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t scan_count, duckdb::Vector& result,
                duckdb::idx_t result_offset,

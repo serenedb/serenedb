@@ -32,7 +32,7 @@
 
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -83,7 +83,7 @@ class QuantizerWriter {
     return false;
   }
 
-  virtual TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+  virtual std::unique_ptr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> /*alloc*/) const {
     return nullptr;
   }
@@ -107,11 +107,13 @@ struct QuantizerLevelBound {
   uint32_t row_stride = 0;
 };
 
-class QuantizerReader : public memory::Managed {
+class QuantizerReader {
  public:
-  using ptr = memory::managed_ptr<QuantizerReader>;
+  using ptr = ArenaUniquePtr<QuantizerReader>;
 
   explicit QuantizerReader(TrackedAllocator<> alloc) : _gather{alloc} {}
+
+  virtual ~QuantizerReader() = default;
 
   virtual PayloadBlockSetting BlockSetting() const noexcept = 0;
   virtual void StartCluster(const float* centroid) = 0;
@@ -160,19 +162,20 @@ class QuantizerReader : public memory::Managed {
 
  protected:
   TrackedAllocator<> Allocator() const noexcept {
-    return _gather.get_allocator();
+    return TrackedAllocator<>{_gather.get_allocator()};
   }
 
  private:
-  TrackedVector<byte_type> _gather;
+  TrackedScratchVector<byte_type> _gather;
 };
 
 class QuantizerCodebook
   : public std::enable_shared_from_this<QuantizerCodebook> {
  public:
   virtual ~QuantizerCodebook() = default;
-  virtual QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc,
-                                          PlanMemory* plan) const = 0;
+  virtual QuantizerReader::ptr MakeReader(PlanMemory& plan) const = 0;
+  virtual std::unique_ptr<QuantizerReader> MakeReader(
+    TrackedAllocator<> alloc) const = 0;
 };
 
 class QuantizerCodeBound {
@@ -222,7 +225,7 @@ constexpr bool QuantizerNeedsCentroid(VectorQuantization quant) noexcept {
 
 bool PanoramaApplies(VectorMetric metric, uint32_t d) noexcept;
 
-TrackedUniquePtr<QuantizerWriter> MakeQuantizerWriter(
+std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
   TrackedAllocator<> alloc, const AnnInfo::Quantizer& quant, uint32_t d,
   VectorMetric metric, uint32_t pq_niter = 0, bool row_major = false);
 
@@ -239,7 +242,7 @@ std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
 QuantizerReader::ptr MakeQuantizerReader(
   PlanMemory* plan, const std::shared_ptr<const QuantizerCodebook>& codebook);
 
-QuantizerReader::ptr MakeQuantizerReader(
+std::unique_ptr<QuantizerReader> MakeQuantizerReader(
   TrackedAllocator<> alloc,
   const std::shared_ptr<const QuantizerCodebook>& codebook);
 

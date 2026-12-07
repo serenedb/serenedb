@@ -661,7 +661,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     ASSERT_NE(nullptr, docs);
 
@@ -704,7 +704,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     ASSERT_NE(nullptr, docs);
 
@@ -746,7 +746,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     ASSERT_NE(nullptr, docs);
 
@@ -789,7 +789,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     ASSERT_NE(nullptr, docs);
 
@@ -852,7 +852,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     ASSERT_NE(nullptr, docs);
 
@@ -916,7 +916,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     ASSERT_NE(nullptr, docs);
 
@@ -1003,8 +1003,9 @@ TEST_P(ByEditDistanceTestCase, visit) {
       irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*lowered);
 
     tests::EmptyFilterVisitor visitor;
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto field_visitor =
-      irs::LevenshteinAutomatonFilter::visitor(filter.options(), TestAlloc());
+      irs::LevenshteinAutomatonFilter::visitor(filter.options(), arena);
     ASSERT_TRUE(field_visitor);
     field_visitor(segment, *reader, visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -1037,8 +1038,9 @@ TEST_P(ByEditDistanceTestCase, visit) {
       irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*lowered);
 
     tests::EmptyFilterVisitor visitor;
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto field_visitor =
-      irs::LevenshteinAutomatonFilter::visitor(filter.options(), TestAlloc());
+      irs::LevenshteinAutomatonFilter::visitor(filter.options(), arena);
     ASSERT_TRUE(field_visitor);
     field_visitor(segment, *reader, visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -1181,7 +1183,7 @@ TEST_P(ByEditDistanceTestCase, blends_document_frequency) {
   const auto scores_of = [&](const irs::Filter& filter) {
     std::map<irs::doc_id_t, irs::score_t> scores;
     tests::PreparedFilter prepared{filter, rdr, scorer.get()};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
     while (!irs::doc_limits::eof(docs->Next())) {
@@ -1384,7 +1386,8 @@ TEST_P(ByEditDistanceTestCase, top_terms_are_the_ranked_oracle) {
 
             const auto* field = rdr[0].Field(kTitleId);
             ASSERT_NE(nullptr, field);
-            auto cursor = filter->CompileTermIterator(*field, TestAlloc());
+            irs::ArenaAllocator arena{TestAlloc().Budget()};
+            auto cursor = filter->CompileTermIterator(*field, arena);
             ASSERT_NE(nullptr, cursor);
             const auto* boost = irs::get<irs::TermBoost>(*cursor);
             ASSERT_NE(nullptr, boost);

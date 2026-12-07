@@ -110,7 +110,6 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
 
   Options _options;
   duckdb::text::Transform _transform;
-  duckdb::Allocator _scratch_allocator;
   duckdb::text::TransformBuffer _transform_buf;
   TrackedString _norm_buf;
   TrackedString _decompose_buf;

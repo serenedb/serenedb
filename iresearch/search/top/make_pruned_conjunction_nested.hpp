@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -27,7 +29,6 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
@@ -148,26 +149,33 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
   if (merge != ScoreMergeType::Sum || terms.size() + filters.size() < 2) {
     return {};
   }
-  memory::ArenaVector<NestedClause> clauses{ctx.memory.Scratch()};
-  clauses.reserve(terms.size() + filters.size());
+  auto scratch = ArenaAllocator{ctx.memory.Account()};
+  const auto capacity = terms.size() + filters.size();
+  auto* const slots = scratch.Allocate<NestedClause>(capacity);
+  size_t visited = 0;
+  const auto next = [&]() -> NestedClause& {
+    SDB_ASSERT(visited != capacity);
+    return slots[visited++] = {};
+  };
   if (!irs::detail::VisitOrderedOf(
         terms, filters, true, 0, std::numeric_limits<size_t>::max(),
         [&](const irs::detail::PostingClause& term) {
           if (!BoundedPosting(term)) {
             return false;
           }
-          clauses.push_back({.terms = std::span{&term, 1},
-                             .docs = term.state.cookie.docs_count});
+          next() = {.terms = std::span{&term, 1},
+                    .docs = term.state.cookie.docs_count};
           return true;
         },
         [&](const QueryBuilder& child) {
-          auto& clause = clauses.emplace_back();
+          auto& clause = next();
           return BoundedDisjunction(child, clause) ||
                  ConstantTerms(child, segment, ctx, clause) ||
                  PhraseOf(child, clause);
         })) {
     return {};
   }
+  const std::span clauses{slots, visited};
   const auto lead = std::find_if(
     clauses.begin(), clauses.end(), [](const NestedClause& clause) {
       return clause.constant == nullptr && clause.phrase == nullptr;
@@ -206,10 +214,8 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
   if (matches < static_cast<double>(ctx.k) * kNestedMatchesPerHit) {
     return {};
   }
-  memory::ArenaVector<fill::Node::ptr> fills(clauses.size(),
-                                             ctx.memory.Scratch());
-  memory::ArenaVector<PrunedClause::ptr> phrase_clauses(clauses.size(),
-                                                        ctx.memory.Scratch());
+  containers::Fixed<fill::Node::ptr> fills{scratch, clauses.size()};
+  containers::Fixed<PrunedClause::ptr> phrase_clauses{scratch, clauses.size()};
   for (size_t i = 1; i != clauses.size(); ++i) {
     if (clauses[i].phrase != nullptr) {
       phrase_clauses[i] = MakeConjunctionClause(*clauses[i].phrase, ctx);
@@ -254,8 +260,8 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
         return std::move(phrase_clauses[i]);
       }
       if (clause.constant != nullptr) {
-        return ctx.memory.Make<PrunedClauseImpl<Window>>(
-          std::piecewise_construct,
+        return MakeArenaUnique<PrunedClauseImpl<Window>>(
+          ctx.memory, std::piecewise_construct,
           std::forward_as_tuple(ctx.memory, size_t{1},
                                 [&](fill::Erased& leaf, size_t) {
                                   leaf = fill::Erased{std::move(fills[i])};
@@ -265,12 +271,12 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
       if (clause.terms.size() == 1) {
         const auto& posting = clause.terms.front();
         const auto& own = *posting.state.reader;
-        return ctx.memory.Make<PrunedClauseImpl<Leaf>>(
-          posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
-          posting.Args(ctx.memory, &ctx.fetcher));
+        return MakeArenaUnique<PrunedClauseImpl<Leaf>>(
+          ctx.memory, posting.state.cookie, doc, irs::detail::LayoutOf(own),
+          segment, own, posting.Args(ctx.memory, &ctx.fetcher));
       }
-      return ctx.memory.Make<PrunedClauseImpl<Group>>(
-        ctx.memory, clause.terms.size(), each(clause));
+      return MakeArenaUnique<PrunedClauseImpl<Group>>(
+        ctx.memory, ctx.memory, clause.terms.size(), each(clause));
     };
     const auto build = [&]<typename Lead, typename Others>(
                          auto&& lead, auto&& others_args) -> Root::ptr {

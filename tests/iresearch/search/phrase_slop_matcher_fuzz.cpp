@@ -248,7 +248,8 @@ std::string Show(const spm::RunResult& r) {
 bool CheckStaticArity(const Case& c, const spm::RunResult& ref,
                       const std::vector<spm::MatchSpan>& run_out) {
   SDB_ASSERT(c.slots.size() == 2);
-  spm::MatchScratch scratch{TestAlloc()};
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  spm::MatchScratch scratch{arena, c.slots.size()};
   std::vector<spm::MatchSpan> out;
   const spm::RunResult fixed =
     spm::Run<2>(c.slots, c.slop, c.expected_steps, scratch,
@@ -280,7 +281,7 @@ bool CheckStaticArity(const Case& c, const spm::RunResult& ref,
     }
   }
 
-  spm::MatchScratch scratch2{TestAlloc()};
+  spm::MatchScratch scratch2{arena, c.slots.size()};
   const spm::RunResult fixed_exit =
     spm::Run<2>(c.slots, c.slop, c.expected_steps, scratch2,
                 /*early_exit=*/true, c.groups);
@@ -293,7 +294,8 @@ bool CheckStaticArity(const Case& c, const spm::RunResult& ref,
 }
 
 bool Check(const Case& c) {
-  spm::MatchScratch scratch{TestAlloc()};
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  spm::MatchScratch scratch{arena, c.slots.size()};
 
   // run_full also collects: one DFS pass counts and emits.
   std::vector<spm::MatchSpan> out;

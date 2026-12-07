@@ -63,8 +63,8 @@ Root::ptr Family::MakeBoosted(
     return {};
   }
   return Resolve(doc, [&]<typename Input> -> Root::ptr {
-    auto root = ctx.memory.Make<Posting<Input, BoostTerm<Input>, utils::Empty>>(
-      std::piecewise_construct, std::forward_as_tuple(ctx.fetcher),
+    auto root = MakeArenaUnique<Posting<Input, BoostTerm<Input>, utils::Empty>>(
+      ctx.memory, std::piecewise_construct, std::forward_as_tuple(ctx.fetcher),
       std::forward_as_tuple());
     root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),
                   irs::detail::BoundsOf(own));

@@ -38,8 +38,6 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/containers/tracked_hash.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -64,9 +62,6 @@ namespace sdb::search {
 
 struct StoreWrites {
   mutable absl::Mutex mutex;
-  irs::LocalBudget budget;
-  duckdb::Allocator allocator =
-    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
   std::shared_ptr<Store> store;
   const duckdb::CatalogEntry* owner = nullptr;
   const catalog::SearchTableEntry* table = nullptr;
@@ -122,24 +117,17 @@ struct StoreWrites {
   // key a foreign key references, and how many of them were checked; a key
   // first referenced after the transaction removed rows misses theirs until
   // the commit reads them.
-  struct KeyHeap {
-    irs::LocalBudget budget;
-    duckdb::Allocator allocator =
-      irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-    duckdb::StringHeap heap{allocator};
-  };
-  std::vector<std::unique_ptr<KeyHeap>> removed_heaps;
   struct RemovedKeys {
     irs::field_id field = 0;
-    irs::TrackedVector<duckdb::string_t> keys;
+    std::vector<duckdb::string_t> keys;
     size_t checked = 0;
     bool complete = true;
   };
   std::vector<RemovedKeys> removed_keys;
-  duckdb::StringHeap removed_heap{allocator};
+  duckdb::StringHeap removed_heap;
   bool removed_rows = false;
-  std::vector<irs::TrackedVector<duckdb::string_t>> statement_references;
-  duckdb::StringHeap statement_heap{allocator};
+  std::vector<std::vector<duckdb::string_t>> statement_references;
+  duckdb::StringHeap statement_heap;
   // The committed rows of a referenced or referencing table the first check
   // against it saw, by store.
   irs::containers::FlatHashMap<duckdb::idx_t,
@@ -160,12 +148,9 @@ class ProposedKeys {
 
   struct Shard {
     mutable absl::Mutex mutex;
-    irs::LocalBudget budget;
-    duckdb::Allocator allocator =
-      irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-    irs::containers::TrackedFlatHashSet<HashedKey, HashedKeyHash, HashedKeyEq>
-      keys ABSL_GUARDED_BY(mutex){irs::TrackedAllocator<>{budget}};
-    duckdb::StringHeap heap ABSL_GUARDED_BY(mutex){allocator};
+    irs::containers::FlatHashSet<HashedKey, HashedKeyHash, HashedKeyEq> keys
+      ABSL_GUARDED_BY(mutex);
+    duckdb::StringHeap heap ABSL_GUARDED_BY(mutex);
 
     bool Insert(std::string_view key, size_t hash)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);
@@ -186,24 +171,14 @@ class ProposedKeys {
 class ConflictArbiter {
  public:
   struct Scratch {
-    explicit Scratch(irs::TrackedAllocator<> alloc)
-      : encoders{alloc},
-        keys{alloc},
-        hashes{alloc},
-        rows{alloc},
-        sorted{alloc},
-        rest{alloc},
-        holders{alloc},
-        by_shard{alloc} {}
-
-    irs::TrackedVector<connector::ConstraintKeyEncoder> encoders;
-    irs::TrackedVector<std::string_view> keys;
-    irs::TrackedVector<size_t> hashes;
-    irs::TrackedVector<std::pair<std::string_view, duckdb::idx_t>> rows;
-    irs::TrackedVector<std::string_view> sorted;
-    irs::TrackedVector<uint32_t> rest;
-    irs::TrackedVector<std::pair<duckdb::idx_t, KeyHolder>> holders;
-    irs::TrackedVector<uint16_t> by_shard;
+    std::vector<connector::ConstraintKeyEncoder> encoders;
+    std::vector<std::string_view> keys;
+    std::vector<size_t> hashes;
+    std::vector<std::pair<std::string_view, duckdb::idx_t>> rows;
+    std::vector<std::string_view> sorted;
+    std::vector<uint32_t> rest;
+    std::vector<std::pair<duckdb::idx_t, KeyHolder>> holders;
+    std::vector<uint16_t> by_shard;
   };
 
   ConflictArbiter(duckdb::ClientContext& context, const StoreWrites& w,
@@ -253,7 +228,6 @@ class ConflictArbiter {
 
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
-  irs::LocalBudget _budget;
   std::vector<Arbiter> _arbiters;
   irs::containers::FlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;
@@ -360,7 +334,6 @@ class Writes {
   bool CrossTable() const;
   std::vector<absl::Mutex*> CommitMutexes(
     std::span<const std::shared_ptr<Store>> layouts) const;
-  void MergeAhead(duckdb::ClientContext& context);
   void Apply(duckdb::ClientContext& context, Tick tick,
              std::span<const std::shared_ptr<Store>> layouts) noexcept;
   void BeforePublish() noexcept;

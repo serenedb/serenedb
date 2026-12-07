@@ -436,7 +436,8 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
   // filter means an invalid pattern slipped through. The timed loop
   // would still run but would measure an empty fast-fail path, not
   // the real prepare pipeline.
-  irs::QueryMemory memory;
+  irs::LocalBudget budget;
+  irs::QueryMemory memory{budget};
   {
     auto q = make();
     irs::QueryBuilder::ptr check;
@@ -463,8 +464,9 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
 template<typename MakeFn>
 void BenchExecuteOnly(benchmark::State& state, const tests::Reader& rdr,
                       MakeFn make) {
-  irs::QueryMemory query_memory;
-  irs::PlanMemory plan_memory;
+  irs::LocalBudget budget;
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   auto q = make();
   std::vector<irs::QueryBuilder::ptr> prepared;
   for (const auto& sub : rdr) {

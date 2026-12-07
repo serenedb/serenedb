@@ -50,7 +50,8 @@ namespace tests {
 inline void VisitTerm(const irs::SegmentView& segment,
                       const irs::TermReader& field, irs::bytes_view term,
                       irs::FilterVisitor& visitor) {
-  irs::ByTermIterator itr{field, term};
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  irs::ByTermIterator itr{arena, field, term};
   if (!itr.next()) {
     return;
   }
@@ -61,8 +62,9 @@ inline void VisitTerm(const irs::SegmentView& segment,
 template<typename Range>
 void VisitTermSet(const irs::SegmentView& segment, const irs::TermReader& field,
                   const Range& terms, irs::FilterVisitor& visitor) {
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
   irs::SeekTermsIterator<decltype(std::begin(terms))> itr{
-    field, std::begin(terms), std::end(terms)};
+    arena, field, std::begin(terms), std::end(terms)};
   visitor.Prepare(segment, field, itr.GetImpl());
   if (!itr.next()) {
     return;
@@ -81,7 +83,7 @@ struct DocBlockAttr : public irs::Attribute {
   const irs::doc_id_t* value = nullptr;
 };
 
-class ScoredWrapper : public irs::lead::Node {
+class ScoredWrapper final : public irs::lead::Node {
  public:
   ScoredWrapper(irs::lead::Node::ptr it, const irs::SegmentView& segment,
                 const irs::detail::ScoredCtx& ctx,
@@ -126,7 +128,7 @@ class ScoredWrapper : public irs::lead::Node {
     DocBlockAttr doc_block;
   };
 
-  irs::lead::Node::ptr _it;
+  irs::lead::Node::ptr _it = nullptr;
   irs::doc_id_t _doc = irs::doc_limits::invalid();
   std::vector<irs::doc_id_t> _docs;
   Provider _provider;
@@ -178,8 +180,8 @@ class QueryWrapper : public irs::QueryBuilder {
     if (!it || !_query->Scores() || !ctx.fetcher) {
       return it;
     }
-    return ctx.memory.Make<ScoredWrapper>(std::move(it), Segment(), ctx,
-                                          _query->Stats(ctx));
+    return irs::MakeArenaUnique<ScoredWrapper>(
+      ctx.memory, std::move(it), Segment(), ctx, _query->Stats(ctx));
   }
 
   irs::probe::Node::ptr PlanProbe(const irs::detail::ScoredCtx& ctx,
@@ -212,7 +214,8 @@ class FilterWrapper : public irs::Filter {
     if (irs::QueryBuilder::IsEmpty(*query)) {
       return query;
     }
-    return ctx.memory.Make<QueryWrapper>(segment, std::move(query));
+    return irs::MakeArenaUnique<QueryWrapper>(ctx.memory, segment,
+                                              std::move(query));
   }
 
   // Only ever reached through `Filter::MakeCollector`, which has already
@@ -233,7 +236,7 @@ class FilterWrapper : public irs::Filter {
 namespace sort {
 
 struct Boost : public irs::ScorerBase<Boost, void> {
-  struct ScoreOperator : public irs::ScoreOperator {
+  struct ScoreOperator final : public irs::ScoreOperator {
    public:
     explicit ScoreOperator(irs::score_t boost) noexcept : boost(boost) {}
 
@@ -269,7 +272,7 @@ struct Boost : public irs::ScorerBase<Boost, void> {
 };
 
 struct CustomSort : public irs::ScorerBase<CustomSort, void> {
-  struct Scorer : public irs::ScoreOperator {
+  struct Scorer final : public irs::ScoreOperator {
     Scorer(const CustomSort& sort, const irs::ScoreContext& ctx)
       : ctx(ctx), sort(sort) {}
 
@@ -336,7 +339,7 @@ struct StatsT {
 /// @brief order by frequency, then if equal order by doc_id_t
 //////////////////////////////////////////////////////////////////////////////
 struct FrequencySort : public irs::ScorerBase<FrequencySort, StatsT> {
-  struct Scorer : public irs::ScoreOperator {
+  struct Scorer final : public irs::ScoreOperator {
     Scorer(irs::doc_id_t docs_count) : count(docs_count) {}
 
     template<irs::ScoreMergeType MergeType = irs::ScoreMergeType::Noop>
@@ -389,7 +392,7 @@ struct FrequencySort : public irs::ScorerBase<FrequencySort, StatsT> {
 };
 
 struct FrequencyScore : public irs::ScorerBase<FrequencyScore, StatsT> {
-  struct Scorer : public irs::ScoreOperator {
+  struct Scorer final : public irs::ScoreOperator {
     Scorer(const irs::FreqBlockAttr* fr) : freq(fr) {}
 
     template<irs::ScoreMergeType MergeType = irs::ScoreMergeType::Noop>
@@ -433,14 +436,14 @@ struct FrequencyScore : public irs::ScorerBase<FrequencyScore, StatsT> {
 // none, because the optimizer guarantees an empty clause never reaches a
 // bucket. A test drives `lead::Node` at the root, where a whole query really
 // can be empty, so the shape it is missing lives here.
-class LeadEmpty : public irs::lead::Node {
+class LeadEmpty final : public irs::lead::Node {
  public:
   irs::doc_id_t Next() final { return irs::doc_limits::eof(); }
 
   irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::eof(); }
 };
 
-class ScoredEmpty : public irs::lead::Node {
+class ScoredEmpty final : public irs::lead::Node {
  public:
   irs::doc_id_t Next() final { return irs::doc_limits::eof(); }
 
@@ -471,7 +474,7 @@ class LeadCursor {
   irs::lead::Node& Node() noexcept { return *_node; }
 
  private:
-  irs::lead::Node::ptr _node;
+  irs::lead::Node::ptr _node = nullptr;
   irs::doc_id_t _doc = irs::doc_limits::invalid();
 };
 
@@ -521,7 +524,8 @@ class PreparedFilter {
   std::unique_ptr<LeadCursor> Execute(size_t i) const {
     const auto& query = _queries[i];
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
-      return std::make_unique<LeadCursor>(_plan_memory.Make<LeadEmpty>());
+      return std::make_unique<LeadCursor>(
+        irs::MakeArenaUnique<LeadEmpty>(_plan_memory));
     }
     auto node = query->PlanLead({.memory = _plan_memory});
     if (!node) {
@@ -534,7 +538,8 @@ class PreparedFilter {
     size_t i, irs::ColumnArgsFetcher& fetcher) const {
     const auto& query = _queries[i];
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
-      return std::make_unique<LeadCursor>(_plan_memory.Make<ScoredEmpty>());
+      return std::make_unique<LeadCursor>(
+        irs::MakeArenaUnique<ScoredEmpty>(_plan_memory));
     }
     auto node = query->PlanLead({
       .memory = _plan_memory,
@@ -549,8 +554,8 @@ class PreparedFilter {
 
  private:
   const irs::Scorer* _scorer;
-  irs::QueryMemory _query_memory;
-  mutable irs::PlanMemory _plan_memory;
+  irs::QueryMemory _query_memory{TestAlloc().Budget()};
+  mutable irs::PlanMemory _plan_memory{TestAlloc().Budget()};
   std::optional<irs::StatsArena> _stats;
   std::optional<irs::PreparedCollector> _collector;
   std::vector<irs::QueryBuilder::ptr> _queries;
@@ -636,8 +641,8 @@ class FilterTestCaseBase : public IndexTestBase {
 };
 
 struct EmptyTermReader : irs::Singleton<EmptyTermReader>, irs::TermReader {
-  irs::SeekTermIterator::ptr iterator() const final {
-    return irs::SeekTermIterator::empty();
+  irs::SeekTermIterator::ptr iterator(irs::ArenaAllocator& arena) const final {
+    return irs::SeekTermIterator::empty(arena);
   }
 
   const irs::FieldMeta& meta() const final {

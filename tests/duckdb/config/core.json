@@ -56,17 +56,6 @@
       "paths": [
         "test/sql/function/operator/test_division_by_zero.test"
       ]
-    },
-    {
-      "reason": "SET memory_limit without GLOBAL is the connection's own limit in SereneDB (feat(main): memory_limit takes a session or transaction value), enforced through the connection's MemoryAccount, which only SereneDB's ConnectionContext provides. A plain DuckDB connection has none, so `PRAGMA memory_limit='2MB'` no longer caps the buffer pool, and the statements these files expect to run out of memory or to spill succeed in memory: buffer_manager.test_slow:33 groups 1M integers under 10MB, buffer_manager_temp_dir.test:18 creates a 1M-row table under 2MB without a temporary directory, failed_spill_keeps_block_evictable.test:24 lowers the limit to 4MB without spilling, offload_failure_accounting.test:17 creates a 60MB table under 8MB with no room to spill, temp_file_truncation.test:30 finds no temporary files after a 20MiB-limited insert, and offloading_block_files.test_slow:29 sorts past 1GB without running out of room. SET GLOBAL memory_limit still caps the pool.",
-      "paths": [
-        "test/sql/storage/buffer_manager.test_slow",
-        "test/sql/storage/buffer_manager_temp_dir.test",
-        "test/sql/storage/temp_directory/failed_spill_keeps_block_evictable.test",
-        "test/sql/storage/temp_directory/offload_failure_accounting.test",
-        "test/sql/storage/temp_directory/temp_file_truncation.test",
-        "test/sql/storage/temp_directory/offloading_block_files.test_slow"
-      ]
     }
   ]
 }

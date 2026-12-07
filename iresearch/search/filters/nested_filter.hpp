@@ -56,7 +56,7 @@ static constexpr Match kMatchNone{0, 0};
 static constexpr Match kMatchAny{1};
 
 struct ParentDocs : lead::Node {
-  using ptr = memory::managed_ptr<ParentDocs>;
+  using ptr = ArenaUniquePtr<ParentDocs>;
 
   virtual doc_id_t Prev() const noexcept = 0;
 };

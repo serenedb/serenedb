@@ -31,7 +31,7 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/duckdb_engine.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -213,15 +213,13 @@ void Own(duckdb::Vector& vector, duckdb::idx_t count) {
   vector.Reference(owned);
 }
 
-TrackedVector<ColumnBlockMeta> PatchedBlocks(const ColumnReader& base,
-                                             const ColumnPatch& patch,
-                                             TrackedAllocator<> alloc) {
+ColumnReader::BlockMetas PatchedBlocks(const ColumnReader& base,
+                                       const ColumnPatch& patch,
+                                       ArenaAllocator& arena) {
   const auto metas = base.DataBlocks();
   const bool covered = patch.Count() == base.RowCount();
-  TrackedVector<ColumnBlockMeta> blocks{alloc};
-  blocks.reserve(metas.size());
-  for (size_t b = 0; b < metas.size(); ++b) {
-    auto& block = blocks.emplace_back(ColumnBlockMeta{
+  return MakeArray<ColumnBlockMeta>(arena, metas.size(), [&](size_t b) {
+    ColumnBlockMeta block{
       .statistics = covered ? duckdb::BaseStatistics::CreateEmpty(base.Type())
                             : metas[b].statistics.Copy(),
       .tuple_count = metas[b].tuple_count,
@@ -230,43 +228,42 @@ TrackedVector<ColumnBlockMeta> PatchedBlocks(const ColumnReader& base,
       .codec = metas[b].codec,
       .shared_offset = metas[b].shared_offset,
       .shared_size = metas[b].shared_size,
-    });
+    };
     const auto first = base.DataBlockFirstRow(b);
     patch.MergeStats(first, first + metas[b].tuple_count, block.statistics);
-  }
-  return blocks;
+    return block;
+  });
 }
 
-TrackedVector<ColumnBlockMeta> NullBlocks(const duckdb::LogicalType& type,
-                                          uint64_t rows,
-                                          TrackedAllocator<> alloc) {
+ColumnReader::BlockMetas NullBlocks(const duckdb::LogicalType& type,
+                                    uint64_t rows, ArenaAllocator& arena) {
   const auto* codec = codecs::GetCodec(
     duckdb::CompressionType::COMPRESSION_UNCOMPRESSED, type.InternalType());
   SDB_ASSERT(codec);
-  auto stats = duckdb::BaseStatistics::CreateEmpty(type);
-  stats.SetHasNull();
-  TrackedVector<ColumnBlockMeta> blocks{alloc};
-  blocks.push_back(ColumnBlockMeta{
-    .statistics = std::move(stats),
-    .tuple_count = rows,
-    .codec = codec,
+  return MakeArray<ColumnBlockMeta>(arena, 1, [&](size_t) {
+    auto stats = duckdb::BaseStatistics::CreateEmpty(type);
+    stats.SetHasNull();
+    return ColumnBlockMeta{
+      .statistics = std::move(stats),
+      .tuple_count = rows,
+      .codec = codec,
+    };
   });
-  return blocks;
 }
 
 duckdb::Vector PatchValues(const duckdb::LogicalType& type,
-                           duckdb::idx_t capacity) {
+                           duckdb::idx_t capacity, duckdb::Allocator& buffers) {
   return duckdb::Vector{
-    duckdb::VectorCache{DuckDBEngine::TrackingAllocator(), type,
-                        std::max<duckdb::idx_t>(capacity, 1)}};
+    duckdb::VectorCache{buffers, type, std::max<duckdb::idx_t>(capacity, 1)}};
 }
 
 }  // namespace
 
 ColumnPatch::Chunk::Chunk(const duckdb::LogicalType& type,
                           duckdb::idx_t capacity)
-  : offsets{TrackedAllocator<>{budget}},
-    values{PatchValues(type, capacity)},
+  : buffers{DuckAllocator(TrackedAllocator<>{budget})},
+    offsets{TrackedAllocator<>{budget}},
+    values{PatchValues(type, capacity, buffers)},
     stats{duckdb::BaseStatistics::CreateEmpty(type)} {}
 
 ColumnPatch::Group::Group(const duckdb::LogicalType& type)
@@ -361,7 +358,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     int64_t count = 0;
     int64_t bytes = 0;
   };
-  LocalBudget budget;
+  LocalBudget budget{gRootBudget};
   TrackedVector<Touched> touched(added._groups.size(),
                                  TrackedAllocator<>{budget});
   for (size_t g = 0, at = 0; g != added._groups.size(); ++g) {
@@ -391,7 +388,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     auto group = std::make_shared<Group>(added._type);
     group->chunks = old->chunks;
     bool overwritten = true;
-    LocalBudget rows_budget;
+    LocalBudget rows_budget{gRootBudget};
     TrackedVector<uint64_t> rows{TrackedAllocator<>{rows_budget}};
     for (size_t c = 0; c != kGroupChunks; ++c) {
       const auto& chunk = from->chunks[c];
@@ -452,8 +449,9 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
   return next;
 }
 
-ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since,
-                                               TrackedAllocator<> alloc) const {
+ColumnPatch::Entries ColumnPatch::EntriesSince(
+  const ColumnPatch* since, TrackedAllocator<> alloc,
+  duckdb::Allocator& buffers) const {
   const auto changed = [&](auto&& visit) {
     auto old = since ? since->_groups.begin() : _groups.end();
     const auto old_end = since ? since->_groups.end() : _groups.end();
@@ -478,7 +476,7 @@ ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since,
   size_t count = 0;
   changed([&](uint64_t, const Chunk& chunk) { count += chunk.offsets.size(); });
   Entries entries{.rows = TrackedVector<uint64_t>{alloc},
-                  .values = PatchValues(_type, count)};
+                  .values = PatchValues(_type, count, buffers)};
   entries.rows.reserve(count);
   changed([&](uint64_t chunk_row, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {
@@ -655,8 +653,8 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
 
 NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
                                    const duckdb::LogicalType& type,
-                                   uint64_t rows, TrackedAllocator<> alloc)
-  : ColumnReader{id, type, NullBlocks(type, rows, alloc), nullptr, {}} {
+                                   uint64_t rows, ArenaAllocator& arena)
+  : ColumnReader{arena, id, type, NullBlocks(type, rows, arena), nullptr, {}} {
   _in_memory = true;
 }
 
@@ -700,20 +698,11 @@ bool NullColumnReader::FetchPoint(PointReader&, uint64_t, duckdb::Vector& out,
 }
 
 PatchedColumnReader::PatchedColumnReader(
-  TrackedUniquePtr<ColumnReader> base, std::shared_ptr<const ColumnPatch> patch,
-  TrackedAllocator<> alloc)
-  : PatchedColumnReader{*base, std::move(patch), alloc} {
-  _owned = std::move(base);
-}
-
-PatchedColumnReader::PatchedColumnReader(
   const ColumnReader& base, std::shared_ptr<const ColumnPatch> patch,
-  TrackedAllocator<> alloc)
-  : ColumnReader{base.Id(),
-                 base.Type(),
-                 PatchedBlocks(base, *patch, alloc),
-                 nullptr,
-                 {}},
+  ArenaAllocator& arena)
+  : ColumnReader{arena,       base.Id(),
+                 base.Type(), PatchedBlocks(base, *patch, arena),
+                 nullptr,     {}},
     _patch{std::move(patch)} {
   _patch_base = &base;
   _validity_view = base.Validity();

@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/main/client_context.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/search/filters/ngram_similarity_filter.hpp>
@@ -27,7 +26,6 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 
-#include "pg/connection_context.h"
 #include "ts_common.hpp"
 
 namespace sdb::connector {
@@ -88,7 +86,7 @@ void FromNGram(BoolTarget filter, const FilterContext& ctx,
   SetField(ngram, column_info);
   ngram.mutable_options()->threshold = threshold;
   auto& analyzer = ctx.tokenizer;
-  irs::LocalBudget budget{SessionMemory(ctx.client_context)};
+  irs::LocalBudget budget;
   irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   irs::ValueTokens tokens{irs::TrackedAllocator<>{budget}};
   value_analyzer.Analyze(analyzer, target, tokens);

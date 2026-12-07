@@ -439,7 +439,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
   }
 }
 
-struct ScoreOperator : public irs::ScoreOperator {
+struct ScoreOperator final : public irs::ScoreOperator {
   ScoreOperator(const tests::DocBlockAttr* doc, irs::score_t boost) noexcept
     : doc{doc}, boost{boost} {}
 
@@ -615,7 +615,8 @@ std::vector<irs::bstring> DrainTerms(irs::TermIterator& it) {
 std::vector<irs::bstring> AcceptedTerms(const irs::TermReader& reader,
                                         const irs::TermPredicate& pred) {
   std::vector<irs::bstring> terms;
-  auto it = reader.iterator();
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  auto it = reader.iterator(arena);
   while (it->next()) {
     if (pred.Accepts(it->value())) {
       terms.emplace_back(it->value());
@@ -637,7 +638,8 @@ TEST_P(TermsFilterTestCase, compile_term_iterator_matches_predicate) {
     const auto pred = filter.CompileTermPredicate();
     ASSERT_NE(nullptr, pred);
     const auto expected = AcceptedTerms(*reader, *pred);
-    auto cursor = filter.CompileTermIterator(*reader, TestAlloc());
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
+    auto cursor = filter.CompileTermIterator(*reader, arena);
     ASSERT_NE(nullptr, cursor);
     EXPECT_EQ(expected, DrainTerms(*cursor));
     if (expect_nonempty) {
@@ -704,7 +706,8 @@ TEST_P(TermsFilterTestCase, levenshtein_iterator_boosts) {
   const auto expected = AcceptedTerms(*reader, *pred);
   EXPECT_FALSE(expected.empty());
 
-  auto cursor = lowered->CompileTermIterator(*reader, TestAlloc());
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  auto cursor = lowered->CompileTermIterator(*reader, arena);
   ASSERT_NE(nullptr, cursor);
   const auto* boost = irs::get<irs::TermBoost>(*cursor);
   ASSERT_NE(nullptr, boost);

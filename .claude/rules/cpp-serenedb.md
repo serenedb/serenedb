@@ -54,6 +54,29 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 - One lookup per key: `try_emplace` or `operator[]`, never `find` and then insert.
 - Hash containers are absl's (`irs::containers::FlatHashMap`/`FlatHashSet`, `NodeHashMap` when references must survive inserts), never `std::unordered_*` (`check-banned-calls`) or `std::hash`; `absl::btree_*` over `std::map`/`std::set` unless iterators must survive changes.
 
+## Memory
+
+- Memory is counted through the allocator that obtains it, never charged as an estimate. Everything is charged to the root, `irs::gRootBudget`, an atomic `irs::SharedBudget`.
+- Budgets form a tree as short as possible: an `irs::LocalBudget` is made from the root for each piece of work that allocates concurrently with others (a scan worker, a task, a cache, a writer), is used by one thread at a time, and everything that work allocates shares it: arenas, `QueryMemory`/`PlanMemory` and tracked allocators borrow it and never own one. An object several threads fill under its own lock, or one that outlives the work that fills it, gets its own `LocalBudget` from the root.
+- A `TrackedAllocator` is one word and points at either kind of budget: a `LocalBudget` for what one piece of work allocates, the root for memory freed on other threads than the one that allocates it (buffers handed to DuckDB vectors).
+- What iresearch allocates itself is counted, including what it takes from DuckDB's default allocator or an uncounted `duckdb::ArenaAllocator`; DuckDB's own memory (its vectors, chunks and buffers) stays on DuckDB's allocators.
+- Count by replacing main's types in place and keeping main's structure and lifetimes: `std::vector` becomes `TrackedVector`, `std::unique_ptr` becomes `TrackedUniquePtr`, `std::string` becomes `TrackedString`/`TrackedBstring` (`TrackedScratchVector` for a byte buffer written through `data()` after a resize).
+- One allocator per owner: a nested element never holds a copy of its owner's allocator (no container of tracked vectors, strings or pointers). Nested data takes one of two layouts:
+  - frozen, or filled one row after another: `containers::FlatRows`, one flat array of values plus row ends; strings in it are `duckdb::string_t` into one byte buffer;
+  - rows that change after they are built (appended in any order, inserted into, freed): `containers::TrackedRow`, which holds no allocator, grows through its owner's and is freed by it.
+
+  An element that is large and few per owner (a per-thread state, a decoded block, a column writer) may hold its own allocator; a pointer that owns it is a `TrackedOwnedPtr`, which frees through the element's `get_allocator()`. An owner that keeps elements without an allocator by pointer frees them through its own (`NewTracked`/`DeleteTracked`); an element of fixed count is held in place (`std::optional`, `containers::Fixed`).
+- An `irs::ArenaAllocator` only for:
+  - an uncounted DuckDB arena that main uses inside iresearch, in the same place and with the same lifetime;
+  - query and plan objects, on `QueryMemory`/`PlanMemory`;
+  - a frozen graph of objects of different types, built once and dropped together (reader trees, compiled phrases, frozen dictionaries);
+  - many temporaries of one function: a scoped `ArenaAllocator local{memory.Account()};`.
+
+  Never an arena for what is freed, evicted or regrown one at a time, and never several arenas rotated to emulate that.
+- An arena only hands out bytes and never runs destructors. An object in an arena whose destructor does something is owned by an `ArenaUniquePtr` (`MakeArenaUnique`), a `containers::Fixed` or a member of an object that is, and every owner dies before its arena rewinds or is released; a trivially destructible one is placed with `ArenaNew`. A polymorphic base owned through `ArenaUniquePtr` has a virtual destructor.
+- Counting memory never raises it over main: what main frees or replaces during its owner's life (a regrown buffer, an evicted entry, a dropped block) is freed then too, and an arena's first chunk counts once per arena.
+- A map or set whose key or value holds a string keeps its strings in an arena only when the table is filled once and dropped with that arena (`ArenaFlatHashMap`, `ArenaFlatHashSet`); a table that is cleared or keeps growing is a tracked one (`containers::TrackedFlatHashMap`).
+
 ## Concurrency
 
 - Async code is C++20 coroutines over `yaclib::Future`; no raw threads or callbacks in database logic.

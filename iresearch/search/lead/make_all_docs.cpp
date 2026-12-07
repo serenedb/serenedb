@@ -31,14 +31,14 @@
 namespace irs::lead {
 
 Node::ptr MakeAllDocs(PlanMemory& memory, const SegmentView& segment) {
-  return memory.Make<Impl<AllDocs>>(segment);
+  return MakeArenaUnique<Impl<AllDocs>>(memory, segment);
 }
 
 Node::ptr Family::MakeLiveDocs(PlanMemory& memory, const SegmentView& segment) {
   return ResolveDocsMask(segment,
                          [&]<DocsMaskType Mask>(Mask docs_mask) -> Node::ptr {
-                           return memory.Make<Impl<detail::LiveDocs<Mask>>>(
-                             std::move(docs_mask), LiveEnd(segment));
+                           return MakeArenaUnique<Impl<detail::LiveDocs<Mask>>>(
+                             memory, std::move(docs_mask), LiveEnd(segment));
                          });
 }
 

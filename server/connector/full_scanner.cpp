@@ -47,8 +47,8 @@ FullScanner::FullScanner(
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads)
-  : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Columns(),
-                                            states.Allocator())},
+  : _ctx{std::make_shared<irs::ReadContext>(
+      segment.Base().Columns(), irs::TrackedAllocator<>{irs::gRootBudget})},
     _context{context} {
   _sel_data = duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);

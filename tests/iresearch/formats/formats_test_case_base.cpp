@@ -107,13 +107,15 @@ TEST_P(FormatTestCase, fields_seek_ge) {
   auto& segment = reader[0];
   auto field = segment.Field(kFieldId, irs::NumericLayout::kNumbers);
   ASSERT_NE(nullptr, field);
+  irs::LocalBudget arena_budget;
+  irs::ArenaAllocator arena{arena_budget};
 
   std::vector<irs::bstring> all_terms;
   all_terms.reserve(field->size());
 
   // extract all terms
   {
-    auto it = field->iterator();
+    auto it = field->iterator(arena);
     ASSERT_NE(nullptr, it);
 
     size_t i = 0;
@@ -127,7 +129,7 @@ TEST_P(FormatTestCase, fields_seek_ge) {
 
   // seek_ge to every term
   {
-    auto it = field->iterator();
+    auto it = field->iterator(arena);
     ASSERT_NE(nullptr, it);
     for (auto& term : all_terms) {
       ASSERT_EQ(irs::SeekResult::Found, it->seek_ge(term));
@@ -139,7 +141,7 @@ TEST_P(FormatTestCase, fields_seek_ge) {
   {
     irs::byte_type buf[irs::numeric_utils::kNumericTermMaxSize];
 
-    auto it = field->iterator();
+    auto it = field->iterator(arena);
     ASSERT_NE(nullptr, it);
 
     for (size_t begin = 74, end = 7000, step = 2; begin < end; begin += step) {
@@ -169,7 +171,7 @@ TEST_P(FormatTestCase, fields_seek_ge) {
       {160, 192, 96},     {160, 192, 128},       {160, 192, 160, 1},
       {160, 192, 187, 0}, {160, 192, 83, 65, 0}, {160, 192, 154, 5, 0}};
 
-    auto it = field->iterator();
+    auto it = field->iterator(arena);
 
     for (auto& term : terms) {
       const irs::bytes_view target(term.data(), term.size());
@@ -203,7 +205,7 @@ TEST_P(FormatTestCase, fields_seek_ge) {
       {208, 192, 188},
     };
 
-    auto it = field->iterator();
+    auto it = field->iterator(arena);
 
     for (auto& term : terms) {
       const irs::bytes_view target(term.data(), term.size());
@@ -382,6 +384,8 @@ TEST_P(FormatTestCase, fields_read_write) {
     ASSERT_TRUE(index->Fields(999).empty());
     ASSERT_EQ(1, index->Fields(field.id).size());
     auto term_reader = index->Fields(field.id).front();
+    irs::LocalBudget arena_budget;
+    irs::ArenaAllocator arena{arena_budget};
 
     ASSERT_EQ(irs::StringLayout::kStrings, term_reader->meta().dict);
     ASSERT_EQ(field.id, term_reader->meta().id);
@@ -394,7 +398,7 @@ TEST_P(FormatTestCase, fields_read_write) {
     // check terms using "next"
     {
       auto expected_term = sorted_terms.begin();
-      auto term = term_reader->iterator();
+      auto term = term_reader->iterator(arena);
       for (; term->next(); ++expected_term) {
         ASSERT_EQ(*expected_term, term->value());
       }
@@ -424,7 +428,8 @@ TEST_P(FormatTestCase, fields_read_write) {
       auto expected_sorted_term = sorted_terms.begin();
       for (auto end = sorted_terms.end(); expected_sorted_term != end;
            ++expected_sorted_term) {
-        auto term = term_reader->iterator();
+        arena.Rewind();
+        auto term = term_reader->iterator(arena);
         ASSERT_TRUE(term->seek(*expected_sorted_term));
         ASSERT_EQ(*expected_sorted_term, term->value());
       }
@@ -433,7 +438,7 @@ TEST_P(FormatTestCase, fields_read_write) {
     // check sorted terms using multiple "seek"s on single iterator
     {
       auto expected_term = sorted_terms.begin();
-      auto term = term_reader->iterator();
+      auto term = term_reader->iterator(arena);
       for (auto end = sorted_terms.end(); expected_term != end;
            ++expected_term) {
         ASSERT_TRUE(term->seek(*expected_term));
@@ -448,7 +453,7 @@ TEST_P(FormatTestCase, fields_read_write) {
     // iterator
     {
       auto expected_term = sorted_terms.rbegin();
-      auto term = term_reader->iterator();
+      auto term = term_reader->iterator(arena);
       for (auto end = sorted_terms.rend(); expected_term != end;
            ++expected_term) {
         ASSERT_TRUE(term->seek(*expected_term));
@@ -462,7 +467,7 @@ TEST_P(FormatTestCase, fields_read_write) {
     // check unsorted terms using multiple "seek"s on single iterator
     {
       auto expected_term = unsorted_terms.begin();
-      auto term = term_reader->iterator();
+      auto term = term_reader->iterator(arena);
       for (auto end = unsorted_terms.end(); expected_term != end;
            ++expected_term) {
         ASSERT_TRUE(term->seek(*expected_term));
@@ -478,7 +483,7 @@ TEST_P(FormatTestCase, fields_read_write) {
       constexpr std::string_view kTerms[]{"abcabamet", "abcabrit", "abcabzit",
                                           "abcabelit"};
 
-      auto term = term_reader->iterator();
+      auto term = term_reader->iterator(arena);
       for (const auto seek_term : kTerms) {
         const auto target = irs::ViewCast<irs::byte_type>(seek_term);
         ASSERT_EQ(sorted_terms.contains(target), term->seek(target));
@@ -491,7 +496,7 @@ TEST_P(FormatTestCase, fields_read_write) {
       (void)1;  // format work-around
       // with state
       {
-        auto term = term_reader->iterator();
+        auto term = term_reader->iterator(arena);
         ASSERT_FALSE(term->seek(irs::bytes_view{}));
         ASSERT_EQ((term_reader->min)(), term->value());
         ASSERT_EQ(irs::SeekResult::NotFound, term->seek_ge(irs::bytes_view{}));
@@ -500,13 +505,13 @@ TEST_P(FormatTestCase, fields_read_write) {
 
       // without state
       {
-        auto term = term_reader->iterator();
+        auto term = term_reader->iterator(arena);
         ASSERT_FALSE(term->seek(irs::bytes_view{}));
         ASSERT_EQ((term_reader->min)(), term->value());
       }
 
       {
-        auto term = term_reader->iterator();
+        auto term = term_reader->iterator(arena);
         ASSERT_EQ(irs::SeekResult::NotFound, term->seek_ge(irs::bytes_view{}));
         ASSERT_EQ((term_reader->min)(), term->value());
       }
@@ -518,12 +523,12 @@ TEST_P(FormatTestCase, fields_read_write) {
         irs::ViewCast<irs::byte_type>(std::string_view("ababInteger"));
 
       {
-        auto term = term_reader->iterator();
+        auto term = term_reader->iterator(arena);
         ASSERT_FALSE(term->seek(seek_term));
       }
 
       {
-        auto term = term_reader->iterator();
+        auto term = term_reader->iterator(arena);
         ASSERT_EQ(irs::SeekResult::NotFound, term->seek_ge(seek_term));
         ASSERT_EQ(seek_result, term->value());
 
@@ -568,7 +573,8 @@ TEST_P(FormatTestCase, format_utils_footer) {
     uint32_t value = 0;
     uint64_t data_size = 0;
     const auto footer = irs::format_utils::ReadFooter(
-      *file, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t size) {
+      *file, name, sizes, TestAlloc(),
+      [&](duckdb::BinaryDeserializer& meta, uint64_t size) {
         value = meta.ReadProperty<uint32_t>(0, "value");
         data_size = size;
       });
@@ -605,7 +611,8 @@ TEST_P(FormatTestCase, format_utils_footer_rejects_an_unknown_field) {
     std::string message;
     try {
       irs::format_utils::ReadFooter(
-        *file, name, sizes, [](duckdb::BinaryDeserializer& meta, uint64_t) {
+        *file, name, sizes, TestAlloc(),
+        [](duckdb::BinaryDeserializer& meta, uint64_t) {
           EXPECT_EQ(42, meta.ReadProperty<uint32_t>(0, "value"));
         });
     } catch (const irs::SqlException& e) {
@@ -644,7 +651,8 @@ TEST_P(FormatTestCase, format_utils_footer_packs_its_meta) {
     EXPECT_TRUE(stream);
     std::vector<uint32_t> values;
     irs::format_utils::ReadFooter(
-      *stream, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t) {
+      *stream, name, sizes, TestAlloc(),
+      [&](duckdb::BinaryDeserializer& meta, uint64_t) {
         meta.ReadList(
           0, "values",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -691,7 +699,8 @@ TEST_P(FormatTestCase, format_utils_footer_keeps_a_small_meta_plain) {
     EXPECT_TRUE(stream);
     uint32_t value = 0;
     irs::format_utils::ReadFooter(
-      *stream, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t) {
+      *stream, name, sizes, TestAlloc(),
+      [&](duckdb::BinaryDeserializer& meta, uint64_t) {
         value = meta.ReadProperty<uint32_t>(0, "value");
       });
     EXPECT_EQ(value, 42U);
@@ -740,7 +749,8 @@ TEST_P(FormatTestCase, format_utils_footer_is_never_larger_packed) {
     EXPECT_TRUE(stream);
     std::vector<uint32_t> values;
     irs::format_utils::ReadFooter(
-      *stream, name, sizes, [&](duckdb::BinaryDeserializer& meta, uint64_t) {
+      *stream, name, sizes, TestAlloc(),
+      [&](duckdb::BinaryDeserializer& meta, uint64_t) {
         meta.ReadList(
           0, "values",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -807,7 +817,8 @@ TEST_P(FormatTestCase, format_utils_footer_damaged) {
     const auto file = dir().Open(name, duckdb::MappedFileAccess::NORMAL);
     ASSERT_TRUE(file);
     irs::format_utils::ReadFooter(
-      *file, name, recorded, [](duckdb::BinaryDeserializer& meta, uint64_t) {
+      *file, name, recorded, TestAlloc(),
+      [](duckdb::BinaryDeserializer& meta, uint64_t) {
         meta.ReadProperty<uint32_t>(0, "value");
       });
   };

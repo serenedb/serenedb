@@ -28,7 +28,6 @@
 #include <duckdb/common/helper.hpp>
 #include <limits>
 #include <span>
-#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -213,52 +212,49 @@ class BitpackingBlocks {
   }
 
   void AppendStream(BlockRows<V> rows, size_t first, size_t count,
-                    TrackedString& out) {
+                    TrackedScratchVector<char>& out) {
     _scratch.resize(kBlockValues);
     const size_t at = out.size();
-    out.resize_and_overwrite(
-      at + StreamFrameBytes(first, count), [&](char* buf, size_t size) {
-        auto* bases = reinterpret_cast<uint8_t*>(buf + at);
-        auto* widths = bases + count * sizeof(V);
-        auto* packed = bases + BlockMetaBytes(count, sizeof(V));
-        std::fill(widths + count, packed, uint8_t{0});
-        for (size_t b = 0; b < count; ++b) {
-          const size_t g = first + b;
-          const uint8_t kind = _bits[g];
-          duckdb::Store(_first[g], bases + b * sizeof(V));
-          widths[b] = kind;
-          const size_t n = Values(g);
-          const V* in = rows.Block(g);
-          unsigned bits = kind;
-          if (kind & kBlockDelta) {
-            duckdb::Store(uint64_t{_base[g]}, packed);
-            packed += sizeof(uint64_t);
-            if (kind == kStreamAlternates) {
-              continue;
-            }
-            bits = kind & kBlockDeltaBits;
-            if (bits == 0) {
-              continue;
-            }
-            _scratch[0] = _base[g];
-            for (size_t i = 1; i < n; ++i) {
-              _scratch[i] = static_cast<V>(in[i] - in[i - 1]);
-            }
-            in = _scratch.data();
-          }
-          if (n == kBlockValues) {
-            Pack<V>(bits, in, reinterpret_cast<LaneWord<V>*>(packed), _base[g]);
-          } else if (bits != 0) {
-            for (size_t i = 0; i < n; ++i) {
-              _scratch[i] = static_cast<V>(in[i] - _base[g]);
-            }
-            duckdb::BitpackingPrimitives::PackBuffer<V, false>(
-              packed, _scratch.data(), n, bits);
-          }
-          packed += StreamBlockBytes(n, bits);
+    out.resize(at + StreamFrameBytes(first, count));
+    auto* bases = reinterpret_cast<uint8_t*>(out.data() + at);
+    auto* widths = bases + count * sizeof(V);
+    auto* packed = bases + BlockMetaBytes(count, sizeof(V));
+    std::fill(widths + count, packed, uint8_t{0});
+    for (size_t b = 0; b < count; ++b) {
+      const size_t g = first + b;
+      const uint8_t kind = _bits[g];
+      duckdb::Store(_first[g], bases + b * sizeof(V));
+      widths[b] = kind;
+      const size_t n = Values(g);
+      const V* in = rows.Block(g);
+      unsigned bits = kind;
+      if (kind & kBlockDelta) {
+        duckdb::Store(uint64_t{_base[g]}, packed);
+        packed += sizeof(uint64_t);
+        if (kind == kStreamAlternates) {
+          continue;
         }
-        return size;
-      });
+        bits = kind & kBlockDeltaBits;
+        if (bits == 0) {
+          continue;
+        }
+        _scratch[0] = _base[g];
+        for (size_t i = 1; i < n; ++i) {
+          _scratch[i] = static_cast<V>(in[i] - in[i - 1]);
+        }
+        in = _scratch.data();
+      }
+      if (n == kBlockValues) {
+        Pack<V>(bits, in, reinterpret_cast<LaneWord<V>*>(packed), _base[g]);
+      } else if (bits != 0) {
+        for (size_t i = 0; i < n; ++i) {
+          _scratch[i] = static_cast<V>(in[i] - _base[g]);
+        }
+        duckdb::BitpackingPrimitives::PackBuffer<V, false>(
+          packed, _scratch.data(), n, bits);
+      }
+      packed += StreamBlockBytes(n, bits);
+    }
   }
 
   V FrameStep(size_t first) const noexcept {
@@ -356,55 +352,52 @@ class BitpackingBlocks {
   }
 
   void Append(BlockRows<V> rows, size_t first, size_t count,
-              BlockBases<V> stored, TrackedString& out) {
+              BlockBases<V> stored, TrackedScratchVector<char>& out) {
     _scratch.resize(kBlockValues);
     const size_t at = out.size();
-    out.resize_and_overwrite(
-      at + Bytes(first, count, stored.bytes), [&](char* buf, size_t size) {
-        auto* bases = reinterpret_cast<uint8_t*>(buf + at);
-        auto* widths = bases + count * stored.bytes;
-        auto* packed = bases + BlockMetaBytes(count, stored.bytes);
-        std::fill(widths + count, packed, uint8_t{0});
-        for (size_t b = 0; b < count; ++b) {
-          const size_t g = first + b;
-          const auto base = static_cast<V>(
-            (_first.empty() ? _base[g] : _first[g]) - stored.origin);
-          SDB_ASSERT(stored.bytes == sizeof(V) ||
-                     uint64_t{base} >> (8 * stored.bytes) == 0);
-          std::memcpy(bases + b * stored.bytes, &base, stored.bytes);
-          widths[b] = _bits[g];
-          const unsigned bits = Width(_bits[g]);
-          if (OwnStep(_bits[g])) {
-            duckdb::Store(uint64_t{_base[g]}, packed);
-            packed += sizeof(uint64_t);
-          }
-          if (bits == 0) {
-            continue;
-          }
-          const size_t n = Values(g);
-          const V* in = rows.Block(g);
-          if (_bits[g] & kBlockDelta) {
-            _scratch[0] = _base[g];
-            for (size_t i = 1; i < n; ++i) {
-              _scratch[i] = static_cast<V>(in[i] - in[i - 1]);
-            }
-            in = _scratch.data();
-          } else if (n < kBlockValues) {
-            std::memcpy(_scratch.data(), in, n * sizeof(V));
-            in = _scratch.data();
-          }
-          if (n < kBlockValues) {
-            std::fill_n(_scratch.data() + n, kBlockValues - n, _base[g]);
-            _words.resize(kBlockValues * sizeof(V) / sizeof(LaneWord<V>));
-            Pack<V>(bits, in, _words.data(), _base[g]);
-            std::memcpy(packed, _words.data(), PackedBytes<V>(bits, n));
-          } else {
-            Pack<V>(bits, in, reinterpret_cast<LaneWord<V>*>(packed), _base[g]);
-          }
-          packed += PackedBytes<V>(bits, n);
+    out.resize(at + Bytes(first, count, stored.bytes));
+    auto* bases = reinterpret_cast<uint8_t*>(out.data() + at);
+    auto* widths = bases + count * stored.bytes;
+    auto* packed = bases + BlockMetaBytes(count, stored.bytes);
+    std::fill(widths + count, packed, uint8_t{0});
+    for (size_t b = 0; b < count; ++b) {
+      const size_t g = first + b;
+      const auto base =
+        static_cast<V>((_first.empty() ? _base[g] : _first[g]) - stored.origin);
+      SDB_ASSERT(stored.bytes == sizeof(V) ||
+                 uint64_t{base} >> (8 * stored.bytes) == 0);
+      std::memcpy(bases + b * stored.bytes, &base, stored.bytes);
+      widths[b] = _bits[g];
+      const unsigned bits = Width(_bits[g]);
+      if (OwnStep(_bits[g])) {
+        duckdb::Store(uint64_t{_base[g]}, packed);
+        packed += sizeof(uint64_t);
+      }
+      if (bits == 0) {
+        continue;
+      }
+      const size_t n = Values(g);
+      const V* in = rows.Block(g);
+      if (_bits[g] & kBlockDelta) {
+        _scratch[0] = _base[g];
+        for (size_t i = 1; i < n; ++i) {
+          _scratch[i] = static_cast<V>(in[i] - in[i - 1]);
         }
-        return size;
-      });
+        in = _scratch.data();
+      } else if (n < kBlockValues) {
+        std::memcpy(_scratch.data(), in, n * sizeof(V));
+        in = _scratch.data();
+      }
+      if (n < kBlockValues) {
+        std::fill_n(_scratch.data() + n, kBlockValues - n, _base[g]);
+        _words.resize(kBlockValues * sizeof(V) / sizeof(LaneWord<V>));
+        Pack<V>(bits, in, _words.data(), _base[g]);
+        std::memcpy(packed, _words.data(), PackedBytes<V>(bits, n));
+      } else {
+        Pack<V>(bits, in, reinterpret_cast<LaneWord<V>*>(packed), _base[g]);
+      }
+      packed += PackedBytes<V>(bits, n);
+    }
   }
 
  private:

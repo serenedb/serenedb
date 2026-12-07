@@ -75,19 +75,19 @@ struct Family {
 
   template<typename Node, typename... Args>
   static Result Docs(const DocsContext& ctx, Args&&... args) {
-    return ctx.memory.Make<Impl<Node>>(std::forward<Args>(args)...);
+    return MakeArenaUnique<Impl<Node>>(ctx.memory, std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Constant(const ScoredContext& ctx, score_t value,
                          Args&&... args) {
-    return ctx.memory.Make<ConstantScoredImpl<Node>>(
-      ctx.memory, value, std::forward<Args>(args)...);
+    return MakeArenaUnique<ConstantScoredImpl<Node>>(
+      ctx.memory, ctx.memory, value, std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Scored(const ScoredContext& ctx, Args&&... args) {
-    return ctx.memory.Make<Impl<Node>>(std::forward<Args>(args)...);
+    return MakeArenaUnique<Impl<Node>>(ctx.memory, std::forward<Args>(args)...);
   }
 
   static constexpr bool kRoot = false;
@@ -107,8 +107,9 @@ struct Family {
   static Result MakeWindow(const Ctx& ctx, ScoreMergeType, Score score,
                            Args&&... args) {
     using Window = BooleanWindow<Lead, Others, Optional, Excludes, Score>;
-    return MemoryOf(ctx).template Make<Impl<Window>>(
-      std::piecewise_construct, std::forward<Args>(args)..., score);
+    return MakeArenaUnique<Impl<Window>>(MemoryOf(ctx),
+                                         std::piecewise_construct,
+                                         std::forward<Args>(args)..., score);
   }
 
   template<typename Lead, typename Probes, typename Optional, typename Excludes,
@@ -116,8 +117,9 @@ struct Family {
   static Result MakeSparse(const Ctx& ctx, ScoreMergeType, Score score,
                            Args&&... args) {
     using Sparse = BooleanSparse<Lead, Probes, Optional, Excludes, Score>;
-    return MemoryOf(ctx).template Make<Impl<Sparse>>(
-      std::piecewise_construct, std::forward<Args>(args)..., score);
+    return MakeArenaUnique<Impl<Sparse>>(MemoryOf(ctx),
+                                         std::piecewise_construct,
+                                         std::forward<Args>(args)..., score);
   }
 
   static Result PlanChild(const QueryBuilder& child, const DocsContext& ctx,

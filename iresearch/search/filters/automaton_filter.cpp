@@ -36,11 +36,11 @@ AutomatonOptions::AutomatonOptions(bytes_view pattern,
   : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
 
 field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source,
-                                       TrackedAllocator<> alloc) {
-  return [source = std::move(source), alloc](const SegmentView& segment,
-                                             const TermReader& field,
-                                             FilterVisitor& visitor) {
-    auto terms = source->Iterator(field, alloc);
+                                       ArenaAllocator& arena) {
+  return [source = std::move(source), arena = &arena](
+           const SegmentView& segment, const TermReader& field,
+           FilterVisitor& visitor) {
+    auto terms = source->Iterator(field, *arena);
     SDB_ASSERT(terms);
     if (!terms->next()) {
       return;
@@ -55,13 +55,14 @@ QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   SDB_ASSERT(options().source);
   const auto* reader = segment.Field(field_id(), dict());
   if (!reader) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
 
-  auto query = ctx.memory.Make<MultiTermQuery>(
-    ctx.memory, segment, ctx.boost * GetBoost(), options().merge);
+  auto query = MakeArenaUnique<MultiTermQuery>(
+    ctx.memory, ctx.memory, segment, ctx.boost * GetBoost(), options().merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  auto terms = options().source->Iterator(*reader, ctx.memory.Allocator());
+  auto local = ArenaAllocator{ctx.memory.Account()};
+  auto terms = options().source->Iterator(*reader, local);
   SDB_ASSERT(terms);
   if (terms->next()) {
     VisitTerms(*terms, mtv);
@@ -82,11 +83,11 @@ TermPredicate::ptr AutomatonFilter::CompileTermPredicate() const {
 }
 
 TermIterator::ptr AutomatonFilter::CompileTermIterator(
-  const TermReader& reader, TrackedAllocator<> alloc) const {
+  const TermReader& reader, ArenaAllocator& arena) const {
   if (!options().source) {
     return nullptr;
   }
-  auto it = options().source->Iterator(reader, alloc);
+  auto it = options().source->Iterator(reader, arena);
   SDB_ASSERT(it);
   return it;
 }

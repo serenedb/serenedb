@@ -27,7 +27,6 @@
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/enums/compression_type.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
@@ -37,7 +36,6 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/json_leaf.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -109,8 +107,7 @@ inline const catalog::InvertedIndexField* AllStoredEntry() {
 class SearchSinkInsertBaseImpl {
  public:
   SearchSinkInsertBaseImpl(
-    irs::MemoryBudget& account, irs::SegmentSession& trx,
-    TokenizerProvider&& tokenizer_provider,
+    irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
     EntryInfoProvider&& entry_info_provider,
     catalog::PkColumnKind pk = catalog::PkColumnKind::Has,
     std::vector<IndexedExpression>&& indexed_exprs = {},
@@ -275,10 +272,8 @@ class SearchSinkInsertBaseImpl {
   irs::ColumnWriter* _pk_column_writer = nullptr;
   catalog::PkColumnKind _pk;
 
-  irs::LocalBudget _budget;
-  duckdb::Allocator _allocator =
-    irs::DuckAllocator(irs::TrackedAllocator<>{_budget});
-  duckdb::ArenaAllocator _json_strings{_allocator};
+  irs::LocalBudget _json_budget;
+  irs::ArenaAllocator _json_strings{_json_budget};
   irs::JsonLeafReader _json_reader{_json_strings};
 
   class StoreAppender final : public irs::StoreSink {
@@ -313,28 +308,26 @@ class SearchSinkInsertBaseImpl {
   };
 
   duckdb::RecursiveUnifiedVectorFormat _vec_fmt;
-  irs::TrackedUniquePtr<InetBatch> _inet_batch;
+  std::unique_ptr<InetBatch> _inet_batch;
   StoreAppender _store_appender;
   std::vector<IndexedExpression> _indexed_expressions;
   std::vector<ConstraintKeyEncoder> _constraint_keys;
   irs::containers::FlatHashMap<ColumnId, std::vector<irs::field_id>>
     _terms_by_column;
 
-  irs::TrackedVector<double> _json_nums{irs::TrackedAllocator<>{_budget}};
-  irs::TrackedVector<irs::doc_id_t> _json_num_docs{
-    irs::TrackedAllocator<>{_budget}};
+  std::vector<double> _json_nums;
+  std::vector<irs::doc_id_t> _json_num_docs;
 };
 
 class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
                                            public SearchSinkInsertBaseImpl {
  public:
   DuckDBSearchSinkInsertWriter(
-    irs::MemoryBudget& account, irs::SegmentSession& trx,
-    TokenizerProvider&& tokenizer_provider,
+    irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
     std::span<const ColumnId> indexed_columns,
     EntryInfoProvider&& entry_info_provider = NoEntryInfoProvider(),
     catalog::PkColumnKind pk = catalog::PkColumnKind::Has)
-    : SearchSinkInsertBaseImpl{account, trx, std::move(tokenizer_provider),
+    : SearchSinkInsertBaseImpl{trx, std::move(tokenizer_provider),
                                std::move(entry_info_provider), pk},
       _indexed{indexed_columns.begin(), indexed_columns.end()} {}
 

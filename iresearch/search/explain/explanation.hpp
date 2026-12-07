@@ -20,17 +20,18 @@
 
 #pragma once
 
+#include <bit>
 #include <cstdint>
+#include <duckdb/common/types/string_type.hpp>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <variant>
-#include <vector>
 
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::explain {
@@ -49,34 +50,16 @@ enum class Role : uint8_t {
 struct PhrasePosition {
   uint32_t gap_min = 0;
   uint32_t gap_max = 0;
-  TrackedVector<TrackedBstring> terms;
+  std::span<const duckdb::string_t> terms;
 };
 
 struct SubjectView {
   field_id field = field_limits::invalid();
   DictRef dict;
-  std::span<const TrackedBstring> terms;
+  std::span<const duckdb::string_t> terms;
   std::span<const PhrasePosition> phrase;
   uint32_t slop = 0;
 };
-
-struct Subject {
-  field_id field = field_limits::invalid();
-  DictRef dict;
-  TrackedVector<TrackedBstring> terms;
-  TrackedVector<PhrasePosition> phrase;
-  uint32_t slop = 0;
-};
-
-inline SubjectView ViewOf(const Subject& subject) noexcept {
-  return {
-    .field = subject.field,
-    .dict = subject.dict,
-    .terms = subject.terms,
-    .phrase = subject.phrase,
-    .slop = subject.slop,
-  };
-}
 
 struct Node {
   Role role = Role::Input;
@@ -86,7 +69,8 @@ struct Node {
   std::string_view note;
   std::string_view scorer;
   SubjectView subject;
-  TrackedVector<Node> details;
+  std::span<Node> details;
+  ArenaAllocator* arena = nullptr;
 };
 
 inline bool HasSubject(const Node& node) noexcept {
@@ -97,27 +81,36 @@ inline bool IsGroup(const Node& node) noexcept {
   return node.role == Role::Sum || node.role == Role::Max;
 }
 
+inline Node& AddChild(Node& parent, const Node& child) {
+  static constexpr size_t kFirstCapacity = 4;
+  SDB_ASSERT(parent.arena);
+  const auto size = parent.details.size();
+  auto* data = parent.details.data();
+  if (size == 0 || (size >= kFirstCapacity && std::has_single_bit(size))) {
+    const auto capacity = size == 0 ? kFirstCapacity : 2 * size;
+    data = static_cast<Node*>(parent.arena->Reallocate(
+      data, size * sizeof(Node), capacity * sizeof(Node), alignof(Node)));
+  }
+  auto* added = std::construct_at(data + size, child);
+  added->arena = parent.arena;
+  parent.details = {data, size + 1};
+  return *added;
+}
+
 inline Node& AddDetail(Node& parent, std::string_view key, Value value) {
-  return parent.details.emplace_back(Node{
-    .key = key,
-    .value = value,
-    .details = TrackedVector<Node>{parent.details.get_allocator()},
-  });
+  return AddChild(parent, {.key = key, .value = value});
 }
 
 inline Node& AddPart(Node& parent, SubjectView subject) {
-  return parent.details.emplace_back(Node{
-    .role = Role::Part,
-    .subject = subject,
-    .details = TrackedVector<Node>{parent.details.get_allocator()},
-  });
+  return AddChild(parent, {.role = Role::Part, .subject = subject});
 }
 
 class Explainer {
  public:
   virtual ~Explainer() = default;
 
-  virtual Node Explain(doc_id_t doc, std::optional<score_t> returned) = 0;
+  virtual Node Explain(ArenaAllocator& arena, doc_id_t doc,
+                       std::optional<score_t> returned) = 0;
 };
 
 }  // namespace irs::explain

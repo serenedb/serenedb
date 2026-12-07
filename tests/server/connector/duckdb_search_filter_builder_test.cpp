@@ -587,7 +587,7 @@ irs::ByWildcardNGram& AddWildcardNGramFilter(Filter&& root, uint64_t column,
   *opts = {pattern,
            irs::utils::downCast<irs::analysis::WildcardTokenizer>(
              *column_analyzer.analyzer.get()),
-           has_positions};
+           has_positions, false, irs::gRootBudget};
   SDB_ASSERT(irs::field_limits::valid(column_analyzer.tokenizer_column));
   opts->store_field_id = column_analyzer.tokenizer_column;
   return wf;
@@ -608,6 +608,8 @@ irs::ByWildcardNGram& AddRegexpNGramFilter(
       *column_analyzer.analyzer.get()),
     (column_analyzer.features & irs::IndexFeatures::Pos) ==
       irs::IndexFeatures::Pos,
+    false,
+    irs::gRootBudget,
   };
   SDB_ASSERT(irs::field_limits::valid(column_analyzer.tokenizer_column));
   opts->store_field_id = column_analyzer.tokenizer_column;
@@ -7681,8 +7683,8 @@ TEST(DeferredCheckTest, wildcard_check_copies_and_compares) {
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
   auto wildcard = std::make_unique<irs::ByWildcardNGram>();
   *wildcard->mutable_field_id() = 2;
-  *wildcard->mutable_options() =
-    irs::ByWildcardNGramOptions{"foo%bar", analyzer, false};
+  *wildcard->mutable_options() = irs::ByWildcardNGramOptions{
+    "foo%bar", analyzer, false, false, irs::gRootBudget};
   wildcard->mutable_options()->store_field_id = 1;
   ASSERT_NE(nullptr, wildcard->options().matcher);
   const auto check =

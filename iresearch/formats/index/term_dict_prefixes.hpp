@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -104,15 +105,15 @@ class PrefixTrie {
     uint32_t _node = kNoNode;
   };
 
-  explicit PrefixTrie(TrackedAllocator<> alloc);
-  explicit PrefixTrie(const TrieShape& shape, TrackedAllocator<> alloc);
-  PrefixTrie(duckdb::ReadStream& in, TrackedAllocator<> alloc);
+  PrefixTrie() = default;
+  explicit PrefixTrie(const TrieShape& shape, ArenaAllocator& arena);
+  PrefixTrie(duckdb::ReadStream& in, ArenaAllocator& arena);
 
   void Write(duckdb::WriteStream& out) const;
 
   bool Empty() const noexcept { return _nodes == 0; }
   uint32_t Nodes() const noexcept { return _nodes; }
-  bytes_view Chain() const noexcept { return _chain; }
+  bytes_view Chain() const noexcept { return {_chain.data(), _chain.size()}; }
   uint32_t Root() const noexcept { return _chain.empty() ? 0 : _nodes; }
   bool Terminal(uint32_t node) const noexcept { return Bit(_terminal, node); }
   bool Open(uint32_t node) const noexcept { return Bit(_open, node); }
@@ -179,13 +180,10 @@ class PrefixTrie {
   }
 
   size_t MemoryBytes() const noexcept {
-    return (_dense_words.capacity() + _inner.capacity() + _terminal.capacity() +
-            _open.capacity()) *
-             sizeof(uint64_t) +
-           (_dense_first.capacity() + _inner_rank.capacity() +
-            _first.capacity()) *
-             sizeof(uint32_t) +
-           _labels.capacity() + _chain.capacity();
+    return _dense_words.size_bytes() + _dense_first.size_bytes() +
+           _chain.size_bytes() + _labels.size_bytes() + _inner.size_bytes() +
+           _inner_rank.size_bytes() + _first.size_bytes() +
+           _terminal.size_bytes() + _open.size_bytes();
   }
 
  private:
@@ -211,15 +209,15 @@ class PrefixTrie {
            static_cast<uint32_t>(std::popcount(_inner[sparse / 64] & mask));
   }
 
-  TrackedVector<uint64_t> _dense_words;
-  TrackedVector<uint32_t> _dense_first;
-  TrackedBstring _chain;
-  TrackedBstring _labels;
-  TrackedVector<uint64_t> _inner;
-  TrackedVector<uint32_t> _inner_rank;
-  TrackedVector<uint32_t> _first;
-  TrackedVector<uint64_t> _terminal;
-  TrackedVector<uint64_t> _open;
+  std::span<const uint64_t> _dense_words;
+  std::span<const uint32_t> _dense_first;
+  std::span<const byte_type> _chain;
+  std::span<const byte_type> _labels;
+  std::span<const uint64_t> _inner;
+  std::span<const uint32_t> _inner_rank;
+  std::span<const uint32_t> _first;
+  std::span<const uint64_t> _terminal;
+  std::span<const uint64_t> _open;
   uint32_t _nodes = 0;
   uint32_t _dense = 0;
 };
@@ -235,7 +233,7 @@ class PrefixTrieBuilder {
 
   void Add(bytes_view term);
   void SetSpan(uint32_t span) noexcept { _span = span; }
-  PrefixTrie Finish();
+  PrefixTrie Finish(ArenaAllocator& arena);
   void Reset() noexcept;
 
  private:

@@ -170,7 +170,7 @@ struct Field {
 };
 
 struct ScaleScore : public irs::ScorerBase<ScaleScore, tests::sort::StatsT> {
-  struct Scorer : public irs::ScoreOperator {
+  struct Scorer final : public irs::ScoreOperator {
     explicit Scorer(const irs::ScaleBlockAttr* scale) : scale{scale} {}
 
     template<irs::ScoreMergeType MergeType = irs::ScoreMergeType::Noop>
@@ -213,7 +213,7 @@ std::vector<irs::score_t> Scores(const irs::Filter& filter,
   tests::PreparedFilter prepared{filter, reader, &scorer};
   std::vector<irs::score_t> out;
   for (size_t i = 0; i != prepared.size(); ++i) {
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(i, fetcher);
     auto score = docs->PrepareScore();
     while (!irs::doc_limits::eof(docs->Next())) {
@@ -764,7 +764,8 @@ TEST(PhrasePositionsTest, slop_agrees_with_engine_sweep) {
        {std::pair{"a", 0}, std::pair{"b", 1}, std::pair{"a", 2}}) {
     slots[slot] = doc.Positions(word);
   }
-  irs::detail::slop::MatchScratch scratch{TestAlloc()};
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  irs::detail::slop::MatchScratch scratch{arena, slots.size()};
   const auto expected =
     irs::detail::slop::Run(slots, 2, {1, 1}, scratch, false, {0, 1, 0});
   ASSERT_TRUE(expected.any);
@@ -850,7 +851,8 @@ TEST(PhrasePositionsTest, repeated_terms_agree_with_reference_across_docs) {
         static_cast<uint32_t>(absl::c_find(words, word) - words.begin()));
     }
     const std::vector<irs::PosAttr::value_t> steps(words.size() - 1, 1);
-    irs::detail::slop::MatchScratch scratch{TestAlloc()};
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
+    irs::detail::slop::MatchScratch scratch{arena, words.size()};
     SCOPED_TRACE(absl::StrCat(text, " slop ", slop));
     check(phrase, [&](std::span<const std::string_view> doc) {
       std::vector<std::vector<irs::PosAttr::value_t>> positions;

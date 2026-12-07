@@ -28,7 +28,7 @@
 namespace irs::hits {
 namespace {
 
-class ExactHits : public Root {
+class ExactHits final : public Root {
  public:
   ExactHits(const ExactVectorQuery& query, const Context& ctx,
             const irs::detail::ScoreArgs& args)
@@ -84,7 +84,7 @@ Root::ptr Family::Make(const ExactVectorQuery& query, const Context& ctx) {
                                     .stats = record.stats,
                                     .fetcher = &ctx.fetcher,
                                     .boost = query.Boost()};
-  return ctx.memory.Make<ExactHits>(query, ctx, args);
+  return MakeArenaUnique<ExactHits>(ctx.memory, query, ctx, args);
 }
 
 }  // namespace irs::hits

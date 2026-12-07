@@ -18,8 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <utility>
-#include <vector>
+#include <span>
 
 #include "iresearch/search/lead/family.hpp"
 #include "iresearch/search/lead/make.hpp"
@@ -29,17 +28,16 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace irs::lead {
 namespace {
 
-class HnswHits : public Node {
+class HnswHits final : public Node {
  public:
-  HnswHits(memory::ArenaVector<ScoreDoc>&& hits, const SegmentView& segment,
+  HnswHits(std::span<const ScoreDoc> hits, const SegmentView& segment,
            const detail::ScoreArgs& args)
-    : _hits{std::move(hits)} {
+    : _hits{hits} {
     _score = detail::PrepareBlockScorer(args, segment, detail::NoField(),
                                         _provider, _block);
   }
@@ -69,10 +67,10 @@ class HnswHits : public Node {
     _block[slot] = _hits[_pos - 1].score;
   }
 
-  ScoreFunction PrepareScore() final { return std::move(_score); }
+  ScoreFunction PrepareScore() final { return _score; }
 
  private:
-  memory::ArenaVector<ScoreDoc> _hits;
+  std::span<const ScoreDoc> _hits;
   detail::ScaleProvider _provider;
   ScoreFunction _score;
   score_t _block[kScoreBlock];
@@ -90,7 +88,8 @@ Node::ptr Family::Make(const HnswQuery& query, const detail::ScoredCtx& ctx) {
                                .stats = record.stats,
                                .fetcher = ctx.fetcher,
                                .boost = query.Boost()};
-  return memory.Make<HnswHits>(query.RunSearch(memory), query.Segment(), args);
+  return MakeArenaUnique<HnswHits>(memory, query.RunSearch(memory),
+                                   query.Segment(), args);
 }
 
 }  // namespace irs::lead

@@ -99,7 +99,7 @@ struct Blk {
   duckdb::MemoryFileSystem fs;
   std::unique_ptr<irs::SegmentColumns> reader;
   std::unique_ptr<irs::ReadContext> ctx;
-  std::unique_ptr<irs::codecs::ColumnSegment> block;
+  irs::TrackedUniquePtr<irs::codecs::ColumnSegment> block;
   duckdb::LogicalType type;
   uint64_t rows = 0;  // rows in block 0 (== W unless the codec split it)
 };
@@ -246,9 +246,11 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
     // 2048-capacity result and throws above it. Probe once: where the codec
     // can't take a block-sized window the arm is simply unavailable.
     try {
+      irs::ArenaAllocator probe_arena{TestAlloc().Budget()};
       irs::codecs::ColumnScanState probe_st;
       duckdb::Vector probe{blk.type};
-      probe_st.scan_state = fn.init_scan(segment);
+      const auto probe_scan = fn.init_scan(segment, probe_arena);
+      probe_st.scan_state = probe_scan.get();
       fn.select(segment, probe_st, w, probe, 0, sel, k,
                 duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
     } catch (const std::exception&) {
@@ -261,13 +263,15 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
                                 blk.type};
   duckdb::Vector out{out_cache};
   duckdb::Vector scratch{blk.type, static_cast<duckdb::idx_t>(w)};
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
 
   for (auto _ : state) {
     out_cache.ResetFromCache(out);
     irs::codecs::ColumnScanState st;
+    irs::codecs::SegmentScanStatePtr scan;
     switch (arm) {
       case Arm::Fetch: {
-        irs::codecs::ColumnFetchState fs;
+        irs::codecs::ColumnFetchState fs{.arena = &arena};
         for (uint64_t j = 0; j < k; ++j) {
           const duckdb::idx_t row = sel.get_index(j);
           fn.fetch_rows(segment, fs, &row, 1, out,
@@ -276,12 +280,14 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         break;
       }
       case Arm::Select:
-        st.scan_state = fn.init_scan(segment);
+        scan = fn.init_scan(segment, arena);
+        st.scan_state = scan.get();
         fn.select(segment, st, w, out, 0, sel, k,
                   duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
         break;
       case Arm::Entire: {
-        st.scan_state = fn.init_scan(segment);
+        scan = fn.init_scan(segment, arena);
+        st.scan_state = scan.get();
         if (w <= kVec) {
           fn.scan(segment, st, w, out, 0,
                   duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
@@ -306,7 +312,8 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         break;
       }
       case Arm::Partial1: {
-        st.scan_state = fn.init_scan(segment);
+        scan = fn.init_scan(segment, arena);
+        st.scan_state = scan.get();
         for (uint64_t j = 0; j < k; ++j) {
           st.offset_in_column = sel.get_index(j);
           skip(st);
@@ -318,7 +325,8 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         break;
       }
       case Arm::PartialRun: {
-        st.scan_state = fn.init_scan(segment);
+        scan = fn.init_scan(segment, arena);
+        st.scan_state = scan.get();
         duckdb::idx_t out_off = 0;
         for (const auto& [start, len] : runs) {
           st.offset_in_column = start;
@@ -333,6 +341,8 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
       }
     }
     benchmark::DoNotOptimize(out);
+    scan.reset();
+    arena.Rewind();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations()));
   state.counters["hits"] = static_cast<double>(k);

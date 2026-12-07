@@ -55,7 +55,7 @@ class AutomatonFilter final : public FilterWithField<AutomatonOptions> {
   AutomatonFilter() noexcept { SetScorer(&DefaultConstScore()); }
 
   static field_visitor visitor(TermAcceptorSource::ptr source,
-                               TrackedAllocator<> alloc);
+                               ArenaAllocator& arena);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
@@ -67,7 +67,7 @@ class AutomatonFilter final : public FilterWithField<AutomatonOptions> {
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader,
-                                        TrackedAllocator<> alloc) const final;
+                                        ArenaAllocator& arena) const final;
 };
 
 }  // namespace irs

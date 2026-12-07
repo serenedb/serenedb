@@ -45,7 +45,6 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/parallel_for.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -202,7 +201,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   }
 
   StoreDelta CommitDelta(const StoreCommit& commit, LoggedRows&& rows) const;
-  void MergeAhead(duckdb::ClientContext& context, StoreCommit& commit) const;
   [[nodiscard]] bool Apply(duckdb::ClientContext& context, Tick tick,
                            StoreCommit&& commit);
 

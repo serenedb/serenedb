@@ -18,41 +18,45 @@
 
 #pragma once
 
+#include <absl/base/no_destructor.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/search/detail/column_collector.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/tracked.hpp>
 
-inline irs::TrackedAllocator<> TestAlloc() {
-  static irs::LocalBudget budget;
-  return irs::TrackedAllocator<>{budget};
+inline irs::LocalBudget& TestBudget() {
+  static absl::NoDestructor<irs::LocalBudget> budget;
+  return *budget;
 }
 
+inline irs::TrackedAllocator<> TestAlloc() {
+  return irs::TrackedAllocator<>{TestBudget()};
+}
+
+struct TestFetcherBudget {
+  irs::LocalBudget budget{TestAlloc()};
+};
+
+class TestFetcher : TestFetcherBudget, public irs::ColumnArgsFetcher {
+ public:
+  TestFetcher() : irs::ColumnArgsFetcher{irs::TrackedAllocator<>{budget}} {}
+};
+
 inline int64_t TrackedMemory() {
-  auto* manager = irs::DuckDBEngine::TrackingBufferManager();
-  if (!manager) {
-    return 0;
-  }
-  for (const auto& info : manager->GetMemoryUsageInfo()) {
-    if (info.tag == irs::kMemoryTag) {
-      return static_cast<int64_t>(info.size);
-    }
-  }
-  return 0;
+  return static_cast<int64_t>(irs::gRootBudget.Used());
 }
 
 class MemoryLimit {
  public:
-  explicit MemoryLimit(size_t headroom)
-    : _manager{duckdb::BufferManager::GetBufferManager(
-        irs::DuckDBEngine::Instance().instance())},
-      _old{_manager.GetMaxMemory()} {
-    _manager.SetMemoryLimit(_manager.GetUsedMemory() + headroom);
+  explicit MemoryLimit(size_t headroom) : _old{irs::gRootBudget.Limit()} {
+    irs::gRootBudget.SetLimit(irs::gRootBudget.Used() + headroom);
   }
-  ~MemoryLimit() { _manager.SetMemoryLimit(_old); }
+  ~MemoryLimit() { irs::gRootBudget.SetLimit(_old); }
 
  private:
-  duckdb::BufferManager& _manager;
   size_t _old;
 };

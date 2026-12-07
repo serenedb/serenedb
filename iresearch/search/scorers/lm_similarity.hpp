@@ -103,7 +103,7 @@ IRS_FORCE_INLINE double LogOfProduct(size_t n, Factor factor) noexcept {
 }
 
 template<bool HasScale, typename Formula>
-struct FreqScore : public ScoreOperatorOf<FreqScore<HasScale, Formula>> {
+struct FreqScore final : public ScoreOperatorOf<FreqScore<HasScale, Formula>> {
   FreqScore(Formula formula, const FreqBlockAttr* freq, const uint32_t* norm,
             const score_t* scale) noexcept
     : freq{freq}, norm{norm}, scale{scale}, formula{std::move(formula)} {}

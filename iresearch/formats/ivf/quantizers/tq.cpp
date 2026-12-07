@@ -695,13 +695,13 @@ class TurboQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+  std::unique_ptr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> alloc) const final {
     if (!_lay.row_major) {
       return nullptr;
     }
-    auto out = MakeTrackedUnique<TurboQuantizerWriter>(alloc, _lay.d, _bits,
-                                                       _lay.row_major, alloc);
+    auto out = std::make_unique<TurboQuantizerWriter>(_lay.d, _bits,
+                                                      _lay.row_major, alloc);
     out->_centroid = _centroid;
     out->_cproj = _cproj;
     return out;
@@ -993,8 +993,9 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
     }
   }
 
-  QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc,
-                                  PlanMemory* plan) const final;
+  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
+  std::unique_ptr<QuantizerReader> MakeReader(
+    TrackedAllocator<> alloc) const final;
 
   const TurboQuantizerStats<M>& Stats() const noexcept { return *_stats; }
   const std::shared_ptr<const TurboQuantizerStats<M>>& StatsPtr()
@@ -1132,7 +1133,7 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
 };
 
 template<VectorMetric M>
-class TurboQuantizerReader : public QuantizerReader {
+class TurboQuantizerReader final : public QuantizerReader {
  public:
   TurboQuantizerReader(TrackedAllocator<> alloc,
                        std::shared_ptr<const TurboQuantizerCodebook<M>> cb)
@@ -1296,9 +1297,8 @@ class TurboQuantizerReader : public QuantizerReader {
   bool SetQuery(std::span<const float> query) final {
     SDB_ASSERT(query.size() == _lay.d);
     if (!_own) {
-      _own = MakeTrackedUnique<TurboQuantizerCodebook<M>>(
-        Allocator(), Allocator(), _cb->StatsPtr(), query);
-      _cur = _own.get();
+      _own.emplace(Allocator(), _cb->StatsPtr(), query);
+      _cur = &*_own;
     } else {
       _own->Rekey(query);
     }
@@ -1708,7 +1708,7 @@ class TurboQuantizerReader : public QuantizerReader {
 
   std::shared_ptr<const TurboQuantizerCodebook<M>> _cb;
   const TurboQuantizerCodebook<M>* _cur;
-  TrackedUniquePtr<TurboQuantizerCodebook<M>> _own;
+  std::optional<TurboQuantizerCodebook<M>> _own;
   const float* _cluster = nullptr;
   mutable TrackedVector<float> _cluster_rot;
   mutable TrackedVector<float> _scale_scratch;
@@ -1735,9 +1735,16 @@ class TurboQuantizerReader : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr TurboQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc, PlanMemory* plan) const {
-  return MakeReaderT<TurboQuantizerCodebook<M>, TurboQuantizerReader<M>>(
-    this, alloc, plan);
+  PlanMemory& plan) const {
+  return MakeReaderT<TurboQuantizerCodebook<M>, TurboQuantizerReader<M>>(this,
+                                                                         plan);
+}
+
+template<VectorMetric M>
+std::unique_ptr<QuantizerReader> TurboQuantizerCodebook<M>::MakeReader(
+  TrackedAllocator<> alloc) const {
+  return MakeReaderT<TurboQuantizerCodebook<M>, TurboQuantizerReader<M>>(this,
+                                                                         alloc);
 }
 
 template<VectorMetric M>
@@ -1749,7 +1756,7 @@ std::shared_ptr<const QuantizerCodebook> TurboQuantizerStats<M>::MakeCodebook(
 
 }  // namespace
 
-TrackedUniquePtr<QuantizerWriter> MakeTurboQuantWriter(
+std::unique_ptr<QuantizerWriter> MakeTurboQuantWriter(
   TrackedAllocator<> alloc, VectorMetric metric, uint32_t d, uint32_t nb_bits,
   bool half_bit, bool row_major) {
   const auto bits = MakeTurboQuantBits(nb_bits, half_bit);

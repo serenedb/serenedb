@@ -197,7 +197,7 @@ class ClusteringFixture : public benchmark::Fixture {
 void RunVariant(benchmark::State& state, irs::ClusteringAlgo algo,
                 const std::vector<float>& data) {
   const uint32_t k = static_cast<uint32_t>(state.range(0));
-  irs::TrackedVector<float> c{TestAlloc()};
+  irs::TrainedCentroids c;
   for (auto _ : state) {
     c = irs::TrainCentroids(TestAlloc(), irs::VectorMetric::L2Sqr, data.data(),
                             kN, k, kDim, kSeed, /*niter=*/8, /*nredo=*/1, algo);

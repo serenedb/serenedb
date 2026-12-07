@@ -35,7 +35,7 @@
 
 #include "iresearch/formats/column/list_ingest.tpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/duckdb_engine.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -103,6 +103,7 @@ ListIngest::ListIngest(TrackedAllocator<> alloc,
                        uint64_t code_base, uint64_t running)
   : _child_type{duckdb::ListType::GetChildType(type)},
     _borrow{borrow},
+    _buffers{DuckAllocator(alloc)},
     _codes{alloc},
     _ends{alloc},
     _elems{alloc},
@@ -193,9 +194,8 @@ void ListIngest::Reset(uint64_t code_base, uint64_t running) {
 
 duckdb::Vector& ListIngest::Tail() {
   if (!_tail) {
-    _tail.emplace(duckdb::VectorCache{DuckDBEngine::TrackingAllocator(),
-                                      duckdb::LogicalType::LIST(_child_type),
-                                      1});
+    _tail.emplace(
+      duckdb::VectorCache{_buffers, duckdb::LogicalType::LIST(_child_type), 1});
   }
   return *_tail;
 }
@@ -324,8 +324,9 @@ bool ListIngest::TrackSource(const duckdb::Vector& vec) {
     return false;
   }
   const auto& id = duckdb::DictionaryVector::DictionaryId(vec);
-  if (id.empty() || std::string_view{id} != _source) {
-    _source = id;
+  if (id.empty() || std::string_view{id} !=
+                      std::string_view{_source.data(), _source.size()}) {
+    _source.assign(id.begin(), id.end());
     _source_codes.clear();
   }
   return true;

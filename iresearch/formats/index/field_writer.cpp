@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cstring>
 #include <span>
+#include <utility>
 
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -39,14 +40,15 @@ FieldWriter::FieldWriter(bool compaction, TrackedAllocator<> alloc)
     _encoder{alloc},
     _records{alloc},
     _ranges{alloc},
-    _spans{alloc},
+    _meta{alloc},
     _heads{alloc},
     _index{alloc},
-    _key_prefix{alloc},
     _min{alloc},
     _last{alloc},
     _separators{alloc},
+    _scratch{alloc.Budget()},
     _sections{alloc},
+    _clusters{alloc},
     _compaction{compaction} {}
 
 bool FieldWriter::OwnsBlock() const noexcept {
@@ -140,13 +142,13 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   }
   RecordOutput record;
   _pw.Encode(record, meta);
-  auto& head = _heads.emplace_back(_alloc);
+  auto& head = _heads.emplace_back();
   head.id = id;
   head.layout = _dict.layout;
   head.member = _dict.member;
   head.term_count = 1;
   head.doc_count = meta.docs_count;
-  head.record = ViewCast<char>(record.View());
+  head.record = ArenaString(*_meta.arena, record.View());
 }
 
 void FieldWriter::write(DictRef dict, const BasicTermReader& reader) {
@@ -198,22 +200,20 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
     }
   };
 
-  auto terms = reader.iterator();
-  SDB_ASSERT(terms);
+  auto& terms = reader.iterator();
 
   const auto tee = _ranges.Tee();
   if (_compaction) {
-    while (terms->next()) {
+    while (terms.next()) {
       PostingMeta meta;
-      auto postings = terms->postings(props.index_features);
-      _pw.Write(*postings, meta, tee);
-      consume(terms->value(), meta);
+      _pw.Write(terms.postings(props.index_features), meta, tee);
+      consume(terms.value(), meta);
     }
   } else {
     constexpr size_t kTermBatch = 128;
     bytes_view term_batch[kTermBatch];
     PostingRows posting_batch[kTermBatch];
-    while (const size_t n = terms->NextTermsWithPostings(
+    while (const size_t n = terms.NextTermsWithPostings(
              term_batch, posting_batch, props.index_features)) {
       for (size_t i = 0; i != n; ++i) {
         PostingMeta meta;
@@ -236,7 +236,7 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
 
 void FieldWriter::WriteLevels(FieldHead& head) {
   SDB_ASSERT(head.term_count > 1 && head.levels.empty());
-  head.levels.reserve(_ranges.Height());
+  ArenaAppender<FieldHead> levels{*_meta.arena};
   for (size_t level = 0; level != _ranges.Height(); ++level) {
     _min.clear();
     _terms = 0;
@@ -249,7 +249,7 @@ void FieldWriter::WriteLevels(FieldHead& head) {
       Add(entry.key, entry.meta);
     }
     SDB_ASSERT(_terms == count && count > 1);
-    auto& dict = head.levels.emplace_back(_alloc);
+    auto& dict = levels.emplace_back();
     dict.id = head.id;
     dict.layout = head.layout;
     dict.member = head.member;
@@ -257,15 +257,16 @@ void FieldWriter::WriteLevels(FieldHead& head) {
     dict.term_count = count;
     dict.doc_count = head.doc_count;
     dict.width = head.width;
-    dict.min = ViewCast<char>(bytes_view{_min});
+    dict.min = ArenaString(*_meta.arena, Min());
     EndKeyed(dict);
     _records.Close();
   }
+  head.levels = levels.Finish();
 }
 
 void FieldWriter::Add(bytes_view term, const PostingMeta& meta) {
   if (_terms++ == 0) {
-    _min.assign(term);
+    _min.assign(term.begin(), term.end());
     _single = meta;
     return;
   }
@@ -273,9 +274,8 @@ void FieldWriter::Add(bytes_view term, const PostingMeta& meta) {
     SDB_ENSURE(_ordinal < OrdinalLimit(_ordinal_bytes),
                "term dictionary: more keyed dictionaries than ",
                OrdinalLimit(_ordinal_bytes));
-    _key_prefix.clear();
-    AppendOrdinal(_key_prefix, _ordinal++, _ordinal_bytes);
-    Commit(_min, _single);
+    _key_prefix = OrdinalPrefix{_ordinal++, _ordinal_bytes};
+    Commit(Min(), _single);
   }
   Commit(term, meta);
 }
@@ -299,7 +299,7 @@ bool FieldWriter::Append(bytes_view term, const PostingMeta& meta) {
   auto& run = _records.Open();
   const auto staged = run.Stage(meta);
   const uint64_t records = _records.Bytes() + run.SizeOf(staged);
-  if (!_encoder.Append(_key_prefix, term, records, OwnsBlock())) {
+  if (!_encoder.Append(_key_prefix.View(), term, records, OwnsBlock())) {
     return false;
   }
   run.Commit(meta, staged);
@@ -307,7 +307,7 @@ bool FieldWriter::Append(bytes_view term, const PostingMeta& meta) {
 }
 
 void FieldWriter::FeedIndex() {
-  const auto prefix = _key_prefix.size();
+  const auto prefix = _key_prefix.View().size();
   const auto first = _first_block == _blocks ? _first_entry : 0;
   _index.Add(_encoder.Count() - first, [&](uint32_t i) {
     return _encoder.Key(first + i).substr(prefix);
@@ -320,12 +320,15 @@ void FieldWriter::Cut() {
   }
   const auto first = _encoder.Key(0);
   if (_blocks != 0) {
-    _separators.arena.append(
-      first.substr(0, CommonPrefixLength(bytes_view{_last}, first) + 1));
+    const auto separator = first.substr(
+      0, CommonPrefixLength(bytes_view{_last.data(), _last.size()}, first) + 1);
+    _separators.arena.insert(_separators.arena.end(), separator.begin(),
+                             separator.end());
     _separators.offsets.push_back(
       static_cast<uint32_t>(_separators.arena.size()));
   }
-  _last.assign(_encoder.Key(_encoder.Count() - 1));
+  const auto last = _encoder.Key(_encoder.Count() - 1);
+  _last.assign(last.begin(), last.end());
   _records.Close();
   const uint64_t size = _encoder.Seal(_records.Bytes());
   WriteBlock(size);
@@ -345,7 +348,7 @@ void FieldWriter::WriteBlock(uint64_t size) {
   }
   const auto pages = static_cast<uint32_t>((size + kPage - 1) / kPage);
   if (pages != 1) {
-    _spans.push_back({.block = _blocks, .extra = pages - 1});
+    _meta.spans.push_back({.block = _blocks, .extra = pages - 1});
   }
   _encoder.Serialize(out, _records);
   SDB_ENSURE(out.Position() == position + pad + size,
@@ -364,7 +367,7 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     return;
   }
 
-  auto& head = _heads.emplace_back(_alloc);
+  auto& head = _heads.emplace_back();
   head.id = id;
   head.layout = _dict.layout;
   head.member = _dict.member;
@@ -379,20 +382,21 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     head.text.has_score_bounds = stats.has_score_bounds;
   }
   head.width = _width;
-  head.min = ViewCast<char>(bytes_view{_min});
+  head.min = ArenaString(*_meta.arena, Min());
   if (_terms == 1) {
     RecordOutput record;
     _pw.Encode(record, _single);
-    head.record = ViewCast<char>(record.View());
+    head.record = ArenaString(*_meta.arena, record.View());
     return;
   }
-  head.fsst_table = _encoder.TakeFsstTable();
+  head.fsst_table = ArenaString(*_meta.arena, _encoder.FsstTable());
   EndKeyed(head);
 }
 
 void FieldWriter::EndKeyed(FieldHead& head) {
   const uint32_t last = _encoder.Count() - 1;
-  head.max = ViewCast<char>(_encoder.Key(last).substr(_key_prefix.size()));
+  head.max = ArenaString(*_meta.arena,
+                         _encoder.Key(last).substr(_key_prefix.View().size()));
   head.first_block = _first_block;
   head.first_entry = _first_entry;
   head.first_record = _first_record;
@@ -401,7 +405,7 @@ void FieldWriter::EndKeyed(FieldHead& head) {
   if (_first_block != _blocks) {
     FeedIndex();
     if (_index.Gated()) {
-      _sections.push_back(_index.Finish());
+      _sections.push_back(_index.Finish(_scratch));
     }
   }
 }
@@ -419,11 +423,15 @@ void FieldWriter::Reset() noexcept {
   _ranges.Shrink();
   _encoder.Reset();
   _records.Clear();
-  _spans.clear();
+  _meta.arena->Rewind();
+  _meta.spans.clear();
+  _meta.fields.clear();
   _heads.clear();
   _last.clear();
-  _separators = Separators{_alloc};
+  _separators.arena.clear();
+  _separators.offsets.resize(1);
   _sections.clear();
+  _scratch.Rewind();
   _first_page = 0;
   _blocks = 0;
   _ordinal = 0;
@@ -445,21 +453,22 @@ void FieldWriter::end() {
     WriteArray(out, _separators.offsets);
     WriteArray(out, _separators.arena);
     const auto separators_size = out.Position() - blocks_end;
+    const auto separators = Slice(_separators);
+    const std::span<const DictSections> sections{_sections};
     uint32_t ordinal = 0;
     size_t gated = 0;
-    TrackedBstring prefix{_alloc};
     const auto write_index = [&](FieldHead& head) {
-      prefix.clear();
-      AppendOrdinal(prefix, ordinal++, _ordinal_bytes);
+      const OrdinalPrefix prefix{ordinal++, _ordinal_bytes};
       const uint32_t blocks = head.last_block - head.first_block + 1;
       if (blocks == 1) {
         return;
       }
-      DictSections sections = GatesTerms(head.member, head.width)
-                                ? std::move(_sections[gated++])
-                                : EmptySections(_alloc);
+      const auto& section = GatesTerms(head.member, head.width)
+                              ? sections[gated++]
+                              : DictSections{};
       const auto at = out.Position();
-      DictIndex{head, prefix, blocks, _separators, std::move(sections), _alloc}
+      auto keys = ArenaAllocator{_scratch.Account()};
+      DictIndex{head, prefix.View(), blocks, separators, section, keys, _alloc}
         .Write(out);
       head.index.size = out.Position() - at;
     };
@@ -472,18 +481,16 @@ void FieldWriter::end() {
         write_index(level);
       }
     }
-    SDB_ASSERT(gated == _sections.size());
-    TermsMeta terms{_alloc};
-    terms.blocks = _blocks;
-    terms.first_page = _first_page;
-    terms.spans = std::move(_spans);
-    terms.blocks_end = blocks_end;
-    terms.fields = std::move(_heads);
-    terms.separators = {.size = separators_size};
-    terms.ordinal_bytes = _ordinal_bytes;
-    [[maybe_unused]] const bool placed = PlaceSections(terms, out.Position());
+    SDB_ASSERT(gated == sections.size());
+    _meta.blocks = _blocks;
+    _meta.first_page = _first_page;
+    _meta.blocks_end = blocks_end;
+    _meta.fields = std::move(_heads);
+    _meta.separators = {.size = separators_size};
+    _meta.ordinal_bytes = _ordinal_bytes;
+    [[maybe_unused]] const bool placed = PlaceSections(_meta, out.Position());
     SDB_ASSERT(placed);
-    _idx->SetTerms(std::move(terms));
+    _idx->SetTerms(std::exchange(_meta, TermsMeta{_alloc}));
   }
   Reset();
   _idx = nullptr;

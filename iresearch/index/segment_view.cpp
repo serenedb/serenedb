@@ -32,7 +32,7 @@
 namespace irs {
 namespace {
 
-class SegmentAllDocs : public lead::Node {
+class SegmentAllDocs final : public lead::Node {
  public:
   explicit SegmentAllDocs(doc_id_t docs) noexcept
     : _max_doc{doc_limits::min() + docs - 1} {}
@@ -69,14 +69,14 @@ const SegmentView& SegmentView::Empty() {
 
 lead::Node::ptr SegmentView::DocsIterator(PlanMemory& memory) const {
   if (!_deleted) {
-    return memory.Make<SegmentAllDocs>(Docs());
+    return MakeArenaUnique<SegmentAllDocs>(memory, Docs());
   }
   SDB_ASSERT(!_deleted->Empty());
   const auto live_end = static_cast<doc_id_t>(doc_limits::min() + Docs());
   return ResolveDocsMask(
     _deleted, [&]<DocsMaskType Mask>(Mask docs_mask) -> lead::Node::ptr {
-      return memory.Make<lead::Impl<detail::LiveDocs<Mask>>>(
-        std::move(docs_mask), live_end);
+      return MakeArenaUnique<lead::Impl<detail::LiveDocs<Mask>>>(
+        memory, std::move(docs_mask), live_end);
     });
 }
 

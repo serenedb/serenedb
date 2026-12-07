@@ -35,11 +35,11 @@ class SetLeaves {
  public:
   template<typename Init>
   SetLeaves(PlanMemory& memory, size_t size, Init&& init)
-    : _leaves{memory.Arena(), size, std::forward<Init>(init)},
-      _live{memory.Arena(), size,
+    : _leaves{memory, size, std::forward<Init>(init)},
+      _live{memory, size,
             [this](Leaf*& slot, size_t i) noexcept { slot = &_leaves[i]; }},
       _next{
-        memory.Arena(), size,
+        memory, size,
         [](doc_id_t& slot, size_t) noexcept { slot = doc_limits::invalid(); }},
       _live_count{size} {}
 

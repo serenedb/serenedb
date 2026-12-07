@@ -155,14 +155,14 @@ TEST(ExpandedSlotsCollectorTest, CollectsExpandedTermsInTermOrder) {
   constexpr size_t kTerms = 64;
   constexpr uint32_t kThreads = 2;
   TermOrderScorer scorer;
-  irs::StatsArena arena;
+  irs::StatsArena arena{TestBudget()};
   irs::ExpandedSlotsCollector collector{&scorer, 0, 1, arena, kThreads};
 
   for (size_t i = kTerms; i-- != 0;) {
     const auto term = absl::StrCat("term", 100 + i);
-    collector.Expanded(i % kThreads, 0)
-      .Collect(irs::ViewCast<irs::byte_type>(std::string_view{term}),
-               irs::PostingMeta{.docs_count = static_cast<uint32_t>(i + 1)});
+    collector.CollectExpanded(
+      i % kThreads, 0, irs::ViewCast<irs::byte_type>(std::string_view{term}),
+      irs::PostingMeta{.docs_count = static_cast<uint32_t>(i + 1)});
   }
   collector.Finish(arena);
 
@@ -188,7 +188,8 @@ TEST(ExpandedSlotsCollectorTest, ChargesItsCountersToTheStatsArena) {
   const irs::BM25 scorer;
   const auto base = TrackedMemory();
   {
-    irs::StatsArena stats;
+    irs::LocalBudget budget;
+    irs::StatsArena stats{budget};
     const auto collector = filter.MakeCollector(scorer, stats, kThreads);
     ASSERT_NE(nullptr, collector);
     constexpr auto kCounters = kThreads * kBlocks * sizeof(irs::CounterBlock);
@@ -196,7 +197,8 @@ TEST(ExpandedSlotsCollectorTest, ChargesItsCountersToTheStatsArena) {
   }
   EXPECT_EQ(base, TrackedMemory());
   {
-    irs::StatsArena stats;
+    irs::LocalBudget budget;
+    irs::StatsArena stats{budget};
     MemoryLimit limit{kMiB};
     EXPECT_THROW(filter.MakeCollector(scorer, stats, kThreads),
                  duckdb::OutOfMemoryException);
@@ -3767,17 +3769,17 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
       ASSERT_NE(nullptr, unscored.Execute(0));
     }
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4071,16 +4073,16 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
     it = docs.get();
 
@@ -4475,9 +4477,9 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     const auto* scale = attrs.scale;
@@ -4485,9 +4487,9 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_FLOAT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4537,17 +4539,17 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(attrs.scale);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4673,16 +4675,16 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4734,17 +4736,17 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(attrs.scale);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4816,16 +4818,16 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4958,16 +4960,16 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -5580,7 +5582,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     it = docs.get();
     auto score = docs->PrepareScore();
@@ -5588,9 +5590,9 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -5648,7 +5650,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     it = docs.get();
     auto score = docs->PrepareScore();
@@ -5656,9 +5658,9 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -5738,17 +5740,17 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -6146,23 +6148,23 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
 
     tests::sort::FrequencyScore freq_score;
     tests::PreparedFilter disj_prepared{disjunction, rdr, &freq_score};
-    irs::ColumnArgsFetcher disj_fetcher{TestAlloc()};
+    TestFetcher disj_fetcher;
     auto disj_docs = disj_prepared.ExecuteScored(0, disj_fetcher);
     auto disj_score = disj_docs->PrepareScore();
     irs::score_t score_val;
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
 
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -6255,16 +6257,16 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
       CapturingScorer capture{scorer, attrs};
       tests::PreparedFilter prepared{q, rdr, &capture};
 
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(0, fetcher);
       auto score = docs->PrepareScore();
       const auto* freq = attrs.freq;
       ASSERT_TRUE(freq);
       ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
       capture.Target(seek_attrs);
-      irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+      TestFetcher seek_fetcher;
       auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-      auto seek_score = docs_seek->PrepareScore();
+      docs_seek->PrepareScore();
       ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -6412,9 +6414,9 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
       CapturingScorer capture{scorer, attrs};
       tests::PreparedFilter prepared{*Lower(std::move(q), &scorer), rdr,
                                      &capture};
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(0, fetcher);
-      auto score = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* freq = attrs.freq;
       ASSERT_TRUE(freq);
       const auto* scale = attrs.scale;
@@ -6617,22 +6619,22 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
     const auto* freq_seek = seek_attrs.freq;
     ASSERT_TRUE(freq_seek);
 
     tests::sort::FrequencyScore freq_score;
     tests::PreparedFilter disj_prepared{disjunction, rdr, &freq_score};
-    irs::ColumnArgsFetcher disj_fetcher{TestAlloc()};
+    TestFetcher disj_fetcher;
     auto disj_docs = disj_prepared.ExecuteScored(0, disj_fetcher);
     auto disj_score = disj_docs->PrepareScore();
     irs::score_t score_val;
@@ -6737,22 +6739,22 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
     const auto* freq_seek = seek_attrs.freq;
     ASSERT_TRUE(freq_seek);
 
     tests::sort::FrequencyScore freq_score;
     tests::PreparedFilter disj_prepared{disjunction, rdr, &freq_score};
-    irs::ColumnArgsFetcher disj_fetcher{TestAlloc()};
+    TestFetcher disj_fetcher;
     auto disj_docs = disj_prepared.ExecuteScored(0, disj_fetcher);
     auto disj_score = disj_docs->PrepareScore();
     irs::score_t score_val;
@@ -6857,22 +6859,22 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
     const auto* freq_seek = seek_attrs.freq;
     ASSERT_TRUE(freq_seek);
 
     tests::sort::FrequencyScore freq_score;
     tests::PreparedFilter disj_prepared{disjunction, rdr, &freq_score};
-    irs::ColumnArgsFetcher disj_fetcher{TestAlloc()};
+    TestFetcher disj_fetcher;
     auto disj_docs = disj_prepared.ExecuteScored(0, disj_fetcher);
     auto disj_score = disj_docs->PrepareScore();
     irs::score_t score_val;
@@ -6919,9 +6921,9 @@ TEST_P(PhraseFilterTestCase, fuzzy_slot_scale_varies_by_term) {
   const auto* column = sub->Column(kName);
   ASSERT_NE(nullptr, column);
   irs::tests::BlobPointReader values{*sub, *column};
-  irs::ColumnArgsFetcher fetcher{TestAlloc()};
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
-  auto score = docs->PrepareScore();
+  docs->PrepareScore();
   const auto* freq = attrs.freq;
   ASSERT_TRUE(freq);
   const auto* scale = attrs.scale;
@@ -8537,9 +8539,9 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_scoring) {
     CapturingScorer capture{sort, attrs};
     tests::PreparedFilter prepared{q, rdr, &capture};
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
 
@@ -8660,7 +8662,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_count) {
 
     const auto* query = prepared.Query(0);
     ASSERT_NE(nullptr, query);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto count = query->PlanCount({.memory = plan_memory});
     ASSERT_NE(nullptr, count);
     ASSERT_EQ(5, count->Run(irs::doc_limits::min(), irs::doc_limits::eof()));
@@ -8744,9 +8746,9 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_scoring) {
     tests::PreparedFilter prepared{q, rdr, &capture};
     auto sub = rdr.begin();
 
-    irs::ColumnArgsFetcher fetcher{TestAlloc()};
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
 
@@ -8913,8 +8915,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     ASSERT_NE(nullptr, query);
 
     if (c.entry == Entry::kOffsets) {
-      irs::PlanMemory plan_memory;
-      irs::offsets::Root::ptr offs;
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
+      irs::offsets::Root::ptr offs = nullptr;
       if (const auto* fixed =
             dynamic_cast<const irs::FixedPhraseQuery*>(query)) {
         offs = irs::offsets::Make(plan_memory, *fixed);
@@ -8943,10 +8945,10 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     }
 
     if (scored) {
-      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(0, fetcher);
       ASSERT_NE(nullptr, docs);
-      auto score = docs->PrepareScore();
+      docs->PrepareScore();
 
       const auto* freq = attrs.freq;
       const auto* scale = attrs.scale;
@@ -9004,7 +9006,7 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9042,7 +9044,7 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9089,7 +9091,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9166,7 +9168,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9393,7 +9395,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_overlap_same_position_with_offsets) {
 
   auto docs = prepared.Execute(0);
   ASSERT_NE(nullptr, docs);
-  irs::PlanMemory plan_memory;
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   auto offs = irs::offsets::Make(plan_memory, *phrase_query);
   ASSERT_NE(nullptr, offs);
 
@@ -9607,7 +9609,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_repeat_same_position_with_offsets) {
 
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
@@ -9906,7 +9908,7 @@ TEST_P(PhraseFilterTestCase,
 
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    irs::PlanMemory plan_memory;
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
     auto offs = variadic ? irs::offsets::Make(plan_memory, *variadic)
                          : irs::offsets::Make(plan_memory, *fixed);
     ASSERT_NE(nullptr, offs);

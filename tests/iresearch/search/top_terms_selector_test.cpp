@@ -20,6 +20,8 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <cstdint>
 #include <duckdb/common/exception.hpp>
 #include <iresearch/formats/empty_term_reader.hpp>
@@ -30,8 +32,14 @@
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/queries/multiterm_query.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/memory.hpp>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include "index_dir.hpp"
 #include "tests_shared.hpp"
@@ -83,7 +91,7 @@ class TestSeekTermIterator : public irs::SeekTermIterator {
 
   irs::bytes_view value() const noexcept final { return _value.value; }
 
-  irs::TermPostings::ptr postings(irs::IndexFeatures /*features*/) const final {
+  irs::TermPostings& postings(irs::IndexFeatures /*features*/) final {
     return irs::TermPostings::empty();
   }
 
@@ -143,8 +151,8 @@ using CollectorType = irs::TopTermsSelector<SelectedState>;
 }  // namespace
 
 TEST(TopTermsSelector_test, test_top_k) {
-  irs::LocalBudget budget;
-  CollectorType collector(5, irs::TrackedAllocator<>{budget});
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  CollectorType collector(5, arena);
 
   // segment 0
   irs::EmptyTermReader term_reader0(42);
@@ -205,8 +213,8 @@ TEST(TopTermsSelector_test, test_top_k) {
 }
 
 TEST(TopTermsSelector_test, test_top_0) {
-  irs::LocalBudget budget;
-  CollectorType collector(0, irs::TrackedAllocator<>{budget});
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  CollectorType collector(0, arena);
 
   // segment 0
   irs::EmptyTermReader term_reader0(42);
@@ -265,7 +273,8 @@ TEST(TopTermsSelector_test, charges_its_heap) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget;
-    CollectorType collector(kLimit, irs::TrackedAllocator<>{budget});
+    irs::ArenaAllocator arena{budget};
+    CollectorType collector(kLimit, arena);
     EXPECT_LE(base + static_cast<int64_t>(2 * kLimit * sizeof(SelectedState)),
               TrackedMemory());
   }
@@ -276,10 +285,75 @@ TEST(TopTermsSelector_test, over_the_limit_throws) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget;
+    irs::ArenaAllocator arena{budget};
     MemoryLimit limit{size_t{16} << 20};
-    EXPECT_THROW(
-      CollectorType(size_t{1} << 30, irs::TrackedAllocator<>{budget}),
-      duckdb::OutOfMemoryException);
+    EXPECT_THROW(CollectorType(size_t{1} << 30, arena),
+                 duckdb::OutOfMemoryException);
   }
   EXPECT_EQ(base, TrackedMemory());
+}
+
+namespace {
+
+template<typename Selector>
+std::vector<std::pair<int, std::string>> Select(
+  Selector& selector,
+  std::span<const std::pair<std::string_view, TestPostingMeta>> terms,
+  std::span<const int> keys) {
+  irs::EmptyTermReader term_reader{42};
+  tests::EmptySegment segment{100};
+  TestSeekTermIterator it{terms.data(), terms.data() + terms.size()};
+  selector.Prepare(segment, term_reader, it);
+  for (size_t i = 0; it.next(); ++i) {
+    selector.Visit(keys[i]);
+  }
+  std::vector<std::pair<int, std::string>> selected;
+  selector.Visit([&](const irs::TopTerm<int>& term) {
+    selected.emplace_back(term.key,
+                          std::string{irs::ViewCast<char>(term.term)});
+  });
+  return selected;
+}
+
+}  // namespace
+
+TEST(TopTermsSelector_test, reuses_evicted_slots) {
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  irs::TopTermsSelector<irs::TopTerm<int>> selector{2, arena};
+  const std::pair<std::string_view, TestPostingMeta> terms[]{
+    {"a", {}},
+    {"a_term_longer_than_the_inline_bytes", {}},
+    {"bb", {}},
+    {"c", {}},
+    {"another_term_longer_than_inline", {}},
+    {"the_fifth_term_is_long_as_well", {}},
+    {"e", {}},
+  };
+  constexpr int kKeys[]{0, 1, 2, 3, 4, 5, 6};
+  auto selected = Select(selector, terms, kKeys);
+  absl::c_sort(selected);
+  EXPECT_EQ((std::vector<std::pair<int, std::string>>{
+              {5, "the_fifth_term_is_long_as_well"},
+              {6, "e"},
+            }),
+            selected);
+}
+
+TEST(TiedTermsSelector_test, keeps_every_tie_of_the_top_keys) {
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  irs::TiedTermsSelector<irs::TopTerm<int>> selector{2, arena};
+  const std::pair<std::string_view, TestPostingMeta> terms[]{
+    {"a", {}}, {"b", {}}, {"c", {}},
+    {"d", {}}, {"e", {}}, {"f_is_a_long_tied_term", {}},
+    {"g", {}}, {"h", {}}, {"i_is_another_long_tied_term", {}},
+  };
+  constexpr int kKeys[]{1, 3, 2, 3, 1, 3, 3, 0, 3};
+  EXPECT_EQ((std::vector<std::pair<int, std::string>>{
+              {3, "b"},
+              {3, "d"},
+              {3, "f_is_a_long_tied_term"},
+              {3, "g"},
+              {3, "i_is_another_long_tied_term"},
+            }),
+            Select(selector, terms, kKeys));
 }

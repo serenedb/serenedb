@@ -45,7 +45,7 @@ class PhraseVariadicPositions {
   static constexpr bool kHasBoost = HasBoost;
 
   explicit PhraseVariadicPositions(PlanMemory& memory, uint32_t count)
-    : _live{memory.Arena(), count}, _boosts{memory.Arena(), count} {}
+    : _live{memory, count}, _boosts{memory, count} {}
 
   void On(doc_id_t) noexcept {
     _value = pos_limits::invalid();
@@ -172,11 +172,11 @@ class PhraseVariadicPos {
     : _positions{memory, count},
       _begin{begin},
       _boosts{boosts},
-      _heap{memory.Arena(), count == 1 ? 0 : count,
+      _heap{memory, count == 1 ? 0 : count,
             [begin](Entry& slot, size_t i) noexcept {
               slot = {.doc = begin[i].Value(), .leaf = begin + i};
             }},
-      _stack{memory.Arena(), count == 1 ? 0 : 2 * size_t{count} + 1},
+      _stack{memory, count == 1 ? 0 : 2 * size_t{count} + 1},
       _live_count{_heap.size()},
       _count{count} {
     SDB_ASSERT(_count != 0);

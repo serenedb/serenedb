@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <faiss/Index.h>
 #include <faiss/impl/MemoryAllocator.h>
 
 #include <algorithm>
@@ -56,7 +57,14 @@ bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo = ClusteringAlgo::Auto);
 
 TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
-                                      const float* data, size_t n, uint32_t d);
+                                      TrackedAllocator<> out, const float* data,
+                                      size_t n, uint32_t d);
+
+inline TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
+                                             const float* data, size_t n,
+                                             uint32_t d) {
+  return TrainPcaRotation(alloc, alloc, data, n, d);
+}
 
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d);
@@ -66,10 +74,31 @@ void ApplyRotation(std::span<const float> rotation, uint32_t d, const float* in,
 
 faiss::MemoryAllocator ClusteringMemory(TrackedAllocator<> alloc) noexcept;
 
-TrackedVector<float> TrainCentroids(
-  TrackedAllocator<> alloc, VectorMetric metric, const float* data, size_t n,
-  uint32_t k, uint32_t d, uint32_t seed, uint32_t niter = 8, uint32_t nredo = 1,
-  ClusteringAlgo algo = ClusteringAlgo::Auto, const float* rotation = nullptr);
+class TrackedFlatIndex final : public faiss::Index {
+ public:
+  TrackedFlatIndex(TrackedAllocator<> alloc, size_t d,
+                   faiss::MetricType metric);
+
+  void add(faiss::idx_t n, const float* x) final;
+
+  void search(faiss::idx_t n, const float* x, faiss::idx_t k, float* distances,
+              faiss::idx_t* labels,
+              const faiss::SearchParameters* params) const final;
+
+  void reset() final;
+
+ private:
+  TrackedVector<float> _vectors;
+};
+
+using TrainedCentroids = faiss::detail::AllocatedVector<float>;
+
+TrainedCentroids TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
+                                const float* data, size_t n, uint32_t k,
+                                uint32_t d, uint32_t seed, uint32_t niter = 8,
+                                uint32_t nredo = 1,
+                                ClusteringAlgo algo = ClusteringAlgo::Auto,
+                                const float* rotation = nullptr);
 
 void AssignNearestGrouped(TrackedAllocator<> alloc, VectorMetric metric,
                           std::span<const float> centroids, size_t d,

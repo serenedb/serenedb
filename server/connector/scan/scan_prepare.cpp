@@ -33,17 +33,23 @@
 #include "connector/scan/scan_state.h"
 
 namespace sdb::connector {
+namespace {
+
+irs::QueryMemory& QueryMemoryOf(ScanGlobalState& g, ScanLocalState& l) {
+  if (!l.query_memory) {
+    absl::MutexLock lock{&g.query_arenas_mutex};
+    l.query_memory = &g.query_arenas.emplace_back().memory;
+  }
+  return *l.query_memory;
+}
+
+}  // namespace
 
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx) {
+  SDB_ASSERT(l);
   g.segments[seg_idx].prepare.Call([&] {
-    SDB_ASSERT(l);
-    if (!l->query_memory) {
-      absl::MutexLock lock{&g.query_memories_mutex};
-      l->query_memory = &g.query_memories.emplace_back(g.Account());
-    }
-    l->query_memory->Scratch().Rewind();
     irs::PrepareCollector* collector = nullptr;
     if (g.collector) {
       if (l->thread_slot == std::numeric_limits<uint32_t>::max()) {
@@ -55,7 +61,7 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     const auto& segment = g.reader[seg_idx];
     const auto parallel = irs::On(*g.client_context);
     const irs::PrepareContext ctx{
-      .memory = *l->query_memory,
+      .memory = QueryMemoryOf(g, *l),
       .collector = collector,
       .thread = collector != nullptr ? l->thread_slot : 0,
       .needs_terms = g.needs_terms,

@@ -36,7 +36,7 @@
 namespace irs::count {
 
 template<typename Table>
-class BooleanBitset : public Root {
+class BooleanBitset final : public Root {
  public:
   BooleanBitset(PlanMemory& memory, detail::BitsetBuckets&& buckets,
                 const duckdb::InputFile* doc, doc_id_t docs_count, Table table)
@@ -104,17 +104,20 @@ template<>
 inline constexpr FoldEmit kFoldEmit<count::Root::ptr>{0.3, 1.0, false};
 
 template<>
+inline constexpr bool kKeepsBuckets<count::Root::ptr> = true;
+
+template<>
 struct BitsetNode<count::Root::ptr> {
   template<typename P>
   static count::Root::ptr Make(PlanMemory& memory, BitsetBuckets&& buckets,
                                const duckdb::InputFile* doc,
                                doc_id_t docs_count, TableFilter* table) {
     if (table != nullptr) {
-      return memory.Make<count::BooleanBitset<TableFilter*>>(
-        memory, std::move(buckets), doc, docs_count, table);
+      return MakeArenaUnique<count::BooleanBitset<TableFilter*>>(
+        memory, memory, std::move(buckets), doc, docs_count, table);
     }
-    return memory.Make<count::BooleanBitset<utils::Empty>>(
-      memory, std::move(buckets), doc, docs_count, utils::Empty{});
+    return MakeArenaUnique<count::BooleanBitset<utils::Empty>>(
+      memory, memory, std::move(buckets), doc, docs_count, utils::Empty{});
   }
 };
 

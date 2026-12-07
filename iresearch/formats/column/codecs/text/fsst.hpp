@@ -57,10 +57,10 @@ struct Fsst8 {
 
   static Exported MakeExported(TrackedAllocator<>) noexcept { return {}; }
 
-  static Encoding* Create(TrackedAllocator<> alloc, size_t n, size_t* lengths,
+  static Encoding* Create(size_t n, size_t* lengths,
                           const unsigned char** strings) {
-    return Created(duckdb_fsst_create_advanced(
-      n, lengths, const_cast<unsigned char**>(strings), 0, TrackedFsst(alloc)));
+    return Created(
+      duckdb_fsst_create(n, lengths, const_cast<unsigned char**>(strings), 0));
   }
 
   static void Destroy(Encoding* encoder) noexcept {
@@ -140,8 +140,7 @@ class Encoder {
         reinterpret_cast<const unsigned char*>(strings[i].GetData() + skip[i]);
     }
     if (!_encoder) {
-      _encoder.reset(Impl::Create(_in_lengths.get_allocator(), n,
-                                  _in_lengths.data(), _in_ptrs.data()));
+      _encoder.reset(Impl::Create(n, _in_lengths.data(), _in_ptrs.data()));
       _table_size = Impl::Export(_encoder.get(), _table);
     }
     _out_lengths.resize(n);

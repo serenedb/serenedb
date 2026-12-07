@@ -52,7 +52,7 @@ class Format10TestCase : public tests::FormatTestCase {
  protected:
   void PostingsSeek(const std::vector<std::pair<irs::doc_id_t, uint32_t>>& docs,
                     irs::IndexFeatures features) {
-    irs::PlanMemory memory;
+    irs::PlanMemory memory{TestAlloc().Budget()};
     irs::FieldMeta field;
     field.index_features = features;
     auto dir = get_directory(*this);
@@ -329,6 +329,9 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
     // prepare reader
     irs::PostingsReader reader;
     reader.Open(postings);
+    irs::LocalBudget arena_budget;
+    irs::ArenaAllocator arena{arena_budget};
+    irs::PostingsSlot slot{.arena = &arena};
 
     auto records = tests::ReadRecords(in);
     const auto* begin = records.data.get();
@@ -352,7 +355,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+                                            /*has_score_bounds=*/false, slot));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -376,7 +379,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+                                            /*has_score_bounds=*/false, slot));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }
@@ -454,6 +457,9 @@ TEST_P(Format10TestCase, postings_read_write) {
     // prepare reader
     irs::PostingsReader reader;
     reader.Open(postings);
+    irs::LocalBudget arena_budget;
+    irs::ArenaAllocator arena{arena_budget};
+    irs::PostingsSlot slot{.arena = &arena};
 
     auto records = tests::ReadRecords(in);
     const auto* begin = records.data.get();
@@ -478,7 +484,7 @@ TEST_P(Format10TestCase, postings_read_write) {
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+                                            /*has_score_bounds=*/false, slot));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -501,7 +507,7 @@ TEST_P(Format10TestCase, postings_read_write) {
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+                                            /*has_score_bounds=*/false, slot));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }
@@ -752,14 +758,16 @@ TEST_P(Format10TestCase, ires336) {
   ASSERT_EQ(1, fields.size());
   const auto* field = fields.front();
   ASSERT_EQ(irs::StringLayout::kStrings, field->meta().dict);
-  auto it = field->iterator();
+  irs::LocalBudget arena_budget;
+  irs::ArenaAllocator arena{arena_budget};
+  auto it = field->iterator(arena);
   ASSERT_TRUE(it->seek(term));
 
   const irs::PostingMeta term_meta = it->cookie();
   const auto handles = field->Handles();
   const auto layout = field->meta().index_features;
   const bool bounds = field->HasScoreBounds();
-  irs::PlanMemory memory;
+  irs::PlanMemory memory{TestAlloc().Budget()};
   auto make_docs = [&] {
     return tests::MakeSeekPostings(memory, term_meta, handles, layout,
                                    irs::IndexFeatures::None, bounds);
@@ -908,7 +916,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
   auto test_reset =
     [&](const std::vector<std::pair<irs::doc_id_t, uint32_t>>& docs,
         irs::IndexFeatures features) {
-      irs::PlanMemory memory;
+      irs::PlanMemory memory{TestAlloc().Budget()};
       irs::FieldMeta field;
       field.index_features = features;
       auto dir = get_directory(*this);

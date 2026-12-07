@@ -805,11 +805,10 @@ void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
 
 void FetchLocalState::EnsureHitBatcher(const ScanGlobalState& g) {
   if (!hit_batcher) {
-    const irs::TrackedAllocator<> alloc{fetch_budget};
-    hit_batcher = irs::MakeTrackedUnique<irs::HitBatcher>(
-      alloc, g.cs_projections,
+    hit_batcher = std::make_unique<irs::HitBatcher>(
+      g.cs_projections,
       g.needs_lookup ? term_dict::kPKFieldId : irs::field_limits::invalid(),
-      g.ScanScore(), g.remote, alloc);
+      g.ScanScore(), g.remote, irs::TrackedAllocator<>{fetch_budget});
   }
 }
 
@@ -830,6 +829,7 @@ void WriteChunkOffsets(FetchLocalState& f, const ScanGlobalState& g,
     for (auto& entry : f.offsets_entries) {
       entry.state.Clear();
     }
+    f.offsets_memory.Rewind();
     OffsetsCollector visitor{f.offsets_entries};
     const auto& seg_query = g.queries[seg];
     SDB_ASSERT(seg_query);
@@ -838,7 +838,8 @@ void WriteChunkOffsets(FetchLocalState& f, const ScanGlobalState& g,
   }
   for (size_t i = 0; i < docs.size(); ++i) {
     for (auto& entry : f.offsets_entries) {
-      FillRowOffsets(entry.state, docs[i], entry.limit, f.offsets_doc_scratch);
+      FillRowOffsets(f.offsets_memory, entry.state, docs[i], entry.limit,
+                     f.offsets_doc_scratch);
       WriteRowOffsets(output.data[entry.output_idx],
                       static_cast<duckdb::idx_t>(i), f.offsets_doc_scratch);
     }
@@ -846,15 +847,16 @@ void WriteChunkOffsets(FetchLocalState& f, const ScanGlobalState& g,
 }
 
 irs::TrackedUniquePtr<irs::explain::Explainer> MakeExplainer(
-  const ScanGlobalState& g, uint32_t seg, irs::TrackedAllocator<> account) {
+  FetchLocalState& f, const ScanGlobalState& g, uint32_t seg) {
+  const irs::TrackedAllocator<> alloc{f.fetch_budget};
   if (const auto* vs = g.vector_scorer) {
     return irs::MakeTrackedUnique<DistanceExplainer>(
-      account, account, g.reader[seg], *vs,
-      g.Bind().DisplayColumnName(vs->field_id));
+      alloc, g.reader[seg], *vs, g.Bind().DisplayColumnName(vs->field_id),
+      alloc);
   }
   const auto& seg_query = g.queries[seg];
   SDB_ASSERT(seg_query && g.scorer_obj);
-  return irs::explain::MakePlan(account, *seg_query, *g.scorer_obj,
+  return irs::explain::MakePlan(alloc, *seg_query, *g.scorer_obj,
                                 g.explain_stats, *g.filter);
 }
 
@@ -866,16 +868,16 @@ void WriteChunkExplain(FetchLocalState& f, const ScanGlobalState& g,
     return;
   }
   f.explain_rows.clear();
+  f.explain_arena.Rewind();
   if (seg != f.explain_seg) {
-    f.explainer =
-      MakeExplainer(g, seg, irs::TrackedAllocator<>{f.fetch_budget});
+    f.explainer = MakeExplainer(f, g, seg);
     f.explain_seg = seg;
   }
   const auto* returned =
     scores ? duckdb::FlatVector::GetData<irs::score_t>(*scores) : nullptr;
   for (size_t i = 0; i < docs.size(); ++i) {
     f.explain_rows.push_back(f.explainer->Explain(
-      docs[i],
+      f.explain_arena, docs[i],
       returned ? std::optional<irs::score_t>{returned[i]} : std::nullopt));
   }
   WriteExplanations(f.explain_rows, g.Bind(),
@@ -899,12 +901,8 @@ void BuildOffsetsOutputs(ScanGlobalState& g) {
 void FetchLocalState::BindOffsets(const ScanGlobalState& g) {
   offsets_entries.reserve(g.offsets_outputs.size());
   for (const auto& output : g.offsets_outputs) {
-    offsets_entries.push_back({
-      .output_idx = output.slot,
-      .id = output.field,
-      .limit = output.limit,
-      .state = FieldState{g.Account()},
-    });
+    offsets_entries.push_back(
+      {.output_idx = output.slot, .id = output.field, .limit = output.limit});
   }
 }
 

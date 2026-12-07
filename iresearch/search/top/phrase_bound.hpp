@@ -98,7 +98,7 @@ class PhraseBound {
 
  private:
   ScoreFunction _func;
-  ScoreBoundSource::ptr _source;
+  ScoreBoundSource::ptr _source = nullptr;
   uint32_t _block = 0;
   bool _stored;
 };

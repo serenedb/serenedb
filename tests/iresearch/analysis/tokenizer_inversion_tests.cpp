@@ -143,7 +143,9 @@ void CollectKeys(const SegmentView& segment, std::map<doc_id_t, size_t>& out) {
   const auto* mask = segment.Deleted();
   const auto* reader = segment.Field(kKey);
   ASSERT_NE(nullptr, reader) << "the row-key field must exist in every segment";
-  auto terms = reader->iterator();
+  LocalBudget budget;
+  ArenaAllocator arena{budget};
+  auto terms = reader->iterator(arena);
   ASSERT_TRUE(terms);
   while (terms->next()) {
     const auto value = terms->value();
@@ -177,7 +179,9 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
   const bool want_pos = Has(field.features, IndexFeatures::Pos);
   const bool want_offs = Has(field.features, IndexFeatures::Offs);
 
-  auto terms = reader->iterator();
+  LocalBudget budget;
+  ArenaAllocator arena{budget};
+  auto terms = reader->iterator(arena);
   ASSERT_TRUE(terms);
   std::string previous;
   bool has_previous = false;
@@ -248,7 +252,8 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
       const auto meta = reader->Lookup(to_bytes(term));
       ASSERT_EQ(docs_seen, meta.docs_count)
         << "Lookup disagrees with the postings for " << Describe(term);
-      auto probe = reader->iterator();
+      ArenaAllocator probe_arena{budget};
+      auto probe = reader->iterator(probe_arena);
       ASSERT_TRUE(probe);
       ASSERT_TRUE(probe->seek(to_bytes(term)))
         << "an indexed term is not reachable by seek: " << Describe(term);

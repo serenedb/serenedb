@@ -302,6 +302,19 @@ inline constexpr FoldEmit kFoldEmit{0.0, 1.0, true};
 template<>
 inline constexpr FoldEmit kFoldEmit<FillNode::ptr>{0.5, 6.0, false};
 
+template<typename Result>
+inline constexpr bool kKeepsBuckets = false;
+
+template<typename Result>
+ArenaAllocator& BucketsArena(PlanMemory& memory,
+                             ArenaAllocator& local) noexcept {
+  if constexpr (kKeepsBuckets<Result>) {
+    return memory;
+  } else {
+    return local;
+  }
+}
+
 template<typename Terms>
 uint64_t SumDocs(Terms terms) noexcept {
   uint64_t docs = 0;
@@ -387,7 +400,7 @@ inline uint64_t FoldConjunctionCost(std::span<const Clauses> clauses,
   const auto words = SegmentWords(docs_count);
   uint64_t cost = words;
   for (size_t i = 0; i != clauses.size(); ++i) {
-    const std::span<const PostingClause> clause{clauses[i]};
+    const auto& clause = clauses[i];
     if (i != lead) {
       cost += FoldReadClause(clause, docs_count, words);
     }
@@ -416,7 +429,7 @@ inline bool TakeConjunctionFold(const BitsetBuckets& buckets,
   if (!buckets.NeedsSet()) {
     return false;
   }
-  const std::span clauses{buckets.must};
+  const std::span<const Clauses> clauses = buckets.must.View();
   SDB_ASSERT(clauses.size() > 1);
   const auto cost =
     FoldConjunctionCost(clauses, 0, buckets.Seed(docs_count), docs_count);
@@ -437,8 +450,8 @@ struct BitsetNode<FillNode::ptr> {
   static FillNode::ptr Make(PlanMemory& memory, BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
-    return memory.Make<fill::Impl<fill::BitsetDocs>>(
-      BuildBitset<P>(memory, buckets, doc, docs_count));
+    return MakeArenaUnique<fill::Impl<fill::BitsetDocs>>(
+      memory, BuildBitset<P>(memory, buckets, doc, docs_count));
   }
 };
 
@@ -448,8 +461,8 @@ struct BitsetNode<ProbeNode::ptr> {
   static ProbeNode::ptr Make(PlanMemory& memory, BitsetBuckets&& buckets,
                              const duckdb::InputFile* doc, doc_id_t docs_count,
                              TableFilter*) {
-    return memory.Make<probe::Impl<probe::BitsetDocs>>(
-      BuildBitset<P>(memory, buckets, doc, docs_count));
+    return MakeArenaUnique<probe::Impl<probe::BitsetDocs>>(
+      memory, BuildBitset<P>(memory, buckets, doc, docs_count));
   }
 };
 
@@ -459,8 +472,8 @@ struct BitsetNode<LeadNode::ptr> {
   static LeadNode::ptr Make(PlanMemory& memory, BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             TableFilter*) {
-    return memory.Make<lead::Impl<lead::BitsetDocs>>(
-      BuildBitset<P>(memory, buckets, doc, docs_count));
+    return MakeArenaUnique<lead::Impl<lead::BitsetDocs>>(
+      memory, BuildBitset<P>(memory, buckets, doc, docs_count));
   }
 };
 
@@ -473,15 +486,22 @@ Result MakeBitsetNode(PlanMemory& memory, BitsetBuckets&& buckets,
 }
 
 template<typename Term>
-BitsetBuckets DisjunctionBuckets(PlanMemory& memory,
+Clauses ClausesOf(ArenaAllocator& arena, std::span<const Term> terms,
+                  const TermReader* field) {
+  std::span<PostingClause> clause{arena.Allocate<PostingClause>(terms.size()),
+                                  terms.size()};
+  for (size_t i = 0; i != terms.size(); ++i) {
+    clause[i] = ClauseOf(terms[i], field);
+  }
+  return clause;
+}
+
+template<typename Term>
+BitsetBuckets DisjunctionBuckets(ArenaAllocator& arena,
                                  std::span<const Term> terms,
                                  const TermReader* field) {
-  BitsetBuckets buckets{memory};
-  auto& clause = buckets.must.emplace_back(buckets.must.get_allocator());
-  clause.reserve(terms.size());
-  for (size_t i = 0; i != terms.size(); ++i) {
-    clause.emplace_back(ClauseOf(terms[i], field));
-  }
+  BitsetBuckets buckets{arena};
+  buckets.must.emplace_back(ClausesOf(arena, terms, field));
   return buckets;
 }
 
@@ -492,8 +512,11 @@ Result MakeBitsetOf(PlanMemory& memory, std::span<const Term> terms,
   if (!TakeBitset<Result>(terms, doc, docs_count)) {
     return {};
   }
+  auto local = ArenaAllocator{memory.Account()};
   return MakeBitsetNode<Result, P>(
-    memory, DisjunctionBuckets(memory, terms, field), doc, docs_count, table);
+    memory,
+    DisjunctionBuckets(BucketsArena<Result>(memory, local), terms, field), doc,
+    docs_count, table);
 }
 
 template<typename Result>
@@ -505,8 +528,8 @@ struct ConstantBitsetNode<ProbeNode::ptr> {
   static ProbeNode::ptr Make(PlanMemory& memory, BitsetBuckets&& buckets,
                              const duckdb::InputFile* doc, doc_id_t docs_count,
                              score_t value) {
-    return memory.Make<probe::ConstantScoredImpl<probe::BitsetDocs>>(
-      memory, value, BuildBitset<P>(memory, buckets, doc, docs_count));
+    return MakeArenaUnique<probe::ConstantScoredImpl<probe::BitsetDocs>>(
+      memory, memory, value, BuildBitset<P>(memory, buckets, doc, docs_count));
   }
 };
 
@@ -516,8 +539,8 @@ struct ConstantBitsetNode<LeadNode::ptr> {
   static LeadNode::ptr Make(PlanMemory& memory, BitsetBuckets&& buckets,
                             const duckdb::InputFile* doc, doc_id_t docs_count,
                             score_t value) {
-    return memory.Make<lead::ConstantScoredImpl<lead::BitsetDocs>>(
-      memory, value, BuildBitset<P>(memory, buckets, doc, docs_count));
+    return MakeArenaUnique<lead::ConstantScoredImpl<lead::BitsetDocs>>(
+      memory, memory, value, BuildBitset<P>(memory, buckets, doc, docs_count));
   }
 };
 

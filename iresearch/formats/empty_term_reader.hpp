@@ -33,33 +33,33 @@ class EmptyTermReader final : public irs::TermReader {
   constexpr explicit EmptyTermReader(uint64_t docs_count) noexcept
     : _docs_count{docs_count} {}
 
-  SeekTermIterator::ptr iterator() const noexcept final {
-    return SeekTermIterator::empty();
+  SeekTermIterator::ptr iterator(ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
   SeekTermIterator::ptr iterator(const RegexpAcceptor&,
-                                 TrackedAllocator<>) const noexcept final {
-    return SeekTermIterator::empty();
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
   SeekTermIterator::ptr iterator(const LevenshteinAcceptor&,
-                                 TrackedAllocator<>) const noexcept final {
-    return SeekTermIterator::empty();
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
   SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&,
-                                 TrackedAllocator<>) const noexcept final {
-    return SeekTermIterator::empty();
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
   SeekTermIterator::ptr iterator(const RegexpConjunction&,
-                                 TrackedAllocator<>) const noexcept final {
-    return SeekTermIterator::empty();
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
   SeekTermIterator::ptr iterator(const FuzzyConjunction&,
-                                 TrackedAllocator<>) const noexcept final {
-    return SeekTermIterator::empty();
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
   PostingMeta Lookup(bytes_view) const noexcept final { return {}; }

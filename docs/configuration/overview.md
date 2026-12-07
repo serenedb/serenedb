@@ -149,9 +149,9 @@ How much memory the engine may use and how many threads it runs.
 | `allocator_flush_threshold` | Peak allocation threshold at which to flush the allocator after completing a task. | `VARCHAR` | `GLOBAL` | `134217728B` |
 | `async_threads` | The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU cores, at most 256; 0 runs the I/O on the threads that run the query (see [`SET`](../sql/statements/set/index.md#async-threads)). | `BIGINT` | `SESSION` | `-1` |
 | `block_allocator_memory` | Physical memory that the block allocator is allowed to use (this memory is never freed and cannot be reduced). | `VARCHAR` | `GLOBAL` | `0 bytes` |
-| `max_memory` | Caps the memory the statements of the session hold (with `SET LOCAL`, of the transaction): search index queries, joins, aggregations and sorts; search index writes count against the server's limit only. A statement that needs more fails with an out-of-memory error; joins, aggregations and sorts write to the temporary directory first when one is set. `SET GLOBAL memory_limit` sets the memory of the whole server (e.g. 1GB). See [`SET`](../sql/statements/set/index.md#memory-limit). | `VARCHAR` | `SESSION` | 80% of RAM |
+| `max_memory` | The maximum memory of the system (e.g. 1GB). | `VARCHAR` | `GLOBAL` | 80% of RAM |
 | `max_temp_directory_size` | The maximum amount of data stored inside the 'temp_directory' (when set) (e.g., 1GB) | `VARCHAR` | `GLOBAL` | `90% of available disk space` |
-| `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `SESSION` | 80% of RAM |
+| `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `GLOBAL` | 80% of RAM |
 | `operator_memory_limit` | The maximum memory for query intermediates (sorts, hash tables) per connection (e.g. 256MB). | `VARCHAR` | `SESSION` |  |
 | `temp_file_encryption` | Encrypt all temporary files if database is encrypted | `BOOLEAN` | `GLOBAL` | `false` |
 | `threads` | Caps the threads the queries of the session run on (with `SET LOCAL`, of the transaction). `SET GLOBAL threads` sets the size of the thread pool of the whole server. See [`SET`](../sql/statements/set/index.md#threads). | `BIGINT` | `SESSION` | the number of CPU cores, at most `1024` |

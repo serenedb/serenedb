@@ -668,7 +668,7 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
       .field = kWords,
       .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}};
   };
-  irs::QueryMemory memory;
+  irs::QueryMemory memory{TestAlloc().Budget()};
   irs::BooleanFilter only;
   only.Add(clause("long"), irs::Occur::Must);
   const auto only_query = only.PrepareSegment(segment, {.memory = memory});

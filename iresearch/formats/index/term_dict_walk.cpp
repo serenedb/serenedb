@@ -33,12 +33,12 @@ namespace irs::term_dict {
 namespace {
 
 template<typename A>
-KeyFilter MakeFilter(const A& a, TrackedAllocator<> alloc) {
+KeyFilter MakeFilter(const A& a, ArenaAllocator& arena) {
   if constexpr (requires { a.RequiredSuffixes(); }) {
     return KeyFilter{a.RequiredSuffixes(), a.ExemptKeys(), a.RequiredInfix(),
-                     alloc};
+                     arena};
   } else {
-    return KeyFilter{{}, {}, {}, alloc};
+    return KeyFilter{{}, {}, {}, arena};
   }
 }
 
@@ -174,17 +174,18 @@ class AcceptorIterator : public SeekTermIterator {
  public:
   using State = typename A::State;
 
-  AcceptorIterator(const TermReaderImpl& field, const A& a,
-                   TrackedAllocator<> alloc)
+  AcceptorIterator(ArenaAllocator& arena, const TermReaderImpl& field,
+                   const A& a)
     : _a{&a},
       _k{field.KeyPrefix().size()},
       _valid{_k},
       _by_literal{MatchesByLiteral(a)},
       _cursor{field},
-      _blocks{field.Index(), a, alloc},
+      _postings{.arena = &arena},
+      _blocks{field.Index(), a, arena.Account()},
       _plan{field, _blocks},
-      _filter{MakeFilter(a, alloc)},
-      _targets{field.Index(), a, alloc} {
+      _filter{MakeFilter(a, arena)},
+      _targets{field.Index(), a, arena.Account()} {
     if constexpr (A::kHasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
@@ -240,14 +241,8 @@ class AcceptorIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      std::move(reuse));
+  TermPostings& postings(IndexFeatures features) final {
+    return _cursor.Field().PostingsOf(features, _cursor.Meta(), _postings);
   }
 
  private:
@@ -476,6 +471,7 @@ class AcceptorIterator : public SeekTermIterator {
   TermAttr _term;
   typename A::PayloadType _payload{};
   mutable Cursor _cursor;
+  PostingsSlot _postings;
   BlockFilter<A> _blocks;
   ColdPlan<A> _plan;
   PayAttr _pay;
@@ -488,36 +484,35 @@ class AcceptorIterator : public SeekTermIterator {
 
 template<typename A>
 SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a,
-                           TrackedAllocator<> alloc) {
-  return memory::MakeTrackedManaged<SeekTermIterator, AcceptorIterator<A>>(
-    alloc, field, a, alloc);
+                           ArenaAllocator& arena) {
+  return MakeArenaUnique<AcceptorIterator<A>>(arena, arena, field, a);
 }
 
 }  // namespace
 
 SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpAcceptor& a,
-                                               TrackedAllocator<> alloc) const {
-  return Walk(*this, a, alloc);
+                                               ArenaAllocator& arena) const {
+  return Walk(*this, a, arena);
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator(const LevenshteinAcceptor& a,
-                                               TrackedAllocator<> alloc) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed, alloc); });
+                                               ArenaAllocator& arena) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed, arena); });
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator(
-  const LevenshteinPrefixAcceptor& a, TrackedAllocator<> alloc) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed, alloc); });
+  const LevenshteinPrefixAcceptor& a, ArenaAllocator& arena) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed, arena); });
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpConjunction& a,
-                                               TrackedAllocator<> alloc) const {
-  return Walk(*this, a, alloc);
+                                               ArenaAllocator& arena) const {
+  return Walk(*this, a, arena);
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator(const FuzzyConjunction& a,
-                                               TrackedAllocator<> alloc) const {
-  return Walk(*this, a, alloc);
+                                               ArenaAllocator& arena) const {
+  return Walk(*this, a, arena);
 }
 
 }  // namespace irs::term_dict

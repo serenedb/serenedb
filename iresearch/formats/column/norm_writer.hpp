@@ -28,6 +28,8 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/tracked_row.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -78,7 +80,7 @@ struct NormRegionMeta {
 
 struct NormColumnMeta {
   uint64_t row_count = 0;
-  std::vector<NormRegionMeta> regions;
+  std::span<const NormRegionMeta> regions;
 };
 
 struct NormColumnSpec {
@@ -107,10 +109,15 @@ class NormColumnWriter final {
   using Open = std::function<duckdb::WriteStream&()>;
 
   NormColumnWriter(field_id id, uint32_t row_group_size, Open open,
-                   TrackedAllocator<> alloc);
+                   ArenaAllocator& arena);
 
   NormColumnWriter(const NormColumnWriter&) = delete;
   NormColumnWriter& operator=(const NormColumnWriter&) = delete;
+  ~NormColumnWriter() { _regions.Free(get_allocator()); }
+
+  TrackedAllocator<> get_allocator() const noexcept {
+    return _values.get_allocator();
+  }
 
   void Append(uint64_t target_row, uint32_t value);
 
@@ -127,11 +134,17 @@ class NormColumnWriter final {
   field_id Id() const noexcept { return _id; }
 
   uint64_t RowCount() const noexcept {
-    return _meta.row_count + _values.size() + _region.stats.rows;
+    return _row_count + _values.size() + _region.stats.rows;
   }
 
-  const NormColumnMeta& Meta() const noexcept { return _meta; }
-  NormColumnMeta TakeMeta() noexcept { return std::move(_meta); }
+  NormColumnMeta Meta() const noexcept {
+    return {.row_count = _row_count,
+            .regions = {_regions.data(), _regions.size()}};
+  }
+
+  containers::TrackedRow<NormRegionMeta> TakeRegions() noexcept {
+    return std::move(_regions);
+  }
 
  private:
   void FlushRowGroup();
@@ -146,7 +159,8 @@ class NormColumnWriter final {
   duckdb::WriteStream* _out = nullptr;
   Open _open;
   uint32_t _row_group_size;
-  NormColumnMeta _meta;
+  uint64_t _row_count = 0;
+  containers::TrackedRow<NormRegionMeta> _regions;
   TrackedVector<uint32_t> _values;
   NormRegionMeta _region;
   bool _open_region = false;

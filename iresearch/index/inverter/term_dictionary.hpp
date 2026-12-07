@@ -25,12 +25,12 @@
 #include <algorithm>
 #include <cstring>
 #include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <span>
 
 #include "iresearch/analysis/text/term_view.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
@@ -55,7 +55,7 @@ class TermDictionary : util::Noncopyable {
 
   static constexpr size_t kBatch = 1024;
 
-  TermDictionary(duckdb::ArenaAllocator& arena, TrackedAllocator<> alloc)
+  TermDictionary(ArenaAllocator& arena, TrackedAllocator<> alloc)
     : _map{0, RefHashEq{&_entries}, RefHashEq{&_entries}, alloc},
       _entries{alloc},
       _arena{&arena} {}
@@ -158,19 +158,15 @@ class TermDictionary : util::Noncopyable {
   }
 
   IRS_FORCE_INLINE duckdb::string_t Intern(const duckdb::string_t& term) {
-    const auto size = term.GetSize();
-    if (size <= duckdb::string_t::INLINE_LENGTH) {
+    if (term.GetSize() <= duckdb::string_t::INLINE_LENGTH) {
       return term;
     }
-    auto* mem = _arena->Allocate(size);
-    std::memcpy(mem, term.GetData(), size);
-    return duckdb::string_t{reinterpret_cast<const char*>(mem),
-                            static_cast<uint32_t>(size)};
+    return ArenaString(*_arena, term.AsView());
   }
 
   irs::containers::TrackedFlatHashSet<Ref, RefHashEq, RefHashEq> _map;
   TrackedVector<duckdb::string_t> _entries;
-  duckdb::ArenaAllocator* _arena;
+  ArenaAllocator* _arena;
 };
 
 }  // namespace irs

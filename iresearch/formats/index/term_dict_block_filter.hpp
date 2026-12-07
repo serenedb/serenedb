@@ -32,6 +32,7 @@
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/formats/index/term_dict_block.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
@@ -43,30 +44,35 @@ inline constexpr size_t kLabels = 256;
 inline constexpr size_t kMinInfix = 3;
 inline constexpr size_t kMaxInfix = 32;
 
-using TrackedKeyBuffer =
-  containers::SmallVector<byte_type, kInlineKey, TrackedAllocator<byte_type>>;
+template<typename T>
+T* Grow(ArenaAllocator& arena, std::span<T>& buffer, size_t size) {
+  if (buffer.size() < size) {
+    const auto grown = std::max(size, 2 * buffer.size());
+    buffer = {arena.Allocate<T>(grown), grown};
+  }
+  return buffer.data();
+}
 
 class SuffixFilter {
  public:
-  SuffixFilter(std::span<const TrackedBstring> required,
+  SuffixFilter(std::span<const duckdb::string_t> required,
                std::span<const RegexpAcceptor::ExemptKey> exempt,
-               TrackedAllocator<> alloc)
-    : _required{required},
+               ArenaAllocator& arena)
+    : _arena{&arena},
+      _required{required},
       _exempt{exempt},
-      _words{alloc},
-      _decoded{alloc},
-      _tail{alloc} {
+      _words{arena.Allocate<uint64_t>(required.size()), required.size()} {
     SDB_ASSERT(!required.empty());
     SDB_ASSERT(required.size() <= std::numeric_limits<uint8_t>::max());
-    _words.reserve(required.size());
-    for (const auto& suffix : required) {
+    for (size_t i = 0; const auto& required_suffix : required) {
+      const auto suffix = required_suffix.AsBytesView();
       SDB_ASSERT(!suffix.empty());
       _longest = std::max(_longest, suffix.size());
       ++_starts[suffix.back() + 1];
       uint64_t word = 0;
       std::memcpy(&word, suffix.data(),
                   std::min(suffix.size(), sizeof(uint64_t)));
-      _words.push_back(absl::little_endian::ToHost64(word));
+      _words[i++] = absl::little_endian::ToHost64(word);
     }
     for (size_t label = 0; label != kLabels; ++label) {
       _starts[label + 1] += _starts[label];
@@ -153,7 +159,7 @@ class SuffixFilter {
     const auto last = static_cast<byte_type>(tail.bytes >> 56);
     auto match = Match::None;
     for (auto i = _starts[last]; i != _starts[last + 1]; ++i) {
-      const size_t size = _required[i].size();
+      const size_t size = _required[i].GetSize();
       if (size > sizeof(uint64_t)) {
         match = Match::Unknown;
         continue;
@@ -208,14 +214,15 @@ class SuffixFilter {
     SDB_ASSERT(header.lcp >= prefix);
     bytes_view suffix{data, header.len};
     if (codes) {
-      auto* out = Grow(_decoded, size_t{header.len} * sizeof(uint64_t));
+      auto* out =
+        Grow(*_arena, _decoded, size_t{header.len} * sizeof(uint64_t));
       suffix = {out, DecodeInto(*codes, suffix, out,
                                 std::numeric_limits<size_t>::max())};
     }
     const size_t need = std::min(_longest, header.lcp - prefix + suffix.size());
     const size_t tail = std::min(need, suffix.size());
     const auto before = static_cast<uint32_t>(need - tail);
-    auto* out = Grow(_tail, need);
+    auto* out = Grow(*_arena, _tail, need);
     BytesBefore(view, block, entry, data, header.lcp, before, out);
     std::memcpy(out + before, suffix.data() + suffix.size() - tail, tail);
     return EndsWithRequired({out, need}) ? Match::Some : Match::None;
@@ -238,7 +245,7 @@ class SuffixFilter {
       const auto symbol = SymbolAt(decoder, code);
       auto match = Match::None;
       for (const auto& suffix : _required) {
-        const bytes_view required{suffix};
+        const auto required = suffix.AsBytesView();
         if (symbol.size() >= required.size()) {
           if (symbol.ends_with(required)) {
             match = Match::Some;
@@ -259,7 +266,7 @@ class SuffixFilter {
     }
     const auto last = key.back();
     for (auto i = _starts[last]; i != _starts[last + 1]; ++i) {
-      if (key.ends_with(bytes_view{_required[i]})) {
+      if (key.ends_with(_required[i].AsBytesView())) {
         return true;
       }
     }
@@ -270,34 +277,34 @@ class SuffixFilter {
     const auto it = absl::c_upper_bound(
       _exempt, key,
       [](bytes_view lhs, const RegexpAcceptor::ExemptKey& rhs) noexcept {
-        return lhs < bytes_view{rhs.key};
+        return lhs < rhs.key.AsBytesView();
       });
     if (it == _exempt.begin()) {
       return false;
     }
     const auto& exempt = *std::prev(it);
-    return exempt.prefix ? key.starts_with(bytes_view{exempt.key})
-                         : key == bytes_view{exempt.key};
+    return exempt.prefix ? key.starts_with(exempt.key.AsBytesView())
+                         : key == exempt.key.AsBytesView();
   }
 
-  std::span<const TrackedBstring> _required;
+  ArenaAllocator* _arena;
+  std::span<const duckdb::string_t> _required;
   std::span<const RegexpAcceptor::ExemptKey> _exempt;
-  TrackedVector<uint64_t> _words;
+  std::span<uint64_t> _words;
   std::array<uint8_t, kLabels + 1> _starts{};
   std::array<Match, kLabels> _last{};
-  TrackedKeyBuffer _decoded;
-  TrackedKeyBuffer _tail;
+  std::span<byte_type> _decoded;
+  std::span<byte_type> _tail;
   size_t _longest = 0;
   bool _coded = false;
 };
 
 class InfixFilter {
  public:
-  InfixFilter(bytes_view infix, TrackedAllocator<> alloc)
-    : _hits{alloc},
-      _prefix_hits{alloc},
-      _spans{alloc},
-      _decoded{alloc},
+  InfixFilter(bytes_view infix, ArenaAllocator& arena)
+    : _arena{&arena},
+      _hits{arena},
+      _prefix_hits{arena},
       _infix{infix},
       _finder{ViewCast<char>(infix)} {
     SDB_ASSERT(infix.size() >= kMinInfix && infix.size() <= kMaxInfix);
@@ -346,7 +353,7 @@ class InfixFilter {
     const size_t m = _infix.size();
     const auto* base = view.suffixes;
     const auto* decoder = cursor.Fsst();
-    const auto* hits = _hits.data();
+    const auto* hits = _hits.View().data();
     const size_t count = _hits.size();
     size_t hit =
       SeekHit(_hit, static_cast<uint32_t>(cursor.NextSuffix() - base));
@@ -509,7 +516,7 @@ class InfixFilter {
   }
 
   bool PrefixHit(uint32_t group) const noexcept {
-    return _prefix_holds || absl::c_binary_search(_prefix_hits, group);
+    return _prefix_holds || absl::c_binary_search(_prefix_hits.View(), group);
   }
 
   void RawHits(const byte_type* base, bytes_view raw, std::string_view needle) {
@@ -526,15 +533,9 @@ class InfixFilter {
     const auto* base = view.suffixes;
     const size_t capacity =
       static_cast<size_t>(view.records - base) * sizeof(uint64_t) + 32;
-    if (_decoded.size() < capacity) {
-      _decoded.resize(capacity);
-    }
-    auto* text = _decoded.data();
+    auto* text = Grow(*_arena, _decoded, capacity);
     size_t size = 0;
-    if (_spans.size() < 2 * size_t{view.restarts} + 1) {
-      _spans.resize(2 * size_t{view.restarts} + 1);
-    }
-    auto* spans = _spans.data();
+    auto* spans = Grow(*_arena, _spans, 2 * size_t{view.restarts} + 1);
     size_t count = 0;
     for (uint32_t group = 0; group != view.restarts; ++group) {
       const auto* restart = base + SuffixOffset(view, group);
@@ -713,10 +714,11 @@ class InfixFilter {
   }
 
   IRS_FORCE_INLINE size_t SeekHit(size_t hit, uint32_t from) const {
-    if (hit != 0 && _hits[hit - 1] >= from) {
-      return absl::c_lower_bound(_hits, from) - _hits.begin();
+    const auto hits = _hits.View();
+    if (hit != 0 && hits[hit - 1] >= from) {
+      return absl::c_lower_bound(hits, from) - hits.begin();
     }
-    while (hit != _hits.size() && _hits[hit] < from) {
+    while (hit != hits.size() && hits[hit] < from) {
       ++hit;
     }
     return hit;
@@ -724,7 +726,8 @@ class InfixFilter {
 
   IRS_FORCE_INLINE bool HitIn(uint32_t from, uint32_t to) {
     _hit = SeekHit(_hit, from);
-    return _hit != _hits.size() && _hits[_hit] < to;
+    const auto hits = _hits.View();
+    return _hit != hits.size() && hits[_hit] < to;
   }
 
   IRS_NO_INLINE bool Landed(BlockCursor& cursor) {
@@ -748,7 +751,7 @@ class InfixFilter {
       _end = kNone;
       return false;
     }
-    _end = _hits[_hit] - from + m;
+    _end = _hits.View()[_hit] - from + m;
     return true;
   }
 
@@ -804,7 +807,7 @@ class InfixFilter {
       _end = kNone;
       return false;
     }
-    _end = suffix->lcp + (_hits[_hit] - from) + m;
+    _end = suffix->lcp + (_hits.View()[_hit] - from) + m;
     return true;
   }
 
@@ -816,12 +819,13 @@ class InfixFilter {
   bool _coded = false;
   uint64_t _hits_generation = 0;
   size_t _hit = 0;
-  TrackedVector<uint32_t> _hits;
-  TrackedVector<uint32_t> _prefix_hits;
+  ArenaAllocator* _arena;
+  ArenaAppender<uint32_t> _hits;
+  ArenaAppender<uint32_t> _prefix_hits;
   bool _prefix_holds = false;
-  TrackedVector<HitSpan> _spans;
+  std::span<HitSpan> _spans;
   ByteSet _anchors;
-  TrackedBstring _decoded;
+  std::span<byte_type> _decoded;
   bytes_view _infix;
   re2::LiteralFinder _finder;
   std::array<uint64_t, kLabels> _literals{};
@@ -830,13 +834,13 @@ class InfixFilter {
 
 class KeyFilter {
  public:
-  KeyFilter(std::span<const TrackedBstring> required,
+  KeyFilter(std::span<const duckdb::string_t> required,
             std::span<const RegexpAcceptor::ExemptKey> exempt, bytes_view infix,
-            TrackedAllocator<> alloc) {
+            ArenaAllocator& arena) {
     if (!required.empty()) {
-      _filter.emplace<SuffixFilter>(required, exempt, alloc);
+      _filter.emplace<SuffixFilter>(required, exempt, arena);
     } else if (infix.size() >= kMinInfix && infix.size() <= kMaxInfix) {
-      _filter.emplace<InfixFilter>(infix, alloc);
+      _filter.emplace<InfixFilter>(infix, arena);
     }
   }
 

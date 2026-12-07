@@ -27,6 +27,7 @@
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/utils/query_memory.hpp>
+#include <type_traits>
 
 namespace {
 
@@ -67,7 +68,8 @@ class AlignedScorer final
 }  // namespace
 
 TEST(ScoreFunctionTest, Noop) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   irs::score_t value{42.f};
 
   {
@@ -96,7 +98,8 @@ TEST(ScoreFunctionTest, Default) {
 }
 
 TEST(ScoreFunctionTest, Constant) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   std::array<irs::score_t, 7> values;
   std::fill_n(std::begin(values), values.size(), 42.f);
 
@@ -126,7 +129,7 @@ TEST(ScoreFunctionTest, Constant) {
   }
 }
 
-struct Impl : irs::ScoreOperator {
+struct Impl final : irs::ScoreOperator {
   mutable irs::score_t buf[1]{};
   Impl() = default;
 
@@ -149,7 +152,8 @@ struct Impl : irs::ScoreOperator {
 };
 
 TEST(ScoreFunctionTest, construct) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   {
     irs::ScoreFunction func;
     irs::score_t tmp{1};
@@ -173,7 +177,8 @@ TEST(ScoreFunctionTest, construct) {
 }
 
 TEST(ScoreFunctionTest, reset) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   irs::ScoreFunction func;
 
   {
@@ -197,46 +202,40 @@ TEST(ScoreFunctionTest, reset) {
   }
 }
 
-TEST(ScoreFunctionTest, move) {
-  irs::PlanMemory memory;
-  // move construction
+TEST(ScoreFunctionTest, copy) {
+  static_assert(std::is_trivially_copyable_v<irs::ScoreFunction>);
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   {
     float tmp{1};
-
-    auto func = irs::ScoreFunction::Make<Impl>(memory);
-    func.Score(&tmp, 1);
-    ASSERT_EQ(42, tmp);
-    irs::ScoreFunction moved(std::move(func));
-    tmp = 1;
-    moved.Score(&tmp, 1);
+    const auto func = irs::ScoreFunction::Make<Impl>(memory);
+    const irs::ScoreFunction copied{func};
+    copied.Score(&tmp, 1);
     ASSERT_EQ(42, tmp);
     tmp = 1;
     func.Score(&tmp, 1);
-    ASSERT_EQ(0, tmp);
+    ASSERT_EQ(42, tmp);
+    ASSERT_EQ(func, copied);
   }
 
-  // move assignment
   {
     float tmp{1};
-
-    irs::ScoreFunction moved;
-    moved.Score(&tmp, 1);
+    irs::ScoreFunction copied;
+    copied.Score(&tmp, 1);
     ASSERT_EQ(0, tmp);
-    auto func = irs::ScoreFunction::Make<Impl>(memory);
-    func.Score(&tmp, 1);
-    ASSERT_EQ(42, tmp);
-    moved = std::move(func);
+    ASSERT_TRUE(copied.IsDefault());
+    const auto func = irs::ScoreFunction::Make<Impl>(memory);
+    copied = func;
     tmp = 1;
-    moved.Score(&tmp, 1);
+    copied.Score(&tmp, 1);
     ASSERT_EQ(42, tmp);
-    tmp = 1;
-    func.Score(&tmp, 1);
-    ASSERT_EQ(0, tmp);
+    ASSERT_FALSE(copied.IsDefault());
   }
 }
 
 TEST(ScoreFunctionTest, equality) {
-  irs::PlanMemory memory;
+  irs::LocalBudget budget;
+  irs::PlanMemory memory{budget};
   irs::ScoreFunction func0;
   auto func1 = irs::ScoreFunction::Constant(memory, 42.f);
   auto func2 = irs::ScoreFunction::Constant(memory, 43.f);

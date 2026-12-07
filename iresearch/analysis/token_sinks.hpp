@@ -22,16 +22,16 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include <cstring>
 #include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -91,11 +91,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   void Prepare(duckdb::string_t value) {
     Discard();
     if (_interned) {
-      _arena.Reset();
-      if (const auto* head = _arena.GetHead();
-          head && head->maximum_size > kMaxRetainedArenaBytes) [[unlikely]] {
-        _arena.Destroy();
-      }
+      _arena.Rewind();
       _interned = false;
     }
     _dense_pos = 0;
@@ -171,8 +167,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
 
   ValueTokens(TrackedAllocator<> alloc, TokenTraits producer)
-    : _allocator{DuckAllocator(alloc)},
-      _arena{_allocator},
+    : _arena{alloc.Budget(), {.keep = kMaxRetainedArenaBytes}},
       _terms{alloc},
       _pos{alloc},
       _offs_start{alloc},
@@ -183,13 +178,10 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
 
   IRS_NO_INLINE duckdb::string_t Intern(const char* data, uint32_t size) {
     _interned = true;
-    auto* mem = _arena.Allocate(size);
-    std::memcpy(mem, data, size);
-    return {reinterpret_cast<const char*>(mem), size};
+    return ArenaString(_arena, std::string_view{data, size});
   }
 
-  duckdb::Allocator _allocator;
-  duckdb::ArenaAllocator _arena;
+  ArenaAllocator _arena;
   TrackedVector<duckdb::string_t> _terms;
   [[no_unique_address]] utils::Need<L != TokenLayout::Terms,
                                     TrackedVector<uint32_t>> _pos;
@@ -208,8 +200,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
 
 class ValueAnalyzer {
  public:
-  explicit ValueAnalyzer(TrackedAllocator<> alloc)
-    : _allocator{DuckAllocator(alloc)}, _writer{_allocator} {}
+  explicit ValueAnalyzer(TrackedAllocator<> alloc) : _writer{alloc} {}
 
   template<typename Consumer>
   IRS_FORCE_INLINE bool Analyze(analysis::Tokenizer& tokenizer,
@@ -241,14 +232,12 @@ class ValueAnalyzer {
   size_t MemoryUsage() const noexcept { return sizeof(TokenSink); }
 
  private:
-  duckdb::Allocator _allocator;
   TokenSink _writer;
 };
 
 class ScanAnalyzer {
  public:
-  explicit ScanAnalyzer(TrackedAllocator<> alloc)
-    : _allocator{DuckAllocator(alloc)}, _writer{_allocator} {}
+  explicit ScanAnalyzer(TrackedAllocator<> alloc) : _writer{alloc} {}
 
   const TokenBatch& Batch() const noexcept { return _writer.Batch(); }
 
@@ -270,7 +259,6 @@ class ScanAnalyzer {
   }
 
  private:
-  duckdb::Allocator _allocator;
   ScanSink _writer;
 };
 

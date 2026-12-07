@@ -83,20 +83,21 @@ struct Family {
 
   template<typename Node, typename... Args>
   static Result Docs(const DocsContext& ctx, Args&&... args) {
-    return ctx.memory.Make<Impl<Node>>(std::forward<Args>(args)...);
+    return MakeArenaUnique<Impl<Node>>(ctx.memory, std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Constant(const ScoredContext& ctx, score_t value,
                          Args&&... args) {
     auto& memory = MemoryOf(ctx);
-    return memory.Make<ConstantScoredImpl<Node>>(memory, value,
-                                                 std::forward<Args>(args)...);
+    return MakeArenaUnique<ConstantScoredImpl<Node>>(
+      memory, memory, value, std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Scored(const ScoredContext& ctx, Args&&... args) {
-    return MemoryOf(ctx).Make<Impl<Node>>(std::forward<Args>(args)...);
+    return MakeArenaUnique<Impl<Node>>(MemoryOf(ctx),
+                                       std::forward<Args>(args)...);
   }
 
   static Result MakeAll(const SegmentView& segment, const DocsContext& ctx,

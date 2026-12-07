@@ -22,6 +22,8 @@
 #include <faiss/impl/RaBitQUtils.h>
 #include <faiss/impl/RaBitQuantizerMultiBit.h>
 
+#include <optional>
+
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/index/vector_distance.hpp"
 
@@ -185,13 +187,13 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+  std::unique_ptr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> alloc) const final {
     if (!_lay.row_major) {
       return nullptr;
     }
-    auto clone = MakeTrackedUnique<RaBitQuantizerWriter>(
-      alloc, _lay.d, _lay.nb_bits, _lay.row_major, alloc);
+    auto clone = std::make_unique<RaBitQuantizerWriter>(_lay.d, _lay.nb_bits,
+                                                        _lay.row_major, alloc);
     clone->_centroid = _centroid;
     clone->_centroid_sum = _centroid_sum;
     return clone;
@@ -403,8 +405,9 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
     _lut.Build(lut.data(), m, kFastScanKsub);
   }
 
-  QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc,
-                                  PlanMemory* plan) const final;
+  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
+  std::unique_ptr<QuantizerReader> MakeReader(
+    TrackedAllocator<> alloc) const final;
 
   const std::shared_ptr<const RaBitQuantizerStats<M>>& StatsPtr()
     const noexcept {
@@ -434,7 +437,7 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
 };
 
 template<VectorMetric M>
-class RaBitQuantizerReader : public QuantizerReader {
+class RaBitQuantizerReader final : public QuantizerReader {
  public:
   RaBitQuantizerReader(TrackedAllocator<> alloc,
                        std::shared_ptr<const RaBitQuantizerCodebook<M>> cb)
@@ -467,9 +470,8 @@ class RaBitQuantizerReader : public QuantizerReader {
   bool SetQuery(std::span<const float> query) final {
     SDB_ASSERT(query.size() == _lay.d);
     if (!_own) {
-      _own = MakeTrackedUnique<RaBitQuantizerCodebook<M>>(
-        Allocator(), Allocator(), _cb->StatsPtr(), query);
-      _cur = _own.get();
+      _own.emplace(Allocator(), _cb->StatsPtr(), query);
+      _cur = &*_own;
     } else {
       _own->Rekey(query);
     }
@@ -730,7 +732,7 @@ class RaBitQuantizerReader : public QuantizerReader {
 
   std::shared_ptr<const RaBitQuantizerCodebook<M>> _cb;
   const RaBitQuantizerCodebook<M>* _cur;
-  TrackedUniquePtr<RaBitQuantizerCodebook<M>> _own;
+  std::optional<RaBitQuantizerCodebook<M>> _own;
   RaBitQLayout _lay;
   size_t _rd;
   const float* _cluster = nullptr;
@@ -747,9 +749,16 @@ class RaBitQuantizerReader : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr RaBitQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc, PlanMemory* plan) const {
-  return MakeReaderT<RaBitQuantizerCodebook<M>, RaBitQuantizerReader<M>>(
-    this, alloc, plan);
+  PlanMemory& plan) const {
+  return MakeReaderT<RaBitQuantizerCodebook<M>, RaBitQuantizerReader<M>>(this,
+                                                                         plan);
+}
+
+template<VectorMetric M>
+std::unique_ptr<QuantizerReader> RaBitQuantizerCodebook<M>::MakeReader(
+  TrackedAllocator<> alloc) const {
+  return MakeReaderT<RaBitQuantizerCodebook<M>, RaBitQuantizerReader<M>>(this,
+                                                                         alloc);
 }
 
 template<VectorMetric M>
@@ -761,10 +770,10 @@ std::shared_ptr<const QuantizerCodebook> RaBitQuantizerStats<M>::MakeCodebook(
 
 }  // namespace
 
-TrackedUniquePtr<QuantizerWriter> MakeRaBitQWriter(TrackedAllocator<> alloc,
-                                                   VectorMetric metric,
-                                                   uint32_t d, uint32_t nb_bits,
-                                                   bool row_major) {
+std::unique_ptr<QuantizerWriter> MakeRaBitQWriter(TrackedAllocator<> alloc,
+                                                  VectorMetric metric,
+                                                  uint32_t d, uint32_t nb_bits,
+                                                  bool row_major) {
   return MakeWriterWithMetric<RaBitQuantizerWriter>(alloc, metric, d, nb_bits,
                                                     row_major);
 }

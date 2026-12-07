@@ -98,8 +98,9 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
       }
     }
     return irs::detail::WithTable(ctx.table, [&](auto table) -> Result {
-      auto root = ctx.memory.Make<Posting<Input, Exclude, decltype(table)>>(
-        table, std::piecewise_construct, std::forward<ExcludeArgs>(negated));
+      auto root = MakeArenaUnique<Posting<Input, Exclude, decltype(table)>>(
+        ctx.memory, table, std::piecewise_construct,
+        std::forward<ExcludeArgs>(negated));
       root->Prepare(posting.state.cookie, doc, segment, own,
                     recipe.Args(posting.stats, posting.boost),
                     irs::detail::LayoutOf(own), irs::detail::BoundsOf(own));

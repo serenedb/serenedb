@@ -72,17 +72,14 @@
 #include <duckdb/planner/filter/expression_filter.hpp>
 #include <duckdb/planner/operator/logical_get.hpp>
 #include <duckdb/planner/operator/logical_projection.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
 #include <functional>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/tracked_hash.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/tracked.hpp>
 
 #include "auth/role_closure.h"
 #include "catalog/catalog.h"
@@ -266,7 +263,7 @@ class PassConnection {
 
   void Commit(const ReindexTarget& target, std::vector<uint64_t> files,
               std::vector<IcebergObserve::DeleteMask> masks,
-              std::span<const std::pair<uint64_t, int64_t>> rows,
+              std::vector<std::pair<uint64_t, int64_t>> rows,
               std::shared_ptr<const search::FileManifest> manifest) {
     auto& context = *_system.conn->context;
     context.RunFunctionInTransaction([&] {
@@ -274,10 +271,9 @@ class PassConnection {
         catalog::SessionOf(context, target.index->catalog).SearchTxn();
       const auto& store = target.index->Storage();
       writes.RegisterIndex(store, *target.index);
-      irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
-      auto removed = ResolveRemoves(irs::TrackedAllocator<>{session},
-                                    writes.PinnedVersion(context, *store),
-                                    std::move(files), std::move(masks), rows);
+      auto removed =
+        ResolveRemoves(writes.PinnedVersion(context, *store), std::move(files),
+                       std::move(masks), std::move(rows));
       if (!removed.Empty()) {
         SDB_PARK_ONCE_ON_FAILURE("reindex_delta_removes_resolved");
         writes.AddRemoval(context, store, std::move(removed));
@@ -293,7 +289,7 @@ class PassConnection {
 bool CollectDeadRows(duckdb::ClientContext& context,
                      ConnectionContext& conn_ctx, const ReindexTarget& target,
                      duckdb::unique_ptr<duckdb::ParsedExpression> condition,
-                     irs::TrackedVector<std::pair<uint64_t, int64_t>>& rows) {
+                     std::vector<std::pair<uint64_t, int64_t>>& rows) {
   // Statement object, no SQL text: values travel verbatim.
   auto select = duckdb::make_uniq<duckdb::SelectNode>();
   select->select_list.emplace_back(
@@ -358,7 +354,7 @@ struct EqConjunct {
   uint64_t pos;
   duckdb::Value value;
 };
-using EqRow = irs::TrackedVector<EqConjunct>;
+using EqRow = std::vector<EqConjunct>;
 
 // One applicable-delete set and the covered files it applies to.
 struct EqGroup {
@@ -411,11 +407,11 @@ std::vector<EqGroup> GroupCoveredFiles(const IcebergObserve& observe) {
 // Empty = no road (a column outside the view output, or no rows). Only
 // IS-NULL-carrying rows are deduplicated: they become an
 // OR branch each; NULL-free rows feed an IN semi-join, repeats can't hurt.
-irs::TrackedVector<EqRow> ParseEqRows(
+std::vector<EqRow> ParseEqRows(
   const duckdb::vector<
     duckdb::reference<const duckdb::IcebergEqualityDeleteFile>>& delete_files,
   const IcebergObserve& observe, const ViewFastPath& fast_path,
-  const duckdb::CreateViewInfo& view_info, irs::TrackedAllocator<> alloc) {
+  const duckdb::CreateViewInfo& view_info) {
   // Field id -> view output position.
   const auto resolve_view_pos =
     [&](int32_t field_id) -> std::optional<uint64_t> {
@@ -443,8 +439,8 @@ irs::TrackedVector<EqRow> ParseEqRows(
     }
     return pos;
   };
-  irs::TrackedVector<EqRow> rows{alloc};
-  irs::containers::TrackedFlatHashSet<irs::TrackedString> seen_null_rows{alloc};
+  std::vector<EqRow> rows;
+  irs::containers::FlatHashSet<std::string> seen_null_rows;
   std::string row_key;
   for (const auto& delete_file : delete_files) {
     const auto& file = delete_file.get();
@@ -453,13 +449,13 @@ irs::TrackedVector<EqRow> ParseEqRows(
     for (const auto field_id : file.equality_ids) {
       const auto pos = resolve_view_pos(field_id);
       if (!pos) {
-        return irs::TrackedVector<EqRow>{alloc};
+        return {};
       }
       positions.push_back(*pos);
     }
     const auto& values = file.equality_values;
     for (duckdb::idx_t row = 0; row < values.size(); ++row) {
-      EqRow parsed{alloc};
+      EqRow parsed;
       parsed.reserve(positions.size());
       bool has_null = false;
       for (size_t column = 0; column < positions.size(); ++column) {
@@ -479,7 +475,7 @@ irs::TrackedVector<EqRow> ParseEqRows(
                             : absl::StrCat("=", conjunct.value.ToString()),
                           ";");
         }
-        if (!seen_null_rows.emplace(row_key, alloc).second) {
+        if (!seen_null_rows.emplace(row_key).second) {
           continue;
         }
       }
@@ -504,13 +500,12 @@ duckdb::unique_ptr<duckdb::ParsedExpression> CombineExprs(
 // nodes), planned as a hash semi-join. IS-NULL rows cannot ride IN (NULL
 // never matches) and stay plain OR branches.
 duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
-  duckdb::ClientContext& context, const irs::TrackedVector<EqRow>& rows,
-  const duckdb::CreateViewInfo& view_info) {
+  const std::vector<EqRow>& rows, const duckdb::CreateViewInfo& view_info) {
   const auto column_ref = [&](uint64_t pos) {
     return duckdb::make_uniq<duckdb::ColumnRefExpression>(view_info.names[pos]);
   };
   duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> branches;
-  irs::TrackedVector<const EqRow*> in_rows{rows.get_allocator()};
+  std::vector<const EqRow*> in_rows;
   in_rows.reserve(rows.size());
   for (const auto& row : rows) {
     if (absl::c_any_of(row, [](const EqConjunct& conjunct) {
@@ -562,8 +557,7 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
       types.push_back(view_info.types[conjunct.pos]);
       names.push_back(view_info.names[conjunct.pos]);
     }
-    auto& allocator =
-      duckdb::BufferManager::GetBufferManager(context).GetBufferAllocator();
+    auto& allocator = duckdb::Allocator::DefaultAllocator();
     auto collection =
       duckdb::make_uniq<duckdb::ColumnDataCollection>(allocator, types);
     duckdb::DataChunk chunk;
@@ -636,10 +630,11 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildFileScope(
 }
 
 // False = no road -- the caller demotes the covered files to rescans.
-bool RunEqualityRemoves(
-  duckdb::ClientContext& context, ConnectionContext& conn_ctx,
-  const ReindexTarget& target, const Source& src, IcebergObserve& observe,
-  irs::TrackedVector<std::pair<uint64_t, int64_t>>& dead_rows) {
+bool RunEqualityRemoves(duckdb::ClientContext& context,
+                        ConnectionContext& conn_ctx,
+                        const ReindexTarget& target, const Source& src,
+                        IcebergObserve& observe,
+                        std::vector<std::pair<uint64_t, int64_t>>& dead_rows) {
   const auto& view_info = *target.view_info;
   if (absl::c_any_of(view_info.names, [](const duckdb::Identifier& name) {
         return name == "file_index";
@@ -650,14 +645,14 @@ bool RunEqualityRemoves(
   }
   duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> branches;
   for (const auto& group : GroupCoveredFiles(observe)) {
-    const auto rows = ParseEqRows(group.deletes, observe, src.fast_path,
-                                  view_info, dead_rows.get_allocator());
+    const auto rows =
+      ParseEqRows(group.deletes, observe, src.fast_path, view_info);
     if (rows.empty()) {
       return false;
     }
     branches.push_back(duckdb::make_uniq<duckdb::ConjunctionExpression>(
-      duckdb::ExpressionType::CONJUNCTION_AND,
-      BuildEqWhere(context, rows, view_info), BuildFileScope(group.files)));
+      duckdb::ExpressionType::CONJUNCTION_AND, BuildEqWhere(rows, view_info),
+      BuildFileScope(group.files)));
   }
   if (branches.empty()) {
     return true;
@@ -727,8 +722,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
               const ReindexTarget& target, const Source& src, FileDiff& files,
               Observe& observe, const search::FileManifest& manifest) {
   constexpr bool kIceberg = std::is_same_v<Observe, IcebergObserve>;
-  auto removed_rows = std::make_shared<RemovedRows>(conn_ctx.Memory());
-  auto& eq_rows = removed_rows->rows;
+  std::vector<std::pair<uint64_t, int64_t>> eq_rows;
   if constexpr (kIceberg) {
     // Kind 3 first: a group with no road demotes its covered files into
     // kind 1's input.
@@ -737,7 +731,6 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
       DemoteEqCoveredToRescan(src, files, observe);
     }
   }
-  absl::c_sort(eq_rows);
   uint64_t file_base = 0;
   auto manifest_next = BuildNextManifest(manifest, files, file_base);
   std::vector<IcebergObserve::DeleteMask> masks;
@@ -750,7 +743,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     // Removes-only tick: no pass, publish directly -- REINDEX returning
     // means the deletions are visible.
     pass_conn.Commit(target, std::move(files.del_files), std::move(masks),
-                     eq_rows, std::move(manifest_next));
+                     std::move(eq_rows), std::move(manifest_next));
     return;
   }
 
@@ -762,7 +755,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
   info->source_index = target.index->name;
   info->removed_files = std::move(files.del_files);
   info->removed_masks = std::move(masks);
-  info->removed_rows = std::move(removed_rows);
+  info->removed_rows = std::move(eq_rows);
   info->delta_file_base = file_base;
   info->delta_files.reserve(files.scan.size());
   for (const auto& file : files.scan) {

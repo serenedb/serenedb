@@ -94,7 +94,7 @@ struct Family : detail::RootFamily<Context> {
   static Result Make(const ExactVectorQuery& query, const Context& ctx);
 
   static Result Make(const EmptyQueryBuilder&, const Context& ctx) {
-    return ctx.memory.Make<Empty>();
+    return MakeArenaUnique<Empty>(ctx.memory);
   }
 };
 

@@ -55,8 +55,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
   if (_ctx) {
     _ctx->Reset(columns);
   } else {
-    const auto alloc = states.Allocator();
-    _ctx = irs::MakeTrackedUnique<irs::ReadContext>(alloc, columns, alloc);
+    _ctx.emplace(columns, states.Allocator());
   }
   _chain.Bind(seg, *_ctx, active, context, states);
   _chain.FinishBind();
@@ -131,7 +130,7 @@ void ClassifySegmentColFilters(
       .row_types = cf.row_types,
     };
     if (prepare_leaves && !cf.row_leaves.empty()) {
-      spec.row_leaves = states.Leaves(*cf.filter, seg, cf.row_leaves);
+      spec.row_leaves = states.Leaves(seg, cf.row_leaves);
     }
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);

@@ -23,10 +23,10 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <span>
 
 #include "iresearch/formats/posting/block_codec.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -48,8 +48,7 @@ class PackedU32Column : util::Noncopyable {
 
   static_assert(kBlockValues % kSimdValues == 0);
 
-  PackedU32Column(duckdb::ArenaAllocator& arena,
-                  TrackedAllocator<> alloc) noexcept
+  PackedU32Column(ArenaAllocator& arena, TrackedAllocator<> alloc) noexcept
     : _arena{&arena}, _packed{alloc} {}
 
   IRS_FORCE_INLINE void Push(uint32_t value) {
@@ -174,9 +173,7 @@ class PackedU32Column : util::Noncopyable {
   }
 
   uint32_t* Alloc16(size_t bytes) {
-    const auto raw =
-      reinterpret_cast<uintptr_t>(_arena->AllocateAligned(bytes + 8));
-    return reinterpret_cast<uint32_t*>((raw + 15) & ~uintptr_t{15});
+    return static_cast<uint32_t*>(_arena->AllocateAligned(bytes, 16));
   }
 
   IRS_NO_INLINE void Grow() {
@@ -228,7 +225,7 @@ class PackedU32Column : util::Noncopyable {
     _tail = _staging;
   }
 
-  duckdb::ArenaAllocator* _arena;
+  ArenaAllocator* _arena;
   TrackedVector<PackedBlock> _packed;
   uint32_t* _staging = nullptr;
   uint32_t* _tail = nullptr;

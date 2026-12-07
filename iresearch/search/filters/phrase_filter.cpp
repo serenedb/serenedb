@@ -52,7 +52,6 @@
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/search/queries/token_phrase_query.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -63,19 +62,19 @@ namespace irs {
 namespace {
 
 struct TopTerms {
-  static bytes_view Term(const TopTerm<score_t>& term) noexcept {
-    return term.term;
+  static bytes_view Term(const TopTerm<score_t>* term) noexcept {
+    return term->term;
   }
-  static score_t Boost(const TopTerm<score_t>& term) noexcept {
-    return term.key;
+  static score_t Boost(const TopTerm<score_t>* term) noexcept {
+    return term->key;
   }
 };
 
 void VisitTopTerms(const SegmentView& segment, const TermReader& field,
-                   std::span<const TopTerm<score_t>> terms,
-                   FilterVisitor& visitor) {
-  SeekTermsIterator<const TopTerm<score_t>*, TopTerms> itr{
-    field, terms.data(), terms.data() + terms.size()};
+                   std::span<const TopTerm<score_t>* const> terms,
+                   FilterVisitor& visitor, ArenaAllocator& arena) {
+  SeekTermsIterator<const TopTerm<score_t>* const*, TopTerms> itr{
+    arena, field, terms.data(), terms.data() + terms.size()};
   visitor.Prepare(segment, field, itr.GetImpl());
   if (!itr.next()) {
     return;
@@ -84,7 +83,8 @@ void VisitTopTerms(const SegmentView& segment, const TermReader& field,
 }
 
 struct TopTermsVisitor final : FilterVisitor {
-  TopTermsVisitor(size_t size, TrackedAllocator<> alloc) : _impl{size, alloc} {
+  TopTermsVisitor(size_t size, ArenaAllocator& arena)
+    : _impl{size, arena}, _size{size} {
     SDB_ASSERT(size);
   }
 
@@ -98,23 +98,29 @@ struct TopTermsVisitor final : FilterVisitor {
     return true;
   }
 
-  field_visitor ToVisitor(TrackedAllocator<> alloc) {
-    TrackedVector<TopTerm<score_t>> terms{alloc};
-    _impl.Visit(
-      [&](TopTerm<score_t>& term) { terms.push_back(std::move(term)); });
-    absl::c_sort(terms,
-                 [](const TopTerm<score_t>& lhs, const TopTerm<score_t>& rhs) {
-                   return lhs.term < rhs.term;
+  field_visitor ToVisitor(ArenaAllocator& arena) {
+    const std::span terms{arena.Allocate<const TopTerm<score_t>*>(_size),
+                          _size};
+    size_t count = 0;
+    _impl.Visit([&](const TopTerm<score_t>& term) {
+      SDB_ASSERT(count < terms.size());
+      terms[count++] = &term;
+    });
+    const auto sorted = terms.first(count);
+    absl::c_sort(sorted,
+                 [](const TopTerm<score_t>* lhs, const TopTerm<score_t>* rhs) {
+                   return lhs->term < rhs->term;
                  });
-    return [terms = std::move(terms)](const SegmentView& segment,
-                                      const TermReader& field,
-                                      FilterVisitor& visitor) {
-      return VisitTopTerms(segment, field, terms, visitor);
+    return [sorted, arena = &arena](const SegmentView& segment,
+                                    const TermReader& field,
+                                    FilterVisitor& visitor) {
+      return VisitTopTerms(segment, field, sorted, visitor, *arena);
     };
   }
 
  private:
   TopTermsSelector<TopTerm<score_t>> _impl;
+  size_t _size;
 };
 
 struct PrefixBounds {
@@ -171,8 +177,9 @@ class WordIterator final : public SeekFirstTermIterator<WordIterator<Bounds>> {
   using Base::_impl;
 
  public:
-  WordIterator(const TermReader& reader, Bounds bounds, bytes_view separator)
-    : Base{reader.iterator()}, _bounds{bounds}, _separator{separator} {}
+  WordIterator(ArenaAllocator& arena, const TermReader& reader, Bounds bounds,
+               bytes_view separator)
+    : Base{reader.iterator(arena)}, _bounds{bounds}, _separator{separator} {}
 
   bool Start() { return _bounds.Start(*_impl); }
 
@@ -228,7 +235,7 @@ class WordTermsVisitor final : public FilterVisitor {
 
 struct GetVisitor {
   bytes_view separator;
-  TrackedAllocator<> alloc;
+  ArenaAllocator* arena = nullptr;
 
   field_visitor Words(field_visitor visitor) const {
     if (separator.empty()) {
@@ -244,10 +251,10 @@ struct GetVisitor {
 
   template<typename Bounds>
   field_visitor WordWalk(Bounds bounds) const {
-    return [bounds, separator = separator](const SegmentView& segment,
-                                           const TermReader& field,
-                                           FilterVisitor& visitor) {
-      WordIterator<Bounds> terms{field, bounds, separator};
+    return [bounds, separator = separator, arena = arena](
+             const SegmentView& segment, const TermReader& field,
+             FilterVisitor& visitor) {
+      WordIterator<Bounds> terms{*arena, field, bounds, separator};
       if (!terms.next()) {
         return;
       }
@@ -260,40 +267,53 @@ struct GetVisitor {
     if (!separator.empty()) {
       return WordWalk(PrefixBounds{options.term});
     }
-    return [&](const SegmentView& segment, const TermReader& field,
-               FilterVisitor& visitor) {
-      return ByPrefix::visit(segment, field, options, visitor);
+    return [&, arena = arena](const SegmentView& segment,
+                              const TermReader& field, FilterVisitor& visitor) {
+      return ByPrefix::visit(segment, field, options, visitor, *arena);
     };
   }
   field_visitor operator()(const auto&) const { SDB_UNREACHABLE(); }
 
   field_visitor operator()(const AutomatonOptions& options) const {
     SDB_ASSERT(options.source);
-    return Words(AutomatonFilter::visitor(options.source, alloc));
+    return Words(AutomatonFilter::visitor(options.source, *arena));
   }
 
   field_visitor operator()(const LevenshteinAutomatonOptions& options) const {
     if (options.max_terms != 0) {
       return {};
     }
-    return Words(LevenshteinAutomatonFilter::visitor(options, alloc));
+    return Words(LevenshteinAutomatonFilter::visitor(options, *arena));
   }
 
   field_visitor operator()(const ByRangeOptions& options) const {
     if (!separator.empty()) {
       return WordWalk(RangeBounds{&options.range});
     }
-    return [&](const SegmentView& segment, const TermReader& field,
-               FilterVisitor& visitor) {
-      return ByRange::visit(segment, field, options, visitor);
+    return [&, arena = arena](const SegmentView& segment,
+                              const TermReader& field, FilterVisitor& visitor) {
+      return ByRange::visit(segment, field, options, visitor, *arena);
     };
   }
+};
+
+struct PhraseTerms {
+  explicit PhraseTerms(ArenaAllocator& arena) noexcept
+    : metas{arena}, boosts{arena} {}
+
+  ArenaAppender<PostingMeta> metas;
+  ArenaAppender<score_t> boosts;
+};
+
+struct VisitedTerms {
+  ArenaAppender<duckdb::string_t>* terms = nullptr;
+  ArenaAllocator* bytes = nullptr;
 };
 
 class PhraseTermVisitor final : public FilterVisitor,
                                 private util::Noncopyable {
  public:
-  PhraseTermVisitor(PhraseState& state, bool boosted) noexcept
+  PhraseTermVisitor(PhraseTerms& state, bool boosted) noexcept
     : _state(state), _boosted{boosted} {}
 
   void Prepare(const SegmentView&, const TermReader&,
@@ -309,12 +329,12 @@ class PhraseTermVisitor final : public FilterVisitor,
     const auto& meta = _terms->cookie();
     const auto term = _terms->value();
     if (_expanded) {
-      _expanded->Collect(term, meta);
+      _expanded->CollectExpanded(_thread, _slot, term, meta);
     }
     _has_boosts |= (boost != kNoBoost);
 
-    if (_visited_terms) {
-      _visited_terms->emplace_back(term, _visited_terms->get_allocator());
+    if (_visited.terms) {
+      _visited.terms->push_back(ArenaString(*_visited.bytes, term));
     }
     _state.metas.emplace_back(meta);
     if (_boosted) {
@@ -323,19 +343,23 @@ class PhraseTermVisitor final : public FilterVisitor,
     return true;
   }
 
-  void Reset(TermCounts* expanded,
-             TrackedVector<TrackedBstring>* visited_terms) noexcept {
+  void Reset(ExpandedSlotsCollector* expanded, uint32_t thread, size_t slot,
+             VisitedTerms visited) noexcept {
     _terms = nullptr;
     _expanded = expanded;
-    _visited_terms = visited_terms;
+    _thread = thread;
+    _slot = slot;
+    _visited = visited;
   }
 
   bool HasBoosts() const noexcept { return _has_boosts; }
 
  private:
-  PhraseState& _state;
-  TermCounts* _expanded = nullptr;
-  TrackedVector<TrackedBstring>* _visited_terms = nullptr;
+  PhraseTerms& _state;
+  ExpandedSlotsCollector* _expanded = nullptr;
+  uint32_t _thread = 0;
+  size_t _slot = 0;
+  VisitedTerms _visited;
   TermIterator* _terms = nullptr;
   bool _boosted;
   bool _has_boosts = false;
@@ -382,7 +406,7 @@ SlotCounts CountSlots(const ByPhraseOptions& options) {
 
 PhraseQuery::Positions MakePositions(QueryMemory& memory,
                                      const ByPhraseOptions& options) {
-  PhraseQuery::Positions positions{memory.Arena(), options.size()};
+  PhraseQuery::Positions positions{memory, options.size()};
   auto position = positions.begin();
   PosAttr::value_t look_back = 0;
   for (const auto& word : options) {
@@ -394,10 +418,9 @@ PhraseQuery::Positions MakePositions(QueryMemory& memory,
   return positions;
 }
 
-void ApplyTermGroups(const ByPhraseOptions& options,
-                     std::span<const TrackedVector<TrackedBstring>> part_terms,
+void ApplyTermGroups(const ByPhraseOptions& options, ExpandedTerms part_terms,
                      std::span<TermInterval> positions,
-                     TrackedAllocator<> alloc) {
+                     ArenaAllocator& scratch) {
   const auto n = positions.size();
   for (size_t i = 0; i != n; ++i) {
     positions[i].term_group = static_cast<uint32_t>(i);
@@ -407,7 +430,7 @@ void ApplyTermGroups(const ByPhraseOptions& options,
       [&](uint32_t i) -> uint32_t& { return positions[i].term_group; }, x);
   };
 
-  containers::TrackedFlatHashMap<bytes_view, uint32_t> first_owner{alloc};
+  ArenaFlatHashMap<bytes_view, uint32_t> first_owner{scratch};
   const auto add_term = [&](bytes_view term, uint32_t slot) {
     const auto [it, inserted] = first_owner.emplace(term, slot);
     if (!inserted) {
@@ -432,7 +455,7 @@ void ApplyTermGroups(const ByPhraseOptions& options,
         break;
       case SlotKind::Expansion:
         for (const auto& term : part_terms[slot]) {
-          add_term(term, slot);
+          add_term(term.AsBytesView(), slot);
         }
         break;
     }
@@ -442,6 +465,30 @@ void ApplyTermGroups(const ByPhraseOptions& options,
   for (size_t i = 0; i != n; ++i) {
     positions[i].term_group = find(static_cast<uint32_t>(i));
   }
+}
+
+template<typename T>
+std::span<T> Zeroed(ArenaAllocator& arena, size_t n) {
+  const std::span values{arena.Allocate<T>(n), n};
+  absl::c_fill(values, T{});
+  return values;
+}
+
+template<typename T>
+std::span<const T> Persist(ArenaAllocator& arena, std::span<const T> from) {
+  if (from.empty()) {
+    return {};
+  }
+  const std::span to{arena.Allocate<T>(from.size()), from.size()};
+  absl::c_copy(from, to.begin());
+  return to;
+}
+
+PhraseState Persist(ArenaAllocator& arena, PhraseState state) {
+  state.metas = Persist(arena, state.metas);
+  state.boosts = Persist(arena, state.boosts);
+  state.offsets = Persist(arena, state.offsets);
+  return state;
 }
 
 QueryBuilder::ptr MakeTokenPhraseQuery(const SegmentView& segment,
@@ -456,15 +503,15 @@ QueryBuilder::ptr MakeTokenPhraseQuery(const SegmentView& segment,
     return std::holds_alternative<ShingleOptions>(info.part);
   });
   auto& memory = ctx.memory;
-  auto stats =
-    covered ? PhraseWordStats(memory.Allocator(), options, reader)
-            : TrackedVector<PhraseWordStat>(options.size(), memory.Allocator());
-  TrackedVector<const PostingMeta*> word_metas(covered ? 0 : options.size(),
-                                               memory.Allocator());
+  auto scratch = ArenaAllocator{memory.Account()};
+  const auto stats = covered ? PhraseWordStats(scratch, options, reader)
+                             : Zeroed<PhraseWordStat>(scratch, options.size());
+  const auto word_metas =
+    Zeroed<const PostingMeta*>(scratch, covered ? 0 : options.size());
   auto sub = ctx;
   sub.collector = nullptr;
   BooleanBuilder builder{memory, segment, 0, kNoBoost, ScoreMergeType::Noop};
-  containers::TrackedFlatHashSet<bytes_view> words{memory.Allocator()};
+  ArenaFlatHashSet<bytes_view> words{scratch};
   for (size_t slot = 0; const auto& info : options) {
     const auto begin = state.offsets[slot];
     const auto end = state.offsets[slot + 1];
@@ -479,10 +526,9 @@ QueryBuilder::ptr MakeTokenPhraseQuery(const SegmentView& segment,
         builder.AddTerm(&reader, state.metas[begin], kNoBoost, Occur::Must, {});
       }
     } else {
-      auto terms = memory.Make<MultiTermQuery>(memory, segment, kNoBoost,
-                                               ScoreMergeType::Noop);
+      auto terms = MakeArenaUnique<MultiTermQuery>(
+        memory, memory, segment, kNoBoost, ScoreMergeType::Noop);
       terms->State().Prepare(&reader);
-      terms->State().Walked().reserve(end - begin);
       for (auto i = begin; i != end; ++i) {
         terms->State().Push(state.metas[i], kNoBoost);
       }
@@ -492,9 +538,9 @@ QueryBuilder::ptr MakeTokenPhraseQuery(const SegmentView& segment,
   }
   auto approx = builder.Finish();
   SDB_ASSERT(approx && !QueryBuilder::IsEmpty(*approx));
-  auto query = memory.Make<TokenPhraseQuery>(
-    segment, reader, std::move(approx), options.tokenizer(), column, options,
-    std::move(part_terms), stats, word_metas, ctx.boost, memory.Allocator());
+  auto query = MakeArenaUnique<TokenPhraseQuery>(
+    memory, segment, reader, std::move(approx), options.tokenizer(), column,
+    options, part_terms, stats, word_metas, ctx.boost, memory);
   query->SetStats(ctx.Record());
   return query;
 }
@@ -509,17 +555,17 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                       : nullptr;
   const auto is_ord_empty = !collector || !collector->GetScorer();
 
-  PhraseState state{ctx.memory.Scratch()};
+  PhraseState state;
   const auto* reader = segment.Field(field, dict);
   state.reader = reader;
   const ColumnReader* column = nullptr;
   if (!detail::ResolvePhrase(reader, state.handles)) {
     if (!field_limits::valid(options.text()) || !reader) {
-      return QueryBuilder::Empty();
+      return QueryBuilder::Empty(ctx.memory);
     }
     column = segment.Column(options.text());
     if (!column) {
-      return QueryBuilder::Empty();
+      return QueryBuilder::Empty(ctx.memory);
     }
   }
   if (collector) {
@@ -528,14 +574,17 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 
   const auto counts = CountSlots(options);
 
-  const auto alloc = ctx.memory.Allocator();
-  TrackedVector<field_visitor> expand_visitors{alloc};
-  TrackedVector<field_visitor*> all_terms_visitors{alloc};
-  TrackedVector<TopTermsVisitor> top_terms_visitors{alloc};
-  ExpandedTerms part_terms{alloc};
+  auto scratch = ArenaAllocator{ctx.memory.Account()};
+  ArenaVector<field_visitor> expand_visitors{scratch};
+  ArenaVector<TopTermsVisitor> top_terms_visitors{scratch};
+  std::span<std::span<const duckdb::string_t>> part_terms;
   if (counts.expanded != 0) {
     expand_visitors.reserve(counts.expanded);
-    const GetVisitor get{.separator = options.word_separator(), .alloc = alloc};
+    top_terms_visitors.reserve(counts.expanded);
+    const std::span all_terms_visitors{
+      scratch.Allocate<field_visitor*>(counts.expanded), counts.expanded};
+    const GetVisitor get{.separator = options.word_separator(),
+                         .arena = &scratch};
     for (const auto& word : options) {
       if (ByPhraseOptions::KindOf(word.part) != SlotKind::Expansion) {
         continue;
@@ -543,38 +592,37 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
       auto& visitor = expand_visitors.emplace_back(std::visit(get, word.part));
       if (!visitor) {
         auto& opts = std::get<LevenshteinAutomatonOptions>(word.part);
-        visitor = get.Words(LevenshteinAutomatonFilter::visitor(opts, alloc));
-        all_terms_visitors.push_back(&visitor);
-        top_terms_visitors.emplace_back(opts.max_terms, alloc);
+        visitor = get.Words(LevenshteinAutomatonFilter::visitor(opts, scratch));
+        all_terms_visitors[top_terms_visitors.size()] = &visitor;
+        top_terms_visitors.emplace_back(opts.max_terms, scratch);
       }
     }
 
-    if (!all_terms_visitors.empty()) {
-      auto it = top_terms_visitors.begin();
-      for (auto* visitor : all_terms_visitors) {
-        (*visitor)(segment, *reader, *it++);
-      }
-      it = top_terms_visitors.begin();
-      for (auto* visitor : all_terms_visitors) {
-        *visitor = it++->ToVisitor(alloc);
-      }
+    for (size_t i = 0; i != top_terms_visitors.size(); ++i) {
+      (*all_terms_visitors[i])(segment, *reader, top_terms_visitors[i]);
+    }
+    for (size_t i = 0; i != top_terms_visitors.size(); ++i) {
+      *all_terms_visitors[i] = top_terms_visitors[i].ToVisitor(scratch);
     }
 
     if (options.slop() != 0 || column) {
-      part_terms.resize(phrase_size, TrackedVector<TrackedBstring>{alloc});
+      part_terms = {
+        scratch.Allocate<std::span<const duckdb::string_t>>(phrase_size),
+        phrase_size};
+      absl::c_fill(part_terms, std::span<const duckdb::string_t>{});
     }
   }
 
-  state.metas.reserve(counts.terms);
   const bool boosted = counts.boosted && !is_ord_empty && !column;
-  if (boosted) {
-    state.boosts.reserve(counts.terms);
-  }
-  state.offsets.reserve(phrase_size + 1);
-  state.offsets.emplace_back(0);
+  PhraseTerms collected{scratch};
+  const std::span offsets{scratch.Allocate<uint32_t>(phrase_size + 1),
+                          phrase_size + 1};
+  offsets[0] = 0;
+  ArenaAppender<duckdb::string_t> visited{scratch};
+  auto& visited_bytes = column ? ctx.memory : scratch;
 
-  PhraseTermVisitor ptv{state, boosted};
-  auto terms = reader->iterator();
+  PhraseTermVisitor ptv{collected, boosted};
+  auto terms = reader->iterator(scratch);
 
   bool any_empty = false;
   size_t counter_idx = 0;
@@ -588,9 +636,9 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
           if (collector) {
             collector->Term(ctx.thread, counter_idx).Collect(meta);
           }
-          state.metas.emplace_back(meta);
+          collected.metas.emplace_back(meta);
           if (boosted) {
-            state.boosts.emplace_back(kNoBoost);
+            collected.boosts.emplace_back(kNoBoost);
           }
         }
         ++counter_idx;
@@ -604,9 +652,9 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
             if (collector) {
               collector->Term(ctx.thread, counter_idx + i).Collect(meta);
             }
-            state.metas.emplace_back(meta);
+            collected.metas.emplace_back(meta);
             if (boosted) {
-              state.boosts.emplace_back(kNoBoost);
+              collected.boosts.emplace_back(kNoBoost);
             }
           }
           ++i;
@@ -616,31 +664,38 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
       case SlotKind::Expansion: {
         ptv.Reset(collector
                     ? &irs::utils::downCast<ExpandedSlotsCollector>(*collector)
-                         .Expanded(ctx.thread, expanded_idx)
                     : nullptr,
-                  part_terms.empty() ? nullptr : &part_terms[slot]);
+                  ctx.thread, expanded_idx,
+                  part_terms.empty()
+                    ? VisitedTerms{}
+                    : VisitedTerms{.terms = &visited, .bytes = &visited_bytes});
         expand_visitors[expanded_idx](segment, *reader, ptv);
+        if (!part_terms.empty()) {
+          part_terms[slot] = visited.Finish();
+        }
         ++expanded_idx;
       } break;
     }
-    state.offsets.emplace_back(static_cast<uint32_t>(state.metas.size()));
-    any_empty |= state.offsets[slot] == state.offsets[slot + 1];
+    offsets[slot + 1] = static_cast<uint32_t>(collected.metas.size());
+    any_empty |= offsets[slot] == offsets[slot + 1];
     if (any_empty && is_ord_empty) {
-      return QueryBuilder::Empty();
+      return QueryBuilder::Empty(ctx.memory);
     }
     ++slot;
   }
   if (any_empty) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
 
-  if (!ptv.HasBoosts()) {
-    state.boosts.clear();
+  state.metas = collected.metas.View();
+  if (ptv.HasBoosts()) {
+    state.boosts = collected.boosts.View();
   }
+  state.offsets = offsets;
 
   if (column) {
     return MakeTokenPhraseQuery(segment, ctx, *reader, state, options, *column,
-                                std::move(part_terms));
+                                part_terms);
   }
 
   if (phrase_size == 1 && state.metas.size() == 1) {
@@ -650,20 +705,20 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 
   auto positions = MakePositions(ctx.memory, options);
   if (options.slop() != 0) {
-    ApplyTermGroups(options, part_terms, positions, alloc);
+    ApplyTermGroups(options, part_terms, positions, scratch);
   }
 
   const auto boost = ctx.boost;
   if (state.Fixed()) {
-    auto query = ctx.memory.Make<FixedPhraseQuery>(
-      segment, PhraseState{ctx.memory.Arena(), state}, std::move(positions),
+    auto query = MakeArenaUnique<FixedPhraseQuery>(
+      ctx.memory, segment, Persist(ctx.memory, state), std::move(positions),
       boost, options.slop());
     query->SetStats(ctx.Record());
     return query;
   }
 
-  auto query = ctx.memory.Make<VariadicPhraseQuery>(
-    segment, PhraseState{ctx.memory.Arena(), state}, std::move(positions),
+  auto query = MakeArenaUnique<VariadicPhraseQuery>(
+    ctx.memory, segment, Persist(ctx.memory, state), std::move(positions),
     boost, options.slop());
   query->SetStats(ctx.Record());
   return query;
@@ -676,7 +731,7 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());
   if (IsEmpty(field_id(), options())) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   SDB_ENSURE(options().slop() == 0 || !HasIntervalOffsets(options()),
              "slop and intervals are mutually exclusive");
@@ -705,11 +760,11 @@ PrepareCollector::ptr ByPhrase::MakeCollectorImpl(const Scorer* scorer,
   }
   const auto counts = CountSlots(options());
   if (counts.expanded == 0) {
-    return MakeTrackedUnique<SlotsCollector>(stats.Allocator(), scorer,
-                                             counts.terms, stats, threads);
+    return MakeArenaUnique<SlotsCollector>(stats.Arena(), scorer, counts.terms,
+                                           stats, threads);
   }
-  return MakeTrackedUnique<ExpandedSlotsCollector>(
-    stats.Allocator(), scorer, counts.terms, counts.expanded, stats, threads);
+  return MakeArenaUnique<ExpandedSlotsCollector>(
+    stats.Arena(), scorer, counts.terms, counts.expanded, stats, threads);
 }
 
 void ByPhrase::ExplainStats(const PrepareCollector* collector,
@@ -717,7 +772,8 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
   if (collector == nullptr) {
     return;
   }
-  TrackedVector<bytes_view> terms{out.get_allocator()};
+  ArenaAllocator local{out.Arena().Account()};
+  ArenaAppender<bytes_view> terms{local};
   for (const auto& word : options()) {
     switch (ByPhraseOptions::KindOf(word.part)) {
       case SlotKind::Term:
@@ -732,7 +788,8 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         break;
     }
   }
-  collector->Describe(field_id(), [&](size_t i) { return terms[i]; }, out);
+  const auto words = terms.Finish();
+  collector->Describe(field_id(), [&](size_t i) { return words[i]; }, out);
 }
 
 void ByPhrase::ExplainTerms(const SegmentView& segment,

@@ -332,7 +332,7 @@ class PhraseMatcher {
     HasIntervals && !Offs && (N == 0 || N >= kRarestLeadSlots);
 
   explicit PhraseMatcher(PlanMemory& memory, size_t size)
-    : _pos{memory.Arena(), size} {}
+    : _pos{memory, size} {}
 
   TermPosition& Position(size_t i) noexcept {
     SDB_ASSERT(i < _pos.size());

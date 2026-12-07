@@ -27,7 +27,7 @@
 #include <span>
 #include <string_view>
 
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs::codecs {
 
@@ -41,26 +41,26 @@ constexpr size_t SegmentDictionaryBytes(uint64_t raw, uint64_t cap) noexcept {
 }
 
 void TrainDictionary(std::string_view frames, std::span<const size_t> sizes,
-                     size_t cap, TrackedString& dictionary);
+                     size_t cap, TrackedScratchVector<char>& dictionary);
 
 template<typename Compress>
 void PackDictionary(std::string_view dictionary, size_t bound,
-                    TrackedString& stored, Compress&& compress) {
-  stored.resize_and_overwrite(bound, [](char*, size_t n) { return n; });
+                    TrackedScratchVector<char>& stored, Compress&& compress) {
+  stored.resize(bound);
   const auto n =
     compress(dictionary.data(), dictionary.size(), stored.data(), bound);
   if (n != 0 && n < dictionary.size()) {
     stored.resize(n);
   } else {
-    stored.assign(dictionary);
+    stored.assign(dictionary.begin(), dictionary.end());
   }
 }
 
 template<typename Decode>
-bool FillDictionary(TrackedString& window, size_t& dictionary, size_t size,
-                    Decode&& decode) {
+bool FillDictionary(TrackedScratchVector<char>& window, size_t& dictionary,
+                    size_t size, Decode&& decode) {
   dictionary = 0;
-  window.resize_and_overwrite(size, [](char*, size_t n) { return n; });
+  window.resize(size);
   if (!decode(window.data())) {
     window.clear();
     return false;
@@ -79,10 +79,9 @@ bool UnpackDictionary(std::string_view stored, char* dst, size_t size,
   return decompress(stored.data(), stored.size(), dst, size);
 }
 
-inline char* FrameAfterDictionary(TrackedString& window, size_t dictionary,
-                                  size_t size) {
-  window.resize_and_overwrite(dictionary + size,
-                              [](char*, size_t n) { return n; });
+inline char* FrameAfterDictionary(TrackedScratchVector<char>& window,
+                                  size_t dictionary, size_t size) {
+  window.resize(dictionary + size);
   return window.data() + dictionary;
 }
 

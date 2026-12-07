@@ -22,7 +22,6 @@
 
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/vector.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <memory>
 #include <span>
 #include <utility>
@@ -34,6 +33,8 @@
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/row_values.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/tracked_row.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -82,7 +83,7 @@ class PhraseCheck final : public TokenConsumer {
       : _batch_terms{batch.terms},
         _batch_pos{batch.pos},
         _carry{alloc},
-        _allocator{DuckAllocator(alloc)},
+        _arena{alloc.Budget()},
         _pending{alloc} {}
 
     void Reset(uint32_t anchors);
@@ -125,8 +126,7 @@ class PhraseCheck final : public TokenConsumer {
     size_t _end = 0;
     size_t _carry_base = 0;
     TrackedVector<Token> _carry;
-    duckdb::Allocator _allocator;
-    duckdb::ArenaAllocator _arena{_allocator};
+    ArenaAllocator _arena;
     TrackedVector<size_t> _pending;
     uint32_t _last = 0;
     uint32_t _anchors = 0;
@@ -151,10 +151,12 @@ class PhraseCheck final : public TokenConsumer {
 
   class PositionsMatch {
    public:
-    explicit PositionsMatch(TrackedAllocator<> alloc)
-      : _slots{alloc}, _valid{alloc}, _next{alloc}, _scratch{alloc} {}
+    PositionsMatch(TrackedAllocator<> alloc, size_t slots);
+    PositionsMatch(const PositionsMatch&) = delete;
+    PositionsMatch& operator=(const PositionsMatch&) = delete;
+    ~PositionsMatch();
 
-    void Reset(size_t slots);
+    void Reset();
     void Feed(const TokenBatch& batch, uint32_t from, State& state);
     PhraseVerdict Finish(State& state);
 
@@ -164,9 +166,16 @@ class PhraseCheck final : public TokenConsumer {
       uint64_t ways = 0;
     };
 
-    TrackedVector<TrackedVector<PosAttr::value_t>> _slots;
+    using Slot = containers::TrackedRow<PosAttr::value_t>;
+
+    std::span<Slot> Slots() const noexcept {
+      return {_slots.get(), _slots.get_deleter().count};
+    }
+
+    TrackedUniquePtr<Slot[]> _slots;
     TrackedVector<Way> _valid;
     TrackedVector<Way> _next;
+    TrackedUniquePtr<std::byte[]> _scratch_memory;
     detail::slop::MatchScratch _scratch;
   };
 

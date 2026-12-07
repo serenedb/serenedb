@@ -123,7 +123,7 @@ class BooleanWindowBase {
                            _score.absorbed);
   }
 
-  void CollectScorers(memory::ArenaVector<ScoreFunction>& out)
+  void CollectScorers(ArenaAppender<ScoreFunction>& out)
     requires Scored
   {
     AppendScorer(out, PrepareScore());

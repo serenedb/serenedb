@@ -25,6 +25,7 @@
 #include <span>
 
 #include "iresearch/index/inverter/fields_inverter.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -33,6 +34,8 @@ struct ScatterScratch {
   static constexpr size_t kBlockShift = 16;
   static constexpr size_t kBlockValues = size_t{1} << kBlockShift;
   static constexpr size_t kBlockMask = kBlockValues - 1;
+  static constexpr size_t kBlockBytes = kBlockValues * sizeof(uint32_t);
+  static constexpr size_t kBlockAlignment = 16;
 
   struct RankedTerm {
     uint64_t key;
@@ -40,7 +43,8 @@ struct ScatterScratch {
   };
 
   explicit ScatterScratch(TrackedAllocator<> alloc)
-    : blocks{alloc},
+    : arena{alloc.Budget(), {.first = kBlockBytes, .largest = kBlockBytes}},
+      blocks{alloc},
       cursors{alloc},
       bounds{alloc},
       ranked{alloc},
@@ -51,7 +55,8 @@ struct ScatterScratch {
       offs_start{alloc},
       offs_end{alloc} {}
 
-  TrackedVector<duckdb::AllocatedData> blocks;
+  ArenaAllocator arena;
+  TrackedVector<uint32_t*> blocks;
   TrackedVector<uint32_t> cursors;
   TrackedVector<uint32_t> bounds;
   TrackedVector<RankedTerm> ranked;
@@ -65,8 +70,7 @@ struct ScatterScratch {
 
 class ScatteredField : util::Noncopyable {
  public:
-  ScatteredField(InverterMemory& mem, ScatterScratch& scratch) noexcept
-    : _mem{&mem}, _s{&scratch} {}
+  explicit ScatteredField(ScatterScratch& scratch) noexcept : _s{&scratch} {}
 
   void Reset(const FieldInverter& field);
 
@@ -127,7 +131,6 @@ class ScatteredField : util::Noncopyable {
                     doc_id_t doc, uint32_t** docs, uint32_t** positions,
                     uint32_t** offs_start, uint32_t** offs_end);
 
-  InverterMemory* _mem;
   ScatterScratch* _s;
   const FieldInverter* _field = nullptr;
   uint64_t _term_bytes = 0;

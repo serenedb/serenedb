@@ -20,8 +20,6 @@
 
 #include <algorithm>
 #include <span>
-#include <utility>
-#include <vector>
 
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/hits/family.hpp"
@@ -32,17 +30,16 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace irs::hits {
 namespace {
 
-class HnswHits : public Root {
+class HnswHits final : public Root {
  public:
-  HnswHits(memory::ArenaVector<ScoreDoc>&& hits, const SegmentView& segment,
+  HnswHits(std::span<const ScoreDoc> hits, const SegmentView& segment,
            ColumnArgsFetcher& fetcher, const irs::detail::ScoreArgs& args)
-    : _hits{std::move(hits)}, _fetcher{fetcher} {
+    : _hits{hits}, _fetcher{fetcher} {
     _score = irs::detail::PrepareBlockScorer(
       args, segment, irs::detail::NoField(), _provider, _block);
   }
@@ -73,7 +70,7 @@ class HnswHits : public Root {
   }
 
  private:
-  memory::ArenaVector<ScoreDoc> _hits;
+  std::span<const ScoreDoc> _hits;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
@@ -90,8 +87,8 @@ Root::ptr Family::Make(const HnswQuery& query, const Context& ctx) {
                                     .stats = record.stats,
                                     .fetcher = &ctx.fetcher,
                                     .boost = query.Boost()};
-  return ctx.memory.Make<HnswHits>(query.RunSearch(ctx.memory), query.Segment(),
-                                   ctx.fetcher, args);
+  return MakeArenaUnique<HnswHits>(ctx.memory, query.RunSearch(ctx.memory),
+                                   query.Segment(), ctx.fetcher, args);
 }
 
 }  // namespace irs::hits

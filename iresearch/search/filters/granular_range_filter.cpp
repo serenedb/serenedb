@@ -71,10 +71,10 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
     return nullptr;
   }
   if (inside == segment.Docs()) {
-    return ctx.memory.Make<AllQuery>(segment, ctx.boost);
+    return MakeArenaUnique<AllQuery>(ctx.memory, segment, ctx.boost);
   }
-  auto tails = ctx.memory.Make<MultiTermQuery>(ctx.memory, segment, kNoBoost,
-                                               ScoreMergeType::Sum);
+  auto tails = MakeArenaUnique<MultiTermQuery>(ctx.memory, ctx.memory, segment,
+                                               kNoBoost, ScoreMergeType::Sum);
   if (!from.empty()) {
     VisitInto(*tails, ctx, reader, {}, from);
   }
@@ -83,7 +83,8 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
   }
   BooleanBuilder builder{ctx.memory, segment, 0, ctx.boost,
                          ScoreMergeType::Sum};
-  builder.Add(ctx.memory.Make<AllQuery>(segment, kNoBoost), Occur::Must);
+  builder.Add(MakeArenaUnique<AllQuery>(ctx.memory, segment, kNoBoost),
+              Occur::Must);
   builder.Add(MultiTermQuery::Finish(std::move(tails), ctx), Occur::MustNot);
   if (null_docs != 0) {
     const auto null_meta = nulls->Lookup(kSlotTerm);
@@ -109,17 +110,17 @@ QueryBuilder::ptr ByGranularRange::PrepareSegment(const SegmentView& segment,
                                                   const options_type& options) {
   const auto& rng = options.range;
   if (rng.max_type == BoundType::Exclusive && rng.max.empty()) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   if (!reader) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   const bool has_min = rng.min_type != BoundType::Unbounded && !rng.min.empty();
   const bool has_max = rng.max_type != BoundType::Unbounded && !rng.max.empty();
   const bstring from = has_min ? RangeLower(rng.min, rng.min_type) : bstring{};
   const bstring to = has_max ? RangeUpper(rng.max, rng.max_type) : bstring{};
-  auto query = ctx.memory.Make<MultiTermQuery>(ctx.memory, segment, ctx.boost,
-                                               ScoreMergeType::Max);
+  auto query = MakeArenaUnique<MultiTermQuery>(ctx.memory, ctx.memory, segment,
+                                               ctx.boost, ScoreMergeType::Max);
   const auto inside = VisitInto(*query, ctx, *reader, from, to);
   if (auto complement = Complement(segment, ctx, *reader, from, to, inside)) {
     return complement;

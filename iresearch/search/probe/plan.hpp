@@ -69,8 +69,8 @@ template<typename Musts, typename Optional, typename Excludes, typename Score,
          typename... Args>
 Node::ptr MakeSparse(PlanMemory& memory, Score score, Args&&... args) {
   using Node = BooleanSparse<Musts, Optional, Excludes, Score>;
-  return memory.Make<Impl<Node>>(std::piecewise_construct,
-                                 std::forward<Args>(args)..., score);
+  return MakeArenaUnique<Impl<Node>>(memory, std::piecewise_construct,
+                                     std::forward<Args>(args)..., score);
 }
 
 template<typename Term, typename Scoring>
@@ -106,7 +106,8 @@ Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
                                 score_t absorbed) {
   auto& memory = ctx.memory;
   const duckdb::InputFile* doc = nullptr;
-  memory::ArenaVector<detail::FillNode::ptr> rest{memory.Scratch()};
+  auto local = ArenaAllocator{memory.Account()};
+  ArenaVector<detail::FillNode::ptr> rest{local};
   if (!detail::CollectDense(terms, filters, field, doc, rest,
                             [&](const QueryBuilder& child) {
                               return child.PlanFill(ctx, scoring.merge);
@@ -117,8 +118,8 @@ Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
     memory, terms, field, doc, rest, scoring,
     [&]<typename Set>(auto&&... args) -> Node::ptr {
       using Node = BooleanWindow<detail::OrGroup<Set>, detail::Scored>;
-      return memory.Make<Impl<Node>>(
-        std::piecewise_construct,
+      return MakeArenaUnique<Impl<Node>>(
+        memory, std::piecewise_construct,
         std::forward_as_tuple(std::forward<decltype(args)>(args)...),
         detail::Scored{&memory, scoring.merge, absorbed});
     });
@@ -179,9 +180,13 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
           return windowed;
         }
       } else {
+        auto local = ArenaAllocator{ctx.memory.Account()};
         return detail::MakeBitsetNode<Node::ptr>(
-          ctx.memory, detail::DisjunctionBuckets(ctx.memory, terms, field), doc,
-          docs_count, nullptr);
+          ctx.memory,
+          detail::DisjunctionBuckets(
+            detail::BucketsArena<typename Node::ptr>(ctx.memory, local), terms,
+            field),
+          doc, docs_count, nullptr);
       }
     }
   }

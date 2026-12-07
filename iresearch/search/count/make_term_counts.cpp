@@ -36,9 +36,9 @@ TermCounts::ptr MakeTermCounts(PlanMemory& memory, detail::LazyBitset& set,
   }
   return Resolve(detail::DocOf(field), [&]<typename Input> -> TermCounts::ptr {
     using Shape = TermCountsOf<Input>;
-    return memory.Make<TermCounts, Shape>(memory, set, detail::DocOf(field),
-                                          detail::LayoutOf(field),
-                                          detail::BoundsOf(field));
+    return MakeArenaUnique<Shape>(memory, memory, set, detail::DocOf(field),
+                                  detail::LayoutOf(field),
+                                  detail::BoundsOf(field));
   });
 }
 

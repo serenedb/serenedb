@@ -126,7 +126,7 @@ PRAGMA show_databases;
 # DOCS_TEST_BODY
 
 statement ok
-SET GLOBAL memory_limit = '1GB';
+SET memory_limit = '1GB';
 
 # DOCS_TEST: example_013
 

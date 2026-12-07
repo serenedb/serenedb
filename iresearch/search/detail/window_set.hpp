@@ -112,11 +112,10 @@ template<typename Term, typename PlanChild>
 bool CollectDense(std::span<const Term> terms,
                   std::span<const QueryBuilder::ptr> filters,
                   const TermReader* field, const duckdb::InputFile*& doc,
-                  memory::ArenaVector<FillNode::ptr>& rest, PlanChild&& plan) {
+                  ArenaVector<FillNode::ptr>& rest, PlanChild&& plan) {
   if (!terms.empty()) {
     doc = DocOf(FieldOf(terms.front(), field));
   }
-  rest.reserve(filters.size());
   for (const auto& child : filters) {
     SDB_ASSERT(child);
     SDB_ASSERT(child->Kind() != QueryKind::Empty);
@@ -201,8 +200,8 @@ template<typename Result, typename Leaf, typename Plain, typename Term,
          typename Scoring, typename Make>
 Result BuildWindowMix(PlanMemory& memory, std::span<const Term> terms,
                       const TermReader* field, const duckdb::InputFile* input,
-                      memory::ArenaVector<FillNode::ptr>& rest,
-                      const Scoring& scoring, Make&& make) {
+                      ArenaVector<FillNode::ptr>& rest, const Scoring& scoring,
+                      Make&& make) {
   SDB_ASSERT(!terms.empty());
   if (rest.empty()) {
     return BuildWindowTerms<Result, Leaf, Plain>(memory, terms, field, input,
@@ -223,14 +222,15 @@ Result BuildWindowMix(PlanMemory& memory, std::span<const Term> terms,
         const auto clause =
           ClauseOf(terms[i], field, scoring.scorer, scoring.boost);
         if (clause.stats.stats != nullptr) {
-          leaf = fill::Erased{memory.Make<fill::Impl<Leaf>>(
-            meta, doc, bounds, *scoring.recipe.segment, own,
+          leaf = fill::Erased{MakeArenaUnique<fill::Impl<Leaf>>(
+            memory, meta, doc, bounds, *scoring.recipe.segment, own,
             scoring.recipe.Args(clause.stats, clause.boost))};
           return;
         }
       }
-      leaf = fill::Erased{memory.Make<fill::Impl<Plain>>(
-        meta, doc, LayoutOf(own), bounds, meta.docs_count != 1 && FreqOf(own))};
+      leaf = fill::Erased{MakeArenaUnique<fill::Impl<Plain>>(
+        memory, meta, doc, LayoutOf(own), bounds,
+        meta.docs_count != 1 && FreqOf(own))};
     });
 }
 
@@ -244,16 +244,17 @@ fill::Node::ptr ScoredTermOf(PlanMemory& memory, const PostingClause& term,
   const auto bounds = meta.docs_count != 1 && BoundsOf(own);
   if (term.stats.stats == nullptr) {
     return Resolve<P>(doc, [&]<typename Input> -> fill::Node::ptr {
-      return memory.Make<fill::Impl<PlainFillScored<Input>>>(
-        meta, doc, LayoutOf(own), bounds, meta.docs_count != 1 && FreqOf(own));
+      return MakeArenaUnique<fill::Impl<PlainFillScored<Input>>>(
+        memory, meta, doc, LayoutOf(own), bounds,
+        meta.docs_count != 1 && FreqOf(own));
     });
   }
   return ResolveFillScored<fill::Node::ptr, P>(
     doc, FreqOf(own) && ScoresPerDoc(term.stats.scorer), merge,
     [&]<typename Leaf, typename Plain> -> fill::Node::ptr {
-      return memory.Make<fill::Impl<Leaf>>(meta, doc, bounds, *recipe.segment,
-                                           own,
-                                           recipe.Args(term.stats, term.boost));
+      return MakeArenaUnique<fill::Impl<Leaf>>(
+        memory, meta, doc, bounds, *recipe.segment, own,
+        recipe.Args(term.stats, term.boost));
     });
 }
 
@@ -261,8 +262,8 @@ template<typename Result, typename P = NoPins, typename Term, typename Scoring,
          typename Make>
 Result BuildWindowSet(PlanMemory& memory, std::span<const Term> terms,
                       const TermReader* field, const duckdb::InputFile* doc,
-                      memory::ArenaVector<FillNode::ptr>& rest,
-                      const Scoring& scoring, Make&& make) {
+                      ArenaVector<FillNode::ptr>& rest, const Scoring& scoring,
+                      Make&& make) {
   SDB_ASSERT(!terms.empty() || !rest.empty());
   if (terms.empty()) {
     return make.template operator()<fill::SetLeaves<fill::Erased>>(
@@ -285,7 +286,8 @@ Result BuildWindowSet(PlanMemory& memory, std::span<const Term> terms,
                                                      rest, scoring, make);
         });
     }
-    memory::ArenaVector<FillNode::ptr> leaves{memory.Scratch()};
+    auto local = ArenaAllocator{memory.Account()};
+    ArenaVector<FillNode::ptr> leaves{local};
     leaves.reserve(terms.size() + rest.size());
     for (size_t i = 0; i != terms.size(); ++i) {
       auto node = ScoredTermOf<P>(

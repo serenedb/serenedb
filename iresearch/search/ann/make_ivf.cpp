@@ -84,7 +84,7 @@ Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
 }
 
 template<typename Cluster>
-class VectorChain : public Root {
+class VectorChain final : public Root {
  public:
   template<typename Args>
   VectorChain(PlanMemory& memory, ColumnArgsFetcher& fetcher,
@@ -223,9 +223,9 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
     ctx.memory, *this,
     [&]<typename Cluster>(size_t count,
                           const detail::ClusterFeed& feed) -> ann::Root::ptr {
-      return ctx.memory.Make<ann::VectorChain<Cluster>>(
-        ctx.memory, routed.fetcher, Segment(), field, score, routed.table,
-        count, State(), feed);
+      return MakeArenaUnique<ann::VectorChain<Cluster>>(
+        ctx.memory, ctx.memory, routed.fetcher, Segment(), field, score,
+        routed.table, count, State(), feed);
     });
 }
 

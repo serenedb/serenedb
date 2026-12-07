@@ -36,7 +36,6 @@
 #include <string_view>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::compression {
@@ -59,13 +58,6 @@ constexpr Field kPackedBytes{.id = 1, .tag = "bytes"};
 [[noreturn]] void Corrupted(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                   ERR_MSG("compressed data: ", what));
-}
-
-duckdb::AllocatedData AllocateBytes(size_t size) {
-  if (size == 0) {
-    return {};
-  }
-  return DuckDBEngine::TrackingAllocator().Allocate(size);
 }
 
 size_t FrameCount(uint64_t raw_bytes, uint32_t frame_bytes) noexcept {
@@ -520,14 +512,39 @@ uint64_t StoredBytes(const Frames& frames) noexcept {
   return absl::c_accumulate(frames.sizes, uint64_t{0});
 }
 
-Compressed Compress(Method method, bytes_view raw, uint32_t frame_bytes,
-                    Parallel parallel) {
+Compressed::Compressed(TrackedAllocator<> account, size_t bytes)
+  : budget{account},
+    slots{MakeTrackedUniqueForOverwrite<byte_type[]>(TrackedAllocator<>{budget},
+                                                     bytes)} {}
+
+Compressed::Compressed(Compressed&& other) noexcept
+  : frames{std::move(other.frames)},
+    budget{std::move(other.budget)},
+    slots{nullptr,
+          TrackedArrayDelete{.budget = &budget,
+                             .count = other.slots.get_deleter().count}} {
+  slots.reset(other.slots.release());
+}
+
+Compressed& Compressed::operator=(Compressed&& other) noexcept {
+  if (this != &other) {
+    slots.reset();
+    frames = std::move(other.frames);
+    budget = std::move(other.budget);
+    slots.get_deleter() = TrackedArrayDelete{
+      .budget = &budget, .count = other.slots.get_deleter().count};
+    slots.reset(other.slots.release());
+  }
+  return *this;
+}
+
+Compressed Compress(Method method, bytes_view raw, TrackedAllocator<> alloc,
+                    uint32_t frame_bytes, Parallel parallel) {
   auto plan = PlanFrames(method, frame_bytes,
                          [&](absl::FunctionRef<void(bytes_view)> visit) {
                            SplitFrames(raw, frame_bytes, visit);
                          });
-  Compressed out;
-  out.slots = AllocateBytes(raw.size());
+  Compressed out{alloc, raw.size()};
   plan.slots = out.slots.get();
   EncodePlans(method, {&plan, 1}, parallel);
   out.frames = std::move(plan.frames);
@@ -537,15 +554,16 @@ Compressed Compress(Method method, bytes_view raw, uint32_t frame_bytes,
 std::vector<Compressed> Compress(
   Method method, uint32_t frame_bytes, size_t blobs,
   absl::FunctionRef<void(size_t blob, FrameVisitor visit)> frames,
-  Parallel parallel) {
+  TrackedAllocator<> alloc, Parallel parallel) {
   std::vector<Plan> plans;
   plans.reserve(blobs);
-  std::vector<Compressed> out(blobs);
+  std::vector<Compressed> out;
+  out.reserve(blobs);
   for (size_t i = 0; i != blobs; ++i) {
     auto& plan = plans.emplace_back(PlanFrames(
       method, frame_bytes, [&](FrameVisitor visit) { frames(i, visit); }));
-    out[i].slots = AllocateBytes(plan.frames.raw_bytes);
-    plan.slots = out[i].slots.get();
+    auto& blob = out.emplace_back(alloc, plan.frames.raw_bytes);
+    plan.slots = blob.slots.get();
   }
   EncodePlans(method, plans, parallel);
   for (size_t i = 0; i != blobs; ++i) {
@@ -615,13 +633,6 @@ void Decompress(const Frames& frames, bytes_view stored,
     Corrupted("its sizes do not match its frames");
   }
   Decompress(frames, 0, frames.sizes.size(), stored, raw, parallel);
-}
-
-duckdb::AllocatedData Decompress(const Packed& packed, Parallel parallel) {
-  const auto size = packed.frames.raw_bytes;
-  auto raw = AllocateBytes(size);
-  Decompress(packed.frames, packed.stored, {raw.get(), size}, parallel);
-  return raw;
 }
 
 void WritePacked(duckdb::BinarySerializer& object, const Compressed& packed) {

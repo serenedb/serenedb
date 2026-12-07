@@ -39,7 +39,8 @@ Node::ptr MakePostingDocs(PlanMemory& memory,
                           const SegmentView&) {
   return ResolvePostingDocs<Node::ptr>(
     posting, [&]<typename Leaf>(auto&&... args) -> Node::ptr {
-      return memory.Make<Impl<Leaf>>(std::forward<decltype(args)>(args)...);
+      return MakeArenaUnique<Impl<Leaf>>(memory,
+                                         std::forward<decltype(args)>(args)...);
     });
 }
 
@@ -59,7 +60,7 @@ Node::ptr MakeSinglePostingScored(PlanMemory& memory,
                                recipe.Args(posting.stats, posting.boost))
       : score_t{0};
   using Node = ConstantScored<SinglePostingDocs>;
-  return memory.Make<Impl<Node>>(memory, value, meta);
+  return MakeArenaUnique<Impl<Node>>(memory, memory, value, meta);
 }
 
 }  // namespace
@@ -81,20 +82,22 @@ Node::ptr MakePostingScored(PlanMemory& memory,
           segment, own, recipe.Args(posting.stats, posting.boost))) {
       return ResolvePostingDocs<Node::ptr>(
         posting, [&]<typename Leaf>(auto&&... args) -> Node::ptr {
-          return memory.Make<Impl<ConstantScored<Leaf>>>(
-            memory, *value, std::forward<decltype(args)>(args)...);
+          return MakeArenaUnique<Impl<ConstantScored<Leaf>>>(
+            memory, memory, *value, std::forward<decltype(args)>(args)...);
         });
     }
   }
   return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
     if (!scores) {
       using Leaf = detail::PlainProbeScored<Input>;
-      return memory.Make<Impl<Leaf>>(
-        meta, detail::DocOf(own), detail::LayoutOf(own), detail::BoundsOf(own));
+      return MakeArenaUnique<Impl<Leaf>>(memory, meta, detail::DocOf(own),
+                                         detail::LayoutOf(own),
+                                         detail::BoundsOf(own));
     }
     using Leaf = detail::PostingProbeScored<Input>;
-    return memory.Make<Impl<Leaf>>(meta, detail::DocOf(own), segment, own,
-                                   recipe.Args(posting.stats, posting.boost));
+    return MakeArenaUnique<Impl<Leaf>>(
+      memory, meta, detail::DocOf(own), segment, own,
+      recipe.Args(posting.stats, posting.boost));
   });
 }
 

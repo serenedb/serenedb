@@ -95,7 +95,7 @@ Node::ptr ExclusionMaker<Scoring, P>::Make(const BooleanQuery& query,
           std::forward<decltype(excluded)>(excluded));
       });
   } else {
-    Node::ptr optional;
+    Node::ptr optional = nullptr;
     if (min_match != 0) {
       optional = MakeOptional(should, should_filters, min_match, segment,
                               no_must ? interrogations : reach, scoring, ctx,

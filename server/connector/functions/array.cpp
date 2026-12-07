@@ -416,14 +416,14 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto* entries =
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
-  const auto& source = duckdb::ListVector::GetChild(args.data[0]);
-  const auto source_size = duckdb::ListVector::GetListSize(args.data[0]);
   std::vector<duckdb::sel_t> indexes;
   auto base = kNoWindow;
   const auto flush = [&] {
     if (!indexes.empty()) {
       duckdb::ListVector::Append(
-        result, duckdb::Vector{source, base, source_size},
+        result,
+        duckdb::Vector{duckdb::ListVector::GetChild(args.data[0]), base,
+                       duckdb::ListVector::GetListSize(args.data[0])},
         duckdb::SelectionVector{indexes.data(), indexes.size()},
         indexes.size());
       indexes.clear();

@@ -35,6 +35,7 @@
 #include <duckdb/common/operator/multiply.hpp>
 #include <duckdb/common/operator/subtract.hpp>
 #include <duckdb/common/random_engine.hpp>
+#include <duckdb/common/types/bignum_decimal.hpp>
 #include <duckdb/common/types/date.hpp>
 #include <duckdb/common/types/decimal.hpp>
 #include <duckdb/common/types/hugeint.hpp>
@@ -70,8 +71,10 @@
 namespace sdb::connector {
 namespace {
 
-constexpr uint8_t kNumericWidth = 18;
-constexpr uint8_t kNumericScale = 3;
+constexpr uint32_t kNumericWidth = 18;
+constexpr uint32_t kNumericScale = 3;
+
+using WideDecimal = duckdb::DecimalHelper<duckdb::bignum_t>;
 
 void ErfFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                  duckdb::Vector& result) {
@@ -112,8 +115,8 @@ struct RandomNormalLocalState : duckdb::FunctionLocalState {
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> RandomNormalInitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData*) {
-  auto& random_engine = duckdb::RandomEngine::Get(state.GetContext());
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
+  auto& random_engine = duckdb::RandomEngine::Get(state.GetClientContext());
   duckdb::lock_guard<duckdb::mutex> guard(random_engine.lock);
   return duckdb::make_uniq<RandomNormalLocalState>(
     random_engine.NextRandomInteger64());
@@ -284,23 +287,79 @@ duckdb::hugeint_t DecimalLcm(duckdb::hugeint_t a, duckdb::hugeint_t b) {
   if (a == 0 || b == 0) {
     return 0;
   }
-  duckdb::hugeint_t lcm;
-  if (!duckdb::Hugeint::TryMultiply(duckdb::Hugeint::Abs(a) / DecimalGcd(a, b),
-                                    duckdb::Hugeint::Abs(b), lcm) ||
-      lcm >=
-        duckdb::Hugeint::POWERS_OF_TEN[duckdb::Decimal::MAX_WIDTH_DECIMAL]) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("numeric field overflow"));
-  }
-  return lcm;
+  return duckdb::Hugeint::Abs(a) / DecimalGcd(a, b) * duckdb::Hugeint::Abs(b);
 }
 
-template<auto Apply>
-void DecimalGcdFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+struct WideScratch {
+  explicit WideScratch(duckdb::Context& context) : arithmetic{context} {}
+
+  static duckdb::StringHeap& Reuse(duckdb::StringHeap& heap) {
+    heap.GetAllocator().Reset();
+    return heap;
+  }
+
+  duckdb::BignumArithmeticState arithmetic;
+  std::array<duckdb::StringHeap, 3> remainders;
+  duckdb::StringHeap products;
+};
+
+duckdb::bignum_t WideAbs(duckdb::bignum_t value, duckdb::StringHeap& heap) {
+  return WideDecimal::IsNegative(value)
+           ? duckdb::bignum_t{duckdb::BignumIntermediate{value}.Negate(heap)}
+           : value;
+}
+
+duckdb::bignum_t WideGcd(WideScratch& scratch, duckdb::bignum_t a,
+                         duckdb::bignum_t b) {
+  for (size_t i = 0; !WideDecimal::IsZero(b); ++i) {
+    duckdb::string_t remainder;
+    duckdb::BignumIntermediate::TryDivMod(
+      WideScratch::Reuse(scratch.remainders[i % scratch.remainders.size()]),
+      scratch.arithmetic, duckdb::BignumIntermediate{a},
+      duckdb::BignumIntermediate{b}, true, remainder);
+    a = std::exchange(b, duckdb::bignum_t{remainder});
+  }
+  return WideAbs(a, WideScratch::Reuse(scratch.products));
+}
+
+duckdb::bignum_t WideLcm(WideScratch& scratch, duckdb::bignum_t a,
+                         duckdb::bignum_t b) {
+  if (WideDecimal::IsZero(a)) {
+    return a;
+  }
+  if (WideDecimal::IsZero(b)) {
+    return b;
+  }
+  const auto gcd = WideGcd(scratch, a, b);
+  auto& heap = scratch.products;
+  duckdb::string_t quotient;
+  duckdb::BignumIntermediate::TryDivMod(
+    heap, scratch.arithmetic, duckdb::BignumIntermediate{a},
+    duckdb::BignumIntermediate{gcd}, false, quotient);
+  return WideAbs(duckdb::bignum_t{duckdb::BignumIntermediate::Multiply(
+                   heap, scratch.arithmetic,
+                   duckdb::BignumIntermediate{duckdb::bignum_t{quotient}},
+                   duckdb::BignumIntermediate{b})},
+                 heap);
+}
+
+template<auto Apply, auto WideApply>
+void DecimalGcdFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
-                                  duckdb::hugeint_t>(
-    args.data[0], args.data[1], result, args.size(), Apply);
+  if (result.GetType().InternalType() == duckdb::PhysicalType::INT128) {
+    duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
+                                    duckdb::hugeint_t>(
+      args.data[0], args.data[1], result, args.size(), Apply);
+    return;
+  }
+  WideScratch scratch{state.GetContext()};
+  duckdb::BinaryExecutor::Execute<duckdb::bignum_t, duckdb::bignum_t,
+                                  duckdb::string_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [&](duckdb::bignum_t a, duckdb::bignum_t b) {
+      return duckdb::StringVector::AddStringOrBlob(
+        result, WideApply(scratch, a, b).data);
+    });
 }
 
 // log(base, value) -> double -- PG-compatible, ported from Velox PgLogBase
@@ -571,12 +630,11 @@ void JustifyFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], result, args.size(), Justify);
 }
 
-duckdb::LogicalType DecimalArgument(duckdb::BindScalarFunctionInput& input,
-                                    duckdb::idx_t index) {
-  uint8_t width = 0;
-  uint8_t scale = 0;
-  if (!input.GetArguments()[index]->GetReturnType().GetDecimalProperties(
-        width, scale)) {
+duckdb::LogicalType DecimalArgument(
+  duckdb::ResolveScalarFunctionTypesInput& input, duckdb::idx_t index) {
+  uint32_t width = 0;
+  uint32_t scale = 0;
+  if (!input.GetArgumentType(index).GetDecimalProperties(width, scale)) {
     width = kNumericWidth;
     scale = kNumericScale;
   }
@@ -585,23 +643,51 @@ duckdb::LogicalType DecimalArgument(duckdb::BindScalarFunctionInput& input,
   return type;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindScale(
-  duckdb::BindScalarFunctionInput& input) {
+void ResolveScale(duckdb::ResolveScalarFunctionTypesInput& input) {
   DecimalArgument(input, 0);
-  return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDecimalGcd(
-  duckdb::BindScalarFunctionInput& input) {
-  const auto type = duckdb::LogicalType::DECIMAL(
-    duckdb::Decimal::MAX_WIDTH_DECIMAL,
-    std::max(duckdb::DecimalType::GetScale(DecimalArgument(input, 0)),
-             duckdb::DecimalType::GetScale(DecimalArgument(input, 1))));
+struct DecimalPair {
+  explicit DecimalPair(duckdb::ResolveScalarFunctionTypesInput& input)
+    : limit{input.GetDecimalWidthLimit()} {
+    const auto lhs = DecimalArgument(input, 0);
+    const auto rhs = DecimalArgument(input, 1);
+    lhs_width = duckdb::DecimalType::GetWidth(lhs);
+    lhs_scale = duckdb::DecimalType::GetScale(lhs);
+    rhs_width = duckdb::DecimalType::GetWidth(rhs);
+    rhs_scale = duckdb::DecimalType::GetScale(rhs);
+  }
+
+  duckdb::LogicalType Result(duckdb::idx_t width, uint32_t scale,
+                             const char* operation) const {
+    return duckdb::LogicalType::DECIMAL(
+      std::max(
+        limit.CheckedWidth(width, std::max(lhs_width, rhs_width), operation),
+        duckdb::Decimal::MAX_WIDTH_INT128),
+      scale);
+  }
+
+  duckdb::DecimalWidthLimit limit;
+  uint32_t lhs_width;
+  uint32_t lhs_scale;
+  uint32_t rhs_width;
+  uint32_t rhs_scale;
+};
+
+template<bool Multiple>
+void ResolveDecimalGcd(duckdb::ResolveScalarFunctionTypesInput& input) {
+  const DecimalPair pair{input};
+  const auto scale = std::max(pair.lhs_scale, pair.rhs_scale);
+  const duckdb::idx_t lhs =
+    duckdb::idx_t{pair.lhs_width} - pair.lhs_scale + scale;
+  const duckdb::idx_t rhs =
+    duckdb::idx_t{pair.rhs_width} - pair.rhs_scale + scale;
+  const auto type = Multiple ? pair.Result(lhs + rhs, scale, "lcm")
+                             : pair.Result(std::max(lhs, rhs), scale, "gcd");
   auto& function = input.GetBoundFunction();
   function.GetArguments()[0] = type;
   function.GetArguments()[1] = type;
   function.SetReturnType(type);
-  return nullptr;
 }
 
 duckdb::unique_ptr<duckdb::Expression> ScaleExpression(
@@ -620,19 +706,33 @@ int32_t MinScale(T value, int32_t scale) {
   return scale;
 }
 
-template<typename T>
-void MinScaleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                      duckdb::Vector& result) {
-  const int32_t scale = duckdb::DecimalType::GetScale(args.data[0].GetType());
-  duckdb::UnaryExecutor::Execute<T, int32_t>(
-    args.data[0], result, args.size(),
-    [&](T value) { return MinScale(value, scale); });
+uint32_t MinTextScale(std::string_view text, uint32_t scale) {
+  const auto zeros = text.size() - 1 - text.find_last_not_of('0');
+  return zeros < scale ? scale - static_cast<uint32_t>(zeros) : 0;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindTrimScale(
-  duckdb::BindScalarFunctionInput& input) {
+template<typename T>
+void MinScaleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                      duckdb::Vector& result) {
+  const auto& type = args.data[0].GetType();
+  const auto scale = duckdb::DecimalType::GetScale(type);
+  if constexpr (std::is_same_v<T, duckdb::bignum_t>) {
+    const auto width = duckdb::DecimalType::GetWidth(type);
+    const auto client = state.GetContext().TryGetClientContext();
+    duckdb::UnaryExecutor::Execute<T, int32_t>(
+      args.data[0], result, args.size(), [&](T value) {
+        return static_cast<int32_t>(MinTextScale(
+          WideDecimal::ToString(value, width, scale, client), scale));
+      });
+  } else {
+    duckdb::UnaryExecutor::Execute<T, int32_t>(
+      args.data[0], result, args.size(),
+      [&](T value) { return MinScale(value, static_cast<int32_t>(scale)); });
+  }
+}
+
+void ResolveTrimScale(duckdb::ResolveScalarFunctionTypesInput& input) {
   input.GetBoundFunction().SetReturnType(DecimalArgument(input, 0));
-  return nullptr;
 }
 
 duckdb::unique_ptr<duckdb::Expression> TrimScaleExpression(
@@ -643,19 +743,21 @@ duckdb::unique_ptr<duckdb::Expression> TrimScaleExpression(
   }
   const auto value =
     duckdb::ExpressionExecutor::EvaluateScalar(input.context, *child);
+  if (value.IsNull()) {
+    return std::move(child);
+  }
   const auto width = duckdb::DecimalType::GetWidth(value.type());
   const auto scale = duckdb::DecimalType::GetScale(value.type());
-  const auto trimmed =
-    static_cast<uint8_t>(MinScale(duckdb::IntegralValue::Get(value), scale));
+  const auto trimmed = MinTextScale(value.ToString(), scale);
   const auto type = duckdb::LogicalType::DECIMAL(
-    std::max<uint8_t>(width - scale + trimmed, 1), trimmed);
+    std::max<uint32_t>(width - scale + trimmed, 1), trimmed);
   return duckdb::make_uniq<duckdb::BoundConstantExpression>(
     value.DefaultCastAs(type));
 }
 
 using Int256 = boost::multiprecision::int256_t;
 
-Int256 Pow10(uint8_t exponent) {
+Int256 Pow10(uint32_t exponent) {
   return boost::multiprecision::pow(Int256{10}, exponent);
 }
 
@@ -671,46 +773,80 @@ duckdb::hugeint_t ToHugeint(const Int256& value) {
   return value < 0 ? -result : result;
 }
 
-void DivTruncFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+void DivTruncFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                       duckdb::Vector& result) {
   const auto dividend_scale =
     duckdb::DecimalType::GetScale(args.data[0].GetType());
   const auto divisor_scale =
     duckdb::DecimalType::GetScale(args.data[1].GetType());
-  const auto dividend_factor = Pow10(divisor_scale);
-  const auto divisor_factor = Pow10(dividend_scale);
-  const auto limit = Pow10(duckdb::Decimal::MAX_WIDTH_DECIMAL);
-  duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
-                                  duckdb::hugeint_t>(
+  const auto by_zero = [] {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
+                    ERR_MSG("division by zero"));
+  };
+  if (result.GetType().InternalType() == duckdb::PhysicalType::INT128) {
+    const auto dividend_factor = Pow10(divisor_scale);
+    const auto divisor_factor = Pow10(dividend_scale);
+    duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
+                                    duckdb::hugeint_t>(
+      args.data[0], args.data[1], result, args.size(),
+      [&](duckdb::hugeint_t dividend, duckdb::hugeint_t divisor) {
+        if (divisor == duckdb::hugeint_t{0}) {
+          by_zero();
+        }
+        return ToHugeint(ToInt256(dividend) * dividend_factor /
+                         (ToInt256(divisor) * divisor_factor));
+      });
+    return;
+  }
+  const auto scale_exponent = int64_t{divisor_scale} - int64_t{dividend_scale};
+  WideDecimal::RescaleState scratch{state.GetContext().TryGetClientContext()};
+  duckdb::BinaryExecutor::Execute<duckdb::bignum_t, duckdb::bignum_t,
+                                  duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::hugeint_t dividend, duckdb::hugeint_t divisor) {
-      if (divisor == duckdb::hugeint_t{0}) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                        ERR_MSG("division by zero"));
+    [&](duckdb::bignum_t dividend, duckdb::bignum_t divisor) {
+      scratch.Reset();
+      duckdb::bignum_t quotient;
+      if (!WideDecimal::TryDivide(scratch, dividend, divisor, scale_exponent,
+                                  duckdb::DecimalRounding::TRUNCATE,
+                                  quotient)) {
+        by_zero();
       }
-      const Int256 quotient = ToInt256(dividend) * dividend_factor /
-                              (ToInt256(divisor) * divisor_factor);
-      if (boost::multiprecision::abs(quotient) >= limit) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("value overflows numeric format"));
-      }
-      return ToHugeint(quotient);
+      return duckdb::StringVector::AddStringOrBlob(result, quotient.data);
     });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDivTrunc(
-  duckdb::BindScalarFunctionInput& input) {
+void ResolveDivTrunc(duckdb::ResolveScalarFunctionTypesInput& input) {
+  const DecimalPair pair{input};
+  const auto digits =
+    duckdb::idx_t{pair.lhs_width} - pair.lhs_scale + pair.rhs_scale;
+  const auto type = pair.Result(std::max({digits, duckdb::idx_t{pair.lhs_width},
+                                          duckdb::idx_t{pair.rhs_width}}),
+                                0, "div");
+  const auto width = duckdb::DecimalType::GetWidth(type);
   auto& function = input.GetBoundFunction();
-  for (duckdb::idx_t i = 0; i < 2; ++i) {
-    function.GetArguments()[i] = duckdb::LogicalType::DECIMAL(
-      duckdb::Decimal::MAX_WIDTH_DECIMAL,
-      duckdb::DecimalType::GetScale(DecimalArgument(input, i)));
-  }
+  function.GetArguments()[0] =
+    duckdb::LogicalType::DECIMAL(width, pair.lhs_scale);
+  function.GetArguments()[1] =
+    duckdb::LogicalType::DECIMAL(width, pair.rhs_scale);
+  function.SetReturnType(type);
+}
+
+void SerializeBoundDecimals(
+  duckdb::Serializer&, const duckdb::optional_ptr<const duckdb::FunctionData>,
+  const duckdb::BoundScalarFunction&) {}
+
+duckdb::unique_ptr<duckdb::FunctionData> DeserializeBoundDecimals(
+  duckdb::Deserializer& deserializer, duckdb::BoundScalarFunction& function) {
+  function.SetReturnType(deserializer.Get<const duckdb::LogicalType&>());
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindMinScale(
-  duckdb::BindScalarFunctionInput& input) {
+void KeepBoundDecimals(duckdb::ScalarFunction& function) {
+  function.SetSerializeCallback(SerializeBoundDecimals);
+  function.SetDeserializeCallback(DeserializeBoundDecimals);
+}
+
+void ResolveMinScale(duckdb::ResolveScalarFunctionTypesInput& input) {
   const auto physical = DecimalArgument(input, 0).InternalType();
   auto& function = input.GetBoundFunction();
   if (physical == duckdb::PhysicalType::INT16) {
@@ -719,10 +855,11 @@ duckdb::unique_ptr<duckdb::FunctionData> BindMinScale(
     function.SetFunctionCallback(MinScaleFunction<int32_t>);
   } else if (physical == duckdb::PhysicalType::INT64) {
     function.SetFunctionCallback(MinScaleFunction<int64_t>);
-  } else {
+  } else if (physical == duckdb::PhysicalType::INT128) {
     function.SetFunctionCallback(MinScaleFunction<duckdb::hugeint_t>);
+  } else {
+    function.SetFunctionCallback(MinScaleFunction<duckdb::bignum_t>);
   }
-  return nullptr;
 }
 
 duckdb::unique_ptr<duckdb::Expression> BindDateSubtract(
@@ -997,7 +1134,7 @@ struct ClampSortKeyState final : duckdb::FunctionLocalState {
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> ClampSortKeyInit(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData*) {
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
   return duckdb::make_uniq<ClampSortKeyState>();
 }
 
@@ -1041,10 +1178,9 @@ void ClampSortKeyFunction(duckdb::DataChunk& args,
   result.SetVectorType(result_type);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ClampBind(
-  duckdb::BindScalarFunctionInput& input) {
+void ResolveClamp(duckdb::ResolveScalarFunctionTypesInput& input) {
   auto& context = input.GetClientContext();
-  auto& arguments = input.GetArguments();
+  const auto& arguments = input.GetArguments();
   auto type = duckdb::ExpressionBinder::GetExpressionReturnType(*arguments[0]);
   for (duckdb::idx_t i = 1; i < arguments.size(); ++i) {
     const auto arg_type =
@@ -1122,7 +1258,6 @@ duckdb::unique_ptr<duckdb::FunctionData> ClampBind(
       function.SetInitStateCallback(ClampSortKeyInit);
       break;
   }
-  return nullptr;
 }
 
 }  // namespace
@@ -1202,12 +1337,13 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       GcdInt64Function};
     gcd_int64.SetFallible();
     gcd_set.AddFunction(std::move(gcd_int64));
-    gcd_set.AddFunction(duckdb::ScalarFunction{
+    duckdb::ScalarFunction gcd_decimal{
       "gcd",
       {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
       duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
-      DecimalGcdFunction<&DecimalGcd>,
-      BindDecimalGcd});
+      DecimalGcdFunction<&DecimalGcd, &WideGcd>};
+    gcd_decimal.SetResolveTypesCallback(ResolveDecimalGcd<false>);
+    gcd_set.AddFunction(std::move(gcd_decimal));
     loader.RegisterFunction(gcd_set);
   }
 
@@ -1232,9 +1368,9 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       "lcm",
       {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
       duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
-      DecimalGcdFunction<&DecimalLcm>,
-      BindDecimalGcd};
-    lcm_decimal.SetFallible();
+      DecimalGcdFunction<&DecimalLcm, &WideLcm>};
+    lcm_decimal.SetResolveTypesCallback(ResolveDecimalGcd<true>);
+    KeepBoundDecimals(lcm_decimal);
     lcm_set.AddFunction(std::move(lcm_decimal));
     loader.RegisterFunction(lcm_set);
   }
@@ -1308,7 +1444,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       nullptr};
     in_session_zone.SetBindExpressionCallback(BindDateSubtract);
     in_session_zone.SetStability(
-      duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
+      duckdb::FunctionStability::CONSISTENT_WITHIN_SETTINGS);
     duckdb::ScalarFunction in_zone{
       "date_subtract",
       {duckdb::LogicalType::TIMESTAMP_TZ, duckdb::LogicalType::INTERVAL,
@@ -1364,7 +1500,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       overload.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       if (bind) {
         overload.SetStability(
-          duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
+          duckdb::FunctionStability::CONSISTENT_WITHIN_SETTINGS);
       }
       if (end1 == interval || end2 == interval) {
         overload.SetFallible();
@@ -1421,23 +1557,25 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
     duckdb::ScalarFunction scale{"scale",
                                  {duckdb::LogicalTypeId::DECIMAL},
                                  duckdb::LogicalType::INTEGER,
-                                 nullptr,
-                                 BindScale};
+                                 nullptr};
+    scale.SetResolveTypesCallback(ResolveScale);
     scale.SetBindExpressionCallback(ScaleExpression);
     loader.RegisterFunction(scale);
   }
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{"min_scale",
-                           {duckdb::LogicalTypeId::DECIMAL},
-                           duckdb::LogicalType::INTEGER,
-                           nullptr,
-                           BindMinScale});
+  {
+    duckdb::ScalarFunction min_scale{"min_scale",
+                                     {duckdb::LogicalTypeId::DECIMAL},
+                                     duckdb::LogicalType::INTEGER,
+                                     nullptr};
+    min_scale.SetResolveTypesCallback(ResolveMinScale);
+    loader.RegisterFunction(min_scale);
+  }
   {
     duckdb::ScalarFunction trim_scale{"trim_scale",
                                       {duckdb::LogicalTypeId::DECIMAL},
                                       duckdb::LogicalTypeId::DECIMAL,
-                                      nullptr,
-                                      BindTrimScale};
+                                      nullptr};
+    trim_scale.SetResolveTypesCallback(ResolveTrimScale);
     trim_scale.SetBindExpressionCallback(TrimScaleExpression);
     loader.RegisterFunction(trim_scale);
   }
@@ -1446,9 +1584,10 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       "numeric_div_trunc",
       {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
       duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
-      DivTruncFunction,
-      BindDivTrunc};
+      DivTruncFunction};
+    div_trunc.SetResolveTypesCallback(ResolveDivTrunc);
     div_trunc.SetFallible();
+    KeepBoundDecimals(div_trunc);
     loader.RegisterFunction(std::move(div_trunc));
   }
 
@@ -1458,8 +1597,8 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       {duckdb::LogicalType::ANY, duckdb::LogicalType::ANY,
        duckdb::LogicalType::ANY},
       duckdb::LogicalType::ANY,
-      nullptr,
-      ClampBind};
+      nullptr};
+    func.SetResolveTypesCallback(ResolveClamp);
     func.SetFallible();
     loader.RegisterFunction(func);
   }

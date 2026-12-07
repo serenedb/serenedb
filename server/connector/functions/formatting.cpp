@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <duckdb/common/types/bignum_decimal.hpp>
 #include <duckdb/common/types/date.hpp>
 #include <duckdb/common/types/decimal.hpp>
 #include <duckdb/common/types/hugeint.hpp>
@@ -88,8 +89,8 @@ constexpr int64_t kMinTimestampUsecs =
 constexpr int32_t kMaxTimestampPrecision = 6;
 constexpr int32_t kKeywordIndexSize = '~' - ' ';
 constexpr size_t kZoneTokenMaxLength = 10;
-constexpr uint8_t kNumericWidth = duckdb::Decimal::MAX_WIDTH_DECIMAL;
-constexpr uint8_t kNumericDefaultScale = 3;
+constexpr uint32_t kNumericWidth = duckdb::Decimal::MAX_WIDTH_INT128;
+constexpr uint32_t kNumericDefaultScale = 3;
 constexpr int32_t kNumericMinSignificantDigits = 16;
 constexpr size_t kCommaYearDigits = 3;
 constexpr fast_float::parse_options kSignedInteger{
@@ -2233,17 +2234,30 @@ DecimalNumber NumericInput(std::string_view text) {
   return DecimalFromText(text.front() == '-' ? text : text.substr(1));
 }
 
-duckdb::hugeint_t DecimalToStorage(DecimalNumber number, uint8_t width,
-                                   uint8_t scale) {
-  RoundDecimal(number, scale);
+template<typename T>
+T DecimalToStorage(DecimalNumber number, duckdb::Vector& result) {
+  const auto width = duckdb::DecimalType::GetWidth(result.GetType());
+  const auto scale = duckdb::DecimalType::GetScale(result.GetType());
+  RoundDecimal(number, static_cast<int32_t>(scale));
   if (number.digits.size() > width) {
-    ThrowNumericOverflow(width, scale);
+    ThrowNumericOverflow(static_cast<int32_t>(width),
+                         static_cast<int32_t>(scale));
   }
-  duckdb::hugeint_t value = 0;
-  for (const char digit : number.digits) {
-    value = value * int64_t{10} + int64_t{digit - '0'};
+  if constexpr (std::is_same_v<T, duckdb::string_t>) {
+    const auto text = absl::StrCat(number.negative ? "-" : "",
+                                   number.digits.empty() ? "0" : number.digits);
+    std::string blob;
+    const bool parsed = duckdb::DecimalHelper<duckdb::bignum_t>::TryParse(
+      text.data(), text.size(), width, 0, blob);
+    SDB_ENSURE(parsed, "to_number: the digits of a number don't parse");
+    return duckdb::StringVector::AddStringOrBlob(result, blob);
+  } else {
+    T value = 0;
+    for (const char digit : number.digits) {
+      value = value * int64_t{10} + int64_t{digit - '0'};
+    }
+    return number.negative ? -value : value;
   }
-  return number.negative ? -value : value;
 }
 
 std::string IntToRoman(int32_t number) {
@@ -3104,13 +3118,13 @@ FormattingState& GetFormattingState(duckdb::ExpressionState& state) {
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData*) {
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
   return duckdb::make_uniq<FormattingState>();
 }
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitZonedFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData* bind_data) {
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
   auto state = duckdb::make_uniq<FormattingState>();
   state->zone.emplace(bind_data->Cast<duckdb::ICUDateFunc::BindData>());
   return state;
@@ -3284,11 +3298,10 @@ void DecimalToCharFunction(duckdb::DataChunk& args,
   });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDecimalToChar(
-  duckdb::BindScalarFunctionInput& input) {
-  uint8_t width = 0;
-  uint8_t scale = 0;
-  input.GetArguments()[0]->GetReturnType().GetDecimalProperties(width, scale);
+void ResolveDecimalToChar(duckdb::ResolveScalarFunctionTypesInput& input) {
+  uint32_t width = 0;
+  uint32_t scale = 0;
+  input.GetArgumentType(0).GetDecimalProperties(width, scale);
   const auto type = duckdb::LogicalType::DECIMAL(width, scale);
   auto& function = input.GetBoundFunction();
   function.GetArguments()[0] = type;
@@ -3299,10 +3312,11 @@ duckdb::unique_ptr<duckdb::FunctionData> BindDecimalToChar(
     function.SetFunctionCallback(DecimalToCharFunction<int32_t>);
   } else if (physical == duckdb::PhysicalType::INT64) {
     function.SetFunctionCallback(DecimalToCharFunction<int64_t>);
-  } else {
+  } else if (physical == duckdb::PhysicalType::INT128) {
     function.SetFunctionCallback(DecimalToCharFunction<duckdb::hugeint_t>);
+  } else {
+    function.SetFunctionCallback(DecimalToCharFunction<duckdb::bignum_t>);
   }
-  return nullptr;
 }
 
 DecimalNumber ReadNumber(FormattingState& local,
@@ -3326,24 +3340,22 @@ DecimalNumber ReadNumber(FormattingState& local,
   return number;
 }
 
+template<typename T>
 void ToNumberFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                       duckdb::Vector& result) {
   auto& local = GetFormattingState(state);
-  const auto width = duckdb::DecimalType::GetWidth(result.GetType());
-  const auto scale = duckdb::DecimalType::GetScale(result.GetType());
-  duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
-                                  duckdb::hugeint_t>(
+  duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t, T>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t value,
-        duckdb::string_t format) -> duckdb::optional<duckdb::hugeint_t> {
+        duckdb::string_t format) -> duckdb::optional<T> {
       if (format.GetSize() == 0) {
         return duckdb::nullopt;
       }
       const auto& parsed = local.number_formats.Get(format.AsView());
       auto num = parsed.num;
-      return DecimalToStorage(
-        ReadNumber(local, parsed, num, value.AsView(), format.GetSize()), width,
-        scale);
+      return DecimalToStorage<T>(
+        ReadNumber(local, parsed, num, value.AsView(), format.GetSize()),
+        result);
     });
 }
 
@@ -3356,10 +3368,10 @@ duckdb::optional<duckdb::Value> BindTimeConstant(
   return input.GetConstant(index);
 }
 
-uint8_t ToNumberScale(duckdb::BindScalarFunctionInput& input) {
+duckdb::LogicalType ToNumberType(duckdb::BindScalarFunctionInput& input) {
   const auto format = BindTimeConstant(input, 1);
   if (!format) {
-    return kNumericDefaultScale;
+    return duckdb::LogicalType::DECIMAL(kNumericWidth, kNumericDefaultScale);
   }
   const auto format_text = format->ToString();
   const auto parsed = ParseFormat<NumKeyword>(format_text);
@@ -3372,16 +3384,25 @@ uint8_t ToNumberScale(duckdb::BindScalarFunctionInput& input) {
                            static_cast<int32_t>(input_text.size())};
     processor.Run(parsed.nodes, 0, 0);
   }
-  const auto scale = num.Has(kNumMulti)
-                       ? num.post + kNumericMinSignificantDigits + num.multi
-                       : num.post;
-  return static_cast<uint8_t>(std::clamp<int32_t>(scale, 0, kNumericWidth));
+  const auto scale = static_cast<uint32_t>(
+    num.Has(kNumMulti) ? num.post + kNumericMinSignificantDigits + num.multi
+                       : num.post);
+  const auto whole = static_cast<uint32_t>(num.pre + num.multi);
+  return duckdb::LogicalType::DECIMAL(
+    std::max(input.GetDecimalWidthLimit().CheckedWidth(
+               duckdb::idx_t{whole} + scale, 0, "to_number"),
+             kNumericWidth),
+    scale);
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> BindToNumber(
   duckdb::BindScalarFunctionInput& input) {
-  input.GetBoundFunction().SetReturnType(
-    duckdb::LogicalType::DECIMAL(kNumericWidth, ToNumberScale(input)));
+  const auto type = ToNumberType(input);
+  auto& function = input.GetBoundFunction();
+  function.SetReturnType(type);
+  if (type.InternalType() == duckdb::PhysicalType::VARCHAR) {
+    function.SetFunctionCallback(ToNumberFunction<duckdb::string_t>);
+  }
   return nullptr;
 }
 
@@ -4058,7 +4079,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindExtract(
   }
 }
 
-duckdb::hugeint_t ToScale(const Extracted& value, uint8_t scale) {
+duckdb::hugeint_t ToScale(const Extracted& value, uint32_t scale) {
   const auto& powers = duckdb::Hugeint::POWERS_OF_TEN;
   if (value.scale <= scale) {
     return value.digits * powers[scale - value.scale];
@@ -4112,6 +4133,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
     duckdb::scalar_function_t function;
     duckdb::bind_scalar_function_t bind;
     duckdb::init_local_state_t init;
+    duckdb::resolve_scalar_types_t resolve = nullptr;
   };
   duckdb::ExtensionLoader loader{db, "serenedb"};
   const auto add = [&](std::string_view name,
@@ -4124,7 +4146,9 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
         overload.result, overload.function,
         overload.bind,   nullptr,
         overload.init};
-      function.SetStability(duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
+      function.SetResolveTypesCallback(overload.resolve);
+      function.SetStability(
+        duckdb::FunctionStability::CONSISTENT_WITHIN_SETTINGS);
       set.AddFunction(std::move(function));
     }
     set.SetFallible();
@@ -4154,11 +4178,12 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
          NumberToCharFunction<double, PrepareFloat<double>>, nullptr,
          InitFormattingState},
         {LogicalType{duckdb::LogicalTypeId::DECIMAL}, LogicalType::VARCHAR,
-         nullptr, BindDecimalToChar, InitFormattingState},
+         nullptr, nullptr, InitFormattingState, ResolveDecimalToChar},
       });
   add("to_number", {{LogicalType::VARCHAR,
                      LogicalType::DECIMAL(kNumericWidth, kNumericDefaultScale),
-                     ToNumberFunction, BindToNumber, InitFormattingState}});
+                     ToNumberFunction<duckdb::hugeint_t>, BindToNumber,
+                     InitFormattingState}});
   add("to_date", {{LogicalType::VARCHAR, LogicalType::DATE, ToDateFunction,
                    nullptr, InitFormattingState}});
   add("to_timestamp",
@@ -4203,7 +4228,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
              ExtractFunction<duckdb::timestamp_tz_t, ExtractFromTimestampTz>,
              BindExtract<ExtractSource::kTimestampTz, duckdb::timestamp_tz_t,
                          ExtractFromTimestampTz>,
-             InitZonedFormattingState, CONSISTENT_WITHIN_QUERY},
+             InitZonedFormattingState, CONSISTENT_WITHIN_SETTINGS},
            ExtractOverload{
              LogicalType::INTERVAL,
              ExtractFunction<duckdb::interval_t, ExtractFromInterval>,
@@ -4258,33 +4283,35 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
               {{LogicalType::TIMESTAMP_TZ},
                nullptr,
                BindCastToResult,
-               CONSISTENT_WITHIN_QUERY},
+               CONSISTENT_WITHIN_SETTINGS},
               {{LogicalType::TIMESTAMP, LogicalType::INTEGER},
                TimestampPrecisionFunction<duckdb::timestamp_t>,
                nullptr,
                CONSISTENT},
             });
-  add_forms(
-    "timestamptz", LogicalType::TIMESTAMP_TZ,
-    {
-      {{LogicalType::DATE}, nullptr, BindCastToResult, CONSISTENT_WITHIN_QUERY},
-      {{LogicalType::DATE, LogicalType::TIME},
-       nullptr,
-       BindSumToResult,
-       CONSISTENT_WITHIN_QUERY},
-      {{LogicalType::DATE, LogicalType::TIME_TZ},
-       nullptr,
-       BindSumToResult,
-       CONSISTENT},
-      {{LogicalType::TIMESTAMP},
-       nullptr,
-       BindCastToResult,
-       CONSISTENT_WITHIN_QUERY},
-      {{LogicalType::TIMESTAMP_TZ, LogicalType::INTEGER},
-       TimestampPrecisionFunction<duckdb::timestamp_tz_t>,
-       nullptr,
-       CONSISTENT},
-    });
+  add_forms("timestamptz", LogicalType::TIMESTAMP_TZ,
+            {
+              {{LogicalType::DATE},
+               nullptr,
+               BindCastToResult,
+               CONSISTENT_WITHIN_SETTINGS},
+              {{LogicalType::DATE, LogicalType::TIME},
+               nullptr,
+               BindSumToResult,
+               CONSISTENT_WITHIN_SETTINGS},
+              {{LogicalType::DATE, LogicalType::TIME_TZ},
+               nullptr,
+               BindSumToResult,
+               CONSISTENT},
+              {{LogicalType::TIMESTAMP},
+               nullptr,
+               BindCastToResult,
+               CONSISTENT_WITHIN_SETTINGS},
+              {{LogicalType::TIMESTAMP_TZ, LogicalType::INTEGER},
+               TimestampPrecisionFunction<duckdb::timestamp_tz_t>,
+               nullptr,
+               CONSISTENT},
+            });
 }
 
 }  // namespace sdb::connector

@@ -69,6 +69,8 @@ inline constexpr auto kIntervalFields = std::span{kIntervalRanges}.first<6>();
 
 const IntervalRange* FindIntervalRange(int32_t typmod);
 
+inline constexpr int32_t kMaxNumericPrecision = 1000;
+
 constexpr int32_t NumericTypmod(int32_t precision, int32_t scale) {
   return ((precision << 16) | (scale & 0x7FF)) + kVarHdrSz;
 }

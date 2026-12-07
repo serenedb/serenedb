@@ -33,7 +33,8 @@ namespace {
 
 struct Script {
   duckdb::Connection connection{
-    sdb::CreateClientContext(irs::DuckDBEngine::Instance().instance())};
+    sdb::CreateClientContext(irs::DuckDBEngine::Instance().instance(),
+                             nullptr)};
   ImplicitTxnState txn{connection.context->transaction};
   SimpleQuery query{*connection.context,
                     sdb::ConnectionContext::Get(*connection.context), txn};

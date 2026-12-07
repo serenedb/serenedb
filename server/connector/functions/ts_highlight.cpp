@@ -83,7 +83,7 @@ struct TsHighlightLocalState final : public duckdb::FunctionLocalState {
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitTsHighlightLocalState(
   duckdb::ExpressionState& /*state*/,
   const duckdb::BoundFunctionExpression& /*expr*/,
-  duckdb::FunctionData* /*bind_data*/) {
+  duckdb::optional_ptr<const duckdb::FunctionData> /*bind_data*/) {
   return duckdb::make_uniq<TsHighlightLocalState>();
 }
 

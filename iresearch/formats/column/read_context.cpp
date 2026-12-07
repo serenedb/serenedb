@@ -193,11 +193,11 @@ duckdb::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
                                            std::move(pinned));
 }
 
-void ReadContext::Read(duckdb::QueryContext /*context*/, duckdb::Block& block) {
+void ReadContext::Read(duckdb::Context& /*context*/, duckdb::Block& block) {
   SDB_ASSERT(!block.OwnsInternalBuffer());
 }
 
-void ReadContext::ReadBlocks(duckdb::QueryContext /*context*/,
+void ReadContext::ReadBlocks(duckdb::Context& /*context*/,
                              duckdb::FileBuffer& /*buffer*/,
                              duckdb::block_id_t /*start_block*/,
                              duckdb::idx_t /*block_count*/) {
@@ -212,12 +212,7 @@ duckdb::block_id_t ReadContext::GetFreeBlockId() {
 duckdb::block_id_t ReadContext::PeekFreeBlockId() {
   THROW_SQL_ERROR(ERR_MSG("ReadContext::PeekFreeBlockId on read-only context"));
 }
-void ReadContext::Write(duckdb::FileBuffer& block,
-                        duckdb::block_id_t block_id) {
-  Write(duckdb::QueryContext{}, block, block_id);
-}
-void ReadContext::Write(duckdb::QueryContext /*context*/,
-                        duckdb::FileBuffer& /*block*/,
+void ReadContext::Write(duckdb::FileBuffer& /*block*/,
                         duckdb::block_id_t /*block_id*/) {
   THROW_SQL_ERROR(ERR_MSG("ReadContext::Write on read-only context"));
 }
@@ -227,8 +222,11 @@ bool ReadContext::IsRootBlock(duckdb::MetaBlockPointer /*root*/) {
 duckdb::idx_t ReadContext::GetMetaBlock() {
   THROW_SQL_ERROR(ERR_MSG("ReadContext::GetMetaBlock on read-only context"));
 }
-void ReadContext::WriteHeader(duckdb::QueryContext /*context*/,
-                              duckdb::DatabaseHeader /*header*/) {
+void ReadContext::WriteHeader(duckdb::Context& /*context*/,
+                              duckdb::DatabaseHeader /*header*/,
+                              duckdb::VisibilityBound /*bound*/,
+                              duckdb::transaction_t /*read_stamp*/,
+                              duckdb::transaction_t /*lowest_active_start*/) {
   THROW_SQL_ERROR(ERR_MSG("ReadContext::WriteHeader on read-only context"));
 }
 duckdb::idx_t ReadContext::TotalBlocks() { return 0; }

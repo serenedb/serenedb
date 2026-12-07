@@ -1,0 +1,150 @@
+statement ok
+CREATE TABLE itb (id INTEGER PRIMARY KEY, tn TIMESTAMP_NS, ts TIMESTAMP);
+
+
+statement ok
+INSERT INTO itb VALUES (1, '2000-01-01', '2000-01-01'), (2, '2262-01-01', '290000-01-01'), (3, 'infinity', 'infinity'), (4, '-infinity', '-infinity'), (5, NULL, NULL);
+
+
+statement ok
+CREATE INDEX itb_idx ON itb USING inverted (id, tn, ts);
+
+
+query
+SELECT id FROM itb WHERE CAST(tn AS TIMESTAMP) < TIMESTAMP '2300-01-01' ORDER BY id;
+----
+id
+1
+2
+4
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_lt(TIMESTAMP '2300-01-01') ORDER BY id;
+----
+id
+1
+2
+4
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_le(TIMESTAMP '2300-01-01') ORDER BY id;
+----
+id
+1
+2
+4
+
+
+query
+SELECT id FROM itb WHERE CAST(tn AS TIMESTAMP) > TIMESTAMP '2300-01-01' ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_gt(TIMESTAMP '2300-01-01') ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_ge(TIMESTAMP '2300-01-01') ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM itb WHERE CAST(tn AS TIMESTAMP) > TIMESTAMP '1600-01-01' ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_gt(TIMESTAMP '1600-01-01') ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_lt(TIMESTAMP '1600-01-01') ORDER BY id;
+----
+id
+4
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_between(TIMESTAMP '1600-01-01', TIMESTAMP '2300-01-01', true, true) ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_between(TIMESTAMP '2300-01-01', NULL, false, false) ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM itb_idx WHERE ts @@ ts_lt(DATE '300000-01-01') ORDER BY id;
+----
+id
+1
+2
+4
+
+
+query
+SELECT id FROM itb_idx WHERE ts @@ ts_gt(DATE '300000-01-01') ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM itb_idx WHERE ts @@ ts_gt(DATE '-300000-01-01') ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT id FROM itb_idx WHERE ts @@ ts_le(DATE '-300000-01-01') ORDER BY id;
+----
+id
+4
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_lt(TIMESTAMP 'infinity') ORDER BY id;
+----
+id
+1
+2
+4
+
+
+query
+SELECT id FROM itb_idx WHERE tn @@ ts_ge(TIMESTAMP 'infinity') ORDER BY id;
+----
+id
+3
+
+
+statement ok
+DROP TABLE itb;

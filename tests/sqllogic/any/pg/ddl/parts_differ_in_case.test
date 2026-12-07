@@ -1,0 +1,48 @@
+statement ok
+CREATE TABLE pdc_p (id INT PRIMARY KEY, k INT UNIQUE);
+
+
+statement ok
+CREATE TABLE pdc_c (a INT CONSTRAINT fk REFERENCES pdc_p (id), b INT CONSTRAINT "FK" REFERENCES pdc_p (k));
+
+
+statement ok
+DROP TABLE pdc_p CASCADE;
+
+
+query
+SELECT count(*) AS keys FROM pg_constraint WHERE conrelid = 'pdc_c'::regclass;
+----
+keys
+0
+
+
+statement ok
+ALTER TABLE pdc_c ADD COLUMN d INT;
+
+
+statement ok
+INSERT INTO pdc_c VALUES (1, 2, 3);
+
+
+statement ok
+CREATE TYPE pdc_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE TABLE pdc_t (a pdc_mood, "A" pdc_mood, b INT);
+
+
+statement ok
+DROP TYPE pdc_mood CASCADE;
+
+
+query
+SELECT attname FROM pg_attribute WHERE attrelid = 'pdc_t'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum;
+----
+attname
+b
+
+
+statement ok
+DROP TABLE pdc_c, pdc_t;

@@ -319,7 +319,8 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
   if (version != bound.version) {
     duckdb::Value constant;
     {
-      duckdb::lock_guard<duckdb::mutex> lock{dyn->lock};
+      duckdb::annotated_shared_lock<duckdb::annotated_shared_mutex> lock{
+        dyn->lock};
       constant = dyn->constant;
     }
     if (constant.type() != g.order_type) {
@@ -352,10 +353,9 @@ void OrderUnits(ScanGlobalState& g,
   g.order_dynamic_filter = FindOrderDynamicFilter(g);
   if (g.order_dynamic_filter) {
     const auto cmp = g.order_dynamic_filter->comparison_type;
-    g.order_strict =
-      g.Bind().scan_order->column_type == duckdb::OrderByColumnType::NUMERIC &&
-      (cmp == duckdb::ExpressionType::COMPARE_LESSTHAN ||
-       cmp == duckdb::ExpressionType::COMPARE_GREATERTHAN);
+    g.order_strict = duckdb::RowGroupOrderKeys::AreExact(g.order_type) &&
+                     (cmp == duckdb::ExpressionType::COMPARE_LESSTHAN ||
+                      cmp == duckdb::ExpressionType::COMPARE_GREATERTHAN);
   }
   g.ordered = true;
   g.units.Order(std::move(keys));
@@ -438,7 +438,7 @@ bool EveryRowQualifies(const ScanGlobalState& g) {
   if (!g.pushed_filters->GetMultiColumnFilters().empty()) {
     return false;
   }
-  for (const auto& entry : *g.pushed_filters) {
+  for (const auto& entry : g.pushed_filters->ColumnFilters()) {
     if (!duckdb::ExpressionFilter::IsRootOptionalFilter(entry.Filter())) {
       return false;
     }

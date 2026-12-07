@@ -1,0 +1,311 @@
+statement ok
+CREATE SCHEMA fas_a;
+
+
+statement ok
+CREATE SCHEMA fas_b;
+
+
+statement ok
+CREATE TABLE fas_a.parent (id INT PRIMARY KEY, code TEXT UNIQUE);
+
+
+statement ok
+CREATE TABLE fas_b.child (id INT PRIMARY KEY, pid INT REFERENCES fas_a.parent (id), code TEXT);
+
+
+statement ok
+ALTER TABLE fas_b.child ADD CONSTRAINT child_code FOREIGN KEY (code) REFERENCES fas_a.parent (code);
+
+
+statement ok
+INSERT INTO fas_a.parent VALUES (1, 'one'), (2, 'two');
+
+
+statement ok
+INSERT INTO fas_b.child VALUES (10, 1, 'two'), (20, NULL, NULL);
+
+
+statement error
+INSERT INTO fas_b.child VALUES (30, 3, NULL);
+----
+db error: ERROR: insert or update on table "child" violates foreign key constraint "child_pid_fkey"
+DETAIL: Key (pid)=(3) is not present in table "parent".
+
+
+statement error
+INSERT INTO fas_b.child VALUES (30, NULL, 'three');
+----
+db error: ERROR: insert or update on table "child" violates foreign key constraint "child_code"
+DETAIL: Key (code)=(three) is not present in table "parent".
+
+
+statement error
+DELETE FROM fas_a.parent WHERE id = 1;
+----
+db error: ERROR: update or delete on table "parent" violates foreign key constraint "child_pid_fkey" on table "child"
+DETAIL: Key (id)=(1) is still referenced from table "child".
+
+
+statement error
+TRUNCATE fas_a.parent;
+----
+db error: ERROR: cannot truncate a table referenced in a foreign key constraint
+DETAIL: Table "child" references "parent".
+HINT: Truncate table "child" at the same time, or use TRUNCATE ... CASCADE.
+
+
+query
+SELECT conname, conrelid::regclass::text AS tbl, confrelid::regclass::text AS referenced, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE contype = 'f' AND conrelid = 'fas_b.child'::regclass ORDER BY conname;
+----
+conname	tbl	referenced	def
+child_code	fas_b.child	fas_a.parent	FOREIGN KEY (code) REFERENCES fas_a.parent(code)
+child_pid_fkey	fas_b.child	fas_a.parent	FOREIGN KEY (pid) REFERENCES fas_a.parent(id)
+
+
+statement ok
+CREATE TABLE public.fas_parent (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fas_b.fas_parent (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO public.fas_parent VALUES (1);
+
+
+statement ok
+INSERT INTO fas_b.fas_parent VALUES (2);
+
+
+statement ok
+CREATE TABLE fas_b.by_path (pid INT REFERENCES fas_parent (id));
+
+
+statement ok
+INSERT INTO fas_b.by_path VALUES (1);
+
+
+statement error
+INSERT INTO fas_b.by_path VALUES (2);
+----
+db error: ERROR: insert or update on table "by_path" violates foreign key constraint "by_path_pid_fkey"
+DETAIL: Key (pid)=(2) is not present in table "fas_parent".
+
+
+statement ok
+ALTER TABLE fas_b.by_path ADD CONSTRAINT by_path_again FOREIGN KEY (pid) REFERENCES fas_parent (id);
+
+
+query
+SELECT conname, confrelid::regclass::text AS referenced FROM pg_constraint WHERE contype = 'f' AND conrelid = 'fas_b.by_path'::regclass ORDER BY conname;
+----
+conname	referenced
+by_path_again	fas_parent
+by_path_pid_fkey	fas_parent
+
+
+statement error because other objects depend on it
+DROP TABLE fas_a.parent;
+
+
+statement error because other objects depend on it
+DROP SCHEMA fas_a;
+
+
+statement ok
+DROP SCHEMA fas_a CASCADE;
+
+
+query
+SELECT id, pid, code FROM fas_b.child ORDER BY id;
+----
+id	pid	code
+10	1	two
+20	NULL	NULL
+
+
+statement ok
+INSERT INTO fas_b.child VALUES (30, 3, 'three');
+
+
+query
+SELECT count(*) AS keys FROM pg_constraint WHERE contype = 'f' AND conrelid = 'fas_b.child'::regclass;
+----
+keys
+0
+
+
+statement ok
+DROP TABLE public.fas_parent CASCADE;
+
+
+statement ok
+INSERT INTO fas_b.by_path VALUES (2);
+
+
+statement ok
+DROP SCHEMA fas_b CASCADE;
+
+
+statement ok
+CREATE SCHEMA fas_s;
+
+
+statement ok
+CREATE TABLE public.fas_t (id INT PRIMARY KEY);
+
+
+statement ok
+SET search_path = fas_s, public;
+
+
+statement ok
+CREATE TABLE fas_s.fas_t (id INT PRIMARY KEY, p INT REFERENCES fas_t);
+
+
+statement ok
+DROP TABLE public.fas_t;
+
+
+statement ok
+INSERT INTO fas_s.fas_t VALUES (1, NULL), (2, 1);
+
+
+statement error
+INSERT INTO fas_s.fas_t VALUES (3, 4);
+----
+db error: ERROR: insert or update on table "fas_t" violates foreign key constraint "fas_t_p_fkey"
+DETAIL: Key (p)=(4) is not present in table "fas_t".
+
+
+statement ok
+CREATE TABLE public.fas_u (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fas_s.fas_u (id INT PRIMARY KEY, p INT REFERENCES fas_u);
+
+
+statement ok
+DROP TABLE public.fas_u CASCADE;
+
+
+query
+SELECT conname, confrelid::regclass::text AS referenced FROM pg_constraint WHERE contype = 'f' AND conrelid = 'fas_s.fas_u'::regclass;
+----
+conname	referenced
+fas_u_p_fkey	fas_u
+
+
+statement ok
+SET search_path = public, fas_s;
+
+
+statement ok
+CREATE TABLE public.fas_v (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fas_s.fas_v (id INT PRIMARY KEY, p INT REFERENCES fas_v);
+
+
+query
+SELECT confrelid::regclass::text AS referenced FROM pg_constraint WHERE contype = 'f' AND conrelid = 'fas_s.fas_v'::regclass;
+----
+referenced
+fas_v
+
+
+statement ok
+INSERT INTO public.fas_v VALUES (7);
+
+
+statement ok
+INSERT INTO fas_s.fas_v VALUES (1, 7);
+
+
+statement error because other objects depend on it
+DROP TABLE public.fas_v;
+
+
+statement ok
+ALTER TABLE fas_s.fas_t RENAME TO fas_t2;
+
+
+statement ok
+ALTER TABLE fas_s.fas_t2 SET SCHEMA public;
+
+
+query
+SELECT conname, confrelid::regclass::text AS referenced, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE contype = 'f' AND conrelid = 'public.fas_t2'::regclass;
+----
+conname	referenced	def
+fas_t_p_fkey	fas_t2	FOREIGN KEY (p) REFERENCES fas_t2(id)
+
+
+statement error
+INSERT INTO public.fas_t2 VALUES (5, 6);
+----
+db error: ERROR: insert or update on table "fas_t2" violates foreign key constraint "fas_t_p_fkey"
+DETAIL: Key (p)=(6) is not present in table "fas_t2".
+
+
+statement ok
+CREATE ROLE fas_user;
+
+
+statement ok
+CREATE SCHEMA fas_user AUTHORIZATION fas_user;
+
+
+statement ok
+CREATE TABLE public.fas_w (id INT PRIMARY KEY);
+
+
+statement ok
+SET ROLE fas_user;
+
+
+statement ok
+SET search_path = "$user", public;
+
+
+statement ok
+CREATE TABLE fas_w (id INT PRIMARY KEY, p INT REFERENCES fas_w);
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP TABLE public.fas_w;
+
+
+query
+SELECT conname, confrelid::regclass::text AS referenced FROM pg_constraint WHERE contype = 'f' AND conrelid = 'fas_user.fas_w'::regclass;
+----
+conname	referenced
+fas_w_p_fkey	fas_user.fas_w
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP SCHEMA fas_user CASCADE;
+
+
+statement ok
+DROP ROLE fas_user;
+
+
+statement ok
+DROP SCHEMA fas_s CASCADE;
+
+
+statement ok
+DROP TABLE public.fas_v, public.fas_t2;

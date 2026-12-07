@@ -103,6 +103,8 @@ using SideChannel =
                otel::ExportRequest<otel::Metric>, connector::EsBulkInput,
                replication::ReplBatch, connector::CopyOutput>;
 
+class ConnectionContext;
+
 struct SessionIdentity {
   std::string_view user;
   std::string_view system_user;
@@ -115,6 +117,7 @@ struct SessionIdentity {
   network::CancelRegistry* cancel_registry = nullptr;
   bool client_backend = false;
   duckdb::shared_ptr<duckdb::AttachedDatabase> temporary;
+  ConnectionContext* caller = nullptr;
 };
 
 class ConnectionContext final : public duckdb::ClientContext {
@@ -172,9 +175,13 @@ class ConnectionContext final : public duckdb::ClientContext {
   void SetInTransactionBlock(bool value) noexcept {
     _in_transaction_block = value;
   }
-  void PreventInTransactionBlock(std::string_view statement) const;
+  void PreventInTransactionBlock(std::string_view statement) const final;
 
   void AddNotice(irs::pg::SqlErrorData notice) {
+    if (_caller) {
+      Get(*_caller).AddNotice(std::move(notice));
+      return;
+    }
     auto* node = new NoticeNode{std::move(notice), nullptr};
     node->next = _notices.load(std::memory_order_relaxed);
     while (!_notices.compare_exchange_weak(
@@ -224,13 +231,16 @@ class ConnectionContext final : public duckdb::ClientContext {
   uint64_t SettingsVersion() const noexcept { return _settings_version; }
   void MarkSettingsChanged() noexcept { ++_settings_version; }
 
-  std::shared_ptr<catalog::SessionTransaction> AcquireTransaction();
+  std::shared_ptr<catalog::SessionTransaction> AcquireTransaction(
+    const duckdb::MetaTransaction& meta);
   catalog::SessionTransaction* CurrentTransaction() const noexcept {
-    return _transaction.get();
+    return transaction.IsInherited() ? Get(*_caller).CurrentTransaction()
+                                     : _transaction.get();
   }
   catalog::SessionTransaction& Transaction() const noexcept {
-    SDB_ASSERT(_transaction);
-    return *_transaction;
+    auto* current = CurrentTransaction();
+    SDB_ASSERT(current);
+    return *current;
   }
 
   bool HadQueryInTransaction() const noexcept {
@@ -272,10 +282,11 @@ class ConnectionContext final : public duckdb::ClientContext {
   void OnTransactionRollback(duckdb::MetaTransaction& meta) final;
   void OnBoundPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan) final;
   void OnStatementEnd() final {
-    if (auto* transaction = CurrentTransaction()) {
-      transaction->SearchTxn().CheckStatement(*this);
+    if (_transaction) {
+      _transaction->SearchTxn().CheckStatement(*this);
     }
   }
+  bool SharesTransactions() const final { return false; }
   duckdb::optional_ptr<duckdb::CopyOutputGate> GetCopyOutputGate(
     const std::string& file_path) final;
 
@@ -310,6 +321,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   message::Buffer* const _send_buffer;
   network::SendGate* const _send_gate;
   const duckdb::idx_t _login_role_id;
+  const duckdb::shared_ptr<duckdb::ClientContext> _caller;
   SideChannel _side_channel;
   const bool _owns_temporary_objects;
   bool _in_transaction_block = false;
@@ -330,7 +342,8 @@ class ConnectionContext final : public duckdb::ClientContext {
 };
 
 duckdb::shared_ptr<duckdb::ClientContext> CreateClientContext(
-  duckdb::DatabaseInstance& db);
+  duckdb::DatabaseInstance& db,
+  duckdb::optional_ptr<duckdb::ClientContext> caller);
 
 duckdb::unique_ptr<duckdb::Connection> MakeConnection(
   duckdb::DatabaseInstance& db, const SessionIdentity& identity);

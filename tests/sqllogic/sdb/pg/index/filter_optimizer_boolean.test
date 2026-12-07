@@ -101,7 +101,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE t @@ ts_phrase('alpha') AND n @@ ts_between(2, 2, false, false);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Index: fo_bool_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
   Index Filter:
     Empty
 
@@ -130,7 +130,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE n @@ ts_between(2, 2, false, false) OR n @@ ts_between(3, 3, false, false);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Index: fo_bool_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
   Index Filter:
     Empty
 

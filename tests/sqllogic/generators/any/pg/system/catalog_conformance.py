@@ -6,7 +6,7 @@ CAUSES = {
                        "feature, the column types of system views",
     "deparse": "Deparsed definitions differ: defaults lose their casts, checks print IN and BETWEEN, views "
                "print count_star()",
-    "sdb_types": "SereneDB has types PostgreSQL lacks: geometry, union, variant",
+    "sdb_types": "SereneDB has types PostgreSQL lacks: geography, geometry, union, variant",
     "fk_operators": "pg_constraint leaves foreign key operators NULL and pg_depend lacks a default's dependency "
                     "on its type",
     "group_by": "GROUP BY a table alias that is also an output column name is rejected",
@@ -1044,7 +1044,7 @@ check('''SELECT q.nspname, q.oid::regtype::text AS oid, q.typname, q.typtype, q.
   q.elemtypoid::regtype::text AS elemtypoid FROM (
 SELECT ns.nspname, t.oid, t.typname, t.typtype, t.typnotnull, t.elemtypoid FROM ( SELECT typ.oid, typ.typnamespace, typ.typname, typ.typtype, typ.typrelid, typ.typnotnull, typ.relkind, elemtyp.oid AS elemtypoid, elemtyp.typname AS elemtypname, elemcls.relkind AS elemrelkind, CASE WHEN elemproc.proname='array_recv' THEN 'a' ELSE elemtyp.typtype END AS elemtyptype FROM ( SELECT typ.oid, typnamespace, typname, typrelid, typnotnull, relkind, typelem AS elemoid, CASE WHEN proc.proname='array_recv' THEN 'a' ELSE typ.typtype END AS typtype, CASE WHEN proc.proname='array_recv' THEN typ.typelem WHEN typ.typtype='r' THEN rngsubtype WHEN typ.typtype='m' THEN (SELECT rngtypid FROM pg_range WHERE rngmultitypid = typ.oid) WHEN typ.typtype='d' THEN typ.typbasetype END AS elemtypoid FROM pg_type AS typ LEFT JOIN pg_class AS cls ON (cls.oid = typ.typrelid) LEFT JOIN pg_proc AS proc ON proc.oid = typ.typreceive LEFT JOIN pg_range ON (pg_range.rngtypid = typ.oid) ) AS typ LEFT JOIN pg_type AS elemtyp ON elemtyp.oid = elemtypoid LEFT JOIN pg_class AS elemcls ON (elemcls.oid = elemtyp.typrelid) LEFT JOIN pg_proc AS elemproc ON elemproc.oid = elemtyp.typreceive ) AS t JOIN pg_namespace AS ns ON (ns.oid = typnamespace) WHERE typtype IN ('b', 'r', 'm', 'e', 'd') OR (typtype = 'c' AND relkind='c') OR (typtype = 'p' AND typname IN ('record', 'void', 'unknown')) OR (typtype = 'a' AND ( elemtyptype IN ('b', 'r', 'm', 'e', 'd') OR (elemtyptype = 'p' AND elemtypname IN ('record', 'void')) OR (elemtyptype = 'c' AND elemrelkind='c') )) ORDER BY CASE WHEN typtype IN ('b', 'e', 'p') THEN 0 WHEN typtype = 'r' THEN 1 WHEN typtype = 'm' THEN 2 WHEN typtype = 'c' THEN 3 WHEN typtype = 'd' AND elemtyptype <> 'a' THEN 4 WHEN typtype = 'a' THEN 5 WHEN typtype = 'd' AND elemtyptype = 'a' THEN 6 END
 ) q
-WHERE q.typname @NOT IN ('_geometry', '_union', '_variant', 'geometry', 'union', 'variant')
+WHERE q.typname @NOT IN ('_geography', '_geometry', '_union', '_variant', 'geography', 'geometry', 'union', 'variant')
 ORDER BY q.typname::text COLLATE "C"''', "sdb_types")
 check(f'''SELECT q.schemaname, q.tablename, q.indexname, q.tablespace,
   replace(q.indexdef, ' USING inverted ', ' USING btree ') AS indexdef FROM (
@@ -1222,8 +1222,8 @@ SELECT e.oid, n.nspname = ANY(current_schemas(true)), n.nspname, e.typname FROM 
 check('''SELECT q.oid::regtype::text AS oid, q.typarray::regtype::text AS typarray FROM (
 select b.oid, b.typarray from pg_catalog.pg_type a left join pg_catalog.pg_type b on b.oid = a.typelem where a.typcategory = 'A' group by b.oid, b.typarray order by b.oid
 ) q
-WHERE q.oid::regtype::text @NOT IN ('geometry', 'information_schema."columns"', 'information_schema.columns', '"union"',
-    'union', 'variant')
+WHERE q.oid::regtype::text @NOT IN ('geography', 'geometry', 'information_schema."columns"',
+    'information_schema.columns', '"union"', 'union', 'variant')
 ORDER BY q.oid::regtype::text COLLATE "C"''', "sdb_types", "quoted_keywords")
 ADDRESS_FIELDS = ("SELECT t.typname AS name, t.oid AS oid, t.typarray AS array_oid, t.oid::regtype::text AS regtype, "
                   "coalesce(a.fnames, '{}') AS field_names, coalesce(a.ftypes, '{}') AS field_types FROM pg_type t LEFT "
@@ -1291,7 +1291,7 @@ check('''SELECT q.oid::regtype::text AS oid, q.typname, q.typelem::regtype::text
   (q.typinput)::text AS typinput, q.rngsubtype, q.typtype, q.typbasetype FROM (
 SELECT t.oid, t.typname, t.typelem, t.typdelim, t.typinput, r.rngsubtype, t.typtype, t.typbasetype FROM pg_type as t LEFT JOIN pg_range as r ON oid = rngtypid WHERE t.typname IN ('int2', 'int4', 'int8', 'oid', 'float4', 'float8', 'numeric', 'bool', 'timestamp', 'timestamptz') OR t.typtype IN ('r', 'e', 'd') OR t.typinput = 'array_in(cstring,oid,integer)'::regprocedure OR t.typelem != 0
 ) q
-WHERE q.typname @NOT IN ('_columns', '_geometry', '_union', '_variant')
+WHERE q.typname @NOT IN ('_columns', '_geography', '_geometry', '_union', '_variant')
 ORDER BY q.typname::text COLLATE "C"''', "sdb_types", "quoted_keywords")
 check("""SELECT q.attname, q.nspname, q.relname FROM (
 SELECT attr.attname, nsp.nspname, seq.relname FROM pg_class seq, pg_attribute attr, pg_depend dep, pg_constraint cons, pg_namespace nsp WHERE seq.oid = dep.objid AND seq.relkind = 'S' AND attr.attrelid = dep.refobjid AND attr.attnum = dep.refobjsubid AND attr.attrelid = cons.conrelid AND attr.attnum = cons.conkey[1] AND seq.relnamespace = nsp.oid AND cons.contype = 'p' AND dep.classid = 'pg_class'::regclass AND dep.refobjid = '"orders"'::regclass

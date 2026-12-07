@@ -57,6 +57,10 @@ Case-insensitive `ILIKE` with `ESCAPE`:
 
 <SqlLogicTest id="sql/functions/pattern_matching/index/example_005" />
 
+To match a string against several patterns, write `ANY` or `ALL` and the patterns, as an array or a subquery. `LIKE ANY` returns `true` if at least one pattern matches, `LIKE ALL` if all of them match. `ILIKE`, `NOT LIKE` and `NOT ILIKE` work the same way. An `ESCAPE` clause can't follow:
+
+<SqlLogicTest id="sql/functions/pattern_matching/index/like_any" />
+
 There are also alternative characters that can be used as keywords in place of `LIKE` expressions. These enhance PostgreSQL compatibility.
 
 <div className="docs-table-monospace">

@@ -1,0 +1,65 @@
+statement ok
+CREATE TABLE vcdc (a INT, "A" INT)
+
+
+statement ok
+INSERT INTO vcdc VALUES (1, 2)
+
+
+statement ok
+CREATE VIEW vcdc_same AS SELECT * FROM vcdc
+
+
+statement ok
+CREATE VIEW vcdc_named (b, "B") AS SELECT * FROM vcdc
+
+
+statement ok
+COMMENT ON COLUMN vcdc_same."A" IS 'upper'
+
+
+statement ok
+COMMENT ON COLUMN vcdc_named."B" IS 'named upper'
+
+
+query
+SELECT attname, attnum, col_description(attrelid, attnum) AS comment FROM pg_attribute WHERE attrelid IN ('vcdc_same'::regclass, 'vcdc_named'::regclass) AND attnum > 0 ORDER BY attrelid, attnum
+----
+attname	attnum	comment
+a	1	NULL
+A	2	upper
+b	1	NULL
+B	2	named upper
+
+
+query
+SELECT a AS lower, "A" AS upper FROM vcdc_same
+----
+lower	upper
+1	2
+
+
+query
+SELECT b AS lower, "B" AS upper FROM vcdc_named
+----
+lower	upper
+1	2
+
+
+query
+SELECT has_column_privilege('vcdc_named', 'B', 'SELECT') AS quoted, has_column_privilege('vcdc_named', 2::SMALLINT, 'SELECT') AS by_number
+----
+quoted	by_number
+t	t
+
+
+statement ok
+DROP VIEW vcdc_same
+
+
+statement ok
+DROP VIEW vcdc_named
+
+
+statement ok
+DROP TABLE vcdc

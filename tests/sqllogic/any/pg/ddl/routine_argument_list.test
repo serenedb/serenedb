@@ -72,3 +72,59 @@ SELECT count(*) AS remaining FROM pg_proc WHERE proname IN ('ral_f', 'ral_p');
 ----
 remaining
 0
+
+
+statement ok
+CREATE SCHEMA ral_s;
+
+
+statement ok
+CREATE FUNCTION ral_s.ral_q(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
+
+
+statement ok
+CREATE FUNCTION ral_s.ral_q(x character varying) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+
+
+statement error
+DROP FUNCTION ral_s.ral_q;
+----
+db error: ERROR: function name "ral_s.ral_q" is not unique<slt:ignore>
+
+
+statement error
+DROP FUNCTION ral_s.ral_missing;
+----
+db error: ERROR: could not find a function named "ral_s.ral_missing"
+
+
+onlyif postgres
+statement error
+DROP PROCEDURE ral_s.ral_q(integer);
+----
+db error: ERROR: ral_s.ral_q(integer) is not a procedure
+
+
+skipif postgres
+statement error
+DROP PROCEDURE ral_s.ral_q(integer);
+----
+db error: ERROR: ral_s.ral_q(INTEGER) is not a procedure
+
+
+onlyif postgres
+statement error
+DROP FUNCTION ral_s.ral_missing(boolean);
+----
+db error: ERROR: function ral_s.ral_missing(boolean) does not exist
+
+
+skipif postgres
+statement error
+DROP FUNCTION ral_s.ral_missing(boolean);
+----
+db error: ERROR: function ral_s.ral_missing(BOOLEAN) does not exist
+
+
+statement ok
+DROP SCHEMA ral_s CASCADE;

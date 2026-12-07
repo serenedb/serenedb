@@ -58,9 +58,13 @@ class BaseCatalog : public duckdb::Catalog {
       _oids{db, SharedDependents(db)},
       _schemas{case_sensitive, _oids, 0, true} {}
 
+  ~BaseCatalog() override;
+
   using duckdb::Catalog::CreateSchema;
   using duckdb::Catalog::Initialize;
   using duckdb::Catalog::LookupEntry;
+
+  bool SupportsNestedSchemas() const final { return true; }
 
   bool CrossCatalogDependencies() const final {
     return !GetAttached().IsSystem();

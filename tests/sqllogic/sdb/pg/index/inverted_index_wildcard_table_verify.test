@@ -1925,7 +1925,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM tv_idx WHERE msg @@ ts_regexp('.*db-1[0-2].*') AND x > 49
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=756) Index: tv_idx; Lookup: search; Column Filter: (x > 49); Projections: id
+IRESEARCH_SCAN (est=1891) Index: tv_idx; Lookup: search; Column Filter: (x > 49); Projections: id
   Index Filter:
     Wildcard NGram {Field: msg(string); Pattern: .*db-1[0-2].*; Syntax: perl; Has Pos: false; Query: "Or(\\"db-10\\", \\"db-11\\", \\"db-12\\")"; Verify: false}
   Table Filter:

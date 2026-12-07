@@ -1,0 +1,106 @@
+control substitution on
+
+# Every declared NUMERIC of an attached Postgres is read and written as the DECIMAL that holds its values exactly,
+# whatever its precision and scale.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgnw_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgnw_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_nw CASCADE');
+
+statement ok
+CALL postgres_execute('pgnw_${__DATABASE__}', 'CREATE SCHEMA s${__DATABASE__}_nw');
+
+statement ok
+CALL postgres_execute('pgnw_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_nw.t (id INT, n NUMERIC(50,10), l NUMERIC(40,2)[], a NUMERIC(20,4), b NUMERIC(20,4))');
+
+statement ok
+CALL postgres_execute('pgnw_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_nw.t VALUES (1, 1234567890123456789012345678901234567890.0123456789, ''{12345678901234567890123456789012345678.91,NULL}'', 1234567890123456.7891, 9876543210987654.3211), (2, -0.0000000001, ''{-0.01}'', -0.0001, 0.0001), (3, 0, ''{}'', 0, 1), (4, 100000000, ''{10000}'', 10000, 10000), (5, NULL, NULL, NULL, 1)');
+
+query
+SELECT id, n, l FROM pgnw_${__DATABASE__}.s${__DATABASE__}_nw.t ORDER BY id;
+----
+id	n	l
+1	1234567890123456789012345678901234567890.0123456789	{12345678901234567890123456789012345678.91,NULL}
+2	-0.0000000001	{-0.01}
+3	0.0000000000	{}
+4	100000000.0000000000	{10000.00}
+5	NULL	NULL
+
+query
+SELECT id FROM pgnw_${__DATABASE__}.s${__DATABASE__}_nw.t WHERE n > 1234567890123456789012345678901234567890.0123456788 OR n < 0 ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id, a * b AS p FROM pgnw_${__DATABASE__}.s${__DATABASE__}_nw.t ORDER BY id;
+----
+id	p
+1	12193263113702179523485749121223.74638001
+2	-0.00000001
+3	0.00000000
+4	100000000.00000000
+5	NULL
+
+query
+SELECT sum(n) AS s, max(a * b) AS m FROM pgnw_${__DATABASE__}.s${__DATABASE__}_nw.t;
+----
+s	m
+1234567890123456789012345678901334567890.0123456788	12193263113702179523485749121223.74638001
+
+statement ok
+CREATE TABLE pgnw_${__DATABASE__}.s${__DATABASE__}_nw.products AS SELECT id, a * b AS p FROM pgnw_${__DATABASE__}.s${__DATABASE__}_nw.t;
+
+query
+SELECT * FROM postgres_query('pgnw_${__DATABASE__}', 'SELECT format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = ''s${__DATABASE__}_nw.products''::regclass AND attname = ''p''');
+----
+type
+numeric(40,8)
+
+statement ok
+CREATE TABLE wide (id INT, n NUMERIC(50,10));
+
+statement ok
+INSERT INTO wide VALUES (1, 9999999999999999999999999999999999999999.9999999999), (2, -9999999999999999999999999999999999999999.9999999999), (3, 0.0001), (4, 10000), (5, 123450000.0000000001), (6, NULL);
+
+statement ok
+CREATE TABLE pgnw_${__DATABASE__}.s${__DATABASE__}_nw.wide AS SELECT * FROM wide;
+
+statement ok
+INSERT INTO pgnw_${__DATABASE__}.s${__DATABASE__}_nw.wide VALUES (13, 1.5);
+
+query
+SELECT * FROM postgres_query('pgnw_${__DATABASE__}', 'SELECT id, n::text FROM s${__DATABASE__}_nw.wide ORDER BY id');
+----
+id	n
+1	9999999999999999999999999999999999999999.9999999999
+2	-9999999999999999999999999999999999999999.9999999999
+3	0.0001000000
+4	10000.0000000000
+5	123450000.0000000001
+6	NULL
+13	1.5000000000
+
+query
+SELECT count(*) FROM pgnw_${__DATABASE__}.s${__DATABASE__}_nw.wide r JOIN wide l USING (id) WHERE r.n IS NOT DISTINCT FROM l.n;
+----
+count
+6
+
+query
+SELECT * FROM postgres_query('pgnw_${__DATABASE__}', 'SELECT 0.00999::numeric(3,5) AS small, 12345.6::numeric(3,-2) AS big');
+----
+small	big
+0.00999	12300
+
+statement error NUMERIC precision 1001 must be between 1 and 1000
+CREATE TABLE pgnw_${__DATABASE__}.s${__DATABASE__}_nw.too_wide AS SELECT 1::numeric(1001,0) AS n;
+
+statement ok
+CALL postgres_execute('pgnw_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_nw CASCADE');
+
+statement ok
+DETACH pgnw_${__DATABASE__};

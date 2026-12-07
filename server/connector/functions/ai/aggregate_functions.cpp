@@ -196,7 +196,7 @@ duckdb::unique_ptr<duckdb::FunctionData> AggBind(
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> AggInitLocal(
   const duckdb::BoundAggregateFunction&,
-  duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
   const auto& bind = bind_data->Cast<AggBindData>();
   return duckdb::make_uniq<AILocalState>(bind.context, bind.endpoint);
 }

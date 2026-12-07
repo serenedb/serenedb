@@ -14,8 +14,8 @@ query
 EXPLAIN (FORMAT compact) SELECT epoch_ms(ts::TIMESTAMP_MS) // 3600000 AS k, count(*) AS c FROM g GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=25000) Projections: __internal_decompress_integral_bigint(#0, 482040), #1
-  PERFECT_HASH_GROUP_BY (est=25000) Groups: #0; Aggregates: count_star()
+PROJECTION (est=5835) Projections: __internal_decompress_integral_bigint(#0, 482040), #1
+  PERFECT_HASH_GROUP_BY (est=5835) Groups: #0; Aggregates: count_star()
     PROJECTION (est=50001) Projections: __internal_compress_integral_usmallint((epoch_ms(CAST(CAST(ts AS TIMESTAMP_MS) AS TIMESTAMP)) // 3600000), 482040)
       IRESEARCH_SCAN (est=50001) Table: g; Projections: ts
 
@@ -33,7 +33,7 @@ EXPLAIN (FORMAT compact) SELECT epoch_ms(d::TIMESTAMP) // 86400000 AS k, count(*
 ----
 QUERY PLAN
 PROJECTION (est=25000) Projections: CAST(#0 AS BIGINT), c
-  PERFECT_HASH_GROUP_BY (est=25000) Groups: #0; Aggregates: count_star()
+  PERFECT_HASH_GROUP_BY (est=301) Groups: #0; Aggregates: count_star()
     PROJECTION (est=50001) Projections: CAST(k AS SMALLINT)
       IRESEARCH_SCAN (est=50001) Table: g; Projections: d
 

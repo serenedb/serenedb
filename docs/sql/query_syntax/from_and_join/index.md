@@ -241,7 +241,7 @@ It is possible to refer to multiple attributes from the `LATERAL` subquery. Usin
 </div>
 
 <DocCallout type="tip">
-SereneDB detects when `LATERAL` joins should be used, making the use of the `LATERAL` keyword optional.
+A subquery that refers to an earlier item of the same `FROM` clause also runs without the `LATERAL` keyword, with a warning. The [`implicit_lateral_subqueries`](../../../configuration/overview.md#query-execution-and-the-optimizer) setting turns the warning off or makes the keyword mandatory.
 </DocCallout>
 
 ### Positional Joins

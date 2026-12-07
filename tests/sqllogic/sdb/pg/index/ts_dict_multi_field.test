@@ -95,10 +95,9 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(title)), unnest(ts_dict_agg(b
 QUERY PLAN
 PROJECTION (est=1) Projections: UNNEST(ts_dict_agg(title)), UNNEST(ts_dict_agg(body))
   UNNEST
-    UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
-      PROJECTION (est=3) Projections: sdb_inverted_index_term$title, (sdb_inverted_index_term$title IS NOT NULL), sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
-        HASH_GROUP_BY (est=3) Groups: #0, #1
-          IRESEARCH_SCAN (est=6) Index: mf_idx; Lookup: search; TsDict: title, body; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term$body
+    UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE (#0 IS NOT NULL)) Filter: (#0 IS NOT NULL), list(#1) FILTER (WHERE (#1 IS NOT NULL)) Filter: (#1 IS NOT NULL)
+      HASH_GROUP_BY (est=6) Groups: #0, #1
+        IRESEARCH_SCAN (est=6) Index: mf_idx; Lookup: search; TsDict: title, body; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term$body
 
 
 # Multi-field WHERE is row-level: @@ conjuncts filter the shared document
@@ -116,14 +115,13 @@ WHERE title @@ ts_starts_with('r') AND body @@ ts_starts_with('a')
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: t, b
-  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
-    PROJECTION (est=3) Projections: sdb_inverted_index_term$title, (sdb_inverted_index_term$title IS NOT NULL), sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
-      HASH_GROUP_BY (est=3) Groups: #0, #1
-        IRESEARCH_SCAN (est=6) Index: mf_idx; Lookup: search; TsDict: title, body; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term$body
-          Index Filter:
-            And
-              Starts With {Field: title(string); Prefix: r}
-              Starts With {Field: body(string); Prefix: a}
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE (#0 IS NOT NULL)) Filter: (#0 IS NOT NULL), list(#1) FILTER (WHERE (#1 IS NOT NULL)) Filter: (#1 IS NOT NULL)
+    HASH_GROUP_BY (est=6) Groups: #0, #1
+      IRESEARCH_SCAN (est=6) Index: mf_idx; Lookup: search; TsDict: title, body; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term$body
+        Index Filter:
+          And
+            Starts With {Field: title(string); Prefix: r}
+            Starts With {Field: body(string); Prefix: a}
 
 # A one-field @@ WHERE still restricts the shared documents; the other field
 # enumerates the surviving documents' terms.

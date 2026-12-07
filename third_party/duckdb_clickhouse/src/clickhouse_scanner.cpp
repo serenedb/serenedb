@@ -186,6 +186,9 @@ clickhouse::ColumnRef BuildLookupColumn(Vector &vec, idx_t count) {
 		return wrap(std::move(col));
 	}
 	case LogicalTypeId::DECIMAL: {
+		if (type.InternalType() == PhysicalType::VARCHAR) {
+			throw BinderException("clickhouse lookup key column type %s is not supported", type.ToString().c_str());
+		}
 		auto col =
 		    std::make_shared<clickhouse::ColumnDecimal>(DecimalType::GetWidth(type), DecimalType::GetScale(type));
 		for (idx_t i = 0; i < count; i++) {
@@ -482,7 +485,7 @@ ClickHouseInitGlobalStateInternal(ClientContext &context, TableFunctionInitInput
 		// Re-apply the filters the remote WHERE cannot express exactly. Each filter is
 		// keyed by its projection position, which is also its column in the output chunk.
 		vector<unique_ptr<Expression>> conjuncts;
-		for (auto &entry : *input.filters) {
+		for (auto &entry : input.filters->ColumnFilters()) {
 			auto proj_idx = entry.GetIndex();
 			if (std::find(inexact_filters.begin(), inexact_filters.end(), proj_idx) == inexact_filters.end()) {
 				continue;
@@ -714,14 +717,11 @@ static void ClickHouseScan(ClientContext &context, TableFunctionInput &data, Dat
 	}
 }
 
-static BindInfo ClickHouseGetBindInfo(const optional_ptr<FunctionData> bind_data_p) {
-	auto &bind_data = bind_data_p->Cast<ClickHouseBindData>();
-	BindInfo info(ScanType::EXTERNAL);
-	info.table = bind_data.table_entry;
-	return info;
+static optional_ptr<TableCatalogEntry> ClickHouseGetTableEntry(optional_ptr<const FunctionData> bind_data_p) {
+	return bind_data_p->Cast<ClickHouseBindData>().table_entry;
 }
 
-static void ClickHouseScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
+static void ClickHouseScanSerialize(Serializer &serializer, const optional_ptr<const FunctionData> bind_data_p,
                                     const BoundTableFunction &function) {
 	throw NotImplementedException("ClickHouseScanSerialize");
 }
@@ -790,7 +790,7 @@ ClickHouseScanFunction::ClickHouseScanFunction()
 	required_capability = RoleCapability::Superuser;
 	serialize = ClickHouseScanSerialize;
 	deserialize = ClickHouseScanDeserialize;
-	get_bind_info = ClickHouseGetBindInfo;
+	get_table_entry = ClickHouseGetTableEntry;
 	cardinality = ClickHouseScanCardinality;
 	table_scan_progress = ClickHouseScanProgress;
 	to_string = ClickHouseScanToString;
@@ -803,7 +803,7 @@ ClickHouseScanFunctionFilterPushdown::ClickHouseScanFunctionFilterPushdown()
 	required_capability = RoleCapability::Superuser;
 	serialize = ClickHouseScanSerialize;
 	deserialize = ClickHouseScanDeserialize;
-	get_bind_info = ClickHouseGetBindInfo;
+	get_table_entry = ClickHouseGetTableEntry;
 	cardinality = ClickHouseScanCardinality;
 	table_scan_progress = ClickHouseScanProgress;
 	to_string = ClickHouseScanToString;

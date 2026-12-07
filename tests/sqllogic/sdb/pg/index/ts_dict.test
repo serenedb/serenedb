@@ -161,7 +161,7 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) FROM td_idx
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=3) Groups: #0
+HASH_GROUP_BY (est=7) Groups: #0
   IRESEARCH_SCAN (est=7) Index: td_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
 
 
@@ -172,8 +172,8 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_score(body)) AS score FROM td_idx ORDER BY score
 ----
 QUERY PLAN
-ORDER_BY (est=3) Order By: score ASC
-  HASH_GROUP_BY (est=3) Groups: #0; Aggregates: max(#1)
+ORDER_BY (est=7) Order By: score ASC
+  HASH_GROUP_BY (est=7) Groups: #0; Aggregates: max(#1)
     IRESEARCH_SCAN (est=7) Index: td_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_score$body
 
 

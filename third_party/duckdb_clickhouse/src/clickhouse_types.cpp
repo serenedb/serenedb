@@ -131,10 +131,10 @@ static LogicalType ClickHouseToLogicalType(const clickhouse::Type &type) {
 			// No native read: clickhouse-cpp stores decimals as Int128 and would read
 			// 16 bytes/row of a 32-byte Decimal256, desyncing the whole block. The
 			// scanner catches this and degrades the column to a toString() projection.
-			throw NotImplementedException("ClickHouse Decimal precision %d exceeds DuckDB's maximum of 38",
+			throw NotImplementedException("ClickHouse Decimal precision %d exceeds the maximum of 38",
 			                              static_cast<int>(precision));
 		}
-		return LogicalType::DECIMAL(static_cast<uint8_t>(precision), static_cast<uint8_t>(decimal_type.GetScale()));
+		return LogicalType::DECIMAL(static_cast<uint32_t>(precision), static_cast<uint32_t>(decimal_type.GetScale()));
 	}
 	case clickhouse::Type::Enum8:
 	case clickhouse::Type::Enum16:
@@ -569,7 +569,7 @@ string ClickHouseValueLiteral(const Value &value) {
 	case LogicalTypeId::DECIMAL:
 	case LogicalTypeId::BLOB: {
 		// The shared writer's ClickHouse dialect renders these exactly: (U)HugeInt and
-		// Decimal via toInt128/toUInt128/toDecimal128 casts (a bare wide literal parses
+		// Decimal via toInt128/toUInt128/toDecimal128/toDecimal256 casts (a bare wide literal parses
 		// as Float64, losing precision) and BLOB as unhex('HEX').
 		auto config =
 		    dbconnector::query::QueryWriter::CreateConfig('\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH,
@@ -689,6 +689,10 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 		base = "UUID";
 		break;
 	case LogicalTypeId::DECIMAL:
+		if (type.InternalType() == PhysicalType::VARCHAR) {
+			throw NotImplementedException("ClickHouse Decimal precision %d exceeds the maximum of 38",
+			                              DecimalType::GetWidth(type));
+		}
 		base = absl::StrCat("Decimal(", DecimalType::GetWidth(type), ", ", DecimalType::GetScale(type), ")");
 		break;
 	case LogicalTypeId::ENUM: {

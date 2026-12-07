@@ -1,0 +1,101 @@
+statement ok
+DROP TABLE IF EXISTS output_formats;
+
+statement ok
+CREATE TABLE output_formats (f DOUBLE PRECISION, b BYTEA, d TEXT);
+
+statement ok
+INSERT INTO output_formats VALUES (0.30000000000000004, '\x00ff41', 'a<b/>');
+
+statement ok
+PREPARE formats AS SELECT f::text AS f, b::text AS b, point(f, f)::text AS p FROM output_formats;
+
+query
+EXECUTE formats;
+----
+f	b	p
+0.30000000000000004	\\x00ff41	(0.30000000000000004,0.30000000000000004)
+
+statement ok
+SET extra_float_digits = 0;
+
+query
+EXECUTE formats;
+----
+f	b	p
+0.3	\\x00ff41	(0.3,0.3)
+
+statement ok
+SET bytea_output = 'escape';
+
+query
+EXECUTE formats;
+----
+f	b	p
+0.3	\\000\\377A	(0.3,0.3)
+
+statement ok
+RESET extra_float_digits;
+
+statement ok
+RESET bytea_output;
+
+query
+EXECUTE formats;
+----
+f	b	p
+0.30000000000000004	\\x00ff41	(0.30000000000000004,0.30000000000000004)
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL extra_float_digits = 0;
+
+query
+EXECUTE formats;
+----
+f	b	p
+0.3	\\x00ff41	(0.3,0.3)
+
+statement ok
+COMMIT;
+
+query
+EXECUTE formats;
+----
+f	b	p
+0.30000000000000004	\\x00ff41	(0.30000000000000004,0.30000000000000004)
+
+statement ok
+PREPARE documents AS SELECT d::xml::text AS d FROM output_formats;
+
+query
+EXECUTE documents;
+----
+d
+a<b/>
+
+statement ok
+SET xmloption = document;
+
+statement error invalid XML document
+EXECUTE documents;
+
+statement ok
+RESET xmloption;
+
+query
+EXECUTE documents;
+----
+d
+a<b/>
+
+statement ok
+DEALLOCATE formats;
+
+statement ok
+DEALLOCATE documents;
+
+statement ok
+DROP TABLE output_formats;

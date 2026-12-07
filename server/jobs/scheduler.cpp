@@ -268,28 +268,19 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     }
     body = std::move(parser.statements);
   }
-  for (auto& peel : body) {
-    duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> statements;
-    statements.push_back(std::move(peel));
-    try {
-      context->PreprocessStatements(statements);
-    } catch (const std::exception& e) {
-      return duckdb::ErrorData{e};
+  for (auto& statement : body) {
+    if (Dropped(state)) {
+      return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
+                               "Interrupted!"};
     }
-    for (auto& statement : statements) {
-      if (Dropped(state)) {
-        return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                                 "Interrupted!"};
-      }
-      auto result = context->Query(std::move(statement), parameters);
-      if (result->HasError()) {
-        return result->GetErrorObject();
-      }
-      if (Dropped(state)) {
-        return {};
-      }
-      SDB_PARK_ONCE_ON_FAILURE("pause_job_after_statement");
+    auto result = context->Query(std::move(statement), parameters);
+    if (result->HasError()) {
+      return result->GetErrorObject();
     }
+    if (Dropped(state)) {
+      return {};
+    }
+    SDB_PARK_ONCE_ON_FAILURE("pause_job_after_statement");
   }
   return {};
 }

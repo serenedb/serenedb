@@ -302,7 +302,7 @@ CREATE FUNCTION shared.upper(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'cap
 
 connection c_ebsr_oscar user=ebsr_oscar password=ebsr_pw database=ebsr_appdb
 statement ok
-USE system;
+USE ebsr_libdb;
 
 
 connection c_ebsr_oscar user=ebsr_oscar password=ebsr_pw database=ebsr_appdb

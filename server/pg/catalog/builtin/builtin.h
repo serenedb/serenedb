@@ -42,9 +42,11 @@ enum PgTypeOID : int32_t {
   kUnionArray = kMinSystem + 105,
   kGeometry = kMinSystem + 106,
   kGeometryArray = kMinSystem + 107,
+  kGeography = kMinSystem + 108,
+  kGeographyArray = kMinSystem + 109,
 };
 
-inline constexpr int32_t kBuiltinTypeOidLimit = kGeometryArray + 1;
+inline constexpr int32_t kBuiltinTypeOidLimit = kGeographyArray + 1;
 
 inline constexpr auto kByOid = [](const auto& lhs, const auto& rhs) {
   return lhs.oid < rhs.oid;
@@ -112,8 +114,8 @@ inline constexpr BuiltinType kPgTypes[] = {
 #include "pg/catalog/generated/builtin_types.gen.inc"
 };
 
-consteval BuiltinType SdbType(int32_t oid, std::string_view name,
-                              int32_t array) {
+consteval BuiltinType SdbType(int32_t oid, std::string_view name, int32_t array,
+                              char delim = ',') {
   return {.oid = oid,
           .name = name,
           .nsp = kPgCatalogSchema,
@@ -122,19 +124,20 @@ consteval BuiltinType SdbType(int32_t oid, std::string_view name,
           .type = 'b',
           .category = 'U',
           .preferred = false,
-          .delim = ',',
+          .delim = delim,
           .array = array,
           .align = 'i',
           .storage = 'x',
           .typmod = -1};
 }
 
-consteval BuiltinType SdbArray(int32_t oid, std::string_view name,
-                               int32_t elem) {
+consteval BuiltinType SdbArray(int32_t oid, std::string_view name, int32_t elem,
+                               char delim = ',') {
   auto row = *FindByOid(kPgTypes, kInt4Array);
   row.oid = oid;
   row.name = name;
   row.elem = elem;
+  row.delim = delim;
   return row;
 }
 
@@ -145,8 +148,10 @@ inline constexpr BuiltinType kSdbTypes[] = {
   SdbArray(kTsqueryArray, "_tsquery", kTsquery),
   SdbType(kUnion, "union", kUnionArray),
   SdbArray(kUnionArray, "_union", kUnion),
-  SdbType(kGeometry, "geometry", kGeometryArray),
-  SdbArray(kGeometryArray, "_geometry", kGeometry),
+  SdbType(kGeometry, "geometry", kGeometryArray, ':'),
+  SdbArray(kGeometryArray, "_geometry", kGeometry, ':'),
+  SdbType(kGeography, "geography", kGeographyArray, ':'),
+  SdbArray(kGeographyArray, "_geography", kGeography, ':'),
 };
 
 inline constexpr auto kBuiltinTypes = [] {

@@ -22,7 +22,7 @@ string ClickHouseFilterPushdown::TransformFilters(const vector<column_t> &column
 	    '`', '\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH, dbconnector::query::Dialect::ClickHouse, "unhex('",
 	    ")");
 	string result;
-	for (auto &entry : *filters) {
+	for (auto &entry : filters->ColumnFilters()) {
 		auto column_id = column_ids[entry.GetIndex()];
 		auto &filter = entry.Filter();
 		string filter_text;

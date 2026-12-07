@@ -43,13 +43,19 @@ Unlike variable-length integer implementations in other systems, there are limit
 
 ## Fixed-Point Decimals
 
-The data type `DECIMAL(WIDTH, SCALE)` (also available under the alias `NUMERIC(WIDTH, SCALE)`) represents an exact fixed-point decimal value. When creating a value of type `DECIMAL`, the `WIDTH` and `SCALE` can be specified to define which size of decimal values can be held in the field. The `WIDTH` field determines how many digits can be held, and the `scale` determines the number of digits after the decimal point. For example, the type `DECIMAL(3, 2)` can fit the value `1.23`, but cannot fit the value `12.3` or the value `1.234`. The default `WIDTH` and `SCALE` is `DECIMAL(38, 10)`, if none are specified.
+The data type `DECIMAL(WIDTH, SCALE)` (also available under the alias `NUMERIC(WIDTH, SCALE)`) represents an exact fixed-point decimal value. When creating a value of type `DECIMAL`, the `WIDTH` and `SCALE` can be specified to define which size of decimal values can be held in the field. The `WIDTH` field determines how many digits can be held, and the `scale` determines the number of digits after the decimal point. For example, the type `DECIMAL(3, 2)` can fit the value `1.23`, but cannot fit the value `12.3` or the value `1.234`. The default `WIDTH` and `SCALE` is `DECIMAL(38, 10)`, if none are specified. `SCALE` is at most `WIDTH`, and `WIDTH` is at most [`max_decimal_width`](../../configuration/overview.md), 1,000,000 digits by default.
 
 A value with more digits after the decimal point than `SCALE` is rounded half away from zero. A value that does not fit, and an infinity, fail with SQLSTATE `22003` (`numeric_value_out_of_range`), and text that is not a number with `22P02` (`invalid_text_representation`). `DECIMAL` has no `NaN`: converting `'NaN'` or a floating-point `NaN` fails with `0A000` (`feature_not_supported`).
 
-Addition, subtraction and multiplication of two fixed-point decimals returns another fixed-point decimal with the required `WIDTH` and `SCALE` to contain the exact result, or throws an error if the required `WIDTH` would exceed the maximal supported `WIDTH`, which is currently 38.
+Addition, subtraction and multiplication of two fixed-point decimals returns another fixed-point decimal with the required `WIDTH` and `SCALE` to contain the exact result, also when that takes more than 38 digits. `sum` is exact too: it returns 38 digits, or 20 more than the column has when the column is wider than 38 digits, and fails when the total does not fit.
 
-Division of fixed-point decimals does not typically produce numbers with finite decimal expansion. Therefore, SereneDB uses approximate [floating-point arithmetic](#floating-point-types) for all divisions that involve fixed-point decimals and accordingly returns floating-point data types.
+<SqlLogicTest id="sql/data_types/numeric/wide_decimals" />
+
+A type, a literal or a result that needs more digits than `max_decimal_width` fails. With the lowest limit, 38, arithmetic returns at most 38 digits and fails when a value does not fit them:
+
+<SqlLogicTest id="sql/data_types/numeric/max_decimal_width" />
+
+Division of fixed-point decimals does not typically produce numbers with finite decimal expansion. Therefore, `/` uses approximate [floating-point arithmetic](#floating-point-types) for all divisions that involve fixed-point decimals and accordingly returns floating-point data types. [`decimal_division`](../../sql/functions/numeric.md#decimal_divisionx-y-scale) returns the quotient as a decimal, rounded to a scale of your choice.
 
 Internally, decimals are represented as integers depending on their specified `WIDTH`.
 
@@ -59,8 +65,9 @@ Internally, decimals are represented as integers depending on their specified `W
 | 5-9   | `INT32`  |            4 |
 | 10-18 | `INT64`  |            8 |
 | 19-38 | `INT128` |           16 |
+| 39-   | `BIGNUM` | depends on the value, about `0.415 * N + 3` for `N` digits |
 
-Performance can be impacted by using too large decimals when not required. In particular, decimal values with a width above 19 are slow, as arithmetic involving the `INT128` type is much more expensive than operations involving the `INT32` or `INT64` types. It is therefore recommended to stick with a `WIDTH` of `18` or below, unless there is a good reason for why this is insufficient.
+Performance can be impacted by using too large decimals when not required. In particular, decimal values with a width above 19 are slow, as arithmetic involving the `INT128` type is much more expensive than operations involving the `INT32` or `INT64` types. Decimals wider than 38 digits are slower again, and the more digits their values have, the more time and memory each operation takes. It is therefore recommended to stick with a `WIDTH` of `18` or below, unless there is a good reason for why this is insufficient.
 
 ## Floating-Point Types
 

@@ -102,6 +102,30 @@ id	team	email
 
 
 statement ok
+CREATE TABLE oca_expr_only (id INT, email TEXT);
+
+
+statement ok
+CREATE UNIQUE INDEX oca_expr_only_email ON oca_expr_only (lower(email));
+
+
+statement ok
+INSERT INTO oca_expr_only VALUES (1, 'a@x');
+
+
+statement ok
+INSERT INTO oca_expr_only VALUES (2, 'A@X'), (3, 'b@x') ON CONFLICT DO NOTHING;
+
+
+query
+SELECT id, email FROM oca_expr_only ORDER BY id;
+----
+id	email
+1	a@x
+3	b@x
+
+
+statement ok
 CREATE TABLE oca_plain (a INT);
 
 

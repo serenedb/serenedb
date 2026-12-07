@@ -96,4 +96,78 @@ statement ok
 RESET default_collation
 
 statement ok
+PREPARE pssr_width(INT) AS SELECT $1::DECIMAL(38, 0) * $1::DECIMAL(38, 0) AS p
+
+query
+EXECUTE pssr_width(10)
+----
+p
+100
+
+statement ok
+SET max_decimal_width = 50
+
+statement error the maximum DECIMAL width is 50
+EXECUTE pssr_width(10)
+
+statement ok
+RESET max_decimal_width
+
+query
+EXECUTE pssr_width(10)
+----
+p
+100
+
+# --- The plan of a statement that depends on TimeZone is kept as long as TimeZone is.
+
+statement ok
+SET TimeZone = 'UTC'
+
+statement ok
+PREPARE pssr_kept(TIMESTAMPTZ) AS SELECT extract(hour FROM $1) AS h, to_char($1, 'HH24:MI') AS c, $1::date AS d
+
+query
+EXECUTE pssr_kept('2024-01-01 23:30:00+00')
+----
+h	c	d
+23	23:30	2024-01-01
+
+query
+EXECUTE pssr_kept('2024-01-02 22:30:00+00')
+----
+h	c	d
+22	22:30	2024-01-02
+
+query
+SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE name = 'pssr_kept'
+----
+generic_plans	custom_plans
+2	0
+
+statement ok
+SET TimeZone = 'Asia/Tokyo'
+
+query
+EXECUTE pssr_kept('2024-01-01 23:30:00+00')
+----
+h	c	d
+8	08:30	2024-01-02
+
+query
+EXECUTE pssr_kept('2024-01-02 22:30:00+00')
+----
+h	c	d
+7	07:30	2024-01-03
+
+query
+SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE name = 'pssr_kept'
+----
+generic_plans	custom_plans
+3	1
+
+statement ok
+RESET TimeZone
+
+statement ok
 DEALLOCATE ALL

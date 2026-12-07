@@ -601,11 +601,11 @@ double IResearchScanProgress(duckdb::ClientContext&,
 void IResearchSetScanOrder(
   duckdb::ClientContext& context,
   duckdb::unique_ptr<duckdb::RowGroupOrderOptions> options,
-  duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
+  duckdb::cow_ptr<duckdb::FunctionData>& bind_data) {
   if (!bind_data || !options) {
     return;
   }
-  auto& bd = bind_data->Cast<ScanBindData>();
+  auto& bd = bind_data.write().Cast<ScanBindData>();
   const auto order_col =
     ScanColumnOfStorage(bd, options->column_idx.GetPrimaryIndex());
   const auto order = [&] {
@@ -614,15 +614,12 @@ void IResearchSetScanOrder(
       .order_type = options->order_type,
       .null_order = options->null_order,
       .order_by = options->order_by,
-      .column_type = options->column_type,
       .storage = options->column_idx,
-      .skipped_groups = options->row_group_offset,
-      .skipped_null_groups = options->leading_null_group_offset,
+      .skipped_partitions = options->skipped_partitions,
       .row_limit = options->row_limit,
     };
   };
-  if (options->row_group_offset != 0 ||
-      options->leading_null_group_offset != 0) {
+  if (!options->skipped_partitions.empty()) {
     SDB_ASSERT(order_col < bd.columns.ids.size() &&
                bd.relation.Stores(bd.columns.ids[order_col]));
     bd.scan_order = order();
@@ -639,7 +636,7 @@ void IResearchSetScanOrder(
     }
     return;
   }
-  if (!options->single_order_key ||
+  if (options->has_secondary_order ||
       (!options->row_limit.IsValid() && !options->row_limit_expression) ||
       bd.score.HasTopK()) {
     return;
@@ -670,17 +667,17 @@ void IResearchSetScanOrder(
 
 void IResearchSetPartitionsToScan(
   duckdb::vector<duckdb::idx_t> partition_indices,
-  duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  auto& bd = bind_data->Cast<ScanBindData>();
+  duckdb::cow_ptr<duckdb::FunctionData>& bind_data) {
+  auto& bd = bind_data.write().Cast<ScanBindData>();
   bd.partitions_to_scan.emplace(partition_indices.begin(),
                                 partition_indices.end());
 }
 
 bool IResearchConsumeTopN(duckdb::ClientContext&,
-                          duckdb::FunctionData& bind_data,
+                          duckdb::cow_ptr<duckdb::FunctionData>& bind_data,
                           const duckdb::BoundLimitNode& limit,
                           const duckdb::BoundLimitNode& offset) {
-  auto& bd = bind_data.Cast<ScanBindData>();
+  auto& bd = bind_data.write().Cast<ScanBindData>();
   if (bd.score.top_k_expr) {
     if (!SameLimit(limit, bd.score.top_k_expr.get()) ||
         !SameLimit(offset, bd.score.top_offset_expr.get())) {
@@ -705,8 +702,9 @@ bool IResearchConsumeTopN(duckdb::ClientContext&,
 
 namespace {
 
-void ScanVerifyDmlTarget(duckdb::ClientContext&,
-                         duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
+void ScanVerifyDmlTarget(
+  duckdb::ClientContext&,
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
   const auto& bind = bind_data->Cast<ScanBindData>();
   if (bind.relation.IsInvertedIndex()) {
     THROW_SQL_ERROR(
@@ -717,13 +715,9 @@ void ScanVerifyDmlTarget(duckdb::ClientContext&,
   }
 }
 
-duckdb::BindInfo ScanGetBindInfo(
-  const duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  auto& bind = const_cast<ScanBindData&>(bind_data->Cast<ScanBindData>());
-  if (bind.relation.table_entry) {
-    return duckdb::BindInfo(*bind.relation.table_entry);
-  }
-  return duckdb::BindInfo(duckdb::ScanType::TABLE);
+duckdb::optional_ptr<duckdb::TableCatalogEntry> ScanGetTableEntry(
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
+  return bind_data->Cast<ScanBindData>().relation.table_entry;
 }
 
 duckdb::unique_ptr<duckdb::NodeStatistics> ScanCardinality(
@@ -766,9 +760,10 @@ duckdb::virtual_column_map_t ScanGetVirtualColumns(
   return result;
 }
 
-void ScanSerialize(duckdb::Serializer& serializer,
-                   const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
-                   const duckdb::BoundTableFunction&) {
+void ScanSerialize(
+  duckdb::Serializer& serializer,
+  const duckdb::optional_ptr<const duckdb::FunctionData> bind_data,
+  const duckdb::BoundTableFunction&) {
   const auto& bind = bind_data->Cast<ScanBindData>();
   if (bind.HasPushdowns()) {
     throw duckdb::NotImplementedException(
@@ -824,7 +819,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.get_metrics = IResearchScanGetMetrics;
   func.to_string_value = ScanToStringValue;
   func.table_scan_progress = IResearchScanProgress;
-  func.get_bind_info = ScanGetBindInfo;
+  func.get_table_entry = ScanGetTableEntry;
   func.get_virtual_columns = ScanGetVirtualColumns;
   func.get_row_id_columns = IResearchGetRowIdColumns;
   func.verify_dml_target = ScanVerifyDmlTarget;

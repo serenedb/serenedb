@@ -191,6 +191,7 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
     }
     case INVALID:
     case REPLACE_DEFINITION:
+    case ALTER_MACRO:
       return "ALTER";
   }
   SDB_UNREACHABLE();
@@ -334,6 +335,8 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
           return make("COMMIT");
         case duckdb::TransactionType::ROLLBACK:
           return make("ROLLBACK");
+        case duckdb::TransactionType::JOIN_TRANSACTION:
+          return make("JOIN TRANSACTION");
         case duckdb::TransactionType::INVALID:
           SDB_UNREACHABLE();
       }

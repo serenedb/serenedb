@@ -158,7 +158,7 @@ class SessionTransaction final {
 
   void PrepareCommit(duckdb::ClientContext& context);
   void Commit(duckdb::ClientContext& context);
-  void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
+  void Rollback(duckdb::ClientContext& context) noexcept;
 
  private:
   void Release() noexcept;
@@ -395,8 +395,7 @@ class TransactionManager;
 
 class DatabaseTransaction final : public duckdb::Transaction {
  public:
-  DatabaseTransaction(TransactionManager& manager,
-                      duckdb::ClientContext& context,
+  DatabaseTransaction(TransactionManager& manager, duckdb::Context& context,
                       std::shared_ptr<SessionTransaction> session);
 
   duckdb::SnapshotView GetSnapshotView() const final {
@@ -414,10 +413,12 @@ class TransactionManager final : public duckdb::TransactionManager {
   explicit TransactionManager(duckdb::AttachedDatabase& db)
     : duckdb::TransactionManager{db} {}
 
-  duckdb::Transaction& StartTransaction(duckdb::ClientContext& context) final;
+  duckdb::Transaction& StartTransaction(
+    duckdb::Context& context, duckdb::MetaTransaction& meta_transaction) final;
   duckdb::ErrorData CommitTransaction(duckdb::ClientContext& context,
                                       duckdb::Transaction& transaction) final;
-  void RollbackTransaction(duckdb::Transaction& transaction) final;
+  void RollbackTransaction(duckdb::ClientContext& context,
+                           duckdb::Transaction& transaction) final;
   void Checkpoint(duckdb::ClientContext& context, bool force) final;
   bool CommitsAcrossDatabases() final { return true; }
   void PushAttach(duckdb::Transaction& transaction,

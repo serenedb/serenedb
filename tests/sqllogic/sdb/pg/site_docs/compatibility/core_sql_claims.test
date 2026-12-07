@@ -243,6 +243,39 @@ row 1
 row 2
 table 0
 
+statement error BEFORE FOR EACH ROW triggers are not yet supported
+CREATE TRIGGER ddl_misc_t5 BEFORE INSERT ON ddl_misc_trg FOR EACH ROW INSERT INTO ddl_misc_trg_log VALUES ('before ' || NEW.a);
+
+statement error UPDATE FOR EACH ROW triggers are not yet supported
+CREATE TRIGGER ddl_misc_t6 AFTER UPDATE ON ddl_misc_trg FOR EACH ROW INSERT INTO ddl_misc_trg_log VALUES ('update ' || NEW.a);
+
+statement ok
+CREATE TABLE ddl_misc_trg_gen (a INT, b INT GENERATED ALWAYS AS (a + 1) STORED);
+
+statement error FOR EACH ROW triggers on tables with generated columns are not yet supported
+CREATE TRIGGER ddl_misc_t7 AFTER INSERT ON ddl_misc_trg_gen FOR EACH ROW INSERT INTO ddl_misc_trg_log VALUES ('gen ' || NEW.a);
+
+statement ok
+CREATE TABLE ddl_misc_trg_src (a INT);
+
+statement ok
+CREATE TABLE ddl_misc_trg_dst (a INT PRIMARY KEY);
+
+statement error UPDATE trigger bodies in FOR EACH ROW triggers are not yet supported
+CREATE TRIGGER ddl_misc_t8 AFTER INSERT ON ddl_misc_trg_src FOR EACH ROW UPDATE ddl_misc_trg_dst SET a = NEW.a;
+
+statement error runs MERGE INTO or ON CONFLICT
+CREATE TRIGGER ddl_misc_t9 AFTER INSERT ON ddl_misc_trg_src FOR EACH ROW MERGE INTO ddl_misc_trg_dst USING (SELECT NEW.a AS a) AS s ON ddl_misc_trg_dst.a = s.a WHEN NOT MATCHED THEN INSERT VALUES (s.a);
+
+statement error writes to a table that has its own FOR EACH ROW trigger
+CREATE TRIGGER ddl_misc_t10 AFTER INSERT ON ddl_misc_trg_src FOR EACH ROW INSERT INTO ddl_misc_trg VALUES (NEW.a);
+
+statement error ON CONFLICT is not yet supported on tables with FOR EACH ROW triggers
+INSERT INTO ddl_misc_trg VALUES (3) ON CONFLICT DO NOTHING;
+
+statement error RETURNING is not yet supported on tables with FOR EACH ROW triggers
+INSERT INTO ddl_misc_trg VALUES (3) RETURNING a;
+
 # ddl_misc: Prepared Statements
 statement ok
 PREPARE p AS SELECT 1+1;

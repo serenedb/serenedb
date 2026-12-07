@@ -40,7 +40,7 @@ namespace sdb::optimizer {
 duckdb::column_t PrimaryColumn(duckdb::ColumnBinding binding,
                                const duckdb::LogicalGet& get);
 
-connector::ScanBindData* SearchBindOf(duckdb::LogicalOperator& op);
+const connector::ScanBindData* SearchBindOf(const duckdb::LogicalOperator& op);
 
 struct AppendedColumn {
   duckdb::idx_t bind_column;
@@ -52,7 +52,8 @@ class PlannedScan {
   explicit PlannedScan(duckdb::LogicalGet& get);
 
   duckdb::LogicalGet& Get() const noexcept { return *_get; }
-  connector::ScanBindData& Bind() const noexcept { return *_bind; }
+  const connector::ScanBindData& Bind() const;
+  connector::ScanBindData& MutableBind() const;
 
   connector::ColumnId IdAt(duckdb::idx_t get_column) const;
   connector::ColumnId IdOf(duckdb::ColumnBinding binding) const;
@@ -71,7 +72,6 @@ class PlannedScan {
                               std::string_view name);
 
   duckdb::LogicalGet* _get;
-  connector::ScanBindData* _bind;
   std::vector<connector::ColumnId> _ids;
   std::vector<duckdb::idx_t> _get_columns;
   irs::containers::FlatHashMap<connector::ColumnId, duckdb::idx_t>

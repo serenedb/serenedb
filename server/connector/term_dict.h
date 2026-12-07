@@ -74,6 +74,11 @@ constexpr bool IsNumeric(duckdb::LogicalTypeId id) noexcept {
   }
 }
 
+inline bool HasNumberTerms(const duckdb::LogicalType& type) {
+  return IsNumeric(type.id()) &&
+         type.InternalType() != duckdb::PhysicalType::VARCHAR;
+}
+
 inline duckdb::LogicalTypeId IndexedKind(const duckdb::LogicalType& type) {
   using enum duckdb::LogicalTypeId;
   if (type.id() != DECIMAL) {
@@ -88,6 +93,8 @@ inline duckdb::LogicalTypeId IndexedKind(const duckdb::LogicalType& type) {
       return BIGINT;
     case duckdb::PhysicalType::INT128:
       return HUGEINT;
+    case duckdb::PhysicalType::VARCHAR:
+      return BLOB;
     default:
       SDB_UNREACHABLE();
   }
@@ -126,7 +133,7 @@ inline irs::DictLayout LayoutOf(const duckdb::LogicalType& type,
     if (child.id() == BOOLEAN) {
       return irs::DictLayout::BoolList;
     }
-    return IsNumeric(child.id()) ? irs::DictLayout::NumericList
+    return HasNumberTerms(child) ? irs::DictLayout::NumericList
                                  : irs::DictLayout::StringList;
   }
   if (json_leaves && type.IsJSONType()) {
@@ -135,7 +142,7 @@ inline irs::DictLayout LayoutOf(const duckdb::LogicalType& type,
   if (type.id() == BOOLEAN) {
     return irs::DictLayout::Bool;
   }
-  return IsNumeric(type.id()) ? irs::DictLayout::Numeric
+  return HasNumberTerms(type) ? irs::DictLayout::Numeric
                               : irs::DictLayout::String;
 }
 

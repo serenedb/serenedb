@@ -67,6 +67,48 @@ ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg_read
 statement ok
 DETACH pg_readonly_${__DATABASE__};
 
+# DOCS_TEST: connection_options
+
+statement ok
+DETACH IF EXISTS pg_options_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| ATTACH '' AS pg (TYPE postgres, HOST 'localhost', PORT 5432, DBNAME 'postgres', USER 'postgres', PASSWORD 'secret');
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '' AS pg_options_${__DATABASE__} (TYPE postgres, HOST '${PGHOST}', PORT ${PGPORT}, DBNAME 'postgres', USER '${PGUSER}', PASSWORD 'secret');
+
+query
+SELECT path, name FROM sdb_databases() AS d, postgres_query('pg_options_${__DATABASE__}', 'SELECT current_setting(''application_name'') AS name') WHERE database_name = 'pg_options_${__DATABASE__}';
+----
+path	name
+(empty)	serenedb
+
+statement ok
+DETACH pg_options_${__DATABASE__};
+
+# DOCS_TEST: secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET pg_login (TYPE postgres, HOST 'localhost', PORT 5432, USER 'postgres', PASSWORD 'secret');
+#| ATTACH 'dbname=postgres' AS pg (TYPE postgres, SECRET pg_login);
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SECRET pg_login_${__DATABASE__} (TYPE postgres, HOST '${PGHOST}', PORT '${PGPORT}', USER 'nobody', PASSWORD 'secret');
+
+statement ok
+ATTACH 'dbname=postgres' AS pg_secret_${__DATABASE__} (TYPE postgres, SECRET pg_login_${__DATABASE__}, USER '${PGUSER}');
+
+statement ok
+DETACH pg_secret_${__DATABASE__};
+
+statement ok
+DROP SECRET pg_login_${__DATABASE__};
+
 # DOCS_TEST: example_004
 
 statement ok

@@ -82,7 +82,7 @@ The Scope column gives the scope a plain `SET` changes: a `GLOBAL` option change
 Who may change an option:
 
 - Changing an option for every session (`SET GLOBAL`, `RESET GLOBAL`, a plain `SET` or `RESET` of a `GLOBAL` option, `set_config` of one) requires a superuser; anyone else gets `permission denied to set parameter`.
-- For a single session, anyone may change the options whose `context` in `pg_settings` is `user`: query behavior, output formats, planner and search tuning, and the defaults of index and table options. Every other option can be set or reset only by a superuser, also for a single session, while `RESET ALL` returns it to its default for anyone: among them the options that name server files or control logging and profiling output (`allowed_directories`, `allowed_paths`, `enable_logging`, `enabled_log_types`, `file_search_path`, `home_directory`, `log_query_path`, `logging_level`, `logging_storage`, `profiling_output`, `secret_directory`), the `debug_*` options, storage and checkpoint options such as `auto_checkpoint_skip_wal_threshold`, the AI default secrets (`sdb_ai_text_default_secret`, `sdb_ai_embedding_default_secret`, `sdb_ai_system_one_default_secret`), `sdb_ai_allow_insecure_endpoint`, and the options of the database connectors and object stores (for example `s3_region` or `s3_secret_access_key`).
+- For a single session, anyone may change the options whose `context` in `pg_settings` is `user`: query behavior, output formats, planner and search tuning, and the defaults of index and table options. Every other option can be set or reset only by a superuser, also for a single session, while `RESET ALL` returns it to its default for anyone: among them the options that name server files or control logging and profiling output (`allowed_directories`, `allowed_paths`, `enable_logging`, `enabled_log_types`, `file_search_path`, `home_directory`, `log_query_path`, `logging_level`, `logging_sink`, `logging_storage`, `profiling_output`, `secret_directory`), the `debug_*` options, storage and checkpoint options such as `auto_checkpoint_skip_wal_threshold`, the AI default secrets (`sdb_ai_text_default_secret`, `sdb_ai_embedding_default_secret`, `sdb_ai_system_one_default_secret`), `sdb_ai_allow_insecure_endpoint`, and the options of the database connectors and object stores (for example `s3_region` or `s3_secret_access_key`).
 - The connector and object store options and `http_proxy_username` and `http_proxy_password` hold credentials, `hba` holds the authentication rules, and the options that name server directories and files (`temp_directory`, `secret_directory`, `home_directory`, `file_search_path`, `log_query_path`, `profiling_output`, `allowed_directories`, `allowed_paths` and the extension directories) show where the server keeps its data: only a superuser or a member of `pg_read_all_settings` can read them (`current_setting`, `SHOW`), and listings such as `sdb_settings()` and `pg_settings` leave them out for everyone else.
 
 To search the reference rather than read it, query the catalog -- every option on this page is a `setting` object:
@@ -155,7 +155,7 @@ How much memory the engine may use and how many threads it runs.
 | `allocator_bulk_deallocation_flush_threshold` | If a bulk deallocation larger than this occurs, flush outstanding allocations. | `VARCHAR` | `GLOBAL` | `512.0 MiB` |
 | `allocator_flush_threshold` | Peak allocation threshold at which to flush the allocator after completing a task. | `VARCHAR` | `GLOBAL` | `134217728B` |
 | `async_threads` | The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU cores, at most 256; 0 runs the I/O on the threads that run the query (see [`SET`](../sql/statements/set/index.md#async-threads)). | `BIGINT` | `SESSION` | `-1` |
-| `block_allocator_memory` | Physical memory that the block allocator is allowed to use (this memory is never freed and cannot be reduced). | `VARCHAR` | `GLOBAL` | `0 bytes` |
+| `enable_block_allocator` | Whether blocks of memory come from a pool reserved for them. Turning it off leaves the blocks in use where they are. | `BOOLEAN` | `GLOBAL` | `true` |
 | `max_memory` | The maximum memory of the system (e.g. 1GB). | `VARCHAR` | `GLOBAL` | 80% of RAM |
 | `max_temp_directory_size` | The maximum amount of data stored inside the 'temp_directory' (when set) (e.g., 1GB) | `VARCHAR` | `GLOBAL` | `90% of available disk space` |
 | `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `GLOBAL` | 80% of RAM |
@@ -172,6 +172,7 @@ Durability, the write-ahead log, and how rows are laid out on disk.
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
 | `checkpoint_on_detach` | Whether `DETACH` checkpoints the database: `ENABLED` checkpoints it, `DISABLED` does not, and `DEFAULT` checkpoints it unless `PRAGMA disable_checkpoint_on_shutdown` has turned checkpointing on shutdown off. The checkpoint is skipped while another connection still uses the database. | `VARCHAR` | `SESSION` | `DEFAULT` |
+| `checkpoint_on_shutdown` | Whether attached DuckDB database files are checkpointed when the server shuts down, which leaves no write-ahead log behind. | `BOOLEAN` | `GLOBAL` | `true` |
 | `checkpoint_threshold` | The size the write-ahead log of an attached DuckDB database file grows to before the file is checkpointed (e.g. 1GB). The server's own log follows `max_wal_size`. | `VARCHAR` | `GLOBAL` | `16.0 MiB` |
 | `default_block_size` | The block size in bytes of newly created DuckDB database files, and of new tables in databases created without `BLOCK_SIZE`: a power of two from 16384 to 262144. A table's `WITH (block_size = ...)` overrides it. | `UBIGINT` | `GLOBAL` | `262144` |
 | `disabled_compression_methods` | Disable a specific set of compression methods (comma separated) | `VARCHAR` | `GLOBAL` |  |
@@ -182,6 +183,7 @@ Durability, the write-ahead log, and how rows are laid out on disk.
 | `row_group_size` | Default columnstore row-group size for newly created tables and inverted indexes over views. Their WITH (row_group_size = ...) overrides it. Reads from existing ones are unaffected. Default: 122'880. | `UINTEGER` | `SESSION` | `122880` |
 | `storage_block_prefetch` | In which scenarios to use storage block prefetching | `VARCHAR` | `GLOBAL` | `REMOTE_ONLY` |
 | `storage_compatibility_version` | Serialize on checkpoint with compatibility for a given duckdb version | `VARCHAR` | `GLOBAL` | `latest` |
+| `trim_free_blocks` | Whether a checkpoint of an attached DuckDB database file returns the space of its free blocks to the file system, where the file system supports sparse files. | `BOOLEAN` | `GLOBAL` | `false` |
 | `wal_autocheckpoint` | Alias of `checkpoint_threshold`. | `VARCHAR` | `GLOBAL` | `16.0 MiB` |
 | `wal_autocheckpoint_entries` | Trigger automatic checkpoint when WAL entry count reaches or exceeds N (0 = disabled) | `UBIGINT` | `GLOBAL` | `0` |
 | `write_buffer_row_group_count` | The amount of row groups to buffer in bulk ingestion prior to flushing them together. Reducing this setting can reduce memory consumption. | `UBIGINT` | `GLOBAL` | `5` |
@@ -203,6 +205,7 @@ Planning, rewriting and the shape of query output.
 | `explain_output` | Output of EXPLAIN statements (`ALL`, `OPTIMIZED_ONLY`, `PHYSICAL_ONLY`) | `VARCHAR` | `SESSION` | `PHYSICAL_ONLY` |
 | `explain_output_format` | Column shape of EXPLAIN output (`CLI` = two columns, key and value, as `serenedb shell` and `serenedb psql` print them; `SERVER` = single QUERY PLAN column with one row per line of a text or compact plan and one row per plan in other formats). | `VARCHAR` | `SESSION` | `SERVER` |
 | `filter_reorder` | How far filter reordering may move conditions that can fail (`never`, `safe`, `fast` or `always`) | `VARCHAR` | `SESSION` | `fast` |
+| `implicit_lateral_subqueries` | What happens to a subquery in `FROM` that refers to an earlier item of the same `FROM` without the keyword [`LATERAL`](../sql/query_syntax/from_and_join/index.md#lateral-joins): `allow` runs it as if `LATERAL` were there, `warn` and `default` also send a warning, `error` refuses it. | `VARCHAR` | `SESSION` | `DEFAULT` |
 | `late_materialization_lookup_max_rows` | The maximum amount of rows in the LIMIT/TOP_N/SAMPLE for which a scan that can look up rows by their row id is late materialized through a `LOOKUP_JOIN`. `0` disables the `LOOKUP_JOIN`: late materialization then joins on the row ids, up to `late_materialization_max_rows`. | `UBIGINT` | `SESSION` | `2048` |
 | `late_materialization_max_rows` | The maximum amount of rows in the LIMIT/SAMPLE for which we trigger late materialization | `UBIGINT` | `SESSION` | `50` |
 | `match_recognize_max_states` | The maximum number of pattern states `MATCH_RECOGNIZE` explores for a single match before it refuses the pattern (0 = no limit). | `UBIGINT` | `SESSION` | `1000000` |
@@ -217,6 +220,7 @@ Planning, rewriting and the shape of query output.
 | `prefer_range_joins` | Force use of range joins with mixed predicates | `BOOLEAN` | `SESSION` | `false` |
 | `preserve_insertion_order` | Whether or not to preserve insertion order. If set to false the system is allowed to re-order any results that do not contain ORDER BY clauses. Tables do not honor it: a table returns its rows in the order it stores them (see [Order Preservation](../compatibility/order_preservation.md#insertion-order)). | `BOOLEAN` | `GLOBAL` | `false` |
 | `read_ahead_depth` | The number of scan jobs prefetched ahead of decoding (-1 = automatic, bounded by a memory budget; 0 = disabled). | `BIGINT` | `GLOBAL` | `-1` |
+| `scalar_aggregate_merge_threshold` | The number of rows a table needs for several scalar subqueries that aggregate it to be computed in one pass. `0` does so only for files and other table functions. | `UBIGINT` | `SESSION` | `0` |
 | `scalar_subquery_error_on_multiple_rows` | Deprecated. When true, a scalar subquery that returns more than one row raises an error; when false, it returns an arbitrary one of those rows. | `BOOLEAN` | `SESSION` | `true` |
 | `sdb_job_max_depth` | Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global. | `UINTEGER` | `GLOBAL` | `16` |
 | `standard_vector_size` | The vector size the server was built with (read-only). | `UBIGINT` | `GLOBAL` | `2048` |
@@ -324,13 +328,15 @@ What the server records about itself.
 | `log_query_path` | Specifies the path to which queries should be logged (default: NULL, queries are not logged). Queries are appended to the file, also when the session sets its own path again; a file another session logs to is refused. A file the server creates for the log is accessible to the server's user only. | `VARCHAR` | `SESSION` |  |
 | `logging_level` | The log level which will be recorded in the log | `VARCHAR` | `GLOBAL` | `INFO` |
 | `logging_mode` | Determines which types of log messages are logged | `VARCHAR` | `GLOBAL` | `LEVEL_ONLY` |
-| `logging_storage` | Set the logging storage (memory/stdout/file/&lt;custom&gt;) | `VARCHAR` | `GLOBAL` | `stdout` |
+| `logging_sink` | Where log messages go: `memory`, `stdout` or `file`. | `VARCHAR` | `GLOBAL` | `stdout` |
+| `logging_storage` | Deprecated: use `logging_sink` instead. | `VARCHAR` | `GLOBAL` | `stdout` |
 | `profile_output` | Alias of `profiling_output`. | `VARCHAR` | `SESSION` |  |
 | `profiling_coverage` | The profiling coverage (SELECT or `ALL`) | `VARCHAR` | `SESSION` | `SELECT` |
 | `profiling_mode` | Deprecated: use `enable_profiling` and `profiling_coverage` instead. Any of `STANDARD`, `DETAILED` or `ALL` turns profiling on. | `VARCHAR` | `SESSION` | NULL |
 | `profiling_output` | The file to which profile output is written. Empty writes it to the standard error of the `serened` process; the client receives nothing. A file the server creates for the profile is accessible to the server's user only. | `VARCHAR` | `SESSION` |  |
 | `profiling_renderer_settings` | A map of settings passed to the renderer of the profiler output (e.g. {'max_extra_lines': 100}) - settings not recognized by the active renderer are ignored. | `MAP(VARCHAR, VARCHAR)` | `SESSION` | `{}` |
 | `progress_bar_time` | How long (in milliseconds) a query runs before its progress bar is printed. | `BIGINT` | `SESSION` | `2000` |
+| `redact_http_logs` | Whether the log leaves out the values of HTTP headers, except of those known to hold no secrets. | `BOOLEAN` | `GLOBAL` | `true` |
 | `sdb_job_history_size` | Number of recent job runs, across all jobs, that `sdb_job_runs()` returns; the oldest run is dropped first. 0 keeps none. Default 1024. Server-global. | `UBIGINT` | `GLOBAL` | `1024` |
 | `sdb_stack_trace_timeout` | How long `sdb_stack_trace()` waits for each thread to report its stack, in milliseconds, from 1 to 10000; a thread that does not report in time is returned with no frames. Default: 100. | `UINTEGER` | `SESSION` | `100` |
 | `tracked_metrics` | A list of metric glob patterns to enable for collection (e.g. ['query.*', 'optimizer.*']). | `VARCHAR[]` | `SESSION` | `[*]` |
@@ -362,6 +368,7 @@ Local paths, remote object stores and the external file cache.
 | `external_file_cache_min_memory` | The memory that external file cache blocks of remote files keep when queries need memory (e.g. 1GB), by default 5% of memory_limit; below it, queries spill to the temporary directory first. | `VARCHAR` | `GLOBAL` | 5% of `memory_limit` |
 | `external_file_cache_remote_max_block_size` | Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel. | `UBIGINT` | `GLOBAL` | `4194304` |
 | `external_file_cache_remote_min_block_size` | Size in bytes of the blocks the external file cache keeps of the files it starts caching (32KB to 256KB): reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request. | `UBIGINT` | `GLOBAL` | `131072` |
+| `external_file_cache_request_sizing` | How much a read of an external file fetches: `AUTO` fetches the cache blocks that hold the requested bytes and reads ahead in a file that is read in order, `GRID` fetches whole pieces of `external_file_cache_remote_max_block_size` or `external_file_cache_local_max_block_size`, and `EXACT` reads nothing ahead. | `VARCHAR` | `GLOBAL` | `AUTO` |
 | `external_file_cache_spill` | Whether evicted external file cache blocks of remote files keep a copy in the temporary directory, up to external_file_cache_spill_size, so that they are re-read from there rather than re-fetched from the source. | `BOOLEAN` | `GLOBAL` | `true` |
 | `external_file_cache_spill_size` | The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default all of max_temp_directory_size; 0 drops evicted blocks instead. | `VARCHAR` | `GLOBAL` | all of `max_temp_directory_size` |
 | `extra_http_headers` | Extra HTTP headers added to every request. | `MAP(VARCHAR, VARCHAR)` | `GLOBAL` | `{}` |
@@ -378,6 +385,8 @@ Local paths, remote object stores and the external file cache.
 | `http_proxy_username` | Username for HTTP proxy | `VARCHAR` | `GLOBAL` |  |
 | `http_retries` | HTTP retries on I/O error | `UBIGINT` | `SESSION` | `3` |
 | `http_retry_backoff` | Backoff factor for exponentially increasing retry wait time | `FLOAT` | `SESSION` | `4` |
+| `http_retry_quota_throttled` | Whether a throttled request (HTTP 429 or 503) is given up when its host has used up its quota of retries. | `BOOLEAN` | `SESSION` | `true` |
+| `http_retry_throttled_wait_ms` | The least time to wait before the first retry of a throttled request (HTTP 429 or 503), in milliseconds. `http_retry_wait_ms` applies when it is longer. | `UBIGINT` | `SESSION` | `0` |
 | `http_retry_wait_ms` | Time between retries | `UBIGINT` | `SESSION` | `100` |
 | `http_timeout` | HTTP timeout read/write/connection/retry (in seconds); a ranged read fails after this many seconds plus one per MiB it asks for | `UBIGINT` | `SESSION` | `30` |
 | `httpfs_enable_credential_refresh` | When S3 refuses a request for its credentials, reload them, refreshing the secret where it supports refresh, and retry the request once. | `BOOLEAN` | `SESSION` | `true` |
@@ -397,6 +406,7 @@ Local paths, remote object stores and the external file cache.
 | `s3_url_compatibility_mode` | Disable Globs and Query Parameters on S3 URLs | `BOOLEAN` | `SESSION` | `false` |
 | `s3_url_scheme_aliases` | Additional URL schemes routed to the S3-compatible filesystem (e.g. `['oss', 'cos']`). Can only be set globally; secrets for aliased schemes need an explicit `SCOPE`. | `VARCHAR[]` | `GLOBAL` | `[]` |
 | `s3_url_style` | S3 URL style | `VARCHAR` | `SESSION` | `vhost` |
+| `s3_use_global_endpoint` | Address S3 buckets of unknown region through `s3.amazonaws.com`, which routes to their region | `BOOLEAN` | `SESSION` | `false` |
 | `s3_use_ssl` | S3 use SSL | `BOOLEAN` | `SESSION` | `true` |
 | `s3_version_id_pinning` | Pin S3 reads to a specific object version for consistency | `BOOLEAN` | `SESSION` | `false` |
 | `temp_directory` | Set the directory to which to write temp files | `VARCHAR` | `GLOBAL` | `<server directory>/temp`, or the `--temp_directory` flag |
@@ -422,15 +432,16 @@ Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` and `ch_p
 | `pg_array_as_varchar` | Read Postgres arrays as varchar - enables reading mixed dimensional arrays. | `BOOLEAN` | `SESSION` | `off` |
 | `pg_connection_cache` | Deprecated: use `pg_pool_max_connections` (`0` turns pooling off) for databases attached later, or `postgres_configure_pool()` for one already attached. `false` sets the pool limit of every attached PostgreSQL database to 0, and `true` back to its default. | `BOOLEAN` | `GLOBAL` | `on` |
 | `pg_connection_limit` | Deprecated: use `pg_pool_max_connections` for databases attached later, or `postgres_configure_pool()` for one already attached. Sets the connection limit of the pool of every attached PostgreSQL database. | `UBIGINT` | `GLOBAL` | 1.5 x the number of CPU threads, from 4 to 32 |
-| `pg_experimental_filter_pushdown` | Whether or not to use filter pushdown. | `BOOLEAN` | `SESSION` | `on` |
+| `pg_enable_filter_pushdown` | Evaluate the filters of a scan in PostgreSQL. | `BOOLEAN` | `SESSION` | `on` |
+| `pg_enable_remote_pushdown` | Run whole queries and statements over a PostgreSQL database there: joins, aggregates, `ORDER BY`, `LIMIT`, DML and DDL. Applies to databases attached after the change. | `BOOLEAN` | `SESSION` | `on` |
 | `pg_idle_in_transaction_timeout_millis` | Postgres idle in transaction timeout in milliseconds to set on scan connections. | `UINTEGER` | `SESSION` |  |
 | `pg_null_byte_replacement` | When writing NULL bytes to Postgres, replace them with the given character. | `VARCHAR` | `SESSION` |  |
-| `pg_numeric_as_varchar` | Read PostgreSQL `numeric` columns without precision and scale, or with a precision above 38, as `VARCHAR` instead of `DOUBLE`. | `BOOLEAN` | `SESSION` | `off` |
-| `pg_numeric_nan_as_null` | Read a PostgreSQL `numeric` NaN as NULL instead of failing. | `BOOLEAN` | `SESSION` | `on` |
+| `pg_numeric_as_varchar` | Read PostgreSQL `numeric` columns without precision and scale as `VARCHAR` instead of `DOUBLE`. | `BOOLEAN` | `SESSION` | `off` |
+| `pg_numeric_nan_as_null` | Read a NaN or infinity in a PostgreSQL `numeric` column with precision and scale as NULL instead of failing. | `BOOLEAN` | `SESSION` | `off` |
 | `pg_oauth_token` | OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable. | `VARCHAR` | `SESSION` |  |
-| `pg_order_pushdown` | Push ORDER BY and LIMIT clauses to Postgres (default: true). | `BOOLEAN` | `SESSION` | `on` |
 | `pg_pages_per_task` | The amount of pages per task. | `UBIGINT` | `SESSION` | `1000` |
 | `pg_pool_acquire_mode` | How a query gets a connection from the pool: `force` always connects, ignoring the pool limit; `wait` blocks until one is free; `try` fails at once when none is free. | `VARCHAR` | `GLOBAL` | `force` |
+| `pg_pool_alive_bypass_window_millis` | Milliseconds after a connection returns to the pool during which taking it skips `pg_pool_health_check_query`; only a connection the server closed is noticed then. 0 = always run the query. | `UBIGINT` | `GLOBAL` | `500` |
 | `pg_pool_enable_reaper_thread` | Periodically close pooled connections that exceed `pg_pool_max_lifetime_millis` or `pg_pool_idle_timeout_millis`; one of them must be non-zero for this to have an effect. | `BOOLEAN` | `GLOBAL` | `on` |
 | `pg_pool_enable_thread_local_cache` | Cache connections per thread: such a connection serves only its thread but still takes a place in the pool. | `BOOLEAN` | `GLOBAL` | `off` |
 | `pg_pool_health_check_query` | The query that checks a pooled connection is healthy; an empty string disables the check. | `VARCHAR` | `GLOBAL` | `SELECT 1` |
@@ -438,6 +449,7 @@ Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` and `ch_p
 | `pg_pool_max_connections` | Maximum number of connections cached in the pool of each attached PostgreSQL database; parallel scans can exceed it for a while. | `UBIGINT` | `GLOBAL` | 1.5 x the number of CPU threads, from 4 to 32 |
 | `pg_pool_max_lifetime_millis` | Maximum milliseconds a connection is kept open; checked when it is taken or returned and, with the reaper thread on, in the background. 0 = no limit. | `UBIGINT` | `GLOBAL` | `0` |
 | `pg_pool_wait_timeout_millis` | Maximum milliseconds to wait for a connection when every pooled connection is taken. | `UBIGINT` | `GLOBAL` | `30000` |
+| `pg_query_mode` | How data is read: `COPY_BINARY`, `PLAIN_QUERY_BINARY`, `PLAIN_QUERY_TEXT`, or `AUTO`: a binary `COPY`, or text when the `ATTACH` or `pg_use_text_protocol` asks for it. | `VARCHAR` | `SESSION` | `AUTO` |
 | `pg_staleness_query` | A query that replaces the built-in check for DDL changes made in PostgreSQL when `pg_staleness_query_enabled` is on. It must contain a `${SCHEMA}` placeholder and return at least 3 columns (identity, name, revision marker). Empty uses the built-in query. | `VARCHAR` | `GLOBAL` | NULL |
 | `pg_staleness_query_enabled` | Check PostgreSQL for DDL changes made outside SereneDB before using the cached table catalog of an attached database. | `BOOLEAN` | `GLOBAL` | `off` |
 | `pg_statement_timeout_millis` | Postgres statement timeout in milliseconds to set on scan connections. | `UINTEGER` | `SESSION` |  |
@@ -455,20 +467,29 @@ Defaults for the CSV, Parquet, JSON, Arrow and Iceberg readers and writers.
 | `arrow_large_buffer_size` | Whether Arrow buffers for strings, blobs, uuids and bits should be exported using large buffers | `BOOLEAN` | `GLOBAL` | `false` |
 | `arrow_lossless_conversion` | Whenever a SereneDB type does not have a clear native or canonical extension match in Arrow, export the types with a duckdb.type_name extension name. | `BOOLEAN` | `GLOBAL` | `false` |
 | `arrow_output_list_view` | Whether export to Arrow format should use ListView as the physical layout for LIST columns | `BOOLEAN` | `GLOBAL` | `false` |
-| `arrow_output_version` | Whether strings should be produced by SereneDB in Utf8View format instead of Utf8 | `VARCHAR` | `GLOBAL` | `1.0` |
+| `arrow_output_version` | The version of the Arrow format, from 1.0 to 1.5, that exports to Arrow are written for. 1.1 adds 256-bit decimals, for `DECIMAL` wider than 38 digits and `UHUGEINT`, 1.4 adds the view types, and 1.5 adds 32-bit and 64-bit decimals. | `VARCHAR` | `GLOBAL` | `1.1` |
 | `binary_as_string` | In Parquet files, interpret binary data as a string. | `BOOLEAN` | `SESSION` | `false` |
 | `copy_csv_header_default` | Whether COPY ... TO a CSV file writes a header line when HEADER is not specified. | `BOOLEAN` | `SESSION` | `off` |
 | `csv_sniff_rows_per_file` | How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048. Fewer rows make a scan of many small files faster; a row further down a file whose values or column count do not fit the scan's schema is then reported while the file is read instead of before. | `UBIGINT` | `SESSION` | `2048` |
 | `iceberg_default_format_version` | The Iceberg format version of a new table created without a `format-version` property: 2 or 3. | `UBIGINT` | `SESSION` | `2` |
+| `iceberg_enable_manifest_cache` | Keep the manifests of Iceberg tables, which never change, in memory for later scans. | `BOOLEAN` | `SESSION` | `on` |
+| `iceberg_enable_multi_file_scan_tasks` | Let `iceberg_scan_tasks` read the data files of tasks without deletes in one Parquet scan. | `BOOLEAN` | `GLOBAL` | `on` |
+| `iceberg_enable_scan_serialization` | Let the optimizer copy the part of a plan that reads an Iceberg table of a server. Off, the optimizations that need such a copy skip these scans. | `BOOLEAN` | `GLOBAL` | `on` |
+| `iceberg_enable_table_statistics` | Give the optimizer the distinct counts recorded in the statistics files of an Iceberg table. | `BOOLEAN` | `SESSION` | `on` |
 | `iceberg_equality_delete_fast_filter` | Use the fast path for Iceberg equality deletes on byte-comparable column types; other types, and every type when off, use the general path. | `BOOLEAN` | `GLOBAL` | `on` |
 | `iceberg_logging_post_body_truncate_limit` | Maximum number of characters of a REST catalog POST body included in Iceberg log messages; longer bodies end in `... (truncated)`. 0 omits the body. | `UBIGINT` | `SESSION` | `10000` |
+| `iceberg_max_reserved_manifest_entries` | The largest number of entries an Iceberg manifest may declare, up to 100000000. A scan fails on a manifest that declares more. | `UBIGINT` | `SESSION` | `1000000` |
 | `iceberg_metadata_log_clock_skew_ms` | Clock-skew allowance in milliseconds when `iceberg_use_metadata_log` is on: table metadata up to this far after the transaction start counts as visible. 0 compares the timestamps strictly. | `BIGINT` | `GLOBAL` | `0` |
+| `iceberg_partition_overwrite_mode` | Which rows of an Iceberg table [`INSERT OVERWRITE`](../sql/statements/insert/index.md#insert-overwrite) replaces: `static` replaces the rows that match its `PARTITION` clause, every row without one; `dynamic` replaces the partitions that receive rows. | `VARCHAR` | `SESSION` | `static` |
+| `iceberg_store_written_files` | Add the data files each Iceberg write creates to the temporary table `iceberg_written_files`, with the operation and the time, in the write's transaction. | `BOOLEAN` | `SESSION` | `off` |
 | `iceberg_use_metadata_log` | Read each Iceberg table as of the transaction start, using the table's metadata log, for snapshot isolation; a table whose metadata has no metadata log then fails to read at an older start. Off, a transaction reads the latest table metadata it resolves. | `BOOLEAN` | `GLOBAL` | `off` |
 | `iceberg_use_server_side_scan_planning` | Let the REST catalog plan Iceberg scans, where it supports it. | `BOOLEAN` | `SESSION` | `off` |
 | `json_geometry_format` | How `GEOMETRY` values are written to JSON: `wkt` for Well-Known Text, `geojson` for GeoJSON geometry objects. `COPY ... TO ... (FORMAT GEOJSON)` always writes GeoJSON. | `VARCHAR` | `SESSION` | `wkt` |
 | `json_strict_paths` | Whether the JSON functions given a path (`->`, `->>`, `json_extract`, `json_value`, ...) check the whole document. Off, they read only the keys on the way and return the value the path leads to as written, so an error elsewhere in the document or inside that value goes unnoticed. | `BOOLEAN` | `SESSION` | `off` |
+| `parquet_can_have_nan` | Whether `FLOAT` and `DOUBLE` columns of Parquet files that do not record how many `NaN` they hold are assumed to hold `NaN`. On, the minimum and maximum of such a column do not let a filter skip its row groups where `NaN` would match. The default of the `can_have_nan` option of `read_parquet`. | `BOOLEAN` | `SESSION` | `false` |
 | `parquet_metadata_cache` | Cache Parquet metadata - useful when reading the same files multiple times | `BOOLEAN` | `SESSION` | `false` |
 | `parquet_prefetch_column_gap` | Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it). | `UBIGINT` | `SESSION` |  |
+| `parquet_use_page_index` | Use the page index of Parquet files to skip the pages that cannot hold rows matching the filters. | `BOOLEAN` | `SESSION` | `true` |
 | `produce_arrow_string_view` | Deprecated. Whether Arrow strings should be produced by SereneDB in Utf8View format instead of Utf8 | `BOOLEAN` | `GLOBAL` | `false` |
 | `unsafe_enable_version_guessing` | Find the latest metadata version of an Iceberg table without a version hint by listing its files. This can read an uncommitted version. | `BOOLEAN` | `SESSION` | `off` |
 
@@ -493,12 +514,11 @@ Not for production. These exist to reproduce and diagnose engine behaviour, and 
 | `enable_view_dependencies` | Enable created VIEWs to create dependencies on the referenced objects (such as tables) | `BOOLEAN` | `GLOBAL` | `true` |
 | `force_column_metadata_reuse` | Deprecated. Force the reuse of column metadata when checkpointing in the older storage versions 6 and 7. Files written so cannot be read by older versions. | `BOOLEAN` | `GLOBAL` | `off` |
 | `force_compression` | Forces the use of one compression method for new data. | `VARCHAR` | `GLOBAL` | `auto` |
-| `force_dict_fsst_mode` | For testing: forces one string compression mode (`DICTIONARY`, `DICT_FSST` or `FSST_ONLY`) or way of choosing it (`AUTO`, `AUTO_NATIVE`); `DEFAULT` lets the engine choose. | `VARCHAR` | `GLOBAL` | `DEFAULT` |
 | `force_download_threshold` | Forces upfront download of files smaller than the given size in bytes | `UBIGINT` | `SESSION` | `0` |
 | `force_mbedtls_unsafe` | Enable mbedtls for encryption (WARNING: unsafe to use) | `BOOLEAN` | `GLOBAL` | `false` |
 | `force_variant_shredding` | Forces the VARIANT shredding that happens at checkpoint to use the provided schema for the shredding. | `VARCHAR` | `GLOBAL` | `INVALID` |
 | `iceberg_test_force_token_expiry` | For testing: forces OAuth2 tokens of Iceberg catalogs to expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `off` |
-| `iceberg_unsafe_skip_puffin_verification` | Skip the structural check of Puffin deletion-vector files, to read the invalid files some other Iceberg writers produce. | `BOOLEAN` | `GLOBAL` | `off` |
+| `iceberg_unsafe_skip_puffin_verification` | Read the deletion vectors of Iceberg tables at the position their manifest gives, without checking that they are in a valid Puffin file. Off, files some other writers produce, such as Delta deletion vectors in tables shared as Iceberg, fail to read. | `BOOLEAN` | `GLOBAL` | `on` |
 | `legacy_disable_null_type` | Deprecated. When enabled, prevent the NULL type from leaving the binder (< v2.0 default behavior). | `BOOLEAN` | `SESSION` | `off` |
 | `old_implicit_casting` | Deprecated. Allow implicit casting to and from VARCHAR. | `BOOLEAN` | `GLOBAL` | `false` |
 | `unsafe_disable_etag_checks` | Disable checks on ETag consistency | `BOOLEAN` | `SESSION` | `false` |
@@ -529,7 +549,7 @@ Everything that does not fall into the groups above.
 | `enabled_log_types` | Sets the list of enabled loggers | `VARCHAR` | `GLOBAL` |  |
 | `experimental_metadata_reuse` | Deprecated. EXPERIMENTAL: Re-use row group and table metadata when checkpointing. | `BOOLEAN` | `GLOBAL` | `true` |
 | `external_threads` | The number of external threads that work on SereneDB tasks. | `UBIGINT` | `GLOBAL` | `0` |
-| `geometry_always_xy` | Ignore the axis order a coordinate reference system defines and always treat coordinates as (easting, northing) instead of, for example, (latitude, longitude). | `BOOLEAN` | `SESSION` | NULL |
+| `geometry_always_xy` | How [`ST_Distance_Sphere` and the `*_Spheroid` functions](../sql/functions/geometry.md#spheroidal-measurements) read coordinates: `true` takes X as the longitude and Y as the latitude, `false` takes X as the latitude and Y as the longitude. | `BOOLEAN` | `SESSION` | `true` |
 | `geometry_minimum_shredding_size` | Minimum size of a rowgroup to enable GEOMETRY shredding, or set to -1 to disable entirely. Defaults to 1/4th of a rowgroup | `BIGINT` | `GLOBAL` | `30000` |
 | `httpfs_connection_caching` | Enable connection caching for HTTP requests | `BOOLEAN` | `GLOBAL` | `true` |
 | `ieee_floating_point_ops` | Use IEEE 754 floating-point operations: dividing a floating-point number by zero returns `Infinity`, `-Infinity` or `NaN` instead of failing or returning NULL, and math functions such as `ln` and `sqrt` return `NaN` or `±Infinity` for an argument outside their domain instead of failing. | `BOOLEAN` | `SESSION` | `false` |
@@ -539,6 +559,7 @@ Everything that does not fall into the groups above.
 | `integer_division` | Whether or not the / operator defaults to integer division, or to floating point division | `BOOLEAN` | `SESSION` | `true` |
 | `integer_overflow` | What integer `+`, `-`, `*` and unary minus do when the result does not fit its type: `ERROR` raises an error, `WRAP` keeps the low bits of the result (two's complement wraparound). | `VARCHAR` | `SESSION` | `ERROR` |
 | `lambda_syntax` | Deprecated. Configures the use of the deprecated single arrow operator (->) for lambda functions. | `VARCHAR` | `SESSION` | `DEFAULT` |
+| `max_decimal_width` | The largest number of digits of a [`DECIMAL`](../sql/data_types/numeric.md#fixed-point-decimals), at least 38. | `UBIGINT` | `SESSION` | `1000000` |
 | `max_vacuum_tasks` | The maximum vacuum tasks to schedule during a checkpoint. | `UBIGINT` | `GLOBAL` | `100` |
 | `merge_http_secret_into_s3_request` | Merges http secret params into S3 requests | `BOOLEAN` | `SESSION` | `true` |
 | `perfect_ht_threshold` | Threshold in bytes for when to use a perfect hash table | `UBIGINT` | `SESSION` | `12` |

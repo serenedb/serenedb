@@ -514,9 +514,9 @@ auto Find(Match match, const duckdb::LogicalGet& get,
 }
 
 void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
-              duckdb::FunctionData* bind_data,
+              duckdb::optional_ptr<const duckdb::FunctionData>,
               duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters) {
-  auto& claim = bind_data->Cast<BindData>().claim;
+  auto& claim = get.bind_data.write().Cast<BindData>().claim;
   if (!claim.paths.empty() || claim.prefix) {
     return;
   }

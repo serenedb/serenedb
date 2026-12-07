@@ -331,3 +331,18 @@ SELECT '\x6d72ff6265617374'::BYTEA LIKE 'mr_beast' AS one_byte,
 ----
 one_byte	two_bytes	suffix
 t	f	t
+
+# DOCS_TEST: like_any
+# DOCS_TEST_BODY
+query
+SELECT name,
+       name LIKE ANY (ARRAY['Ma%', '%x']) AS any_matches,
+       name LIKE ALL (ARRAY['Ma%', '%x']) AS all_match,
+       name NOT LIKE ALL (ARRAY['Ma%', '%x']) AS none_matches
+FROM (VALUES ('Max'), ('Mary'), ('Tom')) AS people(name)
+ORDER BY name;
+----
+name	any_matches	all_match	none_matches
+Mary	t	f	f
+Max	t	t	f
+Tom	f	f	t

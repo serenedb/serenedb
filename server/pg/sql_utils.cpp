@@ -99,13 +99,20 @@ int32_t ParseInt4(std::string_view text) {
 }
 
 std::string MacroBody(const duckdb::MacroFunction& macro) {
-  if (!macro.source.empty()) {
+  if (macro.IsFunction()) {
     return macro.source;
   }
   if (macro.type == duckdb::MacroType::TABLE_MACRO) {
     return macro.Cast<duckdb::TableMacroFunction>().query_node->ToString();
   }
   return macro.Cast<duckdb::ScalarMacroFunction>().expression->ToString();
+}
+
+std::optional<std::string> MacroSqlBody(const duckdb::MacroFunction& macro) {
+  if (!macro.IsFunction() || !macro.source.empty()) {
+    return std::nullopt;
+  }
+  return macro.BodyToSQL();
 }
 
 std::string_view MacroParameterName(const duckdb::MacroFunction& macro,

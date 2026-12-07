@@ -67,7 +67,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
-  duckdb::FunctionData* bind_data);
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data);
 
 duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   duckdb::BindScalarFunctionInput& input);

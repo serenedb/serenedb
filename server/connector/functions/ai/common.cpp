@@ -333,7 +333,7 @@ class Sender {
         _client.reset();
         response.status = 0;
         response.body =
-          result ? result->GetRequestError() : std::string{"no response"};
+          result ? result->GetRequestError().ToString() : "no response";
       } else {
         response.status = static_cast<uint16_t>(result->status);
         response.body = request.buffer_out.empty()
@@ -613,9 +613,9 @@ void AIExecute(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData* bind_data) {
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
   return duckdb::make_uniq<AILocalState>(
-    state.GetContext(), bind_data->Cast<AIFunctionData>().endpoint);
+    state.GetClientContext(), bind_data->Cast<AIFunctionData>().endpoint);
 }
 
 }  // namespace
@@ -806,7 +806,7 @@ size_t Limiter::Available() {
 }
 
 AIQuery& AIQuery::Get(duckdb::ClientContext& context) {
-  auto& query = *context.registered_state->GetOrCreate<AIQuery>("sdb_ai_query");
+  auto& query = *context.GetContext().GetRegisteredState().GetOrCreate<AIQuery>("sdb_ai_query");
   if (!query._active.load(std::memory_order_acquire)) {
     absl::MutexLock lock{&query._mutex};
     if (!query._active.load(std::memory_order_relaxed)) {

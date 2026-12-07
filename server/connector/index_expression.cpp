@@ -52,11 +52,11 @@ std::string SerializeBoundExpression(const duckdb::Expression& expr) {
 
 void ClearSource(duckdb::Expression& expr);
 
-duckdb::shared_ptr<duckdb::Expression> WithoutSource(
+duckdb::unique_ptr<duckdb::Expression> WithoutSource(
   const duckdb::Expression& body) {
   auto copy = body.Copy();
   duckdb::ExpressionIterator::EnumerateExpression(copy, ClearSource);
-  return duckdb::shared_ptr<duckdb::Expression>{std::move(copy)};
+  return copy;
 }
 
 void ClearSource(duckdb::Expression& expr) {
@@ -76,16 +76,17 @@ duckdb::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
   std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context) {
   auto copy = duckdb::Optimizer::OptimizeExpression(context, expr.Copy());
   duckdb::ExpressionIterator::EnumerateExpression(
-    copy, [&](duckdb::Expression& e) {
-      ClearSource(e);
-      if (e.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-        auto& cref = e.Cast<duckdb::BoundColumnRefExpression>();
+    copy, [&](duckdb::unique_ptr<duckdb::Expression>& e) {
+      ClearSource(*e);
+      if (e->GetExpressionClass() ==
+          duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+        const auto& cref = e->Cast<duckdb::BoundColumnRefExpression>();
         const auto idx = cref.Binding().column_index.GetIndex();
         SDB_ASSERT(idx < col_index_to_id.size());
         const auto col_id = col_index_to_id[idx];
-        cref.BindingMutable() = duckdb::ColumnBinding(
+        e = cref.WithBinding(duckdb::ColumnBinding(
           duckdb::TableIndex(table_id),
-          duckdb::ProjectionIndex(static_cast<duckdb::idx_t>(col_id)));
+          duckdb::ProjectionIndex(static_cast<duckdb::idx_t>(col_id))));
       }
     });
   return copy;

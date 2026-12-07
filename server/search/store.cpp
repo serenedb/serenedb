@@ -35,7 +35,7 @@
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/database_file_opener.hpp>
+#include <duckdb/main/database_file_system.hpp>
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <duckdb/storage/block_manager.hpp>

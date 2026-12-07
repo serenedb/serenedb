@@ -153,12 +153,11 @@ class ScriptedFileSystem final : public HookFileSystem {
     const std::string& /*path*/) final {
     return nullptr;
   }
-  duckdb::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(
-    const duckdb::OpenFileInfo& path, duckdb::FileOpenFlags /*flags*/,
-    const duckdb::MMapOptions& /*options*/,
-    duckdb::optional_ptr<duckdb::FileOpener> /*opener*/) final {
+  duckdb::unique_ptr<duckdb::MemoryMappedFile> Map(
+    const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags /*flags*/,
+    const duckdb::MMapOptions& /*options*/) final {
     auto mapping = duckdb::make_uniq<ScriptedMapping>(
-      irs::ReadWhole<irs::bstring>(duckdb::QueryContext{}, *this, path.path));
+      irs::ReadWhole<irs::bstring>(*this, file.path));
     mapped = mapping.get();
     return mapping;
   }

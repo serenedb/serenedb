@@ -67,7 +67,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM zt WHERE date_trunc('day', tstz) =
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=1) Table: zt; Output: row-count only; Column Filter: (date_trunc('day', tstz) = '2010-03-04 16:00:00+00'::TIMESTAMP WITH TIME ZONE)
+  IRESEARCH_SCAN (est=2306) Table: zt; Output: row-count only; Column Filter: (date_trunc('day', tstz) = '2010-03-04 16:00:00+00'::TIMESTAMP WITH TIME ZONE)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM zt WHERE date_trunc('day', tstz) = TIMESTAMPTZ '2010-03-09 16:00:00+00';

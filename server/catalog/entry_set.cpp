@@ -452,10 +452,9 @@ void OidIndex::CheckCreated(const duckdb::SnapshotView& view,
                               const duckdb::LogicalDependency* dependency) {
     auto* index = this;
     duckdb::shared_ptr<duckdb::AttachedDatabase> database;
-    if (auto& cluster = ClusterOf();
-        dependency && dependency->catalog.GetIdentifierName() ==
-                        cluster.GetName().GetIdentifierName()) {
-      index = &cluster.Oids();
+    if (dependency && duckdb::ObjectKindOf(dependency->entry.type).container ==
+                        duckdb::ObjectContainer::CLUSTER) {
+      index = &ClusterOf().Oids();
     } else if (dependency && !dependency->catalog.empty() &&
                dependency->catalog.GetIdentifierName() !=
                  _database.GetName().GetIdentifierName()) {

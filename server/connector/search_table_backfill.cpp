@@ -212,10 +212,11 @@ void InitRowSource(duckdb::ClientContext& context,
     auto& expression = source.expressions.emplace_back(added->Copy());
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundReferenceExpression>(
-      expression, [&](duckdb::BoundReferenceExpression& reference, auto&) {
+      expression, [&](duckdb::BoundReferenceExpression& reference,
+                      duckdb::unique_ptr<duckdb::Expression>& child) {
         SDB_ASSERT(slots[reference.Index()] !=
                    duckdb::DConstants::INVALID_INDEX);
-        reference.IndexMutable() = slots[reference.Index()];
+        child = reference.WithIndex(slots[reference.Index()]);
       });
     source.executor->AddExpression(*expression);
     added_types.push_back(expression->GetReturnType());

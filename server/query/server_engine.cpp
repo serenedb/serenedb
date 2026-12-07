@@ -28,6 +28,7 @@
 #include <duckdb/catalog/default/default_types.hpp>
 #include <duckdb/catalog/default/default_views.hpp>
 #include <duckdb/common/file_system.hpp>
+#include <duckdb/execution/index/index_type_set.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <duckdb/parser/expression/function_expression.hpp>
 

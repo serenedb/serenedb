@@ -29,7 +29,7 @@ query
 EXPLAIN (FORMAT compact) SELECT (tstz AT TIME ZONE 'UTC')::DATE AS k, count(*) AS c FROM g25 GROUP BY 1;
 ----
 QUERY PLAN
-PERFECT_HASH_GROUP_BY (est=1500) Groups: #0; Aggregates: count_star()
+PERFECT_HASH_GROUP_BY (est=289) Groups: #0; Aggregates: count_star()
   PROJECTION (est=3000) Projections: k
     IRESEARCH_SCAN (est=3000) Table: g25; Projections: tstz
 

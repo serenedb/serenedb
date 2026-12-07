@@ -76,6 +76,7 @@ The table below shows the available mathematical functions.
 | [`clamp(x, min, max)`](#clampx-min-max)                                | Limits `x` to the range from `min` to `max`.                                                                                                                                                   |
 | [`cos(x)`](#cosx)                                                      | Computes the cosine of `x`.                                                                                                                                                                    |
 | [`cot(x)`](#cotx)                                                      | Computes the cotangent of `x`.                                                                                                                                                                 |
+| [`decimal_division(x, y[, scale])`](#decimal_divisionx-y-scale)        | Divides `x` by `y` and returns the quotient as a `DECIMAL`.                                                                                                                                    |
 | [`degrees(x)`](#degreesx)                                              | Converts radians to degrees.                                                                                                                                                                   |
 | [`divide(x, y)`](#dividex-y)                                           | Alias for `x // y`.                                                                                                                                                                            |
 | [`even(x)`](#evenx)                                                    | Round to next even number by rounding away from zero.                                                                                                                                          |
@@ -229,6 +230,12 @@ Computes the cosine of `x`.
 Computes the cotangent of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/cot" />
+
+#### `decimal_division(x, y[, scale])`
+
+Divides `x` by `y` and returns the quotient as a [`DECIMAL`](../../sql/data_types/numeric.md#fixed-point-decimals) with `scale` digits after the decimal point, rounded half to even. Without `scale`, dividing a `DECIMAL(p1, s1)` by a `DECIMAL(p2, s2)` keeps `s1 + p2 + 1` digits after the decimal point, and at least 6. Integers are decimals with a scale of 0.
+
+<SqlLogicTest id="sql/functions/numeric/decimal_division" />
 
 #### `degrees(x)`
 

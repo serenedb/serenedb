@@ -1138,6 +1138,7 @@ class ListColumnReader final : public ColumnReader {
         return type.InternalType() == duckdb::PhysicalType::VARCHAR;
       });
     auto stats = duckdb::ListStats::CreateEmpty(_type);
+    duckdb::ListStats::SetLengthBounds(stats, {}, {});
     duckdb::ListStats::SetChildStats(
       stats, _children.front()->MergedStatistics().ToUnique());
     FinishStats(std::move(stats));

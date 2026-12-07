@@ -33,6 +33,8 @@ Commenting on a `VIEW`:
 
 <SqlLogicTest id="sql/statements/comment_on/index/example_003" />
 
+`COMMENT ON TABLE` takes only tables and `COMMENT ON VIEW` only views: given the other kind, they fail with `"<name>" is not a table` or `"<name>" is not a view`.
+
 
 Commenting on an `INDEX`:
 

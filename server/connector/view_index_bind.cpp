@@ -25,6 +25,7 @@
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/multi_file/multi_file_reader.hpp>
 #include <duckdb/common/multi_file/multi_file_states.hpp>
+#include <duckdb/execution/index/index_type_set.hpp>
 #include <duckdb/parser/parsed_data/create_view_info.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/expression_binder/index_binder.hpp>
@@ -107,7 +108,8 @@ bool Consistent(duckdb::LogicalOperator& op) {
   bool consistent = true;
   duckdb::LogicalOperatorVisitor::EnumerateExpressions(
     op, [&](duckdb::unique_ptr<duckdb::Expression>* expression) {
-      consistent = consistent && (*expression)->IsConsistent();
+      consistent = consistent && !duckdb::ChangesBetweenQueries(
+                                   (*expression)->GetStability());
     });
   return consistent && absl::c_all_of(op.children, [](const auto& child) {
            return Consistent(*child);
@@ -160,7 +162,9 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   }
   bool checked = info->source_index.empty() || view.immutable_indexes;
   SDB_IF_FAILURE("view_index_definition_unchecked") { checked = false; }
-  if (checked && !Consistent(*plan)) {
+  const auto calls = binder.GetStatementProperties().function_stability;
+  if (checked &&
+      (duckdb::ChangesBetweenQueries(calls) || !Consistent(*plan))) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
       ERR_MSG("functions in the definition of an indexed view must be marked "
@@ -180,7 +184,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   std::optional<std::pair<size_t, duckdb::ProjectionIndex>> file_index;
   if (fp) {
     leaf = &LeafScan(*plan);
-    EnableIcebergSort(leaf->bind_data.get());
+    EnableIcebergSort(leaf->bind_data);
     const auto vcols = BackfillPkVirtualColumns(*fp);
     pk_refs.reserve(vcols.size());
     for (size_t i = 0; i < vcols.size(); ++i) {
@@ -279,14 +283,12 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   }
 
   for (auto& expr : expressions) {
-    duckdb::ExpressionIterator::EnumerateExpression(
-      expr, [](duckdb::Expression& node) {
-        if (node.GetExpressionClass() ==
-            duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-          node.Cast<duckdb::BoundColumnRefExpression>()
-            .BindingMutable()
-            .table_index = duckdb::TableIndex(0);
-        }
+    duckdb::ExpressionIterator::VisitExpressionMutable<
+      duckdb::BoundColumnRefExpression>(
+      expr, [](duckdb::BoundColumnRefExpression& ref,
+               duckdb::unique_ptr<duckdb::Expression>& child) {
+        child = ref.WithBinding(
+          {duckdb::TableIndex{0}, ref.Binding().column_index});
       });
   }
 

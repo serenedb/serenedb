@@ -1,16 +1,6 @@
-# dict_fsst cut sizing: the prefix-id-width overflow on the path the incident took -- the optimistic
-# writer compressing the trailing partial row group inside COMMIT, not an explicit CHECKPOINT.
-#
-# dict_fsst_cut_prefix_id_width.test builds the overflowing segment and checkpoints it. Here the same
-# 43,750 crafted rows follow one full row group of filler, so the INSERT spans more than a row group:
-# LocalStorage::Flush then takes the bulk-append branch at commit and WriteUnflushedRowGroups compresses
-# the trailing partial row group right there, the way a large INSERT does. Before the fix that threw
-# "dict_fsst: refusing to write a cleaved segment layout ... past the ...-byte block" out of the commit
-# ("Failed to commit: ..."), rolling the whole statement back. No CHECKPOINT statement on purpose.
-#
-# The crafted shape is the sibling test's, shifted by the filler: 2 groups x 2600 rows of a 48-char
-# group prefix + digit + 7 pseudo-random printable chars, then 4-char singletons over all 95 printable
-# chars, then 3-char pairs sharing 2 chars. Default row groups, default block size.
+# Text segment sizing inside COMMIT: the rows of dict_fsst_cut_prefix_id_width.test after one full row
+# group of filler, so the INSERT spans more than a row group and its last, partial one is compressed by
+# the commit. No CHECKPOINT statement on purpose.
 
 control substitution on
 

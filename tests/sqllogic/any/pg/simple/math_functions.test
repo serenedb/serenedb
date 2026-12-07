@@ -185,6 +185,47 @@ dexp	dlog1	dlog10	dround	dround	dtrunc
 2.718281828459045	0	2	2	-2	-2
 
 
+# power and ^
+
+query
+SELECT power(2, 10) AS p, 2 ^ 0.5::float8 AS root, power(-8, 3) AS odd, power(0, 0) AS zero,
+       power('NaN'::float8, 0) AS nan_zero, power(1, 'NaN'::float8) AS one_nan,
+       power('-Infinity'::float8, -1) AS inf, power(NULL, 2) AS n;
+----
+p	root	odd	zero	nan_zero	one_nan	inf	n
+1024	1.4142135623730951	-512	1	1	1	-0	NULL
+
+
+statement error
+SELECT power(0, -1);
+----
+db error: ERROR: zero raised to a negative power is undefined
+
+
+statement error
+SELECT power(-8::float8, 0.5::float8);
+----
+db error: ERROR: a negative number raised to a non-integer power yields a complex result
+
+
+statement error
+SELECT b ^ e FROM (VALUES (2::float8, 3::float8), (-0.5, 0.5)) v (b, e);
+----
+db error: ERROR: a negative number raised to a non-integer power yields a complex result
+
+
+statement error
+SELECT power(10::float8, 400);
+----
+db error: ERROR: value out of range: overflow
+
+
+statement error
+SELECT power(10::float8, -400);
+----
+db error: ERROR: value out of range: underflow
+
+
 # |/ and ||/
 
 query

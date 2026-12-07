@@ -28,6 +28,7 @@
 #include <duckdb/common/operator/comparison_operators.hpp>
 #include <duckdb/common/type_util.hpp>
 #include <duckdb/common/types/hyperloglog.hpp>
+#include <duckdb/storage/statistics/bignum_stats.hpp>
 #include <duckdb/storage/statistics/numeric_stats.hpp>
 #include <duckdb/storage/statistics/string_stats.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
@@ -70,6 +71,7 @@ enum class Bound : bool {
 
 bool Attains(const duckdb::BaseStatistics& segment,
              const duckdb::BaseStatistics& table, Bound bound) {
+  using duckdb::BignumStats;
   using duckdb::NumericStats;
   using duckdb::StringStats;
   switch (table.GetStatsType()) {
@@ -97,6 +99,13 @@ bool Attains(const duckdb::BaseStatistics& segment,
       }
       return StringStats::HasMax(segment) && StringStats::HasMax(table) &&
              StringStats::Max(segment) >= StringStats::Max(table);
+    case duckdb::StatisticsType::BIGNUM_STATS:
+      if (!BignumStats::HasMinMax(segment) || !BignumStats::HasMinMax(table)) {
+        return false;
+      }
+      return bound == Bound::Min
+               ? BignumStats::MinBlob(segment) <= BignumStats::MinBlob(table)
+               : BignumStats::MaxBlob(segment) >= BignumStats::MaxBlob(table);
     default:
       return false;
   }

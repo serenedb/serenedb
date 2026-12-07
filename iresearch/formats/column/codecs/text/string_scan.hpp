@@ -330,18 +330,12 @@ uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,
 
 uint64_t DistinctEntries(std::span<const EntryAt> order) noexcept;
 
-struct HeapReference {
-  duckdb::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
-  const duckdb::AuxiliaryDataSet* target = nullptr;
-  const duckdb::AuxiliaryDataSet* source = nullptr;
-};
-
-void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
+void ReferenceOnce(size_t& reference, const duckdb::Vector& source,
                    duckdb::Vector& result);
 
 void EmitDecoded(const DecodedDictionary& decoded,
                  std::span<const EntryAt> order, duckdb::Vector& result,
-                 HeapReference& reference);
+                 size_t& reference);
 
 duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
   const ColumnSegment& segment);

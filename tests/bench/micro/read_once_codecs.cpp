@@ -31,15 +31,15 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/store/storage.hpp"
 #include "iresearch/utils/compression.hpp"
 
 namespace sdb::bench {
@@ -204,14 +204,16 @@ uint32_t ListSlots(const std::filesystem::path& bin) {
   return static_cast<uint32_t>(base / sizeof(uint32_t) / nodes / per_list);
 }
 
+std::string ReadFile(const std::filesystem::path& path) {
+  std::ifstream file{path, std::ios::binary};
+  return {std::istreambuf_iterator<char>{file}, {}};
+}
+
 void LoadRegion(const std::filesystem::path& bin) {
   auto index_path = bin;
   index_path.replace_extension(".jsonl");
-  const auto fs = duckdb::FileSystem::CreateLocal();
-  const auto& bytes = Storage().emplace_back(
-    irs::ReadWhole<std::string>(duckdb::QueryContext{}, *fs, bin.string()));
-  const auto index = irs::ReadWhole<std::string>(duckdb::QueryContext{}, *fs,
-                                                 index_path.string());
+  const auto& bytes = Storage().emplace_back(ReadFile(bin));
+  const auto index = ReadFile(index_path);
   std::vector<std::string_view> blobs;
   simdjson::ondemand::parser parser;
   for (const std::string_view line :

@@ -137,4 +137,4 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM tbl WHERE i > 1;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2; Column Filter: (i > 1)
+IRESEARCH_SCAN (est=2) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2; Column Filter: (i > 1)

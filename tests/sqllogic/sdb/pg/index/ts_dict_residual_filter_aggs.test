@@ -91,7 +91,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT brand) FROM abase_idx WHERE svc =
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-  HASH_GROUP_BY (est=0) Groups: #0
+  HASH_GROUP_BY (est=1) Groups: #0
     IRESEARCH_SCAN (est=1) Index: abase_idx; Lookup: search; Projections: brand; Column Filter: (svc = 'frontend')
 
 query I
@@ -150,7 +150,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT brand) FROM abase_idx WHERE body 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-  HASH_GROUP_BY (est=1) Groups: #0
+  HASH_GROUP_BY (est=3) Groups: #0
     IRESEARCH_SCAN (est=3) Index: abase_idx; Lookup: search; TsDict: brand; Projections: sdb_inverted_index_term$brand
       Index Filter:
         Term {Field: body(string); Value: failed}

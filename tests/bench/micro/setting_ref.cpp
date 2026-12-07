@@ -46,13 +46,14 @@ void GetIntSetting(benchmark::State& state) {
 void IndexLookupEveryRead(benchmark::State& state) {
   auto& context = Context();
   auto& config = duckdb::DBConfig::GetConfig(context);
+  auto& session = duckdb::ClientConfig::GetConfig(context).user_settings;
   const duckdb::Identifier name{kName};
   for (auto _ : state) {
     duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
     const auto index = config.TryGetSettingIndex(name, option);
     duckdb::Value value;
-    if (!context.config.user_settings.TryGetSetting(config.user_settings,
-                                                    index.GetIndex(), value)) {
+    if (!session.TryGetSetting(config.user_settings, index.GetIndex(),
+                               value)) {
       context.TryGetCurrentSetting(name, value);
     }
     benchmark::DoNotOptimize(value.GetValue<uint32_t>());

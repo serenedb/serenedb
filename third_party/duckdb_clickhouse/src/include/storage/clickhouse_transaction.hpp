@@ -20,7 +20,7 @@ class ClickHouseTableEntry;
 
 class ClickHouseTransaction : public Transaction {
 public:
-	ClickHouseTransaction(ClickHouseCatalog &clickhouse_catalog, TransactionManager &manager, ClientContext &context);
+	ClickHouseTransaction(ClickHouseCatalog &clickhouse_catalog, TransactionManager &manager, Context &context);
 	~ClickHouseTransaction() override;
 
 	void Start();

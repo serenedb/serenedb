@@ -48,7 +48,7 @@ void Pins::Load(duckdb::FileSystem& fs, const std::string& backups) {
                    names.push_back(std::move(info.path));
                  }
                },
-               nullptr, {.strict = true});
+               {.strict = true});
   bool removed = false;
   for (auto& name : names) {
     const auto path = fs.JoinPath(backups, name);

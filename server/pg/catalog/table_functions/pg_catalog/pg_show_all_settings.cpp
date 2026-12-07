@@ -106,7 +106,7 @@ struct Setting {
   const std::optional<std::string>& Boot() const {
     if (!boot) {
       auto initial = extension.default_value;
-      duckdb::DBConfig::TryGetDefaultValue(option, initial);
+      duckdb::DBConfig::GetConfig(context).TryGetDefaultValue(option, initial);
       boot.emplace(Display(context, initial));
     }
     return *boot;

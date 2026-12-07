@@ -739,13 +739,9 @@ class SearchFilterBuilderTest : public ::testing::Test {
     tlCapturedPlan.reset();
     _conn.BeginTransaction();
     absl::Cleanup rollback = [&] { _conn.Rollback(); };
-    // ExtractPlan may throw duckdb::Exception on binding errors. We want
-    // those surfaced into the test result, not swallowed.
-    try {
-      (void)_conn.ExtractPlan(sql);
-    } catch (const std::exception& e) {
+    if (const auto prepared = _conn.Prepare(sql); prepared->HasError()) {
       if (must_succeed) {
-        FAIL() << "ExtractPlan threw: " << e.what();
+        FAIL() << "Prepare failed: " << prepared->GetError();
       }
       return;
     }

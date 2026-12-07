@@ -177,7 +177,7 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindTableScan(
 duckdb::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
   duckdb::ClientContext& context, const ViewFastPath& fp);
 
-void EnableIcebergSort(duckdb::FunctionData* bind_data) noexcept;
+void EnableIcebergSort(duckdb::cow_ptr<duckdb::FunctionData>& bind_data);
 
 std::string FormatLookupLabel(const ViewFastPath& fp);
 

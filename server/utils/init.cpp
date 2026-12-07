@@ -21,20 +21,17 @@
 #include "init.h"
 
 #include <absl/debugging/symbolize.h>
-#include <absl/strings/ascii.h>
-#include <fast_float/fast_float.h>
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
-#include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/local_file_system.hpp>
-#include <iresearch/store/storage.hpp>
+#include <fstream>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/crash_handler.hpp>
 #include <iresearch/utils/log.hpp>
@@ -92,20 +89,9 @@ void GrowFdTable() {
 
 void CheckMaxMapCount() {
   constexpr uint64_t kExpected = 262144;
-  constexpr const char* kPath = "/proc/sys/vm/max_map_count";
-  duckdb::LocalFileSystem fs;
-  if (!fs.FileExists(kPath)) {
-    return;
-  }
-  const auto s = irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, kPath);
-  const auto trimmed = absl::StripAsciiWhitespace(s);
   uint64_t actual = 0;
-  if (auto [p, ec] = fast_float::from_chars(
-        trimmed.data(), trimmed.data() + trimmed.size(), actual);
-      ec != std::errc{}) {
-    return;
-  }
-  if (actual >= kExpected) {
+  if (!(std::ifstream{"/proc/sys/vm/max_map_count"} >> actual) ||
+      actual >= kExpected) {
     return;
   }
   SDB_WARN(STARTUP, "vm.max_map_count is ", actual,

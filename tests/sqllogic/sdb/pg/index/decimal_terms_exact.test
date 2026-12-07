@@ -61,23 +61,25 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d18 = 123456789012345.6785
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id; Column Filter: (CAST(d18 AS DECIMAL(19,4)) = 123456789012345.6785)
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id; Column Filter: constant_or_null(false, d18)
 
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d18 >= 123456789012345.6785
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id; Column Filter: (CAST(d18 AS DECIMAL(19,4)) >= 123456789012345.6785)
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id
+  Index Filter:
+    Granular Range {Field: d18(numeric); Range: >=123456789012345.679}
 
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d18 >= 123456789012345.6785 AND d18 <= 999999999999999.999
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Column Filter: (CAST(d18 AS DECIMAL(19,4)) >= 123456789012345.6785); Projections: id
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id
   Index Filter:
-    Granular Range {Field: d18(numeric); Range: <=999999999999999.999}
+    Granular Range {Field: d18(numeric); Range: >=123456789012345.679, <=999999999999999.999}
 
 
 query
@@ -133,17 +135,21 @@ id
 5
 
 
-query error db error: ERROR: Casting value "999999999999999999999999999999999\.99999" to type DECIMAL\(38,6\) failed: value is out of range! when casting from source column d38
+query
 SELECT id FROM dex WHERE d38 > 1234567890123456789012345.123455 ORDER BY id
+----
+id
+2
+4
 
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d18 BETWEEN 123456789012345.6785 AND 999999999999999.999
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Column Filter: (CAST(d18 AS DECIMAL(19,4)) >= 123456789012345.6785); Projections: id
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id
   Index Filter:
-    Granular Range {Field: d18(numeric); Range: <=999999999999999.999}
+    Granular Range {Field: d18(numeric); Range: >=123456789012345.679, <=999999999999999.999}
 
 
 query

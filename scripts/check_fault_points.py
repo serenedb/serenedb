@@ -40,6 +40,7 @@ DUCKDB_FAULTS = frozenset(
         "recursive_cte_task_lost",
         "remote_write_cache_block",
         "scheduler_enqueue_finds_no_free_slot",
+        "scheduler_idle_wait_never_ends",
         "slow_expression_bind",
         "slow_expression_rewrite",
         "slow_statistics_propagation",
@@ -58,7 +59,11 @@ DUCKDB_PARK_FAULTS = frozenset(
         "duckdb_databases_listed",
         "read_duckdb_reader_attached",
         "recursive_cte_wait",
+        "scheduler_claim_pauses",
         "scheduler_handed_off_worker_pauses",
+        "scheduler_idle_worker_pauses",
+        "scheduler_parking_worker_pauses",
+        "scheduler_relaunch_pauses_after_stop",
         "scheduler_woken_worker_pauses",
     }
 )
@@ -72,6 +77,14 @@ DUCKDB_TESTED_FAULTS = frozenset(
         "recursive_cte_task_lost",
         "recursive_cte_wait",
         "remote_write_cache_block",
+        "scheduler_claim_pauses",
+        "scheduler_enqueue_finds_no_free_slot",
+        "scheduler_handed_off_worker_pauses",
+        "scheduler_idle_wait_never_ends",
+        "scheduler_idle_worker_pauses",
+        "scheduler_parking_worker_pauses",
+        "scheduler_relaunch_pauses_after_stop",
+        "scheduler_woken_worker_pauses",
     }
 )
 TEST_DIR = "tests"
@@ -117,7 +130,9 @@ TESTNET_LITERAL = re.compile(
 # variable, so the activation itself carries no name; the names live in module
 # constants by convention: <SOMETHING>_FAULT = "name".
 PY_FAULT_CONST = re.compile(r'FAULT\w*\s*=\s*"([^"]+)"')
-CPP_NAME_CONST = re.compile(r'constexpr\s+std::string_view\s+(\w+)\s*=\s*"([^"]+)"')
+CPP_NAME_CONST = re.compile(
+    r'constexpr\s+(?:std::string_view\s+|const\s+char\s*\*\s*)(\w+)\s*=\s*"([^"]+)"'
+)
 
 # faults.test is the test of the fault FRAMEWORK itself; its names (some1, some2,
 # some3) are synthetic and intentionally have no source definition.
@@ -163,6 +178,14 @@ def read(path):
 
 def rel(path):
     return os.path.relpath(path, ROOT).replace("\\", "/")
+
+
+def constants_armed(text):
+    return {
+        m.group(2)
+        for m in CPP_NAME_CONST.finditer(text)
+        if re.search(rf"FaultPoints::\w+\(\s*{m.group(1)}\b", text)
+    }
 
 
 def lineno(text, pos):
@@ -222,6 +245,7 @@ def main():
             text = read(path)
             if "FaultPoints::" in text:
                 duckdb_tested.update(m.group(1) for m in TESTNET_LITERAL.finditer(text))
+                duckdb_tested.update(constants_armed(text))
         duckdb_tested = {name for name in duckdb_tested if name in duckdb_faults}
         for name in sorted(duckdb_tested - DUCKDB_TESTED_FAULTS):
             errors.append(
@@ -274,9 +298,7 @@ def main():
             for m in PY_FAULT_CONST.finditer(text):
                 exercised.add(m.group(1))
         if has_points:
-            for m in CPP_NAME_CONST.finditer(text):
-                if re.search(rf"FaultPoints::\w+\(\s*{m.group(1)}\b", text):
-                    exercised.add(m.group(2))
+            exercised.update(constants_armed(text))
 
     # ----- check #2: test -> source -----
     for name, loc in sorted(test_faults.items()):

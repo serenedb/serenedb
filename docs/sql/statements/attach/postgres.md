@@ -32,7 +32,7 @@ Once attached, the PostgreSQL database behaves like any other catalog: its table
 
 ## Connection string
 
-The connection string is a list of `{key}={value}` arguments. The most common ones are:
+The connection string is a list of `{key}={value}` arguments or a URI such as `postgresql://user@host:5432/dbname`. The most common arguments are:
 
 | Name       | Description                          | Default        |
 | ---------- | ------------------------------------ | -------------- |
@@ -43,6 +43,20 @@ The connection string is a list of `{key}={value}` arguments. The most common on
 | `password` | PostgreSQL password                  |                |
 | `dbname`   | Database name                        | [user]         |
 | `passfile` | Name of file passwords are stored in | `~/.pgpass`    |
+
+The [other parameters of libpq](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PARAMKEYWORDS), such as `sslmode` or `connect_timeout`, work too. PostgreSQL shows the connections under the application name `serenedb` unless `application_name` says otherwise.
+
+## Connection options
+
+The same parameters can be options of `ATTACH`. Unlike the connection string, they are not shown by `sdb_databases()` or in error messages, so a password belongs there or in a secret:
+
+<SqlLogicTest id="sql/statements/attach/postgres_pgscan/connection_options" hideResult />
+
+They can also come from a [secret](../../../configuration/secrets_manager.md) of type `postgres`, named by the `SECRET` option. Without that option, the secret created without a name is used when there is one:
+
+<SqlLogicTest id="sql/statements/attach/postgres_pgscan/secret" hideResult />
+
+When a parameter is given in several places, the connection string wins over the options of `ATTACH`, and those win over the secret. A secret with a `URI` describes the whole connection by itself: the connection string must be empty, and neither the secret nor `ATTACH` can give other parameters.
 
 ## Remote servers
 

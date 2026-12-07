@@ -89,7 +89,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Scheduled Jobs             | Yes           | SereneDB extension, not PostgreSQL syntax: [`CREATE JOB`](../sql/statements/create_job/index.md) |
 | Functions & Procedures     | Yes           |  |
 | Custom Types               | Yes           |                                                 |
-| Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION` is not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers, not both. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
+| Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION` is not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers, not both. A `FOR EACH ROW` trigger fires `AFTER INSERT` or `AFTER DELETE` on a table without generated columns; its body is an `INSERT` or a `DELETE` whose table has no row triggers of its own; a statement on a table with such triggers takes neither `ON CONFLICT` nor `RETURNING`. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
 | Prepared Statements        | Yes           |                                                 |
 | Advisory Locks             | No            |                                                 |
 
@@ -797,12 +797,12 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form |
 | pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
 | pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |
-| pg_get_functiondef                 | Yes           | The body is printed in SereneDB's form; a macro is printed as `CREATE MACRO` |
+| pg_get_functiondef                 | Yes           | A body given as a string is printed as written, one written out as `RETURN` or `BEGIN ATOMIC` in SereneDB's form, with its parameters by position (`$1`); a macro is printed as `CREATE MACRO` |
 | pg_get_function_arguments          | Yes           |  |
 | pg_get_function_identity_arguments | Yes           |  |
 | pg_get_function_result             | Yes           |  |
 | pg_get_function_arg_default        | Yes           |  |
-| pg_get_function_sqlbody            | Partial       | Always `NULL`: the body of a SQL function is kept as source text, shown in `prosrc` and by `pg_get_functiondef` |
+| pg_get_function_sqlbody            | Yes           | A body written out as `RETURN` or `BEGIN ATOMIC`, in SereneDB's form with its parameters by position, as in `prosqlbody`; `NULL` for a body given as a string, which `prosrc` shows |
 | pg_get_partkeydef                  | Yes           | Always `NULL`, as is `pg_get_partition_constraintdef`: there are no partitioned tables |
 | pg_get_statisticsobjdef            | Yes           | Always `NULL`, as are `pg_get_statisticsobjdef_columns` and `pg_get_statisticsobjdef_expressions`: there are no extended statistics |
 | pg_get_serial_sequence             | Yes           | Finds the sequence named by the column's `nextval(...)` default |

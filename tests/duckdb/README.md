@@ -120,13 +120,21 @@ Every fork's tree is its `v2026.10.20` head's, but duckdb's, which differs in tw
 
 ### Arrow, Avro and Markdown, in-tree since 2026-11-30
 
-Three extensions are the duckdb fork's own code, each with its tests under `test/sql/<name>` and their data under `data/<name>`. Each is a copy of its fork's head of 2026-11-30, the fork keeping its history, and started from the upstream commit below. Our patchsets had rewritten most of each, so none is updated from upstream any more.
+Three extensions are the duckdb fork's own code, each with its tests under `test/sql/<name>` and their data under `data/<name>`. Each is a copy of its fork's head of 2026-11-30, the fork keeping its history, and started from the upstream commit below. Our patchsets had rewritten most of each, so upstream is never merged: at each update its new commits are read, and what makes our code better is written into it by hand, with upstream's tests. `read up to` is the last upstream commit read.
 
-| extension | upstream | started from | copied from |
-|---|---|---|---|
-| `arrow` | duckdb/duckdb-nanoarrow | `e390b9b4f8`, added on 2026-11-18 | serenedb/duckdb-nanoarrow `ecb4ff4e18` |
-| `avro` | duckdb/duckdb-avro | `4a0e73dc6a` (update of 2026-10-06) | serenedb/duckdb-avro `3b18aba552` |
-| `markdown` | teaguesterling/duckdb_markdown | `769f8c0e39` (update of 2026-10-06) | serenedb/duckdb_markdown `e1d9d0917b` |
+| extension | upstream | started from | copied from | read up to |
+|---|---|---|---|---|
+| `arrow` | duckdb/duckdb-nanoarrow | `e390b9b4f8`, added on 2026-11-18 | serenedb/duckdb-nanoarrow `ecb4ff4e18` | `e390b9b4f8` (no newer commit on `main` or a release branch) |
+| `avro` | duckdb/duckdb-avro | `4a0e73dc6a` (update of 2026-10-06) | serenedb/duckdb-avro `3b18aba552` | `47718cf` (2026-11-25) |
+| `markdown` | teaguesterling/duckdb_markdown | `769f8c0e39` (update of 2026-10-06) | serenedb/duckdb_markdown `e1d9d0917b` | `a015e39` (2026-12-06) |
+
+What the update that read them took, and left:
+
+- **avro, taken:** `TIMESTAMPTZ_NS` read from and written as `timestamp-nanos` with `adjust-to-utc` (`9c750cc`). Upstream's tests of file structs with open options (`e59434b`), null types (`aa89fc6`), decimal fixed sizes (`5e8f27d`), rows at block boundaries (`550caed`), decimals as bytes (`72546ca`), the `schema` option (`2a31ac5`, `9fd65a3`), large compressed blocks (`0376c2b`) and millisecond timestamps under UTC (`bcac54c`): our reader already does what they check.
+- **avro, left:** the bzip2 codec (`0376c2b`) needs a new library (#2830); RAII around avro-c (`f5ee75c`) and the avro-c bumps, as our reader doesn't use avro-c; the C++ API ports, Wasm, CI and DuckDB bumps.
+- **markdown, taken:** file names read as written first, then with a git `?ref=` cut and reflog `@{...}` names kept (`a240b75`); heading ids by Pandoc's `auto_identifiers` rule (`7aecd96`); table cells and indented runs that survive the writer (`d219ca4`); the block vocabulary at spec 1.6 (`5d0955c`, `30d16d7`, `8678569`); Pandoc block attributes read and written, with the fixes of their review (`c0062c1` to `6f49838`), and all their tests.
+- **markdown, taken differently:** the attribute pre-pass overwrites what it takes with spaces instead of removing it, so lines keep their endings and numbers, and the line-ending fixes `e962229`, `62caa33` and `6f49838` have nothing to fix; an HTML block's start follows our cmark-gfm (`<!` then an uppercase letter); block attributes are written only at the top level, where the readers take them back; a code block's info string escapes a trailing attribute list as a heading's text does; plain, container and unknown text blocks escape div fences as a paragraph does; section ids take a heading's `{#id}` as the blocks do; a file over the div attribute limit fails with the reader's error, which `ignore_errors` skips.
+- **markdown, left:** the COPY TO callback templates (`08b7415`), as COPY is the formats engine; the class rename (`6faa32f`); the conformance SQL and upstream's docs, which our tests keep a copy of as data; the line-ending fuzz script (`b8efbdd`), CI tooling the pre-pass makes moot; CI and style commits.
 
 - The formats engine reads and writes the Arrow IPC format itself, so neither apache/arrow-nanoarrow nor flatcc is a submodule any more. The arrow tests' data includes the 24 arrow-testing IPC integration files.
 - Markdown's tests read the extension's own README and docs, kept under `data/markdown/repo`. cmark-gfm stays a submodule.
@@ -136,7 +144,7 @@ Three extensions are the duckdb fork's own code, each with its tests under `test
 - **Parser and grammar:** PostgreSQL's surface in the core grammar (CREATE FUNCTION/PROCEDURE, roles and grants, FDW servers, text search dictionaries, subscriptions, REINDEX, LISTEN/NOTIFY, DISCARD, SET/RESET/SHOW scoping, TRUNCATE CASCADE/RESTART, pg_dump's sequence forms, opclass CREATE INDEX, VACUUM options, SELECT INTO, regex/SIMILAR TO/BETWEEN SYMMETRIC/JSON operators, tokenizer operators) and PostgreSQL literals (booleans, digit separators, ISO 8601 durations, `'{...}'` arrays).
 - **Catalog:** roles, databases, foreign servers and tokenizers as catalog entries with stable oids and permissions; renames of every entry kind through one template; schema sets shared across a rename; `SqlCompatibility::POSTGRES`; dependency `owned_by`; catalog-log WAL records; triggers stored with their tables.
 - **Commit path and storage:** the catalog log on upstream's group commit, the pre-checkpoint hook, two-phase commit with the server's stores, SereneDB storage versions in the low half of `StorageVersion`, and the refusal of SereneDB-only state in DuckDB files.
-- **Compression and scans:** dict_fsst FSST+ layouts, filters evaluated inside bitpacking, ALP, RLE and dict_fsst, the compiled zonemap checker, `TableFilterPushdown`.
+- **Compression and scans:** the columnstore's codec ids and compression levels, the 12-bit and prefix variants of FSST, the compiled zonemap checker, `TableFilterPushdown`.
 - **Functions and binding:** PostgreSQL functions and casts, implicit-cast ranking of string literals, the date_trunc family with monotone predicate ranges, bucket rewrites, aggregate input dedup.
 - **Table functions and indexes:** point lookups for CSV, parquet, JSON, text and DuckDB files, `consume_top_n`, `set_scan_order`, external index hooks keyed by stable column id.
 - **Client API and execution:** typed parameter hints, a caller-driven result collector and inline single-task driving for the pg-wire session, session-scoped `threads`, sink-lock reductions.
@@ -258,7 +266,7 @@ The suite runs with every other suite when duckdb or a dependency they share cha
 
 ### Changing the DuckDB on-disk format
 
-A DuckDB file must hold only what DuckDB reads, so SereneDB-only state (stored generated columns, the dict_fsst plus modes, owners and privileges, ...) never goes into one. Follow the rules in [Storage compatibility](../../.claude/rules/storage.md#duckdb-database-files), then:
+A DuckDB file must hold only what DuckDB reads, so SereneDB-only state (stored generated columns, the columnstore's codecs, owners and privileges, ...) never goes into one. Follow the rules in [Storage compatibility](../../.claude/rules/storage.md#duckdb-database-files), then:
 
 - if DuckDB can store the change, add its DDL/DML to `base.sql` or `changes.sql` and a query to `check_base.sql` or `check_changes.sql`;
 - if it cannot, add the refusal to `third_party/duckdb/test/sql/storage/serenedb_state_in_duckdb_file.test`;

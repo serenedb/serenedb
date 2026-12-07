@@ -1009,7 +1009,7 @@ void SessionTransaction::Release() noexcept {
 }
 
 void SessionTransaction::Commit(duckdb::ClientContext& context) {
-  absl::Cleanup rollback = [this, &context] { Rollback(&context); };
+  absl::Cleanup rollback = [this, &context] { Rollback(context); };
   Transactions::Get().Commit(*this, context);
   std::move(rollback).Cancel();
   _state = SessionState::Committed;
@@ -1028,8 +1028,7 @@ void SessionTransaction::Commit(duckdb::ClientContext& context) {
   }
 }
 
-void SessionTransaction::Rollback(
-  duckdb::optional_ptr<duckdb::ClientContext> context) noexcept {
+void SessionTransaction::Rollback(duckdb::ClientContext& context) noexcept {
   for (auto it = _changes.rbegin(); it != _changes.rend(); ++it) {
     it->set->Undo(*it->version, it->kind);
   }
@@ -1044,20 +1043,23 @@ void SessionTransaction::Rollback(
   }
   for (auto& db : attached) {
     duckdb::DatabaseManager::Get(db.get().GetDatabase())
-      .RollbackAttach(context, db.get());
+      .RollbackAttach(&context, db.get());
   }
   _state = SessionState::RolledBack;
 }
 
 DatabaseTransaction::DatabaseTransaction(
-  TransactionManager& manager, duckdb::ClientContext& context,
+  TransactionManager& manager, duckdb::Context& context,
   std::shared_ptr<SessionTransaction> session)
   : duckdb::Transaction{manager, context}, _session{std::move(session)} {}
 
 duckdb::Transaction& TransactionManager::StartTransaction(
-  duckdb::ClientContext& context) {
+  duckdb::Context& context, duckdb::MetaTransaction& meta_transaction) {
+  auto client = context.TryGetClientContext();
+  SDB_ASSERT(client);
   auto transaction = std::make_unique<DatabaseTransaction>(
-    *this, context, ConnectionContext::Get(context).AcquireTransaction());
+    *this, context,
+    ConnectionContext::Get(*client).AcquireTransaction(meta_transaction));
   auto& result = *transaction;
   absl::MutexLock lock{&_mutex};
   _active.emplace(&result, std::move(transaction));
@@ -1093,17 +1095,15 @@ duckdb::ErrorData TransactionManager::CommitTransaction(
   return {};
 }
 
-void TransactionManager::RollbackTransaction(duckdb::Transaction& transaction) {
+void TransactionManager::RollbackTransaction(duckdb::ClientContext& context,
+                                             duckdb::Transaction& transaction) {
   absl::Cleanup remove = [&] { Remove(transaction); };
   auto& session = transaction.Cast<DatabaseTransaction>().Session();
-  if (session.State() != SessionState::Active) {
+  if (session.State() != SessionState::Active ||
+      context.transaction.HasActiveTransaction()) {
     return;
   }
-  const auto context = transaction.context.lock();
-  if (context && context->transaction.HasActiveTransaction()) {
-    return;
-  }
-  session.Rollback(context.get());
+  session.Rollback(context);
 }
 
 void TransactionManager::PushAttach(duckdb::Transaction& transaction,

@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE cwk_t (a INT)
+
+
+statement ok
+CREATE VIEW cwk_v AS SELECT a FROM cwk_t
+
+
+statement ok
+COMMENT ON TABLE cwk_t IS 'table'
+
+
+statement ok
+COMMENT ON VIEW cwk_v IS 'view'
+
+
+statement error
+COMMENT ON TABLE cwk_v IS 'other'
+----
+db error: ERROR: "cwk_v" is not a table
+
+
+statement error
+COMMENT ON VIEW cwk_t IS 'other'
+----
+db error: ERROR: "cwk_t" is not a view
+
+
+query
+SELECT obj_description('cwk_t'::regclass, 'pg_class') AS of_table, obj_description('cwk_v'::regclass, 'pg_class') AS of_view
+----
+of_table	of_view
+table	view
+
+
+statement ok
+DROP VIEW cwk_v
+
+
+statement ok
+DROP TABLE cwk_t

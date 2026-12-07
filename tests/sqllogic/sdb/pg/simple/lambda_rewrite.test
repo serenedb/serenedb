@@ -303,8 +303,8 @@ EXPLAIN (FORMAT compact) SELECT i FROM lr WHERE lr_any_above(i - 1, l)
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: #0
-  FILTER (est=1) Expression: invoke(lambda 0_macro_argument_0_0: ((0_macro_argument_0_0 > 0) AND (len(list_filter(l, lambda e: (e > 0_macro_argument_0_0), 0_macro_argument_0_0)) > 0)), (i - 1), l)
-    IRESEARCH_SCAN (est=3) Table: lr; Projections: i, l
+  FILTER (est=1) Expression: (invoke(lambda 0_macro_argument_0_0: len(list_filter(l, lambda e: (e > 0_macro_argument_0_0), 0_macro_argument_0_0)), (i - 1), l) > 0)
+    IRESEARCH_SCAN (est=2) Table: lr; Projections: i, l; Column Filter: (i > 1)
 
 query
 SELECT i FROM lr WHERE lr_any_above(i - 1, l) ORDER BY i
@@ -356,7 +356,7 @@ query
 EXPLAIN (FORMAT compact) SELECT lr_use(lr_pair(i * 10), i + 5, i + 5), lr_use_volatile(lr_pair(i * 10), random()) FROM lr
 ----
 QUERY PLAN
-PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: (((((0_macro_argument_0_0 + (0_macro_argument_0_0 + 1)) + #1) + #1) + #1) + #1), (i * 10), (i + 5)), invoke(lambda 0_macro_argument_0_0: ((CAST((0_macro_argument_0_0 + (0_macro_argument_0_0 + 1)) AS DOUBLE) + #1) - #1), (i * 10), random())
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_1, 0_macro_argument_0_0: (((((0_macro_argument_0_0 + (0_macro_argument_0_0 + 1)) + 0_macro_argument_0_1) + 0_macro_argument_0_1) + 0_macro_argument_0_1) + 0_macro_argument_0_1), (i + 5), (i * 10)), invoke(lambda 0_macro_argument_0_1, 0_macro_argument_0_0: ((CAST((0_macro_argument_0_0 + (0_macro_argument_0_0 + 1)) AS DOUBLE) + 0_macro_argument_0_1) - 0_macro_argument_0_1), random(), (i * 10))
   IRESEARCH_SCAN (est=3) Table: lr; Projections: i
 
 query
@@ -371,7 +371,7 @@ query
 EXPLAIN (FORMAT compact) SELECT lr_use(lr_pair(i * 10), i * 10, i + 5) FROM lr
 ----
 QUERY PLAN
-PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: (((((0_macro_argument_0_0 + (0_macro_argument_0_0 + 1)) + 0_macro_argument_0_0) + 0_macro_argument_0_0) + #1) + #1), (i * 10), (i + 5))
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_2, 0_macro_argument_0_0: (((((0_macro_argument_0_0 + (0_macro_argument_0_0 + 1)) + 0_macro_argument_0_0) + 0_macro_argument_0_0) + 0_macro_argument_0_2) + 0_macro_argument_0_2), (i + 5), (i * 10))
   IRESEARCH_SCAN (est=3) Table: lr; Projections: i
 
 query
@@ -386,7 +386,7 @@ query
 EXPLAIN (FORMAT compact) SELECT lr_use(lr_pair(i * 10), i + 5, i + 6) FROM lr
 ----
 QUERY PLAN
-PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: (((((0_macro_argument_0_0 + (0_macro_argument_0_0 + 1)) + #1) + #1) + #2) + #2), (i * 10), (i + 5), (i + 6))
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_2, 0_macro_argument_0_1, 0_macro_argument_0_0: (((((0_macro_argument_0_0 + (0_macro_argument_0_0 + 1)) + 0_macro_argument_0_1) + 0_macro_argument_0_1) + 0_macro_argument_0_2) + 0_macro_argument_0_2), (i + 6), (i + 5), (i * 10))
   IRESEARCH_SCAN (est=3) Table: lr; Projections: i
 
 query

@@ -26,6 +26,7 @@
 #include <fast_float/fast_float.h>
 
 #include <duckdb/common/exception.hpp>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -34,6 +35,12 @@
 
 namespace irs::pg {
 namespace {
+
+std::string_view ErrorSubtype(const duckdb::ErrorData& error) {
+  const auto& extra = error.ExtraInfo();
+  const auto it = extra.find("error_subtype");
+  return it != extra.end() ? it->second : std::string_view{};
+}
 
 int DuckExceptionToErrcode(duckdb::ExceptionType type) {
   switch (type) {
@@ -117,9 +124,7 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
       return ErrcodeForFileAccess(value);
     }
   }
-  const auto subtype_it = extra.find("error_subtype");
-  const std::string_view subtype =
-    subtype_it != extra.end() ? subtype_it->second : std::string_view{};
+  const auto subtype = ErrorSubtype(error);
   if (subtype == "INVALID_ESCAPE_SEQUENCE") {
     return ERRCODE_INVALID_ESCAPE_SEQUENCE;
   }
@@ -134,6 +139,12 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   }
   if (subtype == "INTERVAL_FIELD_OVERFLOW") {
     return ERRCODE_INTERVAL_FIELD_OVERFLOW;
+  }
+  if (subtype == "INVALID_ARGUMENT_FOR_LOG") {
+    return ERRCODE_INVALID_ARGUMENT_FOR_LOG;
+  }
+  if (subtype == "INVALID_ARGUMENT_FOR_POWER_FUNCTION") {
+    return ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION;
   }
   if (subtype == "FEATURE_NOT_SUPPORTED") {
     return ERRCODE_FEATURE_NOT_SUPPORTED;
@@ -272,11 +283,8 @@ SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
       .errmsg = error.RawMessage(),
     };
   }
+  const auto subtype = ErrorSubtype(error);
   if (error.Type() == duckdb::ExceptionType::TRANSACTION) {
-    const auto& extra = error.ExtraInfo();
-    const auto subtype_it = extra.find("error_subtype");
-    const std::string_view subtype =
-      subtype_it != extra.end() ? subtype_it->second : std::string_view{};
     if (subtype == "CROSS_DATABASE_WRITE") {
       return SqlErrorData{
         .errcode = ERRCODE_FEATURE_NOT_SUPPORTED,
@@ -305,6 +313,12 @@ SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
                 ? "canceling statement due to statement timeout"
                 : "canceling statement due to user request",
   };
+  if (subtype == "SYNTAX_ERROR") {
+    if (const auto end = data.errmsg.find('\n'); end != std::string::npos) {
+      data.errhint = data.errmsg.substr(end + 1);
+      data.errmsg.resize(end);
+    }
+  }
   // PG's error Position is a 1-based offset into the query; DuckDB records a
   // 0-based one in extra_info["position"]. This is a byte offset -- exact for
   // ASCII; PG counts characters, so a multibyte query would need the query

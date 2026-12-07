@@ -308,16 +308,6 @@ SELECT list_sort([1, 3, NULL, 5, NULL, -5]);
 list_sort
 {-5,1,3,5,NULL,NULL}
 
-# DOCS_TEST: example_030
-
-# DOCS_TEST_BODY
-
-query
-[-5, 1, 3, 5, NULL, NULL]
-----
-list_value
-{-5,1,3,5,NULL,NULL}
-
 # DOCS_TEST: example_031
 
 # DOCS_TEST_BODY
@@ -326,16 +316,6 @@ query
 SELECT list_sort([1, 3, NULL, 2], 'ASC');
 ----
 list_sort
-{1,2,3,NULL}
-
-# DOCS_TEST: example_032
-
-# DOCS_TEST_BODY
-
-query
-[1, 2, 3, NULL]
-----
-list_value
 {1,2,3,NULL}
 
 # DOCS_TEST: example_033
@@ -348,35 +328,15 @@ SELECT list_sort([1, 3, NULL, 2], 'DESC', 'NULLS FIRST');
 list_sort
 {NULL,3,2,1}
 
-# DOCS_TEST: example_034
-
-# DOCS_TEST_BODY
-
-query
-[NULL, 3, 2, 1]
-----
-list_value
-{NULL,3,2,1}
-
 # DOCS_TEST: example_035
 
 # DOCS_TEST_BODY
 
 query
-SELECT list_sort([1, 3, NULL, 5, NULL, -5]);
+SELECT list_reverse_sort([1, 3, NULL, 5, NULL, -5]);
 ----
-list_sort
-{-5,1,3,5,NULL,NULL}
-
-# DOCS_TEST: example_036
-
-# DOCS_TEST_BODY
-
-query
-[-5, 1, 3, 5, NULL, NULL]
-----
-list_value
-{-5,1,3,5,NULL,NULL}
+list_reverse_sort
+{5,3,1,-5,NULL,NULL}
 
 # DOCS_TEST: example_037
 
@@ -386,16 +346,6 @@ query
 SELECT list_reverse_sort([1, 3, NULL, 2], 'NULLS LAST');
 ----
 list_reverse_sort
-{3,2,1,NULL}
-
-# DOCS_TEST: example_038
-
-# DOCS_TEST_BODY
-
-query
-[3, 2, 1, NULL]
-----
-list_value
 {3,2,1,NULL}
 
 # DOCS_TEST: example_039

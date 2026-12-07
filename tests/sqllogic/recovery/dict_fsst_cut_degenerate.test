@@ -1,13 +1,6 @@
-# dict_fsst cut sizing: the degenerate dictionaries, where the cut's preconditions barely hold.
-#
-# The cut paths carry assumptions that only bite at the edges: tuple_count == 1 is a special case in
-# both CutPlain and CutCleaved (there is no row to exclude), CleaveEncoded has separate paths for
-# n == 1 and n >= 2, the prefix-group budget is floored at 1, and a segment that never encodes at all
-# takes the small-dictionary cut instead. A rewind also needs a certificate to rewind TO, so a segment
-# whose very first near-block cleave already overflows has to recover without one.
-#
-# None of these shapes should reach a block boundary at all; they are here so the edge paths are
-# exercised and keep round-tripping, not because they are near the block.
+# Text segment sizing: the degenerate dictionaries: one row, one entry, one huge value, one shared
+# prefix, a handful of values, empty strings and NULLs. None of them comes near the end of a block:
+# they have to round-trip.
 
 control substitution on
 
@@ -45,7 +38,7 @@ statement ok
 CREATE TABLE dfd.one_huge AS SELECT ord, repeat('H', 60000) AS s FROM range(40) t(ord) ORDER BY ord;
 
 
-# every value shares ONE prefix, so the whole dictionary is a single group (budget floor of 1)
+# every value shares ONE prefix
 statement ok
 CREATE TABLE dfd.single_group AS
   SELECT ord, 'one/shared/prefix/for/absolutely/everything/'||substr(md5(ord::VARCHAR),1,12) AS s
@@ -60,15 +53,12 @@ CREATE TABLE dfd.mixed_holes AS
   FROM range(40000) t(ord) ORDER BY ord;
 
 
-# stays under the encode threshold for its whole life, so it never FSST-encodes and takes the
-# small-dictionary cut path instead of any cleave
+# three values, a dictionary too small to be compressed
 statement ok
 CREATE TABLE dfd.tiny_dict AS SELECT ord, ('v'||(ord % 3)::VARCHAR) AS s FROM range(40000) t(ord) ORDER BY ord;
 
 
-# adversarial for the group pricing: every sorted-adjacent pair shares exactly ONE byte, so a cleave
-# would want thousands of groups each saving a single byte while costing more than that in metadata.
-# The DP prices groups, so these must all come out plain-or-native rather than bloating a plus layout.
+# neighbours in sorted order share exactly ONE byte, too little to be worth storing once
 statement ok
 CREATE TABLE dfd.junk_lcp1 AS
   SELECT ord, chr(65 + ((ord//2) % 26)::INT) || md5(ord::VARCHAR) AS s FROM range(60000) t(ord) ORDER BY ord;
@@ -129,8 +119,7 @@ single_group	40000	t
 tiny_dict	40000	t
 
 
-# the junk shape must not have been paid for with a bloated plus layout: single-byte prefixes cannot
-# fund a group's metadata, so the segments come out native
+# a single shared byte is never worth a prefix layout
 query
 SELECT bool_and(segment_info NOT LIKE '%PLUS%') AS junk_stays_native
   FROM pragma_storage_info('dfd.junk_lcp1', include_segment_info=true)

@@ -130,21 +130,21 @@ connection c_eho user=eho_probe password=eho_pw
 statement error
 DROP FUNCTION eho.ov(text);
 ----
-db error: ERROR: function ov(VARCHAR) does not exist
+db error: ERROR: function eho.ov(VARCHAR) does not exist
 
 
 connection c_eho user=eho_probe password=eho_pw
 statement error
 COMMENT ON FUNCTION eho.ov(text) IS 'probe';
 ----
-db error: ERROR: function ov(VARCHAR) does not exist
+db error: ERROR: function eho.ov(VARCHAR) does not exist
 
 
 connection c_eho user=eho_probe password=eho_pw
 statement error
 GRANT EXECUTE ON FUNCTION eho.ov(text) TO eho_grantee;
 ----
-db error: ERROR: function ov(VARCHAR) does not exist
+db error: ERROR: function eho.ov(VARCHAR) does not exist
 
 
 connection c_eho user=eho_probe password=eho_pw
@@ -165,7 +165,7 @@ connection c_eho user=eho_probe password=eho_pw
 statement error
 DROP FUNCTION eho.ov;
 ----
-db error: ERROR: function name "ov" is not unique
+db error: ERROR: function name "eho.ov" is not unique
 HINT: Specify the argument list to select the function unambiguously.
 
 
@@ -173,7 +173,7 @@ connection c_eho user=eho_probe password=eho_pw
 statement error
 DROP FUNCTION eho.ov CASCADE;
 ----
-db error: ERROR: function name "ov" is not unique
+db error: ERROR: function name "eho.ov" is not unique
 HINT: Specify the argument list to select the function unambiguously.
 
 
@@ -181,7 +181,7 @@ connection c_eho user=eho_probe password=eho_pw
 statement error
 DROP ROUTINE eho.ov;
 ----
-db error: ERROR: routine name "ov" is not unique
+db error: ERROR: routine name "eho.ov" is not unique
 HINT: Specify the argument list to select the routine unambiguously.
 
 
@@ -216,7 +216,7 @@ GRANT INSERT ON eho.orders TO eho_probe;
 
 
 statement ok
-CREATE FUNCTION eho.tag(a int) RETURNS text LANGUAGE sql AS $$ SELECT 'owner-tag' $$;
+CREATE FUNCTION eho.tag(a int) RETURNS text LANGUAGE sql AS $$ SELECT 'owner-tag' || a::text $$;
 
 
 statement ok
@@ -224,7 +224,7 @@ REVOKE EXECUTE ON FUNCTION eho.tag(int) FROM PUBLIC;
 
 
 statement ok
-CREATE FUNCTION eho.tag(a bigint) RETURNS text LANGUAGE sql AS $$ SELECT 'planted' $$;
+CREATE FUNCTION eho.tag(a bigint) RETURNS text LANGUAGE sql AS $$ SELECT 'planted' || a::text $$;
 
 
 statement ok

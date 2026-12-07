@@ -20,10 +20,11 @@ The table below shows all the built-in general-purpose data types. The alternati
 | `BOOLEAN`                  | `BOOL`, `LOGICAL`                  | Logical Boolean (`true` / `false`)                                                                         |
 | `CIDR`                     |                                    | IPv4 or IPv6 network address, see [Inet](./inet.md#cidr)                                                   |
 | `DATE`                     |                                    | Calendar date (year, month, day)                                                                           |
-| `DECIMAL(prec, scale)`     | `NUMERIC(prec, scale)`, `DEC(prec, scale)` | Fixed-precision number with the given width (precision) and scale, defaults to `prec = 18` and `scale = 3` |
+| `DECIMAL(prec, scale)`     | `NUMERIC(prec, scale)`, `DEC(prec, scale)` | Fixed-precision number with the given width (precision) and scale, defaults to `prec = 38` and `scale = 10` |
 | `DOUBLE`                   | `FLOAT8`                           | Double precision floating-point number (8 bytes)                                                           |
 | `ENUM` |  | Dictionary-encoded set of named values, declared with [`CREATE TYPE`](../statements/create_type/index.md) |
 | `FLOAT`                    | `FLOAT4`, `REAL`                   | Single precision floating-point number (4 bytes)                                                           |
+| `GEOGRAPHY` |  | Geometry on the surface of the Earth, with longitudes and latitudes as coordinates, see [Geography](./geometry.md#geography) |
 | `GEOMETRY` |  | Planar geometry with an optional coordinate reference system, see [Geometry](./geometry.md) |
 | `HUGEINT`                  | `INT128` | Signed sixteen-byte integer                                                                                |
 | `INET` |  | IPv4 or IPv6 host address with an optional netmask, see [Inet](./inet.md) |

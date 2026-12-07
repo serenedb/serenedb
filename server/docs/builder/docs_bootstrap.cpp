@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <cstring>
 #include <duckdb/common/error_data.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <exception>
 #include <iresearch/store/storage.hpp>
@@ -65,7 +64,6 @@ bool BuildDocsIndex(const std::filesystem::path& corpus,
   std::string data;
   try {
     data = irs::ReadWhole<std::string>(
-      duckdb::QueryContext{},
       irs::DuckDBEngine::Instance().instance().GetInternalFileSystem(),
       corpus.string());
   } catch (const std::exception& e) {

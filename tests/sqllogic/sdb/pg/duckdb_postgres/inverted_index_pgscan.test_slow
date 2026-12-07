@@ -85,8 +85,7 @@ t
 
 # INCLUDE'd columns (tag, views) are stored in the iresearch columnstore at
 # CREATE INDEX time, so projections over them don't need source-row
-# materialisation. They work today even though postgres_scan isn't a
-# fast-path source.
+# materialisation.
 query
 SELECT tag, views FROM pg_articles_v_idx_${__DATABASE__}
 WHERE body @@ ts_phrase('pudge')

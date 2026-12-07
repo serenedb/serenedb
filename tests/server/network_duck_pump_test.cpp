@@ -109,7 +109,7 @@ TEST(NetworkCpuResumer, DrivesQueryAndParksOffTestThread) {
   ASSERT_FALSE(prepared->HasError());
   duckdb::vector<duckdb::Value> params;
   duckdb::QueryParameters parameters;
-  parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
+  parameters.caller_drives = true;
   auto pending = prepared->Submit(params, parameters);
   ASSERT_FALSE(pending->HasError());
 

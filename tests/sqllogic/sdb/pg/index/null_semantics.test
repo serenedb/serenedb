@@ -321,7 +321,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE scope NOT IN ('y', 'z', NULL)
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Index: ns_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
   Index Filter:
     Empty
 

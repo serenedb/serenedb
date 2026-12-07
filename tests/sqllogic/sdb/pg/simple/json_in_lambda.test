@@ -1,0 +1,24 @@
+statement ok
+CREATE TABLE json_in_lambda(items json[]);
+
+
+statement ok
+INSERT INTO json_in_lambda
+SELECT list_transform(range(5000), lambda i: ('{"name": "café number ' || i || '", "tags": ["first tag of ' || i || '"]}')::json);
+
+
+query
+SELECT len(list_distinct([x ->> 'name' for x in items])) AS text,
+       len(list_distinct([x -> 'name' for x in items])) AS json,
+       len(list_distinct([x #>> '{tags,0}' for x in items])) AS path_text,
+       len(list_distinct([x #> '{tags}' for x in items])) AS path_json,
+       list_transform(items, lambda x: x ->> 'name')[1] AS first,
+       list_transform(items, lambda x: x ->> 'name')[5000] AS last
+FROM json_in_lambda;
+----
+text	json	path_text	path_json	first	last
+5000	5000	5000	5000	café number 0	café number 4999
+
+
+statement ok
+DROP TABLE json_in_lambda;

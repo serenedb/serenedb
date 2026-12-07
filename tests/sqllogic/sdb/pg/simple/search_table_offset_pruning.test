@@ -140,9 +140,8 @@ query
 EXPLAIN (FORMAT compact) EXECUTE op_q
 ----
 QUERY PLAN
-EXECUTE
-  TOP_N (est=3) Top: 3; Offset: 500; Order By: k ASC
-    IRESEARCH_SCAN (est=10000) Table: op; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
+TOP_N (est=3) Top: 3; Offset: 500; Order By: k ASC
+  IRESEARCH_SCAN (est=10000) Table: op; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
 
 
 query
@@ -162,9 +161,8 @@ query
 EXPLAIN (FORMAT compact) EXECUTE op_q
 ----
 QUERY PLAN
-EXECUTE
-  TOP_N (est=3) Top: 3; Offset: 500; Order By: k ASC
-    IRESEARCH_SCAN (est=10000) Table: op; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
+TOP_N (est=3) Top: 3; Offset: 500; Order By: k ASC
+  IRESEARCH_SCAN (est=10000) Table: op; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
 
 
 query

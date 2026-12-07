@@ -445,7 +445,7 @@ struct XmlFunctionState final : duckdb::FunctionLocalState {
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitXmlFunction(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData*) {
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
   return duckdb::make_uniq<XmlFunctionState>();
 }
 
@@ -473,7 +473,7 @@ void WellFormedFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void WellFormedByOptionFunction(duckdb::DataChunk& args,
                                 duckdb::ExpressionState& state,
                                 duckdb::Vector& result) {
-  WellFormed(args, state, result, CurrentXmlOption(state.GetContext()));
+  WellFormed(args, state, result, CurrentXmlOption(state.GetClientContext()));
 }
 
 void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,

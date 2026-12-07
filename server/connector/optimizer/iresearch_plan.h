@@ -48,7 +48,7 @@ namespace sdb::optimizer {
 
 void IResearchPushdownComplexFilter(
   duckdb::ClientContext& context, duckdb::LogicalGet& get,
-  duckdb::FunctionData* bind_data,
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data,
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters);
 
 void RegisterIResearchPlanOptimizer(duckdb::DatabaseInstance& db);

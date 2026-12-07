@@ -29,7 +29,6 @@
 #include <cstring>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/formats/format_utils.hpp>
@@ -37,6 +36,7 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/store/bound_file_system.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -4558,7 +4558,7 @@ TEST_P(DirectoryTestCase, write_whole) {
   auto& fs = _dir->Fs();
   const auto path = fs.JoinPath(_dir->Root(), "file");
   const auto read = [&] {
-    return irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
+    return irs::ReadWhole<std::string>(fs, path);
   };
   if (_dir->Kind() == ::tests::StorageKind::Memory) {
     ASSERT_THROW(irs::WriteWhole(fs, path, "file", false),
@@ -4871,7 +4871,7 @@ TEST(DirectoryTest, memory_segments_without_memory_to_compact_stay_in_blocks) {
 
 TEST(DirectoryTest, private_memory) {
   auto& db = irs::DuckDBEngine::Instance().instance();
-  duckdb::MemoryFileSystem fs;
+  irs::HeapFileSystem fs{irs::DuckDBEngine::Instance().instance()};
   const ::tests::IndexDir files{db, fs, TestEnv::MemoryRoot()};
   ASSERT_EQ(::tests::StorageKind::Memory, files.Kind());
 
@@ -4913,7 +4913,7 @@ TEST(DirectoryTest, private_memory) {
 }
 
 TEST(DirectoryTest, private_memory_open_missing_file) {
-  duckdb::MemoryFileSystem fs;
+  irs::HeapFileSystem fs{irs::DuckDBEngine::Instance().instance()};
   const ::tests::IndexDir files{irs::DuckDBEngine::Instance().instance(), fs,
                                 TestEnv::MemoryRoot()};
   ASSERT_THROW(files.Open("missing", duckdb::MappedFileAccess::NORMAL),
@@ -4923,8 +4923,8 @@ TEST(DirectoryTest, private_memory_open_missing_file) {
 
 TEST(DirectoryTest, private_memory_roots_are_separate) {
   auto& db = irs::DuckDBEngine::Instance().instance();
-  duckdb::MemoryFileSystem lhs_fs;
-  duckdb::MemoryFileSystem rhs_fs;
+  irs::HeapFileSystem lhs_fs{db};
+  irs::HeapFileSystem rhs_fs{db};
   const ::tests::IndexDir lhs{db, lhs_fs, TestEnv::MemoryRoot()};
   const ::tests::IndexDir rhs{db, rhs_fs, TestEnv::MemoryRoot()};
   const auto write = [](const ::tests::IndexDir& files, std::string_view name,
@@ -4961,7 +4961,7 @@ TEST(DirectoryTest, private_memory_roots_are_separate) {
 
 TEST(DirectoryTest, memory_files_written_through_windows_read_back) {
   auto& db = irs::DuckDBEngine::Instance().instance();
-  duckdb::MemoryFileSystem heap;
+  irs::HeapFileSystem heap{db};
   const ::tests::IndexDir private_files{db, heap, TestEnv::MemoryRoot()};
   const ::tests::IndexDir shared_files{db, TestEnv::MemoryRoot()};
   constexpr uint64_t kValues = 100000;

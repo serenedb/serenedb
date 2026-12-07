@@ -157,8 +157,9 @@ void CheckPolymorphicType(const duckdb::LogicalType& type) {
 constexpr int64_t kMaxArraySize = 134217727;
 constexpr size_t kMaxArrayDims = 6;
 
-size_t BoundDimensionCount(duckdb::BindScalarFunctionInput& input) {
-  const auto* dims = input.GetArguments()[1].get();
+template<typename Input>
+size_t BoundDimensionCount(Input& input) {
+  const duckdb::Expression* dims = input.GetArguments()[1].get();
   if (dims->IsFoldable() || dims->HasParameter()) {
     const auto value = input.GetConstant(1);
     if (value.IsNull()) {
@@ -182,9 +183,8 @@ size_t BoundDimensionCount(duckdb::BindScalarFunctionInput& input) {
   return 1;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ArrayFillBind(
-  duckdb::BindScalarFunctionInput& input) {
-  const auto element = input.GetArguments()[0]->GetReturnType();
+void ResolveArrayFill(duckdb::ResolveScalarFunctionTypesInput& input) {
+  const auto element = input.GetArgumentType(0);
   CheckPolymorphicType(element);
   const auto ndims = BoundDimensionCount(input);
   if (ndims > kMaxArrayDims) {
@@ -200,7 +200,12 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayFillBind(
   auto& function = input.GetBoundFunction();
   function.GetArguments()[0] = element;
   function.SetReturnType(type);
-  return duckdb::make_uniq<SimpleIntBindData>(static_cast<int32_t>(ndims));
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> ArrayFillBind(
+  duckdb::BindScalarFunctionInput& input) {
+  return duckdb::make_uniq<SimpleIntBindData>(
+    static_cast<int32_t>(BoundDimensionCount(input)));
 }
 
 struct IntegerList {
@@ -346,14 +351,12 @@ void ArrayFillFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ShuffleBind(
-  duckdb::BindScalarFunctionInput& input) {
-  const auto type = input.GetArguments()[0]->GetReturnType();
+void ResolveShuffle(duckdb::ResolveScalarFunctionTypesInput& input) {
+  const auto type = input.GetArgumentType(0);
   CheckPolymorphicType(type);
   auto& function = input.GetBoundFunction();
   function.GetArguments()[0] = type;
   function.SetReturnType(type);
-  return nullptr;
 }
 
 void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -451,6 +454,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
                                               int_list, int_list}}) {
       duckdb::ScalarFunction function{set.name, arguments, list_any,
                                       ArrayFillFunction, ArrayFillBind};
+      function.SetResolveTypesCallback(ResolveArrayFill);
       function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       set.AddFunction(std::move(function));
     }
@@ -463,17 +467,18 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
                                 {list_any},
                                 list_any,
                                 ShuffleFunction,
-                                ShuffleBind,
+                                nullptr,
                                 nullptr,
                                 InitRandomState},
          duckdb::ScalarFunction{"array_sample",
                                 {list_any, duckdb::LogicalType::INTEGER},
                                 list_any,
                                 ShuffleFunction,
-                                ShuffleBind,
+                                nullptr,
                                 nullptr,
                                 InitRandomState},
        }) {
+    function.SetResolveTypesCallback(ResolveShuffle);
     function.SetVolatile();
     function.SetFallible();
     loader.RegisterFunction(std::move(function));

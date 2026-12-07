@@ -109,9 +109,7 @@ void SetDefaults(duckdb::CatalogTransaction transaction,
                  std::vector<PendingDefault>& defaults);
 
 void FollowReferences(duckdb::CatalogTransaction transaction,
-                      duckdb::CatalogEntry& table,
-                      const duckdb::Identifier& old_schema,
-                      const duckdb::Identifier& old_name);
+                      duckdb::CatalogEntry& table);
 
 duckdb::idx_t ReferencedTableOid(const duckdb::TableCatalogEntry& table,
                                  const duckdb::ForeignKeyConstraint& fk);

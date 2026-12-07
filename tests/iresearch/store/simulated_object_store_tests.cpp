@@ -26,7 +26,6 @@
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <functional>
 #include <iresearch/store/storage.hpp>
@@ -58,7 +57,7 @@ void Put(const std::string& path, std::string_view bytes) {
   auto handle =
     Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
                            duckdb::FileFlags::FILE_FLAGS_FILE_CREATE);
-  handle->Write(duckdb::QueryContext{}, const_cast<char*>(bytes.data()),
+  handle->Write(const_cast<char*>(bytes.data()),
                 bytes.size(), 0);
   handle->Close();
 }
@@ -67,7 +66,7 @@ std::string Get(const std::string& path, duckdb::idx_t offset,
                 duckdb::idx_t size) {
   auto handle = Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   std::string bytes(size, '\0');
-  handle->Read(duckdb::QueryContext{}, bytes.data(), size, offset);
+  handle->Read(bytes.data(), size, offset);
   return bytes;
 }
 
@@ -95,8 +94,8 @@ TEST(SimulatedObjectStoreTest, objects_appear_when_their_writer_closes) {
                            duckdb::FileFlags::FILE_FLAGS_FILE_CREATE);
   std::string head = "hello ";
   std::string tail = "object store";
-  writer->Write(duckdb::QueryContext{}, head.data(), head.size(), 0);
-  writer->Write(duckdb::QueryContext{}, tail.data(), tail.size(), head.size());
+  writer->Write(head.data(), head.size(), 0);
+  writer->Write(tail.data(), tail.size(), head.size());
   EXPECT_FALSE(Vfs().FileExists(path));
   writer->Close();
   EXPECT_TRUE(Vfs().FileExists(path));
@@ -121,9 +120,9 @@ TEST(SimulatedObjectStoreTest, writes_are_sequential_and_unclosed_ones_vanish) {
       Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
                              duckdb::FileFlags::FILE_FLAGS_FILE_CREATE);
     std::string bytes = "abc";
-    writer->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
+    writer->Write(bytes.data(), bytes.size(), 0);
     EXPECT_THROW(
-      writer->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 10),
+      writer->Write(bytes.data(), bytes.size(), 10),
       duckdb::NotImplementedException);
   }
   EXPECT_FALSE(Vfs().FileExists(path));
@@ -150,16 +149,16 @@ TEST(SimulatedObjectStoreTest, reads_fail_once_the_object_is_gone_or_replaced) {
   Put(path, "first");
   auto reader = Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   char byte = 0;
-  reader->Read(duckdb::QueryContext{}, &byte, 1, 0);
+  reader->Read(&byte, 1, 0);
   EXPECT_EQ('f', byte);
 
   Put(path, "second");
-  EXPECT_THROW(reader->Read(duckdb::QueryContext{}, &byte, 1, 0),
+  EXPECT_THROW(reader->Read(&byte, 1, 0),
                duckdb::IOException);
 
   auto replaced = Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   Vfs().RemoveFile(path);
-  EXPECT_THROW(replaced->Read(duckdb::QueryContext{}, &byte, 1, 0),
+  EXPECT_THROW(replaced->Read(&byte, 1, 0),
                duckdb::IOException);
 }
 

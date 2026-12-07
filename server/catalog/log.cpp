@@ -32,7 +32,6 @@
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/path.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <duckdb/storage/storage_info.hpp>
 #include <filesystem>
 #include <iresearch/store/storage.hpp>
@@ -105,7 +104,7 @@ void ZeroFill(duckdb::FileHandle& file, uint64_t from, uint64_t to) {
   std::vector<uint8_t> zeros(
     static_cast<size_t>(std::min<uint64_t>(to - from, kIoBytes)));
   for (auto at = from; at < to; at += zeros.size()) {
-    file.Write(duckdb::QueryContext{}, zeros.data(),
+    file.Write(zeros.data(),
                std::min<uint64_t>(zeros.size(), to - at), at);
   }
 }
@@ -183,7 +182,7 @@ std::optional<duckdb::StorageVersion> WalVersion(
 
 void WriteWalHeader(duckdb::FileHandle& file) {
   auto version = duckdb::StorageVersionToDisk(BuildVersions().written);
-  file.Write(duckdb::QueryContext{}, &version, sizeof(version), 0);
+  file.Write(&version, sizeof(version), 0);
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> CreateChunkFile(
@@ -362,7 +361,7 @@ class SnapshotWriter {
     if (_used == 0) {
       return;
     }
-    _file.Write(duckdb::QueryContext{}, _buffer.get(), _used, _offset);
+    _file.Write(_buffer.get(), _used, _offset);
     _offset += _used;
     _used = 0;
   }
@@ -399,7 +398,7 @@ std::vector<std::string> LogFiles(duckdb::FileSystem& fs,
                    files.push_back(std::move(info.path));
                  }
                },
-               nullptr, {.strict = true});
+               {.strict = true});
   return files;
 }
 
@@ -860,8 +859,7 @@ void Log::Write(const Range& range, RecordBuffer& record) {
   try {
     auto offset = kChunkHeaderBytes + (range.begin - range.chunk->begin);
     for (const auto part : record.Framed()) {
-      range.chunk->file->Write(duckdb::QueryContext{},
-                               const_cast<uint8_t*>(part.data()), part.size(),
+      range.chunk->file->Write(const_cast<uint8_t*>(part.data()), part.size(),
                                offset);
       offset += part.size();
     }

@@ -83,7 +83,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_idx WHERE body @@ ts_phrase('f
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=8) Index: cfm_idx; Lookup: search; Column Filter: (c > 150); Output: row-count only
+  IRESEARCH_SCAN (est=20) Index: cfm_idx; Lookup: search; Column Filter: (c > 150); Output: row-count only
     Index Filter:
       Term {Field: body(string); Value: fox}
 
@@ -126,7 +126,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_idx WHERE c > 150;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=40) Index: cfm_idx; Lookup: search; Output: row-count only; Column Filter: (c > 150)
+  IRESEARCH_SCAN (est=100) Index: cfm_idx; Lookup: search; Output: row-count only; Column Filter: (c > 150)
 
 
 query
@@ -274,7 +274,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_st WHERE a > 150;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=40) Table: cfm_st; Output: row-count only; Column Filter: (a > 150)
+  IRESEARCH_SCAN (est=50) Table: cfm_st; Output: row-count only; Column Filter: (a > 150)
 
 
 query
@@ -395,7 +395,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_v_idx WHERE body @@ ts_phrase(
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=8) Index: cfm_v_idx; Column Filter: (c > 150); Output: row-count only
+  IRESEARCH_SCAN (est=10) Index: cfm_v_idx; Column Filter: (c > 150); Output: row-count only
     Index Filter:
       Term {Field: body(string); Value: fox}
 

@@ -19,3 +19,61 @@ SELECT uuid_extract_timestamp(uuidv7()) AS ts;
 ----
 ts
 <slt:ignore>
+
+# DOCS_TEST: wide_decimals
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    99999999999999999999.99 * 99999999999999999999.99 AS product,
+    typeof(99999999999999999999.99 * 99999999999999999999.99) AS product_type;
+----
+product	product_type
+9999999999999999999998000000000000000000.0001	DECIMAL(44,4)
+
+query
+SELECT sum(amount) AS total
+FROM (VALUES (9999999999999999999999999999999999999999.5), (0.5)) AS t(amount);
+----
+total
+10000000000000000000000000000000000000000.0
+
+# DOCS_TEST: max_decimal_width
+
+# DOCS_TEST_BODY
+
+statement ok
+SET max_decimal_width = 50;
+
+statement error
+SELECT 1::DECIMAL(60, 0) AS one;
+----
+db error: ERROR: DECIMAL type width 60 exceeds the maximum DECIMAL width of 50 (SET max_decimal_width to allow wider decimals)
+
+
+# DOCS_TEST_END
+
+statement error
+SELECT 9999999999999999999999999.9::DECIMAL(30, 1) * 9999999999999999999999999.9::DECIMAL(30, 1) AS product;
+----
+Multiplication needs a DECIMAL of 60 digits, the maximum DECIMAL width is 50 (SET max_decimal_width to allow wider decimals)
+
+
+statement ok
+SET max_decimal_width = 38;
+
+query
+SELECT typeof(1::DECIMAL(38, 10) + 1::DECIMAL(38, 10)) AS sum_type;
+----
+sum_type
+DECIMAL(38,10)
+
+statement ok
+RESET max_decimal_width;
+
+query
+SELECT typeof(1::DECIMAL(38, 10) + 1::DECIMAL(38, 10)) AS sum_type;
+----
+sum_type
+DECIMAL(39,10)

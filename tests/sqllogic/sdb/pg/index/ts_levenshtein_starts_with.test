@@ -737,7 +737,7 @@ FROM swq_idx
 WHERE body @@ ('quick' ## ts_levenshtein('brwn', 1, starts_with := true))
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=2) Groups: #0
+HASH_GROUP_BY (est=4) Groups: #0
   IRESEARCH_SCAN (est=4) Index: swq_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title
     Index Filter:
       Phrase {Field: body(string); Parts: "Term:quick(0, 0); LevenshteinAutomatonStartsWith:brwn(1, 1);"; Verify: inline}
@@ -908,8 +908,8 @@ ORDER BY s DESC, t
 LIMIT 2
 ----
 QUERY PLAN
-TOP_N (est=0) Top: 2; Order By: s DESC, t ASC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+TOP_N (est=1) Top: 2; Order By: s DESC, t ASC
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: max(#1)
     IRESEARCH_SCAN (est=1) Index: swk_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw, sdb_inverted_index_term_score$kw
       Index Filter:
         Levenshtein {Field: kw(string); Target: abcd; Starts With: true; Max Terms: 2}
@@ -920,7 +920,7 @@ FROM sw_idx
 WHERE title @@ ts_levenshtein('Nwe Y', 1, starts_with := true)
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=0) Groups: #0
+HASH_GROUP_BY (est=1) Groups: #0
   IRESEARCH_SCAN (est=1) Index: sw_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title
     Index Filter:
       Levenshtein {Field: title(string); Target: Nwe Y; Starts With: true; Max Terms: 0}
@@ -1134,7 +1134,7 @@ FROM swo_idx
 WHERE kw @@ (ts_starts_with('runin') || ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: max(#1)
   IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw, sdb_inverted_index_term_score$kw
     Index Filter:
       Levenshtein {Field: kw(string); Target: runin; Starts With: true; Max Terms: 0}
@@ -1160,8 +1160,8 @@ ORDER BY s DESC, t
 LIMIT 2
 ----
 QUERY PLAN
-TOP_N (est=0) Top: 2; Order By: s DESC, t ASC
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+TOP_N (est=1) Top: 2; Order By: s DESC, t ASC
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: max(#1)
     IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw, sdb_inverted_index_term_score$kw
       Index Filter:
         Levenshtein {Field: kw(string); Target: runin; Starts With: true; Max Terms: 2}
@@ -1173,7 +1173,7 @@ FROM swo_idx
 WHERE kw @@ (ts_starts_with('run') || ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=0) Groups: #0
+HASH_GROUP_BY (est=1) Groups: #0
   IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw
     Index Filter:
       Or
@@ -1199,7 +1199,7 @@ FROM swo_idx
 WHERE kw @@ (ts_any(['runin']) || ts_levenshtein('runin', 1))
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=0) Groups: #0
+HASH_GROUP_BY (est=1) Groups: #0
   IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw
     Index Filter:
       Levenshtein {Field: kw(string); Target: runin; Max Terms: 0}
@@ -1278,7 +1278,7 @@ FROM swo_idx
 WHERE kw @@ (ts_starts_with('runing') && ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=0) Groups: #0
+HASH_GROUP_BY (est=1) Groups: #0
   IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw
     Index Filter:
       Starts With {Field: kw(string); Prefix: runing}
@@ -1304,7 +1304,7 @@ FROM swo_idx
 WHERE kw @@ (ts_starts_with('ru') || ts_levenshtein('nin', 1, prefix := 'run'))
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=0) Groups: #0
+HASH_GROUP_BY (est=1) Groups: #0
   IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw
     Index Filter:
       Starts With {Field: kw(string); Prefix: ru}
@@ -1324,7 +1324,7 @@ FROM swo_idx
 WHERE kw @@ (ts_levenshtein('nin', 1, prefix := 'run') && !!ts_starts_with('ru'))
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Index: swo_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; Projections: id
   Index Filter:
     Empty
 
@@ -1345,7 +1345,7 @@ FROM swo_idx
 WHERE kw @@ (ts_starts_with('runing') && !!ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Index: swo_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; Projections: id
   Index Filter:
     Empty
 

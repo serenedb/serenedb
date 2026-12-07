@@ -131,7 +131,7 @@ void DuckDBEngine::Initialize(DBConfigMutator mutator) {
   if (cfg.storage == duckdb::LogConfig::FILE_STORAGE_NAME) {
     duckdb::case_insensitive_map_t<duckdb::Value> storage_config;
     storage_config["path"] = duckdb::Value(absl::GetFlag(FLAGS_log_path));
-    manager.UpdateLogStorageConfig(*_instance, storage_config);
+    manager.UpdateLogSinkConfig(*_instance, storage_config);
   }
 
   log::SetLogger(&manager.GlobalLogger());

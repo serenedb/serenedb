@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/main/database_file_opener.hpp>
+#include <duckdb/main/database_file_system.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
@@ -245,7 +245,7 @@ duckdb::shared_ptr<duckdb::InputFile> IndexDir::Open(
 }
 
 irs::bstring IndexDir::ReadWhole(std::string_view name) const {
-  return irs::ReadWhole<irs::bstring>(duckdb::QueryContext{}, Fs(),
+  return irs::ReadWhole<irs::bstring>(Fs(),
                                       Fs().JoinPath(Root(), name));
 }
 
@@ -281,7 +281,7 @@ std::vector<std::string> IndexDir::Files() const {
                      files.push_back(std::move(info.path));
                    }
                  },
-                 nullptr, {.strict = true});
+                 {.strict = true});
   return files;
 }
 

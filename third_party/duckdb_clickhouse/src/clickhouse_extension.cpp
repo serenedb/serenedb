@@ -44,7 +44,8 @@ public:
 class ClickHouseExtensionCallback : public ExtensionCallback {
 public:
 	void OnConnectionOpened(ClientContext &context) override {
-		context.registered_state->Insert("clickhouse_extension", make_shared_ptr<ClickHouseExtensionState>());
+		context.GetContext().GetRegisteredState().Insert("clickhouse_extension",
+		                                                  make_shared_ptr<ClickHouseExtensionState>());
 	}
 };
 

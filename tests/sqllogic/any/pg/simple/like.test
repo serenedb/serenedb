@@ -975,3 +975,68 @@ t	f	t
 
 statement ok
 DROP TABLE like_bytea
+
+
+query
+SELECT 'abc' LIKE ANY (ARRAY['x%', 'a%']) AS a, 'abc' LIKE SOME (ARRAY['x%', 'y%']) AS b, 'abc' LIKE ALL (ARRAY['a%', '%c']) AS c, 'abc' LIKE ALL (ARRAY['a%', 'x%']) AS d;
+----
+a	b	c	d
+t	f	t	f
+
+
+query
+SELECT 'ABC' ILIKE ANY (ARRAY['a%']) AS a, 'abc' NOT LIKE ANY (ARRAY['a%', 'x%']) AS b, 'abc' NOT LIKE ALL (ARRAY['x%', 'y%']) AS c, 'ABC' NOT ILIKE ALL (ARRAY['a%', 'x%']) AS d, NOT 'abc' LIKE ANY (ARRAY['a%']) AS e;
+----
+a	b	c	d	e
+t	t	t	f	f
+
+
+query
+SELECT 'a%c' LIKE ANY (ARRAY['a\%c']) AS a, 'azc' LIKE ANY (ARRAY['a\%c']) AS b, 'a_c' NOT LIKE ALL (ARRAY['a\_c']) AS c;
+----
+a	b	c
+t	f	f
+
+
+query
+SELECT 'abc' LIKE ANY (ARRAY['x%', NULL]) AS a, 'abc' LIKE ANY (ARRAY['a%', NULL]) AS b, 'abc' LIKE ALL (ARRAY['x%', NULL]) AS c, 'abc' LIKE ALL (ARRAY['a%', NULL]) AS d, NULL LIKE ANY (ARRAY['a%']) AS e, 'abc' LIKE ANY (NULL::text[]) AS f;
+----
+a	b	c	d	e	f
+NULL	t	f	NULL	NULL	NULL
+
+
+query
+SELECT 'abc' LIKE ANY ('{}'::text[]) AS a, 'abc' LIKE ALL ('{}'::text[]) AS b, 'abc' NOT LIKE ANY ('{}'::text[]) AS c, 'abc' LIKE ANY ('{x%,a%}') AS d;
+----
+a	b	c	d
+f	t	f	t
+
+
+query
+SELECT s FROM (VALUES ('abc'), ('xyz'), (NULL), ('bcd')) AS t(s) WHERE s LIKE ANY (ARRAY['a%', '%d']) ORDER BY s;
+----
+s
+abc
+bcd
+
+
+query
+SELECT 'abc' LIKE ANY (SELECT p FROM (VALUES ('x%'), ('a%')) AS t(p)) AS a, 'abc' LIKE ALL (SELECT p FROM (VALUES ('x%'), ('a%')) AS t(p)) AS b, 'abc' NOT LIKE ALL (VALUES ('x%')) AS c, 'abc' LIKE ANY (SELECT 'a%' WHERE false) AS d;
+----
+a	b	c	d
+t	f	t	f
+
+
+query
+SELECT o.s FROM (VALUES (1, 'abc'), (2, 'xyz')) AS o(id, s) WHERE o.s LIKE ANY (SELECT i.p FROM (VALUES (1, 'a%'), (2, 'a%')) AS i(id, p) WHERE i.id = o.id);
+----
+s
+abc
+
+
+statement error syntax error at or near
+SELECT 'abc' LIKE ANY (ARRAY['a%']) ESCAPE '!';
+
+
+statement error syntax error at or near
+SELECT 'abc' SIMILAR TO ANY (ARRAY['a%']);

@@ -1,22 +1,7 @@
 # Regression for github issue #970: CREATE INDEX ... INCLUDE crashed the
 # server on code-sized VARCHAR corpora when the included column compressed
-# with zstd.
-#
-# zstd used to stream a row group across many 256KiB overflow pages through
-# the BlockManager and flush them out of allocation order: a page holding a
-# vector's string-length metadata was held back until the vector completed
-# while later data pages flushed first. The columnstore WriteContext asserted
-# on the out-of-order flush ("WriteContext::Write out-of-order") -- an
-# InternalError on release builds and an abort on debug builds. On the .col
-# path zstd now bypasses the BlockManager entirely: each vector is one
-# position-addressed contiguous run of compressed bytes plus its
-# string-length array, written through ColumnStreamWriter and read back
-# zero-copy through ColumnStreamReader.
-#
-# The bodies must be large (multi-KB) and poorly compressible so one zstd
-# vector (2048 rows) spans several 256KiB pages: md5 hex garbage, ~2KB per
-# row, >2048 rows so at least one vector's string-length metadata lands on
-# an overflow page rather than the segment page.
+# with zstd. The bodies are large and poorly compressible: ~2KB of md5 hex
+# garbage per row, in more than 2048 rows.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY zstd_mp_dict AS

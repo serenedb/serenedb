@@ -184,7 +184,12 @@ void ForeignServerCatalogEntry::OnDrop() {
   auto& manager = duckdb::DatabaseManager::Get(catalog.GetDatabase());
   if (auto attached = manager.GetDatabase(name);
       attached && attached->ForeignServer() == duckdb::optional_idx{oid}) {
-    manager.DetachInternal(name);
+    attached = nullptr;
+    if (auto detached = manager.DetachInternal(name)) {
+      detached->MarkDetached(duckdb::DatabaseCloseAction::TRY_CHECKPOINT);
+      duckdb::AttachedDatabase::InvokeCloseIfLastReference(
+        detached, duckdb::DatabaseCloseAction::TRY_CHECKPOINT);
+    }
   }
 }
 

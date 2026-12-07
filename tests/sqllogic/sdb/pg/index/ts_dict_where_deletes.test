@@ -62,7 +62,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM wdk_idx WHERE cat = 'lime'
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0
+HASH_GROUP_BY (est=2) Groups: #0
   IRESEARCH_SCAN (est=2) Index: wdk_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
     Index Filter:
       Term {Field: cat(string); Value: lime}
@@ -112,7 +112,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM wdk_idx WHERE cat IN ('fig', 'lime', 'zebra')
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0
+HASH_GROUP_BY (est=2) Groups: #0
   IRESEARCH_SCAN (est=2) Index: wdk_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
     Index Filter:
       Or
@@ -138,7 +138,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM wdk_idx WHERE cat LIKE 'p%'
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0
+HASH_GROUP_BY (est=2) Groups: #0
   IRESEARCH_SCAN (est=2) Index: wdk_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
     Index Filter:
       Starts With {Field: cat(string); Prefix: p}
@@ -170,7 +170,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM wdk_idx WHERE cat BETWEEN 'a' AND 'm'
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0
+HASH_GROUP_BY (est=2) Groups: #0
   IRESEARCH_SCAN (est=2) Index: wdk_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
     Index Filter:
       Range {Field: cat(string); Range: >=a, <=m}
@@ -209,7 +209,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM wdk_idx WHERE length(cat) = 4
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0
+HASH_GROUP_BY (est=2) Groups: #0
   FILTER (est=2) Expression: (length(sdb_inverted_index_term$cat) = 4)
     IRESEARCH_SCAN (est=11) Index: wdk_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
@@ -263,7 +263,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM wdk_idx WHERE cat LIKE 'p%' AND cat <> 'pear'
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0
+HASH_GROUP_BY (est=2) Groups: #0
   IRESEARCH_SCAN (est=2) Index: wdk_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
     Index Filter:
       Bool
@@ -286,7 +286,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM wdk_idx WHERE cat = 'lime' OR length(cat) = 4
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0
+HASH_GROUP_BY (est=2) Groups: #0
   FILTER (est=2) Expression: ((sdb_inverted_index_term$cat = 'lime') OR (length(sdb_inverted_index_term$cat) = 4))
     IRESEARCH_SCAN (est=11) Index: wdk_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
@@ -303,7 +303,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM wdk_idx WHERE cat >= 'lime' AND cat < 'pine'
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0
+HASH_GROUP_BY (est=2) Groups: #0
   IRESEARCH_SCAN (est=2) Index: wdk_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
     Index Filter:
       Range {Field: cat(string); Range: >=lime, <pine}
@@ -374,7 +374,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term
 FROM wdt_idx WHERE body @@ ts_levenshtein('apple', 1)
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=3) Groups: #0
+HASH_GROUP_BY (est=7) Groups: #0
   IRESEARCH_SCAN (est=7) Index: wdt_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
     Index Filter:
       Levenshtein {Field: body(string); Target: apple; Max Terms: 0}
@@ -447,14 +447,13 @@ WHERE cat = 'lime'
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: c, t
-  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
-    PROJECTION (est=1) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL), sdb_inverted_index_term$tag, (sdb_inverted_index_term$tag IS NOT NULL)
-      HASH_GROUP_BY (est=1) Groups: #0, #1
-        IRESEARCH_SCAN (est=3) Index: wdk_idx; Lookup: search; TsDict: cat, tag; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$tag
-          Index Filter:
-            Term {Field: cat(string); Value: lime}
-          Index Filter(cat):
-            Term {Field: cat(string); Value: lime}
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE (#0 IS NOT NULL)) Filter: (#0 IS NOT NULL), list(#1) FILTER (WHERE (#1 IS NOT NULL)) Filter: (#1 IS NOT NULL)
+    HASH_GROUP_BY (est=3) Groups: #0, #1
+      IRESEARCH_SCAN (est=3) Index: wdk_idx; Lookup: search; TsDict: cat, tag; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$tag
+        Index Filter:
+          Term {Field: cat(string); Value: lime}
+        Index Filter(cat):
+          Term {Field: cat(string); Value: lime}
 
 statement ok
 DROP TABLE wdk

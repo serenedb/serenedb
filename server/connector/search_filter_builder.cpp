@@ -1142,7 +1142,7 @@ absl::Status FromComparison(BoolTarget filter, const FilterContext& ctx,
   auto type_id = column_info->logical_type.id();
 
   auto setup_base_filter = [&](auto& range_filter) -> decltype(auto) {
-    SetField(range_filter, *column_info, ValuesOf(*column_info, type_id));
+    SetField(range_filter, *column_info, ValuesOf(*column_info));
     range_filter.SetBoost(ctx.boost);
     SetLeafScorer(range_filter, *column_info);
     switch (op) {
@@ -1371,9 +1371,8 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     AddFilter<irs::Empty>(target);
     return absl::OkStatus();
   }
-  auto& node = AddTermSet(target, column_info->field_id,
-                          ValuesOf(*column_info, type_id), terms,
-                          /*min_match=*/1);
+  auto& node = AddTermSet(target, column_info->field_id, ValuesOf(*column_info),
+                          terms, /*min_match=*/1);
   node.SetBoost(ctx.boost);
   node.SetScorer(LeafScorer(*column_info));
   return absl::OkStatus();
@@ -2448,6 +2447,69 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
   BuildTSQuery(filter, ctx.WithTokenizer(*tokenizer), *column_info, expr);
 }
 
+duckdb::unique_ptr<duckdb::Expression> IndexedTextForm(
+  const FilterContext& ctx, const duckdb::Expression& expr) {
+  if (!ctx.expr_getter || TryGetConstant(expr) ||
+      !duckdb::BoundCastExpression::CastIsInvertibleForEquality(
+        expr.GetReturnType(), duckdb::LogicalType::VARCHAR) ||
+      FindColumnInfoForExpr(ctx, expr)) {
+    return nullptr;
+  }
+  auto text = duckdb::BoundCastExpression::AddCastToType(
+    ctx.client_context, expr.Copy(), duckdb::LogicalType::VARCHAR);
+  if (!FindColumnInfoForExpr(ctx, *text)) {
+    return nullptr;
+  }
+  return text;
+}
+
+duckdb::unique_ptr<duckdb::Expression> TextConstant(
+  const FilterContext& ctx, const duckdb::Expression& expr) {
+  const auto* value = TryGetConstant(expr);
+  if (!value) {
+    return nullptr;
+  }
+  auto text = value->TryCastAs(ctx.client_context, duckdb::LogicalType::VARCHAR,
+                               nullptr, true);
+  if (!text) {
+    return nullptr;
+  }
+  return duckdb::make_uniq<duckdb::BoundConstantExpression>(std::move(*text));
+}
+
+absl::Status FromEquality(BoolTarget filter, const FilterContext& ctx,
+                          const duckdb::Expression& left,
+                          const duckdb::Expression& right, bool not_equal) {
+  if (auto text = IndexedTextForm(ctx, left)) {
+    if (auto value = TextConstant(ctx, right)) {
+      return FromBinaryEq<true>(filter, ctx, *text, *value, not_equal);
+    }
+  }
+  return FromBinaryEq<true>(filter, ctx, left, right, not_equal);
+}
+
+absl::Status FromInList(BoolTarget filter, const FilterContext& ctx,
+                        const duckdb::BoundOperatorExpression& in) {
+  const auto& children = in.GetChildren();
+  auto text = IndexedTextForm(ctx, *children[0]);
+  if (!text) {
+    return FromIn<true>(filter, ctx, in);
+  }
+  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> text_children;
+  text_children.push_back(std::move(text));
+  for (size_t i = 1; i < children.size(); ++i) {
+    auto value = TextConstant(ctx, *children[i]);
+    if (!value) {
+      return FromIn<true>(filter, ctx, in);
+    }
+    text_children.push_back(std::move(value));
+  }
+  const duckdb::BoundOperatorExpression text_in{in.GetExpressionType(),
+                                                duckdb::LogicalType::BOOLEAN,
+                                                std::move(text_children)};
+  return FromIn<true>(filter, ctx, text_in);
+}
+
 absl::Status FromComparisonExpression(
   BoolTarget filter, const FilterContext& ctx,
   const duckdb::BoundFunctionExpression& cmp) {
@@ -2473,9 +2535,9 @@ absl::Status FromComparisonExpression(
   }
   switch (cmp_type) {
     case duckdb::ExpressionType::COMPARE_EQUAL:
-      return FromBinaryEq<true>(filter, ctx, *left, *right, false);
+      return FromEquality(filter, ctx, *left, *right, false);
     case duckdb::ExpressionType::COMPARE_NOTEQUAL:
-      return FromBinaryEq<true>(filter, ctx, *left, *right, true);
+      return FromEquality(filter, ctx, *left, *right, true);
     case duckdb::ExpressionType::COMPARE_LESSTHAN:
     case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
     case duckdb::ExpressionType::COMPARE_GREATERTHAN:
@@ -2508,11 +2570,11 @@ absl::Status FromOperatorExpression(
       return FromIsNull(filter, sub_ctx, op_expr);
     }
     case duckdb::ExpressionType::COMPARE_IN:
-      return FromIn<true>(filter, ctx, op_expr);
+      return FromInList(filter, ctx, op_expr);
     case duckdb::ExpressionType::COMPARE_NOT_IN: {
       FilterContext sub_ctx = ctx;
       sub_ctx.negated = !ctx.negated;
-      return FromIn<true>(filter, sub_ctx, op_expr);
+      return FromInList(filter, sub_ctx, op_expr);
     }
     default:
       return absl::UnimplementedError(
@@ -2708,14 +2770,14 @@ bool IsLosslessWidening(const duckdb::LogicalType& from,
   if (from.id() == FLOAT) {
     return to.id() == DOUBLE;
   }
-  uint8_t to_width = 0;
-  uint8_t to_scale = 0;
+  uint32_t to_width = 0;
+  uint32_t to_scale = 0;
   if (to.id() == DECIMAL) {
     to.GetDecimalProperties(to_width, to_scale);
   }
   if (from.id() == DECIMAL) {
-    uint8_t width = 0;
-    uint8_t scale = 0;
+    uint32_t width = 0;
+    uint32_t scale = 0;
     from.GetDecimalProperties(width, scale);
     return to.id() == DECIMAL && to_scale >= scale &&
            to_width - to_scale >= width - scale;
@@ -2875,6 +2937,22 @@ struct ColumnCast {
   int outside = 0;
 };
 
+bool IsDateOrTimestamp(duckdb::LogicalTypeId id) noexcept {
+  using enum duckdb::LogicalTypeId;
+  switch (id) {
+    case DATE:
+    case TIMESTAMP:
+    case TIMESTAMP_SEC:
+    case TIMESTAMP_MS:
+    case TIMESTAMP_NS:
+    case TIMESTAMP_TZ:
+    case TIMESTAMP_TZ_NS:
+      return true;
+    default:
+      return false;
+  }
+}
+
 ColumnCast CastToColumn(const duckdb::Value& value,
                         const duckdb::LogicalType& type) {
   if (value.type() == type) {
@@ -2893,6 +2971,13 @@ ColumnCast CastToColumn(const duckdb::Value& value,
         return {.value = duckdb::Value::FLOAT(above ? kInf : -kInf)};
       }
       return {.value = duckdb::Value{}, .outside = above ? 1 : -1};
+    }
+    if (IsDateOrTimestamp(type.id()) && IsDateOrTimestamp(value.type().id())) {
+      const auto epoch = duckdb::Value::DATE(duckdb::date_t::epoch())
+                           .DefaultCastAs(value.type());
+      return {
+        .value = duckdb::Value{},
+        .outside = duckdb::ValueOperations::GreaterThan(value, epoch) ? 1 : -1};
     }
     if (const auto max =
           duckdb::Value::MaximumValue(type).DefaultTryCastAs(value.type());
@@ -2923,14 +3008,18 @@ int CastOrder(const duckdb::Value& cast, const duckdb::Value& value) {
   return duckdb::ValueOperations::GreaterThan(value, cast) ? -1 : 0;
 }
 
-template<typename F>
-void WithNumericValue(const duckdb::LogicalType& type,
-                      const duckdb::Value& value, F&& f) {
+void SetNumericTerm(irs::bstring& term, const duckdb::LogicalType& type,
+                    const duckdb::Value& value) {
   SDB_ASSERT(value.type() == type);
+  if (!term_dict::HasNumberTerms(type)) {
+    term.assign(AsRawBytes(value));
+    return;
+  }
   const bool numeric = term_dict::DispatchNumericKind(
     term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId Kind>() {
-      f(term_dict::PromoteNumericValue(term_dict::NumericValueOf<Kind>(
-        [&]<typename T>() { return value.GetValueUnsafe<T>(); })));
+      irs::SetGranularNumericTerm(
+        term, term_dict::PromoteNumericValue(term_dict::NumericValueOf<Kind>(
+                [&]<typename T>() { return value.GetValueUnsafe<T>(); })));
     });
   SDB_ASSERT(numeric);
 }
@@ -2952,23 +3041,27 @@ NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
                                  bool strict) {
   auto cast = CastToColumn(value, type);
   if (cast.outside != 0) {
-    if ((cast.outside > 0) != upper) {
+    const bool above = cast.outside > 0;
+    if (IsDateOrTimestamp(type.id())) {
+      cast.value = above ? duckdb::Value::Infinity(type)
+                         : duckdb::Value::NegativeInfinity(type);
+      strict = above == upper;
+    } else if (above != upper) {
       return {.kind = NumericBound::Kind::Empty};
+    } else {
+      cast.value = above ? duckdb::Value::MaximumValue(type)
+                         : duckdb::Value::MinimumValue(type);
+      strict = false;
     }
-    cast = CastToColumn(upper ? duckdb::Value::MaximumValue(type)
-                              : duckdb::Value::MinimumValue(type),
-                        type);
-    strict = false;
   } else if (const int order = CastOrder(cast.value, value); order != 0) {
     strict = upper ? order > 0 : order < 0;
   }
   NumericBound bound{.kind = NumericBound::Kind::Term, .strict = strict};
-  WithNumericValue(type, cast.value,
-                   [&](auto v) { irs::SetGranularNumericTerm(bound.term, v); });
+  SetNumericTerm(bound.term, type, cast.value);
   return bound;
 }
 
-void SetNumericBound(irs::ByGranularRangeOptions::range_type& range, bool upper,
+void SetNumericBound(irs::SearchRange<irs::bstring>& range, bool upper,
                      NumericBound&& bound) {
   SDB_ASSERT(bound.kind != NumericBound::Kind::Empty);
   auto& term = upper ? range.max : range.min;
@@ -2998,9 +3091,11 @@ bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
     return true;
   }
   if (term_dict::IsNumeric(type_id)) {
-    out.dict = {.layout = layout, .member = irs::DictMember::Numbers};
-    WithNumericValue(type, value,
-                     [&](auto v) { irs::SetGranularNumericTerm(out.term, v); });
+    out.dict = {.layout = layout,
+                .member = term_dict::HasNumberTerms(type)
+                            ? irs::DictMember::Numbers
+                            : irs::DictMember::Strings};
+    SetNumericTerm(out.term, type, value);
     return true;
   }
   return false;
@@ -3038,13 +3133,19 @@ void AddNumericRange(BoolTarget target, const FilterContext& ctx,
     AddFilter<irs::Empty>(target);
     return;
   }
-  auto& range = AddFilter<irs::ByGranularRange>(target);
-  SetField(range, info, RefOf(info, irs::DictMember::Numbers));
-  range.SetBoost(ctx.boost);
-  SetLeafScorer(range, info);
-  auto& bounds = range.mutable_options()->range;
-  SetNumericBound(bounds, false, std::move(lower));
-  SetNumericBound(bounds, true, std::move(upper));
+  const auto set = [&](auto& range) {
+    SetField(range, info, ValuesOf(info));
+    range.SetBoost(ctx.boost);
+    SetLeafScorer(range, info);
+    auto& bounds = range.mutable_options()->range;
+    SetNumericBound(bounds, false, std::move(lower));
+    SetNumericBound(bounds, true, std::move(upper));
+  };
+  if (term_dict::HasNumberTerms(type)) {
+    set(AddFilter<irs::ByGranularRange>(target));
+  } else {
+    set(AddFilter<irs::ByRange>(target));
+  }
 }
 
 absl::Status SetupTermClause(irs::TermClause& clause,

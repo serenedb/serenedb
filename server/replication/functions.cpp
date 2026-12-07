@@ -227,7 +227,7 @@ void ValidateNewName(std::string_view name) {
 
 void CreateOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto names = args.data[0].Values<duckdb::string_t>();
   auto writer = duckdb::FlatVector::Writer<int64_t>(result, args.size());
   for (auto value : names) {
@@ -255,7 +255,7 @@ void CreateOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void DropOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                 duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   for (auto value : args.data[0].Values<duckdb::string_t>()) {
     if (!value.IsValid()) {
       continue;
@@ -288,7 +288,7 @@ void DropOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void OriginOid(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto names = args.data[0].Values<duckdb::string_t>();
   auto writer = duckdb::FlatVector::Writer<int64_t>(result, args.size());
   for (auto value : names) {
@@ -314,7 +314,7 @@ void WriteLsn(duckdb::VectorWriter<duckdb::string_t>& writer, uint64_t lsn) {
 
 void OriginProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                     duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto names = args.data[0].Values<duckdb::string_t>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
@@ -331,7 +331,7 @@ void OriginProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void AdvanceOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                    duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto names = args.data[0].Values<duckdb::string_t>();
   auto lsns = args.data[1].Values<duckdb::string_t>();
   for (idx_t i = 0; i < args.size(); ++i) {
@@ -380,7 +380,7 @@ void SetupSession(duckdb::ClientContext& context, std::string_view name,
 
 void SessionSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto names = args.data[0].Values<duckdb::string_t>();
   for (idx_t i = 0; i < args.size(); ++i) {
     if (!names[i].IsValid()) {
@@ -412,7 +412,7 @@ void ForgetXactLsn(duckdb::ClientContext& context,
 
 void SessionReset(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   ForgetXactLsn(context, RequireSession(context));
   ConnectionContext::Get(context).replication_origin.reset();
   ReturnVoid(result);
@@ -420,7 +420,7 @@ void SessionReset(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void SessionIsSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                     duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   const bool is_setup = Session(context) != nullptr;
   auto writer = duckdb::FlatVector::Writer<bool>(result, args.size());
   for (idx_t i = 0; i < args.size(); ++i) {
@@ -430,7 +430,7 @@ void SessionIsSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void SessionProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   const auto& session = RequireSession(context);
   const auto origin = FindOrigin(context, session.name);
   auto writer =
@@ -442,7 +442,7 @@ void SessionProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void XactSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   const auto& session = RequireSession(context);
   auto lsns = args.data[0].Values<duckdb::string_t>();
   for (idx_t i = 0; i < args.size(); ++i) {
@@ -460,7 +460,7 @@ void XactSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void XactReset(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   if (auto* session = Session(context)) {
     ForgetXactLsn(context, *session);
   }

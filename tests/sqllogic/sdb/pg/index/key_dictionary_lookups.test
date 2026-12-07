@@ -186,7 +186,7 @@ query
 EXPLAIN (FORMAT compact) SELECT n FROM kdl_unique WHERE u <> '00000000-0000-0000-0000-000000000001';
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: kdl_unique; Projections: n; Column Filter: (u != '00000000-0000-0000-0000-000000000001'::UUID)
+IRESEARCH_SCAN (est=2) Table: kdl_unique; Projections: n; Column Filter: (u != '00000000-0000-0000-0000-000000000001'::UUID)
 
 
 query

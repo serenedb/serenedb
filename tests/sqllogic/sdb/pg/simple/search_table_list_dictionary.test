@@ -33,6 +33,16 @@ SELECT count(*) FROM list_dict WHERE element_at(attrs, 'service') = ['svc-3'];
 count
 2558
 
+query
+SELECT
+  (SELECT count(*) FROM list_dict WHERE len(tags) = 2) AS tags,
+  (SELECT count(*) FROM list_dict WHERE cardinality(attrs) = 2) AS attrs,
+  (SELECT count(*) FROM list_dict WHERE len(nested) > 2) AS nested,
+  (SELECT count(*) FROM list_dict WHERE len(nested[3]) = 0) AS empty;
+----
+tags	attrs	nested	empty
+17777	17111	18461	18461
+
 statement ok
 INSERT INTO list_dict SELECT a,
   CASE WHEN a % 11 = 0 THEN NULL ELSE MAP {'service': 'svc-' || (a // 997 % 7), 'host': 'h-' || (a % 13)} END,

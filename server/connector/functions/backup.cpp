@@ -51,7 +51,7 @@ constexpr std::string_view kPgWalfileName = "pg_walfile_name";
 void PgBackupStartFunction(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto& conn = ConnectionContext::Get(context);
   if (!conn.GetSendBuffer()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -98,7 +98,7 @@ void WriteFinishedBackups(duckdb::Vector& lsn, duckdb::Vector& labelfile,
 void PgBackupStopFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto& entries = duckdb::StructVector::GetEntries(result);
   WriteFinishedBackups(entries[0], entries[1], entries[2], args.size(),
                        &ConnectionContext::Get(context));

@@ -36,9 +36,9 @@ The first argument is a [PostgreSQL connection string](https://www.postgresql.or
 
 Pass `READ_ONLY` after the type — `(TYPE postgres, READ_ONLY)` — to open the database for reading only.
 
-## Scan a single table
+## Run a query in PostgreSQL
 
-To read one table without attaching the whole database, use `postgres_scan(connection_string, schema, table)`:
+`postgres_query(database, sql)` runs the SQL text in the attached database as it is written and returns its rows, for queries that need PostgreSQL's own functions or extensions:
 
 <SqlLogicTest id="cookbook/database_integration/postgres_pgscan/example_003" />
 

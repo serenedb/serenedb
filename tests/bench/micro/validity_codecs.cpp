@@ -26,7 +26,6 @@
 #include <cstdlib>
 #include <duckdb.hpp>
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
 #include <duckdb/common/types/vector_cache.hpp>
 #include <filesystem>
@@ -37,6 +36,7 @@
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/store/bound_file_system.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
@@ -256,7 +256,7 @@ void Seal(benchmark::State& state, size_t layout, Arm arm) {
   Batches(layout);
   SetArm(arm);
   for (auto _ : state) {
-    duckdb::MemoryFileSystem fs;
+    irs::HeapFileSystem fs{CsDb()};
     irs::FileTracker tracker{fs, kRoot, kSeg};
     built = Build(tracker, layout);
     benchmark::DoNotOptimize(&fs);

@@ -564,7 +564,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
   if (input.filters && input.projected_column_ids &&
       bind.relation.kind == ScanEntryKind::InvertedIndex) {
     const auto& column_ids = *input.projected_column_ids;
-    for (const auto& entry : *input.filters) {
+    for (const auto& entry : input.filters->ColumnFilters()) {
       const duckdb::idx_t proj = entry.GetIndex();
       if (proj >= column_ids.size() || column_ids[proj].IsVirtualColumn()) {
         continue;

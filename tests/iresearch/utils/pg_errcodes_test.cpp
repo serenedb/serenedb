@@ -21,6 +21,7 @@
 #include <cerrno>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/exception.hpp>
+#include <duckdb/common/exception/parser_exception.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <string>
@@ -67,4 +68,21 @@ TEST(pg_errcodes_test, duckdb_file_and_corruption_errors_keep_their_sqlstate) {
     duckdb::ErrorData{duckdb::DataCorruptionException{"truncated"}});
   EXPECT_EQ(ERRCODE_DATA_CORRUPTED, corrupted.errcode);
   EXPECT_EQ("truncated", corrupted.errmsg);
+}
+
+TEST(pg_errcodes_test, the_hint_of_a_syntax_error_is_not_in_its_message) {
+  const auto hinted =
+    irs::pg::ToSqlError(duckdb::ErrorData{duckdb::ParserException::SyntaxError(
+      "", "syntax error at or near \"SELCT\"\nDid you mean \"SELECT\"?",
+      duckdb::QueryLocation{7, 5})});
+  EXPECT_EQ(ERRCODE_SYNTAX_ERROR, hinted.errcode);
+  EXPECT_EQ("syntax error at or near \"SELCT\"", hinted.errmsg);
+  EXPECT_EQ("Did you mean \"SELECT\"?", hinted.errhint);
+  EXPECT_EQ(8, hinted.cursorpos);
+
+  const auto plain =
+    irs::pg::ToSqlError(duckdb::ErrorData{duckdb::ParserException::SyntaxError(
+      "", "syntax error at end of input", duckdb::QueryLocation{})});
+  EXPECT_EQ("syntax error at end of input", plain.errmsg);
+  EXPECT_EQ("", plain.errhint);
 }

@@ -287,7 +287,6 @@ class HttpSession final
  private:
   static duckdb::QueryParameters MaterializedQuery() {
     duckdb::QueryParameters parameters;
-    parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
     parameters.caller_drives = true;
     return parameters;
   }

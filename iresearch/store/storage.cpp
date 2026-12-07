@@ -27,7 +27,7 @@
 #include <duckdb/common/open_file_info.hpp>
 #include <duckdb/common/path.hpp>
 #include <duckdb/common/types/value.hpp>
-#include <duckdb/main/database_file_opener.hpp>
+#include <duckdb/main/database_file_system.hpp>
 #include <exception>
 #include <iterator>
 #include <utility>
@@ -148,7 +148,7 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   WriteWhole(
     fs, path,
     [&](duckdb::FileHandle& handle) {
-      handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
+      handle.Write(const_cast<char*>(content.data()),
                    content.size(), 0);
     },
     durable);

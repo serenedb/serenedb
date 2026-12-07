@@ -273,9 +273,8 @@ bool ValidatingCast(const duckdb::Expression& expr) {
     return false;
   }
   const auto& cast = expr.Cast<duckdb::BoundFunctionExpression>();
-  return !duckdb::BoundCastExpression::IsDefaultCast(cast) &&
-         duckdb::BoundCastExpression::Child(cast).GetReturnType() ==
-           duckdb::LogicalType::VARCHAR;
+  return duckdb::BoundCastExpression::Child(cast).GetReturnType() ==
+         duckdb::LogicalType::VARCHAR;
 }
 
 duckdb::JSONReadFlags ReadFlags(bool validated) {
@@ -286,17 +285,15 @@ duckdb::JSONReadFlags ReadFlags(bool validated) {
 
 struct JsonFunctionState final : duckdb::FunctionLocalState {
   JsonFunctionState(duckdb::Allocator& allocator, duckdb::JSONReadFlags flags)
-    : parser{flags, allocator},
-      results{duckdb::make_shared_ptr<duckdb::ArenaAllocator>(allocator)} {
-    texts.arena = results.get();
-    types.arena = results.get();
+    : parser{flags, allocator}, results{allocator}, scratch{allocator} {
+    types.arena = &scratch;
   }
 
   static duckdb::unique_ptr<duckdb::FunctionLocalState> Init(
     duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
-    duckdb::FunctionData*) {
+    duckdb::optional_ptr<const duckdb::FunctionData>) {
     return duckdb::make_uniq<JsonFunctionState>(
-      duckdb::BufferAllocator::Get(state.GetContext()),
+      duckdb::BufferAllocator::Get(state.GetClientContext()),
       ReadFlags(ValidatingCast(*expr.GetChildren()[0])));
   }
 
@@ -305,17 +302,13 @@ struct JsonFunctionState final : duckdb::FunctionLocalState {
       ->Cast<JsonFunctionState>();
   }
 
-  duckdb::ArenaAllocator& Results(duckdb::Vector& vector) {
-    results->Reset();
-    duckdb::StringVector::AddAuxiliaryData(
-      vector,
-      duckdb::make_uniq<duckdb::SharedDataHolder<duckdb::ArenaAllocator>>(
-        results));
-    return *results;
+  void HoldResults(duckdb::Vector& vector) {
+    texts.arena = &results.Next(vector);
   }
 
   duckdb::JSONTreeParser parser;
-  duckdb::shared_ptr<duckdb::ArenaAllocator> results;
+  duckdb::ResultArena results;
+  duckdb::ArenaAllocator scratch;
   duckdb::JSONStringWriter writer{
     duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   PgJsonPath path;
@@ -373,7 +366,7 @@ void JsonExtractFunction(duckdb::DataChunk& args,
                        .BindInfo()
                        ->Cast<PgPathData>();
   auto& matches = local.texts;
-  local.Results(result);
+  local.HoldResults(result);
   const auto count = args.size();
   const auto inputs = args.ToUnifiedFormat();
   duckdb::UnifiedVectorFormat segments;
@@ -1545,9 +1538,9 @@ duckdb::unique_ptr<duckdb::FunctionData> JsonPopulateRecordBind(
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitJsonPopulateRecordState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData* bind_data) {
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
   return duckdb::make_uniq<JsonPopulateRecordState>(
-    state.GetContext(), bind_data->Cast<JsonRecordBindData>().layout);
+    state.GetClientContext(), bind_data->Cast<JsonRecordBindData>().layout);
 }
 
 void JsonPopulateRecordFunction(duckdb::DataChunk& args,
@@ -1691,11 +1684,10 @@ void JsonObjectFromRowsFunction(duckdb::DataChunk& args,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> JsonObjectFromTextBind(
-  duckdb::BindScalarFunctionInput& input) {
+void ResolveJsonObjectFromText(duckdb::ResolveScalarFunctionTypesInput& input) {
   const auto text = input.TryGetConstant(0);
   bool rows = false;
-  if (text) {
+  if (text && !text->IsNull()) {
     const auto value = text->DefaultCastAs(duckdb::LogicalType::VARCHAR);
     const auto literal =
       absl::StripLeadingAsciiWhitespace(duckdb::StringValue::Get(value));
@@ -1708,7 +1700,6 @@ duckdb::unique_ptr<duckdb::FunctionData> JsonObjectFromTextBind(
   function.GetArguments()[0] = rows ? duckdb::LogicalType::LIST(texts) : texts;
   function.SetFunctionCallback(rows ? JsonObjectFromRowsFunction
                                     : JsonObjectFromPairsFunction);
-  return nullptr;
 }
 
 void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
@@ -1856,6 +1847,9 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   RegisterScalarAlias(loader, "json_object", "json_build_object");
   RegisterScalarAlias(loader, "to_json", "to_jsonb");
 
+  duckdb::ScalarFunction from_text{
+    "json_object", {VARCHAR}, JSON, JsonObjectFromPairsFunction};
+  from_text.SetResolveTypesCallback(ResolveJsonObjectFromText);
   for (auto function : {
          duckdb::ScalarFunction{
            "json_object", {texts}, JSON, JsonObjectFromPairsFunction},
@@ -1865,11 +1859,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
                                 JsonObjectFromRowsFunction},
          duckdb::ScalarFunction{
            "json_object", {texts, texts}, JSON, JsonObjectFromKeysFunction},
-         duckdb::ScalarFunction{"json_object",
-                                {VARCHAR},
-                                JSON,
-                                JsonObjectFromPairsFunction,
-                                JsonObjectFromTextBind},
+         from_text,
        }) {
     function.SetFallible();
     loader.AddFunctionOverload(std::move(function));

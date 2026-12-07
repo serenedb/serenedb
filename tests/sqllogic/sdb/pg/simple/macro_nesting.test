@@ -232,7 +232,7 @@ query
 EXPLAIN (FORMAT compact) SELECT mn_mix(mn_mix([0.1, 0.2, 0.3]::DOUBLE[], [0.4, 0.5, 0.6]::DOUBLE[], range::DOUBLE / 4), [0.7, 0.8, 0.9]::DOUBLE[], range::DOUBLE / 4) FROM range(3)
 ----
 QUERY PLAN
-PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_1_0_1, 0_macro_argument_1_0_2, 0_macro_argument_1_0_3, 0_macro_argument_1_1: list_value((array_extract(0_macro_argument_0_0, 1) + (0_macro_argument_1_0_1 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 2) + (0_macro_argument_1_0_2 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 3) + (0_macro_argument_1_0_3 * 0_macro_argument_1_1))), (0.7 - array_extract(0_macro_argument_0_0, 1)), (0.8 - array_extract(0_macro_argument_0_0, 2)), (0.9 - array_extract(0_macro_argument_0_0, 3)), (CAST(range AS DOUBLE) // 4), 0_macro_argument_0_0), invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4)), range)
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_0_0, 0_macro_argument_1_0_1, 0_macro_argument_1_0_2, 0_macro_argument_1_0_3, 0_macro_argument_1_1: list_value((array_extract(0_macro_argument_0_0, 1) + (0_macro_argument_1_0_1 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 2) + (0_macro_argument_1_0_2 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 3) + (0_macro_argument_1_0_3 * 0_macro_argument_1_1))), 0_macro_argument_0_0, (0.7 - array_extract(0_macro_argument_0_0, 1)), (0.8 - array_extract(0_macro_argument_0_0, 2)), (0.9 - array_extract(0_macro_argument_0_0, 3)), (CAST(range AS DOUBLE) // 4)), invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4)), range)
   RANGE (est=3) Function: RANGE
 
 statement ok
@@ -259,7 +259,7 @@ query
 EXPLAIN (FORMAT compact) SELECT mn_smix(mn_smix([0.1, 0.2, 0.3]::DOUBLE[], [0.4, 0.5, 0.6]::DOUBLE[], range::DOUBLE / 4), [0.7, 0.8, 0.9]::DOUBLE[], range::DOUBLE / 4) FROM range(3)
 ----
 QUERY PLAN
-PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_1_0_1, 0_macro_argument_1_0_2, 0_macro_argument_1_0_3, 0_macro_argument_1_1: list_value((array_extract(0_macro_argument_0_0, 1) + (0_macro_argument_1_0_1 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 2) + (0_macro_argument_1_0_2 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 3) + (0_macro_argument_1_0_3 * 0_macro_argument_1_1))), (0.7 - array_extract(0_macro_argument_0_0, 1)), (0.8 - array_extract(0_macro_argument_0_0, 2)), (0.9 - array_extract(0_macro_argument_0_0, 3)), (CAST(range AS DOUBLE) // 4), 0_macro_argument_0_0), invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4)), range)
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: invoke(lambda 0_macro_argument_0_0, 0_macro_argument_1_0_1, 0_macro_argument_1_0_2, 0_macro_argument_1_0_3, 0_macro_argument_1_1: list_value((array_extract(0_macro_argument_0_0, 1) + (0_macro_argument_1_0_1 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 2) + (0_macro_argument_1_0_2 * 0_macro_argument_1_1)), (array_extract(0_macro_argument_0_0, 3) + (0_macro_argument_1_0_3 * 0_macro_argument_1_1))), 0_macro_argument_0_0, (0.7 - array_extract(0_macro_argument_0_0, 1)), (0.8 - array_extract(0_macro_argument_0_0, 2)), (0.9 - array_extract(0_macro_argument_0_0, 3)), (CAST(range AS DOUBLE) // 4)), invoke(lambda 0_macro_argument_0_0: list_value((0.1 + (0.30000000000000004 * 0_macro_argument_0_0)), (0.2 + (0.3 * 0_macro_argument_0_0)), (0.3 + (0.3 * 0_macro_argument_0_0))), (CAST(range AS DOUBLE) // 4)), range)
   RANGE (est=3) Function: RANGE
 
 statement ok
@@ -595,10 +595,10 @@ CTE (est=3) CTE Name: __duckdb_delim_24; Table Index: 24; Execution Mode: PIPELI
   PROJECTION (est=3) Projections: #1
     HASH_JOIN (est=3) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i
       CTE_SCAN (est=3) CTE Index: 24
-      PROJECTION (est=1) Projections: ((#0 + #0) + CAST(v AS BIGINT)), i
-        PROJECTION (est=1) Projections: (i + 1), v, i
+      PROJECTION (est=3) Projections: ((#0 + #0) + CAST(v AS BIGINT)), i
+        PROJECTION (est=3) Projections: (i + 1), v, i
           CROSS_PRODUCT
-            HASH_GROUP_BY (est=1) Groups: #0
+            HASH_GROUP_BY (est=3) Groups: #0
               CTE_SCAN (est=3) CTE Index: 24
             COLUMN_DATA_SCAN (est=1)
 
@@ -609,20 +609,20 @@ QUERY PLAN
 CTE (est=3) CTE Name: __duckdb_delim_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
   RANGE (est=3) Function: RANGE
   CTE (est=3) CTE Name: __duckdb_delim_dedup_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
-    HASH_GROUP_BY (est=1) Groups: #0
+    HASH_GROUP_BY (est=3) Groups: #0
       CTE_SCAN (est=3) CTE Index: 18
     PROJECTION (est=3) Projections: #1
       HASH_JOIN (est=3) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i
         CTE_SCAN (est=3) CTE Index: 18
-        PROJECTION (est=1) Projections: ((max(v) + #1) + #1), i
-          PROJECTION (est=1) Projections: max(v), (i + 1), i
-            HASH_JOIN (est=1) Join Type: LEFT; Conditions: i IS NOT DISTINCT FROM #0
-              CTE_SCAN (est=1) CTE Index: 16
-              HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
-                PROJECTION (est=1) Projections: i, v
-                  NESTED_LOOP_JOIN (est=1) Join Type: INNER; Conditions: v < (i + 1)
+        PROJECTION (est=3) Projections: ((max(v) + #1) + #1), i
+          PROJECTION (est=3) Projections: max(v), (i + 1), i
+            HASH_JOIN (est=3) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM i
+              HASH_GROUP_BY (est=3) Groups: #0; Aggregates: max(#1)
+                PROJECTION (est=6) Projections: i, v
+                  NESTED_LOOP_JOIN (est=6) Join Type: INNER; Conditions: v < (i + 1)
                     RANGE (est=4) Function: RANGE
-                    CTE_SCAN (est=1) CTE Index: 16
+                    CTE_SCAN (est=3) CTE Index: 16
+              CTE_SCAN (est=3) CTE Index: 16
 
 statement ok
 CREATE MACRO mn_sub(x) AS x + (SELECT count(*) FROM range(3) r(v) WHERE v < x)

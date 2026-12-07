@@ -48,9 +48,9 @@ struct SystemFunctionInfo final : duckdb::TableFunctionInfo {
   const SystemTable& table;
 };
 
-duckdb::BindInfo SystemTableGetBindInfo(
-  const duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  return duckdb::BindInfo{*bind_data->Cast<SystemTableBindData>().entry};
+duckdb::optional_ptr<duckdb::TableCatalogEntry> SystemTableGetTableEntry(
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
+  return bind_data->Cast<SystemTableBindData>().entry;
 }
 
 void SystemTableNoScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
@@ -116,10 +116,10 @@ bool SystemTablePushdownExpression(duckdb::ClientContext&,
 }
 
 duckdb::TableFilterPushdown SystemTableSupportsPushdownFilter(
-  duckdb::FunctionData& bind_data, duckdb::idx_t column,
+  duckdb::cow_ptr<duckdb::FunctionData>& bind_data, duckdb::idx_t column,
   duckdb::TableFilter& filter) {
   return SystemPushdown(
-    bind_data.Cast<SystemTableBindData>().table, column,
+    bind_data->Cast<SystemTableBindData>().table, column,
     *duckdb::ExpressionFilter::GetExpressionFilter(filter, "SystemScan").expr);
 }
 
@@ -131,7 +131,7 @@ duckdb::virtual_column_map_t SystemTableVirtualColumns(
 
 void SystemTableScanSerialize(
   duckdb::Serializer& serializer,
-  const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
+  const duckdb::optional_ptr<const duckdb::FunctionData> bind_data,
   const duckdb::BoundTableFunction&) {
   const auto& entry = *bind_data->Cast<SystemTableBindData>().entry;
   serializer.WriteProperty(100, "catalog", entry.catalog.GetName());
@@ -176,7 +176,7 @@ duckdb::TableFunction SystemEntryScanFunction(
   auto func =
     SystemScanFunction(duckdb::Identifier{"system_table_scan"}, functions);
   func.get_virtual_columns = SystemTableVirtualColumns;
-  func.get_bind_info = SystemTableGetBindInfo;
+  func.get_table_entry = SystemTableGetTableEntry;
   func.serialize = SystemTableScanSerialize;
   func.deserialize = SystemTableScanDeserialize;
   return func;

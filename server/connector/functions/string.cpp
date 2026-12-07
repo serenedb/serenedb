@@ -898,10 +898,8 @@ void QuoteNullableFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindTextForm(
-  duckdb::BindScalarFunctionInput& input) {
+void ResolveTextForm(duckdb::ResolveScalarFunctionTypesInput& input) {
   input.GetBoundFunction().GetArguments()[0] = duckdb::LogicalType::VARCHAR;
-  return nullptr;
 }
 
 bool ValidLikeEscape(std::string_view escape) {
@@ -1022,7 +1020,7 @@ re2::RE2::Options OwnedRegexOptions() {
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> RegexpInitLocalState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData* bind_data) {
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
   auto& info = bind_data->Cast<RegexpBindData>();
   if (!info.compiled) {
     return nullptr;
@@ -1854,7 +1852,7 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
       duckdb::ScalarFunction func{
         name, {argument}, duckdb::LogicalType::VARCHAR, function};
       if (argument == duckdb::LogicalTypeId::ANY) {
-        func.SetBindCallback(BindTextForm);
+        func.SetResolveTypesCallback(ResolveTextForm);
       }
       if (special_null) {
         func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);

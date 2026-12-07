@@ -590,7 +590,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM ai_rows WHERE body <> 'c' AND ai_filter(
 QUERY PLAN
 PROJECTION (est=1) Projections: #1
   FILTER (est=1) Expression: ai_filter(body, 'x', NULL::VARCHAR, NULL::VARCHAR, NULL::DOUBLE, NULL::INTEGER)
-    IRESEARCH_SCAN (est=1) Table: ai_rows; Projections: body, id; Column Filter: (body != 'c')
+    IRESEARCH_SCAN (est=2) Table: ai_rows; Projections: body, id; Column Filter: (body != 'c')
 
 query
 SELECT id, ai_generate(body) IS NULL AS g FROM ai_rows ORDER BY id LIMIT 2;

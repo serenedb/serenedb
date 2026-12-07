@@ -1,0 +1,178 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS eic_reader;
+
+
+statement ok
+CREATE ROLE eic_reader LOGIN PASSWORD 'eic_pw';
+
+
+statement ok
+GRANT pg_read_server_files TO eic_reader;
+
+
+statement ok
+COPY (SELECT i AS a FROM range(10) AS t(i)) TO '${__TEST_DIR__}/eic.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE TABLE eic_rows AS SELECT 2::bigint AS first_row, 5::bigint AS end_row;
+
+
+query
+SELECT a FROM read_parquet([{'filename': '${__TEST_DIR__}/eic.parquet', 'filter_query': 'SELECT first_row, end_row, NULL::BIT FROM eic_rows'}]) ORDER BY a;
+----
+a
+2
+3
+4
+
+
+connection c_reader user=eic_reader password=eic_pw
+query
+SELECT count(*) AS rows FROM read_parquet('${__TEST_DIR__}/eic.parquet');
+----
+rows
+10
+
+
+connection c_reader user=eic_reader password=eic_pw
+statement error Table with name eic_rows does not exist!
+SELECT a FROM read_parquet([{'filename': '${__TEST_DIR__}/eic.parquet', 'filter_query': 'SELECT first_row, end_row, NULL::BIT FROM eic_rows'}]);
+
+
+statement ok
+GRANT SELECT ON eic_rows TO eic_reader;
+
+
+connection c_reader user=eic_reader password=eic_pw
+query
+SELECT count(*) AS rows FROM read_parquet([{'filename': '${__TEST_DIR__}/eic.parquet', 'filter_query': 'SELECT first_row, end_row, NULL::BIT FROM eic_rows'}]);
+----
+rows
+3
+
+
+connection c_reader user=eic_reader password=eic_pw
+statement error The filter query must be a single SELECT statement
+SELECT a FROM read_parquet([{'filename': '${__TEST_DIR__}/eic.parquet', 'filter_query': 'INSERT INTO eic_rows VALUES (0, 1) RETURNING first_row, end_row, NULL::BIT'}]);
+
+
+connection c_reader user=eic_reader password=eic_pw
+statement error permission denied for table eic_rows
+SELECT a FROM read_parquet([{'filename': '${__TEST_DIR__}/eic.parquet', 'filter_query': 'WITH w AS (INSERT INTO eic_rows VALUES (0, 1) RETURNING first_row, end_row) SELECT first_row, end_row, NULL::BIT FROM w'}]);
+
+
+connection default
+statement error The filter query must not modify a database
+SELECT a FROM read_parquet([{'filename': '${__TEST_DIR__}/eic.parquet', 'filter_query': 'WITH w AS (INSERT INTO eic_rows VALUES (0, 1) RETURNING first_row, end_row) SELECT first_row, end_row, NULL::BIT FROM w'}]);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO eic_rows VALUES (7, 9);
+
+
+query
+SELECT count(*) AS rows FROM read_parquet([{'filename': '${__TEST_DIR__}/eic.parquet', 'filter_query': 'SELECT first_row, end_row, NULL::BIT FROM eic_rows'}]);
+----
+rows
+5
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) AS rows FROM eic_rows;
+----
+rows
+1
+
+
+statement ok
+CALL dbgen(sf = 0);
+
+
+statement ok
+CREATE SCHEMA eic_tpc;
+
+
+statement ok
+CALL dbgen(sf = 0, schema = 'eic_tpc');
+
+
+statement ok
+CREATE SCHEMA eic_tpcds;
+
+
+statement ok
+CALL dsdgen(sf = 0, schema = 'eic_tpcds');
+
+
+query
+SELECT schemaname, tableowner, count(*) AS tables FROM pg_tables WHERE schemaname IN ('public', 'eic_tpc', 'eic_tpcds') AND tablename <> 'eic_rows' GROUP BY ALL ORDER BY ALL;
+----
+schemaname	tableowner	tables
+eic_tpc	postgres	8
+eic_tpcds	postgres	24
+public	postgres	8
+
+
+connection c_reader user=eic_reader password=eic_pw
+statement error Table with name nation does not exist!
+SELECT count(*) FROM nation;
+
+
+statement ok
+GRANT SELECT ON nation TO eic_reader;
+
+
+connection c_reader user=eic_reader password=eic_pw
+query
+SELECT count(*) AS rows FROM nation;
+----
+rows
+0
+
+
+statement ok
+BEGIN;
+
+
+statement error Transactions cannot be shared between sessions
+SELECT share_transaction();
+
+
+statement ok
+ROLLBACK;
+
+
+statement error Transactions cannot be shared between sessions
+JOIN TRANSACTION 'x';
+
+
+statement ok
+REVOKE pg_read_server_files FROM eic_reader;
+
+
+connection c_reader user=eic_reader password=eic_pw
+statement error permission denied to access
+SELECT a FROM read_parquet([{'filename': '${__TEST_DIR__}/eic.parquet', 'filter_query': 'SELECT first_row, end_row, NULL::BIT FROM eic_rows'}]);
+
+
+statement ok
+DROP TABLE eic_rows;
+
+
+statement ok
+REVOKE SELECT ON nation FROM eic_reader;
+
+
+statement ok
+DROP ROLE eic_reader;

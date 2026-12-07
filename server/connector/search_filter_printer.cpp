@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <duckdb/common/bignum.hpp>
 #include <duckdb/common/types/decimal.hpp>
 #include <duckdb/common/types/uuid.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
@@ -104,10 +105,16 @@ std::string NumericTermValue(bytes_view term, const LogicalType& type) {
   namespace nu = irs::numeric_utils;
   namespace td = sdb::connector::term_dict;
   const bool decimal = type.id() == LogicalTypeId::DECIMAL;
-  uint8_t width = 0;
-  uint8_t scale = 0;
+  uint32_t width = 0;
+  uint32_t scale = 0;
   if (decimal) {
     type.GetDecimalProperties(width, scale);
+  }
+  if (!td::HasNumberTerms(type)) {
+    return duckdb::Decimal::ToString(
+      duckdb::bignum_t{duckdb::string_t{
+        irs::ViewCast<char>(term).data(), static_cast<uint32_t>(term.size())}},
+      width, scale);
   }
   std::string out;
   td::DispatchNumericKind(td::IndexedKind(type), [&]<LogicalTypeId K>() {

@@ -26,11 +26,12 @@
 #include <cstdint>
 #include <cstring>
 #include <duckdb/common/exception.hpp>
-#include <duckdb/common/file_system.hpp>
 #include <duckdb/common/local_file_system.hpp>
 #include <duckdb/storage/storage_info.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/store/bound_file_system.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <memory>
@@ -39,6 +40,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "../storage_versions.h"
@@ -70,7 +72,7 @@ std::vector<std::vector<uint8_t>> Keep(
   return kept;
 }
 
-class FailingFileSystem final : public duckdb::LocalFileSystem {
+class FailingFiles final : public duckdb::LocalFileSystem {
  public:
   bool fail_reads = false;
   bool fail_writes = false;
@@ -92,17 +94,19 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
     LocalFileSystem::Write(handle, buffer, nr_bytes, location);
   }
 
-  bool TryRemoveFile(const std::string& filename,
-                     duckdb::optional_ptr<duckdb::FileOpener> opener) final {
+  bool TryRemoveFile(duckdb::Context& context,
+                     const std::string& filename) final {
     if (fail_removal) {
       throw duckdb::IOException("the disk refused the removal");
     }
-    return LocalFileSystem::TryRemoveFile(filename, opener);
+    return LocalFileSystem::TryRemoveFile(context, filename);
   }
 };
 
 class LogTest : public ::testing::Test {
  protected:
+  LogTest() : LogTest{std::make_unique<FailingFiles>()} {}
+
   void SetUp() final {
     _root = std::filesystem::temp_directory_path() /
             absl::StrCat("log_test_", ::getpid());
@@ -123,7 +127,7 @@ class LogTest : public ::testing::Test {
     _records.clear();
     _versions.clear();
     auto log =
-      std::make_unique<Log>(*_fs, _dir.string(), SnapshotPath().string());
+      std::make_unique<Log>(_fs, _dir.string(), SnapshotPath().string());
     _replayed = log->Replay(
       [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         _records.emplace_back(payload.begin(), payload.end());
@@ -213,13 +217,18 @@ class LogTest : public ::testing::Test {
     std::ofstream{file, std::ios::binary | std::ios::trunc} << bytes;
   }
 
-  std::unique_ptr<FailingFileSystem> _fs =
-    std::make_unique<FailingFileSystem>();
+  FailingFiles& _files;
+  irs::BoundFileSystem _fs;
   std::filesystem::path _root;
   std::filesystem::path _dir;
   std::vector<std::string> _records;
   std::vector<duckdb::StorageVersion> _versions;
   Log::Replayed _replayed;
+
+ private:
+  explicit LogTest(std::unique_ptr<FailingFiles> files)
+    : _files{*files},
+      _fs{irs::DuckDBEngine::Instance().instance(), std::move(files)} {}
 };
 
 TEST_F(LogTest, ReplayFollowsTheChunks) {
@@ -485,7 +494,7 @@ TEST_F(LogTest, AWalFileWithoutItsHeaderEndsTheWal) {
 TEST_F(LogTest, ASnapshotKeepsTheIdentityOfItsServer) {
   const Log::Identity identity{.server_id = UniqueId::New(), .mock_nonce = {7}};
   const auto path = SnapshotPath().string();
-  EXPECT_FALSE(Log::ReadHead(*_fs, path));
+  EXPECT_FALSE(Log::ReadHead(_fs, path));
   {
     auto log = Open();
     EXPECT_FALSE(_replayed.identity);
@@ -493,7 +502,7 @@ TEST_F(LogTest, ASnapshotKeepsTheIdentityOfItsServer) {
     Snapshot(*log, log->Append(Bytes(Payload('A'))));
     EXPECT_FALSE(log->SnapshotClean());
   }
-  const auto head = Log::ReadHead(*_fs, path);
+  const auto head = Log::ReadHead(_fs, path);
   ASSERT_TRUE(head);
   EXPECT_EQ(head->identity, identity);
   EXPECT_FALSE(head->clean);
@@ -505,14 +514,14 @@ TEST_F(LogTest, ASnapshotKeepsTheIdentityOfItsServer) {
     Snapshot(*log, log->End(), true);
     EXPECT_TRUE(log->SnapshotClean());
   }
-  const auto clean = Log::ReadHead(*_fs, path);
+  const auto clean = Log::ReadHead(_fs, path);
   ASSERT_TRUE(clean);
   EXPECT_EQ(clean->identity, identity);
   EXPECT_TRUE(clean->clean);
   EXPECT_TRUE(Open()->SnapshotClean());
   EXPECT_EQ(_replayed.identity, identity);
   std::filesystem::resize_file(SnapshotPath(), 4);
-  EXPECT_THROW(Log::ReadHead(*_fs, path), irs::SqlException);
+  EXPECT_THROW(Log::ReadHead(_fs, path), irs::SqlException);
 }
 
 TEST_F(LogTest, ASnapshotListsTheSegmentsItHolds) {
@@ -523,11 +532,11 @@ TEST_F(LogTest, ASnapshotListsTheSegmentsItHolds) {
     Snapshot(*log, log->Append(Bytes(Payload('A'))), false, segments);
     log->Append(Bytes(Payload('B')));
   }
-  EXPECT_EQ(Log::ReadSegments(*_fs, path), segments);
+  EXPECT_EQ(Log::ReadSegments(_fs, path), segments);
   Open();
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
   std::filesystem::resize_file(SnapshotPath(), 4);
-  EXPECT_THROW(std::ignore = Log::ReadSegments(*_fs, path), irs::SqlException);
+  EXPECT_THROW(std::ignore = Log::ReadSegments(_fs, path), irs::SqlException);
 }
 
 TEST_F(LogTest, ACleanSnapshotStartsWithoutTheLog) {
@@ -559,7 +568,7 @@ TEST_F(LogTest, ADiscardedLogContinuesAfterTheSnapshot) {
     log->Append(Bytes(Half('C')));
   }
   EXPECT_TRUE(std::filesystem::exists(Chunk(1)));
-  Log::Discard(*_fs, _dir.string(), SnapshotPath().string());
+  Log::Discard(_fs, _dir.string(), SnapshotPath().string());
   EXPECT_FALSE(std::filesystem::exists(Chunk(1)));
   {
     auto log = Open();
@@ -575,7 +584,7 @@ TEST_F(LogTest, NoLogIsDiscardedWithoutASnapshot) {
   {
     Open()->Append(Bytes(Payload('A')));
   }
-  EXPECT_THROW(Log::Discard(*_fs, _dir.string(), SnapshotPath().string()),
+  EXPECT_THROW(Log::Discard(_fs, _dir.string(), SnapshotPath().string()),
                irs::SqlException);
   Open();
   EXPECT_EQ(_records, std::vector{Payload('A')});
@@ -585,12 +594,12 @@ TEST_F(LogTest, ANextChunkThatCannotBeWrittenIsNotUsed) {
   {
     auto log = Open();
     log->Append(Bytes(Payload('A')));
-    _fs->fail_writes = true;
-    _fs->fail_removal = true;
+    _files.fail_writes = true;
+    _files.fail_removal = true;
     EXPECT_THROW(log->PrepareNext(), duckdb::IOException);
     EXPECT_FALSE(log->HasNext());
-    _fs->fail_writes = false;
-    _fs->fail_removal = false;
+    _files.fail_writes = false;
+    _files.fail_removal = false;
     log->Append(Bytes(Payload('B')));
   }
   Open();
@@ -607,8 +616,8 @@ TEST_F(LogTest, APinKeepsTheSnapshotItCopied) {
     const auto b = log->Append(Bytes(Payload('B')));
     Snapshot(*log, b);
   }
-  Log::Copy(*_fs, pin, SnapshotPath().string());
-  Log::Discard(*_fs, _dir.string(), SnapshotPath().string());
+  Log::Copy(_fs, pin, SnapshotPath().string());
+  Log::Discard(_fs, _dir.string(), SnapshotPath().string());
   Open();
   EXPECT_EQ(_records, std::vector{Payload('A')});
 }
@@ -643,9 +652,9 @@ TEST_F(LogTest, ASnapshotReadsNoLogFile) {
     auto log = Open();
     log->Append(Bytes(Payload('A')));
     const auto end = log->Append(Bytes(Payload('B')));
-    _fs->fail_reads = true;
+    _files.fail_reads = true;
     Snapshot(*log, end);
-    _fs->fail_reads = false;
+    _files.fail_reads = false;
     EXPECT_EQ(log->TailBytes(), 0);
   }
   Open();
@@ -662,9 +671,9 @@ TEST_F(LogTest, ARestartKeepsTheCatalogPartsPastTheSnapshot) {
   {
     auto log = Open();
     EXPECT_EQ(log->TailBytes(), 2 * kPayload);
-    _fs->fail_reads = true;
+    _files.fail_reads = true;
     Snapshot(*log, end);
-    _fs->fail_reads = false;
+    _files.fail_reads = false;
   }
   Open();
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));

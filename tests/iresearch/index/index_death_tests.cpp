@@ -86,7 +86,7 @@ class FailingFileSystem final : public tests::HookFileSystem {
 
   FailingFileSystem() : FailingFileSystem{tests::DatabaseFileSystem()} {}
 
-  explicit FailingFileSystem(duckdb::FileSystem& inner) noexcept
+  explicit FailingFileSystem(duckdb::FileSystem& inner)
     : tests::HookFileSystem{inner} {}
 
   bool RegisterFailure(Failure type, const std::string& name) {

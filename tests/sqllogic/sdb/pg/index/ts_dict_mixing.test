@@ -36,10 +36,9 @@ FROM mixt_idx
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: cnt, mn, mx, lst
-  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), min(#0), max(#0), list(#0) FILTER (WHERE #1) Filter: #1
-    PROJECTION (est=2) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-      HASH_GROUP_BY (est=2) Groups: #0
-        IRESEARCH_SCAN (est=4) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), min(#0), max(#0), list(#0) FILTER (WHERE (#0 IS NOT NULL)) Filter: (#0 IS NOT NULL)
+    HASH_GROUP_BY (est=4) Groups: #0
+      IRESEARCH_SCAN (est=4) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query IT
 SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn FROM mixt_idx
@@ -68,11 +67,11 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS c, list_sort(ts_dict_agg(cat)) AS te
 QUERY PLAN
 PROJECTION (est=1) Projections: c, terms
   CROSS_PRODUCT
-    UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-      PROJECTION (est=2) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-        HASH_GROUP_BY (est=2) Groups: #0
+    UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+      HASH_GROUP_BY (est=3) Groups: #0
+        FILTER (est=3) Expression: (sdb_inverted_index_term$cat IS NOT NULL)
           IRESEARCH_SCAN (est=4) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
-    FILTER (est=0) Expression: (count_star() > 1)
+    FILTER (est=1) Expression: (count_star() > 1)
       COLUMN_DATA_SCAN (est=1)
 
 query TT
@@ -101,7 +100,7 @@ FROM mixt_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#1), count(#0)
-  HASH_GROUP_BY (est=2) Groups: #0, #1
+  HASH_GROUP_BY (est=5) Groups: #0, #1
     IRESEARCH_SCAN (est=5) Index: mixt_idx; Lookup: search; TsDict: cat, opt; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$opt
 
 query TTI
@@ -268,8 +267,8 @@ query
 EXPLAIN (FORMAT compact) SELECT opt, count(DISTINCT cat) AS cnt FROM mixt_idx GROUP BY opt
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count(#1)
-  HASH_GROUP_BY (est=2) Groups: #0, #1
+HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count(#1)
+  HASH_GROUP_BY (est=4) Groups: #0, #1
     IRESEARCH_SCAN (est=5) Index: mixt_idx; Lookup: search; Projections: opt, cat
 
 query I

@@ -175,8 +175,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE s IN ('svc-0', 'svc-1', 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  FILTER (est=9830) Expression: IN (...)
-    HASH_JOIN (est=49152) Join Type: MARK; Conditions: s = #0
+  PROJECTION (est=9830) Projections: 42
+    HASH_JOIN (est=9830) Join Type: SEMI; Conditions: s = #0
       IRESEARCH_SCAN (est=49152) Table: inl; Projections: s; Column Filter: optional: (s IN ('svc-0', 'svc-1', 'svc-2', 'svc-3', 'svc-4', 'svc-5', 'svc-6', 'svc-7', 'svc-8', 'svc-9', 'x-0', 'x-1', 'x-2', 'x-3', 'x-4', 'x-5', 'x-6', 'x-7', 'x-8', 'x-9', 'y-0', 'y-1', 'y-2', 'y-3', 'y-4', 'y-5', 'y-6', 'y-7', 'y-8', 'y-9', 'z-0', 'z-1', 'z-2'))
       COLUMN_DATA_SCAN (est=33)
 

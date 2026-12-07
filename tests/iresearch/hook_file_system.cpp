@@ -21,7 +21,8 @@
 #include "hook_file_system.hpp"
 
 #include <duckdb/common/helper.hpp>
-#include <duckdb/common/query_context.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
+#include <memory>
 
 namespace tests {
 namespace {
@@ -33,25 +34,30 @@ std::string_view Name(std::string_view path) noexcept {
 
 class HookFileHandle final : public duckdb::FileHandle {
  public:
-  HookFileHandle(HookFileSystem& fs,
+  HookFileHandle(duckdb::BaseFileSystem& files, HookFileSystem& hooks,
                  duckdb::unique_ptr<duckdb::FileHandle> inner,
                  const std::string& path, duckdb::FileOpenFlags flags)
-    : duckdb::FileHandle{fs, path, flags}, inner{std::move(inner)} {}
+    : duckdb::FileHandle{files, path, flags},
+      inner{std::move(inner)},
+      _hooks{hooks} {}
 
   void Close() final {
-    file_system.Cast<HookFileSystem>().OnClose(Name(path));
+    _hooks.OnClose(Name(path));
     inner->Close();
   }
 
   duckdb::unique_ptr<duckdb::FileHandle> inner;
+
+ private:
+  HookFileSystem& _hooks;
 };
 
 class HookFileWriter final : public duckdb::FileWriter {
  public:
-  HookFileWriter(HookFileSystem& fs,
+  HookFileWriter(HookFileSystem& hooks,
                  duckdb::unique_ptr<duckdb::FileWriter> inner,
                  const std::string& path)
-    : _fs{fs}, _inner{std::move(inner)}, _path{path} {}
+    : _hooks{hooks}, _inner{std::move(inner)}, _path{path} {}
 
   ~HookFileWriter() final { HookFileWriter::Abort(); }
 
@@ -66,7 +72,7 @@ class HookFileWriter final : public duckdb::FileWriter {
   }
 
   void Close() final {
-    _fs.OnClose(Name(_path));
+    _hooks.OnClose(Name(_path));
     _inner->Close();
     _settled = true;
   }
@@ -76,11 +82,11 @@ class HookFileWriter final : public duckdb::FileWriter {
       return;
     }
     _inner->Abort();
-    _fs.OnAbort(Name(_path));
+    _hooks.OnAbort(Name(_path));
   }
 
  private:
-  HookFileSystem& _fs;
+  HookFileSystem& _hooks;
   duckdb::unique_ptr<duckdb::FileWriter> _inner;
   std::string _path;
   bool _settled = false;
@@ -90,184 +96,194 @@ duckdb::FileHandle& Inner(duckdb::FileHandle& handle) {
   return *handle.Cast<HookFileHandle>().inner;
 }
 
+class HookedFiles final : public duckdb::BaseFileSystem {
+ public:
+  HookedFiles(HookFileSystem& hooks, duckdb::FileSystem& inner)
+    : _hooks{hooks}, _inner{inner} {}
+
+  std::string GetName() const final { return "HookFileSystem"; }
+
+  duckdb::unique_ptr<duckdb::FileHandle> OpenFile(
+    duckdb::Context&, const std::string& path,
+    duckdb::FileOpenFlags flags) final {
+    const bool create = flags.OpenForWriting();
+    if (create) {
+      _hooks.OnCreate(Name(path));
+    } else {
+      _hooks.OnOpen(Name(path));
+    }
+    auto inner = _inner.OpenFile(path, flags);
+    if (!inner) {
+      return nullptr;
+    }
+    auto handle = duckdb::make_uniq<HookFileHandle>(
+      *this, _hooks, std::move(inner), path, flags);
+    if (create) {
+      _hooks.OnCreated(Name(path));
+    }
+    return handle;
+  }
+
+  duckdb::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(
+    duckdb::Context&, const duckdb::OpenFileInfo& file,
+    duckdb::FileOpenFlags flags, const duckdb::MMapOptions& options) final {
+    return _hooks.Map(file, flags, options);
+  }
+
+  duckdb::shared_ptr<duckdb::InputFile> OpenBlockFile(
+    duckdb::Context&, const std::string& path) final {
+    _hooks.OnOpen(Name(path));
+    return _inner.OpenBlockFile(path);
+  }
+
+  duckdb::unique_ptr<duckdb::FileWriter> OpenFileWriter(
+    duckdb::Context&, const std::string& path) final {
+    _hooks.OnCreate(Name(path));
+    auto writer = duckdb::make_uniq<HookFileWriter>(
+      _hooks, _inner.OpenFileWriter(path), path);
+    _hooks.OnCreated(Name(path));
+    return writer;
+  }
+
+  void Compact(duckdb::Context&,
+               const duckdb::vector<std::string>& paths) final {
+    _inner.Compact(paths);
+  }
+
+  void Read(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
+            duckdb::idx_t location) final {
+    Inner(handle).Read(buffer, nr_bytes, location);
+  }
+
+  void Write(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
+             duckdb::idx_t location) final {
+    Inner(handle).Write(buffer, nr_bytes, location);
+  }
+
+  int64_t Read(duckdb::FileHandle& handle, void* buffer,
+               int64_t nr_bytes) final {
+    return Inner(handle).Read(buffer, nr_bytes);
+  }
+
+  int64_t Write(duckdb::FileHandle& handle, void* buffer,
+                int64_t nr_bytes) final {
+    return Inner(handle).Write(buffer, nr_bytes);
+  }
+
+  int64_t GetFileSize(duckdb::FileHandle& handle) final {
+    return Inner(handle).GetFileSize();
+  }
+
+  duckdb::timestamp_t GetLastModifiedTime(duckdb::FileHandle& handle) final {
+    return Inner(handle).Stats().last_modification_time;
+  }
+
+  duckdb::FileType GetFileType(duckdb::FileHandle& handle) final {
+    return Inner(handle).GetType();
+  }
+
+  duckdb::FileMetadata Stats(duckdb::FileHandle& handle) final {
+    return Inner(handle).Stats();
+  }
+
+  void Truncate(duckdb::FileHandle& handle, int64_t new_size) final {
+    Inner(handle).Truncate(new_size);
+  }
+
+  void FileSync(duckdb::FileHandle& handle) final {
+    _hooks.OnSync(Name(handle.GetPath()));
+    Inner(handle).Sync();
+  }
+
+  void HintWriteback(duckdb::FileHandle& handle, duckdb::idx_t location,
+                     duckdb::idx_t nr_bytes) final {
+    Inner(handle).HintWriteback(location, nr_bytes);
+  }
+
+  void Seek(duckdb::FileHandle& handle, duckdb::idx_t location) final {
+    Inner(handle).Seek(location);
+  }
+
+  duckdb::idx_t SeekPosition(duckdb::FileHandle& handle) final {
+    return Inner(handle).SeekPosition();
+  }
+
+  bool CanSeek() final { return true; }
+
+  bool OnDiskFile(duckdb::FileHandle& handle) final {
+    return Inner(handle).OnDiskFile();
+  }
+
+  duckdb::FileExistence TryFileExists(
+    duckdb::Context&, const std::string& filename,
+    duckdb::optional_ptr<duckdb::ErrorData> error) final {
+    return _inner.TryFileExists(filename, error);
+  }
+
+  duckdb::FileExistence TryDirectoryExists(
+    duckdb::Context&, const std::string& directory,
+    duckdb::optional_ptr<duckdb::ErrorData> error) final {
+    return _inner.TryDirectoryExists(directory, error);
+  }
+
+  void CreateDirectory(duckdb::Context&, const std::string& directory) final {
+    _inner.CreateDirectory(directory);
+  }
+
+  void RemoveDirectory(duckdb::Context&, const std::string& directory) final {
+    _inner.RemoveDirectory(directory);
+  }
+
+  bool ListFiles(
+    duckdb::Context&, const std::string& directory,
+    const std::function<void(const std::string&, bool)>& callback) final {
+    return _inner.ListFiles(directory, callback);
+  }
+
+  void MoveFile(duckdb::Context&, const std::string& source,
+                const std::string& target) final {
+    _inner.MoveFile(source, target);
+  }
+
+  void RemoveFile(duckdb::Context&, const std::string& filename) final {
+    _hooks.OnRemove(Name(filename));
+    _inner.RemoveFile(filename);
+  }
+
+  bool TryRemoveFile(duckdb::Context&, const std::string& filename) final {
+    _hooks.OnRemove(Name(filename));
+    return _inner.TryRemoveFile(filename);
+  }
+
+  void SyncDirectory(duckdb::Context&, const std::string& directory) final {
+    _inner.SyncDirectory(directory);
+  }
+
+  void SyncFiles(duckdb::Context&,
+                 const duckdb::vector<std::string>& paths) final {
+    for (const auto& path : paths) {
+      _hooks.OnSync(Name(path));
+    }
+    _inner.SyncFiles(paths);
+  }
+
+ private:
+  HookFileSystem& _hooks;
+  duckdb::FileSystem& _inner;
+};
+
 }  // namespace
 
-duckdb::unique_ptr<duckdb::FileHandle> HookFileSystem::OpenFile(
-  const std::string& path, duckdb::FileOpenFlags flags,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  const bool create = flags.OpenForWriting();
-  if (create) {
-    OnCreate(Name(path));
-  } else {
-    OnOpen(Name(path));
-  }
-  auto inner = _inner.OpenFile(path, flags, opener);
-  if (!inner) {
-    return nullptr;
-  }
-  auto handle =
-    duckdb::make_uniq<HookFileHandle>(*this, std::move(inner), path, flags);
-  if (create) {
-    OnCreated(Name(path));
-  }
-  return handle;
-}
+HookFileSystem::HookFileSystem(duckdb::FileSystem& inner)
+  : BoundFileSystem{irs::DuckDBEngine::Instance().instance(),
+                    std::make_unique<HookedFiles>(*this, inner)},
+    _inner{inner} {}
 
-duckdb::unique_ptr<duckdb::MemoryMappedFile> HookFileSystem::MemoryMapFile(
-  const duckdb::OpenFileInfo& path, duckdb::FileOpenFlags flags,
-  const duckdb::MMapOptions& options,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  OnOpen(Name(path.path));
-  return _inner.MemoryMapFile(path, flags, options, opener);
-}
-
-duckdb::shared_ptr<duckdb::InputFile> HookFileSystem::OpenBlockFile(
-  const std::string& path) {
-  OnOpen(Name(path));
-  return _inner.OpenBlockFile(path);
-}
-
-duckdb::unique_ptr<duckdb::FileWriter> HookFileSystem::OpenFileWriter(
-  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  OnCreate(Name(path));
-  auto writer = duckdb::make_uniq<HookFileWriter>(
-    *this, _inner.OpenFileWriter(path, opener), path);
-  OnCreated(Name(path));
-  return writer;
-}
-
-void HookFileSystem::Compact(const duckdb::vector<std::string>& paths) {
-  _inner.Compact(paths);
-}
-
-void HookFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
-                          int64_t nr_bytes, duckdb::idx_t location) {
-  Inner(handle).Read(buffer, nr_bytes, location);
-}
-
-void HookFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
-                           int64_t nr_bytes, duckdb::idx_t location) {
-  Inner(handle).Write(duckdb::QueryContext{}, buffer, nr_bytes, location);
-}
-
-int64_t HookFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
-                             int64_t nr_bytes) {
-  return Inner(handle).Read(buffer, nr_bytes);
-}
-
-int64_t HookFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
-                              int64_t nr_bytes) {
-  return Inner(handle).Write(buffer, nr_bytes);
-}
-
-int64_t HookFileSystem::GetFileSize(duckdb::FileHandle& handle) {
-  return Inner(handle).GetFileSize();
-}
-
-duckdb::timestamp_t HookFileSystem::GetLastModifiedTime(
-  duckdb::FileHandle& handle) {
-  return Inner(handle).Stats().last_modification_time;
-}
-
-duckdb::FileType HookFileSystem::GetFileType(duckdb::FileHandle& handle) {
-  return Inner(handle).GetType();
-}
-
-duckdb::FileMetadata HookFileSystem::Stats(duckdb::FileHandle& handle) {
-  return Inner(handle).Stats();
-}
-
-void HookFileSystem::Truncate(duckdb::FileHandle& handle, int64_t new_size) {
-  Inner(handle).Truncate(new_size);
-}
-
-void HookFileSystem::FileSync(duckdb::FileHandle& handle) {
-  OnSync(Name(handle.GetPath()));
-  Inner(handle).Sync();
-}
-
-void HookFileSystem::HintWriteback(duckdb::FileHandle& handle,
-                                   duckdb::idx_t location,
-                                   duckdb::idx_t nr_bytes) {
-  Inner(handle).HintWriteback(location, nr_bytes);
-}
-
-void HookFileSystem::Seek(duckdb::FileHandle& handle, duckdb::idx_t location) {
-  Inner(handle).Seek(location);
-}
-
-duckdb::idx_t HookFileSystem::SeekPosition(duckdb::FileHandle& handle) {
-  return Inner(handle).SeekPosition();
-}
-
-bool HookFileSystem::OnDiskFile(duckdb::FileHandle& handle) {
-  return Inner(handle).OnDiskFile();
-}
-
-duckdb::FileExistence HookFileSystem::TryFileExists(
-  const std::string& filename, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
-  return _inner.TryFileExists(filename, opener, error);
-}
-
-duckdb::FileExistence HookFileSystem::TryDirectoryExists(
-  const std::string& directory, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
-  return _inner.TryDirectoryExists(directory, opener, error);
-}
-
-void HookFileSystem::CreateDirectory(
-  const std::string& directory,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  _inner.CreateDirectory(directory, opener);
-}
-
-void HookFileSystem::RemoveDirectory(
-  const std::string& directory,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  _inner.RemoveDirectory(directory, opener);
-}
-
-bool HookFileSystem::ListFiles(
-  const std::string& directory,
-  const std::function<void(const std::string&, bool)>& callback,
-  duckdb::FileOpener* opener) {
-  return _inner.ListFiles(directory, callback, opener);
-}
-
-void HookFileSystem::MoveFile(const std::string& source,
-                              const std::string& target,
-                              duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  _inner.MoveFile(source, target, opener);
-}
-
-void HookFileSystem::RemoveFile(
-  const std::string& filename,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  OnRemove(Name(filename));
-  _inner.RemoveFile(filename, opener);
-}
-
-bool HookFileSystem::TryRemoveFile(
-  const std::string& filename,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  OnRemove(Name(filename));
-  return _inner.TryRemoveFile(filename, opener);
-}
-
-void HookFileSystem::SyncDirectory(
-  const std::string& directory,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  _inner.SyncDirectory(directory, opener);
-}
-
-void HookFileSystem::SyncFiles(
-  const duckdb::vector<std::string>& paths,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  for (const auto& path : paths) {
-    OnSync(Name(path));
-  }
-  _inner.SyncFiles(paths, opener);
+duckdb::unique_ptr<duckdb::MemoryMappedFile> HookFileSystem::Map(
+  const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
+  const duckdb::MMapOptions& options) {
+  OnOpen(Name(file.path));
+  return _inner.MemoryMapFile(file, flags, options);
 }
 
 }  // namespace tests

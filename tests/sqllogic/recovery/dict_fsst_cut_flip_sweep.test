@@ -51,8 +51,7 @@ statement ok
 CREATE TABLE dfs.null1 AS SELECT ord, CASE WHEN ord = 16000 THEN NULL ELSE substr(md5(ord::VARCHAR),1,12) END AS s FROM range(34600) t(ord) ORDER BY ord;
 
 
-# same flip on the NATIVE modes: a default attach leaves allow_plus false, so committed starts at
-# PLAIN and every cut runs CutPlain/WriteNative -- the path the original abort came from
+# the same two flips in an attached DuckDB file
 statement ok
 CREATE TABLE dfsn.dup33 AS SELECT ord, CASE WHEN ord < 33000 THEN substr(md5(ord::VARCHAR),1,12) ELSE substr(md5('0'),1,12) END AS s FROM range(34600) t(ord) ORDER BY ord;
 

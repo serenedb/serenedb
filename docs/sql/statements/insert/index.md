@@ -193,6 +193,29 @@ When a conflict target is provided, you can further filter this with a `WHERE` c
 
 <SqlLogicTest id="sql/statements/insert/conflict_target_where/example_026" />
 
+## `INSERT OVERWRITE`
+
+`INSERT OVERWRITE` replaces rows of an Iceberg table of a [foreign server](../create_server/index.md) with the rows of a query. Deleting the old rows and adding the new ones is one snapshot of the table.
+
+```sql
+INSERT OVERWRITE [TABLE] ⟨server.schema.table⟩
+    [PARTITION (⟨column⟩ [= ⟨value⟩], ...)]
+    [BY POSITION | BY NAME] [(⟨column⟩, ...)]
+    ⟨query⟩;
+```
+
+By default it replaces the rows that match the values of the `PARTITION` clause, and every row when there are none:
+
+<SqlLogicTest id="sql/statements/insert/insert_overwrite_iceberg/static" />
+
+A `PARTITION` value fills its column in every row that is written, so the query leaves that column out. It is a constant or a parameter, and the column is one the table is partitioned by as it is, not through a transform such as `day(ts)`. A column named without a value comes from the query like any other.
+
+With [`iceberg_partition_overwrite_mode`](../../../configuration/overview.md) set to `dynamic`, the statement replaces the partitions that receive rows and keeps the others. A query without rows then replaces nothing:
+
+<SqlLogicTest id="sql/statements/insert/insert_overwrite_iceberg/dynamic" />
+
+`INSERT OVERWRITE` takes no `DEFAULT VALUES`, `ON CONFLICT` or `RETURNING`, and cannot be used inside a `WITH` clause. For a table that is not an Iceberg table it fails with `INSERT OVERWRITE is not supported for tables of database ...`; use `DELETE` and `INSERT` in one transaction there.
+
 ## `RETURNING` Clause
 
 The `RETURNING` clause may be used to return the contents of the rows that were inserted. This can be useful if some columns are calculated upon insert. For example, if the table contains an automatically incrementing primary key, then the `RETURNING` clause will include the automatically created primary key. This is also useful in the case of generated columns.

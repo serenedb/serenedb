@@ -1568,6 +1568,27 @@ def test_numeric_cast_errors_report_postgresql_sqlstates(query, sqlstate):
 
 
 @pytest.mark.parametrize(
+    "expression, sqlstate",
+    [
+        ("sqrt(-1::FLOAT8)", "2201F"),
+        ("power(0::FLOAT8, -1)", "2201F"),
+        ("power(-8::FLOAT8, 0.5::FLOAT8)", "2201F"),
+        ("ln(0::FLOAT8)", "2201E"),
+        ("ln(-1::FLOAT8)", "2201E"),
+        ("log(0::FLOAT8)", "2201E"),
+        ("log(-1::NUMERIC, 10)", "2201E"),
+        ("power(10::FLOAT8, 400)", "22003"),
+        ("exp(1000::FLOAT8)", "22003"),
+    ],
+)
+def test_math_errors_report_postgresql_sqlstates(expression, sqlstate):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        with pytest.raises(psycopg.Error) as err:
+            c.execute(f"SELECT {expression}")
+        assert err.value.sqlstate == sqlstate, expression
+
+
+@pytest.mark.parametrize(
     "query",
     ["SELECT 'NaN'::NUMERIC(10, 2)", "SELECT 'NaN'::FLOAT8::NUMERIC(10, 2)"],
 )

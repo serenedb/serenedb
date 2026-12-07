@@ -38,7 +38,6 @@
 #include <chrono>
 #include <cstdio>
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <fstream>
 #include <functional>
 #include <iresearch/analysis/token_attributes.hpp>
@@ -61,6 +60,7 @@
 #include <string>
 #include <vector>
 
+#include "local_file_system.hpp"
 #include "executor.h"
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_builder.h"
@@ -1339,8 +1339,7 @@ class LoadTest : public TestBase {
         << "Cannot read: " << gz_path;
     } else {
       auto raw_path = res_dir / "reference.json";
-      ref_str = irs::ReadWhole<std::string>(duckdb::QueryContext{},
-                                            *duckdb::FileSystem::CreateLocal(),
+      ref_str = irs::ReadWhole<std::string>(::tests::LocalFileSystem(),
                                             raw_path.string());
     }
     auto expected = DeserializeResults(ref_str);

@@ -123,6 +123,7 @@ TYPES = [
     ("UNION(num INTEGER, str VARCHAR)", ["union_value(num := 42)", "union_value(str := 'a,b')"],
      {"union_text": CSV}),
     ("geometry", ["'POINT(1 2)'", "'LINESTRING(0 0, 1 1)'"]),
+    ("geography", ["'POINT(1 2)'", "'LINESTRING(0 0, 1 1)'"]),
 ]
 
 t = Test("Every type goes through the DuckDB rendering, which read_csv and read_json use to turn "

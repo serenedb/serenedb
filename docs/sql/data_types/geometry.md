@@ -5,9 +5,10 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-| Name       | Description       |
-| :--------- | :---------------- |
-| `GEOMETRY` | Geospatial entity |
+| Name        | Description                                                                |
+| :---------- | :------------------------------------------------------------------------- |
+| `GEOMETRY`  | Geospatial entity on a plane                                               |
+| `GEOGRAPHY` | Geospatial entity on the surface of the Earth, see [Geography](#geography) |
 
 The `GEOMETRY` data type is used to store and manipulate geometric objects, such as points, lines, and polygons.
 
@@ -34,6 +35,10 @@ In the following example, we create a `GEOMETRY` column with the 7 different typ
 Geometries can also be cast to and from `BLOB` (`bytea`) in ["Well-Known Binary" (WKB)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry#Well-known_binary) format: the cast to `BLOB` returns the same bytes as [`ST_AsWKB`](../../sql/functions/geometry.md#st_aswkb-function), and a `BLOB` that holds no valid WKB fails to cast to `GEOMETRY`.
 
 <SqlLogicTest id="sql/data_types/geometry/example_013" />
+
+PostgreSQL clients receive geometries as hexadecimal WKB, in text and in the output of `COPY`. Text in this form is accepted wherever WKT is. In the array syntax `{...}` the elements are separated by colons, because WKT contains commas:
+
+<SqlLogicTest id="sql/data_types/geometry/hex_wkb" />
 
 ## Multi-Dimensional Geometries
 
@@ -150,6 +155,20 @@ Or if you want to remove the CRS from a geometry, you can either just cast to `G
 You can of course also use `ST_CRS(geom)` to retrieve the CRS of a geometry:
 
 <SqlLogicTest id="sql/data_types/geometry/example_012" />
+
+## Geography
+
+A `GEOGRAPHY` value is a shape on the surface of the Earth. It holds the same seven types of shapes as a `GEOMETRY` value, is written and read in the same formats, and takes the same CRS parameter. `X` is the longitude, from -180 to 180 degrees, and `Y` the latitude, from -90 to 90 degrees. A value with a coordinate outside these ranges is an error:
+
+<SqlLogicTest id="sql/data_types/geometry/geography_range" />
+
+The bounding box of a `GEOGRAPHY` value can cross the 180th meridian. A line from longitude 170 to longitude -170 is 20 degrees wide and contains the longitude 179, while the same line as a `GEOMETRY` value is 340 degrees wide and doesn't contain it:
+
+<SqlLogicTest id="sql/data_types/geometry/geography_meridian" />
+
+`ST_AsText`, `ST_AsWKB`, `ST_GeogFromWKB`, `ST_CRS`, `ST_SetCRS`, `ST_Intersects_Extent` and the `&&` operator accept `GEOGRAPHY` values. The other geometry functions compute on a plane and accept only `GEOMETRY` values. The two types are converted into each other by an explicit cast, never implicitly:
+
+<SqlLogicTest id="sql/data_types/geometry/geography_cast" />
 
 ## Functions
 

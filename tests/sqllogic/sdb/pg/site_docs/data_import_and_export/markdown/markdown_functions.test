@@ -57,3 +57,20 @@ SELECT
 ----
 breadcrumb	section
 Guide > Install > Linux	Use the package.
+
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    b.element_type,
+    b.content,
+    b.attributes['id'] AS id,
+    b.attributes['class'] AS class,
+    b.attributes['owner'] AS owner
+FROM unnest(parse_markdown_to_md_blocks(E'## Setup {#install .note}\n\n::: {owner="ops"}\nRun the installer.\n:::\n')) AS t(b);
+----
+element_type	content	id	class	owner
+heading	Setup	install	note	NULL
+paragraph	Run the installer.	NULL	NULL	ops

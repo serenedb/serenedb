@@ -95,7 +95,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM stp WHERE n >= 0;
 QUERY PLAN
 PROJECTION (est=1) Projections: "\\"+\\"(100, #0)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-    IRESEARCH_SCAN (est=40) Table: stp; Output: row-count only; Column Filter: (n IS NOT NULL)
+    IRESEARCH_SCAN (est=200) Table: stp; Output: row-count only; Column Filter: (n IS NOT NULL)
 
 
 query
@@ -132,7 +132,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM stp WHERE x >= 150;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=30) Table: stp; Output: row-count only; Column Filter: (x >= 150)
+  IRESEARCH_SCAN (est=37) Table: stp; Output: row-count only; Column Filter: (x >= 150)
 
 
 query

@@ -20,8 +20,8 @@ query
 EXPLAIN (FORMAT compact) SELECT year(tstz) AS y, month(tstz) AS m, count(*) AS c FROM tp GROUP BY 1, 2;
 ----
 QUERY PLAN
-PROJECTION (est=750) Projections: y, m, #1
-  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+PROJECTION (est=65) Projections: y, m, #1
+  PERFECT_HASH_GROUP_BY (est=65) Groups: #0; Aggregates: count_star()
     PROJECTION (est=1501) Projections: __internal_icu_date_trunc_bucket('month', tstz)
       IRESEARCH_SCAN (est=1501) Table: tp; Projections: tstz
 
@@ -30,7 +30,7 @@ EXPLAIN (FORMAT compact) SELECT date_part('hour', tstz) AS h, count(*) AS c FROM
 ----
 QUERY PLAN
 PROJECTION (est=750) Projections: CAST(#0 AS BIGINT), c
-  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+  PERFECT_HASH_GROUP_BY (est=26) Groups: #0; Aggregates: count_star()
     PROJECTION (est=1501) Projections: CAST(h AS TINYINT)
       IRESEARCH_SCAN (est=1501) Table: tp; Projections: tstz
 

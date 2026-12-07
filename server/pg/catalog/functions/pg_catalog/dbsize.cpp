@@ -238,7 +238,7 @@ template<typename Key>
 void DatabaseSizeFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   const auto& role = duckdb::Role(state);
   duckdb::UnaryExecutor::Execute<Key, int64_t>(
     args.data[0], result, args.size(), [&](Key key) -> int64_t {

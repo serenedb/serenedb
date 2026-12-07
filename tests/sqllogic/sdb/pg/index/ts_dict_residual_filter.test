@@ -191,9 +191,9 @@ query
 EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE region IS NOT NULL GROUP BY sev
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (region IS NOT NULL)
+PROJECTION (est=2) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (region IS NOT NULL)
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx

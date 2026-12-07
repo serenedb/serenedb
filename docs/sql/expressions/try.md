@@ -51,9 +51,27 @@ When they are wrapped into a `TRY` expression, they return `NULL`:
 
 </div>
 
+## Detecting Errors
+
+`has_error(expr)` returns `true` for the rows where `TRY(expr)` returns `NULL` because of an error, and `false` for all others. It tells an error from an expression that is `NULL`:
+
+<div className="docs-table-centered">
+
+<SqlLogicTest id="sql/expressions/try/has_error" />
+
+</div>
+
+## Subqueries
+
+`TRY` around a [scalar subquery](../../sql/expressions/subqueries/index.md#scalar-subquery) covers the errors of the expression that the subquery selects and of the arguments of its aggregate functions:
+
+<SqlLogicTest id="sql/expressions/try/subquery" />
+
+An error in another clause of the subquery still fails the query, and so does a result of more than one row.
+
 ## Limitations
 
-`TRY` cannot be used in combination with a volatile function, an aggregate function, or a [scalar subquery](../../sql/expressions/subqueries/index.md#scalar-subquery).
+`TRY` cannot contain a volatile function, an aggregate function, or a subquery after `EXISTS`, `IN`, `ANY` or `ALL`. The first two limitations apply to `has_error` as well.
 For example:
 
 <SqlLogicTest id="sql/expressions/try/example_007" />

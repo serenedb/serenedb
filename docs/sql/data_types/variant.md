@@ -31,6 +31,16 @@ Fields can be extracted from nested `VARIANT` values using dot notation or the `
 
 <SqlLogicTest id="sql/data_types/variant/example_004" />
 
+`variant_value` returns the value at a path, at each path of a list, or at a 0-based index of an array, and `NULL` if there is no scalar value. A negative index counts from the end:
+
+<SqlLogicTest id="sql/data_types/variant/variant_value" />
+
+### Describing the Structure of a Value
+
+`variant_structure` replaces the scalar values of a `VARIANT` by their types. An array has the type of its elements, or `VARIANT` if they have different types:
+
+<SqlLogicTest id="sql/data_types/variant/variant_structure" />
+
 ## Parquet Support
 
 SereneDB supports reading and writing `VARIANT` types from [Parquet files](../../data_import_and_export/parquet/overview.md), including _shredding,_ a technique that stores nested data as flat values for more efficient access.

@@ -49,9 +49,9 @@ query
 EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT cat) FROM aa_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=3) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-    HASH_GROUP_BY (est=3) Groups: #0
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=4) Groups: #0
+    FILTER (est=4) Expression: (sdb_inverted_index_term$cat IS NOT NULL)
       IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query
@@ -72,9 +72,9 @@ query
 EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT plain) FROM aa_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=3) Projections: sdb_inverted_index_term$plain, (sdb_inverted_index_term$plain IS NOT NULL)
-    HASH_GROUP_BY (est=3) Groups: #0
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=4) Groups: #0
+    FILTER (est=4) Expression: (sdb_inverted_index_term$plain IS NOT NULL)
       IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: plain; Projections: sdb_inverted_index_term$plain
 
 query
@@ -95,7 +95,7 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT body) FROM aa_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-  HASH_GROUP_BY (est=3) Groups: #0
+  HASH_GROUP_BY (est=7) Groups: #0
     IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: body
 
 # --- nullable keyword column: NOT rewritten (NULL element must be kept).
@@ -104,7 +104,7 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT opt) FROM aa_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-  HASH_GROUP_BY (est=3) Groups: #0
+  HASH_GROUP_BY (est=4) Groups: #0
     IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: opt
 
 query
@@ -136,7 +136,7 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
   IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: cat
   CROSS_PRODUCT
     UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-      HASH_GROUP_BY (est=3) Groups: #0
+      HASH_GROUP_BY (est=6) Groups: #0
         CTE_SCAN (est=7) CTE Index: 7
     UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
       CTE_SCAN (est=7) CTE Index: 7
@@ -146,19 +146,18 @@ query
 EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT cat) FROM aa_idx GROUP BY id
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: #1
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: array_agg(#1)
-    HASH_GROUP_BY (est=3) Groups: #0, #1
-      IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: id, cat
+PROJECTION (est=7) Projections: #1
+  HASH_GROUP_BY (est=7) Groups: #0; Aggregates: array_agg(#1)
+    IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: id, cat
 
 # --- WHERE term constraint on the keyword field: rewritten + constrained.
 query
 EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT cat) FROM aa_idx WHERE cat LIKE 'r%'
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=0) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-    HASH_GROUP_BY (est=0) Groups: #0
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=1) Groups: #0
+    FILTER (est=1) Expression: (sdb_inverted_index_term$cat IS NOT NULL)
       IRESEARCH_SCAN (est=1) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
         Index Filter:
           Starts With {Field: cat(string); Prefix: r}
@@ -181,10 +180,9 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT cat) AS c, array_agg(DISTINCT
         FROM aa_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
-  PROJECTION (est=6) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL), sdb_inverted_index_term$plain, (sdb_inverted_index_term$plain IS NOT NULL)
-    HASH_GROUP_BY (est=6) Groups: #0, #1
-      IRESEARCH_SCAN (est=12) Index: aa_idx; Lookup: search; TsDict: cat, plain; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$plain
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE (#0 IS NOT NULL)) Filter: (#0 IS NOT NULL), list(#1) FILTER (WHERE (#1 IS NOT NULL)) Filter: (#1 IS NOT NULL)
+  HASH_GROUP_BY (est=12) Groups: #0, #1
+    IRESEARCH_SCAN (est=12) Index: aa_idx; Lookup: search; TsDict: cat, plain; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$plain
 
 query
 SELECT list_sort(array_agg(DISTINCT cat)) AS c, list_sort(array_agg(DISTINCT plain)) AS p FROM aa_idx
@@ -213,8 +211,8 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(array_agg(DISTINCT cat)) AS t FROM aa_idx ORDER BY t
 ----
 QUERY PLAN
-ORDER_BY (est=3) Order By: t ASC
-  HASH_GROUP_BY (est=3) Groups: #0
+ORDER_BY (est=6) Order By: t ASC
+  HASH_GROUP_BY (est=6) Groups: #0
     IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query
@@ -230,8 +228,8 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS t FROM aa_idx ORDER BY t
 ----
 QUERY PLAN
-ORDER_BY (est=3) Order By: t ASC
-  HASH_GROUP_BY (est=3) Groups: #0
+ORDER_BY (est=6) Order By: t ASC
+  HASH_GROUP_BY (est=6) Groups: #0
     IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query

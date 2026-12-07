@@ -47,7 +47,6 @@ struct SchemaSets {
   EntrySet pragma_functions;
   EntrySet functions;
   EntrySet sequences;
-  EntrySet collations;
   EntrySet coordinate_systems;
   EntrySet types;
   EntrySet tokenizers;
@@ -98,9 +97,6 @@ class Schema final : public duckdb::SchemaCatalogEntry {
   duckdb::optional_ptr<duckdb::CatalogEntry> CreatePragmaFunction(
     duckdb::CatalogTransaction transaction,
     duckdb::CreatePragmaFunctionInfo& info) final;
-  duckdb::optional_ptr<duckdb::CatalogEntry> CreateCollation(
-    duckdb::CatalogTransaction transaction,
-    duckdb::CreateCollationInfo& info) final;
   duckdb::optional_ptr<duckdb::CatalogEntry> CreateCoordinateSystem(
     duckdb::CatalogTransaction transaction,
     duckdb::CreateCoordinateSystemInfo& info) final;
@@ -189,7 +185,7 @@ class Schema final : public duckdb::SchemaCatalogEntry {
             duckdb::CatalogType type, duckdb::CatalogEntry& entry,
             Schema& target, const duckdb::AlterInfo& info);
 
-  std::array<EntrySet*, 13> MemberSets() const;
+  std::array<EntrySet*, 12> MemberSets() const;
 
   std::shared_ptr<SchemaSets> _sets;
   std::vector<Inherited> _inherited;

@@ -171,7 +171,8 @@ void AttachDatabaseCatalog(duckdb::ClientContext& context,
   }
   duckdb::AttachInfo info;
   info.name = database.name;
-  duckdb::AttachOptions options{info.options, duckdb::AccessMode::READ_WRITE};
+  duckdb::AttachOptions options{context.GetContext(), info.options,
+                                duckdb::AccessMode::READ_WRITE};
   options.create_catalog = [&](duckdb::AttachedDatabase& db) {
     db.oid = database.oid;
     return duckdb::InternalCatalog{
@@ -267,8 +268,9 @@ class BuiltinTablespaces final : public duckdb::DefaultGenerator {
 
 void RequireDatabaseUnused(duckdb::ClientContext& context,
                            duckdb::AttachedDatabase& database) {
-  if (duckdb::DatabaseManager::GetDefaultDatabase(context) ==
-        database.GetName() ||
+  if (duckdb::DatabaseManager::Get(database).SameName(
+        duckdb::DatabaseManager::GetDefaultDatabase(context),
+        database.GetName()) ||
       ConnectionContext::Get(context).GetDatabaseId() == database.oid) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
                     ERR_MSG("cannot drop the currently open database"));
@@ -1018,6 +1020,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateTablespace(
   ConnectionContext::Get(context).PreventInTransactionBlock(
     "CREATE TABLESPACE");
   if (!duckdb::DBConfig::GetConfig(context).CanAccessFile(
+        context.GetContext(),
         duckdb::FileSystem::GetFileSystem(context).CanonicalizePath(
           info.location),
         duckdb::FileType::FILE_TYPE_DIR)) {

@@ -1,0 +1,129 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+
+statement ok
+CREATE SERVER iow_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+
+statement ok
+CREATE SCHEMA iow_${__DATABASE__}.${__DATABASE__};
+
+
+# DOCS_TEST: static
+
+# DOCS_TEST_RAW
+#| CREATE TABLE lake.sales.orders (day DATE, id INTEGER, amount DECIMAL(10, 2)) PARTITIONED BY (day);
+#|
+#| INSERT INTO lake.sales.orders VALUES ('2026-01-01', 1, 10), ('2026-01-02', 2, 20), ('2026-01-03', 3, 30);
+#|
+#| -- replaces the rows of one day
+#| INSERT OVERWRITE lake.sales.orders PARTITION (day = '2026-01-02') VALUES (4, 40), (5, 50);
+#|
+#| -- replaces every row
+#| INSERT OVERWRITE lake.sales.orders SELECT day, id, amount * 2 FROM lake.sales.orders;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE iow_${__DATABASE__}.${__DATABASE__}.orders (day DATE, id INTEGER, amount DECIMAL(10, 2)) PARTITIONED BY (day);
+
+
+statement count 3
+INSERT INTO iow_${__DATABASE__}.${__DATABASE__}.orders VALUES ('2026-01-01', 1, 10), ('2026-01-02', 2, 20), ('2026-01-03', 3, 30);
+
+
+statement count 2
+INSERT OVERWRITE iow_${__DATABASE__}.${__DATABASE__}.orders PARTITION (day = '2026-01-02') VALUES (4, 40), (5, 50);
+
+
+query
+SELECT * FROM iow_${__DATABASE__}.${__DATABASE__}.orders ORDER BY id;
+----
+day	id	amount
+2026-01-01	1	10.00
+2026-01-03	3	30.00
+2026-01-02	4	40.00
+2026-01-02	5	50.00
+
+
+statement count 4
+INSERT OVERWRITE iow_${__DATABASE__}.${__DATABASE__}.orders SELECT day, id, amount * 2 FROM iow_${__DATABASE__}.${__DATABASE__}.orders;
+
+
+query
+SELECT * FROM iow_${__DATABASE__}.${__DATABASE__}.orders ORDER BY id;
+----
+day	id	amount
+2026-01-01	1	20.00
+2026-01-03	3	60.00
+2026-01-02	4	80.00
+2026-01-02	5	100.00
+
+
+# DOCS_TEST: dynamic
+
+# DOCS_TEST_RAW
+#| SET iceberg_partition_overwrite_mode = 'dynamic';
+#|
+#| -- replaces the rows of 2026-01-01, adds 2026-01-04 and keeps the other days
+#| INSERT OVERWRITE lake.sales.orders VALUES ('2026-01-01', 6, 60), ('2026-01-04', 7, 70);
+
+# DOCS_TEST_BODY
+
+statement ok
+SET iceberg_partition_overwrite_mode = 'dynamic';
+
+
+statement count 2
+INSERT OVERWRITE iow_${__DATABASE__}.${__DATABASE__}.orders VALUES ('2026-01-01', 6, 60), ('2026-01-04', 7, 70);
+
+
+query
+SELECT * FROM iow_${__DATABASE__}.${__DATABASE__}.orders ORDER BY id;
+----
+day	id	amount
+2026-01-03	3	60.00
+2026-01-02	4	80.00
+2026-01-02	5	100.00
+2026-01-01	6	60.00
+2026-01-04	7	70.00
+
+
+statement count 0
+INSERT OVERWRITE iow_${__DATABASE__}.${__DATABASE__}.orders SELECT * FROM iow_${__DATABASE__}.${__DATABASE__}.orders WHERE false;
+
+
+query
+SELECT count(*) FROM iow_${__DATABASE__}.${__DATABASE__}.orders;
+----
+count
+5
+
+# DOCS_TEST_END
+
+
+statement error
+INSERT OVERWRITE iow_${__DATABASE__}.${__DATABASE__}.orders PARTITION (id = 1) VALUES ('2026-01-01', 1);
+----
+db error: ERROR: PARTITION clause names "id", which is not an identity partition column of table "orders"
+
+
+statement ok
+CREATE TABLE iow_local (id INTEGER);
+
+
+statement error
+INSERT OVERWRITE iow_local VALUES (1);
+----
+db error: ERROR: INSERT OVERWRITE is not supported for tables of database <slt:ignore>
+
+
+statement ok
+DROP TABLE iow_${__DATABASE__}.${__DATABASE__}.orders;
+
+
+statement ok
+DROP SERVER iow_${__DATABASE__};

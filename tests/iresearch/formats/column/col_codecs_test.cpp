@@ -388,6 +388,12 @@ std::string Clustered(uint64_t k) {
   return absl::StrCat(Pseudo(k / 4, 200), "/", k % 4);
 }
 
+std::string BoundKey(const duckdb::DynamicFilterData& bound) {
+  const duckdb::annotated_shared_lock<duckdb::annotated_shared_mutex> lock{
+    bound.lock};
+  return duckdb::StringValue::Get(bound.constant);
+}
+
 uint64_t Scattered(uint64_t g, uint64_t distinct) {
   uint64_t z = g + 0x9E3779B97F4A7C15ULL;
   z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
@@ -3147,9 +3153,8 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
                 ? duckdb::Value::INTEGER(static_cast<int32_t>(next.size()))
                 : duckdb::Value{next});
           }
-          const auto key = shape == Shape::IntegerBound
-                             ? std::string{}
-                             : duckdb::StringValue::Get(bound->constant);
+          const auto key = shape == Shape::IntegerBound ? std::string{}
+                                                        : BoundKey(*bound);
           const auto span =
             std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
           duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -3255,7 +3260,7 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
         if (vector != 0) {
           bound->SetValue(duckdb::Value{bounds[(vector - 1) % bounds.size()]});
         }
-        const auto key = duckdb::StringValue::Get(bound->constant);
+        const auto key = BoundKey(*bound);
         const auto span =
           std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
         duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -6150,23 +6155,45 @@ TEST_F(ColCodecsTest, ASegmentBufferThatCannotAllocateGivesBackItsReservation) {
   EXPECT_EQ(segment.View(), std::string(16, 'x'));
 }
 
-TEST_F(ColCodecsTest, AHeapReferenceWhoseTargetExpiredIsMadeAgain) {
-  duckdb::Vector source{duckdb::LogicalType::VARCHAR, 4};
-  source.SetValue(0, duckdb::Value{"a value longer than an inlined string"});
-  duckdb::StringVector::AddAuxiliaryData(
-    source, duckdb::make_uniq<irs::ImmutablePayloads>());
+TEST_F(ColCodecsTest, AVectorReferencesTheStringsOfAnotherOnce) {
+  const auto fill = [](duckdb::Vector& source) {
+    source.SetValue(0, duckdb::Value{"a value longer than an inlined string"});
+    duckdb::StringVector::AddAuxiliaryData(
+      source, duckdb::make_uniq<irs::ImmutablePayloads>());
+  };
+  const auto references = [](const duckdb::Vector& result,
+                             const duckdb::Vector& source) {
+    return absl::c_count_if(
+      result.GetBufferRef()->GetAuxiliaryData()->data,
+      [&](const auto& holder) {
+        return holder->References(*source.GetBufferRef()->GetAuxiliaryData());
+      });
+  };
+  duckdb::Vector first{duckdb::LogicalType::VARCHAR, 4};
+  duckdb::Vector second{duckdb::LogicalType::VARCHAR, 4};
+  fill(first);
+  fill(second);
+  size_t to_first = 0;
+  size_t to_second = 0;
+
   duckdb::Vector result{duckdb::LogicalType::VARCHAR, 4};
-  irs::codecs::text::HeapReference reference;
-  irs::codecs::text::ReferenceOnce(reference, source, result);
-  const auto* held = result.GetBufferRef()->GetAuxiliaryData().get();
-  ASSERT_NE(held, nullptr);
-  EXPECT_EQ(reference.target, held);
-  EXPECT_FALSE(reference.target_weak.expired());
-  reference.target_weak = {};
-  irs::codecs::text::ReferenceOnce(reference, source, result);
-  EXPECT_EQ(reference.target, result.GetBufferRef()->GetAuxiliaryData().get());
-  EXPECT_FALSE(reference.target_weak.expired());
-  EXPECT_EQ(reference.source, source.GetBufferRef()->GetAuxiliaryData().get());
+  for (int i = 0; i < 3; ++i) {
+    irs::codecs::text::ReferenceOnce(to_first, first, result);
+    irs::codecs::text::ReferenceOnce(to_second, second, result);
+  }
+  EXPECT_EQ(references(result, first), 1);
+  EXPECT_EQ(references(result, second), 1);
+
+  duckdb::Vector other{duckdb::LogicalType::VARCHAR, 4};
+  for (int i = 0; i < 3; ++i) {
+    irs::codecs::text::ReferenceOnce(to_second, second, other);
+  }
+  EXPECT_EQ(references(other, first), 0);
+  EXPECT_EQ(references(other, second), 1);
+
+  const duckdb::Vector inlined{duckdb::LogicalType::VARCHAR, 4};
+  irs::codecs::text::ReferenceOnce(to_first, inlined, other);
+  EXPECT_EQ(references(other, second), 1);
 }
 
 }  // namespace

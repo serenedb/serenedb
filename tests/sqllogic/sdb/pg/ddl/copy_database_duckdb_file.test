@@ -1,0 +1,214 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE cddf_src_${__DATABASE__};
+
+
+statement ok
+USE cddf_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA app;
+
+
+statement ok
+CREATE TYPE app.mood AS ENUM ('low', 'high');
+
+
+statement ok
+CREATE TABLE app.notes (id SERIAL PRIMARY KEY, body TEXT NOT NULL UNIQUE, m app.mood);
+
+
+statement ok
+CREATE TABLE app.tags (note_id INT REFERENCES app.notes (id), tag TEXT DEFAULT 'none', n INT CHECK (n > 0));
+
+
+statement ok
+CREATE TABLE public.other (a INT);
+
+
+statement ok
+CREATE INDEX tags_tag ON app.tags (tag);
+
+
+statement ok
+CREATE FUNCTION app.shout(t TEXT) AS upper(t) || '!';
+
+
+statement ok
+CREATE VIEW app.loud AS SELECT id, app.shout(body) AS body, m FROM app.notes;
+
+
+statement ok
+COMMENT ON TABLE app.notes IS 'notes of the app';
+
+
+statement ok
+COMMENT ON INDEX app.tags_tag IS 'by tag';
+
+
+statement ok
+INSERT INTO app.notes (body, m) VALUES ('one', 'low'), ('two', 'high');
+
+
+statement ok
+INSERT INTO app.tags VALUES (1, 'a', 1), (2, NULL, 2);
+
+
+statement ok
+INSERT INTO public.other VALUES (5);
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/cddf.duckdb' AS cddf_file_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE cddf_src_${__DATABASE__} TO cddf_file_${__DATABASE__};
+
+
+query
+SELECT id, body, m::TEXT AS m FROM cddf_file_${__DATABASE__}.app.loud ORDER BY id;
+----
+id	body	m
+1	ONE!	low
+2	TWO!	high
+
+
+query
+INSERT INTO cddf_file_${__DATABASE__}.app.notes (body, m) VALUES ('three', 'low') RETURNING id;
+----
+id
+3
+
+
+query
+INSERT INTO cddf_file_${__DATABASE__}.app.tags (note_id, n) VALUES (3, 3) RETURNING tag;
+----
+tag
+none
+
+
+statement error (?i)violates foreign key constraint
+INSERT INTO cddf_file_${__DATABASE__}.app.tags (note_id) VALUES (4);
+
+
+statement error (?i)check constraint
+INSERT INTO cddf_file_${__DATABASE__}.app.tags (n) VALUES (-1);
+
+
+query
+SELECT table_name, comment FROM sdb_tables() WHERE database_name = 'cddf_file_${__DATABASE__}' ORDER BY table_name;
+----
+table_name	comment
+notes	notes of the app
+other	NULL
+tags	NULL
+
+
+query
+SELECT index_name, comment FROM sdb_indexes() WHERE database_name = 'cddf_file_${__DATABASE__}';
+----
+index_name	comment
+tags_tag	by tag
+
+
+statement ok
+CREATE DATABASE cddf_back_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE cddf_file_${__DATABASE__} TO cddf_back_${__DATABASE__};
+
+
+statement ok
+DETACH cddf_file_${__DATABASE__};
+
+
+statement ok
+USE cddf_back_${__DATABASE__};
+
+
+query
+SELECT id, body, m FROM app.loud ORDER BY id;
+----
+id	body	m
+1	ONE!	low
+2	TWO!	high
+3	THREE!	low
+
+
+query
+INSERT INTO app.notes (body, m) VALUES ('four', 'high') RETURNING id, m;
+----
+id	m
+4	high
+
+
+statement error violates foreign key constraint
+INSERT INTO app.tags (note_id) VALUES (5);
+
+
+query
+SELECT relname, relkind, pg_get_userbyid(relowner) AS owner FROM pg_class WHERE relnamespace = 'app'::regnamespace ORDER BY relname;
+----
+relname	relkind	owner
+loud	v	postgres
+notes	r	postgres
+notes_body_key	i	postgres
+notes_id_seq	S	postgres
+notes_pkey	i	postgres
+tags	r	postgres
+tags_tag	i	postgres
+
+
+query
+SELECT obj_description('app.notes'::regclass) AS notes, obj_description('app.tags_tag'::regclass) AS tags_tag;
+----
+notes	tags_tag
+notes of the app	by tag
+
+
+statement ok
+USE cddf_src_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE public.across (note_id INT REFERENCES app.notes (id));
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/cddf_across.duckdb' AS cddf_across_${__DATABASE__};
+
+
+statement error Creating foreign keys across different schemas or catalogs is not supported
+COPY FROM DATABASE cddf_src_${__DATABASE__} TO cddf_across_${__DATABASE__};
+
+
+query
+SELECT count(*) AS tables FROM sdb_tables() WHERE database_name = 'cddf_across_${__DATABASE__}';
+----
+tables
+0
+
+
+statement ok
+DETACH cddf_across_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cddf_back_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cddf_src_${__DATABASE__};

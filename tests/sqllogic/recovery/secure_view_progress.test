@@ -1,0 +1,66 @@
+statement ok
+CREATE ROLE esvp_att LOGIN PASSWORD 'esvp_pw';
+
+statement ok
+CREATE SCHEMA esvp;
+
+statement ok
+CREATE SCHEMA esvp_own AUTHORIZATION esvp_att;
+
+statement ok
+GRANT USAGE ON SCHEMA esvp TO esvp_att;
+
+statement ok
+CREATE TABLE esvp.payroll AS SELECT i AS id FROM range(10000000) t(i);
+
+statement ok
+CREATE SECURE VIEW esvp.mine AS SELECT id FROM esvp.payroll WHERE id % 2 = 0;
+
+statement ok
+GRANT SELECT ON esvp.mine TO esvp_att;
+
+statement ok
+SET sdb_faults = 'pause_ctas_mid_ingest';
+
+connection esvp_reader user=esvp_att password=esvp_pw
+statement async ok
+CREATE TABLE esvp_own.copy AS SELECT id::text AS k, count(*) AS n FROM esvp.mine GROUP BY id::text;
+
+connection esvp_watcher user=esvp_att password=esvp_pw
+query ok retry 40 backoff 250ms
+SELECT count(*) AS paused FROM sdb_progress WHERE usename = current_user AND command = 'CREATE TABLE AS' AND tuples_processed > 0;
+----
+paused
+1
+
+connection esvp_watcher user=esvp_att password=esvp_pw
+query
+SELECT rows_processed, rows_total, coalesce(percent, 0) AS percent FROM sdb_progress WHERE usename = current_user AND command = 'CREATE TABLE AS';
+----
+rows_processed	rows_total	percent
+0	0	0
+
+connection default
+statement ok
+SET sdb_faults = '-pause_ctas_mid_ingest';
+
+wait
+
+connection esvp_watcher user=esvp_att password=esvp_pw
+query
+SELECT count(*) AS groups FROM esvp_own.copy;
+----
+groups
+5000000
+
+connection default
+statement ok
+DROP SCHEMA esvp_own CASCADE;
+
+connection default
+statement ok
+DROP SCHEMA esvp CASCADE;
+
+connection default
+statement ok
+DROP ROLE esvp_att;

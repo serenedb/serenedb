@@ -5,6 +5,7 @@ function_name
 ST_GeneratePoints
 ST_ReadOSM
 ST_ReadSHP
+__tpch_dbgen_table
 aclexplode
 arrow_kv_metadata
 arrow_scan
@@ -89,7 +90,6 @@ parquet_metadata
 parquet_scan
 parquet_schema
 pg_backup_stop
-pg_clear_cache
 pg_config
 pg_extension_update_paths
 pg_hba_file_rules
@@ -100,13 +100,11 @@ pg_stat_get_subscription
 pg_stat_get_subscription_stats
 pg_tablespace_databases
 pg_timezone_names
-postgres_attach
+postgres_clear_cache
 postgres_configure_pool
 postgres_execute
 postgres_lookup
 postgres_query
-postgres_scan
-postgres_scan_pushdown
 pragma_collations
 pragma_database_size
 pragma_metadata_info
@@ -172,11 +170,14 @@ sdb_external_file_cache
 sdb_external_resource_types
 sdb_external_resources
 sdb_functions
+sdb_index_types
 sdb_indexes
 sdb_job_runs
 sdb_jobs
 sdb_keywords
+sdb_live_query_metrics
 sdb_log_contexts
+sdb_log_types
 sdb_logs
 sdb_memory
 sdb_optimizers

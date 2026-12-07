@@ -56,9 +56,9 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term,
 FROM dd_idx ORDER BY term
 ----
 QUERY PLAN
-ORDER_BY (est=1) Order By: term ASC
-  PROJECTION (est=1) Projections: term, CAST(sdb_inverted_index_term_count$cat AS INTEGER)
-    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=3) Order By: term ASC
+  PROJECTION (est=3) Projections: term, CAST(sdb_inverted_index_term_count$cat AS INTEGER)
+    HASH_GROUP_BY (est=3) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=3) Index: dd_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 query
@@ -66,9 +66,9 @@ EXPLAIN (FORMAT compact) SELECT list_sort(array_agg(DISTINCT cat)) FROM dd_idx
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: list_sort(array_agg(DISTINCT cat))
-  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-    PROJECTION (est=1) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-      HASH_GROUP_BY (est=1) Groups: #0
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+    HASH_GROUP_BY (est=2) Groups: #0
+      FILTER (est=2) Expression: (sdb_inverted_index_term$cat IS NOT NULL)
         IRESEARCH_SCAN (est=3) Index: dd_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 # 'blue' and 'date' live only in row 4: after its deletion they must not be

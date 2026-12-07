@@ -31,10 +31,8 @@
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
 #include <duckdb/common/page_residency.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <duckdb/common/types/vector_cache.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/function/scalar/string_functions.hpp>
@@ -60,6 +58,7 @@
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/store/bound_file_system.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
@@ -442,7 +441,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
   if (std::getenv("SDB_BENCH_BREAKDOWN") &&
       data.type.InternalType() == duckdb::PhysicalType::VARCHAR) {
     const auto file = irs::ReadWhole<irs::bstring>(
-      duckdb::QueryContext{}, fs,
+      fs,
       duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg, irs::kColFile)));
     uint64_t parts[7]{};
     for (const auto& block : data_blocks) {
@@ -475,7 +474,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
   }
   if (std::getenv("SDB_BENCH_HASH")) {
     const auto file = irs::ReadWhole<irs::bstring>(
-      duckdb::QueryContext{}, fs,
+      fs,
       duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg, irs::kColFile)));
     uint64_t hash = 0xcbf29ce484222325ULL;
     const auto mix = [&](const auto& blocks) {
@@ -785,12 +784,12 @@ void Counters(benchmark::State& state, const ColSeg& seg) {
 
 void ColSeal(benchmark::State& state, const ColArm* arm) {
   for (auto _ : state) {
-    duckdb::MemoryFileSystem fs;
+    irs::HeapFileSystem fs{CsDb()};
     irs::FileTracker tracker{fs, kRoot, kSeg};
     ColBuild(tracker, *arm);
     benchmark::DoNotOptimize(&fs);
   }
-  duckdb::MemoryFileSystem fs;
+  irs::HeapFileSystem fs{CsDb()};
   irs::FileTracker tracker{fs, kRoot, kSeg};
   const auto sizes = ColBuild(tracker, *arm);
   const auto built = Measure(fs, kRoot, sizes, *arm);
@@ -1034,20 +1033,13 @@ void ColFetch(benchmark::State& state, const ColArm* arm) {
 struct DuckArm {
   const char* name;
   const char* compression;
-  const char* mode;
 };
 
 constexpr DuckArm kDuckArms[] = {
-  {"auto", nullptr, nullptr},
-  {"dict_fsst", "dict_fsst", nullptr},
-  {"dict_fsst_native", "dict_fsst", "AUTO_NATIVE"},
-  {"dictionary", "dict_fsst", "DICTIONARY"},
-  {"dict_fsst_mode", "dict_fsst", "DICT_FSST"},
-  {"fsst_only", "dict_fsst", "FSST_ONLY"},
-  {"dict_fsst_plus", "dict_fsst", "DICT_FSST_PLUS"},
-  {"fsst_plus", "dict_fsst", "FSST_PLUS"},
-  {"zstd", "zstd", nullptr},
-  {"uncompressed", "uncompressed", nullptr},
+  {"auto", nullptr},
+  {"dict_fsst", "dict_fsst"},
+  {"zstd", "zstd"},
+  {"uncompressed", "uncompressed"},
 };
 
 struct DuckSeg {
@@ -1086,10 +1078,6 @@ void DuckBuild(const DuckArm& arm, DuckSeg& seg) {
   DuckQuery(*seg.con, "CREATE SCHEMA IF NOT EXISTS main");
   DuckQuery(*seg.con, "SET search_path = 'main'");
   DuckQuery(*seg.con, "SET threads = 1");
-  if (arm.mode) {
-    DuckQuery(*seg.con,
-              std::string{"SET force_dict_fsst_mode = '"} + arm.mode + "'");
-  }
   const auto type = data.type.ToString();
   DuckQuery(*seg.con, arm.compression
                         ? "CREATE TABLE t (v " + type + " USING COMPRESSION " +
@@ -1184,13 +1172,14 @@ void DuckFetch(benchmark::State& state, size_t arm, bool point) {
   const auto& rows = ScatteredRows();
   std::vector<duckdb::row_t> ids(rows.begin(), rows.end());
   const duckdb::vector<duckdb::StorageIndex> columns{duckdb::StorageIndex{0}};
-  WithStorage(seg, [&](duckdb::ClientContext&, duckdb::DataTable& storage,
+  WithStorage(seg, [&](duckdb::ClientContext& context,
+                       duckdb::DataTable& storage,
                        duckdb::DuckTransaction& tx) {
     duckdb::DataChunk out;
     out.Initialize(duckdb::Allocator::DefaultAllocator(),
                    duckdb::vector<duckdb::LogicalType>{Data().type});
     for (auto _ : state) {
-      duckdb::ColumnFetchState fetch;
+      duckdb::ColumnFetchState fetch{context.GetContext()};
       const size_t step = point ? 1 : STANDARD_VECTOR_SIZE;
       for (size_t i = 0; i < ids.size(); i += step) {
         const auto take = std::min(step, ids.size() - i);

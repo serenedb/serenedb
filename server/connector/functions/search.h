@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/database.hpp>

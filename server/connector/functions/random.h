@@ -36,8 +36,8 @@ struct RandomState final : duckdb::FunctionLocalState {
 
 inline duckdb::unique_ptr<duckdb::FunctionLocalState> InitRandomState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData*) {
-  auto& random = duckdb::RandomEngine::Get(state.GetContext());
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
+  auto& random = duckdb::RandomEngine::Get(state.GetClientContext());
   duckdb::lock_guard<duckdb::mutex> guard{random.lock};
   return duckdb::make_uniq<RandomState>(random.NextRandomInteger64());
 }

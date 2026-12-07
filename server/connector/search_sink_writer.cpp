@@ -848,7 +848,8 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
     return;
   }
 
-  switch (kind) {
+  const auto indexed = term_dict::IndexedKind(type);
+  switch (indexed) {
     case duckdb::LogicalTypeId::SQLNULL:
       append_stored();
       WriteNullColumn(count);
@@ -879,13 +880,13 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       WriteInetColumn(_field, vec, count);
       return;
     default: {
-      if (!term_dict::IsNumeric(kind)) {
+      if (!term_dict::IsNumeric(indexed)) {
         return;
       }
       _field.PrepareForNumericValue(irs::NumericLayout::kNumbers);
       append_stored();
       [[maybe_unused]] const bool matched = term_dict::DispatchNumericKind(
-        term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId K>() {
+        indexed, [&]<duckdb::LogicalTypeId K>() {
           WriteNumericColumn<K>(_field, count);
         });
       SDB_ASSERT(matched);

@@ -171,5 +171,89 @@ i	n
 1	100
 
 
+# The error of the second pass names the key in its type's own text, for which
+# it casts the value while the transaction is already being committed.
+
+statement ok
+CREATE TABLE pk_inet(i INET PRIMARY KEY, n CIDR UNIQUE, t TEXT);
+
+
+statement ok
+INSERT INTO pk_inet VALUES ('10.0.0.1', '10.0.0.0/8', 'first');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) pk_inet;
+
+
+statement ok
+SET sdb_faults = 'search_commit_prepared';
+
+
+connection writer
+statement async error
+INSERT INTO pk_inet VALUES ('10.0.0.9', '11.0.0.0/8', 'parked');
+----
+db error: ERROR: duplicate key value violates unique constraint "pk_inet_pkey"
+DETAIL: Key (i)=(10.0.0.9/32) already exists.
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_commit_prepared:parked';
+
+
+connection other
+statement ok
+INSERT INTO pk_inet VALUES ('10.0.0.9', '12.0.0.0/8', 'winner');
+
+
+connection default
+statement ok
+SET sdb_faults = 'search_commit_prepared:release';
+
+
+wait
+
+
+statement ok
+SET sdb_faults = 'search_commit_prepared';
+
+
+connection writer
+statement async error
+INSERT INTO pk_inet VALUES ('10.0.0.10', '13.0.0.0/8', 'parked');
+----
+db error: ERROR: duplicate key value violates unique constraint "pk_inet_n_key"
+DETAIL: Key (n)=(13.0.0.0/8) already exists.
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_commit_prepared:parked';
+
+
+connection other
+statement ok
+INSERT INTO pk_inet VALUES ('10.0.0.11', '13.0.0.0/8', 'winner');
+
+
+connection default
+statement ok
+SET sdb_faults = 'search_commit_prepared:release';
+
+
+wait
+
+
+query
+SELECT i, n, t FROM pk_inet ORDER BY i;
+----
+i	n	t
+10.0.0.1	10.0.0.0/8	first
+10.0.0.9	12.0.0.0/8	winner
+10.0.0.11	13.0.0.0/8	winner
+
+
 statement ok
 RESET sdb_faults;

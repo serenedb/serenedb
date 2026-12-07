@@ -33,7 +33,6 @@
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <exception>
 #include <iresearch/store/storage.hpp>
@@ -1087,7 +1086,7 @@ std::string LoadPersistedHba() {
                 "or every user can write it -- keeping default");
       return {};
     }
-    text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
+    text = irs::ReadWhole<std::string>(fs, path);
   } catch (const std::exception& e) {
     SDB_ERROR(GENERAL, "hba config file '", path,
               "' could not be read: ", duckdb::ErrorData{e}.RawMessage(),

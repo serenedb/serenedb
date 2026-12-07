@@ -27,7 +27,7 @@ EXPLAIN (FORMAT compact) SELECT x // 100 AS b, count(*) AS c FROM num GROUP BY 1
 ----
 QUERY PLAN
 PROJECTION (est=10000) Projections: CAST(#0 AS BIGINT), c
-  PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+  PERFECT_HASH_GROUP_BY (est=201) Groups: #0; Aggregates: count_star()
     PROJECTION (est=20001) Projections: CAST(b AS UTINYINT)
       IRESEARCH_SCAN (est=20001) Table: num; Projections: x
 

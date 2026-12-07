@@ -1,13 +1,6 @@
-# dict_fsst cut sizing: the bits(max_enc_len) bump, isolated from the all-unique flip.
-#
-# The string-lengths region is dict_count entries wide, so ONE longer value widens it for every entry
-# in the dictionary at once. Like the uniqueness flip this is a whole-segment re-price that
-# NearBlock's byte accumulator cannot see coming (the long row adds its own bytes and nothing else),
-# so NearBlock watches the width for a change instead of waiting for the next byte gap.
-#
-# Every shape here stays all-unique from first row to last, so the uniqueness term can never fire and
-# the width term is the only thing that can catch the re-price. Drop it and these are the tests that
-# fail.
+# Text segment sizing: one long value late in a segment widens the stored length of every value
+# already in it. Every shape but the last stays all-unique from the first row to the last, so nothing
+# else changes the size of a segment.
 
 control substitution on
 
@@ -39,7 +32,7 @@ CREATE TABLE dfw.staircase AS
   FROM range(34600) t(ord) ORDER BY ord;
 
 
-# the widest value FIRST, so the width never moves again -- the control: same data, no late re-price
+# the control: the same data with the widest value FIRST, so the width never changes again
 statement ok
 CREATE TABLE dfw.wide_first AS
   SELECT ord, CASE WHEN ord = 0 THEN repeat('L', 160) ELSE substr(md5(ord::VARCHAR),1,12) END AS s
@@ -53,7 +46,7 @@ CREATE TABLE dfw.growing AS
   FROM range(20000) t(ord) ORDER BY ord;
 
 
-# both re-prices at once: a width bump AND the uniqueness flip on the same segment
+# both at once: a width bump AND the uniqueness flip on the same segment
 statement ok
 CREATE TABLE dfw.width_and_flip AS
   SELECT ord,

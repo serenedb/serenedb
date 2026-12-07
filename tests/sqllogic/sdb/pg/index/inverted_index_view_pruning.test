@@ -150,9 +150,9 @@ EXPLAIN (FORMAT compact) CREATE INDEX prune_idx5 ON prune_v5 USING inverted(body
 ----
 QUERY PLAN
 EXTENSION
-  ORDER_BY (est=4) Order By: unused1 ASC
-    HASH_JOIN (est=4) Join Type: SEMI; Conditions: file_index = file_index, file_row_number = file_row_number
-      READ_PARQUET (est=1) Function: READ_PARQUET; Projections: body, unused1
+  ORDER_BY (est=5) Order By: unused1 ASC
+    HASH_JOIN (est=5) Join Type: SEMI; Conditions: file_index = file_index, file_row_number = file_row_number
+      READ_PARQUET (est=5) Function: READ_PARQUET; Projections: body, unused1
       TOP_N (est=4) Top: 4; Order By: unused1 ASC
         READ_PARQUET (est=5) Function: READ_PARQUET; Projections: unused1; Column Filter: optional: Dynamic Filter (unused1 < ?)
 

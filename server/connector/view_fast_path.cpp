@@ -441,8 +441,8 @@ std::optional<ViewFastPath> ResolveViewFastPath(
     return std::nullopt;
   }
   auto binder = duckdb::Binder::CreateBinder(context);
-  binder->SetBodySearchPath(view_catalog, view.GetQualifiedName().Schema(),
-                            as_owner);
+  binder->SetBodySearchPath(view_catalog,
+                            view.GetQualifiedName().SchemaPath(), as_owner);
   if (body->source.type == duckdb::TableReferenceType::BASE_TABLE) {
     return ResolveTableSource(*binder, std::move(*body), key_columns);
   }
@@ -499,15 +499,18 @@ std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp) {
   SDB_UNREACHABLE();
 }
 
-void EnableIcebergSort(duckdb::FunctionData* bind_data) noexcept {
-  auto* multi_bd = dynamic_cast<duckdb::MultiFileBindData*>(bind_data);
-  if (!multi_bd) {
+void EnableIcebergSort(duckdb::cow_ptr<duckdb::FunctionData>& bind_data) {
+  const auto* multi_bd =
+    dynamic_cast<const duckdb::MultiFileBindData*>(bind_data.get());
+  if (!multi_bd || !dynamic_cast<const duckdb::IcebergMultiFileList*>(
+                     multi_bd->file_list.get())) {
     return;
   }
-  if (auto* iceberg_list = dynamic_cast<duckdb::IcebergMultiFileList*>(
-        multi_bd->file_list.get())) {
-    iceberg_list->GetScanPlanner().SortFilesByPath();
-  }
+  bind_data.write()
+    .Cast<duckdb::MultiFileBindData>()
+    .file_list->Cast<duckdb::IcebergMultiFileList>()
+    .GetScanPlanner()
+    .SortFilesByPath();
 }
 
 namespace {
@@ -584,17 +587,13 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindReaderSource(
         static_cast<uint64_t>(fp.pinned_iceberg_snapshot_id))));
   }
   duckdb::FunctionBinder function_binder{context};
-  duckdb::vector<duckdb::Value> parameters;
-  duckdb::named_argument_map_t named_parameters;
   duckdb::ErrorData error;
-  const auto index =
-    function_binder.BindFunction(reader.name, reader.functions, positional,
-                                 named, parameters, named_parameters, error);
-  if (!index.IsValid()) {
+  const auto resolved = function_binder.BindTableFunction(
+    reader.functions, positional, named, error);
+  if (!resolved) {
     error.Throw();
   }
-  duckdb::BoundTableFunction function{
-    reader.functions.GetFunctionByOffset(index.GetIndex())};
+  auto& [function, parameters, named_parameters] = *resolved;
   function.SetCallArguments(parameters, named_parameters);
   duckdb::vector<duckdb::LogicalType> input_table_types;
   duckdb::vector<duckdb::Identifier> input_table_names;
@@ -632,7 +631,7 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
   auto get = fp.catalog_ref ? BindCatalogSource(context, fp)
                             : BindReaderSource(context, fp);
   if (fp.function_name == "iceberg_scan") {
-    EnableIcebergSort(get->bind_data.get());
+    EnableIcebergSort(get->bind_data);
   }
   return get;
 }

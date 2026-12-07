@@ -48,9 +48,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=48) Order By: term ASC
-  PROJECTION (est=48) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=48) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=96) Order By: term ASC
+  PROJECTION (est=96) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=96) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=96) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
 
 query
@@ -87,9 +87,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE body = 'apple' ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=9) Order By: term ASC
-  PROJECTION (est=9) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=9) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=19) Order By: term ASC
+  PROJECTION (est=19) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=19) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=19) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Term {Field: body(string); Value: apple}
@@ -105,9 +105,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE body LIKE 'a%' ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=9) Order By: term ASC
-  PROJECTION (est=9) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=9) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=19) Order By: term ASC
+  PROJECTION (est=19) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=19) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=19) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Starts With {Field: body(string); Prefix: a}
@@ -127,9 +127,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE body @@ ts_starts_with('b') ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=48) Order By: term ASC
-  PROJECTION (est=48) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=48) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=96) Order By: term ASC
+  PROJECTION (est=96) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=96) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=96) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Starts With {Field: body(string); Prefix: b}
@@ -150,9 +150,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE body BETWEEN 'c' AND 'g' ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=9) Order By: term ASC
-  PROJECTION (est=9) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=9) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=19) Order By: term ASC
+  PROJECTION (est=19) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=19) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=19) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Automaton {Field: body(string); Pattern: [c..]&[..g]}
@@ -174,9 +174,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE body >= 'mango' ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=9) Order By: term ASC
-  PROJECTION (est=9) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=9) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=19) Order By: term ASC
+  PROJECTION (est=19) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=19) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=19) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Range {Field: body(string); Range: >=mango}
@@ -195,9 +195,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE body <= 'berry' ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=9) Order By: term ASC
-  PROJECTION (est=9) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=9) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=19) Order By: term ASC
+  PROJECTION (est=19) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=19) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=19) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Range {Field: body(string); Range: <=berry}
@@ -219,9 +219,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE body LIKE 'a%e' ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=9) Order By: term ASC
-  PROJECTION (est=9) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=9) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=19) Order By: term ASC
+  PROJECTION (est=19) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=19) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=19) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Automaton {Field: body(string); Pattern: a%e}
@@ -238,9 +238,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE regexp_matches(body, '^a.+e$') ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=9) Order By: term ASC
-  PROJECTION (est=9) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=9) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=19) Order By: term ASC
+  PROJECTION (est=19) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=19) Groups: #0; Aggregates: sum(#1)
       FILTER (est=19) Expression: regexp_matches(sdb_inverted_index_term$body, '^a.+e$')
         IRESEARCH_SCAN (est=96) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
 
@@ -256,9 +256,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE body @@ ts_regexp('a.+o') ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=48) Order By: term ASC
-  PROJECTION (est=48) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=48) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=96) Order By: term ASC
+  PROJECTION (est=96) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=96) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=96) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Automaton {Field: body(string); Pattern: a.+o}
@@ -274,9 +274,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE levenshtein_matches(body, 'apple', 1) ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=48) Order By: term ASC
-  PROJECTION (est=48) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=48) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=96) Order By: term ASC
+  PROJECTION (est=96) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=96) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=96) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Levenshtein {Field: body(string); Target: apple; Max Terms: 0}
@@ -296,9 +296,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE body IN ('apple','banana','kiwi','date') ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=9) Order By: term ASC
-  PROJECTION (est=9) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=9) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=19) Order By: term ASC
+  PROJECTION (est=19) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=19) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=19) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Or
@@ -318,9 +318,9 @@ query
 EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs FROM cart_idx WHERE length(body) = 5 ORDER BY term, docs
 ----
 QUERY PLAN
-ORDER_BY (est=9) Order By: term ASC
-  PROJECTION (est=9) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=9) Groups: #0; Aggregates: sum(#1)
+ORDER_BY (est=19) Order By: term ASC
+  PROJECTION (est=19) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=19) Groups: #0; Aggregates: sum(#1)
       FILTER (est=19) Expression: (length(sdb_inverted_index_term$body) = 5)
         IRESEARCH_SCAN (est=96) Index: cart_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
 

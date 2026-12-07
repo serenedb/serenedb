@@ -1,0 +1,45 @@
+control substitution on
+
+
+statement ok
+DETACH IF EXISTS lvad_${__DATABASE__};
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/lvad.duckdb' AS lvad_${__DATABASE__};
+
+
+statement ok
+CREATE SEQUENCE lvad_${__DATABASE__}.main.s START 100;
+
+
+statement ok
+CREATE SEQUENCE lvad_pg;
+
+
+query
+SELECT nextval('lvad_pg');
+----
+nextval
+1
+
+
+query
+SELECT nextval('lvad_${__DATABASE__}.main.s');
+----
+nextval
+100
+
+
+statement error
+SELECT lastval();
+----
+db error: ERROR: lastval is not yet defined in this session
+
+
+statement ok
+DROP SEQUENCE lvad_pg;
+
+
+statement ok
+DETACH lvad_${__DATABASE__};

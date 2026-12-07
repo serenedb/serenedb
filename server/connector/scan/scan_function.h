@@ -63,10 +63,10 @@ double IResearchScanProgress(duckdb::ClientContext& context,
 void IResearchSetScanOrder(
   duckdb::ClientContext& context,
   duckdb::unique_ptr<duckdb::RowGroupOrderOptions> options,
-  duckdb::optional_ptr<duckdb::FunctionData> bind_data);
+  duckdb::cow_ptr<duckdb::FunctionData>& bind_data);
 
 bool IResearchConsumeTopN(duckdb::ClientContext& context,
-                          duckdb::FunctionData& bind_data,
+                          duckdb::cow_ptr<duckdb::FunctionData>& bind_data,
                           const duckdb::BoundLimitNode& limit,
                           const duckdb::BoundLimitNode& offset);
 
@@ -83,7 +83,7 @@ bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data,
                                       const duckdb::LogicalIndex& col_idx);
 
 duckdb::TableFilterPushdown IResearchSupportsPushdownFilter(
-  duckdb::FunctionData& bind_data, duckdb::idx_t col_idx,
+  duckdb::cow_ptr<duckdb::FunctionData>& bind_data, duckdb::idx_t col_idx,
   duckdb::TableFilter& filter);
 
 bool IResearchPushdownExpression(duckdb::ClientContext& context,
@@ -141,7 +141,7 @@ void SelectScannedRowGroups(const ScanBindData& bind,
 
 duckdb::vector<duckdb::column_t> IResearchGetRowIdColumns(
   duckdb::ClientContext& context,
-  duckdb::optional_ptr<duckdb::FunctionData> bind_data);
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data);
 
 bool IResearchSupportsLookup(duckdb::ClientContext& context,
                              const duckdb::LogicalGet& get,

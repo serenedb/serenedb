@@ -48,6 +48,7 @@ Query the codec of an Avro file:
 | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------- | :----- | :-------------- |
 | `filename`          | Whether to add a `filename` column with the file each row comes from.                                                                    | `BOOL` | `false`         |
 | `hive_partitioning` | Whether to interpret the path as a [Hive partitioned path](../partitioning/hive_partitioning.md).                                        | `BOOL` | (auto-detected) |
+| `schema` | Reads the files as if they had this schema: a `MAP` from a column name, or from an Avro `field-id` as an `INTEGER`, to a struct of the column's `name`, `type` and `default_value`. A column a file lacks reads as its `default_value`, a column of another type is cast, and the columns of the files that are not in the map are not read. It cannot be combined with `union_by_name`. | `MAP` | `NULL` |
 | `union_by_name`     | Whether to [unify the columns](../multiple_files/combining_schemas.md) of files with different schemas by name, rather than by position. | `BOOL` | `false`         |
 | `utf8_validation` | What a text value that is not valid UTF-8 does: `strict` fails the read, `replace` writes `?` in place of each invalid byte sequence, `ignore` drops the invalid bytes. | `VARCHAR` | `strict` |
 

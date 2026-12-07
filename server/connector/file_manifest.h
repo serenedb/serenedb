@@ -97,7 +97,7 @@ duckdb::vector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list);
 
 search::FileManifest CaptureManifest(duckdb::ClientContext& context,
-                                     duckdb::MultiFileBindData& bind);
+                                     const duckdb::MultiFileBindData& bind);
 
 // True when `snapshot_id` is the list's pinned snapshot or one of its
 // ancestors. False = the indexed snapshot left the table's history
@@ -118,7 +118,7 @@ struct FileDiff {
 
 struct Source {
   ViewFastPath fast_path;
-  duckdb::unique_ptr<duckdb::FunctionData> bind;
+  duckdb::cow_ptr<duckdb::FunctionData> bind;
   duckdb::MultiFileList* list = nullptr;
   duckdb::IcebergMultiFileList* iceberg_list = nullptr;
   duckdb::vector<duckdb::OpenFileInfo> files;

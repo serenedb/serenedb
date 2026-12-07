@@ -211,7 +211,7 @@ A `STORED` generated column is also accepted; its value is likewise computed fro
 
 ### Compatibility with PostgreSQL
 
-SereneDB follows PostgreSQL's generated-column behavior in most respects: `VIRTUAL` is the default (as in PostgreSQL 18), a generated column cannot be written to directly or given a `DEFAULT`, its expression may not contain a subquery, and a generated column can be indexed — including in an [inverted index](../../indexes/inverted/modeling.md).
+SereneDB follows PostgreSQL's generated-column behavior in most respects: `VIRTUAL` is the default (as in PostgreSQL 18), a generated column cannot be written to directly or given a `DEFAULT`, its expression may not contain a subquery, and a generated column can be indexed — including in an [inverted index](../../indexes/inverted/modeling.md). A `STORED` generated column takes constraints like any other column, also later with `ALTER COLUMN ... SET NOT NULL` or `ADD CONSTRAINT`; a `VIRTUAL` one takes none.
 
 Two expressions that PostgreSQL rejects are accepted by SereneDB:
 

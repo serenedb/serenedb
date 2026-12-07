@@ -316,11 +316,6 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreatePragmaFunction(CatalogTr
 	throw NotImplementedException("ClickHouse databases are read-only: cannot create pragma function");
 }
 
-optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateCollation(CatalogTransaction transaction,
-                                                                  CreateCollationInfo &info) {
-	throw NotImplementedException("ClickHouse databases are read-only: cannot create collation");
-}
-
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateType(CatalogTransaction transaction, CreateTypeInfo &info) {
 	throw NotImplementedException("ClickHouse databases are read-only: cannot create type");
 }

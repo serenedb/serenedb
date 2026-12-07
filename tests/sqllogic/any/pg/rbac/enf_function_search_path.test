@@ -223,6 +223,13 @@ v
 ab
 
 
+query
+SELECT efsp_echo_rows(v) AS echoed FROM t;
+----
+echoed
+ab
+
+
 statement ok
 RESET search_path;
 

@@ -432,7 +432,7 @@ WHERE amount = 100.0 GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (CAST(amount AS DECIMAL(11,1)) = 100.0)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (amount = 100)
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -602,8 +602,8 @@ EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM cev_idx
 WHERE flag = true GROUP BY sev
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=2) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (flag = true)
 
 query TI
@@ -686,7 +686,7 @@ WHERE lower(svc) = 'frontend' AND amount >= 100 AND flag = true AND body @@ 'fai
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=2) Index: cev_idx; Lookup: search; Column Filter: (svc ~~* 'frontend'), (amount >= 100), (flag = true); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; Column Filter: (svc ~~* 'frontend'), (amount >= 100), (flag = true); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
       Index Filter:
         Term {Field: body(string); Value: failed}
 
@@ -712,7 +712,7 @@ WHERE svc = 'frontend' AND amount >= 100 AND flag = true AND body @@ 'failed' GR
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=2) Index: cev_idx; Lookup: search; Column Filter: (svc = 'frontend'), (amount >= 100), (flag = true); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; Column Filter: (svc = 'frontend'), (amount >= 100), (flag = true); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
       Index Filter:
         Term {Field: body(string); Value: failed}
 
@@ -741,7 +741,7 @@ WHERE abs(amount) >= 100 AND length(svc) > 7 GROUP BY sev
 ----
 QUERY PLAN
 HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
-  PROJECTION (est=1) Projections: #1
+  PROJECTION (est=1) Projections: sev
     FILTER (est=1) Expression: (abs(amount) >= 100)
       IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; Projections: amount, sev; Column Filter: (length(svc) > 7)
 
@@ -822,9 +822,7 @@ WHERE amount = 150 OR amount = 300 GROUP BY sev
 ----
 QUERY PLAN
 HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
-  PROJECTION (est=1) Projections: #1
-    FILTER (est=1) Expression: ((amount = 150) OR (amount = 300))
-      IRESEARCH_SCAN (est=8) Index: cev_idx; Lookup: search; Projections: amount, sev; Column Filter: optional: ((amount = 150) OR (amount = 300))
+  IRESEARCH_SCAN (est=2) Index: cev_idx; Lookup: search; Projections: sev; Column Filter: (amount IN (150, 300))
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -847,7 +845,7 @@ WHERE svc = 'backend' OR amount > 250 GROUP BY sev
 ----
 QUERY PLAN
 HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
-  PROJECTION (est=1) Projections: #2
+  PROJECTION (est=1) Projections: sev
     FILTER (est=1) Expression: ((amount > 250) OR (svc = 'backend'))
       IRESEARCH_SCAN (est=8) Index: cev_idx; Lookup: search; Projections: svc, amount, sev
 
@@ -931,8 +929,8 @@ EXPLAIN (FORMAT compact) SELECT Sev, count(*) FROM cvw_idx
 WHERE Flag = true GROUP BY Sev
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=2) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: cvw_idx; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (flag = true)
 
 query TI

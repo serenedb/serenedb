@@ -239,7 +239,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
       state.score_dynamic_filter = std::move(dyn);
     }
   };
-  for (const auto& entry : filters) {
+  for (const auto& entry : filters.ColumnFilters()) {
     const duckdb::idx_t proj_idx = entry.GetIndex();
     if (proj_idx == state.score_output_idx) {
       push_score_filter(entry.Filter());

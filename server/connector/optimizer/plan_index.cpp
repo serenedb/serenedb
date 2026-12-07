@@ -78,18 +78,25 @@ duckdb::column_t PrimaryColumn(duckdb::ColumnBinding binding,
   return column_ids[col_idx].GetPrimaryIndex();
 }
 
-connector::ScanBindData* SearchBindOf(duckdb::LogicalOperator& op) {
+const connector::ScanBindData* SearchBindOf(const duckdb::LogicalOperator& op) {
   if (op.type != duckdb::LogicalOperatorType::LOGICAL_GET) {
     return nullptr;
   }
-  auto& get = op.Cast<duckdb::LogicalGet>();
+  const auto& get = op.Cast<duckdb::LogicalGet>();
   return connector::IsSereneDBScan(get)
            ? &get.bind_data->Cast<connector::ScanBindData>()
            : nullptr;
 }
 
-PlannedScan::PlannedScan(duckdb::LogicalGet& get)
-  : _get{&get}, _bind{&get.bind_data->Cast<connector::ScanBindData>()} {}
+PlannedScan::PlannedScan(duckdb::LogicalGet& get) : _get{&get} {}
+
+const connector::ScanBindData& PlannedScan::Bind() const {
+  return _get->bind_data->Cast<connector::ScanBindData>();
+}
+
+connector::ScanBindData& PlannedScan::MutableBind() const {
+  return _get->bind_data.write().Cast<connector::ScanBindData>();
+}
 
 connector::ColumnId PlannedScan::IdAt(duckdb::idx_t get_column) const {
   return IdOf({_get->table_index, duckdb::ProjectionIndex{get_column}});
@@ -97,9 +104,9 @@ connector::ColumnId PlannedScan::IdAt(duckdb::idx_t get_column) const {
 
 connector::ColumnId PlannedScan::IdOf(duckdb::ColumnBinding binding) const {
   const auto bind_column = PrimaryColumn(binding, *_get);
-  return bind_column < _bind->columns.ids.size()
-           ? _bind->columns.ids[bind_column]
-           : connector::kInvalidColumnId;
+  const auto& ids = Bind().columns.ids;
+  return bind_column < ids.size() ? ids[bind_column]
+                                  : connector::kInvalidColumnId;
 }
 
 std::span<const connector::ColumnId> PlannedScan::Ids() {
@@ -139,7 +146,7 @@ AppendedColumn PlannedScan::AppendColumn(connector::ColumnId id,
                                          const duckdb::LogicalType& type,
                                          std::string_view name) {
   auto& get = *_get;
-  auto& columns = _bind->columns;
+  auto& columns = MutableBind().columns;
   const auto bind_column = columns.ids.size();
   columns.ids.push_back(id);
   columns.types.push_back(type);
@@ -166,7 +173,7 @@ void PlannedScan::Index() {
   _indexed = true;
   const auto& columns = _get->GetColumnIds();
   _ids.reserve(columns.size());
-  _get_columns.assign(_bind->columns.ids.size(),
+  _get_columns.assign(Bind().columns.ids.size(),
                       duckdb::DConstants::INVALID_INDEX);
   for (duckdb::idx_t get_column = 0; get_column != columns.size();
        ++get_column) {

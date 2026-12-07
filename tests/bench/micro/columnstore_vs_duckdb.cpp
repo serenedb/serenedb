@@ -42,7 +42,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <duckdb.hpp>
-#include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/query_result_stream.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
@@ -51,6 +50,7 @@
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/store/bound_file_system.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <string>
@@ -95,7 +95,7 @@ duckdb::DatabaseInstance& CsDb() {
 }
 
 struct Seg {
-  duckdb::MemoryFileSystem fs;
+  irs::HeapFileSystem fs{CsDb()};
   std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t rows = 0;
@@ -266,7 +266,7 @@ void IrsWriteSeal(benchmark::State& state, Shape shape, bool nullable) {
   const auto type = TypeOf(shape);
   const uint64_t n = Rows();
   for (auto _ : state) {
-    duckdb::MemoryFileSystem fs;
+    irs::HeapFileSystem fs{CsDb()};
     irs::FileTracker tracker{fs, kRoot, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, type);

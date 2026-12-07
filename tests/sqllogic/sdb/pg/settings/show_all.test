@@ -132,12 +132,11 @@ file_search_path	(empty)	A comma separated list of directories to search for inp
 filter_reorder	fast	How far filter reordering may move conjuncts that can throw: 'never' does not reorder filters at all; 'safe' reorders only between them; 'fast' may move other conjuncts ahead of them, which can skip an error; 'always' orders by cost alone
 force_column_metadata_reuse	off	Force re-use of row group metadata on a column-level when checkpointing on older storage versions 6 and 7. This breaks storage backward-compatibility with older DuckDB versions.
 force_compression	auto	Forces the usage of a specific compression method.
-force_dict_fsst_mode	DEFAULT	DEBUG SETTING: pins the dict_fsst string compression mode (case-insensitive). 'DEFAULT' follows storage ownership (serenedb-owned -> auto across all modes; native duckdb -> native modes only); 'AUTO' forces auto across all modes; 'AUTO_NATIVE' forces auto across the native modes only (DICTIONARY, DICT_FSST, FSST_ONLY); or pin one mode: 'DICTIONARY', 'DICT_FSST', 'FSST_ONLY', 'DICT_FSST_PLUS', 'FSST_PLUS'
 force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
 gcs_user_project	NULL	GCS billing project for Requester Pays
-geometry_always_xy	NULL	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+geometry_always_xy	on	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
 geometry_minimum_shredding_size	30000	Minimum size of a row group to enable GEOMETRY shredding. Set to -1 to disable shredding entirely. Defaults to 1/4th of a row group.
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
 hf_max_per_page	0	Debug option to limit number of items returned in list requests
@@ -216,7 +215,7 @@ pg_connection_limit	<slt:ignore>	The maximum amount of concurrent Postgres conne
 pg_experimental_filter_pushdown	on	Whether or not to use filter pushdown
 pg_idle_in_transaction_timeout_millis	NULL	Postgres idle in transaction timeout in milliseconds to set on scan connections
 pg_null_byte_replacement	NULL	When writing NULL bytes to Postgres, replace them with the given character
-pg_numeric_as_varchar	off	Read Postgres numerics without precision and scale or precision > 38 as varchar instead of double
+pg_numeric_as_varchar	off	Read Postgres numerics without precision and scale as varchar instead of double
 pg_numeric_nan_as_null	on	Read Postgres numeric NaN value as NULL instead of throwing an error
 pg_oauth_token	NULL	OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable
 pg_order_pushdown	on	Push ORDER BY and LIMIT clauses to Postgres (default: true)
@@ -489,12 +488,11 @@ file_search_path	(empty)	A comma separated list of directories to search for inp
 filter_reorder	fast	How far filter reordering may move conjuncts that can throw: 'never' does not reorder filters at all; 'safe' reorders only between them; 'fast' may move other conjuncts ahead of them, which can skip an error; 'always' orders by cost alone
 force_column_metadata_reuse	off	Force re-use of row group metadata on a column-level when checkpointing on older storage versions 6 and 7. This breaks storage backward-compatibility with older DuckDB versions.
 force_compression	auto	Forces the usage of a specific compression method.
-force_dict_fsst_mode	DEFAULT	DEBUG SETTING: pins the dict_fsst string compression mode (case-insensitive). 'DEFAULT' follows storage ownership (serenedb-owned -> auto across all modes; native duckdb -> native modes only); 'AUTO' forces auto across all modes; 'AUTO_NATIVE' forces auto across the native modes only (DICTIONARY, DICT_FSST, FSST_ONLY); or pin one mode: 'DICTIONARY', 'DICT_FSST', 'FSST_ONLY', 'DICT_FSST_PLUS', 'FSST_PLUS'
 force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
 gcs_user_project	NULL	GCS billing project for Requester Pays
-geometry_always_xy	NULL	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+geometry_always_xy	on	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
 geometry_minimum_shredding_size	30000	Minimum size of a row group to enable GEOMETRY shredding. Set to -1 to disable shredding entirely. Defaults to 1/4th of a row group.
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
 hf_max_per_page	0	Debug option to limit number of items returned in list requests
@@ -573,7 +571,7 @@ pg_connection_limit	<slt:ignore>	The maximum amount of concurrent Postgres conne
 pg_experimental_filter_pushdown	on	Whether or not to use filter pushdown
 pg_idle_in_transaction_timeout_millis	NULL	Postgres idle in transaction timeout in milliseconds to set on scan connections
 pg_null_byte_replacement	NULL	When writing NULL bytes to Postgres, replace them with the given character
-pg_numeric_as_varchar	off	Read Postgres numerics without precision and scale or precision > 38 as varchar instead of double
+pg_numeric_as_varchar	off	Read Postgres numerics without precision and scale as varchar instead of double
 pg_numeric_nan_as_null	on	Read Postgres numeric NaN value as NULL instead of throwing an error
 pg_oauth_token	NULL	OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable
 pg_order_pushdown	on	Push ORDER BY and LIMIT clauses to Postgres (default: true)

@@ -109,7 +109,7 @@ duckdb::vector<duckdb::OpenFileInfo> ListSourceFiles(
 }
 
 search::FileManifest CaptureManifest(duckdb::ClientContext& context,
-                                     duckdb::MultiFileBindData& bind) {
+                                     const duckdb::MultiFileBindData& bind) {
   auto files = ListSourceFiles(*bind.file_list);
   search::FileManifest manifest;
   manifest.entries.reserve(files.size());
@@ -118,7 +118,7 @@ search::FileManifest CaptureManifest(duckdb::ClientContext& context,
   if (iceberg_list) {
     if (const auto& info = iceberg_list->GetScanPlanner().GetSnapshot();
         info.snapshot) {
-      manifest.version = info.snapshot->snapshot_id.value_or(0);
+      manifest.version = info.snapshot->snapshot_id;
     }
   }
   for (size_t i = 0; i < files.size(); ++i) {

@@ -43,6 +43,7 @@
 #include <duckdb/main/client_data.hpp>
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/main/parse_iterator.hpp>
+#include <duckdb/main/settings.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <duckdb/parser/parsed_data/create_table_info.hpp>
 #include <duckdb/parser/statement/create_statement.hpp>
@@ -179,7 +180,6 @@ inline void ThrowIfDriveFailed(duckdb::QueryResult& pending,
 
 inline duckdb::QueryParameters DrivenQuery() {
   duckdb::QueryParameters parameters;
-  parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
   parameters.caller_drives = true;
   return parameters;
 }
@@ -500,8 +500,10 @@ bool PgWireSession<Kind>::SetupConnection() {
   }
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
   client_config.get_result_collector = MakeWireCollector;
-  client_config.enable_progress_bar = true;
-  client_config.print_progress_bar = false;
+  duckdb::Settings::Set<duckdb::EnableProgressBarSetting>(
+    *_conn->context, duckdb::SetScope::SESSION, duckdb::Value::BOOLEAN(true));
+  duckdb::Settings::Set<duckdb::EnableProgressBarPrintSetting>(
+    *_conn->context, duckdb::SetScope::SESSION, duckdb::Value::BOOLEAN(false));
   client_config.progress_update_interval_ms = 100;
   // Fires per chunk on every write sink (INSERT/DELETE/UPDATE/MERGE and
   // COPY ... TO), so every write statement reports exact tuple/byte counts.
@@ -1433,7 +1435,8 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
     sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
   if (IsNativeCopyFormat(format)) {
     duckdb::CheckCopyFormatOptions(
-      duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
+      duckdb::ParseCopyFormatOptions(_connection_ctx->GetContext(),
+                                     NativeCopyFormat(format), true,
                                      bound_info->options),
       true);
   }
@@ -1514,7 +1517,8 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
   const auto bound_info =
     sdb::connector::BindCopyOptions(*_connection_ctx, *copy.info);
   const auto options = duckdb::ParseCopyFormatOptions(
-    NativeCopyFormat(format), false, bound_info->options);
+    _connection_ctx->GetContext(), NativeCopyFormat(format), false,
+    bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
   auto inner = ExtractCopyToQuery(copy);
   auto prepared = PrepareInternal(std::move(inner));
@@ -1864,7 +1868,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
       ThrowAbortedTransaction();
     }
     tag = sdb::pg::BuildCommandTag(*extracted[0], *_conn->context);
-    _conn->context->PreprocessStatements(extracted, nullptr, false);
+    extracted = _conn->context->ExpandStatement(std::move(extracted[0]));
   }
   // Named statements are stored only after a successful parse: a syntax error
   // must win over "already exists" and must not define the name.
@@ -2034,6 +2038,7 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
           if (IsDeclaredNumeric(stmt, i) &&
               !sdb::pg::DeclaredNumericType(
                 field, format, stmt.ParamOids()[i] == sdb::pg::kNumericArray,
+                duckdb::DecimalWidthLimit::FromSetting(*_connection_ctx).width,
                 type)) {
             return false;
           }

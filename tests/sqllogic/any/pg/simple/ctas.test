@@ -130,7 +130,6 @@ SELECT 1 AS x, 2 AS x INTO lmao;
 db error: ERROR: column "x" specified more than once
 
 
-skipif serenedb # TODO(Pasha) Fix ctas + select into
 statement error
 CREATE TABLE lmao AS SELECT * INTO lmao FROM vedernikoff;
 ----

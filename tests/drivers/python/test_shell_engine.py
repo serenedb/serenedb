@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pty
+import re
 import select
 import struct
 import subprocess
@@ -164,6 +165,21 @@ def test_only_a_plan_taller_than_the_terminal_goes_through_the_pager(
     pager = {"PAGER": "sed s/^/paged:/"}
     assert "paged:" in _interactive(lines, rows=6, env=pager)
     assert "paged:" not in _interactive(lines, rows=7, env=pager)
+
+
+def test_the_prompt_shortens_a_long_database_or_schema_name() -> None:
+    database, schema = "d" * 60, "s" * 60
+    output = _interactive([
+        f"ATTACH ':memory:' AS {database};",
+        f"USE {database};",
+        "SELECT 1;",
+        f"CREATE SCHEMA {schema};",
+        f"USE {schema};",
+        "SELECT 2;",
+    ])
+    assert re.search(r"(?<!d)d{20,45}\.\.\. S ", output), output
+    assert f"{database} S " not in output, output
+    assert f"{schema} S " not in output, output
 
 
 def test_a_view_keeps_its_table() -> None:

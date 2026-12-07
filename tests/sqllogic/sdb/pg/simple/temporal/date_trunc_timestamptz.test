@@ -72,7 +72,7 @@ SELECT
   date_trunc('day', TIMESTAMPTZ '2299-12-31 23:30:00+00')::VARCHAR AS at_upper_bound;
 ----
 before_1900	after_2300	at_lower_bound	at_upper_bound
-1850-06-15 00:00:00+00:53	2350-07-04 14:00:00+02	1900-01-01 00:00:00+01	2300-01-01 00:00:00+01
+1850-06-15 00:00:00+00:53:28	2350-07-04 14:00:00+02	1900-01-01 00:00:00+01	2300-01-01 00:00:00+01
 
 query
 SELECT u, date_trunc(u, TIMESTAMPTZ '2024-10-27 00:30:00+00')::VARCHAR AS truncated
@@ -95,7 +95,7 @@ SELECT
   date_trunc('month', TIMESTAMPTZ '1914-01-15 12:00:00-03')::VARCHAR AS month_start_in_gap;
 ----
 year_start_in_gap	decade_start_in_gap	quarter_start_in_gap	month_start_in_gap
-1914-01-01 00:06:28-03	1910-01-01 00:06:28-03:06	1914-01-01 00:06:28-03	1914-01-01 00:06:28-03
+1914-01-01 00:06:28-03	1910-01-01 00:06:28-03:06:28	1914-01-01 00:06:28-03	1914-01-01 00:06:28-03
 
 
 statement ok
@@ -135,7 +135,7 @@ SELECT
   date_trunc('minute', TIMESTAMPTZ '1980-06-15 12:00:45+00')::VARCHAR AS minute_after_1972;
 ----
 minute_with_second_offset	hour_with_second_offset	minute_after_1972
-1970-06-15 11:16:00-00:44	1970-06-15 11:00:00-00:44	1980-06-15 12:00:00+00
+1970-06-15 11:16:00-00:44:30	1970-06-15 11:00:00-00:44:30	1980-06-15 12:00:00+00
 
 
 statement ok

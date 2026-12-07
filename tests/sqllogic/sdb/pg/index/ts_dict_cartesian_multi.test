@@ -37,10 +37,9 @@ query
 EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) AS b, ts_dict_agg(title) AS t FROM mc_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
-  PROJECTION (est=30) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL), sdb_inverted_index_term$title, (sdb_inverted_index_term$title IS NOT NULL)
-    HASH_GROUP_BY (est=30) Groups: #0, #1
-      IRESEARCH_SCAN (est=60) Index: mc_idx; Lookup: search; TsDict: body, title; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term$title
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE (#0 IS NOT NULL)) Filter: (#0 IS NOT NULL), list(#1) FILTER (WHERE (#1 IS NOT NULL)) Filter: (#1 IS NOT NULL)
+  HASH_GROUP_BY (est=60) Groups: #0, #1
+    IRESEARCH_SCAN (est=60) Index: mc_idx; Lookup: search; TsDict: body, title; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term$title
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS b, list_sort(ts_dict_agg(title)) AS t FROM mc_idx

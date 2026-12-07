@@ -447,7 +447,8 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
   try {
     auto& connection = ctx.Connection();
     context = connection.context.get();
-    statements = connection.ExtractStatements(sql, nullptr, false);
+    statements =
+      connection.ExtractStatements(sql, /*apply_invalidation_policy=*/false);
   } catch (const std::exception& e) {
     invalid.emplace(e);
   }

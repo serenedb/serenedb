@@ -398,8 +398,9 @@ class ColCodecPathsTest : public TestBase {
       type, std::move(a), std::move(b));
   }
 
-  static std::vector<Form> Forms(const Case& c, const Value& lo,
-                                 const Value& hi, const Value& mid) {
+  static std::vector<Form> Forms(duckdb::ClientContext& context, const Case& c,
+                                 const Value& lo, const Value& hi,
+                                 const Value& mid) {
     using enum duckdb::ExpressionType;
     const auto outside = [&] {
       return Operator(COMPARE_NOT_IN, Ref(c), Const(lo), Const(hi));
@@ -435,7 +436,7 @@ class ColCodecPathsTest : public TestBase {
                                                        Const(Value{c.type}))));
     forms.emplace_back("between two values",
                        duckdb::BoundBetweenExpression::Create(
-                         Ref(c), Const(lo), Const(hi), true, false));
+                         context, Ref(c), Const(lo), Const(hi), true, false));
     forms.emplace_back(
       "a case", duckdb::make_uniq<duckdb::BoundCaseExpression>(
                   Compare(c, COMPARE_EQUAL, lo), Const(Value::BOOLEAN(false)),
@@ -513,7 +514,7 @@ class ColCodecPathsTest : public TestBase {
       }
       any = true;
     }
-    for (const auto& form : Forms(c, lo, hi, mid)) {
+    for (const auto& form : Forms(*con.context, c, lo, hi, mid)) {
       SCOPED_TRACE(form.name);
       const auto expected = Evaluate(*con.context, c, *form.expr, rows);
       const duckdb::ExpressionFilter filter{form.expr->Copy()};

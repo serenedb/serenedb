@@ -403,10 +403,13 @@ explain_output
 explain_output_format
 extra_float_digits
 filter_reorder
+http_retry_quota_throttled
+http_retry_throttled_wait_ms
 idle_in_transaction_session_timeout
 ieee_floating_point_ops
 ignore_unknown_crs
 immediate_transaction_mode
+implicit_lateral_subqueries
 index_scan_max_count
 index_scan_percentage
 integer_datetimes
@@ -418,6 +421,7 @@ late_materialization_max_rows
 legacy_disable_null_type
 lock_timeout
 match_recognize_max_states
+max_decimal_width
 max_execution_time
 max_parallel_workers_per_gather
 max_streaming_buffer_size
@@ -443,6 +447,7 @@ regex_match_operator_semantics
 reindex_interval
 row_group_size
 row_security
+scalar_aggregate_merge_threshold
 scalar_subquery_error_on_multiple_rows
 schema
 scram_iterations

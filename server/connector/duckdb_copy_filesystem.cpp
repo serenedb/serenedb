@@ -22,9 +22,9 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/file_opener.hpp>
 #include <duckdb/formats/row_stream.hpp>
 #include <duckdb/main/client_context.hpp>
+#include <duckdb/main/context.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -38,22 +38,22 @@
 namespace sdb::connector {
 namespace {
 
-ConnectionContext& GetConnection(duckdb::FileOpener* opener,
+duckdb::ClientContext& GetClient(duckdb::Context& context,
                                  std::string_view path) {
-  auto client_context = duckdb::FileOpener::TryGetClientContext(opener);
-  if (!client_context) {
+  auto client = context.TryGetClientContext();
+  if (!client) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("COPY ", path,
               " is only valid on a server-side PostgreSQL wire connection"));
   }
-  return ConnectionContext::Get(*client_context);
+  return *client;
 }
 
 }  // namespace
 
 struct CopyInFileHandle final : public duckdb::FileHandle {
-  CopyInFileHandle(duckdb::FileSystem& fs, ConnectionContext& state,
+  CopyInFileHandle(duckdb::BaseFileSystem& fs, ConnectionContext& state,
                    pg::CopyInBatches& batches,
                    duckdb::shared_ptr<duckdb::RowSource> stream)
     : duckdb::FileHandle(
@@ -92,7 +92,7 @@ struct CopyInFileHandle final : public duckdb::FileHandle {
 };
 
 struct CopyOutFileHandle final : public duckdb::FileHandle {
-  CopyOutFileHandle(duckdb::FileSystem& fs, CopyOutput& output,
+  CopyOutFileHandle(duckdb::BaseFileSystem& fs, CopyOutput& output,
                     network::SendGate& gate)
     : duckdb::FileHandle(
         fs, std::string{kDevStdout},
@@ -119,17 +119,17 @@ bool SereneDBCopyFileSystem::CanHandleFile(const std::string& fpath) {
   return fpath == kDevStdin || fpath == kDevStdout;
 }
 
-bool SereneDBCopyFileSystem::IsPipe(
-  const std::string& filename,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+bool SereneDBCopyFileSystem::IsPipe(duckdb::Context& context,
+                                    const std::string& filename) {
   return filename == kDevStdin || filename == kDevStdout;
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
-  const std::string& path, duckdb::FileOpenFlags flags,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  duckdb::Context& context, const std::string& path,
+  duckdb::FileOpenFlags flags) {
   if (path == kDevStdin) {
-    auto& connection = GetConnection(opener.get(), path);
+    auto& client = GetClient(context, path);
+    auto& connection = ConnectionContext::Get(client);
     auto* batches = connection.GetSideChannel<pg::CopyInBatches>();
     if (!batches) {
       THROW_SQL_ERROR(
@@ -139,12 +139,10 @@ duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
     }
     return duckdb::make_uniq<CopyInFileHandle>(
       *this, connection, *batches,
-      duckdb::FindRowStream(
-        *duckdb::FileOpener::TryGetClientContext(opener.get()),
-        std::string{path}));
+      duckdb::FindRowStream(client, path));
   }
   if (path == kDevStdout) {
-    auto& connection = GetConnection(opener.get(), path);
+    auto& connection = ConnectionContext::Get(GetClient(context, path));
     auto* output = connection.GetSideChannel<CopyOutput>();
     auto* gate = connection.GetSendGate();
     if (output && gate) {
@@ -184,7 +182,7 @@ void SereneDBCopyFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
 }
 
 duckdb::FileExistence SereneDBCopyFileSystem::TryFileExists(
-  const std::string& filename, duckdb::optional_ptr<duckdb::FileOpener> opener,
+  duckdb::Context& context, const std::string& filename,
   duckdb::optional_ptr<duckdb::ErrorData> error) {
   return filename == kDevStdin || filename == kDevStdout
            ? duckdb::FileExistence::EXISTS
@@ -192,7 +190,7 @@ duckdb::FileExistence SereneDBCopyFileSystem::TryFileExists(
 }
 
 duckdb::vector<duckdb::OpenFileInfo> SereneDBCopyFileSystem::Glob(
-  const std::string& path, duckdb::FileOpener* opener) {
+  duckdb::Context& context, const std::string& path) {
   if (path == kDevStdin) {
     return {{std::string{kDevStdin}}};
   }

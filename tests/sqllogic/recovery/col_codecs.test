@@ -219,7 +219,7 @@ connection default
 statement error
 SET SESSION sdb_object_cache_size = 1048576;
 ----
-db error: ERROR: parameter "sdb_object_cache_size" cannot be set locally
+db error: ERROR: Setting "sdb_object_cache_size" cannot be set as a session variable - it can only be set globally
 
 
 connection default

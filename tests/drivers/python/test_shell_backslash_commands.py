@@ -377,6 +377,37 @@ def test_safe_mode_keeps_backslash_commands_away_from_files(shell, tmp_path):
     assert not target.exists()
 
 
+def test_shell_escape_runs_a_command(shell):
+    result = run_script(shell, "\\! echo from   the shell", "\\echo after")
+    result.check_stdout("from the shell\nafter")
+
+
+def test_shell_escape_reports_a_failed_command(shell):
+    result = run_script(shell, "\\! exit 3", "\\echo after")
+    result.check_stdout("after")
+    result.check_stderr("System command returns 3")
+
+
+def test_shell_escape_without_a_command_starts_the_users_shell(shell, tmp_path, monkeypatch):
+    users_shell = tmp_path / "users-shell"
+    users_shell.write_text("#!/bin/sh\necho started\n")
+    users_shell.chmod(0o755)
+    monkeypatch.setenv("SHELL", users_shell.as_posix())
+    result = run_script(shell, "\\!", "\\echo after")
+    result.check_stdout("started\nafter")
+
+
+@pytest.mark.parametrize("command", ["\\! echo escaped", "\\!"])
+def test_safe_mode_refuses_the_shell_escape(shell, tmp_path, monkeypatch, command):
+    users_shell = tmp_path / "users-shell"
+    users_shell.write_text("#!/bin/sh\necho escaped\n")
+    users_shell.chmod(0o755)
+    monkeypatch.setenv("SHELL", users_shell.as_posix())
+    result = run_script(shell, command, arguments=("-safe",))
+    result.check_stderr("cannot be used in -safe mode")
+    assert "escaped" not in result.stdout, result.stdout
+
+
 def test_pset_option_names_and_values(shell):
     result = run_script(
         shell,

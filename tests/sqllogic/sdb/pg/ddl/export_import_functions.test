@@ -1,0 +1,179 @@
+control substitution on
+
+statement ok
+CREATE DATABASE eff_src;
+
+
+statement ok
+USE eff_src;
+
+
+statement ok
+CREATE SCHEMA ef;
+
+
+statement ok
+CREATE TABLE ef.log (a integer);
+
+
+statement ok
+CREATE FUNCTION ef.add(a integer, b integer DEFAULT 2) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS 'SELECT a + b';
+
+
+statement ok
+CREATE FUNCTION ef.ret(a integer) RETURNS integer LANGUAGE sql STABLE RETURN a * 10;
+
+
+statement ok
+CREATE FUNCTION ef.ret_strict(a integer) RETURNS integer LANGUAGE sql STRICT RETURN a + 1;
+
+
+statement ok
+CREATE FUNCTION ef.atomic(a integer) RETURNS integer LANGUAGE sql BEGIN ATOMIC SELECT a * 2; END;
+
+
+statement ok
+CREATE FUNCTION ef.pos(integer) RETURNS integer LANGUAGE sql RETURN $1 + 100;
+
+
+statement ok
+CREATE FUNCTION ef.outs(a integer, OUT x integer, OUT y text) LANGUAGE sql AS 'SELECT a, ''v''';
+
+
+statement ok
+CREATE FUNCTION ef.inout(INOUT a integer) LANGUAGE sql AS 'SELECT a + 5';
+
+
+statement ok
+CREATE FUNCTION ef.series(n integer) RETURNS SETOF integer LANGUAGE sql AS 'SELECT i FROM generate_series(1, n) AS t(i)';
+
+
+statement ok
+CREATE FUNCTION ef.tab(n integer) RETURNS TABLE(i integer, s text) LANGUAGE sql AS 'SELECT n, ''x''';
+
+
+statement ok
+CREATE FUNCTION ef.secure() RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = ef AS 'SELECT current_setting(''search_path'')';
+
+
+statement ok
+CREATE FUNCTION ef.writer(a integer) RETURNS void LANGUAGE sql AS 'INSERT INTO ef.log VALUES (a)';
+
+
+statement ok
+CREATE PROCEDURE ef.proc(a integer) LANGUAGE sql AS 'INSERT INTO ef.log VALUES (a)';
+
+
+statement ok
+CREATE TABLE ef.snapshot AS
+SELECT proname::text AS proname, prokind::text AS prokind, provolatile::text AS provolatile, proisstrict, prosecdef,
+       proretset, prorettype::regtype::text AS rettype, pronargs, pronargdefaults, proargmodes::text AS argmodes,
+       proargnames::text AS argnames, proconfig::text AS config, prosrc, prosqlbody::text AS sqlbody,
+       pg_get_function_arguments(oid) AS arguments, pg_get_function_identity_arguments(oid) AS identity,
+       pg_get_function_result(oid) AS result, pg_get_functiondef(oid) AS def
+FROM pg_proc WHERE pronamespace = 'ef'::regnamespace;
+
+
+query
+SELECT count(*) AS functions FROM ef.snapshot;
+----
+functions
+12
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_import_functions';
+
+
+statement ok
+CREATE DATABASE eff_dst;
+
+
+statement ok
+USE eff_dst;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/export_import_functions';
+
+
+query
+SELECT count(*) AS differences FROM (
+  (SELECT * FROM ef.snapshot
+   EXCEPT ALL
+   SELECT proname::text, prokind::text, provolatile::text, proisstrict, prosecdef, proretset,
+          prorettype::regtype::text, pronargs, pronargdefaults, proargmodes::text, proargnames::text,
+          proconfig::text, prosrc, prosqlbody::text, pg_get_function_arguments(oid),
+          pg_get_function_identity_arguments(oid), pg_get_function_result(oid), pg_get_functiondef(oid)
+   FROM pg_proc WHERE pronamespace = 'ef'::regnamespace)
+  UNION ALL
+  (SELECT proname::text, prokind::text, provolatile::text, proisstrict, prosecdef, proretset,
+          prorettype::regtype::text, pronargs, pronargdefaults, proargmodes::text, proargnames::text,
+          proconfig::text, prosrc, prosqlbody::text, pg_get_function_arguments(oid),
+          pg_get_function_identity_arguments(oid), pg_get_function_result(oid), pg_get_functiondef(oid)
+   FROM pg_proc WHERE pronamespace = 'ef'::regnamespace
+   EXCEPT ALL
+   SELECT * FROM ef.snapshot)
+) AS d;
+----
+differences
+0
+
+
+query
+SELECT ef.add(1) AS a, ef.add(1, NULL) AS a_null, ef.ret(2) AS r, ef.ret_strict(NULL) AS rs, ef.atomic(4) AS at,
+       ef.pos(1) AS p, ef.inout(1) AS io, ef.secure() AS sec;
+----
+a	a_null	r	rs	at	p	io	sec
+3	NULL	20	NULL	8	101	6	ef
+
+
+query
+SELECT * FROM ef.outs(1);
+----
+x	y
+1	v
+
+
+query
+SELECT s FROM ef.series(3) AS t(s) ORDER BY s;
+----
+s
+1
+2
+3
+
+
+query
+SELECT * FROM ef.tab(7);
+----
+i	s
+7	x
+
+
+statement ok
+SELECT ef.writer(4);
+
+
+statement ok
+CALL ef.proc(5);
+
+
+query
+SELECT a FROM ef.log ORDER BY a;
+----
+a
+4
+5
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE eff_dst;
+
+
+statement ok
+DROP DATABASE eff_src;

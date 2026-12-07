@@ -25,6 +25,7 @@
 #include <duckdb/function/macro_function.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -53,6 +54,8 @@ std::string QuoteLiteral(std::string_view value);
 int32_t ParseInt4(std::string_view text);
 
 std::string MacroBody(const duckdb::MacroFunction& macro);
+
+std::optional<std::string> MacroSqlBody(const duckdb::MacroFunction& macro);
 
 std::string_view MacroParameterName(const duckdb::MacroFunction& macro,
                                     duckdb::idx_t index);

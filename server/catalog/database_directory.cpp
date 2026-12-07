@@ -30,7 +30,6 @@
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/store/storage.hpp>
@@ -116,7 +115,7 @@ void ReleaseIfEmpty(std::string_view location) noexcept {
     const auto owner = fs.JoinPath(*it, kOwnerFile);
     owners.locked.erase(*it);
     if (fs.FileExists(owner) &&
-        irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) ==
+        irs::ReadWhole<std::string>(fs, owner) ==
           Owner()) {
       fs.RemoveFile(owner);
     }
@@ -208,7 +207,7 @@ uint64_t StorageBytes(const std::string& directory) {
         size += bytes;
       }
     },
-    nullptr, {.recursive = true, .strict = true});
+    {.recursive = true, .strict = true});
   return size;
 }
 
@@ -244,7 +243,7 @@ bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory) {
                      held || (!duckdb::FileSystem::IsDirectory(info) &&
                               !info.path.empty() && !info.path.ends_with('/'));
                  },
-                 nullptr, {.strict = true});
+                 {.strict = true});
   }
   return held;
 }
@@ -268,7 +267,7 @@ void ClaimLocation(const std::string& location) {
   if (!fs.FileExists(owner)) {
     irs::WriteWhole(fs, owner, self, true);
   } else if (const auto named =
-               irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
+               irs::ReadWhole<std::string>(fs, owner);
              named != self) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_IN_USE),
@@ -295,7 +294,7 @@ LockedOwner LockOwner(const std::string& directory) {
   fs.SyncDirectory(directory);
   auto lock =
     TakeOwnerLock(path, absl::StrCat("directory \"", directory, "\""));
-  auto content = irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
+  auto content = irs::ReadWhole<std::string>(fs, path);
   return {
     .path = std::move(path),
     .lock = std::move(lock),
@@ -307,7 +306,7 @@ void WriteOwner(LockedOwner& owner, std::string content) {
   const auto file = StorageFileSystem().OpenFile(
     owner.path, duckdb::FileFlags::FILE_FLAGS_WRITE |
                   duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
-  file->Write(duckdb::QueryContext{}, content.data(), content.size(), 0);
+  file->Write(content.data(), content.size(), 0);
   file->Sync();
   owner.content = std::move(content);
 }

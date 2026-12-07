@@ -1,7 +1,6 @@
 # COMMENT ON for non-table catalog objects: views (and view columns),
 # sequences, types, macros/functions, and indexes. Each comment persists in
 # the SereneDB catalog and surfaces through the matching duckdb_*() function.
-# COMMENT ON TABLE also accepts a view (PG and native duckdb behavior).
 # tables and table columns are covered by comment.test.
 
 statement ok
@@ -38,15 +37,18 @@ comment
 view note
 
 
-# COMMENT ON TABLE on a view targets the view.
-statement ok
-COMMENT ON TABLE cob_v IS 'view via table form';
+# COMMENT ON TABLE rejects a view, whose comment stays.
+statement error
+COMMENT ON TABLE cob_v IS 'x';
+----
+db error: ERROR: "cob_v" is not a table
+
 
 query
 SELECT comment FROM sdb_views() WHERE view_name = 'cob_v' AND database_name = current_database();
 ----
 comment
-view via table form
+view note
 
 
 # View column comments resolve aliases to the underlying query column.

@@ -44,7 +44,6 @@
 #include <cstdlib>
 #include <duckdb.hpp>
 #include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <iresearch/formats/column/codecs/compression_function.hpp>
@@ -54,6 +53,7 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/store/bound_file_system.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <string>
@@ -94,7 +94,7 @@ constexpr Shape kShapes[] = {
 
 // One opened block of ~W rows plus everything keeping it alive.
 struct Blk {
-  duckdb::MemoryFileSystem fs;
+  irs::HeapFileSystem fs{CsDb()};
   std::unique_ptr<irs::SegmentColumns> reader;
   std::unique_ptr<irs::ReadContext> ctx;
   std::unique_ptr<irs::codecs::ColumnSegment> block;

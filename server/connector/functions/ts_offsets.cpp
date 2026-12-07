@@ -185,7 +185,7 @@ auto& EnsureField(duckdb::ClientContext& context,
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData*) {
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
   return duckdb::make_uniq<OffsetsLocalState>();
 }
 
@@ -215,7 +215,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     return;
   }
 
-  auto& field = EnsureField(state.GetContext(), local_state, bind);
+  auto& field = EnsureField(state.GetClientContext(), local_state, bind);
 
   SDB_ASSERT(args.ColumnCount() >= 2);
   auto bodies = args.data[1].Values<duckdb::string_t>();

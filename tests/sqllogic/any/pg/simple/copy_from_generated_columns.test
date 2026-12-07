@@ -1,0 +1,55 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE cfgc (a INT, g INT GENERATED ALWAYS AS (a * 10) STORED, b TEXT)
+
+
+statement ok
+COPY (SELECT i, 'row ' || i FROM generate_series(1, 3) AS s(i)) TO '${__TEST_DIR__}/cfgc'
+
+
+statement count 3
+COPY cfgc FROM '${__TEST_DIR__}/cfgc'
+
+
+statement count 3
+COPY cfgc (a, b) FROM '${__TEST_DIR__}/cfgc'
+
+
+query
+SELECT a, g, b, count(*) AS n FROM cfgc GROUP BY a, g, b ORDER BY a
+----
+a	g	b	n
+1	10	row 1	2
+2	20	row 2	2
+3	30	row 3	2
+
+
+statement error (column "g" is a generated column|Cannot insert into a generated column "g")
+COPY cfgc (a, g) FROM '${__TEST_DIR__}/cfgc'
+
+
+statement ok
+CREATE TABLE cfgc_last (a INT, b TEXT, g INT GENERATED ALWAYS AS (length(b)) STORED)
+
+
+statement count 3
+COPY cfgc_last FROM '${__TEST_DIR__}/cfgc'
+
+
+query
+SELECT a, b, g FROM cfgc_last ORDER BY a
+----
+a	b	g
+1	row 1	5
+2	row 2	5
+3	row 3	5
+
+
+statement ok
+DROP TABLE cfgc
+
+
+statement ok
+DROP TABLE cfgc_last

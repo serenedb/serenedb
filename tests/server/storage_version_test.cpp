@@ -267,7 +267,8 @@ TEST_F(StorageVersionTest, IntactWalEntryInAnUnknownLayoutIsAnError) {
   {
     duckdb::DBConfig config;
     RegisterOwned(config);
-    config.options.checkpoint_on_shutdown = false;
+    config.SetOptionByName("checkpoint_on_shutdown",
+                           duckdb::Value::BOOLEAN(false));
     duckdb::DuckDB db{nullptr, &config};
     duckdb::Connection con{db};
     ASSERT_EQ(Exec(con, AttachSereneDBFile(path)), "");
@@ -301,7 +302,8 @@ TEST_F(StorageVersionTest, TornWalTailIsIgnored) {
   {
     duckdb::DBConfig config;
     RegisterOwned(config);
-    config.options.checkpoint_on_shutdown = false;
+    config.SetOptionByName("checkpoint_on_shutdown",
+                           duckdb::Value::BOOLEAN(false));
     duckdb::DuckDB db{nullptr, &config};
     duckdb::Connection con{db};
     ASSERT_EQ(Exec(con, AttachSereneDBFile(path)), "");
@@ -416,8 +418,10 @@ TEST_F(StorageVersionTest, CheckpointWritesNoStaleBufferBytes) {
                          std::string_view prefix) {
     duckdb::DBConfig config;
     RegisterOwned(config);
-    config.options.debug_initialize = initialize;
-    config.options.maximum_threads = 1;
+    config.SetOptionByName(
+      "debug_initialize",
+      duckdb::Value{duckdb::EnumUtil::ToString(initialize)});
+    config.SetOptionByName("threads", duckdb::Value::BIGINT(1));
     duckdb::DuckDB db{nullptr, &config};
     duckdb::Connection con{db};
     std::vector<Written> written;

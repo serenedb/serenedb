@@ -24,9 +24,10 @@
 #include <absl/strings/match.h>
 
 #include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/collate_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_transaction.hpp>
+#include <duckdb/planner/collation_binding.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -142,14 +143,13 @@ static_assert(absl::c_all_of(kAllTypes, [](const BuiltinType& type) {
 const std::vector<BuiltinCollation>& Collations() {
   static const auto kAll = [] {
     auto& db = irs::DuckDBEngine::Instance().instance();
-    std::vector<const duckdb::CollateCatalogEntry*> entries;
-    auto& system = duckdb::Catalog::GetSystemCatalog(db);
-    system
+    std::vector<const duckdb::CatalogEntry*> entries;
+    duckdb::Catalog::GetSystemCatalog(db)
       .GetSchema(duckdb::CatalogTransaction::GetSystemTransaction(db),
-                 *system.GetDefaultSchema())
-      .Scan(duckdb::CatalogType::COLLATION_ENTRY,
+                 duckdb::CollationFunctions::GetSchema())
+      .Scan(duckdb::CatalogType::SCALAR_FUNCTION_ENTRY,
             [&](duckdb::CatalogEntry& entry) {
-              entries.emplace_back(&entry.Cast<duckdb::CollateCatalogEntry>());
+              entries.emplace_back(&entry);
             });
     absl::c_sort(entries, [](const auto* lhs, const auto* rhs) {
       return lhs->name.GetIdentifierName() < rhs->name.GetIdentifierName();
@@ -159,11 +159,9 @@ const std::vector<BuiltinCollation>& Collations() {
     auto next = static_cast<int32_t>(kFirstCollation);
     for (const auto* entry : entries) {
       const std::string_view name = entry->name.GetIdentifierName();
-      const bool icu =
-        absl::StartsWith(entry->function.name.GetIdentifierName(), "collate_");
+      const bool icu = entry->extension_name == "icu";
       collations.emplace_back(next++, name, icu ? 'i' : 'b',
-                              icu ? name : std::string_view{},
-                              entry->not_required_for_equality);
+                              icu ? name : std::string_view{}, false);
     }
     SDB_ASSERT(static_cast<duckdb::idx_t>(next) <= kFirstBuiltinFunction);
     absl::c_sort(collations, kByOid);

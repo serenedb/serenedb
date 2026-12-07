@@ -1,6 +1,7 @@
 # GEOMETRY reaches a PG client as upper-case hex WKB, byte-for-byte what PostGIS
-# sends for 2D geometries. ST_AsText is the readable spelling; these assertions
-# pin the raw wire form, so they stay SereneDB-only and out of any/pg.
+# sends for 2D geometries, and GEOGRAPHY as the same without the SRID PostGIS adds.
+# ST_AsText is the readable spelling; these assertions pin the raw wire form, so
+# they stay SereneDB-only and out of any/pg.
 
 query
 SELECT 'POINT(1 2)'::GEOMETRY AS geom;
@@ -75,3 +76,56 @@ id	g	readable
 
 statement ok
 DROP TABLE geom_wire;
+
+query
+SELECT 'POINT(1 2)'::GEOGRAPHY AS geog, pg_typeof('POINT(1 2)'::GEOGRAPHY) AS type;
+----
+geog	type
+0101000000000000000000F03F0000000000000040	geography
+
+query
+SELECT ARRAY['POINT(1 2)'::GEOGRAPHY, NULL, 'LINESTRING(0 0, 1 1)'::GEOGRAPHY] AS arr;
+----
+arr
+{0101000000000000000000F03F0000000000000040:NULL:01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F}
+
+skipif pg-wire-extended
+query
+SELECT ROW(1, 'POINT(1 2)'::GEOGRAPHY) AS rec;
+----
+rec
+(1,0101000000000000000000F03F0000000000000040)
+
+statement ok
+CREATE TABLE geog_wire(id INTEGER, g GEOGRAPHY, a GEOGRAPHY[]);
+
+statement ok
+INSERT INTO geog_wire VALUES (1, 'POINT(180 -90)', ARRAY['POINT(1 2)']), (2, 'LINESTRING(170 0, -170 0)', NULL), (3, NULL, '{}');
+
+query
+SELECT id, g, ST_AsText(g) AS readable, g::GEOMETRY::TEXT AS planar, array_length(a, 1) AS n FROM geog_wire ORDER BY id;
+----
+id	g	readable	planar	n
+1	0101000000000000000080664000000000008056C0	POINT (180 -90)	POINT (180 -90)	1
+2	0102000000020000000000000000406540000000000000000000000000004065C00000000000000000	LINESTRING (170 0, -170 0)	LINESTRING (170 0, -170 0)	NULL
+3	NULL	NULL	NULL	NULL
+
+query
+SELECT id FROM geog_wire WHERE g && 'POINT(179 0)'::GEOGRAPHY ORDER BY id;
+----
+id
+2
+
+query
+SELECT a.attname, format_type(a.atttypid, a.atttypmod) AS type, t.typdelim FROM pg_attribute AS a JOIN pg_type AS t ON t.oid = a.atttypid WHERE a.attrelid = 'geog_wire'::regclass AND a.attnum > 0 ORDER BY a.attnum;
+----
+attname	type	typdelim
+id	integer	,
+g	geography	:
+a	geography[]	:
+
+statement error outside the canonical GEOGRAPHY ranges
+INSERT INTO geog_wire VALUES (4, 'POINT(181 0)', NULL);
+
+statement ok
+DROP TABLE geog_wire;

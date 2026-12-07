@@ -53,8 +53,7 @@ bool SimpleQuery::Next(Step& step) {
     _peel.clear();
     _peeled = 0;
     const auto command = sdb::pg::BuildCommandTag(*raw, _context);
-    _peel.push_back(std::move(raw));
-    _context.PreprocessStatements(_peel, nullptr, false);
+    _peel = _context.ExpandStatement(std::move(raw));
     if (_peel.empty()) {
       step = {.tag = command};
       return true;

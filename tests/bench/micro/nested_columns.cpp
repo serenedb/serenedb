@@ -27,9 +27,7 @@
 #include <cstdlib>
 #include <duckdb.hpp>
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <filesystem>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
@@ -38,6 +36,7 @@
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/store/bound_file_system.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
@@ -234,7 +233,7 @@ void PrintHash(Shape shape, const Seg& seg) {
     return;
   }
   const auto file = irs::ReadWhole<irs::bstring>(
-    duckdb::QueryContext{}, duckdb::FileSystem::GetFileSystem(CsDb()),
+    duckdb::FileSystem::GetFileSystem(CsDb()),
     duckdb::FileSystem::JoinPath(seg.root, irs::FileName(kSeg, irs::kColFile)));
   uint64_t hash = 0xcbf29ce484222325ULL;
   HashBlocks(*seg.col, file, hash);
@@ -327,7 +326,7 @@ void WriteSealGap(benchmark::State& state, Shape shape, uint64_t gap) {
   const auto& data = GetData(shape);
   uint64_t bytes = 0;
   for (auto _ : state) {
-    duckdb::MemoryFileSystem fs;
+    irs::HeapFileSystem fs{CsDb()};
     irs::FileTracker tracker{fs, kRoot, kSeg};
     Write(tracker, data, gap);
     bytes = tracker.Bytes();
@@ -371,7 +370,7 @@ void Rewrite(benchmark::State& state, Shape shape) {
   irs::ReadContext ctx{*seg.reader};
   uint64_t bytes = 0;
   for (auto _ : state) {
-    duckdb::MemoryFileSystem fs;
+    irs::HeapFileSystem fs{CsDb()};
     irs::FileTracker tracker{fs, kRoot, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, seg.col->Type());

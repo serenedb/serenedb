@@ -25,10 +25,10 @@
 #include <absl/strings/str_split.h>
 
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <string>
 
 #include "iresearch/store/storage.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -37,7 +37,7 @@ namespace {
 
 void LoadStopwordsFile(duckdb::FileSystem& fs, const std::string& file,
                        StringSet<std::string>& buf) {
-  const auto text = ReadWhole<std::string>(duckdb::QueryContext{}, fs, file);
+  const auto text = ReadWhole<std::string>(fs, file);
   for (const std::string_view line : absl::StrSplit(text, '\n')) {
     const auto end =
       absl::c_find_if(line, [](char c) { return absl::ascii_isspace(c); });
@@ -51,23 +51,24 @@ void LoadStopwordsFile(duckdb::FileSystem& fs, const std::string& file,
 
 void LoadStopwords(StringSet<std::string>& buf, std::string_view path) {
   const std::string root{path};
-  auto fs = duckdb::FileSystem::CreateLocal();
-  if (fs->FileExists(root)) {
-    LoadStopwordsFile(*fs, root, buf);
+  auto& fs = duckdb::FileSystem::GetLocal(DuckDBEngine::Instance().instance());
+  if (fs.FileExists(root)) {
+    LoadStopwordsFile(fs, root, buf);
     return;
   }
-  if (!fs->DirectoryExists(root)) {
+  if (!fs.DirectoryExists(root)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
       ERR_MSG("stop-word file or directory \"", root, "\" does not exist"));
   }
-  fs->ListFiles(root,
-                [&](duckdb::OpenFileInfo& info) {
-                  if (!duckdb::FileSystem::IsDirectory(info)) {
-                    LoadStopwordsFile(*fs, fs->JoinPath(root, info.path), buf);
-                  }
-                },
-                nullptr, {.strict = true});
+  fs.ListFiles(
+    root,
+    [&](duckdb::OpenFileInfo& info) {
+      if (!duckdb::FileSystem::IsDirectory(info)) {
+        LoadStopwordsFile(fs, fs.JoinPath(root, info.path), buf);
+      }
+    },
+    {.strict = true});
 }
 
 }  // namespace irs::analysis::dict

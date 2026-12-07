@@ -89,7 +89,7 @@ bool StripSuffix(std::string_view& name, std::string_view suffix) {
 tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                         std::string_view root) {
   const auto text = irs::ReadWhole<std::string>(
-    duckdb::QueryContext{}, fs, fs.JoinPath(root, kSegmentListFile));
+    fs, fs.JoinPath(root, kSegmentListFile));
   std::vector<irs::WrittenSegment> segments;
   for (auto& segment :
        irs::OpenSegmentList(std::make_shared<const irs::SegmentDirectory>(

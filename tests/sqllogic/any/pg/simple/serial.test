@@ -732,3 +732,22 @@ CREATE TABLE serial_array (a serial[]);
 
 statement ok
 DROP TABLE serial_retype;
+
+
+statement ok
+CREATE TABLE serial_shared (id SERIAL, b int DEFAULT nextval('SERIAL_SHARED_ID_SEQ'));
+
+
+statement ok
+INSERT INTO serial_shared DEFAULT VALUES;
+
+
+query
+SELECT id, b FROM serial_shared;
+----
+id	b
+1	2
+
+
+statement ok
+DROP TABLE serial_shared;

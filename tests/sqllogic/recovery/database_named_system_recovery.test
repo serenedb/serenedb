@@ -1,0 +1,111 @@
+control substitution on
+
+statement ok
+CREATE DATABASE system;
+
+
+connection s1 database=system
+statement ok
+CREATE SCHEMA main;
+
+
+connection s1 database=system
+statement ok
+CREATE FUNCTION main.abs(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 42';
+
+
+connection s1 database=system
+statement ok
+CREATE VIEW q AS SELECT system.main.abs(-1) AS mine, abs(-1) AS builtin;
+
+
+connection s1 database=system
+statement ok
+CREATE TABLE t(a int, b int DEFAULT system.main.abs(-1), c int DEFAULT abs(-1));
+
+
+connection s1 database=system
+statement ok
+ALTER TABLE t RENAME COLUMN a TO id;
+
+
+connection s1 database=system
+statement ok
+CREATE TABLE u(a int);
+
+
+# A view over a table that another session drops before the view is committed.
+connection s1 database=system
+statement ok
+BEGIN;
+
+
+connection s1 database=system
+statement ok
+CREATE VIEW v AS SELECT a FROM u;
+
+
+connection s2 database=system
+statement ok
+DROP TABLE u;
+
+
+connection s1 database=system
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "u" has been deleted
+
+
+connection default
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection default
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash database=system
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT * FROM q;
+----
+mine	builtin
+42	1
+
+
+connection after_crash database=system
+statement ok
+INSERT INTO t(id) VALUES (1);
+
+
+connection after_crash database=system
+query
+SELECT * FROM t;
+----
+id	b	c
+1	42	1
+
+
+connection after_crash database=system
+statement ok
+ALTER TABLE t DROP COLUMN c;
+
+
+connection after_crash database=system
+statement ok
+DROP VIEW q;
+
+
+connection after_crash database=system
+statement ok
+DROP TABLE t;
+
+
+connection after_crash database=system
+query
+SELECT count(*) AS n FROM pg_class WHERE relname IN ('t', 'u', 'v', 'q');
+----
+n
+0

@@ -84,7 +84,7 @@ duckdb::unique_ptr<duckdb::FunctionData> MinHashBind(
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitMinHashLocalState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData* bind_data) {
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
   return duckdb::make_uniq<MinHashLocalState>(
     bind_data->Cast<MinHashBindData>().num_hashes);
 }

@@ -1,0 +1,32 @@
+statement ok
+CREATE SEQUENCE ssaf_seq;
+
+
+query
+SELECT nextval('ssaf_seq') AS n;
+----
+n
+1
+
+
+statement ok
+SET sdb_faults = 'sequence_append_fails';
+
+
+statement error could not append a sequence value
+SELECT setval('ssaf_seq', 50);
+
+
+statement ok
+SET sdb_faults = '-sequence_append_fails';
+
+
+query
+SELECT nextval('ssaf_seq') AS n;
+----
+n
+2
+
+
+statement ok
+DROP SEQUENCE ssaf_seq;

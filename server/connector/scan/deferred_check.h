@@ -55,7 +55,7 @@ struct SharedCheckBind final : duckdb::FunctionData {
 template<typename State, typename Data>
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitCheck(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData* bind_data) {
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
   return duckdb::make_uniq<State>(
     *bind_data->Cast<SharedCheckBind<Data>>().data);
 }

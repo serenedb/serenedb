@@ -28,6 +28,7 @@
 #include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/common/enums/catalog_type.hpp>
 #include <duckdb/common/exception/catalog_exception.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/parser/parsed_data/alter_info.hpp>
 #include <duckdb/parser/parsed_data/alter_schema_info.hpp>
 #include <duckdb/parser/parsed_data/create_function_info.hpp>
@@ -99,6 +100,8 @@ std::shared_ptr<DependentIndex> SharedDependents(duckdb::AttachedDatabase& db) {
     .SharedDependents();
 }
 
+BaseCatalog::~BaseCatalog() { SDB_PARK_ONCE_ON_FAILURE("catalog_destroy"); }
+
 void ThrowEntryExists(duckdb::CatalogType type,
                       const duckdb::Identifier& name) {
   THROW_SQL_ERROR(ERR_CODE(EntryErrcode(type, true)),
@@ -119,8 +122,9 @@ void DeclareModified(duckdb::CatalogTransaction transaction,
   if (!transaction.context) {
     return;
   }
-  duckdb::MetaTransaction::Get(transaction.GetContext())
-    .ModifyDatabase(catalog.GetAttached(), type);
+  auto& context = transaction.GetContext();
+  duckdb::MetaTransaction::Get(context).ModifyDatabase(
+    context, catalog.GetAttached(), type);
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> AlterEntry(
@@ -259,21 +263,21 @@ void BaseCatalog::AlterSchemaEntry(duckdb::CatalogTransaction transaction,
   auto& set = SchemaSet(transaction, schema);
   std::vector<PendingDefault> defaults;
   std::vector<duckdb::idx_t> tables;
-  const auto old_name = schema.name;
   if (const auto new_name = info.GetNewName();
       new_name && !set.SameName(*new_name, schema.name) &&
       info.bind_mode != duckdb::AlterBindMode::SKIP_BINDING) {
     FollowSchemaRename(transaction, schema, *new_name, defaults);
-    schema.Cast<Schema>()
-      .Set(duckdb::CatalogType::TABLE_ENTRY)
-      .Scan(transaction,
-            [&](duckdb::CatalogEntry& table) { tables.push_back(table.oid); });
+    schema.Cast<Schema>().ScanTree(
+      transaction, [&](duckdb::CatalogEntry& member) {
+        if (member.type == duckdb::CatalogType::TABLE_ENTRY) {
+          tables.push_back(member.oid);
+        }
+      });
   }
   catalog::AlterEntry(transaction, set, schema, info);
   SetDefaults(transaction, *this, defaults);
   for (const auto oid : tables) {
-    auto table = LookupOid(transaction, oid);
-    FollowReferences(transaction, *table, old_name, table->name);
+    FollowReferences(transaction, *LookupOid(transaction, oid));
   }
 }
 

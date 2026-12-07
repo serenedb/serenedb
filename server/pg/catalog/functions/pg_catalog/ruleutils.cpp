@@ -594,7 +594,8 @@ Definition FunctionDefinition(const Session& session, int64_t oid) {
     absl::c_none_of(macro.types, [](const duckdb::LogicalType& type) {
       return type.id() == duckdb::LogicalTypeId::UNKNOWN;
     });
-  if (!typed || (!macro.is_procedure && macro.return_types.empty())) {
+  if (!typed || !macro.IsFunction() ||
+      (!macro.is_procedure && macro.return_types.empty())) {
     return entry->ToSQL();
   }
   const std::string_view kind = macro.is_procedure ? "PROCEDURE" : "FUNCTION";
@@ -613,6 +614,7 @@ Definition FunctionDefinition(const Session& session, int64_t oid) {
       volatility = " IMMUTABLE";
       break;
     case duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY:
+    case duckdb::FunctionStability::CONSISTENT_WITHIN_SETTINGS:
       volatility = " STABLE";
       break;
     case duckdb::FunctionStability::VOLATILE:
@@ -627,8 +629,20 @@ Definition FunctionDefinition(const Session& session, int64_t oid) {
     absl::StrAppend(&definition, " SET ", duckdb::Settings::ConfigToSQL(entry),
                     "\n");
   }
-  absl::StrAppend(&definition, "AS ", tag, MacroBody(macro), tag, "\n");
+  if (const auto body = MacroSqlBody(macro)) {
+    absl::StrAppend(&definition, *body, "\n");
+  } else {
+    absl::StrAppend(&definition, "AS ", tag, macro.source, tag, "\n");
+  }
   return definition;
+}
+
+Definition FunctionSqlBody(const Session&, const duckdb::MacroFunction& macro) {
+  return MacroSqlBody(macro);
+}
+
+Definition NoBuiltinSqlBody(const Session&, const BuiltinFunction&) {
+  return std::nullopt;
 }
 
 Definition BuiltinArguments(const Session& session,
@@ -669,7 +683,7 @@ duckdb::scalar_function_t FunctionInfo(MacroRenderer macro_renderer,
           definition = macro_renderer(session, *found.macro);
         } else if (oid > 0) {
           if (!builtins) {
-            builtins = GetBuiltinFunctions(state.GetContext());
+            builtins = GetBuiltinFunctions(state.GetClientContext());
           }
           if (const auto* builtin =
                 builtins->Find(static_cast<duckdb::idx_t>(oid))) {
@@ -846,9 +860,13 @@ void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader) {
     loader, pg_catalog, "pg_get_function_arg_default", stability, InitSession,
     {duckdb::ScalarFunction{
       {oid, bigint}, text, OidArgFunction<int64_t>(FunctionArgDefault)}});
-  for (const auto name : {"pg_get_partkeydef", "pg_get_partition_constraintdef",
-                          "pg_get_function_sqlbody", "pg_get_statisticsobjdef",
-                          "pg_get_statisticsobjdef_columns"}) {
+  RegisterScalar(
+    loader, pg_catalog, "pg_get_function_sqlbody", stability, InitSession,
+    {duckdb::ScalarFunction{
+      {oid}, text, FunctionInfo(FunctionSqlBody, NoBuiltinSqlBody)}});
+  for (const auto name :
+       {"pg_get_partkeydef", "pg_get_partition_constraintdef",
+        "pg_get_statisticsobjdef", "pg_get_statisticsobjdef_columns"}) {
     duckdb::ScalarFunction function{{oid}, text, nullptr};
     function.SetBindExpressionCallback(BindNull);
     RegisterScalar(loader, pg_catalog, name, stability, nullptr, {function});

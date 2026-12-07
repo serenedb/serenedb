@@ -119,8 +119,8 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
         chunk.data[slot].GetType(), static_cast<duckdb::idx_t>(slot));
     }
     if (!_key.types.empty() && part->GetReturnType() != _key.types[i]) {
-      part = duckdb::BoundCastExpression::AddDefaultCastToType(std::move(part),
-                                                               _key.types[i]);
+      part = duckdb::BoundCastExpression::AddCastToType(
+        *_context, std::move(part), _key.types[i]);
     }
     const auto type =
       _key.types.empty() ? part->GetReturnType() : _key.types[i];

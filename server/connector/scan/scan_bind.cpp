@@ -931,7 +931,10 @@ void ShareScanPayloads(const duckdb::PhysicalOperator& write_input) {
     if (scan.function.bind != &ScanBind) {
       continue;
     }
-    scan.bind_data->Cast<ScanBindData>().share_payloads = true;
+    const_cast<duckdb::PhysicalTableScan&>(scan)
+      .bind_data.write()
+      .Cast<ScanBindData>()
+      .share_payloads = true;
   }
 }
 

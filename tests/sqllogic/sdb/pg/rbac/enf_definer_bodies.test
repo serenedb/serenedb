@@ -504,17 +504,17 @@ query
 EXPLAIN (FORMAT compact) SELECT w.s, t.token FROM edb_shared.edb_who w, LATERAL edb_tokens(w.s) t WHERE CAST(t.token AS INTEGER) > 0;
 ----
 QUERY PLAN
-CTE CTE Name: __duckdb_delim_46; Table Index: 46; Execution Mode: PIPELINE_DEPENDENT
+CTE CTE Name: __duckdb_delim_44; Table Index: 44; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=2) Table: edb_who; Projections: s
-  FILTER Expression: (CAST(token AS INTEGER) > 0)
-    CTE CTE Name: __duckdb_delim_dedup_44; Table Index: 44; Execution Mode: PIPELINE_DEPENDENT
-      HASH_GROUP_BY (est=1) Groups: #0
-        CTE_SCAN (est=2) CTE Index: 46
-      HASH_JOIN Join Type: INNER; Conditions: s IS NOT DISTINCT FROM s
-        CTE_SCAN (est=2) CTE Index: 46
-        HASH_JOIN Join Type: INNER; Conditions: 0_who IS NOT DISTINCT FROM 0_who
+  CTE CTE Name: __duckdb_delim_dedup_42; Table Index: 42; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=2) Groups: #0
+      CTE_SCAN (est=2) CTE Index: 44
+    HASH_JOIN Join Type: INNER; Conditions: s = s
+      CTE_SCAN (est=2) CTE Index: 44
+      FILTER Expression: (CAST(token AS INTEGER) > 0)
+        HASH_JOIN Join Type: INNER; Conditions: 0_who = 0_who
           SECURE_VIEW View: edb_tokens
-          CTE_SCAN (est=1) CTE Index: 44
+          CTE_SCAN (est=2) CTE Index: 42
 
 
 connection c_edb user=edb_probe password=edb_pw
@@ -522,16 +522,16 @@ query
 EXPLAIN (FORMAT compact) SELECT s, edb_token(s) AS token FROM edb_shared.edb_who WHERE CAST(edb_token(s) AS INTEGER) > 0;
 ----
 QUERY PLAN
-CTE CTE Name: __duckdb_delim_36; Table Index: 36; Execution Mode: PIPELINE_DEPENDENT
+CTE CTE Name: __duckdb_delim_34; Table Index: 34; Execution Mode: PIPELINE_DEPENDENT
   CTE CTE Name: __duckdb_delim_27; Table Index: 27; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=2) Table: edb_who; Projections: s
     PROJECTION Projections: #0
       FILTER Expression: (CAST(SUBQUERY AS INTEGER) > 0)
-        HASH_JOIN Join Type: SINGLE; Conditions: s IS NOT DISTINCT FROM s
+        HASH_JOIN Join Type: SINGLE; Conditions: s = s
           CTE_SCAN (est=2) CTE Index: 27
           SECURE_VIEW View: edb_token
-  HASH_JOIN Join Type: SINGLE; Conditions: s IS NOT DISTINCT FROM s
-    CTE_SCAN (est=0) CTE Index: 36
+  HASH_JOIN Join Type: SINGLE; Conditions: s = s
+    CTE_SCAN (est=1) CTE Index: 34
     SECURE_VIEW View: edb_token
 
 

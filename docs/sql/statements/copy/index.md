@@ -63,7 +63,7 @@ A file `COPY ... TO` writes on the server is readable by every user (mode `0644`
 
 `COPY ... FROM` imports data from an external file into an existing table. The data is appended to whatever data is in the table already. The amount of columns inside the file must match the amount of columns in the table `tbl`, and the contents of the columns must be convertible to the column types of the table. In case this is not possible, an error will be thrown.
 
-If a list of columns is specified, `COPY` will only copy the data in the specified columns from the file. If there are any columns in the table that are not in the column list, `COPY ... FROM` will insert the default values for those columns.
+If a list of columns is specified, `COPY` will only copy the data in the specified columns from the file. If there are any columns in the table that are not in the column list, `COPY ... FROM` will insert the default values for those columns. Generated columns are never read from the file: without a list, the file holds the other columns of the table, and a list that names a generated column is an error.
 
 A statement that names the format, as `FORMAT csv` or `CSV`, reads the CSV dialect of PostgreSQL: a comma between values, double quotes, a doubled quote inside a quoted value, no header, and an unquoted empty value read as `NULL` while a quoted one (`""`) is an empty string. The dialect is not detected from the file unless `AUTO_DETECT true` asks for it; only the line ending is. Without a format, a CSV file's delimiter, quoting and header are detected. Without a format, a file whose extension names no format, such as `.tbl`, `.tsv` or `.dat`, or that has no extension, is read and written in the `text` format.
 
@@ -164,7 +164,7 @@ To ensure compatibility with PostgreSQL, SereneDB accepts `COPY ... FROM` statem
 
 `COPY ... TO` exports data from SereneDB to an external file in any of the formats above, or to the client with [`STDOUT`](#stdin-and-stdout). It has mostly the same set of options as `COPY ... FROM`, however, in the case of `COPY ... TO` the options specify how the file should be written to disk. Any file created by `COPY ... TO` can be copied back into the database by using `COPY ... FROM` with a similar set of options.
 
-The `COPY ... TO` function can be called specifying either a table name, or a query. When a table name is specified, the contents of the entire table will be written into the resulting file. When a query is specified, the query is executed and the result of the query is written to the resulting file.
+The `COPY ... TO` function can be called specifying either a table name, or a query. When a table name is specified, the contents of the entire table will be written into the resulting file; without a column list, the table's generated columns are left out, as in PostgreSQL. When a query is specified, the query is executed and the result of the query is written to the resulting file.
 
 `COPY ... TO` writes the rows from several threads, so they reach the file in any order, unless the query has an `ORDER BY`, or the `PRESERVE_ORDER` option or the [`preserve_insertion_order`](../../../compatibility/order_preservation.md) setting is `true`. Then the file holds the rows in the order of the query.
 
@@ -379,6 +379,10 @@ Without `ENCODING`, `COPY ... FROM` reads UTF-8 and fails at a byte sequence tha
 The `COPY FROM DATABASE ... TO` statement copies the entire content from one attached database to another attached database. This includes the schema, including constraints, indexes, sequences, macros and the data itself. [Jobs](../create_job/index.md) are not copied.
 
 Copied objects keep their owners, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy.
+
+A copy into an attached DuckDB file keeps tables with their data, views, functions, types, sequences, indexes and comments. Owners, privileges and the ownership of sequences are left out, because the file cannot store them. The copy fails when the database has text search dictionaries, inverted indexes or a foreign key to a table in another schema.
+
+Tables whose foreign keys form a cycle cannot be copied, as they cannot be [exported](../export_and_import_database/index.md).
 
 <SqlLogicTest id="sql/statements/copy/copy_database_full/example_037" />
 

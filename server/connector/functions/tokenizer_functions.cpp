@@ -196,12 +196,13 @@ struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
-  duckdb::FunctionData* bind_data) {
+  duckdb::optional_ptr<const duckdb::FunctionData> bind_data) {
   const auto& data = bind_data->Cast<TokenizerFunctionBindData>();
   auto local = duckdb::make_uniq<TokenizerFunctionLocalState>();
   local->wrapper = irs::analysis::TokenizerPool::Acquire(
-    data.pool,
-    data.needs_context || state.HasContext() ? &state.GetContext() : nullptr);
+    data.pool, data.needs_context || state.HasClientContext()
+                 ? &state.GetClientContext()
+                 : nullptr);
   return local;
 }
 
@@ -334,12 +335,15 @@ duckdb::LogicalType TextValueType(duckdb::ClientContext& context,
 }
 
 duckdb::LogicalType GeoValueType(std::string_view operation,
+                                 pg::TemplateInput input,
                                  const duckdb::LogicalType& value) {
-  if (value.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    ValidateGeometryCRS84(value, operation);
-    return value;
+  if (value.id() != duckdb::LogicalTypeId::GEOMETRY) {
+    return duckdb::LogicalType::JSON();
   }
-  return duckdb::LogicalType::JSON();
+  if (input == pg::TemplateInput::JsonOrGeometry) {
+    ValidateGeometryCRS84(value, operation);
+  }
+  return value;
 }
 
 struct GivenOption {
@@ -362,11 +366,15 @@ std::vector<GivenOption> GatherOptions(duckdb::BindScalarFunctionInput& input,
     }
     auto read = input.TryGetConstant(first + i);
     if (!read) {
+      const auto& written = duckdb::BoundCastExpression::IsCast(arg)
+                              ? duckdb::BoundCastExpression::Child(
+                                  arg.Cast<duckdb::BoundFunctionExpression>())
+                              : arg;
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG(flat[i].ErrorMessage(absl::StrCat(name, "()"),
                                      duckdb::ExpressionExecutor::EvaluateScalar(
-                                       input.GetClientContext(), arg)
+                                       input.GetClientContext(), written)
                                        .ToString())));
     }
     auto value = std::move(*read);
@@ -451,9 +459,10 @@ duckdb::unique_ptr<duckdb::FunctionData> ApplyPool(
   return bind;
 }
 
-void SerializeLexize(duckdb::Serializer& serializer,
-                     const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
-                     const duckdb::BoundScalarFunction& /*fn*/) {
+void SerializeLexize(
+  duckdb::Serializer& serializer,
+  const duckdb::optional_ptr<const duckdb::FunctionData> bind_data,
+  const duckdb::BoundScalarFunction& /*fn*/) {
   const auto& data = bind_data->Cast<TokenizerFunctionBindData>();
   serializer.WriteProperty(100, "needs_context", data.needs_context);
   serializer.WriteProperty(101, "tokenizer",
@@ -502,6 +511,18 @@ duckdb::shared_ptr<irs::analysis::TokenizerPool> BindPool(
   return pool;
 }
 
+void ResolveValueType(duckdb::ResolveScalarFunctionTypesInput& input) {
+  auto& fn = input.GetBoundFunction();
+  const std::string name = fn.GetName().GetIdentifierName();
+  const auto operation = absl::StrCat(name, "()");
+  const auto& value = input.GetArgumentType(0);
+  const auto kind = FindConstructorGroup(name).input;
+  fn.GetArguments()[0] =
+    kind == pg::TemplateInput::Text
+      ? TextValueType(input.GetClientContext(), operation, value)
+      : GeoValueType(operation, kind, value);
+}
+
 duckdb::unique_ptr<duckdb::FunctionData> Bind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
@@ -509,16 +530,7 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
   const std::string name = fn.GetName().GetIdentifierName();
   const auto& group = FindConstructorGroup(name);
   const auto flat = SignatureOptions(group);
-  auto& args = input.GetArguments();
-  SDB_ASSERT(args.size() == flat.size() + 1);
-  auto& value_type = fn.GetArguments()[0];
-  if (value_type.id() == duckdb::LogicalTypeId::ANY) {
-    const auto& value = args[0]->GetReturnType();
-    const auto operation = absl::StrCat(name, "()");
-    value_type = group.input == pg::TemplateInput::Text
-                   ? TextValueType(context, operation, value)
-                   : GeoValueType(operation, value);
-  }
+  SDB_ASSERT(input.GetArguments().size() == flat.size() + 1);
   const bool wrapper = group.kind == pg::TemplateKind::Wrapper;
   auto given = GatherOptions(input, name, flat, 1);
   const auto definition = Definition(
@@ -604,7 +616,7 @@ TokenizerValueBindData* ConstructedValue(duckdb::Expression& expr) {
   if (call.Function().GetFunctionInfo() != ConstructorInfo()) {
     return nullptr;
   }
-  return &call.BindInfo()->Cast<TokenizerValueBindData>();
+  return &call.BindInfoMutable().write().Cast<TokenizerValueBindData>();
 }
 
 TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
@@ -783,7 +795,8 @@ void QualifyType(duckdb::ClientContext& context,
   auto name =
     entry->Cast<duckdb::StandardEntry>().GetQualifiedName(entry->name);
   const auto home =
-    context.registered_state->Get<DictionaryHome>(DictionaryHomeKey());
+    context.GetContext().GetRegisteredState().Get<DictionaryHome>(
+      DictionaryHomeKey());
   if (entry->ParentCatalog().GetName() ==
         (home ? home->catalog
               : duckdb::DatabaseManager::GetDefaultDatabase(context)) &&
@@ -1061,9 +1074,14 @@ duckdb::LogicalType ApplyValueType(duckdb::ClientContext& context,
                                    const duckdb::LogicalType& value) {
   constexpr std::string_view kOperation = "ts_lexize()";
   if (value.id() == duckdb::LogicalTypeId::GEOMETRY || value.IsJSONType()) {
-    return GeoValueType(kOperation, value);
+    return GeoValueType(kOperation, pg::TemplateInput::JsonOrGeometry, value);
   }
   return TextValueType(context, kOperation, value);
+}
+
+void ResolveTokenizerLexize(duckdb::ResolveScalarFunctionTypesInput& input) {
+  input.GetBoundFunction().GetArguments()[1] =
+    ApplyValueType(input.GetClientContext(), input.GetArgumentType(1));
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
@@ -1071,8 +1089,6 @@ duckdb::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
   auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
   auto value = TakeValue(input, 0, "ts_lexize()");
-  fn.GetArguments()[1] =
-    ApplyValueType(context, input.GetArguments()[1]->GetReturnType());
   const bool binds_sql = irs::analysis::RunsSql(value.options);
   auto pool = BindPool(
     context, fn, irs::analysis::ElementType(fn.GetArguments()[1]),
@@ -1093,10 +1109,9 @@ duckdb::LogicalType BindTokenLambda(
   return irs::analysis::ResolveTokenType(function_child_types[0]);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindLambdaTokens(
-  duckdb::BindScalarFunctionInput& input) {
+void ResolveLambdaTokens(duckdb::ResolveScalarFunctionTypesInput& input) {
   auto& fn = input.GetBoundFunction();
-  const auto& tokens = input.GetArguments()[0]->GetReturnType();
+  const auto& tokens = input.GetArgumentType(0);
   const auto element = irs::analysis::ElementType(tokens).id();
   if (element != duckdb::LogicalTypeId::VARCHAR &&
       element != duckdb::LogicalTypeId::BLOB &&
@@ -1111,7 +1126,6 @@ duckdb::unique_ptr<duckdb::FunctionData> BindLambdaTokens(
     duckdb::LogicalType::LIST(irs::analysis::ResolveTokenType(tokens));
   fn.GetArguments()[0] = list;
   fn.SetReturnType(std::move(list));
-  return nullptr;
 }
 
 duckdb::unique_ptr<duckdb::Expression> RewriteLambdaCall(
@@ -1172,6 +1186,7 @@ duckdb::ScalarFunction MakeFunction(const pg::OptionGroup& group,
     nullptr,
     InitLocalState,
   };
+  fn.SetResolveTypesCallback(ResolveValueType);
   auto& signature = fn.GetSignature();
   signature.AddParameter(duckdb::Identifier{"value"}, std::move(value_type));
   AddOptions(signature, SignatureOptions(group),
@@ -1233,8 +1248,8 @@ duckdb::ScalarFunction MakeLambdaFunction() {
     {},
     duckdb::LogicalType::LIST(duckdb::LogicalType::ANY),
     UnrewrittenLambdaCall,
-    BindLambdaTokens,
   };
+  fn.SetResolveTypesCallback(ResolveLambdaTokens);
   auto& signature = fn.GetSignature();
   signature.AddParameter(duckdb::Identifier{"value"},
                          duckdb::LogicalType::LIST(duckdb::LogicalType::ANY));
@@ -1278,10 +1293,11 @@ std::string SuggestionHint(std::span<const std::string_view> known,
 
 void ThrowUnmatchedCall(
   duckdb::optional_ptr<duckdb::ClientContext> context,
-  const duckdb::FunctionSet<duckdb::ScalarFunction>& set,
+  const duckdb::BaseFunctionSet& overloads,
   const duckdb::vector<duckdb::LogicalType>& arguments,
   const duckdb::vector<std::pair<duckdb::Identifier, duckdb::LogicalType>>&
     named_arguments) {
+  const auto& set = irs::utils::downCast<duckdb::ScalarFunctionSet>(overloads);
   const auto& group = FindConstructorGroup(set.name.GetIdentifierName());
   const auto name = ConstructorName(group);
   const auto flat = group.FlatOptions();
@@ -1326,8 +1342,7 @@ void ThrowUnmatchedCall(
       continue;
     }
     const auto expected = ParameterType(*info);
-    if (duckdb::FunctionOverloads::ImplicitCastCost(context, type, expected) <
-        0) {
+    if (duckdb::FunctionBinder::ImplicitCastCost(context, type, expected) < 0) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG(name, "(): option \"", info->name, "\" takes ",
@@ -1696,10 +1711,10 @@ CompiledTokenizer CompileTokenizerDefinition(
     parsed =
       duckdb::Parser::GetBuiltinParser().ParseSingleExpression(definition);
   }
-  context.registered_state->Insert(
+  context.GetContext().GetRegisteredState().Insert(
     DictionaryHomeKey(), duckdb::make_shared_ptr<DictionaryHome>(catalog));
   absl::Cleanup forget = [&] {
-    context.registered_state->Remove(DictionaryHomeKey());
+    context.GetContext().GetRegisteredState().Remove(DictionaryHomeKey());
   };
   auto value = BindTokenizer(context, nullptr, std::move(parsed),
                              "CREATE TEXT SEARCH DICTIONARY");
@@ -1765,6 +1780,7 @@ duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
     nullptr,
     InitLocalState,
   };
+  fn.SetResolveTypesCallback(ResolveTokenizerLexize);
   fn.SetDeserializeCallback(DeserializeLexize);
   fn.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   fn.GetSignature().SetTypeScoped();

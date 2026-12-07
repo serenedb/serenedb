@@ -830,20 +830,14 @@ This query uses the default sort order and the default `NULL` order.
 
 <SqlLogicTest id="sql/functions/list/example_029" />
 
-<SqlLogicTest id="sql/functions/list/example_030" />
-
 This query provides the sort order.
 The `NULL` order uses the configurable default value.
 
 <SqlLogicTest id="sql/functions/list/example_031" />
 
-<SqlLogicTest id="sql/functions/list/example_032" />
-
 This query provides both the sort order and the `NULL` order.
 
 <SqlLogicTest id="sql/functions/list/example_033" />
-
-<SqlLogicTest id="sql/functions/list/example_034" />
 
 `list_reverse_sort` has an optional second parameter providing the `NULL` sort order.
 It can be either `NULLS FIRST` or `NULLS LAST`.
@@ -852,13 +846,9 @@ This query uses the default `NULL` sort order.
 
 <SqlLogicTest id="sql/functions/list/example_035" />
 
-<SqlLogicTest id="sql/functions/list/example_036" />
-
 This query provides the `NULL` sort order.
 
 <SqlLogicTest id="sql/functions/list/example_037" />
-
-<SqlLogicTest id="sql/functions/list/example_038" />
 
 ## Flattening
 

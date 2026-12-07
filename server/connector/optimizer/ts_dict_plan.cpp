@@ -252,7 +252,7 @@ duckdb::unique_ptr<duckdb::Expression> MakeTsDictAggregate(
   irs::field_id field_id, irs::DictLayout layout, bool bytes,
   irs::field_id display_id, TsDictColumn kind, std::string_view agg_name,
   duckdb::TableIndex table_index, const duckdb::Identifier& alias) {
-  auto& req = scan.Bind().ts_dict.For(field_id);
+  auto& req = scan.MutableBind().ts_dict.For(field_id);
   req.display_id = display_id;
   req.layout = layout;
   req.bytes = bytes;
@@ -388,7 +388,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> InjectTsDictGroupBy(
   PlannedScan& scan, PlanIndex& index, duckdb::Binder& binder,
   duckdb::ClientContext& context) {
   const auto get_ti = scan.Get().table_index;
-  auto& ss = scan.Bind();
+  auto& ss = scan.MutableBind();
   const TsDictColumnMap owners{ss.ts_dict};
 
   std::vector<TsDictGroupEntry> entries;
@@ -662,13 +662,13 @@ void LimitByScore(duckdb::LogicalLimit& limit,
   }
   auto& merge = merge_op->Cast<duckdb::LogicalAggregate>();
   auto* source_op = skip_projections(merge.children[0].get());
-  auto* bind = SearchBindOf(*source_op);
+  const auto* bind = SearchBindOf(*source_op);
   if (!bind || !bind->ts_dict.Active() || bind->ts_dict.requests.size() != 1) {
     return;
   }
-  const auto& get = source_op->Cast<duckdb::LogicalGet>();
-  auto& ss = *bind;
-  auto& req = ss.ts_dict.requests.front();
+  auto& get = source_op->Cast<duckdb::LogicalGet>();
+  const auto& ss = *bind;
+  const auto& req = ss.ts_dict.requests.front();
   if (ss.search.filter || get.table_filters.HasFilters() ||
       !req.having_filter ||
       req.having_filter->type() !=
@@ -753,7 +753,8 @@ void LimitByScore(duckdb::LogicalLimit& limit,
     irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*req.having_filter));
   capped->mutable_options()->max_terms = rows;
   capped->mutable_options()->with_ties = with_ties;
-  req.having_filter = std::move(capped);
+  PlannedScan{get}.MutableBind().ts_dict.requests.front().having_filter =
+    std::move(capped);
 }
 
 void LimitTsDictEnumerations(duckdb::LogicalOperator& op,
@@ -1253,7 +1254,7 @@ void TsDictFacetPushdown::EmitScanColumns() {
   _cols.reserve(_aggr.groups.size());
   for (size_t g = 0; g < _aggr.groups.size(); ++g) {
     const auto& key = _keys[g];
-    auto& bind_data = _found->Bind();
+    auto& bind_data = _found->MutableBind();
     auto& req = bind_data.ts_dict.For(key.field_id);
     if (key.col_id != connector::kInvalidColumnId) {
       req.display_id = key.col_id;
@@ -1402,7 +1403,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
       return nullptr;
     }
     auto copy = duckdb::make_uniq<duckdb::LogicalGet>(
-      binder.GenerateTableIndex(), get.function, get.bind_data->Copy(),
+      binder.GenerateTableIndex(), get.function, get.bind_data,
       get.returned_types, get.names, get.virtual_columns);
     copy->GetMutableColumnIds() = get.GetColumnIds();
     index_map.emplace(get.table_index, copy->table_index);
@@ -1920,8 +1921,8 @@ class TsDictFilterClaim {
     const SearchGetters& getters)
     : _filters{filters},
       _scan{scan},
-      _bind_data{scan.Bind()},
-      _owners{scan.Bind().ts_dict},
+      _bind_data{scan.MutableBind()},
+      _owners{_bind_data.ts_dict},
       _context{context},
       _getters{getters},
       _term_getter{[this](const duckdb::BoundColumnRefExpression& ref) {

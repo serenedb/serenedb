@@ -30,12 +30,17 @@
 #include <string>
 #include <vector>
 
+#include "duckdb/common/json_document.hpp"
 #include "duckdb/common/string_util.hpp"
 
 namespace {
 
-bool DuckDBValid(const std::string& s) {
-  return duckdb::StringUtil::ValidateJSON(s.data(), s.size()).empty();
+constexpr auto kDuckDBReadFlags = duckdb::JSONReadFlags::ALLOW_INF_AND_NAN |
+                                 duckdb::JSONReadFlags::ALLOW_TRAILING_COMMAS |
+                                 duckdb::JSONReadFlags::BIGNUM_AS_RAW;
+
+bool DuckDBValid(duckdb::JSONTreeParser& parser, const std::string& s) {
+  return duckdb::StringUtil::ValidateJSON(parser, s.data(), s.size()).empty();
 }
 
 bool SimdjsonValid(simdjson::dom::parser& parser, const std::string& s) {
@@ -75,8 +80,9 @@ std::vector<Input>& Inputs() {
 }
 
 void BenchDuckDB(benchmark::State& state, const std::string* d) {
+  duckdb::JSONTreeParser parser{kDuckDBReadFlags};
   for (auto _ : state) {
-    benchmark::DoNotOptimize(DuckDBValid(*d));
+    benchmark::DoNotOptimize(DuckDBValid(parser, *d));
   }
   state.SetBytesProcessed(static_cast<int64_t>(state.iterations()) *
                           static_cast<int64_t>(d->size()));
@@ -132,10 +138,11 @@ void PrintSemanticTable() {
     {"just_number", "42"},
   };
   simdjson::dom::parser parser;
+  duckdb::JSONTreeParser duckdb_parser{kDuckDBReadFlags};
   std::printf("\n=== JSON validity: DuckDB (ValidateJSON) vs simdjson ===\n");
   std::printf("%-22s %-8s %-8s %s\n", "case", "duckdb", "simdjson", "agree?");
   for (auto& e : edges) {
-    bool y = DuckDBValid(e.json);
+    bool y = DuckDBValid(duckdb_parser, e.json);
     bool s = SimdjsonValid(parser, e.json);
     std::printf("%-22s %-8s %-8s %s\n", e.label, y ? "valid" : "INVALID",
                 s ? "valid" : "INVALID", (y == s) ? "yes" : "*** NO ***");

@@ -337,6 +337,10 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::PlacementTablespace(
 }
 
 void SereneDBCatalog::LogSequenceValue(const duckdb::SequenceValue& value) {
+  SDB_IF_FAILURE("sequence_append_fails") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("catalog WAL: could not append a sequence value"));
+  }
   if (auto* log = Transactions::Get().GetLog()) {
     log->Append(SequenceRecord(*this, value));
   }
@@ -803,19 +807,23 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   duckdb::optional_ptr<duckdb::PhysicalOperator> plan) {
   SDB_ASSERT(plan);
   const auto& table = SearchTable(op.table);
-  if (op.action_type == duckdb::OnConflictAction::THROW) {
+  std::vector<connector::ColumnId> target;
+  for (const auto& column : table.GetColumns().Physical()) {
+    if (op.on_conflict_filter.contains(column.Physical().index)) {
+      target.push_back(connector::TableColumnId(column));
+    }
+  }
+  if (op.action_type == duckdb::OnConflictAction::THROW ||
+      (op.action_type == duckdb::OnConflictAction::NOTHING &&
+       search::ConflictArbiters(table, target,
+                                table.catalog.GetCatalogTransaction(context))
+         .empty())) {
     auto& insert = planner.Make<connector::SereneDBSearchInsert>(
       table, std::move(op.bound_constraints), op.types,
       op.estimated_cardinality, op.return_chunk);
     insert.children.emplace_back(*plan);
     connector::ShareScanPayloads(*plan);
     return insert;
-  }
-  std::vector<connector::ColumnId> target;
-  for (const auto& column : table.GetColumns().Physical()) {
-    if (op.on_conflict_filter.contains(column.Physical().index)) {
-      target.push_back(connector::TableColumnId(column));
-    }
   }
   const bool replace = op.action_type == duckdb::OnConflictAction::REPLACE;
   const bool in_place = replace && op.replace_in_place;
@@ -953,8 +961,10 @@ void SereneDBCatalog::BindIndexDefinition(duckdb::Binder& binder,
   if (info.where_clause) {
     duckdb::IndexBinder where_binder(binder, binder.context);
     auto where_copy = info.where_clause->Copy();
+    const duckdb::StabilityScope calls{binder};
     auto where = where_binder.Bind(where_copy);
-    if (where->IsFoldable() && where->IsConsistent()) {
+    if (where->IsFoldable() &&
+        !duckdb::ChangesBetweenQueries(calls.GetStability(*where))) {
       const auto value = duckdb::ExpressionExecutor::EvaluateScalar(
         binder.context,
         *duckdb::BoundCastExpression::AddCastToType(

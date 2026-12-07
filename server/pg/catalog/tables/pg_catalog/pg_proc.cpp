@@ -206,6 +206,7 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
         case duckdb::FunctionStability::CONSISTENT:
           return 'i';
         case duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY:
+        case duckdb::FunctionStability::CONSISTENT_WITHIN_SETTINGS:
           return 's';
         case duckdb::FunctionStability::VOLATILE:
           break;
@@ -245,6 +246,7 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
                : std::optional{names};
     }),
     Col<"prosrc">([](const auto& row) { return MacroBody(row.macro); }),
+    Col<"prosqlbody">([](const auto& row) { return MacroSqlBody(row.macro); }),
     Col<"proconfig">([](const auto& row) {
       return row.macro.config.empty() ? std::nullopt
                                       : std::optional{row.macro.config};

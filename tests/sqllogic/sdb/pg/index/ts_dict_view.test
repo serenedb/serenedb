@@ -65,8 +65,8 @@ query
 EXPLAIN (FORMAT compact) SELECT Brand, count(*) FROM vlog_idx GROUP BY Brand
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: brand, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=2) Projections: brand, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
 
 query TI
@@ -92,8 +92,8 @@ query
 EXPLAIN (FORMAT compact) SELECT Status, count(*) FROM vlog_idx GROUP BY Status
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=2) Projections: status, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
 
 # --- Filtered facet: a tokenized-field @@ WHERE claims into the document
@@ -111,8 +111,8 @@ query
 EXPLAIN (FORMAT compact) SELECT Brand, count(*) FROM vlog_idx WHERE Body @@ 'error' GROUP BY Brand
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: brand, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=2) Projections: brand, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
       Index Filter:
         Term {Field: body(string); Value: error}
@@ -133,8 +133,8 @@ WHERE split_by_non_alpha(Body, case := 'lower') @@ ts_any(['alpha', 'beta'])
 GROUP BY Status
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=2) Projections: status, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
       Index Filter:
         Or
@@ -193,7 +193,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT Brand) FROM vlog_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-  HASH_GROUP_BY (est=1) Groups: #0
+  HASH_GROUP_BY (est=2) Groups: #0
     IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand
 
 query TT
@@ -251,9 +251,9 @@ query
 EXPLAIN (FORMAT compact) SELECT ts_dict_agg(Brand) FROM vlog_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=1) Projections: sdb_inverted_index_term$brand, (sdb_inverted_index_term$brand IS NOT NULL)
-    HASH_GROUP_BY (est=1) Groups: #0
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=1) Groups: #0
+    FILTER (est=1) Expression: (sdb_inverted_index_term$brand IS NOT NULL)
       IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand
 
 query TI
@@ -298,8 +298,8 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(Tags)), unnest(ts_dict_count(
 FROM vlog_idx
 ----
 QUERY PLAN
-PROJECTION (est=2) Projections: UNNEST(ts_dict_agg(tags)), CAST(sdb_inverted_index_term_count$tags AS INTEGER)
-  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=4) Projections: UNNEST(ts_dict_agg(tags)), CAST(sdb_inverted_index_term_count$tags AS INTEGER)
+  HASH_GROUP_BY (est=4) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=4) Index: vlog_idx; TsDict: tags; Projections: sdb_inverted_index_term$tags, sdb_inverted_index_term_count$tags
 
 # --- Same-field @@ membership WHERE on the facet key.
@@ -317,8 +317,8 @@ EXPLAIN (FORMAT compact) SELECT Status, count(*) FROM vlog_idx
 WHERE Brand @@ 'FENDT' GROUP BY Status
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=2) Projections: status, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
       Index Filter:
         Term {Field: brand(string); Value: FENDT}

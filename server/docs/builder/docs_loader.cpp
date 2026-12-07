@@ -425,7 +425,7 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
     const auto add = [&](std::string_view file) {
       image.push_back({.name = std::string{file},
                        .bytes = irs::ReadWhole<std::string>(
-                         context, fs, fs.JoinPath(root, file))});
+                         fs, fs.JoinPath(root, file))});
     };
     std::string segments;
     for (const auto& entry : store.State()->entries) {

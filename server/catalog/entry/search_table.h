@@ -130,15 +130,15 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
 
   duckdb::TableStorageInfo GetStorageInfo(duckdb::ClientContext&) final;
 
+  bool EnforcesUniqueConstraints() const final { return true; }
+
   bool ScanColumnSegmentInfo(
-    const duckdb::QueryContext& context,
-    duckdb::ColumnSegmentInfoScanState& state,
+    duckdb::Context& context, duckdb::ColumnSegmentInfoScanState& state,
     duckdb::vector<duckdb::ColumnSegmentInfo>& result) final;
 
   static duckdb::vector<duckdb::ColumnSegmentInfo> ColumnSegmentRows(
-    const duckdb::QueryContext& context, const search::StoreVersion& reader,
-    const duckdb::TableCatalogEntry& table, duckdb::column_t key_column,
-    bool segment_info);
+    const search::StoreVersion& reader, const duckdb::TableCatalogEntry& table,
+    duckdb::column_t key_column, bool segment_info);
 
   duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;

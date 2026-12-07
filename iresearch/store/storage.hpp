@@ -29,7 +29,6 @@
 #include <cstdint>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <memory>
 #include <span>
@@ -108,17 +107,16 @@ duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
                                                  const std::string& path);
 
 template<typename Bytes>
-Bytes ReadWhole(duckdb::QueryContext context, duckdb::FileSystem& fs,
-                const std::string& path) {
+Bytes ReadWhole(duckdb::FileSystem& fs, const std::string& path) {
   const auto handle = OpenWhole(fs, path);
   Bytes bytes(duckdb::NumericCast<size_t>(handle->GetFileSize()),
               typename Bytes::value_type{});
   if (!bytes.empty()) {
-    handle->Read(context, bytes.data(), bytes.size(), 0);
+    handle->Read(bytes.data(), bytes.size(), 0);
     return bytes;
   }
   typename Bytes::value_type buffer[4096];
-  while (const auto read = handle->Read(context, buffer, sizeof(buffer))) {
+  while (const auto read = handle->Read(buffer, sizeof(buffer))) {
     bytes.append(buffer, static_cast<size_t>(read));
   }
   return bytes;

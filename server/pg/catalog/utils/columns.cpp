@@ -71,7 +71,8 @@ duckdb::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
        ++i) {
     aliased->names[i] = view.aliases[i];
   }
-  duckdb::QueryResult::DeduplicateColumns(aliased->names);
+  duckdb::QueryResult::DeduplicateColumns(
+    aliased->names, nullptr, view.ParentCatalog().IsCaseSensitive());
   return aliased;
 }
 
@@ -92,8 +93,9 @@ int16_t ViewAttnum(duckdb::ClientContext& context,
                    duckdb::ViewCatalogEntry& view,
                    const duckdb::Identifier& name) {
   const auto columns = ViewColumns(context, view);
+  const duckdb::IdentifierEquality same{view.ParentCatalog().IsCaseSensitive()};
   for (duckdb::idx_t i = 0; columns && i < columns->types.size(); ++i) {
-    if (columns->names[i] == name) {
+    if (same(columns->names[i], name)) {
       return static_cast<int16_t>(i + 1);
     }
   }
@@ -210,7 +212,7 @@ duckdb::LogicalType IndexExpressionType(
                                          names, types);
   duckdb::IndexBinder index_binder(*binder, context);
   auto bound = expression.Copy();
-  return index_binder.Bind(bound)->GetReturnType();
+  return index_binder.BindKey(bound)->GetReturnType();
 }
 
 std::vector<int16_t> ExpressionAttnums(

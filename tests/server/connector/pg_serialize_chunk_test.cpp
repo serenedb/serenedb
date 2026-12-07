@@ -101,6 +101,7 @@ std::vector<duckdb::LogicalType> Types() {
     LogicalType::FLOAT,          LogicalType::DOUBLE,
     LogicalType::DECIMAL(4, 1),  LogicalType::DECIMAL(9, 2),
     LogicalType::DECIMAL(18, 3), LogicalType::DECIMAL(38, 5),
+    LogicalType::DECIMAL(60, 7), LogicalType::BIGNUM,
     LogicalType::DATE,           LogicalType::UUID,
     LogicalType::VARCHAR,        LogicalType::BLOB,
     LogicalType::TIMESTAMP,      LogicalType::TIMESTAMP_TZ,
@@ -112,6 +113,20 @@ std::vector<duckdb::LogicalType> Types() {
 template<typename T>
 T Mod(uint64_t bits, int64_t modulus) {
   return static_cast<T>(static_cast<int64_t>(bits) % modulus);
+}
+
+duckdb::Value Numeric(std::string text, const duckdb::LogicalType& type) {
+  return duckdb::Value{std::move(text)}.DefaultCastAs(type);
+}
+
+duckdb::Value RandomNumeric(const duckdb::LogicalType& type, uint32_t width,
+                            uint32_t scale, std::mt19937_64& rng) {
+  std::string digits(1 + rng() % width, '0');
+  for (auto& digit : std::span{digits}.first(1 + rng() % digits.size())) {
+    digit = static_cast<char>('0' + rng() % 10);
+  }
+  return Numeric(absl::StrCat(rng() % 2 == 0 ? "-" : "", digits, "e-", scale),
+                 type);
 }
 
 duckdb::Value RandomValue(const duckdb::LogicalType& type,
@@ -193,12 +208,16 @@ duckdb::Value RandomValue(const duckdb::LogicalType& type,
         case INT64:
           return duckdb::Value::DECIMAL(
             Mod<int64_t>(bits, 1'000'000'000'000'000'000), width, scale);
-        default:
+        case INT128:
           return duckdb::Value::DECIMAL(
             duckdb::hugeint_t{static_cast<int64_t>(rng()) >> 2, bits}, width,
             scale);
+        default:
+          return RandomNumeric(type, width, scale, rng);
       }
     }
+    case BIGNUM:
+      return RandomNumeric(type, 80, 0, rng);
     case DATE:
       if (bits % 16 == 0) {
         return duckdb::Value::DATE(bits % 32 == 0
@@ -435,7 +454,7 @@ std::vector<Case> Cases(const duckdb::LogicalType& type) {
             Same(Value::DECIMAL(int64_t{-1000}, width, scale), "-1.000"),
             Same(Value::DECIMAL(int64_t{5}, width, scale), "0.005")};
           break;
-        default:
+        case INT128:
           cases = {Same(Value::DECIMAL(duckdb::hugeint_t{0x4b3b4ca85a86c47a,
                                                          0x098a223fffffffff},
                                        width, scale),
@@ -449,9 +468,24 @@ std::vector<Case> Cases(const duckdb::LogicalType& type) {
                    Same(Value::DECIMAL(duckdb::hugeint_t{0}, width, scale),
                         "0.00000")};
           break;
+        default:
+          for (const auto* text :
+               {"0.0000000", "-0.0000001", "10000.0000000",
+                "99999999999999999999999999999999999999999999999999999.9999999",
+                "-12345678901234567890123456789012345678901234567890.1230000"}) {
+            cases.push_back(Same(Numeric(text, type), text));
+          }
+          break;
       }
       break;
     }
+    case BIGNUM:
+      for (const auto* text :
+           {"0", "-1", "10000",
+            "123456789012345678901234567890123456789012345678901234567890"}) {
+        cases.push_back(Same(Numeric(text, type), text));
+      }
+      break;
     case DATE:
       cases = {
         Same(Value::DATE(duckdb::date_t{10957}), "2000-01-01"),

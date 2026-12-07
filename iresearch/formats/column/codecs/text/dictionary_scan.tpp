@@ -672,7 +672,8 @@ struct DictionaryScan final : SegmentScanState {
     duckdb::Value constant;
     duckdb::idx_t version = 0;
     {
-      const std::lock_guard lock{data->lock};
+      const duckdb::annotated_shared_lock<duckdb::annotated_shared_mutex> lock{
+        data->lock};
       version = data->version.load(std::memory_order_relaxed);
       constant = data->constant;
     }

@@ -1,0 +1,137 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE einm_src_${__DATABASE__};
+
+
+statement ok
+USE einm_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA "PUBLIC";
+
+
+statement ok
+CREATE TABLE "PUBLIC".t (id INT);
+
+
+statement ok
+CREATE TABLE parent (id INT CONSTRAINT parent_key PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE named (a INT CONSTRAINT a_present NOT NULL CONSTRAINT a_positive CHECK (a > 0), b INT CONSTRAINT b_once UNIQUE, c INT CONSTRAINT c_parent REFERENCES parent (id), d INT, CONSTRAINT ab_pair UNIQUE (a, b), CHECK (d > 0), CHECK (d < 100));
+
+
+statement ok
+CREATE TABLE before_rename (id INT PRIMARY KEY, v INT CHECK (v > 0));
+
+
+statement ok
+ALTER TABLE before_rename RENAME TO after_rename;
+
+
+statement ok
+INSERT INTO "PUBLIC".t VALUES (1);
+
+
+statement ok
+INSERT INTO parent VALUES (1);
+
+
+statement ok
+INSERT INTO named VALUES (1, 2, 1, 3);
+
+
+statement ok
+INSERT INTO after_rename VALUES (1, 1);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/einm_src';
+
+
+statement ok
+CREATE DATABASE einm_imported_${__DATABASE__};
+
+
+statement ok
+USE einm_imported_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/einm_src';
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/einm_imported';
+
+
+query
+SELECT count(DISTINCT content) AS variants FROM read_text(['${__TEST_DIR__}/einm_src/schema.sql', '${__TEST_DIR__}/einm_imported/schema.sql']);
+----
+variants
+1
+
+
+query
+SELECT id FROM "PUBLIC".t;
+----
+id
+1
+
+
+query
+SELECT conname, contype FROM pg_constraint WHERE conrelid = 'parent'::regclass ORDER BY conname;
+----
+conname	contype
+parent_id_not_null	n
+parent_key	p
+
+
+query
+SELECT conname, contype FROM pg_constraint WHERE conrelid = 'named'::regclass ORDER BY conname;
+----
+conname	contype
+a_positive	c
+a_present	n
+ab_pair	u
+b_once	u
+c_parent	f
+named_d_check	c
+named_d_check1	c
+
+
+query
+SELECT conname, contype FROM pg_constraint WHERE conrelid = 'after_rename'::regclass ORDER BY conname;
+----
+conname	contype
+before_rename_id_not_null	n
+before_rename_pkey	p
+before_rename_v_check	c
+
+
+statement ok
+ALTER TABLE named DROP CONSTRAINT a_positive;
+
+
+statement ok
+INSERT INTO named VALUES (-1, 3, 1, 4);
+
+
+statement error violates foreign key constraint
+INSERT INTO named VALUES (2, 4, 5, 5);
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE einm_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE einm_imported_${__DATABASE__};

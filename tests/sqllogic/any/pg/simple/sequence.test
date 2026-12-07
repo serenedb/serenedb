@@ -788,6 +788,32 @@ db error: ERROR: lastval is not yet defined in this session
 
 connection lv_conn
 statement ok
+CREATE TEMP SEQUENCE lv_t START 40;
+
+
+connection lv_conn
+query
+SELECT nextval('lv_t');
+----
+nextval
+40
+
+
+connection lv_conn
+query
+SELECT lastval();
+----
+lastval
+40
+
+
+connection lv_conn
+statement ok
+DROP SEQUENCE lv_t;
+
+
+connection lv_conn
+statement ok
 DROP SEQUENCE lv_a;
 
 

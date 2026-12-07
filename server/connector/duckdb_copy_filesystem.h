@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstddef>
-#include <duckdb/common/file_system.hpp>
+#include <duckdb/common/base_file_system.hpp>
 #include <string_view>
 
 #include "server/utils/message_buffer.h"
@@ -38,17 +38,16 @@ class CopyOutput {
   virtual size_t Write(std::string_view bytes) = 0;
 };
 
-class SereneDBCopyFileSystem final : public duckdb::FileSystem {
+class SereneDBCopyFileSystem final : public duckdb::BaseFileSystem {
  public:
   std::string GetName() const final { return "SereneDBCopyFileSystem"; }
 
   bool CanHandleFile(const std::string& fpath) final;
-  bool IsPipe(const std::string& filename,
-              duckdb::optional_ptr<duckdb::FileOpener> opener) final;
+  bool IsPipe(duckdb::Context& context, const std::string& filename) final;
 
   duckdb::unique_ptr<duckdb::FileHandle> OpenFile(
-    const std::string& path, duckdb::FileOpenFlags flags,
-    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
+    duckdb::Context& context, const std::string& path,
+    duckdb::FileOpenFlags flags) final;
 
   int64_t Read(duckdb::FileHandle& handle, void* buffer,
                int64_t nr_bytes) final;
@@ -61,11 +60,10 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
              duckdb::idx_t location) final;
 
   duckdb::FileExistence TryFileExists(
-    const std::string& filename,
-    duckdb::optional_ptr<duckdb::FileOpener> opener,
+    duckdb::Context& context, const std::string& filename,
     duckdb::optional_ptr<duckdb::ErrorData> error) final;
-  duckdb::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
-                                            duckdb::FileOpener* opener) final;
+  duckdb::vector<duckdb::OpenFileInfo> Glob(duckdb::Context& context,
+                                            const std::string& path) final;
 
   int64_t GetFileSize(duckdb::FileHandle& handle) final;
   bool CanSeek() final { return false; }

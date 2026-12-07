@@ -21,8 +21,8 @@
 #pragma once
 
 #include <atomic>
-#include <duckdb/common/memory_file_system.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/store/bound_file_system.hpp>
 #include <memory>
 #include <string>
 
@@ -45,7 +45,7 @@ class MemoryIndex {
   }
 
  private:
-  duckdb::MemoryFileSystem _fs;
+  irs::HeapFileSystem _fs;
   std::shared_ptr<const irs::SegmentDirectory> _directory;
   std::atomic_uint64_t _ids{0};
 };

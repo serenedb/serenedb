@@ -316,7 +316,7 @@ Bytes BytesOf(std::string_view root) {
                      fs.OpenInputFile(fs.JoinPath(root, info.path))->GetSize();
                  }
                },
-               nullptr, {.strict = true});
+               {.strict = true});
   return bytes;
 }
 

@@ -46,6 +46,7 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/store/bound_file_system.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
@@ -200,13 +201,13 @@ bool OfKind(const Object& object, std::string_view kind) {
   return kind.empty() || absl::EqualsIgnoreCase(object.kind, kind);
 }
 
-void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
+void LoadIndex(duckdb::DatabaseInstance& db, irs::HeapFileSystem& fs,
                std::span<const IndexFile> files,
                search::StoreVersion& version) {
   const auto root = absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "docs");
   for (const auto& file : files) {
-    fs.AddFile(absl::StrCat(root, "/", file.name), file.bytes.data(),
-               file.bytes.size());
+    fs.Memory().AddFile(absl::StrCat(root, "/", file.name), file.bytes.data(),
+                        file.bytes.size());
   }
   const auto segments = absl::c_find_if(
     files, [](const IndexFile& file) { return file.name == kSegmentsFile; });
@@ -228,15 +229,15 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
 
 class EmbeddedIndex {
  public:
-  EmbeddedIndex(duckdb::DatabaseInstance& db,
-                std::span<const IndexFile> files) {
+  EmbeddedIndex(duckdb::DatabaseInstance& db, std::span<const IndexFile> files)
+    : _fs{db} {
     LoadIndex(db, _fs, files, _version);
   }
 
   const search::StoreVersion& Version() const noexcept { return _version; }
 
  private:
-  duckdb::MemoryFileSystem _fs;
+  irs::HeapFileSystem _fs;
   search::StoreVersion _version;
 };
 

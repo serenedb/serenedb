@@ -26,7 +26,6 @@
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -80,7 +79,7 @@ std::optional<BackupCopy> FindBackupCopy(
     return std::nullopt;
   }
   auto label = ParseBackupLabel(
-    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, label_path));
+    irs::ReadWhole<std::string>(fs, label_path));
   if (!label.ok()) {
     Fail("cannot use", label_path, label.status().message());
   }

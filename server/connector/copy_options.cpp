@@ -31,7 +31,7 @@ duckdb::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   duckdb::ClientContext& context, const duckdb::CopyInfo& info) {
   auto bound = info.Copy();
   context.RunFunctionInTransaction(
-    [&] { duckdb::Binder::CreateBinder(context)->BindCopyOptions(*bound); });
+    [&] { duckdb::Binder::CreateBinder(context)->BindCopyInfo(*bound); });
   return bound;
 }
 

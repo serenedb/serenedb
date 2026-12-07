@@ -1,0 +1,76 @@
+control substitution on
+
+# The primary key of a ClickHouse table can repeat: queries sort by every key and keep every row.
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chdup (TYPE clickhouse);
+
+statement ok
+DROP TABLE IF EXISTS chdup.default.dup_keys;
+
+statement ok
+CREATE TABLE chdup.default.dup_keys (id BIGINT PRIMARY KEY, val VARCHAR);
+
+statement ok
+INSERT INTO chdup.default.dup_keys VALUES (1, 'b'), (1, 'a'), (2, 'c'), (1, 'c');
+
+query
+SELECT id, val FROM chdup.default.dup_keys ORDER BY id, val;
+----
+id	val
+1	a
+1	b
+1	c
+2	c
+
+query
+SELECT id, val FROM chdup.default.dup_keys ORDER BY id, val DESC LIMIT 2;
+----
+id	val
+1	c
+1	b
+
+query
+SELECT id, upper(val) AS val FROM chdup.default.dup_keys ORDER BY id, upper(val);
+----
+id	val
+1	A
+1	B
+1	C
+2	C
+
+query
+SELECT DISTINCT id FROM chdup.default.dup_keys ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id, count(*) AS n FROM chdup.default.dup_keys GROUP BY id ORDER BY id;
+----
+id	n
+1	3
+2	1
+
+query
+SELECT count(*) AS n FROM (VALUES (1), (2), (3)) l(id) LEFT JOIN chdup.default.dup_keys r ON l.id = r.id;
+----
+n
+5
+
+query
+SELECT l.id FROM (VALUES (1), (2), (3)) l(id) LEFT JOIN chdup.default.dup_keys r ON l.id = r.id ORDER BY l.id;
+----
+id
+1
+1
+1
+2
+3
+
+statement ok
+DROP TABLE chdup.default.dup_keys;
+
+statement ok
+DETACH chdup;

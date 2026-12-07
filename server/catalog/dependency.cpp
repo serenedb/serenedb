@@ -243,7 +243,8 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
             for (const auto& part : dependency.subdependencies) {
               const auto kind = PartOf(part.alter);
               if (absl::c_none_of(parts, [&](const Edge& edge) {
-                    return edge.part == kind && edge.name == part.name;
+                    return edge.part == kind && edge.name.GetIdentifierName() ==
+                                                  part.name.GetIdentifierName();
                   })) {
                 parts.push_back({&member, &subject, kind, part.name});
               }
@@ -320,7 +321,9 @@ class Closure {
       if (edge.part != Part::Whole && edge.part != Part::Owned) {
         if (absl::c_none_of(edges, [&](const Edge& known) {
               return known.dependent->oid == edge.dependent->oid &&
-                     known.part == edge.part && known.name == edge.name;
+                     known.part == edge.part &&
+                     known.name.GetIdentifierName() ==
+                       edge.name.GetIdentifierName();
             })) {
           edges.push_back(edge);
         }
@@ -1052,7 +1055,9 @@ void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
   }
   const auto pending =
     absl::c_find_if(defaults, [&](const PendingDefault& candidate) {
-      return candidate.table == table.oid && candidate.column == column.Name();
+      return candidate.table == table.oid &&
+             candidate.column.GetIdentifierName() ==
+               column.Name().GetIdentifierName();
     });
   if (pending != defaults.end()) {
     rewriter.Visit(*pending->value);
@@ -1561,19 +1566,15 @@ void SetDefaults(duckdb::CatalogTransaction transaction,
 }
 
 void FollowReferences(duckdb::CatalogTransaction transaction,
-                      duckdb::CatalogEntry& table,
-                      const duckdb::Identifier& old_schema,
-                      const duckdb::Identifier& old_name) {
+                      duckdb::CatalogEntry& table) {
   if (table.type != duckdb::CatalogType::TABLE_ENTRY) {
     return;
   }
-  const duckdb::IdentifierEquality equals{
-    table.ParentCatalog().IsCaseSensitive()};
-  const auto& schema = table.ParentSchema(transaction).name;
+  const auto& schema = table.ParentSchema(transaction);
+  auto path = schema.GetParentSchemaPath(transaction);
+  path.push_back(schema.name);
+  const duckdb::QualifiedName referenced{std::move(path), table.name};
   const auto follow = [&](duckdb::CatalogEntry& referencing) {
-    const auto type = &referencing == &table
-                        ? duckdb::ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE
-                        : duckdb::ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE;
     auto info = referencing.GetInfo();
     bool changed = false;
     for (auto& constraint : info->Cast<duckdb::CreateTableInfo>().constraints) {
@@ -1581,22 +1582,15 @@ void FollowReferences(duckdb::CatalogTransaction transaction,
         continue;
       }
       auto& fk = constraint->Cast<duckdb::ForeignKeyConstraint>();
-      if (fk.info.type != type || !equals(fk.info.table, old_name) ||
-          (!fk.info.schema.empty() && !equals(fk.info.schema, old_schema))) {
+      if (ReferencedTableOid(referencing.Cast<duckdb::TableCatalogEntry>(),
+                             fk) != table.oid) {
         continue;
       }
-      const auto& new_schema =
-        fk.info.schema.empty() &&
-            type == duckdb::ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE
-          ? fk.info.schema
-          : schema;
-      if (fk.info.table.GetIdentifierName() == table.name.GetIdentifierName() &&
-          fk.info.schema.GetIdentifierName() ==
-            new_schema.GetIdentifierName()) {
-        continue;
+      if (&referencing != &table || !fk.info.schema.empty()) {
+        fk.info.schema = schema.name;
       }
-      fk.info.schema = new_schema;
       fk.info.table = table.name;
+      fk.referenced_table = referenced;
       changed = true;
     }
     if (changed) {

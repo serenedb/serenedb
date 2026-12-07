@@ -161,7 +161,7 @@ SystemScan::SystemScan(duckdb::ClientContext& context,
     _viewer{ViewerBits(_role)} {
   const auto& ids = input.column_ids;
   if (input.filters) {
-    for (const auto& entry : *input.filters) {
+    for (const auto& entry : input.filters->ColumnFilters()) {
       Compile(ids[entry.GetIndex()], entry.Filter(), input.bound_role);
     }
   }

@@ -38,6 +38,7 @@
 #include <duckdb/common/operator/cast_operators.hpp>
 #include <duckdb/common/operator/decimal_cast_operators.hpp>
 #include <duckdb/common/text_parse.hpp>
+#include <duckdb/common/types/bignum_decimal.hpp>
 #include <duckdb/common/types/bit.hpp>
 #include <duckdb/common/types/cast_helpers.hpp>
 #include <duckdb/common/types/date.hpp>
@@ -624,6 +625,15 @@ bool IsFinite(const PgNumeric& value) {
   return value.sign == kNumericPositive || value.sign == kNumericNegative;
 }
 
+[[noreturn]] void ThrowDecimalCastError(const PgNumeric& value,
+                                        const duckdb::LogicalType& type) {
+  THROW_SQL_ERROR(
+    ERR_CODE(value.sign == kNumericNaN ? ERRCODE_FEATURE_NOT_SUPPORTED
+                                       : ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Could not cast value ", PgNumericText(value), " to ",
+            type.ToString()));
+}
+
 bool PgDecimalMagnitude(std::string_view data, const duckdb::LogicalType& type,
                         bool& negative, absl::uint128& magnitude) {
   PgNumeric value;
@@ -636,11 +646,7 @@ bool PgDecimalMagnitude(std::string_view data, const duckdb::LogicalType& type,
       !PgNumericMagnitude(value, decimal.scale, magnitude) ||
       magnitude >=
         absl::MakeUint128(static_cast<uint64_t>(limit.upper), limit.lower)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(value.sign == kNumericNaN ? ERRCODE_FEATURE_NOT_SUPPORTED
-                                         : ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("Could not cast value ", PgNumericText(value), " to ",
-              type.ToString()));
+    ThrowDecimalCastError(value, type);
   }
   negative = value.sign == kNumericNegative;
   return true;
@@ -699,6 +705,35 @@ struct DecimalHugeintBin {
       type.GetTypeInfo().template Cast<duckdb::DecimalTypeInfo>();
     sink.template Decimal<duckdb::hugeint_t>(value, decimal.width,
                                              decimal.scale);
+    return true;
+  }
+};
+
+bool ParseBignum(DeserializeContext& ctx, std::string_view text,
+                 const duckdb::LogicalType& type, std::string& blob) {
+  const bool decimal = type.id() == duckdb::LogicalTypeId::DECIMAL;
+  return duckdb::DecimalHelper<duckdb::bignum_t>::TryParse(
+    text.data(), text.size(),
+    decimal ? duckdb::DecimalType::GetWidth(type)
+            : std::numeric_limits<uint32_t>::max(),
+    decimal ? duckdb::DecimalType::GetScale(type) : 0, blob, '.', ctx.client);
+}
+
+struct BignumBin {
+  template<typename Sink>
+  static bool Decode(DeserializeContext& ctx, std::string_view data,
+                     Sink& sink) {
+    PgNumeric value;
+    if (!ReadPgNumeric(data, value)) {
+      return false;
+    }
+    const auto& type = sink.Type();
+    std::string blob;
+    if (!IsFinite(value) ||
+        !ParseBignum(ctx, PgNumericText(value), type, blob)) {
+      ThrowDecimalCastError(value, type);
+    }
+    sink.Bignum(blob);
     return true;
   }
 };
@@ -1095,6 +1130,24 @@ struct DecimalText {
   }
 };
 
+struct BignumText {
+  template<typename Sink>
+  static bool Decode(DeserializeContext& ctx, std::string_view data,
+                     Sink& sink) {
+    std::string blob;
+    if (!ParseBignum(ctx, data, sink.Type(), blob)) {
+      ctx.failure.parsed = {
+        duckdb::TextParse::DecimalSyntax(data.data(), data.size(), '.')
+          ? duckdb::TextFailure::RANGE
+          : duckdb::TextFailure::SYNTAX,
+        data.size()};
+      return false;
+    }
+    sink.Bignum(blob);
+    return true;
+  }
+};
+
 struct IntervalText {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
@@ -1173,43 +1226,41 @@ struct BitBin {
   }
 };
 
+template<typename Sink>
+bool CastInto(const duckdb::Value& value, Sink& sink) {
+  auto casted = value.DefaultTryCastAs(sink.Type(), /*error_message=*/nullptr,
+                                       /*strict=*/true);
+  if (!casted) {
+    return false;
+  }
+  if constexpr (std::is_same_v<Sink, VectorSink>) {
+    sink.vec.SetValue(sink.row, std::move(*casted));
+  } else {
+    sink.out = std::move(*casted);
+  }
+  return true;
+}
+
 // Types without a dedicated decoder (e.g. VARIANT): text routes through the
 // generic string->type cast, the same path PG's input functions take for exotic
 // types. Binary has no portable recv format here, so it is rejected -- matching
 // PG, which errors rather than coercing on a binary type mismatch.
-bool DeserializeTextDefaultInto(std::string_view data,
-                                const duckdb::LogicalType& type,
-                                duckdb::Value& out) {
-  auto casted = duckdb::Value{data}.DefaultTryCastAs(
-    type, /*error_message=*/nullptr, /*strict=*/true);
-  if (!casted) {
-    return false;
-  }
-  out = std::move(*casted);
-  return true;
-}
-
 struct DefaultText {
   template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink);
+  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    return CastInto(duckdb::Value{data}, sink);
+  }
 };
 
-template<>
-bool DefaultText::Decode<VectorSink>(DeserializeContext&, std::string_view data,
-                                     VectorSink& sink) {
-  duckdb::Value casted;
-  if (!DeserializeTextDefaultInto(data, sink.vec.GetType(), casted)) {
-    return false;
+struct WkbBin {
+  template<typename Sink>
+  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    return CastInto(
+      duckdb::Value::BLOB(duckdb::const_data_ptr_cast(data.data()),
+                          data.size()),
+      sink);
   }
-  sink.vec.SetValue(sink.row, std::move(casted));
-  return true;
-}
-
-template<>
-bool DefaultText::Decode<ValueSink>(DeserializeContext&, std::string_view data,
-                                    ValueSink& sink) {
-  return DeserializeTextDefaultInto(data, sink.type, sink.out);
-}
+};
 
 template<RegKind Kind>
 struct RegText {
@@ -1596,12 +1647,12 @@ bool StripWrap(std::string_view& s, char open, char close) {
   return true;
 }
 
-char ArrayDelimiter(const duckdb::LogicalType& type) {
+const duckdb::LogicalType& ArrayElement(const duckdb::LogicalType& type) {
   const auto* leaf = &type;
   while (leaf->id() == duckdb::LogicalTypeId::LIST) {
     leaf = &duckdb::ListType::GetChildType(*leaf);
   }
-  return GeometricOf(*leaf) == Geometric::Box ? ';' : ',';
+  return *leaf;
 }
 
 std::string_view Unbackslash(std::string_view text, std::string& scratch) {
@@ -1818,7 +1869,7 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
   const bool nested = child_type.id() == duckdb::LogicalTypeId::LIST &&
                       IsArrayDimension(child_type);
   const auto cur = duckdb::ListVector::GetListSize(vec);
-  const auto delim = ArrayDelimiter(vec.GetType());
+  const auto delim = ArrayDelimiter(ArrayElement(vec.GetType()));
   ArrayElements elements{ctx};
   if (!elements.Split(body, delim)) {
     return false;
@@ -2401,9 +2452,14 @@ DeserializationFunction<Sink> GetDeserialization(
         return SelectDecoder<DecimalIntBin<int64_t>, DecimalText<int64_t>,
                              Sink>(binary);
       }
-      return SelectDecoder<DecimalHugeintBin, DecimalText<duckdb::hugeint_t>,
-                           Sink>(binary);
+      if (width <= duckdb::Decimal::MAX_WIDTH_INT128) {
+        return SelectDecoder<DecimalHugeintBin, DecimalText<duckdb::hugeint_t>,
+                             Sink>(binary);
+      }
+      return SelectDecoder<BignumBin, BignumText, Sink>(binary);
     }
+    case BIGNUM:
+      return SelectDecoder<BignumBin, BignumText, Sink>(binary);
     case FLOAT:
       return SelectDecoder<LoadBin<float>, PgText<float>, Sink>(binary);
     case DOUBLE:
@@ -2504,6 +2560,9 @@ DeserializationFunction<Sink> GetDeserialization(
     case MAP:
       return SelectDecoder<Nested<DeserializeBinaryMap>,
                            Nested<DeserializeTextMap>, Sink>(binary);
+    case GEOMETRY:
+    case GEOGRAPHY:
+      return SelectDecoder<WkbBin, DefaultText, Sink>(binary);
     default:
       return SelectDecoder<DefaultBin, DefaultText, Sink>(binary);
   }
@@ -2519,8 +2578,8 @@ template DeserializationFunction<ColumnSink> GetDeserialization<ColumnSink>(
 namespace {
 
 struct NumericShape {
-  int32_t integral = 0;
-  int32_t scale = 0;
+  int64_t integral = 0;
+  int64_t scale = 0;
   bool decimal = true;
 };
 
@@ -2545,12 +2604,12 @@ bool BinaryNumericShape(std::string_view data, NumericShape& shape) {
     const uint16_t group =
       absl::big_endian::Load16(value.digits.data() + i * 2);
     for (int k = 3; k >= 0; --k) {
-      const int32_t exponent = 4 * (weight - i) + k;
+      const int64_t exponent = 4 * (weight - i) + k;
       if (exponent < -shape.scale) {
         return true;
       }
       if ((group / kNumericDigitPow10[k]) % 10 != 0) {
-        shape.integral = std::max(exponent + 1, 0);
+        shape.integral = std::max<int64_t>(exponent + 1, 0);
         return true;
       }
     }
@@ -2559,11 +2618,11 @@ bool BinaryNumericShape(std::string_view data, NumericShape& shape) {
 }
 
 struct NumericText {
-  int32_t integer_digits = 0;
-  int32_t first_integer = -1;
-  int32_t fraction_digits = 0;
-  int32_t first_fraction = -1;
-  int32_t exponent = 0;
+  int64_t integer_digits = 0;
+  int64_t first_integer = -1;
+  int64_t fraction_digits = 0;
+  int64_t first_fraction = -1;
+  int64_t exponent = 0;
 };
 
 struct NumericTextOperation {
@@ -2604,12 +2663,13 @@ void TextNumericShape(std::string_view data, NumericShape& shape) {
     shape = {.decimal = false};
     return;
   }
-  shape = {.scale = std::max(text.fraction_digits - text.exponent, 0)};
+  shape = {.scale = std::max<int64_t>(text.fraction_digits - text.exponent, 0)};
   if (text.first_integer >= 0) {
-    shape.integral =
-      std::max(text.integer_digits - text.first_integer + text.exponent, 0);
+    shape.integral = std::max<int64_t>(
+      text.integer_digits - text.first_integer + text.exponent, 0);
   } else if (text.first_fraction >= 0) {
-    shape.integral = std::max(text.exponent - text.first_fraction, 0);
+    shape.integral =
+      std::max<int64_t>(text.exponent - text.first_fraction, 0);
   }
 }
 
@@ -2678,12 +2738,13 @@ bool TextNumericArrayShape(std::string_view data, NumericShape& shape,
   return scanned && ok;
 }
 
-duckdb::LogicalType ShapeType(const NumericShape& shape,
+duckdb::LogicalType ShapeType(const NumericShape& shape, uint32_t max_width,
                               const duckdb::LogicalType& expected) {
-  constexpr int32_t kMaxWidth = duckdb::Decimal::MAX_WIDTH_DECIMAL;
   const bool decimal = expected.id() == duckdb::LogicalTypeId::DECIMAL;
-  if (!shape.decimal || shape.integral > kMaxWidth) {
-    return decimal ? expected : duckdb::LogicalType::DECIMAL(kMaxWidth, 0);
+  if (!shape.decimal || shape.integral > max_width) {
+    return decimal ? expected
+                   : duckdb::LogicalType::DECIMAL(
+                       duckdb::Decimal::MAX_WIDTH_INT128, 0);
   }
   if (decimal &&
       shape.integral <= duckdb::DecimalType::GetWidth(expected) -
@@ -2691,10 +2752,10 @@ duckdb::LogicalType ShapeType(const NumericShape& shape,
       shape.scale <= duckdb::DecimalType::GetScale(expected)) {
     return expected;
   }
-  const auto scale = std::min(shape.scale, kMaxWidth - shape.integral);
+  const auto scale = std::min(shape.scale, max_width - shape.integral);
   return duckdb::LogicalType::DECIMAL(
-    static_cast<uint8_t>(std::max(shape.integral + scale, 1)),
-    static_cast<uint8_t>(scale));
+    static_cast<uint32_t>(std::max<int64_t>(shape.integral + scale, 1)),
+    static_cast<uint32_t>(scale));
 }
 
 }  // namespace
@@ -2704,7 +2765,7 @@ bool ReceivesText(const duckdb::LogicalType& type) {
 }
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
-                         duckdb::LogicalType& type) {
+                         uint32_t max_width, duckdb::LogicalType& type) {
   const bool binary = format == VarFormat::Binary;
   NumericShape shape;
   if (!array) {
@@ -2715,7 +2776,7 @@ bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
     } else {
       TextNumericShape(data, shape);
     }
-    type = ShapeType(shape, type);
+    type = ShapeType(shape, max_width, type);
     return true;
   }
   const auto* element = &type;
@@ -2729,8 +2790,8 @@ bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
                : TextNumericArrayShape(data, shape, depth))) {
     return false;
   }
-  auto result =
-    ShapeType(shape, levels == depth ? *element : duckdb::LogicalType{});
+  auto result = ShapeType(shape, max_width,
+                          levels == depth ? *element : duckdb::LogicalType{});
   for (int32_t i = 0; i < depth; ++i) {
     result = duckdb::LogicalType::LIST(result);
   }

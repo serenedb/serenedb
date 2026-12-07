@@ -175,6 +175,7 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
       }
       break;
     case duckdb::StatisticsType::STRING_STATS:
+    case duckdb::StatisticsType::BIGNUM_STATS:
     case duckdb::StatisticsType::GEOMETRY_STATS:
       if (type.InternalType() == duckdb::PhysicalType::VARCHAR) {
         duckdb::StatsWriter<duckdb::string_t> writer{type};

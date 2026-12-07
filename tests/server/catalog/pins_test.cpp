@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "local_file_system.hpp"
 #include "catalog/log.h"
 #include "catalog/pins.h"
 
@@ -120,9 +121,9 @@ TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedAndSessionOnes) {
   std::filesystem::remove_all(root);
   const auto backups = root / "backups";
   std::filesystem::create_directories(backups);
-  const auto fs = duckdb::FileSystem::CreateLocal();
+  auto& fs = ::tests::LocalFileSystem();
   {
-    Log log{*fs, (root / "wal").string(), (root / "snapshot").string()};
+    Log log{fs, (root / "wal").string(), (root / "snapshot").string()};
     log.Replay([](std::span<uint8_t>, duckdb::StorageVersion) {}, &Whole);
     const Segments segments{5, 6};
     log.WriteSnapshot(0, 0, segments, {}, &Whole, &Keep, false);
@@ -132,9 +133,9 @@ TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedAndSessionOnes) {
   std::ofstream{backups / "weekly.tmp"} << "torn";
 
   Pins pins;
-  pins.Load(*fs, (root / "missing").string());
+  pins.Load(fs, (root / "missing").string());
   EXPECT_TRUE(pins.Names().empty());
-  pins.Load(*fs, backups.string());
+  pins.Load(fs, backups.string());
   EXPECT_EQ(pins.Names(), (Files{"nightly"}));
   EXPECT_TRUE(pins.Holds(5));
   EXPECT_TRUE(pins.Holds(6));

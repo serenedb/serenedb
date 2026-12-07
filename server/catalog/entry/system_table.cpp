@@ -213,7 +213,7 @@ void SystemViewEntry::UpdateBinding(
   const duckdb::vector<duckdb::LogicalType>& types,
   const duckdb::vector<duckdb::Identifier>& names) {
   const auto columns = GetColumnInfo();
-  if (columns && columns->types == types && columns->names == names) {
+  if (columns && columns->BoundWith(types, names)) {
     return;
   }
   duckdb::ViewCatalogEntry::UpdateBinding(types, names);

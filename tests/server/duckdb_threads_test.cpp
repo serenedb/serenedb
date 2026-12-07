@@ -107,7 +107,7 @@ duckdb::Value CurrentThreads(duckdb::Connection& con) {
 
 TEST(DuckDBThreads, SessionValueCapsItsQueries) {
   duckdb::DBConfig config;
-  config.options.maximum_threads = 8;
+  config.SetOptionByName("threads", duckdb::Value::BIGINT(8));
   duckdb::DuckDB db{nullptr, &config};
   duckdb::Connection con{db};
   duckdb::Connection other{db};
@@ -156,7 +156,7 @@ TEST(DuckDBThreads, SessionValueCapsItsQueries) {
 
 TEST(DuckDBThreads, SearchParallelForKeepsToTheSessionValue) {
   duckdb::DBConfig config;
-  config.options.maximum_threads = 8;
+  config.SetOptionByName("threads", duckdb::Value::BIGINT(8));
   duckdb::DuckDB db{nullptr, &config};
   duckdb::Connection con{db};
   const auto peak = [&con] {

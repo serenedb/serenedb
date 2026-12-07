@@ -57,6 +57,42 @@ SELECT variant_extract(data, 'name') AS name FROM events WHERE id = 4;
 name
 "Alice"
 
+# DOCS_TEST: variant_value
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    variant_value(data, 'name') AS name,
+    variant_value(data, ['name', 'age', 'address']) AS fields
+FROM events
+WHERE id = 4;
+----
+name	fields
+"Alice"	{"\\"Alice\\"",30,NULL}
+
+query
+SELECT variant_value(data, -1) AS last
+FROM events
+WHERE id = 3;
+----
+last
+3
+
+# DOCS_TEST: variant_structure
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, variant_structure(data) AS structure
+FROM events;
+----
+id	structure
+1	"INTEGER"
+2	"VARCHAR"
+3	["INTEGER"]
+4	{"age":"INTEGER","name":"VARCHAR"}
+
 # DOCS_TEST: example_005
 
 # DOCS_TEST_RAW

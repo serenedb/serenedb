@@ -293,7 +293,7 @@ struct EntryFrames {
     ReferenceOnce(heap_reference, dictionary->data, result);
   }
 
-  HeapReference heap_reference;
+  size_t heap_reference = 0;
   duckdb::BufferHandle handle;
   data_ptr_t base;
   Header header;
@@ -354,7 +354,7 @@ struct FetchFrames {
   PackedReader lengths{nullptr, 0};
   ScratchVector<EntryAt> order;
   duckdb::shared_ptr<DecodedDictionary> decoded;
-  HeapReference heap_reference;
+  size_t heap_reference = 0;
   typename Leaf::Fetch leaf;
 };
 

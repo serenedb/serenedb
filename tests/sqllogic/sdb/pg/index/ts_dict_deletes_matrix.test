@@ -73,9 +73,9 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term,
 FROM ddm_idx ORDER BY term
 ----
 QUERY PLAN
-ORDER_BY (est=3) Order By: term ASC
-  PROJECTION (est=3) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT)
-    HASH_GROUP_BY (est=3) Groups: #0; Aggregates: sum(#1), sum(#2)
+ORDER_BY (est=6) Order By: term ASC
+  PROJECTION (est=6) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER), CAST(sdb_inverted_index_term_freq$body AS BIGINT)
+    HASH_GROUP_BY (est=6) Groups: #0; Aggregates: sum(#1), sum(#2)
       IRESEARCH_SCAN (est=6) Index: ddm_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body, sdb_inverted_index_term_freq$body
 
 query TT

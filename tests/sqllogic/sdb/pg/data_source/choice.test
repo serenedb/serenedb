@@ -419,7 +419,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM t_not_all_pk WHERE
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=4) Table: t_not_all_pk; Column Filter: (c <= 10); Output: row-count only
+  IRESEARCH_SCAN (est=10) Table: t_not_all_pk; Column Filter: (c <= 10); Output: row-count only
     Index Filter:
       And
         Or
@@ -842,9 +842,7 @@ ORDER_BY (est=2) Order By: b ASC
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
-        Or
-          Granular Range {Field: b(numeric); Range: >=3, <=7}
-          Granular Range {Field: b(numeric); Range: >=5, <=9}
+        Granular Range {Field: b(numeric); Range: >=3, <=9}
 
 # OR of ranges with different equality prefixes → two separate range constraints.
 query
@@ -871,11 +869,9 @@ ORDER_BY (est=2) Order By: a ASC, b ASC
           And
             Terms {Field: a(numeric); Values: 2}
             Granular Range {Field: b(numeric); Range: >5}
+        Granular Range {Field: b(numeric); Range: >5}
         Or
           Terms {Field: a(numeric); Values: 1, 2}
-        Or
-          Granular Range {Field: b(numeric); Range: >7}
-          Granular Range {Field: b(numeric); Range: >5}
 
 
 # Range on first PK column only → range lookup on a.
@@ -977,9 +973,7 @@ ORDER_BY (est=2) Order By: a ASC, b ASC
             Terms {Field: a(numeric); Values: 1}
             Granular Range {Field: b(numeric); Range: >5}
           Granular Range {Field: b(numeric); Range: >3}
-        Or
-          Granular Range {Field: b(numeric); Range: >5}
-          Granular Range {Field: b(numeric); Range: >3}
+        Granular Range {Field: b(numeric); Range: >3}
 
 # Range on a combined with range on b: only a's range is used for seek.
 query
@@ -1232,12 +1226,8 @@ ORDER_BY (est=1) Order By: a ASC, b ASC, c ASC
           And
             Granular Range {Field: a(numeric); Range: <2}
             Granular Range {Field: b(numeric); Range: <3}
-        Or
-          Granular Range {Field: a(numeric); Range: <=1}
-          Granular Range {Field: a(numeric); Range: <2}
-        Or
-          Granular Range {Field: b(numeric); Range: <=2}
-          Granular Range {Field: b(numeric); Range: <3}
+        Granular Range {Field: a(numeric); Range: <2}
+        Granular Range {Field: b(numeric); Range: <3}
 
 
 statement ok
@@ -1810,7 +1800,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_void WHERE (a < 1 AND a > 1) OR (a > 5 AND a < 3);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Table: t_void; Projections: a, val
+IRESEARCH_SCAN (est=1) Table: t_void; Projections: a, val
   Index Filter:
     Empty
 
@@ -2447,8 +2437,6 @@ ORDER_BY (est=5) Order By: a ASC, b ASC, c ASC
         Or
           Terms {Field: a(numeric); Values: 1, 2, 3}
         Or
-          Granular Range {Field: b(numeric); Range: <2}
-          Granular Range {Field: b(numeric); Range: >=1}
           Granular Range {Field: b(numeric); Range: <=2}
           Granular Range {Field: b(numeric); Range: >2}
 
@@ -2523,12 +2511,10 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
           And
             Granular Range {Field: a(numeric); Range: >1}
             Granular Range {Field: b(numeric); Range: <3}
+        Granular Range {Field: b(numeric); Range: <3}
         Or
           Granular Range {Field: a(numeric); Range: <3}
           Granular Range {Field: a(numeric); Range: >1}
-        Or
-          Granular Range {Field: b(numeric); Range: <2}
-          Granular Range {Field: b(numeric); Range: <3}
 
 # =============================================================================
 # AND of per-column OR/AND filters: (cond_a) AND (cond_b) AND (cond_c)

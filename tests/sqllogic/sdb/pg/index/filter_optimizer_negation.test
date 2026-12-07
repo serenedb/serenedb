@@ -56,7 +56,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx WHERE NOT (n @@ ts_between(NULL, NULL, true, true));
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Index: fo_neg_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
   Index Filter:
     Empty
 

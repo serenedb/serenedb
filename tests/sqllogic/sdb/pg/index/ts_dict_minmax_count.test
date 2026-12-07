@@ -68,7 +68,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT opt) FROM mc_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-  HASH_GROUP_BY (est=1) Groups: #0
+  HASH_GROUP_BY (est=2) Groups: #0
     IRESEARCH_SCAN (est=2) Index: mc_idx; Lookup: search; TsDict: opt; Projections: sdb_inverted_index_term$opt
 
 query
@@ -92,10 +92,9 @@ FROM mc_idx
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: cnt, mn, mx, lst
-  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), min(#0), max(#0), list(#0) FILTER (WHERE #1) Filter: #1
-    PROJECTION (est=2) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-      HASH_GROUP_BY (est=2) Groups: #0
-        IRESEARCH_SCAN (est=4) Index: mc_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), min(#0), max(#0), list(#0) FILTER (WHERE (#0 IS NOT NULL)) Filter: (#0 IS NOT NULL)
+    HASH_GROUP_BY (est=4) Groups: #0
+      IRESEARCH_SCAN (est=4) Index: mc_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 # count(*) needs document rows: the node is not converted and both aggregates
 # stay correct on the regular scan.
@@ -128,7 +127,7 @@ WHERE cat LIKE 'r%'
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), count(#0)
-  HASH_GROUP_BY (est=0) Groups: #0
+  HASH_GROUP_BY (est=1) Groups: #0
     IRESEARCH_SCAN (est=1) Index: mc_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
       Index Filter:
         Starts With {Field: cat(string); Prefix: r}

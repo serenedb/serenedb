@@ -174,11 +174,12 @@ void Fetch(benchmark::State& state, const Spec& spec, Pattern pattern,
   result.Initialize(*table.con.context, {spec.type});
   duckdb::Vector row_ids(duckdb::LogicalType::ROW_TYPE);
   auto* ids = duckdb::FlatVector::GetDataMutable<duckdb::row_t>(row_ids);
-  auto fetch_state = std::make_unique<duckdb::ColumnFetchState>();
+  auto& context = table.con.context->GetContext();
+  auto fetch_state = std::make_unique<duckdb::ColumnFetchState>(context);
   size_t pos = 0;
   for (auto _ : state) {
     if (fresh) {
-      fetch_state = std::make_unique<duckdb::ColumnFetchState>();
+      fetch_state = std::make_unique<duckdb::ColumnFetchState>(context);
     }
     if (pos + batch > rows.size()) {
       pos = 0;

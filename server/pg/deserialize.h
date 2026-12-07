@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <duckdb/common/bignum.hpp>
 #include <duckdb/common/json_document.hpp>
 #include <duckdb/common/operator/cast_operators.hpp>
 #include <duckdb/common/text_form.hpp>
@@ -153,8 +154,12 @@ struct VectorSink {
   void Tsquery(std::string_view text);
 
   template<typename Phys>
-  void Decimal(Phys v, uint8_t, uint8_t) {
+  void Decimal(Phys v, uint32_t, uint32_t) {
     duckdb::FlatVector::GetDataMutable<Phys>(vec)[row] = v;
+  }
+
+  void Bignum(const std::string& blob) {
+    Blob(duckdb::string_t{blob.data(), static_cast<uint32_t>(blob.size())});
   }
 
   template<typename Phys>
@@ -207,8 +212,17 @@ struct ValueSink {
   void Tsquery(std::string_view text);
 
   template<typename Phys>
-  void Decimal(Phys v, uint8_t width, uint8_t scale) {
+  void Decimal(Phys v, uint32_t width, uint32_t scale) {
     out = duckdb::Value::DECIMAL(v, width, scale);
+  }
+
+  void Bignum(const std::string& blob) {
+    const duckdb::bignum_t value{
+      duckdb::string_t{blob.data(), static_cast<uint32_t>(blob.size())}};
+    out = type.id() == duckdb::LogicalTypeId::DECIMAL
+            ? duckdb::Value::DECIMAL(value, duckdb::DecimalType::GetWidth(type),
+                                     duckdb::DecimalType::GetScale(type))
+            : duckdb::Value::BIGNUM(blob);
   }
 
   template<typename Phys>
@@ -243,7 +257,7 @@ DeserializationFunction<Sink> GetDeserialization(
   const duckdb::LogicalType& type, VarFormat format);
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
-                         duckdb::LogicalType& type);
+                         uint32_t max_width, duckdb::LogicalType& type);
 
 bool ReceivesText(const duckdb::LogicalType& type);
 

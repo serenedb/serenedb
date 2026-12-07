@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "connector/scan/col_filter_share.h"
+#include "../engine_context.h"
 #include "gtest/gtest.h"
 
 namespace sdb::connector {
@@ -100,7 +101,8 @@ Expr In(Expr input, Expr first, Expr second) {
 
 Expr Between(Expr input, Expr lower, Expr upper) {
   return duckdb::BoundBetweenExpression::Create(
-    std::move(input), std::move(lower), std::move(upper), true, true);
+    test::EngineContext(), std::move(input), std::move(lower), std::move(upper),
+    true, true);
 }
 
 Expr Fn(Expr arg, duckdb::LogicalType type) {
@@ -135,9 +137,7 @@ TEST(col_filter_share_test, ranges_interpolate_between_min_and_max) {
                     stats),
               kEps);
   EXPECT_NEAR(0.2,
-              Share(duckdb::BoundBetweenExpression::Create(Col(stats), Num(10),
-                                                           Num(29), true, true),
-                    stats),
+              Share(Between(Col(stats), Num(10), Num(29)), stats),
               kEps);
 }
 

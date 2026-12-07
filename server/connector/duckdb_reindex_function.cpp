@@ -230,7 +230,8 @@ class PassConnection {
                .database_id = target.database_id,
                .backend_pid = caller.GetBackendPid()},
               {.forward_to = &caller}} {
-    _system.conn->context->config.user_settings = context.config.user_settings;
+    duckdb::ClientConfig::GetConfig(*_system.conn->context).user_settings =
+      duckdb::ClientConfig::GetConfig(context).user_settings;
   }
 
   void RunPass(const ReindexTarget& target,
@@ -866,7 +867,7 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
   if (!src.bind) {
     return std::nullopt;
   }
-  auto& mfbd = src.bind->Cast<duckdb::MultiFileBindData>();
+  const auto& mfbd = src.bind->Cast<duckdb::MultiFileBindData>();
   if (!mfbd.file_list) {
     return std::nullopt;
   }
@@ -876,7 +877,7 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
     auto& planner = src.iceberg_list->GetScanPlanner();
     planner.DisableServerSidePlanning();
     if (const auto& info = planner.GetSnapshot(); info.snapshot) {
-      src.version = info.snapshot->snapshot_id.value_or(0);
+      src.version = info.snapshot->snapshot_id;
     }
   }
   return src;
@@ -974,7 +975,8 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
     ReindexSession session{conn_ctx.user(),          target.relation_owner,
                            target.database,          target.database_id,
                            conn_ctx.GetBackendPid(), conn_ctx};
-    session.Context().config.user_settings = context.config.user_settings;
+    duckdb::ClientConfig::GetConfig(session.Context()).user_settings =
+      duckdb::ClientConfig::GetConfig(context).user_settings;
     session.Begin();
     const auto current = ResolveTarget(session.Context(), target.name,
                                        target.schema_path, target.database);
@@ -1148,13 +1150,13 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
                        const SereneDBCreateIndexInfo& info,
                        duckdb::ProjectionIndex file_index_slot) {
   SDB_ASSERT(leaf.bind_data);
-  auto& mfbd = leaf.bind_data->Cast<duckdb::MultiFileBindData>();
+  auto& mfbd = leaf.bind_data.write().Cast<duckdb::MultiFileBindData>();
   if (const auto* iceberg_list =
         dynamic_cast<const duckdb::IcebergMultiFileList*>(
           mfbd.file_list.get())) {
     const auto& snapshot =
       iceberg_list->GetScanPlanner().GetSnapshot().snapshot;
-    const int64_t bound = snapshot ? snapshot->snapshot_id.value_or(0) : 0;
+    const int64_t bound = snapshot ? snapshot->snapshot_id : 0;
     if (bound != info.manifest->version) {
       ThrowSourceMoved();
     }

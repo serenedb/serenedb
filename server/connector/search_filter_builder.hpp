@@ -133,10 +133,10 @@ inline irs::DictRef TextOf(const SearchColumnInfo& info) {
   return RefOf(info, irs::DictMember::Strings);
 }
 
-inline irs::DictRef ValuesOf(const SearchColumnInfo& info,
-                             duckdb::LogicalTypeId type_id) {
-  return RefOf(info, term_dict::IsNumeric(type_id) ? irs::DictMember::Numbers
-                                                   : irs::DictMember::Strings);
+inline irs::DictRef ValuesOf(const SearchColumnInfo& info) {
+  return RefOf(info, term_dict::HasNumberTerms(info.logical_type)
+                       ? irs::DictMember::Numbers
+                       : irs::DictMember::Strings);
 }
 
 template<typename Filter>

@@ -540,9 +540,8 @@ void WalkIResearchColumn(irs::ReadContext* read, const irs::ColumnReader& node,
 }  // namespace
 
 duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
-  const duckdb::QueryContext&, const search::StoreVersion& reader,
-  const duckdb::TableCatalogEntry& table, duckdb::column_t key_column,
-  bool segment_info) {
+  const search::StoreVersion& reader, const duckdb::TableCatalogEntry& table,
+  duckdb::column_t key_column, bool segment_info) {
   duckdb::vector<duckdb::ColumnSegmentInfo> result;
   const auto locate = [&](irs::field_id id) -> std::optional<duckdb::idx_t> {
     if (id == connector::kGeneratedPKId) {
@@ -579,16 +578,14 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
 }
 
 bool SearchTableEntry::ScanColumnSegmentInfo(
-  const duckdb::QueryContext& context,
-  duckdb::ColumnSegmentInfoScanState& state,
+  duckdb::Context&, duckdb::ColumnSegmentInfoScanState& state,
   duckdb::vector<duckdb::ColumnSegmentInfo>& result) {
   if (state.position++ != 0) {
     return false;
   }
   const auto latest = _storage->State();
-  result =
-    ColumnSegmentRows(context, *latest, *this, duckdb::COLUMN_IDENTIFIER_ROW_ID,
-                      state.options.include_segment_info);
+  result = ColumnSegmentRows(*latest, *this, duckdb::COLUMN_IDENTIFIER_ROW_ID,
+                             state.options.include_segment_info);
   return true;
 }
 
@@ -909,7 +906,8 @@ bool ConstraintUsesColumn(duckdb::ClientContext& context,
     case duckdb::ConstraintType::NOT_NULL:
       return IsNotNullOn(constraint, column);
     case duckdb::ConstraintType::CHECK:
-      return !columns.GetColumn(column).Generated() &&
+      return columns.GetColumn(column).Category() !=
+               duckdb::TableColumnType::GENERATED_VIRTUAL &&
              duckdb::Binder::CreateTableBinder(context,
                                                table.ParentSchema(context))
                ->BindConstraint(constraint, table.name, columns)
@@ -1359,9 +1357,11 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterSetNotNull(
   RequireTopLevelColumn(info.column_path,
                         "Setting a NOT NULL constraint on a nested field");
   const auto column = GetColumnIndex(info.column_path[0]);
-  if (_columns.GetColumn(column).Generated()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Unsupported constraint for generated column!"));
+  if (_columns.GetColumn(column).Category() ==
+      duckdb::TableColumnType::GENERATED_VIRTUAL) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Constraints on virtual generated columns are not supported"));
   }
   if (HasNotNull(GetConstraints(), column)) {
     return Altered(context, info, Definition());
@@ -1713,9 +1713,10 @@ duckdb::unique_ptr<duckdb::Expression> SearchTableEntry::BindConversion(
   }
   duckdb::ExpressionIterator::VisitExpressionMutable<
     duckdb::BoundReferenceExpression>(
-    conversion, [&](duckdb::BoundReferenceExpression& reference, auto&) {
-      reference.IndexMutable() =
-        _columns.LogicalToPhysical(referenced[reference.Index()]).index;
+    conversion, [&](duckdb::BoundReferenceExpression& reference,
+                    duckdb::unique_ptr<duckdb::Expression>& child) {
+      child = reference.WithIndex(
+        _columns.LogicalToPhysical(referenced[reference.Index()]).index);
     });
   return conversion;
 }

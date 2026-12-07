@@ -217,6 +217,7 @@ template<typename Visit>
 void ForEachPartition(const ScanBindData& bind,
                       std::span<const irs::SegmentView> reader, Visit&& visit) {
   const auto rg_size = bind.relation.RowGroupSize();
+  uint64_t segment_start = 0;
   for (uint32_t seg = 0; seg < reader.size(); ++seg) {
     const auto& segment = reader[seg];
     const SegmentRowGroups groups{segment, rg_size};
@@ -225,9 +226,11 @@ void ForEachPartition(const ScanBindData& bind,
       const auto end = groups.End(rg);
       const auto deleted = DeletedRows(segment, begin, end);
       if (deleted != end - begin) {
-        visit(ScanRowGroup{seg, rg}, begin, end, end - begin - deleted);
+        visit(ScanRowGroup{seg, rg}, begin, end, end - begin - deleted,
+              segment_start + begin);
       }
     }
+    segment_start += groups.docs;
   }
 }
 
@@ -355,15 +358,22 @@ duckdb::shared_ptr<RowGroupPartitions> BuildRowGroupPartitions(
   duckdb::vector<duckdb::PartitionStatistics>& stats) {
   auto holder = duckdb::make_shared_ptr<RowGroupPartitions>();
   auto& parts = holder->parts;
-  parts.reserve(RowGroupCount(bind, reader));
-  ForEachPartition(
-    bind, reader,
-    [&](ScanRowGroup position, uint64_t begin, uint64_t end, uint64_t live) {
-      parts.emplace_back(bind, reader[position.seg], begin, end, live);
-    });
+  const auto row_groups = RowGroupCount(bind, reader);
+  parts.reserve(row_groups);
+  std::vector<uint64_t> starts;
+  starts.reserve(row_groups);
+  ForEachPartition(bind, reader,
+                   [&](ScanRowGroup position, uint64_t begin, uint64_t end,
+                       uint64_t live, uint64_t row_start) {
+                     parts.emplace_back(bind, reader[position.seg], begin, end,
+                                        live);
+                     starts.push_back(row_start);
+                   });
   stats.reserve(parts.size());
-  for (auto& part : parts) {
+  for (size_t i = 0; i < parts.size(); ++i) {
+    auto& part = parts[i];
     auto& partition = stats.emplace_back();
+    partition.row_start = starts[i];
     partition.count = part.Live();
     partition.count_type = duckdb::CountType::COUNT_EXACT;
     partition.partition_row_group =
@@ -386,7 +396,11 @@ duckdb::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   }
   const auto& reader = *bind.Read(context).version;
   if (input.row_groups) {
-    BuildRowGroupPartitions(bind, reader.Segments(), result);
+    if (!input.max_row_groups.IsValid() ||
+        RowGroupCount(bind, reader.Segments()) <=
+          input.max_row_groups.GetIndex()) {
+      BuildRowGroupPartitions(bind, reader.Segments(), result);
+    }
     return result;
   }
   auto& stats = result.emplace_back();
@@ -411,12 +425,13 @@ void SelectScannedRowGroups(const ScanBindData& bind,
   };
   if (!order_prunes) {
     duckdb::idx_t partition = 0;
-    ForEachPartition(bind, reader,
-                     [&](ScanRowGroup position, uint64_t, uint64_t, uint64_t) {
-                       if (is_chosen(partition++)) {
-                         scan(position);
-                       }
-                     });
+    ForEachPartition(
+      bind, reader,
+      [&](ScanRowGroup position, uint64_t, uint64_t, uint64_t, uint64_t) {
+        if (is_chosen(partition++)) {
+          scan(position);
+        }
+      });
     return;
   }
   SDB_ASSERT(bind.scan_order);
@@ -426,10 +441,8 @@ void SelectScannedRowGroups(const ScanBindData& bind,
     order.order_by,
     order.order_type,
     order.null_order,
-    order.column_type,
     limit_prunes ? order.row_limit : duckdb::optional_idx{},
-    order.skipped_groups,
-    order.skipped_null_groups,
+    order.skipped_partitions,
   };
   const auto column_index =
     order.storage.HasChildren()
@@ -449,7 +462,8 @@ void SelectScannedRowGroups(const ScanBindData& bind,
   statistics.reserve(row_groups);
   ForEachPartition(
     bind, reader,
-    [&](ScanRowGroup position, uint64_t begin, uint64_t end, uint64_t live) {
+    [&](ScanRowGroup position, uint64_t begin, uint64_t end, uint64_t live,
+        uint64_t row_start) {
       partitions.push_back({position, live});
       const CoveringBlocks blocks{
         StatsColumn(bind, reader[position.seg], column_index, end), begin, end};
@@ -457,13 +471,17 @@ void SelectScannedRowGroups(const ScanBindData& bind,
                                  !blocks.column->Patched() &&
                                  blocks.HoldOnly(begin, end);
       if (!blocks.column) {
-        statistics.emplace_back();
+        statistics.push_back({.row_start = row_start});
       } else if (blocks.OneBlock()) {
-        statistics.emplace_back(&blocks.FirstStatistics(), holds_min_max);
+        statistics.push_back({.stats = &blocks.FirstStatistics(),
+                              .min_max_is_exact = holds_min_max,
+                              .row_start = row_start});
       } else {
         auto& stats = merged.emplace_back(blocks.FirstStatistics().Copy());
         blocks.MergeOthers(stats);
-        statistics.emplace_back(&stats, holds_min_max);
+        statistics.push_back({.stats = &stats,
+                              .min_max_is_exact = holds_min_max,
+                              .row_start = row_start});
       }
     });
   auto kept = duckdb::RowGroupReorderer::OrderPartitions(

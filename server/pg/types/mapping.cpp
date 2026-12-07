@@ -26,7 +26,6 @@
 #include <duckdb/common/extension_type_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <optional>
 #include <span>
 #include <string>
 
@@ -128,6 +127,7 @@ constexpr PgTypeMapping kMappings[] = {
   {kVariant, []() -> duckdb::LogicalType { return duckdb::LogicalType::VARIANT(); }, false},
   {kUnion, []() -> duckdb::LogicalType { return duckdb::LogicalType::VARCHAR; }, false},
   {kGeometry, []() -> duckdb::LogicalType { return duckdb::LogicalType::GEOMETRY(); }, false},
+  {kGeography, []() -> duckdb::LogicalType { return duckdb::LogicalType::GEOGRAPHY(); }, false},
 };
 // clang-format on
 
@@ -165,19 +165,6 @@ struct BuiltinRef {
   uint32_t wire;
   int16_t wire_len;
 };
-
-std::optional<uint64_t> UserTypeOid(const duckdb::LogicalType& type) {
-  const auto ext = type.GetExtensionInfo();
-  if (!ext) {
-    return std::nullopt;
-  }
-  const auto it =
-    ext->properties.find(duckdb::ExtensionTypeInfo::CATALOG_OID_PROPERTY);
-  if (it == ext->properties.end()) {
-    return std::nullopt;
-  }
-  return it->second.GetValue<uint64_t>();
-}
 
 const BuiltinType* FindAliasedType(const duckdb::LogicalType& type,
                                    auto accept) {
@@ -304,8 +291,11 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
       if (IsMoney(type)) {
         return make(kMoney);
       }
-      typmod = NumericTypmod(duckdb::DecimalType::GetWidth(type),
-                             duckdb::DecimalType::GetScale(type));
+      if (const auto width = duckdb::DecimalType::GetWidth(type);
+          width <= kMaxNumericPrecision) {
+        typmod = NumericTypmod(static_cast<int32_t>(width),
+                               duckdb::DecimalType::GetScale(type));
+      }
       return make(kNumeric);
     case DATE:
       return make(kDate);
@@ -388,8 +378,10 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
       }
       return make(kText);
     case ENUM:
-      if (const auto oid = UserTypeOid(type)) {
-        return {static_cast<uint32_t>(in_array ? TypeArrayOid(*oid) : *oid),
+      if (const auto oid = duckdb::ExtensionTypeInfo::CatalogOid(type);
+          oid.IsValid()) {
+        return {static_cast<uint32_t>(in_array ? TypeArrayOid(oid.GetIndex())
+                                               : oid.GetIndex()),
                 static_cast<int16_t>(in_array ? -1 : 4), -1};
       }
       return make(kText);
@@ -404,9 +396,11 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
       if (connector::IsTSQueryStructType(type)) {
         return make(kText);
       }
-      if (const auto oid = UserTypeOid(type)) {
-        return {static_cast<uint32_t>(in_array ? TypeArrayOid(*oid) : *oid), -1,
-                -1};
+      if (const auto oid = duckdb::ExtensionTypeInfo::CatalogOid(type);
+          oid.IsValid()) {
+        return {static_cast<uint32_t>(in_array ? TypeArrayOid(oid.GetIndex())
+                                               : oid.GetIndex()),
+                -1, -1};
       }
       if (const auto* row = FindAliasedType(
             type, [](const BuiltinType& row) { return row.type != 'p'; })) {
@@ -431,6 +425,8 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
       return element(duckdb::ArrayType::GetChildType(type));
     case GEOMETRY:
       return make(kGeometry);
+    case GEOGRAPHY:
+      return make(kGeography);
     case VARIANT:
       return make(kVariant);
     case UNION:

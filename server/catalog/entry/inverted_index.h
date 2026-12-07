@@ -323,8 +323,7 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
                         uint32_t interval_ms);
 
   bool ScanColumnSegmentInfo(
-    const duckdb::QueryContext& context,
-    duckdb::ColumnSegmentInfoScanState& state,
+    duckdb::Context& context, duckdb::ColumnSegmentInfoScanState& state,
     duckdb::vector<duckdb::ColumnSegmentInfo>& result) const final;
 
   // Handed over once the storage is opened, which happens after the entry is

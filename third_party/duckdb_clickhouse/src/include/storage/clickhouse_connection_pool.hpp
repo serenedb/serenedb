@@ -10,7 +10,7 @@
 
 #include "duckdb.hpp"
 
-#include "dbconnector/pool.hpp"
+#include "dbconnector/storage/connection_pool.hpp"
 
 #include "clickhouse_connection.hpp"
 
@@ -29,7 +29,7 @@ using ClickHousePoolConnection = dbconnector::pool::PooledConnection<ClickHouseC
 //!  - ResetConnection is a no-op (a ClickHouse connection carries no session
 //!    state between discrete queries); a connection abandoned mid-stream must
 //!    be Invalidate()d by its holder, and Ping() catches the rest on lease.
-class ClickHouseConnectionPool : public dbconnector::pool::ConnectionPool<ClickHouseConnection> {
+class ClickHouseConnectionPool : public dbconnector::storage::ConnectionPool<ClickHouseConnection> {
 public:
 	ClickHouseConnectionPool(ClickHouseCatalog &clickhouse_catalog, ClientContext &context);
 

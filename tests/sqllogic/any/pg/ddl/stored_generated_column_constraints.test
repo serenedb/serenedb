@@ -1,0 +1,114 @@
+statement ok
+CREATE TABLE sgcc (a INT, b INT, g INT GENERATED ALWAYS AS (a + 1) STORED, CONSTRAINT sgcc_g CHECK (g > 0), CONSTRAINT sgcc_b CHECK (b > 0))
+
+
+statement ok
+INSERT INTO sgcc (a, b) VALUES (1, 1)
+
+
+statement error (violates check constraint "sgcc_g"|CHECK constraint failed on table "sgcc")
+INSERT INTO sgcc (a, b) VALUES (-5, 1)
+
+
+statement ok
+ALTER TABLE sgcc ALTER COLUMN g SET NOT NULL
+
+
+query
+SELECT attname, attnotnull FROM pg_attribute WHERE attrelid = 'sgcc'::regclass AND attnum > 0 ORDER BY attnum
+----
+attname	attnotnull
+a	f
+b	f
+g	t
+
+
+statement error (null value in column "g" of relation "sgcc" violates not-null constraint|NOT NULL constraint failed: sgcc\.g)
+INSERT INTO sgcc (a, b) VALUES (NULL, 1)
+
+
+statement ok
+ALTER TABLE sgcc ALTER COLUMN g DROP NOT NULL
+
+
+statement ok
+INSERT INTO sgcc (a, b) VALUES (NULL, 2)
+
+
+statement error (column "g" of relation "sgcc" contains null values|NOT NULL constraint failed: sgcc\.g)
+ALTER TABLE sgcc ALTER COLUMN g SET NOT NULL
+
+
+statement ok
+ALTER TABLE sgcc DROP COLUMN g
+
+
+query
+SELECT conname, contype FROM pg_constraint WHERE conrelid = 'sgcc'::regclass ORDER BY conname
+----
+conname	contype
+sgcc_b	c
+
+
+statement ok
+INSERT INTO sgcc (a, b) VALUES (-5, 1)
+
+
+query
+SELECT a, b FROM sgcc ORDER BY a NULLS LAST
+----
+a	b
+-5	1
+1	1
+NULL	2
+
+
+statement ok
+DROP TABLE sgcc
+
+
+statement ok
+CREATE TABLE sgcc_keys (a INT, g INT GENERATED ALWAYS AS (a + 1) STORED, u INT GENERATED ALWAYS AS (a % 10) STORED, PRIMARY KEY (g))
+
+
+statement ok
+INSERT INTO sgcc_keys (a) VALUES (1), (2)
+
+
+statement error
+INSERT INTO sgcc_keys (a) VALUES (1)
+----
+db error: ERROR: duplicate key value violates unique constraint "sgcc_keys_pkey"
+DETAIL: Key (g)=(2) already exists.
+
+
+statement ok
+ALTER TABLE sgcc_keys ADD CONSTRAINT sgcc_keys_u UNIQUE (u)
+
+
+statement error
+INSERT INTO sgcc_keys (a) VALUES (12)
+----
+db error: ERROR: duplicate key value violates unique constraint "sgcc_keys_u"
+DETAIL: Key (u)=(2) already exists.
+
+
+statement ok
+ALTER TABLE sgcc_keys DROP COLUMN u
+
+
+statement ok
+INSERT INTO sgcc_keys (a) VALUES (12)
+
+
+query
+SELECT a, g FROM sgcc_keys ORDER BY a
+----
+a	g
+1	2
+2	3
+12	13
+
+
+statement ok
+DROP TABLE sgcc_keys

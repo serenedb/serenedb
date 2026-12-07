@@ -194,7 +194,7 @@ duckdb::TableFunction SourceGetLookupFunction(duckdb::ClientContext&,
 }  // namespace
 
 duckdb::vector<duckdb::column_t> IResearchGetRowIdColumns(
-  duckdb::ClientContext&, duckdb::optional_ptr<duckdb::FunctionData>) {
+  duckdb::ClientContext&, duckdb::optional_ptr<const duckdb::FunctionData>) {
   return {kColumnIdentifierDocAddress};
 }
 
@@ -233,7 +233,7 @@ duckdb::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
   function.get_lookup_function = SourceGetLookupFunction;
   function.projection_pushdown = true;
   auto source = duckdb::make_uniq<duckdb::LogicalGet>(
-    table_index, duckdb::BoundTableFunction{function}, get.bind_data->Copy(),
+    table_index, duckdb::BoundTableFunction{function}, get.bind_data,
     get.returned_types, get.names, duckdb::virtual_column_map_t{});
   for (const auto column : columns) {
     source->GetMutableColumnIds().push_back(get.GetColumnIds()[column]);

@@ -27,7 +27,6 @@
 #include <cstring>
 #include <duckdb.hpp>
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
 #include <duckdb/common/types/vector_cache.hpp>
 #include <filesystem>
@@ -38,6 +37,7 @@
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/store/bound_file_system.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
@@ -234,7 +234,7 @@ void Seal(benchmark::State& state, Corpus corpus, size_t arm) {
   const uint64_t n = Rows();
   uint64_t bytes = 0;
   for (auto _ : state) {
-    duckdb::MemoryFileSystem fs;
+    irs::HeapFileSystem fs{CsDb()};
     irs::FileTracker tracker{fs, kRoot, kSeg};
     bytes = Build(tracker, corpus, kArms[arm], n);
     benchmark::DoNotOptimize(&fs);

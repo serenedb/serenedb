@@ -62,6 +62,30 @@ x
 NULL
 235
 
+# DOCS_TEST: has_error
+
+# DOCS_TEST_BODY
+
+query
+WITH cte AS (FROM (VALUES ('123'), ('test'), (NULL)) t(a))
+SELECT a, TRY(a::INTEGER) AS x, has_error(a::INTEGER) AS failed FROM cte;
+----
+a	x	failed
+123	123	f
+test	NULL	t
+NULL	NULL	f
+
+# DOCS_TEST: subquery
+
+# DOCS_TEST_BODY
+
+query
+WITH cte AS (FROM (VALUES ('123'), ('test'), ('235')) t(a))
+SELECT TRY((SELECT max(a::INTEGER) FROM cte)) AS x;
+----
+x
+NULL
+
 # DOCS_TEST: example_007
 
 # DOCS_TEST_BODY

@@ -157,25 +157,25 @@ uint64_t DistinctEntries(std::span<const EntryAt> order) noexcept {
   return distinct;
 }
 
-void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
+void ReferenceOnce(size_t& reference, const duckdb::Vector& source,
                    duckdb::Vector& result) {
   const auto& heap = source.GetBufferRef()->GetAuxiliaryData();
+  if (!heap) {
+    return;
+  }
   if (const auto& held = result.GetBufferRef()->GetAuxiliaryData();
-      heap.get() == reference.source && held &&
-      held.get() == reference.target && !reference.target_weak.expired()) {
+      held && reference < held->data.size() &&
+      held->data[reference]->References(*heap)) {
     return;
   }
   duckdb::StringVector::AddAuxiliaryData(
     result, duckdb::ImmutableStrings::Reference(heap));
-  const auto& held = result.GetBufferRef()->GetAuxiliaryData();
-  reference.target_weak = held;
-  reference.target = held.get();
-  reference.source = heap.get();
+  reference = result.GetBufferRef()->GetAuxiliaryData()->data.size() - 1;
 }
 
 void EmitDecoded(const DecodedDictionary& decoded,
                  std::span<const EntryAt> order, duckdb::Vector& result,
-                 HeapReference& reference) {
+                 size_t& reference) {
   const auto& dictionary = decoded.Dictionary()->data;
   ReferenceOnce(reference, dictionary, result);
   const auto* values = duckdb::FlatVector::GetData<string_t>(dictionary);

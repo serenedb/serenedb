@@ -1,0 +1,136 @@
+statement ok
+CREATE TABLE tw (d NUMERIC(60, 0), neg NUMERIC(60, 0), sparse NUMERIC(60, 0))
+WITH (compaction_interval = 0, row_group_size = 2048)
+
+
+statement ok
+INSERT INTO tw SELECT ('1' || repeat('0', 55) || lpad((8191 - i)::TEXT, 4, '0'))::NUMERIC(60, 0), ('-1' || repeat('0', 55) || lpad(i::TEXT, 4, '0'))::NUMERIC(60, 0), CASE WHEN i % 2048 = 7 THEN ('1' || repeat('0', 55) || lpad((i / 2048)::TEXT, 4, '0'))::NUMERIC(60, 0) END FROM generate_series(0, 8191) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tw
+
+
+query
+SELECT right(d::TEXT, 4) AS r FROM tw ORDER BY d LIMIT 3
+----
+r
+0000
+0001
+0002
+
+
+query
+SELECT right(d::TEXT, 4) AS r FROM tw ORDER BY d DESC LIMIT 3
+----
+r
+8191
+8190
+8189
+
+
+query
+SELECT right(d::TEXT, 4) AS r FROM tw ORDER BY d LIMIT 2 OFFSET 4095
+----
+r
+4095
+4096
+
+
+query
+SELECT right(neg::TEXT, 4) AS r FROM tw ORDER BY neg LIMIT 3
+----
+r
+8191
+8190
+8189
+
+
+query
+SELECT right(neg::TEXT, 4) AS r FROM tw ORDER BY neg DESC LIMIT 2 OFFSET 4095
+----
+r
+4095
+4096
+
+
+query
+SELECT right(sparse::TEXT, 4) AS r FROM tw ORDER BY sparse LIMIT 3
+----
+r
+0000
+0001
+0002
+
+
+query
+SELECT right(sparse::TEXT, 4) AS r FROM tw ORDER BY sparse DESC NULLS LAST LIMIT 3
+----
+r
+0003
+0002
+0001
+
+
+statement ok
+DELETE FROM tw WHERE right(d::TEXT, 4)::INT < 10
+
+
+query
+SELECT right(d::TEXT, 4) AS r FROM tw ORDER BY d LIMIT 2
+----
+r
+0010
+0011
+
+
+query
+SELECT right(d::TEXT, 4) AS r FROM tw ORDER BY d LIMIT 1 OFFSET 2048
+----
+r
+2058
+
+
+statement ok
+CREATE TABLE tn (x DOUBLE PRECISION)
+WITH (compaction_interval = 0, row_group_size = 2048)
+
+
+statement ok
+INSERT INTO tn SELECT CASE WHEN i = 0 THEN 'NaN' WHEN i >= 2048 THEN (i - 2048)::TEXT END::DOUBLE PRECISION FROM generate_series(0, 4095) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tn
+
+
+query
+SELECT x FROM tn ORDER BY x DESC NULLS LAST LIMIT 1
+----
+x
+NaN
+
+
+query
+SELECT x FROM tn ORDER BY x DESC NULLS LAST LIMIT 3
+----
+x
+NaN
+2047
+2046
+
+
+query
+SELECT x FROM tn ORDER BY x LIMIT 2 OFFSET 2047
+----
+x
+2047
+NaN
+
+
+statement ok
+DROP TABLE tn
+
+
+statement ok
+DROP TABLE tw

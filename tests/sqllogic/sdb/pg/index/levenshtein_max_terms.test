@@ -45,6 +45,15 @@ SELECT count(*) FROM mt_words_idx WHERE b @@ ts_levenshtein('cat', 1);
 count
 5
 
+statement ok
+PREPARE mt_close AS SELECT count(*) FROM mt_words_idx WHERE b @@ ts_levenshtein('cat', 1);
+
+query
+EXECUTE mt_close;
+----
+count
+5
+
 # Survivors are the terms closest to the query. At a cap of 1 the exact
 # match wins outright: similarity 1.0 against 1 - 1/3 for every other term.
 statement ok
@@ -56,9 +65,24 @@ SELECT a, b FROM mt_words_idx WHERE b @@ ts_levenshtein('cat', 1) ORDER BY a;
 a	b
 1	cat
 
+query
+EXECUTE mt_close;
+----
+count
+1
+
 # 0 removes the cap.
 statement ok
 SET sdb_levenshtein_max_terms = 0;
+
+query
+EXECUTE mt_close;
+----
+count
+13
+
+statement ok
+DEALLOCATE mt_close;
 
 query
 SELECT count(*) FROM mt_words_idx WHERE b @@ ts_levenshtein('cat', 1);
@@ -115,7 +139,7 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term FROM mt_docs_id
 WHERE cat @@ ts_levenshtein('phon', 2) AND body @@ ts_levenshtein('cat', 1);
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=0) Groups: #0
+HASH_GROUP_BY (est=1) Groups: #0
   IRESEARCH_SCAN (est=1) Index: mt_docs_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
     Index Filter:
       And

@@ -1,0 +1,315 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE eirt_src_${__DATABASE__};
+
+
+statement ok
+USE eirt_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA s1;
+
+
+statement ok
+CREATE SCHEMA s1.public;
+
+
+statement ok
+CREATE SCHEMA s2;
+
+
+statement ok
+CREATE SCHEMA main;
+
+
+statement ok
+CREATE TYPE s1.mood AS ENUM ('a', 'b');
+
+
+statement ok
+CREATE TYPE s2.mood AS ENUM ('x', 'y');
+
+
+statement ok
+CREATE TYPE main.rung AS ENUM ('low', 'high');
+
+
+statement ok
+CREATE TYPE s1.choice AS UNION(m s2.mood, n INT);
+
+
+statement ok
+CREATE TYPE s1.pair AS STRUCT(l s1.mood, r s2.mood);
+
+
+statement ok
+CREATE FUNCTION s1.mood_of(m s2.mood) AS m::TEXT || '?';
+
+
+statement ok
+CREATE TABLE s1.t (id SERIAL PRIMARY KEY, c s1.choice, u UNION(k s1.mood, m s2.mood), p s1.pair, body TEXT);
+
+
+statement ok
+CREATE TABLE s1.public.t (id INT, m s2.mood);
+
+
+statement ok
+CREATE TABLE public.t (id INT);
+
+
+statement ok
+CREATE TABLE main.ranked (id SERIAL PRIMARY KEY, r main.rung);
+
+
+statement ok
+CREATE TABLE main.ranks (ranked_id INT REFERENCES main.ranked (id));
+
+
+statement ok
+CREATE INDEX t_body ON s1.t USING inverted (body);
+
+
+statement ok
+CREATE INDEX t_m ON s1.public.t (m);
+
+
+statement ok
+CREATE VIEW s1.aliased (kind, "Odd C") AS SELECT p, body FROM s1.t;
+
+
+statement ok
+CREATE VIEW s1.plain AS SELECT id, s1.mood_of('y') AS q FROM s1.t;
+
+
+statement ok
+CREATE VIEW main.high AS SELECT id FROM main.ranked WHERE r = 'high';
+
+
+statement ok
+COMMENT ON TABLE s1.public.t IS 'in a nested schema';
+
+
+statement ok
+COMMENT ON COLUMN s1.t.u IS 'a union of user types';
+
+
+statement ok
+COMMENT ON INDEX s1.t_body IS 'search';
+
+
+statement ok
+COMMENT ON VIEW s1.aliased IS 'a view';
+
+
+statement ok
+COMMENT ON COLUMN s1.aliased."Odd C" IS 'an alias';
+
+
+statement ok
+COMMENT ON COLUMN s1.plain.q IS 'a name of the query';
+
+
+statement ok
+COMMENT ON COLUMN main.ranked.r IS 'in a schema called main';
+
+
+statement ok
+INSERT INTO s1.t (c, u, p, body) VALUES (union_value(m := 'x'::s2.mood), union_value(m := 'y'::s2.mood), ROW('a', 'y'), 'first note'), (union_value(n := 7), union_value(k := 'b'::s1.mood), NULL, 'second note');
+
+
+statement ok
+INSERT INTO s1.public.t VALUES (1, 'y');
+
+
+statement ok
+INSERT INTO main.ranked (r) VALUES ('low'), ('high');
+
+
+statement ok
+INSERT INTO main.ranks VALUES (2);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eirt_src';
+
+
+query
+SELECT line FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/eirt_src/schema.sql')) WHERE line LIKE 'CREATE SCHEMA%' OR line LIKE 'CREATE TYPE%' OR line LIKE 'CREATE TABLE s1.t(%' OR line LIKE 'CREATE TABLE main.%' OR line LIKE 'COMMENT ON COLUMN%' OR line LIKE 'COMMENT ON INDEX%' ORDER BY 1;
+----
+line
+COMMENT ON COLUMN main.ranked.r IS 'in a schema called main';
+COMMENT ON COLUMN s1.aliased."Odd C" IS 'an alias';
+COMMENT ON COLUMN s1.plain.q IS 'a name of the query';
+COMMENT ON COLUMN s1.t.u IS 'a union of user types';
+COMMENT ON INDEX s1.t_body IS 'search';
+CREATE SCHEMA main;
+CREATE SCHEMA s1.public;
+CREATE SCHEMA s1;
+CREATE SCHEMA s2;
+CREATE TABLE main.ranked(id INTEGER DEFAULT(nextval('ranked_id_seq')) PRIMARY KEY, r main.rung);
+CREATE TABLE main.ranks(ranked_id INTEGER, FOREIGN KEY (ranked_id) REFERENCES main.ranked(id));
+CREATE TABLE s1.t(id INTEGER DEFAULT(nextval('t_id_seq')) PRIMARY KEY, c s1.choice, u UNION(k s1.mood, m s2.mood), p s1.pair, body VARCHAR);
+CREATE TYPE main.rung AS ENUM ( 'low', 'high' );
+CREATE TYPE s1.choice AS UNION(m s2.mood, n INTEGER);
+CREATE TYPE s1.mood AS ENUM ( 'a', 'b' );
+CREATE TYPE s1.pair AS STRUCT(l s1.mood, r s2.mood);
+CREATE TYPE s2.mood AS ENUM ( 'x', 'y' );
+
+
+statement ok
+CREATE DATABASE eirt_imported_${__DATABASE__};
+
+
+statement ok
+USE eirt_imported_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eirt_src';
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eirt_imported';
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE eirt_copied_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE eirt_src_${__DATABASE__} TO eirt_copied_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eirt_src_${__DATABASE__};
+
+
+statement ok
+USE eirt_copied_${__DATABASE__};
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eirt_copied';
+
+
+query
+SELECT count(DISTINCT content) AS variants FROM read_text(['${__TEST_DIR__}/eirt_src/schema.sql', '${__TEST_DIR__}/eirt_imported/schema.sql', '${__TEST_DIR__}/eirt_copied/schema.sql']);
+----
+variants
+1
+
+
+query
+INSERT INTO s1.t (c, u, p, body) VALUES (union_value(m := 'y'::s2.mood), union_value(k := 'a'::s1.mood), ROW('b', 'x'), 'third note') RETURNING id;
+----
+id
+3
+
+
+query
+SELECT id, union_extract(c, 'm')::TEXT AS cm, union_extract(c, 'n') AS cn, union_extract(u, 'k')::TEXT AS uk, union_extract(u, 'm')::TEXT AS um, p FROM s1.t ORDER BY id;
+----
+id	cm	cn	uk	um	p
+1	x	NULL	NULL	y	(a,y)
+2	NULL	7	b	NULL	NULL
+3	y	NULL	a	NULL	(b,x)
+
+
+query
+SELECT id FROM s1.t_body WHERE body @@ 'third';
+----
+id
+3
+
+
+query
+SELECT s1.mood_of(m) AS m FROM s1.public.t;
+----
+m
+y?
+
+
+query
+SELECT kind, "Odd C" FROM s1.aliased ORDER BY "Odd C";
+----
+kind	Odd C
+(a,y)	first note
+NULL	second note
+(b,x)	third note
+
+
+query
+SELECT id FROM s1.public.t WHERE m = 'y';
+----
+id
+1
+
+
+query
+INSERT INTO main.ranked (r) VALUES ('high') RETURNING id;
+----
+id
+3
+
+
+query
+SELECT id FROM main.high ORDER BY id;
+----
+id
+2
+3
+
+
+statement error violates foreign key constraint
+DELETE FROM main.ranked WHERE id = 2;
+
+
+statement error depend
+DROP TYPE s2.mood;
+
+
+statement ok
+USE eirt_imported_${__DATABASE__};
+
+
+query
+SELECT id, union_extract(c, 'm')::TEXT AS cm, union_extract(c, 'n') AS cn, union_extract(u, 'k')::TEXT AS uk, union_extract(u, 'm')::TEXT AS um, p FROM s1.t ORDER BY id;
+----
+id	cm	cn	uk	um	p
+1	x	NULL	NULL	y	(a,y)
+2	NULL	7	b	NULL	NULL
+
+
+query
+SELECT id FROM main.high ORDER BY id;
+----
+id
+2
+
+
+statement error violates foreign key constraint
+DELETE FROM main.ranked WHERE id = 2;
+
+
+statement error depend
+DROP TYPE s1.choice;
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eirt_imported_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eirt_copied_${__DATABASE__};

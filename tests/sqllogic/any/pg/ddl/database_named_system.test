@@ -1,0 +1,325 @@
+statement ok
+CREATE TABLE dns_listed(a int);
+
+
+query
+SELECT table_name FROM sdb_tables WHERE table_name = 'dns_listed';
+----
+table_name
+dns_listed
+
+
+statement ok
+SHOW TABLES;
+
+
+statement ok
+CREATE DATABASE system;
+
+
+connection c_system database=system
+query
+SELECT current_database() AS db;
+----
+db
+system
+
+
+connection c_system database=system
+statement ok
+CREATE TABLE t(a int PRIMARY KEY);
+
+
+connection c_system database=system
+statement ok
+INSERT INTO t VALUES (1), (2);
+
+
+connection c_system database=system
+statement ok
+ALTER TABLE t ADD COLUMN b int;
+
+
+connection c_system database=system
+statement ok
+UPDATE t SET b = a * 10;
+
+
+connection c_system database=system
+statement ok
+ALTER TABLE t RENAME COLUMN b TO c;
+
+
+connection c_system database=system
+statement ok
+ALTER TABLE t RENAME TO t2;
+
+
+connection c_system database=system
+query
+SELECT a, c FROM system.public.t2 ORDER BY a;
+----
+a	c
+1	10
+2	20
+
+
+# The same kind of change for every other kind of object.
+connection c_system database=system
+statement ok
+CREATE SCHEMA s;
+
+
+connection c_system database=system
+statement ok
+CREATE TYPE s.mood AS ENUM ('happy', 'sad');
+
+
+connection c_system database=system
+statement ok
+CREATE FUNCTION s.twice(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT x * 2';
+
+
+connection c_system database=system
+statement ok
+CREATE TABLE s.m(x s.mood, y int DEFAULT s.twice(21));
+
+
+connection c_system database=system
+statement ok
+INSERT INTO s.m(x) VALUES ('sad');
+
+
+connection c_system database=system
+query
+SELECT x, y, s.twice(y) AS z FROM s.m;
+----
+x	y	z
+sad	42	84
+
+
+connection c_system database=system
+statement ok
+CREATE SEQUENCE numbers;
+
+
+connection c_system database=system
+statement ok
+ALTER SEQUENCE numbers OWNED BY t2.a;
+
+
+connection c_system database=system
+statement ok
+CREATE INDEX t2_c ON t2(c);
+
+
+connection c_system database=system
+statement ok
+ALTER INDEX t2_c RENAME TO t2_by_c;
+
+
+connection c_system database=system
+statement ok
+CREATE VIEW v AS SELECT a FROM t2;
+
+
+connection c_system database=system
+statement ok
+ALTER VIEW v RENAME TO v2;
+
+
+connection c_system database=system
+statement ok
+COMMENT ON TABLE t2 IS 'a table in a database called system';
+
+
+connection c_system database=system
+query
+SELECT obj_description('t2'::regclass) AS c;
+----
+c
+a table in a database called system
+
+
+# A transaction that first changes something of the whole server still finds this database's own tables.
+connection c_system database=system
+statement ok
+BEGIN;
+
+
+connection c_system database=system
+statement ok
+CREATE ROLE dns_reader;
+
+
+connection c_system database=system
+statement ok
+INSERT INTO t2 VALUES (3, 30);
+
+
+connection c_system database=system
+statement ok
+CREATE TABLE t3(a int);
+
+
+connection c_system database=system
+statement ok
+GRANT SELECT ON v2, t3 TO dns_reader;
+
+
+connection c_system database=system
+statement ok
+COMMIT;
+
+
+connection c_system database=system
+statement ok
+SET ROLE dns_reader;
+
+
+connection c_system database=system
+query
+SELECT a FROM v2 ORDER BY a;
+----
+a
+1
+2
+3
+
+
+connection c_system database=system
+statement error Table with name t2 does not exist!
+SELECT a FROM t2;
+
+
+connection c_system database=system
+statement ok
+RESET ROLE;
+
+
+# A function of the user in public doesn't hide a built-in one, in a view either.
+connection c_system database=system
+statement ok
+CREATE FUNCTION public.upper(x text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT ''mine''';
+
+
+connection c_system database=system
+statement ok
+CREATE VIEW u AS SELECT upper('a'::text) AS builtin, public.upper('a'::text) AS mine;
+
+
+connection c_system database=system
+query
+SELECT * FROM u;
+----
+builtin	mine
+A	mine
+
+
+# Nor is a user's schema called main taken for the built-in functions' one.
+connection c_system database=system
+statement ok
+CREATE SCHEMA main;
+
+
+connection c_system database=system
+statement ok
+CREATE FUNCTION main.abs(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 42';
+
+
+connection c_system database=system
+statement ok
+CREATE VIEW q AS SELECT system.main.abs(-1) AS mine, abs(-1) AS builtin;
+
+
+connection c_system database=system
+query
+SELECT * FROM q;
+----
+mine	builtin
+42	1
+
+
+connection c_system database=system
+statement ok
+DROP VIEW q, u, v2;
+
+
+connection c_system database=system
+statement ok
+DROP FUNCTION main.abs(int);
+
+
+connection c_system database=system
+statement ok
+DROP INDEX t2_by_c;
+
+
+connection c_system database=system
+statement ok
+TRUNCATE t2;
+
+
+connection c_system database=system
+statement ok
+DROP TABLE t2, t3;
+
+
+connection c_system database=system
+statement ok
+DROP TABLE s.m;
+
+
+connection c_system database=system
+statement ok
+DROP TYPE s.mood;
+
+
+connection c_system database=system
+statement ok
+DROP SCHEMA s CASCADE;
+
+
+connection c_system database=system
+query
+SELECT count(*) AS n FROM pg_class WHERE relname IN ('t', 't2', 't3', 'm', 'v', 'v2', 'u', 'q', 'numbers', 't2_c', 't2_by_c');
+----
+n
+0
+
+
+connection default
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE CASE WHEN datname = 'system' THEN pg_terminate_backend(pid) ELSE false END;
+----
+terminated
+t
+
+
+connection default
+statement ok retry 40 backoff 250ms
+DROP DATABASE system;
+
+
+connection default
+statement ok
+DROP ROLE dns_reader;
+
+
+connection default
+query
+SELECT table_name FROM sdb_tables WHERE table_name = 'dns_listed';
+----
+table_name
+dns_listed
+
+
+connection default
+statement ok
+SHOW TABLES;
+
+
+connection default
+statement ok
+DROP TABLE dns_listed;

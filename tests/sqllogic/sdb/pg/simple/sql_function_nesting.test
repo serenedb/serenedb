@@ -227,13 +227,13 @@ CTE (est=3) CTE Name: __duckdb_delim_17; Table Index: 17; Execution Mode: PIPELI
   PROJECTION (est=3) Projections: #1
     HASH_JOIN (est=3) Join Type: SINGLE; Conditions: i IS NOT DISTINCT FROM i
       CTE_SCAN (est=3) CTE Index: 17
-      PROJECTION (est=1) Projections: ((max(v) + #1) + #1), i
-        PROJECTION (est=1) Projections: max(v), (i + 1), i
+      PROJECTION (est=3) Projections: ((max(v) + #1) + #1), i
+        PROJECTION (est=3) Projections: max(v), (i + 1), i
           CROSS_PRODUCT
+            HASH_GROUP_BY (est=3) Groups: #0
+              CTE_SCAN (est=3) CTE Index: 17
             UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
               RANGE (est=2) Function: RANGE
-            HASH_GROUP_BY (est=1) Groups: #0
-              CTE_SCAN (est=3) CTE Index: 17
 
 statement ok
 CREATE FUNCTION sfn_sub(x bigint) RETURNS bigint LANGUAGE sql RETURN x + (SELECT count(*) FROM range(3) r(v) WHERE v < x)

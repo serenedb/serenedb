@@ -83,7 +83,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=400, rows=1332, time=0.000000s) Index: profile_idx; Lookup: search; Projections: id
+    TABLE_SCAN (est=666, rows=1332, time=0.000000s) Index: profile_idx; Lookup: search; Projections: id
       Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
         Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 3,715; Postings: 3,715; Time: 0µs}
       Index Filter Execute: Total: 0µs; Rows: 3,715
@@ -201,7 +201,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    HASH_GROUP_BY (est=3, rows=7, time=0.000000s) Groups: #0
+    HASH_GROUP_BY (est=7, rows=7, time=0.000000s) Groups: #0
       TABLE_SCAN (est=7, rows=7, time=0.000000s) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Term {Field: body(string); Value: york; Posting Lists: 1; Estimated Matches: 5,429; Postings: 5,429; Time: 0µs}
@@ -218,7 +218,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    HASH_GROUP_BY (est=3, rows=7, time=0.000000s) Groups: #0
+    HASH_GROUP_BY (est=7, rows=7, time=0.000000s) Groups: #0
       TABLE_SCAN (est=7, rows=7, time=0.000000s) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
@@ -368,7 +368,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    HASH_GROUP_BY (est=3, rows=3, time=0.000000s) Groups: #0
+    HASH_GROUP_BY (est=7, rows=3, time=0.000000s) Groups: #0
       TABLE_SCAN (est=7, rows=3, time=0.000000s) Index: profile_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           And {Posting Lists: 1; Estimated Matches: 860; Postings: 3,715; Total: 0µs; Time: 0µs}

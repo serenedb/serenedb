@@ -24,7 +24,6 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <duckdb/catalog/catalog_entry/aggregate_function_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/collate_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/coordinate_system_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/copy_function_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
@@ -47,7 +46,6 @@
 #include <duckdb/parser/parsed_data/alter_scalar_function_info.hpp>
 #include <duckdb/parser/parsed_data/alter_table_info.hpp>
 #include <duckdb/parser/parsed_data/create_aggregate_function_info.hpp>
-#include <duckdb/parser/parsed_data/create_collation_info.hpp>
 #include <duckdb/parser/parsed_data/create_coordinate_system_info.hpp>
 #include <duckdb/parser/parsed_data/create_copy_function_info.hpp>
 #include <duckdb/parser/parsed_data/create_index_info.hpp>
@@ -348,7 +346,6 @@ SchemaSets::SchemaSets(bool case_sensitive, OidIndex& oids)
     pragma_functions{case_sensitive, oids, 0, true},
     functions{case_sensitive, oids, 0, true},
     sequences{case_sensitive, oids, 0, true},
-    collations{case_sensitive, oids, 0, true},
     coordinate_systems{case_sensitive, oids, 0, true},
     types{case_sensitive, oids, 0, true},
     tokenizers{case_sensitive, oids, 0, true},
@@ -410,8 +407,6 @@ EntrySet& Schema::Set(duckdb::CatalogType type) {
       return sets.functions;
     case duckdb::CatalogType::SEQUENCE_ENTRY:
       return sets.sequences;
-    case duckdb::CatalogType::COLLATION_ENTRY:
-      return sets.collations;
     case duckdb::CatalogType::COORDINATE_SYSTEM_ENTRY:
       return sets.coordinate_systems;
     case duckdb::CatalogType::TYPE_ENTRY:
@@ -820,14 +815,6 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreatePragmaFunction(
   return Add(transaction, std::move(entry), info.on_conflict);
 }
 
-duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateCollation(
-  duckdb::CatalogTransaction transaction, duckdb::CreateCollationInfo& info) {
-  auto entry =
-    duckdb::make_uniq<duckdb::CollateCatalogEntry>(catalog, *this, info);
-  entry->internal = info.internal;
-  return Add(transaction, std::move(entry), info.on_conflict);
-}
-
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateCoordinateSystem(
   duckdb::CatalogTransaction transaction,
   duckdb::CreateCoordinateSystemInfo& info) {
@@ -1107,7 +1094,7 @@ void Schema::Alter(duckdb::CatalogTransaction transaction,
     SetDefaults(transaction, catalog, defaults);
   }
   if (!replay && result && new_name) {
-    FollowReferences(transaction, *result, name, entry->name);
+    FollowReferences(transaction, *result);
   }
   if (!replay && result && result->type == duckdb::CatalogType::TABLE_ENTRY &&
       info.type == duckdb::AlterType::ALTER_TABLE) {
@@ -1202,7 +1189,7 @@ void Schema::Move(duckdb::CatalogTransaction transaction, EntrySet& set,
   }
   if (!replay) {
     SetDefaults(transaction, catalog, defaults);
-    FollowReferences(transaction, *result, name, entry.name);
+    FollowReferences(transaction, *result);
   }
 }
 
@@ -1298,12 +1285,12 @@ void Schema::CreateDefaults(duckdb::CatalogTransaction transaction) {
   }
 }
 
-std::array<EntrySet*, 13> Schema::MemberSets() const {
+std::array<EntrySet*, 12> Schema::MemberSets() const {
   auto& sets = *_sets;
   return {
     &sets.tables,         &sets.indexes,          &sets.table_functions,
     &sets.copy_functions, &sets.pragma_functions, &sets.functions,
-    &sets.sequences,      &sets.collations,       &sets.coordinate_systems,
+    &sets.sequences,      &sets.coordinate_systems,
     &sets.types,          &sets.tokenizers,       &sets.jobs,
     &sets.schemas,
   };

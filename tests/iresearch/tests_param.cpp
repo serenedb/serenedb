@@ -79,7 +79,8 @@ std::shared_ptr<IndexDir> ObjectStoreDirectory(const TestBase*) {
   auto* files = new IndexDir{irs::DuckDBEngine::Instance().instance(), root};
   return {files, [root = std::move(root)](IndexDir* p) {
             delete p;
-            ObjectStore().RemoveDirectory(root);
+            ObjectStore().RemoveDirectory(
+              irs::DuckDBEngine::Instance().instance().GetContext(), root);
           }};
 }
 

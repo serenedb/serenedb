@@ -149,7 +149,7 @@ Every cluster has the predefined roles of PostgreSQL. A superuser, or a role wit
 | `pg_write_all_data` | `INSERT`, `UPDATE` and `DELETE` on every table, view and sequence and `USAGE` on every schema. |
 | `pg_maintain` | `MAINTAIN` on every table, so `VACUUM` and `ANALYZE` process it. |
 | `pg_read_all_settings` | Reading every parameter with `SHOW` and `current_setting`, also those only superusers may read. |
-| `pg_read_all_stats` | The queries and details of every session in `pg_stat_activity`, `pg_stat_get_activity()` and `sdb_progress`, and `pg_database_size` and `pg_tablespace_size` on every database and tablespace. |
+| `pg_read_all_stats` | The queries and details of every session in `pg_stat_activity`, `pg_stat_get_activity()` and `sdb_progress`, the counters of every session's query in `sdb_live_query_metrics()`, and `pg_database_size` and `pg_tablespace_size` on every database and tablespace. |
 | `pg_monitor` | Membership in `pg_read_all_settings`, `pg_read_all_stats` and `pg_stat_scan_tables`. |
 | `pg_signal_backend` | `pg_cancel_backend` and `pg_terminate_backend` on the sessions of roles that are not superusers. |
 | `pg_checkpoint` | `CHECKPOINT`, `FORCE CHECKPOINT` and the functions `checkpoint` and `force_checkpoint`. |
@@ -177,7 +177,7 @@ A function reads with the [secrets](../configuration/secrets_manager.md#who-uses
 These require a superuser, whatever privileges a role holds:
 
 - `ATTACH` (except the form `CREATE DATABASE` runs), `DETACH`, `CONNECT`, `COPY FROM DATABASE`, `DROP SECRET`, the external resource statements, and the pragmas `enable_checkpoint_on_shutdown`, `disable_checkpoint_on_shutdown` and `add_parquet_key`. `CHECKPOINT`, `FORCE CHECKPOINT` and the pragma `force_checkpoint` also run for members of `pg_checkpoint`.
-- The functions `enable_logging`, `disable_logging`, `truncate_sdb_logs`, `sdb_logs`, `sdb_log_contexts`, `sdb_secrets`, `which_secret`, `sdb_databases`, `sdb_temporary_files`, `sdb_external_file_cache`, `sdb_table_sample`, `pragma_storage_info`, `pragma_metadata_info`, `pragma_database_size`, `json_serialize_plan`, `dbgen`, `dsdgen`, `iceberg_to_ducklake`, `iceberg_load_table_response`, the external resource functions, and the database connector functions that take a connection or run SQL on another server (`postgres_query`, `postgres_execute`, `postgres_scan`, `postgres_attach`, `clickhouse_query`, `clickhouse_execute`, `clickhouse_scan` and their relatives), together with the `sdb_*` names of these functions. The check is made against the role running the query, also when the function is called inside a view.
+- The functions `enable_logging`, `disable_logging`, `truncate_sdb_logs`, `sdb_logs`, `sdb_log_contexts`, `sdb_log_types`, `sdb_secrets`, `which_secret`, `sdb_databases`, `sdb_temporary_files`, `sdb_external_file_cache`, `sdb_table_sample`, `pragma_storage_info`, `pragma_metadata_info`, `pragma_database_size`, `json_serialize_plan`, `dbgen`, `dsdgen`, `iceberg_to_ducklake`, `iceberg_load_table_response`, the external resource functions, and the database connector functions that take a connection or run SQL on another server (`postgres_query`, `postgres_execute`, `postgres_lookup`, `clickhouse_query`, `clickhouse_execute`, `clickhouse_scan` and their relatives), together with the `sdb_*` names of these functions. The check is made against the role running the query, also when the function is called inside a view.
 - Using an AI secret other than the server-wide default named by `sdb_ai_text_default_secret`, `sdb_ai_embedding_default_secret` or `sdb_ai_system_one_default_secret`.
 
 A built-in function that only superusers, or the members of a predefined role, may call shows `{postgres=X/postgres}` in `pg_proc.proacl`, and `has_function_privilege` is true exactly for the roles that may call it.
@@ -186,7 +186,7 @@ A view reads files and URLs with its owner's authority, as it reads tables: a ro
 
 The functions a view calls are checked and run for the role running the query, not for the view's owner: that role needs `EXECUTE` on them, and an SQL function reads tables with its privileges unless the function is [`SECURITY DEFINER`](../sql/statements/create_macro/index.md#sql-functions).
 
-A table that has no owner, such as one created by `dbgen`, can be used only by a superuser, and so can a database a superuser attaches without a foreign server, such as a DuckDB file.
+The tables of a database that a superuser attaches without a foreign server, such as a DuckDB file, have no owner: only a superuser can use them.
 
 ## Notes
 

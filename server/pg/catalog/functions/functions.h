@@ -74,8 +74,8 @@ duckdb::unique_ptr<duckdb::Expression> BindNull(
 
 inline duckdb::unique_ptr<duckdb::FunctionLocalState> InitSession(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
-  duckdb::FunctionData*) {
-  return duckdb::make_uniq<SessionState>(&state.GetContext(), expr.BoundRole(),
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
+  return duckdb::make_uniq<SessionState>(&state.GetClientContext(), expr.BoundRole(),
                                          expr.BoundSearchPath().get());
 }
 

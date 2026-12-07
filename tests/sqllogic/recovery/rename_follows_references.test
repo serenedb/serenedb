@@ -177,7 +177,46 @@ CREATE TABLE before_rename.d (id BIGINT DEFAULT nextval('before_rename.q'), v IN
 
 
 statement ok
+CREATE SCHEMA before_rename.deep;
+
+
+statement ok
+CREATE TABLE before_rename.deep.branch (id INT PRIMARY KEY, up INT REFERENCES branch (id));
+
+
+statement ok
+CREATE TABLE before_rename.deep.trunk (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE before_rename.deep.twig (id INT PRIMARY KEY, tid INT REFERENCES before_rename.deep.trunk (id));
+
+
+statement ok
 ALTER SCHEMA before_rename RENAME TO after_rename;
+
+
+statement ok
+ALTER TABLE after_rename.deep.twig SET SCHEMA moved;
+
+
+statement ok
+ALTER TABLE moved.twig ADD COLUMN v INT;
+
+
+statement ok
+INSERT INTO after_rename.deep.trunk VALUES (1);
+
+
+statement ok
+INSERT INTO moved.twig VALUES (1, 1, 1);
+
+
+statement error
+INSERT INTO moved.twig VALUES (2, 7, 1);
+----
+db error: ERROR: insert or update on table "twig" violates foreign key constraint "twig_tid_fkey"
+DETAIL: Key (tid)=(7) is not present in table "trunk".
 
 
 statement ok
@@ -213,13 +252,27 @@ numbered	nextval('moved.ids2')
 query
 SELECT conname, pg_get_constraintdef(oid) AS fk
 FROM pg_constraint
-WHERE contype = 'f'
+WHERE contype = 'f' AND conname NOT IN ('branch_up_fkey', 'twig_tid_fkey')
 ORDER BY conname;
 ----
 conname	fk
 c_pid_fkey	FOREIGN KEY (pid) REFERENCES after_rename.p(id)
 child_pid_fkey	FOREIGN KEY (pid) REFERENCES moved.parent2(id)
 tree_up_fkey	FOREIGN KEY (up) REFERENCES moved.tree2(id)
+
+
+query
+SELECT table_name, constraint_text
+FROM sdb_constraints()
+WHERE constraint_type = 'FOREIGN KEY'
+ORDER BY table_name;
+----
+table_name	constraint_text
+branch	FOREIGN KEY (up) REFERENCES after_rename.deep.branch(id)
+c	FOREIGN KEY (pid) REFERENCES after_rename.p(id)
+child	FOREIGN KEY (pid) REFERENCES moved.parent2(id)
+tree2	FOREIGN KEY (up) REFERENCES moved.tree2(id)
+twig	FOREIGN KEY (tid) REFERENCES after_rename.deep.trunk(id)
 
 
 statement ok
@@ -297,6 +350,24 @@ DETAIL: Key (pid)=(7) is not present in table "p".
 
 connection after_crash
 statement ok
+ALTER TABLE moved.twig DROP COLUMN v;
+
+
+connection after_crash
+statement ok
+INSERT INTO moved.twig VALUES (2, 1);
+
+
+connection after_crash
+statement error
+INSERT INTO moved.twig VALUES (3, 7);
+----
+db error: ERROR: insert or update on table "twig" violates foreign key constraint "twig_tid_fkey"
+DETAIL: Key (tid)=(7) is not present in table "trunk".
+
+
+connection after_crash
+statement ok
 INSERT INTO after_rename.d (v) VALUES (2);
 
 
@@ -316,10 +387,25 @@ connection after_crash
 query
 SELECT conname, pg_get_constraintdef(oid) AS fk
 FROM pg_constraint
-WHERE contype = 'f'
+WHERE contype = 'f' AND conname NOT IN ('branch_up_fkey', 'twig_tid_fkey')
 ORDER BY conname;
 ----
 conname	fk
 c_pid_fkey	FOREIGN KEY (pid) REFERENCES after_rename.p(id)
 child_pid_fkey	FOREIGN KEY (pid) REFERENCES moved.parent2(id)
 tree_up_fkey	FOREIGN KEY (up) REFERENCES moved.tree2(id)
+
+
+connection after_crash
+query
+SELECT table_name, constraint_text
+FROM sdb_constraints()
+WHERE constraint_type = 'FOREIGN KEY'
+ORDER BY table_name;
+----
+table_name	constraint_text
+branch	FOREIGN KEY (up) REFERENCES after_rename.deep.branch(id)
+c	FOREIGN KEY (pid) REFERENCES after_rename.p(id)
+child	FOREIGN KEY (pid) REFERENCES moved.parent2(id)
+tree2	FOREIGN KEY (up) REFERENCES moved.tree2(id)
+twig	FOREIGN KEY (tid) REFERENCES after_rename.deep.trunk(id)

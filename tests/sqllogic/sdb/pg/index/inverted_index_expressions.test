@@ -1426,8 +1426,8 @@ query
 EXPLAIN (FORMAT compact) SELECT lower(title), count(*), sum(n + 1) FROM inc_e_read_idx GROUP BY lower(title);
 ----
 QUERY PLAN
-PROJECTION (est=3) Projections: __internal_decompress_string(#0), #1, #2
-  HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
+PROJECTION (est=5) Projections: __internal_decompress_string(#0), #1, #2
+  HASH_GROUP_BY (est=5) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
     PROJECTION (est=5) Projections: __internal_compress_string_uhugeint(#0), #1
       IRESEARCH_SCAN (est=5) Index: inc_e_read_idx; Lookup: search; Projections: lower(title), (n + 1)
 
@@ -1967,6 +1967,88 @@ IRESEARCH_SCAN (est=1) Index: inc_e_tz_filters_idx; Lookup: search; Projections:
     Term {Field: CAST(timezone('UTC', ts) AS VARCHAR)(string); Value: 2026-01-01 23:30:00}
 
 query
+SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR <> '2026-01-01 23:30:00';
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR <> '2026-01-01 23:30:00';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: inc_e_tz_filters_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: CAST(timezone('UTC', ts) AS VARCHAR)(string); Values: '2026-01-01 23:30:00'}
+      Terms {Field: CAST(timezone('UTC', ts) AS VARCHAR)(null)}
+
+query
+SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR IN ('2026-01-01 23:30:00', '2026-01-03 12:00:00') ORDER BY id;
+----
+id
+1
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR IN ('2026-01-01 23:30:00', '2026-01-03 12:00:00');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: inc_e_tz_filters_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: CAST(timezone('UTC', ts) AS VARCHAR)(string); Values: '2026-01-01 23:30:00', '2026-01-03 12:00:00'}
+
+query
+SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR NOT IN ('2026-01-01 23:30:00', '2026-01-04 00:00:00');
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR NOT IN ('2026-01-01 23:30:00', '2026-01-04 00:00:00');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: inc_e_tz_filters_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: CAST(timezone('UTC', ts) AS VARCHAR)(string); Values: '2026-01-01 23:30:00', '2026-01-04 00:00:00'}
+      Terms {Field: CAST(timezone('UTC', ts) AS VARCHAR)(null)}
+
+query
+SELECT count(*) AS c FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR = '2026-1-1 23:30:00';
+----
+c
+0
+
+query
+SELECT id FROM inc_e_tz_filters_idx WHERE ts AT TIME ZONE 'UTC' = '2026-01-03 12:00:00';
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_tz_filters_idx WHERE ts AT TIME ZONE 'UTC' = '2026-01-03 12:00:00';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: inc_e_tz_filters_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: CAST(timezone('UTC', ts) AS VARCHAR)(string); Value: 2026-01-03 12:00:00}
+
+query
+SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR < '2026-01-02' ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR < '2026-01-02';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: inc_e_tz_filters_idx; Lookup: search; Projections: id
+  Index Filter:
+    Range {Field: CAST(timezone('UTC', ts) AS VARCHAR)(string); Range: <2026-01-02}
+
+query
 SELECT (ts AT TIME ZONE 'UTC')::VARCHAR AS s, count(*) AS c FROM inc_e_tz_filters_idx GROUP BY (ts AT TIME ZONE 'UTC')::VARCHAR ORDER BY s;
 ----
 s	c
@@ -1978,8 +2060,8 @@ query
 EXPLAIN (FORMAT compact) SELECT (ts AT TIME ZONE 'UTC')::VARCHAR, count(*) FROM inc_e_tz_filters_idx GROUP BY (ts AT TIME ZONE 'UTC')::VARCHAR;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: CAST(timezone('UTC', inc_e_tz_filters_idx.ts) AS VARCHAR), CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=2) Projections: CAST(timezone('UTC', inc_e_tz_filters_idx.ts) AS VARCHAR), CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: inc_e_tz_filters_idx; Lookup: search; TsDict: CAST(timezone('UTC', ts) AS VARCHAR); Projections: sdb_inverted_index_term$CAST(timezone('UTC', ts) AS VARCHAR), sdb_inverted_index_term_count$CAST(timezone('UTC', ts) AS VARCHAR)
 
 query

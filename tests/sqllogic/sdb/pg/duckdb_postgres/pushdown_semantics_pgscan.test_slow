@@ -1,0 +1,119 @@
+control substitution on
+
+# A query over an attached Postgres runs there: LIKE's escape, divisions and the errors of functions are the ones of the
+# same query over a SereneDB table.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgps_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgps_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_ps CASCADE');
+
+statement ok
+CALL postgres_execute('pgps_${__DATABASE__}', 'CREATE SCHEMA s${__DATABASE__}_ps');
+
+statement ok
+CALL postgres_execute('pgps_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_ps.t (id INT, s TEXT, i INT, b BIGINT, d FLOAT8, n NUMERIC(20,4))');
+
+statement ok
+CALL postgres_execute('pgps_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_ps.t VALUES (1, ''a_b'', 7, 3000000000, 0.25, 2.5), (2, ''axb'', -7, -5, 0, -0.0001), (3, ''a\xb'', 2, 4, -1, 3)');
+
+statement ok
+CREATE TABLE copied AS SELECT * FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t;
+
+query
+SELECT id, s LIKE 'a\_b' AS l, s ILIKE 'A\_B' AS il, s NOT LIKE 'a\_b' AS nl, s LIKE 'a\\%' AS backslash FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t ORDER BY id;
+----
+id	l	il	nl	backslash
+1	t	t	f	f
+2	f	f	t	f
+3	f	f	t	t
+
+query
+SELECT id, s LIKE 'a\_b' AS l, s ILIKE 'A\_B' AS il, s NOT LIKE 'a\_b' AS nl, s LIKE 'a\\%' AS backslash FROM copied ORDER BY id;
+----
+id	l	il	nl	backslash
+1	t	t	f	f
+2	f	f	t	f
+3	f	f	t	t
+
+query
+SELECT id, i / 2 AS i, b / i AS b, i / 2.5 AS literal, d / 2 AS d, n / 2 AS n, i % 3 AS m FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t ORDER BY id;
+----
+id	i	b	literal	d	n	m
+1	3	428571428	2.8	0.125	1.25	1
+2	-3	0	-2.8	0	-5e-05	-1
+3	1	2	0.8	-0.5	1.5	2
+
+query
+SELECT id, i / 2 AS i, b / i AS b, i / 2.5 AS literal, d / 2 AS d, n / 2 AS n, i % 3 AS m FROM copied ORDER BY id;
+----
+id	i	b	literal	d	n	m
+1	3	428571428	2.8	0.125	1.25	1
+2	-3	0	-2.8	0	-5e-05	-1
+3	1	2	0.8	-0.5	1.5	2
+
+query
+SELECT sum(b) / 2 AS half, sum(b) / count(*) AS mean, sum(i) / 2 AS small FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t;
+----
+half	mean	small
+1499999999	999999999	1
+
+query
+SELECT sum(b) / 2 AS half, sum(b) / count(*) AS mean, sum(i) / 2 AS small FROM copied;
+----
+half	mean	small
+1499999999	999999999	1
+
+query
+SELECT id, (n::numeric)::text AS n, (i::numeric)::text AS i FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t ORDER BY id;
+----
+id	n	i
+1	2.5000000000	7.0000000000
+2	-0.0001000000	-7.0000000000
+3	3.0000000000	2.0000000000
+
+statement error cannot take square root of a negative number
+SELECT sqrt(d) FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t WHERE id = 3;
+
+statement error cannot take square root of a negative number
+SELECT sqrt(d) FROM copied WHERE id = 3;
+
+statement error cannot take logarithm of zero
+SELECT ln(d) FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t WHERE id = 2;
+
+statement error cannot take logarithm of zero
+SELECT ln(d) FROM copied WHERE id = 2;
+
+statement error value out of range: overflow
+SELECT exp(d * -1000) FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t WHERE id = 3;
+
+statement error value out of range: overflow
+SELECT exp(d * -1000) FROM copied WHERE id = 3;
+
+statement error zero raised to a negative power is undefined
+SELECT d ^ -1 FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t WHERE id = 2;
+
+statement error zero raised to a negative power is undefined
+SELECT d ^ -1 FROM copied WHERE id = 2;
+
+statement error a negative number raised to a non-integer power yields a complex result
+SELECT d ^ 0.5 FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t WHERE id = 3;
+
+statement error a negative number raised to a non-integer power yields a complex result
+SELECT d ^ 0.5 FROM copied WHERE id = 3;
+
+statement error [Dd]ivision by zero
+SELECT i / (i - 7) FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t WHERE id = 1;
+
+statement error [Dd]ivision by zero
+SELECT 1 / d FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t WHERE id = 2;
+
+statement error [Dd]ivision by zero
+SELECT i % (i - 7) FROM pgps_${__DATABASE__}.s${__DATABASE__}_ps.t WHERE id = 1;
+
+statement ok
+CALL postgres_execute('pgps_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_ps CASCADE');
+
+statement ok
+DETACH pgps_${__DATABASE__};

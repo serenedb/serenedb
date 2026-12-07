@@ -28,3 +28,30 @@ SELECT c, d FROM drop_db_cascade_defaults_t ORDER BY c NULLS LAST;
 c	d
 1	2
 NULL	NULL
+
+
+statement ok
+CREATE DATABASE drop_db_cascade_defaults;
+
+
+statement ok
+CREATE SEQUENCE drop_db_cascade_defaults.public.s;
+
+
+statement ok
+CREATE TABLE drop_db_cascade_case (a BIGINT DEFAULT nextval('drop_db_cascade_defaults.public.s'), "A" BIGINT DEFAULT nextval('drop_db_cascade_defaults.public.s'));
+
+
+statement ok
+DROP DATABASE drop_db_cascade_defaults CASCADE;
+
+
+statement ok
+INSERT INTO drop_db_cascade_case DEFAULT VALUES;
+
+
+query
+SELECT a IS NULL AS lower, "A" IS NULL AS upper FROM drop_db_cascade_case;
+----
+lower	upper
+t	t

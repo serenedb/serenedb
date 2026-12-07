@@ -82,6 +82,7 @@ Wraps a single geometry in the matching multi-geometry. A geometry that is alrea
 | :--- | :---------- | :------ |
 | [`ST_GeomFromText(wkt[, ignore_invalid])`](#st_geomfromtext-function) | Creates a geometry from Well-Known Text (WKT) | |
 | [`ST_GeomFromWKB(wkb)`](#st_geomfromwkb-function) | Creates a geometry from Well-Known Binary (WKB) | |
+| [`ST_GeogFromWKB(wkb)`](#st_geogfromwkb-function) | Creates a [`GEOGRAPHY`](../../sql/data_types/geometry.md#geography) value from Well-Known Binary (WKB) | |
 | [`ST_GeomFromGeoJSON(geojson)`](#st_geomfromgeojson-function) | Creates a geometry from a GeoJSON object | |
 | [`ST_AsWKT(geom)`](#st_aswkt-function) | Returns the Well-Known Text (WKT) representation | `ST_AsText` |
 | [`ST_AsWKB(geom)`](#st_aswkb-function) | Returns the Well-Known Binary (WKB) representation | `ST_AsBinary` |
@@ -104,6 +105,12 @@ Pass `ignore_invalid := true` to get `NULL` for text that does not parse instead
 Creates a geometry from Well-Known Binary (WKB) representation.
 
 <SqlLogicTest id="sql/functions/geometry/st_geomfromwkb" />
+
+#### `ST_GeogFromWKB(wkb)` {#st_geogfromwkb-function}
+
+Creates a [`GEOGRAPHY`](../../sql/data_types/geometry.md#geography) value from Well-Known Binary (WKB) representation. A longitude outside -180 to 180 or a latitude outside -90 to 90 is an error.
+
+<SqlLogicTest id="sql/functions/geometry/st_geogfromwkb" />
 
 #### `ST_GeomFromGeoJSON(geojson)` {#st_geomfromgeojson-function}
 
@@ -746,7 +753,7 @@ Sets the Coordinate Reference System (CRS) identifier of the geometry. The coord
 
 ## Spheroidal Measurements
 
-These functions measure on the earth rather than in the coordinate plane and return metres. They take **X as the latitude and Y as the longitude**, which is the opposite of the order used by the planar functions on this page.
+These functions measure on the earth rather than in the coordinate plane and return metres. They take **X as the longitude and Y as the latitude**, as in PostGIS. With [`geometry_always_xy`](../../configuration/overview.md#other) set to `false`, they take X as the latitude and Y as the longitude.
 
 `ST_Distance_Sphere` treats the earth as a sphere, which is fast and approximate. The `*_Spheroid` functions use the WGS84 ellipsoid, which is slower and accurate.
 
@@ -765,7 +772,7 @@ Returns the great-circle distance between two points in metres, treating the ear
 
 #### `ST_Length_Spheroid(geom)` {#st_length_spheroid-function}
 
-Returns the length of a line in metres on the WGS84 spheroid. The example spans one degree of latitude, which is why the result is close to 110.6 km rather than the 111.3 km of a degree of longitude at the equator.
+Returns the length of a line in metres on the WGS84 spheroid. The example spans one degree of longitude at the equator, which is why the result is close to 111.3 km rather than the 110.6 km of a degree of latitude there.
 
 <SqlLogicTest id="sql/functions/geometry/st_length_spheroid" />
 
@@ -790,6 +797,7 @@ Returns the perimeter of a polygon in metres on the WGS84 spheroid.
 | [`ST_QuadKey(point, level)`](#st_quadkey-function) | Returns the Bing Maps quadkey for a point at a zoom level |
 | [`ST_QuadKey(longitude, latitude, level)`](#st_quadkey-lonlat-function) | Returns the Bing Maps quadkey for a longitude and latitude |
 | [`ST_TileEnvelope(tile_zoom, tile_x, tile_y)`](#st_tileenvelope-function) | Returns the Web Mercator extent of an XYZ tile |
+| [`ST_AsGrid(geom[, x_origin, y_origin], x_size, y_size, all_touch)`](#st_asgrid-function) | Returns the cells of a regular grid that cover a geometry |
 
 #### `ST_Hilbert(geom[, bounds])` {#st_hilbert-function}
 
@@ -817,6 +825,49 @@ Returns the extent of an XYZ tile as a polygon in Web Mercator coordinates.
 
 <SqlLogicTest id="sql/functions/geometry/st_tileenvelope" />
 
+#### `ST_AsGrid(geom[, x_origin, y_origin], x_size, y_size, all_touch)` {#st_asgrid-function}
+
+Returns the cells of a regular grid that cover a polygon or a line, as a list. Each cell is `x_size` wide and `y_size` high. If `all_touch` is `true`, the list holds every cell that intersects the geometry, otherwise only the cells whose centre lies inside it. A line needs `all_touch` to be `true`.
+
+The grid starts at `x_origin`, `y_origin`, by default at the lowest X and Y of the geometry. Columns are counted from the origin to the right, or to the left when a part of the geometry lies left of it. Rows are counted up, or down when a part lies below the origin.
+
+Each cell has these fields:
+
+| Field | Type | Description |
+| :---- | :--- | :---------- |
+| `sub_geom` | `INTEGER` | Position of the covered part in a multi-geometry, from 0 |
+| `col` | `INTEGER` | Column of the cell, from 0 |
+| `row` | `INTEGER` | Row of the cell, from 0 |
+| `x` | `DOUBLE` | X coordinate of the cell's centre |
+| `y` | `DOUBLE` | Y coordinate of the cell's centre |
+
+<SqlLogicTest id="sql/functions/geometry/st_asgrid" />
+
+## Clustering Geometries
+
+These are [window functions](../../sql/functions/window_functions/index.md): they need an `OVER` clause and number the geometries of each partition on their own. The window frame has no effect. Distances are in the units of the coordinates.
+
+| Name | Description |
+| :--- | :---------- |
+| [`ST_ClusterDBSCAN(geom, eps, minpoints)`](#st_clusterdbscan-function) | Returns the number of the density-based cluster a geometry belongs to |
+| [`ST_ClusterKMeans(geom, k)`](#st_clusterkmeans-function) | Divides the geometries into `k` clusters and returns the number of each one's cluster |
+
+#### `ST_ClusterDBSCAN(geom, eps, minpoints)` {#st_clusterdbscan-function}
+
+Returns the number of the cluster that the geometry belongs to, found with the DBSCAN algorithm. A geometry is the core of a cluster if at least `minpoints` geometries, itself included, are at most `eps` away from it. The geometries at most `eps` away from a core belong to its cluster.
+
+Clusters are numbered from 0 in the order of their first core. The result is `NULL` for a geometry that belongs to no cluster, is empty or is `NULL`. `eps` and `minpoints` must be constants.
+
+<SqlLogicTest id="sql/functions/geometry/st_clusterdbscan" />
+
+#### `ST_ClusterKMeans(geom, k)` {#st_clusterkmeans-function}
+
+Divides the geometries into at most `k` clusters with the k-means algorithm, by their centroids, and returns the number of the cluster. The `M` coordinate of a point, if it has one, is its weight and must be larger than 0.
+
+Clusters are numbered from 0 in the order of their first geometry. The result is `NULL` for a geometry that is empty or `NULL`, where PostGIS returns -1. `k` must be a constant.
+
+<SqlLogicTest id="sql/functions/geometry/st_clusterkmeans" />
+
 ## Differences from PostGIS
 
 ### How geometries are displayed
@@ -828,7 +879,7 @@ SELECT 'POINT(1 2)'::GEOMETRY;
 -- 0101000000000000000000F03F0000000000000040
 ```
 
-Wrap the value in `ST_AsText` for the readable spelling, as the examples on this page do.
+Wrap the value in `ST_AsText` for the readable spelling, as the examples on this page do. A `GEOGRAPHY` is rendered the same way, without the SRID that PostGIS adds.
 
 The hex agrees with PostGIS for two-dimensional geometries. Geometries carrying `Z` or `M` do not: SereneDB writes the ISO WKB type codes (`POINT Z` is `01E9030000...`) where PostGIS sets the EWKB high-bit flags (`0101000080...`).
 
@@ -854,7 +905,7 @@ Geometry operations run on [Boost.Geometry](https://www.boost.org/doc/libs/relea
 | `ST_GeometryN` | `ST_Dump`, which expands every part at once |
 | `ST_SRID`, `ST_SetSRID` | `ST_CRS` and `ST_SetCRS`, which use string identifiers |
 | `ST_Relate` | the individual predicates |
-| `ST_Segmentize`, `ST_Split`, `ST_Snap`, `ST_OffsetCurve` | -- |
+| `ST_Segmentize`, `ST_Split`, `ST_Snap`, `ST_Subdivide`, `ST_OffsetCurve` | -- |
 | `ST_GeoHash` | `ST_QuadKey`, `ST_Hilbert` |
 
 Five further differences apply to functions that do exist:

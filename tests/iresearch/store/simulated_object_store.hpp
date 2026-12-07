@@ -46,7 +46,7 @@ struct ObjectStoreRequests {
   uint64_t bytes_written = 0;
 };
 
-class SimulatedObjectStore final : public duckdb::FileSystem {
+class SimulatedObjectStore final : public duckdb::BaseFileSystem {
  public:
   static constexpr std::string_view kPrefix = "sim://";
   static constexpr size_t kDeleteBatch = 1000;
@@ -86,36 +86,27 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
   void AbortFileWrite(duckdb::FileHandle& handle) final;
 
   duckdb::FileExistence TryFileExists(
-    const std::string& filename,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr,
-    duckdb::optional_ptr<duckdb::ErrorData> error = nullptr) final;
+    duckdb::Context& context, const std::string& filename,
+    duckdb::optional_ptr<duckdb::ErrorData> error) final;
   duckdb::FileExistence TryDirectoryExists(
-    const std::string& directory,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr,
-    duckdb::optional_ptr<duckdb::ErrorData> error = nullptr) final;
-  void CreateDirectory(
-    const std::string& directory,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final {
-    CreateDirectoryExtended(directory, {}, opener);
+    duckdb::Context& context, const std::string& directory,
+    duckdb::optional_ptr<duckdb::ErrorData> error) final;
+  void CreateDirectory(duckdb::Context& context,
+                       const std::string& directory) final {
+    CreateDirectoryExtended(context, directory, {});
   }
   bool CreateDirectoryExtended(
-    const std::string& directory, const duckdb::CreateDirectoryOptions& options,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
-  void RemoveDirectory(
-    const std::string& directory,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
-  void RemoveFiles(
-    const duckdb::vector<std::string>& filenames,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
-  void MoveFile(
-    const std::string& source, const std::string& target,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
-  void RemoveFile(
-    const std::string& filename,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
-  bool TryRemoveFile(
-    const std::string& filename,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
+    duckdb::Context& context, const std::string& directory,
+    const duckdb::CreateDirectoryOptions& options) final;
+  void RemoveDirectory(duckdb::Context& context,
+                       const std::string& directory) final;
+  void RemoveFiles(duckdb::Context& context,
+                   const duckdb::vector<std::string>& filenames) final;
+  void MoveFile(duckdb::Context& context, const std::string& source,
+                const std::string& target) final;
+  void RemoveFile(duckdb::Context& context, const std::string& filename) final;
+  bool TryRemoveFile(duckdb::Context& context,
+                     const std::string& filename) final;
 
   void Seek(duckdb::FileHandle& handle, duckdb::idx_t location) final;
   duckdb::idx_t SeekPosition(duckdb::FileHandle& handle) final;
@@ -126,13 +117,12 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
 
  protected:
   duckdb::unique_ptr<duckdb::FileHandle> OpenFileExtended(
-    const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
-    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
+    duckdb::Context& context, const duckdb::OpenFileInfo& file,
+    duckdb::FileOpenFlags flags) final;
   bool SupportsOpenFileExtended() const final { return true; }
   bool ListFilesExtended(
-    const std::string& directory,
+    duckdb::Context& context, const std::string& directory,
     const std::function<void(duckdb::OpenFileInfo& info)>& callback,
-    duckdb::optional_ptr<duckdb::FileOpener> opener,
     const duckdb::ListFilesOptions& options) final;
   bool SupportsListFilesExtended() const final { return true; }
 

@@ -6,6 +6,7 @@
 #include "duckdb/main/attached_database.hpp"
 #include "duckdb/main/database_manager.hpp"
 
+#include "dbconnector/storage/acquire_mode.hpp"
 #include "storage/clickhouse_catalog.hpp"
 
 // The postgres_configure_pool mirror: clickhouse_configure_pool([catalog_name],
@@ -68,7 +69,7 @@ struct ConfigurePoolBindData : public TableFunctionData {
 		if (st_pair.second) {
 			return std::make_pair(dbconnector::pool::AcquireMode::FORCE, true);
 		}
-		return std::make_pair(dbconnector::pool::AcquireModeHelpers::FromString(st_pair.first), false);
+		return std::make_pair(dbconnector::storage::ParseAcquireMode(st_pair.first), false);
 	}
 
 	ConfigurePoolBindData(const named_argument_map_t &map)

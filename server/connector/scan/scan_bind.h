@@ -107,15 +107,11 @@ struct ScanOrderSpec {
   duckdb::OrderType order_type;
   duckdb::OrderByNullType null_order;
   duckdb::OrderByStatistics order_by;
-  duckdb::OrderByColumnType column_type;
   duckdb::StorageIndex storage;
-  duckdb::idx_t skipped_groups = 0;
-  duckdb::idx_t skipped_null_groups = 0;
+  duckdb::vector<duckdb::idx_t> skipped_partitions;
   duckdb::optional_idx row_limit;
 
-  bool Skips() const noexcept {
-    return skipped_groups != 0 || skipped_null_groups != 0;
-  }
+  bool Skips() const noexcept { return !skipped_partitions.empty(); }
 };
 
 struct OffsetsRequest {

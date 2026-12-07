@@ -53,7 +53,7 @@ namespace {
 const catalog::TokenizerCatalogEntry& LookupTokenizerDict(
   duckdb::ExpressionState& state, std::string_view dict_name) {
   const auto dict = FindTokenizer(
-    state.GetContext(), duckdb::Role(state),
+    state.GetClientContext(), duckdb::Role(state),
     state.expr.Cast<duckdb::BoundFunctionExpression>().BoundSearchPath().get(),
     dict_name);
   if (!dict) {
@@ -144,8 +144,8 @@ void TsLexizeFunctionDynamic(duckdb::DataChunk& args,
   for (size_t g = 0; g < groups.names.size(); ++g) {
     const auto& rows = groups.rows[g];
     const auto& dict = LookupTokenizerDict(state, groups.names[g]);
-    auto tokenizer = AcquireForRows(state.GetContext(), dict, groups.names[g],
-                                    args.data[1].GetType());
+    auto tokenizer = AcquireForRows(state.GetClientContext(), dict,
+                                    groups.names[g], args.data[1].GetType());
     duckdb::SelectionVector sel{rows.size()};
     for (size_t i = 0; i < rows.size(); ++i) {
       sel.set_index(i, texts.sel->get_index(rows[i]));
@@ -191,8 +191,8 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
       continue;
     }
     const auto& dict = LookupTokenizerDict(state, groups.names[g]);
-    auto tokenizer = AcquireForRows(state.GetContext(), dict, groups.names[g],
-                                    child.GetType());
+    auto tokenizer = AcquireForRows(state.GetClientContext(), dict,
+                                    groups.names[g], child.GetType());
     duckdb::SelectionVector sel{total};
     for (const auto r : groups.rows[g]) {
       const auto& entry = entries[lists.sel->get_index(r)];
@@ -213,11 +213,6 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
-  if (const auto& arg = input.GetArguments()[1]->GetReturnType();
-      arg.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    ValidateGeometryCRS84(arg, "ts_lexize()");
-  }
-
   if (auto val = input.TryGetConstant(0); val && !val->IsNull()) {
     const auto& dict_name = duckdb::StringValue::Get(*val);
     auto entry = BindDictionary(input, dict_name);
@@ -252,6 +247,14 @@ duckdb::ScalarFunction MakeFn(duckdb::vector<duckdb::LogicalType> args,
   return f;
 }
 
+void ResolveGeometryLexize(duckdb::ResolveScalarFunctionTypesInput& input) {
+  if (const auto& value = input.GetArgumentType(1);
+      value.id() == duckdb::LogicalTypeId::GEOMETRY) {
+    ValidateGeometryCRS84(value, "ts_lexize()");
+    input.GetBoundFunction().GetArguments()[1] = value;
+  }
+}
+
 }  // namespace
 
 void RegisterTsLexize(duckdb::ExtensionLoader& loader) {
@@ -263,9 +266,11 @@ void RegisterTsLexize(duckdb::ExtensionLoader& loader) {
       MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::LIST(text)},
              text, TsLexizeArrayFunctionDynamic, TsLexizeBind));
   }
-  set.AddFunction(
+  auto geometry =
     MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::GEOMETRY()},
-           duckdb::LogicalType::BLOB, TsLexizeFunctionDynamic, TsLexizeBind));
+           duckdb::LogicalType::BLOB, TsLexizeFunctionDynamic, TsLexizeBind);
+  geometry.SetResolveTypesCallback(ResolveGeometryLexize);
+  set.AddFunction(std::move(geometry));
   set.AddFunction(MakeTokenizerLexize(TokenizerType()));
   set.AddFunction(
     MakeTokenizerLexize(duckdb::FunctionSignature::LambdaSourceType()));

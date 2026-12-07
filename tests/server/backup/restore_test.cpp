@@ -42,6 +42,7 @@
 #include "backup/backup_session.h"
 #include "backup/pg_control.h"
 #include "backup/restore.h"
+#include "local_file_system.hpp"
 #include "catalog/boot.h"
 #include "catalog/log.h"
 #include "catalog/pins.h"
@@ -98,8 +99,8 @@ class RestoreTest : public ::testing::Test {
     std::filesystem::create_directories(_layout->BackupsDir());
     _cut.snapshot = absl::StrCat(catalog::kSessionPinPrefix, kStartLsn);
     {
-      const auto fs = duckdb::FileSystem::CreateLocal();
-      catalog::Log log{*fs, _layout->wal, _layout->SnapshotPath()};
+      auto& fs = ::tests::LocalFileSystem();
+      catalog::Log log{fs, _layout->wal, _layout->SnapshotPath()};
       log.Replay([](std::span<uint8_t>, duckdb::StorageVersion) {}, &Whole);
       log.SetIdentity({.server_id = kServerId});
       log.Append(Bytes(Payload('A')));
@@ -121,8 +122,8 @@ class RestoreTest : public ::testing::Test {
 
   std::vector<std::string> Records() const {
     std::vector<std::string> records;
-    const auto fs = duckdb::FileSystem::CreateLocal();
-    catalog::Log::Read(*fs, _layout->wal, _layout->SnapshotPath(),
+    auto& fs = ::tests::LocalFileSystem();
+    catalog::Log::Read(fs, _layout->wal, _layout->SnapshotPath(),
                        [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
                          records.emplace_back(payload.begin(), payload.end());
                        });
@@ -246,8 +247,8 @@ TEST_F(RestoreTest, ACopyWithoutAControlFileGetsOne) {
 TEST_F(RestoreTest, TheRestoredNamedBackupIsConsumed) {
   _cut.snapshot = "nightly";
   {
-    const auto fs = duckdb::FileSystem::CreateLocal();
-    catalog::Log::Copy(*fs,
+    auto& fs = ::tests::LocalFileSystem();
+    catalog::Log::Copy(fs,
                        (std::filesystem::path{_layout->BackupsDir()} /
                         absl::StrCat(catalog::kSessionPinPrefix, kStartLsn))
                          .string(),

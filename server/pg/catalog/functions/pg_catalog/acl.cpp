@@ -119,7 +119,7 @@ void WriteAclTexts(
 
 void AclDefaultFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  const auto roles = catalog::RolesOf(&state.GetContext());
+  const auto roles = catalog::RolesOf(&state.GetClientContext());
   const auto count = args.size();
   const auto objtypes = args.data[0].Values<duckdb::string_t>();
   const auto owners = args.data[1].Values<int64_t>();
@@ -266,7 +266,7 @@ PrivilegeModes ParsePrivileges(std::string_view text, AclMode allowed) {
 void MakeAclItemFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
-  const auto roles = catalog::RolesOf(&state.GetContext());
+  const auto roles = catalog::RolesOf(&state.GetClientContext());
   std::string text;
   duckdb::VariadicExecutor::Execute<duckdb::string_t, int64_t, int64_t,
                                     duckdb::string_t, bool>(
@@ -900,8 +900,8 @@ class ObjectAcls final : public duckdb::FunctionLocalState {
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitObjectAcls(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
-  duckdb::FunctionData*) {
-  return duckdb::make_uniq<ObjectAcls>(state.GetContext(), expr);
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
+  return duckdb::make_uniq<ObjectAcls>(state.GetClientContext(), expr);
 }
 
 void PgGetAclFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -1233,8 +1233,8 @@ void ExecutePrivilegeCheck(duckdb::DataChunk& args,
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitPrivilegeCheck(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
-  duckdb::FunctionData*) {
-  return duckdb::make_uniq<PrivilegeCheck>(state.GetContext(), expr);
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
+  return duckdb::make_uniq<PrivilegeCheck>(state.GetClientContext(), expr);
 }
 
 void RegisterPrivilegeFunctions(

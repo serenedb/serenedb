@@ -40,12 +40,8 @@
 #include <duckdb/main/config.hpp>
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/main/settings.hpp>
-#include <duckdb/parser/parsed_data/extra_drop_info.hpp>
-#include <duckdb/parser/statement/drop_statement.hpp>
 #include <duckdb/planner/operator/logical_attach.hpp>
 #include <duckdb/planner/operator/logical_create.hpp>
-#include <duckdb/planner/operator/logical_drop.hpp>
-#include <duckdb/planner/operator/logical_execute.hpp>
 #include <duckdb/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -224,6 +220,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
     _send_buffer{identity.send_buffer},
     _send_gate{identity.send_gate},
     _login_role_id{identity.role},
+    _caller{identity.caller ? identity.caller->shared_from_this() : nullptr},
     _owns_temporary_objects{!identity.temporary},
     _progress{std::make_shared<pg::ProgressSource>()},
     _slot{catalog::Transactions::Get().Join()} {
@@ -240,8 +237,8 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   _progress->backend_start_us = duckdb::Timestamp::GetCurrentTimestamp().value;
   _progress->status.Write({.state_change_us = _progress->backend_start_us});
   _progress->ctx = this;
-  registered_state->Insert(duckdb::CopyNotices::NAME,
-                           duckdb::make_shared_ptr<CopyNotices>(*this));
+  GetContext().GetRegisteredState().Insert(
+    duckdb::CopyNotices::NAME, duckdb::make_shared_ptr<CopyNotices>(*this));
   if (identity.database.empty()) {
     return;
   }
@@ -366,8 +363,8 @@ void ConnectionContext::SetSetting(std::string_view key, std::string value) {
   if (!setting_index.IsValid()) {
     return;
   }
-  config.user_settings.SetUserSetting(setting_index.GetIndex(),
-                                      duckdb::Value{std::move(value)});
+  duckdb::ClientConfig::GetConfig(*this).user_settings.SetUserSetting(
+    setting_index.GetIndex(), duckdb::Value{std::move(value)});
   duckdb::ExtensionOption ext;
   if (option ? option->rebind
              : db_config.TryGetExtensionOption(setting, ext) && ext.rebind) {
@@ -395,8 +392,8 @@ void ConnectionContext::KeepSettingAsDefault(std::string_view key) {
 }
 
 void ConnectionContext::RefreshCatalogEpoch() noexcept {
-  if (_transaction) {
-    _catalog_epoch = _transaction->CatalogEpoch();
+  if (const auto* current = CurrentTransaction()) {
+    _catalog_epoch = current->CatalogEpoch();
     return;
   }
   auto& transactions = catalog::Transactions::Get();
@@ -404,8 +401,11 @@ void ConnectionContext::RefreshCatalogEpoch() noexcept {
 }
 
 std::shared_ptr<catalog::SessionTransaction>
-ConnectionContext::AcquireTransaction() {
-  const auto owner = duckdb::MetaTransaction::Get(*this).global_transaction_id;
+ConnectionContext::AcquireTransaction(const duckdb::MetaTransaction& meta) {
+  if (transaction.IsInherited()) {
+    return Get(*_caller).AcquireTransaction(meta);
+  }
+  const auto owner = meta.global_transaction_id;
   absl::MutexLock lock{&_transaction_mutex};
   if (!_transaction || _transaction_owner != owner) {
     SDB_PARK_ONCE_ON_FAILURE("session_transaction_before_snapshot");
@@ -464,26 +464,39 @@ void ConnectionContext::OnSet(std::string_view name, bool is_local,
 void ConnectionContext::RestoreValue(std::string_view key,
                                      duckdb::Value value) noexcept {
   auto& db_config = duckdb::DBConfig::GetConfig(*db);
+  auto& config = duckdb::ClientConfig::GetConfig(*this);
   const duckdb::Identifier setting{key};
   const bool is_reset = value.IsNull();
   try {
     duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
     auto setting_index = db_config.TryGetSettingIndex(setting, option);
     if (option) {
-      if (is_reset) {
+      const auto parameter_type =
+        duckdb::DBConfig::ParseLogicalType(option->parameter_type);
+      if (option->IsGeneric()) {
+        const auto index = setting_index.GetIndex();
+        if (is_reset && !config.user_settings.IsSet(index)) {
+          return;
+        }
+        auto typed = is_reset ? option->GetDefaultValue(db_config).CastAs(
+                                  *this, parameter_type)
+                              : value.CastAs(*this, parameter_type);
+        if (option->set_callback) {
+          duckdb::SettingCallbackInfo info{*this, duckdb::SetScope::SESSION};
+          info.is_reset = is_reset;
+          option->set_callback(info, typed);
+        }
+        if (is_reset) {
+          config.user_settings.ClearSetting(index);
+        } else {
+          config.user_settings.SetUserSetting(index, std::move(typed));
+        }
+      } else if (is_reset) {
         if (option->reset_local) {
           option->reset_local(*this);
-        } else if (setting_index.IsValid()) {
-          config.user_settings.ClearSetting(setting_index.GetIndex());
         }
       } else if (option->set_local) {
-        auto parameter_type =
-          duckdb::DBConfig::ParseLogicalType(option->parameter_type);
-        auto typed = value.CastAs(*this, parameter_type);
-        option->set_local(*this, typed);
-      } else if (setting_index.IsValid()) {
-        config.user_settings.SetUserSetting(setting_index.GetIndex(),
-                                            std::move(value));
+        option->set_local(*this, value.CastAs(*this, parameter_type));
       }
       if (option->rebind) {
         BumpBindingGeneration();
@@ -605,7 +618,7 @@ void ConnectionContext::OnQueryBegin() {
       !transaction.IsAutoCommit()) {
     transaction.ActiveTransaction().RefreshStartTime();
   }
-  if (_internal_statements != 0) {
+  if (_internal_statements != 0 || transaction.IsInherited()) {
     return;
   }
   const bool continues = std::exchange(_query_in_transaction, true);
@@ -646,6 +659,9 @@ void ConnectionContext::ReportIdle() {
 }
 
 void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {
+  if (transaction.IsInherited()) {
+    return;
+  }
   if (_transaction) {
     _transaction->PrepareCommit(*this);
   }
@@ -720,15 +736,8 @@ void ConnectionContext::OnTransactionRollback(duckdb::MetaTransaction&) {
 void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan) {
   connector::FilterPartialIndexScans(*this, plan);
-  const auto discard_all = [](const duckdb::DropInfo& info) {
-    return info.type == duckdb::CatalogType::PREPARED_STATEMENT &&
-           info.extra_drop_info &&
-           info.extra_drop_info->Cast<duckdb::ExtraDropDiscardInfo>().target ==
-             duckdb::DiscardTarget::ALL;
-  };
   auto* root = &plan;
-  if ((plan.type == duckdb::LogicalOperatorType::LOGICAL_PREPARE ||
-       plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) &&
+  if (plan.type == duckdb::LogicalOperatorType::LOGICAL_PREPARE &&
       !plan.children.empty()) {
     root = plan.children[0].get();
   }
@@ -742,20 +751,6 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
         *this,
         root->Cast<duckdb::LogicalCreate>().info->GetQualifiedName().Name());
       break;
-    case duckdb::LogicalOperatorType::LOGICAL_DROP:
-      if (discard_all(*root->Cast<duckdb::LogicalDrop>().info)) {
-        PreventInTransactionBlock("DISCARD ALL");
-      }
-      break;
-    case duckdb::LogicalOperatorType::LOGICAL_EXECUTE: {
-      const auto& unbound =
-        root->Cast<duckdb::LogicalExecute>().prepared->unbound_statement;
-      if (unbound && unbound->type == duckdb::StatementType::DROP_STATEMENT &&
-          discard_all(*unbound->Cast<duckdb::DropStatement>().info)) {
-        PreventInTransactionBlock("DISCARD ALL");
-      }
-      break;
-    }
     default:
       break;
   }
@@ -770,7 +765,23 @@ ConnectionContext::GetCopyOutputGate(const std::string& file_path) {
 }
 
 duckdb::shared_ptr<duckdb::ClientContext> CreateClientContext(
-  duckdb::DatabaseInstance& db) {
+  duckdb::DatabaseInstance& db,
+  duckdb::optional_ptr<duckdb::ClientContext> caller) {
+  if (caller) {
+    auto& session = ConnectionContext::Get(*caller);
+    auto context = duckdb::make_shared_ptr<ConnectionContext>(
+      db, SessionIdentity{.user = session.user(),
+                          .system_user = session.SystemUser(),
+                          .role = session.GetLoginRoleId(),
+                          .database = session.GetDatabase(),
+                          .database_id = session.GetDatabaseId(),
+                          .backend_pid = session.GetBackendPid(),
+                          .temporary = session.client_data->temporary_objects,
+                          .caller = &session});
+    context->SetSessionRole(session.GetSessionRoleId());
+    context->SetEffectiveRole(session.GetRoleId());
+    return context;
+  }
   auto& manager = db.GetDatabaseManager();
   const auto name = manager.GetDefaultDatabase();
   duckdb::idx_t oid = 0;

@@ -28,7 +28,7 @@ statement ok
 CALL postgres_execute('cdpg_${__DATABASE__}', 'INSERT INTO cdpg_s.t2 VALUES (1, ROW(3, ''three''))');
 
 statement ok
-CALL pg_clear_cache();
+CALL postgres_clear_cache();
 
 query
 SELECT type_name, internal FROM sdb_types() WHERE database_name = 'cdpg_${__DATABASE__}' AND schema_name = 'cdpg_s' ORDER BY type_name;

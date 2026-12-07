@@ -175,8 +175,8 @@ std::string SimulatedObjectStore::GetVersionTag(duckdb::FileHandle& handle) {
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
-  const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  duckdb::Context& context, const duckdb::OpenFileInfo& file,
+  duckdb::FileOpenFlags flags) {
   const auto& path = file.path;
   if (flags.OpenForWriting()) {
     if (flags.OpenForReading()) {
@@ -322,7 +322,7 @@ void SimulatedObjectStore::AbortFileWrite(duckdb::FileHandle& handle) {
 }
 
 duckdb::FileExistence SimulatedObjectStore::TryFileExists(
-  const std::string& filename, duckdb::optional_ptr<duckdb::FileOpener> opener,
+  duckdb::Context& context, const std::string& filename,
   duckdb::optional_ptr<duckdb::ErrorData> error) {
   Request(_head);
   return Find(filename) ? duckdb::FileExistence::EXISTS
@@ -330,7 +330,7 @@ duckdb::FileExistence SimulatedObjectStore::TryFileExists(
 }
 
 duckdb::FileExistence SimulatedObjectStore::TryDirectoryExists(
-  const std::string& directory, duckdb::optional_ptr<duckdb::FileOpener> opener,
+  duckdb::Context& context, const std::string& directory,
   duckdb::optional_ptr<duckdb::ErrorData> error) {
   if (IsBucket(directory)) {
     return duckdb::FileExistence::EXISTS;
@@ -353,8 +353,8 @@ duckdb::FileExistence SimulatedObjectStore::TryDirectoryExists(
 }
 
 bool SimulatedObjectStore::CreateDirectoryExtended(
-  const std::string& directory, const duckdb::CreateDirectoryOptions& options,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  duckdb::Context& context, const std::string& directory,
+  const duckdb::CreateDirectoryOptions& options) {
   if (IsBucket(directory)) {
     return false;
   }
@@ -367,9 +367,8 @@ bool SimulatedObjectStore::CreateDirectoryExtended(
     .second;
 }
 
-void SimulatedObjectStore::RemoveDirectory(
-  const std::string& directory,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+void SimulatedObjectStore::RemoveDirectory(duckdb::Context& context,
+                                           const std::string& directory) {
   Request(_list);
   const auto prefix = DirectoryPrefix(directory);
   duckdb::vector<std::string> names;
@@ -381,13 +380,12 @@ void SimulatedObjectStore::RemoveDirectory(
       }
     }
   }
-  RemoveFiles(names, opener);
+  RemoveFiles(context, names);
 }
 
 bool SimulatedObjectStore::ListFilesExtended(
-  const std::string& directory,
+  duckdb::Context& context, const std::string& directory,
   const std::function<void(duckdb::OpenFileInfo& info)>& callback,
-  duckdb::optional_ptr<duckdb::FileOpener> opener,
   const duckdb::ListFilesOptions& options) {
   Request(_list);
   const auto prefix = DirectoryPrefix(directory);
@@ -429,8 +427,7 @@ bool SimulatedObjectStore::ListFilesExtended(
 }
 
 void SimulatedObjectStore::RemoveFiles(
-  const duckdb::vector<std::string>& filenames,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  duckdb::Context& context, const duckdb::vector<std::string>& filenames) {
   for (size_t begin = 0; begin < filenames.size(); begin += kDeleteBatch) {
     Request(_remove);
     SDB_IF_FAILURE("object_store_delete_fails") {
@@ -445,11 +442,11 @@ void SimulatedObjectStore::RemoveFiles(
   }
 }
 
-void SimulatedObjectStore::MoveFile(
-  const std::string& source, const std::string& target,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+void SimulatedObjectStore::MoveFile(duckdb::Context& context,
+                                    const std::string& source,
+                                    const std::string& target) {
   if (source == target) {
-    if (TryFileExists(source, opener) != duckdb::FileExistence::EXISTS) {
+    if (!FileExists(context, source)) {
       throw duckdb::IOException(MissingInfo(),
                                 "Could not move \"%s\" to itself: No such file "
                                 "or directory",
@@ -472,18 +469,16 @@ void SimulatedObjectStore::MoveFile(
     copy->version = ++_versions;
     _objects.insert_or_assign(target, std::move(copy));
   }
-  TryRemoveFile(source, opener);
+  TryRemoveFile(context, source);
 }
 
-void SimulatedObjectStore::RemoveFile(
-  const std::string& filename,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  TryRemoveFile(filename, opener);
+void SimulatedObjectStore::RemoveFile(duckdb::Context& context,
+                                      const std::string& filename) {
+  TryRemoveFile(context, filename);
 }
 
-bool SimulatedObjectStore::TryRemoveFile(
-  const std::string& filename,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
+bool SimulatedObjectStore::TryRemoveFile(duckdb::Context& context,
+                                         const std::string& filename) {
   Request(_remove);
   SDB_IF_FAILURE("object_store_delete_fails") {
     throw duckdb::IOException("simulated DELETE failure for \"%s\"", filename);

@@ -61,6 +61,11 @@ These functions take the rows of [`read_markdown_blocks`](../../data_import_and_
 
 | Function                          | Description                                                                         |
 | :-------------------------------- | :---------------------------------------------------------------------------------- |
+| `parse_markdown_to_md_blocks(markdown)` | The blocks of a Markdown text as a `LIST` of `STRUCT`s with the columns of [`read_markdown_blocks`](../../data_import_and_export/markdown/overview.md#reading-blocks). |
 | `md_blocks_to_md(blocks)`       | A list of blocks, in `element_order`, as a Markdown document.                       |
 | `md_block_to_md(block)`         | One block as Markdown.                                                              |
 | `md_blocks_to_sections(blocks)` | The sections of a list of blocks: `section_id`, `section_path`, `level`, `title`, `content`. |
+
+A top-level heading, code block or paragraph writes the attributes its own syntax doesn't carry in Pandoc's syntax, which the readers take back: `## Title {#id .class key="value"}`, ```` ```lang {key="value"} ````, and a paragraph between a `::: {key="value"}` line and a `:::` line. A heading's `id` is written only when it differs from the one its text gives. Attributes whose key is not made of letters, digits, `-`, `_`, `:` and `.`, or whose value holds a line break, are not written, and neither are the attributes of blocks inside lists and block quotes. An inline `span` with attributes is written as `[text]{key="value"}`. Text that the readers would take for attributes is escaped, and a code block whose info string or attributes hold a backtick is fenced with `~~~`.
+
+<SqlLogicTest id="data_import_and_export/markdown/markdown_functions/example_006" />

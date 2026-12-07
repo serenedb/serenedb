@@ -62,9 +62,9 @@ EXPLAIN (FORMAT compact) SELECT list_sort(ts_dict_agg(body)) AS terms FROM pdm_v
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: terms
-  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-    PROJECTION (est=3) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
-      HASH_GROUP_BY (est=3) Groups: #0
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+    HASH_GROUP_BY (est=4) Groups: #0
+      FILTER (est=4) Expression: (sdb_inverted_index_term$body IS NOT NULL)
         IRESEARCH_SCAN (est=6) Index: pdm_v_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
           Index Filter:
             Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: inline}

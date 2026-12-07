@@ -28,7 +28,6 @@
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry_retriever.hpp>
@@ -37,6 +36,7 @@
 #include <duckdb/catalog/duck_catalog.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/catalog/permissions.hpp>
+#include <duckdb/common/bignum.hpp>
 #include <duckdb/common/operator/comparison_operators.hpp>
 #include <duckdb/common/string_util.hpp>
 #include <duckdb/common/types/bit.hpp>
@@ -50,6 +50,7 @@
 #include <duckdb/common/vector_operations/variadic_executor.hpp>
 #include <duckdb/execution/operator/helper/physical_reset.hpp>
 #include <duckdb/execution/operator/helper/physical_set.hpp>
+#include <duckdb/execution/operator/persistent/physical_export.hpp>
 #include <duckdb/function/create_sort_key.hpp>
 #include <duckdb/function/table_function.hpp>
 #include <duckdb/inet/inet_ipaddress.hpp>
@@ -123,7 +124,7 @@ void IsVisibleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void PgGetUserByIdFunction(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
-  const auto roles = catalog::RolesOf(&state.GetContext());
+  const auto roles = catalog::RolesOf(&state.GetClientContext());
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](int64_t oid) {
       const auto name = roles->NameOf(static_cast<duckdb::idx_t>(oid));
@@ -188,7 +189,7 @@ void ObjDescription2Function(duckdb::DataChunk& args,
 void ShobjDescriptionFunction(duckdb::DataChunk& args,
                               duckdb::ExpressionState& state,
                               duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto& cluster = catalog::ClusterOf(context);
   const auto transaction = cluster.GetCatalogTransaction(context);
   const auto& role = duckdb::Role(state);
@@ -265,7 +266,7 @@ void ColDescriptionFunction(duckdb::DataChunk& args,
 void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
                                  duckdb::ExpressionState& state,
                                  duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   const auto& session = SessionOf(state);
   duckdb::VariadicExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                     duckdb::string_t>(
@@ -312,22 +313,15 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
       const auto& column = columns.GetColumn(column_key);
       auto& catalog = relation->ParentCatalog();
       const auto transaction = catalog.GetCatalogTransaction(context);
-      const duckdb::IdentifierEquality equals{catalog.IsCaseSensitive()};
       for (const auto& owned : catalog::OwnedEntries(transaction, *relation)) {
         auto& sequence = owned.get();
         if (sequence.type != CatalogType::SEQUENCE_ENTRY ||
-            !Shown(session, sequence)) {
+            !Shown(session, sequence) ||
+            duckdb::PhysicalExport::OwningColumn(transaction, table, sequence)
+                .get() != &column) {
           continue;
         }
         const auto& schema = sequence.ParentSchema(transaction);
-        const auto& owner =
-          sequence.Cast<duckdb::SequenceCatalogEntry>().owner_column;
-        if (owner.IsValid()
-              ? owner.GetIndex() != column.CatalogOid()
-              : !duckdb::Binder::DefaultNamesSequence(
-                  column, schema.GetQualifiedName(sequence.name), equals)) {
-          continue;
-        }
         return duckdb::StringVector::AddString(
           result, QualifiedOutName(schema.name.GetIdentifierName(),
                                    sequence.name.GetIdentifierName()));
@@ -366,7 +360,7 @@ void PgColumnIsUpdatableFunction(duckdb::DataChunk& args,
 void StatementTimestampFunction(duckdb::DataChunk& args,
                                 duckdb::ExpressionState& state,
                                 duckdb::Vector& result) {
-  const auto start = ConnectionContext::Get(state.GetContext())
+  const auto start = ConnectionContext::Get(state.GetClientContext())
                        .ProgressSource()
                        ->status.Read()
                        .query_start_us;
@@ -427,7 +421,7 @@ void LiveTuplesFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 }
 
 bool DatabaseShown(duckdb::ExpressionState& state, int64_t oid) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   const auto database =
     FindDatabaseById(context, static_cast<duckdb::idx_t>(oid));
   return database &&
@@ -479,7 +473,7 @@ void DatabaseMillisFunction(duckdb::DataChunk& args,
 void CurrentSetting2Function(duckdb::DataChunk& args,
                              duckdb::ExpressionState& state,
                              duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   const auto& caller = duckdb::Role(state);
   const auto names = args.data[0].Values<duckdb::string_t>();
   const auto oks = args.data[1].Values<bool>();
@@ -534,28 +528,28 @@ void CurrentUserFunction(duckdb::DataChunk& args,
         state.expr.Cast<duckdb::BoundFunctionExpression>().BoundRole();
       caller.IsValid()) {
     result.Reference(
-      duckdb::Value{std::string{
-        catalog::RolesOf(&state.GetContext())->NameOf(caller.GetIndex())}},
+      duckdb::Value{std::string{catalog::RolesOf(&state.GetClientContext())
+                                  ->NameOf(caller.GetIndex())}},
       duckdb::count_t(args.size()));
     return;
   }
   auto value = duckdb::Value(
-    ConnectionContext::Get(state.GetContext()).EffectiveUserName());
+    ConnectionContext::Get(state.GetClientContext()).EffectiveUserName());
   result.Reference(value, duckdb::count_t(args.size()));
 }
 
 void SessionUserFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
-  auto value =
-    duckdb::Value(ConnectionContext::Get(state.GetContext()).SessionUserName());
+  auto value = duckdb::Value(
+    ConnectionContext::Get(state.GetClientContext()).SessionUserName());
   result.Reference(value, duckdb::count_t(args.size()));
 }
 
 void SystemUserFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
   const auto& system_user =
-    ConnectionContext::Get(state.GetContext()).SystemUser();
+    ConnectionContext::Get(state.GetClientContext()).SystemUser();
   result.Reference(system_user.empty()
                      ? duckdb::Value{duckdb::LogicalType::VARCHAR}
                      : duckdb::Value{system_user},
@@ -565,7 +559,7 @@ void SystemUserFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void PgBackendPidFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
-  const auto& conn_ctx = ConnectionContext::Get(state.GetContext());
+  const auto& conn_ctx = ConnectionContext::Get(state.GetClientContext());
   result.Reference(duckdb::Value::INTEGER(conn_ctx.GetBackendPid()),
                    duckdb::count_t(args.size()));
 }
@@ -582,7 +576,7 @@ template<bool kTerminate>
 void SignalBackendFunction(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto& conn_ctx = ConnectionContext::Get(context);
   auto* registry = conn_ctx.GetCancelRegistry();
   const auto roles = catalog::RolesOf(&context);
@@ -649,7 +643,7 @@ enum class SettingWrites : uint8_t {
 template<SettingWrites kWrites>
 void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   const auto& caller = duckdb::Role(state);
   absl::MutexLock lock{&ConnectionContext::Get(context).SettingWritesMutex()};
   const auto names = args.data[0].Values<duckdb::string_t>();
@@ -747,7 +741,7 @@ duckdb::unique_ptr<duckdb::Expression> BindServerStart(
 void SearchPathCanonicalFunction(duckdb::DataChunk& args,
                                  duckdb::ExpressionState& state,
                                  duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto entries =
     duckdb::ClientData::Get(context).catalog_search_path->GetResolvedSetPaths();
   auto str = duckdb::CatalogSearchEntry::ListToString(entries);
@@ -849,11 +843,11 @@ void WidthBucketFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> WidthBucketThresholdsBind(
-  duckdb::BindScalarFunctionInput& input) {
-  const auto& operand = input.GetArguments()[0]->GetReturnType();
-  const auto& element =
-    duckdb::ListType::GetChildType(input.GetArguments()[1]->GetReturnType());
+void ResolveWidthBucketThresholds(
+  duckdb::ResolveScalarFunctionTypesInput& input) {
+  const auto& operand = input.GetArgumentType(0);
+  const auto& thresholds = input.GetArgumentType(1);
+  const auto& element = duckdb::ListType::GetChildType(thresholds);
   if (element.id() == duckdb::LogicalTypeId::LIST) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                     ERR_MSG("thresholds must be one-dimensional array"));
@@ -864,9 +858,8 @@ duckdb::unique_ptr<duckdb::FunctionData> WidthBucketThresholdsBind(
     const auto session = MakeSession(&input.GetClientContext());
     const auto operand_name =
       FormatTypeOut(session, CatalogTypeOid(operand), std::nullopt);
-    const auto thresholds_name = FormatTypeOut(
-      session, CatalogTypeOid(input.GetArguments()[1]->GetReturnType()),
-      std::nullopt);
+    const auto thresholds_name =
+      FormatTypeOut(session, CatalogTypeOid(thresholds), std::nullopt);
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("function width_bucket(", pg::AsView(operand_name), ", ",
@@ -877,7 +870,6 @@ duckdb::unique_ptr<duckdb::FunctionData> WidthBucketThresholdsBind(
   auto& function = input.GetBoundFunction();
   function.GetArguments()[0] = common;
   function.GetArguments()[1] = duckdb::LogicalType::LIST(common);
-  return nullptr;
 }
 
 void WidthBucketThresholdsFunction(duckdb::DataChunk& args,
@@ -1012,7 +1004,7 @@ void ReplicaIdentityIndexFunction(duckdb::DataChunk& args,
 void SettingsGetFlagsFunction(duckdb::DataChunk& args,
                               duckdb::ExpressionState& state,
                               duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   const auto names = args.data[0].Values<duckdb::string_t>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::VectorListType<duckdb::string_t>>(
@@ -1294,7 +1286,7 @@ int64_t DatumSize(const duckdb::Value& value) {
 
 template<typename T>
 int64_t DecimalDatumSize(const duckdb::UnifiedVectorFormat& format,
-                         duckdb::idx_t index, uint8_t width, uint8_t scale) {
+                         duckdb::idx_t index, uint32_t width, uint32_t scale) {
   const auto value = duckdb::UnifiedVectorFormat::GetData<T>(format)[index];
   char buffer[64];
   const auto length =
@@ -1319,7 +1311,12 @@ int64_t DecimalDatumSize(const duckdb::LogicalType& type,
   if (physical == duckdb::PhysicalType::INT64) {
     return DecimalDatumSize<int64_t>(format, index, width, scale);
   }
-  return DecimalDatumSize<duckdb::hugeint_t>(format, index, width, scale);
+  if (physical == duckdb::PhysicalType::INT128) {
+    return DecimalDatumSize<duckdb::hugeint_t>(format, index, width, scale);
+  }
+  return NumericDatumSize(duckdb::Decimal::ToString(
+    duckdb::UnifiedVectorFormat::GetData<duckdb::bignum_t>(format)[index],
+    width, scale));
 }
 
 int64_t RowDatumSize(duckdb::Vector& input,
@@ -1383,8 +1380,8 @@ class InputCheck final : public duckdb::FunctionLocalState {
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitInputCheck(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData*) {
-  return duckdb::make_uniq<InputCheck>(state.GetContext());
+  duckdb::optional_ptr<const duckdb::FunctionData>) {
+  return duckdb::make_uniq<InputCheck>(state.GetClientContext());
 }
 
 InputCheck& InputCheckOf(duckdb::ExpressionState& state) {
@@ -1743,8 +1740,8 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     function.SetFallible();
     duckdb::ScalarFunction thresholds{{any, duckdb::LogicalType::LIST(any)},
                                       int4,
-                                      WidthBucketThresholdsFunction,
-                                      WidthBucketThresholdsBind};
+                                      WidthBucketThresholdsFunction};
+    thresholds.SetResolveTypesCallback(ResolveWidthBucketThresholds);
     thresholds.SetFallible();
     ExtendScalar(loader, "width_bucket", CONSISTENT, nullptr,
                  {function, thresholds});

@@ -48,7 +48,7 @@ statement ok
 ALTER TABLE cdfk_src_${__DATABASE__}.public.cyc_a ADD FOREIGN KEY (b) REFERENCES cyc_b (id);
 
 
-statement ok
+statement error The foreign keys of table "cyc_[ab]" and table "cyc_[ab]" form a cycle
 EXPORT DATABASE cdfk_src_${__DATABASE__} TO '${__TEST_DIR__}/cdfk_export';
 
 

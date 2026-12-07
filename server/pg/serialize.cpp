@@ -23,12 +23,14 @@
 #include <absl/base/internal/endian.h>
 #include <absl/numeric/int128.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <duckdb/common/logical_type_info.hpp>
+#include <duckdb/common/types/bignum_decimal.hpp>
 #include <duckdb/common/types/bit.hpp>
 #include <duckdb/common/types/time.hpp>
 #include <duckdb/common/types/timestamp.hpp>
@@ -292,7 +294,8 @@ struct DecimalBinCore {
   static Bound Bind(SerializationContext&, const RUVF& vdata) {
     return {
       duckdb::UnifiedVectorFormat::GetDataUnsafe<PhysicalType>(vdata.unified),
-      vdata.logical_type.GetTypeInfo().Cast<duckdb::DecimalTypeInfo>().scale};
+      static_cast<int32_t>(
+        duckdb::DecimalType::GetScale(vdata.logical_type))};
   }
 };
 
@@ -306,6 +309,72 @@ struct IntegerNumericBinCore {
     } else {
       return RenderNumericBinary(dst, v, 0);
     }
+  }
+};
+
+struct WideNumericBinCore {
+  static void Render(SerializationContext& ctx, const RUVF& vdata,
+                     duckdb::idx_t idx) {
+    static constexpr size_t kGroup = 4;
+    static constexpr uint32_t kMaxScale = 0x3FFF;
+    uint32_t width = 0;
+    uint32_t scale = 0;
+    if (vdata.logical_type.id() == duckdb::LogicalTypeId::DECIMAL) {
+      width = duckdb::DecimalType::GetWidth(vdata.logical_type);
+      scale = duckdb::DecimalType::GetScale(vdata.logical_type);
+    }
+    const auto value =
+      duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::bignum_t>(
+        vdata.unified)[idx];
+    const auto text = duckdb::DecimalHelper<duckdb::bignum_t>::ToString(
+      value, width, scale, ctx.client);
+    std::string_view whole = text;
+    const bool negative = whole.starts_with('-');
+    whole.remove_prefix(negative ? 1 : 0);
+    std::string_view fraction;
+    if (scale != 0) {
+      fraction = whole.substr(whole.size() - scale);
+      whole.remove_suffix(scale + 1);
+    }
+    std::string digits((kGroup - whole.size() % kGroup) % kGroup, '0');
+    absl::StrAppend(&digits, whole, fraction);
+    const auto whole_groups = (digits.size() - fraction.size()) / kGroup;
+    digits.append((kGroup - digits.size() % kGroup) % kGroup, '0');
+    size_t begin = 0;
+    size_t end = 0;
+    int64_t weight = 0;
+    if (const auto first = digits.find_first_not_of('0');
+        first != std::string::npos) {
+      begin = first / kGroup;
+      end = digits.find_last_not_of('0') / kGroup + 1;
+      weight = static_cast<int64_t>(whole_groups) -
+               static_cast<int64_t>(begin) - 1;
+    }
+    if (scale > kMaxScale || !std::in_range<int16_t>(weight) ||
+        !std::in_range<uint16_t>(end - begin)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("value overflows numeric format"));
+    }
+    const auto size = (4 + end - begin) * sizeof(uint16_t);
+    ctx.writer->Write(size, [&](uint8_t* out) {
+      const auto put = [&](uint16_t v) {
+        absl::big_endian::Store16(out, v);
+        out += sizeof(v);
+      };
+      put(static_cast<uint16_t>(end - begin));
+      put(static_cast<uint16_t>(static_cast<int16_t>(weight)));
+      put(negative ? 0x4000 : 0x0000);
+      put(static_cast<uint16_t>(scale));
+      for (auto group = begin; group < end; ++group) {
+        uint16_t digit = 0;
+        for (const char c : std::string_view{digits}.substr(group * kGroup,
+                                                            kGroup)) {
+          digit = static_cast<uint16_t>(digit * 10 + (c - '0'));
+        }
+        put(digit);
+      }
+      return size;
+    });
   }
 };
 
@@ -1184,8 +1253,10 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
           return visit
             .template operator()<DecimalBinCore<duckdb::hugeint_t>, kNumeric>();
         default:
-          return visit.template operator()<NoCore, kDynamicOid>();
+          return visit.template operator()<WideNumericBinCore, kNumeric>();
       }
+    case BIGNUM:
+      return visit.template operator()<WideNumericBinCore, kNumeric>();
     case CHAR:
     case VARCHAR:
       if (type.IsJSONType()) {
@@ -1205,6 +1276,8 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
       return visit.template operator()<ByteaBinCore, kBytea>();
     case GEOMETRY:
       return visit.template operator()<GeometryBinCore, kGeometry>();
+    case GEOGRAPHY:
+      return visit.template operator()<GeometryBinCore, kGeography>();
     case DATE:
       return visit.template operator()<DateBinCore, kDate>();
     case TIME:
@@ -1950,16 +2023,6 @@ std::optional<duckdb::LogicalType> ValueTypeOf(
   return Unaliased(type);
 }
 
-char SeparatorOf(const duckdb::LogicalType& element) {
-  if (element.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    return ':';
-  }
-  const auto geometric = (element.id() == duckdb::LogicalTypeId::STRUCT)
-                           ? GeometricOf(element)
-                           : std::nullopt;
-  return geometric == Geometric::Box ? ';' : ',';
-}
-
 class TextBuilder {
  public:
   explicit TextBuilder(SerializationContext& context) : _context{context} {}
@@ -2082,7 +2145,7 @@ class TextBuilder {
     while (IsArrayDimension(*leaf)) {
       leaf = &ChildOf(*leaf);
     }
-    const char separator = SeparatorOf(*leaf);
+    const char separator = ArrayDelimiter(*leaf);
     const auto& child_type = ChildOf(type);
     auto child = IsArrayDimension(child_type)
                    ? Inline(child_type, level, null_element)
@@ -2142,6 +2205,7 @@ class TextBuilder {
         }
         return Exact<ByteaEscapeRender>(std::move(null_text));
       case GEOMETRY:
+      case GEOGRAPHY:
         return Exact<GeometryRender>(std::move(null_text));
       case ENUM:
         return VisitEnumIndex(type, [&]<typename Index>() {
@@ -2305,8 +2369,8 @@ void SetCopyCsv(SerializationContext& context, char delim, char quote,
 void SerializeCopyCsvHeader(SerializationContext& context,
                             std::span<const duckdb::Identifier> names) {
   auto& writer = *context.writer;
-  duckdb::CsvWriteHeader(CsvQuotingOf(context, false), context.copy_delim, {},
-                         names, writer);
+  duckdb::CsvWriteHeader(CsvQuotingOf(context, false),
+                         {&context.copy_delim, 1}, {}, names, writer);
   writer.Write(context.copy_newline);
 }
 

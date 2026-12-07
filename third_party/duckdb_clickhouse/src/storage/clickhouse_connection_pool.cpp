@@ -2,6 +2,7 @@
 
 #include <chrono>
 
+#include "dbconnector/storage/acquire_mode.hpp"
 #include "storage/clickhouse_catalog.hpp"
 
 namespace duckdb {
@@ -12,7 +13,7 @@ static dbconnector::pool::ConnectionPoolConfig CreateConfig(ClientContext &ctx) 
 	{
 		Value mode_val;
 		if (ctx.TryGetCurrentSetting("ch_pool_acquire_mode", mode_val)) {
-			config.acquire_mode = dbconnector::pool::AcquireModeHelpers::FromString(mode_val.ToString());
+			config.acquire_mode = dbconnector::storage::ParseAcquireMode(mode_val.ToString());
 		}
 	}
 	{
@@ -56,7 +57,7 @@ static dbconnector::pool::ConnectionPoolConfig CreateConfig(ClientContext &ctx) 
 }
 
 ClickHouseConnectionPool::ClickHouseConnectionPool(ClickHouseCatalog &clickhouse_catalog, ClientContext &context)
-    : dbconnector::pool::ConnectionPool<ClickHouseConnection>(CreateConfig(context)),
+    : dbconnector::storage::ConnectionPool<ClickHouseConnection>(CreateConfig(context)),
       clickhouse_catalog(clickhouse_catalog) {
 }
 
@@ -91,7 +92,7 @@ void ClickHouseConnectionPool::ResetConnection(ClickHouseConnection &conn) {
 }
 
 void ClickHouseConnectionPool::ValidatePoolAcquireMode(ClientContext &context, SetScope scope, Value &parameter) {
-	dbconnector::pool::AcquireMode mode = dbconnector::pool::AcquireModeHelpers::FromString(parameter.ToString());
+	dbconnector::pool::AcquireMode mode = dbconnector::storage::ParseAcquireMode(parameter.ToString());
 	if (mode != dbconnector::pool::AcquireMode::FORCE) {
 		Value pool_size_val;
 		if (context.TryGetCurrentSetting("ch_pool_max_connections", pool_size_val)) {

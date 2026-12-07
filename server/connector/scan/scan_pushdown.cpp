@@ -115,15 +115,15 @@ bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
 }
 
 duckdb::TableFilterPushdown IResearchSupportsPushdownFilter(
-  duckdb::FunctionData& bind_data_p, duckdb::idx_t col_idx,
+  duckdb::cow_ptr<duckdb::FunctionData>& bind_data_p, duckdb::idx_t col_idx,
   duckdb::TableFilter& filter) {
-  auto& bind = bind_data_p.Cast<ScanBindData>();
+  const auto& bind = bind_data_p->Cast<ScanBindData>();
   if (col_idx >= bind.columns.ids.size()) {
     return duckdb::TableFilterPushdown::Reject;
   }
   const auto col_id = bind.columns.ids[col_idx];
   if (col_id == kInvertedIndexScoreId) {
-    return HandleScoreFilter(bind, filter);
+    return HandleScoreFilter(bind_data_p.write().Cast<ScanBindData>(), filter);
   }
   if (col_id > kMaxRealColumnIdValue) {
     return bind.relation.StoresExpression(col_id)

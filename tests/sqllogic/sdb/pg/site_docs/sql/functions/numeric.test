@@ -126,6 +126,16 @@ SELECT cot(0.5) AS cot;
 cot
 1.830487721712452
 
+# DOCS_TEST: decimal_division
+# DOCS_TEST_BODY
+query
+SELECT
+    decimal_division(10.00, 3.00) AS quotient,
+    decimal_division(10.00, 3.00, 2) AS cents;
+----
+quotient	cents
+3.333333	3.33
+
 # DOCS_TEST: degrees
 # DOCS_TEST_BODY
 query

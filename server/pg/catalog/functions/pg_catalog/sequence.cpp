@@ -192,7 +192,7 @@ struct LastValue {
 
 void LastvalFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  auto& context = state.GetClientContext();
   auto& sequences = duckdb::SequenceSession::Get(context);
   std::optional<LastValue> last;
   {
@@ -207,6 +207,9 @@ void LastvalFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   duckdb::optional_ptr<duckdb::CatalogEntry> entry;
   if (last) {
     entry = InternalEntryByOid(SessionOf(state), last->sequence);
+    if (!entry) {
+      entry = TemporaryEntryByOid(SessionOf(state), last->sequence);
+    }
   }
   if (!entry) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),

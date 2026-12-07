@@ -200,7 +200,7 @@ CREATE TABLE sc_gen (n INT, g INT GENERATED ALWAYS AS (n + 1) VIRTUAL);
 statement error
 ALTER TABLE sc_gen ALTER COLUMN g SET NOT NULL;
 ----
-db error: ERROR: Unsupported constraint for generated column!
+db error: ERROR: Constraints on virtual generated columns are not supported
 
 
 statement ok

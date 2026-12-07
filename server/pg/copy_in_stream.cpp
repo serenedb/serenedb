@@ -234,13 +234,13 @@ CopyInStreamOffer::CopyInStreamOffer(duckdb::ClientContext& context,
                                      const std::string& path,
                                      CopyInBatches& batches, size_t window)
   : _context{context}, _key{duckdb::RowStreamKey(path)} {
-  _context.registered_state->Insert(
+  _context.GetContext().GetRegisteredState().Insert(
     _key, duckdb::make_shared_ptr<duckdb::RowStreamState>(
             duckdb::make_shared_ptr<CopyInStream>(batches, window)));
 }
 
 CopyInStreamOffer::~CopyInStreamOffer() {
-  _context.registered_state->Remove(_key);
+  _context.GetContext().GetRegisteredState().Remove(_key);
 }
 
 }  // namespace sdb::pg

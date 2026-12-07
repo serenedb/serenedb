@@ -85,7 +85,7 @@ std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
     return std::nullopt;
   }
   auto owner = UniqueId::FromBytes(
-    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path));
+    irs::ReadWhole<std::string>(fs, path));
   if (!owner) {
     SDB_FATAL(STARTUP, "'", path,
               "' is damaged: it must hold the last 16 bytes of the ",
@@ -106,7 +106,7 @@ void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
       fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
                           duckdb::FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE);
     auto bytes = wal_id.Bytes();
-    file->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
+    file->Write(bytes.data(), bytes.size(), 0);
     file->Close();
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "could not take the server directory '",
@@ -207,7 +207,7 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
               listing.files.push_back(std::move(info.path));
             }
           },
-          nullptr, {.strict = true});
+          {.strict = true});
       } catch (const std::exception& e) {
         SDB_FATAL(STARTUP, "cannot list directory '", listing.directory,
                   "': ", duckdb::ErrorData{e}.RawMessage());
@@ -497,7 +497,8 @@ void Attach(duckdb::ClientContext& context, duckdb::AttachInfo& info,
             std::string_view type, duckdb::AccessMode access_mode,
             duckdb::AttachVisibility visibility,
             duckdb::optional_idx foreign_server) {
-  duckdb::AttachOptions options{info.options, access_mode};
+  duckdb::AttachOptions options{context.GetContext(), info.options,
+                                access_mode};
   options.db_type.assign(type);
   options.visibility = visibility;
   options.foreign_server = foreign_server;

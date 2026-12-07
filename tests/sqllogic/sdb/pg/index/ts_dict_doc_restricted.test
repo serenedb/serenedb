@@ -81,9 +81,9 @@ WHERE category @@ ts_starts_with('news')
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: list_sort(ts_dict_agg(body))
-  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-    PROJECTION (est=4) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
-      HASH_GROUP_BY (est=4) Groups: #0
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+    HASH_GROUP_BY (est=6) Groups: #0
+      FILTER (est=6) Expression: (sdb_inverted_index_term$body IS NOT NULL)
         IRESEARCH_SCAN (est=8) Index: dr_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
           Index Filter:
             Starts With {Field: category(string); Prefix: news}
@@ -178,8 +178,8 @@ EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dic
 FROM drf_idx WHERE body != 'red' AND scope = 'a'
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: sum(#1)
+PROJECTION (est=1) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=1) Index: drf_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
       Index Filter:
         Term {Field: scope(string); Value: a}

@@ -1,0 +1,106 @@
+statement ok
+CREATE TABLE fsst_text (id INT, s TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsst_text
+SELECT i, CASE WHEN i % 16384 < 8192
+  THEN substr(concat(md5(i::TEXT), md5((i + 1)::TEXT), md5((i + 2)::TEXT), md5((i + 3)::TEXT),
+                     md5((i + 4)::TEXT), md5((i + 5)::TEXT), md5((i + 6)::TEXT), md5((i + 7)::TEXT),
+                     md5((i + 8)::TEXT), md5((i + 9)::TEXT), md5((i + 10)::TEXT), md5((i + 11)::TEXT),
+                     md5((i + 12)::TEXT), md5((i + 13)::TEXT), md5((i + 14)::TEXT), md5((i + 15)::TEXT)), 1, 510)
+  ELSE repeat(chr(19968 + i % 20000), 170) || chr(97 + i % 26) END
+FROM generate_series(0, 65535) t(i);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE fsst_text_dict (id INT, s TEXT USING COMPRESSION dict_fsst)
+  WITH (compaction_interval = 0, row_group_size = 16384);
+
+
+statement ok
+INSERT INTO fsst_text_dict SELECT * FROM fsst_text ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsst_text_dict;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a.s = b.s) AS same
+FROM fsst_text_dict a JOIN fsst_text b USING (id);
+----
+rows	same
+65536	65536
+
+
+statement ok
+CREATE TABLE fsst_text_plain (id INT, s TEXT USING COMPRESSION fsst)
+  WITH (compaction_interval = 0, row_group_size = 16384);
+
+
+statement ok
+INSERT INTO fsst_text_plain SELECT * FROM fsst_text ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsst_text_plain;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a.s = b.s) AS same
+FROM fsst_text_plain a JOIN fsst_text b USING (id);
+----
+rows	same
+65536	65536
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+CREATE TABLE fsst_bytes (id INT, b BYTEA USING COMPRESSION uncompressed) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsst_bytes
+WITH bytes AS (
+  SELECT b, row_number() OVER (ORDER BY md5(b || '-' || c)) - 1 AS at
+  FROM generate_series(0, 255) x(b), generate_series(1, 42) y(c)
+  WHERE b <> 200 AND (b NOT BETWEEN 10 AND 16 OR c <= 5)
+)
+SELECT at / 36 * 2, decode(string_agg(lpad(to_hex(b), 2, '0'), '' ORDER BY at), 'hex') FROM bytes GROUP BY at / 36
+UNION ALL SELECT 73, decode(repeat('0a0b0c0d0e0f10c8', 40), 'hex')
+UNION ALL SELECT 100000, '\x0a0b0c0d0e0f10';
+
+
+statement ok
+CREATE TABLE fsst_bytes_plain (id INT, b BYTEA USING COMPRESSION fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fsst_bytes_plain SELECT * FROM fsst_bytes ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsst_bytes_plain;
+
+
+query
+SELECT b FROM fsst_bytes_plain WHERE id = 100000;
+----
+b
+\\x0a0b0c0d0e0f10
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a.b = b.b) AS same
+FROM fsst_bytes_plain a JOIN fsst_bytes b USING (id);
+----
+rows	same
+293	293

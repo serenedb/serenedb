@@ -51,6 +51,7 @@ namespace sdb::connector {
 namespace {
 
 using Builder = sdb::utils::JsonBuilder;
+using duckdb::LogicalTypeId;
 using duckdb::VariantLogicalType;
 using duckdb::VariantNode;
 using irs::explain::Node;
@@ -338,24 +339,24 @@ bool IsDistance(std::string_view scorer) {
     scorer);
 }
 
-bool Is(const VariantNode& node, VariantLogicalType type) {
+bool Is(const VariantNode& node, LogicalTypeId type) {
   return node.GetTypeId() == type;
 }
 
 duckdb::string_t StringOf(const VariantNode& node) {
-  return Is(node, VariantLogicalType::VARCHAR) ? node.GetString()
+  return Is(node, LogicalTypeId::VARCHAR) ? node.GetString()
                                                : duckdb::string_t{};
 }
 
 std::optional<uint64_t> UnsignedOf(const VariantNode& node) {
   switch (node.GetTypeId()) {
-    case VariantLogicalType::UINT8:
+    case LogicalTypeId::UTINYINT:
       return node.GetData<uint8_t>();
-    case VariantLogicalType::UINT16:
+    case LogicalTypeId::USMALLINT:
       return node.GetData<uint16_t>();
-    case VariantLogicalType::UINT32:
+    case LogicalTypeId::UINTEGER:
       return node.GetData<uint32_t>();
-    case VariantLogicalType::UINT64:
+    case LogicalTypeId::UBIGINT:
       return node.GetData<uint64_t>();
     default:
       return std::nullopt;
@@ -364,13 +365,13 @@ std::optional<uint64_t> UnsignedOf(const VariantNode& node) {
 
 std::optional<int64_t> SignedOf(const VariantNode& node) {
   switch (node.GetTypeId()) {
-    case VariantLogicalType::INT8:
+    case LogicalTypeId::TINYINT:
       return node.GetData<int8_t>();
-    case VariantLogicalType::INT16:
+    case LogicalTypeId::SMALLINT:
       return node.GetData<int16_t>();
-    case VariantLogicalType::INT32:
+    case LogicalTypeId::INTEGER:
       return node.GetData<int32_t>();
-    case VariantLogicalType::INT64:
+    case LogicalTypeId::BIGINT:
       return node.GetData<int64_t>();
     default:
       return std::nullopt;
@@ -432,7 +433,8 @@ Fields FieldsOf(const VariantNode& node) {
         fields.phrase = value;
         break;
       case Field::Scored:
-        fields.unscored = Is(value, VariantLogicalType::BOOL_FALSE);
+        fields.unscored =
+          Is(value, LogicalTypeId::BOOLEAN) && !value.GetBool();
         break;
       case Field::Scorer:
         fields.scorer = StringOf(value);
@@ -457,7 +459,7 @@ Fields FieldsOf(const VariantNode& node) {
 void AppendWords(std::string& text, const VariantNode& array) {
   bool first = true;
   for (const auto element : array.GetArrayChildren()) {
-    if (!Is(element, VariantLogicalType::VARCHAR)) {
+    if (!Is(element, LogicalTypeId::VARCHAR)) {
       continue;
     }
     const auto word = element.GetString();
@@ -474,16 +476,16 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
     }
     first = false;
     switch (element.GetTypeId()) {
-      case VariantLogicalType::VARCHAR: {
+      case LogicalTypeId::VARCHAR: {
         const auto word = element.GetString();
         text += word.AsView();
       } break;
-      case VariantLogicalType::ARRAY:
+      case LogicalTypeId::LIST:
         text += '(';
         AppendWords(text, element);
         text += ')';
         break;
-      case VariantLogicalType::OBJECT: {
+      case LogicalTypeId::STRUCT: {
         uint64_t min = 0;
         uint64_t max = 0;
         for (const auto& entry : element.GetObjectChildren()) {
@@ -512,14 +514,14 @@ std::string Label(const Fields& node) {
     return absl::StrCat(column, ":", term);
   }
   std::string text{column};
-  if (Is(node.phrase, VariantLogicalType::ARRAY)) {
+  if (Is(node.phrase, LogicalTypeId::LIST)) {
     text += ":\"";
     AppendPhrase(text, node.phrase);
     text += '"';
     if (node.slop != 0) {
       absl::StrAppend(&text, "~", node.slop);
     }
-  } else if (Is(node.terms, VariantLogicalType::ARRAY)) {
+  } else if (Is(node.terms, LogicalTypeId::LIST)) {
     text += ":(";
     AppendWords(text, node.terms);
     text += ')';
@@ -528,7 +530,7 @@ std::string Label(const Fields& node) {
 }
 
 std::string_view ClauseKey(const Fields& node) {
-  if (Is(node.clauses, VariantLogicalType::ARRAY)) {
+  if (Is(node.clauses, LogicalTypeId::LIST)) {
     return node.expression.AsView();
   }
   if (node.unscored) {
@@ -544,7 +546,7 @@ std::string_view ClauseKey(const Fields& node) {
 std::string LuceneDescription(const Fields& node, std::string_view key,
                               bool has_details) {
   const auto expression = node.expression.AsView();
-  if (Is(node.clauses, VariantLogicalType::ARRAY)) {
+  if (Is(node.clauses, LogicalTypeId::LIST)) {
     return absl::StrCat(expression, " of:");
   }
   std::string text{key};
@@ -581,9 +583,9 @@ void AppendReal(Builder& out, T value) {
 }
 
 void AppendNumber(Builder& out, const VariantNode& node) {
-  if (Is(node, VariantLogicalType::FLOAT)) {
+  if (Is(node, LogicalTypeId::FLOAT)) {
     AppendReal(out, node.GetData<float>());
-  } else if (Is(node, VariantLogicalType::DOUBLE)) {
+  } else if (Is(node, LogicalTypeId::DOUBLE)) {
     AppendReal(out, node.GetData<double>());
   } else if (const auto value = UnsignedOf(node)) {
     out.AppendRaw(absl::AlphaNum(*value).Piece());
@@ -596,9 +598,9 @@ void AppendNumber(Builder& out, const VariantNode& node) {
 
 void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
   duckdb::StackDepth::Check();
-  const bool has_clauses = Is(node.clauses, VariantLogicalType::ARRAY);
-  const bool has_parts = Is(node.parts, VariantLogicalType::ARRAY);
-  const bool has_inputs = Is(node.inputs, VariantLogicalType::OBJECT);
+  const bool has_clauses = Is(node.clauses, LogicalTypeId::LIST);
+  const bool has_parts = Is(node.parts, LogicalTypeId::LIST);
+  const bool has_inputs = Is(node.inputs, LogicalTypeId::STRUCT);
   out.AppendRaw(R"({"value":)");
   AppendNumber(out, node.value);
   out.AppendRaw(R"(,"description":)");
@@ -608,7 +610,7 @@ void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
   bool first = true;
   const auto append = [&](const VariantNode& element,
                           std::string_view child_key) {
-    if (!Is(element, VariantLogicalType::OBJECT)) {
+    if (!Is(element, LogicalTypeId::STRUCT)) {
       return;
     }
     if (!first) {
@@ -656,7 +658,7 @@ void ExplainJsonFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       continue;
     }
     const auto root = variants.Root(row);
-    if (!Is(root, VariantLogicalType::OBJECT)) {
+    if (!Is(root, LogicalTypeId::STRUCT)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("ts_explain_json() takes the result of "
                               "ts_explain()"));

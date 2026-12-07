@@ -588,12 +588,17 @@ statement ok
 CREATE FUNCTION sif_body(a integer) RETURNS integer LANGUAGE sql AS 'SELECT a + 1';
 
 
+statement ok
+CREATE FUNCTION sif_return(a integer) RETURNS integer LANGUAGE sql RETURN a + 1;
+
+
 query
-SELECT pg_get_function_sqlbody('sif_body'::regproc) AS string_body, pg_get_function_sqlbody(0) AS missing,
+SELECT pg_get_function_sqlbody('sif_body'::regproc) AS string_body,
+       pg_get_function_sqlbody('sif_return'::regproc) AS return_body, pg_get_function_sqlbody(0) AS missing,
        pg_get_function_sqlbody('lower(text)'::regprocedure) AS builtin;
 ----
-string_body	missing	builtin
-NULL	NULL	NULL
+string_body	return_body	missing	builtin
+NULL	RETURN (($1 + 1))	NULL	NULL
 
 
 query

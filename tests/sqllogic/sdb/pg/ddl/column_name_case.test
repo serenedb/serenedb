@@ -158,6 +158,116 @@ statement ok
 DROP TABLE primakov_case;
 
 
+# Defaults, NOT NULL, CHECK constraints, comments and column privileges find
+# "C" and c apart.
+statement ok
+CREATE TABLE cnc_t ("C" INTEGER CHECK ("C" > 0), c INTEGER, k INTEGER);
+
+
+statement ok
+ALTER TABLE cnc_t ALTER COLUMN "C" SET DEFAULT 5;
+
+
+statement ok
+ALTER TABLE cnc_t ALTER COLUMN c SET NOT NULL;
+
+
+statement ok
+INSERT INTO cnc_t (c, k) VALUES (1, 1);
+
+
+query
+SELECT "C", c, k FROM cnc_t;
+----
+C	c	k
+5	1	1
+
+
+statement error null value in column "c"
+INSERT INTO cnc_t ("C", k) VALUES (2, 2);
+
+
+statement ok
+INSERT INTO cnc_t (c, k) VALUES (-1, 3);
+
+
+statement error violates check constraint
+INSERT INTO cnc_t ("C", c, k) VALUES (-1, 1, 4);
+
+
+statement ok
+ALTER TABLE cnc_t ALTER COLUMN c DROP NOT NULL;
+
+
+statement ok
+ALTER TABLE cnc_t ALTER COLUMN "C" SET NOT NULL;
+
+
+statement ok
+INSERT INTO cnc_t (k) VALUES (5);
+
+
+statement error null value in column "C"
+INSERT INTO cnc_t ("C", k) VALUES (NULL, 6);
+
+
+statement ok
+COMMENT ON COLUMN cnc_t."C" IS 'upper';
+
+
+statement ok
+COMMENT ON COLUMN cnc_t.c IS 'lower';
+
+
+query
+SELECT attname, col_description(attrelid, attnum) AS comment FROM pg_attribute
+WHERE attrelid = 'cnc_t'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	comment
+C	upper
+c	lower
+k	NULL
+
+
+statement ok
+CREATE ROLE cnc_reader;
+
+
+statement ok
+GRANT SELECT ("C") ON cnc_t TO cnc_reader;
+
+
+query
+SELECT has_column_privilege('cnc_reader', 'cnc_t', 'C', 'SELECT') AS upper,
+       has_column_privilege('cnc_reader', 'cnc_t', 'c', 'SELECT') AS lower;
+----
+upper	lower
+t	f
+
+
+statement ok
+ALTER TABLE cnc_t DROP COLUMN c;
+
+
+statement error violates check constraint
+INSERT INTO cnc_t ("C", k) VALUES (-2, 7);
+
+
+query
+SELECT has_column_privilege('cnc_reader', 'cnc_t', 'C', 'SELECT') AS upper;
+----
+upper
+t
+
+
+statement ok
+DROP TABLE cnc_t;
+
+
+statement ok
+DROP ROLE cnc_reader;
+
+
 statement ok
 DROP TABLE zhirinovsky_named;
 

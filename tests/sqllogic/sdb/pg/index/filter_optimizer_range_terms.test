@@ -23,7 +23,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM fo_rng_idx WHERE s @@ ts_between('alpha', 'alpha', true, false);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Index: fo_rng_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: fo_rng_idx; Lookup: search; Projections: id
   Index Filter:
     Empty
 
@@ -47,7 +47,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM fo_rng_idx WHERE n @@ ts_between(2, 2, true, false);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Index: fo_rng_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: fo_rng_idx; Lookup: search; Projections: id
   Index Filter:
     Empty
 
@@ -104,7 +104,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM fo_rng_idx WHERE s @@ ts_gt('beta') AND s @@ ts_le('beta');
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=0) Index: fo_rng_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: fo_rng_idx; Lookup: search; Projections: id
   Index Filter:
     Empty
 

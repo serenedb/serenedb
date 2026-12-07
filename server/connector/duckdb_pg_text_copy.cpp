@@ -118,11 +118,11 @@ class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
 
 template<duckdb::CopyFormat Format>
 duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
-  duckdb::ClientContext&, duckdb::CopyFunctionBindInput& input,
+  duckdb::ClientContext& context, duckdb::CopyFunctionBindInput& input,
   const duckdb::vector<duckdb::Identifier>& names,
   const duckdb::vector<duckdb::LogicalType>& sql_types) {
-  auto options =
-    duckdb::ParseCopyFormatOptions(Format, false, input.info.options);
+  auto options = duckdb::ParseCopyFormatOptions(context.GetContext(), Format,
+                                                false, input.info.options);
   duckdb::CheckCopyFormatOptions(options, false);
   duckdb::AppendCompressionExtension(input.file_extension, options.compression);
   auto formats = CopyFieldFormats(options, names);
@@ -133,8 +133,8 @@ duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
 template<duckdb::CopyFormat Format>
 duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> SelectCopyTo(
   duckdb::CopyToSelectInput& input) {
-  const auto options =
-    duckdb::ParseCopyFormatOptions(Format, false, input.options);
+  const auto options = duckdb::ParseCopyFormatOptions(
+    input.context.GetContext(), Format, false, input.options);
   return CopyToSelect(input, options.date_format, options.timestamp_format,
                       options.rendering);
 }

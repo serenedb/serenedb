@@ -58,8 +58,8 @@ FROM tl_idx ORDER BY docs DESC, term LIMIT 3
 ----
 QUERY PLAN
 TOP_N (est=3) Top: 3; Order By: docs DESC, term ASC
-  PROJECTION (est=6) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=6) Groups: #0; Aggregates: sum(#1)
+  PROJECTION (est=12) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=12) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=12) Index: tl_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
 
 query
@@ -77,8 +77,8 @@ FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY docs DESC, term LIMIT 3
 ----
 QUERY PLAN
 TOP_N (est=3) Top: 3; Order By: docs DESC, term ASC
-  PROJECTION (est=6) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-    HASH_GROUP_BY (est=6) Groups: #0; Aggregates: sum(#1)
+  PROJECTION (est=12) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=12) Groups: #0; Aggregates: sum(#1)
       IRESEARCH_SCAN (est=12) Index: tl_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
         Index Filter:
           Term {Field: body(string); Value: fox}
@@ -214,8 +214,8 @@ ORDER_BY (est=4) Order By: id ASC, term ASC
             Term {Field: body(string); Value: fox}
       IRESEARCH_SCAN (est=2) Index: tl_idx; Lookup: search; Projections: title
     TOP_N (est=2) Top: 2; Order By: docs DESC, term ASC
-      PROJECTION (est=6) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
-        HASH_GROUP_BY (est=6) Groups: #0; Aggregates: sum(#1)
+      PROJECTION (est=12) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+        HASH_GROUP_BY (est=12) Groups: #0; Aggregates: sum(#1)
           IRESEARCH_SCAN (est=12) Index: tl_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
 
 query

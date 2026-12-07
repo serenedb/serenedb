@@ -67,9 +67,9 @@ SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user
 n
 1
 
-# Decimal precision > 38 exceeds DuckDB's maximum AND clickhouse-cpp's native
-# read (16-byte Int128 storage vs 32 wire bytes would desync the block), so the
-# column degrades to the same toString() projection as other unmapped types.
+# Decimal precision > 38 exceeds clickhouse-cpp's native read (16-byte Int128
+# storage vs 32 wire bytes would desync the block), so the column degrades to
+# the same toString() projection as other unmapped types.
 query
 SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default',
   'DROP TABLE IF EXISTS default.h6_bigdec');

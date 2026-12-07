@@ -156,3 +156,116 @@ threads
 
 statement ok
 RESET ALL;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT 1 + 2;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 3
+  DUMMY_SCAN
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL disabled_optimizers = 'expression_rewriter';
+
+
+query
+SHOW disabled_optimizers;
+----
+disabled_optimizers
+expression_rewriter
+
+
+statement ok
+ROLLBACK;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT 1 + 2;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 3
+  DUMMY_SCAN
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter';
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SHOW disabled_optimizers;
+----
+disabled_optimizers
+expression_rewriter
+
+
+query
+EXPLAIN (FORMAT compact) SELECT 1 + 2;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: (1 + 2)
+  DUMMY_SCAN
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL disabled_optimizers = '';
+
+
+statement ok
+COMMIT;
+
+
+query
+SHOW disabled_optimizers;
+----
+disabled_optimizers
+expression_rewriter
+
+
+query
+EXPLAIN (FORMAT compact) SELECT 1 + 2;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: (1 + 2)
+  DUMMY_SCAN
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT 1 + 2;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 3
+  DUMMY_SCAN

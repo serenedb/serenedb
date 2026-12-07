@@ -1,0 +1,216 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE eifk_src_${__DATABASE__};
+
+
+statement ok
+USE eifk_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA a;
+
+
+statement ok
+CREATE SCHEMA b;
+
+
+statement ok
+CREATE TABLE b.parent (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE a.child (id INT PRIMARY KEY, pid INT REFERENCES b.parent (id));
+
+
+statement ok
+CREATE TABLE a.grandchild (id INT PRIMARY KEY, cid INT REFERENCES a.child (id));
+
+
+statement ok
+CREATE TABLE b.tree (id INT PRIMARY KEY, up INT REFERENCES b.tree (id));
+
+
+statement ok
+INSERT INTO b.parent VALUES (1), (2);
+
+
+statement ok
+INSERT INTO a.child VALUES (10, 1), (20, 2);
+
+
+statement ok
+INSERT INTO a.grandchild VALUES (100, 10);
+
+
+statement ok
+INSERT INTO b.tree VALUES (3, 1), (1, NULL), (2, 3);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eifk';
+
+
+statement ok
+CREATE DATABASE eifk_imported_${__DATABASE__};
+
+
+statement ok
+USE eifk_imported_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eifk';
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE eifk_copied_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE eifk_src_${__DATABASE__} TO eifk_copied_${__DATABASE__};
+
+
+statement ok
+USE eifk_imported_${__DATABASE__};
+
+
+query
+SELECT c.id, c.pid, g.id AS gid FROM a.child c JOIN b.parent p ON p.id = c.pid LEFT JOIN a.grandchild g ON g.cid = c.id ORDER BY c.id;
+----
+id	pid	gid
+10	1	100
+20	2	NULL
+
+
+query
+SELECT id, up FROM b.tree ORDER BY id;
+----
+id	up
+1	NULL
+2	3
+3	1
+
+
+query
+SELECT conrelid::regclass::text AS tbl, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE contype = 'f' ORDER BY 1;
+----
+tbl	def
+a.child	FOREIGN KEY (pid) REFERENCES b.parent(id)
+a.grandchild	FOREIGN KEY (cid) REFERENCES a.child(id)
+b.tree	FOREIGN KEY (up) REFERENCES b.tree(id)
+
+
+statement error violates foreign key constraint
+INSERT INTO a.child VALUES (30, 3);
+
+
+statement error violates foreign key constraint
+DELETE FROM b.parent WHERE id = 1;
+
+
+statement error violates foreign key constraint
+INSERT INTO b.tree VALUES (4, 5);
+
+
+statement ok
+USE eifk_copied_${__DATABASE__};
+
+
+query
+SELECT c.id, c.pid, g.id AS gid FROM a.child c JOIN b.parent p ON p.id = c.pid LEFT JOIN a.grandchild g ON g.cid = c.id ORDER BY c.id;
+----
+id	pid	gid
+10	1	100
+20	2	NULL
+
+
+query
+SELECT id, up FROM b.tree ORDER BY id;
+----
+id	up
+1	NULL
+2	3
+3	1
+
+
+query
+SELECT conrelid::regclass::text AS tbl, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE contype = 'f' ORDER BY 1;
+----
+tbl	def
+a.child	FOREIGN KEY (pid) REFERENCES b.parent(id)
+a.grandchild	FOREIGN KEY (cid) REFERENCES a.child(id)
+b.tree	FOREIGN KEY (up) REFERENCES b.tree(id)
+
+
+statement error violates foreign key constraint
+INSERT INTO a.child VALUES (30, 3);
+
+
+statement error violates foreign key constraint
+DELETE FROM b.parent WHERE id = 1;
+
+
+statement error violates foreign key constraint
+INSERT INTO b.tree VALUES (4, 5);
+
+
+statement ok
+USE eifk_src_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE a.cycle_a (id INT PRIMARY KEY, b INT);
+
+
+statement ok
+CREATE TABLE b.cycle_b (id INT PRIMARY KEY, a INT REFERENCES a.cycle_a (id));
+
+
+statement ok
+ALTER TABLE a.cycle_a ADD FOREIGN KEY (b) REFERENCES b.cycle_b (id);
+
+
+statement error The foreign keys of table "cycle_[ab]" and table "cycle_[ab]" form a cycle
+EXPORT DATABASE '${__TEST_DIR__}/eifk_cycle';
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE eifk_cycle_${__DATABASE__};
+
+
+statement error The foreign keys of table "cycle_[ab]" and table "cycle_[ab]" form a cycle
+COPY FROM DATABASE eifk_src_${__DATABASE__} TO eifk_cycle_${__DATABASE__};
+
+
+query
+SELECT count(*) AS tables FROM sdb_tables() WHERE database_name = 'eifk_cycle_${__DATABASE__}' AND NOT internal;
+----
+tables
+0
+
+
+statement ok
+DROP DATABASE eifk_cycle_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eifk_imported_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eifk_copied_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eifk_src_${__DATABASE__};

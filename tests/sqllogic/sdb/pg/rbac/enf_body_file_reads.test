@@ -87,15 +87,27 @@ DETAIL: Only roles with the SUPERUSER attribute may examine this parameter.
 
 
 statement error
-CREATE TEMP VIEW ebfr_pg AS SELECT nosuch FROM postgres_scan('host=127.0.0.1 port=1 user=postgres dbname=postgres', 'public', 'ebfr_t');
+CREATE TEMP VIEW ebfr_pg AS SELECT nosuch FROM postgres_query('ebfr_none', 'SELECT 1');
 ----
-db error: ERROR: permission denied for function postgres_scan
+db error: ERROR: permission denied for function postgres_query
 
 
 statement error
-CREATE TEMP MACRO ebfr_pg() AS TABLE SELECT nosuch FROM postgres_scan('host=127.0.0.1 port=1 user=postgres dbname=postgres', 'public', 'ebfr_t');
+CREATE TEMP VIEW ebfr_ch AS SELECT nosuch FROM clickhouse_scan('host=127.0.0.1 port=1 user=default database=default', 'default', 'ebfr_t');
 ----
-db error: ERROR: permission denied for function postgres_scan
+db error: ERROR: permission denied for function clickhouse_scan
+
+
+statement error
+CREATE TEMP MACRO ebfr_pg() AS TABLE SELECT nosuch FROM postgres_query('ebfr_none', 'SELECT 1');
+----
+db error: ERROR: permission denied for function postgres_query
+
+
+statement error
+CREATE TEMP MACRO ebfr_ch() AS TABLE SELECT nosuch FROM clickhouse_scan('host=127.0.0.1 port=1 user=default database=default', 'default', 'ebfr_t');
+----
+db error: ERROR: permission denied for function clickhouse_scan
 
 
 statement ok

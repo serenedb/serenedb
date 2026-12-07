@@ -384,10 +384,15 @@ HINT: Use encode_geojson for GEOMETRY values.
 statement error
 SELECT encode_geopoint('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
-db error: ERROR: No function matches the given name and argument types 'encode_geopoint(GEOMETRY('OGC:CRS84'))'. You might need to add explicit type casts.
-	Candidate functions:
-	encode_geopoint("value" JSON, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
-	encode_geopoint(*, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> tokenizer
+db error: ERROR: encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
+HINT: Use encode_geojson for GEOMETRY values.
+
+
+statement error
+SELECT encode_geopoint('POINT(2.5 1.5)'::GEOMETRY);
+----
+db error: ERROR: encode_geopoint: takes JSON text, not GEOMETRY
+HINT: Use encode_geojson for GEOMETRY values.
 
 
 statement ok
@@ -410,7 +415,7 @@ db error: ERROR: ts_lexize(): GEOMETRY type has no CRS attached; declare it with
 statement error
 SELECT ts_lexize('fn_collate', 'POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
-db error: ERROR: collate_tokens: takes text or bytes, not GEOMETRY
+db error: ERROR: collate_tokens: takes text or bytes, not GEOMETRY('OGC:CRS84')
 
 
 query

@@ -33,7 +33,6 @@
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/dependency_manager.hpp>
 #include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <duckdb/common/types/interval.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/parser/expression/columnref_expression.hpp>
@@ -879,10 +878,9 @@ void InvertedIndexEntry::Rollback(duckdb::CatalogEntry& prev_entry) {
 }
 
 bool InvertedIndexEntry::ScanColumnSegmentInfo(
-  const duckdb::QueryContext& context,
-  duckdb::ColumnSegmentInfoScanState& state,
+  duckdb::Context& context, duckdb::ColumnSegmentInfoScanState& state,
   duckdb::vector<duckdb::ColumnSegmentInfo>& result) const {
-  auto client = context.GetClientContext();
+  auto client = context.TryGetClientContext();
   if (!client) {
     return false;
   }
@@ -903,7 +901,7 @@ bool InvertedIndexEntry::ScanColumnSegmentInfo(
                  : table.GetColumns().LogicalToPhysical(keys.front()).index;
   const auto latest = _storage->State();
   result = SearchTableEntry::ColumnSegmentRows(
-    context, *latest, table, key_column, state.options.include_segment_info);
+    *latest, table, key_column, state.options.include_segment_info);
   return true;
 }
 

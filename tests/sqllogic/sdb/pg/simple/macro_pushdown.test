@@ -207,7 +207,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM mp p LEFT JOIN mp q ON mp_fbetween
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IE_JOIN (est=10000) Join Type: LEFT; Conditions: a > b, a < (b + 10)
+  IE_JOIN (est=250000) Join Type: LEFT; Conditions: a > b, a < (b + 10)
     IRESEARCH_SCAN (est=1000) Table: mp; Projections: a
     IRESEARCH_SCAN (est=1000) Table: mp; Projections: b
 

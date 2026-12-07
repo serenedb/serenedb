@@ -323,7 +323,7 @@ int64_t ParseStatementTimeout(std::string_view text) {
 uint64_t ParseMaxWalSize(const std::string& text) {
   uint64_t bytes = 0;
   try {
-    bytes = duckdb::DBConfig::ParseMemoryLimit(text);
+    bytes = duckdb::DBConfig::ParseMemoryLimitOrMaximum(text);
   } catch (const duckdb::Exception&) {
   }
   if (bytes == 0) {
@@ -752,40 +752,46 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "extra_float_digits",
       {
-        kUserSetting,
-        LogicalTypeId::INTEGER,
-        "Sets the number of digits displayed for floating-point values.",
-        [] { return duckdb::Value{"1"}; },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          auto n = value.GetValue<int32_t>();
-          if (!(-15 <= n && n <= 3)) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid value for parameter "
-                                    "\"extra_float_digits\": \"",
-                                    value.ToString(), "\""));
-          }
-        },
+        .access = kUserSetting,
+        .type = LogicalTypeId::INTEGER,
+        .description =
+          "Sets the number of digits displayed for floating-point values.",
+        .default_value = [] { return duckdb::Value{"1"}; },
+        .set_callback =
+          [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+            auto n = value.GetValue<int32_t>();
+            if (!(-15 <= n && n <= 3)) {
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                              ERR_MSG("invalid value for parameter "
+                                      "\"extra_float_digits\": \"",
+                                      value.ToString(), "\""));
+            }
+          },
+        .rebind = true,
       },
     },
     {
       "bytea_output",
       {
-        kUserSetting,
-        LogicalTypeId::VARCHAR,
-        "Sets the output format for bytea.",
-        [] { return duckdb::Value{"hex"}; },
-        OneOfEnum<ByteaOutput, "bytea_output">,
+        .access = kUserSetting,
+        .type = LogicalTypeId::VARCHAR,
+        .description = "Sets the output format for bytea.",
+        .default_value = [] { return duckdb::Value{"hex"}; },
+        .set_callback = OneOfEnum<ByteaOutput, "bytea_output">,
+        .rebind = true,
       },
     },
     {
       "xmloption",
       {
-        kUserSetting,
-        LogicalTypeId::VARCHAR,
-        "Sets whether XML data in implicit parsing and serialization "
-        "operations is to be considered as documents or content fragments.",
-        [] { return duckdb::Value{"content"}; },
-        OneOfEnum<pg::XmlOption, "xmloption">,
+        .access = kUserSetting,
+        .type = LogicalTypeId::VARCHAR,
+        .description =
+          "Sets whether XML data in implicit parsing and serialization "
+          "operations is to be considered as documents or content fragments.",
+        .default_value = [] { return duckdb::Value{"content"}; },
+        .set_callback = OneOfEnum<pg::XmlOption, "xmloption">,
+        .rebind = true,
       },
     },
 };
@@ -1100,24 +1106,27 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_levenshtein_max_terms",
       {
-        kUserSetting,
-        LogicalTypeId::INTEGER,
-        "The maximum number of dictionary terms a fuzzy predicate "
-        "(`ts_levenshtein`) expands to per index segment. Terms closest to the "
-        "query survive; the rest neither match nor contribute to scoring. "
-        "Higher values improve recall on wide expansions at the cost of "
-        "per-query work. 0 removes the cap, so every term within the edit "
-        "distance matches. Default 50.",
-        [] { return duckdb::Value::INTEGER(50); },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          auto n = value.GetValue<int32_t>();
-          if (n < 0) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid value for parameter "
-                                    "\"sdb_levenshtein_max_terms\": \"",
-                                    value.ToString(), "\""));
-          }
-        },
+        .access = kUserSetting,
+        .type = LogicalTypeId::INTEGER,
+        .description =
+          "The maximum number of dictionary terms a fuzzy predicate "
+          "(`ts_levenshtein`) expands to per index segment. Terms closest to "
+          "the query survive; the rest neither match nor contribute to "
+          "scoring. Higher values improve recall on wide expansions at the "
+          "cost of per-query work. 0 removes the cap, so every term within the "
+          "edit distance matches. Default 50.",
+        .default_value = [] { return duckdb::Value::INTEGER(50); },
+        .set_callback =
+          [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+            auto n = value.GetValue<int32_t>();
+            if (n < 0) {
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                              ERR_MSG("invalid value for parameter "
+                                      "\"sdb_levenshtein_max_terms\": \"",
+                                      value.ToString(), "\""));
+            }
+          },
+        .rebind = true,
       },
     },
     {
@@ -1210,13 +1219,14 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_disable_top_k_optimization",
       {
-        kUserSetting,
-        LogicalTypeId::BOOLEAN,
-        "When true, the optimizer skips pulling `ORDER BY <scorer>(...) DESC "
-        "LIMIT k` into the inverted-index scan, so block-max score pruning "
-        "never engages. Default: false (optimization on).",
-        [] { return duckdb::Value::BOOLEAN(false); },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+        .access = kUserSetting,
+        .type = LogicalTypeId::BOOLEAN,
+        .description =
+          "When true, the optimizer skips pulling `ORDER BY <scorer>(...) DESC "
+          "LIMIT k` into the inverted-index scan, so block-max score pruning "
+          "never engages. Default: false (optimization on).",
+        .default_value = [] { return duckdb::Value::BOOLEAN(false); },
+        .rebind = true,
       },
     },
     {
@@ -1234,13 +1244,14 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_lookup_join_source_hop",
       {
-        kUserSetting,
-        LogicalTypeId::BOOLEAN,
-        "When true, a LOOKUP_JOIN over an inverted index that returns only "
-        "source columns reads the row keys from the index in one LOOKUP_JOIN "
-        "and the source columns in a second one. Default: false.",
-        [] { return duckdb::Value::BOOLEAN(false); },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+        .access = kUserSetting,
+        .type = LogicalTypeId::BOOLEAN,
+        .description =
+          "When true, a LOOKUP_JOIN over an inverted index that returns only "
+          "source columns reads the row keys from the index in one LOOKUP_JOIN "
+          "and the source columns in a second one. Default: false.",
+        .default_value = [] { return duckdb::Value::BOOLEAN(false); },
+        .rebind = true,
       },
     },
     {

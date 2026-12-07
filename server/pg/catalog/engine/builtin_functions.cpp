@@ -127,6 +127,7 @@ char Volatility(duckdb::FunctionStability stability) {
     case duckdb::FunctionStability::VOLATILE:
       return 'v';
     case duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY:
+    case duckdb::FunctionStability::CONSISTENT_WITHIN_SETTINGS:
       return 's';
   }
 }

@@ -6,7 +6,7 @@
 namespace duckdb {
 
 ClickHouseTransaction::ClickHouseTransaction(ClickHouseCatalog &clickhouse_catalog, TransactionManager &manager,
-                                             ClientContext &context)
+                                             Context &context)
     : Transaction(manager, context), clickhouse_catalog(clickhouse_catalog) {
 }
 

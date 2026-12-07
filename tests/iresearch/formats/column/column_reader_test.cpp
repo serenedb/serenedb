@@ -5426,8 +5426,8 @@ std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
 void WriteColumnMetas(const tests::IndexDir& dir, std::string_view segment,
                       std::vector<irs::ColumnMeta> metas) {
   dir.Tracker(segment).Meta().columns =
-    [columns = std::make_shared<const irs::SegmentColumns>(
-       dir.Db(), nullptr, irs::ColumnsMeta{.columns = std::move(metas)})](
+    [columns = std::make_shared<const irs::ColumnsMeta>(
+       irs::ColumnsMeta{.columns = std::move(metas)})](
       duckdb::BinarySerializer& out) {
       irs::WriteSegmentColumns(out, *columns);
     };
@@ -5533,8 +5533,8 @@ TEST_F(ColumnReaderTest, FooterRowCountsBeyondUncompressedBlocks) {
     Db(), duckdb::LogicalType::BIGINT, COMPRESSION_UNCOMPRESSED,
     "Corrupted uncompressed segment: rows exceed the segment size", 100000,
     [&](irs::ColumnMeta& meta) {
-      ASSERT_TRUE(meta.validity.empty());
       meta.data.front().tuple_count = kCount;
+      meta.validity.front().tuple_count = kCount;
     });
 }
 
@@ -5544,8 +5544,8 @@ TEST_F(ColumnReaderTest, FooterRowCountsBeyondAlpBlocks) {
     Db(), duckdb::LogicalType::DOUBLE, COMPRESSION_ALP,
     "Corrupted ALP segment: metadata offset table exceeds the segment",
     10'000'000, [&](irs::ColumnMeta& meta) {
-      ASSERT_TRUE(meta.validity.empty());
       meta.data.front().tuple_count = kCount;
+      meta.validity.front().tuple_count = kCount;
     });
 }
 
@@ -5555,8 +5555,8 @@ TEST_F(ColumnReaderTest, FooterRowCountsBeyondAlpRdBlocks) {
     Db(), duckdb::LogicalType::DOUBLE, COMPRESSION_ALPRD,
     "Corrupted ALPRD segment: metadata offset table exceeds the segment",
     10'000'000, [&](irs::ColumnMeta& meta) {
-      ASSERT_TRUE(meta.validity.empty());
       meta.data.front().tuple_count = kCount;
+      meta.validity.front().tuple_count = kCount;
     });
 }
 
@@ -7690,7 +7690,7 @@ TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
     duckdb::MemoryStream stream;
     duckdb::BinarySerializer serializer{stream};
     serializer.Begin();
-    irs::SerializeColumn(serializer, *irs::ColumnReader::Make(std::move(meta), 0));
+    irs::SerializeColumnMeta(serializer, meta);
     serializer.End();
 
     stream.Rewind();

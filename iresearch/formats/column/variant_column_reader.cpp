@@ -35,22 +35,23 @@ namespace irs {
 
 VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
                                          std::unique_ptr<ColumnReader> validity,
-                                         std::vector<VariantRgMeta>&& rgs,
+                                         std::span<const VariantRgMeta> rgs,
                                          uint64_t file_id)
-  : ColumnReader{id, std::move(type), {}, std::move(validity), {}} {
+  : ColumnReader{id, std::move(type), std::span<const ColumnBlockMeta>{},
+                 std::move(validity), {}} {
   _variant_rgs.reserve(rgs.size());
   _variant_offsets.reserve(rgs.size() + 1);
   _variant_offsets.push_back(0);
   auto stats = duckdb::VariantStats::CreateEmpty(_type);
-  for (auto& rg : rgs) {
+  for (const auto& rg : rgs) {
     VariantRg vrg;
-    vrg.unshredded = Make(std::move(*rg.unshredded), file_id);
+    vrg.unshredded = Make(*rg.unshredded, file_id);
     auto rg_s = duckdb::VariantStats::CreateEmpty(_type);
     duckdb::VariantStats::SetUnshreddedStats(
       rg_s, vrg.unshredded->MergedStatistics());
     _row_group_columns.emplace_back(*vrg.unshredded, 1, _row_count);
     if (rg.shredded) {
-      vrg.shredded = Make(std::move(*rg.shredded), file_id);
+      vrg.shredded = Make(*rg.shredded, file_id);
       duckdb::child_list_t<duckdb::LogicalType> intermediate_children;
       intermediate_children.emplace_back("unshredded", vrg.unshredded->Type());
       intermediate_children.emplace_back("shredded", vrg.shredded->Type());

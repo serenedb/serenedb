@@ -67,6 +67,8 @@ struct IndexInputs {
   SegmentNorms norms;
 };
 
+void WriteSegmentColumns(duckdb::BinarySerializer& out,
+                         const ColumnsMeta& meta);
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta);
 
 std::string SealSegment(const SegmentFiles& files,

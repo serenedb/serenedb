@@ -25,7 +25,6 @@
 
 #include <atomic>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/main/database.hpp>
 #include <utility>
 #include <vector>
@@ -50,24 +49,27 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
   : _db{&db},
     _file{format_utils::OpenInput(fs, root, FileName(segment_name, kColFile),
                                   size, access)},
-    _ctx{db, _file.get()} {
-  Adopt(std::move(meta));
+    _ctx{db, _file.get()},
+    _meta{std::move(meta)} {
+  MakeReaders();
 }
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                duckdb::shared_ptr<duckdb::InputFile> file,
                                ColumnsMeta meta)
-  : _db{&db}, _file{std::move(file)}, _ctx{db, _file.get()} {
-  Adopt(std::move(meta));
+  : _db{&db},
+    _file{std::move(file)},
+    _ctx{db, _file.get()},
+    _meta{std::move(meta)} {
+  MakeReaders();
 }
 
-void SegmentColumns::Adopt(ColumnsMeta meta) {
+void SegmentColumns::MakeReaders() {
   const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
-  _owned.reserve(meta.columns.size());
-  for (auto& column : meta.columns) {
-    Index(*_owned.emplace_back(ColumnReader::Make(std::move(column), file_id)));
+  _owned.reserve(_meta.columns.size());
+  for (const auto& column : _meta.columns) {
+    Index(*_owned.emplace_back(ColumnReader::Make(column, file_id)));
   }
-  _row_group_starts = std::move(meta.row_group_starts);
 }
 
 SegmentColumns::SegmentColumns(
@@ -88,24 +90,6 @@ void SegmentColumns::Index(const ColumnReader& column) {
 const ColumnReader* SegmentColumns::Column(field_id id) const noexcept {
   auto it = _by_id.find(id);
   return it == _by_id.end() ? nullptr : it->second;
-}
-
-void WriteSegmentColumns(duckdb::BinarySerializer& out,
-                         const SegmentColumns& columns) {
-  const auto readers = columns.Columns();
-  out.WriteOptionalList(
-    kSegColumns, "columns", readers.size(),
-    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      list.WriteObject([&](duckdb::BinarySerializer& obj) {
-        SerializeColumn(obj, *readers[i]);
-      });
-    });
-  const auto starts = columns.RowGroupStarts();
-  out.WriteOptionalList(
-    kSegRowGroupStarts, "row_group_starts", starts.size(),
-    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      list.WriteElement(starts[i]);
-    });
 }
 
 }  // namespace irs

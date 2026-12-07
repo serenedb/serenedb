@@ -246,6 +246,22 @@ std::string ReadBytes(duckdb::FileSystem& fs, std::string_view root,
 
 }  // namespace
 
+void WriteSegmentColumns(duckdb::BinarySerializer& out,
+                         const ColumnsMeta& meta) {
+  out.WriteOptionalList(
+    kSegColumns, "columns", meta.columns.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteObject([&](duckdb::BinarySerializer& obj) {
+        SerializeColumnMeta(obj, meta.columns[i]);
+      });
+    });
+  out.WriteOptionalList(
+    kSegRowGroupStarts, "row_group_starts", meta.row_group_starts.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteElement(meta.row_group_starts[i]);
+    });
+}
+
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta) {
 #ifndef IRESEARCH_NO_VECTOR
   out.WriteOptionalList(

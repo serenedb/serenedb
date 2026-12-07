@@ -785,12 +785,9 @@ std::string FileList(uint8_t kinds, uint32_t sizes) {
   });
 }
 
-PartWriter RowGroups(const IndexDir& dir, std::vector<uint64_t> starts) {
-  auto columns = std::make_shared<const irs::SegmentColumns>(
-    dir.Db(), nullptr,
-    irs::ColumnsMeta{.row_group_starts = std::move(starts)});
-  return [columns](duckdb::BinarySerializer& out) {
-    irs::WriteSegmentColumns(out, *columns);
+PartWriter RowGroups(std::vector<uint64_t> starts) {
+  return [starts = std::move(starts)](duckdb::BinarySerializer& out) {
+    irs::WriteSegmentColumns(out, {.row_group_starts = starts});
   };
 }
 
@@ -811,7 +808,7 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   files.sizes[irs::KindIndex(irs::kPosFile)] = 400;
   files.sizes[irs::KindIndex(irs::kNrmFile)] = 500;
 
-  const auto size = WriteSeg(dir(), files, RowGroups(dir(), {0, 64}));
+  const auto size = WriteSeg(dir(), files, RowGroups({0, 64}));
   ASSERT_EQ(SegBytes(dir(), kId).size(), size);
 
   const auto meta = ReadSeg(dir(), kId);
@@ -860,7 +857,7 @@ TEST_P(FormatTestCase, segment_file_damaged) {
   };
   files.sizes[irs::KindIndex(irs::kColFile)] = 10;
   files.sizes[irs::KindIndex(irs::kIdxFile)] = 20;
-  WriteSeg(dir(), files, RowGroups(dir(), {0}));
+  WriteSeg(dir(), files, RowGroups({0}));
   const auto bytes = SegBytes(dir(), 1);
   ReadSeg(dir(), 1);
 

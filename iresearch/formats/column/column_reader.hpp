@@ -108,6 +108,7 @@ struct ColumnMeta {
   uint8_t compression_level = 0;
 };
 
+void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta);
 ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d);
 
 struct VariantScanState;
@@ -171,7 +172,7 @@ class ColumnReader {
 
   virtual ~ColumnReader() = default;
 
-  static std::unique_ptr<ColumnReader> Make(ColumnMeta&& meta,
+  static std::unique_ptr<ColumnReader> Make(const ColumnMeta& meta,
                                             uint64_t file_id);
 
   field_id Id() const noexcept { return _id; }
@@ -216,9 +217,6 @@ class ColumnReader {
   const ColumnReader& StructField(size_t i) const noexcept {
     SDB_ASSERT(i < _children.size());
     return *_children[i];
-  }
-  std::span<const std::unique_ptr<ColumnReader>> Children() const noexcept {
-    return _children;
   }
 
   template<typename Visitor>
@@ -418,6 +416,10 @@ class ColumnReader {
 
  protected:
   ColumnReader(field_id id, duckdb::LogicalType type,
+               std::span<const ColumnBlockMeta> segments,
+               std::unique_ptr<ColumnReader> validity,
+               std::vector<std::unique_ptr<ColumnReader>> children);
+  ColumnReader(field_id id, duckdb::LogicalType type,
                std::vector<ColumnBlockMeta> segments,
                std::unique_ptr<ColumnReader> validity,
                std::vector<std::unique_ptr<ColumnReader>> children);
@@ -509,13 +511,12 @@ class ColumnReader {
 
   field_id _id;
   std::unique_ptr<std::atomic<bool>[]> _touched;
-  std::vector<ColumnBlockMeta> _segments;
+  std::vector<ColumnBlockMeta> _owned_segments;
+  std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };
-
-void SerializeColumn(duckdb::BinarySerializer& s, const ColumnReader& column);
 
 inline duckdb::Vector& ResetScratch(
   std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,

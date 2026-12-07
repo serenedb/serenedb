@@ -70,23 +70,21 @@ class SegmentColumns final {
   const duckdb::InputFile* File() const noexcept { return _file.get(); }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
   std::span<const uint64_t> RowGroupStarts() const noexcept {
-    return _row_group_starts;
+    return _meta.row_group_starts;
   }
+  const ColumnsMeta& Meta() const noexcept { return _meta; }
 
  private:
   void Index(const ColumnReader& column);
-  void Adopt(ColumnsMeta meta);
+  void MakeReaders();
 
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
+  ColumnsMeta _meta;
   std::vector<std::unique_ptr<ColumnReader>> _owned;
   std::vector<const ColumnReader*> _columns;
   irs::containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
-  std::vector<uint64_t> _row_group_starts;
 };
-
-void WriteSegmentColumns(duckdb::BinarySerializer& out,
-                         const SegmentColumns& columns);
 
 }  // namespace irs

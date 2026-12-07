@@ -479,11 +479,10 @@ std::string Serialized(const PartWriter& part) {
 PartWriter ColumnsPart(duckdb::DatabaseInstance& db,
                        const irs::SegmentFileSizes& sizes,
                        const irs::SegmentColumns& columns) {
-  auto copy = std::make_shared<const irs::SegmentColumns>(
-    db, nullptr,
+  auto copy = std::make_shared<const irs::ColumnsMeta>(
     ColumnsMetaOf(db, sizes[irs::KindIndex(irs::kColFile)],
                   [&](duckdb::BinarySerializer& out) {
-                    irs::WriteSegmentColumns(out, columns);
+                    irs::WriteSegmentColumns(out, columns.Meta());
                   }));
   return [copy](duckdb::BinarySerializer& out) {
     irs::WriteSegmentColumns(out, *copy);

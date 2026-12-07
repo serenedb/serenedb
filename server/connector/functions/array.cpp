@@ -711,10 +711,19 @@ template<std::signed_integral T>
 void IntegerArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
                           duckdb::Vector& result) {
   const ArrayToStringInput input{args};
+  const duckdb::VectorRows leaves{input.leaves};
   const auto* values = input.leaves.GetData<T>();
+  T sample[duckdb::NumberText::SHAPE_SAMPLE];
+  duckdb::idx_t sampled = 0;
+  for (duckdb::idx_t i = 0;
+       i < input.leaf_count && sampled < duckdb::NumberText::SHAPE_SAMPLE;
+       ++i) {
+    if (leaves.Valid(i)) {
+      sample[sampled++] = values[i];
+    }
+  }
   auto choice = duckdb::NumberText::ChooseIntegers<T>(
-    std::min(input.leaf_count, duckdb::NumberText::SHAPE_SAMPLE),
-    [&](duckdb::idx_t i) { return values[i]; });
+    sampled, [&](duckdb::idx_t i) { return sample[i]; });
   T signs = 0;
   for (duckdb::idx_t i = 0; i < input.leaf_count; ++i) {
     signs |= values[i];

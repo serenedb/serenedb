@@ -1082,6 +1082,35 @@ def test_parameter_of_a_duckdb_type(conn, sql, fmt, param, expected):
     assert first_field(m) == expected, first_field(m)
 
 
+_INET_LOCALHOST = bytes([2, 32, 0, 4, 127, 0, 0, 1])
+
+
+@pytest.mark.parametrize(
+    "sql, fmt, params, expected",
+    [
+        ("select $1::STRUCT(a INTEGER), $2::STRUCT(a DATE)", 1,
+         (_record((23, struct.pack("!i", 1))),
+          _record((1082, struct.pack("!i", 8766)))),
+         [b"(1)", b"(2024-01-01)"]),
+        ("select $1::STRUCT(a INET), $2::STRUCT(a BIGINT)", 1,
+         (_record((869, _INET_LOCALHOST)), _record((20, _INET_LOCALHOST))),
+         [b"(127.0.0.1)", b"(153122406641172481)"]),
+        ("select $1::STRUCT(a INTEGER), $2::STRUCT(a DATE)", 0,
+         (b"(1)", b"(2024-01-01)"),
+         [b"(1)", b"(2024-01-01)"]),
+    ],
+)
+def test_record_parameters_of_different_types_in_one_bind(conn, sql, fmt,
+                                                          params, expected):
+    conn.parse("", sql, oids=(0, 0))
+    conn.bind("", "", params=params, formats=(fmt, fmt))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert "E" not in types(m), errors(m)
+    assert all_fields(m) == expected, all_fields(m)
+
+
 def test_aclitem_text_param_is_canonical(conn):
     conn.parse("", "select $1::text", oids=(1033,))
     conn.bind("", "", params=(b'"postgres"=r/postgres',))

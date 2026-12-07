@@ -247,15 +247,18 @@ bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
 
 bool ReceivesText(const duckdb::LogicalType& type);
 
+struct RecordFieldDecoders {
+  duckdb::LogicalType type;
+  std::vector<DeserializationFunction<VectorSink>> functions;
+};
+
 // Field deserializers of record-like types (STRUCT/MAP), cached by
 // (type identity | format bit) -- a bind decodes mixed-format params, so the
 // same type can need both a text and a binary decoder set. The deserialize twin
 // of serialize's TypesSerializationCache; children only ever decode into
 // vectors, so the value type is fixed to VectorSink.
 struct RecordDeserializers {
-  irs::containers::NodeHashMap<uintptr_t,
-                               std::vector<DeserializationFunction<VectorSink>>>
-    fields;
+  irs::containers::NodeHashMap<uintptr_t, RecordFieldDecoders> fields;
 };
 
 }  // namespace sdb::pg

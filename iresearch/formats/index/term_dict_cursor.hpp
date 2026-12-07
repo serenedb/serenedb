@@ -26,7 +26,7 @@
 #include <duckdb/storage/external_file_cache/read_ahead_window.hpp>
 #include <utility>
 
-#include "iresearch/formats/index/field_reader.hpp"
+#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_block.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
@@ -75,7 +75,7 @@ class BlockStream {
         ReadAhead(field, block);
       }
     }
-    if (!field.Small()) {
+    if (!field.OneBlock()) {
       Watch(field, block);
     }
   }
@@ -148,7 +148,7 @@ class BlockStream {
     }
   }
 
-  duckdb::ReadAheadWindow _blocks_ahead;
+  duckdb::ReadAheadWindow<> _blocks_ahead;
   WarmRange _warm;
   ColdBlocks* _cold = nullptr;
   uint32_t _epoch = 0;

@@ -25,10 +25,10 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/ann_entries.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/ann/shared_floor.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs::ann {
@@ -40,8 +40,7 @@ struct MaxSimBound {
 
 class MaxSimCandidates {
  public:
-  void Search(const AnnIndex& ann, const AnnEntries& entries,
-              const SubReader& segment, const PrepareContext& ctx,
+  void Search(uint32_t d, const SegmentView& segment, const PrepareContext& ctx,
               const VectorFilterOptions& opts, uint32_t effort,
               std::span<const float> vectors,
               std::span<const uint32_t> group_ends);

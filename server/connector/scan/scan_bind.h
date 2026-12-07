@@ -256,7 +256,7 @@ struct RelationSpec {
     duckdb::ClientContext& context) const {
     return {context,
             inverted_index ? inverted_index->catalog : table_entry->catalog,
-            *inverted_config};
+            inverted_config};
   }
 };
 
@@ -377,9 +377,9 @@ struct DeferredBuild {
 
 DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
-                                  const irs::CompositeReader& reader);
+                                  const search::StoreVersion& reader);
 
-bool RowsOnlySegment(const irs::SubReader& segment);
+bool RowsOnlySegment(const irs::SegmentView& segment);
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
                                          const irs::Filter& filter);

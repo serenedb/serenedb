@@ -12,7 +12,7 @@ add_library(
     iresearch-test-support
     OBJECT
     formats/column/test_cs_helpers.cpp
-    hook_file_system.cpp
+    scripted_file_system.cpp
     search/filter_test_case_base.cpp
     tests_main.cpp
     tests_param.cpp
@@ -81,7 +81,6 @@ add_executable(
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/validity_mask_tests.cpp
-    formats/ann_build_env_test.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
     formats/column/col_byte_codecs_test.cpp
@@ -113,7 +112,6 @@ add_executable(
     index/index_adopt_tests.cpp
     index/index_column_tests.cpp
     index/index_death_tests.cpp
-    index/index_profile_tests.cpp
     index/index_tests.cpp
     index/inverter_oracle_test.cpp
     index/inverter_tests.cpp
@@ -196,6 +194,7 @@ add_executable(
     utils/bit_utils_tests.cpp
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
+    utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
@@ -215,6 +214,7 @@ add_executable(
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
     utils/serializer_tests.cpp
+    utils/simd_test.cpp
     utils/string_tests.cpp
     utils/utf8_utils_test.cpp
     utils/wildcard_utils_test.cpp
@@ -223,11 +223,7 @@ add_executable(
 )
 target_link_libraries(
     iresearch-tests
-    PRIVATE
-        iresearch-test-support
-        iresearch-test-writer
-        search-benchmark-common
-        zxc::zxc_lib
+    PRIVATE iresearch-test-support iresearch-test-writer search-benchmark-common
 )
 target_include_directories(
     iresearch-tests

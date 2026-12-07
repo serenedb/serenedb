@@ -81,7 +81,6 @@ target_link_libraries(
         boost_boost
         simdjson
         simdutf
-        sse2neon
         pcg
         re2
         roaring::roaring
@@ -92,7 +91,6 @@ target_link_libraries(
         absl::symbolize
         duckdb_fsst
         lz4_static
-        zxc::zxc_lib
 )
 
 if(IRESEARCH_BENCH)
@@ -105,7 +103,6 @@ endif()
 
 target_include_directories(
     iresearch
-    SYSTEM
     PUBLIC
         ${CMAKE_SOURCE_DIR}/third_party/duckdb/extension/core_functions/include
 )

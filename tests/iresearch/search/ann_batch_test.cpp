@@ -24,13 +24,11 @@
 #include <deque>
 #include <duckdb.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
-#include <iresearch/formats/ivf/ivf_reader.hpp>
-#include <iresearch/index/composite_reader.hpp>
+#include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/ann/batch.hpp>
 #include <iresearch/search/ann/family.hpp>
-#include <iresearch/search/detail/ann_index.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/vector_slots.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
@@ -42,7 +40,6 @@
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
-#include "index/test_index_writer.hpp"
 #include "index_dir.hpp"
 #include "tests_shared.hpp"
 
@@ -109,7 +106,6 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
  protected:
   void SetUp() final {
     const auto& c = GetParam();
-    auto opts = irs::tests::DefaultWriterOptions();
     const irs::AnnInfo ann{
       .kind = c.kind,
       .index_id = kVec,
@@ -122,23 +118,26 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
       .m = 8,
       .ef_construction = 64,
     };
-    opts.anns[kVec].push_back(kVec);
-    opts.column_options = [ann](irs::field_id id) {
+    irs::AnnFieldsByColumn anns;
+    anns[kVec].push_back(kVec);
+    auto columns = [ann](irs::field_id id) {
       irs::ColumnOptions col;
       if (id == kVec) {
         col.ann_info = ann;
       }
       return col;
     };
-    _writer = tests::IndexWriter::Make(_dir, tests::kOmCreate, std::move(opts));
-    ASSERT_NE(nullptr, _writer);
+    const tests::IndexOptions opts{
+      .fields = tests::FieldOptions(std::move(columns), DEFAULT_ROW_GROUP_SIZE,
+                                    std::move(anns)),
+    };
     const auto rows = MakeVectors(kRows, 7);
+    auto writer = _dir.Session(opts);
     {
-      auto trx = _writer->GetBatch();
       const duckdb::string_t even{"even", 4};
       const duckdb::string_t odd{"odd", 3};
       for (uint32_t i = 0; i < kRows; ++i) {
-        auto doc = trx.Insert();
+        auto doc = writer.Insert();
         const auto d = doc.DocId();
         EXPECT_TRUE(doc.WithField(kTag, irs::StringLayout::kStrings,
                                   irs::IndexFeatures::Freq,
@@ -147,17 +146,16 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
                                       emit(d % 2 == 0 ? even : odd, d);
                                     });
                                   }));
-        WriteVectorAt(*doc.GetColWriter(), d, rows.data() + i * kDim);
+        WriteVectorAt(*doc.Columns(), d, rows.data() + i * kDim);
       }
-      trx.Commit();
     }
-    _writer->RefreshCommit();
-    _reader = _writer->GetSnapshot();
+    _dir.Commit(writer);
+    _reader = _dir.Read();
     ASSERT_EQ(1U, _reader.size());
     if (c.kind == irs::AnnKind::Ivf) {
-      const auto* ivf = static_cast<const irs::IvfIndex*>(_reader[0].Ann(kVec));
-      ASSERT_NE(nullptr, ivf);
-      ASSERT_GT(ivf->Tree().Levels(), 1U);
+      const auto* tree = _reader[0].Centroids(kVec);
+      ASSERT_NE(nullptr, tree);
+      ASSERT_GT(tree->Levels(), 1U);
     }
     _queries = MakeVectors(kQueries, 11);
   }
@@ -188,13 +186,10 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
         removal.Add(0, doc);
       }
     }
-    auto trx = _writer->GetBatch();
-    trx.Remove(std::move(removal).Finish(_reader));
-    trx.Commit();
-    _writer->RefreshCommit();
-    _reader = _writer->GetSnapshot();
+    _dir.Remove(*std::move(removal).Finish(_reader));
+    _reader = _dir.Read();
     ASSERT_EQ(1U, _reader.size());
-    ASSERT_LT(_reader[0].live_docs_count(), _reader[0].docs_count());
+    ASSERT_LT(_reader[0].LiveDocs(), _reader[0].Docs());
   }
 
   Hits Single(std::span<const float> query) const {
@@ -221,8 +216,7 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
 
   std::vector<Hits> Batch(std::span<const float> queries) const {
     const auto& segment = _reader[0];
-    const auto* ann = segment.Ann(kVec);
-    EXPECT_NE(nullptr, ann);
+    EXPECT_NE(0U, irs::ann::Dim(segment, kVec));
     std::deque<irs::ann::SharedFloor> floors;
     std::vector<irs::ann::Collector> collectors;
     for (uint32_t q = 0; q < queries.size() / kDim; ++q) {
@@ -236,9 +230,9 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
         irs::ann::NormalizeQuery(query, query);
       }
     }
-    ann->SearchBatch(segment, {}, opts,
-                     irs::ann::QueryBatch{.vectors = normalized, .d = kDim},
-                     opts.nprobe, collectors);
+    irs::ann::SearchBatch(
+      segment, {}, opts, irs::ann::QueryBatch{.vectors = normalized, .d = kDim},
+      opts.nprobe, collectors);
     std::vector<Hits> out;
     for (auto& collector : collectors) {
       out.push_back(TopK(collector.Flush()));
@@ -248,8 +242,7 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
 
   ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
                          TestEnv::MemoryRoot()};
-  tests::IndexWriter::ptr _writer;
-  irs::CompositeReader _reader;
+  tests::Reader _reader;
   std::vector<float> _queries;
   std::shared_ptr<const irs::Filter> _inner;
 };

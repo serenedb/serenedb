@@ -26,7 +26,7 @@
 #include <duckdb/execution/row_id_deduplicator.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/types.hpp>
 #include <memory>
 
@@ -34,7 +34,7 @@ namespace sdb::connector {
 
 class RowPositionDeduplicator {
  public:
-  explicit RowPositionDeduplicator(const irs::IndexReader& view);
+  explicit RowPositionDeduplicator(std::span<const irs::SegmentView> view);
   ~RowPositionDeduplicator();
 
   RowPositionDeduplicator(const RowPositionDeduplicator&) = delete;
@@ -47,16 +47,17 @@ class RowPositionDeduplicator {
  private:
   using Bitset = irs::DocumentMaskBuilder::Bitset;
 
-  uint64_t* WordsOf(uint32_t unit, irs::doc_id_t doc);
+  uint64_t* WordsOf(uint32_t segment, irs::doc_id_t doc);
 
-  uint32_t _units;
+  uint32_t _segments;
   std::unique_ptr<uint32_t[]> _first_page;
   std::unique_ptr<std::atomic<Bitset*>[]> _pages;
 };
 
 class RowPositionSet final : public duckdb::RowIdSet {
  public:
-  explicit RowPositionSet(const irs::IndexReader& view) : _rows{view} {}
+  explicit RowPositionSet(std::span<const irs::SegmentView> view)
+    : _rows{view} {}
 
   duckdb::idx_t Register(duckdb::DataChunk& input,
                          duckdb::idx_t row_id_start) final {

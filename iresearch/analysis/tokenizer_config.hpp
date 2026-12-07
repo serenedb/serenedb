@@ -21,9 +21,11 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "classification_tokenizer.hpp"
 #include "collation_tokenizer.hpp"
@@ -33,6 +35,8 @@
 #include "html_strip_tokenizer.hpp"
 #include "icu_text_tokenizer.hpp"
 #include "iresearch/analysis/keyword_tokenizer.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "multi_delimited_tokenizer.hpp"
 #include "nearest_neighbors_tokenizer.hpp"
@@ -61,87 +65,124 @@ class SharedObjectCache;
 }  // namespace duckdb
 namespace irs::analysis {
 
-struct TokenizerConfig {
-  std::variant<
-    KeywordTokenizer::Options, StemmingTokenizer::Options,
-    DelimitedTokenizer::Options, MultiDelimitedTokenizer::Options,
-    PatternTokenizer::Options, PathHierarchyTokenizer::Options,
-    NGramTokenizer::Options, NormalizingTokenizer::Options,
-    TextTokenizer::Options, StopwordsTokenizer::Options,
-    ClassificationTokenizer::Options, CollationTokenizer::Options,
-    SolrSynonymsTokenizer::Options, WordnetSynonymsTokenizer::Options,
-    NearestNeighborsTokenizer::Options, GeoPointTokenizer::Options,
-    GeoJsonTokenizer::Options, WildcardTokenizer::Options,
-    PipelineTokenizer::Options, UnionTokenizer::Options,
-    SparseNGramTokenizer::Options, SplitByNonAlphaTokenizer::Options,
-    SqlTokenizer::Options, ShingleTokenizer::Options, IcuTextTokenizer::Options,
-    HtmlStripTokenizer::Options, FilterTokensTokenizer::Options>
-    config;
+template<typename... Templates>
+struct TokenizerTemplates {
+  using Definition = std::variant<typename Templates::Options...>;
 };
 
-TokenizerConfig Clone(const TokenizerConfig& cfg);
+using AllTemplates = TokenizerTemplates<
+  KeywordTokenizer, StemmingTokenizer, DelimitedTokenizer,
+  MultiDelimitedTokenizer, PatternTokenizer, PathHierarchyTokenizer,
+  NGramTokenizer, NormalizingTokenizer, TextTokenizer, StopwordsTokenizer,
+  ClassificationTokenizer, CollationTokenizer, SolrSynonymsTokenizer,
+  WordnetSynonymsTokenizer, NearestNeighborsTokenizer, GeoPointTokenizer,
+  GeoJsonTokenizer, WildcardTokenizer, PipelineTokenizer, UnionTokenizer,
+  SparseNGramTokenizer, SplitByNonAlphaTokenizer, SqlTokenizer,
+  ShingleTokenizer, IcuTextTokenizer, HtmlStripTokenizer,
+  FilterTokensTokenizer>;
 
-namespace detail {
+struct TokenizerOptions {
+  AllTemplates::Definition config;
+  duckdb::LogicalTypeId input = duckdb::LogicalTypeId::INVALID;
+  duckdb::LogicalTypeId term_type = duckdb::LogicalTypeId::INVALID;
+};
 
-inline std::unique_ptr<TokenizerConfig> CloneChild(
-  const std::unique_ptr<TokenizerConfig>& child) {
-  if (!child) {
-    return nullptr;
+struct BoundTokenizerOptions : TokenizerOptions {};
+
+inline auto SerdeFields(BoundTokenizerOptions& bound) {
+  return utils::FieldsOf(static_cast<TokenizerOptions&>(bound));
+}
+
+inline auto SerdeFields(const BoundTokenizerOptions& bound) {
+  return utils::FieldsOf(static_cast<const TokenizerOptions&>(bound));
+}
+
+template<typename Options>
+TokenTraits ResolveTraits(const Options& /*options*/) {
+  return Options::Owner::kTraits;
+}
+
+template<typename Options>
+  requires requires(const Options& options) {
+    Options::Owner::ResolveTraits(options);
   }
-  return std::make_unique<TokenizerConfig>(Clone(*child));
+TokenTraits ResolveTraits(const Options& options) {
+  return Options::Owner::ResolveTraits(options);
 }
 
-}  // namespace detail
-
-inline TokenizerConfig Clone(const TokenizerConfig& cfg) {
-  TokenizerConfig out;
-  std::visit(
-    [&]<typename Options>(const Options& opts) {
-      if constexpr (std::is_same_v<Options, PipelineTokenizer::Options> ||
-                    std::is_same_v<Options, UnionTokenizer::Options>) {
-        Options copy;
-        copy.children.reserve(opts.children.size());
-        for (const auto& child : opts.children) {
-          copy.children.push_back(detail::CloneChild(child));
-        }
-        out.config = std::move(copy);
-      } else if constexpr (std::is_same_v<Options,
-                                          WildcardTokenizer::Options>) {
-        Options copy;
-        copy.ngram_size = opts.ngram_size;
-        copy.base_analyzer = detail::CloneChild(opts.base_analyzer);
-        out.config = std::move(copy);
-      } else if constexpr (std::is_same_v<Options, ShingleTokenizer::Options>) {
-        Options copy;
-        copy.min_shingle_size = opts.min_shingle_size;
-        copy.max_shingle_size = opts.max_shingle_size;
-        copy.output_unigrams = opts.output_unigrams;
-        copy.fallback_unigrams = opts.fallback_unigrams;
-        copy.token_separator = opts.token_separator;
-        copy.frequent_words = opts.frequent_words;
-        copy.base_analyzer = detail::CloneChild(opts.base_analyzer);
-        out.config = std::move(copy);
-      } else {
-        out.config = opts;
-      }
-    },
-    cfg.config);
-  return out;
+inline TokenTraits TraitsOf(const TokenizerOptions& bound) {
+  return std::visit([](const auto& options) { return ResolveTraits(options); },
+                    bound.config);
 }
 
-// Takes the config by value; callers preserving a stored config pass Clone().
-inline Tokenizer::ptr CreateTokenizer(TokenizerConfig cfg,
-                                      duckdb::SharedObjectCache& cache) {
+template<typename Options>
+duckdb::LogicalTypeId ResolvePatternTermType(const Options& /*options*/,
+                                             const TokenizerOptions& bound) {
+  return bound.term_type;
+}
+
+template<typename Options>
+  requires requires(const Options& options, duckdb::LogicalTypeId input) {
+    Options::Owner::ResolvePatternTermType(options, input);
+  }
+duckdb::LogicalTypeId ResolvePatternTermType(const Options& options,
+                                             const TokenizerOptions& bound) {
+  return Options::Owner::ResolvePatternTermType(options, bound.input);
+}
+
+inline duckdb::LogicalTypeId PatternTermTypeOf(const TokenizerOptions& bound) {
   return std::visit(
-    [&](auto&& opts) -> Tokenizer::ptr {
-      using Owner = typename std::decay_t<decltype(opts)>::Owner;
-      if constexpr (requires { Owner::Make(std::move(opts), cache); }) {
-        return Owner::Make(std::move(opts), cache);
-      } else {
-        return Owner::Make(std::move(opts));
-      }
+    [&](const auto& options) { return ResolvePatternTermType(options, bound); },
+    bound.config);
+}
+
+TokenizerOptions Clone(const TokenizerOptions& cfg);
+
+BoundTokenizerOptions Clone(const BoundTokenizerOptions& bound);
+
+bool RunsSql(const TokenizerOptions& options);
+
+inline Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
+                                      duckdb::SharedObjectCache& cache) {
+  SDB_ENSURE(bound.term_type != duckdb::LogicalTypeId::INVALID);
+  const MakeContext ctx{.input = bound.input, .cache = cache};
+  return std::visit(
+    [&]<typename Options>(const Options& options) -> Tokenizer::ptr {
+      auto tokenizer = Options::Owner::Make(options, ctx);
+      SDB_ASSERT(!tokenizer || tokenizer->Traits() == ResolveTraits(options));
+      return tokenizer;
     },
-    std::move(cfg.config));
+    bound.config);
+}
+
+inline Tokenizer::ptr CreateTokenizer(
+  const std::unique_ptr<TokenizerOptions>& bound,
+  duckdb::SharedObjectCache& cache) {
+  return bound ? CreateTokenizer(*bound, cache) : nullptr;
+}
+
+inline std::vector<Tokenizer::ptr> CreateTokenizers(
+  std::span<const std::unique_ptr<TokenizerOptions>> children,
+  duckdb::SharedObjectCache& cache) {
+  std::vector<Tokenizer::ptr> tokenizers;
+  tokenizers.reserve(children.size());
+  for (const auto& child : children) {
+    SDB_ASSERT(child);
+    auto tokenizer = CreateTokenizer(*child, cache);
+    SDB_ENSURE(tokenizer);
+    tokenizers.push_back(std::move(tokenizer));
+  }
+  return tokenizers;
+}
+
+BoundTokenizerOptions BindConfig(TokenizerOptions definition,
+                                 const duckdb::LogicalType& input,
+                                 BindContext& ctx);
+
+inline void BindChild(std::unique_ptr<TokenizerOptions>& child,
+                      const duckdb::LogicalType& input, BindContext& ctx) {
+  child = std::make_unique<TokenizerOptions>(
+    BindConfig(std::move(*child), input, ctx));
 }
 
 }  // namespace irs::analysis

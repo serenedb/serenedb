@@ -24,7 +24,8 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr SplitByNonAlphaTokenizer::Make(Options opts) {
+Tokenizer::ptr SplitByNonAlphaTokenizer::Make(const Options& opts,
+                                              const MakeContext& /*ctx*/) {
   return std::make_unique<SplitByNonAlphaTokenizer>(opts);
 }
 

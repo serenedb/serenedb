@@ -11,6 +11,7 @@ add_executable(
     database_directory_test.cpp
     drain_gate_test.cpp
     docs_search_test.cpp
+    fd_table_test.cpp
     duckdb_detach_test.cpp
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
@@ -49,25 +50,32 @@ add_executable(
     registry_test.cpp
     runtime_test.cpp
     scorer_bounds_test.cpp
+    search_compaction_claims_test.cpp
     search_engine_test.cpp
     search_log_entry_test.cpp
+    search_store_version_test.cpp
     search_table_changes_test.cpp
     serializer_binary_test.cpp
     serializer_test.cpp
+    stack_trace_test.cpp
     storage_version_test.cpp
     striped_counters_test.cpp
     catalog/log_test.cpp
+    catalog/pins_test.cpp
     catalog/entry/tokenizer_test.cpp
     catalog/entry/inverted_index_config_test.cpp
     connector/ai_functions_test.cpp
     connector/col_filter_share_test.cpp
     connector/copy_in_batches_test.cpp
+    pg_datetime_text_test.cpp
     connector/duckdb_search_filter_builder_test.cpp
     connector/duckdb_search_sink_writer_test.cpp
     connector/index_lifecycle_test.cpp
     connector/inet_terms_test.cpp
+    connector/pg_filter_pushdown_test.cpp
     connector/pg_progress_registry_test.cpp
     connector/pg_serialize_array_test.cpp
+    connector/pg_serialize_chunk_test.cpp
     connector/pgoutput_test.cpp
     connector/reindex_removes_test.cpp
     connector/row_position_deduplicator_test.cpp
@@ -91,9 +99,13 @@ target_link_libraries(
         iresearch-test-writer
 )
 sdb_link_duckdb_extensions(serenedb-tests)
+target_include_directories(
+    serenedb-tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/third_party/database-connector/src/include
+)
 
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PRIVATE serene_docs_index)
     add_dependencies(serenedb-tests serenedb)
-    sdb_embed_docs_index(serenedb-tests)
+    sdb_embed_docs_index(serenedb-tests serenedb)
 endif()

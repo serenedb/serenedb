@@ -34,11 +34,11 @@
 #include <duckdb/planner/expression_iterator.hpp>
 #include <functional>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/ann/batch.hpp>
 #include <iresearch/search/ann/family.hpp>
-#include <iresearch/search/detail/ann_index.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
+#include <iresearch/search/detail/vector_filter_options.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -163,8 +163,8 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
   InitScanState(g, &context, bind, scan_input);
   g.scan = &bind;
   g.view = bind.Read(context);
-  g.reader = g.view.reader;
-  g.total_segments = g.reader->size();
+  g.reader = g.view.version->Segments();
+  g.total_segments = g.reader.size();
   g.workers = duckdb::TaskScheduler::QueryThreads(context);
   g.rg_size = bind.relation.RowGroupSize();
   ClassifyColumnstoreProjections(g, bind);
@@ -177,7 +177,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
   const bool exact = vs.exact;
   RefreshVectorKnobs(vs, context);
   vs.exact = vs.exact || exact;
-  const auto live = g.reader->live_docs_count();
+  const auto live = g.view.version->LiveDocs();
   state->k = static_cast<uint32_t>(
     std::min<uint64_t>(*bind.score.top_k, std::max<uint64_t>(live, 1)));
   vs.top_k = state->k;
@@ -317,14 +317,12 @@ void Drain(AnnJoinLocalState& l, uint32_t segment) {
 }
 
 void SearchMaxSim(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
-                  const irs::SubReader& segment, const irs::AnnIndex& ann,
-                  uint32_t seg) {
-  const auto* entries = ann.Entries(segment, g.vs.field_id);
-  if (!entries) {
+                  const irs::SegmentView& segment, uint32_t seg) {
+  if (!irs::ann::Entries(segment, g.options->ann_id, g.vs.field_id)) {
     return;
   }
-  l.maxsim.Search(ann, *entries, segment, {}, *g.options, g.options->nprobe,
-                  l.vectors, l.ends);
+  l.maxsim.Search(g.vs.dims, segment, {}, *g.options,
+                  g.options->nprobe, l.vectors, l.ends);
   for (uint32_t q = 0; q < l.ends.size(); ++q) {
     for (const auto& bound : l.maxsim.Group(q)) {
       l.pools[q].push_back(
@@ -334,23 +332,20 @@ void SearchMaxSim(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
 }
 
 void SearchApprox(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
-  const auto& reader = *g.scan.reader;
+  const auto reader = g.scan.reader;
   const irs::ann::QueryBatch batch{.vectors = l.vectors, .d = g.vs.dims};
   for (uint32_t seg = 0; seg < reader.size(); ++seg) {
     const auto& segment = reader[seg];
-    if (segment.live_docs_count() == 0) {
-      continue;
-    }
-    const auto* ann = segment.Ann(g.options->ann_id);
-    if (!ann) {
+    if (segment.LiveDocs() == 0 ||
+        irs::ann::Dim(segment, g.options->ann_id) == 0) {
       continue;
     }
     if (g.vs.maxsim) {
-      SearchMaxSim(g, l, segment, *ann, seg);
+      SearchMaxSim(g, l, segment, seg);
       continue;
     }
-    ann->SearchBatch(segment, {}, *g.options, batch, g.options->nprobe,
-                     l.collectors);
+    irs::ann::SearchBatch(segment, {}, *g.options, batch, g.options->nprobe,
+                          l.collectors);
     Drain(l, seg);
   }
 }
@@ -367,7 +362,7 @@ std::span<const float> QueryOf(const AnnJoinGlobalState& g,
 
 void SearchExactly(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
                    uint32_t query) {
-  const auto& reader = *g.scan.reader;
+  const auto reader = g.scan.reader;
   auto vs = g.vs;
   vs.exact = true;
   const auto vectors = QueryOf(g, l, query);
@@ -378,7 +373,7 @@ void SearchExactly(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
   auto& collector = l.collectors[query];
   for (uint32_t seg = 0; seg < reader.size(); ++seg) {
     const auto& segment = reader[seg];
-    if (segment.live_docs_count() == 0) {
+    if (segment.LiveDocs() == 0) {
       continue;
     }
     const auto prepared = filter->PrepareSegment(segment, {});
@@ -398,28 +393,28 @@ void SearchExactly(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
 irs::detail::RawVectorReader* Rescorer(const AnnJoinGlobalState& g,
                                        AnnJoinLocalState& l, uint32_t seg) {
   if (l.rescorers.size() <= seg) {
-    l.rescorers.resize(g.scan.reader->size());
+    l.rescorers.resize(g.scan.reader.size());
   }
   auto& reader = l.rescorers[seg];
   if (!reader) {
-    const auto& sub = (*g.scan.reader)[seg];
+    const auto& sub = g.scan.reader[seg];
     const auto* column = sub.Column(g.vs.field_id);
-    const auto* columns = sub.GetColReader();
-    if (!column || !columns) {
+    if (!column) {
       return nullptr;
     }
+    const auto& columns = sub.Base().Columns();
     if (!g.vs.maxsim) {
-      reader = std::make_unique<irs::detail::RawVectorReader>(*column, *columns,
+      reader = std::make_unique<irs::detail::RawVectorReader>(*column, columns,
                                                               g.vs.dims);
       return reader.get();
     }
-    const auto* ann = sub.Ann(g.options->ann_id);
-    const auto* entries = ann ? ann->Entries(sub, g.vs.field_id) : nullptr;
+    const auto* entries =
+      irs::ann::Entries(sub, g.options->ann_id, g.vs.field_id);
     if (!entries) {
       return nullptr;
     }
-    reader = std::make_unique<irs::detail::RawVectorReader>(
-      *column->Child(), *columns, g.vs.dims);
+    reader = std::make_unique<irs::detail::RawVectorReader>(*column->Child(),
+                                                            columns, g.vs.dims);
     reader->SetMaxSim({}, *entries);
   }
   return reader.get();
@@ -661,7 +656,7 @@ void SearchRows(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
       Rescore(g, l);
     }
   }
-  const auto want = std::min<uint64_t>(g.k, g.scan.reader->live_docs_count());
+  const auto want = std::min<uint64_t>(g.k, g.scan.view.version->LiveDocs());
   for (uint32_t q = 0; q < count; ++q) {
     KeepTop(l.pools[q], g.k, g.scan.score_static_floor);
     if (!g.vs.exact && (g.vs.kind == irs::AnnKind::Ivf || g.vs.maxsim) &&

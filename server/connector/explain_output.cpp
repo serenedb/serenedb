@@ -45,11 +45,12 @@
 #include "connector/functions/vector.h"
 #include "connector/search_filter_printer.hpp"
 #include "pg/types/float.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector {
 namespace {
 
-using Builder = simdjson::builder::string_builder;
+using Builder = sdb::utils::JsonBuilder;
 using duckdb::VariantLogicalType;
 using duckdb::VariantNode;
 using irs::explain::Node;
@@ -243,7 +244,9 @@ class Emitter {
       return;
     }
     char buffer[pg::kNumberStrMaxLen];
-    const auto* end = pg::WriteShortestFloat(score, buffer);
+    const auto* end =
+      duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score,
+                                                                   buffer);
     const std::string_view text{buffer, static_cast<size_t>(end - buffer)};
     if (text.find_first_of(".eE") != std::string_view::npos) {
       Parsed<double>(text, VariantLogicalType::DOUBLE);
@@ -335,10 +338,6 @@ bool IsDistance(std::string_view scorer) {
     scorer);
 }
 
-std::string_view View(const duckdb::string_t& text) noexcept {
-  return {text.GetData(), text.GetSize()};
-}
-
 bool Is(const VariantNode& node, VariantLogicalType type) {
   return node.GetTypeId() == type;
 }
@@ -405,7 +404,7 @@ struct Fields {
 Fields FieldsOf(const VariantNode& node) {
   Fields fields;
   for (const auto& entry : node.GetObjectChildren()) {
-    const auto it = absl::c_find(kFieldNames, View(entry.key));
+    const auto it = absl::c_find(kFieldNames, entry.key.AsView());
     if (it == kFieldNames.end()) {
       continue;
     }
@@ -462,7 +461,7 @@ void AppendWords(std::string& text, const VariantNode& array) {
       continue;
     }
     const auto word = element.GetString();
-    absl::StrAppend(&text, first ? "" : " ", View(word));
+    absl::StrAppend(&text, first ? "" : " ", word.AsView());
     first = false;
   }
 }
@@ -477,7 +476,7 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
     switch (element.GetTypeId()) {
       case VariantLogicalType::VARCHAR: {
         const auto word = element.GetString();
-        text += View(word);
+        text += word.AsView();
       } break;
       case VariantLogicalType::ARRAY:
         text += '(';
@@ -488,7 +487,7 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
         uint64_t min = 0;
         uint64_t max = 0;
         for (const auto& entry : element.GetObjectChildren()) {
-          const auto key = View(entry.key);
+          const auto key = entry.key.AsView();
           if (key == "min") {
             min = WholeOf(entry.value);
           } else if (key == "max") {
@@ -505,11 +504,11 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
 }
 
 std::string Label(const Fields& node) {
-  const auto column = View(node.column);
+  const auto column = node.column.AsView();
   if (column.empty()) {
     return {};
   }
-  if (const auto term = View(node.term); !term.empty()) {
+  if (const auto term = node.term.AsView(); !term.empty()) {
     return absl::StrCat(column, ":", term);
   }
   std::string text{column};
@@ -530,12 +529,12 @@ std::string Label(const Fields& node) {
 
 std::string_view ClauseKey(const Fields& node) {
   if (Is(node.clauses, VariantLogicalType::ARRAY)) {
-    return View(node.expression);
+    return node.expression.AsView();
   }
   if (node.unscored) {
     return "match";
   }
-  const auto scorer = View(node.scorer);
+  const auto scorer = node.scorer.AsView();
   if (IsDistance(scorer)) {
     return "distance";
   }
@@ -544,7 +543,7 @@ std::string_view ClauseKey(const Fields& node) {
 
 std::string LuceneDescription(const Fields& node, std::string_view key,
                               bool has_details) {
-  const auto expression = View(node.expression);
+  const auto expression = node.expression.AsView();
   if (Is(node.clauses, VariantLogicalType::ARRAY)) {
     return absl::StrCat(expression, " of:");
   }
@@ -552,10 +551,10 @@ std::string LuceneDescription(const Fields& node, std::string_view key,
   if (const auto label = Label(node); !label.empty()) {
     absl::StrAppend(&text, "(", label, ")");
   }
-  if (const auto scorer = View(node.scorer); !scorer.empty()) {
+  if (const auto scorer = node.scorer.AsView(); !scorer.empty()) {
     absl::StrAppend(&text, " [", scorer, "]");
   }
-  if (const auto note = View(node.note); !note.empty()) {
+  if (const auto note = node.note.AsView(); !note.empty()) {
     absl::StrAppend(&text, ", ", note);
   } else if (const auto meaning = MeaningOf(key); !meaning.empty()) {
     absl::StrAppend(&text, ", ", meaning);
@@ -572,12 +571,13 @@ std::string LuceneDescription(const Fields& node, std::string_view key,
 template<typename T>
 void AppendReal(Builder& out, T value) {
   if (!std::isfinite(value)) {
-    out.append_null();
+    out.Null();
     return;
   }
   char buffer[pg::kNumberStrMaxLen];
-  const auto* end = pg::WriteShortestFloat(value, buffer);
-  out.append_raw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
+  const auto* end =
+    duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
+  out.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
 }
 
 void AppendNumber(Builder& out, const VariantNode& node) {
@@ -586,11 +586,11 @@ void AppendNumber(Builder& out, const VariantNode& node) {
   } else if (Is(node, VariantLogicalType::DOUBLE)) {
     AppendReal(out, node.GetData<double>());
   } else if (const auto value = UnsignedOf(node)) {
-    out.append_raw(absl::AlphaNum(*value).Piece());
+    out.AppendRaw(absl::AlphaNum(*value).Piece());
   } else if (const auto value = SignedOf(node)) {
-    out.append_raw(absl::AlphaNum(*value).Piece());
+    out.AppendRaw(absl::AlphaNum(*value).Piece());
   } else {
-    out.append_null();
+    out.Null();
   }
 }
 
@@ -599,12 +599,12 @@ void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
   const bool has_clauses = Is(node.clauses, VariantLogicalType::ARRAY);
   const bool has_parts = Is(node.parts, VariantLogicalType::ARRAY);
   const bool has_inputs = Is(node.inputs, VariantLogicalType::OBJECT);
-  out.append_raw(R"({"value":)");
+  out.AppendRaw(R"({"value":)");
   AppendNumber(out, node.value);
-  out.append_raw(R"(,"description":)");
-  out.escape_and_append_with_quotes(
+  out.AppendRaw(R"(,"description":)");
+  out.AppendQuoted(
     LuceneDescription(node, key, has_clauses || has_parts || has_inputs));
-  out.append_raw(R"(,"details":[)");
+  out.AppendRaw(R"(,"details":[)");
   bool first = true;
   const auto append = [&](const VariantNode& element,
                           std::string_view child_key) {
@@ -612,7 +612,7 @@ void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
       return;
     }
     if (!first) {
-      out.append(',');
+      out.AppendRaw(',');
     }
     first = false;
     const auto child = FieldsOf(element);
@@ -630,10 +630,10 @@ void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
   }
   if (has_inputs) {
     for (const auto& entry : node.inputs.GetObjectChildren()) {
-      append(entry.value, View(entry.key));
+      append(entry.value, entry.key.AsView());
     }
   }
-  out.append_raw("]}");
+  out.AppendRaw("]}");
 }
 
 }  // namespace
@@ -662,9 +662,9 @@ void ExplainJsonFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               "ts_explain()"));
     }
     const auto fields = FieldsOf(root);
-    builder.clear();
+    builder.Clear();
     AppendLucene(builder, fields, ClauseKey(fields));
-    writer.WriteValue(duckdb::string_t{builder.view().value()});
+    writer.WriteValue(duckdb::string_t{builder.View()});
   }
 }
 

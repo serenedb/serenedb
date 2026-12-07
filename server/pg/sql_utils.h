@@ -50,6 +50,8 @@ bool RequiresQuotes(std::string_view ident);
 std::string QuoteIdentifier(std::string_view ident);
 std::string QuoteLiteral(std::string_view value);
 
+int32_t ParseInt4(std::string_view text);
+
 std::string MacroBody(const duckdb::MacroFunction& macro);
 
 std::string_view MacroParameterName(const duckdb::MacroFunction& macro,

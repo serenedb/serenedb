@@ -1,12 +1,10 @@
 target_sources(
     iresearch
     PRIVATE
-        ann_build_env.cpp
         column/codecs/auto.cpp
         column/codecs/bytes/lz4.cpp
         column/codecs/bytes/segment_dictionary.cpp
         column/codecs/bytes/zstd.cpp
-        column/codecs/bytes/zxc.cpp
         column/codecs/compression_function.cpp
         column/codecs/constant.cpp
         column/codecs/numeric/alp.cpp
@@ -22,11 +20,10 @@ target_sources(
         column/codecs/text/string_scan.cpp
         column/codecs/text/values.cpp
         column/codecs/text/zstd.cpp
-        column/codecs/text/zxc.cpp
         column/codecs/uncompressed.cpp
         column/codecs/validity/empty_validity.cpp
         column/codecs/validity/roaring.cpp
-        column/col_reader.cpp
+        column/segment_columns.cpp
         column/col_writer.cpp
         column/column_meta.cpp
         column/column_patch.cpp
@@ -38,13 +35,14 @@ target_sources(
         column/merge.cpp
         column/norm_column_reader.cpp
         column/norm_writer.cpp
+        column/norms_writer.cpp
+        column/segment_norms.cpp
         column/read_context.cpp
         column/variant_column_reader.cpp
         format_utils.cpp
-        index/field_reader.cpp
         index/field_writer.cpp
-        index/idx_reader.cpp
-        index/idx_writer.cpp
+        index/index_writer.cpp
+        index/segment_index.cpp
         index/term_dict_block_writer.cpp
         index/term_dict_index.cpp
         index/term_dict_meta.cpp
@@ -52,7 +50,6 @@ target_sources(
         index/term_dict_ranges.cpp
         index/term_dict_reader.cpp
         index/term_dict_records.cpp
-        index/term_dict_root.cpp
         index/term_dict_single.cpp
         index/term_dict_store.cpp
         index/term_dict_walk.cpp

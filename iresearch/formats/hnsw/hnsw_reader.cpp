@@ -30,7 +30,7 @@
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
@@ -51,12 +51,12 @@ std::vector<float> NormalizedQuery(std::span<const float> query,
 
 }  // namespace
 
-std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
-  _load.Call([&] {
+const HnswData& HnswIndex::Load(Parallel parallel) const {
+  return _data.Get([&]() -> HnswData {
     duckdb::InputFileReader in{_file};
     in.Seek(_meta.offset);
-    auto data = std::make_shared<HnswData>();
-    data->graph =
+    HnswData data;
+    data.graph =
       _meta.graph_compression.Packed()
         ? HnswGraph::DeserializePacked(in, _meta.graph_compression, parallel)
         : HnswGraph::Deserialize(in);
@@ -70,47 +70,42 @@ std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
     const auto read_rotation = [&] {
       std::vector<float> rotation;
       read_floats(rotation, size_t{_meta.header.d} * _meta.header.d);
-      data->rotation =
-        _bases
-          ? _bases->Share(_field, std::move(rotation))
-          : std::make_shared<const std::vector<float>>(std::move(rotation));
+      data.rotation = _bases.Share(_field, std::move(rotation));
     };
     if (_meta.header.quant == VectorQuantization::None) {
-      read_floats(data->vectors,
+      read_floats(data.vectors,
                   static_cast<size_t>(_meta.header.rows) * _meta.header.d);
       if (_meta.header.rotated) {
         read_rotation();
-        read_floats(data->norms, static_cast<size_t>(_meta.header.rows));
+        read_floats(data.norms, static_cast<size_t>(_meta.header.rows));
       }
     } else {
-      data->stats = ReadQuantizerStats(
-        in, _meta.header.quant, _meta.header.d,
-        EffectiveQuantMetric(_meta.header.metric), /*row_major=*/true);
-      if (!data->stats) {
-        return;
+      data.stats = ReadQuantizerStats(in, _meta.header.quant, _meta.header.d,
+                                      EffectiveQuantMetric(_meta.header.metric),
+                                      /*row_major=*/true);
+      if (!data.stats) {
+        return HnswData{};
       }
       if (QuantizerNeedsCentroid(_meta.header.quant)) {
-        read_floats(data->centroid, _meta.header.d);
+        read_floats(data.centroid, _meta.header.d);
       }
-      data->codes.resize(static_cast<size_t>(_meta.header.rows) *
-                         _meta.header.record_size);
-      if (!data->codes.empty()) {
-        in.ReadOnce(data->codes.data(), data->codes.size());
+      data.codes.resize(static_cast<size_t>(_meta.header.rows) *
+                        _meta.header.record_size);
+      if (!data.codes.empty()) {
+        in.ReadOnce(data.codes.data(), data.codes.size());
       }
       if (_meta.header.rotated) {
         read_rotation();
-        data->byte_rotation = _bases ? _bases->Bytes(data->rotation)
-                                     : MakeByteBasis(*data->rotation);
-        read_floats(data->tails, static_cast<size_t>(_meta.header.rows) *
-                                   HnswCodeTails(_meta.header.d));
+        data.byte_rotation = _bases.Bytes(data.rotation);
+        read_floats(data.tails, static_cast<size_t>(_meta.header.rows) *
+                                  HnswCodeTails(_meta.header.d));
       }
     }
-    _data = std::move(data);
+    return data;
   });
-  return _data;
 }
 
-QueryBuilder::ptr HnswIndex::PrepareKnn(const SubReader& segment,
+QueryBuilder::ptr HnswIndex::PrepareKnn(const SegmentView& segment,
                                         const PrepareContext& ctx,
                                         const VectorFilterOptions& opts,
                                         uint32_t /*effort*/,
@@ -121,7 +116,7 @@ QueryBuilder::ptr HnswIndex::PrepareKnn(const SubReader& segment,
                        {.ef = std::max(opts.ef_search, opts.min_ef)}, cache);
 }
 
-QueryBuilder::ptr HnswIndex::PrepareRange(const SubReader& segment,
+QueryBuilder::ptr HnswIndex::PrepareRange(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const VectorFilterOptions& opts,
                                           float radius, bool inclusive,
@@ -135,18 +130,18 @@ QueryBuilder::ptr HnswIndex::PrepareRange(const SubReader& segment,
                        cache);
 }
 
-QueryBuilder::ptr HnswIndex::PrepareSearch(const SubReader& segment,
+QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
                                            const PrepareContext& ctx,
                                            const VectorFilterOptions& opts,
                                            std::span<const float> query,
                                            HnswSearchLimits limits,
                                            AnnQueryCache* cache) const {
   SDB_ASSERT(query.size() == _meta.header.d);
-  if (Empty()) {
+  if (_meta.header.rows == 0) {
     return QueryBuilder::Empty();
   }
-  auto data = Load(ctx.parallel);
-  if (!data || data->graph.Empty()) {
+  const auto& data = Load(ctx.parallel);
+  if (data.graph.Empty()) {
     return QueryBuilder::Empty();
   }
   QueryBuilder::ptr inner;
@@ -161,52 +156,51 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SubReader& segment,
     SDB_ASSERT(prepared);
   }
   auto built = memory::make_tracked<HnswQuery>(
-    ctx.memory, segment, std::move(data), opts, query, _meta.header.record_size,
-    limits, ctx.boost, std::move(inner), std::move(index_part), cache);
+    ctx.memory, segment, data, opts, query, _meta.header.record_size, limits,
+    ctx.boost, std::move(inner), std::move(index_part), cache);
   built->SetStats(ctx.Record());
   return built;
 }
 
-void HnswIndex::SearchBatch(const SubReader& segment, const PrepareContext& ctx,
+void HnswIndex::SearchBatch(const SegmentView& segment,
+                            const PrepareContext& ctx,
                             const VectorFilterOptions& opts,
                             const ann::QueryBatch& batch, uint32_t effort,
                             std::span<ann::Collector> collectors) const {
-  if (Empty()) {
+  if (_meta.header.rows == 0) {
     return;
   }
-  const auto* entries = Entries(segment, opts.column_id);
+  const auto* entries = ann::Entries(segment, opts.ann_id, opts.column_id);
   if (opts.has_column_part && !entries) {
-    AnnIndex::SearchBatch(segment, ctx, opts, batch, effort, collectors);
+    ann::SearchEach(opts, batch, collectors,
+                    [&](const VectorFilterOptions& query_opts) {
+                      return PrepareKnn(segment, ctx, query_opts, effort,
+                                        nullptr);
+                    });
     return;
   }
   if (entries) {
     std::optional<detail::LazyBitset> admitted;
-    if (opts.inner || HasRemovals(segment.Meta())) {
+    if (opts.inner || segment.HasDeletes()) {
       QueryBuilder::ptr inner;
       if (!PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
         return;
       }
-      admitted.emplace(detail::MakeDocSet(
-        inner.get(), static_cast<doc_id_t>(segment.docs_count())));
+      admitted.emplace(detail::MakeDocSet(inner.get(), segment.Docs()));
       admitted->Reach(admitted->End());
     }
-    const auto data = Load(ctx.parallel);
-    if (!data) {
-      return;
-    }
-    HnswSearchBatch(segment, *data, opts, _meta.header.record_size,
+    HnswSearchBatch(segment, Load(ctx.parallel), opts, _meta.header.record_size,
                     std::max(opts.ef_search, opts.min_ef), batch, ctx.boost,
                     collectors, entries,
                     admitted ? admitted->Words() : nullptr);
     return;
   }
-  if (opts.inner || HasRemovals(segment.Meta())) {
+  if (opts.inner || segment.HasDeletes()) {
     QueryBuilder::ptr inner;
     if (!PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
       return;
     }
-    auto admitted = detail::MakeDocSet(
-      inner.get(), static_cast<doc_id_t>(segment.docs_count()));
+    auto admitted = detail::MakeDocSet(inner.get(), segment.Docs());
     admitted.Reach(admitted.End());
     const HnswSearchLimits limits{.ef = std::max(opts.ef_search, opts.min_ef)};
     std::vector<score_t> spreads;
@@ -236,44 +230,38 @@ void HnswIndex::SearchBatch(const SubReader& segment, const PrepareContext& ctx,
     }
     return;
   }
-  const auto data = Load(ctx.parallel);
-  if (!data) {
-    return;
-  }
   SDB_ASSERT(opts.ef_search != 0);
-  HnswSearchBatch(segment, *data, opts, _meta.header.record_size,
+  HnswSearchBatch(segment, Load(ctx.parallel), opts, _meta.header.record_size,
                   std::max(opts.ef_search, opts.min_ef), batch, ctx.boost,
                   collectors, nullptr, nullptr);
 }
 
-AnnExactCodes HnswIndex::PrepareExact(const SubReader& /*segment*/,
-                                      const PrepareContext& ctx,
+AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
                                       std::span<const float> query,
                                       VectorMetric metric) const {
-  if (Empty() || query.size() != _meta.header.d ||
+  if (_meta.header.rows == 0 || query.size() != _meta.header.d ||
       (metric == VectorMetric::Cosine) !=
         (_meta.header.metric == VectorMetric::Cosine)) {
     return {};
   }
-  auto data = Load(ctx.parallel);
-  if (!data || !data->stats || data->codes.empty()) {
+  const auto& data = Load(ctx.parallel);
+  if (!data.stats || data.codes.empty()) {
     return {};
   }
   const auto normalized = NormalizedQuery(query, metric, _meta.header.d);
   const auto panorama =
-    data->rotation
-      ? RotateQuery(nullptr, data->rotation, data->byte_rotation, normalized)
+    data.rotation
+      ? RotateQuery(nullptr, data.rotation, data.byte_rotation, normalized)
       : nullptr;
-  auto bound = data->stats->MakeCodeBound(
+  auto bound = data.stats->MakeCodeBound(
     panorama ? panorama->rotated : normalized, metric);
   if (!bound) {
     return {};
   }
   AnnExactCodes codes{.bound = std::move(bound),
-                      .codes = data->codes.data(),
-                      .levels = data->graph.Levels(),
+                      .codes = data.codes.data(),
+                      .levels = data.graph.Levels(),
                       .record_size = _meta.header.record_size};
-  codes.owner = std::move(data);
   return codes;
 }
 

@@ -29,8 +29,10 @@
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::ann {
 namespace {
@@ -57,12 +59,12 @@ double ColumnChecks(double k, double share, double candidates) noexcept {
   return std::min(candidates, k / share * (1.0 + std::log(admitted / k)));
 }
 
-Route IvfRouteOf(const VectorQueryBase& query, const SubReader& segment,
+Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
                  const Context& ctx) {
   return RouteOf(
     query, ctx, [&](const QueryBuilder& inner, const QueryBuilder* index_part) {
       const auto candidates = static_cast<double>(query.State().estimation);
-      const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+      const auto docs_count = static_cast<doc_id_t>(segment.Docs());
       const auto docs = static_cast<double>(docs_count);
       const auto index_share = ShareOf(index_part, docs);
       const auto column_share =

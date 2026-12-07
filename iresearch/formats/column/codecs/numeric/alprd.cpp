@@ -254,8 +254,8 @@ void AlpRdDecompress(duckdb::const_data_ptr_t left_encoded,
                      duckdb::const_data_ptr_t right_encoded,
                      const uint16_t* left_parts_dict, alp::ExactType<T>* output,
                      idx_t values_count, uint16_t exceptions_count,
-                     const uint16_t* exceptions,
-                     const uint16_t* exceptions_positions,
+                     duckdb::const_data_ptr_t exceptions,
+                     duckdb::const_data_ptr_t exceptions_positions,
                      uint8_t left_bit_width, uint8_t right_bit_width) {
   using Exact = alp::ExactType<T>;
   ABSL_CACHELINE_ALIGNED uint16_t left_decoded[kVectorSize] = {};
@@ -275,10 +275,14 @@ void AlpRdDecompress(duckdb::const_data_ptr_t left_encoded,
   }
 
   for (idx_t i = 0; i < exceptions_count; ++i) {
-    const Exact right = right_decoded[exceptions_positions[i]];
-    const uint16_t left = exceptions[i];
-    output[exceptions_positions[i]] =
-      (static_cast<Exact>(left) << right_bit_width) | right;
+    const auto position =
+      duckdb::Load<uint16_t>(exceptions_positions + i * kExceptionPositionSize);
+    if (position >= values_count) [[unlikely]] {
+      ThrowAlpRdExceptionPositionOutOfRange(position, values_count);
+    }
+    const Exact right = right_decoded[position];
+    const auto left = duckdb::Load<uint16_t>(exceptions + i * kExceptionSize);
+    output[position] = (static_cast<Exact>(left) << right_bit_width) | right;
   }
 }
 
@@ -515,7 +519,9 @@ class AlpRdCompressionState {
     const idx_t compressed_size = RequiredSpace();
     const bool should_compress = compressed_size < uncompressed_size;
     const idx_t vector_size =
-      should_compress ? compressed_size : uncompressed_size;
+      should_compress ? alp::PackedPadding(UsedSpace(), kExceptionsCountSize) +
+                          compressed_size
+                      : uncompressed_size;
 
     if (!HasEnoughSpace(vector_size)) {
       FlushSegment();
@@ -540,6 +546,10 @@ class AlpRdCompressionState {
   }
 
   void FlushCompressedVector() {
+    const auto padding = alp::PackedPadding(UsedSpace(), kExceptionsCountSize);
+    std::memset(_segment.Data() + UsedSpace(), 0, padding);
+    _data_bytes_used += padding;
+    _next_vector_byte_index_start = duckdb::NumericCast<uint32_t>(UsedSpace());
     auto* data_ptr = _segment.Data() + UsedSpace();
     duckdb::Store<uint16_t>(_exceptions_count, data_ptr);
     data_ptr += kExceptionsCountSize;
@@ -655,11 +665,7 @@ struct AlpRdVectorState {
   using Exact = alp::ExactType<T>;
 
   idx_t index = 0;
-  uint16_t left_encoded[kVectorSize];
-  Exact right_encoded[kVectorSize];
   Exact decoded_values[kVectorSize];
-  uint16_t exceptions[kVectorSize];
-  uint16_t exceptions_positions[kVectorSize];
 };
 
 struct AlpRdHeader {
@@ -770,7 +776,8 @@ struct AlpRdScanState final : SegmentScanState {
 };
 
 template<typename T>
-AlpRdVector OpenVector(const AlpRdScanState<T>& state, idx_t vector_index) {
+IRS_FORCE_INLINE AlpRdVector OpenVector(const AlpRdScanState<T>& state,
+                                        idx_t vector_index) {
   return OpenVector<T>(
     state.layout, state.header.left_bit_width, state.header.right_bit_width,
     vector_index,
@@ -785,9 +792,8 @@ alp::ExactType<T>* ResultValues(const AlpRdScanState<T>&,
 
 template<typename T>
 void LoadVector(AlpRdScanState<T>& state, alp::ExactType<T>* value_buffer) {
-  auto& vector_state = *state.vector_state;
   const auto& header = state.header;
-  vector_state.index = 0;
+  state.vector_state->index = 0;
 
   const idx_t vector_size =
     std::min<idx_t>(kVectorSize, state.count - state.total_value_count);
@@ -799,30 +805,11 @@ void LoadVector(AlpRdScanState<T>& state, alp::ExactType<T>* value_buffer) {
     return;
   }
 
-  static_assert(kVectorSize * kMaxDictionaryBitWidth / 8 <=
-                sizeof(vector_state.left_encoded));
-  static_assert(sizeof(vector_state.right_encoded) == kVectorSize * sizeof(T));
-  std::memcpy(vector_state.left_encoded, vector.left,
-              vector.right - vector.left);
-  std::memcpy(vector_state.right_encoded, vector.right,
-              vector.exceptions - vector.right);
-  std::memcpy(vector_state.exceptions, vector.exceptions,
-              vector.exceptions_count * kExceptionSize);
-  std::memcpy(vector_state.exceptions_positions, vector.positions,
-              vector.exceptions_count * kExceptionPositionSize);
-  for (idx_t i = 0; i < vector.exceptions_count; ++i) {
-    if (vector_state.exceptions_positions[i] >= vector_size) {
-      ThrowAlpRdExceptionPositionOutOfRange(
-        vector_state.exceptions_positions[i], vector_size);
-    }
-  }
-
-  AlpRdDecompress<T>(
-    reinterpret_cast<duckdb::const_data_ptr_t>(vector_state.left_encoded),
-    reinterpret_cast<duckdb::const_data_ptr_t>(vector_state.right_encoded),
-    header.left_parts_dict, value_buffer, vector_size, vector.exceptions_count,
-    vector_state.exceptions, vector_state.exceptions_positions,
-    header.left_bit_width, header.right_bit_width);
+  alp::CheckPackedAlignment(state.layout, vector.left, "ALPRD");
+  AlpRdDecompress<T>(vector.left, vector.right, header.left_parts_dict,
+                     value_buffer, vector_size, vector.exceptions_count,
+                     vector.exceptions, vector.positions, header.left_bit_width,
+                     header.right_bit_width);
 }
 
 template<typename T>
@@ -860,50 +847,20 @@ IRS_FORCE_INLINE alp::ExactType<T> ValueAt(const AlpRdScanState<T>& state,
 }
 
 template<typename T>
-void AlpRdFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
-                    const idx_t* rows, idx_t count, duckdb::Vector& result,
-                    const duckdb::SelectionVector& result_sel,
-                    idx_t result_offset) {
-  SDB_ASSERT(count != 0 && rows[count - 1] < segment.count);
-  auto& fetch_state =
-    state.GetOrCreateSegmentState<alp::FetchState<AlpRdScanState<T>>>([&] {
-      return std::make_unique<alp::FetchState<AlpRdScanState<T>>>(segment.Pin(),
-                                                                  segment);
-    });
-  auto* result_data =
-    duckdb::FlatVector::GetDataMutableUnsafe<alp::ExactType<T>>(result) +
-    result_offset;
-  if (alp::CopyOneDecoded(fetch_state, rows, count, result_data, result_sel)) {
-    return;
-  }
-  const idx_t last_vector = rows[count - 1] / kVectorSize;
-  for (idx_t i = 0; i < count;) {
-    if (rows[i] / kVectorSize == fetch_state.decoded_vector ||
-        alp::Dense(fetch_state, rows, i, count, last_vector)) {
-      i =
-        alp::CopyDecoded(fetch_state, rows, i, count, result_data, result_sel);
-      continue;
-    }
-    result_data[result_sel.get_index(i)] =
-      alp::FetchValue(fetch_state, rows[i]);
-    ++i;
-  }
-}
-
-template<typename T>
 constexpr DecompressionFunction kDecompression{
   .init_scan = alp::InitScan<AlpRdScanState<T>>,
   .scan = alp::Scan<AlpRdScanState<T>>,
-  .fetch_rows = AlpRdFetchRows<T>,
+  .select = alp::Select<AlpRdScanState<T>>,
+  .fetch_rows = alp::FetchRows<AlpRdScanState<T>>,
   .skip = alp::Skip<AlpRdScanState<T>>,
 };
 
 template<typename T>
 constexpr Codec kCodec{
-  .type = CodecType::Alprd,
-  .compression =
-    {&kSampled<CodecType::Alprd, AlpRdAnalyzeChunks<T>, AlpRdCompressChunks<T>>,
-     1},
+  .type = duckdb::CompressionType::COMPRESSION_ALPRD,
+  .compression = {&kSampled<duckdb::CompressionType::COMPRESSION_ALPRD,
+                            AlpRdAnalyzeChunks<T>, AlpRdCompressChunks<T>>,
+                  1},
   .decompression = kDecompression<T>,
 };
 

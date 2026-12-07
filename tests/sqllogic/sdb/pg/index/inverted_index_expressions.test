@@ -286,20 +286,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM mix_idx WHERE a || b = 'foobar';
+EXPLAIN (FORMAT compact) SELECT id FROM mix_idx WHERE a || b = 'foobar';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: mix_idx              │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────────╮ │
-│ │ Field: (a || b)(string) │ │
-│ │ Value: foobar           │ │
-│ ╰─────────────────────────╯ │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: mix_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: (a || b)(string); Value: foobar}
 
 query
 SELECT id FROM mix_idx WHERE a || b = 'helloworld';
@@ -314,23 +306,14 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM mix_idx WHERE a = 'foo' AND a || b = 'foobaz';
+EXPLAIN (FORMAT compact) SELECT id FROM mix_idx WHERE a = 'foo' AND a || b = 'foobaz';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: mix_idx                                    │
-│ Lookup: search                                    │
-│ Index Filter:                                     │
-│ ╭─ And ────────────╮                              │
-│ ╰─────────┬────────╯                              │
-│           ├────────────────────────╮              │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ────┴────────────╮ │
-│ │ Field: a(string) │  │ Field: (a || b)(string) │ │
-│ │ Values: 'foo'    │  │ Values: 'foobaz'        │ │
-│ ╰──────────────────╯  ╰─────────────────────────╯ │
-│ Projections: id                                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: mix_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: a(string); Values: 'foo'}
+      Terms {Field: (a || b)(string); Values: 'foobaz'}
 
 
 # --- DML re-indexes the expression -----------------------------------------
@@ -1030,52 +1013,28 @@ id
 
 # EXPLAIN binds successfully for an expression-index pushdown.
 query
-EXPLAIN SELECT id FROM tx_n_idx WHERE a + b = 30;
+EXPLAIN (FORMAT compact) SELECT id FROM tx_n_idx WHERE a + b = 30;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: tx_n_idx             │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────────╮ │
-│ │ Field: (a + b)(numeric) │ │
-│ │ Value: 30               │ │
-│ ╰─────────────────────────╯ │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tx_n_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: (a + b)(numeric); Value: 30}
 
 query
-EXPLAIN SELECT id FROM tx_v_idx WHERE (s1 || s2) @@ 'foobar'::tsquery;
+EXPLAIN (FORMAT compact) SELECT id FROM tx_v_idx WHERE (s1 || s2) @@ 'foobar'::tsquery;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────╮
-│ Index: tx_v_idx               │
-│ Lookup: search                │
-│ Index Filter:                 │
-│ ╭─ Term ────────────────────╮ │
-│ │ Field: (s1 || s2)(string) │ │
-│ │ Value: foobar             │ │
-│ ╰───────────────────────────╯ │
-│ Projections: id               │
-│ ~1 row                        │
-╰───────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tx_v_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: (s1 || s2)(string); Value: foobar}
 
 query
-EXPLAIN SELECT id FROM tx_b_idx WHERE (a > b) = true;
+EXPLAIN (FORMAT compact) SELECT id FROM tx_b_idx WHERE (a > b) = true;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: tx_b_idx          │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Term ───────────────╮ │
-│ │ Field: (a > b)(bool) │ │
-│ │ Value: true          │ │
-│ ╰──────────────────────╯ │
-│ Projections: id          │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tx_b_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: (a > b)(bool); Value: true}
 
 
 # Strange cases: outer CAST inside the indexed expression. `(a + b)::json`
@@ -1173,49 +1132,26 @@ id
 # operand without one from the key as written, and leaves an operand that
 # matches no key to a filter.
 query
-EXPLAIN SELECT id FROM types_smoke_idx WHERE (a + 1)::TINYINT = 2::TINYINT;
+EXPLAIN (FORMAT compact) SELECT id FROM types_smoke_idx WHERE (a + 1)::TINYINT = 2::TINYINT;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: types_smoke_idx                       │
-│ Lookup: search                               │
-│ Index Filter:                                │
-│ ╭─ Term ───────────────────────────────────╮ │
-│ │ Field: CAST((a + 1) AS tinyint)(numeric) │ │
-│ │ Value: 2                                 │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Projections: id                              │
-│ ~1 row                                       │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: types_smoke_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: CAST((a + 1) AS tinyint)(numeric); Value: 2}
 
 query
-EXPLAIN SELECT id FROM types_smoke_idx WHERE DATE '2020-01-01' + (a + 1) = DATE '2020-01-04';
+EXPLAIN (FORMAT compact) SELECT id FROM types_smoke_idx WHERE DATE '2020-01-01' + (a + 1) = DATE '2020-01-04';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────╮
-│ Index: types_smoke_idx                              │
-│ Lookup: search                                      │
-│ Index Filter:                                       │
-│ ╭─ Term ──────────────────────────────────────────╮ │
-│ │ Field:                                          │ │
-│ │ (CAST('2020-01-01' AS date) + (a + 1))(numeric) │ │
-│ │ Value: 18265                                    │ │
-│ ╰─────────────────────────────────────────────────╯ │
-│ Projections: id                                     │
-│ ~1 row                                              │
-╰─────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: types_smoke_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: (CAST('2020-01-01' AS date) + (a + 1))(numeric); Value: 18265}
 
 query
-EXPLAIN SELECT id FROM types_smoke_idx WHERE a * a = 4;
+EXPLAIN (FORMAT compact) SELECT id FROM types_smoke_idx WHERE a * a = 4;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────╮
-│ Index: types_smoke_idx     │
-│ Lookup: search             │
-│ Projections: id            │
-│ Column Filter: (a * a) = 4 │
-│ ~1 row                     │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: types_smoke_idx; Lookup: search; Projections: id; Column Filter: ((a * a) = 4)
 
 query
 SELECT id FROM types_smoke_idx WHERE a * a = 4;
@@ -1416,17 +1352,10 @@ id	l	u	m
 4	abc	ABC	41
 
 query
-EXPLAIN SELECT id, lower(title), n + 1 FROM inc_e_read_idx;
+EXPLAIN (FORMAT compact) SELECT id, lower(title), n + 1 FROM inc_e_read_idx;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────╮
-│ Index: inc_e_read_idx      │
-│ Lookup: search             │
-│ Projections: id,           │
-│              lower(title), │
-│              n + 1         │
-│ ~4 rows                    │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: inc_e_read_idx; Lookup: search; Projections: id, lower(title), (n + 1)
 
 query
 SELECT id FROM inc_e_read_idx WHERE lower(title) = 'boston';
@@ -1435,20 +1364,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM inc_e_read_idx WHERE lower(title) = 'boston';
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_read_idx WHERE lower(title) = 'boston';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Index: inc_e_read_idx           │
-│ Lookup: search                  │
-│ Index Filter:                   │
-│ ╭─ Term ──────────────────────╮ │
-│ │ Field: lower(title)(string) │ │
-│ │ Value: boston               │ │
-│ ╰─────────────────────────────╯ │
-│ Projections: id                 │
-│ ~1 row                          │
-╰─────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: inc_e_read_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: lower(title)(string); Value: boston}
 
 query
 SELECT id FROM inc_e_read_idx WHERE lower(title) LIKE 'new%' ORDER BY id;
@@ -1482,20 +1403,11 @@ statement ok
 CREATE INDEX inc_e_read_plain ON inc_e_read USING inverted(id, (lower(title)) verbatim_dict) INCLUDE (title);
 
 query
-EXPLAIN SELECT id, lower(title) FROM inc_e_read_plain;
+EXPLAIN (FORMAT compact) SELECT id, lower(title) FROM inc_e_read_plain;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────╮
-│ Projections: id,           │
-│              lower(title)  │
-│ ~4 rows                    │
-╰──────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ───────────╮
-│ Index: inc_e_read_plain    │
-│ Lookup: search             │
-│ Projections: id, title     │
-│ ~4 rows                    │
-╰────────────────────────────╯
+PROJECTION (est=4) Projections: id, lower(title)
+  IRESEARCH_SCAN (est=4) Index: inc_e_read_plain; Lookup: search; Projections: id, title
 
 
 statement ok
@@ -1511,32 +1423,13 @@ new york	2	62
 newark	1	31
 
 query
-EXPLAIN SELECT lower(title), count(*), sum(n + 1) FROM inc_e_read_idx GROUP BY lower(title);
+EXPLAIN (FORMAT compact) SELECT lower(title), count(*), sum(n + 1) FROM inc_e_read_idx GROUP BY lower(title);
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections:                             │
-│ __internal_decompress_string(#0), #1, #2 │
-│ ~3 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ HASH_GROUP_BY ─────┴────────────────────╮
-│ Groups: #0                               │
-│ Aggregates: count_star(),                │
-│             sum_no_overflow(#1)          │
-│ ~3 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections:                             │
-│ __internal_compress_string_uhugeint(#0), │
-│ #1                                       │
-│ ~5 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: inc_e_read_idx                    │
-│ Lookup: search                           │
-│ Projections: lower(title), n + 1         │
-│ ~5 rows                                  │
-╰──────────────────────────────────────────╯
+PROJECTION (est=3) Projections: __internal_decompress_string(#0), #1, #2
+  HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
+    PROJECTION (est=5) Projections: __internal_compress_string_uhugeint(#0), #1
+      IRESEARCH_SCAN (est=5) Index: inc_e_read_idx; Lookup: search; Projections: lower(title), (n + 1)
 
 statement ok
 VACUUM (COMPACT_TABLE) inc_e_read;
@@ -1548,12 +1441,10 @@ m	lo
 newark	11
 
 query
-EXPLAIN SELECT max(lower(title)), min(n + 1) FROM inc_e_read_idx;
+EXPLAIN (FORMAT compact) SELECT max(lower(title)), min(n + 1) FROM inc_e_read_idx;
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT id, row_number() OVER (PARTITION BY lower(title) ORDER BY n + 1) AS r FROM inc_e_read_idx ORDER BY id;
@@ -1566,28 +1457,12 @@ id	r
 5	2
 
 query
-EXPLAIN SELECT id, row_number() OVER (PARTITION BY lower(title) ORDER BY n + 1) FROM inc_e_read_idx;
+EXPLAIN (FORMAT compact) SELECT id, row_number() OVER (PARTITION BY lower(title) ORDER BY n + 1) FROM inc_e_read_idx;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────────────────╮
-│ Projections: id, #3                                            │
-│ ~5 rows                                                        │
-╰────────────────────────────────┬───────────────────────────────╯
-╭─ PROJECTION ───────────────────┴───────────────────────────────╮
-│ Projections: #0, #1, #2, #3                                    │
-│ ~5 rows                                                        │
-╰────────────────────────────────┬───────────────────────────────╯
-╭─ WINDOW ───────────────────────┴───────────────────────────────╮
-│ Projections:                                                   │
-│ row_number() OVER (PARTITION BY #1 ORDER BY #2 ASC NULLS LAST) │
-│ ~5 rows                                                        │
-╰────────────────────────────────┬───────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────┴───────────────────────────────╮
-│ Index: inc_e_read_idx                                          │
-│ Lookup: search                                                 │
-│ Projections: id, lower(title), n + 1                           │
-│ ~5 rows                                                        │
-╰────────────────────────────────────────────────────────────────╯
+PROJECTION (est=5) Projections: id, #3
+  WINDOW (est=5) Projections: row_number() OVER (PARTITION BY #1 ORDER BY #2 ASC NULLS LAST)
+    IRESEARCH_SCAN (est=5) Index: inc_e_read_idx; Lookup: search; Projections: id, lower(title), (n + 1)
 
 query
 SELECT id, lower('ABC') AS k, 'x-' || lower(title) AS p FROM inc_e_read_idx WHERE id IN (1, 4) ORDER BY id;
@@ -1597,21 +1472,11 @@ id	k	p
 4	abc	x-abc
 
 query
-EXPLAIN SELECT id, lower('ABC'), 'x-' || lower(title) FROM inc_e_read_idx;
+EXPLAIN (FORMAT compact) SELECT id, lower('ABC'), 'x-' || lower(title) FROM inc_e_read_idx;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────╮
-│ Projections: id, 'abc',    │
-│              'x-' || #1    │
-│ ~5 rows                    │
-╰──────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ───────────╮
-│ Index: inc_e_read_idx      │
-│ Lookup: search             │
-│ Projections: id,           │
-│              lower(title)  │
-│ ~5 rows                    │
-╰────────────────────────────╯
+PROJECTION (est=5) Projections: id, 'abc', ('x-' || #1)
+  IRESEARCH_SCAN (est=5) Index: inc_e_read_idx; Lookup: search; Projections: id, lower(title)
 
 query
 SELECT id, n + 1 + (random() * 0)::INT AS v FROM inc_e_read_idx WHERE random() < 2 AND lower(title) = 'abc';
@@ -1620,30 +1485,14 @@ id	v
 4	41
 
 query
-EXPLAIN SELECT id, n + 1 + (random() * 0)::INT FROM inc_e_read_idx WHERE random() < 2 AND lower(title) = 'abc';
+EXPLAIN (FORMAT compact) SELECT id, n + 1 + (random() * 0)::INT FROM inc_e_read_idx WHERE random() < 2 AND lower(title) = 'abc';
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────╮
-│ Projections:                          │
-│ id,                                   │
-│ #1 + CAST((random() * 0) AS INTEGER)  │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ FILTER ──────────┴───────────────────╮
-│ Expression: random() < 2              │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ──┴───────────────────╮
-│ Index: inc_e_read_idx                 │
-│ Lookup: search                        │
-│ Index Filter:                         │
-│ ╭─ Term ──────────────────────╮       │
-│ │ Field: lower(title)(string) │       │
-│ │ Value: abc                  │       │
-│ ╰─────────────────────────────╯       │
-│ Projections: id, n + 1                │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+PROJECTION (est=1) Projections: id, (#1 + CAST((random() * 0) AS INTEGER))
+  FILTER (est=1) Expression: (random() < 2)
+    IRESEARCH_SCAN (est=1) Index: inc_e_read_idx; Lookup: search; Projections: id, (n + 1)
+      Index Filter:
+        Term {Field: lower(title)(string); Value: abc}
 
 query
 SELECT count(*) AS c FROM inc_e_read_idx WHERE lower(title) = lower('NEW YORK');
@@ -1762,20 +1611,12 @@ id
 3
 
 query
-EXPLAIN SELECT id, lower(title) FROM inc_e_search_idx WHERE lower(title) = 'boston';
+EXPLAIN (FORMAT compact) SELECT id, lower(title) FROM inc_e_search_idx WHERE lower(title) = 'boston';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Index: inc_e_search_idx         │
-│ Lookup: search                  │
-│ Index Filter:                   │
-│ ╭─ Term ──────────────────────╮ │
-│ │ Field: lower(title)(string) │ │
-│ │ Value: boston               │ │
-│ ╰─────────────────────────────╯ │
-│ Projections: id, lower(title)   │
-│ ~1 row                          │
-╰─────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: inc_e_search_idx; Lookup: search; Projections: id, lower(title)
+  Index Filter:
+    Term {Field: lower(title)(string); Value: boston}
 
 
 # --- A stored value that depends on the session, not only on its row, is computed from the row instead.
@@ -1816,21 +1657,11 @@ id
 1
 
 query
-EXPLAIN SELECT ts::VARCHAR, v::VARCHAR, epoch(plain) FROM inc_e_tz_idx;
+EXPLAIN (FORMAT compact) SELECT ts::VARCHAR, v::VARCHAR, epoch(plain) FROM inc_e_tz_idx;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────╮
-│ Projections: CAST(ts AS VARCHAR), │
-│              CAST(v AS VARCHAR),  │
-│              #2                   │
-│ ~1 row                            │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Index: inc_e_tz_idx               │
-│ Lookup: search                    │
-│ Projections: ts, v, epoch(plain)  │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+PROJECTION (est=1) Projections: CAST(ts AS VARCHAR), CAST(v AS VARCHAR), #2
+  IRESEARCH_SCAN (est=1) Index: inc_e_tz_idx; Lookup: search; Projections: ts, v, epoch(plain)
 
 query
 SELECT ts::TIMETZ AS t FROM inc_e_tz_idx;
@@ -1906,19 +1737,11 @@ t
 08:30:00+09
 
 query
-EXPLAIN SELECT ts::TIMETZ AS t FROM inc_e_timetz_idx;
+EXPLAIN (FORMAT compact) SELECT ts::TIMETZ AS t FROM inc_e_timetz_idx;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────╮
-│ Projections: t          │
-│ ~1 row                  │
-╰────────────┬────────────╯
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: inc_e_timetz_idx │
-│ Lookup: search          │
-│ Projections: ts         │
-│ ~1 row                  │
-╰─────────────────────────╯
+PROJECTION (est=1) Projections: t
+  IRESEARCH_SCAN (est=1) Index: inc_e_timetz_idx; Lookup: search; Projections: ts
 
 statement ok
 RESET TimeZone;
@@ -1957,20 +1780,11 @@ id
 1
 
 query
-EXPLAIN SELECT ts::VARCHAR, ts::DATE FROM inc_e_tz_ns_idx;
+EXPLAIN (FORMAT compact) SELECT ts::VARCHAR, ts::DATE FROM inc_e_tz_ns_idx;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────╮
-│ Projections: CAST(ts AS VARCHAR), │
-│              CAST(ts AS DATE)     │
-│ ~1 row                            │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Index: inc_e_tz_ns_idx            │
-│ Lookup: search                    │
-│ Projections: ts                   │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+PROJECTION (est=1) Projections: CAST(ts AS VARCHAR), CAST(ts AS DATE)
+  IRESEARCH_SCAN (est=1) Index: inc_e_tz_ns_idx; Lookup: search; Projections: ts
 
 statement ok
 RESET TimeZone;
@@ -2020,24 +1834,12 @@ s	c
 2026-01-02 08:30:00+09	2
 
 query
-EXPLAIN SELECT ts::VARCHAR, count(*) FROM inc_e_tz_terms_idx GROUP BY ts::VARCHAR;
+EXPLAIN (FORMAT compact) SELECT ts::VARCHAR, count(*) FROM inc_e_tz_terms_idx GROUP BY ts::VARCHAR;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────╮
-│ Groups: #0                       │
-│ Aggregates: count_star()         │
-│ ~1 row                           │
-╰─────────────────┬────────────────╯
-╭─ PROJECTION ────┴────────────────╮
-│ Projections: CAST(ts AS VARCHAR) │
-│ ~2 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Index: inc_e_tz_terms_idx        │
-│ Lookup: search                   │
-│ Projections: ts                  │
-│ ~2 rows                          │
-╰──────────────────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=2) Projections: CAST(ts AS VARCHAR)
+    IRESEARCH_SCAN (est=2) Index: inc_e_tz_terms_idx; Lookup: search; Projections: ts
 
 statement ok
 RESET TimeZone;
@@ -2061,29 +1863,12 @@ l	c
 a	2
 
 query
-EXPLAIN SELECT lower(label), count(*) FROM inc_e_tz_terms_idx GROUP BY lower(label);
+EXPLAIN (FORMAT compact) SELECT lower(label), count(*) FROM inc_e_tz_terms_idx GROUP BY lower(label);
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────╮
-│ Projections:                                  │
-│ sdb_inverted_index_term$lower("label"),       │
-│ CAST(#1 AS BIGINT)                            │
-│ ~1 row                                        │
-╰───────────────────────┬───────────────────────╯
-╭─ HASH_GROUP_BY ───────┴───────────────────────╮
-│ Groups: #0                                    │
-│ Aggregates: sum(#1)                           │
-│ ~1 row                                        │
-╰───────────────────────┬───────────────────────╯
-╭─ IRESEARCH_SCAN ──────┴───────────────────────╮
-│ Index: inc_e_tz_terms_idx                     │
-│ Lookup: search                                │
-│ TsDict: lower("label")                        │
-│ Projections:                                  │
-│ sdb_inverted_index_term$lower("label"),       │
-│ sdb_inverted_index_term_count$lower("label")  │
-│ ~1 row                                        │
-╰───────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: "lower(inc_e_tz_terms_idx.\\"label\\"), CAST(#1 AS BIGINT)"
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: inc_e_tz_terms_idx; Lookup: search; TsDict: "lower(\\"label\\")"; Projections: "sdb_inverted_index_term$lower(\\"label\\"), sdb_inverted_index_term_count$lower(\\"label\\")"
 
 # --- Comparisons on an indexed expression that depends on the session are checked on each row; AT TIME ZONE pins the zone, and @@ searches the stored text.
 
@@ -2162,17 +1947,10 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM inc_e_tz_filters_idx WHERE ts::VARCHAR = '2026-01-02 08:30:00+09';
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_tz_filters_idx WHERE ts::VARCHAR = '2026-01-02 08:30:00+09';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────╮
-│ Index: inc_e_tz_filters_idx                    │
-│ Lookup: search                                 │
-│ Projections: id                                │
-│ Column Filter:                                 │
-│ CAST(ts AS VARCHAR) = '2026-01-02 08:30:00+09' │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: inc_e_tz_filters_idx; Lookup: search; Projections: id; Column Filter: (CAST(ts AS VARCHAR) = '2026-01-02 08:30:00+09')
 
 query
 SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR = '2026-01-01 23:30:00';
@@ -2181,21 +1959,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR = '2026-01-01 23:30:00';
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_tz_filters_idx WHERE (ts AT TIME ZONE 'UTC')::VARCHAR = '2026-01-01 23:30:00';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: inc_e_tz_filters_idx                      │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ Term ───────────────────────────────────────╮ │
-│ │ Field:                                       │ │
-│ │ CAST(timezone('UTC', ts) AS VARCHAR)(string) │ │
-│ │ Value: 2026-01-01 23:30:00                   │ │
-│ ╰──────────────────────────────────────────────╯ │
-│ Projections: id                                  │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: inc_e_tz_filters_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: CAST(timezone('UTC', ts) AS VARCHAR)(string); Value: 2026-01-01 23:30:00}
 
 query
 SELECT (ts AT TIME ZONE 'UTC')::VARCHAR AS s, count(*) AS c FROM inc_e_tz_filters_idx GROUP BY (ts AT TIME ZONE 'UTC')::VARCHAR ORDER BY s;
@@ -2206,30 +1975,12 @@ s	c
 NULL	1
 
 query
-EXPLAIN SELECT (ts AT TIME ZONE 'UTC')::VARCHAR, count(*) FROM inc_e_tz_filters_idx GROUP BY (ts AT TIME ZONE 'UTC')::VARCHAR;
+EXPLAIN (FORMAT compact) SELECT (ts AT TIME ZONE 'UTC')::VARCHAR, count(*) FROM inc_e_tz_filters_idx GROUP BY (ts AT TIME ZONE 'UTC')::VARCHAR;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────╮
-│ Projections:                                                        │
-│ sdb_inverted_index_term$CAST(timezone('UTC', ts) AS VARCHAR),       │
-│ CAST(#1 AS BIGINT)                                                  │
-│ ~1 row                                                              │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ HASH_GROUP_BY ──────────────────┴──────────────────────────────────╮
-│ Groups: #0                                                          │
-│ Aggregates: sum(#1)                                                 │
-│ ~1 row                                                              │
-╰──────────────────────────────────┬──────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────┴──────────────────────────────────╮
-│ Index: inc_e_tz_filters_idx                                         │
-│ Lookup: search                                                      │
-│ TsDict:                                                             │
-│ CAST(timezone('UTC', ts) AS VARCHAR)                                │
-│ Projections:                                                        │
-│ sdb_inverted_index_term$CAST(timezone('UTC', ts) AS VARCHAR),       │
-│ sdb_inverted_index_term_count$CAST(timezone('UTC', ts) AS VARCHAR)  │
-│ ~2 rows                                                             │
-╰─────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: CAST(timezone('UTC', inc_e_tz_filters_idx.ts) AS VARCHAR), CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: inc_e_tz_filters_idx; Lookup: search; TsDict: CAST(timezone('UTC', ts) AS VARCHAR); Projections: sdb_inverted_index_term$CAST(timezone('UTC', ts) AS VARCHAR), sdb_inverted_index_term_count$CAST(timezone('UTC', ts) AS VARCHAR)
 
 query
 SELECT id FROM inc_e_tz_filters_idx WHERE ts::VARCHAR @@ '2026-01-01 23:30:00+00'::tokenize('keyword');
@@ -2350,16 +2101,10 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM inc_e_nest_idx WHERE lower(title) = 'boston';
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_nest_idx WHERE lower(title) = 'boston';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: inc_e_nest_idx                  │
-│ Lookup: search                         │
-│ Projections: id                        │
-│ Column Filter: lower(title) = 'boston' │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: inc_e_nest_idx; Lookup: search; Projections: id; Column Filter: (lower(title) = 'boston')
 
 query
 SELECT id FROM inc_e_nest_idx WHERE upper(lower(title)) = 'BOSTON';
@@ -2368,20 +2113,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM inc_e_nest_idx WHERE upper(lower(title)) = 'BOSTON';
+EXPLAIN (FORMAT compact) SELECT id FROM inc_e_nest_idx WHERE upper(lower(title)) = 'BOSTON';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: inc_e_nest_idx                  │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Term ─────────────────────────────╮ │
-│ │ Field: upper(lower(title))(string) │ │
-│ │ Value: BOSTON                      │ │
-│ ╰────────────────────────────────────╯ │
-│ Projections: id                        │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: inc_e_nest_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: upper(lower(title))(string); Value: BOSTON}
 
 query
 SELECT upper(lower(title)) AS u FROM inc_e_nest_idx ORDER BY id;
@@ -2422,18 +2159,10 @@ id
 4
 
 query
-EXPLAIN SELECT id FROM ivf_e_idx ORDER BY array_value(x, y, z) <-> [1,2,3]::FLOAT[3] LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM ivf_e_idx ORDER BY array_value(x, y, z) <-> [1,2,3]::FLOAT[3] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────╮
-│ Index: ivf_e_idx                            │
-│ Lookup: search                              │
-│ Score:                                      │
-│ l2_distance(array_value(x, y, z), FLOAT[3]) │
-│ Top: 2                                      │
-│ Projections: id                             │
-│ ~4 rows                                     │
-╰─────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: ivf_e_idx; Lookup: search; Score: l2_distance(array_value(x, y, z), FLOAT[3]); Top: 2; Projections: id
 
 
 # Wrong dimensionality of the query vector should disqualify the ANN scan

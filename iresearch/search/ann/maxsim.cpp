@@ -31,13 +31,11 @@
 
 namespace irs::ann {
 
-void MaxSimCandidates::Search(const AnnIndex& ann, const AnnEntries& entries,
-                              const SubReader& segment,
+void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
                               const PrepareContext& ctx,
                               const VectorFilterOptions& opts, uint32_t effort,
                               std::span<const float> vectors,
                               std::span<const uint32_t> group_ends) {
-  const uint32_t d = ann.Dim();
   SDB_ASSERT(d != 0 && vectors.size() % d == 0);
   SDB_ASSERT(opts.maxsim_depth != 0);
   const auto count = static_cast<uint32_t>(vectors.size() / d);
@@ -50,8 +48,8 @@ void MaxSimCandidates::Search(const AnnIndex& ann, const AnnEntries& entries,
                              opts.maxsim_depth);
   }
   if (count != 0) {
-    ann.SearchBatch(segment, ctx, opts, QueryBatch{.vectors = vectors, .d = d},
-                    effort, _collectors);
+    SearchBatch(segment, ctx, opts, QueryBatch{.vectors = vectors, .d = d},
+                effort, _collectors);
   }
   _bounds.clear();
   _group_first.assign(1, 0);
@@ -69,7 +67,7 @@ void MaxSimCandidates::Search(const AnnIndex& ann, const AnnEntries& entries,
       _rows.clear();
       for (const auto& hit : hits) {
         lowest = std::min(lowest, hit.score);
-        _rows.emplace_back(entries.Row(hit.doc - doc_limits::min()), hit.score);
+        _rows.emplace_back(hit.doc - doc_limits::min(), hit.score);
       }
       const score_t imputed = std::max(collector.Floor(), lowest);
       base += imputed;

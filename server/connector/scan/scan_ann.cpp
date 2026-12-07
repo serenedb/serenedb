@@ -21,7 +21,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/search/ann/batch.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/queries/vector_similarity_query.hpp>
@@ -39,29 +40,28 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
   SDB_ASSERT(g.vector_scorer != nullptr);
   const auto& vs = *g.vector_scorer;
   if (l.rescorers.size() <= seg) {
-    l.rescorers.resize(g.reader->size());
+    l.rescorers.resize(g.reader.size());
   }
   auto& reader = l.rescorers[seg];
   if (!reader) {
-    const auto& sub = (*g.reader)[seg];
+    const auto& sub = g.reader[seg];
     const auto* column = sub.Column(vs.field_id);
-    const auto* columns = sub.GetColReader();
-    if (!column || !columns) {
+    if (!column) {
       return nullptr;
     }
     if (!vs.maxsim) {
       reader = std::make_unique<irs::detail::RawVectorReader>(
-        *column, *columns, static_cast<uint32_t>(vs.query_vector.size()));
+        *column, sub.Base().Columns(),
+        static_cast<uint32_t>(vs.query_vector.size()));
       reader->SetQuery(vs.query_vector, vs.metric);
       return reader.get();
     }
-    const auto* ann = sub.Ann(vs.ann_id);
-    const auto* entries = ann ? ann->Entries(sub, vs.field_id) : nullptr;
+    const auto* entries = irs::ann::Entries(sub, vs.ann_id, vs.field_id);
     if (!entries) {
       return nullptr;
     }
-    reader = std::make_unique<irs::detail::RawVectorReader>(*column->Child(),
-                                                            *columns, vs.dims);
+    reader = std::make_unique<irs::detail::RawVectorReader>(
+      *column->Child(), sub.Base().Columns(), vs.dims);
     reader->SetMaxSim(vs.query_vector, *entries);
   }
   return reader.get();
@@ -212,17 +212,15 @@ void FlushSegment(ScanGlobalState& g, AnnLocalState& l) {
 }
 
 void CollectMaxSim(ScanGlobalState& g, AnnLocalState& l) {
-  const auto& seg = (*g.reader)[l.unit.seg];
+  const auto& seg = g.reader[l.unit.seg];
   const auto& opts =
     irs::utils::downCast<irs::ByVectorSimilarity>(*g.filter).options();
-  const auto* ann = seg.Ann(opts.ann_id);
-  const auto* entries = ann ? ann->Entries(seg, opts.column_id) : nullptr;
-  if (!entries) {
+  const auto d = irs::ann::Dim(seg, opts.ann_id);
+  if (!irs::ann::Entries(seg, opts.ann_id, opts.column_id) || d == 0) {
     return;
   }
-  const uint32_t ends[] = {
-    static_cast<uint32_t>(opts.query.size() / ann->Dim())};
-  l.maxsim.Search(*ann, *entries, seg, {}, opts, opts.nprobe, opts.query, ends);
+  const uint32_t ends[] = {static_cast<uint32_t>(opts.query.size() / d)};
+  l.maxsim.Search(d, seg, {}, opts, opts.nprobe, opts.query, ends);
   const auto bounds = l.maxsim.Group(0);
   l.rescore_docs.resize(bounds.size());
   l.rescore_scores.resize(bounds.size());
@@ -250,7 +248,7 @@ void CollectUnit(ScanGlobalState& g, AnnLocalState& l) {
       CollectMaxSim(g, l);
       return;
     }
-    const auto& seg = (*g.reader)[unit.seg];
+    const auto& seg = g.reader[unit.seg];
     l.score_fetcher.Clear();
     const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
     auto* table = BeginVerify(l.col_verify, seg, g, l);
@@ -318,8 +316,8 @@ std::vector<irs::ScoreDoc> RankExactly(ScanGlobalState& g, RankedLocalState& l,
     if (l.seg_cls.segment_dead) {
       continue;
     }
-    const auto& segment = (*g.reader)[seg];
-    const auto slots = std::min<uint64_t>(segment.docs_count(), per_segment);
+    const auto& segment = g.reader[seg];
+    const auto slots = std::min<uint64_t>(segment.Docs(), per_segment);
     if (slots == 0) {
       continue;
     }
@@ -377,7 +375,7 @@ void VerifyMore(duckdb::ClientContext& ctx, ScanGlobalState& g,
   size_t verified = t.answer.size();
   size_t step = std::max<size_t>(verified, want);
   bool widened =
-    g.vector_scorer->exact || ranked.size() >= g.reader->live_docs_count();
+    g.vector_scorer->exact || ranked.size() >= g.view.version->LiveDocs();
   std::vector<irs::ScoreDoc> exact;
   std::vector<irs::ScoreDoc> hits;
   duckdb::DataChunk batch;
@@ -435,11 +433,11 @@ void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& /*context*/) {
                               : k * kLookupFilterOverfetch);
     }
   }
-  auto ranked = ClampCandidates(pool, k, g.reader->live_docs_count());
+  auto ranked = ClampCandidates(pool, k, g.view.version->LiveDocs());
   if (vs->exact && g.has_lookup_filter) {
     g.workers = 1;
     ranked = static_cast<uint32_t>(
-      std::clamp<uint64_t>(g.reader->live_docs_count(), ranked,
+      std::clamp<uint64_t>(g.view.version->LiveDocs(), ranked,
                            std::numeric_limits<uint32_t>::max()));
     t.verify_first = static_cast<uint32_t>(std::min<uint64_t>(
       std::max<uint64_t>(uint64_t{4} * t.limit, STANDARD_VECTOR_SIZE),

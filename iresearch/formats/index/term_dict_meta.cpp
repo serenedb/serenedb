@@ -46,7 +46,6 @@ constexpr duckdb::field_id_t kTermsSpans = 3;
 constexpr duckdb::field_id_t kTermsBlocksEnd = 4;
 constexpr duckdb::field_id_t kTermsFields = 5;
 constexpr duckdb::field_id_t kTermsOrdinalBytes = 6;
-constexpr duckdb::field_id_t kTermsSeparators = 7;
 
 constexpr duckdb::field_id_t kSpanBlock = 0;
 constexpr duckdb::field_id_t kSpanExtraPages = 1;
@@ -86,10 +85,15 @@ constexpr duckdb::field_id_t kDictSingleValued = 13;
 constexpr duckdb::field_id_t kDictFsst = 14;
 constexpr duckdb::field_id_t kDictLevels = 15;
 constexpr duckdb::field_id_t kDictIndex = 16;
+constexpr duckdb::field_id_t kDictIvf = 17;
 
 constexpr duckdb::field_id_t kTextTotalFreq = 0;
 constexpr duckdb::field_id_t kTextScoreBounds = 1;
 constexpr duckdb::field_id_t kTextNorm = 2;
+
+constexpr duckdb::field_id_t kIvfTree = 0;
+constexpr duckdb::field_id_t kIvfStats = 1;
+constexpr duckdb::field_id_t kIvfRootSize = 2;
 
 [[noreturn]] void Unsupported(std::string_view what, uint64_t value) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -176,9 +180,17 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
         WriteKeyed(level, head.levels[i]);
       });
     });
-  SDB_ASSERT(head.term_count != 1 || head.index.size == 0);
-  out.WritePropertyWithDefault<uint64_t>(kDictIndex, "index", head.index.size,
-                                         0);
+  SDB_ASSERT(head.term_count != 1 || head.index.empty());
+  WriteOptionalBytes(out, kDictIndex, "index", head.index);
+  SDB_ASSERT(!head.ivf || head.member == DictMember::Strings);
+  out.WriteOptionalObject(
+    kDictIvf, "ivf", static_cast<bool>(head.ivf),
+    [&](duckdb::BinarySerializer& ivf) {
+      ivf.WriteProperty<uint64_t>(kIvfTree, "tree", head.ivf->tree);
+      ivf.WriteProperty<uint64_t>(kIvfStats, "stats", head.ivf->stats);
+      ivf.WriteProperty<uint64_t>(kIvfRootSize, "root_size",
+                                  head.ivf->root_size);
+    });
 }
 
 void WriteField(duckdb::BinarySerializer& out,
@@ -286,15 +298,23 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
         }
       });
     });
-  head.index.size =
-    in.ReadPropertyWithExplicitDefault<uint64_t>(kDictIndex, "index", 0);
+  head.index = in.ReadPropertyWithDefault<std::string>(kDictIndex, "index");
+  in.ReadOptionalObject(kDictIvf, "ivf", [&](duckdb::BinaryDeserializer& ivf) {
+    head.ivf = IvfHead{
+      .tree = ivf.ReadProperty<uint64_t>(kIvfTree, "tree"),
+      .stats = ivf.ReadProperty<uint64_t>(kIvfStats, "stats"),
+      .root_size = ivf.ReadProperty<uint64_t>(kIvfRootSize, "root_size"),
+    };
+  });
   const bool ranged =
     IsSubsetOf(IndexFeatures::Ranges, head.features) && head.width != 0;
   if ((!head.levels.empty() && (!ranged || head.term_count == 1 ||
                                 head.member != DictMember::Numbers)) ||
-      (head.term_count == 1 && head.index.size != 0) ||
+      ((head.term_count == 1 || head.first_block == head.last_block) !=
+       head.index.empty()) ||
       (field_limits::valid(head.text.norm) &&
-       !IsSubsetOf(IndexFeatures::Norm, head.features))) {
+       !IsSubsetOf(IndexFeatures::Norm, head.features)) ||
+      (head.ivf && head.member != DictMember::Strings)) {
     Corrupted("dictionary", head.id);
   }
 }
@@ -372,8 +392,6 @@ void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms) {
                 });
   out.WritePropertyWithDefault<uint32_t>(kTermsOrdinalBytes, "ordinal_bytes",
                                          terms.ordinal_bytes, 1);
-  out.WritePropertyWithDefault<uint64_t>(kTermsSeparators, "separators",
-                                         terms.separators.size, 0);
 }
 
 TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
@@ -407,8 +425,6 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
               });
   terms.ordinal_bytes = in.ReadPropertyWithExplicitDefault<uint32_t>(
     kTermsOrdinalBytes, "ordinal_bytes", 1);
-  terms.separators.size = in.ReadPropertyWithExplicitDefault<uint64_t>(
-    kTermsSeparators, "separators", 0);
   if (terms.ordinal_bytes == 0 || terms.ordinal_bytes > kMaxOrdinalBytes) {
     Unsupported("ordinal width", terms.ordinal_bytes);
   }
@@ -422,37 +438,7 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
   if (terms.blocks_end > data_size) {
     Corrupted("block directory");
   }
-  if (!PlaceSections(terms, data_size)) {
-    Corrupted("sections");
-  }
   return terms;
-}
-
-bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept {
-  SDB_ASSERT(terms.blocks_end <= end);
-  uint64_t at = terms.blocks_end;
-  const auto place = [&](Section& section) {
-    if (section.size > end - at) {
-      return false;
-    }
-    section.offset = at;
-    at += section.size;
-    return true;
-  };
-  if (!place(terms.separators)) {
-    return false;
-  }
-  for (auto& head : terms.fields) {
-    if (!place(head.index)) {
-      return false;
-    }
-    for (auto& level : head.levels) {
-      if (!place(level.index)) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 }  // namespace irs::term_dict

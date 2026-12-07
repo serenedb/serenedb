@@ -26,22 +26,23 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
-#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
 class HnswQuery : public QueryBuilderImpl<HnswQuery> {
  public:
-  HnswQuery(const SubReader& segment, std::shared_ptr<const HnswData> data,
+  HnswQuery(const SegmentView& segment, const HnswData& data,
             const VectorFilterOptions& opts, std::span<const float> query,
             uint32_t record_size, HnswSearchLimits limits, score_t boost,
             QueryBuilder::ptr&& inner, QueryBuilder::ptr&& index_part,
@@ -70,16 +71,19 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
                    detail::TableFilter* columns, detail::LazyBitset* admitted,
                    HnswSearchScratch& scratch) const;
 
-  void PrepareDistance() const;
+  struct PreparedDistance {
+    std::shared_ptr<const PanoramaQuery> panorama;
+    std::shared_ptr<const QuantizerCodebook> codebook;
+  };
+
+  const PreparedDistance& Distance() const;
 
   bool ScansByColumn() const;
 
   void ScanColumn(HnswSearchScratch& scratch) const;
 
-  std::shared_ptr<const HnswData> _data;
-  mutable std::shared_ptr<const QuantizerCodebook> _codebook;
-  mutable std::shared_ptr<const PanoramaQuery> _panorama;
-  mutable BlockingOnce _distance_prepared;
+  const HnswData* _data;
+  Lazy<PreparedDistance> _distance;
   AnnQueryCache* _cache;
   QueryBuilder::ptr _inner;
   QueryBuilder::ptr _index_part;
@@ -103,7 +107,7 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 
 extern template class QueryBuilderImpl<HnswQuery>;
 
-void HnswSearchBatch(const SubReader& segment, const HnswData& data,
+void HnswSearchBatch(const SegmentView& segment, const HnswData& data,
                      const VectorFilterOptions& opts, uint32_t record_size,
                      uint32_t ef, const ann::QueryBatch& batch, score_t boost,
                      std::span<ann::Collector> collectors,

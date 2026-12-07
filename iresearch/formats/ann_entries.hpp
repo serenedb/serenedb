@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
@@ -34,19 +35,25 @@ class AnnEntries {
  public:
   AnnEntries(const ColumnReader& list, ReadContext& ctx);
 
-  uint32_t Rows() const noexcept {
-    return static_cast<uint32_t>(_row_first.size() - 1);
+  uint32_t Count() const noexcept { return _list_first.back(); }
+  uint32_t First(uint32_t row) const noexcept {
+    return _list_first[_row_list[row]];
   }
-  uint32_t Count() const noexcept { return _row_first.back(); }
-  uint32_t First(uint32_t row) const noexcept { return _row_first[row]; }
-  uint32_t End(uint32_t row) const noexcept { return _row_first[row + 1]; }
-  uint32_t Row(uint32_t entry) const noexcept {
-    return static_cast<uint32_t>(absl::c_upper_bound(_row_first, entry) -
-                                 _row_first.begin() - 1);
+  uint32_t End(uint32_t row) const noexcept {
+    return _list_first[_row_list[row] + 1];
+  }
+  std::span<const uint32_t> RowsOf(uint32_t entry) const noexcept {
+    const auto list = static_cast<size_t>(
+      absl::c_upper_bound(_list_first, entry) - _list_first.begin() - 1);
+    return std::span<const uint32_t>{_rows}.subspan(
+      _rows_first[list], _rows_first[list + 1] - _rows_first[list]);
   }
 
  private:
-  std::vector<uint32_t> _row_first;
+  std::vector<uint32_t> _row_list;
+  std::vector<uint32_t> _list_first;
+  std::vector<uint32_t> _rows_first;
+  std::vector<uint32_t> _rows;
 };
 
 }  // namespace irs

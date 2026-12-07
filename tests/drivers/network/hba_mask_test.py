@@ -417,8 +417,10 @@ def run_proxy(binary: str, failures: list) -> None:
     srv.host = "127.0.0.1"
     srv.extra_args = [
         f"--listen=postgres://127.0.0.1:{srv.port},"
-        f"postgres://127.0.0.1:{proxy_port}?proxy_protocol=require,"
-        f"http://127.0.0.1:{http_port}?api=es&proxy_protocol=require,"
+        f"postgres://127.0.0.1:{proxy_port}?proxy_protocol=require"
+        f"&proxy_from=127.0.0.1,"
+        f"http://127.0.0.1:{http_port}?api=es&proxy_protocol=require"
+        f"&proxy_from=127.0.0.1,"
         f"https://127.0.0.1:{https_port}?api=es&cert={TLS_PEM}&key={TLS_PEM}"]
     try:
         for r in reserved:

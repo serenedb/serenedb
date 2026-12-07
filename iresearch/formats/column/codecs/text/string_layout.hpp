@@ -37,16 +37,6 @@
 
 namespace irs::codecs {
 
-inline constexpr CodecSet kCodesGroup =
-  CodecSet{}
-    .set(std::to_underlying(CodecType::Bitpacking))
-    .set(std::to_underlying(CodecType::Rle));
-
-constexpr bool CodesCodec(CodecType type) noexcept {
-  const auto index = std::to_underlying(type);
-  return index < kCodesGroup.size() && kCodesGroup.test(index);
-}
-
 inline uint64_t Packed(uint64_t count, uint64_t max_value) noexcept {
   return duckdb::BitpackingPrimitives::GetRequiredSize(
     count, duckdb::BitpackingPrimitives::MinimumBitWidth<uint32_t>(
@@ -66,7 +56,7 @@ inline constexpr duckdb::idx_t kGroup =
   duckdb::BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE;
 
 /*
-Data layout per PlainScan segment of the lz4, zstd and zxc leaves, one block
+Data layout per PlainScan segment of the lz4 and zstd leaves, one block
 of one column; a text column's row group is cut into segments of about
 kDefaultColSegmentTarget encoded bytes:
 +------------------------------------------------------+
@@ -113,7 +103,7 @@ Sections start at 8-byte boundaries.
 */
 
 /*
-Data layout per DictionaryScan segment of the lz4, zstd and zxc leaves, one
+Data layout per DictionaryScan segment of the lz4 and zstd leaves, one
 block of one column; a text column's row group is cut into segments of about
 kDefaultColSegmentTarget encoded bytes:
 +------------------------------------------------------+
@@ -166,7 +156,7 @@ Sections start at 8-byte boundaries.
 
 struct Header {
   uint8_t version = kSegmentVersion;
-  CodecType codes = CodecType::Auto;
+  duckdb::CompressionType codes = duckdb::CompressionType::COMPRESSION_AUTO;
   uint8_t reserved2 = 0;
   uint8_t level = 0;
   uint8_t sorted = 0;
@@ -191,7 +181,7 @@ struct Header {
   uint64_t raw_bytes = 0;
 
   static Header Parse(duckdb::const_data_ptr_t p, duckdb::idx_t segment_size,
-                      CodecType codec) {
+                      duckdb::CompressionType codec) {
     using duckdb::BitpackingPrimitives;
     if (segment_size < kHeaderSize) [[unlikely]] {
       ThrowCorrupted("text", "segment is smaller than its header");
@@ -201,8 +191,9 @@ struct Header {
     if (h.version != kSegmentVersion) [[unlikely]] {
       ThrowCorrupted("text", absl::StrCat("unsupported version ", h.version));
     }
-    if (!((ShapeOf(codec) == Shape::Dictionary ? CodesCodec(h.codes)
-                                               : h.codes == CodecType::Auto) &&
+    if (!((ShapeOf(codec) == Shape::Dictionary
+             ? CodesCodec(h.codes)
+             : h.codes == duckdb::CompressionType::COMPRESSION_AUTO) &&
           h.length_width <= 32 && h.lcp_width <= 32 && h.sorted <= 1 &&
           (h.flags == FrameDictionary::None ||
            (h.flags == FrameDictionary::FirstFrame && h.frame_count > 1 &&

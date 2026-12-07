@@ -47,7 +47,7 @@ struct ByVectorExactOptions {
 };
 
 QueryBuilder::ptr PrepareExactVectors(
-  const SubReader& segment, const PrepareContext& ctx, field_id column_id,
+  const SegmentView& segment, const PrepareContext& ctx, field_id column_id,
   std::span<const float> query, field_id ann_id, VectorMetric metric,
   const std::shared_ptr<const Filter>& inner_filter,
   const std::shared_ptr<const Filter>& index_part, bool has_column_part,
@@ -55,7 +55,7 @@ QueryBuilder::ptr PrepareExactVectors(
 
 class ByVectorExact final : public FilterWithField<ByVectorExactOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

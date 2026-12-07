@@ -98,22 +98,22 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
 
   const auto* const field =
     kind == QueryKind::Term ? AsTerm(ngrams).reader : AsTerms(ngrams).Reader();
-  if (field == nullptr || DocOf(*field) == nullptr) {
+  if (!field) {
     return erased();
   }
   const auto* single =
     kind == QueryKind::Term ? &AsTerm(ngrams).cookie : nullptr;
 
   if (single != nullptr) {
-    return Resolve(*DocOf(*field), [&]<typename Input> -> Result {
+    return Resolve(DocOf(*field), [&]<typename Input> -> Result {
       if constexpr (kProbed) {
         using Leaf = PostingProbe<Input>;
         return make.template operator()<Leaf>(
-          *single, *DocOf(*field), LayoutOf(*field), BoundsOf(*field));
+          *single, DocOf(*field), LayoutOf(*field), BoundsOf(*field));
       } else {
         using Leaf = PostingLead<Input>;
         return make.template operator()<Leaf>(
-          *single, *DocOf(*field), LayoutOf(*field), BoundsOf(*field));
+          *single, DocOf(*field), LayoutOf(*field), BoundsOf(*field));
       }
     });
   }
@@ -121,16 +121,16 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
   const auto& terms = AsTerms(ngrams).Terms();
   SDB_ASSERT(terms.size() > 1);
   if constexpr (kProbed) {
-    return Resolve(*DocOf(*field), [&]<typename Input> -> Result {
+    return Resolve(DocOf(*field), [&]<typename Input> -> Result {
       using Leaf = PostingProbe<Input>;
       return make.template operator()<probe::OrLeaves<Leaf>>(
         terms.size(), [&](Leaf& leaf, size_t i) {
-          leaf.Prepare(terms[i].cookie, *DocOf(*field), LayoutOf(*field),
+          leaf.Prepare(terms[i].cookie, DocOf(*field), LayoutOf(*field),
                        BoundsOf(*field));
         });
     });
   } else {
-    return Resolve(*DocOf(*field), [&]<typename Input> -> Result {
+    return Resolve(DocOf(*field), [&]<typename Input> -> Result {
       using Leaf = PostingFill<Input>;
       using Optional = OrGroup<fill::SetLeaves<Leaf>>;
       using Node =
@@ -140,7 +140,7 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
         std::forward_as_tuple(),
         std::forward_as_tuple(terms.size(),
                               [&](Leaf& leaf, size_t i) {
-                                leaf.Prepare(terms[i].cookie, *DocOf(*field),
+                                leaf.Prepare(terms[i].cookie, DocOf(*field),
                                              LayoutOf(*field), BoundsOf(*field),
                                              FreqOf(*field));
                               }),

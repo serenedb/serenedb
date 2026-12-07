@@ -541,8 +541,8 @@ void Compress(const T* input_vector, idx_t n_values,
 template<typename T>
 void Decompress(duckdb::const_data_ptr_t for_encoded, T* output, idx_t count,
                 uint8_t vector_factor, uint8_t vector_exponent,
-                uint16_t exceptions_count, const T* exceptions,
-                const uint16_t* exceptions_positions,
+                uint16_t exceptions_count, duckdb::const_data_ptr_t exceptions,
+                duckdb::const_data_ptr_t exceptions_positions,
                 uint64_t frame_of_reference, uint8_t bit_width) {
   const AlpEncodingIndices encoding_indices{
     .exponent = vector_exponent,
@@ -585,7 +585,12 @@ void Decompress(duckdb::const_data_ptr_t for_encoded, T* output, idx_t count,
     }
   }
   for (idx_t i = 0; i < exceptions_count; ++i) {
-    output[exceptions_positions[i]] = exceptions[i];
+    const auto position =
+      duckdb::Load<uint16_t>(exceptions_positions + i * kExceptionPositionSize);
+    if (position >= count) [[unlikely]] {
+      ThrowAlpExceptionPositionOutOfRange(position, count);
+    }
+    output[position] = duckdb::Load<T>(exceptions + i * sizeof(T));
   }
 }
 
@@ -684,7 +689,12 @@ idx_t AlpAnalyzeChunks(ColumnDataCheckpointData& data) {
       kExponentSize + sizeof(T) * vector_to_compress.size();
     const idx_t compressed_size = RequiredSpace(analyze_state.compression_data);
     const idx_t vector_size =
-      compressed_size < uncompressed_size ? compressed_size : uncompressed_size;
+      compressed_size < uncompressed_size
+        ? alp::PackedPadding(
+            kMetadataPointerSize + current_bytes_used_in_segment,
+            kVectorHeaderSize) +
+            compressed_size
+        : uncompressed_size;
     if (duckdb::AlignValue(current_bytes_used_in_segment + vector_size) >
         kBlockSize - kMetadataPointerSize) {
       total_bytes_used += current_bytes_used_in_segment + kMetadataPointerSize;
@@ -772,7 +782,9 @@ class AlpCompressionState {
     const idx_t compressed_size = RequiredSpace(_compression_data);
     const bool should_compress = compressed_size < uncompressed_size;
     const idx_t vector_size =
-      should_compress ? compressed_size : uncompressed_size;
+      should_compress
+        ? alp::PackedPadding(UsedSpace(), kVectorHeaderSize) + compressed_size
+        : uncompressed_size;
 
     if (!HasEnoughSpace(vector_size)) {
       FlushSegment();
@@ -797,6 +809,10 @@ class AlpCompressionState {
   }
 
   void FlushCompressedVector() {
+    const auto padding = alp::PackedPadding(UsedSpace(), kVectorHeaderSize);
+    std::memset(_segment.Data() + UsedSpace(), 0, padding);
+    _data_bytes_used += padding;
+    _next_vector_byte_index_start = duckdb::NumericCast<uint32_t>(UsedSpace());
     auto* data_ptr = _segment.Data() + UsedSpace();
     duckdb::Store<uint8_t>(_compression_data.vector_encoding_indices.exponent,
                            data_ptr);
@@ -910,9 +926,6 @@ template<typename T>
 struct AlpVectorState {
   idx_t index = 0;
   T decoded_values[kVectorSize];
-  T exceptions[kVectorSize];
-  uint16_t exceptions_positions[kVectorSize];
-  uint64_t for_encoded[kVectorSize];
 };
 
 struct AlpVector {
@@ -1000,7 +1013,8 @@ struct AlpScanState final : SegmentScanState {
 };
 
 template<typename T>
-AlpVector OpenVector(const AlpScanState<T>& state, idx_t vector_index) {
+IRS_FORCE_INLINE AlpVector OpenVector(const AlpScanState<T>& state,
+                                      idx_t vector_index) {
   return OpenVector<T>(
     state.layout, vector_index,
     std::min<idx_t>(kVectorSize, state.count - vector_index * kVectorSize));
@@ -1013,8 +1027,7 @@ T* ResultValues(const AlpScanState<T>&, duckdb::Vector& result) {
 
 template<typename T>
 void LoadVector(AlpScanState<T>& state, T* value_buffer) {
-  auto& vector_state = *state.vector_state;
-  vector_state.index = 0;
+  state.vector_state->index = 0;
 
   const idx_t vector_size =
     std::min<idx_t>(kVectorSize, state.count - state.total_value_count);
@@ -1024,29 +1037,10 @@ void LoadVector(AlpScanState<T>& state, T* value_buffer) {
     std::memcpy(value_buffer, vector.values, sizeof(T) * vector_size);
     return;
   }
-
-  static_assert(sizeof(vector_state.for_encoded) ==
-                kVectorSize * kMaxBitWidth / 8);
-  std::memcpy(vector_state.for_encoded, vector.packed,
-              duckdb::BitpackingPrimitives::GetRequiredSize(vector_size,
-                                                            vector.bit_width));
-  std::memcpy(vector_state.exceptions, vector.exceptions,
-              vector.exceptions_count * sizeof(T));
-  std::memcpy(vector_state.exceptions_positions, vector.positions,
-              vector.exceptions_count * kExceptionPositionSize);
-  for (idx_t i = 0; i < vector.exceptions_count; ++i) {
-    if (vector_state.exceptions_positions[i] >= vector_size) {
-      ThrowAlpExceptionPositionOutOfRange(vector_state.exceptions_positions[i],
-                                          vector_size);
-    }
-  }
-
-  Decompress<T>(
-    reinterpret_cast<duckdb::const_data_ptr_t>(vector_state.for_encoded),
-    value_buffer, vector_size, vector.factor, vector.exponent,
-    vector.exceptions_count, vector_state.exceptions,
-    vector_state.exceptions_positions, vector.frame_of_reference,
-    vector.bit_width);
+  alp::CheckPackedAlignment(state.layout, vector.packed, "ALP");
+  Decompress<T>(vector.packed, value_buffer, vector_size, vector.factor,
+                vector.exponent, vector.exceptions_count, vector.exceptions,
+                vector.positions, vector.frame_of_reference, vector.bit_width);
 }
 
 template<typename T>
@@ -1145,8 +1139,7 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
   if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
     return;
   }
-  duckdb::ColumnSegment::FilterSelection(sel, result, filter_state,
-                                         vector_count, sel_count);
+  FilterRows(sel, result, filter_state, vector_count, sel_count);
 }
 
 template<typename T>
@@ -1176,49 +1169,21 @@ IRS_FORCE_INLINE T ValueAt(const AlpScanState<T>&, const AlpVector& vector,
 }
 
 template<typename T>
-void AlpFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
-                  const idx_t* rows, idx_t count, duckdb::Vector& result,
-                  const duckdb::SelectionVector& result_sel,
-                  idx_t result_offset) {
-  SDB_ASSERT(count != 0 && rows[count - 1] < segment.count);
-  auto& fetch_state =
-    state.GetOrCreateSegmentState<alp::FetchState<AlpScanState<T>>>([&] {
-      return std::make_unique<alp::FetchState<AlpScanState<T>>>(segment.Pin(),
-                                                                segment);
-    });
-  auto* result_data =
-    duckdb::FlatVector::GetDataMutableUnsafe<T>(result) + result_offset;
-  if (alp::CopyOneDecoded(fetch_state, rows, count, result_data, result_sel)) {
-    return;
-  }
-  const idx_t last_vector = rows[count - 1] / kVectorSize;
-  for (idx_t i = 0; i < count;) {
-    if (rows[i] / kVectorSize == fetch_state.decoded_vector ||
-        alp::Dense(fetch_state, rows, i, count, last_vector)) {
-      i =
-        alp::CopyDecoded(fetch_state, rows, i, count, result_data, result_sel);
-      continue;
-    }
-    result_data[result_sel.get_index(i)] =
-      alp::FetchValue(fetch_state, rows[i]);
-    ++i;
-  }
-}
-
-template<typename T>
 constexpr DecompressionFunction kDecompression{
   .init_scan = alp::InitScan<AlpScanState<T>>,
   .scan = alp::Scan<AlpScanState<T>>,
+  .select = alp::Select<AlpScanState<T>>,
   .filter = AlpFilter<T>,
-  .fetch_rows = AlpFetchRows<T>,
+  .fetch_rows = alp::FetchRows<AlpScanState<T>>,
   .skip = alp::Skip<AlpScanState<T>>,
 };
 
 template<typename T>
 constexpr Codec kCodec{
-  .type = CodecType::Alp,
-  .compression =
-    {&kSampled<CodecType::Alp, AlpAnalyzeChunks<T>, AlpCompressChunks<T>>, 1},
+  .type = duckdb::CompressionType::COMPRESSION_ALP,
+  .compression = {&kSampled<duckdb::CompressionType::COMPRESSION_ALP,
+                            AlpAnalyzeChunks<T>, AlpCompressChunks<T>>,
+                  1},
   .decompression = kDecompression<T>,
 };
 

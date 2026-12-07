@@ -20,10 +20,16 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstdint>
 #include <span>
 
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/ann/collector.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 
 namespace irs::ann {
 
@@ -44,5 +50,19 @@ uint32_t BatchRows(AnnKind kind, uint32_t d) noexcept;
 
 void NormalizeQuery(std::span<const float> query,
                     std::span<float> out) noexcept;
+
+uint32_t Dim(const SegmentView& segment, field_id ann);
+
+const AnnEntries* Entries(const SegmentView& segment, field_id ann,
+                          field_id column);
+
+void SearchEach(
+  const VectorFilterOptions& opts, const QueryBatch& batch,
+  std::span<Collector> collectors,
+  absl::FunctionRef<QueryBuilder::ptr(const VectorFilterOptions&)> prepare);
+
+void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
+                 const VectorFilterOptions& opts, const QueryBatch& batch,
+                 uint32_t effort, std::span<Collector> collectors);
 
 }  // namespace irs::ann

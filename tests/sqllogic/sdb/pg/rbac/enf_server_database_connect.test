@@ -1,0 +1,76 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS esdc_hr;
+
+
+statement ok
+DROP ROLE IF EXISTS esdc_analyst;
+
+
+statement ok
+CREATE ROLE esdc_analyst LOGIN PASSWORD 'esdc_pw';
+
+
+statement ok
+CREATE DATABASE esdc_hr;
+
+
+statement ok
+REVOKE CONNECT ON DATABASE esdc_hr FROM PUBLIC;
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+CREATE SERVER esdc_files FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path '${__TEST_DIR__}/esdc_files.duckdb');
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+CREATE OR REPLACE TABLE esdc_files.main.payroll (x TEXT);
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+INSERT INTO esdc_files.main.payroll VALUES ('hr server data');
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+GRANT USAGE ON FOREIGN SERVER esdc_files TO esdc_analyst;
+
+
+connection c_esdc_analyst user=esdc_analyst password=esdc_pw
+statement error
+SELECT x FROM esdc_files.main.payroll;
+----
+db error: ERROR: Table with name "esdc_files.main.payroll" does not exist because schema "esdc_files.main" does not exist.
+
+
+statement ok
+GRANT CONNECT ON DATABASE esdc_hr TO esdc_analyst;
+
+
+connection c_esdc_analyst user=esdc_analyst password=esdc_pw
+query
+SELECT x FROM esdc_files.main.payroll;
+----
+x
+hr server data
+
+
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE datname = 'esdc_hr' AND pg_terminate_backend(pid);
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE esdc_hr;
+
+
+statement ok
+DROP ROLE esdc_analyst;

@@ -70,6 +70,31 @@ statement error
 SELECT div(1e300, 1.0);
 
 
+statement error
+SELECT div('NaN'::float8, 1::float8);
+----
+db error: ERROR: bigint out of range
+
+
+statement error
+SELECT div('Infinity'::float8, 'Infinity'::float8);
+----
+db error: ERROR: bigint out of range
+
+
+statement error
+SELECT div(9223372036854775808::float8, 1::float8);
+----
+db error: ERROR: bigint out of range
+
+
+query
+SELECT div((-9223372036854775808)::float8, 1::float8) AS div;
+----
+div
+-9223372036854775808
+
+
 # make_timestamp with invalid hour/minute/second
 
 statement error

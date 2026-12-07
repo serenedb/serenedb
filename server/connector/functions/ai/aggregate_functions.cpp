@@ -23,6 +23,7 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
+#include <duckdb/catalog/role_graph.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/constant_vector.hpp>
@@ -35,6 +36,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
@@ -166,7 +168,7 @@ duckdb::unique_ptr<duckdb::FunctionData> AggBind(
 
   std::optional<std::string> instruction;
   if (!summarize) {
-    instruction = FoldString(context, *args[1], name, "instruction");
+    instruction = FoldString(input, 1, name, "instruction");
     if (!instruction || absl::StripAsciiWhitespace(*instruction).empty()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -175,11 +177,10 @@ duckdb::unique_ptr<duckdb::FunctionData> AggBind(
   }
 
   auto bind = duckdb::make_uniq<AggBindData>(context);
-  bind->chat =
-    BindChat(context, name, std::span{args}.subspan(summarize ? 1 : 2), 0.0,
-             bind->endpoint);
+  bind->chat = BindChat(input, input.Role().is_superuser, name,
+                        summarize ? 1 : 2, 0.0, bind->endpoint);
   const auto max_context =
-    FoldArgument(context, *args.back(), name, "max_context_chars");
+    FoldArgument(input, args.size() - 1, name, "max_context_chars");
   const auto chars =
     max_context ? max_context->GetValue<int64_t>() : kDefaultContextChars;
   if (chars <= 0) {
@@ -204,7 +205,7 @@ using Part = std::vector<std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
   auto continues = [&](size_t i) {
-    return (static_cast<unsigned char>(text[i]) & 0xC0) == 0x80;
+    return duckdb::Utf8Proc::IsContinuation(text[i]);
   };
   auto end = limit;
   while (end > 0 && continues(end)) {

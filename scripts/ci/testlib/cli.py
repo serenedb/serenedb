@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -16,7 +17,7 @@ from . import report
 from .config import CONFIGS, Build, cpu_count, memory_gb
 from .scheduler import INTERRUPTED_EXIT, Context, Scheduler, install_signal_handlers
 from .suites import load_skips
-from .suites import drivers, duckdb, fuzz, gtest, sqllogic
+from .suites import drivers, duckdb, fuzz, gtest, pg_regress, sqllogic
 from .timing import Timing
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -30,8 +31,8 @@ DUCKDB_DIRS = {d: s for s, d in duckdb.SUITE_DIRS.items() if s != "cpp"}
 DUCKDB_TESTS = (".test", ".test_slow", ".test_coverage")
 CPP_SOURCES = (".cpp", ".cc", ".h", ".hpp")
 SUITES = ("sqllogic", "recovery", "cancellation", "gtest", "iresearch", "iresearch-load", "drivers",
-          "re2", "croaring", "duckdb", "sqlsmith", "stress", "postgres")
-DEFAULT_SUITES = tuple(s for s in SUITES if s != "postgres")
+          "re2", "croaring", "duckdb", "sqlsmith", "stress", "postgres", "pg-regress")
+DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "pg-regress"))
 
 
 def parse_args(argv):
@@ -43,7 +44,8 @@ def parse_args(argv):
                     help="config name for timings and results (default: from the build)")
     ap.add_argument("--suite", action="append", choices=SUITES,
                     help="suite to run (repeatable; default: every suite the build supports but "
-                         "postgres, which runs the PostgreSQL-compatible tests against PostgreSQL)")
+                         "postgres, which runs the PostgreSQL-compatible tests against PostgreSQL, and "
+                         "pg-regress, PostgreSQL's own regression tests)")
     ap.add_argument("--server", metavar="HOST:PORT",
                     help="run the sqllogic or postgres units against this running server instead "
                          "of starting servers")
@@ -60,6 +62,10 @@ def parse_args(argv):
     ap.add_argument("--corpus", action="store_true",
                     help="also run the sqlite corpus (tests/sqllogic/any/pg/sqlite), "
                          "checking the submodule out when it is not")
+    ap.add_argument("--pg-regress", action="store_true",
+                    help="also run PostgreSQL's regression tests (tests/pg_regress): against serened, and "
+                         "against PostgreSQL when the run has the postgres suite; --suite postgres "
+                         "--pg-regress runs only the latter")
     ap.add_argument("--biglake", action="store_true",
                     help="run the iceberg tests against Google BigLake (needs BIGLAKE_* env)")
     ap.add_argument("--long-tests", action="store_true",
@@ -112,6 +118,10 @@ def build_units(ctx, args, suites, skips):
         units += fuzz.cancellation_units(ctx, args, skips)
     if "postgres" in suites:
         units += sqllogic.postgres_units(ctx, args, skips)
+    if "postgres" in suites and args.pg_regress:
+        units += pg_regress.postgres_units(ctx, args, skips)
+    if "pg-regress" in suites:
+        units += pg_regress.pg_regress_units(ctx, args, skips)
     if "gtest" in suites:
         units += gtest.gtest_units(ctx, args, skips)
     if "iresearch" in suites:
@@ -253,7 +263,7 @@ def changed_units(units, base, compiled=True):
 
 def keep_changed_postgres(units, changed):
     picked = {u.id for u in changed}
-    return [u for u in units if u.suite != "postgres" or u.id in picked]
+    return [u for u in units if u.suite != "postgres" or u.id in picked or u.id.startswith(pg_regress.POSTGRES_UNITS)]
 
 
 def shard(units, index, count, startup=lambda fixture: 0.0):
@@ -273,18 +283,62 @@ def shard(units, index, count, startup=lambda fixture: 0.0):
     return picked
 
 
-def main(argv):
-    args = parse_args(argv)
-    budget_end = time.monotonic() + args.budget if args.budget else math.inf
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def dead_local_owners(owners, host, alive=_alive):
+    prefix = f"local-{host}-"
+    dead = set()
+    for owner in owners:
+        pid = owner.removeprefix(prefix)
+        if pid != owner and pid.isdigit() and not alive(int(pid)):
+            dead.add(owner)
+    return sorted(dead)
+
+
+def reap_dead_local_owners():
+    if not shutil.which("docker"):
+        return
+    owners = []
+    for listing in (["ps", "-a"], ["network", "ls"], ["volume", "ls"]):
+        out = subprocess.run(["docker", *listing, "--filter", "label=serenedb.owner",
+                              "--format", '{{.Label "serenedb.owner"}}'],
+                             capture_output=True, text=True, check=False)
+        if out.returncode == 0:
+            owners += out.stdout.split()
+    for owner in dead_local_owners(owners, socket.gethostname()):
+        subprocess.run([str(ROOT / "scripts" / "ci" / "reap_owned_docker.sh"), owner], check=False)
+
+
+def run_suites(args):
     suites = args.suite or list(DEFAULT_SUITES)
     if args.postgres and "postgres" not in suites:
         suites = [*suites, "postgres"]
+    if args.pg_regress and "pg-regress" not in suites and suites != ["postgres"]:
+        suites = [*suites, "pg-regress"]
+    return suites
+
+
+def main(argv):
+    args = parse_args(argv)
+    budget_end = time.monotonic() + args.budget if args.budget else math.inf
+    suites = run_suites(args)
     if args.server and {"sqllogic", "postgres"} <= set(suites):
         raise SystemExit("--server serves either the sqllogic or the postgres suite, not both")
     if args.override and {"sqllogic", "postgres"} <= set(suites):
         raise SystemExit("--override records either the sqllogic or the postgres suite, not both")
     if args.server and "recovery" in suites:
         raise SystemExit("recovery units restart their own servers: run them without --server")
+    if args.server and "pg-regress" in suites:
+        raise SystemExit("pg-regress units start a server per file: run them without --server, or "
+                         "tests/pg_regress/regress.py against your server")
     needs_build = [s for s in suites if s != "postgres" and not (s == "sqllogic" and args.server)]
     if args.build_dir:
         build_dir = args.build_dir if args.build_dir.is_absolute() else ROOT / args.build_dir
@@ -315,8 +369,10 @@ def main(argv):
         base_env["SDB_DRV_SERENED_BIN"] = str(build.bin("serened"))
         base_env["SDB_DRV_SERENEDB_BIN"] = str(build.bin("serenedb"))
         base_env["SDB_FAULT_INJECTION"] = "1" if build.fault_injection else "0"
-    base_env.setdefault("SDB_DOCKER_OWNER", f"test-py-{os.getpid()}")
+    base_env.setdefault("SDB_DOCKER_OWNER", f"local-{socket.gethostname()}-{os.getpid()}")
     os.environ["SDB_DOCKER_OWNER"] = base_env["SDB_DOCKER_OWNER"]
+    if not args.list:
+        reap_dead_local_owners()
     base_env.update(build.coverage_env(out / "profiles"))
     os.environ.update(build.coverage_env(out / "profiles"))
     ctx = Context(root=ROOT, build=build, config=config, out_dir=out,
@@ -387,6 +443,7 @@ def main(argv):
     }
     shard_skips = ctx.skips if index == 1 else []
     report.write(out, meta, results, shard_skips)
+    pg_regress.summarize(ctx)
     print(report.summary(meta, results, shard_skips))
     if sched.interrupted:
         return INTERRUPTED_EXIT

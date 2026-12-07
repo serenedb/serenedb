@@ -82,38 +82,47 @@ SET sdb_hnsw_ef_search = 10000;
 statement ok
 SET sdb_maxsim_overfetch = 1000;
 
-query
-SELECT pk, maxsim(toks, toks(777.5, 3)) AS s FROM docs
-  ORDER BY s DESC LIMIT 5;
-----
-pk	s
-1377	2.9980333
-773	2.9889145
-1949	2.9876146
-234	2.9840386
-1339	2.9773064
+# The float sums of maxsim() follow the order the compiler vectorizes them in,
+# so ranked scores print rounded; the EXCEPT checks below compare them exactly.
 
 query
-SELECT pk, maxsim(toks, toks(777.5, 3)) AS s FROM docs_ivf
-  ORDER BY s DESC LIMIT 5;
+SELECT pk, round(s, 5) AS s FROM (
+  SELECT pk, maxsim(toks, toks(777.5, 3)) AS s FROM docs
+    ORDER BY s DESC LIMIT 5) t
+  ORDER BY s DESC;
 ----
 pk	s
-1377	2.9980333
-773	2.9889145
-1949	2.9876146
-234	2.9840386
-1339	2.9773064
+1377	2.99803
+773	2.98891
+1949	2.98761
+234	2.98404
+1339	2.97731
 
 query
-SELECT pk, maxsim(toks, toks(777.5, 3)) AS s FROM docs_hnsw
-  ORDER BY s DESC LIMIT 5;
+SELECT pk, round(s, 5) AS s FROM (
+  SELECT pk, maxsim(toks, toks(777.5, 3)) AS s FROM docs_ivf
+    ORDER BY s DESC LIMIT 5) t
+  ORDER BY s DESC;
 ----
 pk	s
-1377	2.9980333
-773	2.9889145
-1949	2.9876146
-234	2.9840386
-1339	2.9773064
+1377	2.99803
+773	2.98891
+1949	2.98761
+234	2.98404
+1339	2.97731
+
+query
+SELECT pk, round(s, 5) AS s FROM (
+  SELECT pk, maxsim(toks, toks(777.5, 3)) AS s FROM docs_hnsw
+    ORDER BY s DESC LIMIT 5) t
+  ORDER BY s DESC;
+----
+pk	s
+1377	2.99803
+773	2.98891
+1949	2.98761
+234	2.98404
+1339	2.97731
 
 query
 SELECT count(*) FROM (
@@ -340,17 +349,7 @@ query
 EXPLAIN SELECT pk FROM docs_ivf ORDER BY maxsim([[1, 0, 0, 0, 0, 0, 0, 0]]::FLOAT[8][], toks) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: #0                           │
-│ ~3 rows                                   │
-╰─────────────────────┬─────────────────────╯
-╭─ PROJECTION ────────┴─────────────────────╮
-│ Projections:                              │
-│ pk,                                       │
-│ maxsim([[1, 0, 0, 0, 0, 0, 0, 0]], toks)  │
-│ ~3 rows                                   │
-╰─────────────────────┬─────────────────────╯
-╭─ LOOKUP_JOIN ───────┴─────────────────────╮
+╭─ LOOKUP_JOIN ─────────────────────────────╮
 │ Key: rowid                                │
 │ ~3 rows                                   │
 ╰─────────────────────┬─────────────────────╯
@@ -568,6 +567,130 @@ SELECT count(*) FROM (
      JOIN docs_hnsw d NEAREST 2 BY SIMILARITY maxsim(d.toks, u.q))
   EXCEPT (SELECT u.id, d.pk FROM many_users u
      JOIN docs_hnsw d EXACT NEAREST 2 BY SIMILARITY maxsim(d.toks, u.q))) t;
+----
+count
+0
+
+# Rows sharing a token list: every live, admitted row holding a matched list
+# is a candidate. The reference is a copy without an index, since a table with
+# one ranks through it. Rows of one list tie, so results compare as multisets
+# of (list, score), the reference's first, at a LIMIT below the number of
+# lists: an answer short of the LIMIT is ranked again exactly.
+
+statement ok
+CREATE TABLE shared (pk INTEGER PRIMARY KEY, cat INTEGER, toks FLOAT[8][]);
+
+statement ok
+INSERT INTO shared SELECT i, i % 3,
+  CASE WHEN i % 31 = 0 THEN NULL
+       WHEN i % 37 = 0 THEN []::FLOAT[8][]
+       ELSE toks(i % 10 + 0.25, 1 + i % 10 % 3) END
+  FROM range(310) t(i);
+
+statement ok
+CREATE TABLE shared_plain AS SELECT * FROM shared;
+
+statement ok
+CREATE INDEX shared_ivf ON shared
+  USING inverted(pk, cat, toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+CREATE INDEX shared_hnsw ON shared
+  USING inverted(pk, cat, toks hnsw (metric = 'ip', quant = 'none'));
+
+statement ok
+VACUUM (FLUSH_TABLE) shared;
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT pk FROM shared_ivf
+     ORDER BY maxsim(toks, toks(3.25, 2)) DESC LIMIT 1000) t) AS ivf,
+  (SELECT count(*) FROM (SELECT pk FROM shared_hnsw
+     ORDER BY maxsim(toks, toks(3.25, 2)) DESC LIMIT 1000) t) AS hnsw;
+----
+ivf	hnsw
+292	292
+
+query
+SELECT count(*) FROM (
+  (SELECT pk % 10, maxsim(toks, toks(3.25, 2)) FROM shared_plain ORDER BY 2 DESC LIMIT 5)
+  EXCEPT ALL (SELECT pk % 10, maxsim(toks, toks(3.25, 2)) FROM shared_ivf ORDER BY 2 DESC LIMIT 5)) t;
+----
+count
+0
+
+query
+SELECT count(*) FROM (
+  (SELECT pk % 10, maxsim(toks, toks(3.25, 2)) FROM shared_plain ORDER BY 2 DESC LIMIT 5)
+  EXCEPT ALL (SELECT pk % 10, maxsim(toks, toks(3.25, 2)) FROM shared_hnsw ORDER BY 2 DESC LIMIT 5)) t;
+----
+count
+0
+
+query
+SELECT count(*) FROM (
+  (SELECT pk % 10, maxsim(toks, toks(6.25, 3)) FROM shared_plain WHERE cat = 2 ORDER BY 2 DESC LIMIT 3)
+  EXCEPT ALL (SELECT pk % 10, maxsim(toks, toks(6.25, 3)) FROM shared_ivf WHERE cat = 2 ORDER BY 2 DESC LIMIT 3)) t;
+----
+count
+0
+
+query
+SELECT count(*) FROM (
+  (SELECT pk % 10, maxsim(toks, toks(6.25, 3)) FROM shared_plain WHERE cat = 2 ORDER BY 2 DESC LIMIT 3)
+  EXCEPT ALL (SELECT pk % 10, maxsim(toks, toks(6.25, 3)) FROM shared_hnsw WHERE cat = 2 ORDER BY 2 DESC LIMIT 3)) t;
+----
+count
+0
+
+statement ok
+DELETE FROM shared WHERE pk % 4 = 1;
+
+statement ok
+DELETE FROM shared_plain WHERE pk % 4 = 1;
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT pk FROM shared_ivf
+     ORDER BY maxsim(toks, toks(3.25, 2)) DESC LIMIT 1000) t) AS ivf,
+  (SELECT count(*) FROM (SELECT pk FROM shared_hnsw
+     ORDER BY maxsim(toks, toks(3.25, 2)) DESC LIMIT 1000) t) AS hnsw;
+----
+ivf	hnsw
+218	218
+
+query
+SELECT count(*) FROM (
+  (SELECT pk % 10, maxsim(toks, toks(3.25, 2)) FROM shared_plain ORDER BY 2 DESC LIMIT 5)
+  EXCEPT ALL (SELECT pk % 10, maxsim(toks, toks(3.25, 2)) FROM shared_ivf ORDER BY 2 DESC LIMIT 5)) t;
+----
+count
+0
+
+query
+SELECT count(*) FROM (
+  (SELECT pk % 10, maxsim(toks, toks(3.25, 2)) FROM shared_plain ORDER BY 2 DESC LIMIT 5)
+  EXCEPT ALL (SELECT pk % 10, maxsim(toks, toks(3.25, 2)) FROM shared_hnsw ORDER BY 2 DESC LIMIT 5)) t;
+----
+count
+0
+
+query
+SELECT count(*) FROM (
+  (SELECT u.id, d.pk % 10 FROM users u
+     JOIN shared_plain d NEAREST 5 BY SIMILARITY maxsim(d.toks, u.q))
+  EXCEPT ALL (SELECT u.id, d.pk % 10 FROM users u
+     JOIN shared_ivf d NEAREST 5 BY SIMILARITY maxsim(d.toks, u.q))) t;
+----
+count
+0
+
+query
+SELECT count(*) FROM (
+  (SELECT u.id, d.pk % 10 FROM users u
+     JOIN shared_plain d NEAREST 5 BY SIMILARITY maxsim(d.toks, u.q))
+  EXCEPT ALL (SELECT u.id, d.pk % 10 FROM users u
+     JOIN shared_hnsw d NEAREST 5 BY SIMILARITY maxsim(d.toks, u.q))) t;
 ----
 count
 0

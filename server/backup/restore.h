@@ -20,11 +20,27 @@
 
 #pragma once
 
+#include <duckdb/common/file_system.hpp>
+#include <optional>
+#include <string>
+
+#include "backup/backup_label.h"
 #include "catalog/boot.h"
+#include "catalog/log.h"
 
 namespace sdb::backup {
 
-void PrepareDataDirectory(const catalog::DataDirectory& layout);
+struct BackupCopy {
+  std::string label_path;
+  BackupLabel label;
+  std::string pin;
+  catalog::Log::Identity identity;
+};
+
+std::optional<BackupCopy> FindBackupCopy(
+  duckdb::FileSystem& fs, const catalog::ServerDirectory& layout);
+std::optional<BackupCopy> FindRestore(const catalog::ServerDirectory& layout);
+void Restore(const catalog::ServerDirectory& layout, const BackupCopy& copy);
 
 bool SubscriptionsHeld();
 void ReleaseSubscriptionHold();

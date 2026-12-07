@@ -24,23 +24,24 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 
 namespace irs {
 
 class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
  public:
-  ExactVectorQuery(const SubReader& segment, const ColumnReader& column,
-                   const ColReader& columns, std::vector<float> query,
+  ExactVectorQuery(const SegmentView& segment, const ColumnReader& column,
+                   const SegmentColumns& columns, std::vector<float> query,
                    VectorMetric metric, score_t boost,
                    VectorPrefilter&& prefilter, AnnExactCodes codes = {},
                    std::optional<score_t> threshold = {},
                    bool inclusive = false, const AnnEntries* entries = nullptr)
-    : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.docs_count()),
+    : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                        QueryKind::Ann},
       _column{&column},
       _columns{&columns},
@@ -56,7 +57,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   const AnnEntries* Entries() const noexcept { return _entries; }
 
   const ColumnReader& Column() const noexcept { return *_column; }
-  const ColReader& Columns() const noexcept { return *_columns; }
+  const SegmentColumns& Columns() const noexcept { return *_columns; }
   std::span<const float> Query() const noexcept { return _query; }
   VectorMetric Metric() const noexcept { return _metric; }
   const QueryBuilder* Inner() const noexcept { return _prefilter.inner.get(); }
@@ -76,7 +77,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
 
  private:
   const ColumnReader* _column;
-  const ColReader* _columns;
+  const SegmentColumns* _columns;
   VectorPrefilter _prefilter;
   AnnExactCodes _codes;
   std::vector<float> _query;

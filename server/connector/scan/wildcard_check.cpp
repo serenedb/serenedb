@@ -58,7 +58,7 @@ void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                           .matcher;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
     args.data[0], result, args.size(), [&](duckdb::string_t terms) {
-      return irs::MatchStoredTerms(matcher, irs::AsBytesView(terms));
+      return irs::MatchStoredTerms(matcher, terms.AsBytesView());
     });
 }
 

@@ -30,7 +30,7 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - name: Post build triggers comment
+      - name: Post the CI comments and the fork notice
         if: github.event_name == 'pull_request_target'
         uses: actions/github-script@v9
         with:
@@ -48,6 +48,7 @@ jobs:
               '- [ ] iresearch sanitizers (the iresearch tests the diff selects in asan, tsan and msan too)',
               '- [ ] Bugfix check (the changed tests must fail on the merge base)',
               '- [ ] sqlite corpus (tests/sqllogic/any/pg/sqlite)',
+              '- [ ] PostgreSQL regression tests (tests/pg_regress, against serened in every config and against PostgreSQL in perf)',
               '- [ ] BigLake tests (sqllogic + recovery + stress against the real catalog)',
               '- Flaky check runs: 1 (the tests the diff changes run this many times in every config; any failing run makes the test flaky)',
               '',
@@ -72,6 +73,23 @@ jobs:
               }
             }
             await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+            const pr = context.payload.pull_request;
+            if (context.payload.action === 'opened' && pr.head.repo?.full_name !== pr.base.repo.full_name) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['from-fork'] });
+              await github.rest.issues.createComment({
+                owner, repo, issue_number,
+                body: [
+                  '👋 Thank you for your contribution!',
+                  '',
+                  'This PR is from a fork and requires maintainer approval before CI workflows will run.',
+                  '',
+                  'A maintainer will review your changes and approve the workflow run if everything looks good.',
+                  '',
+                  'Before we can merge your PR, you need to sign our Contributor License Agreement. If you haven\'t signed it yet, [request the CLA](https://serenedb.com/cla#form) and we will send it to you for e-signature. You only sign it once.',
+                ].join('\n'),
+              });
+            }
 
             if (context.payload.action === 'labeled') {
               await github.rest.issues.removeLabel({
@@ -122,6 +140,7 @@ jobs:
             const everything = isChecked('Ignore diff, run everything');
             const bugfix = isChecked('Bugfix check');
             const corpus = isChecked('sqlite corpus');
+            const pgRegress = isChecked('PostgreSQL regression tests');
             const biglake = isChecked('BigLake tests');
             const duckdbSanitizers = isChecked('DuckDB sanitizers');
             const iresearchSanitizers = isChecked('iresearch sanitizers');
@@ -168,6 +187,7 @@ jobs:
                   PR_BRANCH: branch,
                   PR_STATUS_CONTEXT: statusContext,
                   FLAKY_RUNS: flakyRuns,
+                  PG_REGRESS: pgRegress,
                 }),
               },
             });
@@ -204,6 +224,7 @@ jobs:
               duckdbSanitizers && 'duckdb sanitizers',
               everything && 'everything',
               iresearchSanitizers && 'iresearch sanitizers',
+              pgRegress && 'pg regress',
             ].filter(Boolean);
             const optsStr = opts.length > 0 ? opts.join(', ') : 'default';
             const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 16) + ' UTC';

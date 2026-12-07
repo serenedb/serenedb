@@ -20,28 +20,30 @@
 
 #include "iresearch/search/filters/vector_radius_filter.hpp"
 
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/formats/hnsw/hnsw_reader.hpp"
+#include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/filters/vector_exact_filter.hpp"
-#include "iresearch/utils/assert.hpp"
 
 namespace irs {
 
-QueryBuilder::ptr ByRadius::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByRadius::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   const auto& opts = options();
-  const auto* ann = segment.Ann(opts.ann_id);
-  if (!ann) {
-    return PrepareExactVectors(
-      segment, ctx, field_id(), opts.query, opts.ann_id, opts.metric,
-      opts.inner, opts.index_part, opts.has_column_part, opts.radius,
-      opts.inclusive, GetBoost(), opts.maxsim);
-  }
-  SDB_ASSERT(ann->SupportsRange());
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());
-  return ann->PrepareRange(segment, sub_ctx, opts, opts.radius, opts.inclusive,
-                           0, &_cache);
+  if (const auto* hnsw = segment.Hnsw(opts.ann_id)) {
+    return hnsw->PrepareRange(segment, sub_ctx, opts, opts.radius,
+                              opts.inclusive, 0, &_cache);
+  }
+  if (const auto* tree = segment.Centroids(opts.ann_id)) {
+    return PrepareIvfRange(*tree, segment, sub_ctx, opts, opts.radius,
+                           opts.inclusive);
+  }
+  return PrepareExactVectors(segment, ctx, field_id(), opts.query, opts.ann_id,
+                             opts.metric, opts.inner, opts.index_part,
+                             opts.has_column_part, opts.radius, opts.inclusive,
+                             GetBoost(), opts.maxsim);
 }
 
 PrepareCollector::ptr ByRadius::MakeCollectorImpl(const Scorer* scorer,

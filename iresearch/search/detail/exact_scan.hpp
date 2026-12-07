@@ -55,7 +55,7 @@ class ExactScanner {
     } else {
       _reader.SetQuery(query.Query(), query.Metric());
     }
-    const auto rows = static_cast<doc_id_t>(query.Segment().docs_count());
+    const auto rows = static_cast<doc_id_t>(query.Segment().Docs());
     _last = doc_limits::min() + rows;
     _doc = _last;
     _end = _last;
@@ -182,7 +182,7 @@ class ExactScanner {
   };
 
   struct Validity {
-    Validity(const ColReader& columns, const ColumnReader& column)
+    Validity(const SegmentColumns& columns, const ColumnReader& column)
       : reader{columns, column, true} {}
 
     ColumnReader::PointReader reader;

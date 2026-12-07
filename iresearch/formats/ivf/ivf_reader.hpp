@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/base/internal/endian.h>
-#include <absl/synchronization/mutex.h>
 
 #include <cstdint>
 #include <duckdb/common/types/vector.hpp>
@@ -35,14 +34,16 @@
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/search/ann/batch.hpp"
+#include "iresearch/search/ann/collector.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 
 namespace irs {
 
 class ReadContext;
-class ColReader;
+class SegmentColumns;
 
 inline constexpr size_t kCentroidTermWidth = 4;
 
@@ -83,58 +84,21 @@ class IvfVectorReader {
   size_t _cap = 0;
 };
 
-class IvfIndex final : public AnnIndex {
- public:
-  IvfIndex(CentroidsTree&& tree, const duckdb::InputFile& file) noexcept
-    : _tree{std::move(tree)}, _file{file} {}
+QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
+                                const SegmentView& segment,
+                                const PrepareContext& ctx,
+                                const VectorFilterOptions& opts,
+                                uint32_t effort);
 
-  CentroidsTree& Tree() noexcept { return _tree; }
-  const CentroidsTree& Tree() const noexcept { return _tree; }
+QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
+                                  const SegmentView& segment,
+                                  const PrepareContext& ctx,
+                                  const VectorFilterOptions& opts, float radius,
+                                  bool inclusive);
 
-  const duckdb::InputFile& File() const noexcept { return _file; }
-
-  AnnKind Kind() const noexcept final { return AnnKind::Ivf; }
-
-  uint32_t Dim() const noexcept final {
-    return static_cast<uint32_t>(_tree.Dim());
-  }
-
-  bool Empty() const noexcept final { return _tree.Empty(); }
-
-  bool SupportsFilter() const noexcept final { return true; }
-
-  bool SupportsRange() const noexcept final { return true; }
-
-  QueryBuilder::ptr PrepareKnn(const SubReader& segment,
-                               const PrepareContext& ctx,
-                               const VectorFilterOptions& opts, uint32_t effort,
-                               AnnQueryCache* cache) const final;
-
-  QueryBuilder::ptr PrepareRange(const SubReader& segment,
-                                 const PrepareContext& ctx,
-                                 const VectorFilterOptions& opts, float radius,
-                                 bool inclusive, uint32_t effort,
-                                 AnnQueryCache* cache) const final;
-
-  void SearchBatch(const SubReader& segment, const PrepareContext& ctx,
-                   const VectorFilterOptions& opts,
-                   const ann::QueryBatch& batch, uint32_t effort,
-                   std::span<ann::Collector> collectors) const final;
-
-  std::shared_ptr<const QuantizerStats> QuantStats(
-    duckdb::InputFileReader& idx_in, VectorQuantization quant,
-    VectorMetric metric) const;
-
- private:
-  CentroidsTree _tree;
-  const duckdb::InputFile& _file;
-  mutable absl::Mutex _stats_mutex;
-  mutable std::shared_ptr<const QuantizerStats> _stats
-    ABSL_GUARDED_BY(_stats_mutex);
-  mutable VectorQuantization _stats_quant ABSL_GUARDED_BY(_stats_mutex) =
-    VectorQuantization::None;
-  mutable VectorMetric _stats_metric ABSL_GUARDED_BY(_stats_mutex) =
-    VectorMetric::L2Sqr;
-};
+void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
+                    const PrepareContext& ctx, const VectorFilterOptions& opts,
+                    const ann::QueryBatch& batch, uint32_t effort,
+                    std::span<ann::Collector> collectors);
 
 }  // namespace irs

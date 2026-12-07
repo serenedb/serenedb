@@ -25,9 +25,9 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/geo_parsers.hpp"
 #include "iresearch/search/filters/geo_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
@@ -37,8 +37,9 @@ namespace irs {
 template<typename Parser, typename Acceptor>
 class GeoVerifier {
  public:
-  GeoVerifier(const ColumnReader& stored_field, const ColReader& col_reader,
-              Parser& parser, Acceptor& acceptor)
+  GeoVerifier(const ColumnReader& stored_field,
+              const SegmentColumns& col_reader, Parser& parser,
+              Acceptor& acceptor)
     : _cursor{col_reader, stored_field}, _acceptor{acceptor}, _parser{parser} {
     SeedShape(_parser, _shape);
   }
@@ -64,7 +65,7 @@ class GeoVerifier {
 template<typename Parser, typename Acceptor>
 class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
  public:
-  GeoQuery(const SubReader& segment, QueryBuilder::ptr&& cells,
+  GeoQuery(const SegmentView& segment, QueryBuilder::ptr&& cells,
            field_id store_field_id, Parser&& parser, Acceptor&& acceptor,
            score_t boost) noexcept
     : QueryBuilderImpl<GeoQuery>{segment},
@@ -84,7 +85,7 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
 
   struct Recipe {
     const ColumnReader* stored_field = nullptr;
-    const ColReader* col_reader = nullptr;
+    const SegmentColumns* col_reader = nullptr;
     const Parser* parser = nullptr;
     const Acceptor* acceptor = nullptr;
 
@@ -96,11 +97,10 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
   const QueryBuilder& Cells() const noexcept { return *_cells; }
 
   Recipe MakeRecipe() const {
-    const auto* col_reader = this->_segment.GetColReader();
-    SDB_ASSERT(col_reader);
-    const auto* stored_field = col_reader->Column(_store_field_id);
+    const auto* stored_field = this->_segment.Column(_store_field_id);
     SDB_ASSERT(stored_field);
-    return {stored_field, col_reader, &_parser, &_acceptor};
+    return {stored_field, &this->_segment.Base().Columns(), &_parser,
+            &_acceptor};
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}

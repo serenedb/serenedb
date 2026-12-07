@@ -31,6 +31,7 @@
 #include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
@@ -57,7 +58,7 @@ class IvfQueryScan {
   IvfQueryScan(std::unique_ptr<QuantizerReader> reader, score_t boost,
                float width, const AnnEntries* entries);
 
-  void Score(const irs::detail::ScoreArgs& args, const SubReader& segment,
+  void Score(const irs::detail::ScoreArgs& args, const SegmentView& segment,
              const FieldProperties& field, irs::detail::TableFilter* table);
 
   QuantizerReader& Reader() noexcept { return *_reader; }
@@ -80,12 +81,11 @@ class IvfQueryScan {
             const uint64_t* admitted, const score_t* scores,
             const score_t* errors, score_t floor);
 
-  uint32_t Narrow(uint32_t n);
+  void KeepRows(Collector& collector, std::span<const doc_id_t> docs,
+                const uint64_t* admitted, const score_t* scores,
+                const score_t* errors, score_t floor);
 
-  doc_id_t RowDoc(doc_id_t doc) const noexcept {
-    return _entries ? _entries->Row(doc - doc_limits::min()) + doc_limits::min()
-                    : doc;
-  }
+  uint32_t Narrow(uint32_t n);
 
   std::unique_ptr<QuantizerReader> _reader;
   irs::detail::ClusterScorer _scorer;

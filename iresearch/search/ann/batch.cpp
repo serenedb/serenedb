@@ -23,14 +23,13 @@
 #include <algorithm>
 #include <core_functions/array_kernels.hpp>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/formats/hnsw/hnsw_reader.hpp"
+#include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/search/ann/family.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/scorers/vector_similarity_scorer.hpp"
 
-namespace irs {
-namespace ann {
+namespace irs::ann {
 
 uint32_t BatchRows(AnnKind /*kind*/, uint32_t d) noexcept {
   constexpr size_t kQueryBlockBytes = size_t{512} << 10;
@@ -45,26 +44,27 @@ void NormalizeQuery(std::span<const float> query,
   duckdb::L2NormalizeOp::Operation(query.data(), out.data(), query.size());
 }
 
-}  // namespace ann
-
-const AnnEntries* AnnIndex::Entries(const SubReader& segment,
-                                    field_id column) const {
-  absl::call_once(_entries_once, [&] {
-    const auto* list = segment.Column(column);
-    const auto* columns = segment.GetColReader();
-    if (!list || !columns || list->Type().id() != duckdb::LogicalTypeId::LIST) {
-      return;
-    }
-    ReadContext ctx{*columns};
-    _entries = std::make_unique<const AnnEntries>(*list, ctx);
-  });
-  return _entries.get();
+uint32_t Dim(const SegmentView& segment, field_id ann) {
+  if (const auto* hnsw = segment.Hnsw(ann)) {
+    return hnsw->Header().d;
+  }
+  if (const auto* tree = segment.Centroids(ann)) {
+    return static_cast<uint32_t>(tree->Dim());
+  }
+  return 0;
 }
 
-void AnnIndex::SearchBatch(const SubReader& segment, const PrepareContext& ctx,
-                           const VectorFilterOptions& opts,
-                           const ann::QueryBatch& batch, uint32_t effort,
-                           std::span<ann::Collector> collectors) const {
+const AnnEntries* Entries(const SegmentView& segment, field_id ann,
+                          field_id column) {
+  const auto& base = segment.Base();
+  const auto* list = base.Column(column);
+  return list ? base.Index().Entries(ann, *list, base.Columns()) : nullptr;
+}
+
+void SearchEach(
+  const VectorFilterOptions& opts, const QueryBatch& batch,
+  std::span<Collector> collectors,
+  absl::FunctionRef<QueryBuilder::ptr(const VectorFilterOptions&)> prepare) {
   SDB_ASSERT(collectors.size() == batch.Size());
   const VectorSimilarityScorer scorer;
   ColumnArgsFetcher fetcher;
@@ -72,18 +72,28 @@ void AnnIndex::SearchBatch(const SubReader& segment, const PrepareContext& ctx,
   for (uint32_t i = 0; i != batch.Size(); ++i) {
     const auto query = batch.Query(i);
     query_opts.query.assign(query.begin(), query.end());
-    const auto prepared = PrepareKnn(segment, ctx, query_opts, effort, nullptr);
+    const auto prepared = prepare(query_opts);
     if (!prepared) {
       continue;
     }
     auto& collector = collectors[i];
     fetcher.Clear();
-    auto root = ann::MakeRoot(
-      *prepared, {.scorer = scorer, .fetcher = fetcher, .k = collector.K()});
+    auto root =
+      MakeRoot(*prepared, {.scorer = scorer, .fetcher = fetcher, .k = collector.K()});
     if (root) {
       root->Run(collector);
     }
   }
 }
 
-}  // namespace irs
+void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
+                 const VectorFilterOptions& opts, const QueryBatch& batch,
+                 uint32_t effort, std::span<Collector> collectors) {
+  if (const auto* hnsw = segment.Hnsw(opts.ann_id)) {
+    hnsw->SearchBatch(segment, ctx, opts, batch, effort, collectors);
+  } else if (const auto* tree = segment.Centroids(opts.ann_id)) {
+    IvfSearchBatch(*tree, segment, ctx, opts, batch, effort, collectors);
+  }
+}
+
+}  // namespace irs::ann

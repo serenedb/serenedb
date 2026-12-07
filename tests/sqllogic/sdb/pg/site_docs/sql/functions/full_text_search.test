@@ -1209,10 +1209,14 @@ id
 
 # DOCS_TEST: min_match_negated_nullable
 # DOCS_TEST_BODY
-query error negated group over nullable columns mixes index-only search predicates with a shape that must stay a row filter
+statement error
 SELECT id
 FROM docs_idx
 WHERE NOT ((body @@ 'quick' OR dual IS NULL)::min_match(2) OR category = 'drama');
+----
+db error: ERROR: NOT on a ::min_match(K) group is not supported
+HINT: Fewer than K of n branches is at least n-K+1 of their negations: (NOT a OR NOT b OR ...)::min_match(n-K+1).
+
 
 query
 SELECT id
@@ -1294,3 +1298,14 @@ SELECT ts_lexize('bigram', 'help') AS ts_lexize;
 ----
 ts_lexize
 {he,el,lp}
+
+# DOCS_TEST: ts_lexize_tokenizer
+# DOCS_TEST_BODY
+query
+SELECT ts_lexize(
+    split_text(case := 'lower') | stem_words(locale := 'en_US.UTF-8'),
+    'Running Dogs'
+) AS ts_lexize;
+----
+ts_lexize
+{run,dog}

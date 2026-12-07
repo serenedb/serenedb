@@ -28,6 +28,7 @@
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -39,7 +40,6 @@
 #include "connector/primary_key.h"
 #include "connector/row_position_deduplicator.h"
 #include "connector/search_sink_writer.hpp"
-#include "search/parallel.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 
@@ -125,8 +125,9 @@ SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
   transaction.SearchTxn().RegisterWriter(state->search_table, *_table);
 
   if (_row_id_handling != duckdb::RowIdHandling::ASSUME_UNIQUE) {
-    state->deleted_rows.emplace(
-      transaction.SearchTxn().PinnedReader(context, *state->search_table));
+    state->deleted_rows.emplace(transaction.SearchTxn()
+                                  .PinnedVersion(context, *state->search_table)
+                                  .Segments());
   }
 
   state->sdb_txn = &transaction;
@@ -206,10 +207,10 @@ duckdb::SinkFinalizeType SereneDBSearchDelete::Finalize(
   duckdb::OperatorSinkFinalizeInput& input) const {
   auto& gstate = input.global_state.Cast<SearchTableDeleteState>();
   auto& search_txn = gstate.sdb_txn->SearchTxn();
-  auto positions = gstate.deleted_rows
-                     ? std::move(*gstate.deleted_rows).Positions()
-                     : irs::DocRemovalBuilder::Union(
-                         gstate.positions, search::ParallelOn(context));
+  auto positions =
+    gstate.deleted_rows
+      ? std::move(*gstate.deleted_rows).Positions()
+      : irs::DocRemovalBuilder::Union(gstate.positions, irs::On(context));
   if (!positions.Empty()) {
     search_txn.AddRemoval(context, gstate.search_table, std::move(positions));
   }

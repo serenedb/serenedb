@@ -231,12 +231,14 @@ def drop_bundle(path):
         shutil.rmtree(path, ignore_errors=True)
 
 
-def prune_bundles(keep_days=2, min_free=BUNDLE_MIN_FREE):
+def prune_bundles(keep_days=2, min_free=BUNDLE_MIN_FREE, keep=None):
     if not BUNDLE_CACHE.is_dir():
         return
     cutoff = time.time() - keep_days * 86400
     recent = []
     for d in BUNDLE_CACHE.iterdir():
+        if d == keep:
+            continue
         try:
             info = d.stat()
             if info.st_uid != os.getuid():
@@ -298,8 +300,9 @@ def cmd_prune(args):
 
 
 def fetched(config, arch, dig):
-    prune_bundles()
-    path = fetch_bundle(config, arch, dig, cached_bundle(config, arch, dig))
+    dest = cached_bundle(config, arch, dig)
+    prune_bundles(keep=dest)
+    path = fetch_bundle(config, arch, dig, dest)
     try:
         os.utime(path)
     except PermissionError:
@@ -444,6 +447,8 @@ def cmd_update_timing(args):
 
 def cmd_select_suites(args):
     out = ["--corpus"] if args.corpus else []
+    if args.pg_regress:
+        out += ["--pg-regress"]
     if not args.everything:
         out += ["--suite", "sqllogic", "--suite", "recovery", "--suite", "cancellation",
                 "--suite", "gtest", "--suite", "drivers", "--suite", "stress"]
@@ -696,6 +701,9 @@ def main(argv):
                                              "opens (scripts/ci/classify-changes.sh)")
     p.add_argument("--everything", action="store_true", help="every suite, whatever the diff")
     p.add_argument("--corpus", action="store_true", help="the sqlite corpus too")
+    p.add_argument("--pg-regress", action="store_true",
+                   help="PostgreSQL's regression tests too, against PostgreSQL as well where the run has "
+                        "the postgres suite")
     p.add_argument("--iresearch", action="store_true")
     p.add_argument("--re2", action="store_true")
     p.add_argument("--croaring", action="store_true")

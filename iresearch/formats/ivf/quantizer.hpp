@@ -32,6 +32,7 @@
 
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
 
@@ -56,9 +57,6 @@ struct PayloadBlockSetting {
   size_t CoarseBytes() const noexcept { return GroupBytes() - fine_bytes; }
 };
 
-using TrainFanout =
-  absl::FunctionRef<void(size_t, absl::FunctionRef<void(size_t)>)>;
-
 class QuantizerWriter {
  public:
   static constexpr size_t kTrainStreaming = std::numeric_limits<size_t>::max();
@@ -70,7 +68,7 @@ class QuantizerWriter {
   virtual void Train(const float* vecs, size_t n) = 0;
 
   virtual void TrainParallel(const float* vecs, size_t n,
-                             TrainFanout /*fanout*/) {
+                             Parallel /*parallel*/) {
     Train(vecs, n);
   }
 

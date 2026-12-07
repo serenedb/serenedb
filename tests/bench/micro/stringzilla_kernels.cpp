@@ -410,13 +410,10 @@ enum class Isa : uint8_t {
 bool Supported(Isa isa) noexcept {
 #if defined(__x86_64__)
   if (isa == Isa::Icelake) {
-    return sz::HasAvx512();
+    return sz::UseIcelake();
   }
   if (isa == Isa::Skylake) {
-    static const bool kHas =
-      __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vl") &&
-      __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("bmi2");
-    return kHas;
+    return sz::UseSkylake();
   }
 #endif
   return isa == Isa::Any;

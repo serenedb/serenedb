@@ -76,9 +76,9 @@ irs::field_id ColumnIdFor(std::string_view name) {
   return irs::field_limits::invalid();
 }
 
-void StoreScoringFields(irs::IndexWriter::Document& doc,
+void StoreScoringFields(irs::SegmentWriter::Batch& doc,
                         const tests::Document& src) {
-  auto* cs = doc.GetColWriter();
+  auto* cs = doc.Columns();
   if (cs == nullptr) {
     return;
   }
@@ -203,7 +203,7 @@ class BlockScoringTestCase : public IndexTestBase {
   }
 
   // Helper to read string column value for a document
-  std::string ReadColumnValue(const irs::SubReader& segment,
+  std::string ReadColumnValue(const irs::SegmentView& segment,
                               std::string_view column_name, auto& doc) {
     if (!IsValidDoc(doc)) {
       return {};
@@ -224,7 +224,7 @@ class BlockScoringTestCase : public IndexTestBase {
   }
 
   // Helper to verify a doc has expected value in any segment (for multi-seg)
-  bool VerifyDocValueInAnySegment(const irs::CompositeReader& reader, auto& doc,
+  bool VerifyDocValueInAnySegment(const tests::Reader& reader, auto& doc,
                                   std::string_view column_name,
                                   std::string_view expected_value) {
     if (!IsValidDoc(doc)) {
@@ -254,19 +254,18 @@ class BlockScoringTestCase : public IndexTestBase {
     }
   }
 
-  void WriteSegment(tests::IndexWriter& writer, auto& gens) {
+  void WriteSegment(irs::SegmentSession& writer, auto& gens) {
     auto& index = const_cast<tests::index_t&>(this->index());
     for (auto& gen : gens) {
       index.emplace_back();
       write_segment(writer, index.back(), gen, &StoreScoringFields);
     }
-    writer.RefreshCommit();
+    dir().Commit(writer);
   }
 
   // Create single segment from multiple JSON files (420 total docs)
   void CreateLargeIndex() {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
 
     std::vector<tests::JsonDocGenerator> gens;
     gens.emplace_back(resource("block_scoring_segment1.json"),
@@ -276,16 +275,15 @@ class BlockScoringTestCase : public IndexTestBase {
     gens.emplace_back(resource("block_scoring_segment3.json"),
                       &BlockScoringFieldFactory);
 
-    WriteSegment(*writer, gens);
+    WriteSegment(writer, gens);
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(1, reader.size()) << "Expected 1 segment";
   }
 
   // Create multi-segment index (3 segments with ~140 docs each)
   void CreateMultiSegmentIndex() {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
     auto& index_ref = const_cast<tests::index_t&>(index());
 
     // Segment 1
@@ -293,8 +291,8 @@ class BlockScoringTestCase : public IndexTestBase {
       tests::JsonDocGenerator gen(resource("block_scoring_segment1.json"),
                                   &BlockScoringFieldFactory);
       index_ref.emplace_back();
-      write_segment(*writer, index_ref.back(), gen, &StoreScoringFields);
-      writer->RefreshCommit();
+      write_segment(writer, index_ref.back(), gen, &StoreScoringFields);
+      dir().Commit(writer);
     }
 
     // Segment 2
@@ -302,8 +300,8 @@ class BlockScoringTestCase : public IndexTestBase {
       tests::JsonDocGenerator gen(resource("block_scoring_segment2.json"),
                                   &BlockScoringFieldFactory);
       index_ref.emplace_back();
-      write_segment(*writer, index_ref.back(), gen, &StoreScoringFields);
-      writer->RefreshCommit();
+      write_segment(writer, index_ref.back(), gen, &StoreScoringFields);
+      dir().Commit(writer);
     }
 
     // Segment 3
@@ -311,11 +309,11 @@ class BlockScoringTestCase : public IndexTestBase {
       tests::JsonDocGenerator gen(resource("block_scoring_segment3.json"),
                                   &BlockScoringFieldFactory);
       index_ref.emplace_back();
-      write_segment(*writer, index_ref.back(), gen, &StoreScoringFields);
-      writer->RefreshCommit();
+      write_segment(writer, index_ref.back(), gen, &StoreScoringFields);
+      dir().Commit(writer);
     }
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(3, reader.size()) << "Expected 3 segments";
   }
 
@@ -390,10 +388,10 @@ TEST_P(BlockScoringTestCase, TfidfBytermBlockScoring) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   size_t total_docs = 0;
   for (auto& segment : reader) {
-    total_docs += segment.docs_count();
+    total_docs += segment.Docs();
   }
   ASSERT_GT(total_docs, 100);
 
@@ -615,7 +613,7 @@ TEST_P(BlockScoringTestCase, TfidfTopicSearch) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -648,7 +646,7 @@ TEST_P(BlockScoringTestCase, Bm25BytermBlockScoring) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -681,7 +679,7 @@ TEST_P(BlockScoringTestCase, Bm25ChemistrySearch) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -715,7 +713,7 @@ TEST_P(BlockScoringTestCase, TfidfAndFilterBlockScoring) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -751,7 +749,7 @@ TEST_P(BlockScoringTestCase, Bm25AndFilterBlockScoring) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -787,7 +785,7 @@ TEST_P(BlockScoringTestCase, BlockBoundarySmallK) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -823,7 +821,7 @@ TEST_P(BlockScoringTestCase, BlockBoundaryLargeK) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -857,7 +855,7 @@ TEST_P(BlockScoringTestCase, TfidfVsBm25Comparison) {
   auto tfidf_scorer = irs::TFIDF{true};
   auto bm25_scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -905,7 +903,7 @@ TEST_P(BlockScoringTestCase, KLargerThanMatches) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -939,7 +937,7 @@ TEST_P(BlockScoringTestCase, EmptyResultSet) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
 
   // Search for non-existent term
   auto filter = ParseQuery("xyznonexistent123");
@@ -960,7 +958,7 @@ TEST_P(BlockScoringTestCase, AndFilterThreeClauses) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -1000,7 +998,7 @@ TEST_P(BlockScoringTestCase, AndFilterThreeClauses) {
 TEST_P(BlockScoringTestCase, Bm25ParameterVariations) {
   CreateLargeIndex();
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -1081,7 +1079,7 @@ TEST_P(BlockScoringTestCase, Bm25ParameterVariations) {
 TEST_P(BlockScoringTestCase, TfidfWithWithoutNorms) {
   CreateLargeIndex();
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -1142,14 +1140,14 @@ TEST_P(BlockScoringTestCase, MultisegTfidfByterm) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
 
   // Verify we have multiple segments
   ASSERT_EQ(3, reader.size()) << "Expected 3 segments";
 
   size_t total_docs = 0;
   for (auto& segment : reader) {
-    total_docs += segment.docs_count();
+    total_docs += segment.Docs();
   }
   ASSERT_EQ(420, total_docs) << "Expected 420 total documents";
 
@@ -1181,7 +1179,7 @@ TEST_P(BlockScoringTestCase, MultisegBm25Byterm) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(3, reader.size());
 
   // Use parser to create query for "search"
@@ -1211,7 +1209,7 @@ TEST_P(BlockScoringTestCase, MultisegTfidfAndFilter) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(3, reader.size());
 
   // AND filter: category:tech AND topic:database
@@ -1244,7 +1242,7 @@ TEST_P(BlockScoringTestCase, MultisegBm25AndFilter) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(3, reader.size());
 
   // AND filter: category:science AND topic:physics
@@ -1277,7 +1275,7 @@ TEST_P(BlockScoringTestCase, MultisegSmallKBlockBoundaries) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(3, reader.size());
 
   // Use category field - "tech" appears frequently
@@ -1308,7 +1306,7 @@ TEST_P(BlockScoringTestCase, MultisegQuantumQuery) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(3, reader.size());
 
   // Use topic field which has single-word indexed values
@@ -1338,7 +1336,7 @@ TEST_P(BlockScoringTestCase, TfidfDisjunctionTwoTerms) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -1372,7 +1370,7 @@ TEST_P(BlockScoringTestCase, Bm25DisjunctionTwoTerms) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -1406,7 +1404,7 @@ TEST_P(BlockScoringTestCase, MultisegTfidfDisjunction) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(3, reader.size()) << "Expected 3 segments";
 
   // OR filter: topic:physics OR topic:chemistry
@@ -1441,7 +1439,7 @@ TEST_P(BlockScoringTestCase, MultisegBm25Disjunction) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(3, reader.size()) << "Expected 3 segments";
 
   // OR filter: category:tech OR category:science
@@ -1476,7 +1474,7 @@ TEST_P(BlockScoringTestCase, Bm25DisjunctionFourTerms) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 
@@ -1512,7 +1510,7 @@ TEST_P(BlockScoringTestCase, MultisegTfidfDisjunctionFiveTerms) {
 
   auto scorer = irs::TFIDF{true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(3, reader.size()) << "Expected 3 segments";
 
   // OR filter with 5 terms across different fields
@@ -1555,7 +1553,7 @@ TEST_P(BlockScoringTestCase, Bm25DisjunctionThreeTermsSameField) {
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size()) << "Expected single segment for value checks";
   auto& segment = reader[0];
 

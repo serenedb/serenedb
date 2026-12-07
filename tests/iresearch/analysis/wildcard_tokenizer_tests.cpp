@@ -22,6 +22,7 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 
+#include "mock_tokenizer.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -38,10 +39,8 @@ std::unique_ptr<irs::analysis::WildcardTokenizer> MakeWildcard(
 }
 
 class FlakyBaseTokenizer final
-  : public irs::analysis::TypedTokenizer<FlakyBaseTokenizer> {
+  : public tests::MockTokenizer<FlakyBaseTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
     const std::string_view value{raw.GetData(), raw.GetSize()};
@@ -51,10 +50,8 @@ class FlakyBaseTokenizer final
 };
 
 class SilentBaseTokenizer final
-  : public irs::analysis::TypedTokenizer<SilentBaseTokenizer> {
+  : public tests::MockTokenizer<SilentBaseTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t, irs::TokenSink&) {
     return true;
@@ -62,10 +59,8 @@ class SilentBaseTokenizer final
 };
 
 class OmegaPrefixBaseTokenizer final
-  : public irs::analysis::TypedTokenizer<OmegaPrefixBaseTokenizer> {
+  : public tests::MockTokenizer<OmegaPrefixBaseTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
     std::string term = "\xCF\x89";
@@ -179,7 +174,7 @@ RowTokens AnalyzeEachElement(irs::analysis::WildcardTokenizer& stream,
       continue;
     }
     for (const auto& t : tokens.terms()) {
-      out.terms.emplace_back(irs::AsBytesView(t));
+      out.terms.emplace_back(t.AsBytesView());
     }
     store.append(tokens.store());
   }
@@ -348,8 +343,7 @@ TEST(wildcard_tokenizer_tests, base_fill_failure_leaves_no_residue) {
   ASSERT_EQ(expected.terms().size(), sink.terms().size());
   for (size_t i = 0; i < expected.terms().size(); ++i) {
     SCOPED_TRACE(testing::Message() << "token=" << i);
-    ASSERT_EQ(irs::AsBytesView(expected.terms()[i]),
-              irs::AsBytesView(sink.terms()[i]));
+    ASSERT_EQ(expected.terms()[i].AsBytesView(), sink.terms()[i].AsBytesView());
   }
   ASSERT_FALSE(sink.store().empty());
   ASSERT_EQ(expected.store(), sink.store());

@@ -595,7 +595,7 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
                    : result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
       segment.function.scan(segment, s.st, scan_count, result, result_offset,
                             scan_type);
-      if (BorrowsBlockStrings(segment) && !s.st.expression) [[unlikely]] {
+      if (BorrowsBlockStrings(segment) && !IsLength(s.st.output)) [[unlikely]] {
         CertifyStrings(s, segment, result);
       }
       s.st.offset_in_column += scan_count;
@@ -683,7 +683,7 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
       }
       s.fetch_window = Locate(rows[i], s.window);
       s.fetch.segment = Open(s.fetch_window.block, *s.ctx);
-      s.fetch.state.expression = s.st.expression;
+      s.fetch.state.output = s.st.output;
       ShareState(s, *s.fetch.segment);
     }
     auto end = i;
@@ -1019,7 +1019,8 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
       while (run < approved && part_rows.get_index(run) == first + (run - i)) {
         ++run;
       }
-      if (null_check == NullCheckKind::None) {
+      if (null_check == NullCheckKind::None &&
+          s.st.output != ColumnOutput::RowsOnly) {
         duckdb::ImmutableStrings::Copy(part, result, first + (run - i), first,
                                        base + first);
       }
@@ -1077,12 +1078,15 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    auto& values = codecs::ValuesFor(s.st, _type, result);
-    const auto* expression = std::exchange(s.st.expression, nullptr);
-    ColumnReader::ScanCount(s, values, span, 0);
-    s.st.expression = expression;
-    approved = codecs::FilterValues(s.st, values, sel, approved, filter_state,
-                                    span, result);
+    DispatchOutput(s.st.output, [&]<ColumnOutput O>() {
+      auto& values = codecs::ValuesFor<O>(s.st, _type, result);
+      {
+        const codecs::ValuesOutput reading_values{s.st};
+        ColumnReader::ScanCount(s, values, span, 0);
+      }
+      approved = codecs::FilterValues<O>(values, sel, approved, filter_state,
+                                         span, result);
+    });
   }
   return approved;
 }

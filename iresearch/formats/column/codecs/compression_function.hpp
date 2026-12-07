@@ -35,6 +35,7 @@
 #include <duckdb/planner/table_filter_state.hpp>
 #include <duckdb/storage/buffer/buffer_handle.hpp>
 #include <duckdb/storage/statistics/base_statistics.hpp>
+#include <duckdb/storage/statistics/string_stats.hpp>
 #include <duckdb/storage/storage_info.hpp>
 #include <limits>
 #include <memory>
@@ -46,7 +47,7 @@
 
 #include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/formats/column/column_expression.hpp"
+#include "iresearch/formats/column/column_output.hpp"
 #include "iresearch/formats/column/internal/write_chunk.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/read_context.hpp"
@@ -108,32 +109,32 @@ inline duckdb::Vector& Scratch(std::unique_ptr<VectorScratch>& scratch,
   return scratch->Reset();
 }
 
-template<typename Emit>
-void EmitAs(const ColumnExpression* expression,
-            std::unique_ptr<VectorScratch>& values, duckdb::Vector& result,
+inline bool Ascii(const duckdb::BaseStatistics& stats) {
+  return !duckdb::StringStats::CanContainUnicode(stats);
+}
+
+template<ColumnOutput O, typename Emit>
+void EmitAs(std::unique_ptr<VectorScratch>& values, duckdb::Vector& result,
             Emit&& emit) {
-  if (!expression) {
+  if constexpr (kLengthOutput<O>) {
+    auto& heap = Scratch(values, duckdb::LogicalType::VARCHAR);
+    auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
+    emit(heap, [out](duckdb::idx_t at, duckdb::string_t value)
+                 IRS_FORCE_INLINE { out[at] = Output<O>::Of(value); });
+  } else {
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
     emit(result, [out](duckdb::idx_t at, duckdb::string_t value)
                    IRS_FORCE_INLINE { out[at] = value; });
-    return;
   }
-  auto& heap = Scratch(values, duckdb::LogicalType::VARCHAR);
-  auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
-  DispatchLength(expression->Length(), [&]<StringLength L>() {
-    emit(heap, [out](duckdb::idx_t at, duckdb::string_t value)
-                 IRS_FORCE_INLINE { out[at] = LengthOf(L, value); });
-  });
 }
 
-template<typename Row, typename Decode>
-void EvaluateDecoded(const ColumnExpression& expression,
-                     std::unique_ptr<VectorScratch>& values,
-                     const duckdb::LogicalType& type, duckdb::idx_t count,
-                     Row row_at, duckdb::Vector& out, Decode&& decode) {
+template<ColumnOutput O, typename Row, typename Decode>
+void DecodeOutput(std::unique_ptr<VectorScratch>& values,
+                  const duckdb::LogicalType& type, duckdb::idx_t count,
+                  Row row_at, duckdb::Vector& out, Decode&& decode) {
   auto& decoded = Scratch(values, type);
   decode(decoded);
-  expression.Evaluate(decoded, count, row_at, row_at, out);
+  WriteLengths<O>(decoded, count, row_at, row_at, out);
 }
 
 struct ColumnSegment {
@@ -163,8 +164,24 @@ struct ColumnScanState {
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
   bool dynamic_filter = false;
-  const ColumnExpression* expression = nullptr;
+  ColumnOutput output = ColumnOutput::Values;
   std::unique_ptr<VectorScratch> values;
+};
+
+class ValuesOutput {
+ public:
+  explicit ValuesOutput(ColumnScanState& state) noexcept
+    : _state{state},
+      _output{std::exchange(state.output, ColumnOutput::Values)} {}
+
+  ValuesOutput(const ValuesOutput&) = delete;
+  ValuesOutput& operator=(const ValuesOutput&) = delete;
+
+  ~ValuesOutput() { _state.output = _output; }
+
+ private:
+  ColumnScanState& _state;
+  ColumnOutput _output;
 };
 
 struct ColumnFetchState {
@@ -180,7 +197,7 @@ struct ColumnFetchState {
 
   duckdb::BufferHandle handle;
   std::unique_ptr<SegmentScanState> segment_state;
-  const ColumnExpression* expression = nullptr;
+  ColumnOutput output = ColumnOutput::Values;
   std::unique_ptr<VectorScratch> values;
 };
 
@@ -388,22 +405,26 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
                          duckdb::TableFilterState& filter_state,
                          duckdb::idx_t count, duckdb::idx_t& sel_count);
 
-inline duckdb::Vector& ValuesFor(ColumnScanState& state,
-                                 const duckdb::LogicalType& type,
-                                 duckdb::Vector& result) {
-  return state.expression ? Scratch(state.values, type) : result;
+template<ColumnOutput O>
+duckdb::Vector& ValuesFor(ColumnScanState& state,
+                          const duckdb::LogicalType& type,
+                          duckdb::Vector& result) {
+  if constexpr (kLengthOutput<O>) {
+    return Scratch(state.values, type);
+  } else {
+    return result;
+  }
 }
 
-inline duckdb::idx_t FilterValues(const ColumnScanState& state,
-                                  duckdb::Vector& values,
-                                  duckdb::SelectionVector& sel,
-                                  duckdb::idx_t sel_count,
-                                  duckdb::TableFilterState& filter_state,
-                                  duckdb::idx_t span, duckdb::Vector& result) {
+template<ColumnOutput O>
+duckdb::idx_t FilterValues(duckdb::Vector& values, duckdb::SelectionVector& sel,
+                           duckdb::idx_t sel_count,
+                           duckdb::TableFilterState& filter_state,
+                           duckdb::idx_t span, duckdb::Vector& result) {
   const auto kept = FilterRows(sel, values, filter_state, span, sel_count);
-  if (state.expression) {
+  if constexpr (kLengthOutput<O>) {
     const auto survivor = [&sel](duckdb::idx_t i) { return sel.get_index(i); };
-    state.expression->Evaluate(values, kept, survivor, survivor, result);
+    WriteLengths<O>(values, kept, survivor, survivor, result);
   }
   return kept;
 }

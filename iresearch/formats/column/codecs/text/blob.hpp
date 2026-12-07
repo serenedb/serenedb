@@ -964,6 +964,12 @@ struct Fetch {
     return decoded_total + inflater.Loaded();
   }
 
+  uint64_t ByteLength(const ColumnSegment&, const Header&, duckdb::data_ptr_t,
+                      PackedReader& lengths, uint32_t, const FrameMeta&,
+                      uint32_t entry) {
+    return lengths.At(entry);
+  }
+
   IRS_FORCE_INLINE void Emit(const ColumnSegment&, const Header& h,
                              duckdb::data_ptr_t base, PackedReader& lengths,
                              uint32_t lo, const FrameMeta& f, uint32_t entry,
@@ -1066,10 +1072,27 @@ inline constexpr uint64_t kInlineHitCost = 32;
 template<typename Codec>
 struct Scan {
   static constexpr ByteCodec kCodec = Codec::kCodec;
+  static constexpr bool kStoredSizes = true;
   using Fetch = blob::Fetch<Codec>;
 
   template<typename Frames>
   Scan(const ColumnSegment&, const Frames&) {}
+
+  template<typename Frames, typename Visit>
+  IRS_FORCE_INLINE void ByteLengths(Frames& s, uint32_t first, uint32_t end,
+                                    Visit&& visit) {
+    auto& reader = s.length_reader;
+    for (uint32_t e = first; e < end;) {
+      const auto group = e / kGroup;
+      reader.Load(group);
+      const uint32_t* lengths = reader.values;
+      const auto stop =
+        static_cast<uint32_t>(std::min<uint64_t>(end, (group + 1) * kGroup));
+      for (; e < stop; ++e) {
+        visit(e, uint64_t{lengths[e % kGroup]});
+      }
+    }
+  }
 
   template<typename Frames>
   void DecodeFrame(Frames& s, uint32_t f, char* out) {

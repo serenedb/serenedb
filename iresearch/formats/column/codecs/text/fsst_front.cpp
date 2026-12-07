@@ -401,6 +401,7 @@ struct Fetch;
 template<typename Impl>
 struct Scan {
   static constexpr ByteCodec kCodec = Impl::kCodec;
+  static constexpr bool kStoredSizes = false;
   using Fetch = fsst_front::Fetch<Impl>;
 
   template<typename Frames>
@@ -828,7 +829,7 @@ struct Scan {
   }
 
   template<typename Frames, typename Visit>
-  void WalkSizes(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+  void ByteLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
     for (auto f = s.FrameOf(first); first < end; ++f) {
       const auto& m = s.frames[f];
       const auto to = std::min(end, s.FrameEnd(f));
@@ -898,9 +899,9 @@ struct Fetch {
     out[result_idx] = value;
   }
 
-  uint64_t Size(const ColumnSegment& segment, const Header& h,
-                duckdb::data_ptr_t base, PackedReader& lengths, uint32_t lo,
-                const FrameMeta& f, uint32_t entry) {
+  uint64_t ByteLength(const ColumnSegment& segment, const Header& h,
+                      duckdb::data_ptr_t base, PackedReader& lengths,
+                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
     if (groups.Empty()) {
       Open(segment, h, base);
     }

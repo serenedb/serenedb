@@ -42,12 +42,11 @@ using column_internal::FetchSegmentRows;
 
 ColumnReader::PointReader::PointReader(const SegmentColumns& col_reader,
                                        const ColumnReader& col,
-                                       bool random_access,
-                                       const ColumnExpression* expression)
+                                       bool random_access, ColumnOutput output)
   : _ctx{col_reader, random_access},
     _reader{&col},
     _stored{!col.InMemory() && !col.Patched()},
-    _data{col.Patched() ? col.PatchBase() : &col, expression},
+    _data{col.Patched() ? col.PatchBase() : &col, output},
     _validity{col.Validity()} {}
 
 ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
@@ -62,7 +61,7 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
     const auto bytes = blocks.reader->_segments[window.block].byte_size;
     Evict(bytes);
     block.segment = blocks.reader->Open(window.block, _ctx);
-    block.state.expression = blocks.expression;
+    block.state.output = blocks.output;
     block.bytes = bytes;
     _open_bytes += bytes;
     _open.push_back(&block);
@@ -151,7 +150,7 @@ void ColumnReader::PointReader::FetchBlock(OpenBlock& block,
                                            duckdb::idx_t offset) {
   FetchSegmentRows(*block.segment, block.state, _local.data(), _local.size(),
                    out, sel, offset);
-  if (!BorrowsBlockStrings(*block.segment) || block.state.expression) {
+  if (!BorrowsBlockStrings(*block.segment) || IsLength(block.state.output)) {
     return;
   }
   auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out);

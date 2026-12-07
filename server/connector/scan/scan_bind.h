@@ -31,7 +31,7 @@
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/storage/storage_info.hpp>
 #include <functional>
-#include <iresearch/formats/column/column_expression.hpp>
+#include <iresearch/formats/column/column_output.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -227,7 +227,7 @@ struct ScanColumns {
 
 struct ScanExpression {
   duckdb::idx_t bind_column = 0;
-  irs::ColumnExpression expression;
+  irs::ColumnOutput output = irs::ColumnOutput::Values;
   std::string text;
 
   bool operator==(const ScanExpression&) const = default;
@@ -293,10 +293,9 @@ struct ScanBindData final : duckdb::FunctionData {
     return it == expressions.end() ? nullptr : &*it;
   }
 
-  const irs::ColumnExpression* ProjectedExpression(
-    duckdb::idx_t bind_column) const noexcept {
+  irs::ColumnOutput Output(duckdb::idx_t bind_column) const noexcept {
     const auto* expression = ExpressionOf(bind_column);
-    return expression ? &expression->expression : nullptr;
+    return expression ? expression->output : irs::ColumnOutput::Values;
   }
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {

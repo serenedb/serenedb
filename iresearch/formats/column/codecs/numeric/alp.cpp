@@ -1133,6 +1133,11 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
     sel_count = 0;
     return;
   }
+  if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE &&
+      state.output == ColumnOutput::RowsOnly) {
+    alp::SkipValues(scan_state, vector_count);
+    return;
+  }
   alp::Scan<AlpScanState<T>>(segment, state, vector_count, result, 0,
                              duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
   duckdb::FlatVector::SetSize(result, duckdb::count_t(vector_count));

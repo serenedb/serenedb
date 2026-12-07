@@ -174,9 +174,9 @@ bool IResearchPushdownProjectionExpression(
   if (bind.ts_dict.Active() || bind.IsViewBacked()) {
     return false;
   }
-  const auto expression = irs::ColumnExpression::Of(input.expr);
+  const auto output = irs::OutputOf(input.expr);
   const auto& column = input.get.GetColumnIds()[input.column_index];
-  if (!expression || column.HasChildren()) {
+  if (output == irs::ColumnOutput::Invalid || column.HasChildren()) {
     return false;
   }
   const auto bind_column = column.GetPrimaryIndex();
@@ -188,7 +188,7 @@ bool IResearchPushdownProjectionExpression(
   }
   bind.expressions.push_back({
     .bind_column = bind_column,
-    .expression = *expression,
+    .output = output,
     .text = input.expr.ToString(),
   });
   return true;

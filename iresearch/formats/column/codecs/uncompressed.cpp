@@ -634,12 +634,14 @@ void ReadStrings(const ColumnSegment& segment, ColumnScanState& state,
   const StringLayout layout{segment, ScanBase(state)};
   const auto start = state.GetPositionInSegment();
   layout.Validate(start, span);
-  EmitAs(state.expression, state.values, result,
-         [&](duckdb::Vector& heap, auto write) {
-           for (idx_t i = 0; i < count; ++i) {
-             write(result_offset + i, layout.Read(heap, start + row_at(i)));
-           }
-         });
+  DispatchOutput(
+    ForSegment(state.output, Ascii(segment.stats)), [&]<ColumnOutput O>() {
+      EmitAs<O>(state.values, result, [&](duckdb::Vector& heap, auto write) {
+        for (idx_t i = 0; i < count; ++i) {
+          write(result_offset + i, layout.Read(heap, start + row_at(i)));
+        }
+      });
+    });
 }
 
 void StringScan(const ColumnSegment& segment, ColumnScanState& state,
@@ -648,13 +650,15 @@ void StringScan(const ColumnSegment& segment, ColumnScanState& state,
   const StringLayout layout{segment, ScanBase(state)};
   const auto start = state.GetPositionInSegment();
   layout.Validate(start, scan_count);
-  EmitAs(state.expression, state.values, result,
-         [&](duckdb::Vector& heap, auto write) {
-           layout.Scan(heap, start, scan_count,
-                       [&](idx_t i, duckdb::string_t value) {
-                         write(result_offset + i, value);
-                       });
-         });
+  DispatchOutput(
+    ForSegment(state.output, Ascii(segment.stats)), [&]<ColumnOutput O>() {
+      EmitAs<O>(state.values, result, [&](duckdb::Vector& heap, auto write) {
+        layout.Scan(heap, start, scan_count,
+                    [&](idx_t i, duckdb::string_t value) {
+                      write(result_offset + i, value);
+                    });
+      });
+    });
 }
 
 void StringSelect(const ColumnSegment& segment, ColumnScanState& state,
@@ -671,15 +675,17 @@ void StringFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                      const duckdb::SelectionVector& result_sel,
                      idx_t result_offset) {
   const StringLayout layout{segment, state.GetOrInsertHandle(segment).Ptr()};
-  EmitAs(state.expression, state.values, result,
-         [&](duckdb::Vector& heap, auto write) {
-           for (idx_t i = 0; i < count; ++i) {
-             SDB_ASSERT(rows[i] < segment.count);
-             layout.Validate(rows[i], 1);
-             write(result_offset + result_sel.get_index(i),
-                   layout.Read(heap, rows[i]));
-           }
-         });
+  DispatchOutput(
+    ForSegment(state.output, Ascii(segment.stats)), [&]<ColumnOutput O>() {
+      EmitAs<O>(state.values, result, [&](duckdb::Vector& heap, auto write) {
+        for (idx_t i = 0; i < count; ++i) {
+          SDB_ASSERT(rows[i] < segment.count);
+          layout.Validate(rows[i], 1);
+          write(result_offset + result_sel.get_index(i),
+                layout.Read(heap, rows[i]));
+        }
+      });
+    });
 }
 
 constexpr DecompressionFunction kStringDecompression{

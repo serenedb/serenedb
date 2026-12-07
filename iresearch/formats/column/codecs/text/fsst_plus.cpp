@@ -161,6 +161,7 @@ struct Fetch;
 
 struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::FsstPlus;
+  static constexpr bool kStoredSizes = false;
   using Fetch = fsst_plus::Fetch;
 
   template<typename Frames>
@@ -245,7 +246,7 @@ struct Scan : EntryScan {
   }
 
   template<typename Frames, typename Visit>
-  void WalkSizes(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+  void ByteLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
     for (auto f = s.FrameOf(first); first < end; ++f) {
       const auto& m = s.frames[f];
       const auto to = std::min(end, s.FrameEnd(f));
@@ -328,9 +329,9 @@ struct Fetch {
       duckdb::StringVector::AddStringOrBlob(result, at, head + dec);
   }
 
-  uint64_t Size(const ColumnSegment&, const Header& h, duckdb::data_ptr_t base,
-                PackedReader& lengths, uint32_t lo, const FrameMeta& f,
-                uint32_t entry) {
+  uint64_t ByteLength(const ColumnSegment&, const Header& h,
+                      duckdb::data_ptr_t base, PackedReader& lengths,
+                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
     if (groups.Empty()) {
       Open(h, base);
     }

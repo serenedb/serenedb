@@ -151,7 +151,7 @@ class ColFilterChain {
     // zero-copy. Empty => filter-only: decodes into `scratch` purely to
     // evaluate the predicate.
     std::vector<duckdb::idx_t> output_slots;
-    const irs::ColumnExpression* expression = nullptr;
+    irs::ColumnOutput output = irs::ColumnOutput::Values;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
@@ -192,7 +192,7 @@ class ColFilterChain {
 
     void Configure() noexcept {
       scan.st.dynamic_filter = is_dynamic;
-      scan.st.expression = expression;
+      scan.st.output = output;
     }
   };
 
@@ -218,7 +218,7 @@ class ColFilterChain {
   // Attaches a projected output slot to the filter bound on `field`; false
   // when no filter binds that column (the caller scans it as a plain column).
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
-                        const irs::ColumnExpression* expression);
+                        irs::ColumnOutput output);
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
   void FinishBind();

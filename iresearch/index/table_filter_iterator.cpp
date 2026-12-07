@@ -228,13 +228,13 @@ const irs::ColumnReader* ColFilterChain::WindowColumn() const noexcept {
 }
 
 bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
-                                      const irs::ColumnExpression* expression) {
+                                      irs::ColumnOutput output) {
   for (auto& c : _cols) {
     if (c.field == field && c.extract_path.empty() &&
-        !(expression && c.nested) &&
-        (c.output_slots.empty() || c.expression == expression)) {
+        !(irs::IsLength(output) && c.nested) &&
+        (c.output_slots.empty() || c.output == output)) {
       c.output_slots.push_back(slot);
-      c.expression = expression;
+      c.output = output;
       c.Configure();
       return true;
     }
@@ -249,6 +249,10 @@ void ColFilterChain::FinishBind() {
     if (c.output_slots.empty()) {
       c.scratch = &_states->Scratch(
         *c.filter, c.extract ? *c.extract_type : c.reader->Type());
+      if (!c.nested && c.extract_path.empty()) {
+        c.output = irs::ColumnOutput::RowsOnly;
+        c.Configure();
+      }
     } else if (c.nested) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }

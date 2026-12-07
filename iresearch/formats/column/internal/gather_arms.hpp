@@ -47,14 +47,14 @@ inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
                         const ColumnReader& column,
                         std::span<const doc_id_t> docs, duckdb::idx_t span,
                         duckdb::Vector& out, duckdb::idx_t at,
-                        const ColumnExpression* expression = nullptr) {
+                        ColumnOutput output = ColumnOutput::Values) {
   const auto hits = static_cast<duckdb::idx_t>(docs.size());
   if ((hits != 1 && hits * kPointDensity >= span) || column.Type().IsNested()) {
     return false;
   }
   if (!point) {
     point = std::make_unique<ColumnReader::PointReader>(col_reader, column,
-                                                        false, expression);
+                                                        false, output);
   }
   point->FetchRows(docs, doc_limits::min(), out, at);
   return true;

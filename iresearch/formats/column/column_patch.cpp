@@ -190,11 +190,15 @@ void ForEachRun(const ColumnPatch& patch, uint64_t first, uint64_t last,
 
 void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
                  duckdb::Vector& out, duckdb::idx_t at, size_t length,
-                 const ColumnExpression* expression) {
-  if (expression) {
-    expression->Evaluate(
-      chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
-      [at](duckdb::idx_t i) { return at + i; }, out);
+                 ColumnOutput output) {
+  if (IsLength(output)) {
+    DispatchOutput(output, [&]<ColumnOutput O>() {
+      if constexpr (kLengthOutput<O>) {
+        WriteLengths<O>(
+          chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
+          [at](duckdb::idx_t i) { return at + i; }, out);
+      }
+    });
     return;
   }
   out.Copy(chunk.values, *duckdb::FlatVector::IncrementalSelectionVector(),
@@ -202,13 +206,12 @@ void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
 }
 
 void ApplyRange(const ColumnPatch& patch, uint64_t first, uint64_t count,
-                duckdb::Vector& out, duckdb::idx_t at,
-                const ColumnExpression* expression) {
+                duckdb::Vector& out, duckdb::idx_t at, ColumnOutput output) {
   ForEachRun(patch, first, first + count,
              [&](const ColumnPatch::Chunk& chunk, size_t index, uint64_t row,
                  size_t length) {
                CopyEntries(chunk, index, out, at + (row - first), length,
-                           expression);
+                           output);
              });
 }
 
@@ -681,9 +684,11 @@ duckdb::idx_t NullColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   s.st.offset_in_column = anchor + span;
   duckdb::ConstantVector::SetNull(scratch, duckdb::count_t{span});
-  auto& values = codecs::ValuesFor(s.st, _type, scratch);
-  duckdb::ConstantVector::SetNull(values, duckdb::count_t{span});
-  return codecs::FilterRows(sel, values, filter_state, span, sel_count);
+  return DispatchOutput(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+    auto& values = codecs::ValuesFor<O>(s.st, _type, scratch);
+    duckdb::ConstantVector::SetNull(values, duckdb::count_t{span});
+    return codecs::FilterRows(sel, values, filter_state, span, sel_count);
+  });
 }
 
 bool NullColumnReader::FetchPoint(PointReader&, uint64_t, duckdb::Vector& out,
@@ -731,14 +736,14 @@ duckdb::idx_t PatchedColumnReader::Scan(ScanState& s, duckdb::Vector& result,
     ResetOutput(*_patch_base, s);
     const auto n = _patch_base->ScanCount(s, result, count, 0);
     if (n != 0) {
-      ApplyRange(*_patch, first, n, result, 0, s.st.expression);
+      ApplyRange(*_patch, first, n, result, 0, s.st.output);
     }
     return n;
   }
   const auto n = _patch_base->Scan(s, result, count);
   if (n != 0 && _patch->Overlaps(first, first + n)) {
     Own(result, n);
-    ApplyRange(*_patch, first, n, result, 0, s.st.expression);
+    ApplyRange(*_patch, first, n, result, 0, s.st.output);
   }
   return n;
 }
@@ -749,13 +754,12 @@ duckdb::idx_t PatchedColumnReader::ScanCount(
   const auto first = _patch_base->GatherCursor(s);
   const auto n = _patch_base->ScanCount(s, result, count, result_offset);
   if (n != 0 && _patch->Overlaps(first, first + n)) {
-    ApplyRange(*_patch, first, n, result, result_offset, s.st.expression);
+    ApplyRange(*_patch, first, n, result, result_offset, s.st.output);
   }
   return n;
 }
 
-void PatchedColumnReader::ApplySelected(const ColumnExpression* expression,
-                                        uint64_t anchor,
+void PatchedColumnReader::ApplySelected(ColumnOutput output, uint64_t anchor,
                                         const duckdb::SelectionVector& sel,
                                         duckdb::idx_t hits, duckdb::Vector& out,
                                         duckdb::idx_t at) const {
@@ -773,7 +777,7 @@ void PatchedColumnReader::ApplySelected(const ColumnExpression* expression,
                    return;
                  }
                  if (anchor + sel.get_index(i) == target) {
-                   CopyEntries(chunk, index + k, out, at + i, 1, expression);
+                   CopyEntries(chunk, index + k, out, at + i, 1, output);
                  }
                }
              });
@@ -786,7 +790,7 @@ void PatchedColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
   _patch_base->GatherScatter(s, anchor, sel, hits, out, at);
   if (hits != 0 && _patch->Overlaps(anchor + sel.get_index(0),
                                     anchor + sel.get_index(hits - 1) + 1)) {
-    ApplySelected(s.st.expression, anchor, sel, hits, out, at);
+    ApplySelected(s.st.output, anchor, sel, hits, out, at);
   }
 }
 
@@ -798,7 +802,7 @@ void PatchedColumnReader::GatherDense(ScanState& s, uint64_t anchor,
   if (hits != 0 && _patch->Overlaps(anchor + sel.get_index(0),
                                     anchor + sel.get_index(hits - 1) + 1)) {
     Own(out, hits);
-    ApplySelected(s.st.expression, anchor, sel, hits, out, 0);
+    ApplySelected(s.st.output, anchor, sel, hits, out, 0);
   }
 }
 
@@ -814,18 +818,20 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
   const auto cur = _patch_base->GatherCursor(s);
   SDB_ASSERT(anchor >= cur, "GatherFilter requires ascending rows");
   _patch_base->Skip(s, anchor - cur);
-  const auto* expression = std::exchange(s.st.expression, nullptr);
-  scratch.Reference(
-    duckdb::Vector{expression ? ColumnExpression::Type() : Type(), span});
-  auto& values = expression ? codecs::Scratch(s.st.values, Type()) : scratch;
-  _patch_base->ScanCount(s, values, span, 0);
-  s.st.expression = expression;
-  if (values.size() < span) {
-    duckdb::FlatVector::SetSize(values, span);
-  }
-  ApplyRange(*_patch, anchor, span, values, 0, nullptr);
-  return codecs::FilterValues(s.st, values, sel, sel_count, filter_state, span,
-                              scratch);
+  return DispatchOutput(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+    scratch.Reference(duckdb::Vector{OutputType(O, Type()), span});
+    auto& values = codecs::ValuesFor<O>(s.st, Type(), scratch);
+    {
+      const codecs::ValuesOutput reading_values{s.st};
+      _patch_base->ScanCount(s, values, span, 0);
+    }
+    if (values.size() < span) {
+      duckdb::FlatVector::SetSize(values, span);
+    }
+    ApplyRange(*_patch, anchor, span, values, 0, ColumnOutput::Values);
+    return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
+                                   scratch);
+  });
 }
 
 bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,
@@ -838,7 +844,7 @@ bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,
     if (it != chunk->offsets.end() && *it == offset) {
       const auto index =
         static_cast<size_t>(std::distance(chunk->offsets.begin(), it));
-      CopyEntries(*chunk, index, out, out_offset, 1, reader.Expression());
+      CopyEntries(*chunk, index, out, out_offset, 1, reader.Output());
       return duckdb::FlatVector::Validity(chunk->values).RowIsValid(index);
     }
   }

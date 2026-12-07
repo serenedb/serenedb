@@ -347,6 +347,17 @@ t	t	t	t	t	t
 
 
 query
+SELECT (SELECT count(*) FROM slk_live WHERE d <> '') = (SELECT count(*) FROM slk_live WHERE d || '' <> '') AS patched_rows_only,
+       (SELECT count(*) FROM slk_live WHERE octet_length(p) > 3) = (SELECT count(*) FROM slk_live WHERE octet_length(p || '') > 3) AS hot_rows_only,
+       (SELECT count(*) FROM slk_live WHERE length(d) > 11) = (SELECT count(*) FROM slk_live WHERE length(d || '') > 11) AS patched_chars_only,
+       (SELECT count(*) FROM slk_live WHERE n <> '') = (SELECT count(*) FROM slk_live WHERE n || '' <> '') AS added_column_rows_only,
+       (SELECT count(*) FROM slk_live WHERE d LIKE '%новл%') = (SELECT count(*) FROM slk_live WHERE d || '' LIKE '%новл%') AS patched_like_only;
+----
+patched_rows_only	hot_rows_only	patched_chars_only	added_column_rows_only	patched_like_only
+t	t	t	t	t
+
+
+query
 EXPLAIN (FORMAT compact) SELECT i, length(d), octet_length(p), length(n) FROM slk_live ORDER BY i DESC LIMIT 3;
 ----
 QUERY PLAN
@@ -393,13 +404,19 @@ CREATE TABLE slk_codes (
   p TEXT USING COMPRESSION fsst,
   t TEXT USING COMPRESSION fsst12,
   u TEXT USING COMPRESSION fsst_plus,
-  n TEXT USING COMPRESSION onpair
+  n TEXT USING COMPRESSION onpair,
+  l TEXT USING COMPRESSION dict_lz4,
+  z TEXT USING COMPRESSION dict_zstd,
+  pl TEXT USING COMPRESSION lz4,
+  pz TEXT USING COMPRESSION zstd,
+  un TEXT USING COMPRESSION uncompressed,
+  c TEXT
 ) WITH (compaction_interval = 0);
 
 
 statement ok
 INSERT INTO slk_codes
-SELECT i, v, v, v, v, v, v, v, v
+SELECT i, v, v, v, v, v, v, v, v, v, v, v, v, v, 'константа'
 FROM (
   SELECT i,
          CASE WHEN i % 11 = 0 THEN NULL
@@ -421,14 +438,20 @@ WHERE segment_type <> 'VALIDITY' AND column_name <> 'i'
 GROUP BY column_name ORDER BY column_name;
 ----
 column_name	codecs
+c	Constant
 d	DICT_FSST
 f	DICT_FSST12
+l	DICT_LZ4
 n	ONPAIR
 o	DICT_ONPAIR
 p	FSST
+pl	LZ4
+pz	ZSTD
 q	DICT_FSST_PLUS
 t	FSST12
 u	FSST_PLUS
+un	Uncompressed
+z	DICT_ZSTD
 
 
 query
@@ -476,6 +499,73 @@ SELECT (SELECT sum(octet_length(p)) + sum(octet_length(t)) + sum(octet_length(u)
 ----
 runs	fsst_filtered	fsst_plus_filtered	fsst12_filter_only	onpair_filter_only	fsst_plus_not_empty	onpair_empty
 t	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT sum(octet_length(l)) + sum(octet_length(z)) + sum(octet_length(pl)) + sum(octet_length(pz)) + sum(octet_length(un)) + sum(octet_length(c)) FROM slk_codes WHERE i % 5 = 0 OR i >= 4096)
+     = (SELECT sum(octet_length(l || '')) + sum(octet_length(z || '')) + sum(octet_length(pl || '')) + sum(octet_length(pz || '')) + sum(octet_length(un || '')) + sum(octet_length(c || '')) FROM slk_codes WHERE i % 5 = 0 OR i >= 4096) AS bytes,
+       (SELECT sum(length(l)) + sum(length(z)) + sum(length(pl)) + sum(length(pz)) + sum(length(un)) + sum(length(c)) FROM slk_codes WHERE i % 8 < 3)
+     = (SELECT sum(length(l || '')) + sum(length(z || '')) + sum(length(pl || '')) + sum(length(pz || '')) + sum(length(un || '')) + sum(length(c || '')) FROM slk_codes WHERE i % 8 < 3) AS chars;
+----
+bytes	chars
+t	t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_codes WHERE pl <> '';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4000) Table: slk_codes; Output: row-count only; Column Filter: (octet_length(pl) > 0)
+
+
+query
+SELECT (SELECT count(*) FROM slk_codes WHERE d <> '') = (SELECT count(*) FROM slk_codes WHERE d || '' <> '') AS d,
+       (SELECT count(*) FROM slk_codes WHERE f <> '') = (SELECT count(*) FROM slk_codes WHERE f || '' <> '') AS f,
+       (SELECT count(*) FROM slk_codes WHERE q <> '') = (SELECT count(*) FROM slk_codes WHERE q || '' <> '') AS q,
+       (SELECT count(*) FROM slk_codes WHERE o <> '') = (SELECT count(*) FROM slk_codes WHERE o || '' <> '') AS o,
+       (SELECT count(*) FROM slk_codes WHERE l <> '') = (SELECT count(*) FROM slk_codes WHERE l || '' <> '') AS l,
+       (SELECT count(*) FROM slk_codes WHERE z <> '') = (SELECT count(*) FROM slk_codes WHERE z || '' <> '') AS z,
+       (SELECT count(*) FROM slk_codes WHERE p <> '') = (SELECT count(*) FROM slk_codes WHERE p || '' <> '') AS p,
+       (SELECT count(*) FROM slk_codes WHERE t <> '') = (SELECT count(*) FROM slk_codes WHERE t || '' <> '') AS t,
+       (SELECT count(*) FROM slk_codes WHERE u <> '') = (SELECT count(*) FROM slk_codes WHERE u || '' <> '') AS u,
+       (SELECT count(*) FROM slk_codes WHERE n <> '') = (SELECT count(*) FROM slk_codes WHERE n || '' <> '') AS n,
+       (SELECT count(*) FROM slk_codes WHERE pl <> '') = (SELECT count(*) FROM slk_codes WHERE pl || '' <> '') AS pl,
+       (SELECT count(*) FROM slk_codes WHERE pz <> '') = (SELECT count(*) FROM slk_codes WHERE pz || '' <> '') AS pz,
+       (SELECT count(*) FROM slk_codes WHERE un <> '') = (SELECT count(*) FROM slk_codes WHERE un || '' <> '') AS un,
+       (SELECT count(*) FROM slk_codes WHERE c <> '') = (SELECT count(*) FROM slk_codes WHERE c || '' <> '') AS c;
+----
+d	f	q	o	l	z	p	t	u	n	pl	pz	un	c
+t	t	t	t	t	t	t	t	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT count(*) FROM slk_codes WHERE octet_length(d) > 20) = (SELECT count(*) FROM slk_codes WHERE octet_length(d || '') > 20) AS d,
+       (SELECT count(*) FROM slk_codes WHERE length(f) > 20) = (SELECT count(*) FROM slk_codes WHERE length(f || '') > 20) AS f,
+       (SELECT count(*) FROM slk_codes WHERE octet_length(q) > 20) = (SELECT count(*) FROM slk_codes WHERE octet_length(q || '') > 20) AS q,
+       (SELECT count(*) FROM slk_codes WHERE length(o) > 20) = (SELECT count(*) FROM slk_codes WHERE length(o || '') > 20) AS o,
+       (SELECT count(*) FROM slk_codes WHERE octet_length(l) > 20) = (SELECT count(*) FROM slk_codes WHERE octet_length(l || '') > 20) AS l,
+       (SELECT count(*) FROM slk_codes WHERE length(z) > 20) = (SELECT count(*) FROM slk_codes WHERE length(z || '') > 20) AS z,
+       (SELECT count(*) FROM slk_codes WHERE length(p) > 20) = (SELECT count(*) FROM slk_codes WHERE length(p || '') > 20) AS p,
+       (SELECT count(*) FROM slk_codes WHERE octet_length(u) > 20) = (SELECT count(*) FROM slk_codes WHERE octet_length(u || '') > 20) AS u,
+       (SELECT count(*) FROM slk_codes WHERE length(n) > 20) = (SELECT count(*) FROM slk_codes WHERE length(n || '') > 20) AS n,
+       (SELECT count(*) FROM slk_codes WHERE octet_length(pl) > 20) = (SELECT count(*) FROM slk_codes WHERE octet_length(pl || '') > 20) AS pl,
+       (SELECT count(*) FROM slk_codes WHERE length(pz) > 20) = (SELECT count(*) FROM slk_codes WHERE length(pz || '') > 20) AS pz,
+       (SELECT count(*) FROM slk_codes WHERE octet_length(un) > 20) = (SELECT count(*) FROM slk_codes WHERE octet_length(un || '') > 20) AS un,
+       (SELECT count(*) FROM slk_codes WHERE length(c) = 9) = (SELECT count(*) FROM slk_codes WHERE length(c || '') = 9) AS c;
+----
+d	f	q	o	l	z	p	u	n	pl	pz	un	c
+t	t	t	t	t	t	t	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT count(*) FROM slk_codes WHERE d LIKE '%0001%') = (SELECT count(*) FROM slk_codes WHERE d || '' LIKE '%0001%') AS dict_like_only,
+       (SELECT count(*) FROM slk_codes WHERE l LIKE '%ё%') = (SELECT count(*) FROM slk_codes WHERE l || '' LIKE '%ё%') AS dict_lz4_like_only,
+       (SELECT count(*) FROM slk_codes WHERE pl LIKE 'key-0002%') = (SELECT count(*) FROM slk_codes WHERE pl || '' LIKE 'key-0002%') AS plain_prefix_only,
+       (SELECT count(*) FROM slk_codes WHERE d = 'key-000100pppp') = (SELECT count(*) FROM slk_codes WHERE d || '' = 'key-000100pppp') AS dict_equal_only;
+----
+dict_like_only	dict_lz4_like_only	plain_prefix_only	dict_equal_only
+t	t	t	t
 
 
 query

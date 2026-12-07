@@ -141,26 +141,30 @@ T ValueOf(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
   }
 }
 
-template<typename T, typename Write>
+template<typename T, ColumnOutput O, typename Write>
 void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
-               const ColumnExpression* expression, duckdb::Vector& result,
-               Write&& write) {
-  if constexpr (kStored<T>) {
-    if (expression) {
-      write(LengthOf(expression->Length(),
-                     bytes ? T{duckdb::const_char_ptr_cast(bytes->Ptr()),
-                               static_cast<uint32_t>(segment.size)}
-                           : T{}));
-      return;
-    }
+               duckdb::Vector& result, Write&& write) {
+  if constexpr (kStored<T> && kLengthOutput<O>) {
+    write(Output<O>::Of(bytes ? T{duckdb::const_char_ptr_cast(bytes->Ptr()),
+                                  static_cast<uint32_t>(segment.size)}
+                              : T{}));
+  } else {
+    write(ValueOf<T>(segment, bytes, result));
   }
-  write(ValueOf<T>(segment, bytes, result));
 }
 
-template<typename T>
+template<typename T, typename F>
+IRS_FORCE_INLINE void DispatchStored(ColumnOutput output, F&& f) {
+  if constexpr (kStored<T>) {
+    DispatchOutput(output, f);
+  } else {
+    f.template operator()<ColumnOutput::Values>();
+  }
+}
+
+template<typename T, ColumnOutput O>
 void ScanAs(const ColumnSegment& segment, ColumnScanState& state,
-            const ColumnExpression* expression, idx_t scan_count,
-            duckdb::Vector& result, idx_t result_offset,
+            idx_t scan_count, duckdb::Vector& result, idx_t result_offset,
             duckdb::ScanVectorType scan_type) {
   if constexpr (kStored<T>) {
     if (!segment.stats.CanHaveNoNull()) {
@@ -172,7 +176,7 @@ void ScanAs(const ColumnSegment& segment, ColumnScanState& state,
       return;
     }
   }
-  WithValue<T>(segment, Bytes(state), expression, result, [&](auto value) {
+  WithValue<T, O>(segment, Bytes(state), result, [&](auto value) {
     auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
     if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
       std::fill_n(data + result_offset, scan_count, value);
@@ -188,8 +192,9 @@ template<typename T>
 void Scan(const ColumnSegment& segment, ColumnScanState& state,
           idx_t scan_count, duckdb::Vector& result, idx_t result_offset,
           duckdb::ScanVectorType scan_type) {
-  ScanAs<T>(segment, state, state.expression, scan_count, result, result_offset,
-            scan_type);
+  DispatchStored<T>(state.output, [&]<ColumnOutput O>() {
+    ScanAs<T, O>(segment, state, scan_count, result, result_offset, scan_type);
+  });
 }
 
 template<typename T>
@@ -214,14 +219,44 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
       return;
     }
   }
-  WithValue<T>(
-    segment, segment.size == 0 ? nullptr : &state.GetOrInsertHandle(segment),
-    state.expression, result, [&](auto value) {
+  auto* bytes = segment.size == 0 ? nullptr : &state.GetOrInsertHandle(segment);
+  DispatchStored<T>(state.output, [&]<ColumnOutput O>() {
+    WithValue<T, O>(segment, bytes, result, [&](auto value) {
       auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
       for (idx_t i = 0; i < count; ++i) {
         data[result_offset + result_sel.get_index(i)] = value;
       }
     });
+  });
+}
+
+template<typename T, ColumnOutput O>
+void FilterAs(const ColumnSegment& segment, ColumnScanState& state,
+              idx_t vector_count, duckdb::Vector& result, idx_t& sel_count,
+              duckdb::TableFilterState& filter_state) {
+  constexpr auto kEntire = duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR;
+  auto& scanned = state.scan_state->Cast<Scanned>();
+  if (!scanned.filtered) {
+    auto& values = ValuesFor<O>(state, segment.type, result);
+    ScanAs<T, ColumnOutput::Values>(segment, state, vector_count, values, 0,
+                                    kEntire);
+    duckdb::SelectionVector accepted;
+    idx_t accepted_count = 1;
+    duckdb::ColumnSegment::FilterSelection(accepted, values, filter_state, 1,
+                                           accepted_count);
+    scanned.filtered = true;
+    scanned.accepted = accepted_count != 0;
+    if (scanned.accepted && !kLengthOutput<O>) {
+      return;
+    }
+  }
+  if (!scanned.accepted) {
+    sel_count = 0;
+    return;
+  }
+  if constexpr (O != ColumnOutput::RowsOnly) {
+    ScanAs<T, O>(segment, state, vector_count, result, 0, kEntire);
+  }
 }
 
 template<typename T>
@@ -230,26 +265,10 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
             duckdb::SelectionVector&, idx_t& sel_count,
             const duckdb::TableFilter&,
             duckdb::TableFilterState& filter_state) {
-  constexpr auto kEntire = duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR;
-  auto& scanned = state.scan_state->Cast<Scanned>();
-  if (!scanned.filtered) {
-    auto& values = ValuesFor(state, segment.type, result);
-    ScanAs<T>(segment, state, nullptr, vector_count, values, 0, kEntire);
-    duckdb::SelectionVector accepted;
-    idx_t accepted_count = 1;
-    duckdb::ColumnSegment::FilterSelection(accepted, values, filter_state, 1,
-                                           accepted_count);
-    scanned.filtered = true;
-    scanned.accepted = accepted_count != 0;
-    if (scanned.accepted && !state.expression) {
-      return;
-    }
-  }
-  if (!scanned.accepted) {
-    sel_count = 0;
-    return;
-  }
-  ScanAs<T>(segment, state, state.expression, vector_count, result, 0, kEntire);
+  DispatchStored<T>(state.output, [&]<ColumnOutput O>() {
+    FilterAs<T, O>(segment, state, vector_count, result, sel_count,
+                   filter_state);
+  });
 }
 
 template<typename T>

@@ -59,6 +59,34 @@ COMMIT;
 
 
 statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE chdb_dropped.public.chdb_serial (id serial);
+
+
+statement ok
+DROP TABLE chdb_dropped.public.chdb_serial;
+
+
+statement ok
+CREATE SCHEMA chdb_dropped.chdb_schema;
+
+
+statement ok
+CREATE SEQUENCE chdb_dropped.chdb_schema.chdb_seq;
+
+
+statement ok
+DROP SCHEMA chdb_dropped.chdb_schema CASCADE;
+
+
+statement ok
+COMMIT;
+
+
+statement ok
 REVOKE USAGE ON SCHEMA chdb_dropped.public FROM chdb_gone;
 
 

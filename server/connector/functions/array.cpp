@@ -467,6 +467,10 @@ IRS_FORCE_INLINE inline void StoreRow(duckdb::string_t& text,
   }
 }
 
+constexpr size_t kTooLarge = duckdb::string_t::MAX_STRING_SIZE + 1;
+constexpr duckdb::idx_t kMaxWrapFreeLeaves =
+  std::numeric_limits<size_t>::max() / (2 * kTooLarge);
+
 struct ArrayToStringInput {
   explicit ArrayToStringInput(duckdb::DataChunk& args) {
     args.data[0].ToUnifiedFormat(lists);
@@ -475,13 +479,65 @@ struct ArrayToStringInput {
     values.ToUnifiedFormat(leaves);
     leaf_count = duckdb::ListVector::GetListSize(args.data[0]);
     nullable = !leaves.validity.CheckAllValid(leaf_count);
+    recount_from =
+      static_cast<size_t>(leaf_count <= kMaxWrapFreeLeaves) * kTooLarge;
   }
 
   duckdb::UnifiedVectorFormat lists;
   duckdb::UnifiedVectorFormat leaves;
   duckdb::idx_t leaf_count;
   bool nullable;
+  size_t recount_from;
 };
+
+size_t TextLength(const duckdb::string_t& text) { return text.GetSize(); }
+
+template<std::signed_integral T>
+size_t TextLength(T value) {
+  return duckdb::NumberText::Digits(duckdb::NumberText::Magnitude(value)) +
+         (value < 0);
+}
+
+template<typename T, bool Nullable>
+IRS_NO_INLINE __uint128_t ExactRowSize(const T* values,
+                                       duckdb::VectorRows leaves,
+                                       duckdb::list_entry_t entry,
+                                       const duckdb::string_t* null_string,
+                                       size_t delimiter_size) {
+  __uint128_t size = 0;
+  size_t parts = 0;
+  for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
+    if constexpr (Nullable) {
+      if (!leaves.Valid(i)) {
+        if (null_string) {
+          size += null_string->GetSize();
+          ++parts;
+        }
+        continue;
+      }
+    }
+    size += TextLength(values[i]);
+    ++parts;
+  }
+  if (parts > 1) {
+    size += __uint128_t{parts - 1} * delimiter_size;
+  }
+  return size;
+}
+
+template<typename T, bool Nullable>
+size_t CheckedRowSize(const T* values, duckdb::VectorRows leaves,
+                      duckdb::list_entry_t entry,
+                      const duckdb::string_t* null_string,
+                      size_t delimiter_size) {
+  const auto size = ExactRowSize<T, Nullable>(values, leaves, entry,
+                                              null_string, delimiter_size);
+  if (size > duckdb::string_t::MAX_STRING_SIZE) {
+    duckdb::string_t::ThrowTooLarge(static_cast<size_t>(
+      std::min<__uint128_t>(size, std::numeric_limits<size_t>::max())));
+  }
+  return static_cast<size_t>(size);
+}
 
 struct Run {
   duckdb::idx_t begin;
@@ -532,6 +588,10 @@ void ForEachRun(duckdb::DataChunk& args, duckdb::Vector& result, Join&& join) {
 }
 
 template<bool Nullable>
+void JoinTextsExactly(const ArrayToStringInput& input, const Run& run,
+                      duckdb::Vector& result);
+
+template<bool Nullable, bool Exact = false>
 IRS_FORCE_INLINE inline void JoinTexts(const ArrayToStringInput& input,
                                        const Run& run, duckdb::Vector& result) {
   auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
@@ -554,6 +614,7 @@ IRS_FORCE_INLINE inline void JoinTexts(const ArrayToStringInput& input,
   }
   const auto delimiter = run.delimiter;
   const auto end = run.end;
+  const auto recount_from = input.recount_from;
   for (auto row = run.begin; row < end; ++row) {
     const auto list = lists.Index(row);
     if (!lists.Valid(list)) {
@@ -578,8 +639,12 @@ IRS_FORCE_INLINE inline void JoinTexts(const ArrayToStringInput& input,
       continue;
     }
     size += (parts - 1) * delimiter.size;
-    if (size > duckdb::string_t::MAX_STRING_SIZE) {
-      duckdb::string_t::ThrowTooLarge(size);
+    if constexpr (Exact) {
+      size = CheckedRowSize<duckdb::string_t, Nullable>(
+        values, leaves, entry, null_string, delimiter.size);
+    } else if (size >= recount_from) [[unlikely]] {
+      return JoinTextsExactly<Nullable>(
+        input, Run{row, end, run.delimiter, run.null_string}, result);
     }
     const auto room = size + delimiter.size + duckdb::STRING_COPY_SLACK;
     auto* begin = duckdb::char_ptr_cast(arena.Allocate(room));
@@ -599,6 +664,12 @@ IRS_FORCE_INLINE inline void JoinTexts(const ArrayToStringInput& input,
   }
 }
 
+template<bool Nullable>
+IRS_NO_INLINE void JoinTextsExactly(const ArrayToStringInput& input,
+                                    const Run& run, duckdb::Vector& result) {
+  JoinTexts<Nullable, true>(input, run, result);
+}
+
 void TextArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
   const ArrayToStringInput input{args};
@@ -609,34 +680,6 @@ void TextArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
       JoinTexts<false>(input, run, result);
     }
   });
-}
-
-template<typename T, bool Nullable>
-size_t IntegerRowSize(const T* values, duckdb::VectorRows leaves,
-                      duckdb::list_entry_t entry,
-                      const duckdb::string_t* null_string,
-                      size_t delimiter_size) {
-  size_t size = 0;
-  size_t parts = 0;
-  for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
-    if constexpr (Nullable) {
-      if (!leaves.Valid(i)) {
-        if (null_string) {
-          size += null_string->GetSize();
-          ++parts;
-        }
-        continue;
-      }
-    }
-    size +=
-      duckdb::NumberText::Digits(duckdb::NumberText::Magnitude(values[i])) +
-      (values[i] < 0);
-    ++parts;
-  }
-  if (parts > 1) {
-    size += (parts - 1) * delimiter_size;
-  }
-  return size;
 }
 
 template<typename T, typename Writer, bool Nullable>
@@ -667,6 +710,7 @@ IRS_FORCE_INLINE inline void JoinIntegers(const ArrayToStringInput& input,
   const auto null_size = null_string ? null_string->GetSize() : 0;
   const auto delimiter = run.delimiter;
   const auto end = run.end;
+  const auto recount_from = input.recount_from;
   for (auto row = run.begin; row < end; ++row) {
     const auto list = lists.Index(row);
     if (!lists.Valid(list)) {
@@ -680,12 +724,9 @@ IRS_FORCE_INLINE inline void JoinIntegers(const ArrayToStringInput& input,
     }
     auto size = entry.length * std::max(kMaxSize, null_size) +
                 (entry.length - 1) * delimiter.size;
-    if (size > duckdb::string_t::MAX_STRING_SIZE) [[unlikely]] {
-      size = IntegerRowSize<T, Nullable>(values, leaves, entry, null_string,
+    if (size >= recount_from) [[unlikely]] {
+      size = CheckedRowSize<T, Nullable>(values, leaves, entry, null_string,
                                          delimiter.size);
-      if (size > duckdb::string_t::MAX_STRING_SIZE) {
-        duckdb::string_t::ThrowTooLarge(size);
-      }
     }
     const auto room = size + delimiter.size + duckdb::STRING_COPY_SLACK;
     auto* begin = duckdb::char_ptr_cast(arena.Allocate(room));

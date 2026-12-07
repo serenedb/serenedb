@@ -209,6 +209,56 @@ n	chars	signed_same	wide_same
 
 
 query
+SELECT array_to_string(array_agg(i ORDER BY i), ',') = string_agg(i::text, ',' ORDER BY i) AS same,
+       array_to_string(array_agg(-i ORDER BY i), ', ') = string_agg((-i)::text, ', ' ORDER BY i) AS negative_same,
+       array_to_string(array_agg(i::int8 * 1000000007 ORDER BY i), '') = string_agg((i::int8 * 1000000007)::text, '' ORDER BY i) AS wide_same,
+       length(array_to_string(array_agg(i ORDER BY i), ',')) AS chars
+FROM generate_series(1, 7000) g(i);
+----
+same	negative_same	wide_same	chars
+t	t	t	33892
+
+
+query
+SELECT array_to_string(array_agg(CASE WHEN i = 150 THEN -i ELSE i END ORDER BY i), ',') = string_agg((CASE WHEN i = 150 THEN -i ELSE i END)::text, ',' ORDER BY i) AS late_negative,
+       array_to_string(array_agg(CASE WHEN i = 150 THEN -i::int8 ELSE i::int8 * 1000000007 END ORDER BY i), ';') = string_agg((CASE WHEN i = 150 THEN -i::int8 ELSE i::int8 * 1000000007 END)::text, ';' ORDER BY i) AS late_negative_wide
+FROM generate_series(1, 200) g(i);
+----
+late_negative	late_negative_wide
+t	t
+
+
+query
+SELECT array_to_string(ARRAY[1, 2, 3], ', ') AS ints_wide,
+       array_to_string(ARRAY[1, 2, 3], '') AS ints_tight,
+       array_to_string(ARRAY[7], ', ') AS one,
+       array_to_string(ARRAY['a', 'b'], ' - ') AS texts_wide,
+       array_to_string(ARRAY['a', 'b', 'c'], '') AS texts_tight,
+       array_to_string(ARRAY[NULL, 'b', NULL], ', ', '?') AS marked,
+       array_to_string(ARRAY[NULL, 2, NULL], '', '') AS empty_marks,
+       array_to_string(ARRAY[1000000, NULL, 2000000, 3000000], ',') AS skipped_ints,
+       array_to_string(ARRAY['a text value longer than twelve', NULL, 'x'], '; ') AS skipped_texts;
+----
+ints_wide	ints_tight	one	texts_wide	texts_tight	marked	empty_marks	skipped_ints	skipped_texts
+1, 2, 3	123	7	a - b	abc	?, b, ?	2	1000000,2000000,3000000	a text value longer than twelve; x
+
+
+query
+SELECT id, array_to_string(a, ',') AS ints, array_to_string(b, ', ') AS texts
+FROM (VALUES (1, ARRAY[1, 2], ARRAY['a', 'b']),
+             (2, NULL, NULL),
+             (3, ARRAY[]::int[], ARRAY[]::text[]),
+             (4, ARRAY[10, 20, 30, 40, 50, 60, 70], ARRAY['a text value longer than twelve', 'x'])) t(id, a, b)
+ORDER BY id;
+----
+id	ints	texts
+1	1,2	a, b
+2	NULL	NULL
+3	(empty)	(empty)
+4	10,20,30,40,50,60,70	a text value longer than twelve, x
+
+
+query
 SELECT array_position(ARRAY[10, 20, 30, 40], 30);
 ----
 array_position

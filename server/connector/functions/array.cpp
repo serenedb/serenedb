@@ -43,6 +43,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -464,6 +465,10 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   return duckdb::make_uniq<SimpleIntBindData>(depth);
 }
 
+constexpr size_t kPadding =
+  std::max<size_t>(duckdb::string_t::INLINE_LENGTH, sizeof(uint64_t));
+constexpr size_t kMaxBound = 1 << 16;
+
 [[gnu::always_inline]] inline char* CopyText(char* out, std::string_view text,
                                              bool padded) {
   if (padded && text.size() <= duckdb::string_t::INLINE_LENGTH) {
@@ -472,6 +477,23 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
     std::memcpy(out, text.data(), text.size());
   }
   return out + text.size();
+}
+
+[[gnu::always_inline]] inline char* CopyGlue(char* out, std::string_view glue,
+                                             bool padded) {
+  if (glue.size() == 1) {
+    *out = glue.front();
+    return out + 1;
+  }
+  return CopyText(out, glue, padded);
+}
+
+[[gnu::always_inline]] inline char* Reserve(duckdb::ArenaAllocator& arena,
+                                            size_t size) {
+  if (size > duckdb::string_t::MAX_STRING_SIZE) {
+    duckdb::string_t::ThrowTooLarge(size);
+  }
+  return reinterpret_cast<char*>(arena.Allocate(size + kPadding));
 }
 
 struct TextLeaf {
@@ -489,24 +511,33 @@ template<typename T, typename Writer>
 struct IntegerLeaf {
   using Type = T;
 
-  [[gnu::always_inline]] static bool Negative(T value) {
+  static constexpr size_t kMaxSize =
+    std::numeric_limits<T>::digits10 + 1 + !Writer::NON_NEGATIVE;
+
+  [[gnu::always_inline]] static uint64_t Magnitude(T value) {
     if constexpr (Writer::NON_NEGATIVE) {
-      return false;
+      return static_cast<std::make_unsigned_t<T>>(value);
     } else {
-      return value < 0;
+      return duckdb::NumberText::Magnitude(value);
     }
   }
 
   [[gnu::always_inline]] static size_t Size(T value) {
-    return duckdb::NumberText::Digits(duckdb::NumberText::Magnitude(value)) +
-           Negative(value);
+    size_t size = duckdb::NumberText::Digits(Magnitude(value));
+    if constexpr (!Writer::NON_NEGATIVE) {
+      size += value < 0;
+    }
+    return size;
   }
 
   [[gnu::always_inline]] static char* Write(T value, char* out, bool) {
-    const auto magnitude = duckdb::NumberText::Magnitude(value);
-    *out = '-';
+    if constexpr (!Writer::NON_NEGATIVE) {
+      *out = '-';
+      out += value < 0;
+    }
+    const auto magnitude = Magnitude(value);
     return Writer::WriteUnsignedExact(
-      magnitude, duckdb::NumberText::Digits(magnitude), out + Negative(value));
+      magnitude, duckdb::NumberText::Digits(magnitude), out);
   }
 };
 
@@ -536,13 +567,8 @@ struct LeafWriter {
   bool glued = false;
 
   [[gnu::always_inline]] void Glue() {
-    if (!std::exchange(glued, true)) {
-      return;
-    }
-    if (glue.size() == 1) {
-      *out++ = glue.front();
-    } else {
-      out = CopyText(out, glue, padded);
+    if (std::exchange(glued, true)) {
+      out = CopyGlue(out, glue, padded);
     }
   }
 
@@ -557,25 +583,32 @@ struct LeafWriter {
   }
 };
 
+[[gnu::always_inline]] inline bool RowIsValid(const duckdb::validity_t* nulls,
+                                              duckdb::idx_t index) {
+  return (nulls[index / duckdb::ValidityMask::BITS_PER_VALUE] >>
+            (index % duckdb::ValidityMask::BITS_PER_VALUE) &
+          1) != 0;
+}
+
 template<typename T>
 struct Values {
   const T* data = nullptr;
   const duckdb::sel_t* rows = nullptr;
-  const duckdb::ValidityMask* nulls = nullptr;
+  const duckdb::validity_t* nulls = nullptr;
 
   Values() = default;
 
   explicit Values(const duckdb::UnifiedVectorFormat& format)
     : data{format.GetData<T>()},
       rows{format.sel->data()},
-      nulls{format.validity.CanHaveNull() ? &format.validity : nullptr} {}
+      nulls{format.validity.GetData()} {}
 
   [[gnu::always_inline]] duckdb::idx_t Index(duckdb::idx_t row) const {
     return rows ? rows[row] : row;
   }
 
   [[gnu::always_inline]] bool IsValid(duckdb::idx_t index) const {
-    return !nulls || nulls->RowIsValidUnsafe(index);
+    return !nulls || RowIsValid(nulls, index);
   }
 };
 
@@ -587,9 +620,8 @@ template<typename T, typename Visit>
   const auto end = entry.offset + entry.length;
 #pragma clang loop vectorize(disable)
   for (auto i = entry.offset; i < end; ++i) {
-    const auto index = leaves.Index(i);
-    if (leaves.IsValid(index)) {
-      visit.Value(leaves.data[index]);
+    if (leaves.IsValid(i)) {
+      visit.Value(leaves.data[i]);
     } else if (null_text) {
       visit.Null();
     }
@@ -622,14 +654,116 @@ struct ArrayToStringInput {
   duckdb::idx_t leaf_count;
   duckdb::UnifiedVectorFormat glues;
   std::optional<duckdb::UnifiedVectorFormat> null_texts;
+  bool plain;
+  bool nullable;
 };
+
+template<typename Leaf, bool Nullable>
+[[gnu::always_inline]] inline void JoinPlainRows(
+  const ArrayToStringInput& input, duckdb::Vector& result) {
+  auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+  auto& validity = duckdb::FlatVector::ValidityMutable(result);
+  auto& arena = duckdb::StringVector::GetStringHeap(result).GetAllocator();
+  const Values<duckdb::list_entry_t> lists{input.lists};
+  const auto* leaves = input.leaves.GetData<typename Leaf::Type>();
+  const auto* nulls = input.leaves.validity.GetData();
+  const auto valid = [&](const typename Leaf::Type* value) {
+    return !Nullable || RowIsValid(nulls, value - leaves);
+  };
+  const auto& separator = input.glues.GetData<duckdb::string_t>()[0];
+  const std::string_view glue{separator.GetData(), separator.GetSize()};
+  uint64_t padded_glue = 0;
+  std::memcpy(&padded_glue, glue.data(), glue.size());
+  std::optional<std::string_view> null_text;
+  if (Nullable && input.null_texts &&
+      input.null_texts->validity.RowIsValid(0)) {
+    const auto& text = input.null_texts->GetData<duckdb::string_t>()[0];
+    null_text.emplace(text.GetData(), text.GetSize());
+  }
+  const duckdb::string_t empty{"", 0};
+  for (duckdb::idx_t row = 0; row < input.count; ++row) {
+    const auto index = lists.Index(row);
+    if (!lists.IsValid(index)) {
+      validity.SetInvalid(row);
+      continue;
+    }
+    auto& text = texts[row];
+    const auto entry = lists.data[index];
+    if (entry.length == 0) {
+      text = empty;
+      continue;
+    }
+    const auto* values = leaves + entry.offset;
+    const auto* end = values + entry.length;
+    size_t size = 0;
+    if constexpr (!Nullable && requires { Leaf::kMaxSize; }) {
+      const auto glues = (entry.length - 1) * glue.size();
+      if (entry.length + glues > duckdb::string_t::INLINE_LENGTH) {
+        size = entry.length * Leaf::kMaxSize + glues;
+      }
+    }
+    if (size == 0 || size > kMaxBound) {
+      size = 0;
+      size_t count = 0;
+#pragma clang loop vectorize(disable)
+      for (const auto* value = values; value != end; ++value) {
+        if (valid(value)) {
+          size += Leaf::Size(*value);
+          ++count;
+        } else if (null_text) {
+          size += null_text->size();
+          ++count;
+        }
+      }
+      if (count > 1) {
+        size += (count - 1) * glue.size();
+      }
+      if (size <= duckdb::string_t::INLINE_LENGTH) {
+        text = duckdb::string_t{static_cast<uint32_t>(size)};
+        auto* out = text.GetDataWriteable();
+        for (const auto* value = values; count != 0; ++value) {
+          if (valid(value)) {
+            out = Leaf::Write(*value, out, false);
+          } else if (null_text) {
+            out = CopyText(out, *null_text, false);
+          } else {
+            continue;
+          }
+          if (--count != 0) {
+            out = CopyGlue(out, glue, false);
+          }
+        }
+        continue;
+      }
+    }
+    auto* begin = Reserve(arena, size);
+    auto* out = begin;
+    for (const auto* value = values; value != end; ++value) {
+      if (valid(value)) {
+        out = Leaf::Write(*value, out, true);
+      } else if (null_text) {
+        out = CopyText(out, *null_text, true);
+      } else {
+        continue;
+      }
+      std::memcpy(out, &padded_glue, sizeof(padded_glue));
+      out += glue.size();
+    }
+    const auto length = static_cast<uint32_t>(out - glue.size() - begin);
+    arena.ShrinkHead(size + kPadding - length);
+    text = duckdb::string_t{length};
+    text.SetPointer(begin);
+    std::memcpy(text.GetPrefixWriteable(), begin,
+                duckdb::string_t::PREFIX_LENGTH);
+  }
+}
 
 template<typename Leaf>
 [[gnu::always_inline]] inline void JoinRows(const ArrayToStringInput& input,
                                             duckdb::Vector& result) {
   auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
-  auto& heap = duckdb::StringVector::GetStringHeap(result);
+  auto& arena = duckdb::StringVector::GetStringHeap(result).GetAllocator();
   const Values<duckdb::list_entry_t> lists{input.lists};
   const Values<duckdb::string_t> glues{input.glues};
   const auto null_texts = input.null_texts
@@ -677,21 +811,18 @@ template<typename Leaf>
     if (sizes.values > 1) {
       size += (sizes.values - 1) * glue.size();
     }
-    if (size > duckdb::string_t::MAX_STRING_SIZE) {
-      duckdb::string_t::ThrowTooLarge(size);
-    }
     const auto inlined = size <= duckdb::string_t::INLINE_LENGTH;
     char* out;
     if (inlined) {
       text = duckdb::string_t{static_cast<uint32_t>(size)};
       out = text.GetDataWriteable();
     } else {
-      out = heap.EmptyString(size + duckdb::string_t::INLINE_LENGTH)
-              .GetDataWriteable();
+      out = Reserve(arena, size);
     }
     LeafWriter<Leaf> writer{out, glue, null_text, !inlined};
     visit(writer);
     if (!inlined) {
+      arena.ShrinkHead(kPadding);
       text = duckdb::string_t{out, static_cast<uint32_t>(size)};
     }
   }
@@ -699,15 +830,39 @@ template<typename Leaf>
 
 template<typename T>
 void JoinIntegers(const ArrayToStringInput& input, duckdb::Vector& result) {
-  const Values<T> leaves{input.leaves};
-  const auto choice = duckdb::NumberText::ChooseIntegers<T>(
-    input.leaf_count, [&](duckdb::idx_t i) {
-      const auto index = leaves.Index(i);
-      return leaves.IsValid(index) ? leaves.data[index] : T();
+  if (!input.plain) {
+    duckdb::NumberText::WithIntegers<T>(
+      {.mixed = true, .non_negative = false},
+      [&](auto writer) __attribute__((always_inline)) {
+        JoinRows<IntegerLeaf<T, decltype(writer)>>(input, result);
+      });
+    return;
+  }
+  const auto* leaves = input.leaves.GetData<T>();
+  const auto sample =
+    std::min(input.leaf_count, duckdb::NumberText::SHAPE_SAMPLE);
+  auto choice =
+    duckdb::NumberText::ChooseIntegers<T>(sample, [&](duckdb::idx_t i) {
+      return input.leaves.validity.RowIsValid(i) ? leaves[i] : T();
     });
+  if (input.nullable) {
+    choice.non_negative = false;
+    duckdb::NumberText::WithIntegers<T>(
+      choice, [&](auto writer) __attribute__((always_inline)) {
+        JoinPlainRows<IntegerLeaf<T, decltype(writer)>, true>(input, result);
+      });
+    return;
+  }
+  if (choice.non_negative) {
+    T signs = 0;
+    for (auto i = sample; i < input.leaf_count; ++i) {
+      signs |= leaves[i];
+    }
+    choice.non_negative = signs >= 0;
+  }
   duckdb::NumberText::WithIntegers<T>(
     choice, [&](auto writer) __attribute__((always_inline)) {
-      JoinRows<IntegerLeaf<T, decltype(writer)>>(input, result);
+      JoinPlainRows<IntegerLeaf<T, decltype(writer)>, false>(input, result);
     });
 }
 
@@ -721,20 +876,20 @@ void ArrayToStringFunction(duckdb::DataChunk& args,
                           .ndims);
   ArrayToStringInput input;
   input.count = args.size();
-  args.data[0].ToUnifiedFormat(input.count, input.lists);
+  args.data[0].ToUnifiedFormat(input.lists);
   input.inner.resize(depth - 1);
   auto* vector = &args.data[0];
   for (auto& format : input.inner) {
-    const auto size = duckdb::ListVector::GetListSize(*vector);
-    vector = &duckdb::ListVector::GetEntry(*vector);
-    vector->ToUnifiedFormat(size, format);
+    vector = &duckdb::ListVector::GetChildMutable(*vector);
+    vector->ToUnifiedFormat(format);
   }
   input.leaf_count = duckdb::ListVector::GetListSize(*vector);
-  duckdb::ListVector::GetEntry(*vector).ToUnifiedFormat(input.leaf_count,
-                                                        input.leaves);
-  args.data[1].ToUnifiedFormat(input.count, input.glues);
+  auto& leaves = duckdb::ListVector::GetChildMutable(*vector);
+  leaves.Flatten();
+  leaves.ToUnifiedFormat(input.leaves);
+  args.data[1].ToUnifiedFormat(input.glues);
   if (args.ColumnCount() > 2) {
-    args.data[2].ToUnifiedFormat(input.count, input.null_texts.emplace());
+    args.data[2].ToUnifiedFormat(input.null_texts.emplace());
   }
   const Values<duckdb::list_entry_t> lists{input.lists};
   duckdb::idx_t row = 0;
@@ -750,6 +905,14 @@ void ArrayToStringFunction(duckdb::DataChunk& args,
       duckdb::string_t{"", 0};
     return;
   }
+  const auto constant = [&](duckdb::idx_t i) {
+    return args.data[i].GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
+  };
+  input.plain =
+    depth == 1 && constant(1) && input.glues.validity.RowIsValid(0) &&
+    input.glues.GetData<duckdb::string_t>()[0].GetSize() <= sizeof(uint64_t) &&
+    (!input.null_texts || constant(2));
+  input.nullable = !input.leaves.validity.CheckAllValid(input.leaf_count);
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   switch (duckdb::ListType::GetChildType(args.data[0].GetType()).id()) {
     case duckdb::LogicalTypeId::INTEGER:
@@ -759,7 +922,13 @@ void ArrayToStringFunction(duckdb::DataChunk& args,
       JoinIntegers<int64_t>(input, result);
       break;
     default:
-      JoinRows<TextLeaf>(input, result);
+      if (!input.plain) {
+        JoinRows<TextLeaf>(input, result);
+      } else if (input.nullable) {
+        JoinPlainRows<TextLeaf, true>(input, result);
+      } else {
+        JoinPlainRows<TextLeaf, false>(input, result);
+      }
       break;
   }
   if (args.AllConstant()) {

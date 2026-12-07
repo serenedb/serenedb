@@ -172,7 +172,7 @@ jobs:
               workflow_id: 'build-manual.yml',
               ref: dispatchRef,
               inputs: {
-                LOCATION: devOnly ? 'dev-only' : allArch ? 'all' : 'linux-amd64',
+                MODE: devOnly ? 'dev-only' : allArch ? 'all' : 'linux-amd64',
                 EVERYTHING: everything.toString(),
                 BUGFIX: bugfix.toString(),
                 CORPUS: corpus.toString(),

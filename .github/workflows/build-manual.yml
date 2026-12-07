@@ -1,11 +1,11 @@
 name: serenedb | build & test
 
-run-name: "serenedb | build & test [${{ inputs.LOCATION }}]"
+run-name: "serenedb | build & test [${{ inputs.MODE }}]"
 
 on:
   workflow_dispatch:
     inputs:
-      LOCATION:
+      MODE:
         description: 'linux-amd64 = arm64 builds without tests; all = arm64 tests too; dev-only = the amd64 dev config alone, reported as "serenedb | dev only", never the merge check'
         type: choice
         required: true
@@ -131,7 +131,7 @@ jobs:
 
   perf:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.MODE != 'dev-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
@@ -154,7 +154,7 @@ jobs:
 
   asan:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.MODE != 'dev-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: asan
@@ -165,7 +165,7 @@ jobs:
 
   tsan:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.MODE != 'dev-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: tsan
@@ -176,7 +176,7 @@ jobs:
 
   msan:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.MODE != 'dev-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: msan
@@ -187,12 +187,12 @@ jobs:
 
   perf-arm64:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.MODE != 'dev-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
       LOCATION: linux-arm64
-      TESTS: ${{ inputs.LOCATION == 'all' }}
+      TESTS: ${{ inputs.MODE == 'all' }}
       TEST_ARGS: ${{ needs.prepare.outputs.test_args }}
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
@@ -200,12 +200,12 @@ jobs:
 
   dev-arm64:
     needs: prepare
-    if: inputs.LOCATION != 'dev-only'
+    if: inputs.MODE != 'dev-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
       LOCATION: linux-arm64
-      TESTS: ${{ inputs.LOCATION == 'all' }}
+      TESTS: ${{ inputs.MODE == 'all' }}
       TEST_ARGS: ${{ needs.prepare.outputs.test_args }}
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
@@ -265,7 +265,7 @@ jobs:
   bugfix:
     name: bugfix check
     needs: prepare
-    if: inputs.BUGFIX && inputs.LOCATION != 'dev-only'
+    if: inputs.BUGFIX && inputs.MODE != 'dev-only'
     runs-on:
       - linux-amd64
       - build
@@ -374,7 +374,7 @@ jobs:
           BRANCH: ${{ contains(inputs.BUILD_CONFIG, 'PR_BRANCH') && fromJSON(inputs.BUILD_CONFIG).PR_BRANCH || github.ref_name }}
           JOB_STATUS: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
           ACTOR: ${{ contains(inputs.BUILD_CONFIG, 'TRIGGERED_BY') && fromJSON(inputs.BUILD_CONFIG).TRIGGERED_BY || github.actor }}
-          RUN_NAME: "serenedb | build & test [${{ inputs.LOCATION }}]"
+          RUN_NAME: "serenedb | build & test [${{ inputs.MODE }}]"
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./scripts/send_notification.bash

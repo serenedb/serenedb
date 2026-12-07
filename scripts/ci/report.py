@@ -183,9 +183,9 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
 def run_options(inputs):
     opts = sorted(name.lower().replace("_", " ") for name, value in inputs.items()
                   if value is True or value == "true")
-    location = {"all": "all architectures", "dev-only": "dev only"}.get(inputs.get("LOCATION"))
-    if location:
-        opts.append(location)
+    mode = {"all": "all architectures", "dev-only": "dev only"}.get(inputs.get("MODE"))
+    if mode:
+        opts.append(mode)
     runs = int(json.loads(inputs.get("BUILD_CONFIG") or "{}").get("FLAKY_RUNS", 1))
     if runs > 1:
         opts.append(f"flaky check {runs} runs")

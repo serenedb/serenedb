@@ -158,48 +158,23 @@ date
 # round-trip into a projection over the injected cross-segment GROUP BY -- no
 # UNNEST operator, no intermediate list.
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) FROM td_idx
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) FROM td_idx
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ────────────────╮
-│ Groups: #0                     │
-│ ~3 rows                        │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: td_idx                  │
-│ Lookup: search                 │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~7 rows                        │
-╰────────────────────────────────╯
+HASH_GROUP_BY (est=3) Groups: #0
+  IRESEARCH_SCAN (est=7) Index: td_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
 
 
 # Plan check: single-field unnest of the term plus its score, with ORDER BY
 # score, adds only the requested ORDER_BY over the cross-segment GROUP BY -- no
 # UNNEST operator, no intermediate list, no redundant projection.
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_score(body)) AS score FROM td_idx ORDER BY score
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_score(body)) AS score FROM td_idx ORDER BY score
 ----
 QUERY PLAN
-╭─ ORDER_BY ──────────────────────────╮
-│ Order By: score ASC                 │
-│ ~3 rows                             │
-╰──────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ──┴──────────────────╮
-│ Groups: #0                          │
-│ Aggregates: max(#1)                 │
-│ ~3 rows                             │
-╰──────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ─┴──────────────────╮
-│ Index: td_idx                       │
-│ Lookup: search                      │
-│ TsDict: body                        │
-│ Projections:                        │
-│ sdb_inverted_index_term$body,       │
-│ sdb_inverted_index_term_score$body  │
-│ ~7 rows                             │
-╰─────────────────────────────────────╯
+ORDER_BY (est=3) Order By: score ASC
+  HASH_GROUP_BY (est=3) Groups: #0; Aggregates: max(#1)
+    IRESEARCH_SCAN (est=7) Index: td_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_score$body
 
 
 query

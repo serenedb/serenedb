@@ -88,7 +88,6 @@ class SegmentIndex final {
 
   duckdb::shared_ptr<duckdb::InputFile> _file;
   term_dict::BlockStore _store;
-  term_dict::Separators _separators;
   PostingsReader _postings;
   SegmentNorms _norms;
   std::vector<term_dict::TermReaderImpl> _keyed;
@@ -124,9 +123,6 @@ inline bytes_view TermReaderImpl::Block(size_t block,
                                         PinnedRange& pinned) const {
   const uint64_t offset = BlockOffset(block);
   const uint64_t size = BlockOffset(block + 1) - offset;
-  if (_small) {
-    return {_small, size};
-  }
   if (const auto* base = Store().Base()) {
     return {base + offset, size};
   }

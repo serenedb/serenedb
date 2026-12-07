@@ -33,6 +33,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sdb::catalog {
@@ -47,7 +48,8 @@ void ScanDependents(duckdb::CatalogTransaction transaction,
                     duckdb::CatalogEntry& subject, EdgeVisitor visit);
 
 void DropDependents(duckdb::CatalogTransaction transaction,
-                    duckdb::CatalogEntry& entry, bool cascade);
+                    duckdb::CatalogEntry& entry, bool cascade,
+                    std::span<const duckdb::idx_t> together = {});
 
 std::vector<duckdb::Identifier> DropOwnedSequences(
   duckdb::CatalogTransaction transaction, duckdb::TableCatalogEntry& table,
@@ -62,6 +64,9 @@ duckdb::optional_ptr<duckdb::CatalogEntry> OwnerOf(
 void RefuseDependents(
   duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& entry,
   absl::FunctionRef<bool(const duckdb::CatalogEntry&)> refuses);
+
+void RefuseDroppingTogether(duckdb::CatalogTransaction transaction,
+                            const duckdb::catalog_entry_vector_t& entries);
 
 struct PendingDefault {
   duckdb::idx_t table = 0;
@@ -94,6 +99,10 @@ void CollectNamingDependents(duckdb::CatalogTransaction transaction,
 
 void RefuseDependents(const duckdb::CatalogEntry& subject,
                       const NamingDependents& dependents);
+
+std::string OtherObjects(size_t count);
+
+std::string OthersDependOn(size_t count, std::string_view subject);
 
 void SetDefaults(duckdb::CatalogTransaction transaction,
                  duckdb::Catalog& catalog,

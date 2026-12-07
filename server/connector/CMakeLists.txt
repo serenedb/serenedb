@@ -18,7 +18,6 @@ target_sources(
         inet_filter_builder.cpp
         inet_terms.cpp
         search_filter_printer.cpp
-        duckdb_subscription.cpp
         scan/col_filter_share.cpp
         scan/col_filter_verify.cpp
         scan/deferred_check.cpp
@@ -59,7 +58,8 @@ target_sources(
         duckdb_pg_binary_copy.cpp
         duckdb_pg_text_copy.cpp
         copy_from_batches.cpp
-        copy_batch_parse.cpp
+        copy_options.cpp
+        copy_to_file.cpp
         duckdb_physical_create_index.cpp
         duckdb_index_utils.cpp
         duckdb_reindex_function.cpp
@@ -73,16 +73,10 @@ target_sources(
 
 target_link_libraries(sereneserver PRIVATE simdjson absl::demangle_internal)
 
-# view_fast_path.cpp reads iceberg-bound snapshot ids; iceberg's REST
-# headers include yyjson unprefixed.
+# view_fast_path.cpp reads iceberg-bound snapshot ids.
 target_include_directories(
     sereneserver
     PRIVATE "${CMAKE_SOURCE_DIR}/third_party/duckdb_iceberg/src/include"
-)
-target_include_directories(
-    sereneserver
-    SYSTEM
-    PRIVATE "${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/yyjson/include"
 )
 
 add_subdirectory(functions)

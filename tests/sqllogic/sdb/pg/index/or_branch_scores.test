@@ -27,29 +27,18 @@ id	score
 
 
 query
-EXPLAIN SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE body @@ 'zzz'::tsquery::score('constant(1)')
    OR (tag @@ 'dog'::tsquery::score('constant(1)') AND body @@ 'dot'::tsquery::score('constant(1)'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: obs_idx                                                                                                      │
-│ Lookup: search                                                                                                      │
-│ Index Filter:                                                                                                       │
-│ ╭─ Or ──────────────────────────────╮                                                                               │
-│ ╰─────────────────┬─────────────────╯                                                                               │
-│                   ├──────────────────────────────────────╮                                                          │
-│ ╭─ Terms ─────────┴─────────────────╮  ╭─ And ───────────┴─────────────────╮                                        │
-│ │ Field: body(string)               │  ╰─────────────────┬─────────────────╯                                        │
-│ │ Values: 'zzz' [constant(value=1)] │                    ├──────────────────────────────────────╮                   │
-│ ╰───────────────────────────────────╯  ╭─ Terms ─────────┴─────────────────╮  ╭─ Terms ─────────┴─────────────────╮ │
-│                                        │ Field: body(string)               │  │ Field: tag(string)                │ │
-│                                        │ Values: 'dot' [constant(value=1)] │  │ Values: 'dog' [constant(value=1)] │ │
-│                                        ╰───────────────────────────────────╯  ╰───────────────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                                                                                         │
-│ Projections: id, sdb_inverted_index_score                                                                           │
-│ ~1 row                                                                                                              │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'zzz' [constant(value=1)]}
+      And
+        Terms {Field: body(string); Values: 'dot' [constant(value=1)]}
+        Terms {Field: tag(string); Values: 'dog' [constant(value=1)]}
 
 
 query
@@ -134,24 +123,13 @@ id
 
 
 query
-EXPLAIN SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE body @@ 'zzz'::tsquery::score('constant(1)') OR false;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: obs_idx                         │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Term ───────────────────╮           │
-│ │ Field: body(string)      │           │
-│ │ Value: zzz               │           │
-│ │ Score: constant(value=1) │           │
-│ ╰──────────────────────────╯           │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Term {Field: body(string); Value: zzz; Score: constant(value=1)}
 
 
 query
@@ -165,26 +143,16 @@ id
 
 
 query
-EXPLAIN SELECT id FROM obs_idx
+EXPLAIN (FORMAT compact) SELECT id FROM obs_idx
 WHERE (body @@ 'dot' AND tag @@ 'dog') OR (body @@ 'dot' AND tag @@ 'zzz');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: obs_idx                                    │
-│ Lookup: search                                    │
-│ Index Filter:                                     │
-│ ╭─ And ───────────────╮                           │
-│ ╰──────────┬──────────╯                           │
-│            ├─────────────────────────╮            │
-│ ╭─ Terms ──┴──────────╮  ╭─ Or ──────┴──────────╮ │
-│ │ Field: body(string) │  ╰───────────┬──────────╯ │
-│ │ Values: 'dot'       │  ╭─ Terms ───┴──────────╮ │
-│ ╰─────────────────────╯  │ Field: tag(string)   │ │
-│                          │ Values: 'dog', 'zzz' │ │
-│                          ╰──────────────────────╯ │
-│ Projections: id                                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'dot'}
+      Or
+        Terms {Field: tag(string); Values: 'dog', 'zzz'}
 
 
 query
@@ -274,36 +242,16 @@ id	score
 
 
 query
-EXPLAIN SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE (kind = 'a' AND note = 'a') OR (kind = 'b' AND note = 'b');
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections: #2, #3                                                                                     │
-│ ~1 row                                                                                                  │
-╰────────────────────────────────────────────────────┬────────────────────────────────────────────────────╯
-╭─ FILTER ───────────────────────────────────────────┴────────────────────────────────────────────────────╮
-│ Expression:                                                                                             │
-│ ((note = 'a') OR (note = 'b')) AND (((kind = 'a') AND (note = 'a')) OR ((kind = 'b') AND (note = 'b'))) │
-│ ~1 row                                                                                                  │
-╰────────────────────────────────────────────────────┬────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────────────────────────┴────────────────────────────────────────────────────╮
-│ Index: obs_idx                                                                                          │
-│ Lookup: search                                                                                          │
-│ Index Filter:                                                                                           │
-│ ╭─ Or ────────────────╮                                                                                 │
-│ │ Score: unscored     │                                                                                 │
-│ ╰──────────┬──────────╯                                                                                 │
-│ ╭─ Terms ──┴──────────╮                                                                                 │
-│ │ Field: kind(string) │                                                                                 │
-│ │ Values: 'a', 'b'    │                                                                                 │
-│ ╰─────────────────────╯                                                                                 │
-│ Column Filter:                                                                                          │
-│ optional: ((note = 'a') OR (note = 'b'))                                                                │
-│ Score: bm25(k1=1.2, b=0.75)                                                                             │
-│ Projections: kind, note, id, sdb_inverted_index_score                                                   │
-│ ~1 row                                                                                                  │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: #2, #3
+  FILTER (est=1) Expression: (((note = 'a') OR (note = 'b')) AND (((kind = 'a') AND (note = 'a')) OR ((kind = 'b') AND (note = 'b'))))
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Column Filter: optional: ((note = 'a') OR (note = 'b')); Score: bm25(k1=1.2, b=0.75); Projections: kind, note, id, sdb_inverted_index_score
+      Index Filter:
+        Or {Score: unscored}
+          Terms {Field: kind(string); Values: 'a', 'b'}
 
 
 query
@@ -336,40 +284,19 @@ id	score
 
 
 query
-EXPLAIN SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE (NOT kind = 'a' AND note = 'a') OR (kind = 'b' AND note = 'b');
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections: #2, #3                                                                                      │
-│ ~1 row                                                                                                   │
-╰─────────────────────────────────────────────────────┬────────────────────────────────────────────────────╯
-╭─ FILTER ────────────────────────────────────────────┴────────────────────────────────────────────────────╮
-│ Expression:                                                                                              │
-│ ((note = 'a') OR (note = 'b')) AND (((kind != 'a') AND (note = 'a')) OR ((kind = 'b') AND (note = 'b'))) │
-│ ~1 row                                                                                                   │
-╰─────────────────────────────────────────────────────┬────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────────────────────┴────────────────────────────────────────────────────╮
-│ Index: obs_idx                                                                                           │
-│ Lookup: search                                                                                           │
-│ Index Filter:                                                                                            │
-│ ╭─ Or ────────────────╮                                                                                  │
-│ │ Score: unscored     │                                                                                  │
-│ ╰──────────┬──────────╯                                                                                  │
-│            ├────────────────────────╮                                                                    │
-│ ╭─ Terms ──┴──────────╮  ╭─ Not ────┴──────────╮                                                         │
-│ │ Field: kind(string) │  ╰──────────┬──────────╯                                                         │
-│ │ Values: 'b'         │             ├───────────────────────╮                                            │
-│ ╰─────────────────────╯  ╭─ Terms ──┴──────────╮  ╭─ Terms ─┴─────────╮                                  │
-│                          │ Field: kind(string) │  │ Field: kind(null) │                                  │
-│                          │ Values: 'a'         │  ╰───────────────────╯                                  │
-│                          ╰─────────────────────╯                                                         │
-│ Column Filter:                                                                                           │
-│ optional: ((note = 'a') OR (note = 'b'))                                                                 │
-│ Score: bm25(k1=1.2, b=0.75)                                                                              │
-│ Projections: kind, note, id, sdb_inverted_index_score                                                    │
-│ ~1 row                                                                                                   │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: #2, #3
+  FILTER (est=1) Expression: (((note = 'a') OR (note = 'b')) AND (((kind != 'a') AND (note = 'a')) OR ((kind = 'b') AND (note = 'b'))))
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Column Filter: optional: ((note = 'a') OR (note = 'b')); Score: bm25(k1=1.2, b=0.75); Projections: kind, note, id, sdb_inverted_index_score
+      Index Filter:
+        Or {Score: unscored}
+          Terms {Field: kind(string); Values: 'b'}
+          Not
+            Terms {Field: kind(string); Values: 'a'}
+            Terms {Field: kind(null)}
 
 
 statement ok
@@ -387,36 +314,16 @@ id	score
 
 
 query
-EXPLAIN SELECT id, score FROM obs_v
+EXPLAIN (FORMAT compact) SELECT id, score FROM obs_v
 WHERE (kind = 'a' AND ln = 'a') OR (kind = 'b' AND ln = 'b');
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────────────────────────╮
-│ Projections: #0, #3                                                    │
-│ ~1 row                                                                 │
-╰────────────────────────────────────┬───────────────────────────────────╯
-╭─ FILTER ───────────────────────────┴───────────────────────────────────╮
-│ Expression:                                                            │
-│ ((kind = 'a') AND (note ~~* 'a')) OR ((kind = 'b') AND (note ~~* 'b')) │
-│ ~1 row                                                                 │
-╰────────────────────────────────────┬───────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────────┴───────────────────────────────────╮
-│ Index: obs_idx                                                         │
-│ Lookup: search                                                         │
-│ Index Filter:                                                          │
-│ ╭─ Or ────────────────╮                                                │
-│ │ Score: unscored     │                                                │
-│ ╰──────────┬──────────╯                                                │
-│ ╭─ Terms ──┴──────────╮                                                │
-│ │ Field: kind(string) │                                                │
-│ │ Values: 'a', 'b'    │                                                │
-│ ╰─────────────────────╯                                                │
-│ Column Filter:                                                         │
-│ (note ~~* 'a') OR (note ~~* 'b')                                       │
-│ Score: bm25(k1=1.2, b=0.75)                                            │
-│ Projections: id, kind, note, sdb_inverted_index_score                  │
-│ ~1 row                                                                 │
-╰────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: #0, #3
+  FILTER (est=1) Expression: (((kind = 'a') AND (note ~~* 'a')) OR ((kind = 'b') AND (note ~~* 'b')))
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Column Filter: ((note ~~* 'a') OR (note ~~* 'b')); Score: bm25(k1=1.2, b=0.75); Projections: id, kind, note, sdb_inverted_index_score
+      Index Filter:
+        Or {Score: unscored}
+          Terms {Field: kind(string); Values: 'a', 'b'}
 
 
 query
@@ -431,29 +338,20 @@ id	score
 
 
 query
-EXPLAIN SELECT id, score
+EXPLAIN (FORMAT compact) SELECT id, score
 FROM (SELECT id, kind, id * 2 AS d, BM25(obs_idx.tableoid) AS score FROM obs_idx) s
 WHERE (kind = 'a' AND d = 2) OR (kind = 'b' AND d = 8);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────────────────────────╮
-│ Index: obs_idx                                                                                   │
-│ Lookup: search                                                                                   │
-│ Index Filter:                                                                                    │
-│ ╭─ Or ───────────────╮                                                                           │
-│ ╰──────────┬─────────╯                                                                           │
-│            ├────────────────────────────────────────────────╮                                    │
-│ ╭─ And ────┴─────────╮                           ╭─ And ────┴─────────╮                          │
-│ ╰──────────┬─────────╯                           ╰──────────┬─────────╯                          │
-│            ├───────────────────────╮                        ├───────────────────────╮            │
-│ ╭─ Terms ──┴─────────╮  ╭─ Terms ──┴──────────╮  ╭─ Terms ──┴─────────╮  ╭─ Terms ──┴──────────╮ │
-│ │ Field: id(numeric) │  │ Field: kind(string) │  │ Field: id(numeric) │  │ Field: kind(string) │ │
-│ │ Values: 1          │  │ Values: 'a'         │  │ Values: 4          │  │ Values: 'b'         │ │
-│ ╰────────────────────╯  ╰─────────────────────╯  ╰────────────────────╯  ╰─────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                                                                      │
-│ Projections: id, sdb_inverted_index_score                                                        │
-│ ~2 rows                                                                                          │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      And
+        Terms {Field: id(numeric); Values: 1}
+        Terms {Field: kind(string); Values: 'a'}
+      And
+        Terms {Field: id(numeric); Values: 4}
+        Terms {Field: kind(string); Values: 'b'}
 
 
 query
@@ -616,29 +514,17 @@ id	score
 
 
 query
-EXPLAIN SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE (body @@ 'dot'::tsquery::score('constant(1)') AND (tag @@ 'dog')::score(NULL))
    OR (body @@ 'zzz'::tsquery::score('constant(1)') AND (tag @@ 'dog')::score(NULL));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────╮
-│ Index: obs_idx                                                                         │
-│ Lookup: search                                                                         │
-│ Index Filter:                                                                          │
-│ ╭─ And ────────────────────╮                                                           │
-│ ╰─────────────┬────────────╯                                                           │
-│               ├───────────────────────────────────────────╮                            │
-│ ╭─ Terms ─────┴────────────╮  ╭─ Or ──────────────────────┴──────────────────────────╮ │
-│ │ Field: tag(string)       │  ╰───────────────────────────┬──────────────────────────╯ │
-│ │ Values: 'dog' [unscored] │  ╭─ Terms ───────────────────┴──────────────────────────╮ │
-│ ╰──────────────────────────╯  │ Field: body(string)                                  │ │
-│                               │ Values:                                              │ │
-│                               │ 'dot' [constant(value=1)], 'zzz' [constant(value=1)] │ │
-│                               ╰──────────────────────────────────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                                                            │
-│ Projections: id, sdb_inverted_index_score                                              │
-│ ~1 row                                                                                 │
-╰────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Terms {Field: tag(string); Values: 'dog' [unscored]}
+      Or
+        Terms {Field: body(string); Values: 'dot' [constant(value=1)], 'zzz' [constant(value=1)]}
 
 
 query
@@ -653,34 +539,23 @@ id	score
 
 
 query
-EXPLAIN SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE body @@ 'fig'::tsquery::score('constant(1)')
    OR NOT ((body @@ 'dot' AND tag @@ 'dog') OR (body @@ 'dot' AND tag @@ 'zzz'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: obs_idx                                                                                                                        │
-│ Lookup: search                                                                                                                        │
-│ Index Filter:                                                                                                                         │
-│ ╭─ Or ──────────────────────────────╮                                                                                                 │
-│ ╰─────────────────┬─────────────────╯                                                                                                 │
-│                   ├───────────────────────────────╮                                                                                   │
-│ ╭─ Terms ─────────┴─────────────────╮  ╭─ Not ────┴──────────╮                                                                        │
-│ │ Field: body(string)               │  ╰──────────┬──────────╯                                                                        │
-│ │ Values: 'fig' [constant(value=1)] │  ╭─ And ────┴──────────╮                                                                        │
-│ ╰───────────────────────────────────╯  ╰──────────┬──────────╯                                                                        │
-│                                                   ├────────────────────────────────────────────────╮                                  │
-│                                        ╭─ Or ─────┴──────────╮                         ╭─ Or ──────┴──────────╮                       │
-│                                        ╰──────────┬──────────╯                         ╰───────────┬──────────╯                       │
-│                                                   ├───────────────────────╮                        ├───────────────────────╮          │
-│                                        ╭─ Terms ──┴──────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ───┴──────────╮  ╭─ Terms ─┴────────╮ │
-│                                        │ Field: body(string) │  │ Field: body(null) │  │ Field: tag(string)   │  │ Field: tag(null) │ │
-│                                        │ Values: 'dot'       │  ╰───────────────────╯  │ Values: 'dog', 'zzz' │  ╰──────────────────╯ │
-│                                        ╰─────────────────────╯                         ╰──────────────────────╯                       │
-│ Score: bm25(k1=1.2, b=0.75)                                                                                                           │
-│ Projections: id, sdb_inverted_index_score                                                                                             │
-│ ~1 row                                                                                                                                │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'fig' [constant(value=1)]}
+      Not
+        And
+          Or
+            Terms {Field: body(string); Values: 'dot'}
+            Terms {Field: body(null)}
+          Or
+            Terms {Field: tag(string); Values: 'dog', 'zzz'}
+            Terms {Field: tag(null)}
 
 
 query
@@ -696,33 +571,24 @@ id	score
 
 
 query
-EXPLAIN SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE (body @@ 'zzz'::tsquery::score('constant(1)') AND (id < 3)::score(NULL))
    OR (tag @@ 'dog'::tsquery::score('constant(1)') AND (id > 1)::score(NULL));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: obs_idx                                                                                                                                                               │
-│ Lookup: search                                                                                                                                                               │
-│ Index Filter:                                                                                                                                                                │
-│ ╭─ And ─────────────────────────────╮                                                                                                                                        │
-│ ╰─────────────────┬─────────────────╯                                                                                                                                        │
-│                   ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮                                   │
-│ ╭─ Or ────────────┴─────────────────╮                                                                                         ╭─ Or ─────┴─────────╮                         │
-│ ╰─────────────────┬─────────────────╯                                                                                         │ Score: unscored    │                         │
-│                   ├──────────────────────────────────────────────────────────────╮                                            ╰──────────┬─────────╯                         │
-│ ╭─ And ───────────┴─────────────────╮                          ╭─ And ───────────┴─────────────────╮                                     ├───────────────────────╮           │
-│ ╰─────────────────┬─────────────────╯                          ╰─────────────────┬─────────────────╯                          ╭─ Granular Range ───╮  ╭─ Granular Range ───╮ │
-│                   ├───────────────────────────────╮                              ├───────────────────────────────╮            │ Field: id(numeric) │  │ Field: id(numeric) │ │
-│ ╭─ Terms ─────────┴─────────────────╮  ╭─ Granular Range ───╮  ╭─ Terms ─────────┴─────────────────╮  ╭─ Granular Range ───╮  │ Range: <3          │  │ Range: >1          │ │
-│ │ Field: body(string)               │  │ Field: id(numeric) │  │ Field: tag(string)                │  │ Field: id(numeric) │  │ Score: unscored    │  │ Score: unscored    │ │
-│ │ Values: 'zzz' [constant(value=1)] │  │ Range: <3          │  │ Values: 'dog' [constant(value=1)] │  │ Range: >1          │  ╰────────────────────╯  ╰────────────────────╯ │
-│ ╰───────────────────────────────────╯  │ Score: unscored    │  ╰───────────────────────────────────╯  │ Score: unscored    │                                                 │
-│                                        ╰────────────────────╯                                         ╰────────────────────╯                                                 │
-│ Score: bm25(k1=1.2, b=0.75)                                                                                                                                                  │
-│ Projections: id, sdb_inverted_index_score                                                                                                                                    │
-│ ~1 row                                                                                                                                                                       │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Or
+        And
+          Terms {Field: body(string); Values: 'zzz' [constant(value=1)]}
+          Granular Range {Field: id(numeric); Range: <3; Score: unscored}
+        And
+          Terms {Field: tag(string); Values: 'dog' [constant(value=1)]}
+          Granular Range {Field: id(numeric); Range: >1; Score: unscored}
+      Or {Score: unscored}
+        Granular Range {Field: id(numeric); Range: <3; Score: unscored}
+        Granular Range {Field: id(numeric); Range: >1; Score: unscored}
 
 
 query
@@ -739,37 +605,19 @@ id	x	score
 
 
 query
-EXPLAIN SELECT o.id, BM25(o.tableoid) AS score FROM obs_idx o, (VALUES (1), (2)) v(x)
+EXPLAIN (FORMAT compact) SELECT o.id, BM25(o.tableoid) AS score FROM obs_idx o, (VALUES (1), (2)) v(x)
 WHERE (o.kind = 'a' AND v.x = 1) OR (o.id < 3 AND v.x = 2);
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────╮
-│ Projections: id, score                               │
-│ ~2 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ BLOCKWISE_NL_JOIN ───────┴──────────────────────────╮
-│ Join Type: INNER                                     │
-│ Condition:                                           │
-│ ((id < 3) AND (x = 2)) OR ((x = 1) AND (kind = 'a')) │
-│ ~2 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-                            ├──────────────────────────────────────────────────────╮
-╭─ FILTER ──────────────────┴──────────────────────────╮  ╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Expression: (x = 1) OR (x = 2)                       │  │ Index: obs_idx                                  │
-│ ~2 rows                                              │  │ Lookup: search                                  │
-╰───────────────────────────┬──────────────────────────╯  │ Index Filter:                                   │
-╭─ COLUMN_DATA_SCAN ────────┴──────────────────────────╮  │ ╭─ Or ────────────────╮                         │
-│ ~2 rows                                              │  │ │ Score: unscored     │                         │
-╰──────────────────────────────────────────────────────╯  │ ╰──────────┬──────────╯                         │
-                                                          │            ├────────────────────────╮           │
-                                                          │ ╭─ Terms ──┴──────────╮  ╭─ Granular Range ───╮ │
-                                                          │ │ Field: kind(string) │  │ Field: id(numeric) │ │
-                                                          │ │ Values: 'a'         │  │ Range: <3          │ │
-                                                          │ ╰─────────────────────╯  ╰────────────────────╯ │
-                                                          │ Score: bm25(k1=1.2, b=0.75)                     │
-                                                          │ Projections: kind, id, sdb_inverted_index_score │
-                                                          │ ~1 row                                          │
-                                                          ╰─────────────────────────────────────────────────╯
+PROJECTION (est=2) Projections: id, score
+  BLOCKWISE_NL_JOIN (est=2) Join Type: INNER; Condition: (((id < 3) AND (x = 2)) OR ((x = 1) AND (kind = 'a')))
+    FILTER (est=2) Expression: ((x = 1) OR (x = 2))
+      COLUMN_DATA_SCAN (est=2)
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kind, id, sdb_inverted_index_score
+      Index Filter:
+        Or {Score: unscored}
+          Terms {Field: kind(string); Values: 'a'}
+          Granular Range {Field: id(numeric); Range: <3}
 
 
 query
@@ -783,34 +631,18 @@ id	score
 
 
 query
-EXPLAIN SELECT b.id, BM25(b.tableoid) AS score FROM obs_idx a JOIN obs_idx b ON a.id = b.id
+EXPLAIN (FORMAT compact) SELECT b.id, BM25(b.tableoid) AS score FROM obs_idx a JOIN obs_idx b ON a.id = b.id
 WHERE a.id < 3;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────╮
-│ Projections: id, score                 │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ HASH_JOIN ────────┴───────────────────╮
-│ Join Type: INNER                       │
-│ Conditions: id = id                    │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-                     ├───────────────────────────────────╮
-╭─ IRESEARCH_SCAN ───┴───────────────────╮  ╭─ IRESEARCH_SCAN ───────╮
-│ Index: obs_idx                         │  │ Index: obs_idx         │
-│ Lookup: search                         │  │ Lookup: search         │
-│ Index Filter:                          │  │ Index Filter:          │
-│ ╭─ Granular Range ───╮                 │  │ ╭─ Granular Range ───╮ │
-│ │ Field: id(numeric) │                 │  │ │ Field: id(numeric) │ │
-│ │ Range: <3          │                 │  │ │ Range: <3          │ │
-│ │ Score: unscored    │                 │  │ ╰────────────────────╯ │
-│ ╰────────────────────╯                 │  │ Projections: id        │
-│ Score: bm25(k1=1.2, b=0.75)            │  │ ~1 row                 │
-│ Projections: id,                       │  ╰────────────────────────╯
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+PROJECTION (est=1) Projections: id, score
+  HASH_JOIN (est=1) Join Type: INNER; Conditions: id = id
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <3; Score: unscored}
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Projections: id
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <3}
 
 
 statement ok
@@ -831,36 +663,18 @@ id	score
 
 
 query
-EXPLAIN SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN obs_f f ON d.id = f.f
+EXPLAIN (FORMAT compact) SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN obs_f f ON d.id = f.f
 WHERE f.f < 4 AND d.id > 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────╮
-│ Projections: id, score                         │
-│ ~0 rows                                        │
-╰────────────────────────┬───────────────────────╯
-╭─ HASH_JOIN ────────────┴───────────────────────╮
-│ Join Type: INNER                               │
-│ Conditions: id = f                             │
-│ ~0 rows                                        │
-╰────────────────────────┬───────────────────────╯
-                         ├──────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ───────┴───────────────────────╮  ╭─ IRESEARCH_SCAN ─────╮
-│ Index: obs_idx                                 │  │ Table: obs_f         │
-│ Lookup: search                                 │  │ Projections: f       │
-│ Index Filter:                                  │  │ Column Filter: f > 1 │
-│ ╭─ And ──────────────╮                         │  │ ~1 row               │
-│ ╰──────────┬─────────╯                         │  ╰──────────────────────╯
-│            ├───────────────────────╮           │
-│ ╭─ Granular Range ───╮  ╭─ Granular Range ───╮ │
-│ │ Field: id(numeric) │  │ Field: id(numeric) │ │
-│ │ Range: >1          │  │ Range: <4          │ │
-│ ╰────────────────────╯  │ Score: unscored    │ │
-│                         ╰────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                    │
-│ Projections: id, sdb_inverted_index_score      │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+PROJECTION (est=0) Projections: id, score
+  HASH_JOIN (est=0) Join Type: INNER; Conditions: id = f
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        And
+          Granular Range {Field: id(numeric); Range: >1}
+          Granular Range {Field: id(numeric); Range: <4; Score: unscored}
+    IRESEARCH_SCAN (est=1) Table: obs_f; Projections: f; Column Filter: (f > 1)
 
 
 query
@@ -873,35 +687,18 @@ id	score
 
 
 query
-EXPLAIN SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN picks p ON d.kind = p.k
+EXPLAIN (FORMAT compact) SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN picks p ON d.kind = p.k
 WHERE p.k = 'b' AND d.kind >= 'b';
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────╮
-│ Projections: id, score                              │
-│ ~0 rows                                             │
-╰──────────────────────────┬──────────────────────────╯
-╭─ HASH_JOIN ──────────────┴──────────────────────────╮
-│ Join Type: INNER                                    │
-│ Conditions: kind = k                                │
-│ ~0 rows                                             │
-╰──────────────────────────┬──────────────────────────╯
-                           ├──────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─────────┴──────────────────────────╮  ╭─ IRESEARCH_SCAN ───────╮
-│ Index: obs_idx                                      │  │ Table: picks           │
-│ Lookup: search                                      │  │ Projections: k         │
-│ Index Filter:                                       │  │ Column Filter: k = 'b' │
-│ ╭─ And ──────────────────╮                          │  │ ~1 row                 │
-│ ╰────────────┬───────────╯                          │  ╰────────────────────────╯
-│              ├─────────────────────────╮            │
-│ ╭─ Terms ────┴───────────╮  ╭─ Range ──┴──────────╮ │
-│ │ Field: kind(string)    │  │ Field: kind(string) │ │
-│ │ Values: 'b' [unscored] │  │ Range: >=b          │ │
-│ ╰────────────────────────╯  ╰─────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                         │
-│ Projections: kind, id, sdb_inverted_index_score     │
-│ ~1 row                                              │
-╰─────────────────────────────────────────────────────╯
+PROJECTION (est=0) Projections: id, score
+  HASH_JOIN (est=0) Join Type: INNER; Conditions: kind = k
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kind, id, sdb_inverted_index_score
+      Index Filter:
+        And
+          Terms {Field: kind(string); Values: 'b' [unscored]}
+          Range {Field: kind(string); Range: >=b}
+    IRESEARCH_SCAN (est=1) Table: picks; Projections: k; Column Filter: (k = 'b')
 
 
 query
@@ -914,36 +711,18 @@ id	score
 
 
 query
-EXPLAIN SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN picks p ON d.kind = p.k
+EXPLAIN (FORMAT compact) SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN picks p ON d.kind = p.k
 WHERE p.k >= 'b' AND d.kind >= 'a';
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────╮
-│ Projections: id, score                           │
-│ ~0 rows                                          │
-╰─────────────────────────┬────────────────────────╯
-╭─ HASH_JOIN ─────────────┴────────────────────────╮
-│ Join Type: INNER                                 │
-│ Conditions: kind = k                             │
-│ ~0 rows                                          │
-╰─────────────────────────┬────────────────────────╯
-                          ├────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ────────┴────────────────────────╮  ╭─ IRESEARCH_SCAN ────────╮
-│ Index: obs_idx                                   │  │ Table: picks            │
-│ Lookup: search                                   │  │ Projections: k          │
-│ Index Filter:                                    │  │ Column Filter: k >= 'b' │
-│ ╭─ And ───────────────╮                          │  │ ~1 row                  │
-│ ╰──────────┬──────────╯                          │  ╰─────────────────────────╯
-│            ├────────────────────────╮            │
-│ ╭─ Range ──┴──────────╮  ╭─ Range ──┴──────────╮ │
-│ │ Field: kind(string) │  │ Field: kind(string) │ │
-│ │ Range: >=a          │  │ Range: >=b          │ │
-│ ╰─────────────────────╯  │ Score: unscored     │ │
-│                          ╰─────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                      │
-│ Projections: kind, id, sdb_inverted_index_score  │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+PROJECTION (est=0) Projections: id, score
+  HASH_JOIN (est=0) Join Type: INNER; Conditions: kind = k
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kind, id, sdb_inverted_index_score
+      Index Filter:
+        And
+          Range {Field: kind(string); Range: >=a}
+          Range {Field: kind(string); Range: >=b; Score: unscored}
+    IRESEARCH_SCAN (est=1) Table: picks; Projections: k; Column Filter: (k >= 'b')
 
 
 query
@@ -956,33 +735,16 @@ id	score
 
 
 query
-EXPLAIN SELECT d.id, BM25(d.tableoid) AS score FROM obs_f f JOIN obs_idx d ON f.f = d.id
+EXPLAIN (FORMAT compact) SELECT d.id, BM25(d.tableoid) AS score FROM obs_f f JOIN obs_idx d ON f.f = d.id
 WHERE d.id > 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────╮
-│ Projections: id, score                 │
-│ ~0 rows                                │
-╰────────────────────┬───────────────────╯
-╭─ HASH_JOIN ────────┴───────────────────╮
-│ Join Type: INNER                       │
-│ Conditions: id = f                     │
-│ ~0 rows                                │
-╰────────────────────┬───────────────────╯
-                     ├──────────────────────────────────╮
-╭─ IRESEARCH_SCAN ───┴───────────────────╮  ╭─ IRESEARCH_SCAN ─────╮
-│ Index: obs_idx                         │  │ Table: obs_f         │
-│ Lookup: search                         │  │ Projections: f       │
-│ Index Filter:                          │  │ Column Filter: f > 1 │
-│ ╭─ Granular Range ───╮                 │  │ ~1 row               │
-│ │ Field: id(numeric) │                 │  ╰──────────────────────╯
-│ │ Range: >1          │                 │
-│ ╰────────────────────╯                 │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+PROJECTION (est=0) Projections: id, score
+  HASH_JOIN (est=0) Join Type: INNER; Conditions: id = f
+    IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: >1}
+    IRESEARCH_SCAN (est=1) Table: obs_f; Projections: f; Column Filter: (f > 1)
 
 
 query

@@ -145,6 +145,17 @@ long_null	long_glue	no_glue	skipped
 
 
 query
+SELECT array_to_string(ARRAY[-1, 2, NULL, 3], ',', '*') AS int4_signed,
+       array_to_string(ARRAY[1, NULL, 3]::int8[], ',', '*') AS int8_plain,
+       array_to_string(ARRAY[-1, NULL, 3]::int8[], ',', '*') AS int8_signed,
+       array_to_string(ARRAY[1, NULL, 333, 4, 55555]::int8[], ',', '*') AS int8_widths,
+       array_to_string(ARRAY[-1, NULL, 333, -4, 55555]::int8[], ',', '*') AS int8_signed_widths;
+----
+int4_signed	int8_plain	int8_signed	int8_widths	int8_signed_widths
+-1,2,*,3	1,*,3	-1,*,3	1,*,333,4,55555	-1,*,333,-4,55555
+
+
+query
 SELECT array_to_string(ARRAY['a text value longer than twelve', 'short', '', NULL, 'exactly12chr'], ', ', '(null)') AS texts,
        array_to_string(ARRAY['ab', 'cd', NULL], '', '') AS empty_null,
        array_to_string(ARRAY['', ''], '-') AS one_dash,

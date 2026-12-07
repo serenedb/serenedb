@@ -490,7 +490,11 @@ struct IntegerLeaf {
   using Type = T;
 
   [[gnu::always_inline]] static bool Negative(T value) {
-    return !Writer::NON_NEGATIVE && value < 0;
+    if constexpr (Writer::NON_NEGATIVE) {
+      return false;
+    } else {
+      return value < 0;
+    }
   }
 
   [[gnu::always_inline]] static size_t Size(T value) {

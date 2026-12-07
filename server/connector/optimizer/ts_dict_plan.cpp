@@ -834,8 +834,8 @@ void CollectEnumFieldRefs(
     });
 }
 
-connector::ColumnId ResidualColumn(const duckdb::Expression& expr,
-                                   const PlannedScan& scan) {
+connector::ColumnId ColumnFilterTarget(const duckdb::Expression& expr,
+                                       const PlannedScan& scan) {
   using C = duckdb::ExpressionClass;
   using T = duckdb::ExpressionType;
   auto col = connector::kInvalidColumnId;
@@ -867,9 +867,8 @@ connector::ColumnId ResidualColumn(const duckdb::Expression& expr,
   return walk(expr) ? col : connector::kInvalidColumnId;
 }
 
-bool IsCoveredColumnResidual(const duckdb::Expression& expr,
-                             const PlannedScan& scan) {
-  const auto col = ResidualColumn(expr, scan);
+bool IsColumnFilter(const duckdb::Expression& expr, const PlannedScan& scan) {
+  const auto col = ColumnFilterTarget(expr, scan);
   if (col == connector::kInvalidColumnId) {
     return false;
   }
@@ -877,10 +876,10 @@ bool IsCoveredColumnResidual(const duckdb::Expression& expr,
   return info && info->IsStored();
 }
 
-std::string UnstoredResidualColumn(const duckdb::Expression& expr,
-                                   const PlannedScan& scan) {
+std::string ColumnToInclude(const duckdb::Expression& expr,
+                            const PlannedScan& scan) {
   const auto& bind_data = scan.Bind();
-  const auto col = ResidualColumn(expr, scan);
+  const auto col = ColumnFilterTarget(expr, scan);
   if (!bind_data.relation.IsInvertedIndex() ||
       col > connector::kMaxRealColumnIdValue) {
     return {};
@@ -1876,7 +1875,7 @@ bool TsDictFacetPushdown::WhereOk() {
           return false;
         }
         if (!refs.matched_key && !refs.term_virtual && !refs.multi_enum &&
-            IsCoveredColumnResidual(*expr, *_found)) {
+            IsColumnFilter(*expr, *_found)) {
           if (ResidualComputesOverColumn(*expr) && ++computed_residuals > 1) {
             return false;
           }
@@ -2182,12 +2181,12 @@ class TsDictFilterClaim {
       if (!index_only && (refs.term_only || refs.term_virtual)) {
         ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(), {});
       }
-      if (IsCoveredColumnResidual(filter, _scan)) {
+      if (IsColumnFilter(filter, _scan)) {
         continue;
       }
       ThrowUnclaimableTsDictConjunct(
         EnumeratedFieldCount(),
-        index_only ? std::string{} : UnstoredResidualColumn(filter, _scan));
+        index_only ? std::string{} : ColumnToInclude(filter, _scan));
     }
   }
 

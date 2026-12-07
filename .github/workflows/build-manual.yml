@@ -224,6 +224,9 @@ jobs:
       SDB_SHA: ${{ inputs.PR_SHA || github.sha }}
       SDB_PR: ${{ inputs.PR_NUMBER }}
     steps:
+      - name: Remove the test output left on this runner
+        run: docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -235,7 +238,6 @@ jobs:
       - name: Clean the checkout
         run: |
           git config --global --add safe.directory '*'
-          docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
           git fetch -q --no-tags --depth=1000 origin main "$(git rev-parse HEAD)"
@@ -279,6 +281,7 @@ jobs:
           docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
           docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
           [ ! -d .git ] || find .git -name '*.lock' -type f -delete
+          docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git config --global --add safe.directory '*'
       - name: Checkout
         uses: actions/checkout@v7
@@ -289,7 +292,6 @@ jobs:
           clean: false
       - name: Clean the checkout
         run: |
-          docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
       - name: Build and push the images this architecture lacks

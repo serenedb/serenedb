@@ -24,7 +24,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <bit>
 #include <deque>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
@@ -35,6 +34,7 @@
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/storage_versions.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -42,7 +42,6 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -522,8 +521,6 @@ void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
 
 void WriteStoreDelta(duckdb::BinarySerializer& object,
                      catalog::RecordBuffer& out, const StoreDelta& delta) {
-  const auto written =
-    duckdb::StorageVersionToDisk(irs::BuildVersions().written);
   object.WriteOptionalList(
     100, "drop", delta.drop.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -534,31 +531,8 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
   object.WriteOptionalList(
     102, "add", delta.add.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      const auto& added = delta.add[i];
-      const auto& files = added.files;
       list.WriteObject([&](duckdb::BinarySerializer& segment) {
-        segment.WriteProperty<uint64_t>(100, "segment", files.id);
-        segment.WriteProperty<uint32_t>(101, "rows", added.rows);
-        segment.WritePropertyWithDefault<uint64_t>(
-          102, "version", duckdb::StorageVersionToDisk(added.version), written);
-        auto rest = files.kinds;
-        segment.WriteList(
-          103, "files", static_cast<duckdb::idx_t>(std::popcount(rest)),
-          [&](duckdb::BinarySerializer::List& listed, duckdb::idx_t) {
-            const auto kind =
-              static_cast<uint8_t>(1U << std::countr_zero(rest));
-            rest &= static_cast<uint8_t>(rest - 1);
-            listed.WriteObject([&](duckdb::BinarySerializer& file) {
-              file.WriteProperty<uint8_t>(100, "kind", kind);
-              file.WritePropertyWithDefault<uint64_t>(101, "id", files.Id(kind),
-                                                      files.id);
-              file.WriteProperty<uint64_t>(102, "size", files.Size(kind));
-              // Reserved for the ETag of a file on an object store: always
-              // written as nullopt for now.
-              file.OnOptionalPropertyBegin(103, "etag", false);
-              file.OnOptionalPropertyEnd(false);
-            });
-          });
+        irs::WriteSegmentEntry(segment, delta.add[i]);
       });
     });
   object.WriteOptionalList(
@@ -595,42 +569,11 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
   object.ReadOptionalList(
     102, "add", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& segment) {
-        LoggedSegment added;
-        auto& files = added.files;
-        files.id = segment.ReadProperty<uint64_t>(100, "segment");
-        added.rows = segment.ReadProperty<uint32_t>(101, "rows");
-        added.version = duckdb::StorageVersionFromDisk(
-          segment.ReadPropertyWithExplicitDefault<uint64_t>(
-            102, "version", duckdb::StorageVersionToDisk(version)));
-        segment.ReadList(
-          103, "files",
-          [&](duckdb::BinaryDeserializer::List& listed, duckdb::idx_t) {
-            listed.ReadObject([&](duckdb::BinaryDeserializer& file) {
-              const auto kind = file.ReadProperty<uint8_t>(100, "kind");
-              const auto id = file.ReadPropertyWithExplicitDefault<uint64_t>(
-                101, "id", files.id);
-              const auto size = file.ReadProperty<uint64_t>(102, "size");
-              // Reserved for the ETag of a file on an object store: read and
-              // not used for now.
-              file.ReadPropertyWithDefault<std::string>(103, "etag");
-              if (!std::has_single_bit(kind) ||
-                  kind >= (1U << irs::kFileKinds) ||
-                  (files.kinds & kind) != 0) {
-                Corrupted(
-                  absl::StrCat("a segment file of kind ", uint32_t{kind}));
-              }
-              if (size == 0) {
-                Corrupted("an empty segment file");
-              }
-              files.Add(kind, id, size);
-            });
-          });
-        if ((files.kinds & irs::kSegFile) == 0) {
-          Corrupted("a segment without its segment file");
-        }
+        const auto added =
+          irs::ReadSegmentEntry(segment, version, "search WAL");
         if (replay) {
           irs::CheckStorageVersion(
-            absl::StrCat("segment ", irs::FileName(files.id)), added.version);
+            absl::StrCat("segment ", irs::FileName(added.Id())), added.version);
           replay->Add(added);
         }
       });

@@ -20,19 +20,39 @@
 
 #pragma once
 
+#include <duckdb/common/serializer/binary_deserializer.hpp>
+#include <duckdb/common/serializer/binary_serializer.hpp>
+#include <duckdb_versions/storage_version.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment.hpp"
 
 namespace irs {
 
-void AppendSegmentList(std::string& out, const Segment& segment);
+struct SegmentEntry {
+  uint64_t Id() const noexcept { return files.id; }
+
+  SegmentFiles files;
+  doc_id_t rows = 0;
+  duckdb::StorageVersion version = duckdb::StorageVersion::INVALID;
+};
+
+void WriteSegmentEntry(duckdb::BinarySerializer& out,
+                       const SegmentEntry& segment);
+
+SegmentEntry ReadSegmentEntry(duckdb::BinaryDeserializer& in,
+                              duckdb::StorageVersion version,
+                              std::string_view source);
+
+std::string WriteSegmentList(std::span<const Segment* const> segments);
 
 std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
-  std::string_view text);
+  std::string_view bytes);
 
 }  // namespace irs

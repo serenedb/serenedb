@@ -25,6 +25,7 @@
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/storage_versions.hpp>
@@ -44,6 +45,7 @@
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "postings_cursor.hpp"
+#include "storage_versions.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -282,6 +284,44 @@ TEST(segment_test, reads_files_at_recorded_sizes) {
     rewrite(original);
   }
   EXPECT_EQ("", CorruptionOf(dir, segment));
+}
+
+TEST(segment_test, segment_list_round_trip) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  CommitNames(dir, {"C"}, std::nullopt);
+  const auto reader = dir.Read();
+  ASSERT_EQ(2, reader.size());
+  std::vector<const irs::Segment*> listed;
+  for (const auto& segment : reader) {
+    listed.push_back(&segment.Base());
+  }
+  const auto opened =
+    irs::OpenSegmentList(Unowned(dir, dir.Fs()), irs::WriteSegmentList(listed));
+  ASSERT_EQ(listed.size(), opened.size());
+  for (size_t i = 0; i != listed.size(); ++i) {
+    EXPECT_EQ(listed[i]->Files(), opened[i]->Files());
+    EXPECT_EQ(listed[i]->Docs(), opened[i]->Docs());
+    EXPECT_EQ(listed[i]->Version(), opened[i]->Version());
+    EXPECT_NE(nullptr, opened[i]->Column(kName));
+  }
+
+  std::string newer;
+  {
+    const tests::FakeBuild build{2, 1, 2};
+    newer = irs::WriteSegmentList(listed);
+  }
+  const tests::FakeBuild older{1, 1, 1};
+  try {
+    irs::OpenSegmentList(Unowned(dir, dir.Fs()), newer);
+    ADD_FAILURE() << "opened a segment list of a newer storage version";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
+    EXPECT_NE(std::string::npos, std::string_view{e.what()}.find(
+                                   "segment list has storage version sdb_v2"))
+      << e.what();
+  }
 }
 
 TEST(segment_test, open) {

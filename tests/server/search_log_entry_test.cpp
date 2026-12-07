@@ -317,7 +317,7 @@ std::string Refusal(std::string record, duckdb::StorageVersion file) {
 }
 
 struct ListedFile {
-  uint8_t kind = 0;
+  uint64_t kind = 0;
   uint64_t size = 0;
   std::string etag;
 };
@@ -329,13 +329,13 @@ std::string AddRecord(std::span<const ListedFile> files) {
   object.WriteList(
     102, "add", 1, [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
       list.WriteObject([&](duckdb::BinarySerializer& segment) {
-        segment.WriteProperty<uint64_t>(100, "segment", kSegment);
-        segment.WriteProperty<uint32_t>(101, "rows", 5);
+        segment.WriteProperty<uint64_t>(101, "segment_id", kSegment);
+        segment.WriteProperty<uint32_t>(102, "rows", 5);
         segment.WriteList(
           103, "files", files.size(),
           [&](duckdb::BinarySerializer::List& listed, duckdb::idx_t i) {
             listed.WriteObject([&](duckdb::BinarySerializer& file) {
-              file.WriteProperty<uint8_t>(100, "kind", files[i].kind);
+              file.WriteProperty<uint64_t>(100, "kind", files[i].kind);
               file.WriteProperty<uint64_t>(102, "size", files[i].size);
               file.WritePropertyWithDefault<std::string>(103, "etag",
                                                          files[i].etag);
@@ -412,6 +412,8 @@ TEST(SearchLogEntry, ReplayRefusesADamagedFileList) {
      "search WAL: a segment file of kind 6"},
     {{seg, {.kind = 1 << irs::kFileKinds, .size = 1}},
      "search WAL: a segment file of kind 128"},
+    {{seg, {.kind = uint64_t{1} << 40, .size = 1}},
+     "search WAL: a segment file of kind 1099511627776"},
   };
   for (const auto& [listed, expected] : damaged) {
     EXPECT_EQ(expected, Refusal(AddRecord(listed), written));

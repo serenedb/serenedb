@@ -95,6 +95,10 @@ DROP ROLE chdb_gone;
 
 
 statement ok
+GRANT CREATE ON DATABASE postgres TO chdb_keep;
+
+
+statement ok
 DROP DATABASE chdb_dropped;
 
 
@@ -131,6 +135,16 @@ SELECT nspacl::text LIKE '%chdb_keep=C/%' AS granted FROM chdb_alive.pg_catalog.
 ----
 granted
 t
+
+query
+SELECT datacl::text LIKE '%chdb_keep=C/%' AS granted FROM pg_database WHERE datname = 'postgres';
+----
+granted
+t
+
+statement ok
+REVOKE CREATE ON DATABASE postgres FROM chdb_keep;
+
 
 statement ok
 DROP DATABASE chdb_alive;

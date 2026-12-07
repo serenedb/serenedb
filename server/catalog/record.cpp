@@ -1271,7 +1271,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
   std::vector<const Change*> changes;
   std::vector<const Change*> secrets;
   std::vector<duckdb::SequenceCatalogEntry*> sequences;
-  std::vector<const duckdb::CatalogEntry*> dropped;
+  std::vector<duckdb::idx_t> dropped;
   for (const auto& change : transaction.Changes()) {
     auto& subject = change.Subject();
     if (subject.type == duckdb::CatalogType::SECRET_ENTRY) {
@@ -1285,21 +1285,16 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
         Owner(subject).Durable()) {
       changes.push_back(&change);
       if (change.kind == ChangeKind::Drop) {
-        dropped.push_back(&subject);
+        dropped.push_back(subject.oid);
       } else if (subject.type == duckdb::CatalogType::SEQUENCE_ENTRY &&
                  !subject.temporary) {
         sequences.push_back(&subject.Cast<duckdb::SequenceCatalogEntry>());
       }
     }
   }
-  const auto gone = [&](const duckdb::CatalogEntry& entry) {
-    return absl::c_any_of(dropped, [&](const duckdb::CatalogEntry* drop) {
-      return drop->oid == entry.oid &&
-             &drop->ParentCatalog() == &entry.ParentCatalog();
-    });
-  };
+  absl::c_sort(dropped);
   std::erase_if(sequences, [&](const duckdb::SequenceCatalogEntry* sequence) {
-    return gone(*sequence);
+    return absl::c_binary_search(dropped, sequence->oid);
   });
   auto sections = writes.TakeLog(context);
   std::erase_if(sections, [](const search::LogSection& section) {
@@ -1325,9 +1320,6 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
     }
   }
   for (const auto& update : transaction.LsnUpdates()) {
-    if (gone(*update.entry)) {
-      continue;
-    }
     record.lsns.push_back({
       .catalog = Owner(*update.entry).RecordId(),
       .oid = update.entry->oid,

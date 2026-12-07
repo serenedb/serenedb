@@ -120,6 +120,15 @@ array_ndims
 2
 
 
+query
+SELECT array_ndims(ARRAY[ARRAY[]::int[]]) IS NULL AS empty_inner,
+       array_ndims(ARRAY[NULL::int[], NULL::int[]]) IS NULL AS null_inner,
+       array_ndims(ARRAY[ARRAY[ARRAY[1]]]) AS three;
+----
+empty_inner	null_inner	three
+t	t	3
+
+
 # array_lower
 
 query

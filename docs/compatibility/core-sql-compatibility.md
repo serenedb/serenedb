@@ -654,7 +654,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | array_dims         | Yes           | Each dimension is the length of the first element at its level; `NULL` when one of those is `NULL` or empty |
 | array_fill         | Yes           | Lower bounds must be 1; dimensions taken from a column fill one-dimensional arrays unless written as `ARRAY[...]`; up to 6 dimensions |
 | array_lower        | Yes           |                                |
-| array_ndims        | Yes           |                                |
+| array_ndims        | Yes           | `NULL` when the first element at some level is `NULL` or empty |
 | array_position     | Yes           |                                |
 | array_positions    | Yes           |                                |
 | array_prepend      | Yes           |                                |

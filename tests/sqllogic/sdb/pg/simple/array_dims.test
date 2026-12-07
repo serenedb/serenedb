@@ -8,3 +8,12 @@ SELECT array_dims(ARRAY[NULL, ARRAY[1, 2]]) IS NULL AS null_first,
 ----
 null_first	empty_first	null_first_3d	empty_middle	null_later	length_agrees
 t	t	t	t	[1:2][1:2]	t
+
+
+query
+SELECT array_ndims(ARRAY[NULL, ARRAY[1, 2]]) IS NULL AS null_first,
+       array_ndims(ARRAY[ARRAY[]::int[], ARRAY[1, 2]]) IS NULL AS empty_first,
+       array_ndims(ARRAY[ARRAY[1, 2], NULL]) AS null_later;
+----
+null_first	empty_first	null_later
+t	t	2

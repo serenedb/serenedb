@@ -41,32 +41,18 @@ std::optional<std::string_view> StemUncached(sb_stemmer* stemmer,
 }
 
 void StemCache::Compact() {
-  struct LongEntry {
-    duckdb::string_t word;
-    duckdb::string_t stem;
-  };
   ArenaAllocator survivors{_arena.Account()};
   absl::Cleanup forget = [&] {
     _stems.Clear();
     _arena.Release();
   };
-  ArenaAppender<LongEntry> long_words{survivors};
-  _stems.ForEachLong(
-    [&](const duckdb::string_t& word, const duckdb::string_t& stem) {
-      long_words.push_back({ArenaString(survivors, word.AsView()),
-                            ArenaString(survivors, stem.AsView())});
-    });
-  _stems.ClearLong();
+  _stems.ForEachLong([&](const ArenaWord& word, const auto&) {
+    word.chars = ArenaString(survivors, word.chars.AsView());
+  });
   _stems.ForEachMapped([&](duckdb::string_t& stem) {
     stem = ArenaString(survivors, stem.AsView());
   });
-  _arena.Release();
-  _stems.ForEachMapped(
-    [&](duckdb::string_t& stem) { stem = ArenaString(_arena, stem.AsView()); });
-  for (const auto& [word, stem] : long_words.View()) {
-    _stems[ArenaString(_arena, word.AsView())] =
-      ArenaString(_arena, stem.AsView());
-  }
+  _arena = std::move(survivors);
   std::move(forget).Cancel();
 }
 

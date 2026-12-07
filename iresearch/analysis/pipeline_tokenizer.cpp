@@ -114,7 +114,7 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
         const bool first = _links.empty();
         offsets.push_back(segment_first);
         _links.push_back(MakeTrackedOwned<ChainSink>(
-          Scratch(), Scratch(), expander, expander ? nullptr : &child,
+          Allocator(), Allocator(), expander, expander ? nullptr : &child,
           first && producer_dense, first && producer_stable && segment_stable));
         segment_first = static_cast<uint32_t>(_filters.size());
         segment_stable = true;
@@ -128,7 +128,7 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
     const bool first = _links.empty();
     offsets.push_back(segment_first);
     _links.push_back(MakeTrackedOwned<ChainSink>(
-      Scratch(), Scratch(), nullptr, nullptr, first && producer_dense,
+      Allocator(), Allocator(), nullptr, nullptr, first && producer_dense,
       first && producer_stable && segment_stable));
   }
   SDB_ASSERT(!_links.empty());

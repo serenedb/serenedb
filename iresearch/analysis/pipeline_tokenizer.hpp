@@ -308,7 +308,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   // mixed block worth refining per value.
   bool _split_mixed_blocks = false;
   std::vector<TokenStage*> _filters;
-  TrackedVector<TrackedOwnedPtr<ChainSink>> _links{Scratch()};
+  TrackedVector<TrackedOwnedPtr<ChainSink>> _links{Allocator()};
   ChainSink* _head = nullptr;
   size_t _chain = 0;
   bool _interpose = false;

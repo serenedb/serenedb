@@ -1363,6 +1363,38 @@ TEST(TrackedTest, TrackedRowGrowsThroughItsOwnersAllocator) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
+TEST(TrackedTest, TrackedRowOverwriteReusesItsCapacity) {
+  const auto base = TrackedMemory();
+  {
+    irs::LocalBudget budget;
+    const irs::TrackedAllocator<> alloc{budget};
+    irs::containers::TrackedRow<char> row;
+    const auto write = [&](std::string_view text) {
+      row.Overwrite(alloc, text.size() + 8, [&](char* p) {
+        std::memcpy(p, text.data(), text.size());
+        return text.size();
+      });
+      return std::string_view{row.data(), row.size()};
+    };
+    EXPECT_EQ("a value longer than twenty-two bytes",
+              write("a value longer than twenty-two bytes"));
+    const auto capacity = row.capacity();
+    const auto* data = row.data();
+    EXPECT_LE(base + static_cast<int64_t>(capacity), TrackedMemory());
+    EXPECT_EQ("short", write("short"));
+    EXPECT_EQ(capacity, row.capacity());
+    EXPECT_EQ(data, row.data());
+    const std::string longer(3 * capacity, 'x');
+    EXPECT_EQ(longer, write(longer));
+    EXPECT_LE(longer.size() + 8, row.capacity());
+    EXPECT_THROW(row.Overwrite(alloc, size_t{1} << 33, [](char*) { return 0; }),
+                 duckdb::OutOfMemoryException);
+    EXPECT_EQ(longer, std::string_view(row.data(), row.size()));
+    row.Free(alloc);
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
 TEST(TrackedTest, TrackedOwnedPtrFreesThroughItsElementsAllocator) {
   struct Owner {
     explicit Owner(irs::TrackedAllocator<> alloc) : values(1024, alloc) {}

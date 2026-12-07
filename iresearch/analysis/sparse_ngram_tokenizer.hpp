@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/containers/tracked_row.hpp"
 
 namespace irs::analysis {
 
@@ -45,6 +46,14 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
   static constexpr TokenTraits kTraits{};
 
   explicit SparseNGramTokenizer(Options options);
+
+  ~SparseNGramTokenizer() final {
+    _stack.Free(Allocator());
+    _pending.Free(Allocator());
+    _hashes.Free(Allocator());
+    _bounds.Free(Allocator());
+    _units.Free(Allocator());
+  }
 
   std::tuple<bool, bool> PrepareBatch(BlockTraits traits) const noexcept {
     return {traits.ascii, _generic};
@@ -119,11 +128,11 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
   Options _options;
   size_t _window{2};
   bool _generic{false};
-  TrackedVector<HashAndPos> _stack;
-  TrackedVector<EmitKSlot> _pending;
-  TrackedVector<uint32_t> _hashes;
-  TrackedVector<uint32_t> _bounds;
-  TrackedVector<uint32_t> _units;
+  containers::TrackedRow<HashAndPos> _stack;
+  containers::TrackedRow<EmitKSlot> _pending;
+  containers::TrackedRow<uint32_t> _hashes;
+  containers::TrackedRow<uint32_t> _bounds;
+  containers::TrackedRow<uint32_t> _units;
 };
 
 }  // namespace irs::analysis

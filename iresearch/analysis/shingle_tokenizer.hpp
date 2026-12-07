@@ -30,6 +30,7 @@
 #include "iresearch/analysis/text/dict/string_table.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/containers/tracked_row.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -70,6 +71,12 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
 
   ShingleTokenizer(Tokenizer::ptr base, const Options& options);
 
+  ~ShingleTokenizer() final {
+    _freq.Free(Allocator());
+    _shingle_sizes.Free(Allocator());
+    _tok_psum.Free(Allocator());
+  }
+
   auto& Base(this auto& self) noexcept { return *self._analyzer; }
   uint32_t MinShingle() const noexcept { return _min; }
   uint32_t MaxShingle() const noexcept { return _max; }
@@ -93,7 +100,7 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
 
   auto PrepareBatch(BlockTraits) {
     if (!_sub) {
-      _sub.emplace(_producer, Scratch());
+      _sub.emplace(_producer, Allocator());
     }
     return std::tuple{_output_unigrams, HasFrequentWords()};
   }
@@ -144,9 +151,9 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   };
 
   std::optional<Sub> _sub;
-  TrackedVector<uint8_t> _freq;
-  TrackedVector<uint32_t> _shingle_sizes;
-  TrackedVector<uint32_t> _tok_psum;
+  containers::TrackedRow<uint8_t> _freq;
+  containers::TrackedRow<uint32_t> _shingle_sizes;
+  containers::TrackedRow<uint32_t> _tok_psum;
 };
 
 }  // namespace irs::analysis

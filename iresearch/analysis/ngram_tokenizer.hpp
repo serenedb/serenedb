@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/containers/tracked_row.hpp"
 
 namespace irs::analysis {
 
@@ -67,6 +68,8 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   }
 
   explicit NGramTokenizer(Options options);
+
+  ~NGramTokenizer() final { _fill_bounds.Free(Allocator()); }
 
   size_t min_gram() const noexcept { return _options.min_gram; }
   size_t max_gram() const noexcept { return _options.max_gram; }
@@ -113,7 +116,7 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   }
 
   Options _options;
-  TrackedVector<uint32_t> _fill_bounds;
+  containers::TrackedRow<uint32_t> _fill_bounds;
   Kernel _kernel;
 };
 

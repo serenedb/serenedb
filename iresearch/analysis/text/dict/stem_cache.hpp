@@ -32,23 +32,6 @@
 struct sb_stemmer;
 
 namespace irs::analysis::dict {
-namespace detail {
-
-template<typename K, typename V>
-struct StemTableOf {
-  using Type = containers::TrackedFlatHashMap<K, V>;
-};
-
-template<typename V>
-struct StemTableOf<duckdb::string_t, V> {
-  using Type = containers::TrackedFlatHashMap<duckdb::string_t, V,
-                                              StringKeyHash, StringKeyEq>;
-};
-
-template<typename K, typename V>
-using StemTable = typename StemTableOf<K, V>::Type;
-
-}  // namespace detail
 
 class StemCache {
  public:
@@ -75,7 +58,7 @@ class StemCache {
 
   void Compact();
 
-  StringMap<duckdb::string_t, duckdb::string_t, detail::StemTable> _stems;
+  StringMap<ArenaWord, duckdb::string_t, containers::TrackedFlatHashMap> _stems;
   ArenaAllocator _arena;
 };
 

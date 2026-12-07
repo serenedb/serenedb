@@ -211,17 +211,35 @@ TEST(StemCacheBudgetTest, failed_compaction_empties_the_cache) {
   EXPECT_EQ(0, session.Used());
 }
 
-TEST_F(StemCacheTest, compaction_keeps_long_words) {
+TEST_F(StemCacheTest, compaction_keeps_survivors_of_every_key_tier) {
   constexpr size_t kEntries = size_t{1} << 16;
-  const std::string word(40, 'w');
-  const std::string stem(32, 's');
-  const auto long_word = irs::MakeTermView(word);
-  cache.Insert(long_word, stem);
-  for (size_t i = 0; i < kEntries; ++i) {
-    cache.Insert(irs::MakeTermView(absl::StrCat("w", i)), "s");
+  const auto word = [](size_t i) {
+    switch (i % 3) {
+      case 0:
+        return absl::StrCat("w", i);
+      case 1:
+        return absl::StrCat("medium-", i, "-word");
+      default:
+        return absl::StrCat("a-rather-long-word-", i, "-past-24-bytes");
+    }
+  };
+  const auto stem = [](size_t i) {
+    return i % 2 == 0 ? absl::StrCat("s", i) : absl::StrCat("a-long-stem-", i);
+  };
+  for (size_t i = 0; i <= kEntries; ++i) {
+    cache.Insert(irs::MakeTermView(word(i)), stem(i));
   }
-  ASSERT_NE(nullptr, cache.Find(long_word));
-  EXPECT_EQ(stem, cache.Find(long_word)->AsView());
+  size_t found[3] = {};
+  for (size_t i = 0; i <= kEntries; ++i) {
+    const auto key = word(i);
+    if (const auto* stored = cache.Find(irs::MakeTermView(key))) {
+      EXPECT_EQ(stem(i), stored->AsView()) << key;
+      ++found[i % 3];
+    }
+  }
+  EXPECT_EQ(kEntries / 2 + 1, found[0] + found[1] + found[2]);
+  EXPECT_LT(0u, found[1]);
+  EXPECT_LT(0u, found[2]);
 }
 
 }  // namespace

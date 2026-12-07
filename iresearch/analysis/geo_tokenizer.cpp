@@ -197,7 +197,7 @@ duckdb::LogicalTypeId GeoPointTokenizer::ResolveTermType(
 
 GeoPointTokenizer::GeoPointTokenizer(const Options& options, bool wkb)
   : TypedTokenizer{kTraits},
-    GeoTokenizer{S2Options(options.options, true), wkb, Scratch()},
+    GeoTokenizer{S2Options(options.options, true), wkb, Allocator()},
     _from_array{options.latitude.empty()},
     _latitude{options.latitude},
     _longitude{options.longitude} {
@@ -339,7 +339,7 @@ duckdb::LogicalTypeId GeoJsonTokenizer::ResolveTermType(
 GeoJsonTokenizer::GeoJsonTokenizer(const Options& options, bool wkb)
   : TypedTokenizer{ResolveTraits(options)},
     GeoTokenizer{S2Options(options.options, options.type != Type::Shape), wkb,
-                 Scratch()},
+                 Allocator()},
     _type{options.type},
     _coding{options.coding} {
   if (_coding != Coding::Source) {

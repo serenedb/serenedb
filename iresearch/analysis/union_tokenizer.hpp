@@ -25,6 +25,7 @@
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/tracked_row.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -75,10 +76,8 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   }
 
   size_t MemoryUsage() const noexcept final {
-    size_t size = _analyzer.MemoryUsage() + _tokens.MemoryUsage();
-    if (_state) {
-      size += _subs.size() * sizeof(Sub);
-    }
+    size_t size = _analyzer.MemoryUsage() + _tokens.MemoryUsage() +
+                  _state.capacity() * sizeof(Sub);
     for (const auto& sub : _subs) {
       size += sub->MemoryUsage();
     }
@@ -114,9 +113,12 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
     static constexpr TokenLayout kLayout = TokenLayout::TermsPos;
 
     explicit SubTokens(TrackedAllocator<> alloc)
-      : terms{alloc},
-        pos{alloc},
-        _arena{alloc.Budget(), {.keep = kMaxRetainedArenaBytes}} {}
+      : _arena{alloc.Budget(), {.keep = kMaxRetainedArenaBytes}} {}
+
+    ~SubTokens() {
+      terms.Free(_arena.Account());
+      pos.Free(_arena.Account());
+    }
 
     void Reset() noexcept {
       terms.clear();
@@ -144,8 +146,8 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
     }
 
     void Discard() noexcept {
-      terms.resize(_first);
-      pos.resize(_first);
+      terms.Truncate(_first);
+      pos.Truncate(_first);
     }
 
     void Consume(TokenBatch& batch, DocRuns runs) final;
@@ -155,8 +157,8 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
              pos.capacity() * sizeof(uint32_t) + _arena.AllocationSize();
     }
 
-    TrackedVector<duckdb::string_t> terms;
-    TrackedVector<uint32_t> pos;
+    containers::TrackedRow<duckdb::string_t> terms;
+    containers::TrackedRow<uint32_t> pos;
 
    private:
     static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
@@ -176,9 +178,9 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   void EmitMerged(TokenSink& sink, duckdb::string_t raw);
 
   std::vector<Tokenizer::ptr> _subs;
-  ValueAnalyzer _analyzer{Scratch()};
-  SubTokens _tokens{Scratch()};
-  TrackedUniquePtr<Sub[]> _state;
+  ValueAnalyzer _analyzer{Allocator()};
+  SubTokens _tokens{Allocator()};
+  containers::TrackedRow<Sub> _state;
 };
 
 }  // namespace irs::analysis

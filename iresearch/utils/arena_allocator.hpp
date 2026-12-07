@@ -63,6 +63,19 @@ class ArenaAllocator {
   ArenaAllocator(const ArenaAllocator&) = delete;
   ArenaAllocator& operator=(const ArenaAllocator&) = delete;
 
+  ArenaAllocator& operator=(ArenaAllocator&& other) noexcept {
+    SDB_ASSERT(this != &other);
+    Release();
+    _account = other._account;
+    _head = std::exchange(other._head, nullptr);
+    _spare = std::exchange(other._spare, nullptr);
+    _pos = std::exchange(other._pos, nullptr);
+    _end = std::exchange(other._end, nullptr);
+    _next = std::exchange(other._next, other._chunks.first);
+    _chunks = other._chunks;
+    return *this;
+  }
+
   ~ArenaAllocator() { Release(); }
 
   void* Allocate(size_t bytes) {

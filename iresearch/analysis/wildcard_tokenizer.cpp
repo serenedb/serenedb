@@ -60,8 +60,8 @@ namespace {
 
 constexpr byte_type kBoundary = WildcardTokenizer::kBoundary;
 
-void AppendEncodedTerm(TrackedScratchVector<byte_type>& terms,
-                       duckdb::string_t term) {
+void AppendEncodedTerm(containers::TrackedRow<byte_type>& terms,
+                       TrackedAllocator<> alloc, duckdb::string_t term) {
   const size_t size = term.GetSize();
   if (size > std::numeric_limits<int32_t>::max()) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -70,9 +70,7 @@ void AppendEncodedTerm(TrackedScratchVector<byte_type>& terms,
                             std::numeric_limits<int32_t>::max(), " bytes"));
   }
   const auto vlen = bytes_io<uint32_t>::vsize(static_cast<uint32_t>(size));
-  const auto idx = terms.size();
-  terms.resize(idx + vlen + 1 + size + 1);
-  auto* data = terms.data() + idx;
+  auto* data = terms.Append(alloc, vlen + 1 + size + 1);
   WriteVarint<uint32_t>(static_cast<uint32_t>(size), data);
   *data++ = kBoundary;
   std::memcpy(data, term.GetData(), size);
@@ -82,26 +80,28 @@ void AppendEncodedTerm(TrackedScratchVector<byte_type>& terms,
 struct EncodeConsumer final : TokenConsumer {
   static constexpr TokenLayout kLayout = TokenLayout::Terms;
 
-  explicit EncodeConsumer(TrackedScratchVector<byte_type>& terms) noexcept
-    : terms{&terms} {}
+  explicit EncodeConsumer(containers::TrackedRow<byte_type>& terms,
+                          TrackedAllocator<> alloc) noexcept
+    : terms{&terms}, alloc{alloc} {}
 
   void Prepare(duckdb::string_t) noexcept {
     from = terms->size();
     ascii = true;
   }
 
-  void Discard() noexcept { terms->resize(from); }
+  void Discard() noexcept { terms->Truncate(from); }
 
   void Consume(TokenBatch& batch, DocRuns) final {
     for (const auto& term : batch.Terms()) {
-      AppendEncodedTerm(*terms, term);
+      AppendEncodedTerm(*terms, alloc, term);
       if (track_ascii) {
         ascii &= classify::IsAsciiValue(term.GetData(), term.GetSize());
       }
     }
   }
 
-  TrackedScratchVector<byte_type>* terms;
+  containers::TrackedRow<byte_type>* terms;
+  TrackedAllocator<> alloc;
   size_t from = 0;
   bool track_ascii = true;
   bool ascii = true;
@@ -109,7 +109,10 @@ struct EncodeConsumer final : TokenConsumer {
 
 }  // namespace
 
-WildcardTokenizer::~WildcardTokenizer() = default;
+WildcardTokenizer::~WildcardTokenizer() {
+  _terms.Free(Allocator());
+  _fill_bounds.Free(Allocator());
+}
 
 std::tuple<bool> WildcardTokenizer::PrepareBatch(BlockTraits traits) {
   return {traits.ascii};
@@ -117,7 +120,7 @@ std::tuple<bool> WildcardTokenizer::PrepareBatch(BlockTraits traits) {
 
 template<TokenLayout Layout, bool KnownAscii>
 bool WildcardTokenizer::AppendValue(duckdb::string_t raw, TokenSink& out) {
-  EncodeConsumer consumer{_terms};
+  EncodeConsumer consumer{_terms, Allocator()};
   if constexpr (KnownAscii) {
     consumer.track_ascii = !_base_keeps_ascii;
   } else {
@@ -148,7 +151,7 @@ bool WildcardTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
                         _terms.clear();
                         bool ascii = true;
                         for (const auto& term : tokens) {
-                          AppendEncodedTerm(_terms, term);
+                          AppendEncodedTerm(_terms, Allocator(), term);
                           if constexpr (!ascii_tag()) {
                             ascii = ascii && classify::IsAsciiValue(
                                                term.GetData(), term.GetSize());
@@ -197,7 +200,7 @@ void WildcardTokenizer::EmitTermGrams(TokenSink& sink, const byte_type* term,
     nsym = static_cast<uint32_t>(classify::BuildUtf8CpBounds(
       term, size,
       simdutf::validate_utf8(reinterpret_cast<const char*>(term) + 1, size - 2),
-      _fill_bounds));
+      _fill_bounds, Allocator()));
     bounds = _fill_bounds.data();
   }
   const auto n = static_cast<uint32_t>(_ngram.min_gram());
@@ -247,8 +250,6 @@ WildcardTokenizer::WildcardTokenizer(Tokenizer::ptr base_analyzer,
       {},
       {},
     }},
-    _terms{Scratch()},
-    _fill_bounds{Scratch()},
     _binary_terms{binary_terms} {
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();

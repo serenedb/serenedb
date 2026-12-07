@@ -27,7 +27,7 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/containers/tracked_row.hpp"
 #include "iresearch/utils/serializer.hpp"
 
 namespace duckdb {
@@ -115,9 +115,9 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
 
   Tokenizer::ptr _analyzer;
   NGram _ngram;
-  TrackedScratchVector<byte_type> _terms;
-  TrackedVector<uint32_t> _fill_bounds;
-  ValueAnalyzer _sub_analyzer{Scratch()};
+  containers::TrackedRow<byte_type> _terms;
+  containers::TrackedRow<uint32_t> _fill_bounds;
+  ValueAnalyzer _sub_analyzer{Allocator()};
   bool _base_keeps_ascii = false;
   bool _binary_terms = false;
 };

@@ -20,8 +20,9 @@
 
 #include "union_tokenizer.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <duckdb/common/vector/flat_vector.hpp>
-#include <ranges>
 #include <span>
 #include <string_view>
 
@@ -71,13 +72,12 @@ Tokenizer::ptr UnionTokenizer::Make(const Options& options,
     CreateTokenizers(options.children, ctx.cache));
 }
 
-UnionTokenizer::~UnionTokenizer() = default;
+UnionTokenizer::~UnionTokenizer() { _state.Free(Allocator()); }
 
 void UnionTokenizer::SubTokens::Consume(TokenBatch& batch, DocRuns) {
   const auto count = batch.count;
-  const auto first = terms.size();
-  terms.insert(terms.end(), batch.terms, batch.terms + count);
-  auto* const added = terms.data() + first;
+  auto* const added = terms.Append(_arena.Account(), count);
+  absl::c_copy(std::span{batch.terms, count}, added);
   for (uint32_t i = 0; i < count; ++i) {
     const auto size = added[i].GetSize();
     if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
@@ -91,19 +91,20 @@ void UnionTokenizer::SubTokens::Consume(TokenBatch& batch, DocRuns) {
     _sub_interned = true;
     added[i] = ArenaString(_arena, std::string_view{data, size});
   }
+  auto* const out = pos.Append(_arena.Account(), count);
   if (_dense) {
-    const auto ordinals =
-      std::views::iota(_dense_pos + 1, _dense_pos + 1 + count);
-    pos.insert(pos.end(), ordinals.begin(), ordinals.end());
+    for (uint32_t i = 0; i < count; ++i) {
+      out[i] = _dense_pos + 1 + i;
+    }
     _dense_pos += count;
   } else {
-    pos.insert(pos.end(), batch.pos, batch.pos + count);
+    absl::c_copy(std::span{batch.pos, count}, out);
   }
 }
 
 void UnionTokenizer::CollectSubs(duckdb::string_t data) {
-  if (!_state) {
-    _state = MakeTrackedUniqueForOverwrite<Sub[]>(Scratch(), _subs.size());
+  if (_state.size() != _subs.size()) {
+    _state.Resize(Allocator(), _subs.size());
     for (size_t k = 0; k < _subs.size(); ++k) {
       _state[k].dense = !_subs[k]->Traits().explicit_pos;
     }
@@ -121,7 +122,7 @@ void UnionTokenizer::CollectSubs(duckdb::string_t data) {
 
 template<TokenLayout Layout>
 void UnionTokenizer::EmitMerged(TokenSink& sink, duckdb::string_t raw) {
-  const std::span<Sub> subs{_state.get(), _subs.size()};
+  const std::span<Sub> subs{_state.data(), _state.size()};
   const auto* const terms = _tokens.terms.data();
   const auto* const pos = _tokens.pos.data();
   const auto* const vbeg = raw.GetData();

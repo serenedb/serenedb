@@ -45,7 +45,7 @@ TokenTraits StemmingTokenizer::ResolveTraits(const Options& options) {
 }
 
 StemmingTokenizer::StemmingTokenizer(const Options& options)
-  : TypedTokenizer{ResolveTraits(options)}, _cache{Scratch()} {
+  : TypedTokenizer{ResolveTraits(options)}, _cache{Allocator()} {
   if (options.locale.IsBogus()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("stem_words: invalid locale"));

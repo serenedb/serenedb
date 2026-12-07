@@ -60,10 +60,7 @@ ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
     _max{options.max_shingle_size},
     _output_unigrams{options.output_unigrams},
     _fallback_unigrams{options.fallback_unigrams},
-    _separator{options.token_separator},
-    _freq{Scratch()},
-    _shingle_sizes{Scratch()},
-    _tok_psum{Scratch()} {
+    _separator{options.token_separator} {
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();
   }
@@ -80,10 +77,10 @@ ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
 template<bool HasFrequent>
 void ShingleTokenizer::BuildTables(std::span<const duckdb::string_t> tok) {
   const auto n = static_cast<uint32_t>(tok.size());
-  _tok_psum.resize(n + 1);
+  _tok_psum.Resize(Allocator(), n + 1);
   _tok_psum[0] = 0;
   if constexpr (HasFrequent) {
-    _freq.resize(n);
+    _freq.Resize(Allocator(), n);
   }
   for (uint32_t k = 0; k < n; ++k) {
     _tok_psum[k + 1] = _tok_psum[k] + tok[k].GetSize();
@@ -141,7 +138,7 @@ void ShingleTokenizer::EmitBaseTokens(const duckdb::string_t* raw,
       }
       for (uint32_t s = _min; s <= reach; ++s) {
         if (s == _min || orv) {
-          sizes.push_back(s);
+          sizes.emplace_back(Allocator(), s);
         }
         if (i + s < n) {
           orv |= _freq[i + s] != 0;

@@ -52,9 +52,7 @@ Kernel KernelFor(const Options& options) noexcept {
 }  // namespace
 
 NGramTokenizer::NGramTokenizer(Options options)
-  : TypedTokenizer{ResolveTraits(options)},
-    _options(std::move(options)),
-    _fill_bounds{Scratch()} {
+  : TypedTokenizer{ResolveTraits(options)}, _options(std::move(options)) {
   _options.min_gram = std::max<size_t>(_options.min_gram, 1);
   _options.max_gram = std::max(_options.max_gram, _options.min_gram);
   _kernel = KernelFor(_options);
@@ -346,7 +344,7 @@ bool NGramTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
     nsym = static_cast<uint32_t>(classify::BuildUtf8CpBounds(
       base, size,
       simdutf::validate_utf8(reinterpret_cast<const char*>(base), size),
-      _fill_bounds));
+      _fill_bounds, Allocator()));
     bounds = _fill_bounds.data();
   }
   const GramSink<Layout, Identity> gram_sink{sink, base, size, bounds};

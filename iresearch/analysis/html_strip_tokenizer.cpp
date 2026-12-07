@@ -304,8 +304,9 @@ template<TokenLayout Layout>
 class TextRuns {
  public:
   TextRuns(TokenSink& sink, const char* base, const char* end,
-           TrackedScratchVector<char>& word) noexcept
-    : _sink{sink}, _base{base}, _end{end}, _word{word} {}
+           containers::TrackedRow<char>& word,
+           TrackedAllocator<> alloc) noexcept
+    : _sink{sink}, _base{base}, _end{end}, _word{word}, _alloc{alloc} {}
 
   void EmitRaw(const char* first, const char* last) {
     while (first != last && IsSpace(*first)) {
@@ -382,29 +383,20 @@ class TextRuns {
   void OpenWord(const char* first) noexcept {
     _word_first = first;
     _word_last = first;
-    _word_size = 0;
+    _word.clear();
     _pieces = 0;
     _decoded = false;
   }
 
-  IRS_FORCE_INLINE char* Grow(size_t n) {
-    if (_word_size + n > _word.size()) [[unlikely]] {
-      _word.resize(std::max(2 * _word.size(), _word_size + n + 64));
-    }
-    char* out = _word.data() + _word_size;
-    _word_size += n;
-    return out;
-  }
-
   IRS_FORCE_INLINE void Append(const char* first, const char* last) {
     const auto n = static_cast<size_t>(last - first);
-    std::memcpy(Grow(n), first, n);
+    std::memcpy(_word.Append(_alloc, n), first, n);
   }
 
   void AppendCodePoint(uint32_t cp) {
-    auto* out = Grow(re2::UTFmax);
+    auto* out = _word.Append(_alloc, re2::UTFmax);
     const re2::Rune rune = cp;
-    _word_size -= re2::UTFmax - re2::runetochar(out, &rune);
+    _word.Truncate(_word.size() - re2::UTFmax + re2::runetochar(out, &rune));
   }
 
   const char* ExtendWord(const char* p, const char* last) {
@@ -446,15 +438,15 @@ class TextRuns {
       _sink.template EmitSlice<Layout>(_base, _end, offs);
     } else {
       _sink.template Emit<Layout>(_word.data(),
-                                  static_cast<uint32_t>(_word_size), offs);
+                                  static_cast<uint32_t>(_word.size()), offs);
     }
   }
 
   TokenSink& _sink;
   const char* _base;
   const char* _end;
-  TrackedScratchVector<char>& _word;
-  size_t _word_size = 0;
+  containers::TrackedRow<char>& _word;
+  TrackedAllocator<> _alloc;
   const char* _word_first = nullptr;
   const char* _word_last = nullptr;
   uint32_t _pieces = 0;
@@ -467,7 +459,7 @@ template<TokenLayout Layout>
 bool HtmlStripTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
   const char* const base = raw.GetData();
   const char* const end = base + raw.GetSize();
-  TextRuns<Layout> runs{sink, base, end, _word};
+  TextRuns<Layout> runs{sink, base, end, _word, Allocator()};
   const char* text = base;
   const char* p = base;
   for (;;) {

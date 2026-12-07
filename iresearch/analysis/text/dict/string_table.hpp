@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
@@ -44,6 +45,15 @@
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis::dict {
+
+struct ArenaWord {
+  explicit ArenaWord(std::string_view word) : chars{word} {}
+
+  explicit operator std::string_view() const noexcept { return chars.AsView(); }
+
+  mutable duckdb::string_t chars;
+};
+
 namespace detail {
 
 static_assert(std::endian::native == std::endian::little);
@@ -175,6 +185,39 @@ IRS_FORCE_INLINE inline size_t TableOf(std::string_view word) noexcept {
                                             : kTableOf<Key<3>>;
 }
 
+struct ArenaWordHash {
+  using is_transparent = void;
+
+  size_t operator()(std::string_view word) const noexcept {
+    return absl::HashOf(word);
+  }
+  size_t operator()(const ArenaWord& word) const noexcept {
+    return absl::HashOf(word.chars.AsView());
+  }
+};
+
+struct ArenaWordEq {
+  using is_transparent = void;
+
+  bool operator()(const ArenaWord& lhs, const ArenaWord& rhs) const noexcept {
+    return lhs.chars == rhs.chars;
+  }
+  bool operator()(const ArenaWord& lhs, std::string_view rhs) const noexcept {
+    return lhs.chars.AsView() == rhs;
+  }
+};
+
+template<template<typename...> typename Table, typename LongKey,
+         typename... Mapped>
+struct LongTableOf {
+  using Type = Table<LongKey, Mapped...>;
+};
+
+template<template<typename...> typename Table, typename... Mapped>
+struct LongTableOf<Table, ArenaWord, Mapped...> {
+  using Type = Table<ArenaWord, Mapped..., ArenaWordHash, ArenaWordEq>;
+};
+
 template<template<typename...> typename Table, typename LongKey,
          typename... Mapped>
 class StringTable {
@@ -183,7 +226,7 @@ class StringTable {
  protected:
   template<size_t N>
   using FixedTable = Table<Key<N>, Mapped...>;
-  using LongTable = Table<LongKey, Mapped...>;
+  using LongTable = typename LongTableOf<Table, LongKey, Mapped...>::Type;
 
   static constexpr const auto& KeyOf(const auto& entry) noexcept {
     if constexpr (sizeof...(Mapped) == 0) {
@@ -224,8 +267,6 @@ class StringTable {
   void Clear() {
     ForEachTable([](auto& table) { table.clear(); });
   }
-
-  void ClearLong() { std::get<kFixedClasses>(_tables).clear(); }
 
   void EraseHalf() {
     size_t remove = Size() / 2;

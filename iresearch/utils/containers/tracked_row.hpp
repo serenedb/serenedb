@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
 #include <type_traits>
@@ -48,6 +49,7 @@ class TrackedRow {
   ~TrackedRow() { SDB_ASSERT(!_data); }
 
   size_t size() const noexcept { return _size; }
+  size_t capacity() const noexcept { return _capacity; }
   bool empty() const noexcept { return _size == 0; }
 
   T* data() noexcept { return _data; }
@@ -75,17 +77,51 @@ class TrackedRow {
   template<typename... Args>
   T& emplace_back(TrackedAllocator<> alloc, Args&&... args) {
     if (_size == _capacity) {
-      Grow(alloc);
+      Reserve(alloc, size_t{_size} + 1, _size);
     }
     auto* value = std::construct_at(_data + _size, std::forward<Args>(args)...);
     ++_size;
     return *value;
   }
 
-  void clear() noexcept {
-    std::destroy_n(_data, _size);
-    _size = 0;
+  T* Append(TrackedAllocator<> alloc, size_t count) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    if (count > _capacity - _size) [[unlikely]] {
+      Reserve(alloc, size_t{_size} + count, _size);
+    }
+    return _data + std::exchange(_size, _size + static_cast<uint32_t>(count));
   }
+
+  void Resize(TrackedAllocator<> alloc, size_t size) {
+    if (size > _capacity) {
+      Reserve(alloc, size, _size);
+    }
+    if (size > _size) {
+      std::uninitialized_value_construct_n(_data + _size, size - _size);
+    } else {
+      std::destroy(_data + size, _data + _size);
+    }
+    _size = static_cast<uint32_t>(size);
+  }
+
+  template<typename Write>
+  void Overwrite(TrackedAllocator<> alloc, size_t bound, Write&& write) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    if (bound > _capacity) {
+      Reserve(alloc, bound, 0);
+    }
+    const size_t size = write(_data);
+    SDB_ASSERT(size <= bound);
+    _size = static_cast<uint32_t>(size);
+  }
+
+  void Truncate(size_t size) noexcept {
+    SDB_ASSERT(size <= _size);
+    std::destroy(_data + size, _data + _size);
+    _size = static_cast<uint32_t>(size);
+  }
+
+  void clear() noexcept { Truncate(0); }
 
   void Free(TrackedAllocator<> alloc) noexcept {
     clear();
@@ -97,17 +133,24 @@ class TrackedRow {
   }
 
  private:
-  void Grow(TrackedAllocator<> alloc) {
+  static constexpr size_t kMaxCapacity = std::numeric_limits<uint32_t>::max();
+
+  void Reserve(TrackedAllocator<> alloc, size_t needed, uint32_t keep) {
     static_assert(std::is_nothrow_move_constructible_v<T>);
-    const uint32_t capacity = std::max<uint32_t>(2 * _capacity, 4);
+    if (needed > kMaxCapacity) [[unlikely]] {
+      ThrowAllocationFailure("row capacity exceeds 2^32 elements");
+    }
+    const auto capacity = static_cast<uint32_t>(std::min(
+      std::max({needed, 2 * size_t{_capacity}, size_t{4}}), kMaxCapacity));
     TrackedAllocator<T> typed{alloc};
     auto* data = typed.allocate(capacity);
-    std::uninitialized_move_n(_data, _size, data);
+    std::uninitialized_move_n(_data, keep, data);
     std::destroy_n(_data, _size);
     if (_data) {
       typed.deallocate(_data, _capacity);
     }
     _data = data;
+    _size = keep;
     _capacity = capacity;
   }
 

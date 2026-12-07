@@ -244,11 +244,13 @@ class Tokenizer {
   }
 
  protected:
-  TrackedAllocator<> Scratch() noexcept { return TrackedAllocator<>{_scratch}; }
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
 
  private:
   TokenTraits _traits;
-  LocalBudget _scratch;
+  LocalBudget _budget;
 };
 
 // The generic per-block preparation step: derive only the facts some

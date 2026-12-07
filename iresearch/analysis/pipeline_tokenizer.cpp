@@ -23,6 +23,7 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <cstring>
+#include <memory>
 #include <span>
 
 #include "iresearch/analysis/process_tokens.hpp"
@@ -86,6 +87,7 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
   bool producer_stable = false;
   bool head_keeps_ascii = false;
   std::vector<bool> filter_keeps_ascii;
+  std::vector<LinkSpec> specs;
   for (size_t i = 0; i < options.size(); ++i) {
     SDB_ASSERT(options[i]);
     auto& child = *options[i];
@@ -111,11 +113,11 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
         segment_stable &= traits.stable;
       } else {
         auto* expander = dynamic_cast<TokenExpander*>(&child);
-        const bool first = _links.empty();
+        const bool first = specs.empty();
         offsets.push_back(segment_first);
-        _links.push_back(MakeTrackedOwned<ChainSink>(
-          Allocator(), Allocator(), expander, expander ? nullptr : &child,
-          first && producer_dense, first && producer_stable && segment_stable));
+        specs.emplace_back(expander, expander ? nullptr : &child,
+                           first && producer_dense,
+                           first && producer_stable && segment_stable);
         segment_first = static_cast<uint32_t>(_filters.size());
         segment_stable = true;
       }
@@ -125,25 +127,50 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
   _front = _pipeline.front().get();
   _interpose = segment_first != _filters.size();
   if (_interpose) {
-    const bool first = _links.empty();
+    const bool first = specs.empty();
     offsets.push_back(segment_first);
-    _links.push_back(MakeTrackedOwned<ChainSink>(
-      Allocator(), Allocator(), nullptr, nullptr, first && producer_dense,
-      first && producer_stable && segment_stable));
+    specs.emplace_back(nullptr, nullptr, first && producer_dense,
+                       first && producer_stable && segment_stable);
   }
-  SDB_ASSERT(!_links.empty());
+  SDB_ASSERT(!specs.empty());
+  BuildLinks(specs);
   for (size_t i = 0, n = _links.size(); i < n; ++i) {
     const uint32_t end =
       i + 1 == n ? static_cast<uint32_t>(_filters.size()) : offsets[i + 1];
-    _links[i]->SetFilters({_filters.data() + offsets[i], end - offsets[i]});
+    _links[i].SetFilters({_filters.data() + offsets[i], end - offsets[i]});
     bool filters_keep = true;
     for (uint32_t f = offsets[i]; f < end; ++f) {
       filters_keep = filters_keep && filter_keeps_ascii[f];
     }
-    _links[i]->SetAsciiPreservation(head_keeps_ascii && filters_keep);
+    _links[i].SetAsciiPreservation(head_keeps_ascii && filters_keep);
   }
   _chain = _interpose ? _links.size() - 1 : _links.size();
-  _head = _links.front().get();
+  _head = &_links.front();
+}
+
+PipelineTokenizer::~PipelineTokenizer() {
+  if (!_links.empty()) {
+    std::destroy(_links.begin(), _links.end());
+    TrackedAllocator<ChainSink>{Allocator()}.deallocate(_links.data(),
+                                                        _links.size());
+  }
+}
+
+void PipelineTokenizer::BuildLinks(std::span<const LinkSpec> specs) {
+  TrackedAllocator<ChainSink> typed{Allocator()};
+  auto* links = typed.allocate(specs.size());
+  size_t built = 0;
+  absl::Cleanup undo = [&] {
+    std::destroy_n(links, built);
+    typed.deallocate(links, specs.size());
+  };
+  for (const auto& spec : specs) {
+    std::construct_at(links + built, Allocator(), spec.expander, spec.terminal,
+                      spec.dense, spec.stable);
+    ++built;
+  }
+  std::move(undo).Cancel();
+  _links = {links, specs.size()};
 }
 
 void PipelineTokenizer::BindLinks(TokenSink& sink, TokenLayout layout,
@@ -153,17 +180,17 @@ void PipelineTokenizer::BindLinks(TokenSink& sink, TokenLayout layout,
   _bound_column = column;
   const size_t chain = column ? _chain : _links.size();
   for (size_t i = 0; i < chain; ++i) {
-    auto& out = i + 1 == chain ? sink : _links[i + 1]->writer;
-    _links[i]->Bind(&out, layout, column || i + 1 != chain);
+    auto& out = i + 1 == chain ? sink : _links[i + 1].writer;
+    _links[i].Bind(&out, layout, column || i + 1 != chain);
   }
   if (column && _interpose) {
-    _links.back()->Bind(nullptr, layout, false);
+    _links.back().Bind(nullptr, layout, false);
   }
 }
 
 void PipelineTokenizer::DiscardLinks() noexcept {
   for (auto& link : _links) {
-    link->writer.Discard();
+    link.writer.Discard();
   }
 }
 
@@ -208,7 +235,7 @@ void PipelineTokenizer::ChainSink::PassThrough(TokenBatch& batch, DocRuns runs,
       Compact<layout_tag(), explicit_pos()>(batch, runs, valid);
     },
     _out_layout, !_in_dense);
-  _through->Consume(batch, {{_cruns.get(), runs.size()}, runs.tail_open});
+  _through->Consume(batch, {{_cruns.data(), runs.size()}, runs.tail_open});
 }
 
 template<TokenLayout L, bool Explicit>
@@ -535,7 +562,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   ctx.traits = ComputeBlockTraits(fmt, count, data, _wanted_traits, ctx.traits);
   for (auto& link : _links) {
-    link->BindColumn(fmt, data, first_doc);
+    link.BindColumn(fmt, data, first_doc);
   }
   _head->SetAscii(ctx.traits.ascii || _split_mixed_blocks);
   TokenConsumer* prev = nullptr;
@@ -545,17 +572,17 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     }
     sink.Discard();
     sink.Rebind(*prev);
-    _links.back()->SetThrough(nullptr);
+    _links.back().SetThrough(nullptr);
   };
   absl::Cleanup discard = [&] { DiscardLinks(); };
   if (_interpose) {
     sink.Finish();
-    prev = sink.Rebind(*_links.back());
-    _links.back()->SetThrough(prev);
+    prev = sink.Rebind(_links.back());
+    _links.back().SetThrough(prev);
   }
   const auto drain = [&] {
     for (size_t i = 0; i < _chain; ++i) {
-      _links[i]->writer.Finish();
+      _links[i].writer.Finish();
     }
     if (_interpose) {
       sink.Finish();
@@ -592,7 +619,7 @@ bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
   }
   ctx.traits = ComputeValueTraits(value, _wanted_traits, ctx.traits);
   for (auto& link : _links) {
-    link->BindValue(value);
+    link.BindValue(value);
   }
   _head->SetAscii(ctx.traits.ascii);
   absl::Cleanup discard = [&] { DiscardLinks(); };
@@ -600,7 +627,7 @@ bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
     return false;
   }
   for (auto& link : _links) {
-    link->writer.Finish();
+    link.writer.Finish();
   }
   std::move(discard).Cancel();
   return true;

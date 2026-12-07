@@ -60,7 +60,7 @@ namespace {
 
 constexpr byte_type kBoundary = WildcardTokenizer::kBoundary;
 
-void AppendEncodedTerm(containers::TrackedRow<byte_type>& terms,
+void AppendEncodedTerm(containers::TrackedBuffer<byte_type>& terms,
                        TrackedAllocator<> alloc, duckdb::string_t term) {
   const size_t size = term.GetSize();
   if (size > std::numeric_limits<int32_t>::max()) [[unlikely]] {
@@ -80,7 +80,7 @@ void AppendEncodedTerm(containers::TrackedRow<byte_type>& terms,
 struct EncodeConsumer final : TokenConsumer {
   static constexpr TokenLayout kLayout = TokenLayout::Terms;
 
-  explicit EncodeConsumer(containers::TrackedRow<byte_type>& terms,
+  explicit EncodeConsumer(containers::TrackedBuffer<byte_type>& terms,
                           TrackedAllocator<> alloc) noexcept
     : terms{&terms}, alloc{alloc} {}
 
@@ -100,7 +100,7 @@ struct EncodeConsumer final : TokenConsumer {
     }
   }
 
-  containers::TrackedRow<byte_type>* terms;
+  containers::TrackedBuffer<byte_type>* terms;
   TrackedAllocator<> alloc;
   size_t from = 0;
   bool track_ascii = true;

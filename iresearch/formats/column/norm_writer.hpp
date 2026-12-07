@@ -29,7 +29,7 @@
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -142,7 +142,7 @@ class NormColumnWriter final {
             .regions = {_regions.data(), _regions.size()}};
   }
 
-  containers::TrackedRow<NormRegionMeta> TakeRegions() noexcept {
+  containers::TrackedBuffer<NormRegionMeta> TakeRegions() noexcept {
     return std::move(_regions);
   }
 
@@ -160,7 +160,7 @@ class NormColumnWriter final {
   Open _open;
   uint32_t _row_group_size;
   uint64_t _row_count = 0;
-  containers::TrackedRow<NormRegionMeta> _regions;
+  containers::TrackedBuffer<NormRegionMeta> _regions;
   TrackedVector<uint32_t> _values;
   NormRegionMeta _region;
   bool _open_region = false;

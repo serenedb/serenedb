@@ -312,7 +312,7 @@ ColumnReader::BlockMetas FreezeBlocks(ArenaAllocator& arena, BlockRow& sink) {
 }
 
 containers::Fixed<VariantRgMeta> FreezeLayouts(
-  ArenaAllocator& arena, containers::TrackedRow<VariantRgMeta>& layouts) {
+  ArenaAllocator& arena, containers::TrackedBuffer<VariantRgMeta>& layouts) {
   auto frozen = MakeArray<VariantRgMeta>(
     arena, layouts.size(), [&](size_t i) { return std::move(layouts[i]); });
   layouts.clear();

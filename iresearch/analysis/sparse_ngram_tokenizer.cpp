@@ -96,7 +96,7 @@ uint64_t FillWindowHashes(const char* data, size_t count, size_t window,
 
 void FillWindowHashesCp(const byte_type* data, const byte_type* end,
                         const uint32_t* bounds, size_t count, size_t window,
-                        containers::TrackedRow<uint32_t>& units,
+                        containers::TrackedBuffer<uint32_t>& units,
                         TrackedAllocator<> alloc, uint32_t* out) {
   const size_t size = count + window - 1;
   units.Overwrite(alloc, size, [&](uint32_t* p) {

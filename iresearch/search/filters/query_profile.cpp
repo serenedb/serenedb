@@ -307,7 +307,7 @@ QueryProfile::QueryProfile(TrackedAllocator<> account,
     _arena{_budget},
     _nodes{_arena.Allocate<Prepared>(filters.size()), filters.size()},
     _executed{
-      _arena.Allocate<containers::TrackedRow<Executed*>>(filters.size()),
+      _arena.Allocate<containers::TrackedBuffer<Executed*>>(filters.size()),
       filters.size()},
     _size{static_cast<uint32_t>(filters.size())} {
   _ids.reserve(filters.size());

@@ -24,7 +24,7 @@
 #include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 
 namespace irs::analysis {
 
@@ -128,11 +128,11 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
   Options _options;
   size_t _window{2};
   bool _generic{false};
-  containers::TrackedRow<HashAndPos> _stack;
-  containers::TrackedRow<EmitKSlot> _pending;
-  containers::TrackedRow<uint32_t> _hashes;
-  containers::TrackedRow<uint32_t> _bounds;
-  containers::TrackedRow<uint32_t> _units;
+  containers::TrackedBuffer<HashAndPos> _stack;
+  containers::TrackedBuffer<EmitKSlot> _pending;
+  containers::TrackedBuffer<uint32_t> _hashes;
+  containers::TrackedBuffer<uint32_t> _bounds;
+  containers::TrackedBuffer<uint32_t> _units;
 };
 
 }  // namespace irs::analysis

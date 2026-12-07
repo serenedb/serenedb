@@ -28,7 +28,7 @@
 #include <vector>
 
 #include "iresearch/analysis/process_tokens.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/locale_serde.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "tokenizer.hpp"
@@ -114,8 +114,8 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
   Options _options;
   duckdb::text::Transform _transform;
   duckdb::text::TransformBuffer _transform_buf;
-  containers::TrackedRow<char> _norm_buf;
-  containers::TrackedRow<char> _decompose_buf;
+  containers::TrackedBuffer<char> _norm_buf;
+  containers::TrackedBuffer<char> _decompose_buf;
   CasePath _case_path = CasePath::Fast;
 };
 

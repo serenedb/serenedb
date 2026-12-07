@@ -34,7 +34,7 @@
 #include "iresearch/search/detail/row_values.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -166,7 +166,7 @@ class PhraseCheck final : public TokenConsumer {
       uint64_t ways = 0;
     };
 
-    using Slot = containers::TrackedRow<PosAttr::value_t>;
+    using Slot = containers::TrackedBuffer<PosAttr::value_t>;
 
     std::span<Slot> Slots() const noexcept {
       return {_slots.get(), _slots.get_deleter().count};

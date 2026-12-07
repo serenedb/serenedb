@@ -33,7 +33,7 @@
 
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -241,7 +241,7 @@ class QueryProfile {
   ArenaFlatHashMap<const Filter*, uint32_t> _ids{_arena};
   std::span<Prepared> _nodes;
   mutable absl::Mutex _mutex;
-  std::span<containers::TrackedRow<Executed*>> _executed;
+  std::span<containers::TrackedBuffer<Executed*>> _executed;
   RootChecks _checks;
   uint32_t _size = 0;
   uint64_t _timer_ticks = 0;

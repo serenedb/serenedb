@@ -49,7 +49,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -87,7 +87,7 @@ struct ColumnWriterOptions {
   bool operator==(const ColumnWriterOptions&) const = default;
 };
 
-using BlockRow = containers::TrackedRow<ColumnBlockMeta>;
+using BlockRow = containers::TrackedBuffer<ColumnBlockMeta>;
 
 struct ColumnWriteState {
   void Free(TrackedAllocator<> alloc) noexcept {
@@ -105,8 +105,8 @@ struct ColumnWriteState {
   uint64_t list_distinct = 0;
   BlockRow data;
   BlockRow validity;
-  containers::TrackedRow<VariantRgMeta> variant_rgs;
-  containers::TrackedRow<ColumnWriteState> children;
+  containers::TrackedBuffer<VariantRgMeta> variant_rgs;
+  containers::TrackedBuffer<ColumnWriteState> children;
 };
 
 class ColumnSource final {

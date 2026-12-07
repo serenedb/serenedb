@@ -304,7 +304,7 @@ template<TokenLayout Layout>
 class TextRuns {
  public:
   TextRuns(TokenSink& sink, const char* base, const char* end,
-           containers::TrackedRow<char>& word,
+           containers::TrackedBuffer<char>& word,
            TrackedAllocator<> alloc) noexcept
     : _sink{sink}, _base{base}, _end{end}, _word{word}, _alloc{alloc} {}
 
@@ -445,7 +445,7 @@ class TextRuns {
   TokenSink& _sink;
   const char* _base;
   const char* _end;
-  containers::TrackedRow<char>& _word;
+  containers::TrackedBuffer<char>& _word;
   TrackedAllocator<> _alloc;
   const char* _word_first = nullptr;
   const char* _word_last = nullptr;

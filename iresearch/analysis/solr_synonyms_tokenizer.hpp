@@ -28,6 +28,7 @@
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/text/dict/string_table.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis {
@@ -64,22 +65,26 @@ class SolrSynonymsTokenizer final
     bool operator==(const SynonymsLine& line) const = default;
   };
 
-  struct State : duckdb::ObjectCacheEntry {
+  struct State final : duckdb::ObjectCacheEntry {
     static constexpr std::string_view ObjectType() {
       return "solr_synonyms_state";
     }
 
     std::string GetObjectType() final { return std::string{ObjectType()}; }
 
+    ~State() final {
+      text.Free(TrackedAllocator<>{budget});
+      words.Free(TrackedAllocator<>{budget});
+    }
+
     duckdb::optional_idx GetEstimatedCacheMemory() const final {
-      return text.get_deleter().count +
-             words.get_deleter().count * sizeof(std::string_view) +
+      return text.capacity() + words.capacity() * sizeof(std::string_view) +
              synonyms.MemoryBytes();
     }
 
     LocalBudget budget;
-    TrackedUniquePtr<char[]> text;
-    TrackedUniquePtr<std::string_view[]> words;
+    containers::TrackedBuffer<char> text;
+    containers::TrackedBuffer<std::string_view> words;
     SynonymsMap synonyms{TrackedAllocator<>{budget}};
   };
 

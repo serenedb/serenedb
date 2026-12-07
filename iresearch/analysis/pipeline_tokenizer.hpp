@@ -28,6 +28,7 @@
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -57,6 +58,8 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
   explicit PipelineTokenizer(std::vector<Tokenizer::ptr> children);
 
+  ~PipelineTokenizer() final;
+
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<PipelineTokenizer>::id();
   }
@@ -84,7 +87,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   void Unbind() noexcept final {
     _bound_sink = nullptr;
     for (auto& link : _links) {
-      link->Discard();
+      link.Discard();
     }
     for (auto& sub : _pipeline) {
       sub->Unbind();
@@ -94,7 +97,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   size_t MemoryUsage() const noexcept final {
     size_t size = _links.size() * sizeof(ChainSink);
     for (const auto& link : _links) {
-      size += link->ScratchBytes();
+      size += link.ScratchBytes();
     }
     for (const auto& sub : _pipeline) {
       size += sub->MemoryUsage();
@@ -134,8 +137,9 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _rebase.link = this;
     }
 
-    TrackedAllocator<> get_allocator() const noexcept {
-      return _arena.Account();
+    ~ChainSink() {
+      DeleteTracked(_arena.Account(), _scratch);
+      _cruns.Free(_arena.Account());
     }
 
     void SetFilters(std::span<TokenStage* const> filters) noexcept {
@@ -147,8 +151,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _out_layout = out_layout;
       _brackets = brackets;
       if (_terminal && !_scratch) {
-        _scratch =
-          MakeTrackedUnique<TokenSink>(_arena.Account(), _arena.Account());
+        _scratch = NewTracked<TokenSink>(_arena.Account(), _arena.Account());
         _scratch->Bind(_rebase, nullptr);
       }
     }
@@ -162,9 +165,8 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
     void SetThrough(TokenConsumer* through) {
       _through = through;
-      if (through && !_cruns) {
-        _cruns = MakeTrackedUniqueForOverwrite<DocRun[]>(
-          _arena.Account(), TokenBatch::kCapacity + 1);
+      if (through && _cruns.empty()) {
+        _cruns.Resize(_arena.Account(), TokenBatch::kCapacity + 1);
       }
     }
 
@@ -267,7 +269,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
     std::span<TokenStage* const> _filters;
     TokenConsumer* _through = nullptr;
-    TrackedUniquePtr<DocRun[]> _cruns;
+    containers::TrackedBuffer<DocRun> _cruns;
     TokenExpander* _expander;
     Tokenizer* _terminal;
     TokenSink* _out = nullptr;
@@ -279,7 +281,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     doc_id_t _first_doc = 0;
     ChainPos _pos;
     ChildPos _cp;
-    TrackedUniquePtr<TokenSink> _scratch;
+    TokenSink* _scratch = nullptr;
     Rebase _rebase;
     ArenaAllocator _arena;
     TokenLayout _out_layout{};
@@ -298,6 +300,14 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     uint64_t _valid[TokenBatch::kValidWords];
   };
 
+  struct LinkSpec {
+    TokenExpander* expander;
+    Tokenizer* terminal;
+    bool dense;
+    bool stable;
+  };
+
+  void BuildLinks(std::span<const LinkSpec> specs);
   void BindLinks(TokenSink& sink, TokenLayout layout, bool column);
   IRS_NO_INLINE void DiscardLinks() noexcept;
 
@@ -308,7 +318,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   // mixed block worth refining per value.
   bool _split_mixed_blocks = false;
   std::vector<TokenStage*> _filters;
-  TrackedVector<TrackedOwnedPtr<ChainSink>> _links{Allocator()};
+  std::span<ChainSink> _links;
   ChainSink* _head = nullptr;
   size_t _chain = 0;
   bool _interpose = false;

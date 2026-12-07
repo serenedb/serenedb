@@ -153,22 +153,21 @@ WordnetSynonymsTokenizer::MakeState(std::string_view text) {
     return state;
   }
   const TrackedAllocator<> alloc{state->budget};
-  state->text = MakeTrackedUniqueForOverwrite<char[]>(alloc, text.size());
-  auto* const base = state->text.get();
-  std::memcpy(base, text.data(), text.size());
+  state->text.Overwrite(alloc, text.size(), [&](char* p) {
+    std::memcpy(p, text.data(), text.size());
+    return text.size();
+  });
+  char* const base = state->text.data();
 
+  uint32_t synonyms = 0;
   TrackedVector<Entry> entries{alloc};
   entries.reserve(absl::c_count(text, '\n') + 1);
-  TrackedVector<uint32_t> bounds{alloc};
   ForEachEntry({base, text.size()},
                [&](std::string_view synonym, std::string_view id) {
                  auto& group = state->mapping[synonym];
                  if (group.size == 0) {
-                   group.begin = static_cast<uint32_t>(bounds.size());
-                   bounds.push_back(0);
+                   group = {.begin = synonyms++, .size = 1};
                  }
-                 ++group.size;
-                 ++bounds[group.begin];
                  entries.push_back({
                    .key = group.begin,
                    .id_begin = static_cast<uint32_t>(id.data() - base),
@@ -179,38 +178,36 @@ WordnetSynonymsTokenizer::MakeState(std::string_view text) {
     return state;
   }
 
-  uint32_t total = 0;
-  for (auto& bound : bounds) {
-    total += std::exchange(bound, total);
-  }
-  bounds.push_back(total);
-  state->ids =
-    MakeTrackedUniqueForOverwrite<std::string_view[]>(alloc, entries.size());
-  auto* const ids = state->ids.get();
-  for (const auto& entry : entries) {
-    ids[bounds[entry.key]++] = {base + entry.id_begin, entry.id_size};
-  }
-  entries = TrackedVector<Entry>{alloc};
+  const auto id_of = [&](const Entry& entry) {
+    return std::string_view{base + entry.id_begin, entry.id_size};
+  };
+  absl::c_sort(entries, [&](const Entry& lhs, const Entry& rhs) {
+    return lhs.key != rhs.key ? lhs.key < rhs.key : id_of(lhs) < id_of(rhs);
+  });
+  entries.erase(std::ranges::unique(entries,
+                                    [&](const Entry& lhs, const Entry& rhs) {
+                                      return lhs.key == rhs.key &&
+                                             id_of(lhs) == id_of(rhs);
+                                    })
+                  .begin(),
+                entries.end());
 
-  uint32_t begin = 0;
-  uint32_t out = 0;
-  for (size_t key = 0; key + 1 < bounds.size(); ++key) {
-    const std::span range{ids + begin, ids + bounds[key]};
-    absl::c_sort(range);
-    const auto unique = range.first(
-      static_cast<size_t>(std::ranges::unique(range).begin() - range.begin()));
-    if (out != begin) {
-      absl::c_move(unique, ids + out);
+  TrackedVector<uint32_t> starts{alloc};
+  starts.reserve(synonyms + 1);
+  state->ids.Overwrite(alloc, entries.size(), [&](std::string_view* ids) {
+    for (size_t i = 0; i != entries.size(); ++i) {
+      if (i == 0 || entries[i].key != entries[i - 1].key) {
+        starts.push_back(static_cast<uint32_t>(i));
+      }
+      ids[i] = id_of(entries[i]);
     }
-    begin = bounds[key];
-    bounds[key] = out;
-    out += static_cast<uint32_t>(unique.size());
-  }
-  bounds.back() = out;
+    return entries.size();
+  });
+  starts.push_back(static_cast<uint32_t>(entries.size()));
   state->mapping.ForEachMapped([&](Group& group) {
     group = {
-      .begin = bounds[group.begin],
-      .size = bounds[group.begin + 1] - bounds[group.begin],
+      .begin = starts[group.begin],
+      .size = starts[group.begin + 1] - starts[group.begin],
     };
   });
 

@@ -49,7 +49,7 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/containers/fixed.hpp>
 #include <iresearch/utils/containers/flat_rows.hpp>
-#include <iresearch/utils/containers/tracked_row.hpp>
+#include <iresearch/utils/containers/tracked_buffer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/huge_page_allocator.hpp>
 #include <iresearch/utils/query_memory.hpp>
@@ -1337,12 +1337,12 @@ TEST(TrackedTest, FlatRowsKeepTheirRowsInOneChargedArray) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedRowGrowsThroughItsOwnersAllocator) {
+TEST(TrackedTest, TrackedBufferGrowsThroughItsOwnersAllocator) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget;
     const irs::TrackedAllocator<> alloc{budget};
-    irs::containers::TrackedRow<std::unique_ptr<int>> row;
+    irs::containers::TrackedBuffer<std::unique_ptr<int>> row;
     EXPECT_EQ(base, TrackedMemory());
     for (int i = 0; i != 100; ++i) {
       row.emplace_back(alloc, std::make_unique<int>(i));
@@ -1353,7 +1353,7 @@ TEST(TrackedTest, TrackedRowGrowsThroughItsOwnersAllocator) {
     }
     EXPECT_LE(base + static_cast<int64_t>(100 * sizeof(std::unique_ptr<int>)),
               TrackedMemory());
-    irs::containers::TrackedRow<std::unique_ptr<int>> moved{std::move(row)};
+    irs::containers::TrackedBuffer<std::unique_ptr<int>> moved{std::move(row)};
     EXPECT_TRUE(row.empty());
     EXPECT_EQ(99, *moved.back());
     moved.clear();
@@ -1363,12 +1363,12 @@ TEST(TrackedTest, TrackedRowGrowsThroughItsOwnersAllocator) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, TrackedRowOverwriteReusesItsCapacity) {
+TEST(TrackedTest, TrackedBufferOverwriteReusesItsCapacity) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget;
     const irs::TrackedAllocator<> alloc{budget};
-    irs::containers::TrackedRow<char> row;
+    irs::containers::TrackedBuffer<char> row;
     const auto write = [&](std::string_view text) {
       row.Overwrite(alloc, text.size() + 8, [&](char* p) {
         std::memcpy(p, text.data(), text.size());

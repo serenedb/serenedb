@@ -31,7 +31,7 @@
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -154,9 +154,9 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   };
 
   std::optional<Sub> _sub;
-  containers::TrackedRow<uint8_t> _freq;
-  containers::TrackedRow<uint32_t> _shingle_sizes;
-  containers::TrackedRow<uint32_t> _tok_psum;
+  containers::TrackedBuffer<uint8_t> _freq;
+  containers::TrackedBuffer<uint32_t> _shingle_sizes;
+  containers::TrackedBuffer<uint32_t> _tok_psum;
 };
 
 }  // namespace irs::analysis

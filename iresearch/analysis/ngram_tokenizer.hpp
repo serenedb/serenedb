@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 
 namespace irs::analysis {
 
@@ -116,7 +116,7 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   }
 
   Options _options;
-  containers::TrackedRow<uint32_t> _fill_bounds;
+  containers::TrackedBuffer<uint32_t> _fill_bounds;
   Kernel _kernel;
 };
 

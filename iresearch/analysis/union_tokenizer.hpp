@@ -25,7 +25,7 @@
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -157,8 +157,8 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
              pos.capacity() * sizeof(uint32_t) + _arena.AllocationSize();
     }
 
-    containers::TrackedRow<duckdb::string_t> terms;
-    containers::TrackedRow<uint32_t> pos;
+    containers::TrackedBuffer<duckdb::string_t> terms;
+    containers::TrackedBuffer<uint32_t> pos;
 
    private:
     static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
@@ -180,7 +180,7 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   std::vector<Tokenizer::ptr> _subs;
   ValueAnalyzer _analyzer{Allocator()};
   SubTokens _tokens{Allocator()};
-  containers::TrackedRow<Sub> _state;
+  containers::TrackedBuffer<Sub> _state;
 };
 
 }  // namespace irs::analysis

@@ -35,18 +35,18 @@
 namespace irs::containers {
 
 template<typename T>
-class TrackedRow {
+class TrackedBuffer {
  public:
-  TrackedRow() noexcept = default;
+  TrackedBuffer() noexcept = default;
 
-  TrackedRow(TrackedRow&& other) noexcept
+  TrackedBuffer(TrackedBuffer&& other) noexcept
     : _data{std::exchange(other._data, nullptr)},
       _size{std::exchange(other._size, 0)},
       _capacity{std::exchange(other._capacity, 0)} {}
 
-  TrackedRow& operator=(TrackedRow&&) = delete;
+  TrackedBuffer& operator=(TrackedBuffer&&) = delete;
 
-  ~TrackedRow() { SDB_ASSERT(!_data); }
+  ~TrackedBuffer() { SDB_ASSERT(!_data); }
 
   size_t size() const noexcept { return _size; }
   size_t capacity() const noexcept { return _capacity; }
@@ -138,7 +138,7 @@ class TrackedRow {
   void Reserve(TrackedAllocator<> alloc, size_t needed, uint32_t keep) {
     static_assert(std::is_nothrow_move_constructible_v<T>);
     if (needed > kMaxCapacity) [[unlikely]] {
-      ThrowAllocationFailure("row capacity exceeds 2^32 elements");
+      ThrowAllocationFailure("buffer capacity exceeds 2^32 elements");
     }
     const auto capacity = static_cast<uint32_t>(std::min(
       std::max({needed, 2 * size_t{_capacity}, size_t{4}}), kMaxCapacity));

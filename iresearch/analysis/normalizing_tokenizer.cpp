@@ -51,7 +51,7 @@ class TermOutput final : public duckdb::text::TransformOutput {
 
 template<sz_normal_form_t Form>
 std::string_view ComposeInto(std::string_view in,
-                             containers::TrackedRow<char>& out,
+                             containers::TrackedBuffer<char>& out,
                              TrackedAllocator<> alloc) {
   out.Overwrite(alloc, normalize::Bound<Form>(in.size()),
                 [&](char* p)

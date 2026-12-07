@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "tokenizer.hpp"
 
@@ -52,7 +52,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
 
  private:
   Options _options;
-  containers::TrackedRow<char> _word;
+  containers::TrackedBuffer<char> _word;
 };
 
 }  // namespace irs::analysis

@@ -278,6 +278,13 @@ class StringTable {
     });
   }
 
+  void MoveLongKeys(ArenaAllocator& to) {
+    for (const auto& entry : std::get<kFixedClasses>(_tables)) {
+      const auto& key = KeyOf(entry);
+      key.chars = ArenaString(to, key.chars.AsView());
+    }
+  }
+
   void Reserve(size_t words) {
     ForEachTable(
       [=](auto& table) { table.reserve(words / (kFixedClasses + 1)); });
@@ -447,12 +454,6 @@ class StringMap final : public detail::StringTable<Table, Mapped> {
         visit(mapped);
       }
     });
-  }
-
-  void ForEachLong(this auto& self, auto&& visit) {
-    for (auto& [key, mapped] : std::get<detail::kFixedClasses>(self._tables)) {
-      visit(key, mapped);
-    }
   }
 };
 

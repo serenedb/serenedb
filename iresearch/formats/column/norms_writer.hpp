@@ -56,7 +56,7 @@ class SegmentNormsWriter final {
   ArenaAllocator _arena;
   TrackedVector<TrackedOwnedPtr<NormColumnWriter>> _writers;
   containers::TrackedFlatHashMap<field_id, NormColumnWriter*> _by_id;
-  TrackedVector<containers::TrackedRow<NormRegionMeta>> _regions;
+  TrackedVector<containers::TrackedBuffer<NormRegionMeta>> _regions;
 };
 
 }  // namespace irs

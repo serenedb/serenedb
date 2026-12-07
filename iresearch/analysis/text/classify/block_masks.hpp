@@ -34,7 +34,7 @@
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/tracked_row.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -388,7 +388,7 @@ IRS_FORCE_INLINE void ForEachRun(const byte_type* data, size_t size,
 }
 
 size_t BuildUtf8CpBounds(const byte_type* data, size_t size, bool valid_utf8,
-                         containers::TrackedRow<uint32_t>& out,
+                         containers::TrackedBuffer<uint32_t>& out,
                          TrackedAllocator<> alloc);
 
 }  // namespace irs::analysis::classify

@@ -46,9 +46,7 @@ void StemCache::Compact() {
     _stems.Clear();
     _arena.Release();
   };
-  _stems.ForEachLong([&](const WordRef& word, const auto&) {
-    word.chars = ArenaString(survivors, word.chars.AsView());
-  });
+  _stems.MoveLongKeys(survivors);
   _stems.ForEachMapped([&](duckdb::string_t& stem) {
     stem = ArenaString(survivors, stem.AsView());
   });

@@ -119,9 +119,11 @@ SolrSynonymsTokenizer::MakeState(std::string_view text) {
 
   std::string_view input;
   if (!text.empty()) {
-    state->text = MakeTrackedUniqueForOverwrite<char[]>(alloc, text.size());
-    std::memcpy(state->text.get(), text.data(), text.size());
-    input = {state->text.get(), text.size()};
+    state->text.Overwrite(alloc, text.size(), [&](char* p) {
+      std::memcpy(p, text.data(), text.size());
+      return text.size();
+    });
+    input = {state->text.data(), state->text.size()};
   }
 
   size_t keys = 0;
@@ -130,13 +132,10 @@ SolrSynonymsTokenizer::MakeState(std::string_view text) {
     keys += KeysOf(line).size();
     words += line.out.size();
   });
-  if (words != 0) {
-    state->words =
-      MakeTrackedUniqueForOverwrite<std::string_view[]>(alloc, words);
-  }
+  state->words.Resize(alloc, words);
   state->synonyms.Reserve(keys);
 
-  auto* next = state->words.get();
+  auto* next = state->words.data();
   ForEachLine(input, [&](const SynonymsLine& line) {
     const dict::TermList list{{next, line.out.size()}};
     next = absl::c_copy(line.out, next);

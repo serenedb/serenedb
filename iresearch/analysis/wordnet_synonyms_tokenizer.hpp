@@ -30,6 +30,7 @@
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/text/dict/string_table.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis {
@@ -46,26 +47,30 @@ class WordnetSynonymsTokenizer final
 
   using SynonymsMap = dict::StringMap<Group, containers::TrackedFlatHashMap>;
 
-  struct State : duckdb::ObjectCacheEntry {
+  struct State final : duckdb::ObjectCacheEntry {
     static constexpr std::string_view ObjectType() {
       return "wordnet_synonyms_state";
     }
 
     std::string GetObjectType() final { return std::string{ObjectType()}; }
 
+    ~State() final {
+      text.Free(TrackedAllocator<>{budget});
+      ids.Free(TrackedAllocator<>{budget});
+    }
+
     duckdb::optional_idx GetEstimatedCacheMemory() const final {
-      return text.get_deleter().count +
-             ids.get_deleter().count * sizeof(std::string_view) +
+      return text.capacity() + ids.capacity() * sizeof(std::string_view) +
              mapping.MemoryBytes();
     }
 
     std::span<const std::string_view> Ids(Group group) const noexcept {
-      return {ids.get() + group.begin, group.size};
+      return {ids.data() + group.begin, group.size};
     }
 
     LocalBudget budget;
-    TrackedUniquePtr<char[]> text;
-    TrackedUniquePtr<std::string_view[]> ids;
+    containers::TrackedBuffer<char> text;
+    containers::TrackedBuffer<std::string_view> ids;
     SynonymsMap mapping{TrackedAllocator<>{budget}};
   };
 

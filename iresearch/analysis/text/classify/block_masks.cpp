@@ -34,7 +34,7 @@ IRS_FORCE_INLINE inline uint32_t ClassifyUtf8LeadBlock(
 }  // namespace
 
 size_t BuildUtf8CpBounds(const byte_type* data, size_t size, bool valid_utf8,
-                         containers::TrackedRow<uint32_t>& out,
+                         containers::TrackedBuffer<uint32_t>& out,
                          TrackedAllocator<> alloc) {
   size_t n = 0;
   out.Overwrite(alloc, size + 1, [&](uint32_t* bounds) {

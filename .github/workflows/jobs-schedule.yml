@@ -97,6 +97,9 @@ jobs:
     env:
       SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      - name: Remove the test output left on this runner
+        run: docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -106,7 +109,6 @@ jobs:
       - name: Clean the checkout
         run: |
           git config --global --add safe.directory '*'
-          docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
 
       - name: Coverage of the whole system

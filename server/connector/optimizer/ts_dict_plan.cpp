@@ -794,13 +794,11 @@ struct EnumFieldRefs {
   std::optional<size_t> matched_key;
   bool multi_enum = false;
   bool term_virtual = false;
+  bool term_only = false;
   bool non_enum = false;
-  bool whole_value = false;
   bool any_ref = false;
 
-  bool OnlyField() const {
-    return (matched_key || term_virtual) && !non_enum && !whole_value;
-  }
+  bool OnlyField() const { return (matched_key || term_virtual) && !non_enum; }
 };
 
 void CollectEnumFieldRefs(
@@ -815,13 +813,15 @@ void CollectEnumFieldRefs(
         refs.term_virtual = true;
         return;
       }
-      if (col_id != connector::kInvalidColumnId) {
-        const auto it = key_by_field.find(
-          scan.Bind().relation.inverted_config->TermField(col_id));
+      const auto type = ref.GetReturnType().id();
+      if (col_id != connector::kInvalidColumnId &&
+          type != duckdb::LogicalTypeId::LIST &&
+          type != duckdb::LogicalTypeId::ARRAY) {
+        const auto& index = *scan.Bind().relation.inverted_config;
+        const auto field = index.TermField(col_id);
+        const auto it = key_by_field.find(field);
         if (it != key_by_field.end()) {
-          const auto type = ref.GetReturnType().id();
-          refs.whole_value |= type == duckdb::LogicalTypeId::LIST ||
-                              type == duckdb::LogicalTypeId::ARRAY;
+          refs.term_only |= !index.IsKeywordField(field);
           if (!refs.matched_key) {
             refs.matched_key = it->second;
           } else if (*refs.matched_key != it->second) {
@@ -834,8 +834,8 @@ void CollectEnumFieldRefs(
     });
 }
 
-bool IsCoveredColumnResidual(const duckdb::Expression& expr,
-                             const PlannedScan& scan) {
+connector::ColumnId ResidualColumn(const duckdb::Expression& expr,
+                                   const PlannedScan& scan) {
   using C = duckdb::ExpressionClass;
   using T = duckdb::ExpressionType;
   auto col = connector::kInvalidColumnId;
@@ -844,12 +844,8 @@ bool IsCoveredColumnResidual(const duckdb::Expression& expr,
     if (cls == C::BOUND_COLUMN_REF) {
       const auto id =
         scan.IdOf(e.Cast<duckdb::BoundColumnRefExpression>().Binding());
-      const auto* info =
-        scan.Bind().relation.inverted_config->FindColumnInfo(id);
-      if (!info || !info->IsStored()) {
-        return false;
-      }
-      if (col != connector::kInvalidColumnId && col != id) {
+      if (id == connector::kInvalidColumnId ||
+          (col != connector::kInvalidColumnId && col != id)) {
         return false;
       }
       col = id;
@@ -868,7 +864,28 @@ bool IsCoveredColumnResidual(const duckdb::Expression& expr,
       e, [&](const duckdb::Expression& child) { ok = ok && self(child); });
     return ok;
   };
-  return walk(expr) && col != connector::kInvalidColumnId;
+  return walk(expr) ? col : connector::kInvalidColumnId;
+}
+
+bool IsCoveredColumnResidual(const duckdb::Expression& expr,
+                             const PlannedScan& scan) {
+  const auto col = ResidualColumn(expr, scan);
+  if (col == connector::kInvalidColumnId) {
+    return false;
+  }
+  const auto* info = scan.Bind().relation.inverted_config->FindColumnInfo(col);
+  return info && info->IsStored();
+}
+
+std::string UnstoredResidualColumn(const duckdb::Expression& expr,
+                                   const PlannedScan& scan) {
+  const auto& bind_data = scan.Bind();
+  const auto col = ResidualColumn(expr, scan);
+  if (!bind_data.relation.IsInvertedIndex() ||
+      col > connector::kMaxRealColumnIdValue) {
+    return {};
+  }
+  return bind_data.DisplayColumnName(col);
 }
 
 bool ResidualComputesOverColumn(const duckdb::Expression& expr) {
@@ -1769,25 +1786,42 @@ bool IsAcceptorTreeOn(irs::Filter& filter, irs::field_id field) {
   return IsSingleAcceptor(filter, field);
 }
 
-[[noreturn]] void ThrowUnclaimableTsDictConjunct(size_t nfields) {
+[[noreturn]] void ThrowUnclaimableTsDictConjunct(
+  size_t nfields, std::string_view unstored_column) {
+  constexpr std::string_view kMultiField =
+    "multi-field ts_dict_agg() WHERE accepts indexed document predicates "
+    "and keyword term acceptors only";
+  constexpr std::string_view kSingleField =
+    "ts_dict_agg() WHERE accepts indexed document predicates "
+    "(@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar "
+    "post-filters over the enumerated field's terms";
+  constexpr std::string_view kStoredOnly =
+    "A condition the index can't evaluate must read one stored column";
+  constexpr std::string_view kPostFilterOrStored =
+    "A condition the index can't evaluate must be a post-filter over the "
+    "enumerated field's terms or read one stored column";
   if (nfields > 1) {
+    if (!unstored_column.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(kMultiField),
+                      ERR_HINT(kStoredOnly, ": keep column \"", unstored_column,
+                               "\" in the index with `INCLUDE`."));
+    }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(kMultiField),
+                    ERR_HINT("scalar term conditions are not supported here; "
+                             "filter in an outer query over "
+                             "unnest(ts_dict_agg(...))"));
+  }
+  if (!unstored_column.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("multi-field ts_dict_agg() WHERE accepts indexed "
-              "document predicates and keyword term acceptors only"),
-      ERR_HINT("scalar term conditions are not supported here; "
-               "filter in an outer query over "
-               "unnest(ts_dict_agg(...))"));
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(kSingleField),
+      ERR_HINT(kPostFilterOrStored, ": keep column \"", unstored_column,
+               "\" in the index with `INCLUDE`."));
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("ts_dict_agg() WHERE accepts indexed document predicates "
-            "(@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) "
-            "plus scalar post-filters over the enumerated field's "
-            "terms"),
-    ERR_HINT("this predicate can be neither claimed by the index nor "
-             "evaluated over term rows; filter in an outer query "
-             "over unnest(ts_dict_agg(...))"));
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(kSingleField),
+    ERR_HINT(kPostFilterOrStored, " without IN, OR or a subquery."));
 }
 
 irs::Filter::ptr ClaimOptimizedConjunct(
@@ -2129,25 +2163,31 @@ class TsDictFilterClaim {
 
   void ValidateResiduals() {
     irs::containers::FlatHashMap<irs::field_id, size_t> key_by_field;
-    if (EnumeratedFieldCount() == 1) {
-      key_by_field.emplace(_bind_data.ts_dict.requests.front().field_id, 0);
+    for (size_t f = 0; f < EnumeratedFieldCount(); ++f) {
+      key_by_field.try_emplace(_bind_data.ts_dict.requests[f].field_id, f);
     }
     for (size_t i = 0; i < _filters.size(); ++i) {
-      if (_routes[i] != TsDictRoute::Rejected || _filters[i]->HasParameter()) {
-        continue;
-      }
-      if (IsCoveredColumnResidual(*_filters[i], _scan)) {
+      const auto& filter = *_filters[i];
+      if (_routes[i] != TsDictRoute::Rejected || filter.HasParameter()) {
         continue;
       }
       EnumFieldRefs refs;
-      if (EnumeratedFieldCount() == 1) {
-        CollectEnumFieldRefs(*_filters[i], key_by_field, _scan, refs);
+      CollectEnumFieldRefs(filter, key_by_field, _scan, refs);
+      const bool index_only = ContainsTSQueryExpr(filter) ||
+                              connector::ContainsIndexOnlyPredicate(filter);
+      if (!index_only && EnumeratedFieldCount() == 1 && refs.OnlyField()) {
+        _routes[i] = TsDictRoute::PostFilter;
+        continue;
       }
-      if (!refs.OnlyField() || ContainsTSQueryExpr(*_filters[i]) ||
-          connector::ContainsIndexOnlyPredicate(*_filters[i])) {
-        ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount());
+      if (!index_only && (refs.term_only || refs.term_virtual)) {
+        ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(), {});
       }
-      _routes[i] = TsDictRoute::PostFilter;
+      if (IsCoveredColumnResidual(filter, _scan)) {
+        continue;
+      }
+      ThrowUnclaimableTsDictConjunct(
+        EnumeratedFieldCount(),
+        index_only ? std::string{} : UnstoredResidualColumn(filter, _scan));
     }
   }
 
@@ -2200,7 +2240,7 @@ class TsDictFilterClaim {
       auto one = ClaimConjunct(_filters[i], _term_getter, _term_expr_getter);
       if (!one || (_multi_term[i] && irs::ContainsNegation(*one))) {
         if (mandatory) {
-          ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount());
+          ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(), {});
         }
         continue;
       }

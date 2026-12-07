@@ -162,61 +162,109 @@ Brand=FENDT	2
 Status=Open	2
 
 
-# A term row holds one element, so a condition reading the enumerated list
-# whole can't post-filter it: it is refused as it is with another column
-# enumerated.
 statement error
 SELECT ts_dict_agg(plain) FROM ldl_idx WHERE len(tags) = 2
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: this predicate can be neither claimed by the index nor evaluated over term rows; filter in an outer query over unnest(ts_dict_agg(...))
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
 
 
 statement error
 SELECT ts_dict_agg(tags) FROM ldl_idx WHERE len(tags) = 2
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: this predicate can be neither claimed by the index nor evaluated over term rows; filter in an outer query over unnest(ts_dict_agg(...))
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
 
 
 statement error
 SELECT ts_dict_agg(tags) FROM ldl_idx WHERE tags[1] = 'Brand=FENDT'
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: this predicate can be neither claimed by the index nor evaluated over term rows; filter in an outer query over unnest(ts_dict_agg(...))
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
 
 
 statement error
 SELECT ts_dict_count(tags) FROM ldl_idx WHERE cardinality(tags) > 1
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: this predicate can be neither claimed by the index nor evaluated over term rows; filter in an outer query over unnest(ts_dict_agg(...))
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
 
 
 statement error
 SELECT ts_dict_agg(tags) FROM ldl_idx WHERE tags = ['Brand=CLAAS']
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: this predicate can be neither claimed by the index nor evaluated over term rows; filter in an outer query over unnest(ts_dict_agg(...))
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
 
 
 statement error
 SELECT ts_dict_agg(pair) FROM ldl_idx WHERE pair[2] = 'b'
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: this predicate can be neither claimed by the index nor evaluated over term rows; filter in an outer query over unnest(ts_dict_agg(...))
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "pair" in the index with `INCLUDE`.
 
 
-# The same condition over the list's terms, in an outer query.
-query
-SELECT t AS term
-FROM (SELECT unnest(ts_dict_agg(tags)) AS t FROM ldl_idx) sub
-WHERE len(t) = 11 ORDER BY t
+statement error
+SELECT ts_dict_agg(tags) FROM ldl_idx WHERE len(tags) IN (2, 3)
 ----
-term
-Brand=CLAAS
-Brand=FENDT
-Status=Open
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column without IN, OR or a subquery.
+
+
+statement ok
+CREATE INDEX ldl_stored ON ldl USING inverted(id, tags ldl_kw, pair, plain) INCLUDE (tags, pair)
+
+
+query
+SELECT t AS term, c AS docs
+FROM (SELECT unnest(ts_dict_agg(tags)) AS t, unnest(ts_dict_count(tags)) AS c
+      FROM ldl_stored WHERE len(tags) = 2) sub
+ORDER BY t
+----
+term	docs
+Brand=FENDT	2
+Status=Open	2
+
+
+query
+SELECT t AS term, count(DISTINCT id) AS docs
+FROM (SELECT id, unnest(tags) AS t FROM ldl WHERE len(tags) = 2) sub
+GROUP BY t ORDER BY t
+----
+term	docs
+Brand=FENDT	2
+Status=Open	2
+
+
+query
+SELECT t AS term, c AS docs
+FROM (SELECT unnest(ts_dict_agg(tags)) AS t, unnest(ts_dict_count(tags)) AS c
+      FROM ldl_stored WHERE tags[1] = 'Brand=CLAAS') sub
+ORDER BY t
+----
+term	docs
+Brand=CLAAS	1
+
+
+query
+SELECT t AS term, c AS docs
+FROM (SELECT unnest(ts_dict_agg(pair)) AS t, unnest(ts_dict_count(pair)) AS c
+      FROM ldl_stored WHERE pair[2] = 'b') sub
+ORDER BY t
+----
+term	docs
+a	2
+b	2
+
+
+query
+SELECT t AS term, count(DISTINCT id) AS docs
+FROM (SELECT id, unnest(pair) AS t FROM ldl WHERE pair[2] = 'b') sub
+GROUP BY t ORDER BY t
+----
+term	docs
+a	2
+b	2
 
 
 statement ok
@@ -235,4 +283,4 @@ statement error
 SELECT ts_dict_raw_agg(l) FROM ldl_bytes_idx WHERE len(l) = 2
 ----
 db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: this predicate can be neither claimed by the index nor evaluated over term rows; filter in an outer query over unnest(ts_dict_agg(...))
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "l" in the index with `INCLUDE`.

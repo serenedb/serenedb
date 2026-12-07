@@ -154,6 +154,35 @@ db error: ERROR: multi-field ts_dict_agg() WHERE accepts indexed document predic
 HINT: scalar term conditions are not supported here; filter in an outer query over unnest(ts_dict_agg(...))
 
 
+statement error
+SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_idx
+WHERE length(tag) = 3
+----
+db error: ERROR: multi-field ts_dict_agg() WHERE accepts indexed document predicates and keyword term acceptors only
+HINT: A condition the index can't evaluate must read one stored column: keep column "tag" in the index with `INCLUDE`.
+
+
+statement ok
+CREATE INDEX mf_stored ON mf_docs USING inverted(title mf, body mf, tag mf)
+    INCLUDE (title, tag)
+
+
+statement error
+SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_stored
+WHERE length(title) = 3
+----
+db error: ERROR: multi-field ts_dict_agg() WHERE accepts indexed document predicates and keyword term acceptors only
+HINT: scalar term conditions are not supported here; filter in an outer query over unnest(ts_dict_agg(...))
+
+
+query TT
+SELECT list_sort(ts_dict_agg(title)), list_sort(ts_dict_agg(body)) FROM mf_stored
+WHERE length(tag) = 3
+----
+list_sort	list_sort
+{red}	{apple,banana,cherry}
+
+
 statement ok
 DROP TABLE mf_docs
 

@@ -903,21 +903,68 @@ TEST_P(FormatTestCase, segment_file_lists_the_files_a_released_segment_frees) {
   files.sizes[irs::KindIndex(irs::kColFile)] = 10;
   files.sizes[irs::KindIndex(irs::kIdxFile)] = 20;
   WriteSeg(dir(), files);
+  ReplaceSeg(dir(), 10, "damaged");
   constexpr auto kUnread = irs::kSegFile | irs::kListedFiles;
   std::vector<irs::ReleasedSegment> released{
     {.name = irs::FileName(7), .kinds = kUnread, .owner = 7},
     {.name = irs::FileName(8), .kinds = kUnread, .owner = 8},
     {.name = irs::FileName(9), .kinds = irs::kColFile, .owner = 5},
+    {.name = irs::FileName(10), .kinds = kUnread, .owner = 10},
   };
-  irs::ListReleased(dir().Db(), dir().Fs(), dir().Root(), released);
-  ASSERT_EQ(4, released.size());
+  const auto unread =
+    irs::ListReleased(dir().Db(), dir().Fs(), dir().Root(), released);
+  ASSERT_EQ(3, released.size());
+  EXPECT_EQ(irs::FileName(7), released[0].name);
   EXPECT_EQ(irs::kSegFile | irs::kIdxFile, released[0].kinds);
-  EXPECT_EQ((1U << irs::kFileKinds) - 1, released[1].kinds);
+  EXPECT_EQ(irs::FileName(9), released[1].name);
+  EXPECT_EQ(irs::kColFile, released[1].kinds);
+  EXPECT_EQ(5, released[1].owner);
+  EXPECT_EQ(irs::FileName(3), released[2].name);
   EXPECT_EQ(irs::kColFile, released[2].kinds);
-  EXPECT_EQ(5, released[2].owner);
-  EXPECT_EQ(irs::FileName(3), released[3].name);
-  EXPECT_EQ(irs::kColFile, released[3].kinds);
-  EXPECT_EQ(7, released[3].owner);
+  EXPECT_EQ(7, released[2].owner);
+  ASSERT_EQ(2, unread.size());
+  EXPECT_EQ(irs::FileName(8), unread[0].name);
+  EXPECT_EQ(kUnread, unread[0].kinds);
+  EXPECT_EQ(8, unread[0].owner);
+  EXPECT_EQ(irs::FileName(10), unread[1].name);
+  EXPECT_EQ(kUnread, unread[1].kinds);
+  EXPECT_EQ(10, unread[1].owner);
+}
+
+TEST_P(FormatTestCase, segment_file_unreadable_keeps_a_released_segment) {
+  constexpr uint64_t kId = 7;
+  irs::SegmentFiles files{
+    .id = kId,
+    .columns = 3,
+    .index = kId,
+    .kinds = irs::kColFile | irs::kIdxFile,
+  };
+  const auto col = irs::FileName(irs::FileName(3), irs::kColFile);
+  const auto idx = irs::FileName(irs::FileName(kId), irs::kIdxFile);
+  for (const auto& name : {col, idx}) {
+    auto out = dir().Create(name);
+    out->WriteData(reinterpret_cast<const irs::byte_type*>("data"), 4);
+    out->Close();
+  }
+  files.sizes[irs::KindIndex(irs::kColFile)] = 4;
+  files.sizes[irs::KindIndex(irs::kIdxFile)] = 4;
+  WriteSeg(dir(), files);
+  const auto bytes = SegBytes(dir(), kId);
+  ReplaceSeg(dir(), kId, "damaged");
+  std::make_shared<const irs::Segment>(dir().Directory(), kId, 1,
+                                       irs::BuildVersions().written)
+    .reset();
+  EXPECT_EQ(0, dir().RemoveReleased());
+  for (const auto& name : {SegName(kId), col, idx}) {
+    EXPECT_TRUE(dir().Has(name)) << name;
+  }
+  EXPECT_FALSE(dir().Released()->Empty());
+  ReplaceSeg(dir(), kId, bytes);
+  EXPECT_EQ(3, dir().RemoveReleased());
+  for (const auto& name : {SegName(kId), col, idx}) {
+    EXPECT_FALSE(dir().Has(name)) << name;
+  }
+  EXPECT_TRUE(dir().Released()->Empty());
 }
 
 TEST_P(FormatTestCase, segment_file_is_read_across_builds) {

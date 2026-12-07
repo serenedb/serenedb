@@ -106,8 +106,6 @@ void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
 
 std::vector<std::string> UnpinnedFiles(
   const std::string& root, std::vector<irs::ReleasedSegment>& segments) {
-  irs::ListReleased(irs::DuckDBEngine::Instance().instance(),
-                    catalog::StorageFileSystem(), root, segments);
   auto& pins = catalog::Pins::Get();
   std::vector<std::string> files;
   std::erase_if(segments, [&](const irs::ReleasedSegment& segment) {
@@ -126,9 +124,12 @@ std::vector<std::string> UnpinnedFiles(
 }
 
 void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
+  auto& fs = catalog::StorageFileSystem();
   auto segments = released.Take();
+  released.Return(irs::ListReleased(irs::DuckDBEngine::Instance().instance(),
+                                    fs, root, segments));
   const auto files = UnpinnedFiles(root, segments);
-  if (!irs::RemoveIndexFiles(catalog::StorageFileSystem(), root, files)) {
+  if (!irs::RemoveIndexFiles(fs, root, files)) {
     released.Return(std::move(segments));
   }
 }
@@ -136,6 +137,10 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
 bool RemoveSegments(const std::string& root,
                     std::vector<irs::ReleasedSegment> segments) {
   auto& fs = catalog::StorageFileSystem();
+  const bool listed =
+    irs::ListReleased(irs::DuckDBEngine::Instance().instance(), fs, root,
+                      segments)
+      .empty();
   const auto files = UnpinnedFiles(root, segments);
   SDB_IF_FAILURE("pause_removal_midway") {
     if (!files.empty()) {
@@ -144,7 +149,7 @@ bool RemoveSegments(const std::string& root,
     SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
   }
   SDB_IF_FAILURE("storage_removal_fails") { return false; }
-  return irs::RemoveIndexFiles(fs, root, files);
+  return irs::RemoveIndexFiles(fs, root, files) && listed;
 }
 
 struct RecoveryTask final : duckdb::BaseExecutorTask {

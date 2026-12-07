@@ -84,9 +84,9 @@ SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                         std::string_view root, uint64_t id,
                         duckdb::StorageVersion version);
 
-void ListReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                  std::string_view root,
-                  std::vector<ReleasedSegment>& segments);
+[[nodiscard]] std::vector<ReleasedSegment> ListReleased(
+  duckdb::DatabaseInstance& db, duckdb::FileSystem& fs, std::string_view root,
+  std::vector<ReleasedSegment>& segments);
 
 void RemoveReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                     std::string_view root, ReleasedSegments& released);

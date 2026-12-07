@@ -409,9 +409,10 @@ SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
   return ParseSegmentMeta(db, id, ReadBytes(fs, root, id));
 }
 
-void ListReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                  std::string_view root,
-                  std::vector<ReleasedSegment>& segments) {
+std::vector<ReleasedSegment> ListReleased(
+  duckdb::DatabaseInstance& db, duckdb::FileSystem& fs, std::string_view root,
+  std::vector<ReleasedSegment>& segments) {
+  std::vector<ReleasedSegment> unread;
   const auto end = segments.size();
   for (size_t i = 0; i != end; ++i) {
     if ((segments[i].kinds & kListedFiles) == 0) {
@@ -426,9 +427,11 @@ void ListReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
     try {
       files = ParseSegmentMeta(db, id, ReadBytes(fs, root, id)).files;
     } catch (const std::exception& e) {
-      SDB_WARN(IRESEARCH, "Removing the files of segment ", id,
-               " by their kinds: ", duckdb::ErrorData{e}.RawMessage());
-      segments[i].kinds = static_cast<uint8_t>((1U << kFileKinds) - 1);
+      SDB_WARN(IRESEARCH, "Keeping the files of segment ", id,
+               ": its segment file cannot be read: ",
+               duckdb::ErrorData{e}.RawMessage());
+      unread.push_back(std::move(segments[i]));
+      segments[i].kinds = 0;
       continue;
     }
     uint8_t own = kSegFile;
@@ -444,12 +447,16 @@ void ListReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
     }
     segments[i].kinds = own;
   }
+  std::erase_if(segments, [](const ReleasedSegment& segment) {
+    return segment.kinds == 0;
+  });
+  return unread;
 }
 
 void RemoveReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                     std::string_view root, ReleasedSegments& released) {
   auto segments = released.Take();
-  ListReleased(db, fs, root, segments);
+  released.Return(ListReleased(db, fs, root, segments));
   std::vector<std::string> names;
   for (const auto& segment : segments) {
     for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {

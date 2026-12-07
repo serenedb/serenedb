@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/column/segment_norms.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/formats/norm_reader_impl.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -122,23 +124,37 @@ SegmentNorms::SegmentNorms(TrackedAllocator<> alloc,
   }
   _columns = MakeTrackedUnique<Columns>(alloc, alloc.Budget());
   auto& arena = _columns->arena;
-  auto& readers = _columns->readers;
-  readers =
-    containers::Fixed<ArenaUniquePtr<NormColumnReader>>{arena, specs.size()};
-  _by_id.reserve(specs.size());
-  for (size_t i = 0; i != specs.size(); ++i) {
-    const auto& spec = specs[i];
-    readers[i] = MakeArenaUnique<NormColumnReader>(arena, spec.id, spec.meta,
-                                                   _file.get(), arena);
-    if (!_by_id.emplace(spec.id, readers[i].get()).second) [[unlikely]] {
+  auto& by_id = _columns->by_id;
+  by_id.reserve(specs.size());
+  for (const auto& spec : specs) {
+    const auto stored = spec.meta.regions;
+    auto* regions = arena.Allocate<NormRegionMeta>(stored.size());
+    absl::c_copy(stored, regions);
+    const NormColumnMeta meta{
+      .row_count = spec.meta.row_count,
+      .regions = {regions, stored.size()},
+    };
+    if (!by_id.try_emplace(spec.id, meta).second) [[unlikely]] {
       ThrowCorrupted(".nrm reader: duplicate norms of field id ", spec.id);
     }
   }
 }
 
-const NormColumnReader* SegmentNorms::Column(field_id id) const noexcept {
-  const auto it = _by_id.find(id);
-  return it == _by_id.end() ? nullptr : it->second;
+const NormColumnReader* SegmentNorms::Column(field_id id) const {
+  if (!_columns) {
+    return nullptr;
+  }
+  const auto& by_id = _columns->by_id;
+  const auto it = by_id.find(id);
+  if (it == by_id.end()) {
+    return nullptr;
+  }
+  const auto& column = it->second;
+  return &column.reader
+            .Get([&] {
+              return OpenColumn{column.budget, id, column.meta, _file.get()};
+            })
+            .reader;
 }
 
 TrackedUniquePtr<NormReader> SegmentNorms::Reader(

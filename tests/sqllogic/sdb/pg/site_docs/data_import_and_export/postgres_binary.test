@@ -1,0 +1,28 @@
+control substitution on
+
+# DOCS_TEST: example_001
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 1.5::DOUBLE),
+    (2, 'beta', 2.5),
+    (3, 'gamma', 3.5)
+) AS t("id", "name", "score")) TO '${__TEST_DIR__}/data_import_and_export_postgres_binary_example_001_1_scores_bin.bin' (FORMAT binary);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_binary('scores.bin',
+#|     columns := {'id': 'INTEGER', 'name': 'TEXT', 'score': 'DOUBLE'})
+#| WHERE score > 2;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_binary('${__TEST_DIR__}/data_import_and_export_postgres_binary_example_001_1_scores_bin.bin',
+    columns := {'id': 'INTEGER', 'name': 'TEXT', 'score': 'DOUBLE'})
+WHERE score > 2;
+----
+id	name	score
+2	beta	2.5
+3	gamma	3.5

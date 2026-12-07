@@ -912,15 +912,6 @@ TEST_F(ColCodecCorruptionTest, TextCodecsWithByteLeavesRejectDamagedSegments) {
           "Corrupted text segment: frame table is inconsistent",
           "Corrupted text segment: header is inconsistent",
           "Corrupted text segment: unsupported version #"}});
-  Sweep({"zxc",
-         LogicalType::VARCHAR,
-         COMPRESSION_ZXC,
-         TextRow,
-         {"Corrupted text segment: entry lengths are inconsistent",
-          "Corrupted text segment: frame is inconsistent",
-          "Corrupted text segment: frame table is inconsistent",
-          "Corrupted text segment: header is inconsistent",
-          "Corrupted text segment: unsupported version #"}});
 }
 
 void RewritePacked(const std::filesystem::path& file, uint64_t offset,
@@ -1138,18 +1129,6 @@ TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
   Sweep({"dict zstd",
          LogicalType::VARCHAR,
          COMPRESSION_DICT_ZSTD,
-         RepeatedText,
-         {"Corrupted numeric segment: header is inconsistent",
-          "Corrupted numeric segment: unsupported version #",
-          "Corrupted text segment: dictionary code is out of range",
-          "Corrupted text segment: entry lengths are inconsistent",
-          "Corrupted text segment: frame is inconsistent",
-          "Corrupted text segment: frame table is inconsistent",
-          "Corrupted text segment: header is inconsistent",
-          "Corrupted text segment: unsupported version #"}});
-  Sweep({"dict zxc",
-         LogicalType::VARCHAR,
-         COMPRESSION_DICT_ZXC,
          RepeatedText,
          {"Corrupted numeric segment: header is inconsistent",
           "Corrupted numeric segment: unsupported version #",

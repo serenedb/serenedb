@@ -20,8 +20,10 @@
 
 #include "stemming_tokenizer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <libstemmer.h>
 
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -30,18 +32,26 @@
 
 namespace irs::analysis {
 
+TokenTraits StemmingTokenizer::ResolveTraits(const Options& options) {
+  static constexpr std::array<std::string_view, 5> kStemsLeaveAscii{
+    "eo", "fr", "pt", "sr", "tr",
+  };
+  return {
+    .unique = true,
+    .offsets = true,
+    .keeps_ascii =
+      !absl::c_linear_search(kStemsLeaveAscii, options.locale.GetLanguage()),
+  };
+}
+
 StemmingTokenizer::StemmingTokenizer(const Options& options)
-  : _cache{Scratch()} {
+  : TypedTokenizer{ResolveTraits(options)}, _cache{Scratch()} {
   if (options.locale.IsBogus()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("stem_words: invalid locale"));
   }
   const std::string language{options.locale.GetLanguage()};
   _stemmer = make_stemmer_ptr(language.c_str(), nullptr);
-}
-
-Tokenizer::ptr StemmingTokenizer::Make(Options opts) {
-  return std::make_unique<StemmingTokenizer>(std::move(opts));
 }
 
 template<TokenLayout Layout, typename Sink>

@@ -24,15 +24,14 @@
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -55,22 +54,40 @@ class SegmentNorms final {
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
 
-  const NormColumnReader* Column(field_id id) const noexcept;
+  const NormColumnReader* Column(field_id id) const;
   TrackedUniquePtr<NormReader> Reader(field_id id,
                                       TrackedAllocator<> alloc) const;
   NormReader::ptr Reader(PlanMemory& memory, field_id id) const;
 
  private:
+  struct OpenColumn {
+    static constexpr ArenaChunks kChunks{.first = 512};
+
+    OpenColumn(LocalBudget& budget, field_id id, const NormColumnMeta& meta,
+               const duckdb::InputFile* file)
+      : arena{budget, kChunks}, reader{id, meta, file, arena} {}
+
+    ArenaAllocator arena;
+    NormColumnReader reader;
+  };
+
+  struct LazyColumn {
+    explicit LazyColumn(const NormColumnMeta& meta) noexcept : meta{meta} {}
+
+    NormColumnMeta meta;
+    mutable LocalBudget budget;
+    Lazy<OpenColumn> reader;
+  };
+
   struct Columns {
     explicit Columns(BudgetRef budget) : arena{budget} {}
 
     ArenaAllocator arena;
-    containers::Fixed<ArenaUniquePtr<NormColumnReader>> readers;
+    ArenaNodeHashMap<field_id, LazyColumn> by_id{arena};
   };
 
   duckdb::shared_ptr<duckdb::InputFile> _file;
   TrackedUniquePtr<Columns> _columns;
-  containers::FlatHashMap<field_id, const NormColumnReader*> _by_id;
 };
 
 }  // namespace irs

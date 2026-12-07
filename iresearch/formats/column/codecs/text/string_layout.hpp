@@ -56,7 +56,7 @@ inline constexpr duckdb::idx_t kGroup =
   duckdb::BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE;
 
 /*
-Data layout per PlainScan segment of the lz4, zstd and zxc leaves, one block
+Data layout per PlainScan segment of the lz4 and zstd leaves, one block
 of one column; a text column's row group is cut into segments of about
 kDefaultColSegmentTarget encoded bytes:
 +------------------------------------------------------+
@@ -103,7 +103,7 @@ Sections start at 8-byte boundaries.
 */
 
 /*
-Data layout per DictionaryScan segment of the lz4, zstd and zxc leaves, one
+Data layout per DictionaryScan segment of the lz4 and zstd leaves, one
 block of one column; a text column's row group is cut into segments of about
 kDefaultColSegmentTarget encoded bytes:
 +------------------------------------------------------+

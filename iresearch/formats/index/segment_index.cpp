@@ -27,6 +27,7 @@
 #include <duckdb/storage/buffer_manager.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
@@ -50,6 +51,17 @@ std::span<const T> CopyTo(ArenaAllocator& arena, std::span<const T> values) {
   auto* stored = arena.Allocate<T>(values.size());
   std::memcpy(stored, values.data(), values.size_bytes());
   return {stored, values.size()};
+}
+
+std::span<const byte_type> IndexBytes(const term_dict::FieldHead& head) {
+  return std::span<const byte_type>{head.index.AsBytesView()};
+}
+
+void CheckConsumed(const duckdb::InputFileReader& in,
+                   const term_dict::FieldHead& head) {
+  if (in.Available() != 0) {
+    term_dict::Corrupted("dictionary index", head.id);
+  }
 }
 
 #ifndef IRESEARCH_NO_VECTOR
@@ -193,12 +205,8 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
     SDB_ENSURE(heads.empty(), "term dictionary: fields but no `.idx` stream");
     return;
   }
-  duckdb::InputFileReader in{_store.Input()};
   if (!heads.empty()) {
     _store.Bind(*terms);
-    in.Seek(terms->separators.offset);
-    _separators.offsets = term_dict::ReadSpan<uint32_t>(in, _arena);
-    _separators.arena = term_dict::ReadSpan<byte_type>(in, _arena).data();
   }
   OpenPostings(std::move(inputs.postings));
   _by_id.reserve(heads.size());
@@ -233,19 +241,19 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
     for (size_t i = 0; i != levels.size(); ++i) {
       const auto& level = head.levels[i];
       const term_dict::OrdinalPrefix prefix{ordinal++, terms->ordinal_bytes};
-      in.Seek(level.index.offset);
+      duckdb::InputFileReader in{IndexBytes(level)};
       auto reader = MakeArenaUnique<term_dict::TermReaderImpl>(
-        _arena, *this, level, prefix.View(), _separators, in);
+        _arena, *this, level, prefix.View(), in);
+      CheckConsumed(in, level);
       levels[i] = reader.get();
       _readers.push_back(std::move(reader));
     }
     const term_dict::OrdinalPrefix prefix{own, terms->ordinal_bytes};
-    in.Seek(head.index.offset);
-    AddDict(head.id,
-            MakeArenaUnique<term_dict::TermReaderImpl>(
-              _arena, *this, head, prefix.View(), _separators, in, levels));
+    duckdb::InputFileReader in{IndexBytes(head)};
+    AddDict(head.id, MakeArenaUnique<term_dict::TermReaderImpl>(
+                       _arena, *this, head, prefix.View(), in, levels));
+    CheckConsumed(in, head);
   }
-  _store.Finish();
 }
 
 void SegmentIndex::AddDict(field_id field,

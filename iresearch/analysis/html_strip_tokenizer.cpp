@@ -463,10 +463,6 @@ class TextRuns {
 
 }  // namespace
 
-Tokenizer::ptr HtmlStripTokenizer::Make(Options opts) {
-  return std::make_unique<HtmlStripTokenizer>(opts);
-}
-
 template<TokenLayout Layout>
 bool HtmlStripTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
   const char* const base = raw.GetData();

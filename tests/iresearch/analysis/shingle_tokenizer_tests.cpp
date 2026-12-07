@@ -31,6 +31,8 @@
 #include <utility>
 #include <vector>
 
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -39,10 +41,9 @@ namespace {
 using irs::analysis::ShingleTokenizer;
 
 class WhitespaceTokenizer final
-  : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
+  : public tests::MockTokenizer<WhitespaceTokenizer,
+                                irs::TokenTraits{.offsets = true}> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {.offsets = true}; }
-
   static constexpr std::string_view type_name() noexcept {
     return "test_whitespace";
   }
@@ -70,13 +71,11 @@ class WhitespaceTokenizer final
 };
 
 class StopwordTokenizer final
-  : public irs::analysis::TypedTokenizer<StopwordTokenizer> {
+  : public tests::MockTokenizer<StopwordTokenizer,
+                                irs::TokenTraits{.explicit_pos = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "test_stopword";
-  }
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
   }
   template<irs::TokenLayout L>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
@@ -108,11 +107,8 @@ class StopwordTokenizer final
   }
 };
 
-class UpperTokenizer final
-  : public irs::analysis::TypedTokenizer<UpperTokenizer> {
+class UpperTokenizer final : public tests::MockTokenizer<UpperTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   static constexpr std::string_view type_name() noexcept {
     return "test_upper";
   }
@@ -147,13 +143,11 @@ class UpperTokenizer final
 };
 
 class StackedTokenizer final
-  : public irs::analysis::TypedTokenizer<StackedTokenizer> {
+  : public tests::MockTokenizer<StackedTokenizer,
+                                irs::TokenTraits{.explicit_pos = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "test_stacked";
-  }
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
   }
   template<irs::TokenLayout L>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
@@ -254,10 +248,8 @@ irs::bstring Bytes(std::string_view s) {
 }
 
 class EmitThenFailTokenizer final
-  : public irs::analysis::TypedTokenizer<EmitThenFailTokenizer> {
+  : public tests::MockTokenizer<EmitThenFailTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   static constexpr std::string_view type_name() noexcept {
     return "test_emit_then_fail";
   }
@@ -380,6 +372,15 @@ TEST(ShingleTokenizerTest, bigrams_with_unigrams) {
     "fox",
   };
   EXPECT_EQ(expected, Emit(analyzer, "quick brown fox"));
+}
+
+TEST(ShingleTokenizerTest, without_a_base_the_value_is_one_token) {
+  const ShingleTokenizer::Options options{.min_shingle_size = 2,
+                                          .max_shingle_size = 2};
+  auto analyzer = ShingleTokenizer::Make(options, tests::MakeCtx());
+  EXPECT_EQ(ShingleTokenizer::ResolveTraits(options), analyzer->Traits());
+  EXPECT_EQ(std::vector<std::string>{"quick brown"},
+            Emit(*analyzer, "quick brown"));
 }
 
 TEST(ShingleTokenizerTest, bigrams_without_unigrams) {

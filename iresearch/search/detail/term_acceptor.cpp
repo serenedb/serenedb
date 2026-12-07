@@ -31,8 +31,8 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
@@ -191,17 +191,19 @@ class FuzzySource final : public TermAcceptorSource {
 
   SeekTermIterator::ptr Iterator(const TermReader& reader,
                                  ArenaAllocator& arena) const final {
-    _once.Call([this] {
-      if (_acceptor->LowerBound().empty()) {
-        _dfa = _acceptor->Visit([&]<typename A>(const A& typed)
-                                  -> std::shared_ptr<const FuzzyConjunction> {
+    const auto& dfa =
+      _dfa.Get([this]() -> std::unique_ptr<const FuzzyConjunction> {
+        if (!_acceptor->LowerBound().empty()) {
+          return nullptr;
+        }
+        return _acceptor->Visit([&]<typename A>(const A& typed)
+                                  -> std::unique_ptr<const FuzzyConjunction> {
           return FuzzyConjunctionOf<A>::Make(
             std::shared_ptr<const A>{_acceptor, &typed});
         });
-      }
-    });
-    if (_dfa) {
-      return reader.iterator(*_dfa, arena);
+      });
+    if (dfa) {
+      return reader.iterator(*dfa, arena);
     }
     return reader.iterator(*_acceptor, arena);
   }
@@ -225,8 +227,7 @@ class FuzzySource final : public TermAcceptorSource {
   }
 
   std::shared_ptr<const Acceptor> _acceptor;
-  mutable BlockingOnce _once;
-  mutable std::shared_ptr<const FuzzyConjunction> _dfa;
+  Lazy<std::unique_ptr<const FuzzyConjunction>> _dfa;
 };
 
 class BothPredicate final : public TermPredicate {

@@ -20,18 +20,19 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <duckdb/common/serializer/read_stream.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/common/types/string_type.hpp>
 #include <span>
-#include <vector>
 
+#include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/formats/index/term_dict_prefixes.hpp"
-#include "iresearch/formats/index/term_dict_root.hpp"
+#include "iresearch/formats/index/term_dict_separators.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/byte_set.hpp"
@@ -53,7 +54,7 @@ constexpr bool GatesTerms(DictMember member, uint32_t width) noexcept {
 }
 
 struct DictSections {
-  PrefixTrie trie;
+  TrieDraft draft;
   ByteSet held;
   std::span<const byte_type> selected;
   std::span<const uint64_t> masks;
@@ -63,15 +64,14 @@ class DictIndex {
  public:
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
             SeparatorsView separators, const DictSections& sections,
-            ArenaAllocator& keys, TrackedAllocator<> alloc);
-  DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            SeparatorsView separators, duckdb::ReadStream& in,
             ArenaAllocator& keys);
+  DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
+            duckdb::ReadStream& in, ArenaAllocator& keys);
 
   void Write(duckdb::WriteStream& out) const;
 
   uint32_t Blocks() const noexcept { return _blocks; }
-  bool Small() const noexcept { return _blocks == 1; }
+  bool OneBlock() const noexcept { return _blocks == 1; }
   size_t MemoryBytes() const noexcept;
 
   bytes_view KeyPrefix() const noexcept {
@@ -83,50 +83,23 @@ class DictIndex {
   bytes_view MaxTerm() const noexcept { return MaxKey().substr(_prefix_size); }
 
   uint32_t BlockOf(Probe key) const noexcept {
-    return Small() ? 0 : static_cast<uint32_t>(_root.Find(key));
+    return OneBlock() ? 0 : _trie.BlockOf(KeyOf(key).substr(_prefix_size));
   }
-  uint32_t BlockFrom(uint32_t block, Probe key) const noexcept {
-    return block + 1 < _blocks && _root.NotAfter(block + 1, key)
-             ? static_cast<uint32_t>(_root.FindFrom(block + 1, key))
-             : block;
+  uint32_t BlockHolding(Probe key) const noexcept {
+    return OneBlock() ? 0 : _trie.BlockHolding(KeyOf(key).substr(_prefix_size));
+  }
+  uint32_t BlockHolding(Probe key, PrefixTrie::Finger& finger) const noexcept {
+    return OneBlock()
+             ? 0
+             : _trie.BlockHolding(KeyOf(key).substr(_prefix_size), finger);
   }
   uint32_t FindFrom(uint32_t block, Probe key) const noexcept {
-    return static_cast<uint32_t>(_root.FindFrom(block, key));
-  }
-  bytes_view Separator(uint32_t block) const noexcept {
-    return _root.Separator(block);
-  }
-  struct BlockBounds {
-    bytes_view lower;
-    bytes_view upper;
-    bool last;
-  };
-  BlockBounds Bounds(uint32_t block) const noexcept {
-    const bool last = block + 1 == _blocks;
-    return {
-      .lower = block == 0 ? MinKey() : _root.Separator(block),
-      .upper = last ? MaxKey() : _root.Separator(block + 1),
-      .last = last,
-    };
-  }
-  bytes_view BlockPrefix(uint32_t block) const noexcept {
-    const auto bounds = Bounds(block);
-    return bounds.lower.substr(0,
-                               CommonPrefixLength(bounds.lower, bounds.upper));
+    return std::max(block, BlockOf(key));
   }
   uint32_t BlockEnd(bytes_view upper) const;
 
   const PrefixTrie& Trie() const noexcept { return _trie; }
-
-  struct BlockLink {
-    uint32_t node;
-    uint32_t depth;
-  };
-  BlockLink Link(uint32_t block) const noexcept {
-    return {.node = _link_nodes[block],
-            .depth = _link_depths[block] +
-                     static_cast<uint32_t>(_trie.Chain().size())};
-  }
+  bool Gated() const noexcept { return _gated; }
 
   BlockNeed NeedOf(const ByteSet& bytes) const noexcept;
   bool Holds(uint32_t block, BlockNeed need) const noexcept {
@@ -148,10 +121,7 @@ class DictIndex {
 
   duckdb::string_t _min_key;
   duckdb::string_t _max_key;
-  Root _root;
   PrefixTrie _trie;
-  std::span<const uint32_t> _link_nodes;
-  std::span<const uint8_t> _link_depths;
   std::span<const uint64_t> _masks;
   ByteSet _held{
     .words = {~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}}};

@@ -20,7 +20,6 @@
 
 #include <iresearch/formats/column/codecs/bytes/lz4.hpp>
 #include <iresearch/formats/column/codecs/bytes/zstd.hpp>
-#include <iresearch/formats/column/codecs/bytes/zxc.hpp>
 #include <limits>
 #include <string>
 #include <vector>
@@ -32,7 +31,6 @@ namespace {
 
 using irs::codecs::Lz4;
 using irs::codecs::Zstd;
-using irs::codecs::Zxc;
 
 constexpr size_t kBeyondInt = size_t{std::numeric_limits<int>::max()} + 1;
 
@@ -71,7 +69,6 @@ TEST(ColByteCodecsTest, TooLittleDataTrainsNoDictionary) {
   ExpectNoDictionaryFromTooLittleData<Lz4>();
   ExpectNoDictionaryFromTooLittleData<Lz4>(LZ4HC_CLEVEL_DEFAULT);
   ExpectNoDictionaryFromTooLittleData<Zstd>();
-  ExpectNoDictionaryFromTooLittleData<Zxc>();
 }
 
 TEST(ColByteCodecsTest, Lz4RefusesSizesBeyondAnInt) {
@@ -183,50 +180,6 @@ TEST(ColByteCodecsTest, ZstdAttachesAShorterDictionaryAtTheSameAddress) {
   const auto second = Squeeze<Zstd>(with_shorter, raw);
   EXPECT_EQ(decompressor.Inflate(second.data(), second.size(), out.data(),
                                  raw.size(), raw.size()),
-            raw);
-}
-
-TEST(ColByteCodecsTest, ZxcRefusesCorruptedFrames) {
-  const auto raw = Text(4000, 9);
-  Zxc::Compressor plain{TestAlloc(), Zxc::kDefaultLevel};
-  const auto frame = Squeeze<Zxc>(plain, raw);
-  std::string out(raw.size() + 100, '\0');
-  Zxc::Decompressor bare{TestAlloc()};
-  EXPECT_FALSE(
-    bare.Decompress(frame.data(), frame.size() / 2, out.data(), raw.size()));
-  EXPECT_FALSE(
-    bare.Decompress(frame.data(), frame.size(), out.data(), raw.size() + 100));
-  const auto dictionary = Text(1000, 10);
-  Zxc::Compressor attached{TestAlloc(), Zxc::kDefaultLevel};
-  attached.Use(dictionary);
-  const auto with_dictionary = Squeeze<Zxc>(attached, raw);
-  const auto dictionary_frame = Squeeze<Zxc>(plain, dictionary);
-  Zxc::Decompressor decompressor{TestAlloc()};
-  ASSERT_TRUE(decompressor.LoadFrame(
-    dictionary_frame.data(), dictionary_frame.size(), dictionary.size()));
-  ASSERT_EQ(decompressor.Inflate(with_dictionary.data(), with_dictionary.size(),
-                                 out.data(), raw.size(), raw.size()),
-            raw);
-  EXPECT_TRUE(decompressor
-                .Inflate(with_dictionary.data(), with_dictionary.size() / 2,
-                         out.data(), raw.size(), raw.size())
-                .empty());
-}
-
-TEST(ColByteCodecsTest, ZxcUsesTheTailOfAnOversizedDictionary) {
-  const auto raw = Text(4000, 11);
-  const auto dictionary = Text(3 * Zxc::kDictionaryCap, 12);
-  Zxc::Compressor attached{TestAlloc(), Zxc::kDefaultLevel};
-  attached.Use(dictionary);
-  const auto with_dictionary = Squeeze<Zxc>(attached, raw);
-  Zxc::Compressor plain{TestAlloc(), Zxc::kDefaultLevel};
-  const auto dictionary_frame = Squeeze<Zxc>(plain, dictionary);
-  Zxc::Decompressor decompressor{TestAlloc()};
-  ASSERT_TRUE(decompressor.LoadFrame(
-    dictionary_frame.data(), dictionary_frame.size(), dictionary.size()));
-  std::string out(raw.size(), '\0');
-  EXPECT_EQ(decompressor.Inflate(with_dictionary.data(), with_dictionary.size(),
-                                 out.data(), raw.size(), raw.size()),
             raw);
 }
 

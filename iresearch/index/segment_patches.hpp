@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -30,8 +29,8 @@
 #include "iresearch/formats/column/column_patch.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -63,8 +62,9 @@ class SegmentPatches {
 
  private:
   struct Overlay {
-    explicit Overlay(TrackedAllocator<> alloc)
-      : arena{alloc.Budget()}, columns{alloc}, by_field{alloc} {}
+    explicit Overlay(TrackedAllocator<> alloc,
+                     std::span<const FieldPatch> fields,
+                     const Segment& segment);
 
     ArenaAllocator arena;
     containers::Fixed<ColumnReader::Owned> nulls;
@@ -81,8 +81,7 @@ class SegmentPatches {
   mutable LocalBudget _budget;
   TrackedVector<FieldPatch> _fields;
   doc_id_t _docs = 0;
-  mutable BlockingOnce _built;
-  mutable std::optional<Overlay> _overlay;
+  Lazy<Overlay> _overlay;
 };
 
 }  // namespace irs

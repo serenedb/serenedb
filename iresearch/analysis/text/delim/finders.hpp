@@ -27,9 +27,12 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstring>
 #include <optional>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -469,12 +472,18 @@ struct FingerprintedStringFinder {
   mutable std::optional<re2::MultiLiteralFinder> finder{};
 };
 
-using Finder =
-  std::variant<std::monostate, NoDelimFinder, OneCharFinder, ManyCharsFinder,
-               ByteRangesFinder, OneStringFinder, OneLongStringFinder,
-               MultiStringFinder, FingerprintedStringFinder>;
+using DelimitersFinder =
+  std::variant<NoDelimFinder, OneCharFinder, ManyCharsFinder, OneStringFinder,
+               OneLongStringFinder, MultiStringFinder,
+               FingerprintedStringFinder>;
 
-inline Finder FinderFor(bstring&& delimiter) {
+using PatternFinder =
+  std::variant<std::monostate, OneCharFinder, ManyCharsFinder, ByteRangesFinder,
+               OneStringFinder, OneLongStringFinder, MultiStringFinder,
+               FingerprintedStringFinder>;
+
+template<typename Target>
+Target FinderFor(bstring&& delimiter) {
   if (delimiter.size() == 1) {
     return OneCharFinder{delimiter.front()};
   }
@@ -484,7 +493,7 @@ inline Finder FinderFor(bstring&& delimiter) {
   return OneStringFinder{std::move(delimiter)};
 }
 
-inline Finder FinderFor(const ByteSet& set) {
+inline PatternFinder FinderFor(const ByteSet& set) {
   ManyCharsFinder chars{set};
   if (chars.ndelims == 0) {
     return {};
@@ -498,21 +507,23 @@ inline Finder FinderFor(const ByteSet& set) {
   return chars;
 }
 
-inline Finder FinderFor(std::vector<bstring>&& delimiters) {
+template<typename Target, typename Delimiters>
+  requires std::same_as<std::remove_cvref_t<Delimiters>, std::vector<bstring>>
+Target FinderFor(Delimiters&& delimiters) {
+  SDB_ASSERT(!delimiters.empty());
   if (absl::c_all_of(delimiters,
                      [](const auto& delim) { return delim.size() == 1; })) {
-    if (delimiters.empty()) {
-      return NoDelimFinder{};
-    }
     if (delimiters.size() == 1) {
       return OneCharFinder{delimiters[0][0]};
     }
     return ManyCharsFinder{FirstBytes(delimiters)};
   }
   if (delimiters.size() == 1) {
-    return FinderFor(std::move(delimiters[0]));
+    return FinderFor<Target>(
+      bstring{std::forward_like<Delimiters>(delimiters[0])});
   }
-  MultiStringFinder strings{std::move(delimiters)};
+  MultiStringFinder strings{
+    std::vector<bstring>{std::forward<Delimiters>(delimiters)}};
   if (strings.delims.size() <= re2::MultiLiteralFinder::kMaxLiterals &&
       absl::c_all_of(strings.delims,
                      [](const auto& delim) { return delim.size() > 1; })) {

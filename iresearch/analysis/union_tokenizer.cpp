@@ -32,7 +32,7 @@
 namespace irs::analysis {
 
 UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
-  : _subs{std::move(options)} {
+  : Tokenizer{kTraits}, _subs{std::move(options)} {
   for (size_t i = 0; i < _subs.size(); ++i) {
     SDB_ASSERT(_subs[i]);
     const auto traits = _subs[i]->Traits();
@@ -42,25 +42,33 @@ UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
                               " produces a per-document store blob, which a "
                               "union cannot deliver"));
     }
-    if (i == 0) {
-      _output = traits.output;
-    } else if (traits.output != _output) {
-      _output = duckdb::LogicalTypeId::BLOB;
-    }
   }
 }
 
-Tokenizer::ptr UnionTokenizer::Make(Options opts,
-                                    duckdb::SharedObjectCache& cache) {
-  std::vector<Tokenizer::ptr> live_children;
-  live_children.reserve(opts.children.size());
-  for (auto& child : opts.children) {
+TokenizerOptions UnionTokenizer::Bind(Options def,
+                                      const duckdb::LogicalType& input,
+                                      BindContext& ctx) {
+  if (def.children.empty()) {
+    return {.config = std::move(def),
+            .term_type = TextOrBytes(type_name(), input)};
+  }
+  auto term_type = duckdb::LogicalTypeId::VARCHAR;
+  for (auto& child : def.children) {
     if (!child) {
       THROW_SQL_ERROR(ERR_MSG("union: null child analyzer config"));
     }
-    live_children.push_back(CreateTokenizer(std::move(*child), cache));
+    BindChild(child, input, ctx);
+    if (term_type != child->term_type) {
+      term_type = duckdb::LogicalTypeId::BLOB;
+    }
   }
-  return std::make_unique<UnionTokenizer>(std::move(live_children));
+  return {.config = std::move(def), .term_type = term_type};
+}
+
+Tokenizer::ptr UnionTokenizer::Make(const Options& options,
+                                    const MakeContext& ctx) {
+  return std::make_unique<UnionTokenizer>(
+    CreateTokenizers(options.children, ctx.cache));
 }
 
 UnionTokenizer::~UnionTokenizer() = default;

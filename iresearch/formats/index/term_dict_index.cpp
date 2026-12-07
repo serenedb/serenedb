@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <vector>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
 
@@ -59,36 +58,38 @@ DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
 }
 
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                     SeparatorsView separators, duckdb::ReadStream& in,
-                     ArenaAllocator& keys)
+                     duckdb::ReadStream& in, ArenaAllocator& keys)
   : DictIndex{head, prefix, blocks, keys} {
   if (blocks == 1) {
     return;
   }
-  _root = Root{Slice(separators, head.first_block, blocks - 1), in, keys};
+  _trie = PrefixTrie{in, keys};
+  if (_trie.Separators() != blocks - 1) {
+    Corrupted("trie", head.id);
+  }
   if (!_gated) {
     return;
   }
-  _trie = PrefixTrie{in, keys};
-  _link_nodes = ReadSpan<uint32_t>(in, keys);
-  _link_depths = ReadSpan<uint8_t>(in, keys);
   _masks = ReadSpan<uint64_t>(in, keys);
   in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(_held.words.data()),
               sizeof(_held.words));
   in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(_masked.words.data()),
               sizeof(_masked.words));
   in.ReadData(_bits.data(), _bits.size());
+  const bool masked =
+    absl::c_any_of(_masked.words, [](uint64_t word) { return word != 0; });
+  if (_masks.size() != (masked ? size_t{blocks} : 0) ||
+      absl::c_any_of(_bits, [](uint8_t bit) { return bit >= 64; })) {
+    Corrupted("block masks", head.id);
+  }
 }
 
 void DictIndex::Write(duckdb::WriteStream& out) const {
-  SDB_ASSERT(!Small());
-  _root.Write(out);
+  SDB_ASSERT(!OneBlock());
+  _trie.Write(out);
   if (!_gated) {
     return;
   }
-  _trie.Write(out);
-  WriteArray(out, _link_nodes);
-  WriteArray(out, _link_depths);
   WriteArray(out, _masks);
   out.WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(_held.words.data()),
                 sizeof(_held.words));
@@ -100,46 +101,28 @@ void DictIndex::Write(duckdb::WriteStream& out) const {
 
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
                      SeparatorsView separators, const DictSections& sections,
-                     ArenaAllocator& keys, TrackedAllocator<> alloc)
+                     ArenaAllocator& keys)
   : DictIndex{head, prefix, blocks, keys} {
   if (blocks == 1) {
     return;
   }
   SDB_ASSERT(size_t{head.first_block} + blocks <= separators.offsets.size());
-  _root = Root{Slice(separators, head.first_block, blocks - 1), head.width != 0,
-               keys};
+  const auto slice = Slice(separators, head.first_block, blocks - 1);
+  const TrieDraft::Node root{.flags = kTrieTerm | kTrieOpen};
+  const auto draft = _gated ? sections.draft
+                            : TrieDraft{
+                                .chain = MinTerm().substr(
+                                  0, CommonPrefixLength(MinTerm(), MaxTerm())),
+                                .nodes = {&root, 1},
+                              };
+  _trie = PrefixTrie{
+    draft, blocks - 1,
+    [&](uint32_t i) { return SeparatorAt(slice, i).substr(prefix.size()); },
+    keys};
+  SDB_ASSERT(!_trie.Empty());
   if (!_gated) {
     return;
   }
-  _trie = sections.trie;
-  SDB_ASSERT(!_trie.Empty());
-  const std::span<uint32_t> link_nodes{keys.Allocate<uint32_t>(blocks), blocks};
-  const std::span<uint8_t> link_depths{keys.Allocate<uint8_t>(blocks), blocks};
-  const size_t chain = _trie.Chain().size();
-  TrackedVector<uint32_t> path{alloc};
-  path.push_back(_trie.Root());
-  bytes_view previous;
-  for (uint32_t block = 0; block != blocks; ++block) {
-    const auto term = BlockPrefix(block).substr(prefix.size());
-    const size_t keep =
-      std::min(CommonPrefixLength(previous, term), path.size() - 1);
-    path.resize(keep + 1);
-    for (size_t at = keep; at != term.size(); ++at) {
-      const uint32_t node = path.back();
-      if (_trie.Open(node) || _trie.Leaf(node)) {
-        break;
-      }
-      const uint32_t child = _trie.ChildOf(node, term[at]);
-      SDB_ASSERT(child != kNoNode);
-      path.push_back(child);
-    }
-    SDB_ASSERT(path.size() > chain);
-    previous = term;
-    link_nodes[block] = path.back();
-    link_depths[block] = static_cast<uint8_t>(path.size() - 1 - chain);
-  }
-  _link_nodes = link_nodes;
-  _link_depths = link_depths;
   _held = sections.held;
   for (size_t bit = 0; bit != sections.selected.size(); ++bit) {
     const byte_type b = sections.selected[bit];
@@ -180,9 +163,7 @@ size_t DictIndex::MemoryBytes() const noexcept {
     return key.IsInlined() ? 0 : key.GetSize();
   };
   return key_bytes(_min_key) + key_bytes(_max_key) +
-         (Small() ? 0 : _root.MemoryBytes() + _trie.MemoryBytes()) +
-         _link_nodes.size_bytes() + _link_depths.size_bytes() +
-         _masks.size_bytes();
+         (OneBlock() ? 0 : _trie.MemoryBytes()) + _masks.size_bytes();
 }
 
 uint32_t DictIndex::BlockEnd(bytes_view upper) const {
@@ -239,7 +220,7 @@ void DictIndexBuilder::FinishMasks(DictSections& sections,
 
 DictSections DictIndexBuilder::Finish(ArenaAllocator& arena) {
   SDB_ASSERT(_gated);
-  DictSections sections{.trie = _trie.Finish(arena)};
+  DictSections sections{.draft = _trie.Finish(arena)};
   FinishMasks(sections, arena);
   _seen.clear();
   return sections;

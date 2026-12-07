@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <span>
 #include <utility>
 
@@ -450,27 +451,26 @@ void FieldWriter::end() {
   if (!_heads.empty()) {
     auto& out = Out();
     const auto blocks_end = out.Position();
-    WriteArray(out, _separators.offsets);
-    WriteArray(out, _separators.arena);
-    const auto separators_size = out.Position() - blocks_end;
     const auto separators = Slice(_separators);
-    const std::span<const DictSections> sections{_sections};
     uint32_t ordinal = 0;
     size_t gated = 0;
+    auto allocator = DuckAllocator(_alloc);
+    duckdb::MemoryStream section{allocator};
     const auto write_index = [&](FieldHead& head) {
       const OrdinalPrefix prefix{ordinal++, _ordinal_bytes};
       const uint32_t blocks = head.last_block - head.first_block + 1;
       if (blocks == 1) {
         return;
       }
-      const auto& section = GatesTerms(head.member, head.width)
-                              ? sections[gated++]
-                              : DictSections{};
-      const auto at = out.Position();
+      const auto& sections = GatesTerms(head.member, head.width)
+                               ? _sections[gated++]
+                               : DictSections{};
+      section.Rewind();
       auto keys = ArenaAllocator{_scratch.Account()};
-      DictIndex{head, prefix.View(), blocks, separators, section, keys, _alloc}
-        .Write(out);
-      head.index.size = out.Position() - at;
+      DictIndex{head, prefix.View(), blocks, separators, sections, keys}.Write(
+        section);
+      head.index = ArenaString(
+        *_meta.arena, bytes_view{section.GetData(), section.GetPosition()});
     };
     for (auto& head : _heads) {
       if (head.term_count == 1) {
@@ -481,15 +481,12 @@ void FieldWriter::end() {
         write_index(level);
       }
     }
-    SDB_ASSERT(gated == sections.size());
+    SDB_ASSERT(gated == _sections.size());
     _meta.blocks = _blocks;
     _meta.first_page = _first_page;
     _meta.blocks_end = blocks_end;
     _meta.fields = std::move(_heads);
-    _meta.separators = {.size = separators_size};
     _meta.ordinal_bytes = _ordinal_bytes;
-    [[maybe_unused]] const bool placed = PlaceSections(_meta, out.Position());
-    SDB_ASSERT(placed);
     _idx->SetTerms(std::exchange(_meta, TermsMeta{_alloc}));
   }
   Reset();

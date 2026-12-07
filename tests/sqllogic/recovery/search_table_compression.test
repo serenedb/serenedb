@@ -399,11 +399,11 @@ db error: ERROR: Can't compress column "v" with type 'INTEGER' (physical: INT32)
 
 
 statement ok
-CREATE TABLE search_col_codecs (a INTEGER PRIMARY KEY, v_dict_lz4 TEXT USING COMPRESSION dict_lz4, v_dict_zstd TEXT USING COMPRESSION dict_zstd, v_lz4 TEXT USING COMPRESSION lz4, v_fsst TEXT USING COMPRESSION fsst, v_dict_zxc TEXT USING COMPRESSION dict_zxc, v_zxc TEXT USING COMPRESSION zxc)
+CREATE TABLE search_col_codecs (a INTEGER PRIMARY KEY, v_dict_lz4 TEXT USING COMPRESSION dict_lz4, v_dict_zstd TEXT USING COMPRESSION dict_zstd, v_lz4 TEXT USING COMPRESSION lz4, v_fsst TEXT USING COMPRESSION fsst)
   WITH (compaction_interval = 0);
 
 statement ok
-INSERT INTO search_col_codecs SELECT a, 'd' || (a % 11), 'z' || (a % 13), repeat('p' || a, 10), 'f' || a, 'x' || (a % 17), repeat('q' || a, 6) FROM range(5000) t(a);
+INSERT INTO search_col_codecs SELECT a, 'd' || (a % 11), 'z' || (a % 13), repeat('p' || a, 10), 'f' || a FROM range(5000) t(a);
 
 statement ok
 VACUUM (FLUSH_TABLE) search_col_codecs;
@@ -414,13 +414,11 @@ SELECT column_name, string_agg(DISTINCT compression, ',') AS compression FROM pr
 column_name	compression
 v_dict_lz4	DICT_LZ4
 v_dict_zstd	DICT_ZSTD
-v_dict_zxc	DICT_ZXC
 v_fsst	FSST
 v_lz4	LZ4
-v_zxc	ZXC
 
 query
-SELECT count(*) FROM search_col_codecs WHERE v_dict_lz4 IS DISTINCT FROM 'd' || (a % 11) OR v_dict_zstd IS DISTINCT FROM 'z' || (a % 13) OR v_lz4 IS DISTINCT FROM repeat('p' || a, 10) OR v_fsst IS DISTINCT FROM 'f' || a OR v_dict_zxc IS DISTINCT FROM 'x' || (a % 17) OR v_zxc IS DISTINCT FROM repeat('q' || a, 6);
+SELECT count(*) FROM search_col_codecs WHERE v_dict_lz4 IS DISTINCT FROM 'd' || (a % 11) OR v_dict_zstd IS DISTINCT FROM 'z' || (a % 13) OR v_lz4 IS DISTINCT FROM repeat('p' || a, 10) OR v_fsst IS DISTINCT FROM 'f' || a;
 ----
 count
 0
@@ -455,7 +453,7 @@ count
 
 
 statement ok
-CREATE TABLE search_col_levels (a INTEGER PRIMARY KEY, v_zstd9 TEXT USING COMPRESSION dict_zstd(compression_level = 9), v_zxc5 TEXT USING COMPRESSION zxc(compression_level = 5), v_lz4 TEXT USING COMPRESSION dict_lz4)
+CREATE TABLE search_col_levels (a INTEGER PRIMARY KEY, v_zstd9 TEXT USING COMPRESSION dict_zstd(compression_level = 9), v_zstd5 TEXT USING COMPRESSION zstd(compression_level = 5), v_lz4 TEXT USING COMPRESSION dict_lz4)
   WITH (compaction_interval = 0);
 
 statement ok
@@ -469,11 +467,11 @@ SELECT column_name, string_agg(DISTINCT compression, ',') AS compression FROM pr
 ----
 column_name	compression
 v_lz4	DICT_LZ4
+v_zstd5	ZSTD
 v_zstd9	DICT_ZSTD
-v_zxc5	ZXC
 
 query
-SELECT count(*) FROM search_col_levels WHERE v_zstd9 IS DISTINCT FROM 'z' || (a % 13) OR v_zxc5 IS DISTINCT FROM repeat('q' || a, 6) OR v_lz4 IS DISTINCT FROM 'd' || (a % 11);
+SELECT count(*) FROM search_col_levels WHERE v_zstd9 IS DISTINCT FROM 'z' || (a % 13) OR v_zstd5 IS DISTINCT FROM repeat('q' || a, 6) OR v_lz4 IS DISTINCT FROM 'd' || (a % 11);
 ----
 count
 0

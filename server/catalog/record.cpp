@@ -29,6 +29,7 @@
 #include <compare>
 #include <cstring>
 #include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
@@ -56,7 +57,6 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/inverted_index.h"
-#include "catalog/entry/role.h"
 #include "catalog/entry/search_table.h"
 #include "catalog/entry_set.h"
 #include "catalog/secret_store.h"
@@ -497,33 +497,7 @@ duckdb::vector<duckdb::idx_t> References(const Change& change) {
   if (change.set->Members()) {
     ForEachSubject(subject, add);
   } else {
-    add(subject.permissions.owner);
-    for (const auto& item : subject.permissions.acl) {
-      add(item.grantee);
-      add(item.grantor);
-    }
-  }
-  for (const auto& defaults : subject.permissions.defaults) {
-    add(defaults.role);
-    for (const auto& item : defaults.acl) {
-      add(item.grantee);
-      add(item.grantor);
-    }
-  }
-  if (subject.type == duckdb::CatalogType::TABLE_ENTRY) {
-    for (const auto& column :
-         subject.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
-      for (const auto& item : column.Acl()) {
-        add(item.grantee);
-        add(item.grantor);
-      }
-    }
-  }
-  if (subject.type == duckdb::CatalogType::ROLE_ENTRY) {
-    for (const auto& membership : subject.Cast<RoleCatalogEntry>().MemberOf()) {
-      add(membership.role);
-      add(membership.grantor);
-    }
+    ForEachRoleReference(subject, add);
   }
   absl::c_sort(references);
   references.erase(std::ranges::unique(references).begin(), references.end());
@@ -641,7 +615,12 @@ duckdb::vector<std::string> Supersedes(const duckdb::AlterInfo& info,
       keys.emplace_back(kDefinition);
       break;
     case duckdb::AlterType::SET_COMMENT:
-      keys.emplace_back(kComment);
+      if (const auto overload =
+            info.Cast<duckdb::SetCommentInfo>().overload_oid) {
+        keys.push_back(absl::StrCat(kComment, ":", overload));
+      } else {
+        keys.emplace_back(kComment);
+      }
       break;
     case duckdb::AlterType::SET_COLUMN_COMMENT:
       keys.push_back(
@@ -731,8 +710,13 @@ void WriteChangeBody(const Change& change, RecordBuffer& out) {
   duckdb::BinarySerializer serializer{out};
   serializer.Begin();
   if (change.kind == ChangeKind::Create) {
-    serializer.WritePropertyWithDefault(100, "info",
-                                        subject.GetSerializedInfo());
+    auto info = subject.GetSerializedInfo();
+    SDB_IF_FAILURE("database_without_tablespace") {
+      if (subject.type == duckdb::CatalogType::DATABASE_ENTRY) {
+        info->tablespace_oid = 0;
+      }
+    }
+    serializer.WritePropertyWithDefault(100, "info", info);
   } else {
     if (!change.alter.empty()) {
       serializer.OnPropertyBegin(101, "alter");
@@ -1021,6 +1005,15 @@ RecordBuffer StartupRecord() {
 
 std::span<uint8_t> CatalogPart(std::span<uint8_t> payload) {
   return payload.subspan(sizeof(uint32_t), CatalogSize(payload));
+}
+
+bool ChangesNothing(std::span<uint8_t> payload) {
+  const auto size = CatalogSize(payload);
+  if (payload.size() != sizeof(uint32_t) + size) {
+    return false;
+  }
+  return size == 0 ||
+         ReadCatalogRecord(payload.subspan(sizeof(uint32_t), size)).Empty();
 }
 
 std::vector<std::vector<uint8_t>> CompactHistory(

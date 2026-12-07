@@ -96,9 +96,8 @@ class SegmentIndex final {
   LocalBudget _budget;
   ArenaAllocator _arena{_budget};
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  term_dict::BlockStore _store{_arena, Allocator()};
+  term_dict::BlockStore _store{Allocator()};
   TrackedVector<ArenaUniquePtr<const TermReader>> _readers{Allocator()};
-  term_dict::SeparatorsView _separators;
   PostingsReader _postings;
   SegmentNorms _norms;
   TrackedVector<const TermReader*> _dicts{Allocator()};
@@ -140,9 +139,6 @@ inline bytes_view TermReaderImpl::Block(size_t block,
                                         PinnedRange& pinned) const {
   const uint64_t offset = BlockOffset(block);
   const uint64_t size = BlockOffset(block + 1) - offset;
-  if (_small) {
-    return {_small, size};
-  }
   if (const auto* base = Store().Base()) {
     return {base + offset, size};
   }

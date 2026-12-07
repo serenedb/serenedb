@@ -18,23 +18,13 @@ INSERT INTO wfb SELECT i,
 
 
 query
-EXPLAIN SELECT count(*) FROM wfb WHERE f LIKE '_b%'
+EXPLAIN (FORMAT compact) SELECT count(*) FROM wfb WHERE f LIKE '_b%'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: wfb               │
-│ Index Filter:            │
-│ ╭─ Automaton ──────╮     │
-│ │ Field: f(string) │     │
-│ │ Pattern: _b%     │     │
-│ ╰──────────────────╯     │
-│ Output: row-count only   │
-│ ~600 rows                │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=600) Table: wfb; Output: row-count only
+    Index Filter:
+      Automaton {Field: f(string); Pattern: _b%}
 
 query
 SELECT count(*) FROM wfb WHERE f LIKE '_b%'

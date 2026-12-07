@@ -40,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "test_alloc.hpp"
 #include "test_resources.hpp"
 #include "token_sink_utils.hpp"
@@ -1510,7 +1511,7 @@ const TextDictionary& GetTextDictionary(size_t distinct) {
 void RunTextDictionary(benchmark::State& state, bool by_entry) {
   const auto& input = GetTextDictionary(static_cast<size_t>(state.range(0)));
   const auto size = static_cast<uint32_t>(input.entries.size());
-  auto analyzer = analysis::TextTokenizer::Make({});
+  auto analyzer = analysis::TextTokenizer::Make({}, tests::MakeCtx());
   duckdb::UnifiedVectorFormat values;
   input.values.ToUnifiedFormat(values);
   duckdb::UnifiedVectorFormat fmt;
@@ -1879,17 +1880,17 @@ void BM_PipelineLegacy(benchmark::State& state) {
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
 
   analysis::PipelineTokenizer::Options popts;
-  auto add = [&](analysis::TokenizerConfig cfg) {
+  auto add = [&](analysis::TokenizerOptions cfg) {
     popts.children.push_back(
-      std::make_unique<analysis::TokenizerConfig>(std::move(cfg)));
+      std::make_unique<analysis::TokenizerOptions>(std::move(cfg)));
   };
   {
-    analysis::TokenizerConfig c;
+    analysis::TokenizerOptions c;
     c.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
     add(std::move(c));
   }
   {
-    analysis::TokenizerConfig c;
+    analysis::TokenizerOptions c;
     analysis::NormalizingTokenizer::Options n;
     n.locale = duckdb::text::Locale::FromName("en");
     n.case_convert = Case::Lower;
@@ -1897,15 +1898,18 @@ void BM_PipelineLegacy(benchmark::State& state) {
     add(std::move(c));
   }
   {
-    analysis::TokenizerConfig c;
+    analysis::TokenizerOptions c;
     analysis::StopwordsTokenizer::Options s;
     s.mask = {"the", "and"};
     c.config = std::move(s);
     add(std::move(c));
   }
-  analysis::TokenizerConfig cfg;
+  analysis::TokenizerOptions cfg;
   cfg.config = std::move(popts);
-  auto analyzer = analysis::CreateTokenizer(std::move(cfg), tests::Cache());
+  duckdb::DuckDB db{nullptr};
+  duckdb::Connection con{db};
+  auto analyzer =
+    tests::MakeBound(cfg, duckdb::LogicalType::VARCHAR, *con.context);
 
   FieldInverter* field = nullptr;
   const auto consume = [&](TokenBatch& batch, DocRuns runs) {

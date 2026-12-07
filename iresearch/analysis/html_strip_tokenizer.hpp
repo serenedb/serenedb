@@ -33,16 +33,15 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
     using Owner = HtmlStripTokenizer;
     bool join_inline_tags{false};
   };
-  static ptr Make(Options opts);
+
+  static constexpr TokenTraits kTraits{.offsets = true};
 
   static constexpr std::string_view type_name() noexcept {
     return "strip_html";
   }
 
   explicit HtmlStripTokenizer(Options opts) noexcept
-    : _options{opts}, _word{Scratch()} {}
-
-  TokenTraits Traits() const noexcept final { return {.offsets = true}; }
+    : TypedTokenizer{kTraits}, _options{opts}, _word{Scratch()} {}
 
   size_t MemoryUsage() const noexcept final { return _word.capacity(); }
 

@@ -593,14 +593,8 @@ class SizeEstimator {
 };
 
 consteval StateId SizesState(ByteCodec codec) noexcept {
-  switch (codec) {
-    case ByteCodec::Zstd:
-      return StateId::TextZstdSizes;
-    case ByteCodec::Zxc:
-      return StateId::TextZxcSizes;
-    default:
-      return StateId::TextLz4Sizes;
-  }
+  return codec == ByteCodec::Zstd ? StateId::TextZstdSizes
+                                  : StateId::TextLz4Sizes;
 }
 
 template<typename Codec>

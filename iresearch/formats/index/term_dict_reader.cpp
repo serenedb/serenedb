@@ -133,15 +133,13 @@ class TermIteratorImpl : public SeekTermIterator {
 }  // namespace
 
 TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
-                               bytes_view prefix, SeparatorsView separators,
-                               duckdb::ReadStream& in,
+                               bytes_view prefix, duckdb::ReadStream& in,
                                std::span<const TermReaderImpl* const> levels)
   : _owner{&owner},
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
-    _index{head,       prefix, BlocksOf(owner.Store(), head),
-           separators, in,     owner.Arena()},
+    _index{head, prefix, BlocksOf(owner.Store(), head), in, owner.Arena()},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;
@@ -151,7 +149,6 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
              " exceeds uint32_t::max");
   _freq.value = static_cast<uint32_t>(head.text.total_freq);
 
-  auto& store = owner.Store();
   const auto corrupted = [&] { Corrupted("record", head.id); };
   SDB_ASSERT(head.term_count > 1);
   if (head.width > kMaxStride) {
@@ -170,9 +167,6 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
       Corrupted("FSST table", head.id);
     }
     _fsst = fsst;
-  }
-  if (Small()) {
-    _small = store.CopyBlock(_first_block);
   }
 }
 
@@ -205,7 +199,7 @@ void TermReaderImpl::SampleTerms(
 }
 
 void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
-  if (Small() || !Store().Mapped()) {
+  if (!Store().Mapped()) {
     return;
   }
   const uint64_t offset = BlockOffset(block);
@@ -222,7 +216,7 @@ void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
 }
 
 bool TermReaderImpl::Prefetch(bytes_view term) const {
-  if (Small() || Excludes(term)) {
+  if (Excludes(term)) {
     return false;
   }
   PaddedKey padded;
@@ -253,7 +247,7 @@ SeekTermIterator::ptr TermReaderImpl::iterator(ArenaAllocator& arena) const {
 SeekTermIterator::ptr TermReaderImpl::IteratorUntil(
   bytes_view upper, ArenaAllocator& arena) const {
   auto it = MakeArenaUnique<TermIteratorImpl>(arena, arena, *this);
-  if (!upper.empty() && !Small()) {
+  if (!upper.empty() && !OneBlock()) {
     it->ReadaheadUntil(_index.BlockEnd(upper));
   }
   return it;
@@ -270,7 +264,10 @@ PostingMeta TermReaderImpl::Lookup(bytes_view term) const {
   }
   PaddedKey padded;
   const auto probe = padded.Assign(KeyPrefix(), term);
-  const uint32_t block = _index.BlockOf(probe);
+  const uint32_t block = _index.BlockHolding(probe);
+  if (block == kNoBlock) {
+    return {};
+  }
   HintBlock(block);
   PinnedRange pinned;
   const auto view = Parse(Block(block, pinned), Fsst());
@@ -294,6 +291,7 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
   containers::SmallVector<Probed, kBatchTerms> probes;
   containers::SmallVector<byte_type, kBatchKeyBytes> keys;
   containers::SmallVector<duckdb::FileRange, kBatchTerms> blocks;
+  PrefixTrie::Finger finger;
   const auto prefix = KeyPrefix();
   uint32_t last = kNoBlock;
   size_t visited = 0;
@@ -325,9 +323,12 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
     }
     std::memset(key + size, 0, kKeyPad);
     const Probe probe{key, size};
-    const uint32_t block =
-      last == kNoBlock ? _index.BlockOf(probe) : _index.BlockFrom(last, probe);
-    if (!Small() && block != last) {
+    const uint32_t block = _index.BlockHolding(probe, finger);
+    if (block == kNoBlock) {
+      keys.resize(at);
+      continue;
+    }
+    if (!OneBlock() && block != last) {
       ++visited;
       const uint64_t offset = BlockOffset(block);
       blocks.push_back(

@@ -53,7 +53,7 @@ struct PinnedRange {
 class TermReaderImpl final : public TermReader {
  public:
   TermReaderImpl(SegmentIndex& owner, const FieldHead& head, bytes_view prefix,
-                 SeparatorsView separators, duckdb::ReadStream& in,
+                 duckdb::ReadStream& in,
                  std::span<const TermReaderImpl* const> levels = {});
 
   SeekTermIterator::ptr iterator(ArenaAllocator& arena) const final;
@@ -102,7 +102,7 @@ class TermReaderImpl final : public TermReader {
                      absl::FunctionRef<void(TermPostings&)> visit) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
-  bool Small() const noexcept { return _index.Small(); }
+  bool OneBlock() const noexcept { return _index.OneBlock(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }
   const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst; }
   uint32_t FirstEntry() const noexcept { return _first_entry; }
@@ -124,7 +124,6 @@ class TermReaderImpl final : public TermReader {
   uint64_t _terms;
   uint64_t _docs;
   DictIndex _index;
-  const byte_type* _small = nullptr;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;

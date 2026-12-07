@@ -37,7 +37,6 @@
 namespace irs {
 
 struct AnnExactCodes {
-  std::shared_ptr<const void> owner;
   std::shared_ptr<const QuantizerCodeBound> bound;
   const byte_type* codes = nullptr;
   std::span<const uint8_t> levels;

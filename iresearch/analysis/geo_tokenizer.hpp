@@ -58,8 +58,6 @@ class GeoTokenizer : private util::Noncopyable {
   template<TokenLayout Layout, bool Wkb>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
-  void SetWkbInput(bool wkb) noexcept { _wkb_input = wkb; }
-
   virtual ~GeoTokenizer() = default;
 
   virtual bool reset(simdjson::ondemand::value json) = 0;
@@ -73,8 +71,8 @@ class GeoTokenizer : private util::Noncopyable {
 #endif
 
  protected:
-  explicit GeoTokenizer(const S2RegionTermIndexer::Options& options,
-                        TrackedAllocator<> alloc);
+  GeoTokenizer(const S2RegionTermIndexer::Options& options, bool wkb,
+               TrackedAllocator<> alloc);
 
   size_t ScratchMemoryUsage() const noexcept {
     return _json_buf.get_deleter().count +
@@ -122,21 +120,20 @@ class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
     std::vector<std::string> latitude;
     std::vector<std::string> longitude;
   };
-  static analysis::Tokenizer::ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{};
+  static analysis::Tokenizer::ptr Make(const Options& opts,
+                                       const MakeContext& ctx);
+
+  static duckdb::LogicalTypeId ResolveTermType(
+    const Options& options, const duckdb::LogicalType& input);
 
   static constexpr std::string_view type_name() noexcept {
     return "encode_geopoint";
   }
 
-  explicit GeoPointTokenizer(const Options& options);
+  explicit GeoPointTokenizer(const Options& options, bool wkb = false);
 
   using GeoTokenizer::PrepareBatch;
-
-  TokenTraits Traits() const noexcept final {
-    return {.output = duckdb::LogicalTypeId::BLOB};
-  }
-
-  void Unbind() noexcept final { SetWkbInput(false); }
 
   size_t MemoryUsage() const noexcept final { return ScratchMemoryUsage(); }
 
@@ -183,24 +180,23 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
     Type type{Type::Shape};
     Coding coding{Coding::Source};
   };
-  static analysis::Tokenizer::ptr Make(Options opts);
+  static analysis::Tokenizer::ptr Make(const Options& opts,
+                                       const MakeContext& ctx);
+
+  static duckdb::LogicalTypeId ResolveTermType(
+    const Options& options, const duckdb::LogicalType& input);
+
+  static TokenTraits ResolveTraits(const Options& opts) noexcept {
+    return {.store = opts.coding != Coding::Source};
+  }
 
   static constexpr std::string_view type_name() noexcept {
     return "encode_geojson";
   }
 
-  explicit GeoJsonTokenizer(const Options& options);
+  explicit GeoJsonTokenizer(const Options& options, bool wkb = false);
 
   using GeoTokenizer::PrepareBatch;
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .output = duckdb::LogicalTypeId::BLOB,
-      .store = _coding != Coding::Source,
-    };
-  }
-
-  void Unbind() noexcept final { SetWkbInput(false); }
 
   size_t MemoryUsage() const noexcept final {
     return ScratchMemoryUsage() + _cache.capacity() * sizeof(S2LatLng) +

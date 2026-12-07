@@ -29,22 +29,21 @@
 #include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
-#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
+#include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
 
 struct HnswData {
-  HnswData()
-    : graph{TrackedAllocator<>{budget}},
-      vectors{TrackedAllocator<>{budget}},
-      norms{TrackedAllocator<>{budget}},
-      tails{TrackedAllocator<>{budget}},
-      codes{TrackedAllocator<>{budget}},
-      centroid{TrackedAllocator<>{budget}} {}
+  explicit HnswData(TrackedAllocator<> alloc)
+    : graph{alloc},
+      vectors{alloc},
+      norms{alloc},
+      tails{alloc},
+      codes{alloc},
+      centroid{alloc} {}
 
-  LocalBudget budget;
   HnswGraph graph;
   TrackedHugePageVector<float> vectors;
   HnswBases::Basis rotation;
@@ -84,7 +83,7 @@ class HnswIndex final {
                              std::span<const float> query,
                              VectorMetric metric) const;
 
-  std::shared_ptr<const HnswData> Load(Parallel parallel) const;
+  const HnswData& Load(Parallel parallel) const;
 
   const HnswHeader& Header() const noexcept { return _meta.header; }
 
@@ -99,8 +98,8 @@ class HnswIndex final {
   field_id _field;
   HnswBases& _bases;
   const duckdb::InputFile& _file;
-  mutable BlockingOnce _load;
-  mutable std::shared_ptr<const HnswData> _data;
+  mutable LocalBudget _budget;
+  Lazy<HnswData> _data;
 };
 
 }  // namespace irs

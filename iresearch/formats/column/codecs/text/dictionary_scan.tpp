@@ -26,6 +26,7 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <duckdb/common/bit_utils.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -383,7 +384,8 @@ class FilterVerdicts {
         }
       }
       U8x8 lanes;
-      std::memcpy(&lanes, kBitsetByteTable[accepts].data(), sizeof(lanes));
+      std::memcpy(&lanes, duckdb::SET_BIT_POSITIONS[accepts].data(),
+                  sizeof(lanes));
       const U32x8 kept_eight = first + __builtin_convertvector(lanes, U32x8);
       std::memcpy(kept_rows + kept, &kept_eight, sizeof(kept_eight));
       kept += std::popcount(accepts);

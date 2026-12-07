@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <span>
 #include <string_view>
 
 #include "network/pg/hba.h"
@@ -35,6 +36,9 @@ struct LoginPeer {
 
 hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
                           std::string_view database);
+
+bool AddressIn(const asio_ns::ip::address& address,
+               std::span<const hba::AddrMatcher> blocks);
 
 struct RoleLogin {
   bool can_login = false;

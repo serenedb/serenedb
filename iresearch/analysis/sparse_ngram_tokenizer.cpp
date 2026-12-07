@@ -122,12 +122,9 @@ const FillHashesFn kFillHashes = ResolveFillHashes();
 
 }  // namespace
 
-Tokenizer::ptr SparseNGramTokenizer::Make(Options opts) {
-  return std::make_unique<SparseNGramTokenizer>(std::move(opts));
-}
-
 SparseNGramTokenizer::SparseNGramTokenizer(Options options)
-  : _options(options),
+  : TypedTokenizer{kTraits},
+    _options(options),
     _stack{Scratch()},
     _pending{Scratch()},
     _hashes{Scratch()},

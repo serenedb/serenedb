@@ -191,6 +191,7 @@ class ColumnReader {
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
+    duckdb::ValidityMask validity_spare;
     Fetch fetch;
     BlockWindow fetch_window{};
   };

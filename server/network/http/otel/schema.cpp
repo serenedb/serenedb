@@ -151,14 +151,14 @@ std::string InsertSql(std::string_view schema, std::string_view table,
 absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
   std::string name;
   duckdb::idx_t oid = 0;
-  const auto read = [&](const catalog::DatabaseCatalogEntry& entry) {
+  const auto read = [&](const duckdb::DatabaseEntry& entry) {
     name = entry.name.GetIdentifierName();
     oid = entry.oid;
   };
-  if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(database, read)) {
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(database, read)) {
     // CREATE DATABASE has to run somewhere: the default database always
     // exists and every role may connect to it.
-    if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
+    if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
           irs::StaticStrings::kDefaultDatabase, read)) {
       return absl::NotFoundError("default database not found");
     }
@@ -169,7 +169,7 @@ absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
       return absl::InternalError(absl::StrCat(
         "cannot create database '", database, "': ", status.message()));
     }
-    if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(database, read)) {
+    if (!catalog::ReadEntry<duckdb::DatabaseEntry>(database, read)) {
       return absl::InternalError(absl::StrCat(
         "database '", database, "' not visible after CREATE DATABASE"));
     }
@@ -198,8 +198,8 @@ absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
 absl::Status CheckSchema(std::string_view database, std::string_view schema) {
   std::string name;
   duckdb::idx_t oid = 0;
-  if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
-        database, [&](const catalog::DatabaseCatalogEntry& entry) {
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
+        database, [&](const duckdb::DatabaseEntry& entry) {
           name = entry.name.GetIdentifierName();
           oid = entry.oid;
         })) {

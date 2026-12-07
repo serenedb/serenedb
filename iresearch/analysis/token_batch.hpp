@@ -35,8 +35,6 @@
 namespace irs {
 
 struct TokenTraits {
-  duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR;
-  duckdb::LogicalTypeId output = duckdb::LogicalTypeId::VARCHAR;
   bool unique = false;
   bool keyword = false;
   bool explicit_pos = false;
@@ -44,6 +42,8 @@ struct TokenTraits {
   bool store = false;
   bool stable = false;
   bool keeps_ascii = false;
+
+  bool operator==(const TokenTraits&) const = default;
 };
 
 enum class TokenLayout : uint8_t {

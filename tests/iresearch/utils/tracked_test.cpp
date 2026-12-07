@@ -24,8 +24,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <lz4hc.h>
-#include <zxc_buffer.h>
-#include <zxc_constants.h>
 
 #include <algorithm>
 #include <atomic>
@@ -36,7 +34,6 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/codecs/bytes/lz4.hpp>
 #include <iresearch/formats/column/codecs/bytes/zstd.hpp>
-#include <iresearch/formats/column/codecs/bytes/zxc.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -1281,36 +1278,6 @@ TEST(TrackedTest, DictionaryTrainingOverTheLimitThrows) {
     irs::codecs::Lz4::Compressor compressor{irs::TrackedAllocator<>{budget}, 0};
     MemoryLimit limit{kMiB / 8};
     EXPECT_THROW(compressor.Train(frames, sizes), duckdb::OutOfMemoryException);
-  }
-  EXPECT_EQ(base, TrackedMemory());
-}
-
-TEST(TrackedTest, ZxcContextIsCharged) {
-  const auto raw = absl::StrJoin(Texts(1024, 64), "");
-  std::string out(irs::codecs::Zxc::Bound(raw.size()), '\0');
-  const auto base = TrackedMemory();
-  {
-    irs::LocalBudget budget;
-    irs::codecs::Zxc::Compressor compressor{irs::TrackedAllocator<>{budget}, 3};
-    compressor.Compress(raw.data(), raw.size(), out.data(), out.size());
-    EXPECT_LE(base + static_cast<int64_t>(
-                       zxc_estimate_cctx_size(ZXC_BLOCK_SIZE_DEFAULT, 3)),
-              TrackedMemory());
-  }
-  EXPECT_EQ(base, TrackedMemory());
-}
-
-TEST(TrackedTest, ZxcOverTheLimitThrowsOutOfMemory) {
-  const auto raw = absl::StrJoin(Texts(1024, 64), "");
-  std::string out(irs::codecs::Zxc::Bound(raw.size()), '\0');
-  const auto base = TrackedMemory();
-  {
-    irs::LocalBudget budget;
-    irs::codecs::Zxc::Compressor compressor{irs::TrackedAllocator<>{budget}, 3};
-    MemoryLimit limit{kMiB / 8};
-    EXPECT_THROW(
-      compressor.Compress(raw.data(), raw.size(), out.data(), out.size()),
-      duckdb::OutOfMemoryException);
   }
   EXPECT_EQ(base, TrackedMemory());
 }

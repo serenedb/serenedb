@@ -24,7 +24,6 @@
 #include <malloc.h>
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <cstdlib>
 #include <duckdb/common/exception.hpp>
@@ -216,14 +215,6 @@ duckdb::Allocator DuckAllocator(TrackedAllocator<> alloc) {
 
 void* TrackedMalloc(TrackedAllocator<> alloc, size_t size) noexcept {
   return Tracked(alloc.Budget(), size, [&] { return std::malloc(size); });
-}
-
-void* TrackedAlignedMalloc(TrackedAllocator<> alloc, size_t size,
-                           size_t alignment) noexcept {
-  SDB_ASSERT(std::has_single_bit(alignment));
-  const auto bytes = (size + alignment - 1) & ~(alignment - 1);
-  return Tracked(alloc.Budget(), bytes,
-                 [&] { return std::aligned_alloc(alignment, bytes); });
 }
 
 void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept {

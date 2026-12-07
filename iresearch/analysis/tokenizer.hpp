@@ -20,12 +20,20 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
+#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <duckdb/common/optional_ptr.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>
+#include <duckdb/planner/expression.hpp>
+#include <duckdb/storage/shared_object_cache.hpp>
 #include <memory>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
+#include <vector>
 
 #include "iresearch/analysis/scan_sink.hpp"
 #include "iresearch/analysis/text/classify/block_masks.hpp"
@@ -132,15 +140,46 @@ IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
   return true;
 }
 
+struct BindContext {
+  duckdb::ClientContext& client;
+  absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema;
+};
+
+struct MakeContext {
+  duckdb::LogicalTypeId input;
+  duckdb::SharedObjectCache& cache;
+};
+
+template<typename T, typename Config>
+struct ChildOptions {
+  using Owner = T;
+  std::vector<std::unique_ptr<Config>> children;
+};
+
+template<typename T, typename Config>
+auto SerdeFields(ChildOptions<T, Config>& options) {
+  return std::tie(options.children);
+}
+
+template<typename T, typename Config>
+auto SerdeFields(const ChildOptions<T, Config>& options) {
+  return std::tie(options.children);
+}
+
+duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
+                                  const duckdb::LogicalType& input);
+
 class Tokenizer {
  public:
   using ptr = std::unique_ptr<Tokenizer>;
 
+  explicit Tokenizer(TokenTraits traits) noexcept : _traits{traits} {}
   virtual ~Tokenizer() = default;
 
   virtual TypeInfo::type_id type() const noexcept = 0;
 
-  virtual TokenTraits Traits() const noexcept = 0;
+  TokenTraits Traits() const noexcept { return _traits; }
 
   virtual void Bind(duckdb::ClientContext& /*ctx*/) {}
 
@@ -208,6 +247,7 @@ class Tokenizer {
   TrackedAllocator<> Scratch() noexcept { return TrackedAllocator<>{_scratch}; }
 
  private:
+  TokenTraits _traits;
   LocalBudget _scratch;
 };
 
@@ -239,6 +279,18 @@ class TypedTokenizer : public Tokenizer {
  public:
   using Tokenizer::Fill;
   using Tokenizer::FillTokens;
+  using Tokenizer::Tokenizer;
+
+  template<typename Self = Impl>
+  static ptr Make(const typename Self::Options& options,
+                  const MakeContext& ctx) {
+    if constexpr (std::is_constructible_v<Self, const typename Self::Options&,
+                                          const MakeContext&>) {
+      return std::make_unique<Self>(options, ctx);
+    } else {
+      return std::make_unique<Self>(options);
+    }
+  }
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<Impl>::id();
@@ -272,7 +324,7 @@ class TypedTokenizer : public Tokenizer {
                           uint32_t count, doc_id_t first_doc, TokenSink& sink,
                           FillCtx ctx) final {
     auto* impl = static_cast<Impl*>(this);
-    SDB_ASSERT(!impl->Impl::Traits().keyword || impl->Impl::Traits().unique);
+    SDB_ASSERT(!impl->Traits().keyword || impl->Traits().unique);
     const auto* data =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
     ctx.traits = ComputeBlockTraits(

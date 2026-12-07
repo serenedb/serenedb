@@ -400,7 +400,7 @@ std::shared_ptr<const QuantizerStats> MakePanoramaStats(VectorMetric metric,
                                                         uint32_t d,
                                                         duckdb::FilePin blob) {
   std::shared_ptr<const QuantizerStats> stats;
-  Resolve(EffectiveQuantMetric(metric), [&]<VectorMetric M> {
+  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M> {
     stats =
       std::make_shared<const PanoramaQuantizerStats<M>>(d, std::move(blob));
   });

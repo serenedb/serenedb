@@ -248,8 +248,6 @@ inline LocalBudget::LocalBudget(TrackedAllocator<> same_account) noexcept
 duckdb::Allocator DuckAllocator(TrackedAllocator<> alloc);
 
 void* TrackedMalloc(TrackedAllocator<> alloc, size_t size) noexcept;
-void* TrackedAlignedMalloc(TrackedAllocator<> alloc, size_t size,
-                           size_t alignment) noexcept;
 void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept;
 
 void* TrackedMallocHook(void* budget, size_t size) noexcept;

@@ -146,7 +146,7 @@ void WithHnswDist(PlanMemory& memory, const HnswData& data,
     fn(dist);
     return;
   }
-  Resolve(EffectiveQuantMetric(metric), [&]<VectorMetric M>() {
+  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M>() {
     if constexpr (M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct) {
       if (panorama) {
         HnswPanoramaDist<M> dist{.base = data.vectors.data(),
@@ -598,14 +598,13 @@ void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
 }  // namespace
 
 HnswQuery::HnswQuery(QueryMemory& memory, const SegmentView& segment,
-                     std::shared_ptr<const HnswData> data,
-                     const VectorFilterOptions& opts, uint32_t record_size,
-                     HnswSearchLimits limits, score_t boost,
-                     QueryBuilder::ptr inner, QueryBuilder::ptr index_part,
-                     AnnQueryCache* cache)
+                     const HnswData& data, const VectorFilterOptions& opts,
+                     uint32_t record_size, HnswSearchLimits limits,
+                     score_t boost, QueryBuilder::ptr inner,
+                     QueryBuilder::ptr index_part, AnnQueryCache* cache)
   : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                      QueryKind::Ann},
-    _data{std::move(data)},
+    _data{&data},
     _inner{std::move(inner)},
     _index_part{std::move(index_part)},
     _index_part_postings{

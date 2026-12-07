@@ -38,10 +38,10 @@ namespace irs {
 class HnswQuery : public QueryBuilderImpl<HnswQuery> {
  public:
   HnswQuery(QueryMemory& memory, const SegmentView& segment,
-            std::shared_ptr<const HnswData> data,
-            const VectorFilterOptions& opts, uint32_t record_size,
-            HnswSearchLimits limits, score_t boost, QueryBuilder::ptr inner,
-            QueryBuilder::ptr index_part, AnnQueryCache* cache);
+            const HnswData& data, const VectorFilterOptions& opts,
+            uint32_t record_size, HnswSearchLimits limits, score_t boost,
+            QueryBuilder::ptr inner, QueryBuilder::ptr index_part,
+            AnnQueryCache* cache);
 
   std::span<ScoreDoc> RunSearch(PlanMemory& memory,
                                 detail::TableFilter* table = nullptr,
@@ -73,7 +73,7 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   std::span<score_t> Widen(QuantizerReader& reader,
                            HnswSearchScratch& scratch) const;
 
-  std::shared_ptr<const HnswData> _data;
+  const HnswData* _data;
   std::shared_ptr<const PanoramaQuery> _panorama;
   std::shared_ptr<const QuantizerCodebook> _codebook;
   QueryBuilder::ptr _inner;

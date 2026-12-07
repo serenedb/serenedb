@@ -33,6 +33,11 @@
 #include "server/utils/message_buffer.h"
 #include "server/utils/message_sequence_view.h"
 
+namespace duckdb {
+
+class BlockStreamEncoder;
+
+}  // namespace duckdb
 namespace sdb::network::http {
 
 inline constexpr int kNoLevel = 0;
@@ -55,7 +60,6 @@ enum class ContentCoding : uint8_t {
   Brotli,
   Gzip,
   Deflate,
-  Zxc,
   Lz4,
   Snappy,
   Unknown,
@@ -79,9 +83,8 @@ class ContentEncoder {
   void EncodeAll(std::string_view in, message::Writer& out);
 
  private:
-  struct Codec;
-
-  std::unique_ptr<Codec> _codec;
+  ContentCoding _coding;
+  std::unique_ptr<duckdb::BlockStreamEncoder> _block;
 };
 
 class ContentDecoder {
@@ -92,6 +95,8 @@ class ContentDecoder {
   ~ContentDecoder();
 
   void Decode(std::string_view in, bool finish,
+              absl::FunctionRef<void(std::string_view)> sink);
+  void Decode(const message::SequenceView& body,
               absl::FunctionRef<void(std::string_view)> sink);
 
  private:

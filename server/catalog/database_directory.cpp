@@ -27,6 +27,7 @@
 
 #include <atomic>
 #include <duckdb/common/error_data.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
 #include <duckdb/common/query_context.hpp>
@@ -215,6 +216,20 @@ std::string StoreDirOf(std::string_view tablespace_directory) {
   return duckdb::FileSystem::JoinPath(tablespace_directory, kStoreDir);
 }
 
+void RequireStoreDir(const std::string& store) {
+  if (store.empty() || duckdb::Path::IsRemote(store) ||
+      StorageFileSystem().DirectoryExists(store)) {
+    return;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_FILE),
+    ERR_MSG("tablespace location \"", LocationOf(store),
+            "\" is missing its directory \"", store, "\""),
+    ERR_DETAIL("No table or index can be placed in it."),
+    ERR_HINT("Mount the location if it is a mount point, or create the "
+             "directory if the location was recreated empty."));
+}
+
 const std::shared_ptr<std::atomic_uint64_t>& SegmentIds() {
   static const auto gIds = std::make_shared<std::atomic_uint64_t>(0);
   return gIds;
@@ -305,6 +320,7 @@ void ReleaseLocation(std::string location) {
   }
   BeginStorageWork();
   RunRemoval([location = std::move(location)] {
+    SDB_PARK_ONCE_ON_FAILURE("pause_location_release");
     ReleaseIfEmpty(location);
     return true;
   });

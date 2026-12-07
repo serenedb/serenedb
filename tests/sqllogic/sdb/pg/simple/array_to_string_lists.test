@@ -79,3 +79,22 @@ statement error
 SELECT array_to_string(list_append(range(0, 65537), NULL), repeat('x', 65536));
 ----
 db error: ERROR: Cannot create a string of size: '4295283871', the maximum supported string size is: '4294967295'
+
+
+statement error
+SELECT array_to_string(range(0, 65537)::text[], repeat('x', 65536));
+----
+db error: ERROR: Cannot create a string of size: '4295283871', the maximum supported string size is: '4294967295'
+
+
+statement error
+SELECT array_to_string(list_append(range(0, 65537)::text[], NULL), repeat('x', 65536), '*');
+----
+db error: ERROR: Cannot create a string of size: '4295349408', the maximum supported string size is: '4294967295'
+
+
+query
+SELECT array_to_string(list_append(array_fill(NULL::int, ARRAY[4096]), 7), repeat('x', 1048576)) AS one_value;
+----
+one_value
+7

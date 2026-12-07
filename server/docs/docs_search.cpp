@@ -340,14 +340,17 @@ class BlobScanner {
       if (const auto cursor = _column->GatherCursor(_state); row > cursor) {
         _column->Skip(_state, row - cursor);
       }
-      duckdb::FlatVector::ValidityMutable(_buf).Reset();
-      _column->Scan(_state, _buf, 1);
+      auto& buf = _buf.Reset();
+      _column->Scan(_state, buf, 1);
+      buf.ToUnifiedFormat(1, _value);
       _row = row;
     }
-    if (duckdb::FlatVector::IsNull(_buf, 0)) {
+    const auto at = _value.sel->get_index(0);
+    if (!_value.validity.RowIsValid(at)) {
       return {};
     }
-    const auto& value = duckdb::FlatVector::GetData<duckdb::string_t>(_buf)[0];
+    const auto& value =
+      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(_value)[at];
     return {reinterpret_cast<const irs::byte_type*>(value.GetData()),
             value.GetSize()};
   }
@@ -356,7 +359,8 @@ class BlobScanner {
   irs::ReadContext _ctx;
   const irs::ColumnReader* _column;
   irs::ColumnReader::ScanState _state;
-  duckdb::Vector _buf{duckdb::LogicalType::BLOB, 1};
+  irs::ColumnReader::VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
+  duckdb::UnifiedVectorFormat _value;
   uint64_t _row = std::numeric_limits<uint64_t>::max();
 };
 

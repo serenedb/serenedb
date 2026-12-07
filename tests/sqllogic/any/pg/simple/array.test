@@ -189,6 +189,17 @@ id	is_null	is_empty
 
 
 query
+SELECT id, array_to_string(a, ',') IS NULL AS is_null, array_to_string(a, ',') = '' AS is_empty, array_to_string(b, ', ', '?') = '' AS all_empty
+FROM (VALUES (1, ARRAY[]::int[], ARRAY[]::text[]), (2, NULL, ARRAY[]::text[]), (3, ARRAY[]::int[], ARRAY[]::text[])) t(id, a, b)
+ORDER BY id;
+----
+id	is_null	is_empty	all_empty
+1	f	t	t
+2	t	NULL	t
+3	f	t	t
+
+
+query
 SELECT array_to_string(array_agg(i ORDER BY i), ',') = string_agg(i::text, ',' ORDER BY i) AS same,
        length(array_to_string(array_agg(i ORDER BY i), ',')) AS chars
 FROM generate_series(1, 3000) g(i);

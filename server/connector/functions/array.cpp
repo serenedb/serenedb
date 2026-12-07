@@ -39,11 +39,13 @@
 #include <duckdb/main/extension/extension_loader.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <functional>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
@@ -797,9 +799,9 @@ IRS_FORCE_INLINE inline void JoinIntegers(const ArrayToStringInput& input,
       }
       out = delimiter.After(out);
     }
-    const auto length =
-      out == begin ? 0 : static_cast<size_t>(out - begin) - delimiter.size;
-    StoreRow(texts[row], arena, begin, room, length);
+    StoreRow(
+      texts[row], arena, begin, room,
+      out == begin ? 0 : static_cast<size_t>(out - begin) - delimiter.size);
   }
 }
 
@@ -820,11 +822,9 @@ void IntegerArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
   }
   auto choice = duckdb::NumberText::ChooseIntegers<T>(
     sampled, [&](duckdb::idx_t i) { return sample[i]; });
-  T signs = 0;
-  for (duckdb::idx_t i = 0; i < input.leaf_count; ++i) {
-    signs |= values[i];
-  }
-  choice.non_negative = !input.nullable && signs >= 0;
+  choice.non_negative =
+    !input.nullable &&
+    std::reduce(values, values + input.leaf_count, T{0}, std::bit_or{}) >= 0;
   ForEachRun(args, result, [&](const Run& run) {
     duckdb::NumberText::WithIntegers<T>(
       choice, [&](auto writer) IRS_FORCE_INLINE {

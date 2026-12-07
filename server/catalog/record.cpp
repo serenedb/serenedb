@@ -29,6 +29,7 @@
 #include <compare>
 #include <cstring>
 #include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
@@ -737,6 +738,11 @@ void WriteChangeBody(const Change& change, RecordBuffer& out) {
             object.WriteProperty(101, "oid", created[i].oid);
           });
         });
+    } else if (subject.type == duckdb::CatalogType::TYPE_ENTRY &&
+               subject.Cast<duckdb::TypeCatalogEntry>().IsDomain()) {
+      serializer.WriteProperty(
+        102, "dependencies",
+        subject.Cast<duckdb::TypeCatalogEntry>().dependencies);
     }
   }
   serializer.End();
@@ -814,7 +820,16 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
         return;
       }
       catalog.Alter(context, info);
-      if (!content.dependencies.Set().empty()) {
+      if (info.GetCatalogType() == duckdb::CatalogType::TYPE_ENTRY) {
+        auto entry = catalog.LookupOid(transaction, oid);
+        SDB_ENSURE(entry, "the WAL changes a missing type ", oid);
+        auto& type = entry->Cast<duckdb::TypeCatalogEntry>();
+        if (type.IsDomain()) {
+          catalog.Oids().RemoveDependents(type, type.oid);
+          type.dependencies = std::move(content.dependencies);
+          catalog.Oids().AddDependents(type, type.oid);
+        }
+      } else if (!content.dependencies.Set().empty()) {
         auto& table = LoggedTable(catalog, transaction, oid);
         catalog.Oids().RemoveDependents(table, table.oid);
         table.dependencies = std::move(content.dependencies);

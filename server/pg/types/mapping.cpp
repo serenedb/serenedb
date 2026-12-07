@@ -204,6 +204,17 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
     return wire ? Logical2Pg(child, true) : CatalogLogical2Pg(child, true);
   };
   const bool domain_oid = !wire || in_array;
+  if (duckdb::ExtensionTypeInfo::GetBaseOid(type).IsValid()) {
+    const auto base = duckdb::TypeCatalogEntry::WithoutDomain(type);
+    auto info =
+      wire ? Logical2Pg(base, in_array) : CatalogLogical2Pg(base, in_array);
+    if (domain_oid) {
+      const auto oid =
+        duckdb::ExtensionTypeInfo::GetCatalogOid(type).GetIndex();
+      info.oid = static_cast<uint32_t>(in_array ? TypeArrayOid(oid) : oid);
+    }
+    return info;
+  }
   const auto make = [&](BuiltinRef builtin) IRS_FORCE_INLINE -> PgTypeInfo {
     if (!in_array) {
       return wire ? PgTypeInfo{builtin.wire, builtin.wire_len, typmod}
@@ -538,7 +549,8 @@ ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
                     .storage = 'x',
                     .collation = 0,
                     .ndims = ndims};
-  if (const auto* builtin = FindBuiltinType(info.oid)) {
+  if (const auto* builtin = FindBuiltinType(
+        CatalogTypeOid(duckdb::TypeCatalogEntry::StripDomains(type)))) {
     result.len = builtin->len;
     result.byval = builtin->byval;
     result.align = builtin->align;

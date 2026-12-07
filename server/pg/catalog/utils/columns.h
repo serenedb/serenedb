@@ -96,6 +96,17 @@ inline bool IsPgConstraint(
             duckdb::ForeignKeyType::FK_TYPE_PRIMARY_KEY_TABLE);
 }
 
+const duckdb::vector<duckdb::unique_ptr<duckdb::Constraint>>* ConstraintsOf(
+  const duckdb::CatalogEntry& owner);
+
+struct OwnedConstraint {
+  duckdb::CatalogEntry& owner;
+  const duckdb::Constraint& constraint;
+};
+
+std::optional<OwnedConstraint> FindConstraint(const Session& session,
+                                              uint64_t oid);
+
 inline auto KeyIndexes(const duckdb::TableCatalogEntry& table) {
   return table.GetConstraints() |
          std::views::filter(
@@ -156,6 +167,8 @@ std::vector<int16_t> ExpressionAttnums(
   const duckdb::ParsedExpression& expression);
 
 std::string ExpressionText(const duckdb::ParsedExpression& expression);
+
+std::string DomainCheckText(const duckdb::ParsedExpression& expression);
 
 const duckdb::TableCatalogEntry& TriggerTable(
   duckdb::CatalogTransaction transaction,

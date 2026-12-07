@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 
 #include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
@@ -129,6 +130,39 @@ std::vector<T> MapIndexExpressions(const duckdb::IndexCatalogEntry& index,
 }
 
 }  // namespace
+
+const duckdb::vector<duckdb::unique_ptr<duckdb::Constraint>>* ConstraintsOf(
+  const duckdb::CatalogEntry& owner) {
+  if (owner.type == duckdb::CatalogType::TABLE_ENTRY) {
+    return &owner.Cast<duckdb::TableCatalogEntry>().GetConstraints();
+  }
+  if (owner.type == duckdb::CatalogType::TYPE_ENTRY) {
+    const auto& type = owner.Cast<duckdb::TypeCatalogEntry>();
+    return type.domain_info ? &type.domain_info->constraints : nullptr;
+  }
+  return nullptr;
+}
+
+std::optional<OwnedConstraint> FindConstraint(const Session& session,
+                                              uint64_t oid) {
+  if (!session.database || oid == kInvalidOid) {
+    return std::nullopt;
+  }
+  auto owner = session.database->LookupOwner(*session.transaction, oid);
+  const auto* constraints = owner ? ConstraintsOf(*owner) : nullptr;
+  if (!constraints) {
+    return std::nullopt;
+  }
+  const auto found = absl::c_find_if(
+    *constraints,
+    [&](const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+      return constraint->oid == oid && IsPgConstraint(constraint);
+    });
+  if (found == constraints->end()) {
+    return std::nullopt;
+  }
+  return OwnedConstraint{*owner, **found};
+}
 
 std::vector<const duckdb::ParsedExpression*> IndexExpressions(
   const duckdb::IndexCatalogEntry& index) {
@@ -242,6 +276,19 @@ std::string ExpressionText(const duckdb::ParsedExpression& expression) {
     }
   });
   return copy->ToString();
+}
+
+std::string DomainCheckText(const duckdb::ParsedExpression& expression) {
+  static constexpr std::string_view kValue = "sdb__domain_value__";
+  auto copy = expression.Copy();
+  duckdb::ParsedExpressionIterator::VisitExpressionMutable<
+    duckdb::ColumnRefExpression>(*copy, [](duckdb::ColumnRefExpression& ref) {
+    auto& names = ref.ColumnNamesMutable();
+    if (names.size() == 1 && names[0] == "value") {
+      names[0] = duckdb::Identifier{kValue};
+    }
+  });
+  return absl::StrReplaceAll(ExpressionText(*copy), {{kValue, "VALUE"}});
 }
 
 const duckdb::TableCatalogEntry& TriggerTable(

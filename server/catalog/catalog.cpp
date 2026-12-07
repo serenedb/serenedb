@@ -846,7 +846,7 @@ duckdb::ConflictReplace SereneDBCatalog::GetConflictReplace(
     .in_place =
       !duckdb::Settings::Get<duckdb::ForceUpdateToDelAndInsertSetting>(
         context) &&
-      SearchTable(table).PatchesColumns(columns),
+      SearchTable(table).PatchesColumns(context, columns),
     .exact_key = absl::c_all_of(
       key,
       [&](duckdb::column_t index) {

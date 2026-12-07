@@ -314,6 +314,7 @@ TEST(words_unicode_test, sz_unit_goldens) {
 
 TEST(words_unicode_test, sz_rule_motifs) {
   const std::string kata_a = Cp(0x30A2);
+  const std::string alef = Cp(0x5D0);
   const std::string middot = Cp(0xB7);
   const std::string ri_us = Cp(0x1F1FA) + Cp(0x1F1F8);
 
@@ -335,6 +336,9 @@ TEST(words_unicode_test, sz_rule_motifs) {
 
   EXPECT_EQ((std::vector<std::string>{"a", "'", "'", "b"}), Terms("a''b"));
   EXPECT_EQ((std::vector<std::string>{"a", "\"", "b"}), Terms("a\"b"));
+  EXPECT_EQ((std::vector<std::string>{alef + "\"" + alef}),
+            Terms(alef + "\"" + alef));
+  EXPECT_EQ((std::vector<std::string>{alef + "'"}), Terms(alef + "'"));
   EXPECT_EQ((std::vector<std::string>{"1", "\"", "2"}), Terms("1\"2"));
   EXPECT_EQ((std::vector<std::string>{"1", ",", ",", "2"}), Terms("1,,2"));
 }

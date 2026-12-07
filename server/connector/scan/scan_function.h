@@ -90,6 +90,10 @@ bool IResearchPushdownExpression(duckdb::ClientContext& context,
                                  const duckdb::LogicalGet& get,
                                  duckdb::Expression& expr);
 
+bool IResearchPushdownProjectionExpression(
+  duckdb::ClientContext& context,
+  const duckdb::TableFunctionProjectionExpressionInput& input);
+
 duckdb::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   duckdb::ClientContext& context,
   duckdb::TableFunctionGetStatisticsInput& input);

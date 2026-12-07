@@ -126,7 +126,8 @@ class HotColumnReader final : public ColumnReader {
 
   size_t ChunkOf(uint64_t row) const noexcept;
   void CopyRows(uint64_t row, duckdb::idx_t count, duckdb::Vector& out,
-                duckdb::idx_t out_offset, bool share_strings) const;
+                duckdb::idx_t out_offset, bool share_strings,
+                const ColumnExpression* expression) const;
 
   std::vector<WriteChunk> _chunks;
   std::vector<uint64_t> _starts;

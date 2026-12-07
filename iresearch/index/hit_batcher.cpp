@@ -100,11 +100,13 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   }
   _rg_col = _filters.WindowColumn();
 
-  const auto bind = [&](Column& c, const irs::ColumnReader& r) {
+  const auto bind = [&](Column& c, const irs::ColumnReader& r,
+                        const irs::ColumnExpression* expression) {
     c.reader = &r;
-    c.out_type = r.Type();
+    c.out_type = expression ? expression->Type() : r.Type();
     c.list_like = IsListLike(r.Type());
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
+    c.state->st.expression = expression;
     if (!_rg_col) {
       _rg_col = &r;
     }
@@ -115,7 +117,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     SDB_ASSERT(pk != nullptr);
     auto& c = _columns.emplace_back();
     c.is_pk = true;
-    bind(c, *pk);
+    bind(c, *pk, nullptr);
     if (!_pk_out) {
       _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type());
     }
@@ -131,7 +133,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     // record the slot on the filter and don't scan it again below.
     if (!p.IsExtract() &&
         _filters.AttachOutputSlot(static_cast<irs::field_id>(p.column_id),
-                                  p.output_slot)) {
+                                  p.output_slot, p.expression)) {
       if (!_rg_col) {
         _rg_col = r;
       }
@@ -151,7 +153,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
         _rg_col = r;
       }
     } else {
-      bind(c, *r);
+      bind(c, *r, p.expression);
     }
   }
 
@@ -392,10 +394,10 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
     return;
   }
   SDB_ASSERT(!dense || (at == 0 && span <= STANDARD_VECTOR_SIZE));
-  if (!dense &&
-      column_internal::FetchSparse(
-        c.point, *_col_reader, *c.reader,
-        std::span<const irs::doc_id_t>{&_docs[first], hits}, span, out, at)) {
+  if (!dense && column_internal::FetchSparse(
+                  c.point, *_col_reader, *c.reader,
+                  std::span<const irs::doc_id_t>{&_docs[first], hits}, span,
+                  out, at, c.state->st.expression)) {
     return;
   }
   column_internal::GatherSelected(*c.reader, *c.state, anchor, _sel, hits, span,

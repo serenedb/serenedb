@@ -223,9 +223,9 @@ class PatchedColumnReader final : public ColumnReader {
                   duckdb::Vector& scratch) const final;
 
  private:
-  void ApplySelected(uint64_t anchor, const duckdb::SelectionVector& sel,
-                     duckdb::idx_t hits, duckdb::Vector& out,
-                     duckdb::idx_t at) const;
+  void ApplySelected(const ColumnExpression* expression, uint64_t anchor,
+                     const duckdb::SelectionVector& sel, duckdb::idx_t hits,
+                     duckdb::Vector& out, duckdb::idx_t at) const;
 
   std::unique_ptr<const ColumnReader> _owned;
   std::shared_ptr<const ColumnPatch> _patch;

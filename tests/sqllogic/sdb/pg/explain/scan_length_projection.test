@@ -1,0 +1,383 @@
+statement ok
+CREATE TABLE slk (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  l TEXT USING COMPRESSION dict_lz4,
+  z TEXT USING COMPRESSION dict_zstd,
+  f TEXT USING COMPRESSION dict_fsst12,
+  q TEXT USING COMPRESSION dict_fsst_plus,
+  o TEXT USING COMPRESSION dict_onpair,
+  p TEXT USING COMPRESSION fsst,
+  a TEXT USING COMPRESSION dict_lz4
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO slk
+SELECT i, v, v, v, v, v, v, v, 'ascii-' || (i % 30)
+FROM (
+  SELECT i,
+         CASE WHEN i % 11 = 0 THEN NULL
+              WHEN i % 7 = 0 THEN ''
+              WHEN i % 3 = 0 THEN 'значение-' || (i % 40)
+              ELSE 'value-' || (i % 50) || repeat('x', i % 17) END AS v
+  FROM range(20000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) slk;
+
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS codecs
+FROM pragma_storage_info('slk')
+WHERE segment_type <> 'VALIDITY' AND column_name <> 'i'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	codecs
+a	DICT_LZ4
+d	DICT_FSST
+f	DICT_FSST12
+l	DICT_LZ4
+o	DICT_ONPAIR
+p	FSST
+q	DICT_FSST_PLUS
+z	DICT_ZSTD
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)), sum(octet_length(l)), sum(char_length(p)), sum(length(a)) FROM slk;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1), sum_no_overflow(#2), sum_no_overflow(#3)
+  IRESEARCH_SCAN (est=20000) Table: slk; Projections: length(d), octet_length(l), char_length(p), length(a)
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, length(d) AS d, octet_length(l) AS l, length(z) AS z, char_length(f) AS f,
+             length(q) AS q, octet_length(o) AS o, char_length(p) AS p, length(a) AS a
+      FROM slk) k
+JOIN slk USING (i)
+WHERE k.d IS DISTINCT FROM length(slk.d || '')
+   OR k.l IS DISTINCT FROM octet_length(slk.l || '')
+   OR k.z IS DISTINCT FROM length(slk.z || '')
+   OR k.f IS DISTINCT FROM char_length(slk.f || '')
+   OR k.q IS DISTINCT FROM length(slk.q || '')
+   OR k.o IS DISTINCT FROM octet_length(slk.o || '')
+   OR k.p IS DISTINCT FROM char_length(slk.p || '')
+   OR k.a IS DISTINCT FROM length(slk.a || '');
+----
+mismatches
+0
+
+
+query
+SELECT sum(length(d)) AS chars, sum(octet_length(d)) AS bytes, count(length(d)) AS present FROM slk;
+----
+chars	bytes	present
+219975	261527	18181
+
+
+query
+SELECT sum(length(d || '')) AS chars, sum(octet_length(d || '')) AS bytes, count(length(d || '')) AS present FROM slk;
+----
+chars	bytes	present
+219975	261527	18181
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)) FROM slk WHERE length(d) > 9;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=4000) Table: slk; Projections: length(d); Column Filter: (length(d) > 9)
+
+
+query
+SELECT (SELECT sum(length(d)) FROM slk WHERE length(d) > 9) = (SELECT sum(length(d || '')) FROM slk WHERE length(d || '') > 9) AS same;
+----
+same
+t
+
+
+query
+SELECT (SELECT count(*) FROM slk WHERE octet_length(l) > 12) = (SELECT count(*) FROM slk WHERE octet_length(l || '') > 12) AS lz4_gt,
+       (SELECT count(*) FROM slk WHERE length(z) = 9) = (SELECT count(*) FROM slk WHERE length(z || '') = 9) AS zstd_eq,
+       (SELECT count(*) FROM slk WHERE char_length(f) < 8) = (SELECT count(*) FROM slk WHERE char_length(f || '') < 8) AS fsst12_lt,
+       (SELECT count(*) FROM slk WHERE 12 <= length(q)) = (SELECT count(*) FROM slk WHERE 12 <= length(q || '')) AS fsst_plus_flipped,
+       (SELECT count(*) FROM slk WHERE octet_length(o) <> 11) = (SELECT count(*) FROM slk WHERE octet_length(o || '') <> 11) AS onpair_ne,
+       (SELECT count(*) FROM slk WHERE length(d) >= 1) = (SELECT count(*) FROM slk WHERE length(d || '') >= 1) AS fsst_ge,
+       (SELECT count(*) FROM slk WHERE length(a) <= 7) = (SELECT count(*) FROM slk WHERE length(a || '') <= 7) AS ascii_le,
+       (SELECT count(*) FROM slk WHERE length(l) >= 0) = (SELECT count(*) FROM slk WHERE l IS NOT NULL) AS not_null;
+----
+lz4_gt	zstd_eq	fsst12_lt	fsst_plus_flipped	onpair_ne	fsst_ge	ascii_le	not_null
+t	t	t	t	t	t	t	t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT d, length(d) FROM slk;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: d, length(d)
+  IRESEARCH_SCAN (est=20000) Table: slk; Projections: d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i, length(d) FROM slk ORDER BY i DESC LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: i DESC
+    IRESEARCH_SCAN (est=20000) Table: slk; Projections: i, rowid; Column Filter: optional: Dynamic Filter (i > ?)
+  IRESEARCH_SCAN (est=3) Index: slk; Projections: length(d)
+
+
+query
+SELECT i, length(d) FROM slk ORDER BY i DESC LIMIT 3;
+----
+i	length
+19999	0
+19998	NULL
+19997	13
+
+
+query
+SELECT (SELECT sum(length(d)) FROM slk WHERE d <> '') = (SELECT sum(length(d || '')) FROM slk WHERE d || '' <> '') AS filtered_column,
+       (SELECT sum(octet_length(l)) FROM slk WHERE l < 'zzzz') = (SELECT sum(octet_length(l || '')) FROM slk WHERE l || '' < 'zzzz') AS always_true_window,
+       (SELECT sum(length(d)) FROM slk WHERE i < 5000) = (SELECT sum(length(d || '')) FROM slk WHERE i < 5000) AS other_column_filter,
+       (SELECT count(length(z)) FROM slk WHERE i % 5 = 0 AND z <> '') = (SELECT count(length(z || '')) FROM slk WHERE i % 5 = 0 AND z || '' <> '') AS two_filters;
+----
+filtered_column	always_true_window	other_column_filter	two_filters
+t	t	t	t
+
+
+statement ok
+CREATE TABLE slk_wide (
+  i INT,
+  h TEXT USING COMPRESSION dict_fsst,
+  w TEXT USING COMPRESSION dict_lz4
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO slk_wide
+SELECT i, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i % 13 = 0 THEN NULL
+              WHEN i % 4 = 0 THEN 'ключ-' || i
+              ELSE 'key-' || i || repeat('z', i % 17) END AS v
+  FROM range(50000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) slk_wide;
+
+
+query
+SELECT (SELECT count(*) FROM slk_wide WHERE i % 8 = 0 AND length(h) > 12) = (SELECT count(*) FROM slk_wide WHERE i % 8 = 0 AND length(h || '') > 12) AS fsst_sparse_chars,
+       (SELECT count(*) FROM slk_wide WHERE i % 8 = 0 AND octet_length(h) > 12) = (SELECT count(*) FROM slk_wide WHERE i % 8 = 0 AND octet_length(h || '') > 12) AS fsst_sparse_bytes,
+       (SELECT count(*) FROM slk_wide WHERE i % 8 = 0 AND length(w) > 12) = (SELECT count(*) FROM slk_wide WHERE i % 8 = 0 AND length(w || '') > 12) AS lz4_sparse_chars,
+       (SELECT count(*) FROM slk_wide WHERE i % 8 = 0 AND octet_length(w) > 12) = (SELECT count(*) FROM slk_wide WHERE i % 8 = 0 AND octet_length(w || '') > 12) AS lz4_sparse_bytes,
+       (SELECT sum(length(h)) FROM slk_wide WHERE i % 8 = 0) = (SELECT sum(length(h || '')) FROM slk_wide WHERE i % 8 = 0) AS fsst_sparse_projection,
+       (SELECT sum(octet_length(w)) FROM slk_wide) = (SELECT sum(octet_length(w || '')) FROM slk_wide) AS lz4_projection;
+----
+fsst_sparse_chars	fsst_sparse_bytes	lz4_sparse_chars	lz4_sparse_bytes	fsst_sparse_projection	lz4_projection
+t	t	t	t	t	t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)) FROM slk WHERE d <> '';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=4000) Table: slk; Projections: length(d); Column Filter: (octet_length(d) > 0)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slk WHERE octet_length(l) > 0;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4000) Table: slk; Output: row-count only; Column Filter: (octet_length(l) > 0)
+
+
+query
+SELECT (SELECT count(*) FROM slk WHERE l <> '') = (SELECT count(*) FROM slk WHERE l || '' <> '') AS lz4_not_empty,
+       (SELECT count(*) FROM slk WHERE d = '') = (SELECT count(*) FROM slk WHERE d || '' = '') AS fsst_empty,
+       (SELECT count(*) FROM slk WHERE length(q) = 0) = (SELECT count(*) FROM slk WHERE q || '' = '') AS fsst_plus_empty,
+       (SELECT sum(octet_length(o)) FROM slk WHERE o <> '') = (SELECT sum(octet_length(o || '')) FROM slk WHERE o || '' <> '') AS onpair_projection;
+----
+lz4_not_empty	fsst_empty	fsst_plus_empty	onpair_projection
+t	t	t	t
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY slk_words AS split_text(case := 'lower') WITH (frequency)
+
+
+statement ok
+CREATE INDEX slk_idx ON slk USING inverted (i, a slk_words) INCLUDE (d, l)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(length(d)), sum(octet_length(l)) FROM slk_idx WHERE a @@ 'ascii';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=4000) Index: slk_idx; Lookup: search; Projections: length(d), octet_length(l)
+    Index Filter:
+      Term {Field: a(string); Value: ascii}
+
+
+query
+SELECT (SELECT sum(length(d)) FROM slk_idx WHERE a @@ 'ascii') = (SELECT sum(length(d || '')) FROM slk WHERE a LIKE 'ascii%') AS search_chars,
+       (SELECT sum(octet_length(l)) FROM slk_idx WHERE a @@ 'ascii') = (SELECT sum(octet_length(l || '')) FROM slk WHERE a LIKE 'ascii%') AS search_bytes;
+----
+search_chars	search_bytes
+t	t
+
+
+query
+SELECT i, length(d), octet_length(l) FROM slk WHERE l <> '' ORDER BY i DESC LIMIT 4;
+----
+i	length	octet_length
+19997	13	13
+19996	12	12
+19995	11	19
+19994	10	10
+
+
+query
+SELECT i, length(d || ''), octet_length(l || '') FROM slk WHERE l <> '' ORDER BY i DESC LIMIT 4;
+----
+i	length	octet_length
+19997	13	13
+19996	12	12
+19995	11	19
+19994	10	10
+
+
+statement ok
+CREATE TABLE slk_live (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  p TEXT USING COMPRESSION fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO slk_live
+SELECT i, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i % 11 = 0 THEN NULL
+              WHEN i % 7 = 0 THEN ''
+              WHEN i % 3 = 0 THEN 'значение-' || (i % 40)
+              ELSE 'value-' || (i % 50) || repeat('x', i % 17) END AS v
+  FROM range(6000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) slk_live;
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE slk_live SET d = 'обновлено-' || i, p = NULL WHERE i % 5 = 0;
+----
+QUERY PLAN
+UPDATE Table: slk_live; Row Ids: ASSUME_UNIQUE; Patched Columns: d, p
+  PROJECTION (est=1) Projections: ('обновлено-' || CAST(i AS VARCHAR)), NULL::VARCHAR, rowid
+    IRESEARCH_SCAN (est=1) Table: slk_live; Projections: i, rowid; Column Filter: ((i % 5) = 0)
+
+
+statement ok
+UPDATE slk_live SET d = 'обновлено-' || i, p = NULL WHERE i % 5 = 0;
+
+
+statement ok
+ALTER TABLE slk_live ADD COLUMN n TEXT;
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE slk_live SET n = repeat('ё', i % 4) WHERE i % 3 = 0;
+----
+QUERY PLAN
+UPDATE Table: slk_live; Row Ids: ASSUME_UNIQUE; Patched Columns: n
+  PROJECTION (est=1) Projections: repeat('ё', CAST((i % 4) AS BIGINT)), rowid
+    IRESEARCH_SCAN (est=1) Table: slk_live; Projections: i, rowid; Column Filter: ((i % 3) = 0)
+
+
+statement ok
+UPDATE slk_live SET n = repeat('ё', i % 4) WHERE i % 3 = 0;
+
+
+statement ok
+INSERT INTO slk_live
+SELECT i, 'горячая-' || i, repeat('h', i % 9), CASE WHEN i % 2 = 0 THEN 'n-' || i END
+FROM range(6000, 7000) r(i);
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, length(d) AS d, octet_length(p) AS p, length(n) AS n FROM slk_live) k
+JOIN slk_live USING (i)
+WHERE k.d IS DISTINCT FROM length(slk_live.d || '')
+   OR k.p IS DISTINCT FROM octet_length(slk_live.p || '')
+   OR k.n IS DISTINCT FROM length(slk_live.n || '');
+----
+mismatches
+0
+
+
+query
+SELECT (SELECT sum(length(d)) FROM slk_live WHERE d <> '') = (SELECT sum(length(d || '')) FROM slk_live WHERE d || '' <> '') AS filtered,
+       (SELECT sum(octet_length(p)) FROM slk_live WHERE octet_length(p) > 3) = (SELECT sum(octet_length(p || '')) FROM slk_live WHERE octet_length(p || '') > 3) AS filtered_bytes,
+       (SELECT sum(length(n)) FROM slk_live WHERE n <> '') = (SELECT sum(length(n || '')) FROM slk_live WHERE n || '' <> '') AS added_column,
+       (SELECT count(length(n)) FROM slk_live WHERE n IS NULL) = 0 AS added_column_nulls,
+       (SELECT sum(length(d)) FROM slk_live WHERE i % 7 = 1) = (SELECT sum(length(d || '')) FROM slk_live WHERE i % 7 = 1) AS gathered,
+       (SELECT sum(length(d)) FROM slk_live WHERE i % 97 = 5) = (SELECT sum(length(d || '')) FROM slk_live WHERE i % 97 = 5) AS scattered;
+----
+filtered	filtered_bytes	added_column	added_column_nulls	gathered	scattered
+t	t	t	t	t	t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i, length(d), octet_length(p), length(n) FROM slk_live ORDER BY i DESC LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: i DESC
+    IRESEARCH_SCAN (est=7000) Table: slk_live; Projections: i, rowid; Column Filter: optional: Dynamic Filter (i > ?)
+  IRESEARCH_SCAN (est=3) Index: slk_live; Projections: length(d), octet_length(p), length(n)
+
+
+query
+SELECT k.i, k.d, length(s.d || '') AS d_ref, k.p, octet_length(s.p || '') AS p_ref, k.n, length(s.n || '') AS n_ref
+FROM (SELECT i, length(d) AS d, octet_length(p) AS p, length(n) AS n FROM slk_live ORDER BY i DESC LIMIT 3) k
+JOIN slk_live s USING (i)
+ORDER BY k.i DESC;
+----
+i	d	d_ref	p	p_ref	n	n_ref
+6999	12	12	6	6	NULL	NULL
+6998	12	12	5	5	6	6
+6997	12	12	4	4	NULL	NULL
+
+
+query
+SELECT k.i, k.d, length(s.d || '') AS d_ref, k.p, octet_length(s.p || '') AS p_ref, k.n, length(s.n || '') AS n_ref
+FROM (SELECT i, length(d) AS d, octet_length(p) AS p, length(n) AS n FROM slk_live WHERE i < 6000 ORDER BY i DESC LIMIT 6) k
+JOIN slk_live s USING (i)
+ORDER BY k.i DESC;
+----
+i	d	d_ref	p	p_ref	n	n_ref
+5999	0	0	0	0	NULL	NULL
+5998	22	22	22	22	NULL	NULL
+5997	11	11	19	19	1	1
+5996	20	20	20	20	NULL	NULL
+5995	14	14	NULL	NULL	NULL	NULL
+5994	11	11	19	19	2	2

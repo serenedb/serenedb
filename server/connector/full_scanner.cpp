@@ -83,7 +83,7 @@ FullScanner::FullScanner(
     if (!projection.IsExtract() &&
         _filters.AttachOutputSlot(
           static_cast<irs::field_id>(projection.column_id),
-          projection.output_slot)) {
+          projection.output_slot, projection.expression)) {
       continue;
     }
     auto& b = _bound.emplace_back();
@@ -101,6 +101,7 @@ FullScanner::FullScanner(
     b.state = std::make_unique<irs::ColumnReader::ScanState>(
       share_payloads ? column_reader->InitScan(_ctx)
                      : column_reader->InitScan(*_ctx));
+    b.state->st.expression = projection.expression;
   }
 
   _filters.FinishBind();

@@ -66,6 +66,7 @@ This section describes functions and operators for examining and manipulating [`
 | [`nfc_normalize(string)`](#nfc_normalizestring)                                                                         | Converts `string` to Unicode NFC normalized string. Useful for comparisons and ordering if text data is mixed between NFC normalized and not.                                                                                                                                                                                                                                       |
 | [`not_ilike_escape(string, like_specifier, escape_character)`](#not_ilike_escapestring-like_specifier-escape_character) | Returns `false` if the `string` matches the `like_specifier` (see [Pattern Matching](../../sql/functions/pattern_matching/index.md)) using case-insensitive matching. `escape_character` is used to search for wildcard characters in the `string`.                                                                                                                                 |
 | [`not_like_escape(string, like_specifier, escape_character)`](#not_like_escapestring-like_specifier-escape_character)   | Returns `false` if the `string` matches the `like_specifier` (see [Pattern Matching](../../sql/functions/pattern_matching/index.md)) using case-sensitive matching. `escape_character` is used to search for wildcard characters in the `string`.                                                                                                                                   |
+| [`octet_length(string)`](#octet_lengthstring)                                                                           | Number of bytes in `string`.                                                                                                                                                                                                                                                                                                                                                        |
 | [`ord(string)`](#unicodestring)                                                                                         | Alias for `unicode`.                                                                                                                                                                                                                                                                                                                                                                |
 | [`parse_dirname(path[, separator])`](#parse_dirnamepath-separator)                                                      | Returns the top-level directory name from the given `path`. `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.                                                                                                                                                                                                                                    |
 | [`parse_dirpath(path[, separator])`](#parse_dirpathpath-separator)                                                      | Returns the head of the `path` (the pathname until the last slash) similarly to Python's [`os.path.dirname`](https://docs.python.org/3.7/library/os.path.html#os.path.dirname). `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.                                                                                                                |
@@ -366,6 +367,12 @@ Returns `false` if the `string` matches the `like_specifier` (see [Pattern Match
 Returns `false` if the `string` matches the `like_specifier` (see [Pattern Matching](../../sql/functions/pattern_matching/index.md)) using case-sensitive matching. `escape_character` is used to search for wildcard characters in the `string`.
 
 <SqlLogicTest id="sql/functions/text/not_like_escape" />
+
+#### `octet_length(string)`
+
+Number of bytes in `string`, the same as `strlen`.
+
+<SqlLogicTest id="sql/functions/text/octet_length" />
 
 #### `parse_dirname(path[, separator])`
 

@@ -33,6 +33,7 @@
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
 #include <duckdb/storage/buffer/buffer_handle.hpp>
+#include <duckdb/storage/statistics/string_stats.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -289,6 +290,8 @@ struct EntryFrames {
     return DictionaryBytes(header) + (leaf ? leaf->HeapBytes() : 0);
   }
 
+  std::string_view Heap() const noexcept { return {heap, header.raw_bytes}; }
+
   void ReferenceHeap(duckdb::Vector& result) {
     ReferenceOnce(heap_reference, dictionary->data, result);
   }
@@ -363,16 +366,30 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   return std::make_unique<Scan>(segment, segment.Pin());
 }
 
+inline bool Ascii(const duckdb::BaseStatistics& stats) {
+  return !duckdb::StringStats::CanContainUnicode(stats);
+}
+
+inline constexpr bool CountsBytes(StringLength length, bool ascii) noexcept {
+  return length == StringLength::Bytes || ascii;
+}
+
+inline constexpr bool DecodeFree(ByteCodec codec, StringLength length,
+                                 bool ascii) noexcept {
+  return (codec == ByteCodec::Lz4 || codec == ByteCodec::Zstd) &&
+         CountsBytes(length, ascii);
+}
+
 template<typename Scan>
 void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::Vector& result, idx_t result_offset,
                 duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
   if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
-    scan.ScanVector(result, state.GetPositionInSegment(), scan_count);
+    scan.ScanVector(state, result, state.GetPositionInSegment(), scan_count);
     return;
   }
-  scan.ScanFlat(result, result_offset, state.GetPositionInSegment(),
+  scan.ScanFlat(state, result, result_offset, state.GetPositionInSegment(),
                 scan_count);
 }
 
@@ -382,8 +399,8 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
   state.scan_state->Cast<Scan>().Select(
-    result, result_offset, state.GetPositionInSegment(), vector_count, sel,
-    sel_count, scan_type);
+    state, result, result_offset, state.GetPositionInSegment(), vector_count,
+    sel, sel_count, scan_type);
 }
 
 template<typename Scan>
@@ -391,9 +408,9 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, duckdb::SelectionVector& sel,
             idx_t& sel_count, const duckdb::TableFilter& filter,
             duckdb::TableFilterState& filter_state) {
-  state.scan_state->Cast<Scan>().Filter(result, state.GetPositionInSegment(),
-                                        vector_count, sel, sel_count, filter,
-                                        filter_state);
+  state.scan_state->Cast<Scan>().Filter(
+    state, result, state.GetPositionInSegment(), vector_count, sel, sel_count,
+    filter, filter_state);
 }
 
 template<typename Scan>
@@ -403,22 +420,29 @@ duckdb::shared_ptr<DecodedDictionary> DecodeWhole(
   scan.EnsureDictionary();
   const auto bytes = scan.entries.CacheBytes();
   return duckdb::make_shared_ptr<DecodedDictionary>(
-    std::move(scan.entries.dictionary), bytes);
+    std::move(scan.entries.dictionary), bytes, scan.Heap());
 }
 
 template<typename Scan>
-void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
-               const idx_t* rows, idx_t count, duckdb::Vector& result,
-               const duckdb::SelectionVector& result_sel, idx_t result_offset) {
+auto& FetchState(const ColumnSegment& segment, ColumnFetchState& state,
+                 data_ptr_t base) {
   using Fetch = typename Scan::Fetch;
-  auto& handle = state.GetOrInsertHandle(segment);
-  auto* base = handle.GetDataMutable();
   auto& fetch = state.GetOrCreateSegmentState<Fetch>(
     [] { return std::make_unique<Fetch>(); });
-  auto& frames = fetch.frames;
-  if (frames.Switch(segment, base, Scan::kShape)) {
+  if (fetch.frames.Switch(segment, base, Scan::kShape)) {
     fetch.Reset(segment);
   }
+  return fetch;
+}
+
+template<typename Scan>
+void FetchValues(const ColumnSegment& segment, ColumnFetchState& state,
+                 const idx_t* rows, idx_t count, duckdb::Vector& result,
+                 const duckdb::SelectionVector& result_sel,
+                 idx_t result_offset) {
+  auto* base = state.GetOrInsertHandle(segment).GetDataMutable();
+  auto& fetch = FetchState<Scan>(segment, state, base);
+  auto& frames = fetch.frames;
   if (count == 1) {
     const auto at = result_offset + result_sel.get_index(0);
     const auto entry = fetch.ReadOne(base, rows[0]);
@@ -486,20 +510,57 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
-inline constexpr DecompressionFunction kStringDecompression = [] consteval {
-  DecompressionFunction f{
-    .init_scan = InitScan<Scan>,
-    .scan = ScanVector<Scan>,
-    .select = Select<Scan>,
-    .fetch_rows = FetchRows<Scan>,
-    .get_segment_info = SegmentInfo,
-    .validity = Scan::kValidity,
-  };
-  if constexpr (Scan::kShape == Shape::Dictionary) {
-    f.filter = Filter<Scan>;
+void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
+               const idx_t* rows, idx_t count, duckdb::Vector& result,
+               const duckdb::SelectionVector& result_sel, idx_t result_offset) {
+  const auto* expression = state.expression;
+  if (!expression) {
+    FetchValues<Scan>(segment, state, rows, count, result, result_sel,
+                      result_offset);
+    return;
   }
-  return f;
-}();
+  auto* base = state.GetOrInsertHandle(segment).GetDataMutable();
+  auto& fetch = FetchState<Scan>(segment, state, base);
+  auto& frames = fetch.frames;
+  const bool decode_free =
+    DecodeFree(Scan::kCodec, expression->Length(), Ascii(segment.stats));
+  if (!decode_free && !frames.decoded) {
+    EvaluateDecoded(
+      *expression, state.values, segment.type, count,
+      [&](idx_t i) { return result_offset + result_sel.get_index(i); }, result,
+      [&](duckdb::Vector& values) {
+        FetchValues<Scan>(segment, state, rows, count, values, result_sel,
+                          result_offset);
+      });
+    return;
+  }
+  fetch.Read(base, rows, count, result, result_sel, result_offset);
+  auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
+  if (decode_free) {
+    for (const auto& one : frames.order) {
+      out[one.at] = frames.lengths.At(one.entry);
+    }
+    return;
+  }
+  const auto* values =
+    duckdb::FlatVector::GetData<string_t>(frames.decoded->Dictionary()->data);
+  DispatchLength(expression->Length(), [&]<StringLength L>() {
+    for (const auto& one : frames.order) {
+      out[one.at] = LengthOf(L, values[one.entry]);
+    }
+  });
+}
+
+template<typename Scan>
+inline constexpr DecompressionFunction kStringDecompression{
+  .init_scan = InitScan<Scan>,
+  .scan = ScanVector<Scan>,
+  .select = Select<Scan>,
+  .filter = Filter<Scan>,
+  .fetch_rows = FetchRows<Scan>,
+  .get_segment_info = SegmentInfo,
+  .validity = Scan::kValidity,
+};
 
 template<typename Scan, typename Compression,
          const CompressionFunction& kFunction = kTextFunction<Compression>>

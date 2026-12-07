@@ -165,10 +165,7 @@ bool Opened(const ColumnReader::ScanState& s) noexcept {
 
 duckdb::Vector& Scratch(ColumnReader::ScanState& s,
                         const duckdb::LogicalType& type) {
-  if (!s.scanned || s.scanned->vector.GetType() != type) {
-    s.scanned = std::make_unique<ColumnReader::VectorScratch>(type);
-  }
-  return s.scanned->Reset();
+  return codecs::Scratch(s.scanned, type);
 }
 
 }  // namespace
@@ -598,7 +595,7 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
                    : result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
       segment.function.scan(segment, s.st, scan_count, result, result_offset,
                             scan_type);
-      if (BorrowsBlockStrings(segment)) [[unlikely]] {
+      if (BorrowsBlockStrings(segment) && !s.st.expression) [[unlikely]] {
         CertifyStrings(s, segment, result);
       }
       s.st.offset_in_column += scan_count;
@@ -686,6 +683,7 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
       }
       s.fetch_window = Locate(rows[i], s.window);
       s.fetch.segment = Open(s.fetch_window.block, *s.ctx);
+      s.fetch.state.expression = s.st.expression;
       ShareState(s, *s.fetch.segment);
     }
     auto end = i;
@@ -1079,8 +1077,12 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    ColumnReader::ScanCount(s, result, span, 0);
-    codecs::FilterRows(sel, result, filter_state, span, approved);
+    auto& values = codecs::ValuesFor(s.st, _type, result);
+    const auto* expression = std::exchange(s.st.expression, nullptr);
+    ColumnReader::ScanCount(s, values, span, 0);
+    s.st.expression = expression;
+    approved = codecs::FilterValues(s.st, values, sel, approved, filter_state,
+                                    span, result);
   }
   return approved;
 }

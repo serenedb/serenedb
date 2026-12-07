@@ -91,13 +91,14 @@ struct PackedReader {
     return sum;
   }
 
-  void Read(duckdb::idx_t first, duckdb::idx_t count, uint32_t* out) {
+  template<typename T>
+  void Read(duckdb::idx_t first, duckdb::idx_t count, T* out) {
     while (count != 0) {
       const duckdb::idx_t group = first / kGroup;
       Load(group);
       const auto at = first % kGroup;
       const auto take = std::min<duckdb::idx_t>(count, kGroup - at);
-      std::memcpy(out, values + at, take * sizeof(uint32_t));
+      std::copy_n(values + at, take, out);
       out += take;
       first += take;
       count -= take;

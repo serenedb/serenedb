@@ -214,7 +214,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .extract_type = spec.extract_type,
       .extract = std::move(extract),
     });
-    _cols.back().scan.st.dynamic_filter = spec.is_dynamic;
+    _cols.back().Configure();
   }
 }
 
@@ -227,10 +227,15 @@ const irs::ColumnReader* ColFilterChain::WindowColumn() const noexcept {
   return nullptr;
 }
 
-bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot) {
+bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
+                                      const irs::ColumnExpression* expression) {
   for (auto& c : _cols) {
-    if (c.field == field && c.extract_path.empty()) {
+    if (c.field == field && c.extract_path.empty() &&
+        !(expression && c.nested) &&
+        (c.output_slots.empty() || c.expression == expression)) {
       c.output_slots.push_back(slot);
+      c.expression = expression;
+      c.Configure();
       return true;
     }
   }
@@ -763,7 +768,7 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   for (auto& f : _cols) {
     f.scan = f.reader->InitScan(ctx);
-    f.scan.st.dynamic_filter = f.is_dynamic;
+    f.Configure();
     if (f.extract) {
       f.extract->Bind(*f.reader, ctx, f.extract_path, *f.extract_type,
                       _context);

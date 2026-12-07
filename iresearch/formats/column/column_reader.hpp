@@ -32,6 +32,7 @@
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -116,22 +117,7 @@ struct ListScanState;
 
 class ColumnReader {
  public:
-  struct VectorScratch {
-    explicit VectorScratch(const duckdb::LogicalType& type,
-                           duckdb::idx_t capacity = STANDARD_VECTOR_SIZE)
-      : cache{duckdb::Allocator::DefaultAllocator(), type, capacity},
-        vector{cache} {}
-    VectorScratch(const VectorScratch&) = delete;
-    VectorScratch(VectorScratch&&) = delete;
-
-    duckdb::Vector& Reset() {
-      cache.ResetFromCache(vector);
-      return vector;
-    }
-
-    duckdb::VectorCache cache;
-    duckdb::Vector vector;
-  };
+  using VectorScratch = codecs::VectorScratch;
 
   struct ScanState {
     ScanState();
@@ -296,7 +282,8 @@ class ColumnReader {
   class PointReader {
    public:
     PointReader(const SegmentColumns& col_reader, const ColumnReader& col,
-                bool random_access = false);
+                bool random_access = false,
+                const ColumnExpression* expression = nullptr);
 
     PointReader(const PointReader&) = delete;
     PointReader& operator=(const PointReader&) = delete;
@@ -325,6 +312,10 @@ class ColumnReader {
 
     bool ValidStored(uint64_t row, duckdb::Vector& scratch);
 
+    const ColumnExpression* Expression() const noexcept {
+      return _data.expression;
+    }
+
    protected:
     struct OpenBlock {
       std::unique_ptr<codecs::ColumnSegment> segment;
@@ -334,12 +325,16 @@ class ColumnReader {
     };
 
     struct Blocks {
-      explicit Blocks(const ColumnReader* reader)
-        : reader{reader}, open(reader ? reader->DataBlocks().size() : 0) {}
+      explicit Blocks(const ColumnReader* reader,
+                      const ColumnExpression* expression = nullptr)
+        : reader{reader},
+          open(reader ? reader->DataBlocks().size() : 0),
+          expression{expression} {}
 
       const ColumnReader* reader;
       std::vector<OpenBlock> open;
       BlockWindow window{};
+      const ColumnExpression* expression;
     };
 
     OpenBlock& Block(Blocks& blocks, uint64_t row);

@@ -1098,6 +1098,12 @@ _INET_LOCALHOST = bytes([2, 32, 0, 4, 127, 0, 0, 1])
         ("select $1::STRUCT(a INTEGER), $2::STRUCT(a DATE)", 0,
          (b"(1)", b"(2024-01-01)"),
          [b"(1)", b"(2024-01-01)"]),
+        ("select ($1::MAP(VARCHAR, INTEGER))['k'], "
+         "($2::MAP(VARCHAR, DATE))['k']", 1,
+         (_array_of(2249, _record((25, b"k"), (23, struct.pack("!i", 1)))),
+          _array_of(2249, _record((25, b"k"),
+                                  (1082, struct.pack("!i", 8766))))),
+         [b"1", b"2024-01-01"]),
     ],
 )
 def test_record_parameters_of_different_types_in_one_bind(conn, sql, fmt,
@@ -1109,6 +1115,35 @@ def test_record_parameters_of_different_types_in_one_bind(conn, sql, fmt,
     m = conn.drain_to_ready()
     assert "E" not in types(m), errors(m)
     assert all_fields(m) == expected, all_fields(m)
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_composite_type_parameters_of_different_types_in_one_bind(conn,
+                                                                  declared):
+    conn.run_ok("drop type if exists raw_bind_ci")
+    conn.run_ok("drop type if exists raw_bind_cd")
+    conn.run_ok("create type raw_bind_ci as (a int4)")
+    conn.run_ok("create type raw_bind_cd as (a date)")
+    try:
+        sql, oids = "select $1::raw_bind_ci, $2::raw_bind_cd", (0, 0)
+        if declared:
+            sql, oids = "select $1, $2", tuple(
+                int(first_field(conn.run_ok(f"select '{name}'::regtype::oid")))
+                for name in ("raw_bind_ci", "raw_bind_cd")
+            )
+        conn.parse("", sql, oids=oids)
+        conn.bind("", "", params=(
+            _record((23, struct.pack("!i", 1))),
+            _record((1082, struct.pack("!i", 8766))),
+        ), formats=(1, 1))
+        conn.execute("")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert "E" not in types(m), errors(m)
+        assert all_fields(m) == [b"(1)", b"(2024-01-01)"], all_fields(m)
+    finally:
+        conn.run("drop type if exists raw_bind_ci")
+        conn.run("drop type if exists raw_bind_cd")
 
 
 def test_aclitem_text_param_is_canonical(conn):

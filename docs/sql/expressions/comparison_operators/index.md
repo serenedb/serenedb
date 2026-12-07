@@ -33,6 +33,10 @@ These operators treat `NULL` values as equal.
 | `IS DISTINCT FROM`     | not equal, including `NULL` | `2 IS DISTINCT FROM NULL`        | `true` |
 | `IS NOT DISTINCT FROM` | equal, including `NULL`     | `NULL IS NOT DISTINCT FROM NULL` | `true` |
 
+### Row Comparisons
+
+Two row constructors of the same length, such as `ROW(a, b)` or `(a, b)`, compare element by element. `=` is `false` when any pair of elements differs, `true` when every pair is equal, and `NULL` otherwise: `ROW(NULL, 1) = ROW(1, 2)` is `false`, while `ROW(NULL, 1) = ROW(NULL, 1)` is `NULL`; `<>` is the reverse. `<`, `<=`, `>` and `>=` compare the pairs from left to right and stop at the first pair that differs; the elements after it are not evaluated, so an error or a `nextval` call in them does not happen for that row. For these four, a `NULL` element makes the result `NULL` unless an earlier pair already decides it: `ROW(1, 2) < ROW(1, NULL)` is `NULL`, while `ROW(1, NULL) < ROW(2, 1)` is `true`. `IS [NOT] DISTINCT FROM` compares two rows treating `NULL` elements as equal. `BETWEEN` compares a row constructor with both bounds element by element; `BETWEEN SYMMETRIC` compares it with its bounds as values. A pair of elements that are themselves rows compares as values, with two `NULL` fields equal: `ROW(ROW(1, NULL)) = ROW(ROW(1, NULL))` is `true`.
+
 ### Combination Casting
 
 When performing comparison on different types, SereneDB performs [Combination Casting](../../../sql/data_types/typecasting.md#combination-casting).

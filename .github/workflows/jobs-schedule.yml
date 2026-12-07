@@ -15,6 +15,10 @@ on:
         description: 'Also run the sqlite corpus (tests/sqllogic/any/pg/sqlite)'
         type: boolean
         default: false
+      PG_REGRESS:
+        description: "Also run PostgreSQL's regression tests (tests/pg_regress): against serened in every config, against PostgreSQL in perf"
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -34,35 +38,35 @@ jobs:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
-      TEST_ARGS: --stress-profile soak --postgres all ${{ inputs.CORPUS && '--corpus' || '' }}
+      TEST_ARGS: --stress-profile soak --postgres all ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
     secrets: inherit
 
   dev:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
-      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }}
+      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
     secrets: inherit
 
   asan:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: asan
-      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }}
+      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
     secrets: inherit
 
   tsan:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: tsan
-      TEST_ARGS: --stress-profile soak-tsan ${{ inputs.CORPUS && '--corpus' || '' }}
+      TEST_ARGS: --stress-profile soak-tsan ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
     secrets: inherit
 
   msan:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: msan
-      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }}
+      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
     secrets: inherit
 
   perf-arm64:

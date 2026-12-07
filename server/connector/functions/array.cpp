@@ -41,6 +41,7 @@
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/shared.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -431,8 +432,7 @@ const duckdb::LogicalType* ElementOf(const duckdb::LogicalType& type) {
   }
 }
 
-[[gnu::always_inline]] inline char* Append(char* out,
-                                           const duckdb::string_t& text) {
+IRS_FORCE_INLINE inline char* Append(char* out, const duckdb::string_t& text) {
   duckdb::CopyStringWithSlack(duckdb::data_ptr_cast(out), text);
   return out + text.GetSize();
 }
@@ -443,7 +443,7 @@ struct Delimiter {
     std::memcpy(&word, text.GetData(), std::min<size_t>(size, sizeof(word)));
   }
 
-  [[gnu::always_inline]] char* After(char* out) const {
+  IRS_FORCE_INLINE char* After(char* out) const {
     if (size <= sizeof(word)) {
       std::memcpy(out, &word, sizeof(word));
       return out + size;
@@ -456,10 +456,9 @@ struct Delimiter {
   uint64_t word = 0;
 };
 
-[[gnu::always_inline]] inline void StoreRow(duckdb::string_t& text,
-                                            duckdb::ArenaAllocator& arena,
-                                            char* begin, size_t room,
-                                            size_t length) {
+IRS_FORCE_INLINE inline void StoreRow(duckdb::string_t& text,
+                                      duckdb::ArenaAllocator& arena,
+                                      char* begin, size_t room, size_t length) {
   arena.ShrinkHead(room - length);
   if (length > duckdb::string_t::INLINE_LENGTH) {
     std::construct_at(&text, begin, static_cast<uint32_t>(length));
@@ -533,9 +532,8 @@ void ForEachRun(duckdb::DataChunk& args, duckdb::Vector& result, Join&& join) {
 }
 
 template<bool Nullable>
-[[gnu::always_inline]] inline void JoinTexts(const ArrayToStringInput& input,
-                                             const Run& run,
-                                             duckdb::Vector& result) {
+IRS_FORCE_INLINE inline void JoinTexts(const ArrayToStringInput& input,
+                                       const Run& run, duckdb::Vector& result) {
   auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
   auto& arena = duckdb::StringVector::GetStringHeap(result).GetAllocator();
@@ -638,16 +636,13 @@ size_t IntegerRowSize(const T* values, duckdb::VectorRows leaves,
   if (parts > 1) {
     size += (parts - 1) * delimiter_size;
   }
-  if (size > duckdb::string_t::MAX_STRING_SIZE) {
-    duckdb::string_t::ThrowTooLarge(size);
-  }
   return size;
 }
 
 template<typename T, typename Writer, bool Nullable>
-[[gnu::always_inline]] inline void JoinIntegers(const ArrayToStringInput& input,
-                                                const Run& run,
-                                                duckdb::Vector& result) {
+IRS_FORCE_INLINE inline void JoinIntegers(const ArrayToStringInput& input,
+                                          const Run& run,
+                                          duckdb::Vector& result) {
   static_assert(duckdb::NumberText::SLACK <= duckdb::STRING_COPY_SLACK);
   constexpr size_t kMaxSize =
     std::numeric_limits<T>::digits10 + 1 + !Writer::NON_NEGATIVE;
@@ -688,6 +683,9 @@ template<typename T, typename Writer, bool Nullable>
     if (size > duckdb::string_t::MAX_STRING_SIZE) [[unlikely]] {
       size = IntegerRowSize<T, Nullable>(values, leaves, entry, null_string,
                                          delimiter.size);
+      if (size > duckdb::string_t::MAX_STRING_SIZE) {
+        duckdb::string_t::ThrowTooLarge(size);
+      }
     }
     const auto room = size + delimiter.size + duckdb::STRING_COPY_SLACK;
     auto* begin = duckdb::char_ptr_cast(arena.Allocate(room));
@@ -724,7 +722,7 @@ void IntegerArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
   choice.non_negative = !input.nullable && signs >= 0;
   ForEachRun(args, result, [&](const Run& run) {
     duckdb::NumberText::WithIntegers<T>(
-      choice, [&](auto writer) __attribute__((always_inline)) {
+      choice, [&](auto writer) IRS_FORCE_INLINE {
         using Writer = decltype(writer);
         if constexpr (!Writer::NON_NEGATIVE) {
           if (input.nullable) {
@@ -745,13 +743,12 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
     throw duckdb::ParameterNotResolvedException();
   }
   size_t depth = 0;
-  while (depth == 0 || !type->HasAlias()) {
-    const auto* element = ElementOf(*type);
-    if (!element) {
-      break;
-    }
+  while (const auto* element = ElementOf(*type)) {
     type = element;
     ++depth;
+    if (type->HasAlias()) {
+      break;
+    }
   }
   auto& function = input.GetBoundFunction();
   duckdb::LogicalType values{duckdb::LogicalType::VARCHAR};

@@ -1270,8 +1270,8 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
                                         search::Writes& writes) {
   std::vector<const Change*> changes;
   std::vector<const Change*> secrets;
-  std::vector<duckdb::SequenceCatalogEntry*> sequences;
-  std::vector<duckdb::idx_t> dropped;
+  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::SequenceCatalogEntry*>
+    sequences;
   for (const auto& change : transaction.Changes()) {
     auto& subject = change.Subject();
     if (subject.type == duckdb::CatalogType::SECRET_ENTRY) {
@@ -1284,18 +1284,16 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
         (change.kind != ChangeKind::Alter || !change.alter.empty()) &&
         Owner(subject).Durable()) {
       changes.push_back(&change);
-      if (change.kind == ChangeKind::Drop) {
-        dropped.push_back(subject.oid);
-      } else if (subject.type == duckdb::CatalogType::SEQUENCE_ENTRY &&
-                 !subject.temporary) {
-        sequences.push_back(&subject.Cast<duckdb::SequenceCatalogEntry>());
+      if (subject.type == duckdb::CatalogType::SEQUENCE_ENTRY) {
+        if (change.kind == ChangeKind::Drop) {
+          sequences.erase(subject.oid);
+        } else {
+          sequences.insert_or_assign(
+            subject.oid, &subject.Cast<duckdb::SequenceCatalogEntry>());
+        }
       }
     }
   }
-  absl::c_sort(dropped);
-  std::erase_if(sequences, [&](const duckdb::SequenceCatalogEntry* sequence) {
-    return absl::c_binary_search(dropped, sequence->oid);
-  });
   auto sections = writes.TakeLog(context);
   std::erase_if(sections, [](const search::LogSection& section) {
     return search::Empty(section.delta);
@@ -1330,7 +1328,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
       .assign = update.assign,
     });
   }
-  for (auto* sequence : sequences) {
+  for (const auto& [oid, sequence] : sequences) {
     const auto data = sequence->GetData();
     record.sequences.push_back({
       .catalog = Owner(*sequence).RecordId(),

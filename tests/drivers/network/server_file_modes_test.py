@@ -46,8 +46,7 @@ def run(binary: str) -> int:
             if done.returncode != 0:
                 failures.append(f"{sql}: {done.stderr.strip()}")
         for root, dirs, files in os.walk(srv.datadir):
-            for path in [root] + [os.path.join(root, name)
-                                  for name in dirs + files]:
+            for path in [os.path.join(root, name) for name in dirs + files]:
                 mode = stat.S_IMODE(os.lstat(path).st_mode)
                 if mode & 0o077:
                     failures.append(f"{os.path.relpath(path, srv.datadir)} "

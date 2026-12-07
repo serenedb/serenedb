@@ -1137,7 +1137,9 @@ std::vector<std::vector<uint8_t>> CompactHistory(
       const auto key =
         state_key(life, update.catalog, update.oid, update.relation);
       auto [it, inserted] = lsns.try_emplace(
-        key, Slot<LsnRecord>{.record = r, .life = life, .value = update});
+        key, Slot<LsnRecord>{.record = r,
+                             .life = scope_of(update.catalog, update.oid),
+                             .value = update});
       if (inserted) {
         continue;
       }
@@ -1158,7 +1160,9 @@ std::vector<std::vector<uint8_t>> CompactHistory(
       const auto life = life_of(value.catalog, value.oid);
       auto& slot = sequences[state_key(life, value.catalog, value.oid, 0)];
       if (slot.value.usage_count <= value.usage_count) {
-        slot = {.record = r, .life = life, .value = std::move(value)};
+        slot = {.record = r,
+                .life = scope_of(value.catalog, value.oid),
+                .value = std::move(value)};
       }
     }
     for (auto& secret : record.secrets) {

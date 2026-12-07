@@ -37,6 +37,28 @@ DROP SCHEMA chdb_noschema.public;
 
 
 statement ok
+BEGIN;
+
+
+statement ok
+CREATE SEQUENCE chdb_dropped.public.chdb_seq;
+
+
+query
+SELECT nextval('chdb_dropped.public.chdb_seq');
+----
+nextval
+1
+
+statement ok
+DROP SEQUENCE chdb_dropped.public.chdb_seq;
+
+
+statement ok
+COMMIT;
+
+
+statement ok
 REVOKE USAGE ON SCHEMA chdb_dropped.public FROM chdb_gone;
 
 

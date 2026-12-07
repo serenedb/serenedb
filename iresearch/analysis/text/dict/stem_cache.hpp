@@ -58,7 +58,7 @@ class StemCache {
 
   void Compact();
 
-  StringMap<ArenaWord, duckdb::string_t, containers::TrackedFlatHashMap> _stems;
+  StringMap<duckdb::string_t, containers::TrackedFlatHashMap> _stems;
   ArenaAllocator _arena;
 };
 

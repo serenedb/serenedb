@@ -49,8 +49,8 @@ class SolrSynonymsTokenizer final
 
   struct SynonymsLine;
   using SynonymsLines = std::vector<SynonymsLine>;
-  using SynonymsMap = dict::StringMap<std::string_view, dict::TermList,
-                                      containers::TrackedFlatHashMap>;
+  using SynonymsMap =
+    dict::StringMap<dict::TermList, containers::TrackedFlatHashMap>;
 
   // Represents a parsed synonym line from Solr format.
   // - If 'in' is empty: this is a bidirectional synonym (full line)

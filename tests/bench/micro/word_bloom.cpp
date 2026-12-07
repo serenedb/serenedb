@@ -181,6 +181,7 @@
 #include <duckdb/storage/arena_allocator.hpp>
 #include <iresearch/analysis/text/dict/string_table.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <random>
@@ -1022,7 +1023,7 @@ struct Table {
       set.Reserve(words.size());
     }
     for (const auto& word : words) {
-      set.Insert(word);
+      set.Insert(bytes, word);
     }
   }
 
@@ -1030,9 +1031,12 @@ struct Table {
     return set.Contains(v);
   }
 
-  size_t MemoryBytes() const noexcept { return set.MemoryBytes(); }
+  size_t MemoryBytes() const noexcept {
+    return set.MemoryBytes() + bytes.SizeInBytes();
+  }
 
-  irs::analysis::dict::StringSet<std::string> set;
+  irs::ArenaAllocator bytes{irs::gRootBudget};
+  irs::analysis::dict::StringSet<> set;
 };
 
 struct RefSet {
@@ -1395,7 +1399,7 @@ struct TableFind {
   explicit TableFind(const std::vector<std::string>& words) {
     uint32_t i = 0;
     for (const auto& word : words) {
-      map[word] = i++;
+      map.Emplace(bytes, word) = i++;
     }
   }
 
@@ -1404,9 +1408,12 @@ struct TableFind {
     return map.Find(v);
   }
 
-  size_t MemoryBytes() const noexcept { return map.MemoryBytes(); }
+  size_t MemoryBytes() const noexcept {
+    return map.MemoryBytes() + bytes.SizeInBytes();
+  }
 
-  irs::analysis::dict::StringMap<std::string, uint32_t> map;
+  irs::ArenaAllocator bytes{irs::gRootBudget};
+  irs::analysis::dict::StringMap<uint32_t> map;
 };
 
 struct MappedEntry {

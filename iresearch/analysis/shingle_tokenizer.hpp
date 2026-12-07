@@ -30,6 +30,7 @@
 #include "iresearch/analysis/text/dict/string_table.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/tracked_row.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/string.hpp"
@@ -93,6 +94,7 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
     return _analyzer->MemoryUsage() + _freq.capacity() * sizeof(uint8_t) +
            _shingle_sizes.capacity() * sizeof(uint32_t) +
            _tok_psum.capacity() * sizeof(uint32_t) + _frequent.MemoryBytes() +
+           _frequent_words.AllocationSize() +
            (_sub ? sizeof(Sub) + _sub->tokens.MemoryUsage() +
                      _sub->offs_tokens.MemoryUsage()
                  : 0);
@@ -137,7 +139,8 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   bool _fallback_unigrams;
   TokenTraits _producer;
   bstring _separator;
-  dict::StringSet<std::string> _frequent;
+  ArenaAllocator _frequent_words{Allocator()};
+  dict::StringSet<containers::TrackedFlatHashSet> _frequent{Allocator()};
 
   struct Sub {
     Sub(TokenTraits producer, TrackedAllocator<> alloc)

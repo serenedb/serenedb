@@ -35,9 +35,8 @@ Tokenizer::ptr StopwordsTokenizer::Make(const Options& opts,
                                         const MakeContext& ctx) {
   auto stopwords = duckdb::make_uniq<StopwordSet>(opts.mask);
   if (!opts.stopwords_path.empty()) {
-    dict::LoadStopwords(opts.stopwords_path, [&](std::string_view word) {
-      stopwords->Insert(word);
-    });
+    dict::LoadStopwords(opts.stopwords_path,
+                        [&](std::string_view word) { stopwords->Add(word); });
   }
   stopwords->ShrinkToFit();
 

@@ -46,7 +46,7 @@ void StemCache::Compact() {
     _stems.Clear();
     _arena.Release();
   };
-  _stems.ForEachLong([&](const ArenaWord& word, const auto&) {
+  _stems.ForEachLong([&](const WordRef& word, const auto&) {
     word.chars = ArenaString(survivors, word.chars.AsView());
   });
   _stems.ForEachMapped([&](duckdb::string_t& stem) {
@@ -63,10 +63,7 @@ const duckdb::string_t& StemCache::Insert(const duckdb::string_t& word,
     Compact();
   }
   const auto stored = ArenaString(_arena, stem);
-  const auto key = detail::TableOf(word.AsView()) == detail::kFixedClasses
-                     ? ArenaString(_arena, word.AsView())
-                     : word;
-  auto& entry = _stems[key];
+  auto& entry = _stems.Emplace(_arena, word);
   entry = stored;
   return entry;
 }

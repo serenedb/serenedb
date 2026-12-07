@@ -100,7 +100,8 @@ TEST(token_stopwords_stream_tests, load_from_path) {
   const auto file = dir / "words.txt";
   {
     std::ofstream out{file};
-    out << "the trailing-ignored\n\nthe-quick-brown-fox\n";
+    out << "the trailing-ignored\n\nthe-quick-brown-fox\n"
+           "the-quick-brown-fox-jumps-over-the-lazy-dog\n";
   }
 
   for (const auto& path : {file, dir}) {
@@ -114,7 +115,8 @@ TEST(token_stopwords_stream_tests, load_from_path) {
     for (const std::string_view masked :
          {std::string_view{"of"}, std::string_view{"the"},
           std::string_view{"the-quick-brown-"
-                           "fox"}}) {
+                           "fox"},
+          std::string_view{"the-quick-brown-fox-jumps-over-the-lazy-dog"}}) {
       const auto tokens = tests::Analyze(*stream, masked);
       ASSERT_TRUE(tokens.has_value());
       EXPECT_TRUE(tokens->empty()) << masked;

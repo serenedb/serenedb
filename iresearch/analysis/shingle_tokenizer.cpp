@@ -66,7 +66,7 @@ ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
   }
   _producer = _analyzer->Traits();
   for (const auto& word : options.frequent_words) {
-    _frequent.Insert(ViewCast<char>(bytes_view{word}));
+    _frequent.Insert(_frequent_words, ViewCast<char>(bytes_view{word}));
   }
   if (HasFrequentWords()) {
     _output_unigrams = true;

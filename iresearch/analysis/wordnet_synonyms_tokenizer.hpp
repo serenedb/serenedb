@@ -44,8 +44,7 @@ class WordnetSynonymsTokenizer final
     uint32_t size;
   };
 
-  using SynonymsMap =
-    dict::StringMap<std::string_view, Group, containers::TrackedFlatHashMap>;
+  using SynonymsMap = dict::StringMap<Group, containers::TrackedFlatHashMap>;
 
   struct State : duckdb::ObjectCacheEntry {
     static constexpr std::string_view ObjectType() {

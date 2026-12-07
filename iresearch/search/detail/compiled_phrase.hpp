@@ -102,7 +102,7 @@ struct CompiledPhrase {
   containers::Fixed<Slot> slots;
   std::span<const duckdb::string_t> terms;
   Slop slop;
-  analysis::dict::StringMap<std::string_view, Accept, ArenaFlatHashMap> accept;
+  analysis::dict::StringMap<Accept, ArenaFlatHashMap> accept;
   std::span<const uint32_t> pattern_slots;
   std::optional<Anchor> anchor;
   std::optional<Automaton> automaton;

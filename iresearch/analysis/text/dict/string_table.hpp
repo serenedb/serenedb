@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/hash/hash.h>
 
 #include <algorithm>
@@ -39,6 +40,7 @@
 #include <vector>
 
 #include "iresearch/analysis/text/term_view.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -46,10 +48,12 @@
 
 namespace irs::analysis::dict {
 
-struct ArenaWord {
-  explicit ArenaWord(std::string_view word) : chars{word} {}
+struct WordRef {
+  explicit WordRef(std::string_view word) : chars{word} {}
 
-  explicit operator std::string_view() const noexcept { return chars.AsView(); }
+  bool operator==(const WordRef& rhs) const noexcept {
+    return chars == rhs.chars;
+  }
 
   mutable duckdb::string_t chars;
 };
@@ -185,48 +189,44 @@ IRS_FORCE_INLINE inline size_t TableOf(std::string_view word) noexcept {
                                             : kTableOf<Key<3>>;
 }
 
-struct ArenaWordHash {
+struct WordRefHash {
   using is_transparent = void;
 
   size_t operator()(std::string_view word) const noexcept {
     return absl::HashOf(word);
   }
-  size_t operator()(const ArenaWord& word) const noexcept {
+  size_t operator()(const WordRef& word) const noexcept {
     return absl::HashOf(word.chars.AsView());
   }
 };
 
-struct ArenaWordEq {
+struct WordRefEq {
   using is_transparent = void;
 
-  bool operator()(const ArenaWord& lhs, const ArenaWord& rhs) const noexcept {
-    return lhs.chars == rhs.chars;
+  bool operator()(const WordRef& lhs, const WordRef& rhs) const noexcept {
+    return lhs == rhs;
   }
-  bool operator()(const ArenaWord& lhs, std::string_view rhs) const noexcept {
+  bool operator()(const WordRef& lhs, std::string_view rhs) const noexcept {
     return lhs.chars.AsView() == rhs;
   }
 };
 
-template<template<typename...> typename Table, typename LongKey,
-         typename... Mapped>
-struct LongTableOf {
-  using Type = Table<LongKey, Mapped...>;
-};
+template<typename Table, typename Inserted>
+void CopyLongKey(Table& table, Inserted it, const WordRef& key,
+                 ArenaAllocator& bytes) {
+  absl::Cleanup forget = [&] { table.erase(it); };
+  key.chars = ArenaString(bytes, key.chars.AsView());
+  std::move(forget).Cancel();
+}
 
 template<template<typename...> typename Table, typename... Mapped>
-struct LongTableOf<Table, ArenaWord, Mapped...> {
-  using Type = Table<ArenaWord, Mapped..., ArenaWordHash, ArenaWordEq>;
-};
-
-template<template<typename...> typename Table, typename LongKey,
-         typename... Mapped>
 class StringTable {
   static_assert(sizeof...(Mapped) <= 1);
 
  protected:
   template<size_t N>
   using FixedTable = Table<Key<N>, Mapped...>;
-  using LongTable = typename LongTableOf<Table, LongKey, Mapped...>::Type;
+  using LongTable = Table<WordRef, Mapped..., WordRefHash, WordRefEq>;
 
   static constexpr const auto& KeyOf(const auto& entry) noexcept {
     if constexpr (sizeof...(Mapped) == 0) {
@@ -300,11 +300,6 @@ class StringTable {
       size += table.capacity() *
               sizeof(typename std::decay_t<decltype(table)>::value_type);
     });
-    if constexpr (std::is_same_v<LongKey, std::string>) {
-      for (const auto& entry : std::get<kFixedClasses>(_tables)) {
-        size += KeyOf(entry).size();
-      }
-    }
     return size;
   }
 
@@ -325,7 +320,7 @@ class StringTable {
         } else if constexpr (std::is_same_v<K, Key<3>>) {
           long_words.push_back(ViewOf(key));
         } else {
-          const std::string_view word{key};
+          const auto word = key.chars.AsView();
           if (word.size() <= duckdb::string_t::INLINE_LENGTH) {
             inline_words.push_back(
               std::bit_cast<__uint128_t>(MakeTermView(word)));
@@ -376,14 +371,12 @@ struct TermList {
   }
 };
 
-template<typename LongKey,
-         template<typename...> typename Table = irs::containers::FlatHashSet>
-class StringSet : public detail::StringTable<Table, LongKey> {
+template<template<typename...> typename Table = irs::containers::FlatHashSet>
+class StringSet : public detail::StringTable<Table> {
  public:
   StringSet() = default;
   template<typename Alloc>
-  explicit StringSet(const Alloc& alloc)
-    : detail::StringTable<Table, LongKey>{alloc} {}
+  explicit StringSet(const Alloc& alloc) : detail::StringTable<Table>{alloc} {}
 
   void Insert(const auto& word) {
     detail::Dispatch(detail::TermOf(word), [&](const auto& key) {
@@ -391,25 +384,29 @@ class StringSet : public detail::StringTable<Table, LongKey> {
     });
   }
 
-  void Insert(LongKey&& word) {
+  void Insert(ArenaAllocator& bytes, const auto& word) {
     detail::Dispatch(detail::TermOf(word), [&](const auto& key) {
+      auto& table = this->TableFor(key);
       if constexpr (detail::kIsLongKey<decltype(key)>) {
-        this->TableFor(key).emplace(std::move(word));
+        const auto [it, inserted] = table.emplace(key);
+        if (inserted) {
+          detail::CopyLongKey(table, it, *it, bytes);
+        }
       } else {
-        this->TableFor(key).emplace(key);
+        table.emplace(key);
       }
     });
   }
 };
 
-template<typename LongKey, typename Mapped,
+template<typename Mapped,
          template<typename...> typename Table = irs::containers::FlatHashMap>
-class StringMap final : public detail::StringTable<Table, LongKey, Mapped> {
+class StringMap final : public detail::StringTable<Table, Mapped> {
  public:
   StringMap() = default;
   template<typename Alloc>
   explicit StringMap(const Alloc& alloc)
-    : detail::StringTable<Table, LongKey, Mapped>{alloc} {}
+    : detail::StringTable<Table, Mapped>{alloc} {}
 
   Mapped& operator[](const auto& word) {
     return detail::Dispatch(
@@ -417,16 +414,20 @@ class StringMap final : public detail::StringTable<Table, LongKey, Mapped> {
       [&](const auto& key) -> Mapped& { return this->TableFor(key)[key]; });
   }
 
-  Mapped& operator[](LongKey&& word) {
-    return detail::Dispatch(detail::TermOf(word),
-                            [&](const auto& key) -> Mapped& {
-                              auto& table = this->TableFor(key);
-                              if constexpr (detail::kIsLongKey<decltype(key)>) {
-                                return table[std::move(word)];
-                              } else {
-                                return table[key];
-                              }
-                            });
+  Mapped& Emplace(ArenaAllocator& bytes, const auto& word) {
+    return detail::Dispatch(
+      detail::TermOf(word), [&](const auto& key) -> Mapped& {
+        auto& table = this->TableFor(key);
+        if constexpr (detail::kIsLongKey<decltype(key)>) {
+          const auto [it, inserted] = table.try_emplace(key);
+          if (inserted) {
+            detail::CopyLongKey(table, it, it->first, bytes);
+          }
+          return it->second;
+        } else {
+          return table[key];
+        }
+      });
   }
 
   IRS_FORCE_INLINE const Mapped* Find(this const auto& self,

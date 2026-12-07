@@ -102,6 +102,22 @@ struct Fsst8 {
     return duckdb_fsst_decompress_prefix(const_cast<Table*>(&imported), size,
                                          in, bytes, out);
   }
+
+  static size_t DecompressedSize(const Imported& imported,
+                                 const unsigned char* in,
+                                 size_t size) noexcept {
+    size_t bytes = 0;
+    size_t i = 0;
+    for (; i < size; ++i) {
+      if (in[i] == FSST_ESC) {
+        ++i;
+        ++bytes;
+      } else {
+        bytes += imported.len[in[i]];
+      }
+    }
+    return i == size ? bytes : DUCKDB_FSST_DECOMPRESS_INVALID_INPUT;
+  }
 };
 
 struct Encoded {
@@ -200,6 +216,11 @@ class Decoder {
     return Impl::DecompressPrefix(
       _imported, reinterpret_cast<const unsigned char*>(in), in_length,
       reinterpret_cast<unsigned char*>(out), bytes);
+  }
+
+  size_t DecodedSize(const char* in, size_t in_length) const noexcept {
+    return Impl::DecompressedSize(
+      _imported, reinterpret_cast<const unsigned char*>(in), in_length);
   }
 
  private:

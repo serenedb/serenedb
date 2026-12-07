@@ -162,6 +162,27 @@ struct Scan : EntryScan {
                        s.Data(), out);
   }
 
+  template<typename Frames, typename Visit>
+  void WalkSizes(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    for (auto f = s.FrameOf(first); first < end; ++f) {
+      const auto& m = s.frames[f];
+      const auto to = std::min(end, s.FrameEnd(f));
+      const auto tokens = TokenFrame(m, table.Bits());
+      const auto* stream =
+        reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
+      uint64_t token = groups.EntryOffset(s.length_reader, tokens, f, first);
+      for (auto e = first; e < to; ++e) {
+        const uint64_t count = s.length_reader.At(e);
+        if (token + count > tokens.comp_len) [[unlikely]] {
+          ThrowCorrupted("text", "entry is inconsistent");
+        }
+        visit(e, table.Size(stream, token, count));
+        token += count;
+      }
+      first = to;
+    }
+  }
+
   uint64_t HeapBytes() const noexcept {
     return entry_heap_bytes + table.Bytes();
   }
@@ -193,6 +214,23 @@ struct Fetch {
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
     out[result_idx] =
       duckdb::StringVector::AddStringOrBlob(result, value.data(), value.size());
+  }
+
+  uint64_t Size(const ColumnSegment&, const Header& h, duckdb::data_ptr_t base,
+                PackedReader& counts, uint32_t lo, const FrameMeta& f,
+                uint32_t entry) {
+    if (groups.Empty()) {
+      Open(h, base);
+    }
+    const auto tokens = TokenFrame(f, table.Bits());
+    const auto first = groups.EntryOffset(counts, tokens, lo, entry);
+    const uint64_t count = counts.At(entry);
+    if (first + count > tokens.comp_len) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return table.Size(
+      reinterpret_cast<const uint8_t*>(base + h.off_data) + f.comp_off, first,
+      count);
   }
 
   void Open(const Header& h, duckdb::const_data_ptr_t base) {

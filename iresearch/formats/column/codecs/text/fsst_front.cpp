@@ -140,6 +140,35 @@ struct Fsst12 {
                                                       bytes, out)
                     : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
   }
+
+  static size_t DecompressedSize(const Imported& imported,
+                                 const unsigned char* in,
+                                 size_t size) noexcept {
+    if (!imported) {
+      return DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
+    }
+    const auto* len = imported->len;
+    size_t bytes = 0;
+    size_t i = 0;
+    uint32_t code = 0;
+    for (; i + sizeof(code) <= size; i += 3) {
+      std::memcpy(&code, in + i, sizeof(code));
+      bytes += len[code & 4095] + len[code >> 12 & 4095];
+    }
+    code = 0;
+    switch (size - i) {
+      case 0:
+        return bytes;
+      case 2:
+        std::memcpy(&code, in + i, 2);
+        return bytes + len[code & 4095];
+      case 3:
+        std::memcpy(&code, in + i, 3);
+        return bytes + len[code & 4095] + len[code >> 12 & 4095];
+      default:
+        return DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
+    }
+  }
 };
 
 }  // namespace
@@ -274,6 +303,27 @@ uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
     enc_off += enc;
   }
   return end;
+}
+
+template<typename Impl, typename Visit>
+void ChainSizes(const fsst::Decoder<Impl>& fsst, const char* in,
+                PackedReader& lengths, PackedReader& lcps, uint32_t first,
+                uint32_t end, uint64_t enc_off, uint64_t enc_end,
+                uint64_t prev_len, Visit&& visit) {
+  for (auto e = first; e < end; ++e) {
+    const uint64_t lcp = lcps.At(e);
+    const uint64_t enc = lengths.At(e);
+    if (!(lcp <= prev_len && enc_off + enc <= enc_end)) [[unlikely]] {
+      ThrowCorrupted("text", "front coding is inconsistent");
+    }
+    const auto dec = fsst.DecodedSize(in + enc_off, enc);
+    if (dec > enc * fsst::kMaxExpansion) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    prev_len = lcp + dec;
+    visit(e, prev_len);
+    enc_off += enc;
+  }
 }
 
 struct ChainTail {
@@ -767,22 +817,27 @@ struct Scan {
   }
 
   template<typename Frames, typename Visit>
-  void Walk(Frames& s, Visit&& visit) {
-    for (uint32_t f = 0; f < s.frames.size(); ++f) {
+  void WalkFrame(Frames& s, uint32_t f, Visit&& visit) {
+    const auto& m = s.frames[f];
+    WalkInPlace(decoder, s.Data(), s.length_reader, lcps, m.first_entry,
+                s.FrameEnd(f), m.comp_off, CompEnd(m), probe,
+                [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
+                  visit(e, v);
+                  return true;
+                });
+  }
+
+  template<typename Frames, typename Visit>
+  void WalkSizes(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    for (auto f = s.FrameOf(first); first < end; ++f) {
       const auto& m = s.frames[f];
-      const auto end = s.FrameEnd(f);
-      if (s.decoded[f]) {
-        for (auto e = m.first_entry; e < end; ++e) {
-          visit(e, s.values[e].AsView());
-        }
-        continue;
-      }
-      WalkInPlace(decoder, s.Data(), s.length_reader, lcps, m.first_entry, end,
-                  m.comp_off, CompEnd(m), probe,
-                  [&](uint32_t e, std::string_view v) {
-                    visit(e, v);
-                    return true;
-                  });
+      const auto to = std::min(end, s.FrameEnd(f));
+      const bool head = first == m.first_entry;
+      ChainSizes(
+        decoder, s.Data(), s.length_reader, lcps, first, to,
+        head ? m.comp_off : groups.EntryOffset(s.length_reader, m, f, first),
+        CompEnd(m), head ? 0 : std::numeric_limits<uint64_t>::max(), visit);
+      first = to;
     }
   }
 
@@ -841,6 +896,25 @@ struct Fetch {
       heap.ShrinkHead(decoded.size());
     }
     out[result_idx] = value;
+  }
+
+  uint64_t Size(const ColumnSegment& segment, const Header& h,
+                duckdb::data_ptr_t base, PackedReader& lengths, uint32_t lo,
+                const FrameMeta& f, uint32_t entry) {
+    if (groups.Empty()) {
+      Open(segment, h, base);
+    }
+    const auto enc_off = groups.EntryOffset(offsets, f, lo, entry);
+    const uint64_t enc = lengths.At(entry);
+    if (enc_off + enc > CompEnd(f)) [[unlikely]] {
+      ThrowCorrupted("text", "front coding is inconsistent");
+    }
+    const auto dec = decoder->DecodedSize(
+      reinterpret_cast<const char*>(base + h.off_data) + enc_off, enc);
+    if (dec > enc * fsst::kMaxExpansion) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return lcps.At(entry) + dec;
   }
 
   void Open(const ColumnSegment& segment, const Header& h,

@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <concepts>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
@@ -38,6 +39,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -327,9 +329,15 @@ struct FetchFrames {
     return true;
   }
 
-  IRS_FORCE_INLINE void Emit(const ColumnSegment& segment, data_ptr_t base,
-                             uint32_t entry, duckdb::Vector& result, idx_t at,
-                             bool batched) {
+  static constexpr bool kSizes = requires(
+    typename Leaf::Fetch& fetch, const ColumnSegment& segment, const Header& h,
+    data_ptr_t base, PackedReader& lengths, const FrameMeta& f) {
+    {
+      fetch.Size(segment, h, base, lengths, uint32_t{}, f, uint32_t{})
+    } -> std::same_as<uint64_t>;
+  };
+
+  IRS_FORCE_INLINE void Locate(data_ptr_t base, uint32_t entry) {
     if (header.frame_count == 0) [[unlikely]] {
       ThrowCorrupted("text", "frame table is inconsistent");
     }
@@ -345,8 +353,19 @@ struct FetchFrames {
         ThrowCorrupted("text", "frame table is inconsistent");
       }
     }
+  }
+
+  IRS_FORCE_INLINE void Emit(const ColumnSegment& segment, data_ptr_t base,
+                             uint32_t entry, duckdb::Vector& result, idx_t at,
+                             bool batched) {
+    Locate(base, entry);
     leaf.Emit(segment, header, base, lengths, frame_index, frame, entry, result,
               at, batched);
+  }
+
+  uint64_t Size(const ColumnSegment& segment, data_ptr_t base, uint32_t entry) {
+    Locate(base, entry);
+    return leaf.Size(segment, header, base, lengths, frame_index, frame, entry);
   }
 
   bool switched = false;
@@ -522,9 +541,12 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   auto* base = state.GetOrInsertHandle(segment).GetDataMutable();
   auto& fetch = FetchState<Scan>(segment, state, base);
   auto& frames = fetch.frames;
+  using Frames = std::remove_reference_t<decltype(frames)>;
+  const bool ascii = Ascii(segment.stats);
   const bool decode_free =
-    DecodeFree(Scan::kCodec, expression->Length(), Ascii(segment.stats));
-  if (!decode_free && !frames.decoded) {
+    DecodeFree(Scan::kCodec, expression->Length(), ascii);
+  const bool sizes = Frames::kSizes && CountsBytes(expression->Length(), ascii);
+  if (!decode_free && !sizes && !frames.decoded) {
     EvaluateDecoded(
       *expression, state.values, segment.type, count,
       [&](idx_t i) { return result_offset + result_sel.get_index(i); }, result,
@@ -542,13 +564,21 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
     }
     return;
   }
-  const auto* values =
-    duckdb::FlatVector::GetData<string_t>(frames.decoded->Dictionary()->data);
-  DispatchLength(expression->Length(), [&]<StringLength L>() {
+  if (frames.decoded) {
+    const auto* values =
+      duckdb::FlatVector::GetData<string_t>(frames.decoded->Dictionary()->data);
+    DispatchLength(expression->Length(), [&]<StringLength L>() {
+      for (const auto& one : frames.order) {
+        out[one.at] = LengthOf(L, values[one.entry]);
+      }
+    });
+    return;
+  }
+  if constexpr (Frames::kSizes) {
     for (const auto& one : frames.order) {
-      out[one.at] = LengthOf(L, values[one.entry]);
+      out[one.at] = static_cast<int64_t>(frames.Size(segment, base, one.entry));
     }
-  });
+  }
 }
 
 template<typename Scan>

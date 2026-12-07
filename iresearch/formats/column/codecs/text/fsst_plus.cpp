@@ -244,6 +244,31 @@ struct Scan : EntryScan {
                                             s.Data() + enc_off, enc, out);
   }
 
+  template<typename Frames, typename Visit>
+  void WalkSizes(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    for (auto f = s.FrameOf(first); first < end; ++f) {
+      const auto& m = s.frames[f];
+      const auto to = std::min(end, s.FrameEnd(f));
+      const uint64_t enc_end = CompEnd(m);
+      uint64_t enc_off = groups.EntryOffset(s.length_reader, m, f, first);
+      for (auto e = first; e < to; ++e) {
+        const auto id = ids.At(e);
+        const uint64_t enc = s.length_reader.At(e);
+        if (!(id <= prefixes.Count() && enc_off + enc <= enc_end))
+          [[unlikely]] {
+          ThrowCorrupted("text", "entry is inconsistent");
+        }
+        const auto dec = decoder.DecodedSize(s.Data() + enc_off, enc);
+        if (dec > enc * fsst::kMaxExpansion) [[unlikely]] {
+          ThrowCorrupted("text", "entry is inconsistent");
+        }
+        visit(e, Prefix(id).size() + dec);
+        enc_off += enc;
+      }
+      first = to;
+    }
+  }
+
   uint64_t HeapBytes() const noexcept { return entry_heap_bytes + heap.size(); }
 
   fsst::Decoder<fsst::Fsst8> decoder;
@@ -301,6 +326,29 @@ struct Fetch {
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
     out[result_idx] =
       duckdb::StringVector::AddStringOrBlob(result, at, head + dec);
+  }
+
+  uint64_t Size(const ColumnSegment&, const Header& h, duckdb::data_ptr_t base,
+                PackedReader& lengths, uint32_t lo, const FrameMeta& f,
+                uint32_t entry) {
+    if (groups.Empty()) {
+      Open(h, base);
+    }
+    const auto enc_off = groups.EntryOffset(lengths, f, lo, entry);
+    const uint64_t enc = lengths.At(entry);
+    const auto id = ids.At(entry);
+    if (!(id <= prefixes.Count() && enc_off + enc <= CompEnd(f))) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    const auto prefix = id == 0 ? std::string_view{} : prefixes.Encoded(id);
+    const auto head = decoder->DecodedSize(prefix.data(), prefix.size());
+    const auto dec = decoder->DecodedSize(
+      reinterpret_cast<const char*>(base + h.off_data) + enc_off, enc);
+    if (head > prefix.size() * fsst::kMaxExpansion ||
+        dec > enc * fsst::kMaxExpansion) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return head + dec;
   }
 
   void Open(const Header& h, duckdb::const_data_ptr_t base) {

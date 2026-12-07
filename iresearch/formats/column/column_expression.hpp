@@ -48,12 +48,16 @@ enum class StringLength : uint8_t {
 inline constexpr size_t kStringLengthCount = 2;
 
 IRS_FORCE_INLINE inline int64_t LengthOf(StringLength length,
-                                         duckdb::string_t value) noexcept {
-  const auto size = value.GetSize();
+                                         std::string_view value) noexcept {
   return static_cast<int64_t>(
     length == StringLength::Bytes
-      ? size
-      : duckdb::Utf8CharacterCount(value.GetData(), size));
+      ? value.size()
+      : duckdb::Utf8CharacterCount(value.data(), value.size()));
+}
+
+IRS_FORCE_INLINE inline int64_t LengthOf(StringLength length,
+                                         duckdb::string_t value) noexcept {
+  return LengthOf(length, std::string_view{value.GetData(), value.GetSize()});
 }
 
 template<typename F>

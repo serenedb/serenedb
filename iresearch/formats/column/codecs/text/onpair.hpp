@@ -59,16 +59,21 @@ class Table {
       });
   }
 
+  uint64_t Size(const uint8_t* stream, uint64_t first, uint64_t count) const {
+    uint64_t size = 0;
+    Codes<false>(stream, first, count,
+                 [&](uint32_t token) IRS_FORCE_INLINE { size += token >> 24; });
+    return size;
+  }
+
  private:
-  template<bool kTail>
-  uint64_t Copy(const uint8_t* stream, uint64_t first, uint64_t count,
-                char* out, uint64_t capacity) const {
+  template<bool kTail, typename Visit>
+  IRS_FORCE_INLINE void Codes(const uint8_t* stream, uint64_t first,
+                              uint64_t count, Visit&& visit) const {
     const auto* tokens = _tokens.data();
-    const auto* bytes = _bytes.data();
     const uint64_t bits = _bits;
     const auto mask = _mask;
     const auto limit = _count;
-    uint64_t off = 0;
     auto bit = first * bits;
     const auto end = (first + count) * bits;
     if constexpr (!kTail) {
@@ -85,9 +90,7 @@ class Table {
           if (code >= limit) [[unlikely]] {
             Corrupted();
           }
-          const auto token = tokens[code];
-          std::memcpy(out + off, bytes + (token & 0xFFFFFF), kMaxToken);
-          off += token >> 24;
+          visit(tokens[code]);
         }
         bit += batch * bits;
       }
@@ -99,7 +102,16 @@ class Table {
       if (code >= limit) [[unlikely]] {
         Corrupted();
       }
-      const auto token = tokens[code];
+      visit(tokens[code]);
+    }
+  }
+
+  template<bool kTail>
+  uint64_t Copy(const uint8_t* stream, uint64_t first, uint64_t count,
+                char* out, uint64_t capacity) const {
+    const auto* bytes = _bytes.data();
+    uint64_t off = 0;
+    Codes<kTail>(stream, first, count, [&](uint32_t token) IRS_FORCE_INLINE {
       const auto len = token >> 24;
       const auto* from = bytes + (token & 0xFFFFFF);
       if constexpr (kTail) {
@@ -109,12 +121,12 @@ class Table {
         if (off + kMaxToken > capacity) {
           std::memcpy(out + off, from, len);
           off += len;
-          continue;
+          return;
         }
       }
       std::memcpy(out + off, from, kMaxToken);
       off += len;
-    }
+    });
     return off;
   }
 

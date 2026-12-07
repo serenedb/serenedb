@@ -508,8 +508,8 @@ void ForEachRun(duckdb::DataChunk& args, duckdb::Vector& result, Join&& join) {
     constant(1) && (args.ColumnCount() == 2 || constant(2)) ? count : 1;
   for (duckdb::idx_t begin = 0; begin < count; begin += step) {
     const auto end = begin + step;
-    const auto delimiter = delimiters.sel->get_index(begin);
-    if (!delimiters.validity.RowIsValid(delimiter)) {
+    const auto delimiter_row = delimiters.sel->get_index(begin);
+    if (!delimiters.validity.RowIsValid(delimiter_row)) {
       for (auto row = begin; row < end; ++row) {
         validity.SetInvalid(row);
       }
@@ -517,13 +517,13 @@ void ForEachRun(duckdb::DataChunk& args, duckdb::Vector& result, Join&& join) {
     }
     const duckdb::string_t* null_string = nullptr;
     if (null_strings.data) {
-      const auto index = null_strings.sel->get_index(begin);
-      if (null_strings.validity.RowIsValid(index)) {
-        null_string = null_strings.GetData<duckdb::string_t>() + index;
+      const auto null_row = null_strings.sel->get_index(begin);
+      if (null_strings.validity.RowIsValid(null_row)) {
+        null_string = null_strings.GetData<duckdb::string_t>() + null_row;
       }
     }
     join(Run{begin, end,
-             Delimiter{delimiters.GetData<duckdb::string_t>()[delimiter]},
+             Delimiter{delimiters.GetData<duckdb::string_t>()[delimiter_row]},
              null_string});
   }
   if (args.AllConstant()) {

@@ -111,12 +111,11 @@ NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
 }
 
 SegmentNorms::SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
-                           std::vector<NormColumnSpec> specs)
+                           std::span<const NormColumnSpec> specs)
   : _file{std::move(file)} {
   _columns.reserve(specs.size());
-  for (auto& spec : specs) {
-    if (!_columns
-           .emplace(spec.id, std::make_unique<LazyColumn>(std::move(spec.meta)))
+  for (const auto& spec : specs) {
+    if (!_columns.emplace(spec.id, std::make_unique<LazyColumn>(spec.meta))
            .second) [[unlikely]] {
       ThrowCorrupted(".nrm reader: duplicate norms of field id ", spec.id);
     }

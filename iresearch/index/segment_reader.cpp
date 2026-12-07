@@ -68,7 +68,7 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
         .pay = open(kPayFile),
       },
   };
-  inputs.norms = SegmentNorms{open(kNrmFile), std::move(inputs.meta.norms)};
+  inputs.norms = SegmentNorms{open(kNrmFile), inputs.meta.norms};
   Adopt(std::move(inputs), hnsw, FileName(files.id));
 }
 

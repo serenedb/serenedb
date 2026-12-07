@@ -23,7 +23,7 @@
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
-#include <vector>
+#include <span>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
@@ -42,7 +42,7 @@ class SegmentNorms final {
  public:
   SegmentNorms() = default;
   SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
-               std::vector<NormColumnSpec> specs);
+               std::span<const NormColumnSpec> specs);
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
 

@@ -142,3 +142,16 @@ i	test
 1	one
 2	two
 3	other
+
+# DOCS_TEST: example_009
+
+# DOCS_TEST_BODY
+
+query
+SELECT CASE ROW(1, NULL::INTEGER)
+           WHEN ROW(1, NULL::INTEGER) THEN 'match'
+           ELSE 'no match'
+       END AS test;
+----
+test
+match

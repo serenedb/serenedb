@@ -145,4 +145,3 @@ gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/memory	slow	
 gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/sim	slow	takes 11 min under tsan; dev runs it
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/memory	slow	takes 4 min under tsan; dev runs it
 iresearch-load:LoadTest	slow	takes 23 min under tsan; dev runs it
-sqllogic:*:sdb/pg/simple/array_shuffle_limit.test	slow	builds a list of 4294967297 elements; dev runs it

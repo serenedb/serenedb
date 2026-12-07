@@ -36,6 +36,7 @@
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -54,7 +55,7 @@ WrittenSegment MakePiece(const SegmentDirectory& directory,
   index->OpenNorms(norms);
   tracker.Remove();
   return {
-    .segment = std::make_shared<const Segment>(
+    .segment = MakeRootShared<const Segment>(
       id, docs, bytes, std::move(columns), std::move(index)),
     .deleted = std::move(deleted),
   };
@@ -139,7 +140,7 @@ std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved() {
   if (_removed.Empty()) {
     return nullptr;
   }
-  return std::make_shared<const DocumentMask>(std::move(_removed).Finish());
+  return MakeRootShared<const DocumentMask>(std::move(_removed).Finish());
 }
 
 WrittenSegment SegmentWriter::Flush() {

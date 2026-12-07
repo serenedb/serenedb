@@ -27,6 +27,7 @@
 #include <duckdb/parser/constraints/foreign_key_constraint.hpp>
 #include <duckdb/parser/constraints/unique_constraint.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <numeric>
 
@@ -189,7 +190,7 @@ TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
                        })) {
       spec.key.types = spec.types;
     }
-    auto referencing = std::make_shared<const Referencing>(
+    auto referencing = irs::MakeRootShared<const Referencing>(
       Referencing{.table = table.Storage()->GetId(),
                   .field = spec.key.field,
                   .referenced = spec.referenced_field});

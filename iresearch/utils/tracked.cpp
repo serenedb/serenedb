@@ -237,4 +237,30 @@ void ThrowAllocationFailure(std::string_view message) {
   throw duckdb::OutOfMemoryException(std::string{message});
 }
 
+void* RootNew(size_t size) {
+  gRootBudget.Charge(size);
+  absl::Cleanup release = [&] noexcept { gRootBudget.Free(size); };
+  auto* p = ::operator new(size);
+  std::move(release).Cancel();
+  return p;
+}
+
+void* RootNew(size_t size, std::align_val_t alignment) {
+  gRootBudget.Charge(size);
+  absl::Cleanup release = [&] noexcept { gRootBudget.Free(size); };
+  auto* p = ::operator new(size, alignment);
+  std::move(release).Cancel();
+  return p;
+}
+
+void RootDelete(void* p, size_t size) noexcept {
+  ::operator delete(p, size);
+  gRootBudget.Free(size);
+}
+
+void RootDelete(void* p, size_t size, std::align_val_t alignment) noexcept {
+  ::operator delete(p, size, alignment);
+  gRootBudget.Free(size);
+}
+
 }  // namespace irs

@@ -21,6 +21,7 @@
 #include "iresearch/formats/column/column_writer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <duckdb/common/allocator.hpp>
@@ -420,10 +421,10 @@ void ColumnWriter::SealNestedValidity(const WriteRows& rows, bool skip_validity,
                  child_count);
 }
 
-void ColumnWriter::SealStruct(
-  const duckdb::LogicalType& type, const WriteRows& rows, bool skip_validity,
-  ColumnMeta& meta, ColumnWriteState& state,
-  std::span<const std::unique_ptr<ListIngest>> ingest) {
+void ColumnWriter::SealStruct(const duckdb::LogicalType& type,
+                              const WriteRows& rows, bool skip_validity,
+                              ColumnMeta& meta, ColumnWriteState& state,
+                              std::span<ListIngest* const> ingest) {
   const auto& child_types = duckdb::StructType::GetChildTypes(type);
   SealNestedValidity(rows, skip_validity, child_types.size(), meta, state);
   for (size_t i = 0; i < child_types.size(); ++i) {
@@ -595,10 +596,10 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   Freeze(arena, *layout.shredded, state.children[1]);
 }
 
-void ColumnWriter::SealColumn(
-  const duckdb::LogicalType& type, const WriteRows& rows, bool skip_validity,
-  ColumnMeta& meta, ColumnWriteState& state,
-  std::span<const std::unique_ptr<ListIngest>> ingest) {
+void ColumnWriter::SealColumn(const duckdb::LogicalType& type,
+                              const WriteRows& rows, bool skip_validity,
+                              ColumnMeta& meta, ColumnWriteState& state,
+                              std::span<ListIngest* const> ingest) {
   Claim(meta, type);
   if (type.id() == duckdb::LogicalTypeId::VARIANT) {
     SealVariant(type, rows, skip_validity, state);
@@ -635,7 +636,10 @@ void ColumnWriter::SealColumn(
   SealValidity(rows, state.validity);
 }
 
-ColumnWriter::~ColumnWriter() { _state.Free(get_allocator()); }
+ColumnWriter::~ColumnWriter() {
+  containers::FreeTracked(_ingest, get_allocator());
+  _state.Free(get_allocator());
+}
 
 TrackedAllocator<> ColumnWriter::get_allocator() const noexcept {
   return _owner->Allocator();
@@ -666,23 +670,28 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
   if (options.distinct != DistinctStats::None || deferred) {
     return;
   }
+  const auto alloc = get_allocator();
   if (_type.InternalType() == duckdb::PhysicalType::LIST) {
-    _ingest.emplace_back(std::make_unique<ListIngest>(_owner->Allocator(),
-                                                      _type, /*borrow=*/false));
+    containers::EmplaceTracked<ListIngest>(_ingest, alloc, alloc, _type,
+                                           /*borrow=*/false);
     return;
   }
   if (_type.id() != duckdb::LogicalTypeId::STRUCT) {
     return;
   }
+  absl::Cleanup drop = [&] noexcept {
+    containers::FreeTracked(_ingest, alloc);
+  };
   const auto& fields = duckdb::StructType::GetChildTypes(_type);
   for (size_t i = 0; i < fields.size(); ++i) {
     if (fields[i].second.InternalType() != duckdb::PhysicalType::LIST) {
       continue;
     }
-    _ingest.resize(fields.size());
-    _ingest[i] = std::make_unique<ListIngest>(
-      _owner->Allocator(), fields[i].second, /*borrow=*/false);
+    _ingest.Resize(alloc, fields.size());
+    _ingest[i] =
+      NewTracked<ListIngest>(alloc, alloc, fields[i].second, /*borrow=*/false);
   }
+  std::move(drop).Cancel();
 }
 
 void ColumnWriter::OpenRowGroup() noexcept {

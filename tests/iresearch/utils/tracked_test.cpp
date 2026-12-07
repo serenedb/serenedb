@@ -26,6 +26,7 @@
 #include <lz4hc.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -1409,13 +1410,75 @@ TEST(TrackedTest, TrackedOwnedPtrFreesThroughItsElementsAllocator) {
   {
     irs::LocalBudget budget;
     const irs::TrackedAllocator<> alloc{budget};
-    irs::TrackedVector<irs::TrackedOwnedPtr<Owner>> owners{alloc};
-    owners.push_back(irs::MakeTrackedOwned<Owner>(alloc, alloc));
-    owners.push_back(irs::MakeTrackedOwned<Owner>(alloc, alloc));
+    auto first = irs::MakeTrackedOwned<Owner>(alloc, alloc);
+    auto second = irs::MakeTrackedOwned<Owner>(alloc, alloc);
     static_assert(sizeof(irs::TrackedOwnedPtr<Owner>) == sizeof(Owner*));
     EXPECT_LE(base + static_cast<int64_t>(2 * (sizeof(Owner) + 8 * 1024)),
               TrackedMemory());
-    owners.front().reset();
+    first.reset();
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TrackedTest, OwnerFreesTheElementsItKeepsByPointer) {
+  struct Element {
+    std::array<uint64_t, 64> values{};
+  };
+  const auto base = TrackedMemory();
+  {
+    const irs::TrackedAllocator<> alloc{irs::gRootBudget};
+    irs::containers::TrackedBuffer<Element*> elements;
+    for (size_t i = 0; i != 3; ++i) {
+      irs::containers::EmplaceTracked<Element>(elements, alloc);
+    }
+    EXPECT_LE(base + static_cast<int64_t>(3 * sizeof(Element)),
+              TrackedMemory());
+    {
+      MemoryLimit limit{0};
+      EXPECT_THROW(irs::containers::EmplaceTracked<Element>(elements, alloc),
+                   duckdb::OutOfMemoryException);
+    }
+    EXPECT_EQ(3U, elements.size());
+    irs::containers::FreeTracked(elements, alloc);
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TrackedTest, RootCountedObjectsChargeTheirMostDerivedSize) {
+  struct Base : irs::RootCounted {
+    virtual ~Base() = default;
+  };
+  struct Derived final : Base {
+    std::array<uint64_t, 64> values{};
+  };
+  struct alignas(128) Aligned final : Base {
+    uint64_t value = 0;
+  };
+  const auto base = TrackedMemory();
+  {
+    std::unique_ptr<Base> derived = std::make_unique<Derived>();
+    EXPECT_EQ(base + static_cast<int64_t>(sizeof(Derived)), TrackedMemory());
+    std::unique_ptr<Base> aligned = std::make_unique<Aligned>();
+    EXPECT_EQ(0U,
+              reinterpret_cast<uintptr_t>(aligned.get()) % alignof(Aligned));
+    EXPECT_EQ(base + static_cast<int64_t>(sizeof(Derived) + sizeof(Aligned)),
+              TrackedMemory());
+    derived.reset();
+    EXPECT_EQ(base + static_cast<int64_t>(sizeof(Aligned)), TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TrackedTest, RootSharedObjectsChargeObjectAndControlBlock) {
+  using Values = std::array<uint64_t, 64>;
+  const auto base = TrackedMemory();
+  {
+    auto shared = irs::MakeRootShared<const Values>();
+    EXPECT_LT(base + static_cast<int64_t>(sizeof(Values)), TrackedMemory());
+    const auto charged = TrackedMemory();
+    auto copy = shared;
+    shared.reset();
+    EXPECT_EQ(charged, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
 }

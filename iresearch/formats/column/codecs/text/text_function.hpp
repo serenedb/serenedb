@@ -38,6 +38,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/text/values.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -109,12 +110,14 @@ struct CodecState final : State {
       builder{data, dedup},
       segment{alloc, type} {}
 
+  ~CodecState() final { containers::FreeTracked(trials, alloc); }
+
   TrackedAllocator<> alloc;
   const duckdb::LogicalType& type;
   DedupScratch dedup;
   Compression builder;
   Segment segment;
-  std::vector<std::unique_ptr<Segment>> trials;
+  containers::TrackedBuffer<Segment*> trials;
 };
 
 template<typename Compression>
@@ -194,9 +197,9 @@ IRS_NO_INLINE void CompressRows(Compression& builder, const Config& config,
 
 template<typename Compression>
 Segment* Find(CodecState<Compression>& state, const Config& config) noexcept {
-  for (const auto& trial : state.trials) {
+  for (auto* trial : state.trials) {
     if (trial->config == config) {
-      return trial.get();
+      return trial;
     }
   }
   return nullptr;
@@ -208,8 +211,8 @@ Segment& Trial(CodecState<Compression>& state, const Config& config,
   if (auto* found = Find(state, config)) {
     return *found;
   }
-  auto& seg = *state.trials.emplace_back(
-    std::make_unique<Segment>(state.alloc, state.type));
+  auto& seg = containers::EmplaceTracked<Segment>(state.trials, state.alloc,
+                                                  state.alloc, state.type);
   if (window.rows != 0) {
     CutRows(state.builder, config, values, 0, window.rows, kNoCut, seg);
   } else {

@@ -62,6 +62,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -749,7 +750,7 @@ void LimitByScore(duckdb::LogicalLimit& limit,
       with_ties = false;
     }
   }
-  auto capped = std::make_shared<irs::LevenshteinAutomatonFilter>(
+  auto capped = irs::MakeRootShared<irs::LevenshteinAutomatonFilter>(
     irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*req.having_filter));
   capped->mutable_options()->max_terms = rows;
   capped->mutable_options()->with_ties = with_ties;

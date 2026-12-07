@@ -38,23 +38,23 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
                                               AnnLocalState& l, uint32_t seg) {
   SDB_ASSERT(g.vector_scorer != nullptr);
   const auto& vs = *g.vector_scorer;
+  const irs::TrackedAllocator<> alloc{l.budget};
   if (l.rescorers.size() <= seg) {
-    l.rescorers.resize(g.reader.size());
+    l.rescorers.Resize(alloc, g.reader.size());
   }
-  auto& reader = l.rescorers[seg];
+  auto*& reader = l.rescorers[seg];
   if (!reader) {
     const auto& sub = g.reader[seg];
     const auto* column = sub.Column(vs.field_id);
     if (!column) {
       return nullptr;
     }
-    reader = std::make_unique<irs::detail::RawVectorReader>(
-      *column, sub.Base().Columns(),
-      static_cast<uint32_t>(vs.query_vector.size()),
-      irs::TrackedAllocator<>{l.budget});
+    reader = irs::NewTracked<irs::detail::RawVectorReader>(
+      alloc, *column, sub.Base().Columns(),
+      static_cast<uint32_t>(vs.query_vector.size()), alloc);
     reader->SetQuery(vs.query_vector, vs.metric);
   }
-  return reader.get();
+  return reader;
 }
 
 void RescoreUnit(const ScanGlobalState& g, AnnLocalState& l,

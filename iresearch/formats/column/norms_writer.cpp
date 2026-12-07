@@ -64,21 +64,31 @@ void SerializeNormColumn(duckdb::BinarySerializer& out,
 
 SegmentNormsWriter::SegmentNormsWriter(FileTracker& tracker,
                                        TrackedAllocator<> alloc)
-  : _arena{alloc.Budget()}, _writers{alloc}, _by_id{alloc}, _regions{alloc} {
+  : _arena{alloc.Budget()}, _by_id{alloc}, _regions{alloc} {
   _out.Prepare(tracker);
 }
 
 SegmentNormsWriter::~SegmentNormsWriter() {
+  DropWriters();
+  _writers.Free(_arena.Account());
   for (auto& regions : _regions) {
     regions.Free(_regions.get_allocator());
   }
 }
 
+void SegmentNormsWriter::DropWriters() noexcept {
+  for (auto* writer : _writers) {
+    DeleteTracked(_arena.Account(), writer);
+  }
+  _writers.clear();
+  _by_id.clear();
+}
+
 NormColumnWriter& SegmentNormsWriter::Add(field_id id,
                                           uint32_t row_group_size) {
-  auto& writer = *_writers.emplace_back(MakeTrackedOwned<NormColumnWriter>(
-    _writers.get_allocator(), id, row_group_size,
-    [this]() -> duckdb::WriteStream& { return _out.Get(); }, _arena));
+  auto& writer = containers::EmplaceTracked<NormColumnWriter>(
+    _writers, _arena.Account(), id, row_group_size,
+    [this]() -> duckdb::WriteStream& { return _out.Get(); }, _arena);
   _by_id.emplace(id, &writer);
   return writer;
 }
@@ -99,7 +109,7 @@ NormColumnWriter& SegmentNormsWriter::Stream(field_id id) {
 
 WrittenNorms SegmentNormsWriter::Commit(uint64_t rows) {
   size_t count = 0;
-  for (const auto& writer : _writers) {
+  for (auto* writer : _writers) {
     if (writer->RowCount() < rows) {
       writer->PadTo(rows);
     }
@@ -111,14 +121,13 @@ WrittenNorms SegmentNormsWriter::Commit(uint64_t rows) {
     count == 0 ? nullptr : _arena.Allocate<NormColumnSpec>(count), count};
   _regions.reserve(_regions.size() + count);
   auto spec = specs.begin();
-  for (const auto& writer : _writers) {
+  for (auto* writer : _writers) {
     if (const auto meta = writer->Meta(); !meta.regions.empty()) {
       *spec++ = {.id = writer->Id(), .meta = meta};
       _regions.emplace_back(writer->TakeRegions());
     }
   }
-  _writers.clear();
-  _by_id.clear();
+  DropWriters();
   if (specs.empty()) {
     return {};
   }

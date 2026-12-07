@@ -31,6 +31,7 @@
 #include "iresearch/index/segment_writer.hpp"
 #include "iresearch/utils/group_commit.hpp"
 #include "iresearch/utils/log.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -123,7 +124,7 @@ std::shared_ptr<const Segment> OpenWritten(
     index = {};
     CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
   }
-  auto segment = std::make_shared<const Segment>(
+  auto segment = MakeRootShared<const Segment>(
     Segment::Private{},
     keep_columns ? kept.from->_columns
                  : Segment::ColumnsPart{hold(kColumnFiles), std::move(columns)},
@@ -180,9 +181,9 @@ Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
 
 std::shared_ptr<const Segment> Segment::Reopen() const {
   SDB_ASSERT(!InMemory());
-  return std::make_shared<const Segment>(
-    Private{}, ColumnsPart{_columns.Hold()}, IndexPart{_index.Hold()}, _docs,
-    _files, _bytes);
+  return MakeRootShared<const Segment>(Private{}, ColumnsPart{_columns.Hold()},
+                                       IndexPart{_index.Hold()}, _docs, _files,
+                                       _bytes);
 }
 
 const SegmentColumns& Segment::Columns() const {

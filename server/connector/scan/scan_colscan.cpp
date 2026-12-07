@@ -22,6 +22,7 @@
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <utility>
 
 #include "connector/full_scanner.h"
 #include "connector/scan/scan_state.h"
@@ -31,22 +32,23 @@ namespace {
 
 void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   const auto& reader = g.reader;
+  const irs::TrackedAllocator<> alloc{l.budget};
   if (l.full_scanners.size() < reader.size()) {
-    l.full_scanners.resize(reader.size());
+    l.full_scanners.Resize(alloc, reader.size());
   }
-  auto& slot = l.full_scanners[l.unit.seg];
+  auto*& slot = l.full_scanners[l.unit.seg];
   if (slot && l.doc_cursor < slot->ScannedEnd()) {
-    slot.reset();
+    irs::DeleteTracked(alloc, std::exchange(slot, nullptr));
   }
   if (!slot) {
     const auto& segment = reader[l.unit.seg];
     std::vector<MultiColumnCheck> multi;
     BuildMultiColumnChecks(g, segment, multi);
-    slot = std::make_unique<FullScanner>(
-      segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
-      l.filter_states, g.Bind().share_payloads);
+    slot = irs::NewTracked<FullScanner>(
+      alloc, segment, g.cs_projections, l.seg_cls.active, multi,
+      g.client_context, l.filter_states, g.Bind().share_payloads);
   }
-  l.scanner = slot.get();
+  l.scanner = slot;
 }
 
 duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,

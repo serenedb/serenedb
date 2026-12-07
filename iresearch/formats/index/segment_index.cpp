@@ -220,8 +220,8 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
       auto tree =
         CentroidsTree::Deserialize(body, head.ivf->root_size, Allocator());
       tree.SetQuantStatsOffset(head.ivf->stats);
-      _centroids.emplace(head.id,
-                         std::make_unique<CentroidsTree>(std::move(tree)));
+      _centroids.emplace(
+        head.id, MakeArenaUnique<CentroidsTree>(_arena, std::move(tree)));
 #else
       SDB_ASSERT(false);
 #endif

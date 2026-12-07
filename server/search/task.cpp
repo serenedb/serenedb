@@ -38,6 +38,7 @@
 #include <exception>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <vector>
 #include <yaclib/async/run.hpp>
@@ -278,7 +279,7 @@ void DoCleanup(Store& idx) {
 }
 
 void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
-  auto target = std::make_shared<Target>();
+  auto target = irs::MakeRootShared<Target>();
   const auto& settings = store->GetTasksSettings();
   const auto now = Clock::now();
   target->store = store;

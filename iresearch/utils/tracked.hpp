@@ -385,4 +385,30 @@ TrackedOwnedPtr<T> MakeTrackedOwned(TrackedAllocator<> alloc, Args&&... args) {
   return p;
 }
 
+void* RootNew(size_t size);
+void* RootNew(size_t size, std::align_val_t alignment);
+void RootDelete(void* p, size_t size) noexcept;
+void RootDelete(void* p, size_t size, std::align_val_t alignment) noexcept;
+
+struct RootCounted {
+  static void* operator new(size_t size) { return RootNew(size); }
+  static void* operator new(size_t size, std::align_val_t alignment) {
+    return RootNew(size, alignment);
+  }
+  static void* operator new(size_t, void* p) noexcept { return p; }
+  static void operator delete(void* p, size_t size) noexcept {
+    RootDelete(p, size);
+  }
+  static void operator delete(void* p, size_t size,
+                              std::align_val_t alignment) noexcept {
+    RootDelete(p, size, alignment);
+  }
+};
+
+template<typename T, typename... Args>
+std::shared_ptr<T> MakeRootShared(Args&&... args) {
+  return std::allocate_shared<T>(TrackedAllocator<>{gRootBudget},
+                                 std::forward<Args>(args)...);
+}
+
 }  // namespace irs

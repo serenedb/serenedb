@@ -135,7 +135,8 @@ class ColumnPatch final {
 
  private:
   duckdb::LogicalType _type;
-  std::vector<std::pair<uint64_t, std::shared_ptr<const Group>>> _groups;
+  TrackedVector<std::pair<uint64_t, std::shared_ptr<const Group>>> _groups{
+    TrackedAllocator<>{gRootBudget}};
   uint64_t _count = 0;
   uint64_t _bytes = 0;
   duckdb::BaseStatistics _stats;

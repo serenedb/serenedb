@@ -170,7 +170,7 @@ auto SerdeFields(const ChildOptions<T, Config>& options) {
 duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
                                   const duckdb::LogicalType& input);
 
-class Tokenizer {
+class Tokenizer : public RootCounted {
  public:
   using ptr = std::unique_ptr<Tokenizer>;
 

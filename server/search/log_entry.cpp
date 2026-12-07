@@ -21,6 +21,7 @@
 #include "search/log_entry.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
@@ -35,10 +36,12 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/tracked_buffer.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -51,13 +54,15 @@
 namespace sdb::search {
 namespace {
 
-std::unique_ptr<irs::byte_type[]> Decompress(
-  const irs::compression::Packed& packed, irs::Parallel parallel) {
+void Decompress(const irs::compression::Packed& packed, irs::Parallel parallel,
+                irs::TrackedAllocator<> alloc,
+                irs::containers::TrackedBuffer<irs::byte_type>& raw) {
   const auto size = packed.frames.raw_bytes;
-  auto raw = std::make_unique_for_overwrite<irs::byte_type[]>(size);
-  irs::compression::Decompress(packed.frames, packed.stored, {raw.get(), size},
-                               parallel);
-  return raw;
+  raw.Overwrite(alloc, size, [&](irs::byte_type* data) {
+    irs::compression::Decompress(packed.frames, packed.stored, {data, size},
+                                 parallel);
+    return size;
+  });
 }
 
 [[noreturn]] void Corrupted(std::string_view what) {
@@ -81,7 +86,7 @@ std::shared_ptr<const irs::DocumentMask> ReadMask(
   if (size == 0) {
     Corrupted("an empty mask");
   }
-  return std::make_shared<const irs::DocumentMask>(
+  return irs::MakeRootShared<const irs::DocumentMask>(
     irs::DocumentMask::ReadFrozen(object.GetStream(), size));
 }
 
@@ -258,7 +263,7 @@ void PackBlobs(std::span<LoggedRows* const> runs,
     runs[i]->scan = nullptr;
   }
   for (size_t j = 0; j != values.size(); ++j) {
-    *values[j].staged = std::make_shared<const irs::compression::Compressed>(
+    *values[j].staged = irs::MakeRootShared<const irs::compression::Compressed>(
       std::move(staged[runs.size() + j]));
   }
 }
@@ -338,14 +343,21 @@ class RowsReader {
       return;
     }
     const auto parallel = irs::On(_context);
-    std::vector<std::unique_ptr<irs::byte_type[]>> raw(_pending.size());
+    const irs::TrackedAllocator<> alloc{irs::gRootBudget};
+    std::vector<irs::containers::TrackedBuffer<irs::byte_type>> raw(
+      _pending.size());
+    absl::Cleanup free = [&] noexcept {
+      for (auto& buffer : raw) {
+        buffer.Free(alloc);
+      }
+    };
     parallel(_pending.size(), [&](size_t i) {
-      raw[i] = Decompress(_pending[i].packed, parallel);
+      Decompress(_pending[i].packed, parallel, alloc, raw[i]);
     });
     for (size_t i = 0; i != _pending.size(); ++i) {
       const auto& run = _pending[i];
       auto row = run.first;
-      duckdb::MemoryStream stream{raw[i].get(), run.packed.frames.raw_bytes};
+      duckdb::MemoryStream stream{raw[i].data(), run.packed.frames.raw_bytes};
       duckdb::BinaryDeserializer deserializer{stream};
       deserializer.ReadListInternal(
         [&](duckdb::BinaryDeserializer::List& chunks, duckdb::idx_t) {
@@ -354,7 +366,7 @@ class RowsReader {
       if (stream.GetPosition() != run.packed.frames.raw_bytes) {
         Corrupted("rows longer than their chunks");
       }
-      raw[i].reset();
+      raw[i].Free(alloc);
     }
     _pending.clear();
   }
@@ -481,8 +493,11 @@ void ReadDeltas(duckdb::BinaryDeserializer& object,
         }
         parallel(packed.size(), [&](size_t p) {
           const auto& column = packed[p];
-          const auto raw = Decompress(column.packed, parallel);
-          duckdb::MemoryStream values{raw.get(),
+          const irs::TrackedAllocator<> alloc{irs::gRootBudget};
+          irs::containers::TrackedBuffer<irs::byte_type> raw;
+          absl::Cleanup free = [&] noexcept { raw.Free(alloc); };
+          Decompress(column.packed, parallel, alloc, raw);
+          duckdb::MemoryStream values{raw.data(),
                                       column.packed.frames.raw_bytes};
           duckdb::BinaryDeserializer deserializer{values};
           deserializer.Begin();

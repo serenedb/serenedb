@@ -30,6 +30,7 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -96,7 +97,7 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   std::string_view text) {
   std::vector<std::shared_ptr<const Segment>> segments;
   for (const auto& [docs, files] : ReadSegmentList(text)) {
-    segments.push_back(std::make_shared<const Segment>(directory, docs, files));
+    segments.push_back(MakeRootShared<const Segment>(directory, docs, files));
   }
   return segments;
 }

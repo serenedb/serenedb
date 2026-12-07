@@ -193,7 +193,7 @@ class QueryBuilder : public memory::ArenaOnly {
   mutable uint32_t _profile_node = 0;
 };
 
-class Filter {
+class Filter : public RootCounted {
  public:
   using ptr = std::unique_ptr<Filter>;
 

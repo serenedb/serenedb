@@ -44,6 +44,7 @@
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -88,8 +89,8 @@ class IndexWriter final {
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   IdxFooter _footer;
 #ifndef IRESEARCH_NO_VECTOR
-  std::vector<std::unique_ptr<IvfWriter>> _ivf;
-  std::vector<std::unique_ptr<HnswWriter>> _hnsw;
+  containers::TrackedBuffer<IvfWriter*> _ivf;
+  containers::TrackedBuffer<HnswWriter*> _hnsw;
 #endif
   std::optional<ReadContext> _ctx;
   std::vector<const BasicTermReader*> _clusters;

@@ -74,6 +74,7 @@
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <optional>
 #include <string>
@@ -437,7 +438,7 @@ SearchTableEntry::SearchTableEntry(
   const bool fresh = !_storage;
   if (fresh) {
     auto& serene = catalog.Cast<SereneDBCatalog>();
-    _storage = std::make_shared<search::Store>(
+    _storage = irs::MakeRootShared<search::Store>(
       serene.Directory(), serene.StoragePath(transaction, *this, _tablespace),
       catalog.InMemory(), catalog.GetAttached().IsReadOnly(), catalog.GetOid(),
       oid, _options, GetColumns());

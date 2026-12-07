@@ -38,6 +38,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "multi_delimited_tokenizer.hpp"
 #include "nearest_neighbors_tokenizer.hpp"
 #include "ngram_tokenizer.hpp"
@@ -82,6 +83,11 @@ using AllTemplates = TokenizerTemplates<
   FilterTokensTokenizer>;
 
 struct TokenizerOptions {
+  static void* operator new(size_t size) { return RootNew(size); }
+  static void operator delete(void* p, size_t size) noexcept {
+    RootDelete(p, size);
+  }
+
   AllTemplates::Definition config;
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::INVALID;
   duckdb::LogicalTypeId term_type = duckdb::LogicalTypeId::INVALID;

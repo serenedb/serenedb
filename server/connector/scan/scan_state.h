@@ -59,6 +59,7 @@
 #include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
+#include <iresearch/utils/containers/tracked_buffer.hpp>
 #include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <limits>
@@ -696,12 +697,17 @@ struct CountLocalState final : public ScanLocalState {
 };
 
 struct ColScanLocalState final : public ScanLocalState {
+  ~ColScanLocalState() final {
+    irs::containers::FreeTracked(full_scanners,
+                                 irs::TrackedAllocator<>{budget});
+  }
+
   uint64_t doc_cursor = 0;
   uint64_t doc_end = 0;
   FullScanner* scanner = nullptr;
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   bool has_mask = false;
-  std::vector<std::unique_ptr<FullScanner>> full_scanners;
+  irs::containers::TrackedBuffer<FullScanner*> full_scanners;
   duckdb::buffer_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
 };
@@ -756,13 +762,17 @@ struct TopKLocalState final : public RankedLocalState {
 };
 
 struct AnnLocalState final : public RankedLocalState {
+  ~AnnLocalState() final {
+    irs::containers::FreeTracked(rescorers, irs::TrackedAllocator<>{budget});
+  }
+
   std::optional<irs::ann::SharedFloor> segment_floor;
   std::optional<irs::ann::Collector> collector;
   irs::ann::Root::ptr root;
   uint32_t pool_seg = std::numeric_limits<uint32_t>::max();
   std::vector<irs::ScoreDoc> pending;
   std::vector<irs::ScoreDoc> rescored;
-  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
+  irs::containers::TrackedBuffer<irs::detail::RawVectorReader*> rescorers;
   std::vector<irs::doc_id_t> rescore_docs;
   std::vector<irs::score_t> rescore_scores;
   ColFilterVerify column_verify;

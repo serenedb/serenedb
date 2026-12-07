@@ -33,6 +33,7 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <iresearch/utils/tracked.hpp>
 
 namespace sdb::search {
 namespace {
@@ -195,7 +196,7 @@ std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
   irs::DocumentMaskBuilder built;
   built.Add(first);
   built.Add(last);
-  return std::make_shared<const irs::DocumentMask>(
+  return irs::MakeRootShared<const irs::DocumentMask>(
     std::move(built).Finish(irs::DocumentMaskBuilder::kCanonical));
 }
 

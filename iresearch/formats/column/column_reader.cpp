@@ -530,7 +530,8 @@ OpenedBlock& Replace(ColumnReader::ScanState& s,
   auto opened = MakeTrackedOwned<OpenedBlock>(alloc, alloc.Budget());
   fill(*opened);
   if (slot) {
-    s.memory->retired.push_back(std::move(slot));
+    s.memory->retired.emplace_back(s.memory->get_allocator(), nullptr) =
+      slot.release();
   }
   slot = std::move(opened);
   return *slot;
@@ -576,6 +577,9 @@ bool HasRetired(const ColumnReader::ScanState& s) noexcept {
 }
 
 IRS_NO_INLINE void DropRetired(ColumnReader::ScanState& s) noexcept {
+  for (auto* opened : s.memory->retired) {
+    TrackedOwnDelete{}(opened);
+  }
   s.memory->retired.clear();
   s.memory->retired_states.clear();
 }

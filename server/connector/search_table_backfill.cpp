@@ -719,29 +719,25 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   // Built here, never on a worker: the sink factory reads the catalog and
   // InitRowSource takes the context allocator.
   const auto config = shard.Config();
-  std::vector<std::unique_ptr<Slice>> slices;
-  slices.reserve(slice_count);
+  std::vector<Slice> slices(slice_count);
   std::optional<ColumnPlan> plan;
-  for (size_t k = 0; k < slice_count; ++k) {
-    auto slice = std::make_unique<Slice>();
-    slice->trx = shard.Session();
-    slice->sink =
-      MakeSearchTableInsertSink(slice->trx, shard, *target.catalog, context)
+  for (auto& slice : slices) {
+    slice.trx = shard.Session();
+    slice.sink =
+      MakeSearchTableInsertSink(slice.trx, shard, *target.catalog, context)
         .sink;
     if (!plan) {
-      plan = PlanColumns(*slice->sink, *config, target, std::nullopt);
+      plan = PlanColumns(*slice.sink, *config, target, std::nullopt);
     }
-    InitRowSource(context, target, slice->source, &*plan);
-    slices.push_back(std::move(slice));
+    InitRowSource(context, target, slice.source, &*plan);
   }
   const auto kept_plan =
-    PlanColumns(*slices.front()->sink, *config, target, keep.part);
+    PlanColumns(*slices.front().sink, *config, target, keep.part);
   PriceMembers(group, keep.part, kept_plan.scanned, slice_count);
-  auto assignment =
-    CutPieces(group, slice_count, slices.front()->source.copied);
+  auto assignment = CutPieces(group, slice_count, slices.front().source.copied);
   irs::containers::FlatHashSet<const irs::SegmentView*> kept;
   for (size_t k = 0; k < slice_count; ++k) {
-    auto& slice = *slices[k];
+    auto& slice = slices[k];
     slice.work = std::move(assignment[k]);
     if (slice.work.kept.empty()) {
       continue;
@@ -767,7 +763,7 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
 
   const auto abort_all = [&slices] {
     for (auto& slice : slices) {
-      slice->trx.Abort();
+      slice.trx.Abort();
     }
   };
   // Abort is idempotent: this covers every throwing path, and is a no-op once
@@ -778,11 +774,11 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
     duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(context),
                                   context.GetSchedulerAccount()};
     for (auto& slice : slices) {
-      if (slice->work.pieces.empty() && slice->work.kept.empty()) {
+      if (slice.work.pieces.empty() && slice.work.kept.empty()) {
         continue;
       }
       executor.ScheduleTask(duckdb::make_uniq<FeedSliceTask>(
-        executor, context, target, *slice, keep.part, progress));
+        executor, context, target, slice, keep.part, progress));
     }
     executor.WorkOnTasks();
   }
@@ -794,7 +790,7 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
 
   std::vector<search::SegmentReplacement> adopted;
   for (const auto& slice : slices) {
-    AppendReplacements(*slice, adopted);
+    AppendReplacements(slice, adopted);
   }
   std::shared_ptr<const search::StoreVersion> published;
   try {

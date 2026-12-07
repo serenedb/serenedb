@@ -29,6 +29,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/lazy.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <span>
 #include <utility>
@@ -76,7 +77,8 @@ struct MovedSegment {
 };
 
 using MovedSegments =
-  irs::containers::FlatHashMap<uint64_t, std::shared_ptr<const MovedSegment>>;
+  irs::containers::TrackedFlatHashMap<uint64_t,
+                                      std::shared_ptr<const MovedSegment>>;
 
 struct FieldTermRange {
   irs::bytes_view min;
@@ -108,7 +110,8 @@ class StoreVersion {
   const duckdb::BaseStatistics* ColumnStats(irs::field_id field) const;
   const FieldTermRange* TermRange(irs::field_id field, irs::DictRef dict) const;
 
-  std::vector<std::shared_ptr<const StoreEntry>> entries;
+  irs::TrackedVector<std::shared_ptr<const StoreEntry>> entries{
+    irs::TrackedAllocator<>{irs::gRootBudget}};
   std::shared_ptr<const MovedSegments> moved;
   std::shared_ptr<const catalog::InvertedIndexConfig> config;
   std::shared_ptr<const FileManifest> manifest;

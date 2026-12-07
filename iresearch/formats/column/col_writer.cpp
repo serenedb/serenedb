@@ -48,6 +48,7 @@ ColWriter::~ColWriter() {
   if (_out && !_committed) {
     Rollback();
   }
+  containers::FreeTracked(_columns, _alloc);
 }
 
 void ColWriter::EnsureOut() {
@@ -80,10 +81,10 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
   if (!_deferred) {
     EnsureOut();
   }
-  _by_id.emplace(id, _columns.size());
-  auto& writer = _columns.emplace_back(MakeTrackedOwned<ColumnWriter>(
-    _alloc, *this, id, std::move(type), options, _deferred));
-  return *writer;
+  auto& writer = containers::EmplaceTracked<ColumnWriter>(
+    _columns, _alloc, *this, id, std::move(type), options, _deferred);
+  _by_id.emplace(id, _columns.size() - 1);
+  return writer;
 }
 
 ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
@@ -101,11 +102,11 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
   return OpenColumn(id, std::move(type), options);
 }
 
-ColumnMeta ColWriter::Close(TrackedOwnedPtr<ColumnWriter>& writer) {
+ColumnMeta ColWriter::Close(ColumnWriter*& writer) {
   SDB_ASSERT(writer);
   writer->Finish();
   auto meta = writer->TakeMeta();
-  writer.reset();
+  DeleteTracked(_alloc, std::exchange(writer, nullptr));
   return meta;
 }
 
@@ -129,7 +130,7 @@ containers::Fixed<StagedColumn> ColWriter::Snapshot(
 
 size_t ColWriter::StagedBytes() const noexcept {
   size_t bytes = 0;
-  for (const auto& writer : _columns) {
+  for (const auto* writer : _columns) {
     bytes += writer->StagedBytes();
   }
   return bytes;

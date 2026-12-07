@@ -106,7 +106,7 @@ class SegmentIndex final {
 #ifndef IRESEARCH_NO_VECTOR
   containers::TrackedFlatHashMap<field_id, ArenaUniquePtr<HnswIndex>> _hnsw{
     Allocator()};
-  containers::TrackedFlatHashMap<field_id, std::unique_ptr<CentroidsTree>>
+  containers::TrackedFlatHashMap<field_id, ArenaUniquePtr<CentroidsTree>>
     _centroids{Allocator()};
 #endif
 };

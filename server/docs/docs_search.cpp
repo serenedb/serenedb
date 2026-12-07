@@ -60,6 +60,7 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
@@ -220,7 +221,7 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
   for (auto& segment : irs::OpenSegmentList(
          directory, {reinterpret_cast<const char*>(segments->bytes.data()),
                      segments->bytes.size()})) {
-    version.entries.push_back(std::make_shared<const search::StoreEntry>(
+    version.entries.push_back(irs::MakeRootShared<const search::StoreEntry>(
       search::StoreEntry{.segment = std::move(segment)}));
   }
   version.SealView();

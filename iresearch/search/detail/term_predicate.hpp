@@ -23,10 +23,11 @@
 #include <memory>
 
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
-struct TermPredicate {
+struct TermPredicate : RootCounted {
   using ptr = std::unique_ptr<TermPredicate>;
 
   virtual ~TermPredicate() = default;

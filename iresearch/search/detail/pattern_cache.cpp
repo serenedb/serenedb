@@ -28,6 +28,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -49,22 +50,22 @@ RegexpAcceptor::PartKind BytesPartKind(PatternKind kind) noexcept {
 std::shared_ptr<const RegexpAcceptor> Compile(bytes_view pattern,
                                               PatternKind kind) {
   if (kind == PatternKind::Wildcard) {
-    return std::make_shared<const RegexpAcceptor>(RegexpAcceptor::WildcardTag{},
-                                                  pattern);
+    return MakeRootShared<const RegexpAcceptor>(RegexpAcceptor::WildcardTag{},
+                                                pattern);
   }
   if (kind == PatternKind::Union) {
     const auto parts = UnionParts(pattern);
-    return std::make_shared<const RegexpAcceptor>(std::span{parts});
+    return MakeRootShared<const RegexpAcceptor>(std::span{parts});
   }
   if (kind == PatternKind::WildcardBytes ||
       kind == PatternKind::RegexpPerlBytes ||
       kind == PatternKind::RegexpPosixEreBytes) {
     const RegexpAcceptor::Part parts[]{{BytesPartKind(kind), pattern}};
-    return std::make_shared<const RegexpAcceptor>(std::span{parts});
+    return MakeRootShared<const RegexpAcceptor>(std::span{parts});
   }
   SDB_ASSERT(kind == PatternKind::RegexpPerl ||
              kind == PatternKind::RegexpPosixEre);
-  return std::make_shared<const RegexpAcceptor>(
+  return MakeRootShared<const RegexpAcceptor>(
     pattern, kind == PatternKind::RegexpPerl ? RegexpSyntax::Perl
                                              : RegexpSyntax::PosixEre);
 }

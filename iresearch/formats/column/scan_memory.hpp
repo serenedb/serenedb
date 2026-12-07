@@ -29,6 +29,7 @@
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -92,17 +93,23 @@ struct VariantScanState {
 };
 
 struct ScanMemory {
-  explicit ScanMemory(TrackedAllocator<> alloc)
-    : retired{alloc}, retired_states{alloc} {}
+  explicit ScanMemory(TrackedAllocator<> alloc) : retired_states{alloc} {}
+
+  ~ScanMemory() {
+    for (auto* opened : retired) {
+      TrackedOwnDelete{}(opened);
+    }
+    retired.Free(get_allocator());
+  }
 
   TrackedAllocator<> get_allocator() const noexcept {
-    return retired.get_allocator();
+    return retired_states.get_allocator();
   }
 
   codecs::SharedScanState shared;
   TrackedOwnedPtr<OpenedBlock> block;
   TrackedOwnedPtr<OpenedBlock> fetch;
-  TrackedVector<TrackedOwnedPtr<OpenedBlock>> retired;
+  containers::TrackedBuffer<OpenedBlock*> retired;
   TrackedVector<ColumnReader::ScanState> retired_states;
   TrackedUniquePtr<ColumnReader::ScanState[]> children;
   std::optional<ColumnReader::VectorScratch> scratch;

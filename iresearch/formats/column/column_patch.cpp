@@ -106,7 +106,7 @@ std::shared_ptr<ColumnPatch::Chunk> MergeChunk(const duckdb::LogicalType& type,
       ++a;
     }
   }
-  auto chunk = std::make_shared<ColumnPatch::Chunk>(type, count);
+  auto chunk = MakeRootShared<ColumnPatch::Chunk>(type, count);
   chunk->offsets.reserve(count);
   std::array<duckdb::sel_t, ColumnPatch::kChunkRows> picked;
   const duckdb::Vector* source = nullptr;
@@ -286,7 +286,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
   const ColumnPatch* base, const duckdb::LogicalType& type,
   std::span<const uint64_t> rows, const duckdb::Vector& values) {
   SDB_ASSERT(rows.size() == values.size());
-  auto next = std::make_shared<ColumnPatch>(type);
+  auto next = MakeRootShared<ColumnPatch>(type);
   if (base) {
     next->_groups = base->_groups;
     next->_count = base->_count;
@@ -299,7 +299,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
       next->_groups, group_id,
       [](const auto& entry, uint64_t id) { return entry.first < id; });
     const bool existing = it != next->_groups.end() && it->first == group_id;
-    auto group = std::make_shared<Group>(type);
+    auto group = MakeRootShared<Group>(type);
     const Group* old_group = existing ? it->second.get() : nullptr;
     if (old_group) {
       group->chunks = old_group->chunks;
@@ -345,7 +345,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
 std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
                                                       const ColumnPatch& added,
                                                       Parallel parallel) {
-  auto next = std::make_shared<ColumnPatch>(added._type);
+  auto next = MakeRootShared<ColumnPatch>(added._type);
   if (base) {
     next->_groups = base->_groups;
     next->_count = base->_count;
@@ -385,7 +385,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
       entry.group = from;
       return;
     }
-    auto group = std::make_shared<Group>(added._type);
+    auto group = MakeRootShared<Group>(added._type);
     group->chunks = old->chunks;
     bool overwritten = true;
     LocalBudget rows_budget{gRootBudget};
@@ -423,7 +423,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     }
     entry.group = std::move(group);
   });
-  decltype(next->_groups) groups;
+  decltype(next->_groups) groups{next->_groups.get_allocator()};
   groups.reserve(next->_groups.size() + touched.size());
   size_t kept = 0;
   for (size_t g = 0; g != touched.size(); ++g) {
@@ -581,10 +581,10 @@ void ColumnPatch::Builder::Add(std::span<const uint64_t> rows,
 }
 
 std::shared_ptr<const ColumnPatch> ColumnPatch::Builder::Finish() && {
-  auto patch = std::make_shared<ColumnPatch>(_type);
+  auto patch = MakeRootShared<ColumnPatch>(_type);
   patch->_groups.reserve(_groups.size());
   for (auto& building : _groups) {
-    auto group = std::make_shared<Group>(_type);
+    auto group = MakeRootShared<Group>(_type);
     for (size_t c = 0; c != kGroupChunks; ++c) {
       auto& chunk = building.chunks[c];
       if (!chunk) {

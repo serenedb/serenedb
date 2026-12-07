@@ -32,6 +32,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -158,7 +159,7 @@ std::shared_ptr<const DocRemoval> DocRemovalBuilder::Finish(
     masks[i].emplace(
       std::move(_groups[i].second).Finish(DocumentMaskBuilder::kCanonical));
   });
-  auto removal = std::make_shared<DocRemoval>();
+  auto removal = MakeRootShared<DocRemoval>();
   removal->groups.reserve(_groups.size());
   for (size_t i = 0; i != _groups.size(); ++i) {
     const auto index = _groups[i].first;

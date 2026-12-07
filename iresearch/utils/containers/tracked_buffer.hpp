@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -158,5 +160,23 @@ class TrackedBuffer {
   uint32_t _size = 0;
   uint32_t _capacity = 0;
 };
+
+template<typename T, typename... Args>
+T& EmplaceTracked(TrackedBuffer<T*>& owned, TrackedAllocator<> alloc,
+                  Args&&... args) {
+  auto*& slot = owned.emplace_back(alloc, nullptr);
+  absl::Cleanup drop = [&] noexcept { owned.Truncate(owned.size() - 1); };
+  slot = NewTracked<T>(alloc, std::forward<Args>(args)...);
+  std::move(drop).Cancel();
+  return *slot;
+}
+
+template<typename T>
+void FreeTracked(TrackedBuffer<T*>& owned, TrackedAllocator<> alloc) noexcept {
+  for (auto* p : owned) {
+    DeleteTracked(alloc, p);
+  }
+  owned.Free(alloc);
+}
 
 }  // namespace irs::containers

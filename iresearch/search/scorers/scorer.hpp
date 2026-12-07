@@ -47,6 +47,7 @@
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -126,7 +127,7 @@ struct ScoreContext {
   score_t boost = kNoBoost;
 };
 
-struct Scorer {
+struct Scorer : RootCounted {
   using ptr = std::unique_ptr<Scorer>;
 
   virtual ~Scorer() = default;

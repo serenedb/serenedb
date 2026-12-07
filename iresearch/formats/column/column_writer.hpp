@@ -234,7 +234,7 @@ class ColumnWriter final {
 
   void SealStruct(const duckdb::LogicalType& type, const WriteRows& rows,
                   bool skip_validity, ColumnMeta& meta, ColumnWriteState& state,
-                  std::span<const std::unique_ptr<ListIngest>> ingest);
+                  std::span<ListIngest* const> ingest);
 
   void SealArray(const duckdb::LogicalType& type, const WriteRows& rows,
                  bool skip_validity, ColumnMeta& meta, ColumnWriteState& state);
@@ -251,7 +251,7 @@ class ColumnWriter final {
 
   void SealColumn(const duckdb::LogicalType& type, const WriteRows& rows,
                   bool skip_validity, ColumnMeta& meta, ColumnWriteState& state,
-                  std::span<const std::unique_ptr<ListIngest>> ingest = {});
+                  std::span<ListIngest* const> ingest = {});
 
   WriteContext& WriteCtx() const noexcept;
 
@@ -278,7 +278,7 @@ class ColumnWriter final {
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;
   duckdb::LogicalType _force_variant_shredding;
-  std::vector<std::unique_ptr<ListIngest>> _ingest;
+  containers::TrackedBuffer<ListIngest*> _ingest;
   std::vector<duckdb::UnifiedVectorFormat> _field_rows;
   ColumnMeta _meta;
   ColumnWriteState _state;

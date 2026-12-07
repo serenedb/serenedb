@@ -34,7 +34,6 @@
 #include <duckdb/common/page_residency.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <initializer_list>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/exclusion_of.hpp>
@@ -373,10 +372,6 @@ irs::Filter::ptr PhraseOf(std::span<const std::string_view> parts) {
     }
   }
   return filter;
-}
-
-irs::Filter::ptr PhraseOf(std::initializer_list<std::string_view> parts) {
-  return PhraseOf(std::span<const std::string_view>{parts});
 }
 
 irs::Filter::ptr GappedPhraseOf(std::string_view first,

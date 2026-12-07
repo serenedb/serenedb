@@ -38,7 +38,6 @@
 #include <iresearch/utils/bytes_utils.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
-#include <span>
 
 #include "../engine_context.h"
 #include "connector/column_id.h"
@@ -786,8 +785,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
 TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
   auto trx = _dir.Session();
   const connector::ColumnId col_id{1};
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
-                                    std::span{&col_id, 1}};
+  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, {col_id}};
 
   auto pk_vec = MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1});
   sink.Init(1, &pk_vec);

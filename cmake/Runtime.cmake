@@ -99,12 +99,10 @@ set(LIBCXX_ENABLE_WERROR OFF)
 set(LIBCXX_GENERATE_COVERAGE OFF)
 set(LIBCXX_HERMETIC_STATIC_LIBRARY ON)
 
-set(SDB_CXX_STANDARD ${CMAKE_CXX_STANDARD})
 sdb_add_module(
     llvm-project
     DIR llvm-project/runtimes
     EXCLUDE_FROM_ALL
     NO_WARNINGS
 )
-set(CMAKE_CXX_STANDARD ${SDB_CXX_STANDARD} CACHE STRING "" FORCE)
 target_compile_options(unwind_static_objects PRIVATE -fno-sanitize=all)

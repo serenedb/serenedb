@@ -47,7 +47,6 @@
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <icu-datefunc.hpp>
 #include <icu-zone-lut.hpp>
-#include <initializer_list>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -4116,7 +4115,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
   };
   duckdb::ExtensionLoader loader{db, "serenedb"};
   const auto add = [&](std::string_view name,
-                       std::initializer_list<Overload> overloads) {
+                       std::span<const Overload> overloads) {
     const duckdb::Identifier identifier{name};
     duckdb::ScalarFunctionSet set{identifier};
     for (const auto& overload : overloads) {
@@ -4233,7 +4232,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
     duckdb::FunctionStability stability;
   };
   const auto add_forms = [&](std::string_view name, const LogicalType& result,
-                             std::initializer_list<DatetimeForm> forms) {
+                             std::span<const DatetimeForm> forms) {
     const duckdb::Identifier identifier{name};
     duckdb::ScalarFunctionSet set{identifier};
     for (const auto& form : forms) {

@@ -26,7 +26,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <span>
 #include <vector>
 
@@ -40,9 +39,6 @@ class StripedCounters {
   StripedCounters();
 
   void Add(std::span<const int64_t> deltas) noexcept;
-  void Add(std::initializer_list<int64_t> deltas) noexcept {
-    Add(std::span<const int64_t>{deltas});
-  }
   int64_t Read(size_t counter) const noexcept;
   void Reset() noexcept;
 

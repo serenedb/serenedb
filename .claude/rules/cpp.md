@@ -24,7 +24,17 @@ Three kinds of code, with these rules in common: our own (`server/`, `iresearch/
 
 ## Performance
 
-- No unnecessary copy or allocation; none at all in hot paths.
+SereneDB is a database: its code runs per query, per batch, per row, per byte, billions of times. Efficiency is a requirement of every change, not a later pass: write the efficient version the first time.
+
+- Before writing, name what runs per query, per batch and per row or value. Code that runs once per query or less is written for clarity; code per batch and per row is written for the machine.
+- No allocation that can be avoided: reuse buffers across calls, reserve the exact size once, stack or arena over the heap, no temporary `std::string` or `std::vector` just to call something (take `std::string_view`, `std::span`, look up with the key you have).
+- No copy that can be avoided: pass views and references, move what is handed over, write straight into the destination (the output vector, the final buffer) instead of a temporary that is copied.
+- No zero fill of memory that is written later anyway: no `resize`, `assign(n, 0)`, `std::vector<T>(n)`, `T x{}` or `memset` before a fill; use `resize_and_overwrite`, `make_unique_for_overwrite` or an uninitialized buffer.
+- No repeated work: a lookup, size, conversion or check is done once and kept, hoisted out of loops, and not repeated after the caller did it.
+- In per-row and per-value loops: no virtual call, `std::function`, `shared_ptr` copy or extra indirection per value (dispatch once per batch); no libc call with a runtime size (`memcpy`/`memset` of a few bytes); no inline `throw` (throw from one `[[noreturn, gnu::cold, gnu::noinline]]` helper); bounds and members read into locals before the loop, since any store may alias them and force a reload; branchless or per-batch specialized code instead of a branch per row.
+- Data read together lies together, hot fields first; an object created per row or per value doesn't grow.
+- Before showing code, reread it against this list and fix what it finds.
+- When the efficient variant costs something else (complexity, memory, an API or format change), present the trade-off; never silently pick the slower one.
 - Refactors are free at runtime, an absent feature costs nothing, and test-only instrumentation exists only in debug builds.
 - Engine behaviour never depends on measured durations or wall-clock freshness: use exact, structural signals.
 - Microbenchmarks explain, end-to-end numbers decide: nothing gets slower than main on a meaningful case, and a benchmark is never tuned for at the expense of what it doesn't measure.

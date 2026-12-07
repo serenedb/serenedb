@@ -651,7 +651,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | \|\|               | Yes           | Not for multidimensional       |
 | array_append       | Yes           |                                |
 | array_cat          | Yes           |                                |
-| array_dims         | Yes           |                                |
+| array_dims         | Yes           | Each dimension is the length of the first element at its level; `NULL` when one of those is `NULL` or empty |
 | array_fill         | Yes           | Lower bounds must be 1; dimensions taken from a column fill one-dimensional arrays unless written as `ARRAY[...]`; up to 6 dimensions |
 | array_lower        | Yes           |                                |
 | array_ndims        | Yes           |                                |
@@ -660,8 +660,8 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | array_prepend      | Yes           |                                |
 | array_remove       | Yes           |                                |
 | array_replace      | Yes           |                                |
-| array_sample       | Yes           |                                |
-| array_shuffle      | Yes           |                                |
+| array_sample       | Yes           | Arrays of up to 4294967296 elements |
+| array_shuffle      | Yes           | Arrays of up to 4294967296 elements |
 | array_to_string    | Yes           |                                |
 | array_upper        | Yes           |                                |
 | array_cardinality  | Yes           | via cardinality()              |

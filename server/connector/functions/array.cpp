@@ -128,30 +128,25 @@ void ArrayDimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   }
 
   for (duckdb::idx_t i = 0; i < count; i++) {
-    auto idx = formats[0].sel->get_index(i);
-    if (!formats[0].validity.RowIsValid(idx)) {
-      result_validity.SetInvalid(i);
-      continue;
-    }
-
-    auto& top_entry = formats[0].GetData<duckdb::list_entry_t>()[idx];
-    if (top_entry.length == 0) {
-      result_validity.SetInvalid(i);
-      continue;
-    }
-
     std::string dims;
-    absl::StrAppend(&dims, "[1:", top_entry.length, "]");
-
-    // Walk into first element of each deeper dimension
-    auto child_idx = top_entry.offset;
-    for (int32_t d = 1; d < ndims; d++) {
-      auto mapped = formats[d].sel->get_index(child_idx);
-      auto& entry = formats[d].GetData<duckdb::list_entry_t>()[mapped];
+    auto index = i;
+    int32_t d = 0;
+    for (; d < ndims; d++) {
+      const auto mapped = formats[d].sel->get_index(index);
+      if (!formats[d].validity.RowIsValid(mapped)) {
+        break;
+      }
+      const auto& entry = formats[d].GetData<duckdb::list_entry_t>()[mapped];
+      if (entry.length == 0) {
+        break;
+      }
       absl::StrAppend(&dims, "[1:", entry.length, "]");
-      child_idx = entry.offset;
+      index = entry.offset;
     }
-
+    if (d < ndims) {
+      result_validity.SetInvalid(i);
+      continue;
+    }
     result_data[i] = duckdb::StringVector::AddString(result, dims);
   }
 }
@@ -366,6 +361,10 @@ duckdb::unique_ptr<duckdb::FunctionData> ShuffleBind(
   return nullptr;
 }
 
+constexpr duckdb::idx_t kMaxSelectable =
+  duckdb::idx_t{std::numeric_limits<duckdb::sel_t>::max()} + 1;
+constexpr duckdb::idx_t kNoWindow = duckdb::idx_t{1} << 63;
+
 void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
   auto& random = duckdb::ExecuteFunctionState::GetFunctionState(state)
@@ -382,7 +381,19 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto* entries =
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
+  const auto& source = duckdb::ListVector::GetChild(args.data[0]);
+  const auto source_size = duckdb::ListVector::GetListSize(args.data[0]);
   std::vector<duckdb::sel_t> indexes;
+  auto base = kNoWindow;
+  const auto flush = [&] {
+    if (!indexes.empty()) {
+      duckdb::ListVector::Append(
+        result, duckdb::Vector{source, base, source_size},
+        duckdb::SelectionVector{indexes.data(), indexes.size()},
+        indexes.size());
+      indexes.clear();
+    }
+  };
   auto offset = duckdb::ListVector::GetListSize(result);
   for (duckdb::idx_t row = 0; row < count; ++row) {
     const auto index = lists.sel->get_index(row);
@@ -392,6 +403,11 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       continue;
     }
     const auto entry = lists.GetData<duckdb::list_entry_t>()[index];
+    if (entry.length > kMaxSelectable) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("array size exceeds the maximum allowed (",
+                              kMaxSelectable, ")"));
+    }
     auto picks = entry.length;
     if (samples) {
       const auto sample = (*samples)[row].GetValue();
@@ -402,23 +418,29 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
       picks = static_cast<duckdb::idx_t>(sample);
     }
+    if (__uint128_t{entry.offset - base} + entry.length > kMaxSelectable) {
+      flush();
+      base = entry.offset;
+    }
     const auto first = indexes.size();
-    for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
+    const auto begin = entry.offset - base;
+    for (auto i = begin; i < begin + entry.length; ++i) {
       indexes.push_back(static_cast<duckdb::sel_t>(i));
     }
     const auto items = std::span{indexes}.subspan(first);
     for (duckdb::idx_t i = 0; i < picks; ++i) {
-      const auto j = i + random.NextRandomInteger(
-                           0, static_cast<uint32_t>(entry.length - i));
+      const auto j =
+        i +
+        static_cast<duckdb::idx_t>(
+          (__uint128_t{random.NextRandomInteger64()} * (entry.length - i)) >>
+          64);
       std::swap(items[i], items[j]);
     }
     indexes.resize(first + picks);
     entries[row] = {offset, picks};
     offset += picks;
   }
-  duckdb::ListVector::Append(
-    result, duckdb::ListVector::GetChild(args.data[0]),
-    duckdb::SelectionVector{indexes.data(), indexes.size()}, indexes.size());
+  flush();
 }
 
 const duckdb::LogicalType* ElementOf(const duckdb::LogicalType& type) {

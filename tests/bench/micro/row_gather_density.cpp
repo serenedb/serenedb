@@ -34,13 +34,13 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
-
-#include "index_dir.hpp"
 
 namespace {
 
@@ -160,8 +160,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   con.Query(std::string{"SET force_compression = '"} + shape.codec + "'");
   Words words;
   std::mt19937_64 rng{11};
-  uint64_t size = 0;
-  tests::PartWriter meta;
+  irs::SegmentMeta meta;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
@@ -181,14 +180,19 @@ std::unique_ptr<Column> Build(const Shape& shape) {
       cw.Append(pos, v, kWindow);
     }
     writer.Commit(c->windows * kWindow);
-    size = tracker.Files()[irs::KindIndex(irs::kColFile)];
-    meta = tests::ColumnsPart(CsDb(), tracker.Files(), *writer.TakeReader());
+    const auto reader = writer.TakeReader();
+    meta = irs::ParseSegmentMeta(
+      CsDb(), 0,
+      irs::WriteSegment(tracker,
+                        {.kinds = tracker.Kinds(), .sizes = tracker.Files()},
+                        [&](duckdb::BinarySerializer& out) {
+                          irs::WriteSegmentColumns(out, reader->Meta());
+                        }));
   }
   con.Query("SET force_compression = 'auto'");
   c->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), c->fs, kRoot, kSegName, size,
-    tests::ColumnsMetaOf(CsDb(), size, meta),
-    duckdb::MappedFileAccess::SEQUENTIAL);
+    CsDb(), c->fs, kRoot, kSegName, meta.files.Size(irs::kColFile),
+    std::move(meta.columns), duckdb::MappedFileAccess::SEQUENTIAL);
   c->col = c->reader->Column(kField);
   if (!c->col) {
     std::fprintf(stderr, "Build(%s): column missing\n", shape.name);

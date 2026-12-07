@@ -119,7 +119,7 @@ class ColCodecCorruptionTest : public TestBase {
              uint64_t& size) {
     tests::IndexDir dir{Db(), path.string()};
     {
-      tests::ColWriter w{Db(), dir.Tracker(kSeg), irs::WriteTier::Flush};
+      irs::ColWriter w{Db(), dir.Tracker(kSeg), irs::WriteTier::Flush};
       auto& cw = w.OpenColumn(
         kField, c.type, {.row_group_size = kRgSize, .compression = c.codec});
       for (uint64_t pos = 0; pos < c.rows;) {
@@ -134,8 +134,8 @@ class ColCodecCorruptionTest : public TestBase {
         pos += take;
       }
       ASSERT_TRUE(w.Commit(0));
+      dir.Seal(kSeg, w.TakeReader()->Meta());
     }
-    _sizes = dir.Sizes(kSeg, irs::kColFile);
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
@@ -167,7 +167,6 @@ class ColCodecCorruptionTest : public TestBase {
   void Read(const std::filesystem::path& path, const Case& c,
             const Value& probe, std::set<std::string>& messages) {
     tests::IndexDir dir{Db(), path.string()};
-    dir.Adopt(kSeg, irs::kColFile, _sizes);
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
@@ -338,7 +337,6 @@ class ColCodecCorruptionTest : public TestBase {
 
   duckdb::DuckDB _db;
   size_t _next = 0;
-  ::tests::WrittenFile _sizes;
 };
 
 Value Null(const LogicalType& type) { return Value{type}; }
@@ -972,7 +970,6 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsRejectALargerFieldAtTheirLastEntry) {
         RewritePacked(path / irs::FileName(kSeg, irs::kColFile), offset, size,
                       lengths, change));
       tests::IndexDir dir{Db(), path.string()};
-      dir.Adopt(kSeg, irs::kColFile, _sizes);
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
@@ -1070,7 +1067,6 @@ TEST_F(ColCodecCorruptionTest,
   std::set<std::string> messages;
   ASSERT_NO_FATAL_FAILURE(Read(path, c, c.value(3), messages));
   tests::IndexDir dir{Db(), path.string()};
-  dir.Adopt(kSeg, irs::kColFile, _sizes);
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
@@ -1220,7 +1216,6 @@ TEST_F(ColCodecCorruptionTest,
       io.write(reinterpret_cast<const char*>(&h), sizeof(h));
     }
     tests::IndexDir dir{Db(), path.string()};
-    dir.Adopt(kSeg, irs::kColFile, _sizes);
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
@@ -1273,7 +1268,6 @@ TEST_F(ColCodecCorruptionTest,
       io.write(reinterpret_cast<const char*>(&value), sizeof(value));
     }
     tests::IndexDir dir{Db(), path.string()};
-    dir.Adopt(kSeg, irs::kColFile, _sizes);
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
@@ -1321,7 +1315,6 @@ TEST_F(ColCodecCorruptionTest, OnpairFramesShorterThanTheirPaddingAreRefused) {
     io.write(reinterpret_cast<const char*>(&frame), sizeof(frame));
   }
   tests::IndexDir dir{Db(), path.string()};
-  dir.Adopt(kSeg, irs::kColFile, _sizes);
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);

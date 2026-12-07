@@ -34,35 +34,35 @@
 
 namespace irs::tests {
 
-std::unique_ptr<::tests::ColWriter> MakeCsWriter(
-  const ::tests::IndexDir& dir, std::string_view segment_name) {
-  return std::make_unique<::tests::ColWriter>(
-    ::irs::DuckDBEngine::Instance().instance(), dir.Tracker(segment_name));
+std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
+                                        std::string_view segment_name) {
+  return std::make_unique<ColWriter>(::irs::DuckDBEngine::Instance().instance(),
+                                     dir.Tracker(segment_name));
 }
 
 std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
                                              std::string_view segment_name) {
-  const auto written = dir.Sizes(segment_name, kColFile);
-  if (!written.meta) {
+  if (!dir.Has(FileName(segment_name, irs::kSegFile))) {
     return nullptr;
   }
+  auto meta = dir.ReadMeta(segment_name);
   return std::make_unique<SegmentColumns>(
-    dir.Db(), dir.Fs(), dir.Root(), segment_name, written.file,
-    ::tests::ColumnsMetaOf(dir.Db(), written.file, written.meta),
-    duckdb::MappedFileAccess::SEQUENTIAL);
+    dir.Db(), dir.Fs(), dir.Root(), segment_name, meta.files.Size(kColFile),
+    std::move(meta.columns), duckdb::MappedFileAccess::SEQUENTIAL);
 }
 
 SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
                              std::string_view segment_name) {
-  const auto written = dir.Sizes(segment_name, kColFile);
-  return SegmentColumns{
-    dir.Db(),
-    dir.Fs(),
-    dir.Root(),
-    segment_name,
-    written.file,
-    ::tests::ColumnsMetaOf(dir.Db(), written.file, written.meta),
-    duckdb::MappedFileAccess::SEQUENTIAL};
+  auto meta = dir.Has(FileName(segment_name, irs::kSegFile))
+                ? dir.ReadMeta(segment_name)
+                : SegmentMeta{};
+  return SegmentColumns{dir.Db(),
+                        dir.Fs(),
+                        dir.Root(),
+                        segment_name,
+                        meta.files.Size(kColFile),
+                        std::move(meta.columns),
+                        duckdb::MappedFileAccess::SEQUENTIAL};
 }
 
 uint64_t ColFileId(SegmentColumns& reader, const ColumnReader& col) {

@@ -405,6 +405,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
     }
 
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto check_round_trip = [&](const irs::SegmentColumns& reader) {
@@ -558,6 +559,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
       irs::tests::AppendBlob(label_cw, doc, AsBytes(label_enc));
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto verify_one_column =
@@ -697,6 +699,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
       irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto always_present = [](irs::doc_id_t) { return true; };
@@ -804,6 +807,7 @@ TEST_P(IndexColumnTestCase,
       irs::tests::AppendBlob(cw, doc, AsBytes(payload));
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto verify = [&](const irs::SegmentColumns& reader) {
@@ -927,6 +931,7 @@ TEST_P(IndexColumnTestCase,
       irs::tests::AppendBlob(cw, doc, AsBytes(kPayload));
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto always_present = [](irs::doc_id_t) { return true; };
@@ -1037,6 +1042,7 @@ TEST_P(IndexColumnTestCase,
       irs::tests::AppendBlob(cw, doc, AsBytes(enc));
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto verify = [&](const irs::SegmentColumns& reader) {
@@ -1140,6 +1146,7 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto verify = [&](const irs::SegmentColumns& reader) {
@@ -1256,6 +1263,7 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto verify = [&](const irs::SegmentColumns& reader) {
@@ -1368,6 +1376,7 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto verify = [&](const irs::SegmentColumns& reader) {
@@ -1468,6 +1477,7 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto verify = [&](const irs::SegmentColumns& reader) {
@@ -1576,6 +1586,7 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto verify = [&](const irs::SegmentColumns& reader) {
@@ -1693,6 +1704,7 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, writer->TakeReader()->Meta());
   }
 
   auto verify = [&](const irs::SegmentColumns& reader) {

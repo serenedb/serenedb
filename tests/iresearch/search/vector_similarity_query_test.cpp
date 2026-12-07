@@ -524,7 +524,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    tests::ColWriter w{db, dir.Tracker("seg")};
+    irs::ColWriter w{db, dir.Tracker("seg")};
     auto& cw = w.OpenColumn(
       kId, vtype,
       {.row_group_size = kRowGroup, .compression = COMPRESSION_UNCOMPRESSED});
@@ -542,6 +542,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
       cw.Append(v, take);
     }
     ASSERT_TRUE(w.Commit(0));
+    dir.Seal("seg", w.TakeReader()->Meta());
   }
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);

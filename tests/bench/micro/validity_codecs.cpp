@@ -37,14 +37,14 @@
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
-
-#include "index_dir.hpp"
 
 namespace {
 
@@ -168,7 +168,7 @@ const std::vector<duckdb::Vector>& Batches(size_t layout) {
 }
 
 Built Build(irs::FileTracker& tracker, size_t layout,
-            tests::PartWriter* meta = nullptr) {
+            irs::SegmentMeta* meta = nullptr) {
   const auto& batches = Batches(layout);
   irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(kField, duckdb::LogicalType::INTEGER,
@@ -194,7 +194,13 @@ Built Build(irs::FileTracker& tracker, size_t layout,
     }
   }
   if (meta) {
-    *meta = tests::ColumnsPart(CsDb(), tracker.Files(), *reader);
+    *meta = irs::ParseSegmentMeta(
+      CsDb(), 0,
+      irs::WriteSegment(tracker,
+                        {.kinds = tracker.Kinds(), .sizes = tracker.Files()},
+                        [&](duckdb::BinarySerializer& out) {
+                          irs::WriteSegmentColumns(out, reader->Meta());
+                        }));
   }
   return out;
 }
@@ -217,14 +223,12 @@ const Seg& GetSeg(size_t layout, Arm arm) {
     std::filesystem::create_directories(root);
     irs::FileTracker tracker{fs, root.string(), kSeg};
     SetArm(arm);
-    tests::PartWriter meta;
+    irs::SegmentMeta meta;
     slot->built = Build(tracker, layout, &meta);
     SetArm(Arm::Auto);
-    const auto size = tracker.Files()[irs::KindIndex(irs::kColFile)];
     slot->reader = std::make_unique<irs::SegmentColumns>(
-      CsDb(), fs, root.string(), kSeg, size,
-      tests::ColumnsMetaOf(CsDb(), size, meta),
-      duckdb::MappedFileAccess::RANDOM);
+      CsDb(), fs, root.string(), kSeg, meta.files.Size(irs::kColFile),
+      std::move(meta.columns), duckdb::MappedFileAccess::RANDOM);
     slot->col = slot->reader->Column(kField);
     if (!slot->col) {
       std::fprintf(stderr, "validity_codecs: column missing\n");

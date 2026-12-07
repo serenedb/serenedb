@@ -35,7 +35,6 @@
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
-#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -342,7 +341,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
   tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
   {
-    tests::ColWriter writer{Db(), dir.Tracker("seg")};
+    irs::ColWriter writer{Db(), dir.Tracker("seg")};
     auto& plain = writer.OpenColumn(
       kPlain, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize,
@@ -391,6 +390,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
       arrays.Append(a, STANDARD_VECTOR_SIZE);
     }
     writer.Commit(0);
+    dir.Seal("seg", writer.TakeReader()->Meta());
   }
   const irs::SegmentColumns reader = irs::tests::OpenColReader(dir, "seg");
   const auto* plain = reader.Column(kPlain);
@@ -467,7 +467,7 @@ int64_t Mixed(uint64_t row) {
 
 void WriteMixedColumn(const tests::IndexDir& dir, irs::field_id id,
                       uint32_t rg_size, uint64_t rows) {
-  tests::ColWriter writer{Db(), dir.Tracker("seg")};
+  irs::ColWriter writer{Db(), dir.Tracker("seg")};
   auto& plain =
     writer.OpenColumn(id, duckdb::LogicalType::BIGINT,
                       {.skip_validity = true, .row_group_size = rg_size});
@@ -481,6 +481,7 @@ void WriteMixedColumn(const tests::IndexDir& dir, irs::field_id id,
     plain.Append(p, STANDARD_VECTOR_SIZE);
   }
   writer.Commit(0);
+  dir.Seal("seg", writer.TakeReader()->Meta());
 }
 
 TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
@@ -609,7 +610,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
   tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
   {
-    tests::ColWriter writer{Db(), dir.Tracker("seg")};
+    irs::ColWriter writer{Db(), dir.Tracker("seg")};
     auto& variants = writer.OpenColumn(kVariant, duckdb::LogicalType::VARIANT(),
                                        {.row_group_size = kRgSize});
     duckdb::Connection con{Db()};
@@ -624,6 +625,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
       }
     }
     writer.Commit(0);
+    dir.Seal("seg", writer.TakeReader()->Meta());
   }
   const irs::SegmentColumns reader = irs::tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kVariant);

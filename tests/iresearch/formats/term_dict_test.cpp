@@ -367,8 +367,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       .doc_count = docs,
       .index_features = irs::IndexFeatures::None,
     };
-    auto& tracker = dir().Tracker(kSegment);
-    irs::IndexWriter idx{tracker};
+    irs::IndexWriter idx{dir().Tracker(kSegment)};
     irs::term_dict::FieldWriter writer{compaction};
     state.index = &idx;
     const uint64_t keyed = absl::c_count_if(
@@ -396,7 +395,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       writer.write(field->dict, reader);
     }
     writer.end();
-    tests::CommitIndex(tracker, idx);
+    dir().Seal(kSegment, {}, idx.Commit({}, {}).meta);
     Open(dir());
   }
 
@@ -424,32 +423,21 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   irs::term_dict::TermsMeta TakeTerms() {
-    const auto written = dir().Sizes(kSegment, irs::kIdxFile);
-    irs::term_dict::TermsMeta terms;
-    irs::format_utils::UnpackMeta(
-      [] { return std::string{"index metadata"}; },
-      tests::Serialized(written.meta),
-      [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
-        in.ReadOptionalObject(
-          irs::kSegTerms, "terms", [&](duckdb::BinaryDeserializer& object) {
-            terms = irs::term_dict::ReadTerms(object, written.file);
-          });
-      });
-    return terms;
+    return dir().ReadMeta(kSegment).index.terms;
   }
 
   void RewriteTerms(const irs::term_dict::TermsMeta& terms) {
-    RewriteTermsWith([terms](duckdb::BinarySerializer& object) {
+    RewriteTermsWith([&](duckdb::BinarySerializer& object) {
       irs::term_dict::WriteTerms(object, terms);
     });
   }
 
-  void RewriteTermsWith(tests::PartWriter write) {
+  void RewriteTermsWith(
+    absl::FunctionRef<void(duckdb::BinarySerializer&)> write) {
     _reader.reset();
-    dir().Tracker(kSegment).Meta().index =
-      [write = std::move(write)](duckdb::BinarySerializer& meta) {
-        meta.WriteObject(irs::kSegTerms, "terms", write);
-      };
+    dir().Seal(kSegment, [&](duckdb::BinarySerializer& meta) {
+      meta.WriteObject(irs::kSegTerms, "terms", write);
+    });
   }
 
   static std::vector<irs::bstring> Probes(const std::vector<Entry>& entries) {
@@ -2469,6 +2457,13 @@ TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
     member(field, 0, "string", [&](duckdb::BinarySerializer& dict) {
       single_record(dict);
       dict.WriteProperty(14, "fsst_table", std::string{"table"});
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [&](duckdb::BinarySerializer& dict) {
+      single_record(dict);
+      dict.WriteProperty(16, "index", std::string{"index"});
     });
   });
   refused_field(

@@ -21,22 +21,17 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
-#include <functional>
-#include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
@@ -68,74 +63,6 @@ std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
   irs::ColumnOptionsProvider columns = {},
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE,
   irs::AnnFieldsByColumn anns = {}, irs::NormColumnIdProvider norms = {});
-
-using PartWriter = std::function<void(duckdb::BinarySerializer&)>;
-
-struct WrittenParts {
-  PartWriter columns;
-  PartWriter index;
-};
-
-struct WrittenFile {
-  uint64_t file = 0;
-  PartWriter meta;
-};
-
-class SegmentTracker final : public irs::FileTracker {
- public:
-  using irs::FileTracker::FileTracker;
-
-  WrittenParts& Meta() noexcept { return _meta; }
-
- private:
-  WrittenParts _meta;
-};
-
-PartWriter ColumnsPart(duckdb::DatabaseInstance& db,
-                       const irs::SegmentFileSizes& sizes,
-                       const irs::SegmentColumns& columns);
-
-PartWriter IndexPart(irs::IndexMeta meta);
-
-class ColWriter {
- public:
-  ColWriter(duckdb::DatabaseInstance& db, SegmentTracker& tracker,
-            irs::WriteTier tier = irs::WriteTier::Flush);
-
-  irs::ColumnWriter& OpenColumn(irs::field_id id, duckdb::LogicalType type) {
-    return _writer.OpenColumn(id, std::move(type));
-  }
-  irs::ColumnWriter& OpenColumn(irs::field_id id, duckdb::LogicalType type,
-                                irs::ColumnWriterOptions options) {
-    return _writer.OpenColumn(id, std::move(type), options);
-  }
-  void SetFieldOptions(const irs::IndexFieldOptions* options) noexcept {
-    _writer.SetFieldOptions(options);
-  }
-  void SetDeferredSeal(bool deferred) noexcept {
-    _writer.SetDeferredSeal(deferred);
-  }
-  void SetRowGroupStarts(std::vector<uint64_t> starts) noexcept {
-    _writer.SetRowGroupStarts(std::move(starts));
-  }
-  bool Commit(uint64_t rows);
-  bool Commit(uint64_t rows, absl::FunctionRef<bool()> progress);
-  void Rollback() noexcept { _writer.Rollback(); }
-  std::shared_ptr<const irs::SegmentColumns> TakeReader() noexcept {
-    return std::move(_reader);
-  }
-  irs::WriteContext& WriteCtx() noexcept { return _writer.WriteCtx(); }
-  operator irs::ColWriter&() noexcept { return _writer; }
-
- private:
-  irs::ColWriter _writer;
-  SegmentTracker& _tracker;
-  std::shared_ptr<const irs::SegmentColumns> _reader;
-};
-
-void CommitIndex(SegmentTracker& tracker, irs::IndexWriter& index,
-                 irs::PostingsInputs postings = {},
-                 irs::WrittenNorms norms = {});
 
 struct IndexOptions {
   irs::SegmentWriterOptions Writer() const noexcept {
@@ -223,10 +150,12 @@ class IndexDir {
   const std::shared_ptr<irs::ReleasedSegments>& Released() const noexcept {
     return _state->segments->released;
   }
-  SegmentTracker& Tracker(std::string_view segment) const;
-  WrittenFile Sizes(std::string_view segment, uint8_t kind) const;
-  void Adopt(std::string_view segment, uint8_t kind,
-             const WrittenFile& written) const;
+  irs::FileTracker& Tracker(std::string_view segment) const;
+  void Seal(std::string_view segment,
+            irs::format_utils::MetaWriter parts) const;
+  void Seal(std::string_view segment, const irs::ColumnsMeta& columns,
+            const irs::IndexMeta& index = {}) const;
+  irs::SegmentMeta ReadMeta(std::string_view segment) const;
   std::unique_ptr<irs::SegmentIndex> OpenIndex(std::string_view segment) const;
   std::unique_ptr<irs::SegmentIndex> CommitNorms(std::string_view segment,
                                                  irs::WrittenNorms norms) const;
@@ -279,25 +208,12 @@ class IndexDir {
 
     std::shared_ptr<const irs::SegmentDirectory> directory;
     absl::Mutex trackers_mutex;
-    irs::containers::FlatHashMap<std::string, std::unique_ptr<SegmentTracker>>
+    irs::containers::FlatHashMap<std::string, std::unique_ptr<irs::FileTracker>>
       trackers ABSL_GUARDED_BY(trackers_mutex);
   };
 
   std::shared_ptr<State> _state;
 };
-
-irs::SegmentMeta MetaOf(duckdb::DatabaseInstance& db,
-                        const irs::SegmentFileSizes& sizes,
-                        const PartWriter& columns, const PartWriter& index);
-
-irs::ColumnsMeta ColumnsMetaOf(duckdb::DatabaseInstance& db, uint64_t size,
-                               const PartWriter& columns);
-
-irs::IndexMeta IndexMetaOf(duckdb::DatabaseInstance& db,
-                           const irs::SegmentFileSizes& sizes,
-                           const PartWriter& index);
-
-std::string Serialized(const PartWriter& part);
 
 class WriteScratch {
  public:

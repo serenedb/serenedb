@@ -722,14 +722,13 @@ TEST_P(Format10TestCase, ires336) {
   field_meta.id = kFieldId;
   {
     tests::MockTermReader term_reader{trms, field_meta};
-    auto& tracker = dir->Tracker(segment_name);
-    irs::IndexWriter idx{tracker};
+    irs::IndexWriter idx{dir->Tracker(segment_name)};
     irs::term_dict::FieldWriter fw{/*compaction=*/true};
     flush_state.index = &idx;
     fw.prepare(flush_state, 1);
     fw.write(irs::StringLayout::kStrings, term_reader);
     fw.end();
-    tests::CommitIndex(tracker, idx);
+    dir->Seal(segment_name, {}, idx.Commit({}, {}).meta);
   }
 
   const auto index = dir->OpenIndex(segment_name);

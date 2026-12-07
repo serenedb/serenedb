@@ -31,6 +31,7 @@
 #include <iresearch/formats/column/norm_writer.hpp>
 #include <iresearch/formats/column/norms_writer.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/file_names.hpp>
@@ -172,7 +173,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     std::unique_ptr<irs::SegmentIndex> index;
     {
-      tests::ColWriter w{Db(), dir.Tracker("flush_empty_typed")};
+      irs::ColWriter w{Db(), dir.Tracker("flush_empty_typed")};
       irs::SegmentNormsWriter norms{dir.Tracker("flush_empty_typed")};
       norms.Open(/*id=*/3, /*row_group_size=*/128);
       auto& cw = w.OpenColumn(/*id=*/1, duckdb::LogicalType::BIGINT);
@@ -181,7 +182,10 @@ TEST_F(NormColumnTest, FlushEmpty) {
       duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
       cw.Append(0, v, 1);
       w.Commit(/*target_row=*/1);
-      index = dir.CommitNorms("flush_empty_typed", norms.Commit(1));
+      irs::IndexWriter idx{dir.Tracker("flush_empty_typed")};
+      dir.Seal("flush_empty_typed", w.TakeReader()->Meta(),
+               idx.Commit({}, norms.Commit(1)).meta);
+      index = dir.OpenIndex("flush_empty_typed");
     }
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, "flush_empty_typed");
     EXPECT_TRUE(r.HasColumn(1));

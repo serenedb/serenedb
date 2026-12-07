@@ -39,6 +39,7 @@
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/search/detail/bitset_of.hpp>
 #include <iresearch/search/queries/multiterm_state.hpp>
 #include <iresearch/store/storage.hpp>
@@ -49,9 +50,8 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
-
-#include "index_dir.hpp"
 
 namespace {
 
@@ -272,13 +272,8 @@ class TermsReader final : public irs::BasicTermReader {
   bool _ranges;
 };
 
-struct IndexFiles {
-  irs::SegmentFileSizes sizes{};
-  tests::PartWriter meta;
-};
-
-IndexFiles Write(std::string_view root, const Terms& terms, Ladder ladder,
-                 bool ranges, uint64_t rows) {
+irs::SegmentMeta Write(std::string_view root, const Terms& terms, Ladder ladder,
+                       bool ranges, uint64_t rows) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, root, "segment"};
@@ -293,8 +288,11 @@ IndexFiles Write(std::string_view root, const Terms& terms, Ladder ladder,
   writer.write(irs::NumericLayout::kNumbers,
                TermsReader{terms, ladder, ranges});
   writer.end();
-  auto meta = tests::IndexPart(idx.Commit({}, {}).meta);
-  return {.sizes = tracker.Files(), .meta = std::move(meta)};
+  auto index = idx.Commit({}, {});
+  return {
+    .files = {.kinds = tracker.Kinds(), .sizes = tracker.Files()},
+    .index = std::move(index.meta),
+  };
 }
 
 std::string MemoryRoot() {
@@ -416,7 +414,6 @@ struct Data {
   std::vector<uint32_t> shifts;
   Terms terms;
   std::string root;
-  IndexFiles files;
   irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::TermReader* field = nullptr;
@@ -525,12 +522,17 @@ void Prepare(Data& data, const Shape& shape,
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  data.files = Write(data.root, data.terms, data.ladder, true, data.rows);
+  const auto written =
+    Write(data.root, data.terms, data.ladder, true, data.rows);
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto meta = irs::ParseSegmentMeta(
+    db, 0, irs::SealSegment(written.files, [&](duckdb::BinarySerializer& out) {
+      irs::WriteSegmentIndex(out, written.index);
+    }));
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files.sizes,
-    tests::IndexMetaOf(db, data.files.sizes, data.files.meta), data.hnsw);
+    db, fs, data.root, "segment", meta.files.sizes, std::move(meta.index),
+    data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }

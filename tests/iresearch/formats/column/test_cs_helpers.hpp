@@ -48,10 +48,10 @@ namespace irs::tests {
 
 // Convenience: construct a new-cs Writer over `dir`/`segment_name`, wired
 // to the process-wide DuckDBEngine instance.
-std::unique_ptr<::tests::ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
-                                                 std::string_view segment_name);
+std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
+                                        std::string_view segment_name);
 
-// Convenience: construct a new-cs Reader. Returns nullptr if the `.col`
+// Convenience: construct a new-cs Reader. Returns nullptr if the `.seg`
 // file does not exist.
 std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
                                              std::string_view segment_name);

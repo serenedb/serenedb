@@ -38,6 +38,7 @@
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_reader.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <memory>
@@ -46,9 +47,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
-
-#include "index_dir.hpp"
 
 namespace {
 
@@ -206,8 +206,7 @@ struct Data {
   std::vector<bstring> misses;
   std::vector<std::vector<bstring>> batches;
   std::string root;
-  irs::SegmentFileSizes files{};
-  tests::PartWriter meta;
+  std::string meta;
   irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::term_dict::TermReaderImpl* field = nullptr;
@@ -238,16 +237,21 @@ void Write(Data& data) {
     irs::NumericLayout::kNumbers,
     ValuesReader{data.keys, {.docs = data.docs, .starts = data.starts}});
   writer.end();
-  data.meta = tests::IndexPart(idx.Commit({}, {}).meta);
-  data.files = tracker.Files();
+  const auto index = idx.Commit({}, {});
+  data.meta = irs::WriteSegment(
+    tracker, {.kinds = tracker.Kinds(), .sizes = tracker.Files()},
+    [&](duckdb::BinarySerializer& out) {
+      irs::WriteSegmentIndex(out, index.meta);
+    });
 }
 
 void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto meta = irs::ParseSegmentMeta(db, 0, data.meta);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files,
-    tests::IndexMetaOf(db, data.files, data.meta), data.hnsw);
+    db, fs, data.root, "segment", meta.files.sizes, std::move(meta.index),
+    data.hnsw);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(
     *data.fields->Fields(1).front());
 }

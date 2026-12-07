@@ -60,6 +60,7 @@
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
@@ -72,9 +73,8 @@
 #include <string_view>
 #include <thread>
 #include <utf8proc_wrapper.hpp>
+#include <utility>
 #include <vector>
-
-#include "index_dir.hpp"
 
 namespace {
 
@@ -291,14 +291,9 @@ bool Cold() { return std::getenv("SDB_BENCH_COLD") != nullptr; }
 
 bool Stale() { return std::getenv("SDB_BENCH_STALE") != nullptr; }
 
-struct ColFile {
-  uint64_t size = 0;
-  tests::PartWriter meta;
-};
-
 struct ColSeg {
   std::filesystem::path path;
-  ColFile file;
+  std::string meta;
   std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t bytes = 0;
@@ -325,9 +320,10 @@ void MakeSegDirectory(ColSeg& seg, const ColArm& arm) {
 }
 
 void OpenReader(ColSeg& seg) {
+  auto meta = irs::ParseSegmentMeta(CsDb(), 0, seg.meta);
   seg.reader = std::make_unique<irs::SegmentColumns>(
     CsDb(), duckdb::FileSystem::GetFileSystem(CsDb()), seg.path.string(), kSeg,
-    seg.file.size, tests::ColumnsMetaOf(CsDb(), seg.file.size, seg.file.meta),
+    meta.files.Size(irs::kColFile), std::move(meta.columns),
     duckdb::MappedFileAccess::RANDOM);
   seg.col = seg.reader->Column(kField);
   if (seg.col == nullptr) {
@@ -434,23 +430,25 @@ std::shared_ptr<const irs::SegmentColumns> ColWrite(irs::FileTracker& tracker,
   return w.TakeReader();
 }
 
-ColFile ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
+std::string ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
   const auto written = ColWrite(tracker, arm);
-  return {
-    .size = tracker.Files()[irs::KindIndex(irs::kColFile)],
-    .meta = tests::ColumnsPart(CsDb(), tracker.Files(), *written),
-  };
+  return irs::WriteSegment(tracker,
+                           {.kinds = tracker.Kinds(), .sizes = tracker.Files()},
+                           [&](duckdb::BinarySerializer& out) {
+                             irs::WriteSegmentColumns(out, written->Meta());
+                           });
 }
 
 Built Measure(duckdb::FileSystem& fs, std::string_view root,
-              const ColFile& file, const ColArm& arm) {
+              std::string_view seg, const ColArm& arm) {
   const auto& data = Data();
+  auto meta = irs::ParseSegmentMeta(CsDb(), 0, seg);
   irs::SegmentColumns reader{CsDb(),
                              fs,
                              root,
                              kSeg,
-                             file.size,
-                             tests::ColumnsMetaOf(CsDb(), file.size, file.meta),
+                             meta.files.Size(irs::kColFile),
+                             std::move(meta.columns),
                              duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = reader.Column(kField);
   if (col == nullptr) {
@@ -782,8 +780,8 @@ ColSeg& GetColSeg(const ColArm* arm) {
     auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
     const auto root = slot->path.string();
     irs::FileTracker tracker{fs, root, kSeg};
-    slot->file = ColBuild(tracker, *arm);
-    const auto built = Measure(fs, root, slot->file, *arm);
+    slot->meta = ColBuild(tracker, *arm);
+    const auto built = Measure(fs, root, slot->meta, *arm);
     slot->bytes = built.bytes;
     slot->ours = built.ours;
     OpenReader(*slot);
@@ -814,8 +812,8 @@ void ColSeal(benchmark::State& state, const ColArm* arm) {
   }
   duckdb::MemoryFileSystem fs;
   irs::FileTracker tracker{fs, kRoot, kSeg};
-  const auto file = ColBuild(tracker, *arm);
-  const auto built = Measure(fs, kRoot, file, *arm);
+  const auto meta = ColBuild(tracker, *arm);
+  const auto built = Measure(fs, kRoot, meta, *arm);
   Counters(state, built.bytes, built.ours);
 }
 

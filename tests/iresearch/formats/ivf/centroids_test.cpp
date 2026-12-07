@@ -117,7 +117,7 @@ void WriteVectorColumn(const ::tests::IndexDir& dir,
                        std::span<const float> data) {
   const uint64_t n = data.size() / d;
   const auto atype = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, d);
-  ::tests::ColWriter w{db, dir.Tracker("seg")};
+  ColWriter w{db, dir.Tracker("seg")};
   auto& cw = w.OpenColumn(id, atype, {.row_group_size = 4096});
   uint64_t pos = 0;
   while (pos < n) {
@@ -140,6 +140,7 @@ void WriteVectorColumn(const ::tests::IndexDir& dir,
     pos += take;
   }
   w.Commit(0);
+  dir.Seal("seg", w.TakeReader()->Meta());
 }
 
 std::vector<float> MakeRowMajor(uint32_t d, uint64_t n) {
@@ -474,15 +475,14 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
   WriteVectorColumn(dir, *db.instance, kVec, d, data);
 
-  SegmentColumns r{
-    dir.Db(),
-    dir.Fs(),
-    dir.Root(),
-    "seg",
-    dir.Sizes("seg", kColFile).file,
-    ::tests::ColumnsMetaOf(dir.Db(), dir.Sizes("seg", kColFile).file,
-                           dir.Sizes("seg", kColFile).meta),
-    duckdb::MappedFileAccess::SEQUENTIAL};
+  auto meta = dir.ReadMeta("seg");
+  SegmentColumns r{dir.Db(),
+                   dir.Fs(),
+                   dir.Root(),
+                   "seg",
+                   meta.files.Size(kColFile),
+                   std::move(meta.columns),
+                   duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 
@@ -504,15 +504,14 @@ TEST(centroids_builder_test,
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
   WriteVectorColumn(dir, *db.instance, kVec, d, data);
 
-  SegmentColumns r{
-    dir.Db(),
-    dir.Fs(),
-    dir.Root(),
-    "seg",
-    dir.Sizes("seg", kColFile).file,
-    ::tests::ColumnsMetaOf(dir.Db(), dir.Sizes("seg", kColFile).file,
-                           dir.Sizes("seg", kColFile).meta),
-    duckdb::MappedFileAccess::SEQUENTIAL};
+  auto meta = dir.ReadMeta("seg");
+  SegmentColumns r{dir.Db(),
+                   dir.Fs(),
+                   dir.Root(),
+                   "seg",
+                   meta.files.Size(kColFile),
+                   std::move(meta.columns),
+                   duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 

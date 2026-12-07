@@ -758,8 +758,11 @@ TEST(HnswGraphFormatTest, PackedLinkArraysMustMatchTheLevels) {
 }
 
 TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
-  const tests::PartWriter meta = [](duckdb::BinarySerializer& footer) {
-    footer.WriteList(
+  constexpr std::string_view kSegment = "corrupted";
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  dir.Seal(kSegment, [](duckdb::BinarySerializer& out) {
+    out.WriteList(
       irs::kSegHnsw, "hnsw", 1,
       [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
         list.WriteObject([](duckdb::BinarySerializer& obj) {
@@ -790,10 +793,8 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
                           });
         });
       });
-  };
-  ASSERT_SQL_ERROR(
-    tests::MetaOf(irs::DuckDBEngine::Instance().instance(), {}, {}, meta),
-    ERRCODE_DATA_CORRUPTED);
+  });
+  ASSERT_SQL_ERROR(dir.OpenIndex(kSegment), ERRCODE_DATA_CORRUPTED);
 }
 
 INSTANTIATE_TEST_SUITE_P(

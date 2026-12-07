@@ -155,7 +155,7 @@ class ColCodecPathsTest : public TestBase {
 
   void Write(const tests::IndexDir& dir, const Case& c,
              const std::vector<Value>& rows) {
-    tests::ColWriter w{Db(), dir.Tracker(kSeg), c.tier};
+    irs::ColWriter w{Db(), dir.Tracker(kSeg), c.tier};
     auto& cw = w.OpenColumn(
       kField, c.type, {.row_group_size = c.rg_size, .compression = c.codec});
     for (uint64_t pos = 0; pos < c.rows;) {
@@ -170,6 +170,7 @@ class ColCodecPathsTest : public TestBase {
       pos += take;
     }
     ASSERT_TRUE(w.Commit(0));
+    dir.Seal(kSeg, w.TakeReader()->Meta());
   }
 
   static void ExpectRow(const Case& c, const std::vector<Value>& rows,

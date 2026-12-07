@@ -224,6 +224,17 @@ SELECT make_timestamp(1999, 12, 31, 24, 0, 0) AS hour_24, make_timestamp(1999, 1
 hour_24	second_60
 2000-01-01 00:00:00	2000-01-01 00:00:00
 
+query
+SELECT id, make_timestamp(y, mo, d, h, mi, s) AS made
+FROM (VALUES (1, 2024, 2, 29, 12, 30, 15.5::float8), (2, NULL, 2, 29, 12, 30, 15.5), (3, 2024, 2, 29, 12, 30, NULL), (4, 1999, 12, 31, 24, 0, 0)) t(id, y, mo, d, h, mi, s)
+ORDER BY id;
+----
+id	made
+1	2024-02-29 12:30:15.5
+2	NULL
+3	NULL
+4	2000-01-01 00:00:00
+
 statement error
 SELECT make_timestamp(1999, 12, 31, 24, 0, 1);
 ----

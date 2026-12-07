@@ -355,43 +355,47 @@ void CotDFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 // PG-compatible, ported from Velox PgMakeTimestamp
 void MakeTimestampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                            duckdb::Vector& result) {
-  auto count = args.size();
+  const auto count = args.size();
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   auto result_data =
     duckdb::FlatVector::GetDataMutable<duckdb::timestamp_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
 
   duckdb::UnifiedVectorFormat vdata[6];
+  const duckdb::sel_t* rows[6];
+  bool nulls = false;
   for (int i = 0; i < 6; ++i) {
     args.data[i].ToUnifiedFormat(count, vdata[i]);
+    rows[i] = vdata[i].sel->data();
+    nulls |= vdata[i].validity.CanHaveNull();
   }
+  const int32_t* fields[5];
+  for (int i = 0; i < 5; ++i) {
+    fields[i] = duckdb::UnifiedVectorFormat::GetData<int32_t>(vdata[i]);
+  }
+  const auto* seconds = duckdb::UnifiedVectorFormat::GetData<double>(vdata[5]);
 
   for (duckdb::idx_t row = 0; row < count; ++row) {
-    bool any_null = false;
+    duckdb::idx_t idx[6];
     for (int i = 0; i < 6; ++i) {
-      auto idx = vdata[i].sel->get_index(row);
-      if (!vdata[i].validity.RowIsValid(idx)) {
-        any_null = true;
-        break;
+      idx[i] = rows[i] ? rows[i][row] : row;
+    }
+    if (nulls) {
+      bool valid = true;
+      for (int i = 0; i < 6; ++i) {
+        valid &= vdata[i].validity.RowIsValid(idx[i]);
+      }
+      if (!valid) {
+        validity.SetInvalid(row);
+        continue;
       }
     }
-    if (any_null) {
-      validity.SetInvalid(row);
-      continue;
-    }
-
-    auto year = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[0])[vdata[0].sel->get_index(row)];
-    auto month = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[1])[vdata[1].sel->get_index(row)];
-    auto day = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[2])[vdata[2].sel->get_index(row)];
-    auto hour = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[3])[vdata[3].sel->get_index(row)];
-    auto min = duckdb::UnifiedVectorFormat::GetData<int32_t>(
-      vdata[4])[vdata[4].sel->get_index(row)];
-    auto sec = duckdb::UnifiedVectorFormat::GetData<double>(
-      vdata[5])[vdata[5].sel->get_index(row)];
+    const auto year = fields[0][idx[0]];
+    const auto month = fields[1][idx[1]];
+    const auto day = fields[2][idx[2]];
+    const auto hour = fields[3][idx[3]];
+    const auto min = fields[4][idx[4]];
+    const auto sec = seconds[idx[5]];
 
     duckdb::date_t date;
     if (!duckdb::Date::TryFromDate(year, month, day, date)) {
@@ -413,7 +417,12 @@ void MakeTimestampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
                       ERR_MSG("date/time field value out of range"));
     }
-    if (!duckdb::Timestamp::TryFromDatetime(date, time, result_data[row])) {
+    auto& timestamp = result_data[row];
+    if (__builtin_mul_overflow(static_cast<int64_t>(date.days),
+                               duckdb::Interval::MICROS_PER_DAY,
+                               &timestamp.value) ||
+        __builtin_add_overflow(timestamp.value, time.value, &timestamp.value) ||
+        !timestamp.IsFinite()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG("timestamp out of range"));
     }

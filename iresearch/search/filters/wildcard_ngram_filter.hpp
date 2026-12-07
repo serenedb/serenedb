@@ -110,7 +110,7 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
     SDB_ASSERT(irs::field_limits::valid(_store_field_id));
     const auto* column = _segment.Column(_store_field_id);
     SDB_ASSERT(column != nullptr);
-    return Recipe{_matcher, column, &_segment.Base().Columns()};
+    return Recipe{_matcher, column, &_segment.Base().Reader()};
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}

@@ -80,7 +80,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_col = nullptr;
   _rg_cache_begin = 1;
   _rg_cache_end = 0;
-  _col_reader = &segment.Base().Columns();
+  _col_reader = &segment.Base().Reader();
   if (_ctx) {
     _ctx->Reset(*_col_reader);
   } else {

@@ -81,7 +81,7 @@ inline std::unique_ptr<AnchorFreqs> MakeAnchorFreqs(
 class PhraseRows {
  public:
   PhraseRows(const TokenPhraseQuery& query, bool count)
-    : _col_reader{&query.Segment().Base().Columns()},
+    : _col_reader{&query.Segment().Base().Reader()},
       _ctx{*_col_reader},
       _column{&query.Column()},
       _state{_column->InitScan(_ctx)},

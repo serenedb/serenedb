@@ -98,7 +98,7 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
   Recipe MakeRecipe() const {
     const auto* stored_field = this->_segment.Column(_store_field_id);
     SDB_ASSERT(stored_field);
-    return {stored_field, &this->_segment.Base().Columns(), &_parser,
+    return {stored_field, &this->_segment.Base().Reader(), &_parser,
             &_acceptor};
   }
 

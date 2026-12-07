@@ -53,7 +53,7 @@ QueryBuilder::ptr PrepareExactVectors(
     threshold = RadiusThreshold(metric, radius);
   }
   auto built = memory::make_tracked<ExactVectorQuery>(
-    ctx.memory, segment, *column, segment.Base().Columns(),
+    ctx.memory, segment, *column, segment.Base().Reader(),
     std::vector<float>{query.begin(), query.end()}, metric, ctx.boost * boost,
     PrefilterOf(std::move(inner), index_part, has_column_part, segment, ctx),
     std::move(codes), threshold, inclusive);

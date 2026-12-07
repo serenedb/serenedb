@@ -140,8 +140,8 @@ std::shared_ptr<const Segment> OpenWritten(
       ReadSegment(from.Db(), from.Fs(), from.Root(), kept.from->Files()).index;
   }
   const auto bytes = WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-    WriteSegmentColumns(
-      out, (keep_columns ? kept.from->Columns() : *columns).Meta());
+    WriteSegmentColumns(out,
+                        (keep_columns ? kept.from->Reader() : *columns).Meta());
     WriteSegmentIndex(out, keep_index ? kept_index : index.meta);
   });
   const auto written = tracker.Kinds();

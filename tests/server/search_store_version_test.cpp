@@ -171,8 +171,7 @@ TEST(StoreVersionStatsTest, BuildsNoStatsFromUnopenedSegments) {
   EXPECT_EQ(irs::ViewCast<char>(terms->min), "A");
   EXPECT_EQ(4, terms->docs);
 
-  segments[1].segment->Columns();
-  segments[1].segment->Index();
+  segments[1].segment->Reader();
   fs.Take();
   const auto opened = VersionOf(segments, base.get());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());

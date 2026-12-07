@@ -106,7 +106,7 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
     const auto seg = g.units.At(run, i).seg;
     const auto& sub = g.reader[seg];
     SDB_ASSERT(sub.Docs() != 0);
-    const auto& columns = sub.Base().Columns();
+    const auto& columns = sub.Base().Reader();
     const auto& groups = g.segments[seg].groups;
     bool classified = g.col_filters.empty() && !g.pushed_filters;
     bool dead = false;
@@ -266,7 +266,7 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   for (auto i = g.segment_order.begin();
        i != g.segment_order.end() && rg_bytes == 0; ++i) {
     const auto& groups = g.segments[*i].groups;
-    const auto& columns = g.reader[*i].Base().Columns();
+    const auto& columns = g.reader[*i].Base().Reader();
     const auto rgs = static_cast<uint32_t>(
       std::min<uint64_t>(groups.Count(), kSampleRowGroups));
     extents.clear();
@@ -315,7 +315,7 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
 }
 
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
-  const auto& columns = g.reader[l.unit.seg].Base().Columns();
+  const auto& columns = g.reader[l.unit.seg].Base().Reader();
   const auto& groups = g.segments[l.unit.seg].groups;
   const auto rg = groups.Of(row);
   const auto end = AheadEnd(g, l);
@@ -364,7 +364,7 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
 
 void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
                       uint64_t row) {
-  const auto& columns = g.reader[l.unit.seg].Base().Columns();
+  const auto& columns = g.reader[l.unit.seg].Base().Reader();
   l.ahead_extents.clear();
   CollectProjected(g, l, columns, row);
   if (!l.ahead_extents.empty()) {

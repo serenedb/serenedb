@@ -116,7 +116,7 @@ inline bool PrepareVectorState(
 
   state.reader = postings;
   state.vector_column = segment.Column(opts.column_id);
-  state.col_reader = &segment.Base().Columns();
+  state.col_reader = &segment.Base().Reader();
   state.quant = opts.quant;
   state.d = d;
   state.codebook = std::move(codebook);

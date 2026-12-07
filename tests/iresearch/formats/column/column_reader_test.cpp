@@ -435,7 +435,7 @@ TEST_F(ColumnReaderTest, MergeStopsCopyingBlocksOnceProgressFails) {
   const auto written = tests::MakeSegment(1, kRows, kRows, 0,
                                           irs::tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();
-  const auto& src = written.segment->Columns();
+  const auto& src = written.segment->Reader();
   const auto* column = src.Column(kA);
   ASSERT_NE(column, nullptr);
   ASSERT_GE(column->DataBlocks().size(), 2);
@@ -480,7 +480,7 @@ TEST_F(ColumnReaderTest, MergeCopiesArrayColumnBlocks) {
   const auto written = tests::MakeSegment(1, kRows, kRows, 0,
                                           irs::tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();
-  const auto& src = written.segment->Columns();
+  const auto& src = written.segment->Reader();
   const std::array sources{irs::MergeSource{
     .reader = &segment, .col_reader = &src, .alive_count = kRows}};
   {
@@ -524,7 +524,7 @@ TEST_F(ColumnReaderTest, MergeCopiesFullyLiveRowGroupsOfSourcesWithDeletes) {
   const auto written = tests::MakeSegment(1, kRows, kRows - kDeleted, 0,
                                           irs::tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();
-  const auto& src = written.segment->Columns();
+  const auto& src = written.segment->Reader();
   const std::array sources{irs::MergeSource{
     .reader = &segment, .col_reader = &src, .alive_count = kRows - kDeleted}};
   {
@@ -8515,7 +8515,7 @@ TEST_F(ColumnReaderTest, MergesDecodeColumnsShorterThanARowGroup) {
   const auto written = tests::MakeSegment(1, kRows, kRows, 0,
                                           irs::tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();
-  const auto& src = written.segment->Columns();
+  const auto& src = written.segment->Reader();
   ASSERT_EQ(src.Column(kFull)->RowCount(), kRows);
   ASSERT_EQ(src.Column(kSparse)->RowCount(), kShort);
   const std::array sources{

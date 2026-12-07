@@ -82,20 +82,18 @@ class Segment {
 
   const SegmentReader& Reader() const;
   bool Opened() const noexcept { return _reader.Done(); }
-  const SegmentReader& Columns() const { return Reader(); }
-  const SegmentReader& Index() const { return Reader(); }
 
   const ColumnReader* Column(field_id field) const {
-    return Columns().Column(field);
+    return Reader().Column(field);
   }
-  std::span<const field_id> FieldIds() const { return Index().FieldIds(); }
+  std::span<const field_id> FieldIds() const { return Reader().FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {
-    return Index().Fields(field);
+    return Reader().Fields(field);
   }
   const TermReader* Field(field_id field, DictRef dict = {}) const;
-  const HnswIndex* Hnsw(field_id field) const { return Index().Hnsw(field); }
+  const HnswIndex* Hnsw(field_id field) const { return Reader().Hnsw(field); }
   const CentroidsTree* Centroids(field_id field) const {
-    return Index().Centroids(field);
+    return Reader().Centroids(field);
   }
 
  private:

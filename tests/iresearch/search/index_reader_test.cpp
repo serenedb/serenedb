@@ -122,7 +122,7 @@ TEST(segment_test, open_segment_without_files) {
                              irs::BuildVersions().written};
   ASSERT_EQ(0, segment.Docs());
   ASSERT_EQ(irs::kSegFile, segment.Files().kinds);
-  ASSERT_TRUE(segment.Columns().Columns().empty());
+  ASSERT_TRUE(segment.Reader().Columns().empty());
   ASSERT_TRUE(segment.FieldIds().empty());
 }
 

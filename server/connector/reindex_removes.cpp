@@ -225,7 +225,7 @@ class SegmentRemoves {
         !_deletes.AnyFile(min, max)) {
       return;
     }
-    irs::ReadContext ctx{segment.Base().Columns()};
+    irs::ReadContext ctx{segment.Base().Reader()};
     KeyHalf<uint64_t> file_half{files, ctx};
     KeyHalf<int64_t> row_half{key->StructField(1), ctx};
     _rows = &key->StructField(1);

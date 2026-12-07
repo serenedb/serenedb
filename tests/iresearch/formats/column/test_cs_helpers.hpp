@@ -136,7 +136,7 @@ void AssertBlobColumn(const SegmentReader& cs_reader,
 class BlobPointReader {
  public:
   BlobPointReader(const SegmentView& segment, const ColumnReader& column)
-    : _impl(segment.Base().Columns(), column) {}
+    : _impl(segment.Base().Reader(), column) {}
 
   BlobPointReader(const BlobPointReader&) = delete;
   BlobPointReader& operator=(const BlobPointReader&) = delete;

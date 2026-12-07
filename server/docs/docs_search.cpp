@@ -365,14 +365,13 @@ class EntryFetcher {
  public:
   EntryFetcher(const irs::SegmentView& segment, const Layout& layout,
                Content content)
-    : _path{segment.Base().Columns(),
-            StoredColumn(segment, layout.path.stored)},
-      _title{segment.Base().Columns(),
+    : _path{segment.Base().Reader(), StoredColumn(segment, layout.path.stored)},
+      _title{segment.Base().Reader(),
              StoredColumn(segment, layout.title.stored)},
-      _breadcrumb{segment.Base().Columns(),
+      _breadcrumb{segment.Base().Reader(),
                   StoredColumn(segment, layout.breadcrumb.stored)} {
     if (content == Content::Include) {
-      _content.emplace(segment.Base().Columns(),
+      _content.emplace(segment.Base().Reader(),
                        StoredColumn(segment, layout.content.stored));
     }
   }
@@ -435,7 +434,7 @@ class ObjectFetcher {
   template<size_t... I>
   static Columns Open(const irs::SegmentView& segment,
                       const ObjectLayout& layout, std::index_sequence<I...>) {
-    return {BlobScanner{segment.Base().Columns(),
+    return {BlobScanner{segment.Base().Reader(),
                         StoredColumn(segment, layout.stored[I])}...};
   }
 

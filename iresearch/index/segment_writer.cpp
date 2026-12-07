@@ -159,7 +159,7 @@ WrittenSegment SegmentWriter::Flush() {
     const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
     const auto& workers = _options.workers ? *_options.workers : serial;
     IndexWriter idx{*_tracker};
-    idx.BuildVectors(KeepsColumns() ? _kept.from->Columns() : *columns,
+    idx.BuildVectors(KeepsColumns() ? _kept.from->Reader() : *columns,
                      ActiveFieldOptions(), {}, _directory->Hnsw(), workers,
                      [] { return true; });
     auto norms = _norms_writer->Commit(_docs);
@@ -251,10 +251,10 @@ void SegmentWriter::CopyColumns() {
           writer = &_col_writer->OpenColumn(id, column->Type());
         }
         if (!from) {
-          context.emplace(run.source.Base().Columns());
+          context.emplace(run.source.Base().Reader());
           from.emplace(*column, *context);
         } else if (&from->Column() != column) {
-          context.emplace(run.source.Base().Columns());
+          context.emplace(run.source.Base().Reader());
           from->Reset(*column, *context);
         }
         [[maybe_unused]] const bool copied =

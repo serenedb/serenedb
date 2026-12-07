@@ -651,7 +651,7 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
     if (const auto* source_terms = src.reader->Field(id, dict);
         source_terms && field_limits::valid(source_terms->meta().norm)) {
       reader =
-        src.reader->Base().Index().Norms().Column(source_terms->meta().norm);
+        src.reader->Base().Reader().Norms().Column(source_terms->meta().norm);
     }
     if (!reader) {
       if (src.alive_count != 0) {
@@ -796,7 +796,7 @@ std::vector<MergeSource> Sources(
   for (const auto& ctx : readers) {
     sources.push_back(MergeSource{
       .reader = ctx.reader,
-      .col_reader = &ctx.reader->Base().Columns(),
+      .col_reader = &ctx.reader->Base().Reader(),
       .alive_count = static_cast<uint64_t>(ctx.reader->LiveDocs()),
     });
   }

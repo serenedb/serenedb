@@ -113,8 +113,7 @@ uint64_t Reader::LiveDocs() const noexcept {
 
 void Reader::Open() const {
   for (const auto& view : _views) {
-    view.Base().Columns();
-    view.Base().Index();
+    view.Base().Reader();
   }
 }
 

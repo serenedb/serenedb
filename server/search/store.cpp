@@ -697,7 +697,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                   STANDARD_VECTOR_SIZE;
     rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
-      irs::ReadContext ctx{entry->segment->Columns()};
+      irs::ReadContext ctx{entry->segment->Reader()};
       std::vector<irs::ColumnReader::ScanState> scans;
       scans.reserve(readers.size());
       for (const auto* reader : readers) {

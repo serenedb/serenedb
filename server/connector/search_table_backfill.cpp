@@ -370,7 +370,7 @@ void PriceMembers(std::span<Member> group, irs::SegmentPart part,
       uint64_t input = 0;
       if (member.keep) {
         for (const auto id : inverted) {
-          if (const auto* column = segment.Columns().Column(id)) {
+          if (const auto* column = segment.Reader().Column(id)) {
             input += ColumnBytes(*column);
           }
         }
@@ -435,7 +435,7 @@ bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {
   if (plan.stored.empty() && plan.distinct.empty()) {
     return true;
   }
-  const auto& columns = segment.Columns();
+  const auto& columns = segment.Reader();
   return absl::c_all_of(
            plan.stored,
            [&](irs::field_id id) { return columns.HasColumn(id); }) &&

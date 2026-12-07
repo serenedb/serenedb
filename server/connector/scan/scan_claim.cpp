@@ -48,7 +48,7 @@ namespace sdb::connector {
 SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
                                    uint64_t row_group_size)
   : row_group_size{row_group_size}, docs{segment.Docs()} {
-  starts = segment.Base().Columns().RowGroupStarts();
+  starts = segment.Base().Reader().RowGroupStarts();
 }
 
 uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,

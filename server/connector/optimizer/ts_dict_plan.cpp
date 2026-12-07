@@ -795,9 +795,12 @@ struct EnumFieldRefs {
   bool multi_enum = false;
   bool term_virtual = false;
   bool non_enum = false;
+  bool whole_value = false;
   bool any_ref = false;
 
-  bool OnlyField() const { return (matched_key || term_virtual) && !non_enum; }
+  bool OnlyField() const {
+    return (matched_key || term_virtual) && !non_enum && !whole_value;
+  }
 };
 
 void CollectEnumFieldRefs(
@@ -816,6 +819,9 @@ void CollectEnumFieldRefs(
         const auto it = key_by_field.find(
           scan.Bind().relation.inverted_config->TermField(col_id));
         if (it != key_by_field.end()) {
+          const auto type = ref.GetReturnType().id();
+          refs.whole_value |= type == duckdb::LogicalTypeId::LIST ||
+                              type == duckdb::LogicalTypeId::ARRAY;
           if (!refs.matched_key) {
             refs.matched_key = it->second;
           } else if (*refs.matched_key != it->second) {

@@ -40,32 +40,33 @@ std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                      dir.Tracker(segment_name));
 }
 
-std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
-                                             std::string_view segment_name) {
+std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
+                                            std::string_view segment_name) {
   if (!dir.Has(FileName(segment_name, irs::kSegFile))) {
     return nullptr;
   }
   auto meta = dir.ReadMeta(segment_name);
-  return std::make_unique<SegmentColumns>(
-    dir.Db(), dir.Fs(), dir.Root(), segment_name, meta.files.Size(kColFile),
-    std::move(meta.columns), duckdb::MappedFileAccess::SEQUENTIAL);
+  return std::make_unique<SegmentReader>(
+    dir.Db(), dir.Fs(), dir.Root(), segment_name,
+    dir.Written(segment_name).Size(kColFile), std::move(meta.columns),
+    duckdb::MappedFileAccess::SEQUENTIAL);
 }
 
-SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
-                             std::string_view segment_name) {
+SegmentReader OpenColReader(const ::tests::IndexDir& dir,
+                            std::string_view segment_name) {
   auto meta = dir.Has(FileName(segment_name, irs::kSegFile))
                 ? dir.ReadMeta(segment_name)
                 : SegmentMeta{};
-  return SegmentColumns{dir.Db(),
-                        dir.Fs(),
-                        dir.Root(),
-                        segment_name,
-                        meta.files.Size(kColFile),
-                        std::move(meta.columns),
-                        duckdb::MappedFileAccess::SEQUENTIAL};
+  return SegmentReader{dir.Db(),
+                       dir.Fs(),
+                       dir.Root(),
+                       segment_name,
+                       dir.Written(segment_name).Size(kColFile),
+                       std::move(meta.columns),
+                       duckdb::MappedFileAccess::SEQUENTIAL};
 }
 
-uint64_t ColFileId(SegmentColumns& reader, const ColumnReader& col) {
+uint64_t ColFileId(SegmentReader& reader, const ColumnReader& col) {
   ReadContext ctx{reader};
   const auto segment = col.OpenSegment(col.Locate(0, BlockWindow{}).block, ctx);
   return segment->cache_slot.file_id;
@@ -103,8 +104,7 @@ void AppendNullBlob(ColumnWriter& cw, doc_id_t doc) {
   cw.Append(row, v, /*count=*/1);
 }
 
-bool VisitBlobColumn(const SegmentColumns& cs_reader,
-                     const ColumnReader& column,
+bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
                      const std::function<bool(doc_id_t, bytes_view)>& visitor) {
   duckdb::Vector batch{duckdb::LogicalType::BLOB, STANDARD_VECTOR_SIZE};
   ReadContext ctx{cs_reader};
@@ -133,7 +133,7 @@ bool VisitBlobColumn(const SegmentColumns& cs_reader,
   return true;
 }
 
-void AssertBlobColumn(const SegmentColumns& cs_reader,
+void AssertBlobColumn(const SegmentReader& cs_reader,
                       const ColumnReader& column,
                       std::span<const ExpectedBlobRow> expected) {
   size_t i = 0;

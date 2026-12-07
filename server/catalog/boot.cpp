@@ -224,19 +224,12 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
   irs::containers::FlatHashMap<std::string_view,
                                irs::containers::FlatHashSet<std::string>>
     owned;
-  irs::containers::FlatHashSet<std::string_view> unlisted;
   for (const auto& one : live) {
-    if (!one.storage->CollectFiles(owned[one.storage->Path()])) {
-      unlisted.insert(one.storage->Path());
-    }
+    one.storage->CollectFiles(owned[one.storage->Path()]);
   }
   auto& pins = Pins::Get();
   bool removed = true;
   for (const auto& listing : listings) {
-    if (unlisted.contains(listing.directory)) {
-      removed = false;
-      continue;
-    }
     const auto& keep = owned[listing.directory];
     std::vector<std::string> orphans;
     for (const auto& file : listing.files) {
@@ -558,9 +551,9 @@ void InitCatalog(const CatalogStart& start) {
     };
     transactions.SetReplaying(true);
     const auto replayed = log->Replay(
-      [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
+      [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         context.RunFunctionInTransaction(
-          [&] { clean = ReplayRecord(context, target, payload); });
+          [&] { clean = ReplayRecord(context, target, payload, version); });
       },
       &CatalogPart);
     if (const auto oids = log->SnapshotOids(); oids != 0) {

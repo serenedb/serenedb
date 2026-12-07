@@ -48,7 +48,6 @@ struct HnswHeader {
   uint32_t d = 0;
   VectorMetric metric = VectorMetric::L2Sqr;
   VectorQuantization quant = VectorQuantization::None;
-  uint32_t ef_construction = 0;
   uint32_t record_size = 0;
   uint64_t rows = 0;
   bool rotated = false;
@@ -64,13 +63,13 @@ struct HnswGraphFrames {
 
 struct HnswMeta {
   uint64_t offset = 0;
+  uint64_t size = 0;
   HnswHeader header;
   HnswGraphFrames graph_compression;
 };
 
 inline constexpr std::string_view kIdxFormatExt = "idx";
 
-inline constexpr duckdb::field_id_t kHnswMetaGraphCompression = 10;
 inline constexpr duckdb::field_id_t kHnswGraphLevels = 0;
 inline constexpr duckdb::field_id_t kHnswGraphBase = 1;
 inline constexpr duckdb::field_id_t kHnswGraphUpper = 2;
@@ -82,7 +81,7 @@ struct HnswEntry {
 
 struct IvfEntry {
   field_id id;
-  CentroidsTree tree;
+  IvfMeta meta;
 };
 
 struct PostingsInputs {

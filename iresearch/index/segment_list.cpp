@@ -24,6 +24,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
+#include <bit>
+
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -39,7 +41,15 @@ namespace {
 }  // namespace
 
 void AppendSegmentList(std::string& out, const Segment& segment) {
-  absl::StrAppend(&out, segment.Id(), " ", segment.Docs(), "\n");
+  const auto& files = segment.Files();
+  absl::StrAppend(&out, files.id, " ", segment.Docs(), " ",
+                  uint32_t{files.kinds});
+  for (size_t kind = 0; kind != kFileKinds; ++kind) {
+    if ((files.kinds & (1U << kind)) != 0) {
+      absl::StrAppend(&out, " ", files.ids[kind], " ", files.sizes[kind]);
+    }
+  }
+  absl::StrAppend(&out, "\n");
 }
 
 std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
@@ -49,14 +59,31 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   for (const std::string_view line :
        absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     const std::vector<std::string_view> parts = absl::StrSplit(line, ' ');
-    uint64_t id = 0;
+    SegmentFiles files;
     doc_id_t docs = 0;
-    if (parts.size() != 2 || !absl::SimpleAtoi(parts[0], &id) ||
-        !absl::SimpleAtoi(parts[1], &docs)) {
+    uint32_t kinds = 0;
+    if (parts.size() < 3 || !absl::SimpleAtoi(parts[0], &files.id) ||
+        !absl::SimpleAtoi(parts[1], &docs) ||
+        !absl::SimpleAtoi(parts[2], &kinds) || kinds >= (1U << kFileKinds) ||
+        parts.size() != 3 + 2 * static_cast<size_t>(std::popcount(kinds))) {
       ThrowMalformed(line);
     }
+    size_t at = 3;
+    for (size_t kind = 0; kind != kFileKinds; ++kind) {
+      if ((kinds & (1U << kind)) == 0) {
+        continue;
+      }
+      uint64_t id = 0;
+      uint64_t size = 0;
+      if (!absl::SimpleAtoi(parts[at], &id) ||
+          !absl::SimpleAtoi(parts[at + 1], &size)) {
+        ThrowMalformed(line);
+      }
+      files.Add(static_cast<uint8_t>(1U << kind), id, size);
+      at += 2;
+    }
     segments.push_back(std::make_shared<const Segment>(
-      directory, id, docs, BuildVersions().written));
+      directory, docs, files, BuildVersions().written));
   }
   return segments;
 }

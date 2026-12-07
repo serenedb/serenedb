@@ -24,45 +24,54 @@
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
-#include <bit>
-#include <duckdb/common/error_data.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <string>
 
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/format_utils.hpp"
-#include "iresearch/index/storage_versions.hpp"
-#include "iresearch/utils/log.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
 
 constexpr size_t kChecksumBytes = sizeof(uint32_t);
-constexpr uint8_t kPartFiles = kColumnFiles | kIndexFiles;
 
-std::string SegFileName(uint64_t id) { return FileName(FileName(id), kSegExt); }
+constexpr duckdb::field_id_t kHnswId = 0;
+constexpr duckdb::field_id_t kHnswOffset = 1;
+constexpr duckdb::field_id_t kHnswSize = 2;
+constexpr duckdb::field_id_t kHnswD = 3;
+constexpr duckdb::field_id_t kHnswMetric = 4;
+constexpr duckdb::field_id_t kHnswQuant = 5;
+constexpr duckdb::field_id_t kHnswRecordSize = 6;
+constexpr duckdb::field_id_t kHnswRows = 7;
+constexpr duckdb::field_id_t kHnswRotated = 8;
+constexpr duckdb::field_id_t kHnswGraph = 9;
 
-std::string SegFile(uint64_t id) {
-  return absl::StrCat("segment file '", SegFileName(id), "'");
+constexpr duckdb::field_id_t kIvfId = 0;
+constexpr duckdb::field_id_t kIvfOffset = 1;
+constexpr duckdb::field_id_t kIvfSize = 2;
+constexpr duckdb::field_id_t kIvfStats = 3;
+constexpr duckdb::field_id_t kIvfD = 4;
+constexpr duckdb::field_id_t kIvfMetric = 5;
+constexpr duckdb::field_id_t kIvfLevel = 6;
+
+std::string SegFileName(const SegmentFiles& files) {
+  return FileName(FileName(files.Id(kSegFile)), kSegExt);
 }
 
-[[noreturn]] void Corrupted(uint64_t id, std::string_view what) {
+std::string SegFile(const SegmentFiles& files) {
+  return absl::StrCat("segment file '", SegFileName(files), "'");
+}
+
+[[noreturn]] void Corrupted(const SegmentFiles& files, std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-                  ERR_MSG(SegFile(id), " ", what));
+                  ERR_MSG(SegFile(files), " ", what));
 }
 
 template<typename... Parts>
 [[noreturn]] void ThrowCorruptedMeta(const Parts&... parts) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED), ERR_MSG(parts...));
-}
-
-uint8_t NextKind(uint8_t& kinds) noexcept {
-  const auto kind = static_cast<uint8_t>(std::countr_zero(kinds));
-  kinds = static_cast<uint8_t>(kinds & (kinds - 1));
-  return kind;
 }
 
 bool InRange(uint64_t offset, uint64_t size, uint64_t end) noexcept {
@@ -94,6 +103,14 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
     if (rg.shredded) {
       CheckColumnRanges(*rg.shredded, data_size);
     }
+  }
+}
+
+void CheckIndexRange(std::string_view what, field_id id, uint64_t offset,
+                     uint64_t size, uint64_t idx_size) {
+  if (!InRange(offset, size, idx_size)) [[unlikely]] {
+    ThrowCorruptedMeta(".idx metadata: ", what, " of field ", id,
+                       " out of range (offset ", offset, ", size ", size, ")");
   }
 }
 
@@ -159,76 +176,93 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
                     ERR_MSG("HNSW graph of a segment has no levels"));
   }
 }
+
+HnswEntry ReadHnsw(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
+  HnswEntry entry{
+    .id = obj.ReadProperty<uint64_t>(kHnswId, "id"),
+    .meta =
+      {
+        .offset = obj.ReadProperty<uint64_t>(kHnswOffset, "offset"),
+        .size = obj.ReadProperty<uint64_t>(kHnswSize, "size"),
+        .header =
+          {
+            .d = obj.ReadProperty<uint32_t>(kHnswD, "d"),
+            .metric = static_cast<VectorMetric>(
+              obj.ReadProperty<uint8_t>(kHnswMetric, "metric")),
+            .quant = static_cast<VectorQuantization>(
+              obj.ReadProperty<uint8_t>(kHnswQuant, "quant")),
+            .record_size =
+              obj.ReadProperty<uint32_t>(kHnswRecordSize, "record_size"),
+            .rows = obj.ReadProperty<uint64_t>(kHnswRows, "rows"),
+            .rotated = obj.ReadProperty<bool>(kHnswRotated, "rotated"),
+          },
+      },
+  };
+  obj.ReadOptionalObject(kHnswGraph, "graph",
+                         [&](duckdb::BinaryDeserializer& graph) {
+                           ReadGraphFrames(graph, entry.meta.graph_compression);
+                         });
+  CheckIndexRange("HNSW index", entry.id, entry.meta.offset, entry.meta.size,
+                  idx_size);
+  return entry;
+}
+
+IvfEntry ReadIvf(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
+  IvfEntry entry{
+    .id = obj.ReadProperty<uint64_t>(kIvfId, "id"),
+    .meta =
+      {
+        .offset = obj.ReadProperty<uint64_t>(kIvfOffset, "offset"),
+        .size = obj.ReadProperty<uint64_t>(kIvfSize, "size"),
+        .stats = obj.ReadProperty<uint64_t>(kIvfStats, "stats"),
+        .d = obj.ReadProperty<uint32_t>(kIvfD, "d"),
+        .metric = static_cast<VectorMetric>(
+          obj.ReadProperty<uint8_t>(kIvfMetric, "metric")),
+        .level = obj.ReadProperty<uint32_t>(kIvfLevel, "level"),
+      },
+  };
+  CheckIndexRange("IVF root", entry.id, entry.meta.offset, entry.meta.size,
+                  idx_size);
+  CheckIndexRange("IVF statistics", entry.id, entry.meta.stats, 0, idx_size);
+  return entry;
+}
 #endif
 
-void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
-               const SegmentFileSizes& sizes, IndexMeta& meta) {
+void ReadIndex(duckdb::BinaryDeserializer& in, const SegmentFiles& files,
+               IndexMeta& meta) {
 #ifndef IRESEARCH_NO_VECTOR
   in.ReadOptionalList(
     kSegHnsw, "hnsw",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list
-        .ReadObject(
-          [&](duckdb::BinaryDeserializer& obj) {
-            auto& entry = meta.hnsw.emplace_back(HnswEntry{
-          .id = obj.ReadProperty<uint64_t>(0, "id"),
-          .meta =
-            {
-              .offset = obj.ReadProperty<uint64_t>(1, "offset"),
-              .header =
-                {
-                  .d = obj.ReadProperty<uint32_t>(3, "d"),
-                  .metric = static_cast<VectorMetric>(
-                    obj.ReadProperty<uint8_t>(4, "metric")),
-                  .quant = static_cast<VectorQuantization>(
-                    obj.ReadProperty<uint8_t>(5, "quant")),
-                  .ef_construction =
-                    obj.ReadProperty<uint32_t>(6, "ef_construction"),
-                  .record_size = obj.ReadProperty<uint32_t>(7, "record_size"),
-                  .rows = obj.ReadProperty<uint64_t>(8, "rows"),
-                  .rotated = obj.ReadProperty<bool>(9, "rotated"),
-                },
-            },
-        });
-            obj.ReadOptionalObject(
-              kHnswMetaGraphCompression, "graph_compression",
-              [&](duckdb::BinaryDeserializer& graph) {
-                ReadGraphFrames(graph, entry.meta.graph_compression);
-              });
-          });
+      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+        meta.hnsw.push_back(ReadHnsw(obj, files.Size(kIdxFile)));
+      });
     });
 #endif
   in.ReadOptionalObject(
     kSegTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
-      meta.terms = term_dict::ReadTerms(terms, sizes[KindIndex(kIdxFile)]);
+      meta.terms = term_dict::ReadTerms(terms, files.Size(kIdxFile));
     });
   in.ReadOptionalList(
     kSegNorms, "norms",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        meta.norms.push_back(
-          DeserializeNormColumn(obj, sizes[KindIndex(kNrmFile)]));
+        meta.norms.push_back(DeserializeNormColumn(obj, files.Size(kNrmFile)));
       });
     });
 #ifndef IRESEARCH_NO_VECTOR
   in.ReadOptionalList(
     kSegIvf, "ivf", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        const auto id = obj.ReadProperty<uint64_t>(0, "id");
-        const auto offset = obj.ReadProperty<uint64_t>(1, "offset");
-        const auto stats = obj.ReadProperty<uint64_t>(2, "stats");
-        auto tree = CentroidsTree::Deserialize(
-          format_utils::ReadBytes(obj, stream, 3, "root"), offset);
-        tree.SetQuantStatsOffset(stats);
-        meta.ivf.push_back({.id = id, .tree = std::move(tree)});
+        meta.ivf.push_back(ReadIvf(obj, files.Size(kIdxFile)));
       });
     });
 #endif
 }
 
 std::string ReadBytes(duckdb::FileSystem& fs, std::string_view root,
-                      uint64_t id) {
-  const auto path = fs.JoinPath(root, SegFileName(id));
+                      const SegmentFiles& files) {
+  const auto path = fs.JoinPath(root, SegFileName(files));
   std::string bytes;
   if (const auto blocks = fs.OpenBlockFile(path)) {
     bytes.resize_and_overwrite(blocks->GetSize(), [&](char* data, size_t size) {
@@ -271,22 +305,24 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta) {
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
       const auto& e = meta.hnsw[i];
       list.WriteObject([&](duckdb::BinarySerializer& obj) {
-        obj.WriteProperty<uint64_t>(0, "id", e.id);
-        obj.WriteProperty<uint64_t>(1, "offset", e.meta.offset);
         const auto& h = e.meta.header;
-        obj.WriteProperty<uint32_t>(3, "d", h.d);
-        obj.WriteProperty<uint8_t>(4, "metric", static_cast<uint8_t>(h.metric));
-        obj.WriteProperty<uint8_t>(5, "quant", static_cast<uint8_t>(h.quant));
-        obj.WriteProperty<uint32_t>(6, "ef_construction", h.ef_construction);
-        obj.WriteProperty<uint32_t>(7, "record_size", h.record_size);
-        obj.WriteProperty<uint64_t>(8, "rows", h.rows);
-        obj.WriteProperty<bool>(9, "rotated", h.rotated);
-        obj.WriteOptionalObject(kHnswMetaGraphCompression, "graph_compression",
-                                e.meta.graph_compression.Packed(),
-                                [&](duckdb::BinarySerializer& graph) {
-                                  WriteGraphFrames(graph,
-                                                   e.meta.graph_compression);
-                                });
+        obj.WriteProperty<uint64_t>(kHnswId, "id", e.id);
+        obj.WriteProperty<uint64_t>(kHnswOffset, "offset", e.meta.offset);
+        obj.WriteProperty<uint64_t>(kHnswSize, "size", e.meta.size);
+        obj.WriteProperty<uint32_t>(kHnswD, "d", h.d);
+        obj.WriteProperty<uint8_t>(kHnswMetric, "metric",
+                                   static_cast<uint8_t>(h.metric));
+        obj.WriteProperty<uint8_t>(kHnswQuant, "quant",
+                                   static_cast<uint8_t>(h.quant));
+        obj.WriteProperty<uint32_t>(kHnswRecordSize, "record_size",
+                                    h.record_size);
+        obj.WriteProperty<uint64_t>(kHnswRows, "rows", h.rows);
+        obj.WriteProperty<bool>(kHnswRotated, "rotated", h.rotated);
+        obj.WriteOptionalObject(
+          kHnswGraph, "graph", e.meta.graph_compression.Packed(),
+          [&](duckdb::BinarySerializer& graph) {
+            WriteGraphFrames(graph, e.meta.graph_compression);
+          });
       });
     });
 #endif
@@ -305,95 +341,52 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta) {
   out.WriteOptionalList(
     kSegIvf, "ivf", meta.ivf.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      const auto& e = meta.ivf[i];
+      const auto& [id, ivf] = meta.ivf[i];
       list.WriteObject([&](duckdb::BinarySerializer& obj) {
-        obj.WriteProperty<uint64_t>(0, "id", e.id);
-        obj.WriteProperty<uint64_t>(1, "offset", e.tree.NextLevelOffset());
-        obj.WriteProperty<uint64_t>(2, "stats", e.tree.QuantStatsOffset());
-        format_utils::WriteEncoded(
-          obj, 3, "root",
-          [&](duckdb::WriteStream& root) { e.tree.SerializeRoot(root); });
+        obj.WriteProperty<uint64_t>(kIvfId, "id", id);
+        obj.WriteProperty<uint64_t>(kIvfOffset, "offset", ivf.offset);
+        obj.WriteProperty<uint64_t>(kIvfSize, "size", ivf.size);
+        obj.WriteProperty<uint64_t>(kIvfStats, "stats", ivf.stats);
+        obj.WriteProperty<uint32_t>(kIvfD, "d", ivf.d);
+        obj.WriteProperty<uint8_t>(kIvfMetric, "metric",
+                                   static_cast<uint8_t>(ivf.metric));
+        obj.WriteProperty<uint32_t>(kIvfLevel, "level", ivf.level);
       });
     });
 #endif
 }
 
-std::string SealSegment(const SegmentFiles& files,
-                        format_utils::MetaWriter parts) {
-  auto bytes = format_utils::PackMeta(
-    format_utils::Serialized([&](duckdb::BinarySerializer& out) {
-      out.WritePropertyWithDefault<uint64_t>(kSegColumnFile, "column_file",
-                                             files.columns, files.id);
-      out.WritePropertyWithDefault<uint64_t>(kSegIndexFile, "index_file",
-                                             files.index, files.id);
-      const auto kinds = static_cast<uint8_t>(files.kinds & kPartFiles);
-      out.WritePropertyWithDefault<uint8_t>(kSegKinds, "kinds", kinds, 0);
-      auto rest = kinds;
-      out.WriteOptionalList(
-        kSegSizes, "sizes", static_cast<duckdb::idx_t>(std::popcount(kinds)),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-          list.WriteElement<uint64_t>(files.sizes[NextKind(rest)]);
-        });
-      parts(out);
-    }));
+std::string SealSegment(format_utils::MetaWriter parts) {
+  auto bytes = format_utils::PackMeta(format_utils::Serialized(parts));
   const auto checksum = absl::little_endian::FromHost32(
     static_cast<uint32_t>(absl::ComputeCrc32c(bytes)));
   bytes.append(reinterpret_cast<const char*>(&checksum), sizeof(checksum));
   return bytes;
 }
 
-SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db, uint64_t id,
+SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
+                             const SegmentFiles& files,
                              std::string_view bytes) {
   if (bytes.size() < kChecksumBytes) {
-    Corrupted(id, absl::StrCat("of ", bytes.size(), " bytes is truncated"));
+    Corrupted(files, absl::StrCat("of ", bytes.size(), " bytes is truncated"));
   }
   const auto body = bytes.substr(0, bytes.size() - kChecksumBytes);
   if (static_cast<uint32_t>(absl::ComputeCrc32c(body)) !=
       absl::little_endian::Load32(bytes.data() + body.size())) {
-    Corrupted(id, "does not match its checksum");
+    Corrupted(files, "does not match its checksum");
   }
   SegmentMeta meta;
-  auto& files = meta.files;
-  files.id = id;
   format_utils::UnpackMeta(
-    [&] { return SegFile(id); }, body,
-    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
-      files.columns = in.ReadPropertyWithExplicitDefault<uint64_t>(
-        kSegColumnFile, "column_file", id);
-      files.index = in.ReadPropertyWithExplicitDefault<uint64_t>(
-        kSegIndexFile, "index_file", id);
-      files.kinds =
-        in.ReadPropertyWithExplicitDefault<uint8_t>(kSegKinds, "kinds", 0);
-      if ((files.kinds & ~kPartFiles) != 0) {
-        Corrupted(id, "lists unknown files");
-      }
-      auto rest = files.kinds;
-      in.ReadOptionalList(
-        kSegSizes, "sizes",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          const auto size = list.ReadElement<uint64_t>();
-          if (rest == 0) {
-            Corrupted(id, "lists more sizes than files");
-          }
-          if (size == 0) {
-            Corrupted(id, "lists an empty file");
-          }
-          files.sizes[NextKind(rest)] = size;
-        });
-      if (rest != 0) {
-        Corrupted(id, "lists fewer sizes than files");
-      }
+    [&] { return SegFile(files); }, body,
+    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
       ReadColumns(in, db, files.Size(kColFile), meta.columns);
-      ReadIndex(in, stream, files.sizes, meta.index);
+      ReadIndex(in, files, meta.index);
     });
-  files.kinds |= kSegFile;
-  files.sizes[KindIndex(kSegFile)] = bytes.size();
   return meta;
 }
 
-std::string WriteSegment(FileTracker& tracker, const SegmentFiles& files,
-                         format_utils::MetaWriter parts) {
-  auto bytes = SealSegment(files, parts);
+std::string WriteSegment(FileTracker& tracker, format_utils::MetaWriter parts) {
+  auto bytes = SealSegment(parts);
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
   out->WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(bytes.data()),
                  bytes.size());
@@ -403,69 +396,14 @@ std::string WriteSegment(FileTracker& tracker, const SegmentFiles& files,
 }
 
 SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                        std::string_view root, uint64_t id,
-                        duckdb::StorageVersion version) {
-  CheckStorageVersion(SegFile(id), version);
-  return ParseSegmentMeta(db, id, ReadBytes(fs, root, id));
-}
-
-std::vector<ReleasedSegment> ListReleased(
-  duckdb::DatabaseInstance& db, duckdb::FileSystem& fs, std::string_view root,
-  std::vector<ReleasedSegment>& segments) {
-  std::vector<ReleasedSegment> unread;
-  const auto end = segments.size();
-  for (size_t i = 0; i != end; ++i) {
-    if ((segments[i].kinds & kListedFiles) == 0) {
-      continue;
-    }
-    uint64_t id = 0;
-    if (!ParseSegmentId(segments[i].name, id)) {
-      segments[i].kinds &= ~kListedFiles;
-      continue;
-    }
-    SegmentFiles files;
-    try {
-      files = ParseSegmentMeta(db, id, ReadBytes(fs, root, id)).files;
-    } catch (const std::exception& e) {
-      SDB_WARN(IRESEARCH, "Keeping the files of segment ", id,
-               ": its segment file cannot be read: ",
-               duckdb::ErrorData{e}.RawMessage());
-      unread.push_back(std::move(segments[i]));
-      segments[i].kinds = 0;
-      continue;
-    }
-    uint8_t own = kSegFile;
-    for (const auto [number, mask] : {std::pair{files.columns, kColumnFiles},
-                                      std::pair{files.index, kIndexFiles}}) {
-      const auto kinds = static_cast<uint8_t>(files.kinds & mask);
-      if (number == id) {
-        own |= kinds;
-      } else if (kinds != 0) {
-        segments.push_back(
-          {.name = FileName(number), .kinds = kinds, .owner = id});
-      }
-    }
-    segments[i].kinds = own;
+                        std::string_view root, const SegmentFiles& files) {
+  const auto bytes = ReadBytes(fs, root, files);
+  if (bytes.size() != files.Size(kSegFile)) {
+    Corrupted(files, absl::StrCat("is ", bytes.size(),
+                                  " bytes, but its segment recorded it as ",
+                                  files.Size(kSegFile), " bytes"));
   }
-  std::erase_if(segments, [](const ReleasedSegment& segment) {
-    return segment.kinds == 0;
-  });
-  return unread;
-}
-
-void RemoveReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                    std::string_view root, ReleasedSegments& released) {
-  auto segments = released.Take();
-  released.Return(ListReleased(db, fs, root, segments));
-  std::vector<std::string> names;
-  for (const auto& segment : segments) {
-    for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {
-      names.push_back(std::move(name));
-    }
-  }
-  if (!RemoveIndexFiles(fs, root, names)) {
-    released.Return(std::move(segments));
-  }
+  return ParseSegmentMeta(db, files, bytes);
 }
 
 }  // namespace irs

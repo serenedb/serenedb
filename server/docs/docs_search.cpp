@@ -331,7 +331,7 @@ const irs::ColumnReader& StoredColumn(const irs::SegmentView& segment,
 
 class BlobScanner {
  public:
-  BlobScanner(const irs::SegmentColumns& store, const irs::ColumnReader& column)
+  BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column)
     : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
   irs::bytes_view FetchDoc(irs::doc_id_t doc) {

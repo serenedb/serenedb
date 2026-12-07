@@ -81,7 +81,7 @@ struct IndexOptions {
 
 irs::WrittenSegment MakeSegment(
   uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
-  std::unique_ptr<const irs::SegmentColumns> columns = nullptr);
+  std::unique_ptr<const irs::SegmentReader> columns = nullptr);
 
 class EmptySegment final : private irs::WrittenSegment,
                            public irs::SegmentView {
@@ -151,14 +151,15 @@ class IndexDir {
     return _state->segments->released;
   }
   irs::FileTracker& Tracker(std::string_view segment) const;
+  irs::SegmentFiles Written(std::string_view segment) const;
   void Seal(std::string_view segment,
             irs::format_utils::MetaWriter parts) const;
   void Seal(std::string_view segment, const irs::ColumnsMeta& columns,
             const irs::IndexMeta& index = {}) const;
   irs::SegmentMeta ReadMeta(std::string_view segment) const;
-  std::unique_ptr<irs::SegmentIndex> OpenIndex(std::string_view segment) const;
-  std::unique_ptr<irs::SegmentIndex> CommitNorms(std::string_view segment,
-                                                 irs::WrittenNorms norms) const;
+  std::unique_ptr<irs::SegmentReader> OpenIndex(std::string_view segment) const;
+  std::unique_ptr<irs::SegmentReader> CommitNorms(
+    std::string_view segment, irs::WrittenNorms norms) const;
   size_t RemoveReleased() const;
 
   const std::shared_ptr<const irs::SegmentDirectory>& Directory()

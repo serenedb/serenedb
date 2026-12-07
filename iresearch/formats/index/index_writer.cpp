@@ -28,10 +28,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -46,7 +46,7 @@ IndexWriter::IndexWriter(FileTracker& tracker) { _out.Prepare(tracker); }
 
 IndexWriter::~IndexWriter() = default;
 
-bool IndexWriter::BuildVectors(const SegmentColumns& columns,
+bool IndexWriter::BuildVectors(const SegmentReader& columns,
                                const IndexFieldOptions* options,
                                std::span<const MergeSource> donors,
                                HnswBases& bases, const Workers& workers,
@@ -89,8 +89,8 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
 duckdb::WriteStream& IndexWriter::BlocksOut() { return _out.Get(); }
 
 #ifndef IRESEARCH_NO_VECTOR
-void IndexWriter::AddIvf(field_id id, CentroidsTree tree) {
-  _meta.ivf.push_back({.id = id, .tree = std::move(tree)});
+void IndexWriter::AddIvf(field_id id, const IvfMeta& meta) {
+  _meta.ivf.push_back({.id = id, .meta = meta});
 }
 
 void IndexWriter::AddHnsw(field_id id, HnswMeta meta) {

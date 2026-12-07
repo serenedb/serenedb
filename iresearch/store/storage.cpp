@@ -38,13 +38,12 @@
 
 namespace irs {
 
-void ReleasedSegments::Release(std::string name, uint8_t kinds,
-                               uint64_t owner) {
+void ReleasedSegments::Release(std::string name, uint8_t kinds) {
   std::shared_ptr<const Released> released;
   if (kinds != 0) {
     absl::MutexLock lock{&_mutex};
     if (!_closed) {
-      _segments.emplace_back(std::move(name), kinds, owner);
+      _segments.emplace_back(std::move(name), kinds);
       released = _released;
     }
   }
@@ -123,8 +122,18 @@ FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
 
 FileTracker::~FileTracker() {
   if (_released) {
-    _released->Release(std::move(_name), _kinds, 0);
+    _released->Release(std::move(_name), _kinds);
   }
+}
+
+SegmentFiles FileTracker::Written(uint64_t id) const noexcept {
+  SegmentFiles files{.id = id};
+  for (size_t kind = 0; kind != kFileKinds; ++kind) {
+    if ((_kinds & (1U << kind)) != 0) {
+      files.Add(static_cast<uint8_t>(1U << kind), id, _files[kind]);
+    }
+  }
+  return files;
 }
 
 void FileTracker::Remove() noexcept {
@@ -208,6 +217,20 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
     SDB_WARN(IRESEARCH, "Failed to remove index files of '", root,
              "': ", duckdb::ErrorData{e}.RawMessage());
     return false;
+  }
+}
+
+void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
+                    ReleasedSegments& released) {
+  auto segments = released.Take();
+  std::vector<std::string> names;
+  for (const auto& segment : segments) {
+    for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {
+      names.push_back(std::move(name));
+    }
+  }
+  if (!RemoveIndexFiles(fs, root, names)) {
+    released.Return(std::move(segments));
   }
 }
 

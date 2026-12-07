@@ -21,10 +21,10 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_block_filter.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/index/term_dict_index_walk.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {

@@ -145,8 +145,8 @@ void ReplayForeignDatabase(duckdb::ClientContext& context,
   };
   Log::Read(duckdb::FileSystem::GetFileSystem(context), foreign.dir,
             foreign.snapshot,
-            [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
-              ReplayRecord(context, target, payload);
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+              ReplayRecord(context, target, payload, version);
             });
   const auto transaction = catalog.GetCatalogTransaction(context);
   const auto recover = [&](search::Store& store,

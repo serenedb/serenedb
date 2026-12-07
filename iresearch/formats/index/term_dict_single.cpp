@@ -25,9 +25,9 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs::term_dict {
@@ -119,7 +119,7 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
 
 }  // namespace
 
-SingleTermReader::SingleTermReader(SegmentIndex& owner, const FieldHead& head)
+SingleTermReader::SingleTermReader(SegmentReader& owner, const FieldHead& head)
   : _owner{&owner},
     _meta{head.id, head.features},
     _term{ViewCast<byte_type>(std::string_view{head.min})},

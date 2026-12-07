@@ -39,26 +39,20 @@
 
 namespace irs {
 
-WrittenSegment MakePiece(const SegmentDirectory& directory,
-                         FileTracker& tracker, uint64_t id, doc_id_t docs,
-                         std::vector<std::unique_ptr<ColumnReader>> columns,
-                         SegmentNorms norms,
-                         std::shared_ptr<SegmentIndex> index,
-                         PostingsInputs postings,
+WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
+                         std::shared_ptr<SegmentReader> reader,
+                         SegmentNorms norms, PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted) {
-  uint64_t bytes = tracker.Bytes() + index->PieceBytes();
-  for (const auto& column : columns) {
+  uint64_t bytes = tracker.Bytes() + reader->PieceBytes();
+  for (const auto* column : reader->Columns()) {
     bytes += utils::downCast<HotColumnReader>(*column).Bytes();
   }
-  index->OpenPostings(std::move(postings));
-  index->OpenNorms(std::move(norms));
+  reader->OpenPostings(std::move(postings));
+  reader->OpenNorms(std::move(norms));
   tracker.Remove();
   return {
     .segment =
-      std::make_shared<const Segment>(id, docs, bytes,
-                                      std::make_shared<const SegmentColumns>(
-                                        directory.Db(), std::move(columns)),
-                                      std::move(index)),
+      std::make_shared<const Segment>(id, docs, bytes, std::move(reader)),
     .deleted = std::move(deleted),
   };
 }
@@ -153,7 +147,7 @@ WrittenSegment SegmentWriter::Flush() {
   SDB_ASSERT(_tracker && (_col_writer || KeepsColumns()));
   _fields.FinalizeNorms();
   CopyColumns();
-  std::shared_ptr<const SegmentColumns> columns;
+  std::shared_ptr<SegmentReader> columns;
   if (_col_writer) {
     _col_writer->Commit(_docs);
     columns = _col_writer->TakeReader();
@@ -209,13 +203,13 @@ WrittenSegment SegmentWriter::Seal() {
     columns.push_back(
       HotColumnReader::Make(_directory->Db(), std::move(column), &stats));
   }
-  auto index = std::make_shared<SegmentIndex>();
-  PieceFieldWriter field_writer{*index, /*compaction=*/false};
+  auto reader =
+    std::make_shared<SegmentReader>(_directory->Db(), std::move(columns));
+  PieceFieldWriter field_writer{*reader, /*compaction=*/false};
   FlushState state{.tracker = *_tracker, .doc_count = _docs};
   _fields.Flush(field_writer, state);
   auto written =
-    MakePiece(*_directory, *_tracker, _id, _docs, std::move(columns),
-              std::move(norms.norms), std::move(index),
+    MakePiece(*_tracker, _id, _docs, std::move(reader), std::move(norms.norms),
               field_writer.TakePostings(), TakeRemoved());
   ResetState();
   return written;

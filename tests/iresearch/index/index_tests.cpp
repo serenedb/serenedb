@@ -745,7 +745,7 @@ TEST_P(IndexTestCase, serene_demo_docs) {
 TEST_P(IndexTestCase, check_attributes_order) {
   // The legacy test exercised `segment.columns()` -- a name-ordered
   // iterator over columnstore attributes. The new typed columnstore
-  // (`irs::SegmentColumns`) addresses columns by `field_id`, not
+  // (`irs::SegmentReader`) addresses columns by `field_id`, not
   // name, and exposes no equivalent ordered iterator. The original
   // assertion (alphabetical iteration / `seek(name)`) has no analogue
   // in the new API.

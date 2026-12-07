@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <algorithm>
 #include <cstring>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
@@ -33,6 +35,7 @@
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
@@ -52,8 +55,18 @@ std::vector<float> NormalizedQuery(std::span<const float> query,
 
 const HnswData& HnswIndex::Load(Parallel parallel) const {
   return _data.Get([&]() -> HnswData {
+    _file.Prefetch(_meta.offset, _meta.size);
+    absl::Cleanup evict = [&] { _file.Evict(_meta.offset, _meta.size); };
     duckdb::InputFileReader in{_file};
     in.Seek(_meta.offset);
+    const auto check_end = [&] {
+      if (in.Position() != _meta.offset + _meta.size) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+          ERR_MSG("HNSW index of field ", _field, " ends at offset ",
+                  in.Position(), " instead of ", _meta.offset + _meta.size));
+      }
+    };
     HnswData data;
     data.graph =
       _meta.graph_compression.Packed()
@@ -100,6 +113,7 @@ const HnswData& HnswIndex::Load(Parallel parallel) const {
                                   HnswCodeTails(_meta.header.d));
       }
     }
+    check_end();
     return data;
   });
 }

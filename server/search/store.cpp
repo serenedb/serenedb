@@ -29,7 +29,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/common/error_data.hpp>
@@ -46,7 +45,6 @@
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -112,9 +110,7 @@ std::vector<std::string> UnpinnedFiles(
     auto names = irs::SegmentFileNames(segment.name, segment.kinds);
     uint64_t id = 0;
     if (irs::ParseSegmentId(segment.name, id) &&
-        (pins.ParkIfHeld(root, id, names) ||
-         (segment.owner != id &&
-          pins.ParkIfHeld(root, segment.owner, names)))) {
+        pins.ParkIfHeld(root, id, names)) {
       return true;
     }
     absl::c_move(names, std::back_inserter(files));
@@ -124,12 +120,9 @@ std::vector<std::string> UnpinnedFiles(
 }
 
 void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
-  auto& fs = catalog::StorageFileSystem();
   auto segments = released.Take();
-  released.Return(irs::ListReleased(irs::DuckDBEngine::Instance().instance(),
-                                    fs, root, segments));
   const auto files = UnpinnedFiles(root, segments);
-  if (!irs::RemoveIndexFiles(fs, root, files)) {
+  if (!irs::RemoveIndexFiles(catalog::StorageFileSystem(), root, files)) {
     released.Return(std::move(segments));
   }
 }
@@ -137,10 +130,6 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
 bool RemoveSegments(const std::string& root,
                     std::vector<irs::ReleasedSegment> segments) {
   auto& fs = catalog::StorageFileSystem();
-  const bool listed =
-    irs::ListReleased(irs::DuckDBEngine::Instance().instance(), fs, root,
-                      segments)
-      .empty();
   const auto files = UnpinnedFiles(root, segments);
   SDB_IF_FAILURE("pause_removal_midway") {
     if (!files.empty()) {
@@ -149,7 +138,7 @@ bool RemoveSegments(const std::string& root,
     SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
   }
   SDB_IF_FAILURE("storage_removal_fails") { return false; }
-  return irs::RemoveIndexFiles(fs, root, files) && listed;
+  return irs::RemoveIndexFiles(fs, root, files);
 }
 
 struct RecoveryTask final : duckdb::BaseExecutorTask {
@@ -678,7 +667,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
-      delta.add.push_back({.id = entry->Id(),
+      delta.add.push_back({.files = entry->segment->Files(),
                            .rows = entry->Docs(),
                            .version = entry->segment->Version()});
       if (deleted || entry->patches) {
@@ -1038,34 +1027,12 @@ StoreReplay* Store::Replay() {
   return _versions ? &_replay : nullptr;
 }
 
-bool Store::CollectFiles(
+void Store::CollectFiles(
   irs::containers::FlatHashSet<std::string>& files) const {
-  if (!OwnsFiles() || !_versions) {
-    return true;
+  if (OwnsFiles() && _versions) {
+    VisitSegmentFiles(*HeadState(),
+                      [&](std::string file) { files.insert(std::move(file)); });
   }
-  const auto state = HeadState();
-  std::atomic_bool listed{true};
-  irs::ParallelFor(
-    irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-    state->entries.size(), [&](size_t i) {
-      const auto& entry = *state->entries[i];
-      if (entry.piece) {
-        return;
-      }
-      try {
-        entry.segment->Files();
-      } catch (const std::exception& e) {
-        listed.store(false, std::memory_order_relaxed);
-        SDB_WARN(SEARCH, "table ", _id, ": segment ", entry.Id(),
-                 " cannot list its files: ", duckdb::ErrorData{e}.RawMessage());
-      }
-    });
-  if (!listed.load(std::memory_order_relaxed)) {
-    return false;
-  }
-  VisitSegmentFiles(*state,
-                    [&](std::string file) { files.insert(std::move(file)); });
-  return true;
 }
 
 void Store::ScheduleRecovery(duckdb::ClientContext& context,

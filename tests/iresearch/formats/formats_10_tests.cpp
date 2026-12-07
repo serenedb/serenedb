@@ -29,11 +29,11 @@
 #include <iresearch/formats/index/field_writer.hpp>
 #include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/formats/posting/writer.hpp>
 #include <iresearch/formats/posting_meta.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/type_limits.hpp>

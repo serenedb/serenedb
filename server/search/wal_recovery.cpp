@@ -117,17 +117,13 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
         }
       }
       irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-                       2 * segments.size(), [&](size_t i) {
+                       segments.size(), [&](size_t i) {
                          if (Stopping()) {
                            return;
                          }
-                         const auto& segment = *segments[i / 2];
+                         const auto& segment = *segments[i];
                          try {
-                           if (i % 2 == 0) {
-                             segment.Columns();
-                           } else {
-                             segment.Index();
-                           }
+                           segment.Reader();
                          } catch (const std::exception& e) {
                            SDB_WARN(
                              SEARCH, "segment ", segment.Id(),
@@ -244,16 +240,11 @@ std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
       if (entry->Piece()) {
         continue;
       }
-      ids.push_back(entry->Id());
-      const auto* files = entry->segment->ListedFiles();
-      if (!files) {
-        continue;
-      }
-      if ((files->kinds & irs::kColumnFiles) != 0) {
-        ids.push_back(files->columns);
-      }
-      if ((files->kinds & irs::kIndexFiles) != 0) {
-        ids.push_back(files->index);
+      const auto& files = entry->segment->Files();
+      for (size_t kind = 0; kind != irs::kFileKinds; ++kind) {
+        if ((files.kinds & (1U << kind)) != 0) {
+          ids.push_back(files.ids[kind]);
+        }
       }
     }
   }

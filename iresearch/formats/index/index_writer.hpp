@@ -37,7 +37,6 @@
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
@@ -45,6 +44,7 @@
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
@@ -64,14 +64,14 @@ class IndexWriter final {
   duckdb::WriteStream& BlocksOut();
 
 #ifndef IRESEARCH_NO_VECTOR
-  void AddIvf(field_id id, CentroidsTree tree);
+  void AddIvf(field_id id, const IvfMeta& meta);
 
   void AddHnsw(field_id id, HnswMeta meta);
 #endif
 
   void SetTerms(term_dict::TermsMeta terms);
 
-  bool BuildVectors(const SegmentColumns& columns,
+  bool BuildVectors(const SegmentReader& columns,
                     const IndexFieldOptions* options,
                     std::span<const MergeSource> donors, HnswBases& bases,
                     const Workers& workers, absl::FunctionRef<bool()> progress);

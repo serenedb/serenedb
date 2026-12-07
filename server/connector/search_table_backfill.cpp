@@ -931,7 +931,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
   for (;;) {
     const auto reader = shard.BuildSnapshot();
     if (keep.part == irs::SegmentPart::Columns) {
-      reader->OpenColumns();
+      reader->Open();
     }
     std::vector<Member> group;
     uint64_t live = 0;

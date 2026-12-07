@@ -602,22 +602,20 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
     out->WriteData(bytes.data(), bytes.size());
     out->Close();
   }
-  irs::SegmentFileSizes files{};
-  files[irs::KindIndex(irs::kIdxFile)] = size;
-  auto meta = irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Id(),
-                               segment.Base().Version());
-  const irs::SegmentIndex idx{zeroed.Db(),
-                              zeroed.Fs(),
-                              zeroed.Root(),
-                              irs::FileName(segment.Id()),
-                              files,
-                              std::move(meta.index),
-                              zeroed.Directory()->Hnsw()};
+  irs::SegmentFiles files{.id = segment.Id()};
+  files.Add(irs::kIdxFile, segment.Id(), size);
+  auto meta =
+    irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Base().Files());
+  const irs::SegmentReader idx{zeroed.Db(),
+                               zeroed.Fs(),
+                               zeroed.Root(),
+                               files,
+                               {.index = std::move(meta.index)},
+                               zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
   EXPECT_EQ(Metric(), header.metric);
   EXPECT_EQ(Quant(), header.quant);
-  EXPECT_EQ(64U, header.ef_construction);
   EXPECT_EQ(kRows, header.rows);
   EXPECT_EQ(built.record_size, header.record_size);
   EXPECT_EQ(built.rotated, header.rotated);
@@ -768,29 +766,27 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
         list.WriteObject([](duckdb::BinarySerializer& obj) {
           obj.WriteProperty<uint64_t>(0, "id", kVec);
           obj.WriteProperty<uint64_t>(1, "offset", 0);
+          obj.WriteProperty<uint64_t>(2, "size", 0);
           obj.WriteProperty<uint32_t>(3, "d", kDim);
           obj.WriteProperty<uint8_t>(
             4, "metric", static_cast<uint8_t>(irs::VectorMetric::L2Sqr));
           obj.WriteProperty<uint8_t>(
             5, "quant", static_cast<uint8_t>(irs::VectorQuantization::None));
-          obj.WriteProperty<uint32_t>(6, "ef_construction", 64);
-          obj.WriteProperty<uint32_t>(7, "record_size", 0);
-          obj.WriteProperty<uint64_t>(8, "rows", 1);
-          obj.WriteProperty<bool>(9, "rotated", false);
-          obj.WriteObject(irs::kHnswMetaGraphCompression, "graph_compression",
-                          [](duckdb::BinarySerializer& graph) {
-                            for (const auto& [field, tag] :
-                                 {std::pair{irs::kHnswGraphLevels, "levels"},
-                                  std::pair{irs::kHnswGraphBase, "base"},
-                                  std::pair{irs::kHnswGraphUpper, "upper"}}) {
-                              graph.WriteObject(
-                                field, tag,
+          obj.WriteProperty<uint32_t>(6, "record_size", 0);
+          obj.WriteProperty<uint64_t>(7, "rows", 1);
+          obj.WriteProperty<bool>(8, "rotated", false);
+          obj.WriteObject(9, "graph", [](duckdb::BinarySerializer& graph) {
+            for (const auto& [field, tag] :
+                 {std::pair{irs::kHnswGraphLevels, "levels"},
+                  std::pair{irs::kHnswGraphBase, "base"},
+                  std::pair{irs::kHnswGraphUpper, "upper"}}) {
+              graph.WriteObject(field, tag,
                                 [](duckdb::BinarySerializer& frames) {
                                   irs::compression::WriteFrames(
                                     frames, irs::compression::Frames{});
                                 });
-                            }
-                          });
+            }
+          });
         });
       });
   });

@@ -144,8 +144,7 @@ bool ColWriter::Commit(uint64_t target_row,
   }
   ColumnsMeta meta;
   if (_columns.empty() && !_out.Opened()) {
-    _reader =
-      std::make_shared<const SegmentColumns>(*_db, nullptr, ColumnsMeta{});
+    _reader = std::make_shared<SegmentReader>(*_db, nullptr, ColumnsMeta{});
     _committed = true;
     return true;
   }
@@ -165,8 +164,8 @@ bool ColWriter::Commit(uint64_t target_row,
     meta.columns.push_back(std::move(entry.meta));
   }
   auto file = _out.Opened() ? _out.Close() : nullptr;
-  _reader = std::make_shared<const SegmentColumns>(*_db, std::move(file),
-                                                   std::move(meta));
+  _reader =
+    std::make_shared<SegmentReader>(*_db, std::move(file), std::move(meta));
   _committed = true;
   return true;
 }

@@ -24,7 +24,7 @@
 #include <atomic>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -68,7 +68,7 @@ UnitRows RowGroupRows(const SegmentRowGroups& groups, uint32_t rg) {
   return {.begin = groups.Begin(rg), .end = groups.End(rg)};
 }
 
-uint64_t CollectRowGroup(const irs::SegmentColumns& col_reader,
+uint64_t CollectRowGroup(const irs::SegmentReader& col_reader,
                          std::span<const irs::field_id> fields, UnitRows group,
                          std::vector<duckdb::FileRange>& extents) {
   const auto from = extents.size();
@@ -84,7 +84,7 @@ uint64_t CollectRowGroup(const irs::SegmentColumns& col_reader,
   return bytes;
 }
 
-bool Cached(const irs::SegmentColumns& col_reader,
+bool Cached(const irs::SegmentReader& col_reader,
             std::span<const duckdb::FileRange> extents) {
   return absl::c_all_of(extents, [&](const auto& extent) {
     return col_reader.File()->Warm(extent.offset, extent.size) == extent.size;
@@ -199,7 +199,7 @@ uint32_t AheadEnd(const ScanGlobalState& g, const ScanLocalState& l) {
 }
 
 void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
-                      const irs::SegmentColumns& col_reader, uint64_t row) {
+                      const irs::SegmentReader& col_reader, uint64_t row) {
   if (row < l.projected_until) {
     return;
   }
@@ -218,7 +218,7 @@ void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
 }
 
 void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
-                           const irs::SegmentColumns& col_reader, uint32_t rg,
+                           const irs::SegmentReader& col_reader, uint32_t rg,
                            uint32_t end) {
   const auto& groups = g.segments[l.unit.seg].groups;
   const auto stop = static_cast<uint32_t>(

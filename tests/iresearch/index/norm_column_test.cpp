@@ -30,11 +30,10 @@
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/formats/column/norm_writer.hpp>
 #include <iresearch/formats/column/norms_writer.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_reader.hpp>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
@@ -171,7 +170,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
   // implicit zero-padded row (NonZeroCount == 0, Sum == 0).
   {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-    std::unique_ptr<irs::SegmentIndex> index;
+    std::unique_ptr<irs::SegmentReader> index;
     {
       irs::ColWriter w{Db(), dir.Tracker("flush_empty_typed")};
       irs::SegmentNormsWriter norms{dir.Tracker("flush_empty_typed")};
@@ -187,7 +186,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
                idx.Commit({}, norms.Commit(1)).meta);
       index = dir.OpenIndex("flush_empty_typed");
     }
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "flush_empty_typed");
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "flush_empty_typed");
     EXPECT_TRUE(r.HasColumn(1));
     const auto* norm = index->Norms().Column(3);
     ASSERT_NE(norm, nullptr);
@@ -437,7 +436,7 @@ TEST_F(NormColumnTest, StreamedRegions) {
   constexpr uint64_t kRowCount = 7000;
   std::vector<uint32_t> expected;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  std::unique_ptr<irs::SegmentIndex> index;
+  std::unique_ptr<irs::SegmentReader> index;
   {
     irs::SegmentNormsWriter w{dir.Tracker("streamed")};
     auto& nw = w.Stream(9);

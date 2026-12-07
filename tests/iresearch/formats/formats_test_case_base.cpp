@@ -38,17 +38,17 @@
 #include <duckdb/storage/storage_info.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
 #include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/index/storage_versions.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -59,7 +59,6 @@
 #include <unordered_set>
 
 #include "formats/column/test_cs_helpers.hpp"
-#include "storage_versions.hpp"
 #include "utils/write_helpers.hpp"
 
 namespace tests {
@@ -721,19 +720,23 @@ std::string SegName(uint64_t id) {
   return irs::FileName(irs::FileName(id), irs::kSegFile);
 }
 
-uint64_t WriteSeg(const IndexDir& dir, const irs::SegmentFiles& files,
-                  const irs::ColumnsMeta& columns = {}) {
-  auto& tracker = dir.Tracker(irs::FileName(files.id));
-  irs::WriteSegment(tracker, files, [&](duckdb::BinarySerializer& out) {
-    irs::WriteSegmentColumns(out, columns);
-  });
-  return tracker.Files()[irs::KindIndex(irs::kSegFile)];
+irs::SegmentFiles SegFiles(uint64_t id, uint64_t size) {
+  irs::SegmentFiles files{.id = id};
+  files.Add(irs::kSegFile, id, size);
+  return files;
 }
 
-irs::SegmentMeta ReadSeg(
-  const IndexDir& dir, uint64_t id,
-  duckdb::StorageVersion version = irs::BuildVersions().written) {
-  return irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), id, version);
+irs::SegmentFiles WriteSeg(const IndexDir& dir, uint64_t id,
+                           const irs::ColumnsMeta& columns = {}) {
+  auto& tracker = dir.Tracker(irs::FileName(id));
+  irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
+    irs::WriteSegmentColumns(out, columns);
+  });
+  return tracker.Written(id);
+}
+
+irs::SegmentMeta ReadSeg(const IndexDir& dir, const irs::SegmentFiles& files) {
+  return irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), files);
 }
 
 std::string SegBytes(const IndexDir& dir, uint64_t id) {
@@ -753,7 +756,7 @@ std::string Refusal(const IndexDir& dir, std::string_view bytes,
   constexpr uint64_t kId = 1;
   ReplaceSeg(dir, kId, bytes);
   try {
-    ReadSeg(dir, kId);
+    ReadSeg(dir, SegFiles(kId, bytes.size()));
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.error().errcode, errcode);
     return e.what();
@@ -771,86 +774,55 @@ std::string Sealed(irs::format_utils::MetaWriter write) {
   return body;
 }
 
-std::string FileList(uint8_t kinds, uint32_t sizes) {
-  return Sealed([&](duckdb::BinarySerializer& out) {
-    out.WriteProperty<uint8_t>(irs::kSegKinds, "kinds", kinds);
-    out.WriteOptionalList(
-      irs::kSegSizes, "sizes", sizes,
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-        list.WriteElement<uint64_t>(10);
-      });
-  });
-}
-
 }  // namespace
 
 TEST_P(FormatTestCase, segment_file_round_trip) {
   constexpr uint64_t kId = 7;
-  irs::SegmentFiles files{
-    .id = kId,
-    .columns = 3,
-    .index = 5,
-    .kinds = irs::kColFile | irs::kIdxFile | irs::kDocFile | irs::kPosFile |
-             irs::kNrmFile,
-  };
-  files.sizes[irs::KindIndex(irs::kColFile)] = 100;
-  files.sizes[irs::KindIndex(irs::kIdxFile)] = 200;
-  files.sizes[irs::KindIndex(irs::kDocFile)] = 300;
-  files.sizes[irs::KindIndex(irs::kPosFile)] = 400;
-  files.sizes[irs::KindIndex(irs::kNrmFile)] = 500;
+  const auto files = WriteSeg(dir(), kId, {.row_group_starts = {0, 64}});
+  ASSERT_EQ(irs::kSegFile, files.kinds);
+  ASSERT_EQ(SegBytes(dir(), kId).size(), files.Size(irs::kSegFile));
 
-  const auto size = WriteSeg(dir(), files, {.row_group_starts = {0, 64}});
-  ASSERT_EQ(SegBytes(dir(), kId).size(), size);
-
-  const auto meta = ReadSeg(dir(), kId);
-  EXPECT_EQ(kId, meta.files.id);
-  EXPECT_EQ(3, meta.files.columns);
-  EXPECT_EQ(5, meta.files.index);
-  EXPECT_EQ(files.kinds | irs::kSegFile, meta.files.kinds);
-  for (const auto kind : {irs::kColFile, irs::kIdxFile, irs::kDocFile,
-                          irs::kPosFile, irs::kNrmFile}) {
-    EXPECT_EQ(files.Size(kind), meta.files.Size(kind)) << int{kind};
-  }
-  EXPECT_EQ(0, meta.files.Size(irs::kPayFile));
-  EXPECT_EQ(size, meta.files.Size(irs::kSegFile));
+  const auto meta = ReadSeg(dir(), files);
   EXPECT_EQ((std::vector<uint64_t>{0, 64}), meta.columns.row_group_starts);
   EXPECT_TRUE(meta.columns.columns.empty());
   EXPECT_TRUE(meta.index.terms.fields.empty());
+
+  for (const auto size :
+       {files.Size(irs::kSegFile) - 1, files.Size(irs::kSegFile) + 1}) {
+    try {
+      ReadSeg(dir(), SegFiles(kId, size));
+      ADD_FAILURE() << "read a segment file of another size";
+    } catch (const irs::SqlException& e) {
+      EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
+      EXPECT_NE(
+        std::string::npos,
+        std::string_view{e.what()}.find(absl::StrCat(
+          "segment file '", SegName(kId), "' is ", files.Size(irs::kSegFile),
+          " bytes, but its segment recorded it as ", size, " bytes")))
+        << e.what();
+    }
+  }
 }
 
-TEST_P(FormatTestCase, segment_file_names_its_own_files_by_its_id) {
-  constexpr uint64_t kId = 9;
-  irs::SegmentFiles files{
-    .id = kId,
-    .columns = kId,
-    .index = kId,
-    .kinds = irs::kColFile | irs::kIdxFile,
-  };
-  files.sizes[irs::KindIndex(irs::kColFile)] = 64;
-  files.sizes[irs::KindIndex(irs::kIdxFile)] = 32;
-  WriteSeg(dir(), files);
-  const auto meta = ReadSeg(dir(), kId);
-  EXPECT_EQ(kId, meta.files.columns);
-  EXPECT_EQ(kId, meta.files.index);
-  const auto name = irs::FileName(kId);
-  EXPECT_EQ((std::vector<std::string>{irs::FileName(name, irs::kColFile),
-                                      irs::FileName(name, irs::kIdxFile),
-                                      SegName(kId)}),
-            irs::SegmentFileNames(meta.files));
+TEST_P(FormatTestCase, segment_files_are_named_by_their_ids) {
+  irs::SegmentFiles files{.id = 9};
+  files.Add(irs::kSegFile, 9, 16);
+  files.Add(irs::kColFile, 3, 64);
+  files.Add(irs::kIdxFile, 9, 32);
+  files.Add(irs::kDocFile, 9, 8);
+  EXPECT_EQ((std::vector<std::string>{
+              SegName(9),
+              irs::FileName(irs::FileName(3), irs::kColFile),
+              irs::FileName(irs::FileName(9), irs::kIdxFile),
+              irs::FileName(irs::FileName(9), irs::kDocFile),
+            }),
+            irs::SegmentFileNames(files));
 }
 
 TEST_P(FormatTestCase, segment_file_damaged) {
-  irs::SegmentFiles files{
-    .id = 1,
-    .columns = 1,
-    .index = 2,
-    .kinds = irs::kColFile | irs::kIdxFile,
-  };
-  files.sizes[irs::KindIndex(irs::kColFile)] = 10;
-  files.sizes[irs::KindIndex(irs::kIdxFile)] = 20;
-  WriteSeg(dir(), files, {.row_group_starts = {0}});
+  const auto files = WriteSeg(dir(), 1, {.row_group_starts = {0}});
   const auto bytes = SegBytes(dir(), 1);
-  ReadSeg(dir(), 1);
+  ReadSeg(dir(), files);
 
   for (size_t i = 0; i != bytes.size(); ++i) {
     SCOPED_TRACE(absl::StrCat("byte ", i));
@@ -864,13 +836,6 @@ TEST_P(FormatTestCase, segment_file_damaged) {
   Refusal(dir(), {}, ERRCODE_INDEX_CORRUPTED);
 }
 
-TEST_P(FormatTestCase, segment_file_rejects_an_empty_file) {
-  WriteSeg(dir(), {.id = 1, .kinds = irs::kColFile});
-  const auto message =
-    Refusal(dir(), SegBytes(dir(), 1), ERRCODE_INDEX_CORRUPTED);
-  EXPECT_NE(std::string::npos, message.find("lists an empty file")) << message;
-}
-
 TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {
   const auto message = Refusal(dir(), Sealed([](duckdb::BinarySerializer& out) {
                                  out.WriteProperty<uint32_t>(20, "layout", 1);
@@ -879,66 +844,8 @@ TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {
     << message;
 }
 
-TEST_P(FormatTestCase, segment_file_rejects_a_damaged_file_list) {
-  ReplaceSeg(dir(), 1, FileList(irs::kColFile, 1));
-  ReadSeg(dir(), 1);
-  for (const auto& [bytes, expected] :
-       std::initializer_list<std::pair<std::string, std::string_view>>{
-         {FileList(irs::kSegFile, 1), "lists unknown files"},
-         {FileList(irs::kColFile, 0), "lists fewer sizes than files"},
-         {FileList(irs::kColFile, 2), "lists more sizes than files"},
-       }) {
-    const auto message = Refusal(dir(), bytes, ERRCODE_INDEX_CORRUPTED);
-    EXPECT_NE(std::string::npos, message.find(expected)) << message;
-  }
-}
-
-TEST_P(FormatTestCase, segment_file_lists_the_files_a_released_segment_frees) {
-  irs::SegmentFiles files{
-    .id = 7,
-    .columns = 3,
-    .index = 7,
-    .kinds = irs::kColFile | irs::kIdxFile,
-  };
-  files.sizes[irs::KindIndex(irs::kColFile)] = 10;
-  files.sizes[irs::KindIndex(irs::kIdxFile)] = 20;
-  WriteSeg(dir(), files);
-  ReplaceSeg(dir(), 10, "damaged");
-  constexpr auto kUnread = irs::kSegFile | irs::kListedFiles;
-  std::vector<irs::ReleasedSegment> released{
-    {.name = irs::FileName(7), .kinds = kUnread, .owner = 7},
-    {.name = irs::FileName(8), .kinds = kUnread, .owner = 8},
-    {.name = irs::FileName(9), .kinds = irs::kColFile, .owner = 5},
-    {.name = irs::FileName(10), .kinds = kUnread, .owner = 10},
-  };
-  const auto unread =
-    irs::ListReleased(dir().Db(), dir().Fs(), dir().Root(), released);
-  ASSERT_EQ(3, released.size());
-  EXPECT_EQ(irs::FileName(7), released[0].name);
-  EXPECT_EQ(irs::kSegFile | irs::kIdxFile, released[0].kinds);
-  EXPECT_EQ(irs::FileName(9), released[1].name);
-  EXPECT_EQ(irs::kColFile, released[1].kinds);
-  EXPECT_EQ(5, released[1].owner);
-  EXPECT_EQ(irs::FileName(3), released[2].name);
-  EXPECT_EQ(irs::kColFile, released[2].kinds);
-  EXPECT_EQ(7, released[2].owner);
-  ASSERT_EQ(2, unread.size());
-  EXPECT_EQ(irs::FileName(8), unread[0].name);
-  EXPECT_EQ(kUnread, unread[0].kinds);
-  EXPECT_EQ(8, unread[0].owner);
-  EXPECT_EQ(irs::FileName(10), unread[1].name);
-  EXPECT_EQ(kUnread, unread[1].kinds);
-  EXPECT_EQ(10, unread[1].owner);
-}
-
-TEST_P(FormatTestCase, segment_file_unreadable_keeps_a_released_segment) {
+TEST_P(FormatTestCase, segment_file_unreadable_still_frees_its_files) {
   constexpr uint64_t kId = 7;
-  irs::SegmentFiles files{
-    .id = kId,
-    .columns = 3,
-    .index = kId,
-    .kinds = irs::kColFile | irs::kIdxFile,
-  };
   const auto col = irs::FileName(irs::FileName(3), irs::kColFile);
   const auto idx = irs::FileName(irs::FileName(kId), irs::kIdxFile);
   for (const auto& name : {col, idx}) {
@@ -946,47 +853,20 @@ TEST_P(FormatTestCase, segment_file_unreadable_keeps_a_released_segment) {
     out->WriteData(reinterpret_cast<const irs::byte_type*>("data"), 4);
     out->Close();
   }
-  files.sizes[irs::KindIndex(irs::kColFile)] = 4;
-  files.sizes[irs::KindIndex(irs::kIdxFile)] = 4;
-  WriteSeg(dir(), files);
-  const auto bytes = SegBytes(dir(), kId);
+  auto files = WriteSeg(dir(), kId);
+  files.Add(irs::kColFile, 3, 4);
+  files.Add(irs::kIdxFile, kId, 4);
   ReplaceSeg(dir(), kId, "damaged");
-  std::make_shared<const irs::Segment>(dir().Directory(), kId, 1,
-                                       irs::BuildVersions().written)
-    .reset();
-  EXPECT_EQ(0, dir().RemoveReleased());
-  for (const auto& name : {SegName(kId), col, idx}) {
-    EXPECT_TRUE(dir().Has(name)) << name;
+  {
+    const irs::Segment segment{dir().Directory(), 1, files,
+                               irs::BuildVersions().written};
+    EXPECT_ANY_THROW(segment.Column(0));
   }
-  EXPECT_FALSE(dir().Released()->Empty());
-  ReplaceSeg(dir(), kId, bytes);
   EXPECT_EQ(3, dir().RemoveReleased());
   for (const auto& name : {SegName(kId), col, idx}) {
     EXPECT_FALSE(dir().Has(name)) << name;
   }
   EXPECT_TRUE(dir().Released()->Empty());
-}
-
-TEST_P(FormatTestCase, segment_file_is_read_across_builds) {
-  WriteSeg(dir(), {.id = 1});
-  for (const auto& c : kVersionCases) {
-    SCOPED_TRACE(c.name);
-    const FakeBuild reader{c.written, c.oldest, c.newest};
-    if (c.reads) {
-      ReadSeg(dir(), 1, SdbVersion(c.data));
-      continue;
-    }
-    try {
-      ReadSeg(dir(), 1, SdbVersion(c.data));
-      ADD_FAILURE() << "read a segment of an unreadable version";
-    } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
-      EXPECT_NE(std::string::npos,
-                std::string_view{e.what()}.find(
-                  "segment file '0000000000000001.seg' has storage version"))
-        << e.what();
-    }
-  }
 }
 
 }  // namespace tests
@@ -1011,7 +891,7 @@ void RoundTrip(std::string_view segment_name, uint64_t row_count,
     w.Commit(row_count);
     dir.Seal(segment_name, w.TakeReader()->Meta());
   }
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, segment_name);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, segment_name);
   verify(r);
 }
 
@@ -1026,7 +906,7 @@ TEST_P(FormatTestCase, columns_rw_empty) {
   RoundTrip(
     "columns_rw_empty_no_cols", /*row_count=*/0,
     [](irs::ColWriter&) { /* no columns */ },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       EXPECT_TRUE(r.Columns().empty());
       EXPECT_FALSE(r.HasColumn(0));
       EXPECT_FALSE(r.HasColumn(1));
@@ -1047,7 +927,7 @@ TEST_P(FormatTestCase, columns_rw_empty) {
       irs::tests::OpenBlobColumn(w, /*id=*/0);
       irs::tests::OpenBlobColumn(w, /*id=*/1);
     },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       ASSERT_EQ(r.Columns().size(), 2u);
       ASSERT_TRUE(r.HasColumn(0));
       ASSERT_TRUE(r.HasColumn(1));
@@ -1094,7 +974,7 @@ TEST_P(FormatTestCase, columns_rw_empty) {
       }
       irs::tests::OpenBlobColumn(w, /*id=*/2);  // never written
     },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       ASSERT_EQ(r.Columns().size(), 3u);
       ASSERT_TRUE(r.HasColumn(0));
       ASSERT_TRUE(r.HasColumn(1));
@@ -1222,7 +1102,7 @@ TEST_P(FormatTestCase, columns_rw) {
 
   // Read segment _1 ------------------------------------------------------
   {
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "_1");
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "_1");
     ASSERT_EQ(r.Columns().size(), 6u);
     // Try to get an invalid column id (`field_limits::invalid()`).
     EXPECT_EQ(r.Column(irs::field_limits::invalid()), nullptr);
@@ -1387,7 +1267,7 @@ TEST_P(FormatTestCase, columns_rw) {
 
   // Read segment _2 ------------------------------------------------------
   {
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "_2");
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "_2");
     ASSERT_EQ(r.Columns().size(), 3u);
 
     EXPECT_EQ(r.Column(irs::field_limits::invalid()), nullptr);
@@ -1434,7 +1314,7 @@ TEST_P(FormatTestCase, columns_rw) {
   // Segment _1 -- new sub-scenarios (multi-column independence,
   // random-order point access, boundary docs, wrong-column-id sweep).
   {
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "_1");
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "_1");
     const auto* col_f0 = r.Column(kF0);
     const auto* col_f2 = r.Column(kF2);
     ASSERT_NE(col_f0, nullptr);
@@ -1543,7 +1423,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
     dir.Seal("columns_rw_typed", w.TakeReader()->Meta());
   }
 
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, "columns_rw_typed");
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "columns_rw_typed");
   ASSERT_TRUE(r.HasColumn(kIntId));
   ASSERT_TRUE(r.HasColumn(kStrId));
   EXPECT_FALSE(r.HasColumn(0));  // wrong column id
@@ -1731,7 +1611,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
     dir.Seal("columns_rw_typed_rg", w.TakeReader()->Meta());
   }
   {
-    irs::SegmentColumns rr =
+    irs::SegmentReader rr =
       irs::tests::OpenColReader(dir, "columns_rw_typed_rg");
     const auto* col_int = rr.Column(kRgIntId);
     const auto* col_str = rr.Column(kRgStrId);
@@ -1798,7 +1678,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
         }
       }
     },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       ASSERT_TRUE(r.HasColumn(3));
       const auto* col = r.Column(3);
       ASSERT_NE(col, nullptr);
@@ -1930,7 +1810,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
     dir.Seal("columns_rw_bit_mask_rg", w.TakeReader()->Meta());
   }
   {
-    irs::SegmentColumns r =
+    irs::SegmentReader r =
       irs::tests::OpenColReader(dir, "columns_rw_bit_mask_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
@@ -2003,7 +1883,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
           irs::bytes_view{});
       }
     },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       ASSERT_TRUE(r.HasColumn(4));
       const auto* col = r.Column(4);
       ASSERT_NE(col, nullptr);
@@ -2098,7 +1978,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
     dir.Seal("columns_rw_dense_mask_rg", w.TakeReader()->Meta());
   }
   {
-    irs::SegmentColumns r =
+    irs::SegmentReader r =
       irs::tests::OpenColReader(dir, "columns_rw_dense_mask_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
@@ -2164,7 +2044,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
             payload.size()});
       }
     },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       ASSERT_TRUE(r.HasColumn(5));
       const auto* col = r.Column(5);
       ASSERT_NE(col, nullptr);
@@ -2298,7 +2178,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
     dir.Seal("columns_rw_big_document_rg", w.TakeReader()->Meta());
   }
   {
-    irs::SegmentColumns r =
+    irs::SegmentReader r =
       irs::tests::OpenColReader(dir, "columns_rw_big_document_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
@@ -2388,7 +2268,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   for (size_t s = 0; s < segs.size(); ++s) {
     const auto& seg = segs[s];
     const uint64_t prefix = s == 0 ? 0 : s == 1 ? 1000 : 2000;
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, seg.name);
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, seg.name);
     ASSERT_TRUE(r.HasColumn(kIdCol)) << "seg=" << seg.name;
     ASSERT_TRUE(r.HasColumn(kNameCol)) << "seg=" << seg.name;
     // Wrong-column-id negative lookups (sweep).
@@ -2488,7 +2368,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
     dir.Seal(kBigSeg, w.TakeReader()->Meta());
   }
   {
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, kBigSeg);
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, kBigSeg);
     const auto* id_col = r.Column(kIdCol);
     const auto* name_col = r.Column(kNameCol);
     ASSERT_NE(id_col, nullptr);
@@ -2558,7 +2438,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
         irs::tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
       }
     },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       ASSERT_TRUE(r.HasColumn(kIdCol));
       ASSERT_TRUE(r.HasColumn(kNameCol));
       EXPECT_EQ(r.Columns().size(), 2u);
@@ -2683,7 +2563,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
     dir.Seal("same_col_empty_repeat_rg", w.TakeReader()->Meta());
   }
   {
-    irs::SegmentColumns r =
+    irs::SegmentReader r =
       irs::tests::OpenColReader(dir, "same_col_empty_repeat_rg");
     const auto* id_col = r.Column(kBigIdCol);
     const auto* name_col = r.Column(kBigNameCol);
@@ -2742,7 +2622,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
         }
       }
     },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       ASSERT_TRUE(r.HasColumn(13));
       const auto* col = r.Column(13);
       ASSERT_NE(col, nullptr);
@@ -2867,7 +2747,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
     dir.Seal("sparse_dense_block_rg", w.TakeReader()->Meta());
   }
   {
-    irs::SegmentColumns r =
+    irs::SegmentReader r =
       irs::tests::OpenColReader(dir, "sparse_dense_block_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
@@ -2933,7 +2813,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
       irs::tests::AppendNullBlob(sparse, irs::doc_limits::min() + 2);
       irs::tests::AppendBlob(sparse, irs::doc_limits::min() + 3, keys_ref);
     },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       ASSERT_TRUE(r.HasColumn(kDenseId));
       ASSERT_TRUE(r.HasColumn(kSparseId));
 
@@ -3116,7 +2996,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
     dir.Seal("border_case_rg", w.TakeReader()->Meta());
   }
   {
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "border_case_rg");
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "border_case_rg");
     const auto* dense_col = r.Column(kBigDenseId);
     const auto* sparse_col = r.Column(kBigSparseId);
     ASSERT_NE(dense_col, nullptr);
@@ -3172,7 +3052,7 @@ TEST_P(FormatTestCase, columns_issue700) {
             payload.size()});
       }
     },
-    [&](const irs::SegmentColumns& r) {
+    [&](const irs::SegmentReader& r) {
       ASSERT_EQ(r.Columns().size(), 1u);
       ASSERT_TRUE(r.HasColumn(kColId));
       const auto* col = r.Column(kColId);
@@ -3303,7 +3183,7 @@ TEST_P(FormatTestCase, columns_issue700) {
     dir.Seal("issue700_rg", w.TakeReader()->Meta());
   }
   {
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "issue700_rg");
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "issue700_rg");
     const auto* col = r.Column(kBigColId);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kBigRows);

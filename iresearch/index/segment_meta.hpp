@@ -25,7 +25,6 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <duckdb_versions/storage_version.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,7 +54,6 @@ struct IndexMeta {
 };
 
 struct SegmentMeta {
-  SegmentFiles files;
   ColumnsMeta columns;
   IndexMeta index;
 };
@@ -71,24 +69,14 @@ void WriteSegmentColumns(duckdb::BinarySerializer& out,
                          const ColumnsMeta& meta);
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta);
 
-std::string SealSegment(const SegmentFiles& files,
-                        format_utils::MetaWriter parts);
+std::string SealSegment(format_utils::MetaWriter parts);
 
-SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db, uint64_t id,
-                             std::string_view bytes);
+SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
+                             const SegmentFiles& files, std::string_view bytes);
 
-std::string WriteSegment(FileTracker& tracker, const SegmentFiles& files,
-                         format_utils::MetaWriter parts);
+std::string WriteSegment(FileTracker& tracker, format_utils::MetaWriter parts);
 
 SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                        std::string_view root, uint64_t id,
-                        duckdb::StorageVersion version);
-
-[[nodiscard]] std::vector<ReleasedSegment> ListReleased(
-  duckdb::DatabaseInstance& db, duckdb::FileSystem& fs, std::string_view root,
-  std::vector<ReleasedSegment>& segments);
-
-void RemoveReleased(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                    std::string_view root, ReleasedSegments& released);
+                        std::string_view root, const SegmentFiles& files);
 
 }  // namespace irs

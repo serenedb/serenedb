@@ -34,47 +34,47 @@
 
 namespace irs {
 
-inline constexpr uint8_t kColFile = 1 << 0;
-inline constexpr uint8_t kIdxFile = 1 << 1;
-inline constexpr uint8_t kDocFile = 1 << 2;
-inline constexpr uint8_t kPosFile = 1 << 3;
-inline constexpr uint8_t kPayFile = 1 << 4;
-inline constexpr uint8_t kNrmFile = 1 << 5;
-inline constexpr uint8_t kSegFile = 1 << 6;
+inline constexpr uint8_t kSegFile = 1 << 0;
+inline constexpr uint8_t kColFile = 1 << 1;
+inline constexpr uint8_t kIdxFile = 1 << 2;
+inline constexpr uint8_t kDocFile = 1 << 3;
+inline constexpr uint8_t kPosFile = 1 << 4;
+inline constexpr uint8_t kPayFile = 1 << 5;
+inline constexpr uint8_t kNrmFile = 1 << 6;
 inline constexpr size_t kFileKinds = 7;
 
 inline constexpr uint8_t kColumnFiles = kColFile;
 inline constexpr uint8_t kIndexFiles =
   kIdxFile | kDocFile | kPosFile | kPayFile | kNrmFile;
 
-inline constexpr uint8_t kListedFiles = 1 << 7;
-
-inline constexpr duckdb::field_id_t kSegColumnFile = 0;
-inline constexpr duckdb::field_id_t kSegIndexFile = 1;
-inline constexpr duckdb::field_id_t kSegKinds = 2;
-inline constexpr duckdb::field_id_t kSegSizes = 3;
-inline constexpr duckdb::field_id_t kSegColumns = 4;
-inline constexpr duckdb::field_id_t kSegRowGroupStarts = 5;
-inline constexpr duckdb::field_id_t kSegHnsw = 6;
-inline constexpr duckdb::field_id_t kSegTerms = 7;
-inline constexpr duckdb::field_id_t kSegNorms = 8;
-inline constexpr duckdb::field_id_t kSegIvf = 9;
+inline constexpr duckdb::field_id_t kSegColumns = 0;
+inline constexpr duckdb::field_id_t kSegRowGroupStarts = 1;
+inline constexpr duckdb::field_id_t kSegHnsw = 2;
+inline constexpr duckdb::field_id_t kSegTerms = 3;
+inline constexpr duckdb::field_id_t kSegNorms = 4;
+inline constexpr duckdb::field_id_t kSegIvf = 5;
 
 constexpr size_t KindIndex(uint8_t kind) noexcept {
   return static_cast<size_t>(std::countr_zero(kind));
 }
 
 using SegmentFileSizes = std::array<uint64_t, kFileKinds>;
+using SegmentFileIds = std::array<uint64_t, kFileKinds>;
 
 struct SegmentFiles {
   bool operator==(const SegmentFiles&) const = default;
 
   uint64_t Size(uint8_t kind) const noexcept { return sizes[KindIndex(kind)]; }
+  uint64_t Id(uint8_t kind) const noexcept { return ids[KindIndex(kind)]; }
+  void Add(uint8_t kind, uint64_t file, uint64_t size) noexcept {
+    kinds |= kind;
+    ids[KindIndex(kind)] = file;
+    sizes[KindIndex(kind)] = size;
+  }
 
   uint64_t id = 0;
-  uint64_t columns = 0;
-  uint64_t index = 0;
   uint8_t kinds = 0;
+  SegmentFileIds ids{};
   SegmentFileSizes sizes{};
 };
 

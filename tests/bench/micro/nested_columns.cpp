@@ -37,8 +37,8 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
@@ -194,12 +194,10 @@ void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
   if (meta) {
     const auto reader = w.TakeReader();
     *meta = irs::ParseSegmentMeta(
-      CsDb(), 0,
-      irs::WriteSegment(tracker,
-                        {.kinds = tracker.Kinds(), .sizes = tracker.Files()},
-                        [&](duckdb::BinarySerializer& out) {
-                          irs::WriteSegmentColumns(out, reader->Meta());
-                        }));
+      CsDb(), {.sizes = tracker.Files()},
+      irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
+        irs::WriteSegmentColumns(out, reader->Meta());
+      }));
   }
 }
 
@@ -221,7 +219,7 @@ struct Seg {
   explicit Seg(Shape shape) : root{SegPath(shape).string()} {}
 
   std::string root;
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
 };
 
@@ -302,9 +300,10 @@ const Seg& GetSeg(Shape shape) {
   irs::FileTracker tracker{fs, slot->root, kSeg};
   irs::SegmentMeta meta;
   Write(tracker, GetData(shape), 0, &meta);
-  slot->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, slot->root, kSeg, meta.files.Size(irs::kColFile),
-    std::move(meta.columns), duckdb::MappedFileAccess::RANDOM);
+  slot->reader = std::make_unique<irs::SegmentReader>(
+    CsDb(), fs, slot->root, kSeg,
+    tracker.Files()[irs::KindIndex(irs::kColFile)], std::move(meta.columns),
+    duckdb::MappedFileAccess::RANDOM);
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {
     std::fprintf(stderr, "column missing\n");

@@ -20,9 +20,9 @@
 
 #include "iresearch/search/filters/vector_exact_filter.hpp"
 
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/vector_exact_query.hpp"

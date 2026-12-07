@@ -37,13 +37,12 @@
 
 namespace irs {
 
-class SegmentColumns;
+class SegmentReader;
 
 class ReadContext final : public BlockManager {
  public:
   explicit ReadContext(duckdb::DatabaseInstance& db);
-  explicit ReadContext(const SegmentColumns& reader,
-                       bool random_access = false);
+  explicit ReadContext(const SegmentReader& reader, bool random_access = false);
   ReadContext(duckdb::DatabaseInstance& db, const duckdb::InputFile* file);
   ~ReadContext() final;
 
@@ -52,7 +51,7 @@ class ReadContext final : public BlockManager {
   ReadContext(ReadContext&&) = delete;
   ReadContext& operator=(ReadContext&&) = delete;
 
-  void Reset(const SegmentColumns& reader);
+  void Reset(const SegmentReader& reader);
 
   const duckdb::InputFile* File() const noexcept { return _in.File().get(); }
   bool RandomAccess() const noexcept { return _random_access; }

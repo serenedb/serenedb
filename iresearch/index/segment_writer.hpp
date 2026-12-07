@@ -33,12 +33,12 @@
 
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
 #include "iresearch/index/segment.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/store/storage.hpp"
@@ -69,12 +69,9 @@ struct WrittenSegment {
 
 void SyncSegments(std::span<const WrittenSegment> segments);
 
-WrittenSegment MakePiece(const SegmentDirectory& directory,
-                         FileTracker& tracker, uint64_t id, doc_id_t docs,
-                         std::vector<std::unique_ptr<ColumnReader>> columns,
-                         SegmentNorms norms,
-                         std::shared_ptr<SegmentIndex> index,
-                         PostingsInputs postings,
+WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
+                         std::shared_ptr<SegmentReader> reader,
+                         SegmentNorms norms, PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted);
 
 class SegmentWriter {

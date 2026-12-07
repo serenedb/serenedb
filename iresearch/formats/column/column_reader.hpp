@@ -295,7 +295,7 @@ class ColumnReader {
 
   class PointReader {
    public:
-    PointReader(const SegmentColumns& col_reader, const ColumnReader& col,
+    PointReader(const SegmentReader& col_reader, const ColumnReader& col,
                 bool random_access = false);
 
     PointReader(const PointReader&) = delete;

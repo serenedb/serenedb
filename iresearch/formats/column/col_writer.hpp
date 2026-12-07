@@ -36,10 +36,10 @@
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
@@ -76,7 +76,7 @@ class ColWriter final {
   ColumnWriter& OpenColumn(field_id id, duckdb::LogicalType type,
                            ColumnWriterOptions options);
 
-  std::shared_ptr<const SegmentColumns> TakeReader() noexcept {
+  std::shared_ptr<SegmentReader> TakeReader() noexcept {
     return std::move(_reader);
   }
 
@@ -100,7 +100,7 @@ class ColWriter final {
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
   format_utils::LazyOutput _out{kColFile};
-  std::shared_ptr<const SegmentColumns> _reader;
+  std::shared_ptr<SegmentReader> _reader;
   WriteContext _write_ctx;
   std::vector<ColumnEntry> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;

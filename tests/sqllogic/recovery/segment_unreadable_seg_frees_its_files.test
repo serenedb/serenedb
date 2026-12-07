@@ -30,10 +30,6 @@ segs	cols
 1	1
 
 
-statement ok
-COPY (SELECT 1 AS x) TO '${SDB_DATADIR}/segments/00000000ffffffff.col' (FORMAT csv);
-
-
 system ok
 for f in ${SDB_DATADIR}/segments/*.seg; do echo damaged > "$f"; done
 
@@ -52,18 +48,10 @@ SELECT 1;
 
 
 connection after_restart
-query
-SELECT list_contains(sus_files(), '00000000ffffffff.col') AS planted;
-----
-planted
-t
-
-
-connection after_restart
 statement error
 SELECT sum(id) FROM sus;
 ----
-db error: ERROR: <slt:ignore>does not match its checksum
+db error: ERROR: segment file '<slt:ignore>.seg' is 8 bytes, but its segment recorded it as <slt:ignore> bytes
 
 
 connection after_restart

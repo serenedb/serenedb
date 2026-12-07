@@ -29,9 +29,9 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/common.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 
@@ -137,7 +137,7 @@ class TermIteratorImpl : public SeekTermIterator {
 
 }  // namespace
 
-TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
+TermReaderImpl::TermReaderImpl(SegmentReader& owner, const FieldHead& head,
                                bytes_view prefix, duckdb::ReadStream& in,
                                std::span<const TermReaderImpl> levels)
   : _owner{&owner},

@@ -33,11 +33,11 @@
 #include <iresearch/formats/index/field_writer.hpp>
 #include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_block_filter.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_index_walk.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
@@ -928,7 +928,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
   }
 
-  std::unique_ptr<irs::SegmentIndex> _reader;
+  std::unique_ptr<irs::SegmentReader> _reader;
   irs::doc_id_t _docs = 0;
 };
 

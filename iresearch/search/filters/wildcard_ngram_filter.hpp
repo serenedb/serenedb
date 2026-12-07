@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
@@ -55,7 +55,7 @@ class WildcardNGramVerifier {
  public:
   WildcardNGramVerifier(std::shared_ptr<const re2::RE2> matcher,
                         const ColumnReader& stored_field,
-                        const SegmentColumns& col_reader) noexcept
+                        const SegmentReader& col_reader) noexcept
     : _matcher{std::move(matcher)}, _cursor{col_reader, stored_field} {
     SDB_ASSERT(_matcher);
   }
@@ -97,7 +97,7 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
   struct Recipe {
     std::shared_ptr<const re2::RE2> matcher;
     const ColumnReader* column = nullptr;
-    const SegmentColumns* col_reader = nullptr;
+    const SegmentReader* col_reader = nullptr;
 
     WildcardNGramVerifier Make() const {
       return WildcardNGramVerifier{matcher, *column, *col_reader};

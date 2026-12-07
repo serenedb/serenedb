@@ -18,11 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/index/segment_index.hpp"
+#include "iresearch/index/segment_reader.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include <duckdb/common/serializer/binary_deserializer.hpp>
+#include <atomic>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
@@ -30,7 +28,6 @@
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
-#include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -41,6 +38,8 @@
 
 namespace irs {
 namespace {
+
+constinit std::atomic<uint64_t> gNextFileId{1};
 
 std::span<const byte_type> IndexBytes(const term_dict::FieldHead& head) {
   return std::span{ViewCast<byte_type>(std::string_view{head.index})};
@@ -55,18 +54,25 @@ void CheckConsumed(const duckdb::InputFileReader& in,
 
 }  // namespace
 
-SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                           std::string_view root, std::string_view name,
-                           const SegmentFileSizes& sizes, IndexMeta meta,
-                           HnswBases& hnsw) {
+SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
+                             duckdb::FileSystem& fs, std::string_view root,
+                             const SegmentFiles& files, SegmentMeta meta,
+                             HnswBases& hnsw)
+  : SegmentReader{db,
+                  fs,
+                  root,
+                  FileName(files.Id(kColFile)),
+                  files.Size(kColFile),
+                  std::move(meta.columns),
+                  duckdb::MappedFileAccess::RANDOM} {
   const auto open = [&](uint8_t kind) {
-    return format_utils::OpenInput(fs, root, FileName(name, kind),
-                                   sizes[KindIndex(kind)],
-                                   duckdb::MappedFileAccess::RANDOM);
+    return format_utils::OpenInput(
+      fs, root, FileName(FileName(files.Id(kind)), kind), files.Size(kind),
+      duckdb::MappedFileAccess::RANDOM);
   };
   IndexInputs inputs{
     .file = open(kIdxFile),
-    .meta = std::move(meta),
+    .meta = std::move(meta.index),
     .postings =
       {
         .doc = open(kDocFile),
@@ -75,25 +81,73 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
       },
   };
   inputs.norms = SegmentNorms{open(kNrmFile), inputs.meta.norms};
-  Adopt(db, std::move(inputs), hnsw, name);
+  Adopt(std::move(inputs), hnsw, FileName(files.id));
 }
 
-SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
-                           HnswBases& hnsw) {
-  Adopt(db, std::move(inputs), hnsw, {});
+SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
+                             duckdb::FileSystem& fs, std::string_view root,
+                             std::string_view segment_name, uint64_t size,
+                             ColumnsMeta meta, duckdb::MappedFileAccess access)
+  : _db{&db},
+    _file{format_utils::OpenInput(fs, root, FileName(segment_name, kColFile),
+                                  size, access)},
+    _ctx{db, _file.get()},
+    _meta{std::move(meta)} {
+  MakeReaders();
 }
 
-SegmentIndex::SegmentIndex() = default;
+SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
+                             duckdb::shared_ptr<duckdb::InputFile> file,
+                             ColumnsMeta meta)
+  : _db{&db},
+    _file{std::move(file)},
+    _ctx{db, _file.get()},
+    _meta{std::move(meta)} {
+  MakeReaders();
+}
 
-SegmentIndex::~SegmentIndex() = default;
+SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
+                             std::vector<std::unique_ptr<ColumnReader>> columns)
+  : _db{&db}, _ctx{db, nullptr}, _owned{std::move(columns)} {
+  for (const auto& col : _owned) {
+    AddColumn(*col);
+  }
+}
 
-void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
-                         HnswBases& hnsw, std::string_view name) {
-  _file = std::move(inputs.file);
+SegmentReader::SegmentReader(duckdb::DatabaseInstance& db, IndexInputs inputs,
+                             HnswBases& hnsw)
+  : SegmentReader{db, std::vector<std::unique_ptr<ColumnReader>>{}} {
+  Adopt(std::move(inputs), hnsw, {});
+}
+
+SegmentReader::~SegmentReader() = default;
+
+void SegmentReader::MakeReaders() {
+  const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
+  _owned.reserve(_meta.columns.size());
+  for (const auto& column : _meta.columns) {
+    AddColumn(*_owned.emplace_back(ColumnReader::Make(column, file_id)));
+  }
+}
+
+void SegmentReader::AddColumn(const ColumnReader& column) {
+  const bool ok = _by_id.emplace(column.Id(), &column).second;
+  SDB_ENSURE(ok, "columns: duplicate column field_id ", column.Id());
+  _columns.push_back(&column);
+}
+
+const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
+  auto it = _by_id.find(id);
+  return it == _by_id.end() ? nullptr : it->second;
+}
+
+void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
+                          std::string_view name) {
+  _index_file = std::move(inputs.file);
   OpenNorms(std::move(inputs.norms));
   auto& meta = inputs.meta;
   const auto missing = [&] {
-    if (!_file) {
+    if (!_index_file) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
                       ERR_MSG("the index metadata of segment '", name,
                               "' refers to a missing `.idx` file"));
@@ -102,19 +156,18 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
 #ifndef IRESEARCH_NO_VECTOR
   for (auto& [id, entry] : meta.hnsw) {
     missing();
-    _hnsw.emplace(
-      id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw, *_file));
+    _hnsw.emplace(id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw,
+                                                  *_index_file));
   }
-  for (auto& entry : meta.ivf) {
+  for (const auto& [id, ivf] : meta.ivf) {
     missing();
-    _centroids.emplace(entry.id,
-                       std::make_unique<CentroidsTree>(std::move(entry.tree)));
+    _centroids.emplace(id, std::make_unique<CentroidsTree>(ivf));
   }
 #else
   SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
 #endif
   auto& terms = meta.terms;
-  _store.Open(_file.get(), duckdb::BufferManager::GetBufferManager(db));
+  _store.Open(_index_file.get(), duckdb::BufferManager::GetBufferManager(*_db));
   const auto& heads = terms.fields;
   if (terms.blocks != 0) {
     missing();
@@ -123,7 +176,7 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
     _store.Bind(terms);
   }
   OpenPostings(std::move(inputs.postings));
-  _by_id.reserve(heads.size());
+  _by_field.reserve(heads.size());
   _dicts.reserve(heads.size());
   size_t keyed = 0;
   for (const auto& head : heads) {
@@ -156,9 +209,9 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
   }
 }
 
-void SegmentIndex::AddDict(field_id field, const TermReader& dict) {
+void SegmentReader::AddDict(field_id field, const TermReader& dict) {
   _dicts.push_back(&dict);
-  ++_by_id
+  ++_by_field
       .try_emplace(
         field, FieldDicts{.first = static_cast<uint32_t>(_dicts.size() - 1)})
       .first->second.count;
@@ -167,15 +220,15 @@ void SegmentIndex::AddDict(field_id field, const TermReader& dict) {
   }
 }
 
-std::span<const TermReader* const> SegmentIndex::Fields(field_id field) const {
-  const auto it = _by_id.find(field);
-  if (it == _by_id.end()) {
+std::span<const TermReader* const> SegmentReader::Fields(field_id field) const {
+  const auto it = _by_field.find(field);
+  if (it == _by_field.end()) {
     return {};
   }
   return std::span{_dicts}.subspan(it->second.first, it->second.count);
 }
 
-const HnswIndex* SegmentIndex::Hnsw(
+const HnswIndex* SegmentReader::Hnsw(
   [[maybe_unused]] field_id field) const noexcept {
 #ifdef IRESEARCH_NO_VECTOR
   return nullptr;
@@ -185,7 +238,7 @@ const HnswIndex* SegmentIndex::Hnsw(
 #endif
 }
 
-const CentroidsTree* SegmentIndex::Centroids(
+const CentroidsTree* SegmentReader::Centroids(
   [[maybe_unused]] field_id field) const noexcept {
 #ifdef IRESEARCH_NO_VECTOR
   return nullptr;
@@ -195,12 +248,12 @@ const CentroidsTree* SegmentIndex::Centroids(
 #endif
 }
 
-PieceTermReader& SegmentIndex::AddPiece(FieldMeta meta, uint32_t width) {
+PieceTermReader& SegmentReader::AddPiece(FieldMeta meta, uint32_t width) {
   return _pieces.emplace_back(*this, std::move(meta), width);
 }
 
-void SegmentIndex::SealPiece(PieceTermReader& reader, uint64_t docs,
-                             uint64_t total_freq) {
+void SegmentReader::SealPiece(PieceTermReader& reader, uint64_t docs,
+                              uint64_t total_freq) {
   SDB_ASSERT(&reader == &_pieces.back());
   if (reader.size() == 0) {
     _pieces.pop_back();
@@ -210,7 +263,7 @@ void SegmentIndex::SealPiece(PieceTermReader& reader, uint64_t docs,
   AddDict(reader.meta().id, reader);
 }
 
-size_t SegmentIndex::PieceBytes() const noexcept {
+size_t SegmentReader::PieceBytes() const noexcept {
   size_t bytes = _dicts.capacity() * sizeof(const TermReader*);
   for (const auto& reader : _pieces) {
     bytes += sizeof(PieceTermReader) + reader.Bytes();

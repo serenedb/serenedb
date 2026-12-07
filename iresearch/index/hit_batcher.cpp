@@ -29,7 +29,7 @@
 #include <limits>
 
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -158,7 +158,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _filters.FinishBind();
 }
 
-void HitBatcher::CollectBlocks(const irs::SegmentColumns& columns,
+void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
                                uint64_t first, uint64_t last,
                                std::vector<duckdb::FileRange>& out) const {
   const auto collect = [&](irs::field_id id) {

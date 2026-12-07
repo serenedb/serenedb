@@ -129,30 +129,24 @@ TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
 
   ::tests::OpenedFiles fs{dir.Fs()};
   const auto reader = dir.Over(fs).Reopen().Read();
-  std::set<std::string> segments;
-  std::set<std::string> columns;
-  std::set<std::string> indexes;
+  std::set<std::string> files;
   for (const auto& segment : reader) {
-    segments.merge(::tests::FilesOf(segment, irs::kSegFile));
-    columns.merge(::tests::FilesOf(segment, irs::kColFile));
-    indexes.merge(::tests::FilesOf(
-      segment, static_cast<uint8_t>(segment.Base().Files().kinds &
-                                    ~(irs::kColFile | irs::kSegFile))));
+    files.merge(::tests::FilesOf(segment, segment.Base().Files().kinds));
   }
-  EXPECT_EQ(segments, fs.Take());
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
   const auto version = VersionOf(reader);
   EXPECT_EQ(4, version->Docs());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 
   ASSERT_NE(nullptr, version->ColumnStats(kName));
-  EXPECT_EQ(columns, fs.Take());
+  EXPECT_EQ(files, fs.Take());
 
   const auto* terms = version->TermRange(kName, irs::StringLayout::kStrings);
   ASSERT_NE(nullptr, terms);
   EXPECT_EQ(irs::ViewCast<char>(terms->min), "A");
   EXPECT_EQ(irs::ViewCast<char>(terms->max), "D");
   EXPECT_EQ(4, terms->docs);
-  EXPECT_EQ(indexes, fs.Take());
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
 }
 
 TEST(StoreVersionStatsTest, BuildsNoStatsFromUnopenedSegments) {

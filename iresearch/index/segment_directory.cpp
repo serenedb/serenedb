@@ -28,11 +28,8 @@ namespace irs {
 
 SegmentFileHold::SegmentFileHold(
   std::shared_ptr<const SegmentDirectory> directory, uint64_t number,
-  uint8_t kinds, uint64_t owner)
-  : _directory{std::move(directory)},
-    _number{number},
-    _owner{owner},
-    _kinds{kinds} {
+  uint8_t kinds)
+  : _directory{std::move(directory)}, _number{number}, _kinds{kinds} {
   if (const auto& released = _directory->Released()) {
     released->Acquire();
   }
@@ -40,8 +37,7 @@ SegmentFileHold::SegmentFileHold(
 
 SegmentFileHold::~SegmentFileHold() {
   if (const auto& released = _directory->Released()) {
-    released->Release(FileName(_number), _kinds.load(std::memory_order_relaxed),
-                      _owner);
+    released->Release(FileName(_number), _kinds);
   }
 }
 

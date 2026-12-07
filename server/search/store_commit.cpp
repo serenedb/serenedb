@@ -29,9 +29,9 @@
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/hot_column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -211,8 +211,7 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
   }
   return std::make_shared<const irs::Segment>(
     id, static_cast<irs::doc_id_t>(rows.Count()), 0,
-    std::make_unique<const irs::SegmentColumns>(db, std::move(readers)),
-    std::make_unique<const irs::SegmentIndex>());
+    std::make_shared<const irs::SegmentReader>(db, std::move(readers)));
 }
 
 using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
@@ -729,7 +728,7 @@ std::shared_ptr<StoreVersion> Store::SameEntries() const {
 irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
   irs::WrittenSegment opened;
   opened.segment = std::make_shared<const irs::Segment>(
-    _segments, segment.id, segment.rows, segment.version);
+    _segments, segment.rows, segment.files, segment.version);
   return opened;
 }
 
@@ -1031,7 +1030,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
       continue;
     }
     delta.add.push_back(
-      {.id = id, .rows = rows, .version = segment->Version()});
+      {.files = segment->Files(), .rows = rows, .version = segment->Version()});
   }
   if (commit.piece.segment) {
     SDB_ASSERT(rows.chunks != 0);
@@ -1312,7 +1311,7 @@ Store::Replacement Store::PrepareReplace(
     if (entry->piece || Dead(*entry)) {
       continue;
     }
-    delta.add.push_back({.id = entry->Id(),
+    delta.add.push_back({.files = entry->segment->Files(),
                          .rows = entry->Docs(),
                          .version = entry->segment->Version()});
     SegmentDelta changes{.segment = entry->Id()};

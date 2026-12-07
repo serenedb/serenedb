@@ -1527,7 +1527,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
       .held = KeyProbe{spec.key.field},
       .proposed = std::make_unique<ProposedKeys>(),
     });
-    reader.OpenIndex();
+    reader.Open();
     for (uint32_t i = 0; i < reader.Segments().size(); ++i) {
       arbiter.held.Add({.id = i, .sub = reader.Segments()[i]});
     }

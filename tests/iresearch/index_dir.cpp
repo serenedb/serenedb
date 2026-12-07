@@ -62,17 +62,16 @@ std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
 
 irs::WrittenSegment MakeSegment(
   uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
-  std::unique_ptr<const irs::SegmentColumns> columns) {
+  std::unique_ptr<const irs::SegmentReader> columns) {
   SDB_ASSERT(live <= docs);
   if (!columns) {
-    columns = std::make_unique<const irs::SegmentColumns>(
+    columns = std::make_unique<const irs::SegmentReader>(
       irs::DuckDBEngine::Instance().instance(),
       std::vector<std::unique_ptr<irs::ColumnReader>>{});
   }
   irs::WrittenSegment written{
-    .segment = std::make_shared<const irs::Segment>(
-      id, docs, bytes, std::move(columns),
-      std::make_unique<const irs::SegmentIndex>()),
+    .segment =
+      std::make_shared<const irs::Segment>(id, docs, bytes, std::move(columns)),
   };
   if (live != docs) {
     irs::DocumentMaskBuilder deleted;
@@ -196,7 +195,7 @@ Reader Reader::Reopen(
     SDB_ASSERT(!segment->InMemory());
     reopened._segments.push_back({
       .segment = std::make_shared<const irs::Segment>(
-        directory, segment->Id(), segment->Docs(), segment->Version()),
+        directory, segment->Docs(), segment->Files(), segment->Version()),
       .deleted = deleted,
     });
   }
@@ -295,11 +294,21 @@ irs::FileTracker& IndexDir::Tracker(std::string_view segment) const {
   return *tracker;
 }
 
+irs::SegmentFiles IndexDir::Written(std::string_view segment) const {
+  irs::SegmentFiles files;
+  for (size_t i = 0; i != irs::kFileKinds; ++i) {
+    const auto kind = static_cast<uint8_t>(1U << i);
+    if (const auto name = irs::FileName(segment, kind); Has(name)) {
+      files.Add(kind, 0,
+                Open(name, duckdb::MappedFileAccess::NORMAL)->GetSize());
+    }
+  }
+  return files;
+}
+
 void IndexDir::Seal(std::string_view segment,
                     irs::format_utils::MetaWriter parts) const {
-  auto& tracker = Tracker(segment);
-  irs::WriteSegment(
-    tracker, {.kinds = tracker.Kinds(), .sizes = tracker.Files()}, parts);
+  irs::WriteSegment(Tracker(segment), parts);
 }
 
 void IndexDir::Seal(std::string_view segment, const irs::ColumnsMeta& columns,
@@ -312,19 +321,34 @@ void IndexDir::Seal(std::string_view segment, const irs::ColumnsMeta& columns,
 
 irs::SegmentMeta IndexDir::ReadMeta(std::string_view segment) const {
   const auto bytes = ReadWhole(irs::FileName(segment, irs::kSegFile));
-  return irs::ParseSegmentMeta(Db(), 0,
+  return irs::ParseSegmentMeta(Db(), Written(segment),
                                irs::ViewCast<char>(irs::bytes_view{bytes}));
 }
 
-std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
+std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
   std::string_view segment) const {
-  auto meta = ReadMeta(segment);
-  return std::make_unique<irs::SegmentIndex>(
-    Db(), Fs(), Root(), segment, meta.files.sizes, std::move(meta.index),
-    Directory()->Hnsw());
+  const auto files = Written(segment);
+  const auto open = [&](uint8_t kind) {
+    return irs::format_utils::OpenInput(
+      Fs(), Root(), irs::FileName(segment, kind), files.Size(kind),
+      duckdb::MappedFileAccess::RANDOM);
+  };
+  irs::IndexInputs inputs{
+    .file = open(irs::kIdxFile),
+    .meta = ReadMeta(segment).index,
+    .postings =
+      {
+        .doc = open(irs::kDocFile),
+        .pos = open(irs::kPosFile),
+        .pay = open(irs::kPayFile),
+      },
+  };
+  inputs.norms = irs::SegmentNorms{open(irs::kNrmFile), inputs.meta.norms};
+  return std::make_unique<irs::SegmentReader>(Db(), std::move(inputs),
+                                              Directory()->Hnsw());
 }
 
-std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(
+std::unique_ptr<irs::SegmentReader> IndexDir::CommitNorms(
   std::string_view segment, irs::WrittenNorms norms) const {
   irs::IndexWriter idx{Tracker(segment)};
   Seal(segment, {}, idx.Commit({}, std::move(norms)).meta);
@@ -333,7 +357,7 @@ std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(
 
 size_t IndexDir::RemoveReleased() const {
   const auto before = Files();
-  irs::RemoveReleased(Db(), Fs(), Root(), *Released());
+  irs::RemoveReleased(Fs(), Root(), *Released());
   const auto after = Files();
   const irs::containers::FlatHashSet<std::string_view> kept{after.begin(),
                                                             after.end()};

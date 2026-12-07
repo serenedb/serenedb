@@ -35,9 +35,9 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
@@ -195,18 +195,16 @@ Built Build(irs::FileTracker& tracker, size_t layout,
   }
   if (meta) {
     *meta = irs::ParseSegmentMeta(
-      CsDb(), 0,
-      irs::WriteSegment(tracker,
-                        {.kinds = tracker.Kinds(), .sizes = tracker.Files()},
-                        [&](duckdb::BinarySerializer& out) {
-                          irs::WriteSegmentColumns(out, reader->Meta());
-                        }));
+      CsDb(), {.sizes = tracker.Files()},
+      irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
+        irs::WriteSegmentColumns(out, reader->Meta());
+      }));
   }
   return out;
 }
 
 struct Seg {
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
   Built built;
 };
@@ -226,9 +224,10 @@ const Seg& GetSeg(size_t layout, Arm arm) {
     irs::SegmentMeta meta;
     slot->built = Build(tracker, layout, &meta);
     SetArm(Arm::Auto);
-    slot->reader = std::make_unique<irs::SegmentColumns>(
-      CsDb(), fs, root.string(), kSeg, meta.files.Size(irs::kColFile),
-      std::move(meta.columns), duckdb::MappedFileAccess::RANDOM);
+    slot->reader = std::make_unique<irs::SegmentReader>(
+      CsDb(), fs, root.string(), kSeg,
+      tracker.Files()[irs::KindIndex(irs::kColFile)], std::move(meta.columns),
+      duckdb::MappedFileAccess::RANDOM);
     slot->col = slot->reader->Column(kField);
     if (!slot->col) {
       std::fprintf(stderr, "validity_codecs: column missing\n");

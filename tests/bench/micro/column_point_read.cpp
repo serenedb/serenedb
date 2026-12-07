@@ -33,8 +33,8 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <random>
@@ -253,7 +253,7 @@ std::filesystem::path BenchDir(Codec codec) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
 };
 
@@ -271,6 +271,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   const auto rows = Rows();
   const auto type = TypeOf(codec);
   irs::SegmentMeta meta;
+  uint64_t col_size = 0;
   {
     irs::FileTracker tracker{fs, root, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
@@ -291,16 +292,15 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
     w.Commit(rows);
     const auto reader = w.TakeReader();
     meta = irs::ParseSegmentMeta(
-      CsDb(), 0,
-      irs::WriteSegment(tracker,
-                        {.kinds = tracker.Kinds(), .sizes = tracker.Files()},
-                        [&](duckdb::BinarySerializer& out) {
-                          irs::WriteSegmentColumns(out, reader->Meta());
-                        }));
+      CsDb(), {.sizes = tracker.Files()},
+      irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
+        irs::WriteSegmentColumns(out, reader->Meta());
+      }));
+    col_size = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
-  seg->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, root, kSeg, meta.files.Size(irs::kColFile),
-    std::move(meta.columns), duckdb::MappedFileAccess::SEQUENTIAL);
+  seg->reader = std::make_unique<irs::SegmentReader>(
+    CsDb(), fs, root, kSeg, col_size, std::move(meta.columns),
+    duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (!seg->col) {
     std::fprintf(stderr, "BuildSeg: column missing\n");

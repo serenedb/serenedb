@@ -43,8 +43,8 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/column/list_ingest.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
@@ -110,7 +110,7 @@ class FlushedBlocks {
     return self._meta.data;
   }
 
-  irs::SegmentColumns Open(const tests::IndexDir& dir) {
+  irs::SegmentReader Open(const tests::IndexDir& dir) {
     constexpr std::string_view kFile = "blocks";
     {
       auto out = dir.Create(kFile);
@@ -120,7 +120,7 @@ class FlushedBlocks {
     }
     irs::ColumnsMeta footer;
     footer.columns.push_back(std::move(_meta));
-    return irs::SegmentColumns{
+    return irs::SegmentReader{
       dir.Db(), dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL),
       std::move(footer)};
   }
@@ -162,7 +162,7 @@ class Rows {
   std::span<const irs::WriteChunk> Chunks() const noexcept { return _chunks; }
   uint64_t Count() const noexcept { return _values.size(); }
 
-  void ExpectReadBack(irs::SegmentColumns& r) const {
+  void ExpectReadBack(irs::SegmentReader& r) const {
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     ASSERT_EQ(col->RowCount(), _values.size());

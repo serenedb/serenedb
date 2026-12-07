@@ -1,0 +1,10 @@
+query
+SELECT array_dims(ARRAY[NULL, ARRAY[1, 2]]) IS NULL AS null_first,
+       array_dims(ARRAY[ARRAY[]::int[], ARRAY[1, 2]]) IS NULL AS empty_first,
+       array_dims(ARRAY[NULL, ARRAY[ARRAY[1]]]) IS NULL AS null_first_3d,
+       array_dims(ARRAY[ARRAY[]::int[][]]) IS NULL AS empty_middle,
+       array_dims(ARRAY[ARRAY[1, 2], NULL]) AS null_later,
+       array_length(ARRAY[NULL, ARRAY[1, 2]], 2) IS NULL AS length_agrees;
+----
+null_first	empty_first	null_first_3d	empty_middle	null_later	length_agrees
+t	t	t	t	[1:2][1:2]	t

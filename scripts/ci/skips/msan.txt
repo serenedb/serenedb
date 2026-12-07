@@ -204,3 +204,4 @@ gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/sim	slow	tak
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/local	slow	takes 4 min under msan; dev runs it
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/sim	slow	takes 5 min under msan; dev runs it
 iresearch-load:LoadTest	slow	takes 13 min under msan; dev runs it
+sqllogic:*:sdb/pg/simple/array_shuffle_limit.test	slow	builds a list of 4294967297 elements; dev runs it

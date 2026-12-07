@@ -148,6 +148,16 @@ array_dims
 
 
 query
+SELECT array_dims(ARRAY[ARRAY[]::int[], ARRAY[]::int[]]) IS NULL AS empty_inner,
+       array_dims(ARRAY[NULL::int[], NULL::int[]]) IS NULL AS null_inner,
+       array_dims(ARRAY[ARRAY[]::int[][]]) IS NULL AS empty_innermost,
+       array_dims(ARRAY[ARRAY[ARRAY[1, 2]]]) AS three;
+----
+empty_inner	null_inner	empty_innermost	three
+t	t	t	[1:1][1:1][1:2]
+
+
+query
 SELECT array_upper(ARRAY[[1, 2, 3], [4, 5, 6]], 1) AS u1, array_upper(ARRAY[[1, 2, 3], [4, 5, 6]], 2) AS u2,
        array_lower(ARRAY[[1, 2, 3], [4, 5, 6]], 2) AS l2, array_upper(ARRAY[1, 2, 3], 2) AS u_missing,
        array_lower(ARRAY[1, 2, 3], 2) AS l_missing, array_upper(ARRAY[1, 2, 3], 0) AS u_zero,

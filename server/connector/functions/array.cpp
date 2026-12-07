@@ -585,9 +585,9 @@ struct LeafWriter {
 
 [[gnu::always_inline]] inline bool RowIsValid(const duckdb::validity_t* nulls,
                                               duckdb::idx_t index) {
-  return (nulls[index / duckdb::ValidityMask::BITS_PER_VALUE] >>
-            (index % duckdb::ValidityMask::BITS_PER_VALUE) &
-          1) != 0;
+  return duckdb::ValidityMask::RowIsValid(
+    nulls[index / duckdb::ValidityMask::BITS_PER_VALUE],
+    index % duckdb::ValidityMask::BITS_PER_VALUE);
 }
 
 template<typename T>
@@ -830,14 +830,6 @@ template<typename Leaf>
 
 template<typename T>
 void JoinIntegers(const ArrayToStringInput& input, duckdb::Vector& result) {
-  if (!input.plain) {
-    duckdb::NumberText::WithIntegers<T>(
-      {.mixed = true, .non_negative = false},
-      [&](auto writer) __attribute__((always_inline)) {
-        JoinRows<IntegerLeaf<T, decltype(writer)>>(input, result);
-      });
-    return;
-  }
   const auto* leaves = input.leaves.GetData<T>();
   const auto sample =
     std::min(input.leaf_count, duckdb::NumberText::SHAPE_SAMPLE);
@@ -845,11 +837,16 @@ void JoinIntegers(const ArrayToStringInput& input, duckdb::Vector& result) {
     duckdb::NumberText::ChooseIntegers<T>(sample, [&](duckdb::idx_t i) {
       return input.leaves.validity.RowIsValid(i) ? leaves[i] : T();
     });
-  if (input.nullable) {
+  if (!input.plain || input.nullable) {
     choice.non_negative = false;
     duckdb::NumberText::WithIntegers<T>(
       choice, [&](auto writer) __attribute__((always_inline)) {
-        JoinPlainRows<IntegerLeaf<T, decltype(writer)>, true>(input, result);
+        using Leaf = IntegerLeaf<T, decltype(writer)>;
+        if (input.plain) {
+          JoinPlainRows<Leaf, true>(input, result);
+        } else {
+          JoinRows<Leaf>(input, result);
+        }
       });
     return;
   }

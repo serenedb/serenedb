@@ -169,7 +169,7 @@ The following statement returns information on the metadata store (`block_id`, `
 
 ## Progress Bar
 
-A progress bar is printed to the standard output of the `serened` process, not to the client. Every session tracks the progress of its queries, and none prints it by default.
+The progress bar is shown by [`serened shell`](../clients/serened-shell.md). A client session tracks the progress of every query for `sdb_progress` and never prints a bar, so these statements change nothing there.
 
 Track the progress of running queries:
 

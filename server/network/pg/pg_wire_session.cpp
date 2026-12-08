@@ -500,10 +500,6 @@ bool PgWireSession<Kind>::SetupConnection() {
   }
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
   client_config.get_result_collector = MakeWireCollector;
-  duckdb::Settings::Set<duckdb::EnableProgressBarSetting>(
-    *_conn->context, duckdb::SetScope::SESSION, duckdb::Value::BOOLEAN(true));
-  duckdb::Settings::Set<duckdb::EnableProgressBarPrintSetting>(
-    *_conn->context, duckdb::SetScope::SESSION, duckdb::Value::BOOLEAN(false));
   client_config.progress_update_interval_ms = 100;
   // Fires per chunk on every write sink (INSERT/DELETE/UPDATE/MERGE and
   // COPY ... TO), so every write statement reports exact tuple/byte counts.

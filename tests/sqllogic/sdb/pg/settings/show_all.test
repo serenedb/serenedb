@@ -108,8 +108,8 @@ enable_macro_dependencies	on	Enables created MACROs to create dependencies on th
 enable_optimistic_write	on	Whether or not to optimistically write large appends to disk before committing. Disable this to keep bulk appends in memory, e.g. for in-memory benchmarks.
 enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
-enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
-enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
+enable_progress_bar	off	Enables the progress bar, which prints progress to the terminal during long queries.
+enable_progress_bar_print	on	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
 enable_server_cert_verification	off	Enable server side certificate verification.
 enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
 enabled_log_types	(empty)	Sets the list of enabled log types.
@@ -465,8 +465,8 @@ enable_macro_dependencies	on	Enables created MACROs to create dependencies on th
 enable_optimistic_write	on	Whether or not to optimistically write large appends to disk before committing. Disable this to keep bulk appends in memory, e.g. for in-memory benchmarks.
 enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
-enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
-enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
+enable_progress_bar	off	Enables the progress bar, which prints progress to the terminal during long queries.
+enable_progress_bar_print	on	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
 enable_server_cert_verification	off	Enable server side certificate verification.
 enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
 enabled_log_types	(empty)	Sets the list of enabled log types.

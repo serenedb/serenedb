@@ -323,8 +323,8 @@ What the server records about itself.
 | --- | --- | --- | --- | --- |
 | `enable_logging` | Enables the logger | `BOOLEAN` | `GLOBAL` | `1` |
 | `enable_profiling` | Enables profiling, and sets the output format (`query_tree`, `query_tree_optimizer`, `json`, `text`, `html`, `graphviz`, `yaml`, `mermaid`, `compact` or `no_output`) | `VARCHAR` | `SESSION` | NULL |
-| `enable_progress_bar` | Tracks the progress of long queries, so that `enable_progress_bar_print` can print it. On in every server session. | `BOOLEAN` | `SESSION` | `true` |
-| `enable_progress_bar_print` | Prints a progress bar for long queries, when `enable_progress_bar` is on. The bar goes to the standard output of the `serened` process, not to the client. | `BOOLEAN` | `SESSION` | `false` |
+| `enable_progress_bar` | Tracks the progress of long queries in [`serened shell`](../clients/serened-shell.md), so that `enable_progress_bar_print` can show it. A client session tracks the progress of every query for `sdb_progress` whatever this says. | `BOOLEAN` | `SESSION` | `false` |
+| `enable_progress_bar_print` | Shows a progress bar for long queries in [`serened shell`](../clients/serened-shell.md), when `enable_progress_bar` is on. A client session never prints one. | `BOOLEAN` | `SESSION` | `true` |
 | `log_query_path` | Specifies the path to which queries should be logged (default: NULL, queries are not logged). Queries are appended to the file, also when the session sets its own path again; a file another session logs to is refused. A file the server creates for the log is accessible to the server's user only. | `VARCHAR` | `SESSION` |  |
 | `logging_level` | The log level which will be recorded in the log | `VARCHAR` | `GLOBAL` | `INFO` |
 | `logging_mode` | Determines which types of log messages are logged | `VARCHAR` | `GLOBAL` | `LEVEL_ONLY` |

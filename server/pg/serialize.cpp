@@ -1817,6 +1817,8 @@ class ExactNode final : public TextNode {
  private:
   static void Size(const TextColumn& column, duckdb::idx_t begin,
                    duckdb::idx_t count, uint32_t* sizes) {
+    // Not auto: clang misses uses through a dependent auto and calls
+    // _null_text unused: https://github.com/llvm/llvm-project/issues/237370
     const ExactNode& self = *static_cast<const ExactNode*>(column.state);
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
@@ -1830,6 +1832,8 @@ class ExactNode final : public TextNode {
 
   static void Write(const TextColumn& column, duckdb::idx_t begin,
                     duckdb::idx_t count, char** cursors) {
+    // Not auto: clang misses uses through a dependent auto and calls
+    // _null_text unused: https://github.com/llvm/llvm-project/issues/237370
     const ExactNode& self = *static_cast<const ExactNode*>(column.state);
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
@@ -1890,6 +1894,8 @@ class AppendedNode final : public TextNode {
  private:
   static void Rows(const void* state, duckdb::idx_t begin, duckdb::idx_t count,
                    std::string& scratch, duckdb::idx_t* offsets) {
+    // Not auto: clang misses uses through a dependent auto and calls
+    // _null_text unused: https://github.com/llvm/llvm-project/issues/237370
     const AppendedNode& self = *static_cast<const AppendedNode*>(state);
     const duckdb::VectorRows rows{self._args.data->unified};
     for (duckdb::idx_t i = 0; i < count; ++i) {

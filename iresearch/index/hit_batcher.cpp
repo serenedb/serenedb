@@ -44,7 +44,6 @@ bool IsListLike(const duckdb::LogicalType& type) noexcept {
 
 constexpr duckdb::idx_t kDenseDensity = 32;
 constexpr duckdb::idx_t kMinDenseBatch = 64;
-constexpr uint64_t kMinAhead = duckdb::InputFile::MAX_HINT;
 
 }  // namespace
 
@@ -83,11 +82,12 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_col = nullptr;
   _rg_cache_begin = 1;
   _rg_cache_end = 0;
-  _ahead_rg_begin = 0;
-  _ahead_rg_end = 0;
+  _ahead_begin = 0;
+  _ahead_end = 0;
   _ahead_next_end = 0;
   _ahead_refill = 0;
-  _ahead_window = 0;
+  _ahead_hinted = 0;
+  _ahead_run = 0;
   _col_reader = &segment.Base().Columns();
   if (_ctx) {
     _ctx->Reset(*_col_reader);
@@ -353,34 +353,41 @@ void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
   for (const auto& c : _columns) {
     c.reader->CollectBlocks(anchor, anchor + span - 1, _extents);
   }
+  uint64_t bytes = 0;
+  for (const auto& extent : _extents) {
+    bytes += extent.size;
+  }
   file->Prefetch(_extents);
-  ReadAhead(*file, anchor);
+  ReadAhead(*file, anchor, bytes);
 }
 
-void HitBatcher::ReadAhead(const duckdb::InputFile& file, uint64_t row) {
-  if (_rg_col == nullptr || (row >= _ahead_rg_begin && row < _ahead_rg_end)) {
+void HitBatcher::ReadAhead(const duckdb::InputFile& file, uint64_t row,
+                           uint64_t read) {
+  if (_rg_col == nullptr || (row >= _ahead_begin && row < _ahead_end)) {
     return;
   }
   const auto rows = _rg_col->RowCount();
-  const bool follows = row >= _ahead_rg_end && row < _ahead_next_end;
+  const bool follows = row >= _ahead_end && row < _ahead_next_end;
   const auto end = _rg_col->RowGroupEnd(row);
-  _ahead_rg_begin = row;
-  _ahead_rg_end = end;
+  _ahead_begin = row;
+  _ahead_end = end;
   _ahead_next_end = end < rows ? _rg_col->RowGroupEnd(end) : end;
   if (!follows) {
+    _ahead_run = read;
     _ahead_refill = 0;
-    _ahead_window = 0;
+    _ahead_hinted = 0;
     return;
   }
+  _ahead_run += read;
   if (end < _ahead_refill) {
     return;
   }
-  _ahead_window = std::min(_ahead_bytes, std::max(_ahead_window * 2, kMinAhead));
+  const auto window = std::min(_ahead_bytes, _ahead_run);
+  auto at = std::max(end, _ahead_hinted);
+  _ahead_refill = at;
   _extents.clear();
   uint64_t bytes = 0;
-  auto at = end;
-  _ahead_refill = 0;
-  while (at < rows && bytes < _ahead_window) {
+  while (at < rows && bytes < window) {
     const auto next = _rg_col->RowGroupEnd(at);
     const auto from = _extents.size();
     for (const auto& c : _columns) {
@@ -390,13 +397,8 @@ void HitBatcher::ReadAhead(const duckdb::InputFile& file, uint64_t row) {
       bytes += _extents[i].size;
     }
     at = next;
-    if (_ahead_refill == 0 && bytes * 2 >= _ahead_window) {
-      _ahead_refill = at;
-    }
   }
-  if (_ahead_refill == 0) {
-    _ahead_refill = at;
-  }
+  _ahead_hinted = at;
   if (!_extents.empty()) {
     file.Hint(_extents, bytes);
   }

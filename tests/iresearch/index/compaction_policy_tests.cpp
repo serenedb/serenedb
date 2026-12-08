@@ -800,6 +800,38 @@ TEST(CompactionTierTest, LargestShareKeepsBigSegmentsOutOfSmallMerges) {
   EXPECT_EQ((Sizes{1, 2, 3}), merged({1, 2, 3, 700}));
 }
 
+TEST(CompactionTierTest, LargeSegmentsAreNotRewrittenToRemoveOne) {
+  irs::index_utils::CompactionTier options;
+  options.floor_segment_bytes = 10;
+  options.max_segments = 10;
+  options.min_segments = 1;
+  options.max_segments_bytes = 5000;
+  const auto merged = [&](std::vector<size_t> sizes) {
+    Segments meta;
+    for (size_t i = 0; i != sizes.size(); ++i) {
+      AddSegment(meta, std::to_string(i), 100, 100, sizes[i]);
+    }
+    IndexReaderMock reader{meta};
+    irs::CompactingSegments compacting_segments;
+    irs::Compaction candidates;
+    irs::index_utils::MakePolicy(options)(candidates, reader,
+                                          compacting_segments);
+    sizes.clear();
+    for (const auto* candidate : candidates) {
+      sizes.push_back(candidate->Base().Bytes());
+    }
+    absl::c_sort(sizes);
+    return sizes;
+  };
+  using Sizes = std::vector<size_t>;
+  EXPECT_EQ((Sizes{}), merged({2400, 2400}));
+  EXPECT_EQ((Sizes{}), merged({2400, 2400, 2400}));
+  EXPECT_EQ((Sizes{1200, 1300}), merged({1200, 1300}));
+  EXPECT_EQ((Sizes{1600, 1600, 1600}), merged({1600, 1600, 1600}));
+  EXPECT_EQ((Sizes(10, 340)), merged(Sizes(10, 340)));
+  EXPECT_EQ((Sizes{100, 100}), merged({100, 100, 2400, 2400}));
+}
+
 TEST(CompactionTierTest, Defaults) {
   irs::index_utils::CompactionTier options;
   auto policy = irs::index_utils::MakePolicy(options);

@@ -405,11 +405,11 @@ def test_a_cold_search_that_matches_every_row_group_reads_its_columns_ahead(
         "SELECT v % 7, count(*) FROM logs WHERE body @@ 'alpha' "
         "GROUP BY ALL ORDER BY ALL")
     assert fetched * 10 >= stored * 9, (fetched, stored)
-    assert len(reads) * 4 <= groups, len(reads)
+    assert len(reads) * 3 <= groups * 2, len(reads)
     assert _rounds(reads) <= 8, _rounds(reads)
 
 
-def test_a_cold_search_that_matches_few_row_groups_reads_only_their_columns(
+def test_a_cold_search_that_matches_few_row_groups_reads_little_past_them(
         tmp_path: Path) -> None:
     groups = 48
     reads, fetched, stored = _cold_search(
@@ -418,7 +418,7 @@ def test_a_cold_search_that_matches_few_row_groups_reads_only_their_columns(
         groups,
         "SELECT v % 7, count(*) FROM logs WHERE body @@ 'alpha' "
         "GROUP BY ALL ORDER BY ALL")
-    assert 0 < fetched * 5 < stored, (fetched, stored)
+    assert 0 < fetched * 3 < stored, (fetched, stored)
 
 
 @pytest.mark.parametrize("query", [

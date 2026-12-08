@@ -2389,13 +2389,16 @@ void PushTsDictColumnFilters(duckdb::unique_ptr<duckdb::LogicalOperator>& op) {
   }
   PlannedScan scan{op->children[0]->Cast<duckdb::LogicalGet>()};
   auto& exprs = filter.expressions;
-  for (size_t i = 0; i < exprs.size();) {
+  size_t out = 0;
+  for (size_t i = 0; i < exprs.size(); ++i) {
     if (!IsReadableColumn(ColumnFilterTarget(*exprs[i], scan), scan)) {
-      ++i;
+      if (out != i) {
+        exprs[out] = std::move(exprs[i]);
+      }
+      ++out;
       continue;
     }
     auto expr = std::move(exprs[i]);
-    exprs.erase(exprs.begin() + i);
     duckdb::ProjectionIndex column;
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundColumnRefExpression>(
@@ -2408,6 +2411,7 @@ void PushTsDictColumnFilters(duckdb::unique_ptr<duckdb::LogicalOperator>& op) {
     scan.Get().table_filters.PushFilter(
       column, duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(expr)));
   }
+  exprs.erase(exprs.begin() + out, exprs.end());
   if (exprs.empty()) {
     op = std::move(op->children[0]);
   }

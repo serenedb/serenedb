@@ -2305,19 +2305,17 @@ class TsDictFilterClaim {
         continue;
       }
       auto expr = std::move(_filters[i]);
-      std::optional<duckdb::ColumnBinding> binding;
+      duckdb::ProjectionIndex column;
       duckdb::ExpressionIterator::VisitExpressionMutable<
         duckdb::BoundColumnRefExpression>(
         expr, [&](duckdb::BoundColumnRefExpression& ref,
                   duckdb::unique_ptr<duckdb::Expression>& child) {
-          binding = ref.Binding();
+          column = ref.Binding().column_index;
           child = duckdb::make_uniq<duckdb::BoundReferenceExpression>(
             ref.GetAlias(), ref.GetReturnType(), 0ULL);
         });
-      SDB_ASSERT(binding);
       get.table_filters.PushFilter(
-        binding->column_index,
-        duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(expr)));
+        column, duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(expr)));
     }
     return true;
   }

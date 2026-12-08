@@ -87,7 +87,6 @@
 #include "pg/option_help.h"
 #include "pg/options_parser.h"
 #include "pg/tokenizer_options.h"
-#include "search/memory_account.h"
 #include "search/search_analyzer_impl.h"
 
 namespace sdb::pg {
@@ -628,13 +627,19 @@ class CreateTSDictionaryOptions : public OptionsParser {
 
   template<typename Opts>
   Opts BuildComposite() {
-    return Opts{.children = {std::from_range, _children}};
+    return Opts{
+      .children = {
+        std::from_range,
+        std::views::transform(
+          _children, [](auto& child) -> irs::analysis::TokenizerOptions& {
+            return *child;
+          })}};
   }
 
   irs::analysis::TreeChild<irs::analysis::TokenizerOptions> TakeBaseAnalyzer() {
-    SDB_ASSERT(_children.size() == 1);
+    SDB_ASSERT(_children.size() == 1 && _children.front());
     return irs::analysis::TreeChild<irs::analysis::TokenizerOptions>{
-      std::move(_children.front())};
+      std::move(*_children.front())};
   }
 
   irs::analysis::WildcardTokenizer::Options BuildWildcard() {
@@ -925,7 +930,7 @@ void CompileTokenizer(duckdb::ClientContext& context,
   auto test_analyzer = irs::analysis::CreateTokenizer(
     bound,
     duckdb::DatabaseInstance::GetDatabase(context).GetSharedObjectCache(),
-    search::SessionAccount(context));
+    irs::GlobalAccount());
   SDB_ASSERT(test_analyzer);
   test_analyzer->Bind(context);
   irs::Finally unbind = [&]() noexcept { test_analyzer->Unbind(); };

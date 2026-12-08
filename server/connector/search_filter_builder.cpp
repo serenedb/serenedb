@@ -1982,7 +1982,6 @@ const irs::Scorer* ResolveScoreOverride(const FilterContext& ctx,
                "index."));
   }
   auto owned = search::MakeScorer(
-    ctx.Alloc(),
     search::ParseScorerExpression(&ctx.client_context, expr, "::score"));
   if (!owned) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1995,7 +1994,7 @@ const irs::Scorer* ResolveScoreOverride(const FilterContext& ctx,
     return known->get();
   }
   const auto* scorer = owned.get();
-  sink.push_back(irs::ShareTracked(std::move(owned)));
+  sink.emplace_back(std::move(owned));
   return scorer;
 }
 
@@ -2075,9 +2074,8 @@ void ApplyScoreOverride(const FilterContext& ctx, irs::BooleanFilter& scope,
 // A modifier claims exactly the clauses the inner build produced, and a
 // bucket gives no way to name them afterwards -- the term side is sorted
 // rather than appended -- so the build gets a node of its own.
-irs::TrackedUniquePtr<irs::BooleanFilter> OpenScope(
-  irs::TrackedAllocator<> alloc) {
-  return irs::MakeTrackedObject<irs::BooleanFilter>(alloc);
+irs::TrackedUniquePtr<irs::BooleanFilter> OpenScope() {
+  return irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
 }
 
 BoolTarget ScopeTarget(const irs::TrackedUniquePtr<irs::BooleanFilter>& scope) {
@@ -2167,7 +2165,7 @@ bool TryDispatchScoreCast(BoolTarget parent, const FilterContext& ctx,
     return false;
   }
   const auto* scorer = ResolveScoreOverride(ctx, *expr);
-  auto scope = OpenScope(ctx.Alloc());
+  auto scope = OpenScope();
   BuildTSQuery(ScopeTarget(scope), ctx, column_info,
                duckdb::BoundCastExpression::Child(cast_expr));
   ApplyScoreOverride(ctx, *scope, scorer);
@@ -2186,7 +2184,7 @@ bool TryDispatchMergeCast(BoolTarget parent, const FilterContext& ctx,
   if (!merge) {
     return false;
   }
-  auto scope = OpenScope(ctx.Alloc());
+  auto scope = OpenScope();
   BuildTSQuery(ScopeTarget(scope), ctx, column_info,
                duckdb::BoundCastExpression::Child(cast_expr));
   ApplyMerge(*scope, *merge);
@@ -2234,7 +2232,7 @@ bool TryDispatchMinMatchCast(BoolTarget parent, const FilterContext& ctx,
 irs::TrackedUniquePtr<irs::BooleanFilter> BuildSqlModifierScope(
   const FilterContext& ctx, const duckdb::Expression& child,
   std::string_view modifier, std::string_view hint) {
-  auto scope = OpenScope(ctx.Alloc());
+  auto scope = OpenScope();
   if (auto s = FromExpression(ScopeTarget(scope), ctx, child); !s.ok()) {
     ThrowUnclaimedModifier(modifier, s, hint);
   }
@@ -2952,25 +2950,19 @@ struct NumericBound {
     Empty,
   };
 
-  explicit NumericBound(irs::TrackedAllocator<> alloc,
-                        Kind kind = Kind::Unbounded, bool strict = false)
-    : kind{kind},
-      term{irs::TrackedAllocator<irs::byte_type>{alloc}},
-      strict{strict} {}
-
-  Kind kind;
-  irs::TrackedBstring term;
-  bool strict;
+  Kind kind = Kind::Unbounded;
+  irs::TrackedBstring term{
+    irs::TrackedAllocator<irs::byte_type>{irs::GlobalAccount()}};
+  bool strict = false;
 };
 
-NumericBound ResolveNumericBound(irs::TrackedAllocator<> alloc,
-                                 const duckdb::LogicalType& type,
+NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
                                  const duckdb::Value& value, bool upper,
                                  bool strict) {
   auto cast = CastToColumn(value, type);
   if (cast.outside != 0) {
     if ((cast.outside > 0) != upper) {
-      return NumericBound{alloc, NumericBound::Kind::Empty};
+      return {.kind = NumericBound::Kind::Empty};
     }
     cast = CastToColumn(upper ? duckdb::Value::MaximumValue(type)
                               : duckdb::Value::MinimumValue(type),
@@ -2979,7 +2971,7 @@ NumericBound ResolveNumericBound(irs::TrackedAllocator<> alloc,
   } else if (const int order = CastOrder(cast.value, value); order != 0) {
     strict = upper ? order > 0 : order < 0;
   }
-  NumericBound bound{alloc, NumericBound::Kind::Term, strict};
+  NumericBound bound{.kind = NumericBound::Kind::Term, .strict = strict};
   WithNumericValue(type, cast.value,
                    [&](auto v) { irs::SetGranularNumericTerm(bound.term, v); });
   return bound;
@@ -3046,14 +3038,13 @@ void AddNumericRange(BoolTarget target, const FilterContext& ctx,
                      bool min_strict, const duckdb::Value* max,
                      bool max_strict) {
   const auto& type = info.logical_type;
-  const auto alloc = target.node->get_allocator();
-  NumericBound lower{alloc};
-  NumericBound upper{alloc};
+  NumericBound lower;
+  NumericBound upper;
   if (min) {
-    lower = ResolveNumericBound(alloc, type, *min, false, min_strict);
+    lower = ResolveNumericBound(type, *min, false, min_strict);
   }
   if (max) {
-    upper = ResolveNumericBound(alloc, type, *max, true, max_strict);
+    upper = ResolveNumericBound(type, *max, true, max_strict);
   }
   if (lower.kind == NumericBound::Kind::Empty ||
       upper.kind == NumericBound::Kind::Empty) {
@@ -3319,8 +3310,8 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
   // pays for the node that names them.
   const bool scoped =
     !parts->scorer.empty() || parts->merge != TSQueryMerge::Default;
-  auto scope = scoped ? OpenScope(ctx.Alloc())
-                      : irs::TrackedUniquePtr<irs::BooleanFilter>{};
+  auto scope =
+    scoped ? OpenScope() : irs::TrackedUniquePtr<irs::BooleanFilter>{};
   const auto into = scoped ? ScopeTarget(scope) : parent;
   const auto emit = [&](const FilterContext& sub_ctx) {
     if (structured) {
@@ -3570,7 +3561,7 @@ absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
   if (conjunct.GetRewriteGuard() != duckdb::RewriteGuard::DERIVED) {
     return FromExpression(filter, ctx, conjunct);
   }
-  auto scope = OpenScope(ctx.Alloc());
+  auto scope = OpenScope();
   if (auto s = FromExpression(ScopeTarget(scope), ctx, conjunct); !s.ok()) {
     return s;
   }
@@ -3621,8 +3612,7 @@ irs::TrackedUniquePtr<irs::BooleanFilter> MakeConjunctFilter(
   const duckdb::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers) {
-  auto node =
-    irs::MakeTrackedObject<irs::BooleanFilter>(search::SessionAccount(context));
+  auto node = irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
   const auto status = MakeSearchFilter(*node, {&conjunct, 1}, column_getter,
                                        context, expr_getter, scorers);
   if (!status.ok() || node->Empty()) {

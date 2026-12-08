@@ -75,7 +75,6 @@
 #include "connector/scan/scan_function.h"
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_profile.h"
-#include "search/memory_account.h"
 
 namespace sdb::connector {
 
@@ -404,15 +403,11 @@ class ScanBarrier {
 
 struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   struct QueryArena {
-    explicit QueryArena(irs::TrackedAllocator<> alloc) : budget{alloc} {}
-
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{irs::GlobalAccount()};
     irs::QueryMemory memory{budget};
   };
 
-  explicit ScanGlobalState(irs::TrackedAllocator<> alloc) : budget{alloc} {}
-
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   const ScanBindData* scan = nullptr;
   duckdb::ClientContext* client_context = nullptr;
   std::span<const irs::SegmentView> reader;
@@ -625,9 +620,7 @@ struct RowGroupChecks {
 };
 
 struct ScanLocalState : public duckdb::LocalTableFunctionState {
-  explicit ScanLocalState(irs::TrackedAllocator<> alloc) : budget{alloc} {}
-
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::PlanMemory plan_memory{budget};
   duckdb::DataChunk scan_chunk;
   uint32_t worker = std::numeric_limits<uint32_t>::max();
@@ -676,10 +669,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
 duckdb::RandomEngine& SampleRandom(const ScanGlobalState& g, ScanLocalState& l);
 
 struct FetchLocalState {
-  explicit FetchLocalState(irs::TrackedAllocator<> alloc)
-    : fetch_budget{alloc} {}
-
-  irs::LocalBudget fetch_budget;
+  irs::LocalBudget fetch_budget{irs::GlobalAccount()};
   std::unique_ptr<irs::HitBatcher> hit_batcher;
   irs::PlanMemory offsets_memory{fetch_budget};
   std::vector<FieldEntry> offsets_entries;
@@ -697,8 +687,6 @@ struct FetchLocalState {
 };
 
 struct CountLocalState final : public ScanLocalState {
-  using ScanLocalState::ScanLocalState;
-
   uint64_t local_count = 0;
   uint64_t to_emit = 0;
   ColFilterVerify col_verify;
@@ -708,8 +696,6 @@ struct CountLocalState final : public ScanLocalState {
 };
 
 struct ColScanLocalState final : public ScanLocalState {
-  using ScanLocalState::ScanLocalState;
-
   uint64_t doc_cursor = 0;
   uint64_t doc_end = 0;
   FullScanner* scanner = nullptr;
@@ -721,9 +707,6 @@ struct ColScanLocalState final : public ScanLocalState {
 };
 
 struct StreamLocalState final : public ScanLocalState, FetchLocalState {
-  explicit StreamLocalState(irs::TrackedAllocator<> alloc)
-    : ScanLocalState{alloc}, FetchLocalState{alloc} {}
-
   irs::ColumnArgsFetcher score_fetcher{irs::TrackedAllocator<>{budget}};
   irs::hits::Root::ptr hits_root;
   irs::docs::Root::ptr docs_root;
@@ -745,9 +728,6 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
 };
 
 struct RankedLocalState : public ScanLocalState, FetchLocalState {
-  explicit RankedLocalState(irs::TrackedAllocator<> alloc)
-    : ScanLocalState{alloc}, FetchLocalState{alloc} {}
-
   irs::ColumnArgsFetcher score_fetcher{irs::TrackedAllocator<>{budget}};
   ColFilterVerify col_verify;
   bool claimed = false;
@@ -762,8 +742,6 @@ struct RankedLocalState : public ScanLocalState, FetchLocalState {
 };
 
 struct TopKLocalState final : public RankedLocalState {
-  using RankedLocalState::RankedLocalState;
-
   std::span<irs::ScoreDoc> hit_slice;
   std::optional<irs::LoserScoreCollector> collector;
   irs::top::Root::ptr root;
@@ -778,16 +756,13 @@ struct TopKLocalState final : public RankedLocalState {
 };
 
 struct AnnLocalState final : public RankedLocalState {
-  using RankedLocalState::RankedLocalState;
-
   std::optional<irs::ann::SharedFloor> segment_floor;
   std::optional<irs::ann::Collector> collector;
   irs::ann::Root::ptr root;
   uint32_t pool_seg = std::numeric_limits<uint32_t>::max();
   std::vector<irs::ScoreDoc> pending;
   std::vector<irs::ScoreDoc> rescored;
-  irs::TrackedVector<irs::TrackedOwnedPtr<irs::detail::RawVectorReader>>
-    rescorers{irs::TrackedAllocator<>{budget}};
+  std::vector<irs::TrackedOwnedPtr<irs::detail::RawVectorReader>> rescorers;
   std::vector<irs::doc_id_t> rescore_docs;
   std::vector<irs::score_t> rescore_scores;
   ColFilterVerify column_verify;

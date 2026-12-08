@@ -25,7 +25,6 @@
 
 #include <duckdb/common/fault_points.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 
 #include "catalog/transaction.h"
 #include "connector/column_id.h"

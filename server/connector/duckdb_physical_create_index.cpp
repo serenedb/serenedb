@@ -81,7 +81,6 @@
 #include "pg/progress_registry.h"
 #include "pg/types/logical.h"
 #include "query/config_variable_names.h"
-#include "search/memory_account.h"
 #include "search/store.h"
 #include "search/table_keys.h"
 
@@ -430,7 +429,7 @@ SereneDBPhysicalCreateIndex::GetLocalSinkState(
   lstate->version = inverted_storage.Version();
   lstate->search_trx->SetFieldOptions(gstate.config);
   lstate->writer = std::make_unique<DuckDBSearchSinkInsertWriter>(
-    search::SessionAccount(context.client), *lstate->search_trx,
+    *lstate->search_trx,
     [&gstate](irs::field_id id) { return gstate.tokenizers.Acquire(id); },
     IndexedColumnIds(*gstate.config), MakeEntryInfoProvider(*gstate.config),
     gstate.config->pk);

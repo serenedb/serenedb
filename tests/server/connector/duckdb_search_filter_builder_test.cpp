@@ -1236,17 +1236,17 @@ connector::inet_terms::Bytes InetNetworkOf(std::string_view text) {
 }
 
 irs::TrackedBstring InetLevelTerm(std::string_view network, uint32_t level) {
-  return connector::inet_terms::LevelTermOf(
-    InetOf(network).family, level, InetNetworkOf(network), TestAccount());
+  return connector::inet_terms::LevelTermOf(InetOf(network).family, level,
+                                            InetNetworkOf(network));
 }
 
 irs::TrackedBstring InetExactTerm(std::string_view text) {
-  return connector::inet_terms::ExactTermOf(InetOf(text), TestAccount());
+  return connector::inet_terms::ExactTermOf(InetOf(text));
 }
 
 irs::TrackedBstring InetFirstExactTerm(std::string_view network) {
-  return connector::inet_terms::FirstExactTermOf(
-    InetOf(network).family, InetNetworkOf(network), TestAccount());
+  return connector::inet_terms::FirstExactTermOf(InetOf(network).family,
+                                                 InetNetworkOf(network));
 }
 
 void AddInetRange(BoolTarget target, irs::TrackedBstring min,
@@ -1281,7 +1281,7 @@ void AddInetFamilyPrefix(BoolTarget target,
   *prefix.mutable_field_id() = ExpectedFieldId(1);
   prefix.SetScorer(&irs::ForceConstScore());
   prefix.mutable_options()->term =
-    connector::inet_terms::CoarsestLevelPrefixOf(family, TestAccount());
+    connector::inet_terms::CoarsestLevelPrefixOf(family);
 }
 
 TEST_F(SearchFilterBuilderTest, test_InetGreaterOrEqualFromBucketStart) {
@@ -1352,8 +1352,8 @@ TEST_F(SearchFilterBuilderTest, test_Boost_InetContainedBy) {
   boosted.node->SetBoost(2.0f);
   auto contained = AddConjunction(boosted);
   AddInetTerm(contained, InetLevelTerm("10.0.0.0", 3));
-  const auto mask7 = connector::inet_terms::MaskTermOf(
-    connector::inet_terms::Family::V4, 7, TestAccount());
+  const auto mask7 =
+    connector::inet_terms::MaskTermOf(connector::inet_terms::Family::V4, 7);
   AddInetRange({contained.node, irs::Occur::MustNot}, mask7, kIncl, mask7,
                kIncl);
   AssertFilter(expected,

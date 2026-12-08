@@ -29,7 +29,6 @@
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -175,13 +174,9 @@ Bytes Network(const Inet& value, uint32_t bits);
 Bytes Broadcast(const Inet& value, uint32_t bits);
 uint32_t MinMaskOf(Family family, const Bytes& network);
 
-irs::TrackedBstring ExactTermOf(const Inet& value,
-                                irs::TrackedAllocator<> alloc);
-void AppendExactTerm(const Inet& value, irs::containers::TrackedStrings& terms);
-irs::TrackedBstring FirstExactTermOf(Family family, const Bytes& network,
-                                     irs::TrackedAllocator<> alloc);
-irs::TrackedBstring LastExactTermOf(Family family, const Bytes& network,
-                                    irs::TrackedAllocator<> alloc);
+irs::TrackedBstring ExactTermOf(const Inet& value);
+irs::TrackedBstring FirstExactTermOf(Family family, const Bytes& network);
+irs::TrackedBstring LastExactTermOf(Family family, const Bytes& network);
 
 struct NetworkPiece {
   uint32_t level;
@@ -192,18 +187,13 @@ struct NetworkPiece {
 std::vector<NetworkPiece> SplitNetworks(Family family, const Bytes& first,
                                         const Bytes& last);
 irs::TrackedBstring LevelTermOf(Family family, uint32_t level,
-                                const Bytes& network,
-                                irs::TrackedAllocator<> alloc);
-irs::TrackedBstring MaskTermOf(Family family, uint8_t mask,
-                               irs::TrackedAllocator<> alloc);
+                                const Bytes& network);
+irs::TrackedBstring MaskTermOf(Family family, uint8_t mask);
+irs::TrackedBstring ExactPrefixOf(Family family, const Bytes& network);
 irs::TrackedBstring ExactPrefixOf(Family family, const Bytes& network,
-                                  irs::TrackedAllocator<> alloc);
-irs::TrackedBstring ExactPrefixOf(Family family, const Bytes& network,
-                                  uint16_t mask, irs::TrackedAllocator<> alloc);
-irs::TrackedBstring ExactUpperOf(Family family, const Bytes& network,
-                                 irs::TrackedAllocator<> alloc);
-irs::TrackedBstring CoarsestLevelPrefixOf(Family family,
-                                          irs::TrackedAllocator<> alloc);
+                                  uint16_t mask);
+irs::TrackedBstring ExactUpperOf(Family family, const Bytes& network);
+irs::TrackedBstring CoarsestLevelPrefixOf(Family family);
 
 std::string Describe(irs::bytes_view term);
 

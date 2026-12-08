@@ -97,7 +97,7 @@ TEST(scan_profile, each_report_renders_the_plans_made_so_far) {
   tree.root.children.emplace_back("Phrase");
   tree.boxes.push_back({.filter = &root});
   tree.boxes.push_back({.filter = &part, .parent = 0, .node = 1});
-  ScanProfile profile{TestAccount(), std::move(tree), {}, "", true, 0};
+  ScanProfile profile{std::move(tree), {}, "", true, 0};
   profile.FinishInit();
 
   duckdb::OperatorMetrics first;
@@ -129,7 +129,7 @@ TEST(scan_profile, a_filter_never_prepared_shows_no_counts) {
   tree.root.children.emplace_back("Term");
   tree.boxes.push_back({.filter = &root});
   tree.boxes.push_back({.filter = &inner, .parent = 0, .node = 1});
-  ScanProfile profile{TestAccount(), std::move(tree), {}, "", false, 0};
+  ScanProfile profile{std::move(tree), {}, "", false, 0};
   irs::LocalBudget budget{TestAccount()};
   irs::QueryMemory memory{budget};
   profile.Query().Prepare(root, irs::SegmentView::Empty(), {.memory = memory});
@@ -150,12 +150,8 @@ TEST(scan_profile, a_filter_never_prepared_shows_no_counts) {
 TEST(scan_profile, column_filter_shows_what_its_checks_saw) {
   ScanChecks checks;
   checks.nodes.emplace_back("Column");
-  ScanProfile profile{TestAccount(),
-                      irs::FilterTree{duckdb::ExplainNode{}},
-                      std::move(checks),
-                      "",
-                      false,
-                      0};
+  ScanProfile profile{irs::FilterTree{duckdb::ExplainNode{}}, std::move(checks),
+                      "", false, 0};
   EvenDocs even;
   irs::detail::TableFilter* table = &even;
   irs::LocalBudget budget{TestAccount()};

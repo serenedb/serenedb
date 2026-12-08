@@ -34,16 +34,12 @@ namespace sdb::connector {
 namespace {
 
 struct GeoCheckData {
-  GeoCheckData(irs::TrackedAllocator<> alloc,
-               const irs::GeoFilterOptionsBase& options,
+  GeoCheckData(const irs::GeoFilterOptionsBase& options,
                const irs::GeoAcceptor& acceptor)
-    : account{alloc},
-      budget{alloc},
-      parser{irs::ParserOf(options, arena, irs::TrackedAllocator<>{budget})},
+    : parser{irs::ParserOf(options, arena, irs::TrackedAllocator<>{budget})},
       acceptor{acceptor} {}
 
-  irs::TrackedAllocator<> account;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ArenaAllocator arena{budget};
   irs::GeoParser parser;
   irs::GeoAcceptor acceptor;
@@ -67,13 +63,12 @@ using GeoCheckBind = SharedCheckBind<GeoCheckData>;
 struct GeoCheckState final : duckdb::FunctionLocalState {
   explicit GeoCheckState(const GeoCheckData& data)
     : data{data},
-      budget{data.account},
       parser{CopyParser(data.parser, irs::TrackedAllocator<>{budget})} {
     std::visit([&](const auto& p) { irs::SeedShape(p, shape); }, parser);
   }
 
   const GeoCheckData& data;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::GeoParser parser;
   irs::geo::ShapeContainer shape{irs::TrackedAllocator<>{budget}};
 };
@@ -100,9 +95,8 @@ DeferredCheck MakeGeoCheck(const irs::Filter& source,
                            irs::field_id column,
                            const duckdb::LogicalType& type) {
   SDB_ASSERT(options.plan);
-  auto bind =
-    duckdb::make_uniq<GeoCheckBind>(std::make_shared<const GeoCheckData>(
-      source.get_allocator(), options, options.plan->acceptor));
+  auto bind = duckdb::make_uniq<GeoCheckBind>(
+    std::make_shared<const GeoCheckData>(options, options.plan->acceptor));
   return Split(source, column, type, "sdb_geo_check", CheckGeo, std::move(bind),
                InitCheck<GeoCheckState, GeoCheckData>);
 }

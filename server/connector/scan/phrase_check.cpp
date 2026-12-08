@@ -41,8 +41,7 @@ const irs::ByPhrase& PhraseOf(const irs::Filter& source) noexcept {
 struct PhraseCheckData {
   explicit PhraseCheckData(irs::Filter::ptr phrase,
                            std::span<const irs::SegmentView> reader)
-    : budget{phrase->get_allocator()},
-      source{std::move(phrase)},
+    : source{std::move(phrase)},
       compiled{arena,
                PhraseOf(*source).options(),
                {},
@@ -50,7 +49,7 @@ struct PhraseCheckData {
                                     PhraseOf(*source).field_id(),
                                     PhraseOf(*source).dict())} {}
 
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ArenaAllocator arena{budget};
   irs::Filter::ptr source;
   irs::CompiledPhrase compiled;
@@ -60,11 +59,10 @@ using PhraseCheckBind = SharedCheckBind<PhraseCheckData>;
 
 struct PhraseCheckState final : duckdb::FunctionLocalState {
   explicit PhraseCheckState(const PhraseCheckData& data)
-    : budget{data.source->get_allocator()},
-      check{irs::TrackedAllocator<>{budget}, data.compiled,
+    : check{irs::TrackedAllocator<>{budget}, data.compiled,
             PhraseOf(*data.source).options().tokenizer(), false} {}
 
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::PhraseCheck check;
 };
 

@@ -35,7 +35,6 @@
 #include <iresearch/index/column_extract.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <span>
 #include <vector>

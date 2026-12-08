@@ -38,6 +38,7 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
                                               AnnLocalState& l, uint32_t seg) {
   SDB_ASSERT(g.vector_scorer != nullptr);
   const auto& vs = *g.vector_scorer;
+  const irs::TrackedAllocator<> alloc{l.budget};
   if (l.rescorers.size() <= seg) {
     l.rescorers.resize(g.reader.size());
   }
@@ -48,7 +49,6 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
     if (!column) {
       return nullptr;
     }
-    const irs::TrackedAllocator<> alloc{l.budget};
     reader = irs::MakeTrackedOwned<irs::detail::RawVectorReader>(
       alloc, *column, sub.Base().Columns(),
       static_cast<uint32_t>(vs.query_vector.size()), alloc);
@@ -266,8 +266,7 @@ std::vector<irs::ScoreDoc> RankExactly(ScanGlobalState& g, RankedLocalState& l,
   auto vs = *g.vector_scorer;
   vs.exact = true;
   const auto filter =
-    MakeVectorFilter(search::SessionAccount(*g.client_context), vs,
-                     g.ClaimedWhere(), vs.EffectiveRadius());
+    MakeVectorFilter(vs, g.ClaimedWhere(), vs.EffectiveRadius());
   std::vector<irs::ScoreDoc> ranked;
   irs::QueryMemory query_memory{l.budget};
   irs::PlanMemory plan_memory{l.budget};
@@ -411,8 +410,7 @@ void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& /*context*/) {
       std::max<uint64_t>(uint64_t{4} * t.limit, STANDARD_VECTOR_SIZE),
       std::numeric_limits<uint32_t>::max()));
   }
-  a.floor.emplace(ranked, g.score_static_floor,
-                  search::SessionAccount(*g.client_context));
+  a.floor.emplace(ranked, g.score_static_floor, irs::GlobalAccount());
 }
 
 void InitAnnLocal(ScanGlobalState& g, AnnLocalState& l) {

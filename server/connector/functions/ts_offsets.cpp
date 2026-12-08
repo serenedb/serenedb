@@ -58,7 +58,6 @@
 #include "connector/offsets_writer.hpp"
 #include "connector/search_filter_builder.hpp"
 #include "pg/connection_context.h"
-#include "search/memory_account.h"
 
 namespace sdb::connector {
 
@@ -83,11 +82,9 @@ class SortingOffsetTokenizer final
     return "sorting_offset_tokenizer";
   }
 
-  SortingOffsetTokenizer(irs::TrackedAllocator<> alloc,
-                         catalog::Tokenizer::TokenizerWrapper inner)
-    : TypedTokenizer{alloc, irs::TokenTraits{.offsets = true}},
-      _inner{std::move(inner)},
-      _budget{alloc} {}
+  explicit SortingOffsetTokenizer(catalog::Tokenizer::TokenizerWrapper inner)
+    : TypedTokenizer{irs::GlobalAccount(), irs::TokenTraits{.offsets = true}},
+      _inner{std::move(inner)} {}
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
@@ -118,7 +115,7 @@ class SortingOffsetTokenizer final
 
  private:
   catalog::Tokenizer::TokenizerWrapper _inner;
-  irs::LocalBudget _budget;
+  irs::LocalBudget _budget{irs::GlobalAccount()};
   irs::ValueAnalyzer _analyzer{irs::TrackedAllocator<>{_budget}};
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> _tokens{
     irs::TokenTraits{.offsets = true}, irs::TrackedAllocator<>{_budget}};
@@ -135,9 +132,8 @@ catalog::Tokenizer::TokenizerWrapper EnsureOffsets(
               "dictionary: its tokenizer does not produce text offsets"));
   }
   if (id == irs::Type<irs::analysis::SparseNGramTokenizer>::id()) {
-    const auto alloc = tokenizer->get_allocator();
     return irs::analysis::TokenizerPool::Unpooled(
-      irs::MakeTrackedObject<SortingOffsetTokenizer>(alloc,
+      irs::MakeTrackedUnique<SortingOffsetTokenizer>(irs::GlobalAccount(),
                                                      std::move(tokenizer)));
   }
   return tokenizer;
@@ -160,12 +156,9 @@ struct IndexField {
 };
 
 struct OffsetsLocalState final : duckdb::FunctionLocalState {
-  explicit OffsetsLocalState(irs::TrackedAllocator<> alloc)
-    : memory_index{alloc}, budget{alloc} {}
-
   highlight::MemoryIndex memory_index;
   IndexField field;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::QueryMemory query_memory{budget};
   irs::PlanMemory plan_memory{budget};
   std::vector<irs::QueryBuilder::ptr> leaves;
@@ -196,11 +189,9 @@ auto& EnsureField(duckdb::ClientContext& context,
 }  // namespace
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
-  duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
+  duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<OffsetsLocalState>(
-    state.HasContext() ? search::SessionAccount(state.GetContext())
-                       : irs::GlobalAccount());
+  return duckdb::make_uniq<OffsetsLocalState>();
 }
 
 void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -372,8 +363,7 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
     return info;
   };
 
-  auto root =
-    irs::MakeTrackedObject<irs::BooleanFilter>(search::SessionAccount(context));
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
   duckdb::unique_ptr<duckdb::Expression> match_owner = std::move(match_expr);
   std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts{
     &match_owner, 1};
@@ -386,7 +376,7 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   irs::Filter::ptr filter = std::move(root);
   EnsureIncludeSides(*filter);
   irs::Optimize(filter);
-  return irs::ShareTracked(std::move(filter));
+  return filter;
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(

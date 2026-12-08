@@ -80,7 +80,6 @@
 #include "connector/scan/scan_bind.h"
 #include "connector/search_filter_builder.hpp"
 #include "pg/connection_context.h"
-#include "search/memory_account.h"
 
 namespace sdb::optimizer {
 namespace {
@@ -1794,8 +1793,7 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   const connector::ExpressionGetter& expr_getter,
   irs::containers::FlatHashSet<irs::field_id>& analyzed_fields,
   duckdb::ClientContext& context) {
-  auto root =
-    irs::MakeTrackedObject<irs::BooleanFilter>(search::SessionAccount(context));
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
   if (!TryClaimIResearchConjunct(*root, conjunct, getter, expr_getter,
                                  context)) {
     return nullptr;
@@ -1945,7 +1943,8 @@ class TsDictFilterClaim {
       _multi_term(filters.size(), false),
       _row_origin(filters.size(), false),
       _having_and(_bind_data.ts_dict.requests.size()),
-      _where_and{irs::MakeTrackedObject<irs::BooleanFilter>(Alloc())} {
+      _where_and{
+        irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount())} {
     _enum_fields.reserve(_bind_data.ts_dict.requests.size());
     for (const auto& req : _bind_data.ts_dict.requests) {
       _enum_fields.insert(req.field_id);
@@ -1963,10 +1962,6 @@ class TsDictFilterClaim {
   }
 
  private:
-  irs::TrackedAllocator<> Alloc() const {
-    return search::SessionAccount(_context);
-  }
-
   size_t EnumeratedFieldCount() const {
     return _bind_data.ts_dict.requests.size();
   }
@@ -2049,7 +2044,7 @@ class TsDictFilterClaim {
     if (info->tokenizer.analyzer && info->tokenizer.analyzer->type() !=
                                       irs::Type<irs::KeywordTokenizer>::id()) {
       info->tokenizer.analyzer = irs::analysis::TokenizerPool::Unpooled(
-        irs::MakeTrackedObject<irs::KeywordTokenizer>(Alloc()));
+        irs::MakeTrackedObject<irs::KeywordTokenizer>(irs::GlobalAccount()));
     }
     return info;
   }
@@ -2076,7 +2071,7 @@ class TsDictFilterClaim {
       field, _bind_data.relation.inverted_config->FindEntry(field),
       duckdb::LogicalType::VARCHAR,
       {.analyzer = irs::analysis::TokenizerPool::Unpooled(
-         irs::MakeTrackedObject<irs::KeywordTokenizer>(Alloc()))});
+         irs::MakeTrackedObject<irs::KeywordTokenizer>(irs::GlobalAccount()))});
     info.nullable = false;
     return info;
   }
@@ -2121,7 +2116,7 @@ class TsDictFilterClaim {
                                    _bind_data.ts_dict.requests[f].field_id)) {
           if (!_having_and[f]) {
             _having_and[f] =
-              irs::MakeTrackedObject<irs::BooleanFilter>(Alloc());
+              irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
           }
           _having_and[f]->Add(std::move(one), irs::Occur::Must);
           _routes[i] = TsDictRoute::HavingFast;
@@ -2172,8 +2167,7 @@ class TsDictFilterClaim {
                                   irs::optimizer::AcceptorRank(*rhs);
                          });
       }
-      _bind_data.ts_dict.requests[f].having_filter =
-        irs::ShareTracked(std::move(fused));
+      _bind_data.ts_dict.requests[f].having_filter = std::move(fused);
     }
   }
 
@@ -2219,7 +2213,7 @@ class TsDictFilterClaim {
     }
     irs::Filter::ptr doc = std::move(_where_and);
     Optimize(doc);
-    _bind_data.search.filter = irs::ShareTracked(std::move(doc));
+    _bind_data.search.filter = std::move(doc);
   }
 
   void RewritePostFilters() {

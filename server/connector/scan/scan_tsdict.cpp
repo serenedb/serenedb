@@ -47,9 +47,8 @@ struct TsDictLocalState final : public ScanLocalState {
     Where,
   };
 
-  TsDictLocalState(irs::TrackedAllocator<> alloc,
-                   std::span<const TsDictField> fields) noexcept
-    : ScanLocalState{alloc}, fields{fields} {}
+  explicit TsDictLocalState(std::span<const TsDictField> fields) noexcept
+    : fields{fields} {}
 
   std::span<const TsDictField> fields;
   CountMode count_mode = CountMode::Meta;
@@ -755,8 +754,7 @@ void BuildTsDictFields(ScanGlobalState& g) {
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
   const ScanGlobalState& g) {
-  return duckdb::make_uniq<TsDictLocalState>(
-    search::SessionAccount(*g.client_context), g.ts_dict_fields);
+  return duckdb::make_uniq<TsDictLocalState>(g.ts_dict_fields);
 }
 
 void RunTsDictScan(duckdb::ClientContext&, ScanGlobalState& g,

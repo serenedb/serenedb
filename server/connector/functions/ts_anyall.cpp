@@ -130,8 +130,8 @@ void FromTokenizeListInAnyAllOf(
                             "column"),
                     ERR_HINT(kSyntaxHint));
   }
-  TokenGroups groups{parent.node->get_allocator()};
-  irs::LocalBudget budget{ctx.Alloc()};
+  TokenGroups groups;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   irs::ValueTokens<irs::TokenLayout::TermsPos> value_tokens{
     analyzer->Traits(), irs::TrackedAllocator<>{budget}};
@@ -150,7 +150,8 @@ void FromTokenizeListInAnyAllOf(
     }
     auto raw = duckdb::StringValue::Get(elem);
     if (use_identity) {
-      groups.Push(raw);
+      auto bytes = irs::ViewCast<irs::byte_type>(std::string_view{raw});
+      groups.emplace_back().emplace_back(bytes.begin(), bytes.end());
       continue;
     }
     if (!value_analyzer.Analyze(*analyzer, raw, value_tokens)) {
@@ -159,7 +160,7 @@ void FromTokenizeListInAnyAllOf(
         ERR_MSG("Failed to analyse '", raw, "'"),
         ERR_HINT("The selected analyzer rejected this list element."));
     }
-    groups.Append(value_tokens.terms(), value_tokens.pos());
+    AppendTokenGroups(value_tokens.terms(), value_tokens.pos(), groups);
   }
 
   if (groups.empty()) {

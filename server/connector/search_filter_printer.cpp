@@ -261,9 +261,9 @@ struct PhrasePartVisitor : util::Noncopyable {
 };
 
 template<typename Options>
-std::string_view GeoVerify(const Options& options, TrackedAllocator<> alloc) {
+std::string_view GeoVerify(const Options& options) {
   return field_limits::valid(options.store_field_id) &&
-             PlanGeo(options, irs::LocalBudget{alloc})->kind ==
+             PlanGeo(options, irs::LocalBudget{irs::GlobalAccount()})->kind ==
                GeoPlan::Kind::Cells
            ? "inline"
            : "false";
@@ -646,8 +646,7 @@ struct FilterPrinter {
       node.attributes["Op"] = std::string{GeoFilterTypeName(f.options().type)};
       node.attributes["Shape"] =
         std::string{GeoShapeTypeName(f.options().shape.type())};
-      node.attributes["Verify"] =
-        std::string{GeoVerify(f.options(), f.get_allocator())};
+      node.attributes["Verify"] = std::string{GeoVerify(f.options())};
       return node;
     }
     if (type == Type<GeoDistanceFilter>::id()) {
@@ -655,8 +654,7 @@ struct FilterPrinter {
       ExplainNode node{"Geo Distance"};
       node.attributes["Field"] = FieldName(f.field_id(), f.dict());
       node.attributes["Range"] = GeoDistanceRange(f);
-      node.attributes["Verify"] =
-        std::string{GeoVerify(f.options(), f.get_allocator())};
+      node.attributes["Verify"] = std::string{GeoVerify(f.options())};
       return node;
     }
     if (type == Type<ByRadius>::id()) {

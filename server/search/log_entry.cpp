@@ -250,7 +250,7 @@ void PackBlobs(std::span<LoggedRows* const> runs,
     [&](size_t i, irs::compression::FrameVisitor visit) {
       raws[i].ForEachFrame(visit);
     },
-    irs::GlobalAccount(), parallel);
+    irs::TrackedAllocator<>{irs::GlobalAccount()}, parallel);
   for (size_t i = 0; i != blobs; ++i) {
     if (!irs::compression::Pays(staged[i])) {
       irs::compression::KeepPlain(staged[i],

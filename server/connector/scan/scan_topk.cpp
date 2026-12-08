@@ -32,7 +32,6 @@
 #include "connector/index_source_factory.h"
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
-#include "search/memory_account.h"
 
 namespace sdb::connector {
 namespace {
@@ -249,10 +248,7 @@ class FetchTask final : public duckdb::BaseExecutorTask {
  public:
   FetchTask(duckdb::TaskExecutor& executor, duckdb::ClientContext& ctx,
             ScanGlobalState& g, std::span<const FieldEntry> offsets)
-    : BaseExecutorTask{executor},
-      _ctx{ctx},
-      _g{g},
-      _fetch{search::SessionAccount(ctx)} {
+    : BaseExecutorTask{executor}, _ctx{ctx}, _g{g} {
     _fetch.offsets_entries.reserve(offsets.size());
     for (const auto& entry : offsets) {
       _fetch.offsets_entries.push_back(

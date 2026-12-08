@@ -40,8 +40,7 @@ namespace {
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& bind = input.bind_data->Cast<ScanBindData>();
-  auto state =
-    duckdb::make_uniq<ScanGlobalState>(search::SessionAccount(context));
+  auto state = duckdb::make_uniq<ScanGlobalState>();
   InitScanState(*state, &context, bind, input);
   state->scan = &bind;
   state->view = bind.Read(context);
@@ -55,9 +54,6 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
 
 struct LookupLocalState final : duckdb::LocalTableFunctionState,
                                 FetchLocalState {
-  explicit LookupLocalState(irs::TrackedAllocator<> alloc)
-    : FetchLocalState{alloc} {}
-
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;
   std::unique_ptr<duckdb::Vector> pk;
@@ -69,8 +65,7 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* global_state) {
   const auto& g = global_state->Cast<ScanGlobalState>();
-  auto state =
-    duckdb::make_uniq<LookupLocalState>(search::SessionAccount(context.client));
+  auto state = duckdb::make_uniq<LookupLocalState>();
   state->tmp.Initialize(context.client, g.projected_types);
   state->fetched.Initialize(context.client, g.projected_types);
   return state;

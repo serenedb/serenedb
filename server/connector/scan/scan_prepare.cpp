@@ -31,7 +31,6 @@
 
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
-#include "search/memory_account.h"
 
 namespace sdb::connector {
 namespace {
@@ -39,9 +38,7 @@ namespace {
 irs::QueryMemory& QueryMemoryOf(ScanGlobalState& g, ScanLocalState& l) {
   if (!l.query_memory) {
     absl::MutexLock lock{&g.query_arenas_mutex};
-    l.query_memory =
-      &g.query_arenas.emplace_back(search::SessionAccount(*g.client_context))
-         .memory;
+    l.query_memory = &g.query_arenas.emplace_back().memory;
   }
   return *l.query_memory;
 }

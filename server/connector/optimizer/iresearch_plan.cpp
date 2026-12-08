@@ -88,7 +88,6 @@
 #include "pg/connection_context.h"
 #include "pg/types/logical.h"
 #include "query/config.h"
-#include "search/memory_account.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
 
@@ -297,9 +296,9 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
       .nullable = true,
       .key_field = key,
       .logical_type = std::move(type),
-      .tokenizer = {
-        .analyzer = irs::analysis::TokenizerPool::Unpooled(
-          irs::MakeTrackedObject<irs::KeywordTokenizer>(dicts.Allocator()))}};
+      .tokenizer = {.analyzer = irs::analysis::TokenizerPool::Unpooled(
+                      irs::MakeTrackedObject<irs::KeywordTokenizer>(
+                        irs::GlobalAccount()))}};
   }
   auto column_info =
     MakeSearchColumnInfo(term, info, std::move(type), dicts.Acquire(term));
@@ -1319,8 +1318,8 @@ bool ClaimSearchConjuncts(
   duckdb::ClientContext& context) {
   auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
 
-  const auto alloc = search::SessionAccount(context);
-  auto root_and = irs::MakeTrackedObject<irs::BooleanFilter>(alloc);
+  auto root_and =
+    irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
   bool any_claimed = false;
   connector::FilterScorers filter_scorers;
   DeferredClaimBuilder deferred;
@@ -1390,7 +1389,8 @@ bool ClaimSearchConjuncts(
       }
     }
     if (!duals.empty()) {
-      auto rest = irs::MakeTrackedObject<irs::BooleanFilter>(alloc);
+      auto rest =
+        irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
       connector::FilterScorers rest_scorers;
       for (const auto& c : index_only) {
         const bool reclaimed = TryClaimIResearchConjunctImpl(
@@ -1402,7 +1402,7 @@ bool ClaimSearchConjuncts(
         connector::EnsureIncludeSides(*filter);
         irs::Optimize(filter,
                       {.scored = false, .analyzed_fields = &analyzed_fields});
-        scan.search.index_only = irs::ShareTracked(std::move(filter));
+        scan.search.index_only = std::move(filter);
       }
       scan.search.duals = std::move(duals);
     }
@@ -1412,18 +1412,19 @@ bool ClaimSearchConjuncts(
   irs::Filter::ptr root = std::move(root_and);
   connector::EnsureIncludeSides(*root);
   const auto scorer =
-    scan.score.text ? search::MakeScorer(alloc, *scan.score.text) : nullptr;
+    scan.score.text ? search::MakeScorer(*scan.score.text) : nullptr;
   irs::OptimizeContext optimize{.scored = static_cast<bool>(scan.score.text),
                                 .analyzed_fields = &analyzed_fields,
                                 .scorer = scorer.get()};
-  irs::Deferral deferral{alloc, scan.Read(context).version->Segments()};
+  irs::Deferral deferral{irs::GlobalAccount(),
+                         scan.Read(context).version->Segments()};
   if (scan.DefersChecks()) {
     optimize.deferral = &deferral;
   }
   if (has_clauses) {
     irs::Optimize(root, optimize);
   }
-  scan.search.filter = irs::ShareTracked(std::move(root));
+  scan.search.filter = std::move(root);
   scan.search.deferred = connector::MakeChecks(std::move(deferral));
 
   scan.search.filter_scorers = std::move(filter_scorers);
@@ -1582,7 +1583,7 @@ std::shared_ptr<const irs::Filter> BuildIndexLeaf(
   connector::EnsureIncludeSides(*root);
   irs::Optimize(root,
                 {.scored = false, .analyzed_fields = &getters.analyzed_fields});
-  return irs::ShareTracked(std::move(root));
+  return root;
 }
 
 duckdb::unique_ptr<duckdb::Expression> SplitRowFilter(
@@ -1697,7 +1698,7 @@ void TakeColumnConjuncts(
 
 bool Claimed(const duckdb::unique_ptr<duckdb::Expression>& conjunct,
              const SearchGetters& getters, duckdb::ClientContext& context) {
-  irs::BooleanFilter root{search::SessionAccount(context)};
+  irs::BooleanFilter root{irs::GlobalAccount()};
   connector::FilterScorers scorers;
   DeferredClaimBuilder deferred;
   deferred.column_id = &getters.column_id;

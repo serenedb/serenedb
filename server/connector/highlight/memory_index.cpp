@@ -28,11 +28,10 @@
 
 namespace sdb::connector::highlight {
 
-MemoryIndex::MemoryIndex(irs::TrackedAllocator<> alloc)
+MemoryIndex::MemoryIndex()
   : _directory{std::make_shared<const irs::SegmentDirectory>(
       irs::DuckDBEngine::Instance().instance(), _fs,
       absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "highlight"), nullptr,
-      std::make_shared<irs::HnswBases>(), /*pack=*/true)},
-    _alloc{alloc} {}
+      std::make_shared<irs::HnswBases>(), /*pack=*/true)} {}
 
 }  // namespace sdb::connector::highlight

@@ -219,10 +219,8 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
         }};
     });
   return irs::MakeTrackedShared<const irs::Segment>(
-    irs::GlobalAccount(),
-
-    id, static_cast<irs::doc_id_t>(rows.Count()), 0, std::move(segment_columns),
-    std::make_shared<const irs::SegmentIndex>());
+    irs::GlobalAccount(), id, static_cast<irs::doc_id_t>(rows.Count()), 0,
+    std::move(segment_columns), std::make_shared<const irs::SegmentIndex>());
 }
 
 using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
@@ -576,7 +574,6 @@ void UniteRows(SegmentPatch& patch) {
   }
   patch.rows = {irs::MakeTrackedShared<const irs::DocumentMask>(
     irs::GlobalAccount(),
-
     std::move(united).Finish(irs::DocumentMaskBuilder::kCanonical))};
 }
 
@@ -754,9 +751,7 @@ std::shared_ptr<StoreVersion> Store::SameEntries() const {
 irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
   irs::WrittenSegment opened;
   opened.segment = irs::MakeTrackedShared<const irs::Segment>(
-    irs::GlobalAccount(),
-
-    _segments, segment.rows, segment.files);
+    irs::GlobalAccount(), _segments, segment.rows, segment.files);
   return opened;
 }
 
@@ -793,7 +788,6 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     if (deleted) {
       return irs::MakeTrackedShared<const irs::DocumentMask>(
         irs::GlobalAccount(),
-
         irs::DocumentMask::Union(deleted, std::move(own_it->second).Finish()));
     }
     return Masked(std::move(own_it->second));
@@ -1048,7 +1042,6 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   for (auto& [id, docs] : removed) {
     deletes[id] = irs::MakeTrackedShared<const irs::DocumentMask>(
       irs::GlobalAccount(),
-
       std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical));
   }
   irs::containers::FlatHashSet<uint64_t> own;
@@ -1342,7 +1335,6 @@ Store::Replacement Store::PrepareReplace(
             tick,
             irs::MakeTrackedShared<const irs::DocumentMask>(
               irs::GlobalAccount(),
-
               std::move(rows).Finish(irs::DocumentMaskBuilder::kCanonical)));
         }
       }

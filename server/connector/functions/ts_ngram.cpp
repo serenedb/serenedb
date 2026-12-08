@@ -86,7 +86,7 @@ void FromNGram(BoolTarget filter, const FilterContext& ctx,
   SetField(ngram, column_info);
   ngram.mutable_options()->threshold = threshold;
   auto& analyzer = ctx.tokenizer;
-  irs::LocalBudget budget{ctx.Alloc()};
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   irs::ValueTokens tokens{irs::TrackedAllocator<>{budget}};
   value_analyzer.Analyze(analyzer, target, tokens);

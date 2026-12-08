@@ -85,7 +85,6 @@
 #include "pg/option_help.h"
 #include "pg/tokenizer_options.h"
 #include "pg/tsdictionary.h"
-#include "search/memory_account.h"
 
 namespace sdb::connector {
 namespace {
@@ -190,11 +189,8 @@ struct TokenizerFunctionBindData final : public duckdb::FunctionData {
 };
 
 struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
-  explicit TokenizerFunctionLocalState(irs::TrackedAllocator<> alloc)
-    : budget{alloc} {}
-
   irs::analysis::TokenizerPool::Lease wrapper;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   std::vector<duckdb::string_t> tokens;
 };
@@ -203,9 +199,7 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData* bind_data) {
   const auto& data = bind_data->Cast<TokenizerFunctionBindData>();
-  auto local = duckdb::make_uniq<TokenizerFunctionLocalState>(
-    state.HasContext() ? search::SessionAccount(state.GetContext())
-                       : irs::GlobalAccount());
+  auto local = duckdb::make_uniq<TokenizerFunctionLocalState>();
   local->wrapper = irs::analysis::TokenizerPool::Acquire(
     data.pool,
     data.needs_context || state.HasContext() ? &state.GetContext() : nullptr);
@@ -533,19 +527,18 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
     wrapper ? absl::StrCat(pg::tokenizer_options::kKeywordGroup.name, "()")
             : std::string{},
     given, false);
-  auto pool =
-    BindPool(context, fn, irs::analysis::ElementType(fn.GetArguments()[0]),
-             definition, false, [&] {
-               const auto operation = absl::StrCat(name, "()");
-               pg::TokenizerOptionsList children{irs::GlobalAccount()};
-               if (wrapper) {
-                 children.emplace_back(pg::BuildStage(
-                   pg::tokenizer_options::kKeywordGroup.name, {},
-                   pg::TokenizerOptionsList{irs::GlobalAccount()}, operation));
-               }
-               return pg::BuildStage(group.name, ToOptions(std::move(given)),
-                                     std::move(children), operation);
-             });
+  auto pool = BindPool(
+    context, fn, irs::analysis::ElementType(fn.GetArguments()[0]), definition,
+    false, [&] {
+      const auto operation = absl::StrCat(name, "()");
+      pg::TokenizerOptionsList children;
+      if (wrapper) {
+        children.emplace_back(pg::BuildStage(
+          pg::tokenizer_options::kKeywordGroup.name, {}, {}, operation));
+      }
+      return pg::BuildStage(group.name, ToOptions(std::move(given)),
+                            std::move(children), operation);
+    });
   return ApplyPool<0>(fn, std::move(pool), false, wrapper);
 }
 
@@ -625,7 +618,7 @@ TokenizerValue MakeUnion(std::vector<TokenizerValue> branches) {
   TokenizerValue value;
   value.definition = "[";
   value.full_definition = "[";
-  pg::TokenizerOptionsList children{irs::GlobalAccount()};
+  pg::TokenizerOptionsList children;
   for (auto& branch : branches) {
     const std::string_view separator = value.definition.size() == 1 ? "" : ", ";
     absl::StrAppend(&value.definition, separator, branch.definition);
@@ -864,8 +857,7 @@ TokenizerValue LambdaStage(duckdb::ClientContext& context,
     .options =
       pg::BuildStage(identity ? pg::tokenizer_options::kKeywordGroup.name
                               : pg::tokenizer_options::kSqlGroup.name,
-                     std::move(options),
-                     pg::TokenizerOptionsList{irs::GlobalAccount()}, kSubject),
+                     std::move(options), {}, kSubject),
   };
 }
 
@@ -968,7 +960,7 @@ duckdb::unique_ptr<duckdb::FunctionData> MakeValue(
     Definition(name, base ? base->definition : "", given, false);
   value.full_definition =
     Definition(name, base ? base->full_definition : "", given, true);
-  pg::TokenizerOptionsList children{irs::GlobalAccount()};
+  pg::TokenizerOptionsList children;
   if (base) {
     children.emplace_back(std::move(base->options));
   }
@@ -1036,8 +1028,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
   auto options = ToOptions(std::move(given));
   Put(options, pg::tokenizer_options::kPredicate.name,
       duckdb::Value{predicate});
-  value.options = pg::BuildStage(group.name, std::move(options),
-                                 pg::TokenizerOptionsList{irs::GlobalAccount()},
+  value.options = pg::BuildStage(group.name, std::move(options), {},
                                  absl::StrCat(name, "()"));
   return bind;
 }
@@ -1428,9 +1419,8 @@ TokenizerValue SqlCallStage(duckdb::ClientContext& context,
                                  expression, ")");
   return {.definition = definition,
           .full_definition = std::move(definition),
-          .options = pg::BuildStage(
-            pg::tokenizer_options::kSqlGroup.name, std::move(options),
-            pg::TokenizerOptionsList{irs::GlobalAccount()}, "an SQL stage")};
+          .options = pg::BuildStage(pg::tokenizer_options::kSqlGroup.name,
+                                    std::move(options), {}, "an SQL stage")};
 }
 
 bool IsStage(const duckdb::ParsedExpression& expr) {

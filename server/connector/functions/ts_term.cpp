@@ -26,8 +26,6 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
-#include <numeric>
-#include <ranges>
 #include <tuple>
 
 #include "ts_common.hpp"
@@ -64,8 +62,8 @@ namespace {
 
 template<typename Tokens>
 void AnalyzeText(irs::analysis::Tokenizer& analyzer, std::string_view text,
-                 Tokens& tokens, irs::TrackedAllocator<> alloc) {
-  irs::LocalBudget budget{alloc};
+                 Tokens& tokens) {
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
@@ -75,105 +73,89 @@ void AnalyzeText(irs::analysis::Tokenizer& analyzer, std::string_view text,
   }
 }
 
-irs::BooleanFilter& AddGroupTerms(BoolTarget parent, irs::field_id field,
-                                  irs::DictRef dict, TokenGroups& groups,
-                                  uint32_t group) {
-  auto& node = AddTermSet(parent, field, dict, groups.Terms(),
-                          groups.Begin(group), groups.End(group), 1);
-  node.SetMergeType(irs::ScoreMergeType::Max);
-  return node;
+irs::containers::TrackedStrings TrackedTerms(
+  irs::TrackedAllocator<> alloc, std::span<const irs::bstring> group) {
+  irs::containers::TrackedStrings terms{alloc};
+  terms.reserve(group.size());
+  for (const auto& term : group) {
+    terms.push_back(irs::ViewCast<char>(irs::bytes_view{term}));
+  }
+  return terms;
 }
 
 void AddTokenGroup(BoolTarget parent, irs::field_id field, irs::DictRef dict,
-                   TokenGroups& groups, uint32_t group,
-                   const irs::Scorer* scorer) {
-  SDB_ASSERT(!groups.Group(group).empty());
-  if (groups.Group(group).size() == 1) {
-    AddTerm(parent, field, dict, groups.Terms().Take(groups.Begin(group)),
-            irs::kNoBoost, scorer);
+                   std::span<irs::bstring> group, const irs::Scorer* scorer) {
+  SDB_ASSERT(!group.empty());
+  if (group.size() == 1) {
+    AddTerm(parent, field, dict, group.front(), irs::kNoBoost, scorer);
     return;
   }
-  AddGroupTerms(parent, field, dict, groups, group).SetScorer(scorer);
+  auto& node = AddTermSet(parent, field, dict,
+                          TrackedTerms(parent.node->get_allocator(), group), 1);
+  node.SetMergeType(irs::ScoreMergeType::Max);
+  node.SetScorer(scorer);
 }
 
 }  // namespace
 
-void TokenGroups::Append(std::span<const duckdb::string_t> terms,
-                         std::span<const uint32_t> pos) {
+void AppendTokenGroups(std::span<const duckdb::string_t> terms,
+                       std::span<const uint32_t> pos, TokenGroups& groups) {
   SDB_ASSERT(terms.size() == pos.size());
-  _terms.reserve(_terms.size() + terms.size());
   for (size_t i = 0; i < terms.size();) {
     size_t end = i + 1;
     while (end < terms.size() && pos[end] == pos[i]) {
       ++end;
     }
-    const auto from = _terms.size();
-    _ends.push_back(static_cast<uint32_t>(from));
+    auto& group = groups.emplace_back();
+    group.reserve(end - i);
     for (size_t k = i; k < end; ++k) {
-      _terms.push_back(terms[k].AsView());
+      group.emplace_back(terms[k].AsBytesView());
     }
-    _terms.SortUnique(from);
-    _ends.back() = static_cast<uint32_t>(_terms.size());
+    std::sort(group.begin(), group.end());
+    group.erase(std::unique(group.begin(), group.end()), group.end());
     i = end;
   }
-}
-
-void TokenGroups::Push(std::string_view term) {
-  _ends.push_back(static_cast<uint32_t>(_terms.size()));
-  _terms.push_back(term);
-  _ends.back() = static_cast<uint32_t>(_terms.size());
 }
 
 void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
                     TokenGroups& groups, size_t min_match, irs::score_t boost,
                     const irs::Scorer* scorer) {
   SDB_ASSERT(!groups.empty());
-  irs::TrackedVector<uint32_t> order(
-    groups.size(),
-    irs::TrackedAllocator<uint32_t>{parent.node->get_allocator()});
-  std::iota(order.begin(), order.end(), uint32_t{0});
-  absl::c_sort(order, [&](uint32_t lhs, uint32_t rhs) {
-    return absl::c_lexicographical_compare(groups.Group(lhs),
-                                           groups.Group(rhs));
-  });
-  order.erase(std::ranges::unique(order,
-                                  [&](uint32_t lhs, uint32_t rhs) {
-                                    return absl::c_equal(groups.Group(lhs),
-                                                         groups.Group(rhs));
-                                  })
-                .begin(),
-              order.end());
-  min_match = std::min(min_match, order.size());
-  const bool stacked = absl::c_any_of(
-    order, [&](uint32_t group) { return groups.Group(group).size() > 1; });
+  std::sort(groups.begin(), groups.end());
+  groups.erase(std::unique(groups.begin(), groups.end()), groups.end());
+  min_match = std::min(min_match, groups.size());
+  const bool stacked =
+    absl::c_any_of(groups, [](const auto& group) { return group.size() > 1; });
   if (!stacked) {
-    if (order.size() == 1) {
-      AddTerm(parent, field, dict,
-              groups.Terms().Take(groups.Begin(order.front())), boost, scorer);
+    if (groups.size() == 1) {
+      AddTerm(parent, field, dict, groups.front().front(), boost, scorer);
       return;
     }
     irs::containers::TrackedStrings terms{parent.node->get_allocator()};
-    terms.reserve(order.size());
-    for (const auto group : order) {
-      terms.push_back(groups.Terms().Take(groups.Begin(group)));
+    terms.reserve(groups.size());
+    for (auto& group : groups) {
+      terms.push_back(irs::ViewCast<char>(irs::bytes_view{group.front()}));
     }
     auto& node = AddTermSet(parent, field, dict, std::move(terms), min_match);
     node.SetBoost(boost);
     node.SetScorer(scorer);
     return;
   }
-  if (order.size() == 1) {
-    auto& node = AddGroupTerms(parent, field, dict, groups, order.front());
+  if (groups.size() == 1) {
+    auto& node =
+      AddTermSet(parent, field, dict,
+                 TrackedTerms(parent.node->get_allocator(), groups.front()), 1);
+    node.SetMergeType(irs::ScoreMergeType::Max);
     node.SetBoost(boost);
     node.SetScorer(scorer);
     return;
   }
-  const bool all = min_match >= order.size();
+  const bool all = min_match >= groups.size();
   const auto node =
     AddGroup(parent, all ? irs::Occur::Must : irs::Occur::Should);
   node.node->SetBoost(boost);
-  for (const auto group : order) {
-    AddTokenGroup(node, field, dict, groups, group, scorer);
+  for (auto& group : groups) {
+    AddTokenGroup(node, field, dict, group, scorer);
   }
   if (!all) {
     SetMinMatch(*node.node, min_match);
@@ -189,16 +171,16 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
     return;
   }
   const uint32_t value_min_match = require_all ? 0 : TakeMinMatch(ctx);
-  irs::LocalBudget budget{ctx.Alloc()};
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{
     ctx.tokenizer.Traits(), irs::TrackedAllocator<>{budget}};
-  AnalyzeText(ctx.tokenizer, text, tokens, ctx.Alloc());
+  AnalyzeText(ctx.tokenizer, text, tokens);
   if (tokens.terms().empty()) {
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
     return;
   }
-  TokenGroups groups{parent.node->get_allocator()};
-  groups.Append(tokens.terms(), tokens.pos());
+  TokenGroups groups;
+  AppendTokenGroups(tokens.terms(), tokens.pos(), groups);
   const auto min_match = require_all
                            ? groups.size()
                            : size_t{std::max(value_min_match, uint32_t{1})};
@@ -208,10 +190,10 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
 
 void BuildFtsWord(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info, std::string_view text) {
-  irs::LocalBudget budget{ctx.Alloc()};
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{
     ctx.tokenizer.Traits(), irs::TrackedAllocator<>{budget}};
-  AnalyzeText(ctx.tokenizer, text, tokens, ctx.Alloc());
+  AnalyzeText(ctx.tokenizer, text, tokens);
   const auto pos = tokens.pos();
   if (!pos.empty() && pos.front() != pos.back()) {
     BuildFtsPhrase(parent, ctx, column_info, text);

@@ -151,13 +151,13 @@ std::unique_ptr<irs::IndexSource> ProfileLookup(
   return std::make_unique<ProfiledLookup>(*profile, std::move(source));
 }
 
-ScanProfile::ScanProfile(irs::TrackedAllocator<> alloc, irs::FilterTree filter,
-                         ScanChecks checks, std::string lookup_source,
-                         bool nested, uint64_t snapshot_ticks)
+ScanProfile::ScanProfile(irs::FilterTree filter, ScanChecks checks,
+                         std::string lookup_source, bool nested,
+                         uint64_t snapshot_ticks)
   : _filter{std::move(filter)},
     _checks{std::move(checks)},
     _lookup_source{std::move(lookup_source)},
-    _query{alloc, FiltersOf(_filter), nested},
+    _query{irs::GlobalAccount(), FiltersOf(_filter), nested},
     _snapshot_ticks{snapshot_ticks} {}
 
 void ScanProfile::FinishInit() {

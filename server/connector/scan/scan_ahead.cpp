@@ -258,7 +258,7 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
     });
   g.ahead_bytes =
     std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
-  irs::LocalBudget budget{search::SessionAccount(context)};
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ColFilterStateCache states{budget};
   irs::ColFilterClassification cls;
   RowGroupChecks checks;

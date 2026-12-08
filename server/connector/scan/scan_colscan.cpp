@@ -22,6 +22,7 @@
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <utility>
 
 #include "connector/full_scanner.h"
 #include "connector/scan/scan_state.h"
@@ -31,6 +32,7 @@ namespace {
 
 void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   const auto& reader = g.reader;
+  const irs::TrackedAllocator<> alloc{l.budget};
   if (l.full_scanners.size() < reader.size()) {
     l.full_scanners.resize(reader.size());
   }
@@ -43,9 +45,8 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     std::vector<MultiColumnCheck> multi;
     BuildMultiColumnChecks(g, segment, multi);
     slot = irs::MakeTrackedUnique<FullScanner>(
-      search::SessionAccount(*g.client_context), segment, g.cs_projections,
-      l.seg_cls.active, multi, g.client_context, l.filter_states,
-      g.Bind().share_payloads);
+      alloc, segment, g.cs_projections, l.seg_cls.active, multi,
+      g.client_context, l.filter_states, g.Bind().share_payloads);
   }
   l.scanner = slot.get();
 }

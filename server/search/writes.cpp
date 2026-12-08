@@ -53,7 +53,6 @@
 #include "connector/full_scanner.h"
 #include "connector/search_sink_writer.hpp"
 #include "search/log_entry.h"
-#include "search/memory_account.h"
 #include "search/task.h"
 
 namespace sdb::search {
@@ -200,7 +199,7 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
   for (size_t i = 0; i != column_ids.size(); ++i) {
     projections.push_back({.output_slot = i, .column_id = column_ids[i]});
   }
-  irs::LocalBudget budget{SessionAccount(context)};
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ColFilterStateCache filter_states{budget};
   connector::FullScanner scanner{segment,  projections,   {},   {},
                                  &context, filter_states, false};

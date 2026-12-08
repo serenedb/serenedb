@@ -188,11 +188,10 @@ std::optional<irs::ScorerOptions> ExtractScorer(
 
 }  // namespace
 
-irs::Scorer::ptr MakeScorer(irs::TrackedAllocator<> alloc,
-                            const irs::ScorerOptions& spec) {
+irs::Scorer::ptr MakeScorer(const irs::ScorerOptions& spec) {
   return std::visit(
-    [&]<typename P>(const P& p) -> irs::Scorer::ptr {
-      return P::Owner::Make(alloc, p);
+    []<typename P>(const P& p) -> irs::Scorer::ptr {
+      return P::Owner::Make(irs::GlobalAccount(), p);
     },
     spec.params);
 }

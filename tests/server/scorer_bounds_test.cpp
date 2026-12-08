@@ -44,7 +44,7 @@ void CheckAlternative() {
   const irs::ScorerOptions own{P{}};
   SCOPED_TRACE(own.Name());
 
-  auto scorer = sdb::search::MakeScorer(TestAccount(), own);
+  auto scorer = sdb::search::MakeScorer(own);
   ASSERT_TRUE(scorer);
 
   const bool bounded = irs::BoundTypeOf(own) != BoundType::None;

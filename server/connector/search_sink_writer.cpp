@@ -43,7 +43,6 @@
 #include "connector/inet_terms.h"
 #include "connector/primary_key.h"
 #include "connector/term_dict.h"
-#include "search/memory_account.h"
 
 namespace sdb::connector {
 namespace {
@@ -251,8 +250,7 @@ bool SearchSinkInsertBaseImpl::InvertDictionary(
 }
 
 SearchSinkInsertBaseImpl::SearchSinkInsertBaseImpl(
-  irs::TrackedAllocator<> alloc, irs::SegmentSession& trx,
-  TokenizerProvider&& tokenizer_provider,
+  irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
   EntryInfoProvider&& entry_info_provider, catalog::PkColumnKind pk,
   std::vector<IndexedExpression>&& indexed_exprs,
   const catalog::InvertedIndexConfig* config,
@@ -261,7 +259,6 @@ SearchSinkInsertBaseImpl::SearchSinkInsertBaseImpl(
     _entry_info_provider{std::move(entry_info_provider)},
     _trx{&trx},
     _pk{pk},
-    _json_budget{alloc},
     _indexed_expressions{std::move(indexed_exprs)},
     _constraint_keys{std::move(constraint_keys)} {
   if (!config) {
@@ -1050,9 +1047,9 @@ SearchTableInsertSink MakeSearchTableInsertSink(
   };
   trx.SetFieldOptions(config);
   return {.sink = std::make_unique<SearchSinkInsertBaseImpl>(
-            search::SessionAccount(context), trx, std::move(tokenizers),
-            std::move(entry_of), catalog::PkColumnKind::None,
-            std::move(indexed_exprs), config.get(), std::move(constraint_keys)),
+            trx, std::move(tokenizers), std::move(entry_of),
+            catalog::PkColumnKind::None, std::move(indexed_exprs), config.get(),
+            std::move(constraint_keys)),
           .version = version};
 }
 

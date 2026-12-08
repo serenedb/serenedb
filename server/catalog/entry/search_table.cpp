@@ -99,7 +99,6 @@
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
-#include "search/memory_account.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
 #include "search/store_version.h"
@@ -1792,7 +1791,7 @@ void SearchTableEntry::VerifyExistingRows(
   const auto projections = ConstrainedColumns(_columns, constraint);
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::Get(context), GetTypes());
-  irs::LocalBudget budget{search::SessionAccount(context)};
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ColFilterStateCache filter_states{budget};
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};

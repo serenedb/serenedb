@@ -346,7 +346,7 @@ void AppendPhraseArgs(irs::ByPhraseOptions& options, const FilterContext& ctx,
                       const duckdb::BoundFunctionExpression& func,
                       PhraseGap first, std::string_view hint) {
   auto& analyzer = PhraseAnalyzer(ctx, column_info);
-  irs::LocalBudget budget{ctx.Alloc()};
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   PositionedTokens tokens{analyzer.Traits(), irs::TrackedAllocator<>{budget}};
   for (const auto& name : func.Function().GetNamedArguments()) {
@@ -478,7 +478,7 @@ void EmitPhraseTokens(irs::ByPhraseOptions& options, const FilterContext& ctx,
                       const SearchColumnInfo& column_info,
                       std::string_view text, PhraseGap base_gap) {
   auto& analyzer = PhraseAnalyzer(ctx, column_info);
-  irs::LocalBudget budget{ctx.Alloc()};
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   PositionedTokens tokens{analyzer.Traits(), irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
@@ -836,7 +836,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
         auto& terms_opts =
           options.push_back<irs::TermSetOptions>(gap.min, gap.max);
         auto& analyzer = PhraseAnalyzer(ctx, column_info);
-        irs::LocalBudget budget{ctx.Alloc()};
+        irs::LocalBudget budget{irs::GlobalAccount()};
         irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
         PositionedTokens tokens{analyzer.Traits(),
                                 irs::TrackedAllocator<>{budget}};

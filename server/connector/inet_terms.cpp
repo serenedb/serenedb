@@ -66,6 +66,12 @@ Bytes ApplyHostBits(const Inet& value, uint32_t bits, bool set) {
   return out;
 }
 
+irs::TrackedBstring ToBString(const uint8_t* data, size_t size) {
+  return irs::TrackedBstring{
+    reinterpret_cast<const irs::byte_type*>(data), size,
+    irs::TrackedAllocator<irs::byte_type>{irs::GlobalAccount()}};
+}
+
 std::string Format(Family family, const uint8_t* address, uint32_t mask) {
   INET_IPAddress inet;
   inet.type = family == Family::V6 ? INET_IP_ADDRESS_V6 : INET_IP_ADDRESS_V4;
@@ -101,10 +107,9 @@ std::optional<Inet> FromSortKey(std::string_view key) {
   return value;
 }
 
-irs::TrackedBstring ToBString(const duckdb::string_t& term,
-                              irs::TrackedAllocator<> alloc) {
-  return irs::TrackedBstring{term.AsBytesView(),
-                             irs::TrackedAllocator<irs::byte_type>{alloc}};
+irs::TrackedBstring ToBString(const duckdb::string_t& term) {
+  return ToBString(reinterpret_cast<const uint8_t*>(term.GetData()),
+                   term.GetSize());
 }
 
 class EncodedTerms {
@@ -129,14 +134,9 @@ class EncodedTerms {
   EncodedTerms(const EncodedTerms&) = delete;
   EncodedTerms& operator=(const EncodedTerms&) = delete;
 
-  irs::TrackedBstring At(uint32_t i, irs::TrackedAllocator<> alloc) const {
+  irs::TrackedBstring operator[](uint32_t i) const {
     SDB_ASSERT(i < _count);
-    return ToBString(_terms[i], alloc);
-  }
-
-  std::string_view View(uint32_t i) const noexcept {
-    SDB_ASSERT(i < _count);
-    return _terms[i].AsView();
+    return ToBString(_terms[i]);
   }
 
  private:
@@ -250,26 +250,17 @@ uint32_t MinMaskOf(Family family, const Bytes& network) {
   return 0;
 }
 
-irs::TrackedBstring ExactTermOf(const Inet& value,
-                                irs::TrackedAllocator<> alloc) {
-  return EncodedTerms{value}.At(0, alloc);
+irs::TrackedBstring ExactTermOf(const Inet& value) {
+  return EncodedTerms{value}[0];
 }
 
-void AppendExactTerm(const Inet& value,
-                     irs::containers::TrackedStrings& terms) {
-  terms.push_back(EncodedTerms{value}.View(0));
+irs::TrackedBstring FirstExactTermOf(Family family, const Bytes& network) {
+  return ExactPrefixOf(family, network,
+                       static_cast<uint16_t>(MinMaskOf(family, network)));
 }
 
-irs::TrackedBstring FirstExactTermOf(Family family, const Bytes& network,
-                                     irs::TrackedAllocator<> alloc) {
-  return ExactPrefixOf(
-    family, network, static_cast<uint16_t>(MinMaskOf(family, network)), alloc);
-}
-
-irs::TrackedBstring LastExactTermOf(Family family, const Bytes& network,
-                                    irs::TrackedAllocator<> alloc) {
-  return ExactPrefixOf(family, network, static_cast<uint16_t>(MaxBits(family)),
-                       alloc);
+irs::TrackedBstring LastExactTermOf(Family family, const Bytes& network) {
+  return ExactPrefixOf(family, network, static_cast<uint16_t>(MaxBits(family)));
 }
 
 std::vector<NetworkPiece> SplitNetworks(Family family, const Bytes& first,
@@ -314,46 +305,39 @@ std::vector<NetworkPiece> SplitNetworks(Family family, const Bytes& first,
 }
 
 irs::TrackedBstring LevelTermOf(Family family, uint32_t level,
-                                const Bytes& network,
-                                irs::TrackedAllocator<> alloc) {
-  return EncodedTerms{NetworkValue(family, network, MaxBits(family))}.At(level,
-                                                                         alloc);
+                                const Bytes& network) {
+  return EncodedTerms{NetworkValue(family, network, MaxBits(family))}[level];
 }
 
-irs::TrackedBstring MaskTermOf(Family family, uint8_t mask,
-                               irs::TrackedAllocator<> alloc) {
+irs::TrackedBstring MaskTermOf(Family family, uint8_t mask) {
   duckdb::string_t term;
   WriteMaskTerm(family, mask, term);
-  return ToBString(term, alloc);
+  return ToBString(term);
 }
 
-irs::TrackedBstring ExactPrefixOf(Family family, const Bytes& network,
-                                  irs::TrackedAllocator<> alloc) {
-  auto prefix =
-    ExactTermOf(NetworkValue(family, network, MaxBits(family)), alloc);
+irs::TrackedBstring ExactPrefixOf(Family family, const Bytes& network) {
+  auto prefix = ExactTermOf(NetworkValue(family, network, MaxBits(family)));
   prefix.resize(kTagSize + Width(family));
   return prefix;
 }
 
 irs::TrackedBstring ExactPrefixOf(Family family, const Bytes& network,
-                                  uint16_t mask,
-                                  irs::TrackedAllocator<> alloc) {
-  auto prefix = ExactTermOf(NetworkValue(family, network, mask), alloc);
+                                  uint16_t mask) {
+  auto prefix = ExactTermOf(NetworkValue(family, network, mask));
   SDB_ASSERT(prefix.size() == ShortExactSize(family));
   return prefix;
 }
 
-irs::TrackedBstring ExactUpperOf(Family family, const Bytes& network,
-                                 irs::TrackedAllocator<> alloc) {
-  auto upper = ExactPrefixOf(family, network, alloc);
+irs::TrackedBstring ExactUpperOf(Family family, const Bytes& network) {
+  auto upper = ExactPrefixOf(family, network);
   upper.append(LongExactSize(family) - upper.size(), irs::byte_type{kAllBits});
   return upper;
 }
 
-irs::TrackedBstring CoarsestLevelPrefixOf(Family family,
-                                          irs::TrackedAllocator<> alloc) {
-  return irs::TrackedBstring(1, LevelTag(family, LevelCount(family)),
-                             irs::TrackedAllocator<irs::byte_type>{alloc});
+irs::TrackedBstring CoarsestLevelPrefixOf(Family family) {
+  return irs::TrackedBstring(
+    1, LevelTag(family, LevelCount(family)),
+    irs::TrackedAllocator<irs::byte_type>{irs::GlobalAccount()});
 }
 
 std::string Describe(irs::bytes_view term) {

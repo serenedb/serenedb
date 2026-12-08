@@ -35,7 +35,6 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
 
-#include "search/memory_account.h"
 #include "server/utils/wyhash.h"
 
 namespace sdb::connector {
@@ -55,8 +54,8 @@ struct MinHashBindData final : public duckdb::FunctionData {
 };
 
 struct MinHashLocalState final : public duckdb::FunctionLocalState {
-  MinHashLocalState(irs::TrackedAllocator<> alloc, uint32_t num_hashes)
-    : sketch{alloc, num_hashes} {}
+  explicit MinHashLocalState(uint32_t num_hashes)
+    : sketch{irs::GlobalAccount(), num_hashes} {}
 
   irs::MinHash sketch;
 };
@@ -85,11 +84,9 @@ duckdb::unique_ptr<duckdb::FunctionData> MinHashBind(
 }
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitMinHashLocalState(
-  duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
+  duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return duckdb::make_uniq<MinHashLocalState>(
-    state.HasContext() ? search::SessionAccount(state.GetContext())
-                       : irs::GlobalAccount(),
     bind_data->Cast<MinHashBindData>().num_hashes);
 }
 

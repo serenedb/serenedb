@@ -430,8 +430,6 @@ void ScanBindData::AppendSummary(
   const auto& bind = *this;
   const auto& vector = score.vector;
   irs::Scorer::ptr query_scorer;
-  const auto alloc =
-    search.filter ? search.filter->get_allocator() : irs::GlobalAccount();
   const auto name_of = MakeFieldNameResolver(bind);
   const auto type_of = MakeFieldTypeResolver(bind);
   const auto key_of = MakeFieldKeyResolver(bind);
@@ -439,7 +437,7 @@ void ScanBindData::AppendSummary(
     vector && vector->radius != std::numeric_limits<float>::max();
   if (vector_is_range) {
     const auto display =
-      MakeVectorFilter(alloc, *vector, search.filter, vector->radius);
+      MakeVectorFilter(*vector, search.filter, vector->radius);
     out.insert("Index Filter", duckdb::ExplainValue(irs::ToExplainNode(
                                  *display, name_of, type_of, key_of)));
   } else if (search.filter) {
@@ -491,7 +489,7 @@ void ScanBindData::AppendSummary(
     }
   }
   if (score.text) {
-    query_scorer = search::MakeScorer(alloc, *score.text);
+    query_scorer = search::MakeScorer(*score.text);
     out.insert("Score", query_scorer->ToString());
   }
   if (score.HasTopK()) {
@@ -512,7 +510,7 @@ void ScanBindData::AppendSummary(
     }
     out.insert("Top", std::move(topk_val));
     if (pruning && score.prune != score.text) {
-      out.insert("Bounds", search::MakeScorer(alloc, *score.prune)->ToString());
+      out.insert("Bounds", search::MakeScorer(*score.prune)->ToString());
     }
   }
   if (offsets.Active()) {

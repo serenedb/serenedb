@@ -168,6 +168,22 @@ checkbox on and the `BIGLAKE_*` repository secrets are present.
 
 The `sqllogic` suite runs `sdb/` against SereneDB and the `postgres` suite runs `pg/` against PostgreSQL, so both run `any/pg/`. pre-commit checks the two symlinks.
 
+## DuckDB's tests
+
+`scripts/convert_duckdb_tests.py` imports DuckDB's SQL tests (`test/sql` of a DuckDB checkout) and places each file by this order: the whole file into `any/pg/duckdb/` when PostgreSQL 18 runs it, else into `any/duck/` when DuckDB runs it, else split into parts that each go by the same order, else whole into `sdb/duck/`. A file that tests persistence goes to `recovery/duckdb/`, where each file gets a server of its own; so does a file that SETs, RESETs or PRAGMAs a setting serened's DuckDB declares global (in `third_party/duckdb`'s `settings.json` or an extension's options), or uses `SET GLOBAL`, because a superuser's plain SET of such a setting changes it for every session and the other sqllogic files share one serened per run. A DuckDB test configuration (threads, verification modes and the like) is not the test's point: its statement is dropped instead. Its area table says what makes sense where and which files are dropped (DuckDB's own storage, its ART index, ATTACH of DuckDB files); every edit is recorded with its reason. `tests/sqllogic/duckdb_import.json` records the upstream commit imported and, per DuckDB file, where it went or why it was dropped, and the edits. Data files go under `resources/tests/duckdb/`, read through `${RESOURCES}`.
+
+```bash
+scripts/convert_duckdb_tests.py import --duckdb <duckdb checkout> --work <scratch> --root . \
+  --runner <sqllogictest> --pg '<runner arguments for PostgreSQL 18>' --duck '<runner arguments for the duckdb engine>'
+scripts/convert_duckdb_tests.py update --duckdb <duckdb checkout> --work <scratch> --root . --runner ... --pg ... --duck ... \
+  [--files <path>... | --range <from>..<to>]
+scripts/convert_duckdb_tests.py report --work <scratch> --root .
+```
+
+`update` imports a newer upstream commit, or only some files or the files a commit range changed: it places new files, merges each changed file three ways (`git merge-file`: the old upstream version converted, the new one converted, our file) so our edits survive, and lists in `<scratch>/update.json` the conflicts to fix by hand, the files upstream deleted, and the changed files that stay dropped. The same input gives the same output, so the diff of a re-run shows only real changes. A later import checks against the DuckDB release that matches it (`--duckdb-release`).
+
+A dry run takes the steps of `import` one by one (`convert`, `reference --engine pg`, `reference --engine duck`, `place`, `install --root <scratch root> --link-data`), then `check --work <scratch> --build-dir <build>` runs the placed files on serened through `scripts/ci/test.py` (under `sg docker`, as any run of it) before they are in the tree, and `report` lists each failure with its class.
+
 ## Reference PostgreSQL image
 
 Tests under `any/pg/` also run against real PostgreSQL (`test.py --suite postgres`,

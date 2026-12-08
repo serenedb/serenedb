@@ -2304,7 +2304,7 @@ class TsDictFilterClaim {
       if (_routes[i] != TsDictRoute::ColumnFilter) {
         continue;
       }
-      auto expr = _filters[i]->Copy();
+      auto expr = std::move(_filters[i]);
       std::optional<duckdb::ColumnBinding> binding;
       duckdb::ExpressionIterator::VisitExpressionMutable<
         duckdb::BoundColumnRefExpression>(

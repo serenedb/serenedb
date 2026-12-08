@@ -598,7 +598,7 @@ SELECT pg_get_function_sqlbody('sif_body'::regproc) AS string_body,
        pg_get_function_sqlbody('lower(text)'::regprocedure) AS builtin;
 ----
 string_body	return_body	missing	builtin
-NULL	RETURN (($1 + 1))	NULL	NULL
+NULL	RETURN (a + 1)	NULL	NULL
 
 
 query

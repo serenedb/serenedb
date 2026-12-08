@@ -210,7 +210,10 @@ TEST_F(StorageVersionTest, SereneDBFileRoundTrips) {
 TEST_F(StorageVersionTest, DuckDBDatabaseRefusesSereneDBVersion) {
   duckdb::DuckDB db{nullptr};
   duckdb::Connection con{db};
-  for (const auto* version : {"sdb_v1", "sdb_latest"}) {
+  for (const auto& version :
+       {duckdb::StorageVersionInfo::GetStorageVersionString(
+          duckdb::SDB_VERSION_LOWER),
+        std::string{"sdb_latest"}}) {
     const auto error =
       Exec(con, absl::StrCat("ATTACH '", File("d.db"),
                              "' AS d (STORAGE_VERSION '", version, "')"));
@@ -256,7 +259,7 @@ TEST_F(StorageVersionTest, UnknownCompressionMethodFailsOnlyTheQuery) {
                            0x7F);
   ASSERT_EQ(Exec(con, AttachSereneDBFile(path)), "");
   const auto error = Exec(con, "SELECT sum(i) FROM f.t");
-  EXPECT_NE(error.find("which this release of SereneDB does not have"),
+  EXPECT_NE(error.find("was written by a newer release of SereneDB"),
             std::string::npos)
     << error;
   EXPECT_EQ(Scalar(con, "SELECT 42"), "42");

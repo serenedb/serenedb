@@ -420,6 +420,37 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
   return std::make_unique<Scan>(segment, segment.Pin(), output);
 }
 
+template<typename Scan>
+bool ReadsPrefix(const duckdb::BaseStatistics& stats,
+                 ScanReads reads) noexcept {
+  if (reads == ScanReads::Emptiness && Scan::kShape == Shape::Dictionary) {
+    return true;
+  }
+  return Scan::kStoredSizes &&
+         (reads == ScanReads::OctetLengths || reads == ScanReads::Emptiness ||
+          (reads == ScanReads::Utf8Lengths && Ascii(stats)));
+}
+
+template<typename Scan>
+uint64_t PrefixBytes(duckdb::const_data_ptr_t base, uint64_t size,
+                     ScanReads reads) noexcept {
+  if (size < kHeaderSize) {
+    return size;
+  }
+  const auto h = duckdb::Load<Header>(base);
+  if (h.version != kSegmentVersion || h.off_symtab > h.off_data ||
+      h.off_data > size) {
+    return size;
+  }
+  if constexpr (Scan::kStoredSizes) {
+    return h.off_symtab;
+  } else {
+    return reads == ScanReads::Emptiness && h.sorted != 0
+             ? std::min(size, uint64_t{h.off_data} + kFirstEntryBytes)
+             : size;
+  }
+}
+
 template<ColumnOutput O>
 inline constexpr ColumnOutput kScanned =
   O == ColumnOutput::RowsOnly ? ColumnOutput::Values : O;
@@ -635,6 +666,8 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
     .select = Select<Scan>,
     .fetch_rows = FetchRows<Scan>,
     .get_segment_info = SegmentInfo,
+    .reads_prefix = ReadsPrefix<Scan>,
+    .prefix_bytes = PrefixBytes<Scan>,
     .validity = Scan::kValidity,
   };
   if constexpr (Scan::kShape == Shape::Dictionary) {

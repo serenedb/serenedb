@@ -352,6 +352,10 @@ struct DecompressionFunction {
                duckdb::idx_t skip_count) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
+  bool (*reads_prefix)(const duckdb::BaseStatistics& stats,
+                       ScanReads reads) noexcept = nullptr;
+  uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base, uint64_t size,
+                           ScanReads reads) noexcept = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
 };
 

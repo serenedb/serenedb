@@ -45,6 +45,7 @@ inline uint64_t Packed(uint64_t count, uint64_t max_value) noexcept {
 
 inline constexpr uint8_t kSegmentVersion = 1;
 inline constexpr size_t kHeaderSize = 72;
+inline constexpr uint64_t kFirstEntryBytes = 4096;
 inline constexpr size_t kFrameRawBytes = 64 * 1024;
 inline constexpr size_t kFsstFrameRawBytes = 16 * 1024;
 inline constexpr size_t kFrameDictionaryBytes = 32 * 1024;

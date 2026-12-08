@@ -75,6 +75,7 @@ struct PlainScan final : SegmentScanState {
   static constexpr Shape kShape = Shape::Plain;
   static constexpr ByteCodec kCodec = Leaf::kCodec;
   static constexpr bool kDecodesWhole = Sorted(kCodec);
+  static constexpr bool kStoredSizes = Leaf::kStoredSizes;
   static constexpr auto kValidity = CompressionValidity::RequiresValidity;
 
   PlainScan(const ColumnSegment& segment, duckdb::BufferHandle handle,

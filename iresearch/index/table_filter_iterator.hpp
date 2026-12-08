@@ -188,6 +188,9 @@ class ColFilterChain {
     void Configure() noexcept {
       scan.st.dynamic_filter = is_dynamic;
       scan.st.spec = output;
+      const auto cmp = expr == nullptr ? irs::LengthComparison{}
+                                       : irs::LengthComparisonOf(*expr->expr);
+      scan.reads = irs::ReadsOf(output.output, filter == nullptr ? nullptr : &cmp);
     }
   };
 

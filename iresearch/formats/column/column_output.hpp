@@ -411,4 +411,32 @@ inline LengthComparison LengthComparisonOf(const duckdb::Expression& expr) {
   };
 }
 
+enum class ScanReads : uint8_t {
+  Values,
+  OctetLengths,
+  Utf8Lengths,
+  Emptiness,
+};
+
+inline ScanReads ReadsOf(ColumnOutput output,
+                         const LengthComparison* filter) noexcept {
+  const auto lengths = [](ColumnOutput length) noexcept {
+    return length == ColumnOutput::OctetLength ? ScanReads::OctetLengths
+                                               : ScanReads::Utf8Lengths;
+  };
+  if (filter == nullptr) {
+    return IsLength(output) ? lengths(output) : ScanReads::Values;
+  }
+  if (filter->output == ColumnOutput::Invalid) {
+    return ScanReads::Values;
+  }
+  const bool empty = filter->Emptiness().has_value();
+  if (output == ColumnOutput::RowsOnly) {
+    return empty ? ScanReads::Emptiness : lengths(filter->output);
+  }
+  return IsLength(output) && (empty || output == filter->output)
+           ? lengths(output)
+           : ScanReads::Values;
+}
+
 }  // namespace irs

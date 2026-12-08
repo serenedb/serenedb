@@ -132,6 +132,8 @@ class ColumnReader {
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
+    ScanReads reads = ScanReads::Values;
+    uint32_t read_share = 0;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
@@ -451,6 +453,9 @@ class ColumnReader {
                            duckdb::ScanVectorType scan_type,
                            duckdb::idx_t result_offset) const;
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
+  uint64_t ReadBytes(const duckdb::InputFile& file, size_t block,
+                     ScanState& s) const noexcept;
+  uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               ScanState* s = nullptr) const;
   bool NextSegment(BlockWindow& w) const noexcept;

@@ -1,1 +1,2 @@
 command script import lldb_addons.py
+settings set target.debug-file-search-paths .

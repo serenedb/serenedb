@@ -813,7 +813,8 @@ void AddCollation(std::vector<Spec>& out) {
            [locale] {
              return Cfg{CollationTokenizer::Options{.locale = Loc(locale)}};
            },
-         .dict = {"Straße", "ä", "ö", "ё", "A", "a"}});
+         .dict = {"Straße", "ä", "ö", "ё", "A", "a"},
+         .utf8_only = true});
   }
 }
 
@@ -1351,6 +1352,7 @@ void AddPipeline(std::vector<Spec>& out) {
          },
        .dict = Merge({WordDict(), BreakDict()}),
        .native = WordValues(),
+       .utf8_only = true,
        .cost = 4});
   Add(out,
       {.name = "pipeline[segmentation,synonyms,stopwords]",
@@ -1411,6 +1413,7 @@ void AddUnion(std::vector<Spec>& out) {
               },
             .dict = WordDict(),
             .native = WordValues(),
+            .utf8_only = true,
             .cost = 2});
   Add(out, {.name = "union[three_delims]",
             .config =

@@ -682,7 +682,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
     // for types DuckDB understands natively). Disable the empty-result and
     // stats-propagation passes so a query against an empty test table
     // doesn't get collapsed before we see it.
-    auto& opts = db_config.options.disabled_optimizers;
+    auto opts = db_config.GetDisabledOptimizers();
     opts.insert(duckdb::OptimizerType::FILTER_PUSHDOWN);
     opts.insert(duckdb::OptimizerType::STATISTICS_PROPAGATION);
     opts.insert(duckdb::OptimizerType::EMPTY_RESULT_PULLUP);
@@ -697,6 +697,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
     // as extra AND siblings ((a=10 AND b=t) OR (a=20 AND b=d) also becomes
     // a IN {10,20} AND b IN {t,d}) which would change the filter shape.
     opts.insert(duckdb::OptimizerType::FILTER_PULLUP);
+    db_config.SetDisabledOptimizers(std::move(opts));
     duckdb::OptimizerExtension::Register(db_config, CapturePlanOptimizer());
   }
 
@@ -739,9 +740,9 @@ class SearchFilterBuilderTest : public ::testing::Test {
     tlCapturedPlan.reset();
     _conn.BeginTransaction();
     absl::Cleanup rollback = [&] { _conn.Rollback(); };
-    if (const auto prepared = _conn.Prepare(sql); prepared->HasError()) {
+    if (const auto result = _conn.Query(sql); result->HasError()) {
       if (must_succeed) {
-        FAIL() << "Prepare failed: " << prepared->GetError();
+        FAIL() << "Query failed: " << result->GetError();
       }
       return;
     }
@@ -2117,15 +2118,19 @@ TEST_F(SearchFilterBuilderTest, test_LikeNotConst) {
 }
 
 TEST_F(SearchFilterBuilderTest, test_FieldCastError) {
-  irs::BooleanFilter expected;
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::SMALLINT, .name = "b"}};
-  AssertFilter(expected, "SELECT * FROM foo WHERE b = 999999999999", columns,
-               false);
-  AssertFilter(expected, "SELECT * FROM foo WHERE b <= 999999999999", columns,
-               false);
+  {
+    irs::BooleanFilter expected;
+    AssertFilter(expected, "SELECT * FROM foo WHERE b = 999999999999", columns,
+                 false);
+    AssertFilter(expected, "SELECT * FROM foo WHERE b <= 999999999999",
+                 columns, false);
+  }
+  irs::BooleanFilter expected;
+  AddTermsFilter<int32_t>(expected, 1, {3});
   AssertFilter(expected, "SELECT * FROM foo WHERE b IN (1.24, 3.0, 4.5)",
-               columns, false);
+               columns, true);
 }
 
 TEST_F(SearchFilterBuilderTest, test_LikeWithNotIdentity) {

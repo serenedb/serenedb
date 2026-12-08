@@ -117,10 +117,6 @@ TEST_P(DirectoryTestCase, rename) {
 
   ASSERT_TRUE(_dir->Has("foo"));
   ASSERT_TRUE(_dir->Has("bar"));
-  if (_dir->Kind() == ::tests::StorageKind::Memory) {
-    ASSERT_THROW(_dir->Rename("foo", "foo1"), duckdb::NotImplementedException);
-    return;
-  }
 
   _dir->Rename("foo", "foo1");
   _dir->Rename("bar", "bar1");
@@ -4905,11 +4901,18 @@ TEST(DirectoryTest, private_memory) {
   EXPECT_EQ(data, Bytes(other_stable));
   EXPECT_EQ(data, Bytes(stable));
 
-  ASSERT_THROW(files.Rename("file", "renamed"),
-               duckdb::NotImplementedException);
-  ASSERT_TRUE(files.Remove("file"));
+  files.Rename("file", "renamed");
   ASSERT_FALSE(files.Has("file"));
-  ASSERT_FALSE(files.Remove("file"));
+  ASSERT_TRUE(files.Has("renamed"));
+  EXPECT_FALSE(duckdb::FileSystem::GetFileSystem(db).FileExists(
+    files.Fs().JoinPath(files.Root(), "renamed")));
+  const auto renamed = files.ReadWhole("renamed");
+  EXPECT_EQ(data, irs::bytes_view{renamed});
+  EXPECT_EQ(data, Bytes(stable));
+  EXPECT_EQ(data, Bytes(other_stable));
+  ASSERT_TRUE(files.Remove("renamed"));
+  ASSERT_FALSE(files.Has("renamed"));
+  ASSERT_FALSE(files.Remove("renamed"));
 }
 
 TEST(DirectoryTest, private_memory_open_missing_file) {

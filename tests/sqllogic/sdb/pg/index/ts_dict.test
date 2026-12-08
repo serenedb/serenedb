@@ -355,6 +355,151 @@ t	é
 statement ok
 DROP TABLE td_raw
 
+statement ok
+CREATE TEXT SEARCH DICTIONARY td_wild AS generate_wildcard_ngrams(keyword(), 3)
+
+statement ok
+CREATE TABLE td_wild_t(id INTEGER PRIMARY KEY, w VARCHAR)
+
+statement ok
+CREATE INDEX td_wild_idx ON td_wild_t USING inverted(id, w td_wild)
+
+statement ok
+INSERT INTO td_wild_t VALUES (6, '67'), (7, '67')
+
+query
+SELECT hex(t) AS term FROM (SELECT unnest(ts_dict_raw_agg(w)) AS t FROM td_wild_idx) s WHERE octet_length(t) = 2 ORDER BY term
+----
+term
+37FF
+
+query
+SELECT list_sort(list_transform(list_filter(ts_dict_raw_agg(w), lambda x: octet_length(x) = 2), lambda x: hex(x))) AS terms FROM td_wild_idx
+----
+terms
+{37FF}
+
+statement ok
+DROP TABLE td_wild_t
+
+statement ok
+DROP TEXT SEARCH DICTIONARY td_wild
+
+# A volatile condition runs once per row: these aggregates read the documents.
+statement ok
+CREATE TABLE td_vol(id INTEGER PRIMARY KEY, cat VARCHAR NOT NULL)
+
+statement ok
+CREATE INDEX td_vol_idx ON td_vol USING inverted(cat)
+
+statement ok
+INSERT INTO td_vol VALUES (1, 'red'), (2, 'red'), (3, 'blue'), (4, 'blue')
+
+statement ok
+CREATE SEQUENCE td_vol_seq
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT cat) FROM td_vol WHERE length(cat) * 0 + nextval('td_vol_seq') > 0
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=0) Projections: 42
+    HASH_GROUP_BY (est=0) Groups: #0
+      PROJECTION (est=1) Projections: __internal_compress_string_ubigint(cat)
+        FILTER (est=1) Expression: ((constant_or_null(0, length(cat)) + nextval('td_vol_seq')) > 0)
+          IRESEARCH_SCAN (est=4) Table: td_vol; Projections: cat
+
+query
+SELECT count(DISTINCT cat) AS n FROM td_vol WHERE length(cat) * 0 + nextval('td_vol_seq') > 0
+----
+n
+2
+
+query
+SELECT currval('td_vol_seq') AS calls
+----
+calls
+4
+
+query
+SELECT min(cat) AS lo, max(cat) AS hi FROM td_vol WHERE length(cat) * 0 + nextval('td_vol_seq') % 2 = 1
+----
+lo	hi
+blue	red
+
+query
+SELECT currval('td_vol_seq') AS calls
+----
+calls
+8
+
+query
+SELECT list_sort(array_agg(DISTINCT cat)) AS cats FROM td_vol WHERE length(cat) * 0 + nextval('td_vol_seq') > 0
+----
+cats
+{blue,red}
+
+query
+SELECT currval('td_vol_seq') AS calls
+----
+calls
+12
+
+statement ok
+DROP TABLE td_vol
+
+statement ok
+DROP SEQUENCE td_vol_seq
+
+# Aggregates over name and "char" columns read the documents.
+statement ok
+CREATE TABLE td_name(id INTEGER PRIMARY KEY, nm name NOT NULL, c "char" NOT NULL)
+
+statement ok
+CREATE INDEX td_name_idx ON td_name USING inverted(nm, c)
+
+statement ok
+INSERT INTO td_name VALUES (1, 'x', 'a'), (2, 'y', 'b'), (3, 'x', 'a')
+
+query
+EXPLAIN (FORMAT compact) SELECT nm, count(*) FROM td_name GROUP BY nm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: __internal_decompress_string(#0), #1
+  PERFECT_HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=3) Projections: __internal_compress_string_utinyint(nm)
+      IRESEARCH_SCAN (est=3) Table: td_name; Projections: nm
+
+query
+EXPLAIN (FORMAT compact) SELECT min(nm), max(nm) FROM td_name
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=3) Table: td_name; Projections: nm
+
+query
+SELECT nm, count(*) AS n FROM td_name GROUP BY nm ORDER BY nm
+----
+nm	n
+x	2
+y	1
+
+query
+SELECT c, count(*) AS n FROM td_name GROUP BY c ORDER BY c
+----
+c	n
+a	2
+b	1
+
+query
+SELECT min(nm) AS lo, max(nm) AS hi, count(DISTINCT nm) AS n, min(c) AS clo, max(c) AS chi, count(DISTINCT c) AS cn FROM td_name
+----
+lo	hi	n	clo	chi	cn
+x	y	2	a	b	2
+
+statement ok
+DROP TABLE td_name
+
 
 # Scalar term-dictionary aggregates: the min/max term (across both segments).
 query TT

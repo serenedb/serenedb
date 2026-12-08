@@ -1610,6 +1610,9 @@ bool KeywordAggsConvertible(
   const irs::containers::FlatHashMap<irs::field_id, size_t> key_by_field{
     {field, 0}};
   for (auto& expr : filter->expressions) {
+    if (expr->IsVolatile()) {
+      return false;
+    }
     EnumFieldRefs refs;
     CollectEnumFieldRefs(*expr, key_by_field, target, refs);
     if (!refs.OnlyField() && !ContainsTSQueryExpr(*expr) &&
@@ -2306,6 +2309,18 @@ class TsDictFilterClaim {
       return;
     }
     auto& req = _bind_data.ts_dict.requests.front();
+    req.term_uses |= connector::TsDictTermUses::Full;
+    bool reads_field = false;
+    for (size_t i = 0; i < _filters.size() && !reads_field; ++i) {
+      if (_routes[i] == TsDictRoute::PostFilter) {
+        EnumFieldRefs refs;
+        CollectEnumFieldRefs(*_filters[i], _key_by_field, _scan, refs);
+        reads_field = static_cast<bool>(refs.matched_key);
+      }
+    }
+    if (!reads_field) {
+      return;
+    }
     if (!req.bytes) {
       const auto output = _bind_data.relation.inverted_config->ResolveTermType(
         req.field_id, duckdb::LogicalTypeId::VARCHAR);
@@ -2320,7 +2335,6 @@ class TsDictFilterClaim {
     }
     const auto kind = req.bytes ? TsDictColumn::TermRaw : TsDictColumn::Term;
     const auto term_column = EnsureTsDictColumn(_scan, req, kind);
-    req.term_uses |= connector::TsDictTermUses::Full;
     for (size_t i = 0; i < _filters.size(); ++i) {
       if (_routes[i] == TsDictRoute::PostFilter) {
         RewriteFieldRefsToTerm(_filters[i], req.field_id, _scan, kind,

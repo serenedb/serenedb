@@ -80,6 +80,8 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_col = nullptr;
   _rg_cache_begin = 1;
   _rg_cache_end = 0;
+  _prefetched_begin = 1;
+  _prefetched_end = 0;
   _col_reader = &segment.Base().Columns();
   if (_ctx) {
     _ctx->Reset(*_col_reader);
@@ -334,7 +336,8 @@ void HitBatcher::CloseGroup() {
 }
 
 void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
-  if (!_prefetch) {
+  if (!_prefetch ||
+      (anchor >= _prefetched_begin && anchor + span <= _prefetched_end)) {
     return;
   }
   const auto* file = _ctx ? _ctx->File() : nullptr;
@@ -346,6 +349,9 @@ void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
     c.reader->CollectBlocks(anchor, anchor + span - 1, _extents);
   }
   file->Prefetch(_extents);
+  _prefetched_begin = anchor;
+  _prefetched_end =
+    _rg_col != nullptr ? _rg_col->RowGroupEnd(anchor) : anchor + span;
 }
 
 void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {

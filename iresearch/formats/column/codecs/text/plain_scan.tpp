@@ -247,17 +247,17 @@ struct PlainScan final : SegmentScanState {
     } else if constexpr (O == ColumnOutput::Substring) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
-      ForEachSelectedRun(
-        start, rows, count, [&](idx_t i, idx_t, idx_t first, idx_t end) {
-          auto k = i;
-          Slices(result, static_cast<uint32_t>(start + first),
-                 static_cast<uint32_t>(start + end),
-                 [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
-                   if (e == start + rows.get_index(k)) {
-                     out[k++] = slice();
-                   }
-                 });
-        });
+      ForEachSelectedRun(start, rows, count,
+                         [&](idx_t i, idx_t, idx_t first, idx_t end) {
+                           auto k = i;
+                           Slices(result, static_cast<uint32_t>(start + first),
+                                  static_cast<uint32_t>(start + end),
+                                  [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
+                                    if (e == start + rows.get_index(k)) {
+                                      out[k++] = slice();
+                                    }
+                                  });
+                         });
     } else {
       static_assert(false, "PlainScan::Select: unhandled ColumnOutput");
     }

@@ -3597,6 +3597,81 @@ TEST(half_quantizer_test, scores_track_exact) {
   }
 }
 
+TEST(scalar_quantizer_test, every_path_scores_the_decoded_rows) {
+  constexpr size_t n = 37;
+  constexpr size_t nq = 6;
+  for (const auto quant :
+       {VectorQuantization::SQ4, VectorQuantization::USQ4,
+        VectorQuantization::FP16, VectorQuantization::BF16}) {
+    for (const VectorMetric metric :
+         {VectorMetric::L2Sqr, VectorMetric::InnerProduct}) {
+      for (const uint32_t d : {1U, 5U, 33U, 200U}) {
+        const auto points = MakeSpread(d, n, 7 + d);
+        const std::vector<float> centroid(d, 0.f);
+        const auto f = BuildCodes(quant, d, 0, metric, points, n, centroid);
+        const auto queries = MakeSpread(d, nq, 300 + d);
+        std::vector<std::unique_ptr<QuantizerReader>> readers;
+        std::vector<QuantizerReader*> peers;
+        std::vector<score_t> single(nq * n);
+        for (size_t q = 0; q < nq; ++q) {
+          const std::span<const float> query{queries.data() + q * d, d};
+          auto& reader =
+            readers.emplace_back(MakeKeyedReader(f, query, centroid.data()));
+          peers.push_back(reader.get());
+          score_t* got = single.data() + q * n;
+          reader->ComputeBlock(f.codes, kNoPrune, got);
+          std::vector<float> decoded(d);
+          std::vector<double> want(n);
+          double scale = 0;
+          for (size_t i = 0; i < n; ++i) {
+            ASSERT_TRUE(reader->Decode(f.codes.data() + i * f.record_size,
+                                       decoded.data()));
+            double s = 0;
+            for (uint32_t j = 0; j < d; ++j) {
+              const double x = decoded[j];
+              const double diff = query[j] - x;
+              s += metric == VectorMetric::L2Sqr ? -diff * diff : query[j] * x;
+            }
+            want[i] = s;
+            scale = std::max(scale, std::fabs(s));
+          }
+          for (size_t i = 0; i < n; ++i) {
+            ASSERT_NEAR(got[i], want[i], 1e-4 * (1 + scale))
+              << static_cast<int>(quant) << " metric "
+              << static_cast<int>(metric) << " d " << d << " query " << q
+              << " row " << i;
+          }
+          std::vector<uint32_t> ids(n);
+          for (size_t i = 0; i < n; ++i) {
+            ids[i] = static_cast<uint32_t>(n - 1 - i);
+          }
+          std::vector<score_t> gathered(n);
+          reader->ComputeGathered(f.codes.data(), f.record_size, ids, kNoPrune,
+                                  gathered.data());
+          for (size_t i = 0; i < n; ++i) {
+            ASSERT_EQ(gathered[i], got[ids[i]])
+              << static_cast<int>(quant) << " d " << d << " row " << i;
+          }
+        }
+        for (size_t group = 1; group <= nq; ++group) {
+          const std::span<QuantizerReader* const> some{peers.data(), group};
+          some.front()->StartBlocks(some);
+          const std::vector<score_t> floors(group, kNoPrune);
+          std::vector<score_t> joint(group * n);
+          std::vector<uint8_t> marks(group * n);
+          EXPECT_FALSE(some.front()->ComputeBlocks(some, f.codes, floors,
+                                                   joint.data(), marks.data()));
+          for (size_t i = 0; i < group * n; ++i) {
+            ASSERT_EQ(joint[i], single[i])
+              << static_cast<int>(quant) << " d " << d << " group " << group
+              << " at " << i;
+          }
+        }
+      }
+    }
+  }
+}
+
 TEST(quantizer_kernel_test, bit_kernels_match_a_bit_by_bit_sum) {
   std::mt19937 rng{101};
   std::uniform_int_distribution<int> byte{0, 255};

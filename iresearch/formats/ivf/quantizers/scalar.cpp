@@ -18,11 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <faiss/MetricType.h>
 #include <faiss/impl/ScalarQuantizer.h>
 #include <faiss/impl/scalar_quantizer/sq8_batch.h>
 
 #include <limits>
+#include <optional>
+#include <utility>
 
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -478,6 +481,382 @@ void Sq8ScoreLevels(const Sq8Levels& lv, const Sq8LevelRows& rows,
   Sq8ScoreLevelsOf<simd::F32x8>(lv, rows, threshold, out);
 }
 
+enum class SqKind : uint8_t {
+  Nibbles,
+  NibblesL2,
+  NibblesL2Uniform,
+  Halves,
+  HalvesL2,
+  BHalves,
+  BHalvesL2,
+};
+
+enum class SqCodes : uint8_t {
+  Nibbles,
+  Halves,
+  BHalves,
+};
+
+constexpr SqCodes CodesOf(SqKind kind) noexcept {
+  switch (kind) {
+    case SqKind::Nibbles:
+    case SqKind::NibblesL2:
+    case SqKind::NibblesL2Uniform:
+      return SqCodes::Nibbles;
+    case SqKind::Halves:
+    case SqKind::HalvesL2:
+      return SqCodes::Halves;
+    case SqKind::BHalves:
+    case SqKind::BHalvesL2:
+      return SqCodes::BHalves;
+  }
+  return SqCodes::Nibbles;
+}
+
+constexpr bool IsL2(SqKind kind) noexcept {
+  return kind == SqKind::NibblesL2 || kind == SqKind::NibblesL2Uniform ||
+         kind == SqKind::HalvesL2 || kind == SqKind::BHalvesL2;
+}
+
+struct SqWeights {
+  std::vector<float> a;
+  std::vector<float> b;
+  float bias = 0;
+  float uniform_sq = 0;
+};
+
+struct SqRows {
+  const byte_type* base;
+  size_t stride;
+  const uint32_t* ids;
+  size_t n;
+};
+
+constexpr size_t kSqQueries = 4;
+constexpr size_t kSqTile = 8;
+constexpr size_t kSqPad = 16;
+
+using SqRestAxis = ArrayAxis<std::array<size_t, kSqQueries>{0, 1, 2, 3}>;
+
+std::optional<SqKind> SqKindOf(const faiss::ScalarQuantizer& sq, bool l2) {
+  using QT = faiss::ScalarQuantizer::QuantizerType;
+  const bool nibbles = sq.code_size == (sq.d + 1) / 2;
+  const bool halves = sq.code_size == 2 * sq.d;
+  switch (sq.qtype) {
+    case QT::QT_4bit:
+      return nibbles ? std::optional{l2 ? SqKind::NibblesL2 : SqKind::Nibbles}
+                     : std::nullopt;
+    case QT::QT_4bit_uniform:
+      return nibbles
+               ? std::optional{l2 ? SqKind::NibblesL2Uniform : SqKind::Nibbles}
+               : std::nullopt;
+    case QT::QT_fp16:
+      return halves ? std::optional{l2 ? SqKind::HalvesL2 : SqKind::Halves}
+                    : std::nullopt;
+    case QT::QT_bf16:
+      return halves ? std::optional{l2 ? SqKind::BHalvesL2 : SqKind::BHalves}
+                    : std::nullopt;
+    default:
+      return std::nullopt;
+  }
+}
+
+void SqTrain(const faiss::ScalarQuantizer& sq, SqKind kind,
+             std::span<const float> query, SqWeights& w) {
+  const size_t d = sq.d;
+  const size_t padded = (d + kSqPad - 1) / kSqPad * kSqPad;
+  w.bias = 0;
+  w.uniform_sq = 0;
+  w.a.assign(padded, 0.f);
+  w.b.clear();
+  if (CodesOf(kind) != SqCodes::Nibbles) {
+    absl::c_copy(query, w.a.begin());
+    return;
+  }
+  const bool uniform = sq.qtype == faiss::ScalarQuantizer::QT_4bit_uniform;
+  const float* vmin = sq.trained.data();
+  const float* vdiff = sq.trained.data() + (uniform ? 1 : d);
+  const size_t stride = uniform ? 0 : 1;
+  if (kind == SqKind::NibblesL2) {
+    w.b.assign(padded, 0.f);
+  }
+  double bias = 0;
+  for (size_t i = 0; i < d; ++i) {
+    const size_t j = i * stride;
+    const float s = vdiff[j] / 15.f;
+    if (IsL2(kind)) {
+      const float a = query[i] - vmin[j] - 0.5f * s;
+      bias += double{a} * a;
+      w.a[i] = -2.f * a * s;
+      if (uniform) {
+        w.uniform_sq = s * s;
+      } else {
+        w.b[i] = s * s;
+      }
+    } else {
+      bias += double{query[i]} * (vmin[j] + 0.5f * s);
+      w.a[i] = query[i] * s;
+    }
+  }
+  w.bias = static_cast<float>(bias);
+}
+
+template<size_t... J, typename H, typename V>
+IRS_FORCE_INLINE void SqInterleave(const H& lo, const H& hi, V& out,
+                                   std::index_sequence<J...>) noexcept {
+  constexpr size_t kHalf = sizeof...(J) / 2;
+  out = __builtin_shufflevector(lo, hi, (J % 2 ? kHalf + J / 2 : J / 2)...);
+}
+
+template<SqCodes C, typename F>
+IRS_FORCE_INLINE void SqLoad(const uint8_t* code, size_t i, F& out) noexcept {
+  constexpr size_t kN = simd::kLanes<F>;
+  if constexpr (C == SqCodes::Nibbles) {
+    simd::Vec<uint8_t, kN / 2> bytes;
+    std::memcpy(&bytes, code + i / 2, sizeof bytes);
+    simd::Vec<uint8_t, kN> nibbles;
+    SqInterleave(bytes & 0xF, bytes >> 4, nibbles,
+                 std::make_index_sequence<kN>{});
+    out = __builtin_convertvector(nibbles, F);
+  } else if constexpr (C == SqCodes::Halves) {
+    simd::Vec<_Float16, kN> halves;
+    std::memcpy(&halves, code + 2 * i, sizeof halves);
+    out = __builtin_convertvector(halves, F);
+  } else {
+    simd::Vec<uint16_t, kN> halves;
+    std::memcpy(&halves, code + 2 * i, sizeof halves);
+    const auto bits = __builtin_convertvector(halves, simd::Vec<uint32_t, kN>)
+                      << 16;
+    std::memcpy(&out, &bits, sizeof out);
+  }
+}
+
+template<SqCodes C, typename F>
+IRS_FORCE_INLINE void SqLoadTail(const uint8_t* code, size_t i, size_t d,
+                                 F& out) noexcept {
+  const size_t rest = d - i;
+  uint8_t bytes[2 * simd::kLanes<F>] = {};
+  if constexpr (C == SqCodes::Nibbles) {
+    std::memcpy(bytes, code + i / 2, (rest + 1) / 2);
+    if (rest % 2 != 0) {
+      bytes[rest / 2] &= 0x0F;
+    }
+  } else {
+    std::memcpy(bytes, code + 2 * i, 2 * rest);
+  }
+  SqLoad<C>(bytes, 0, out);
+}
+
+template<SqKind K, typename F, size_t NQ, size_t NC>
+IRS_FORCE_INLINE void SqTile(const SqWeights* const* w,
+                             const uint8_t* const* codes, size_t d,
+                             score_t* out, size_t stride) noexcept {
+  constexpr SqCodes kCodes = CodesOf(K);
+  constexpr bool kDiff = K == SqKind::HalvesL2 || K == SqKind::BHalvesL2;
+  constexpr bool kSquares =
+    K == SqKind::NibblesL2 || K == SqKind::NibblesL2Uniform;
+  constexpr size_t kN = simd::kLanes<F>;
+  const float* b = w[0]->b.data();
+  F acc[NQ][NC];
+  F sq[NC];
+  for (size_t k = 0; k < NC; ++k) {
+    for (size_t q = 0; q < NQ; ++q) {
+      acc[q][k] = F{};
+    }
+    sq[k] = F{};
+  }
+  const auto step = [&](size_t i, const F* c) IRS_FORCE_INLINE {
+    if constexpr (K == SqKind::NibblesL2) {
+      F vb;
+      std::memcpy(&vb, b + i, sizeof vb);
+      for (size_t k = 0; k < NC; ++k) {
+        sq[k] += vb * c[k] * c[k];
+      }
+    } else if constexpr (K == SqKind::NibblesL2Uniform) {
+      for (size_t k = 0; k < NC; ++k) {
+        sq[k] += c[k] * c[k];
+      }
+    }
+    for (size_t q = 0; q < NQ; ++q) {
+      F va;
+      std::memcpy(&va, w[q]->a.data() + i, sizeof va);
+      for (size_t k = 0; k < NC; ++k) {
+        if constexpr (kDiff) {
+          const F t = va - c[k];
+          acc[q][k] += t * t;
+        } else {
+          acc[q][k] += va * c[k];
+        }
+      }
+    }
+  };
+  size_t i = 0;
+  for (; i + kN <= d; i += kN) {
+    F c[NC];
+    for (size_t k = 0; k < NC; ++k) {
+      SqLoad<kCodes>(codes[k], i, c[k]);
+    }
+    step(i, c);
+  }
+  if (i < d) {
+    F c[NC];
+    for (size_t k = 0; k < NC; ++k) {
+      SqLoadTail<kCodes>(codes[k], i, d, c[k]);
+    }
+    step(i, c);
+  }
+  if constexpr (NC % 4 == 0) {
+    for (size_t k = 0; k < NC; k += 4) {
+      simd::F32x4 squares{};
+      if constexpr (kSquares) {
+        squares = simd::ReduceAdd4(sq[k], sq[k + 1], sq[k + 2], sq[k + 3]);
+        if constexpr (K == SqKind::NibblesL2Uniform) {
+          squares *= w[0]->uniform_sq;
+        }
+      }
+      for (size_t q = 0; q < NQ; ++q) {
+        simd::F32x4 r = simd::ReduceAdd4(acc[q][k], acc[q][k + 1],
+                                         acc[q][k + 2], acc[q][k + 3]) +
+                        w[q]->bias;
+        if constexpr (kSquares) {
+          r += squares;
+        }
+        if constexpr (IsL2(K)) {
+          r = -r;
+        }
+        std::memcpy(out + q * stride + k, &r, sizeof r);
+      }
+    }
+  } else {
+    for (size_t k = 0; k < NC; ++k) {
+      float squares = 0;
+      if constexpr (kSquares) {
+        squares = simd::ReduceAdd(sq[k]);
+        if constexpr (K == SqKind::NibblesL2Uniform) {
+          squares *= w[0]->uniform_sq;
+        }
+      }
+      for (size_t q = 0; q < NQ; ++q) {
+        float r = simd::ReduceAdd(acc[q][k]) + w[q]->bias;
+        if constexpr (kSquares) {
+          r += squares;
+        }
+        if constexpr (IsL2(K)) {
+          r = -r;
+        }
+        out[q * stride + k] = r;
+      }
+    }
+  }
+}
+
+template<typename F, size_t NQ>
+constexpr size_t SqCodesPerTile() noexcept {
+  if constexpr (simd::kLanes<F> == 8) {
+    return NQ == 1 ? 4 : 2;
+  } else {
+    return NQ == 1 ? 8 : 4;
+  }
+}
+
+template<SqKind K, typename F, size_t NQ>
+IRS_FORCE_INLINE void SqGroup(const SqWeights* const* w,
+                              const uint8_t* const* codes, size_t d, size_t n,
+                              size_t i, size_t m, score_t* out,
+                              score_t* tile) noexcept {
+  constexpr size_t kNC = SqCodesPerTile<F, NQ>();
+  const bool full = m == kSqTile;
+  score_t* dst = full ? out + i : tile;
+  const size_t stride = full ? n : kSqTile;
+  for (size_t k = 0; k < kSqTile; k += kNC) {
+    SqTile<K, F, NQ, kNC>(w, codes + k, d, dst + k, stride);
+  }
+  if (!full) {
+    for (size_t q = 0; q < NQ; ++q) {
+      for (size_t k = 0; k < m; ++k) {
+        out[q * n + i + k] = tile[q * kSqTile + k];
+      }
+    }
+  }
+}
+
+template<SqKind K, typename F, bool kGathered>
+IRS_FORCE_INLINE void SqScoreRows(std::span<const SqWeights* const> w,
+                                  const SqRows& rows, size_t d,
+                                  score_t* out) noexcept {
+  const size_t n = rows.n;
+  const auto row = [&](size_t j) IRS_FORCE_INLINE {
+    const size_t at = kGathered ? size_t{rows.ids[j]} : j;
+    return reinterpret_cast<const uint8_t*>(rows.base + at * rows.stride);
+  };
+  const size_t head = std::min(rows.stride, kSq8PrefetchBytes);
+  const auto prefetch = [&](size_t j) IRS_FORCE_INLINE {
+    if (j < n) {
+      const auto* p = row(j);
+      for (size_t off = 0; off < head; off += 64) {
+        __builtin_prefetch(p + off, 0, 1);
+      }
+    }
+  };
+  if constexpr (kGathered) {
+    for (size_t j = 0; j < std::min(n, kSq8Ahead); ++j) {
+      prefetch(j);
+    }
+  }
+  const size_t groups = w.size() / kSqQueries;
+  const size_t rest_first = groups * kSqQueries;
+  Resolve<SqRestAxis>(w.size() - rest_first, [&]<size_t R> IRS_FORCE_INLINE {
+    score_t tile[kSqQueries * kSqTile];
+    for (size_t i = 0; i < n; i += kSqTile) {
+      if constexpr (kGathered) {
+        for (size_t j = i + kSq8Ahead; j < i + kSq8Ahead + kSqTile; ++j) {
+          prefetch(j);
+        }
+      }
+      const size_t m = std::min(kSqTile, n - i);
+      const uint8_t* codes[kSqTile];
+      for (size_t k = 0; k < kSqTile; ++k) {
+        codes[k] = row(k < m ? i + k : i);
+      }
+      for (size_t g = 0; g < groups; ++g) {
+        SqGroup<K, F, kSqQueries>(w.data() + g * kSqQueries, codes, d, n, i, m,
+                                  out + g * kSqQueries * n, tile);
+      }
+      if constexpr (R != 0) {
+        SqGroup<K, F, R>(w.data() + rest_first, codes, d, n, i, m,
+                         out + rest_first * n, tile);
+      }
+    }
+  });
+}
+
+template<SqKind K, bool kGathered>
+IRS_TARGET_AVX512 void SqScore512(std::span<const SqWeights* const> w,
+                                  const SqRows& rows, size_t d,
+                                  score_t* out) noexcept {
+  SqScoreRows<K, simd::F32x16, kGathered>(w, rows, d, out);
+}
+
+void SqScore(SqKind kind, std::span<const SqWeights* const> w,
+             const SqRows& rows, size_t d, score_t* out) noexcept {
+  SDB_ASSERT(!w.empty());
+  Resolve<EnumAxis<SqKind>>(kind, [&]<SqKind K> IRS_FORCE_INLINE {
+    Resolve<BoolAxis>(rows.ids != nullptr, [&]<bool G> IRS_FORCE_INLINE {
+#if defined(__x86_64__)
+      if (HasAvx512()) {
+        SqScore512<K, G>(w, rows, d, out);
+        return;
+      }
+      SqScoreRows<K, simd::F32x8, G>(w, rows, d, out);
+#elif defined(__aarch64__)
+      SqScoreRows<K, simd::F32x4, G>(w, rows, d, out);
+#else
+      SqScoreRows<K, simd::F32x8, G>(w, rows, d, out);
+#endif
+    });
+  });
+}
+
 class ScalarQuantizerWriter final : public QuantizerWriter {
  public:
   ScalarQuantizerWriter(uint32_t d, VectorQuantization quant)
@@ -751,12 +1130,27 @@ class ScalarQuantizerReader final : public QuantizerReader {
                      std::span<const byte_type> block,
                      std::span<const score_t> thresholds, score_t* out,
                      uint8_t* marks) final {
+    const size_t cs = _cb->Sq().code_size;
+    SDB_ASSERT(block.size() % cs == 0);
+    if (_joint) {
+      _sq_peers.clear();
+      for (auto* reader : readers) {
+        auto& peer = static_cast<ScalarQuantizerReader&>(*reader);
+        SDB_ASSERT(peer._joint == _joint);
+        _sq_peers.push_back(&peer._sq);
+      }
+      SqScore(*_joint, _sq_peers,
+              {.base = block.data(),
+               .stride = cs,
+               .ids = nullptr,
+               .n = block.size() / cs},
+              _cb->Sq().d, out);
+      return false;
+    }
     if (!_fast) {
       return QuantizerReader::ComputeBlocks(readers, block, thresholds, out,
                                             marks);
     }
-    const size_t cs = _cb->Sq().code_size;
-    SDB_ASSERT(block.size() % cs == 0);
     _peers.clear();
     for (auto* reader : readers) {
       auto& peer = static_cast<ScalarQuantizerReader&>(*reader);
@@ -780,6 +1174,13 @@ class ScalarQuantizerReader final : public QuantizerReader {
     if (_fast) {
       const Sq8Weights* one = &_weights;
       Sq8Score({&one, 1}, [&](size_t j) { return c + j * cs; }, n, out);
+      return;
+    }
+    if (_joint) {
+      const SqWeights* one = &_sq;
+      SqScore(*_joint, {&one, 1},
+              {.base = c, .stride = cs, .ids = nullptr, .n = n}, _cb->Sq().d,
+              out);
       return;
     }
     size_t i = 0;
@@ -809,6 +1210,13 @@ class ScalarQuantizerReader final : public QuantizerReader {
     if (_fast) {
       const Sq8Weights* one = &_weights;
       Sq8Score({&one, 1}, row, n, out);
+      return;
+    }
+    if (_joint) {
+      const SqWeights* one = &_sq;
+      SqScore(*_joint, {&one, 1},
+              {.base = base, .stride = record_size, .ids = ids.data(), .n = n},
+              _cb->Sq().d, out);
       return;
     }
     for (size_t j = 0; j < n; ++j) {
@@ -1005,6 +1413,11 @@ class ScalarQuantizerReader final : public QuantizerReader {
     if (_fast) {
       faiss::scalar_quantizer::sq8_batch_train(
         _cb->Sq(), query.data(), M == VectorMetric::L2Sqr, integer, _weights);
+      return;
+    }
+    _joint = SqKindOf(_cb->Sq(), M == VectorMetric::L2Sqr);
+    if (_joint) {
+      SqTrain(_cb->Sq(), *_joint, query, _sq);
     }
   }
 
@@ -1012,6 +1425,9 @@ class ScalarQuantizerReader final : public QuantizerReader {
   std::unique_ptr<faiss::ScalarQuantizer::SQDistanceComputer> _dc;
   Sq8Weights _weights;
   std::vector<const Sq8Weights*> _peers;
+  std::optional<SqKind> _joint;
+  SqWeights _sq;
+  std::vector<const SqWeights*> _sq_peers;
   std::vector<float> _own_query;
   std::span<const float> _query;
   std::vector<float> _level_bias;

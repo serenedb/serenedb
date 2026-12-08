@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <iresearch/utils/simd.hpp>
 #include <random>
@@ -185,6 +186,31 @@ TEST(simd_test, reduce_add_sums_every_lane) {
   ASSERT_EQ(255.f, simd::ReduceAdd(v));
   const simd::F32x8 order{1e8f, 1.f, -1e8f, 1.f, 0.f, 0.f, 0.f, 0.f};
   ASSERT_EQ((1e8f + -1e8f) + (1.f + 1.f), simd::ReduceAdd(order));
+}
+
+template<typename V>
+void CheckReduceAdd4(std::mt19937& gen) {
+  std::uniform_real_distribution<float> mantissa{-1.f, 1.f};
+  std::uniform_int_distribution<int> exponent{-24, 24};
+  std::array<V, 4> v;
+  for (auto& x : v) {
+    for (size_t i = 0; i != simd::kLanes<V>; ++i) {
+      x[i] = std::ldexp(mantissa(gen), exponent(gen));
+    }
+  }
+  const auto got = simd::ReduceAdd4(v[0], v[1], v[2], v[3]);
+  for (size_t k = 0; k != 4; ++k) {
+    ASSERT_EQ(simd::ReduceAdd(v[k]), got[k]) << simd::kLanes<V> << " " << k;
+  }
+}
+
+TEST(simd_test, reduce_add4_matches_reduce_add_bit_for_bit) {
+  std::mt19937 gen{8};
+  for (int rep = 0; rep != 1000; ++rep) {
+    CheckReduceAdd4<simd::F32x4>(gen);
+    CheckReduceAdd4<simd::F32x8>(gen);
+    CheckReduceAdd4<simd::F32x16>(gen);
+  }
 }
 
 TEST(simd_test, gather_reads_every_index) {

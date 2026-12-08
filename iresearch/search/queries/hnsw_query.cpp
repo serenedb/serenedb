@@ -961,7 +961,6 @@ void HnswSearchBatch(const SegmentView& segment, const HnswData& data,
                      uint32_t ef, const ann::QueryBatch& batch, score_t boost,
                      std::span<ann::Collector> collectors,
                      const AnnEntries* entries, const uint64_t* admitted) {
-  constexpr size_t kLockstep = 8;
   const auto& graph = data.graph;
   const auto d = batch.d;
   const auto count = batch.Size();
@@ -987,75 +986,38 @@ void HnswSearchBatch(const SegmentView& segment, const HnswData& data,
     };
   }
   WithHnswDists(data, inputs, opts.metric, d, record_size, [&](auto dists) {
-    std::vector<HnswCandidate> starts(count);
-    {
-      HnswSearchScratch scratch;
-      for (uint32_t q = 0; q < count; ++q) {
-        HnswResetSearch(scratch);
-        starts[q] = HnswDescendToBase(graph, dists[q], ef, scratch);
-      }
-    }
-    std::vector<uint32_t> order(count);
-    absl::c_iota(order, 0);
-    absl::c_stable_sort(order, [&](uint32_t l, uint32_t r) {
-      return starts[l].node < starts[r].node;
-    });
-    std::array<HnswSearchScratch, kLockstep> scratch;
-    std::vector<size_t> active;
+    HnswSearchScratch s;
     std::vector<score_t> widened;
     std::vector<score_t> spreads;
     std::vector<score_t> scores;
     std::vector<doc_id_t> docs;
-    for (size_t first = 0; first < count; first += kLockstep) {
-      const auto group = std::span<const uint32_t>{order}.subspan(
-        first, std::min(kLockstep, count - first));
-      active.clear();
-      for (size_t i = 0; i < group.size(); ++i) {
-        auto& s = scratch[i];
-        const auto entry = starts[group[i]];
-        HnswResetSearch(s);
-        s.visited.Reset(graph.Size(), HnswWalkVisits(ef, graph.M0()),
-                        HnswWalks::One);
-        s.visited.TestAndSet(entry.node);
-        s.frontier.assign(1, entry);
-        s.nearest.assign(1, entry);
-        active.push_back(i);
+    for (uint32_t q = 0; q < count; ++q) {
+      HnswSearchTopK(graph, dists[q], ef, s);
+      bool wide = false;
+      if constexpr (requires { dists[q].qr; }) {
+        if (opts.rescore_width > 0.f) {
+          HnswWiden(*dists[q].qr, data, record_size, opts.rescore_width,
+                    opts.top_k, s, widened);
+          wide = true;
+        }
       }
-      while (!active.empty()) {
-        std::erase_if(active, [&](size_t i) {
-          return HnswExpandOne(graph, dists[group[i]], 0, ef, scratch[i],
-                               HnswAcceptAll{}) != HnswStep::Continue;
-        });
+      const auto hits =
+        wide
+          ? CollectHits(s.nearest, segment, widened, spreads, entries, admitted)
+          : CollectHits(s.nearest, segment, entries, admitted);
+      if (!wide) {
+        spreads.assign(hits.size(), 0.f);
       }
-      for (size_t i = 0; i < group.size(); ++i) {
-        const auto q = group[i];
-        auto& s = scratch[i];
-        bool wide = false;
-        if constexpr (requires { dists[q].qr; }) {
-          if (opts.rescore_width > 0.f) {
-            HnswWiden(*dists[q].qr, data, record_size, opts.rescore_width,
-                      opts.top_k, s, widened);
-            wide = true;
-          }
-        }
-        const auto hits =
-          wide ? CollectHits(s.nearest, segment, widened, spreads, entries,
-                             admitted)
-               : CollectHits(s.nearest, segment, entries, admitted);
-        if (!wide) {
-          spreads.assign(hits.size(), 0.f);
-        }
-        docs.resize(hits.size());
-        scores.resize(hits.size());
-        for (size_t h = 0; h < hits.size(); ++h) {
-          docs[h] = hits[h].doc;
-          scores[h] = hits[h].score * boost;
-          spreads[h] *= boost;
-        }
-        if (!hits.empty()) {
-          collectors[q].Append(docs.data(), scores.data(), spreads.data(),
-                               hits.size());
-        }
+      docs.resize(hits.size());
+      scores.resize(hits.size());
+      for (size_t h = 0; h < hits.size(); ++h) {
+        docs[h] = hits[h].doc;
+        scores[h] = hits[h].score * boost;
+        spreads[h] *= boost;
+      }
+      if (!hits.empty()) {
+        collectors[q].Append(docs.data(), scores.data(), spreads.data(),
+                             hits.size());
       }
     }
   });

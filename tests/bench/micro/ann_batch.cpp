@@ -60,8 +60,7 @@ struct Cluster {
 };
 
 Cluster MakeCluster(const irs::AnnInfo::Quantizer& quant, uint32_t d,
-                    size_t queries) {
-  const auto metric = irs::VectorMetric::L2Sqr;
+                    size_t queries, irs::VectorMetric metric) {
   auto writer = irs::MakeQuantizerWriter(quant, d, metric);
   const auto train = Gaussian(kTrain, d, kSeed);
   writer->Train(train.data(), kTrain);
@@ -92,10 +91,11 @@ Cluster MakeCluster(const irs::AnnInfo::Quantizer& quant, uint32_t d,
 }
 
 void ScoreBlocks(benchmark::State& state, const irs::AnnInfo::Quantizer& quant,
-                 bool joint) {
+                 bool joint,
+                 irs::VectorMetric metric = irs::VectorMetric::L2Sqr) {
   const auto d = static_cast<uint32_t>(state.range(0));
   const auto queries = static_cast<size_t>(state.range(1));
-  auto c = MakeCluster(quant, d, queries);
+  auto c = MakeCluster(quant, d, queries, metric);
   const auto setting = c.readers.front()->BlockSetting();
   const std::span<const irs::byte_type> block{c.block};
   const size_t records = block.size() / setting.record_size;
@@ -147,6 +147,42 @@ void BM_RaBitQSingle(benchmark::State& state) {
 void BM_RaBitQJoint(benchmark::State& state) {
   ScoreBlocks(state, {.kind = RaBitQ, .nb_bits = 1}, true);
 }
+void BM_Fp16Single(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = FP16}, false);
+}
+void BM_Fp16Joint(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = FP16}, true);
+}
+void BM_Fp16IpSingle(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = FP16}, false, irs::VectorMetric::InnerProduct);
+}
+void BM_Fp16IpJoint(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = FP16}, true, irs::VectorMetric::InnerProduct);
+}
+void BM_Bf16Single(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = BF16}, false);
+}
+void BM_Bf16Joint(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = BF16}, true);
+}
+void BM_Sq4Single(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = SQ4}, false);
+}
+void BM_Sq4Joint(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = SQ4}, true);
+}
+void BM_Sq4IpSingle(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = SQ4}, false, irs::VectorMetric::InnerProduct);
+}
+void BM_Sq4IpJoint(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = SQ4}, true, irs::VectorMetric::InnerProduct);
+}
+void BM_Usq4Single(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = USQ4}, false);
+}
+void BM_Usq4Joint(benchmark::State& state) {
+  ScoreBlocks(state, {.kind = USQ4}, true);
+}
 
 void BlockArgs(benchmark::internal::Benchmark* b) {
   for (const int64_t d : {128, 768, 1536}) {
@@ -162,6 +198,18 @@ BENCHMARK(BM_PqSingle)->Apply(BlockArgs);
 BENCHMARK(BM_PqJoint)->Apply(BlockArgs);
 BENCHMARK(BM_RaBitQSingle)->Apply(BlockArgs);
 BENCHMARK(BM_RaBitQJoint)->Apply(BlockArgs);
+BENCHMARK(BM_Fp16Single)->Apply(BlockArgs);
+BENCHMARK(BM_Fp16Joint)->Apply(BlockArgs);
+BENCHMARK(BM_Fp16IpSingle)->Apply(BlockArgs);
+BENCHMARK(BM_Fp16IpJoint)->Apply(BlockArgs);
+BENCHMARK(BM_Bf16Single)->Apply(BlockArgs);
+BENCHMARK(BM_Bf16Joint)->Apply(BlockArgs);
+BENCHMARK(BM_Sq4Single)->Apply(BlockArgs);
+BENCHMARK(BM_Sq4Joint)->Apply(BlockArgs);
+BENCHMARK(BM_Sq4IpSingle)->Apply(BlockArgs);
+BENCHMARK(BM_Sq4IpJoint)->Apply(BlockArgs);
+BENCHMARK(BM_Usq4Single)->Apply(BlockArgs);
+BENCHMARK(BM_Usq4Joint)->Apply(BlockArgs);
 
 void Route(benchmark::State& state, bool gemm) {
   const auto queries = static_cast<int>(state.range(0));

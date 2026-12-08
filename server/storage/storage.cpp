@@ -22,13 +22,8 @@
 #include "storage/storage.h"
 
 #include <absl/flags/flag.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
-#include <cerrno>
-#include <cstring>
 #include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
 #include <duckdb/main/database.hpp>
@@ -174,12 +169,6 @@ Storage::~Storage() { Close(); }
 void Storage::Lock(const catalog::ServerDirectory& layout) {
   auto& fs = catalog::StorageFileSystem();
   const auto& directory = layout.directory;
-  struct stat version{};
-  const bool initialized =
-    !duckdb::Path::IsRemote(directory) &&
-    ::lstat(fs.JoinPath(directory, backup::kPgVersionFile).c_str(), &version) ==
-      0 &&
-    S_ISREG(version.st_mode) && version.st_uid == ::geteuid();
   const auto create = [&](const std::string& path) {
     bool created = false;
     try {
@@ -188,31 +177,6 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to create directory '", path,
                 "': ", duckdb::ErrorData{e}.RawMessage());
-    }
-    struct stat status{};
-    if (::stat(path.c_str(), &status) != 0 ||
-        (status.st_mode & (S_IRWXG | S_IRWXO)) == 0) {
-      return created;
-    }
-    bool refused = false;
-    SDB_IF_FAILURE("server_directory_chmod_fails") {
-      refused = true;
-      errno = EPERM;
-    }
-    if (refused || ::chmod(path.c_str(), status.st_mode & S_IRWXU) != 0) {
-      if ((status.st_mode & S_IWOTH) != 0 && !initialized) {
-        SDB_FATAL(GENERAL, "Unable to make directory '", path,
-                  "', which every user can write to, private to the "
-                  "server's user: ",
-                  std::strerror(errno),
-                  "; make it accessible to its owner only (chmod 700) or "
-                  "use a directory the server's user owns");
-      }
-      SDB_WARN(STARTUP, "directory '", path,
-               "' stays accessible to other users: ", std::strerror(errno),
-               "; the files the server creates there are private to its "
-               "user, and making the directory private to its owner "
-               "(chmod 700) protects the files it already holds");
     }
     return created;
   };

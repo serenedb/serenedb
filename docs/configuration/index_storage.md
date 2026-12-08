@@ -22,6 +22,8 @@ A table or an inverted index on a view goes to the tablespace its `CREATE` names
 
 Local storage is the fastest: index files are read in place. On an object store, every read that misses the cache is a request to the store.
 
+A table created with `CREATE TABLE ... AS SELECT` from a whole table of the same tablespace shares that table's files instead of writing its own, on every kind of location: see [Sharing the Source's Files](../sql/statements/create_table/index.md#sharing-files). A shared file stays until no table uses it, and `pg_tablespace_size()` counts it once.
+
 ## Object store credentials
 
 The server reads and writes index files with the credentials of a persistent secret whose scope covers the tablespace's location. Create it before the tablespace, with a scope that matches the location's bucket and prefix:

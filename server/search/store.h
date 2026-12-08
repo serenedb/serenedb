@@ -64,6 +64,7 @@
 #include "connector/file_manifest.h"
 #include "search/compaction_claims.h"
 #include "search/maintenance.h"
+#include "search/pending_version.h"
 #include "search/store_commit.h"
 #include "search/store_layout.h"
 #include "search/store_replay.h"
@@ -204,12 +205,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   [[nodiscard]] bool Apply(duckdb::ClientContext& context, Tick tick,
                            StoreCommit&& commit);
 
-  struct Replacement {
-    std::vector<uint64_t> replaced;
-    std::vector<std::shared_ptr<StoreEntry>> added;
-    std::vector<irs::DocMap> maps;
-    StoreDelta delta;
-  };
   Replacement PrepareReplace(
     std::span<const uint64_t> replaced,
     std::span<const std::span<const irs::FieldPatch>> folded,
@@ -218,6 +213,26 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::shared_ptr<const StoreVersion> Replace(Tick tick,
                                               Replacement&& replacement);
   std::shared_ptr<StoreEntry> SegmentEntry(irs::WrittenSegment&& segment) const;
+  std::shared_ptr<const StoreVersion> ForkVersion(
+    const StoreVersion& source) const ABSL_LOCKS_EXCLUDED(_state_mutex);
+
+  std::shared_ptr<Lineage> ForkLineage() ABSL_LOCKS_EXCLUDED(_state_mutex);
+  void SetOrigin(std::shared_ptr<PendingVersion> origin)
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
+  void RequestMaterialize() noexcept;
+  void MaterializePending() ABSL_LOCKS_EXCLUDED(_state_mutex);
+  uint64_t FrozenMemory() const ABSL_LOCKS_EXCLUDED(_state_mutex);
+  void Pin(std::span<const uint64_t> ids) { _claims.Pin(ids); }
+  void Unpin(std::span<const uint64_t> ids) noexcept { _claims.Unpin(ids); }
+  bool LogsStorage() const noexcept { return !_in_memory && !OwnerDropped(); }
+  VersionOutput WriteOutput(
+    std::span<const std::shared_ptr<const StoreEntry>> entries,
+    const irs::IndexFieldOptions* options, bool pieces) const;
+  std::optional<Replacement> PrepareAdoption(
+    const VersionOutputs& version, const irs::IndexFieldOptions* own) const
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
+  void Adopt(Tick tick, std::optional<Replacement>&& adoption,
+             const PendingVersion& version) ABSL_LOCKS_EXCLUDED(_state_mutex);
 
   void Reopen(Tick tick, std::span<const uint64_t> segments)
     ABSL_LOCKS_EXCLUDED(_state_mutex);
@@ -314,14 +329,27 @@ class Store final : public std::enable_shared_from_this<Store>,
   StoreReplay* Replay();
   void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
-                        duckdb::TaskExecutor& replays);
+                        duckdb::TaskExecutor& replays, RecoveryShares& shares);
+  void ScheduleInherited(duckdb::ClientContext& context,
+                         duckdb::TaskExecutor& replays,
+                         const RecoveryShares& shares);
   bool FinishReplay();
+  std::shared_ptr<StoreVersion> RecoveredVersion(
+    const ReplayVersion& version, const RecoveryShares& shares,
+    const irs::containers::FlatHashSet<uint64_t>& held) const;
   std::shared_ptr<const StoreVersion> PreloadState() const;
 
+  bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   std::shared_ptr<const StoreVersion> SnapshotState(
     Tick snapshot, catalog::WalkCounters& walks);
-  catalog::RecordBuffer SnapshotRecord(const StoreVersion& state,
-                                       irs::Parallel parallel) const;
+  StoreDelta CarryDelta(const StoreVersion& state,
+                        irs::Parallel parallel) const;
+  std::optional<std::vector<StoreDelta>> SnapshotDeltas(
+    const StoreVersion* base, std::span<const PendingVersion* const> versions,
+    const StoreVersion& state) const;
+  irs::CompactingSegments InheritedSegments() const;
+  std::shared_ptr<PendingVersion> Origin() const
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
 
  private:
   template<typename Options>
@@ -350,7 +378,10 @@ class Store final : public std::enable_shared_from_this<Store>,
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
   void Publish(std::shared_ptr<StoreVersion> state, Tick tick, Tick layout)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
-  void CountPieces(const StoreVersion& state) noexcept;
+  void CountPieces(const StoreVersion& state) noexcept
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
+  uint64_t FrozenMemoryLocked() const
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
   StoreStats VersionStats() const;
   void OpenVersions(std::shared_ptr<const catalog::InvertedIndexConfig> config);
 
@@ -366,9 +397,9 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   void OpenWriter();
   void EnsureOpen();
-  bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   bool CloseFiles();
   absl::Status RemoveReleased();
+  void RemoveReleasedFiles();
   bool OwnerDropped() const noexcept {
     return Dropped() || _directory->Dropped();
   }
@@ -378,6 +409,8 @@ class Store final : public std::enable_shared_from_this<Store>,
     std::vector<std::shared_ptr<StoreEntry>> added,
     std::vector<irs::DocMap> maps, uint64_t memory_below, bool logged);
   void CommitUnlogged(absl::FunctionRef<void(Tick)> apply);
+  void SchedulePiece(duckdb::ClientContext& context,
+                     duckdb::TaskExecutor& replays, StoreReplay::Piece& piece);
   irs::WrittenSegment ReplayPiece(duckdb::ClientContext& context,
                                   std::span<const StoreReplay::Chunk> chunks);
   void MaintainPieces();
@@ -402,6 +435,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::string _root;
   std::shared_ptr<irs::ReleasedSegments> _released =
     std::make_shared<irs::ReleasedSegments>();
+  std::shared_ptr<irs::SegmentRegistry> _registry;
   bool _in_memory;
   bool _read_only;
   std::atomic<bool> _dropped{false};
@@ -417,6 +451,8 @@ class Store final : public std::enable_shared_from_this<Store>,
   mutable absl::Mutex _state_mutex;
   std::shared_ptr<const catalog::InvertedIndexConfig> _config
     ABSL_GUARDED_BY(_state_mutex);
+  std::shared_ptr<Lineage> _lineage ABSL_GUARDED_BY(_state_mutex);
+  std::shared_ptr<PendingVersion> _origin ABSL_GUARDED_BY(_state_mutex);
   std::optional<VersionChain<StoreVersion>> _versions;
   std::atomic<Tick> _last_write{0};
   std::atomic<Tick> _last_rewrite{0};
@@ -428,6 +464,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool _remote = false;
   std::atomic<uint64_t> _piece_requests{0};
   std::atomic<uint64_t> _cleanup_requests{0};
+  std::atomic<uint64_t> _materialize_requests{0};
   std::atomic<uint32_t> _merges{0};
   StoreReplay _replay;
 
@@ -441,6 +478,11 @@ class Store final : public std::enable_shared_from_this<Store>,
 struct TableSnapshot {
   std::shared_ptr<Store> store;
   std::shared_ptr<const StoreVersion> state;
+  std::shared_ptr<PendingVersion> origin;
 };
+
+std::optional<StoreDelta> DiffStates(
+  const StoreVersion* from, const StoreVersion& to,
+  const irs::containers::FlatHashSet<irs::field_id>& stored);
 
 }  // namespace sdb::search

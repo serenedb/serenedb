@@ -1,0 +1,277 @@
+control substitution on
+
+# A checkpoint while copies still share their source's in-memory rows and
+# changed segments: the snapshot holds the shared state once, however many
+# copies share it, and the restart rebuilds the pending versions, whose rewrite
+# then serves the source and every copy.
+
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE VIEW table_metrics AS
+SELECT c.relname AS t, m.metric, m.value
+FROM sdb_metrics m JOIN pg_class c ON c.oid = m.relation_id;
+
+
+statement ok
+CREATE TABLE src (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT i, md5(i::TEXT) FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+statement ok
+DELETE FROM src WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE src SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+statement ok
+INSERT INTO src SELECT i, md5(i::TEXT) FROM range(1000, 6000) t(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TEMP TABLE source_only AS SELECT size FROM read_blob('${SDB_DATADIR}/snapshot');
+
+
+statement ok
+CREATE TABLE c1 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c2 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c3 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c4 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c5 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c6 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c7 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c8 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+DELETE FROM c1 WHERE id = 1 OR id = 1001;
+
+
+statement ok
+UPDATE c1 SET body = 'c1' WHERE id = 1002;
+
+
+statement ok
+INSERT INTO c2 SELECT i, 'own ' || i FROM range(9000, 9010) t(i);
+
+
+statement ok
+CREATE TABLE c9 WITH (compaction_interval = 0) AS FROM c1;
+
+
+statement ok
+DELETE FROM src WHERE id = 3 OR id = 1003;
+
+
+statement ok
+INSERT INTO src SELECT i, 'later ' || i FROM range(6000, 6100) t(i);
+
+
+statement ok
+CREATE TABLE d1 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE d2 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+SET sdb_faults = 'search_snapshot_full_records';
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TEMP TABLE full_records AS SELECT size FROM read_blob('${SDB_DATADIR}/snapshot');
+
+
+statement ok
+SET sdb_faults = '-search_snapshot_full_records';
+
+
+statement ok
+CREATE VIEW digests AS
+SELECT 'src' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies FROM src
+UNION ALL SELECT 'c1', count(*), sum(id), sum(length(body)) FROM c1
+UNION ALL SELECT 'c2', count(*), sum(id), sum(length(body)) FROM c2
+UNION ALL SELECT 'c3', count(*), sum(id), sum(length(body)) FROM c3
+UNION ALL SELECT 'c8', count(*), sum(id), sum(length(body)) FROM c8
+UNION ALL SELECT 'c9', count(*), sum(id), sum(length(body)) FROM c9
+UNION ALL SELECT 'd1', count(*), sum(id), sum(length(body)) FROM d1
+UNION ALL SELECT 'd2', count(*), sum(id), sum(length(body)) FROM d2;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	5898	17946498	186004
+c2	5910	18037545	186178
+c3	5900	17947500	186098
+c8	5900	17947500	186098
+c9	5898	17946498	186004
+d1	5998	18551444	187034
+d2	5998	18551444	187034
+src	5998	18551444	187034
+
+
+statement ok
+CHECKPOINT;
+
+
+# A full record per copy repeats the 5000 rows still in memory in each of the
+# eleven copies; the chain keeps the snapshot near the size it had with the
+# source alone.
+query
+SELECT s.size < 2 * o.size AS once, 4 * s.size < f.size AS smaller
+FROM read_blob('${SDB_DATADIR}/snapshot') s, source_only o, full_records f;
+----
+once	smaller
+t	t
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	5898	17946498	186004
+c2	5910	18037545	186178
+c3	5900	17947500	186098
+c8	5900	17947500	186098
+c9	5898	17946498	186004
+d1	5998	18551444	187034
+d2	5998	18551444	187034
+src	5998	18551444	187034
+
+
+# The restart rebuilds the versions the copies forked, and their rewrite leaves
+# no copy with rows in memory but its own.
+connection after_crash
+query retry 40 backoff 250ms
+SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered
+FROM table_metrics WHERE t IN ('src', 'c1', 'c2', 'c3', 'c8', 'c9', 'd1', 'd2') GROUP BY t ORDER BY t;
+----
+t	buffered
+c1	0
+c2	10
+c3	0
+c8	0
+c9	0
+d1	0
+d2	0
+src	0
+
+
+connection after_crash
+query
+SELECT id, body FROM c1 WHERE id BETWEEN 0 AND 7 OR id BETWEEN 1000 AND 1003 ORDER BY id;
+----
+id	body
+2	c81e728d9d4c2f636f067f89cc14862c
+3	eccbc87e4b5ce2fe28308fd9f2a7baf3
+4	a87ff679a2f3e71d9181a67b7542122c
+5	e4da3b7fbbce2345d7772b0674a318d5
+6	1679091c5a880faf6fb5e6087eb1b2dc
+7	patched 7
+1000	a9b7ba70783b617e9998dc4dd82eb3c5
+1002	c1
+1003	aa68c75c4a77c87f97fb686b2f068676
+
+
+connection after_crash
+query
+SELECT id, body FROM d1 WHERE id BETWEEN 0 AND 7 OR id BETWEEN 1000 AND 1003 OR id = 6000 ORDER BY id;
+----
+id	body
+1	c4ca4238a0b923820dcc509a6f75849b
+2	c81e728d9d4c2f636f067f89cc14862c
+4	a87ff679a2f3e71d9181a67b7542122c
+5	e4da3b7fbbce2345d7772b0674a318d5
+6	1679091c5a880faf6fb5e6087eb1b2dc
+7	patched 7
+1000	a9b7ba70783b617e9998dc4dd82eb3c5
+1001	b8c37e33defde51cf91e1e03e51657da
+1002	fba9d88164f3e2d9109ee770223212a0
+6000	later 6000
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_rewrite
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_rewrite
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	5898	17946498	186004
+c2	5910	18037545	186178
+c3	5900	17947500	186098
+c8	5900	17947500	186098
+c9	5898	17946498	186004
+d1	5998	18551444	187034
+d2	5998	18551444	187034
+src	5998	18551444	187034

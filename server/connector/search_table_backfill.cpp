@@ -969,18 +969,18 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
       SDB_IMMEDIATE_ABORT();
     }
   }
-  RewriteOwnRows(context, target);
+  RewriteOwnRows(context, target, /*forked=*/true);
   if (adopt && rebuilt) {
     transaction.SearchTxn().Rebuilt(target.shard, std::move(rebuilt), newer());
   }
 }
 
 void RewriteOwnRows(duckdb::ClientContext& context,
-                    const SearchBackfillTarget& target) {
+                    const SearchBackfillTarget& target, bool forked) {
   RowSource source;
   InitRowSource(context, target, source);
   ConnectionContext::Get(context).Transaction().SearchTxn().RewriteOwn(
-    context, target.shard, *target.catalog,
+    context, target.shard, *target.catalog, forked,
     [&](const irs::SegmentView& sub, SearchSinkInsertBaseImpl& sink) {
       FeedSegment(context, sub, 0, sub.Docs(), source, sink, target);
     });

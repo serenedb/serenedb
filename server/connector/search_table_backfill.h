@@ -75,7 +75,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
                             pg::ProgressMetrics* progress);
 
 void RewriteOwnRows(duckdb::ClientContext& context,
-                    const SearchBackfillTarget& target);
+                    const SearchBackfillTarget& target, bool forked);
 
 uint64_t SearchBackfillGroupBytes(duckdb::ClientContext& context);
 

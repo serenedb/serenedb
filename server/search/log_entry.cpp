@@ -559,6 +559,8 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
           105, "columns_version", part_version(files.columns_version), written);
         segment.WritePropertyWithDefault<uint64_t>(
           106, "index_version", part_version(files.index_version), written);
+        segment.WritePropertyWithDefault<bool>(107, "inherited",
+                                               added.inherited, false);
       });
     });
   object.WriteOptionalList(
@@ -575,13 +577,22 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
     delta.manifest->Write(object);
     object.OnPropertyEnd();
   }
+  object.WriteOptionalObject(
+    107, "fork", delta.fork_table != 0, [&](duckdb::BinarySerializer& fork) {
+      fork.WriteProperty<uint64_t>(100, "catalog", delta.fork_catalog);
+      fork.WriteProperty<uint64_t>(101, "table", delta.fork_table);
+      fork.WritePropertyWithDefault<uint64_t>(102, "version",
+                                              delta.fork_version, 0);
+    });
+  object.WritePropertyWithDefault<uint64_t>(108, "version", delta.version, 0);
 }
 
-void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
-                      duckdb::Catalog* catalog,
+void ReplayStoreDelta(duckdb::ClientContext& context, ReplayedTable table,
                       duckdb::BinaryDeserializer& object,
                       duckdb::MemoryStream& stream,
-                      duckdb::StorageVersion version) {
+                      duckdb::StorageVersion version, ForkSource fork_source) {
+  auto* replay = table.replay;
+  auto* catalog = table.catalog;
   std::vector<uint64_t> drop;
   object.ReadOptionalList(
     100, "drop", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -627,6 +638,8 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
         files.index_version = duckdb::StorageVersionFromDisk(
           segment.ReadPropertyWithExplicitDefault(
             106, "index_version", duckdb::StorageVersionToDisk(version)));
+        added.inherited = segment.ReadPropertyWithExplicitDefault<bool>(
+          107, "inherited", false);
         if (replay) {
           if ((files.kinds & irs::kColumnFiles) != 0) {
             catalog::CheckStorageVersion(
@@ -679,6 +692,32 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
     }
   }
   object.OnOptionalPropertyEnd(has_manifest);
+  object.ReadOptionalObject(107, "fork", [&](duckdb::BinaryDeserializer& fork) {
+    const auto source_catalog = fork.ReadProperty<uint64_t>(100, "catalog");
+    const auto source_table = fork.ReadProperty<uint64_t>(101, "table");
+    const auto source_version =
+      fork.ReadPropertyWithExplicitDefault<uint64_t>(102, "version", 0);
+    if (!replay) {
+      return;
+    }
+    SDB_ENSURE(!replay->Replayed(), "the WAL forks table ", source_table,
+               " into a table with rows");
+    auto* source = fork_source(source_catalog, source_table);
+    SDB_ENSURE(source, "the WAL forks a missing table ", source_table);
+    if (source_version == 0) {
+      replay->ForkFrom(source->Snapshot(source_catalog, source_table, 0));
+      return;
+    }
+    auto forked = source->Version(source_version);
+    SDB_ENSURE(forked, "the WAL forks a missing version ", source_version,
+               " of table ", source_table);
+    replay->ForkFrom(std::move(forked));
+  });
+  const auto marked =
+    object.ReadPropertyWithExplicitDefault<uint64_t>(108, "version", 0);
+  if (replay && marked != 0) {
+    replay->Snapshot(table.catalog_id, table.table_id, marked);
+  }
 }
 
 }  // namespace sdb::search

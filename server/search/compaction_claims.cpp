@@ -88,26 +88,47 @@ bool CompactionClaims::Compacting() const {
   return !_segments.empty();
 }
 
+bool CompactionClaims::Claimed(uint64_t id) const {
+  absl::MutexLock lock{&_mutex};
+  return _segments.contains(id);
+}
+
+void CompactionClaims::Pin(std::span<const uint64_t> ids) {
+  absl::MutexLock lock{&_mutex};
+  for (const auto id : ids) {
+    ++_pinned[id];
+  }
+}
+
+void CompactionClaims::Unpin(std::span<const uint64_t> ids) noexcept {
+  absl::MutexLock lock{&_mutex};
+  for (const auto id : ids) {
+    const auto it = _pinned.find(id);
+    SDB_ASSERT(it != _pinned.end());
+    if (--it->second == 0) {
+      _pinned.erase(it);
+    }
+  }
+}
+
 auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
                               std::span<const irs::SegmentView> segments)
   -> Claim {
   absl::MutexLock lock{&_mutex};
-  const auto floor = _floor;
-  irs::CompactingSegments unavailable = _segments;
-  if (floor != 0) {
-    for (const auto& segment : segments) {
-      if (segment.Id() <= floor) {
-        unavailable.insert(segment.Id());
-      }
+  irs::CompactingSegments blocked;
+  for (const auto& segment : segments) {
+    const auto id = segment.Id();
+    if ((_floor != 0 && id <= _floor) || _pinned.contains(id)) {
+      blocked.insert(id);
     }
   }
+  irs::CompactingSegments unavailable = _segments;
+  unavailable.insert(blocked.begin(), blocked.end());
   irs::Compaction candidates;
   policy(candidates, segments, unavailable);
-  if (floor != 0) {
-    std::erase_if(candidates, [&](const irs::SegmentView* candidate) {
-      return candidate->Id() <= floor;
-    });
-  }
+  std::erase_if(candidates, [&](const irs::SegmentView* candidate) {
+    return blocked.contains(candidate->Id());
+  });
   uint64_t docs = 0;
   candidates.erase(absl::c_find_if(candidates,
                                    [&](const irs::SegmentView* candidate) {

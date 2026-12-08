@@ -51,8 +51,11 @@ add_executable(
     runtime_test.cpp
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp
+    search_diff_states_test.cpp
     search_engine_test.cpp
     search_log_entry_test.cpp
+    search_pending_version_test.cpp
+    search_store_replay_test.cpp
     search_store_version_test.cpp
     search_table_changes_test.cpp
     serializer_binary_test.cpp

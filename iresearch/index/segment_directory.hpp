@@ -37,14 +37,17 @@ class SegmentDirectory {
  public:
   SegmentDirectory(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                    std::string root, std::shared_ptr<ReleasedSegments> released,
-                   std::shared_ptr<HnswBases> hnsw, bool pack)
+                   std::shared_ptr<HnswBases> hnsw, bool pack,
+                   std::shared_ptr<SegmentRegistry> registry = nullptr)
     : _db{db},
       _fs{fs},
       _root{std::move(root)},
       _released{std::move(released)},
+      _registry{std::move(registry)},
       _hnsw{std::move(hnsw)},
       _pack{pack} {
     SDB_ASSERT(_hnsw);
+    SDB_ASSERT(!_registry || _released);
   }
   SegmentDirectory(const SegmentDirectory&) = delete;
   SegmentDirectory& operator=(const SegmentDirectory&) = delete;
@@ -57,12 +60,16 @@ class SegmentDirectory {
   const std::shared_ptr<ReleasedSegments>& Released() const noexcept {
     return _released;
   }
+  const std::shared_ptr<SegmentRegistry>& Registry() const noexcept {
+    return _registry;
+  }
 
  private:
   duckdb::DatabaseInstance& _db;
   duckdb::FileSystem& _fs;
   std::string _root;
   std::shared_ptr<ReleasedSegments> _released;
+  std::shared_ptr<SegmentRegistry> _registry;
   std::shared_ptr<HnswBases> _hnsw;
   bool _pack;
 };
@@ -78,9 +85,13 @@ class SegmentFileHold {
   const std::shared_ptr<const SegmentDirectory>& Directory() const noexcept {
     return _directory;
   }
+  uint64_t CacheId(uint64_t opened) const noexcept {
+    return _shared ? _shared->CacheId(opened) : opened;
+  }
 
  private:
   std::shared_ptr<const SegmentDirectory> _directory;
+  std::shared_ptr<SharedSegment> _shared;
   uint64_t _number;
   uint8_t _kinds;
 };

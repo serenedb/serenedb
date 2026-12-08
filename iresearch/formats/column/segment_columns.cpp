@@ -77,10 +77,15 @@ void CheckColumnMetaRanges(const ColumnMeta& meta, uint64_t footer_offset) {
 
 }  // namespace
 
+uint64_t NewFileId() noexcept {
+  return gNextFileId.fetch_add(1, std::memory_order_relaxed);
+}
+
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                duckdb::FileSystem& fs, std::string_view root,
                                std::string_view segment_name, FileSizes sizes,
-                               duckdb::MappedFileAccess access)
+                               duckdb::MappedFileAccess access,
+                               uint64_t file_id)
   : _db{&db},
     _file{sizes.file != 0
             ? fs.OpenInputFile(
@@ -89,7 +94,7 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
     _ctx{db, _file.get()} {
   ColFooter footer;
   if (!_file) {
-    Adopt(std::move(footer));
+    Adopt(std::move(footer), file_id);
     return;
   }
   format_utils::ReadFooter(
@@ -119,18 +124,18 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
         });
       in.Unset<duckdb::DatabaseInstance>();
     });
-  Adopt(std::move(footer));
+  Adopt(std::move(footer), file_id);
 }
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                duckdb::shared_ptr<duckdb::InputFile> file,
                                ColFooter footer)
   : _db{&db}, _file{std::move(file)}, _ctx{db, _file.get()} {
-  Adopt(std::move(footer));
+  Adopt(std::move(footer), NewFileId());
 }
 
-void SegmentColumns::Adopt(ColFooter footer) {
-  const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
+void SegmentColumns::Adopt(ColFooter footer, uint64_t file_id) {
+  _file_id = file_id;
   _owned.reserve(footer.columns.size());
   for (auto& meta : footer.columns) {
     Index(*_owned.emplace_back(ColumnReader::Make(std::move(meta), file_id)));

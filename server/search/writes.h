@@ -75,6 +75,12 @@ struct StoreWrites {
   std::shared_ptr<const StoreVersion> rebuilt;
   bool rebuilt_newer = false;
   bool adopting = false;
+  struct Fork {
+    std::shared_ptr<Store> source;
+    std::shared_ptr<const StoreVersion> state;
+    std::shared_ptr<const StoreVersion> version;
+  };
+  std::optional<Fork> fork;
   uint64_t revision = 0;
   struct Pin {
     const StoreVersion* state = nullptr;
@@ -258,6 +264,7 @@ class Writes {
 
   void RewriteOwn(duckdb::ClientContext& context,
                   const std::shared_ptr<Store>& store, duckdb::Catalog& catalog,
+                  bool forked,
                   absl::FunctionRef<void(const irs::SegmentView&,
                                          connector::SearchSinkInsertBaseImpl&)>
                     feed);
@@ -274,6 +281,13 @@ class Writes {
                       std::unique_ptr<irs::SegmentSession> trx,
                       std::span<const irs::WrittenSegment> flushed,
                       uint64_t version);
+
+  std::shared_ptr<const StoreVersion> ForkState(Store& source);
+  void AddFork(const std::shared_ptr<Store>& store,
+               const catalog::SearchTableEntry& table,
+               const std::shared_ptr<Store>& source,
+               std::shared_ptr<const StoreVersion> state);
+  bool HasOwnWrites(const Store& store);
 
   void AddInlineRows(duckdb::ClientContext& context,
                      const std::shared_ptr<Store>& store,
@@ -347,7 +361,8 @@ class Writes {
  private:
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
   StoreWrites* FindStoreWrites(duckdb::idx_t store_id) const;
-  bool HasOwnWrites(const Store& store);
+  StoreDelta ForkDelta(duckdb::ClientContext& context,
+                       const StoreWrites& w) const;
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,
                                     StoreWrites& w);
   Tick Snapshot() const noexcept {

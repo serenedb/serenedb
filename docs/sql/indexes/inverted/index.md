@@ -135,7 +135,7 @@ An inverted index on a table is **transactional**: it changes in the same transa
 
 - Indexed expressions cannot contain aggregates, window functions, subqueries, volatile functions (e.g. `random()`) or functions that read the clock, the session or the catalog (e.g. `now()`, `current_user`).
 - Columns of type `BIGNUM`, `INTERVAL`, `BIT`, `ENUM`, `MAP`, `UNION`, `VARIANT` or `STRUCT` (`ROW(...)`) cannot be searchable keys, and neither can arrays of these types, arrays of arrays or `GEOMETRY` arrays. A `GEOMETRY` column is a key only with a [geo dictionary](./geospatial-search.md). `INCLUDE` stores values of every one of these types. With `USING inverted` such a column fails the statement; a `CREATE INDEX` on a table without `USING inverted` stores it in the index instead, and `CREATE UNIQUE INDEX` still enforces its uniqueness.
-- A column or expression is listed once as a searchable key, with one dictionary or none; besides that, only `included()` can list it again.
+- A column or expression takes at most one dictionary as a searchable key: listing it again without a dictionary or with `included()` is allowed, while listing it with a second dictionary, or with a dictionary next to its bare form, fails.
 
 ## See also
 

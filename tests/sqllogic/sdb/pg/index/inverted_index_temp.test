@@ -159,15 +159,10 @@ id
 
 
 query
-EXPLAIN SELECT id FROM temp_docs WHERE tag = 'gameplay';
+EXPLAIN (FORMAT compact) SELECT id FROM temp_docs WHERE tag = 'gameplay';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Table: temp_docs                │
-│ Projections: id                 │
-│ Column Filter: tag = 'gameplay' │
-│ ~1 row                          │
-╰─────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: temp_docs; Projections: id; Column Filter: (tag = 'gameplay')
 
 
 connection other

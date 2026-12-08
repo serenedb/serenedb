@@ -1,0 +1,80 @@
+control substitution on
+
+statement ok
+DROP DATABASE IF EXISTS ecdg_db;
+
+
+statement ok
+DROP ROLE IF EXISTS ecdg_reader;
+
+
+statement ok
+DROP ROLE IF EXISTS ecdg_user;
+
+
+statement ok
+CREATE ROLE ecdg_user LOGIN PASSWORD 'ecdg_pw';
+
+
+statement ok
+CREATE ROLE ecdg_reader;
+
+
+statement ok
+CREATE DATABASE ecdg_db OWNER ecdg_user;
+
+
+statement ok
+CREATE TABLE ecdg_db.public.ecdg_owned_db (a INT);
+
+
+statement ok
+CREATE TABLE public.ecdg_here (a INT);
+
+
+statement ok
+GRANT SELECT ON ecdg_db.public.ecdg_owned_db TO ecdg_user WITH GRANT OPTION;
+
+
+statement ok
+GRANT SELECT ON public.ecdg_here TO ecdg_user WITH GRANT OPTION;
+
+
+connection c_ecdg user=ecdg_user password=ecdg_pw
+statement error
+GRANT SELECT ON public.ecdg_here, ecdg_db.public.ecdg_owned_db TO ecdg_reader;
+----
+db error: ERROR: GRANT and REVOKE cannot name objects of databases with different grantors
+
+
+connection c_ecdg user=ecdg_user password=ecdg_pw
+statement ok
+GRANT SELECT ON public.ecdg_here TO ecdg_reader;
+
+
+connection c_ecdg user=ecdg_user password=ecdg_pw
+statement ok
+GRANT SELECT ON ecdg_db.public.ecdg_owned_db TO ecdg_reader;
+
+
+query
+SELECT has_table_privilege('ecdg_reader', 'public.ecdg_here', 'SELECT') AS here;
+----
+here
+t
+
+
+statement ok
+DROP TABLE public.ecdg_here;
+
+
+statement ok
+DROP DATABASE ecdg_db;
+
+
+statement ok
+DROP ROLE ecdg_reader;
+
+
+statement ok
+DROP ROLE ecdg_user;

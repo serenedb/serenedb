@@ -55,15 +55,8 @@ id
 
 connection after_crash
 query
-EXPLAIN SELECT id FROM v_idx
+EXPLAIN (FORMAT compact) SELECT id FROM v_idx
 ORDER BY vec <-> array_value(1::FLOAT, 2::FLOAT, 3::FLOAT) LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: v_idx                      │
-│ Lookup: search                    │
-│ Score: l2_distance(vec, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ ~3 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: v_idx; Lookup: search; Score: l2_distance(vec, FLOAT[3]); Top: 2; Projections: id

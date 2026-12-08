@@ -1,0 +1,70 @@
+control substitution on
+
+statement ok
+DROP SERVER IF EXISTS esow_${__DATABASE__};
+
+
+statement ok
+DROP ROLE IF EXISTS esow_caller;
+
+
+statement ok
+DROP ROLE IF EXISTS esow_root;
+
+
+statement ok
+DROP ROLE IF EXISTS esow_r;
+
+
+statement ok
+CREATE ROLE esow_root SUPERUSER;
+
+
+statement ok
+CREATE ROLE esow_r;
+
+
+statement ok
+CREATE ROLE esow_caller LOGIN PASSWORD 'esow_pw';
+
+
+statement ok
+GRANT esow_root, esow_r TO esow_caller;
+
+
+statement ok
+CREATE SERVER esow_${__DATABASE__} FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path '${__TEST_DIR__}/esow.duckdb');
+
+
+statement ok
+ALTER SERVER esow_${__DATABASE__} OWNER TO esow_root;
+
+
+connection c_esow user=esow_caller password=esow_pw
+statement error
+ALTER SERVER esow_${__DATABASE__} OWNER TO esow_r;
+----
+db error: ERROR: permission denied for foreign-data wrapper duckdb_fdw
+
+
+query
+SELECT r.rolname FROM pg_foreign_server s JOIN pg_roles r ON s.srvowner = r.oid WHERE s.srvname = 'esow_${__DATABASE__}';
+----
+rolname
+esow_root
+
+
+statement ok
+DROP SERVER esow_${__DATABASE__};
+
+
+statement ok
+DROP ROLE esow_caller;
+
+
+statement ok
+DROP ROLE esow_root;
+
+
+statement ok
+DROP ROLE esow_r;

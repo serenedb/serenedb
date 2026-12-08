@@ -57,7 +57,7 @@ query
 SELECT table_name, sql FROM sdb_triggers() WHERE trigger_name = 'tfrr_row';
 ----
 table_name	sql
-tfrr_t2	CREATE TRIGGER tfrr_row AFTER INSERT ON tfrr_t2 FOR EACH ROW INSERT INTO tfrr_a2 (x, y2) SELECT "new".w AS v, k2 AS k FROM tfrr_k WHERE (tfrr_k.id = "new".id);
+tfrr_t2	CREATE TRIGGER tfrr_row AFTER INSERT ON tfrr_t2 FOR EACH ROW INSERT INTO public.tfrr_a2 (x, y2) SELECT "new".w AS v, k2 AS k FROM public.tfrr_k WHERE (tfrr_k.id = "new".id);
 
 
 statement ok
@@ -101,7 +101,7 @@ query
 SELECT table_name, sql FROM sdb_triggers() WHERE trigger_name = 'tfrr_row';
 ----
 table_name	sql
-tfrr_t2	CREATE TRIGGER tfrr_row AFTER INSERT ON tfrr_t2 FOR EACH ROW INSERT INTO tfrr_a2 (x, y2) SELECT "new".w AS v, k2 AS k FROM tfrr_k WHERE (tfrr_k.id = "new".id);
+tfrr_t2	CREATE TRIGGER tfrr_row AFTER INSERT ON tfrr_t2 FOR EACH ROW INSERT INTO public.tfrr_a2 (x, y2) SELECT "new".w AS v, k2 AS k FROM public.tfrr_k WHERE (tfrr_k.id = "new".id);
 
 
 connection after_crash

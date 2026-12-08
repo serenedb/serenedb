@@ -247,6 +247,21 @@ const Data& Load(const std::string& base) {
   return *gData;
 }
 
+void OpenSegment(benchmark::State& state, const std::string& base) {
+  const auto& data = Load(base);
+  if (!data.error.empty()) {
+    state.SkipWithError(data.error);
+    return;
+  }
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  irs::HnswBases hnsw;
+  for (auto _ : state) {
+    irs::SegmentIndex fields{db, fs, data.root, "segment", data.files, hnsw};
+    benchmark::DoNotOptimize(fields.Fields(1).front());
+  }
+}
+
 void Locate(benchmark::State& state, const std::string& base, bool hit) {
   const auto& data = Load(base);
   if (!data.error.empty()) {
@@ -495,6 +510,222 @@ void Wildcards(benchmark::State& state, const std::string& base,
   ReportWalks(state, terms, acceptors.size());
 }
 
+template<typename A>
+bool MatchesTerm(const A& a, bytes_view term) {
+  auto state = a.Start();
+  for (const auto c : term) {
+    state = a.Step(state, c);
+    if (!A::Alive(state)) {
+      return false;
+    }
+  }
+  typename A::PayloadType payload{};
+  if constexpr (A::kMayBeUnknown) {
+    if (A::Unknown(state)) {
+      if constexpr (A::kHasPayload) {
+        return a.Matches(term, payload);
+      } else {
+        return a.Matches(term);
+      }
+    }
+  }
+  return a.Accept(state, payload);
+}
+
+template<typename A>
+std::string CheckWalk(const Data& data, const A& a, size_t& terms) {
+  std::vector<bstring> want;
+  for (const auto& key : data.keys) {
+    if (MatchesTerm(a, key)) {
+      want.push_back(key);
+    }
+  }
+  std::vector<bstring> got;
+  for (auto it = data.field->iterator(a); it->next();) {
+    got.emplace_back(it->value());
+  }
+  terms += got.size();
+  if (got != want) {
+    size_t at = 0;
+    while (at != got.size() && at != want.size() && got[at] == want[at]) {
+      ++at;
+    }
+    return absl::StrCat(
+      "walk got ", got.size(), " want ", want.size(), " first diff at ", at,
+      " got '", at < got.size() ? irs::ViewCast<char>(bytes_view{got[at]}) : "",
+      "' want '",
+      at < want.size() ? irs::ViewCast<char>(bytes_view{want[at]}) : "", "'");
+  }
+  const size_t step = std::max<size_t>(1, data.keys.size() / 16);
+  for (size_t i = 0; i < data.keys.size(); i += step) {
+    const bytes_view key = data.keys[i];
+    const auto bound = absl::c_lower_bound(
+      want, key,
+      [](const bstring& lhs, bytes_view rhs) { return bytes_view{lhs} < rhs; });
+    auto it = data.field->iterator(a);
+    const auto result = it->seek_ge(key);
+    const bool end = result == irs::SeekResult::End;
+    if (end != (bound == want.end()) ||
+        (!end && it->value() != bytes_view{*bound})) {
+      return absl::StrCat(
+        "seek_ge at key ", i, " got ",
+        end ? "end" : irs::ViewCast<char>(it->value()), " want ",
+        bound == want.end() ? "end" : irs::ViewCast<char>(bytes_view{*bound}));
+    }
+    std::vector<bstring> rest;
+    if (!end) {
+      rest.emplace_back(it->value());
+      while (rest.size() != 4 && it->next()) {
+        rest.emplace_back(it->value());
+      }
+    }
+    for (size_t j = 0; j != rest.size(); ++j) {
+      if (bound + j == want.end() || rest[j] != *(bound + j)) {
+        return absl::StrCat("next after seek_ge at key ", i, " step ", j);
+      }
+    }
+  }
+  return {};
+}
+
+void WalkCheck(benchmark::State& state, const std::string& base) {
+  const auto& data = Load(base);
+  if (!data.error.empty()) {
+    state.SkipWithError(data.error);
+    return;
+  }
+  constexpr size_t kChecked = 4;
+  std::vector<std::unique_ptr<const irs::RegexpAcceptor>> regexps;
+  for (const auto& target : TargetsOf(data)) {
+    if (regexps.size() == kChecked) {
+      break;
+    }
+    const auto word = irs::ViewCast<char>(bytes_view{target});
+    regexps.push_back(std::make_unique<const irs::RegexpAcceptor>(
+      irs::ViewCast<irs::byte_type>(std::string_view{
+        absl::StrCat(word.substr(0, 1), ".", word.substr(2), ".*")})));
+  }
+  for (const auto pattern : kInfixes) {
+    regexps.push_back(std::make_unique<const irs::RegexpAcceptor>(
+      irs::RegexpAcceptor::WildcardTag{},
+      irs::ViewCast<irs::byte_type>(pattern)));
+  }
+  for (const auto pattern : kSuffixes) {
+    regexps.push_back(std::make_unique<const irs::RegexpAcceptor>(
+      irs::RegexpAcceptor::WildcardTag{},
+      irs::ViewCast<irs::byte_type>(pattern)));
+  }
+  std::vector<std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>>>
+    fuzzy;
+  std::vector<std::shared_ptr<const irs::FuzzyConjunction>> dfas;
+  for (const bool typos : {false, true}) {
+    for (const uint8_t distance : {1, 2}) {
+      const auto targets = typos ? TyposOf(data) : TargetsOf(data);
+      const auto& description = irs::DefaultPDP(distance, false);
+      for (size_t i = 0; i != std::min(kChecked, targets.size()); ++i) {
+        fuzzy.push_back(
+          std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+            description, bytes_view{}, targets[i]));
+        dfas.push_back(
+          irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
+            fuzzy.back()));
+      }
+    }
+  }
+  size_t terms = 0;
+  size_t walks = 0;
+  for (auto _ : state) {
+    for (const auto& regexp : regexps) {
+      ++walks;
+      if (auto error = CheckWalk(data, *regexp, terms); !error.empty()) {
+        state.SkipWithError(absl::StrCat("regexp ", walks, ": ", error));
+        return;
+      }
+    }
+    for (size_t i = 0; i != fuzzy.size(); ++i) {
+      ++walks;
+      auto error = CheckWalk(data, *fuzzy[i], terms);
+      if (error.empty() && dfas[i]) {
+        error = CheckWalk(data, *dfas[i], terms);
+      }
+      if (!error.empty()) {
+        state.SkipWithError(absl::StrCat("fuzzy ", i, ": ", error));
+        return;
+      }
+    }
+  }
+  state.counters["walks"] = static_cast<double>(walks);
+  state.counters["terms"] = static_cast<double>(terms);
+}
+
+void LookupCheck(benchmark::State& state, const std::string& base) {
+  const auto& data = Load(base);
+  if (!data.error.empty()) {
+    state.SkipWithError(data.error);
+    return;
+  }
+  const auto& field = *data.field;
+  size_t checked = 0;
+  for (auto _ : state) {
+    for (const auto& key : data.hit) {
+      ++checked;
+      if (field.Lookup(key).docs_count != 1) {
+        state.SkipWithError(absl::StrCat("hit not found: ",
+                                         irs::ViewCast<char>(bytes_view{key})));
+        return;
+      }
+    }
+    for (const auto& key : data.miss) {
+      ++checked;
+      if (field.Lookup(key).docs_count != 0) {
+        state.SkipWithError(
+          absl::StrCat("miss found: ", irs::ViewCast<char>(bytes_view{key})));
+        return;
+      }
+    }
+    auto it = field.iterator();
+    for (const auto& key : data.seek) {
+      ++checked;
+      const auto bound = absl::c_lower_bound(
+        data.keys, bytes_view{key}, [](const bstring& lhs, bytes_view rhs) {
+          return bytes_view{lhs} < rhs;
+        });
+      const auto result = it->seek_ge(key);
+      const bool end = result == irs::SeekResult::End;
+      if (end != (bound == data.keys.end()) ||
+          (!end && it->value() != bytes_view{*bound})) {
+        state.SkipWithError(absl::StrCat("seek_ge wrong for ",
+                                         irs::ViewCast<char>(bytes_view{key})));
+        return;
+      }
+    }
+    for (const auto& kind : data.batches) {
+      for (const auto& batch : kind) {
+        if (batch.empty()) {
+          continue;
+        }
+        std::vector<bytes_view> views{batch.begin(), batch.end()};
+        absl::c_sort(views);
+        std::vector<uint64_t> got(views.size());
+        field.LookupBatch(
+          views.size(), [&](size_t i) { return views[i]; },
+          [&](size_t i, const irs::PostingMeta& meta) {
+            got[i] = meta.docs_count;
+          });
+        for (size_t i = 0; i != views.size(); ++i) {
+          ++checked;
+          if (got[i] != field.Lookup(views[i]).docs_count) {
+            state.SkipWithError(absl::StrCat("batch differs at ", i, ": ",
+                                             irs::ViewCast<char>(views[i])));
+            return;
+          }
+        }
+      }
+    }
+  }
+  state.counters["checked"] = static_cast<double>(checked);
+}
+
 std::vector<std::string> Bases() {
   std::vector<std::string> bases;
   const auto dir = KeysDir();
@@ -544,6 +775,9 @@ int Main(int argc, char** argv) {
                                    });
     }
     benchmark::RegisterBenchmark(
+      absl::StrCat("open/", base),
+      [base](benchmark::State& state) { OpenSegment(state, base); });
+    benchmark::RegisterBenchmark(
       absl::StrCat("typo1/", base),
       [base](benchmark::State& state) { Fuzzy(state, base, 1, true); });
     benchmark::RegisterBenchmark(
@@ -561,6 +795,14 @@ int Main(int argc, char** argv) {
     benchmark::RegisterBenchmark(
       absl::StrCat("locate_miss/", base),
       [base](benchmark::State& state) { Locate(state, base, false); });
+    benchmark::RegisterBenchmark(
+      absl::StrCat("walk_check/", base),
+      [base](benchmark::State& state) { WalkCheck(state, base); })
+      ->Iterations(1);
+    benchmark::RegisterBenchmark(
+      absl::StrCat("lookup_check/", base),
+      [base](benchmark::State& state) { LookupCheck(state, base); })
+      ->Iterations(1);
   }
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {

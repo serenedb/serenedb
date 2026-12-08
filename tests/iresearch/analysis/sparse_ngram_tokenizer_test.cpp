@@ -23,6 +23,7 @@
 #include <iresearch/utils/utf8_utils.hpp>
 #include <set>
 #include <string>
+#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "test_resources.hpp"
@@ -246,7 +247,7 @@ RefUnits RefSplitUnits(const std::string& s) {
   const auto* const data = reinterpret_cast<const irs::byte_type*>(s.data());
   const auto* const end = data + s.size();
   for (size_t i = 0; i < s.size(); ++i) {
-    if ((static_cast<uint8_t>(s[i]) & 0xC0) == 0x80) {
+    if (duckdb::Utf8Proc::IsContinuation(static_cast<uint8_t>(s[i]))) {
       continue;
     }
     const auto* it = data + i;

@@ -141,6 +141,14 @@ banana	1
 cherry	1
 
 
+statement error
+SELECT ts_dict_agg(body) FROM td_inc_idx
+WHERE CASE WHEN body @@ 'apple' THEN 1 ELSE 0 END = 1
+----
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: `@@` and its shorthands are evaluated by the index only, and it can't evaluate this condition.
+
+
 statement ok
 DROP TABLE td_inc
 

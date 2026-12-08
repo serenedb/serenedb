@@ -162,46 +162,35 @@ Brand=FENDT	2
 Status=Open	2
 
 
-statement error
-SELECT ts_dict_agg(plain) FROM ldl_idx WHERE len(tags) = 2
+query
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(tags) FROM ldl_idx WHERE len(tags) = 2
 ----
-db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=0) Projections: sdb_inverted_index_term$tags, (sdb_inverted_index_term$tags IS NOT NULL)
+    HASH_GROUP_BY (est=0) Groups: #0
+      IRESEARCH_SCAN (est=1) Index: ldl_idx; Lookup: search; TsDict: tags; Projections: sdb_inverted_index_term$tags; Column Filter: (len(tags) = 2)
 
 
-statement error
-SELECT ts_dict_agg(tags) FROM ldl_idx WHERE len(tags) = 2
+query
+SELECT list_sort(ts_dict_agg(plain)) AS terms FROM ldl_idx WHERE len(tags) = 2
 ----
-db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
+terms
+{w,x}
 
 
-statement error
-SELECT ts_dict_agg(tags) FROM ldl_idx WHERE tags[1] = 'Brand=FENDT'
+query
+SELECT ts_dict_count(tags) AS counts FROM ldl_idx WHERE cardinality(tags) > 1
 ----
-db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
+counts
+{2,2}
 
 
-statement error
-SELECT ts_dict_count(tags) FROM ldl_idx WHERE cardinality(tags) > 1
+query
+SELECT ts_dict_agg(tags) AS terms FROM ldl_idx WHERE tags = ['Brand=CLAAS']
 ----
-db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
-
-
-statement error
-SELECT ts_dict_agg(tags) FROM ldl_idx WHERE tags = ['Brand=CLAAS']
-----
-db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
-
-
-statement error
-SELECT ts_dict_agg(pair) FROM ldl_idx WHERE pair[2] = 'b'
-----
-db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "pair" in the index with `INCLUDE`.
+terms
+{Brand=CLAAS}
 
 
 statement error
@@ -211,14 +200,10 @@ db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_
 HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column without IN, OR or a subquery.
 
 
-statement ok
-CREATE INDEX ldl_stored ON ldl USING inverted(id, tags ldl_kw, pair, plain) INCLUDE (tags, pair)
-
-
 query
 SELECT t AS term, c AS docs
 FROM (SELECT unnest(ts_dict_agg(tags)) AS t, unnest(ts_dict_count(tags)) AS c
-      FROM ldl_stored WHERE len(tags) = 2) sub
+      FROM ldl_idx WHERE len(tags) = 2) sub
 ORDER BY t
 ----
 term	docs
@@ -239,7 +224,7 @@ Status=Open	2
 query
 SELECT t AS term, c AS docs
 FROM (SELECT unnest(ts_dict_agg(tags)) AS t, unnest(ts_dict_count(tags)) AS c
-      FROM ldl_stored WHERE tags[1] = 'Brand=CLAAS') sub
+      FROM ldl_idx WHERE tags[1] = 'Brand=CLAAS') sub
 ORDER BY t
 ----
 term	docs
@@ -249,7 +234,7 @@ Brand=CLAAS	1
 query
 SELECT t AS term, c AS docs
 FROM (SELECT unnest(ts_dict_agg(pair)) AS t, unnest(ts_dict_count(pair)) AS c
-      FROM ldl_stored WHERE pair[2] = 'b') sub
+      FROM ldl_idx WHERE pair[2] = 'b') sub
 ORDER BY t
 ----
 term	docs
@@ -268,6 +253,40 @@ b	2
 
 
 statement ok
+CREATE VIEW ldl_view AS SELECT * FROM ldl
+
+
+statement ok
+CREATE INDEX ldl_view_idx ON ldl_view USING inverted(id, tags ldl_kw, pair, plain)
+
+
+statement error
+SELECT ts_dict_agg(tags) FROM ldl_view_idx WHERE len(tags) = 2
+----
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "tags" in the index with `INCLUDE`.
+
+
+statement ok
+CREATE INDEX ldl_view_stored ON ldl_view USING inverted(id, tags ldl_kw, pair, plain) INCLUDE (tags)
+
+
+query
+SELECT t AS term, c AS docs
+FROM (SELECT unnest(ts_dict_agg(tags)) AS t, unnest(ts_dict_count(tags)) AS c
+      FROM ldl_view_stored WHERE len(tags) = 2) sub
+ORDER BY t
+----
+term	docs
+Brand=FENDT	2
+Status=Open	2
+
+
+statement ok
+DROP VIEW ldl_view
+
+
+statement ok
 CREATE TABLE ldl_bytes(id INTEGER PRIMARY KEY, l BYTEA[])
 
 
@@ -279,8 +298,8 @@ statement ok
 INSERT INTO ldl_bytes VALUES (1, ['\xff61'::bytea, '\x62'::bytea]), (2, ['\xff61'::bytea])
 
 
-statement error
-SELECT ts_dict_raw_agg(l) FROM ldl_bytes_idx WHERE len(l) = 2
+query
+SELECT ts_dict_raw_agg(l) AS terms FROM ldl_bytes_idx WHERE len(l) = 2
 ----
-db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
-HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "l" in the index with `INCLUDE`.
+terms
+{"\\\\x62","\\\\xff61"}

@@ -871,9 +871,15 @@ connector::ColumnId ColumnFilterTarget(const duckdb::Expression& expr,
   return walk(expr) ? col : connector::kInvalidColumnId;
 }
 
-bool IsStoredColumn(connector::ColumnId col, const PlannedScan& scan) {
+bool IsIncludedColumn(connector::ColumnId col, const PlannedScan& scan) {
   const auto* info = scan.Bind().relation.inverted_config->FindColumnInfo(col);
   return info && info->IsStored();
+}
+
+bool IsReadableColumn(connector::ColumnId col, const PlannedScan& scan) {
+  const auto& relation = scan.Bind().relation;
+  return col > connector::kMaxRealColumnIdValue ? relation.StoresExpression(col)
+                                                : relation.Stores(col);
 }
 
 bool ResidualComputesOverColumn(const duckdb::Expression& expr) {
@@ -1775,6 +1781,7 @@ bool IsAcceptorTreeOn(irs::Filter& filter, irs::field_id field) {
 }
 
 [[noreturn]] void ThrowUnclaimableTsDictConjunct(size_t nfields,
+                                                 bool index_only,
                                                  std::string_view include) {
   const bool multi = nfields > 1;
   const std::string_view rule =
@@ -1782,7 +1789,11 @@ bool IsAcceptorTreeOn(irs::Filter& filter, irs::field_id field) {
           : "A condition the index can't evaluate must be a post-filter over "
             "the enumerated field's terms or read one stored column";
   std::string hint;
-  if (!include.empty()) {
+  if (index_only) {
+    hint =
+      "`@@` and its shorthands are evaluated by the index only, and it can't "
+      "evaluate this condition.";
+  } else if (!include.empty()) {
     hint = absl::StrCat(rule, ": keep column \"", include,
                         "\" in the index with `INCLUDE`.");
   } else if (multi) {
@@ -1855,7 +1866,7 @@ bool TsDictFacetPushdown::WhereOk() {
           return false;
         }
         if (!refs.matched_key && !refs.term_virtual && !refs.multi_enum &&
-            IsStoredColumn(ColumnFilterTarget(*expr, *_found), *_found)) {
+            IsIncludedColumn(ColumnFilterTarget(*expr, *_found), *_found)) {
           if (ResidualComputesOverColumn(*expr) && ++computed_residuals > 1) {
             return false;
           }
@@ -2152,7 +2163,7 @@ class TsDictFilterClaim {
       }
       const bool index_only = ContainsTSQueryExpr(filter) ||
                               connector::ContainsIndexOnlyPredicate(filter);
-      bool reads_terms = false;
+      std::string include;
       if (!index_only) {
         EnumFieldRefs refs;
         CollectEnumFieldRefs(filter, _key_by_field, _scan, refs);
@@ -2160,21 +2171,22 @@ class TsDictFilterClaim {
           _routes[i] = TsDictRoute::PostFilter;
           continue;
         }
-        reads_terms =
+        const bool reads_terms =
           refs.term_virtual ||
           (refs.matched_key &&
            !index.IsKeywordField(requests[*refs.matched_key].field_id));
+        if (!reads_terms) {
+          const auto col = ColumnFilterTarget(filter, _scan);
+          if (IsReadableColumn(col, _scan)) {
+            continue;
+          }
+          if (col <= connector::kMaxRealColumnIdValue) {
+            include = _bind_data.DisplayColumnName(col);
+          }
+        }
       }
-      const auto col = ColumnFilterTarget(filter, _scan);
-      if (!reads_terms && IsStoredColumn(col, _scan)) {
-        continue;
-      }
-      const bool includable = !index_only && !reads_terms &&
-                              _bind_data.relation.IsInvertedIndex() &&
-                              col <= connector::kMaxRealColumnIdValue;
-      ThrowUnclaimableTsDictConjunct(
-        EnumeratedFieldCount(),
-        includable ? _bind_data.DisplayColumnName(col) : std::string{});
+      ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(), index_only,
+                                     include);
     }
   }
 
@@ -2227,7 +2239,7 @@ class TsDictFilterClaim {
       auto one = ClaimConjunct(_filters[i], _term_getter, _term_expr_getter);
       if (!one || (_multi_term[i] && irs::ContainsNegation(*one))) {
         if (mandatory) {
-          ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(), {});
+          ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(), false, {});
         }
         continue;
       }

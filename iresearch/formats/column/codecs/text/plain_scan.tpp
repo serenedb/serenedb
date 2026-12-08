@@ -119,11 +119,11 @@ struct PlainScan final : SegmentScanState {
         IRS_FORCE_INLINE { out[e - start] = static_cast<int64_t>(n); });
   }
 
-  template<ColumnOutput O, typename Visit>
+  template<typename Visit>
   IRS_FORCE_INLINE void ForEachSelectedRun(idx_t start,
                                            const duckdb::SelectionVector& rows,
                                            idx_t count, Visit&& visit) {
-    if constexpr (Leaf::kWalksGroups && O != ColumnOutput::OctetLength) {
+    if constexpr (Leaf::kWalksGroups) {
       ForEachRun(
         rows, count,
         [start](idx_t last, idx_t next) IRS_FORCE_INLINE {
@@ -213,24 +213,32 @@ struct PlainScan final : SegmentScanState {
   }
 
   template<ColumnOutput O>
-  void Select(ColumnScanState&, duckdb::Vector& result, idx_t result_offset,
-              idx_t start, idx_t span, const duckdb::SelectionVector& rows,
-              idx_t count, duckdb::ScanVectorType) {
+  void Select(ColumnScanState& state, duckdb::Vector& result,
+              idx_t result_offset, idx_t start, idx_t span,
+              const duckdb::SelectionVector& rows, idx_t count,
+              duckdb::ScanVectorType) {
     if constexpr (O == ColumnOutput::Values) {
       SelectValues(result, result_offset, start, span, rows, count);
+    } else if constexpr (O == ColumnOutput::Utf8Length && Leaf::kWalksGroups) {
+      auto& values = Scratch(state.values, entries.type);
+      SelectValues(values, 0, start, span, rows, count);
+      const auto* data = duckdb::FlatVector::GetData<string_t>(values);
+      auto* out =
+        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
+      for (idx_t i = 0; i < count; ++i) {
+        out[i] = Output<O>::Of(data[i]);
+      }
     } else if constexpr (kLengthOutput<O>) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
-      ForEachSelectedRun<O>(
-        start, rows, count, [&](idx_t i, idx_t, idx_t first, idx_t end) {
-          auto k = i;
-          LeafLengths<O>(static_cast<uint32_t>(start + first),
-                         static_cast<uint32_t>(start + end),
-                         [&](uint32_t e, uint64_t n) IRS_FORCE_INLINE {
-                           if (e == start + rows.get_index(k)) {
-                             out[k++] = static_cast<int64_t>(n);
-                           }
-                         });
+      ForEachRun(
+        rows, count, Contiguous, [&](idx_t i, idx_t, idx_t first, idx_t end) {
+          const auto from = static_cast<uint32_t>(start + first);
+          LeafLengths<O>(from, static_cast<uint32_t>(start + end),
+                         [out, i, from](uint32_t e, uint64_t n)
+                           IRS_FORCE_INLINE {
+                             out[i + (e - from)] = static_cast<int64_t>(n);
+                           });
         });
     } else if constexpr (O == ColumnOutput::Substring &&
                          !Leaf::kDecodesPrefixes) {
@@ -239,7 +247,7 @@ struct PlainScan final : SegmentScanState {
     } else if constexpr (O == ColumnOutput::Substring) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
-      ForEachSelectedRun<O>(
+      ForEachSelectedRun(
         start, rows, count, [&](idx_t i, idx_t, idx_t first, idx_t end) {
           auto k = i;
           Slices(result, static_cast<uint32_t>(start + first),

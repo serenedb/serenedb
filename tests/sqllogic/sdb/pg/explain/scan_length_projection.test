@@ -512,6 +512,16 @@ t	t
 
 
 query
+SELECT (SELECT sum(length(p)) || '/' || sum(char_length(t)) FROM slk_codes WHERE i % 3 <> 1)
+     = (SELECT sum(length(p || '')) || '/' || sum(char_length(t || '')) FROM slk_codes WHERE i % 3 <> 1) AS front_chars,
+       (SELECT sum(length(p)) || '/' || sum(char_length(t)) FROM slk_codes WHERE i % 7 = 0)
+     = (SELECT sum(length(p || '')) || '/' || sum(char_length(t || '')) FROM slk_codes WHERE i % 7 = 0) AS front_chars_scattered;
+----
+front_chars	front_chars_scattered
+t	t
+
+
+query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_codes WHERE pl <> '';
 ----
 QUERY PLAN

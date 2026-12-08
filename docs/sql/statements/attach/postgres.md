@@ -48,7 +48,7 @@ The [other parameters of libpq](https://www.postgresql.org/docs/current/libpq-co
 
 ## Connection options
 
-The same parameters can be options of `ATTACH`. Unlike the connection string, they are not shown by `sdb_databases()` or in error messages, so a password belongs there or in a secret:
+The same parameters can be options of `ATTACH`. `sdb_databases()` shows the connection string as its `path` and the options as its `options`, but never the passwords among the options (`password`, `sslpassword`, `oauth_client_secret`), and error messages show only the connection string, so a password belongs in the options or in a secret:
 
 <SqlLogicTest id="sql/statements/attach/postgres_pgscan/connection_options" hideResult />
 

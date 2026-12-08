@@ -81,10 +81,10 @@ statement ok
 ATTACH '' AS pg_options_${__DATABASE__} (TYPE postgres, HOST '${PGHOST}', PORT ${PGPORT}, DBNAME 'postgres', USER '${PGUSER}', PASSWORD 'secret');
 
 query
-SELECT path, name FROM sdb_databases() AS d, postgres_query('pg_options_${__DATABASE__}', 'SELECT current_setting(''application_name'') AS name') WHERE database_name = 'pg_options_${__DATABASE__}';
+SELECT path, options['dbname'] AS dbname, position('secret' IN options::text) AS password_at, name FROM sdb_databases() AS d, postgres_query('pg_options_${__DATABASE__}', 'SELECT current_setting(''application_name'') AS name') WHERE database_name = 'pg_options_${__DATABASE__}';
 ----
-path	name
-(empty)	serenedb
+path	dbname	password_at	name
+(empty)	postgres	0	serenedb
 
 statement ok
 DETACH pg_options_${__DATABASE__};

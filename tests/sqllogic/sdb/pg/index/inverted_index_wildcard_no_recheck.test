@@ -145,24 +145,12 @@ distinct_scores	total_matches
 1	4
 
 query
-EXPLAIN SELECT id FROM wc_nr_idx WHERE b @@ ts_like('%ai%')
+EXPLAIN (FORMAT compact) SELECT id FROM wc_nr_idx WHERE b @@ ts_like('%ai%')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: wc_nr_idx            │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Wildcard NGram ────────╮ │
-│ │ Field: b(string)        │ │
-│ │ Pattern: (?s)\\A.*ai.*\\z │ │
-│ │ Syntax: perl            │ │
-│ │ Has Pos: false          │ │
-│ │ Query: "ai"             │ │
-│ │ Verify: false           │ │
-│ ╰─────────────────────────╯ │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wc_nr_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\A.*ai.*\\z; Syntax: perl; Has Pos: false; Query: "\\"ai\\""; Verify: false}
 
 query
 SELECT id FROM wc_nr_bin_idx WHERE b @@ ts_like('%ai%') ORDER BY id
@@ -179,33 +167,14 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM wc_nr_bin_idx WHERE b @@ ts_like('%ai%')
+EXPLAIN (FORMAT compact) SELECT id FROM wc_nr_bin_idx WHERE b @@ ts_like('%ai%')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: wc_nr_bin_idx        │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Wildcard NGram ────────╮ │
-│ │ Field: b(string)        │ │
-│ │ Pattern: (?s)\\A.*ai.*\\z │ │
-│ │ Syntax: perl            │ │
-│ │ Has Pos: false          │ │
-│ │ Query: "ai"             │ │
-│ │ Verify: false           │ │
-│ ╰─────────────────────────╯ │
-│ Table Filter:               │
-│ ╭─ Wildcard NGram ────────╮ │
-│ │ Field: b(string)        │ │
-│ │ Pattern: (?s)\\A.*ai.*\\z │ │
-│ │ Syntax: perl            │ │
-│ │ Has Pos: false          │ │
-│ │ Query: "ai"             │ │
-│ │ Verify: table filter    │ │
-│ ╰─────────────────────────╯ │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wc_nr_bin_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\A.*ai.*\\z; Syntax: perl; Has Pos: false; Query: "\\"ai\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\A.*ai.*\\z; Syntax: perl; Has Pos: false; Query: "\\"ai\\""; Verify: table filter}
 
 statement ok
 CREATE TABLE wc_nr_g (id BIGINT PRIMARY KEY, b VARCHAR)
@@ -255,44 +224,20 @@ id
 8
 
 query
-EXPLAIN SELECT id FROM wc_nr_g_idx WHERE b @@ ts_like('%ab')
+EXPLAIN (FORMAT compact) SELECT id FROM wc_nr_g_idx WHERE b @@ ts_like('%ab')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: wc_nr_g_idx        │
-│ Lookup: search            │
-│ Index Filter:             │
-│ ╭─ Wildcard NGram ──────╮ │
-│ │ Field: b(string)      │ │
-│ │ Pattern: (?s)\\A.*ab\\z │ │
-│ │ Syntax: perl          │ │
-│ │ Has Pos: false        │ │
-│ │ Query: "ab\\xff"       │ │
-│ │ Verify: false         │ │
-│ ╰───────────────────────╯ │
-│ Projections: id           │
-│ ~1 row                    │
-╰───────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wc_nr_g_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\A.*ab\\z; Syntax: perl; Has Pos: false; Query: "\\"ab\\\\xff\\""; Verify: false}
 
 query
-EXPLAIN SELECT id FROM wc_nr_g_idx WHERE b @@ ts_like('a')
+EXPLAIN (FORMAT compact) SELECT id FROM wc_nr_g_idx WHERE b @@ ts_like('a')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: wc_nr_g_idx     │
-│ Lookup: search         │
-│ Index Filter:          │
-│ ╭─ Wildcard NGram ───╮ │
-│ │ Field: b(string)   │ │
-│ │ Pattern: (?s)\\Aa\\z │ │
-│ │ Syntax: perl       │ │
-│ │ Has Pos: false     │ │
-│ │ Query: "\\xffa\\xff" │ │
-│ │ Verify: false      │ │
-│ ╰────────────────────╯ │
-│ Projections: id        │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wc_nr_g_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\Aa\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffa\\\\xff\\""; Verify: false}
 
 query
 SELECT id FROM wc_nr_g_idx WHERE b @@ ts_like('abc%') ORDER BY id
@@ -301,33 +246,14 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM wc_nr_g_idx WHERE b @@ ts_like('abc%')
+EXPLAIN (FORMAT compact) SELECT id FROM wc_nr_g_idx WHERE b @@ ts_like('abc%')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────╮
-│ Index: wc_nr_g_idx         │
-│ Lookup: search             │
-│ Index Filter:              │
-│ ╭─ Wildcard NGram ───────╮ │
-│ │ Field: b(string)       │ │
-│ │ Pattern: (?s)\\Aabc.*\\z │ │
-│ │ Syntax: perl           │ │
-│ │ Has Pos: false         │ │
-│ │ Query: "\\xffabc"       │ │
-│ │ Verify: false          │ │
-│ ╰────────────────────────╯ │
-│ Table Filter:              │
-│ ╭─ Wildcard NGram ───────╮ │
-│ │ Field: b(string)       │ │
-│ │ Pattern: (?s)\\Aabc.*\\z │ │
-│ │ Syntax: perl           │ │
-│ │ Has Pos: false         │ │
-│ │ Query: "\\xffabc"       │ │
-│ │ Verify: table filter   │ │
-│ ╰────────────────────────╯ │
-│ Projections: id            │
-│ ~1 row                     │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wc_nr_g_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\Aabc.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffabc\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: b(string); Pattern: (?s)\\Aabc.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffabc\\""; Verify: table filter}
 
 statement ok
 DROP TABLE wc_nr_g

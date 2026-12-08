@@ -8,7 +8,7 @@ import services
 
 from .. import reports
 from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
-from ..servers import RestartingServer, Server, ServerPool
+from ..servers import RestartingServer, Server, ServerPool, private_outcome
 from . import plan, skipped
 
 ENGINES = ("pg-wire-simple", "pg-wire-extended")
@@ -310,15 +310,9 @@ def _private_run(ctx, args, rel, engine, part):
                          cwd=sqllogic_dir(ctx))
         finally:
             stop = server.stop()
-        out = r.outcome(res, san_dirs=(server.san_dir,))
+        out = private_outcome(r.outcome(res, san_dirs=(server.san_dir,)), stop, server)
         if out.status in (STUCK, CRASHED):
             return out
-        if stop and stop[0] == "stuck":
-            return Outcome(STUCK, "serened did not stop on SIGTERM at the end of the test",
-                           signature="serened stop stuck")
-        if stop and stop[1] not in (0, None):
-            sig = server.crash_signature()
-            return Outcome(CRASHED, f"serened exited with {stop[1]}: {sig}", signature=sig)
         if out.status == FAILED and not out.signature:
             out.detail = _runner_failure(r.log) or out.detail
         return out

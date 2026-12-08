@@ -1,0 +1,126 @@
+statement ok
+DROP SCHEMA IF EXISTS hdp_priv CASCADE;
+
+
+statement ok
+DROP SCHEMA IF EXISTS hdp_s CASCADE;
+
+
+statement ok
+DROP ROLE IF EXISTS hdp_owner;
+
+
+statement ok
+DROP ROLE IF EXISTS hdp_other;
+
+
+statement ok
+CREATE ROLE hdp_owner LOGIN PASSWORD 'hdp_pw';
+
+
+statement ok
+CREATE ROLE hdp_other LOGIN PASSWORD 'hdp_pw';
+
+
+statement ok
+CREATE SCHEMA hdp_s AUTHORIZATION hdp_owner;
+
+
+statement ok
+CREATE SCHEMA hdp_priv AUTHORIZATION hdp_other;
+
+
+connection c_owner user=hdp_owner password=hdp_pw
+statement ok
+CREATE TABLE hdp_s.hdp_t (a INTEGER, b INTEGER);
+
+
+connection c_owner user=hdp_owner password=hdp_pw
+statement ok
+CREATE TABLE hdp_s.hdp_t2 (c INTEGER);
+
+
+connection c_owner user=hdp_owner password=hdp_pw
+statement ok
+CREATE FUNCTION hdp_s.hdp_f(x INTEGER) RETURNS INTEGER LANGUAGE SQL AS 'SELECT x + 1';
+
+
+connection c_owner user=hdp_owner password=hdp_pw
+statement ok
+GRANT USAGE ON SCHEMA hdp_s TO hdp_other;
+
+
+connection c_owner user=hdp_owner password=hdp_pw
+statement ok
+GRANT SELECT ON hdp_s.hdp_t, hdp_s.hdp_t2 TO hdp_other;
+
+
+connection c_other user=hdp_other password=hdp_pw
+statement ok
+CREATE VIEW hdp_priv.hdp_v_col AS SELECT b FROM hdp_s.hdp_t;
+
+
+connection c_other user=hdp_other password=hdp_pw
+statement ok
+CREATE VIEW hdp_priv.hdp_v_both AS SELECT a, c FROM hdp_s.hdp_t, hdp_s.hdp_t2;
+
+
+connection c_other user=hdp_other password=hdp_pw
+statement ok
+CREATE VIEW hdp_priv.hdp_v_fn AS SELECT hdp_s.hdp_f(1) AS v;
+
+
+connection c_owner user=hdp_owner password=hdp_pw
+statement error
+ALTER TABLE hdp_s.hdp_t DROP COLUMN b;
+----
+db error: ERROR: cannot drop column b of table hdp_s.hdp_t because other objects depend on it
+DETAIL: 1 other object depends on column b of table hdp_s.hdp_t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+connection c_owner user=hdp_owner password=hdp_pw
+statement error
+DROP TABLE hdp_s.hdp_t, hdp_s.hdp_t2;
+----
+db error: ERROR: cannot drop desired object(s) because other objects depend on them
+DETAIL: 2 other objects depend on them
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+connection c_owner user=hdp_owner password=hdp_pw
+statement error
+CREATE OR REPLACE FUNCTION hdp_s.hdp_f(x INTEGER) RETURNS TEXT LANGUAGE SQL AS 'SELECT ''t''';
+----
+db error: ERROR: Cannot alter entry "hdp_f" because there are entries that depend on it.
+1 other object depends on macro function "hdp_f".
+Drop the dependent entries first and recreate them after the change.
+
+
+connection c_owner user=hdp_owner password=hdp_pw
+statement ok
+ALTER TABLE hdp_s.hdp_t DROP COLUMN b CASCADE;
+
+
+query
+SELECT relname FROM pg_class WHERE relname LIKE 'hdp_v_%' ORDER BY relname;
+----
+relname
+hdp_v_both
+hdp_v_fn
+
+
+statement ok
+DROP SCHEMA hdp_priv CASCADE;
+
+
+statement ok
+DROP SCHEMA hdp_s CASCADE;
+
+
+statement ok
+DROP ROLE hdp_owner;
+
+
+statement ok
+DROP ROLE hdp_other;

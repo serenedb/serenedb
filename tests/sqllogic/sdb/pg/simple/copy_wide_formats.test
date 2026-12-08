@@ -1,0 +1,163 @@
+control substitution on
+
+statement ok
+CREATE TABLE cwf AS SELECT p.* FROM (PIVOT (SELECT 'c' || i AS i FROM range(600) t(i)) ON i USING count(*)) p, range(4096) r(i);
+
+
+statement ok
+CREATE TABLE cwf_in AS SELECT * FROM cwf LIMIT 0;
+
+
+statement count 4096
+COPY cwf TO '${__TEST_DIR__}/cwf.bin' (FORMAT binary);
+
+
+statement count 4096
+COPY cwf_in FROM '${__TEST_DIR__}/cwf.bin' (FORMAT binary);
+
+
+statement count 4096
+COPY cwf TO '${__TEST_DIR__}/cwf.txt' (FORMAT text);
+
+
+statement count 4096
+COPY cwf_in FROM '${__TEST_DIR__}/cwf.txt' (FORMAT text);
+
+
+statement count 4096
+COPY cwf TO '${__TEST_DIR__}/cwf.csv' (FORMAT csv, HEADER true);
+
+
+statement count 4096
+COPY cwf_in FROM '${__TEST_DIR__}/cwf.csv' (FORMAT csv, HEADER true);
+
+
+statement count 4096
+COPY cwf TO '${__TEST_DIR__}/cwf.json' (FORMAT json);
+
+
+statement count 4096
+COPY cwf_in FROM '${__TEST_DIR__}/cwf.json' (FORMAT json);
+
+
+statement ok
+COPY cwf TO '${__TEST_DIR__}/cwf_zstd.parquet' (FORMAT parquet, COMPRESSION zstd);
+
+
+statement count 4096
+COPY cwf_in FROM '${__TEST_DIR__}/cwf_zstd.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY cwf TO '${__TEST_DIR__}/cwf_gzip.parquet' (FORMAT parquet, COMPRESSION gzip);
+
+
+statement ok
+COPY cwf TO '${__TEST_DIR__}/cwf_zstd.arrow' (FORMAT arrow, COMPRESSION zstd);
+
+
+statement count 4096
+COPY cwf_in FROM '${__TEST_DIR__}/cwf_zstd.arrow' (FORMAT arrow);
+
+
+statement ok
+COPY cwf TO '${__TEST_DIR__}/cwf.arrow' (FORMAT arrow);
+
+
+statement ok
+COPY cwf TO '${__TEST_DIR__}/cwf.arrows' (FORMAT arrows);
+
+
+statement count 4096
+COPY cwf_in FROM '${__TEST_DIR__}/cwf.arrows' (FORMAT arrows);
+
+
+statement ok
+COPY cwf TO '${__TEST_DIR__}/cwf_zstd.avro' (FORMAT avro, COMPRESSION zstd);
+
+
+statement count 4096
+COPY cwf_in FROM '${__TEST_DIR__}/cwf_zstd.avro' (FORMAT avro);
+
+
+query
+SELECT count(*) AS n, sum(c0) AS first, sum(c599) AS last FROM cwf_in;
+----
+n	first	last
+32768	32768	32768
+
+
+query
+SELECT count(*) AS n, sum(c0) AS first, sum(c599) AS last FROM (SELECT * FROM read_parquet('${__TEST_DIR__}/cwf_gzip.parquet'));
+----
+n	first	last
+4096	4096	4096
+
+
+query
+SELECT sum(c599) AS last, sum(c0) AS first FROM read_parquet('${__TEST_DIR__}/cwf_zstd.parquet') WHERE c300 = 1;
+----
+last	first
+4096	4096
+
+
+query
+SELECT count(*) AS n, sum(c0) AS first, sum(c599) AS last FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/cwf.arrow'));
+----
+n	first	last
+4096	4096	4096
+
+
+query
+SELECT sum(c599) AS last, sum(c0) AS first FROM read_arrow('${__TEST_DIR__}/cwf_zstd.arrow');
+----
+last	first
+4096	4096
+
+
+query
+SELECT count(*) AS n, sum(c0) AS first, sum(c599) AS last FROM (SELECT * FROM read_avro('${__TEST_DIR__}/cwf_zstd.avro'));
+----
+n	first	last
+4096	4096	4096
+
+
+query
+SELECT count(*) AS n, sum(c0) AS first, sum(c599) AS last FROM (SELECT * FROM read_json('${__TEST_DIR__}/cwf.json', map_inference_threshold = -1));
+----
+n	first	last
+4096	4096	4096
+
+
+query
+SELECT count(*) AS n, sum(c0) AS first, sum(c599) AS last FROM (SELECT * FROM read_csv('${__TEST_DIR__}/cwf.csv', header = true));
+----
+n	first	last
+4096	4096	4096
+
+
+statement ok
+CREATE TABLE cwf_json (a INT, j JSON, b INT);
+
+
+statement count 3000
+COPY (SELECT i AS a, ('{"k": [' || i || ', "v\"' || i || '"]}')::JSON AS j, -i AS b FROM range(3000) t(i))
+TO '${__TEST_DIR__}/cwf_json_column.csv' (FORMAT csv);
+
+
+statement count 3000
+COPY cwf_json FROM '${__TEST_DIR__}/cwf_json_column.csv' (FORMAT csv);
+
+
+query
+SELECT count(*) AS n, sum(a) AS a, sum(b) AS b, sum((j->'k'->>0)::INT) AS k, max(j->'k'->>1) AS v FROM cwf_json;
+----
+n	a	b	k	v
+3000	4498500	-4498500	4498500	v"999
+
+
+query
+SELECT count(*) AS n, sum(again) AS again FROM (SELECT *, c5 AS again FROM cwf);
+----
+n	again
+4096	4096

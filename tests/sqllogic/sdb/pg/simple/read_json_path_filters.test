@@ -1,0 +1,70 @@
+control substitution on
+
+statement ok
+COPY (
+  SELECT i AS id,
+         CASE WHEN i % 10 = 0 THEN '{"other": 1}'::JSON
+              WHEN i % 10 = 1 THEN json_object('name', i)
+              ELSE json_object('name', 'n' || i) END AS j
+  FROM range(1000) t(i)
+) TO '${__TEST_DIR__}/rjpf.ndjson' (FORMAT json);
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids
+FROM read_ndjson('${__TEST_DIR__}/rjpf.ndjson', columns = {'id': 'BIGINT', 'j': 'JSON'})
+WHERE j->>'name' IN ('n2', 'n5', 'n9', 'n10', 'n11');
+----
+n	ids
+3	16
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids
+FROM read_ndjson('${__TEST_DIR__}/rjpf.ndjson', columns = {'id': 'BIGINT', 'j': 'JSON'})
+WHERE j->>'name' IN ('n2', NULL, 'n9');
+----
+n	ids
+2	11
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids
+FROM read_ndjson('${__TEST_DIR__}/rjpf.ndjson', columns = {'id': 'BIGINT', 'j': 'JSON'})
+WHERE j->>'name' IN ('11', '21', 'n3');
+----
+n	ids
+3	35
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids
+FROM read_ndjson('${__TEST_DIR__}/rjpf.ndjson', columns = {'id': 'BIGINT', 'j': 'JSON'})
+WHERE 'n7' = j->>'name';
+----
+n	ids
+1	7
+
+
+statement ok
+COPY (SELECT '{"id": 1, "j": {"n' || chr(92) || 'u0061me": "n5"}}' || chr(10) || '{"id": 2, "j": {"name": "n5"}}' || chr(10) || '{"id": 3, "j": {"name": "n6"}}' || chr(10))
+TO '${__TEST_DIR__}/rjpf_escaped.ndjson' (FORMAT csv, QUOTE '', HEADER false);
+
+
+query
+SELECT id FROM read_ndjson('${__TEST_DIR__}/rjpf_escaped.ndjson', columns = {'id': 'BIGINT', 'j': 'JSON'})
+WHERE j->>'name' = 'n5' ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+COPY (SELECT '{"id": 1, "j": @}' || chr(10) || '{"id": 2, "j": {"name": "n5"}}' || chr(10))
+TO '${__TEST_DIR__}/rjpf_malformed.ndjson' (FORMAT csv, QUOTE '', HEADER false);
+
+
+statement error Malformed JSON in file ".*rjpf_malformed.ndjson", at byte 16 in line 1
+SELECT id FROM read_ndjson('${__TEST_DIR__}/rjpf_malformed.ndjson', columns = {'id': 'BIGINT', 'j': 'JSON'})
+WHERE j->>'name' = 'n5';

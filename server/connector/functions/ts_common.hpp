@@ -20,8 +20,11 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
+#include <duckdb/catalog/permissions.hpp>
+#include <duckdb/catalog/role_graph.hpp>
 #include <duckdb/planner/column_binding_map.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
@@ -80,6 +83,9 @@ struct FilterContext {
   irs::analysis::Tokenizer& identity;
   irs::analysis::Tokenizer& tokenizer;
   duckdb::ClientContext& client_context;
+  const duckdb::RoleAccess* role = nullptr;
+  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+    search_path;
   uint32_t levenshtein_max_terms = 50;
   FilterScorers* scorer_sink = nullptr;
   uint32_t* min_match = nullptr;
@@ -96,6 +102,8 @@ struct FilterContext {
       .identity = identity,
       .tokenizer = tokenizer,
       .client_context = client_context,
+      .role = role,
+      .search_path = search_path,
       .levenshtein_max_terms = levenshtein_max_terms,
       .scorer_sink = scorer_sink,
       .min_match = min_match,
@@ -117,6 +125,13 @@ struct FilterContext {
   FilterContext WithMinMatch(uint32_t* pending) const {
     auto out = *this;
     out.min_match = pending;
+    return out;
+  }
+
+  FilterContext WithCall(const duckdb::BoundFunctionExpression& call) const {
+    auto out = *this;
+    out.role = &duckdb::Role(client_context, call.BoundRole());
+    out.search_path = call.BoundSearchPath().get();
     return out;
   }
 
@@ -171,6 +186,23 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr);
 
+inline size_t PositionalArgumentCount(
+  const duckdb::BoundFunctionExpression& call) {
+  return call.GetChildren().size() - call.Function().GetNamedArguments().size();
+}
+
+inline const duckdb::Expression* NamedArgument(
+  const duckdb::BoundFunctionExpression& call, std::string_view name) {
+  const auto& names = call.Function().GetNamedArguments();
+  const auto it = absl::c_find(names, name);
+  if (it == names.end()) {
+    return nullptr;
+  }
+  return call
+    .GetChildren()[PositionalArgumentCount(call) + (it - names.begin())]
+    .get();
+}
+
 inline const duckdb::vector<duckdb::Value>& ListOrArrayChildren(
   const duckdb::Value& value) {
   return value.type().id() == duckdb::LogicalTypeId::ARRAY
@@ -192,8 +224,7 @@ inline bool IsBlob(const duckdb::Expression& expr) {
 }
 inline bool ComparesBytes(const SearchColumnInfo& column_info,
                           const duckdb::BoundFunctionExpression& func) {
-  return column_info.logical_type.id() == duckdb::LogicalTypeId::BLOB ||
-         IsBlob(*func.GetChildren()[0]);
+  return TermsAreBytes(column_info) || IsBlob(*func.GetChildren()[0]);
 }
 void GetIntArg(const duckdb::Expression& expr, int64_t& out, ArgError err);
 void GetBoolArg(const duckdb::Expression& expr, bool& out, ArgError err);

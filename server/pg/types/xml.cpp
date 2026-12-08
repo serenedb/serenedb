@@ -35,6 +35,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <duckdb/common/vector/vector_iterator.hpp>
 #include <duckdb/common/vector/vector_writer.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
@@ -56,6 +57,7 @@
 #include "pg/types/float.h"
 #include "pg/types/logical.h"
 #include "query/config.h"
+#include "utils/json_builder.h"
 
 namespace sdb::pg {
 namespace {
@@ -402,6 +404,7 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
   SDB_ASSERT(parameters.local_state);
   auto& parser = parameters.local_state->Cast<XmlInputState>().parser;
   bool converted = true;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count,
     [&](duckdb::string_t text) -> std::optional<duckdb::string_t> {
@@ -410,7 +413,7 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
         converted = false;
         return std::nullopt;
       }
-      return duckdb::StringVector::AddString(result, text);
+      return heap.AddString(text);
     });
   return converted;
 }
@@ -425,12 +428,13 @@ duckdb::BoundCastInfo BindTextToXml(duckdb::BindCastInput& input,
 
 bool XmlToJson(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
-  simdjson::builder::string_builder json;
+  sdb::utils::JsonBuilder json;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count, [&](duckdb::string_t xml) {
-      json.clear();
-      json.escape_and_append_with_quotes(xml.AsView());
-      return duckdb::StringVector::AddString(result, json.view().value());
+      json.Clear();
+      json.AppendQuoted(xml.AsView());
+      return heap.AddString(json.View().data(), json.View().size());
     });
   return true;
 }
@@ -474,6 +478,7 @@ void WellFormedByOptionFunction(duckdb::DataChunk& args,
 
 void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         duckdb::Vector& result) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t value) {
       const auto text = value.AsView();
@@ -481,13 +486,22 @@ void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_XML_COMMENT),
                         ERR_MSG("invalid XML comment"));
       }
-      return duckdb::StringVector::AddString(result,
-                                             absl::StrCat("<!--", text, "-->"));
+      constexpr std::string_view kOpen = "<!--";
+      constexpr std::string_view kClose = "-->";
+      auto out = heap.EmptyString(kOpen.size() + text.size() + kClose.size());
+      auto* data = out.GetDataWriteable();
+      std::memcpy(data, kOpen.data(), kOpen.size());
+      std::memcpy(data + kOpen.size(), text.data(), text.size());
+      std::memcpy(data + kOpen.size() + text.size(), kClose.data(),
+                  kClose.size());
+      out.Finalize();
+      return out;
     });
 }
 
 void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t value) {
       const std::string text{value.AsView()};
@@ -495,8 +509,8 @@ void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (!escaped) {
         ThrowOutOfMemory();
       }
-      return duckdb::StringVector::AddString(
-        result, std::string{AsView(escaped.get())});
+      const auto view = AsView(escaped.get());
+      return heap.AddString(view.data(), view.size());
     });
 }
 
@@ -559,7 +573,9 @@ std::string NodeToXml(xmlNode* node) {
 
 std::string NumberToXml(double value) {
   char buffer[kNumberStrMaxLen];
-  return std::string{buffer, WriteFloat<true>(value, 1, buffer)};
+  const auto* end =
+    duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
+  return std::string{buffer, static_cast<size_t>(end - buffer)};
 }
 
 struct XmlNamespace {

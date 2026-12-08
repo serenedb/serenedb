@@ -52,16 +52,16 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 
 namespace {
 
 constexpr irs::field_id kBodyId = 2;
 
 class WhitespaceTokenizer final
-  : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
+  : public tests::MockTokenizer<WhitespaceTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   static constexpr std::string_view type_name() noexcept {
     return "bench_whitespace";
   }

@@ -113,6 +113,14 @@ SELECT repeat('\xAABB'::BLOB, 5) AS repeat;
 repeat
 \\xaabbaabbaabbaabbaabb
 
+# DOCS_TEST: reverse
+# DOCS_TEST_BODY
+query
+SELECT reverse('\xAABBCC'::BLOB) AS reverse;
+----
+reverse
+\\xccbbaa
+
 # DOCS_TEST: sha1
 # DOCS_TEST_BODY
 query

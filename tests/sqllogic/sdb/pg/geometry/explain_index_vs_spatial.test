@@ -115,7 +115,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM places_idx WHERE ST_Intersects(geo, other);
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: #2
+PROJECTION (est=1) Projections: id
   FILTER (est=1) Expression: ST_Intersects(geo, other)
     IRESEARCH_SCAN (est=2) Index: places_idx; Lookup: search; Projections: geo, other, id
 

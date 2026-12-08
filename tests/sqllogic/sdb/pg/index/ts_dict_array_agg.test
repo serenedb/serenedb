@@ -146,7 +146,7 @@ query
 EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT cat) FROM aa_idx GROUP BY id
 ----
 QUERY PLAN
-PROJECTION (est=7) Projections: #1
+PROJECTION (est=7) Projections: array_agg(DISTINCT cat)
   HASH_GROUP_BY (est=7) Groups: #0; Aggregates: array_agg(#1)
     IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: id, cat
 

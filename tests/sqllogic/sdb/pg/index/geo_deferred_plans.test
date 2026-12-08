@@ -167,7 +167,7 @@ WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.71
   AND (BM25(gdm_score_idx.tableoid) * 115)::TINYINT < 125
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: #0
+PROJECTION (est=1) Projections: id
   FILTER (est=1) Expression: (CAST((sdb_inverted_index_score * 115) AS TINYINT) < 125)
     IRESEARCH_SCAN (est=1) Index: gdm_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
       Index Filter:

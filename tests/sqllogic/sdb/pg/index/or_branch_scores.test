@@ -246,7 +246,7 @@ EXPLAIN (FORMAT compact) SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE (kind = 'a' AND note = 'a') OR (kind = 'b' AND note = 'b');
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: #2, #3
+PROJECTION (est=1) Projections: id, score
   FILTER (est=1) Expression: (((kind = 'a') AND (note = 'a')) OR ((kind = 'b') AND (note = 'b')))
     IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Column Filter: (note IN ('a', 'b')); Score: bm25(k1=1.2, b=0.75); Projections: kind, note, id, sdb_inverted_index_score
       Index Filter:
@@ -288,7 +288,7 @@ EXPLAIN (FORMAT compact) SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE (NOT kind = 'a' AND note = 'a') OR (kind = 'b' AND note = 'b');
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: #2, #3
+PROJECTION (est=1) Projections: id, score
   FILTER (est=1) Expression: (((kind != 'a') AND (note = 'a')) OR ((kind = 'b') AND (note = 'b')))
     IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Column Filter: (note IN ('a', 'b')); Score: bm25(k1=1.2, b=0.75); Projections: kind, note, id, sdb_inverted_index_score
       Index Filter:
@@ -318,7 +318,7 @@ EXPLAIN (FORMAT compact) SELECT id, score FROM obs_v
 WHERE (kind = 'a' AND ln = 'a') OR (kind = 'b' AND ln = 'b');
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: #0, #3
+PROJECTION (est=1) Projections: id, score
   FILTER (est=1) Expression: (((kind = 'a') AND (note ~~* 'a')) OR ((kind = 'b') AND (note ~~* 'b')))
     IRESEARCH_SCAN (est=1) Index: obs_idx; Lookup: search; Column Filter: ((note ~~* 'a') OR (note ~~* 'b')); Score: bm25(k1=1.2, b=0.75); Projections: id, kind, note, sdb_inverted_index_score
       Index Filter:

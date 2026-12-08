@@ -1514,7 +1514,7 @@ WHERE (body @@ ts_phrase('quick brown'))::score('constant(1)') AND body @@ 'fox'
   AND (BM25(pwp_score_idx.tableoid) * 115)::TINYINT < 125
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: #0
+PROJECTION (est=1) Projections: id
   FILTER (est=1) Expression: (CAST((sdb_inverted_index_score * 115) AS TINYINT) < 125)
     IRESEARCH_SCAN (est=1) Index: pwp_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
       Index Filter:

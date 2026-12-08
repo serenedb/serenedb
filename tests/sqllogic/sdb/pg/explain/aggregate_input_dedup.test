@@ -309,17 +309,15 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
       UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
         PROJECTION (est=1) Projections: CAST(#0 AS INTEGER)
           PERFECT_HASH_GROUP_BY (est=1) Groups: #0
-            PROJECTION (est=1) Projections: CAST(#0 AS TINYINT)
-              PROJECTION (est=1) Projections: #1
-                FILTER (est=1) Expression: (y < 25)
-                  CTE_SCAN (est=1) CTE Index: 7
+            PROJECTION (est=1) Projections: CAST(#1 AS TINYINT)
+              FILTER (est=1) Expression: (y < 25)
+                CTE_SCAN (est=1) CTE Index: 7
       UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
         PROJECTION (est=1) Projections: CAST(#0 AS INTEGER)
           PERFECT_HASH_GROUP_BY (est=1) Groups: #0
-            PROJECTION (est=1) Projections: CAST(#0 AS TINYINT)
-              PROJECTION (est=1) Projections: #1
-                FILTER (est=1) Expression: (y > 15)
-                  CTE_SCAN (est=1) CTE Index: 7
+            PROJECTION (est=1) Projections: CAST(#1 AS TINYINT)
+              FILTER (est=1) Expression: (y > 15)
+                CTE_SCAN (est=1) CTE Index: 7
 
 
 # Plan: volatile inputs are never shared -- min reads #0, max reads #1.

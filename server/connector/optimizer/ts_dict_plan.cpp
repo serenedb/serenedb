@@ -1991,8 +1991,7 @@ class TsDictFilterClaim {
     ReclaimIntoWhere();
     PublishWhere();
     RewritePostFilters();
-    PushColumnFilters();
-    DropConsumed();
+    DropConsumed(PushColumnFilters());
   }
 
  private:
@@ -2291,15 +2290,14 @@ class TsDictFilterClaim {
     }
   }
 
-  void PushColumnFilters() {
-    _push_column_filters = false;
+  bool PushColumnFilters() {
+    bool push = false;
     for (size_t i = 0; i < _filters.size(); ++i) {
-      _push_column_filters |=
-        _routes[i] == TsDictRoute::ColumnFilter &&
-        (_filters[i]->IsVolatile() || _filters[i]->CanThrow());
+      push |= _routes[i] == TsDictRoute::ColumnFilter &&
+              (_filters[i]->IsVolatile() || _filters[i]->CanThrow());
     }
-    if (!_push_column_filters) {
-      return;
+    if (!push) {
+      return false;
     }
     auto& get = _scan.Get();
     for (size_t i = 0; i < _filters.size(); ++i) {
@@ -2321,15 +2319,16 @@ class TsDictFilterClaim {
         binding->column_index,
         duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(expr)));
     }
+    return true;
   }
 
-  void DropConsumed() {
+  void DropConsumed(bool column_filters_pushed) {
     size_t out = 0;
     for (size_t i = 0; i < _filters.size(); ++i) {
       const bool drop =
         _routes[i] == TsDictRoute::HavingFast ||
         _routes[i] == TsDictRoute::Where ||
-        (_push_column_filters && _routes[i] == TsDictRoute::ColumnFilter);
+        (column_filters_pushed && _routes[i] == TsDictRoute::ColumnFilter);
       if (!drop) {
         if (out != i) {
           _filters[out] = std::move(_filters[i]);
@@ -2356,7 +2355,6 @@ class TsDictFilterClaim {
   std::vector<std::unique_ptr<irs::BooleanFilter>> _having_and;
   std::unique_ptr<irs::BooleanFilter> _where_and;
   irs::containers::FlatHashMap<irs::field_id, size_t> _key_by_field;
-  bool _push_column_filters = false;
 };
 
 }  // namespace

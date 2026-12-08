@@ -1099,6 +1099,25 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      "sdb_curve_max_intervals",
+      {
+        kUserSetting,
+        LogicalTypeId::INTEGER,
+        "Maximum number of curve intervals used to search a box. A smaller "
+        "budget can read more candidates. The exact check preserves the "
+        "result. Default 64.",
+        [] { return duckdb::Value::INTEGER(64); },
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          if (value.GetValue<int32_t>() <= 0) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                            ERR_MSG("invalid value for parameter "
+                                    "\"sdb_curve_max_intervals\": \"",
+                                    value.ToString(), "\""));
+          }
+        },
+      },
+    },
+    {
       "sdb_levenshtein_max_terms",
       {
         kUserSetting,

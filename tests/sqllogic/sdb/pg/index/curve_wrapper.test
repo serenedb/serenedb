@@ -1,0 +1,263 @@
+statement error
+SELECT sdb_curve(ROW(1, 'a'));
+----
+db error: ERROR: sdb_curve(): coordinate 2 must be an integer, FLOAT, DOUBLE, DATE, TIMESTAMP, TIMESTAMPTZ or INET, got VARCHAR
+
+
+statement error
+SELECT sdb_curve(ROW(1, 2), kind := 'peano');
+----
+db error: ERROR: sdb_curve(): option "kind" must be 'morton' or 'hilbert', got 'peano'
+
+
+statement error
+SELECT sdb_curve(ROW(1, 2), kind := 'hilbert', kind := 'morton');
+----
+db error: ERROR: Duplicate named argument "kind" in function call to "sdb_curve"
+
+
+statement error
+SELECT sdb_curve(ROW(1, 2), kinds := 'hilbert');
+----
+db error: ERROR: No function matches the given name and argument types 'sdb_curve(TUPLE(INTEGER, INTEGER), "kinds" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	sdb_curve(point STRUCT, /, *, kind VARCHAR := morton, max_level INTEGER := NULL, lower STRUCT := NULL, upper STRUCT := NULL) -> BLOB
+
+Did you mean "kind"?
+
+
+statement error
+SELECT sdb_curve([1, 2]);
+----
+db error: ERROR: No function matches the given name and argument types 'sdb_curve(INTEGER[])'. You might need to add explicit type casts.
+	Candidate functions:
+	sdb_curve(point STRUCT, /, *, kind VARCHAR := morton, max_level INTEGER := NULL, lower STRUCT := NULL, upper STRUCT := NULL) -> BLOB
+
+
+statement ok
+CREATE TABLE curve_wide(id INTEGER PRIMARY KEY, x BIGINT, y BIGINT, z BIGINT, w BIGINT);
+
+statement ok
+INSERT INTO curve_wide SELECT i, 0, 0, 0, i FROM range(256) AS r(i);
+
+statement ok
+INSERT INTO curve_wide VALUES (300, 1, 0, 0, 400), (301, NULL, 0, 0, 123), (302, 0, 0, 0, NULL);
+
+statement ok
+CREATE INDEX curve_wide_idx ON curve_wide USING inverted(id, (sdb_curve(ROW(x, y, z, w)))) INCLUDE (x, y, z, w);
+
+statement ok
+VACUUM (FLUSH_TABLE) curve_wide;
+
+query
+SELECT min(octet_length(sdb_curve(ROW(x, y, z, w)))) AS bytes,
+  count(DISTINCT left(hex(sdb_curve(ROW(x, y, z, w))), 32)) AS high_halves,
+  count(DISTINCT sdb_curve(ROW(x, y, z, w))) AS keys
+FROM curve_wide WHERE id < 256;
+----
+bytes	high_halves	keys
+32	1	256
+
+query
+SELECT id FROM curve_wide_idx
+WHERE sdb_curve(ROW(x, y, z, w)) @@ ts_between(ROW(0, 0, 0, 121), ROW(0, 0, 0, 124), true, true)
+ORDER BY id;
+----
+id
+121
+122
+123
+124
+
+statement ok
+PREPARE curve_bounds AS SELECT id FROM curve_wide_idx
+WHERE sdb_curve(ROW(x, y, z, w)) @@ ts_between(
+  ROW(0, 0, 0, $1::BIGINT), ROW(0, 0, 0, $2::BIGINT), true, true)
+ORDER BY id;
+
+query
+EXECUTE curve_bounds(121, 122);
+----
+id
+121
+122
+
+query
+EXECUTE curve_bounds(254, 255);
+----
+id
+254
+255
+
+statement ok
+DEALLOCATE curve_bounds;
+
+statement error
+SET sdb_curve_max_intervals = 0;
+----
+db error: ERROR: invalid value for parameter "sdb_curve_max_intervals": "0"
+
+
+statement ok
+SET sdb_curve_max_intervals = 1;
+
+query
+SELECT id FROM curve_wide_idx
+WHERE sdb_curve(ROW(x, y, z, w)) @@ ts_between(ROW(NULL, NULL, NULL, 120), ROW(NULL, NULL, NULL, 125), false, false)
+ORDER BY id;
+----
+id
+121
+122
+123
+124
+
+statement ok
+RESET sdb_curve_max_intervals;
+
+query
+SELECT id FROM curve_wide_idx
+WHERE sdb_curve(ROW(x, y, z, w)) @@ ts_between(ROW(NULL, NULL, NULL, 254), NULL, true, true)
+ORDER BY id;
+----
+id
+254
+255
+300
+
+query
+SELECT count(*) AS matched FROM curve_wide_idx
+WHERE sdb_curve(ROW(x, y, z, w)) @@ ts_between(NULL, NULL, true, true);
+----
+matched
+257
+
+query
+EXPLAIN SELECT id FROM curve_wide_idx WHERE x = 0 AND y = 0 AND z = 0 AND w BETWEEN 121 AND 124;
+----
+QUERY PLAN
+<slt:ignore>Granular Range<slt:ignore>
+
+query
+SELECT id FROM curve_wide_idx WHERE x = 0 AND y = 0 AND z = 0 AND w BETWEEN 121 AND 124 ORDER BY id;
+----
+id
+121
+122
+123
+124
+
+statement ok
+CREATE INDEX curve_wide_coarse ON curve_wide USING inverted(id, (sdb_curve(ROW(x, y, z, w), max_level := 1))) INCLUDE (x, y, z, w);
+
+query
+SELECT count(DISTINCT sdb_curve(ROW(x, y, z, w), max_level := 1)) AS keys FROM curve_wide;
+----
+keys
+1
+
+query
+SELECT id FROM curve_wide_coarse
+WHERE sdb_curve(ROW(x, y, z, w), max_level := 1) @@ ts_between(ROW(0, 0, 0, 121), ROW(0, 0, 0, 124), true, true)
+ORDER BY id;
+----
+id
+121
+122
+123
+124
+
+statement ok
+CREATE TABLE curve_three(id INTEGER PRIMARY KEY, x BIGINT, y DOUBLE, t TIMESTAMP);
+
+statement ok
+INSERT INTO curve_three VALUES
+  (1, 9007199254740992, 1.5, '2026-01-01'),
+  (2, 9007199254740993, 1.5, '2026-01-01'),
+  (3, 9007199254740993, 2.5, '2026-01-02'),
+  (4, 9007199254740993, NULL, '2026-01-01');
+
+statement ok
+CREATE INDEX curve_three_idx ON curve_three USING inverted(id, (sdb_curve(ROW(x, y, t), kind := 'hilbert'))) INCLUDE (x, y, t);
+
+statement ok
+VACUUM (FLUSH_TABLE) curve_three;
+
+query
+SELECT min(octet_length(sdb_curve(ROW(x, y, t), kind := 'hilbert'))) AS bytes FROM curve_three;
+----
+bytes
+24
+
+query
+SELECT id FROM curve_three_idx WHERE sdb_curve(ROW(x, y, t), kind := 'hilbert') @@ ts_between(
+  ROW(9007199254740993::BIGINT, 1.0, TIMESTAMP '2026-01-01'),
+  ROW(9007199254740993::BIGINT, 2.0, TIMESTAMP '2026-01-01'), true, true)
+ORDER BY id;
+----
+id
+2
+
+statement ok
+CREATE TABLE curve_narrow(id BIGINT PRIMARY KEY, x BIGINT, y BIGINT);
+
+statement ok
+INSERT INTO curve_narrow SELECT i, i, 4097 - i FROM generate_series(1, 4096) AS g(i);
+
+statement ok
+CREATE INDEX curve_narrow_idx ON curve_narrow USING inverted(id, (sdb_curve(ROW(x, y)))) INCLUDE (x, y);
+
+statement ok
+VACUUM (FLUSH_TABLE) curve_narrow;
+
+query
+SELECT count(*) AS n, min(id) AS first_id, max(id) AS last_id
+FROM curve_narrow_idx
+WHERE sdb_curve(ROW(x, y)) @@ ts_between(ROW(10, 3987), ROW(110, 4087), true, true);
+----
+n	first_id	last_id
+101	10	110
+
+statement ok
+CREATE TABLE curve_hosts(id INTEGER PRIMARY KEY, ip INET, metric INTEGER);
+
+statement ok
+INSERT INTO curve_hosts VALUES
+  (1, '10.0.0.1/24', 2), (2, '10.0.0.2/24', 2), (3, '10.0.1.1/24', 2),
+  (4, '2001:db8:1::1', 2), (5, '2001:db8:1::2', 2), (6, '2001:db8:1::3', 3),
+  (7, NULL, 2), (8, '2001:db8:1::2', NULL);
+
+statement ok
+CREATE INDEX curve_hosts_idx ON curve_hosts USING inverted(id, (sdb_curve(ROW(ip, metric)))) INCLUDE (ip, metric);
+
+statement ok
+CREATE INDEX curve_hosts_norm ON curve_hosts USING inverted(id, (sdb_curve(ROW(ip, metric),
+  lower := ROW('2001:db8:1::'::INET, NULL), upper := ROW('2001:db8:1::ffff:ffff:ffff:ffff'::INET, NULL)))) INCLUDE (ip, metric);
+
+statement ok
+VACUUM (FLUSH_TABLE) curve_hosts;
+
+query
+SELECT id FROM curve_hosts_idx WHERE sdb_curve(ROW(ip, metric)) @@ ts_between(
+  ROW('10.0.0.1/24'::INET, NULL), ROW('10.0.0.2/24'::INET, 2), false, true)
+ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM curve_hosts_norm WHERE sdb_curve(ROW(ip, metric),
+  lower := ROW('2001:db8:1::'::INET, NULL), upper := ROW('2001:db8:1::ffff:ffff:ffff:ffff'::INET, NULL)) @@ ts_between(
+  ROW('2001:db8:1::1'::INET, 2), ROW('2001:db8:1::2'::INET, 2), true, true)
+ORDER BY id;
+----
+id
+4
+5
+
+query
+SELECT id FROM curve_hosts_idx WHERE ip = '2001:db8:1::2'::INET AND metric = 2
+ORDER BY id;
+----
+id
+5

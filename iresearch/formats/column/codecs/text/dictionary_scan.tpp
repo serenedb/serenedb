@@ -759,7 +759,7 @@ struct DictionaryScan final : SegmentScanState {
     if (cmp.output == ColumnOutput::Invalid) {
       return false;
     }
-    return Resolve(ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() {
+    return irs::Resolve(ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() {
       if constexpr (kLengthOutput<O>) {
         const uint32_t n = entries.header.entry_count;
         if (!every_entry && !LengthsReady<O>()) {

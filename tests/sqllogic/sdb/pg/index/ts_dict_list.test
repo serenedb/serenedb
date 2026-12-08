@@ -212,6 +212,17 @@ Status=Open	2
 
 
 query
+SELECT t AS term, c AS docs
+FROM (SELECT unnest(ts_dict_agg(tags)) AS t, unnest(ts_dict_count(tags)) AS c
+      FROM ldl_idx WHERE len(tags) + random() * 0 = 2) sub
+ORDER BY t
+----
+term	docs
+Brand=FENDT	2
+Status=Open	2
+
+
+query
 SELECT t AS term, count(DISTINCT id) AS docs
 FROM (SELECT id, unnest(tags) AS t FROM ldl WHERE len(tags) = 2) sub
 GROUP BY t ORDER BY t
@@ -299,7 +310,7 @@ INSERT INTO ldl_bytes VALUES (1, ['\xff61'::bytea, '\x62'::bytea]), (2, ['\xff61
 
 
 query
-SELECT ts_dict_raw_agg(l) AS terms FROM ldl_bytes_idx WHERE len(l) = 2
+SELECT list_sort(ts_dict_raw_agg(l)) AS terms FROM ldl_bytes_idx WHERE len(l) = 2
 ----
 terms
 {"\\\\x62","\\\\xff61"}

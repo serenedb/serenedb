@@ -35,8 +35,10 @@
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_operator_expression.hpp>
+#include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <duckdb/planner/expression/bound_unnest_expression.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
+#include <duckdb/planner/filter/expression_filter.hpp>
 #include <duckdb/planner/logical_operator_deep_copy.hpp>
 #include <duckdb/planner/operator/logical_aggregate.hpp>
 #include <duckdb/planner/operator/logical_cross_product.hpp>
@@ -1866,6 +1868,8 @@ bool TsDictFacetPushdown::WhereOk() {
           return false;
         }
         if (!refs.matched_key && !refs.term_virtual && !refs.multi_enum &&
+            !ContainsTSQueryExpr(*expr) &&
+            !connector::ContainsIndexOnlyPredicate(*expr) &&
             IsIncludedColumn(ColumnFilterTarget(*expr, *_found), *_found)) {
           if (ComputesOverColumn(*expr) && ++computed_column_filters > 1) {
             return false;
@@ -1928,9 +1932,10 @@ bool TsDictFacetPushdown::WhereOk() {
 // restrict documents (where side, executed once per segment) or
 // post-filter term rows.
 enum class TsDictRoute {
-  HavingFast,  // term-level acceptor tree -> having_filter
-  Where,       // document filter -> where proxy
-  PostFilter,  // term-level scalar over the emitted term rows
+  HavingFast,    // term-level acceptor tree -> having_filter
+  Where,         // document filter -> where proxy
+  PostFilter,    // term-level scalar over the emitted term rows
+  ColumnFilter,  // read of one column the scan reads -> scan table filter
   Rejected,
 };
 
@@ -1986,6 +1991,7 @@ class TsDictFilterClaim {
     ReclaimIntoWhere();
     PublishWhere();
     RewritePostFilters();
+    PushColumnFilters();
     DropConsumed();
   }
 
@@ -2178,6 +2184,7 @@ class TsDictFilterClaim {
         if (!reads_terms) {
           const auto col = ColumnFilterTarget(filter, _scan);
           if (IsReadableColumn(col, _scan)) {
+            _routes[i] = TsDictRoute::ColumnFilter;
             continue;
           }
           if (col <= connector::kMaxRealColumnIdValue) {
@@ -2284,11 +2291,45 @@ class TsDictFilterClaim {
     }
   }
 
+  void PushColumnFilters() {
+    _push_column_filters = false;
+    for (size_t i = 0; i < _filters.size(); ++i) {
+      _push_column_filters |=
+        _routes[i] == TsDictRoute::ColumnFilter &&
+        (_filters[i]->IsVolatile() || _filters[i]->CanThrow());
+    }
+    if (!_push_column_filters) {
+      return;
+    }
+    auto& get = _scan.Get();
+    for (size_t i = 0; i < _filters.size(); ++i) {
+      if (_routes[i] != TsDictRoute::ColumnFilter) {
+        continue;
+      }
+      auto expr = _filters[i]->Copy();
+      std::optional<duckdb::ColumnBinding> binding;
+      duckdb::ExpressionIterator::VisitExpressionMutable<
+        duckdb::BoundColumnRefExpression>(
+        expr, [&](duckdb::BoundColumnRefExpression& ref,
+                  duckdb::unique_ptr<duckdb::Expression>& child) {
+          binding = ref.Binding();
+          child = duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+            ref.GetAlias(), ref.GetReturnType(), 0ULL);
+        });
+      SDB_ASSERT(binding);
+      get.table_filters.PushFilter(
+        binding->column_index,
+        duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(expr)));
+    }
+  }
+
   void DropConsumed() {
     size_t out = 0;
     for (size_t i = 0; i < _filters.size(); ++i) {
-      const bool drop = _routes[i] == TsDictRoute::HavingFast ||
-                        _routes[i] == TsDictRoute::Where;
+      const bool drop =
+        _routes[i] == TsDictRoute::HavingFast ||
+        _routes[i] == TsDictRoute::Where ||
+        (_push_column_filters && _routes[i] == TsDictRoute::ColumnFilter);
       if (!drop) {
         if (out != i) {
           _filters[out] = std::move(_filters[i]);
@@ -2315,6 +2356,7 @@ class TsDictFilterClaim {
   std::vector<std::unique_ptr<irs::BooleanFilter>> _having_and;
   std::unique_ptr<irs::BooleanFilter> _where_and;
   irs::containers::FlatHashMap<irs::field_id, size_t> _key_by_field;
+  bool _push_column_filters = false;
 };
 
 }  // namespace

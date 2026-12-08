@@ -153,6 +153,38 @@ statement ok
 DROP TABLE td_inc
 
 
+# Column conditions reach the scan in any conjunct order, volatile ones too.
+statement ok
+CREATE TABLE td_col(id INTEGER PRIMARY KEY, body VARCHAR, s VARCHAR, n INTEGER)
+
+statement ok
+INSERT INTO td_col VALUES (1, 'apple banana', '7', 2), (2, 'cherry date', '3', 1), (3, 'apple fig', '9', 2)
+
+statement ok
+CREATE INDEX td_col_idx ON td_col USING inverted(body td_simple)
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE length(s) = 1 AND CAST(s AS INTEGER) > 5
+----
+list_sort
+{apple,banana,fig}
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE CAST(s AS INTEGER) > 5 AND length(s) = 1
+----
+list_sort
+{apple,banana,fig}
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE n + random() * 0 > 1 AND id < 3
+----
+list_sort
+{apple,banana}
+
+statement ok
+DROP TABLE td_col
+
+
 # Scalar term-dictionary aggregates: the min/max term (across both segments).
 query TT
 SELECT ts_dict_min(body) AS lo,

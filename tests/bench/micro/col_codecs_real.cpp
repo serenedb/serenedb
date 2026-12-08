@@ -30,6 +30,7 @@
 #include <duckdb.hpp>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
+#include <duckdb/common/enum_util.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
@@ -40,6 +41,7 @@
 #include <duckdb/function/scalar/string_functions.hpp>
 #include <duckdb/main/appender.hpp>
 #include <duckdb/main/client_context.hpp>
+#include <duckdb/main/config.hpp>
 #include <duckdb/planner/expression/bound_comparison_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
@@ -899,6 +901,10 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
 }
 
 void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
+  if (like && Data().type.InternalType() != duckdb::PhysicalType::VARCHAR) {
+    state.SkipWithError("LIKE needs a VARCHAR column");
+    return;
+  }
   auto& seg = GetColSeg(arm);
   const auto rows = Data().rows;
   const auto filter = MakeFilter(like);
@@ -1050,6 +1056,18 @@ constexpr DuckArm kDuckArms[] = {
   {"uncompressed", "uncompressed", nullptr},
 };
 
+[[nodiscard]] bool SkipUnsupported(benchmark::State& state, size_t arm) {
+  const auto* compression = kDuckArms[arm].compression;
+  if (!compression ||
+      duckdb::DBConfig::GetConfig(CsDb()).TryGetCompressionFunction(
+        duckdb::EnumUtil::FromString<duckdb::CompressionType>(compression),
+        Data().type.InternalType())) {
+    return false;
+  }
+  state.SkipWithError("DuckDB has no such compression for the column's type");
+  return true;
+}
+
 struct DuckSeg {
   std::string path;
   std::unique_ptr<duckdb::DuckDB> db;
@@ -1125,6 +1143,9 @@ DuckSeg& GetDuckSeg(size_t arm) {
 }
 
 void DuckSeal(benchmark::State& state, size_t arm) {
+  if (SkipUnsupported(state, arm)) {
+    return;
+  }
   DuckSeg seg;
   seg.path = "/dev/shm/sdb_ccr_" + std::to_string(::getpid()) + "_seal_" +
              kDuckArms[arm].name + ".db";
@@ -1151,6 +1172,9 @@ void WithStorage(DuckSeg& seg, F&& f) {
 }
 
 void DuckScan(benchmark::State& state, size_t arm, bool flat) {
+  if (SkipUnsupported(state, arm)) {
+    return;
+  }
   auto& seg = GetDuckSeg(arm);
   const duckdb::vector<duckdb::StorageIndex> columns{duckdb::StorageIndex{0}};
   WithStorage(seg, [&](duckdb::ClientContext& ctx, duckdb::DataTable& storage,
@@ -1180,6 +1204,9 @@ void DuckScan(benchmark::State& state, size_t arm, bool flat) {
 }
 
 void DuckFetch(benchmark::State& state, size_t arm, bool point) {
+  if (SkipUnsupported(state, arm)) {
+    return;
+  }
   auto& seg = GetDuckSeg(arm);
   const auto& rows = ScatteredRows();
   std::vector<duckdb::row_t> ids(rows.begin(), rows.end());

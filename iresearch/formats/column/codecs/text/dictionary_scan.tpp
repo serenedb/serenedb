@@ -78,7 +78,8 @@
 namespace irs::codecs::text {
 
 inline constexpr uint64_t kInListProbeCost = 8;
-inline constexpr uint64_t kSizedRowsShare = 4;
+inline constexpr uint64_t kSizedEntriesShare = 4;
+inline constexpr uint32_t kSizeSlots = 1024;
 
 class RowCodes {
  public:
@@ -1081,12 +1082,24 @@ struct DictionaryScan final : SegmentScanState {
     return size;
   }
 
+  struct SizeSlot {
+    uint32_t entry = kNullEntry;
+    uint32_t size = 0;
+  };
+
   struct SizesOfEntries {
     using Value = int64_t;
     DictionaryScan* s;
+    SizeSlot* slots;
 
     IRS_FORCE_INLINE int64_t operator()(uint32_t code) const {
-      return static_cast<int64_t>(s->EntrySize(code));
+      auto& slot = slots[code % kSizeSlots];
+      if (slot.entry != code) {
+        slot = {.entry = code,
+                .size = static_cast<uint32_t>(s->EntrySize(code))};
+        ++s->sized_entries;
+      }
+      return slot.size;
     }
   };
 
@@ -1133,9 +1146,11 @@ struct DictionaryScan final : SegmentScanState {
         return;
       }
       s.OpenOrAdopt();
-      s.sized_rows += count;
-      if (!s.full &&
-          s.sized_rows * kSizedRowsShare >= s.entries.header.entry_count) {
+      if (s.size_slots.empty()) {
+        s.size_slots.resize(kSizeSlots);
+      }
+      if (!s.full && s.sized_entries * kSizedEntriesShare >=
+                       s.entries.header.entry_count) {
         Whole(s);
       }
     }
@@ -1150,7 +1165,7 @@ struct DictionaryScan final : SegmentScanState {
       }
       if constexpr (O == ColumnOutput::OctetLength) {
         if (Sized(s)) {
-          write(SizesOfEntries{&s});
+          write(SizesOfEntries{&s, s.size_slots.data()});
           return;
         }
       }
@@ -1443,7 +1458,8 @@ struct DictionaryScan final : SegmentScanState {
   std::array<bool, kLengthOutputCount> lengths_probed{};
   duckdb::buffer_ptr<duckdb::DictionaryEntry> slices;
   bool slices_probed = false;
-  uint64_t sized_rows = 0;
+  std::vector<SizeSlot> size_slots;
+  uint64_t sized_entries = 0;
   HeapReference slice_reference;
   duckdb::buffer_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;

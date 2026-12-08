@@ -109,7 +109,7 @@ class ColFilterStateCache {
   bool AdmitsNull(duckdb::ClientContext& context,
                   const duckdb::TableFilter& filter,
                   const duckdb::LogicalType& type);
-  irs::ColumnReader::VectorScratch& Scratch(const duckdb::TableFilter& filter,
+  irs::codecs::VectorScratch& Scratch(const duckdb::TableFilter& filter,
                                             const duckdb::LogicalType& type);
   duckdb::DataChunk& Chunk(duckdb::ClientContext& context,
                            const duckdb::TableFilter& filter,
@@ -122,7 +122,7 @@ class ColFilterStateCache {
   struct Entry {
     const duckdb::TableFilter* filter = nullptr;
     duckdb::unique_ptr<duckdb::TableFilterState> state;
-    std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
+    std::unique_ptr<irs::codecs::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
     std::vector<ColFilterLeaf> leaves;
     std::optional<bool> admits_null;
@@ -145,11 +145,6 @@ class ColFilterChain {
     irs::field_id field = 0;
     const duckdb::TableFilter* filter = nullptr;
     const duckdb::ExpressionFilter* expr = nullptr;
-    // Projected slots this filter column also outputs to (a column can be
-    // projected more than once): the codec decode doubles as the
-    // materialization of the first slot (Sliced), the rest Reference it
-    // zero-copy. Empty => filter-only: decodes into `scratch` purely to
-    // evaluate the predicate.
     std::vector<duckdb::idx_t> output_slots;
     irs::OutputSpec output = irs::kValuesOutput;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
@@ -178,9 +173,9 @@ class ColFilterChain {
     // Codec Scan/Filter may morph the vector (e.g. dict_fsst emits a
     // DICTIONARY view over codec-owned buffers), so every use goes through
     // VectorScratch::Reset() -- never reuse it dirty. Cache-owned.
-    irs::ColumnReader::VectorScratch* scratch = nullptr;
+    irs::codecs::VectorScratch* scratch = nullptr;
     std::unique_ptr<irs::ColumnReader::PointReader> point;
-    std::unique_ptr<irs::ColumnReader::VectorScratch> point_scratch;
+    std::unique_ptr<irs::codecs::VectorScratch> point_scratch;
     duckdb::ExpressionFilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
@@ -215,12 +210,8 @@ class ColFilterChain {
   void Bind(const irs::SegmentView& segment, irs::ReadContext& ctx,
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states);
-  // Attaches a projected output slot to the filter bound on `field`; false
-  // when no filter binds that column (the caller scans it as a plain column).
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                         const irs::OutputSpec& output);
-  // Allocates the private scratches of filter-only columns; call once after
-  // every AttachOutputSlot.
   void FinishBind();
 
   // The filter chain over one block window [anchor, anchor+span): narrows

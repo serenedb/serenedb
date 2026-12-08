@@ -456,14 +456,13 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
     const auto take =
       std::min<duckdb::idx_t>(count, _chunks[chunk].count - in_chunk);
     const auto& source = _chunks[chunk].data;
-    if (output.output != ColumnOutput::Values &&
-        output.output != ColumnOutput::RowsOnly) {
-      DispatchOutput(output.output, [&]<ColumnOutput O>() {
+    if (IsDerived(output.output)) {
+      Resolve(output.output, [&]<ColumnOutput O>() {
         if constexpr (kDerivedOutput<O>) {
           WriteOutput<O>(
             source, take, [in_chunk](duckdb::idx_t i) { return in_chunk + i; },
             [out_offset](duckdb::idx_t i) { return out_offset + i; }, out,
-            output.args);
+            output.args, false);
         }
       });
     } else if (share_strings &&
@@ -545,7 +544,7 @@ duckdb::idx_t HotColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE, "GatherFilter decodes one vector");
   s.st.offset_in_column = anchor + span;
-  return DispatchOutput(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+  return Resolve(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
     auto& values = codecs::ValuesFor<O>(s.st, _type, scratch);
     if (anchor < _row_count) {
       const auto chunk = ChunkOf(anchor);
@@ -556,14 +555,14 @@ duckdb::idx_t HotColumnReader::GatherFilter(
           source.GetType() == values.GetType()) {
         values.Reference(duckdb::Vector{source, in_chunk, in_chunk + span});
         return codecs::FilterValues<O>(values, sel, sel_count, filter_state,
-                                       span, scratch, s.st.args);
+                                       span, scratch, s.st.args, false);
       }
     }
     values.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
     duckdb::FlatVector::ValidityMutable(values).SetAllValid(span);
     CopyRows(anchor, span, values, 0, false, kValuesOutput);
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                   scratch, s.st.args);
+                                   scratch, s.st.args, false);
   });
 }
 

@@ -115,34 +115,27 @@ inline bool Ascii(const duckdb::BaseStatistics& stats) {
   return !duckdb::StringStats::CanContainUnicode(stats);
 }
 
-IRS_FORCE_INLINE inline duckdb::string_t StoreString(
-  duckdb::ArenaAllocator& arena, std::string_view value) {
-  const auto size = static_cast<uint32_t>(value.size());
-  if (size <= duckdb::string_t::INLINE_LENGTH) {
-    return {value.data(), size};
-  }
-  auto* copy = duckdb::char_ptr_cast(arena.Allocate(size));
-  std::memcpy(copy, value.data(), size);
-  return {copy, size};
-}
-
-template<ColumnOutput O, typename Emit>
-void EmitAs(std::unique_ptr<VectorScratch>& values, duckdb::Vector& result,
-            OutputArgs args, bool ascii, Emit&& emit) {
-  if constexpr (kLengthOutput<O>) {
-    auto& heap = Scratch(values, duckdb::LogicalType::VARCHAR);
-    auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
-    emit(heap, [out](duckdb::idx_t at, duckdb::string_t value)
-                 IRS_FORCE_INLINE { out[at] = Output<O>::Of(value); });
-  } else if constexpr (O == ColumnOutput::Substring) {
-    auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-    emit(result, [out, args, ascii](duckdb::idx_t at, duckdb::string_t value)
-                   IRS_FORCE_INLINE { out[at] = SliceOf(value, args, ascii); });
-  } else {
-    auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-    emit(result, [out](duckdb::idx_t at, duckdb::string_t value)
-                   IRS_FORCE_INLINE { out[at] = value; });
-  }
+template<typename State, typename Emit>
+void EmitAs(const duckdb::BaseStatistics& stats, State& state,
+            duckdb::Vector& result, Emit&& emit) {
+  const bool ascii = Ascii(stats);
+  Resolve(ForSegment(state.output, ascii), [&]<ColumnOutput O>() {
+    if constexpr (kLengthOutput<O>) {
+      auto& heap = Scratch(state.values, duckdb::LogicalType::VARCHAR);
+      auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
+      emit(heap, [out](duckdb::idx_t at, duckdb::string_t value)
+                   IRS_FORCE_INLINE { out[at] = Output<O>::Of(value); });
+    } else if constexpr (O == ColumnOutput::Substring) {
+      auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+      emit(result, [out, args = state.args, ascii](duckdb::idx_t at,
+                                                   duckdb::string_t value)
+                     IRS_FORCE_INLINE { out[at] = SliceOf(value, args, ascii); });
+    } else {
+      auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+      emit(result, [out](duckdb::idx_t at, duckdb::string_t value)
+                     IRS_FORCE_INLINE { out[at] = value; });
+    }
+  });
 }
 
 struct ColumnSegment {
@@ -182,21 +175,6 @@ struct ColumnScanState {
   }
 
   OutputSpec Spec() const noexcept { return {.output = output, .args = args}; }
-};
-
-class ScopedOutput {
- public:
-  ScopedOutput(ColumnScanState& state, ColumnOutput output) noexcept
-    : _state{state}, _output{std::exchange(state.output, output)} {}
-
-  ScopedOutput(const ScopedOutput&) = delete;
-  ScopedOutput& operator=(const ScopedOutput&) = delete;
-
-  ~ScopedOutput() { _state.output = _output; }
-
- private:
-  ColumnScanState& _state;
-  ColumnOutput _output;
 };
 
 struct ColumnFetchState {
@@ -426,6 +404,27 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
                          duckdb::TableFilterState& filter_state,
                          duckdb::idx_t count, duckdb::idx_t& sel_count);
 
+template<typename Joins, typename Visit>
+IRS_FORCE_INLINE void ForEachRun(const duckdb::SelectionVector& rows,
+                                 duckdb::idx_t count, Joins&& joins,
+                                 Visit&& visit) {
+  for (duckdb::idx_t i = 0; i < count;) {
+    const auto first = rows.get_index(i);
+    auto last = first;
+    auto j = i + 1;
+    for (; j < count && joins(last, rows.get_index(j)); ++j) {
+      last = rows.get_index(j);
+    }
+    visit(i, j, first, last + 1);
+    i = j;
+  }
+}
+
+IRS_FORCE_INLINE inline bool Contiguous(duckdb::idx_t last,
+                                        duckdb::idx_t next) noexcept {
+  return next == last + 1;
+}
+
 template<ColumnOutput O>
 duckdb::Vector& ValuesFor(ColumnScanState& state,
                           const duckdb::LogicalType& type,
@@ -442,11 +441,11 @@ duckdb::idx_t FilterValues(duckdb::Vector& values, duckdb::SelectionVector& sel,
                            duckdb::idx_t sel_count,
                            duckdb::TableFilterState& filter_state,
                            duckdb::idx_t span, duckdb::Vector& result,
-                           OutputArgs args) {
+                           OutputArgs args, bool ascii) {
   const auto kept = FilterRows(sel, values, filter_state, span, sel_count);
   if constexpr (kDerivedOutput<O>) {
     const auto survivor = [&sel](duckdb::idx_t i) { return sel.get_index(i); };
-    WriteOutput<O>(values, kept, survivor, survivor, result, args);
+    WriteOutput<O>(values, kept, survivor, survivor, result, args, ascii);
   }
   return kept;
 }

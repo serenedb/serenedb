@@ -21,6 +21,7 @@
 #include "iresearch/formats/column/column_reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <atomic>
@@ -163,11 +164,6 @@ bool Opened(const ColumnReader::ScanState& s) noexcept {
   return s.opened_block == s.window.block;
 }
 
-duckdb::Vector& Scratch(ColumnReader::ScanState& s,
-                        const duckdb::LogicalType& type) {
-  return codecs::Scratch(s.scanned, type);
-}
-
 }  // namespace
 
 struct ListRun {
@@ -192,8 +188,8 @@ struct ListDictionary {
 };
 
 struct ListScanState {
-  std::unique_ptr<ColumnReader::VectorScratch> codes;
-  std::unique_ptr<ColumnReader::VectorScratch> ends;
+  std::unique_ptr<codecs::VectorScratch> codes;
+  std::unique_ptr<codecs::VectorScratch> ends;
   ListDictionary dictionary;
   std::vector<duckdb::sel_t> picked;
   duckdb::SelectionVector sel;
@@ -817,7 +813,7 @@ void ColumnReader::SelectScanned(ScanState& s,
                                  const duckdb::SelectionVector& sel,
                                  duckdb::idx_t hits, duckdb::idx_t span,
                                  duckdb::Vector& out, duckdb::idx_t at) const {
-  auto& window = Scratch(s, out.GetType());
+  auto& window = codecs::Scratch(s.scanned, out.GetType());
   ColumnReader::ScanCount(s, window, span, 0);
   out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::VectorOperations::Copy(window, out, sel, hits, 0, at);
@@ -1008,7 +1004,7 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
       continue;
     }
     BeginScanVector(s);
-    auto& part = Scratch(s, result.GetType());
+    auto& part = codecs::Scratch(s.scanned, result.GetType());
     duckdb::SelectionVector part_rows{piece};
     const auto approved =
       FilterBlock(s, anchor + base, count, part_rows, offered, filter,
@@ -1078,8 +1074,8 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    approved =
-      FilterScanned(s, span, sel, approved, filter, filter_state, result);
+    approved = FilterScanned(s, span, sel, approved, filter, filter_state,
+                             result, within_segment && codecs::Ascii(seg.stats));
   }
   return approved;
 }
@@ -1087,20 +1083,25 @@ duckdb::idx_t ColumnReader::FilterBlock(
 duckdb::idx_t ColumnReader::FilterScanned(
   ScanState& s, duckdb::idx_t span, duckdb::SelectionVector& sel,
   duckdb::idx_t sel_count, const duckdb::TableFilter& filter,
-  duckdb::TableFilterState& filter_state, duckdb::Vector& result) const {
+  duckdb::TableFilterState& filter_state, duckdb::Vector& result,
+  bool ascii) const {
   if (s.length_filter_of != &filter) {
     s.length_filter_of = &filter;
     s.length_filter =
       LengthComparisonOf(*filter.Cast<duckdb::ExpressionFilter>().expr);
   }
   const auto& cmp = s.length_filter;
+  const auto output = s.st.output;
   if (cmp.output != ColumnOutput::Invalid &&
-      (s.st.output == ColumnOutput::RowsOnly || s.st.output == cmp.output)) {
-    auto& lengths = s.st.output == cmp.output
+      (output == ColumnOutput::RowsOnly || output == cmp.output ||
+       (IsLength(output) && cmp.Emptiness()))) {
+    const bool into_result = IsLength(output);
+    auto& lengths = into_result
                       ? result
                       : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
     {
-      const codecs::ScopedOutput reading_lengths{s.st, cmp.output};
+      s.st.output = into_result ? output : cmp.output;
+      const absl::Cleanup restore = [&] { s.st.output = output; };
       ColumnReader::ScanCount(s, lengths, span, 0);
     }
     const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
@@ -1115,14 +1116,15 @@ duckdb::idx_t ColumnReader::FilterScanned(
     });
     return kept;
   }
-  return DispatchOutput(s.st.output, [&]<ColumnOutput O>() {
+  return Resolve(output, [&]<ColumnOutput O>() {
     auto& values = codecs::ValuesFor<O>(s.st, _type, result);
     {
-      const codecs::ScopedOutput reading_values{s.st, ColumnOutput::Values};
+      s.st.output = ColumnOutput::Values;
+      const absl::Cleanup restore = [&] { s.st.output = output; };
       ColumnReader::ScanCount(s, values, span, 0);
     }
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                   result, s.st.args);
+                                   result, s.st.args, ascii);
   });
 }
 

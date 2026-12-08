@@ -119,7 +119,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.is_pk = true;
     bind(c, *pk, irs::kValuesOutput);
     if (!_pk_out) {
-      _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type());
+      _pk_out = std::make_unique<irs::codecs::VectorScratch>(pk->Type());
     }
   }
   for (const auto& p : _projections) {
@@ -128,9 +128,6 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       _absent.push_back(p.output_slot);
       continue;
     }
-    // A projected column that is also a `.col` filter column materializes as
-    // part of its filter step (decode once into this slot, then Slice) --
-    // record the slot on the filter and don't scan it again below.
     if (!p.IsExtract() &&
         _filters.AttachOutputSlot(static_cast<irs::field_id>(p.column_id),
                                   p.output_slot, p.output)) {
@@ -259,7 +256,7 @@ void HitBatcher::Finalize() {
 float* HitBatcher::ScoreData() {
   auto& s = _score_bufs[_score_idx];
   if (!s) {
-    s = std::make_unique<irs::ColumnReader::VectorScratch>(
+    s = std::make_unique<irs::codecs::VectorScratch>(
       duckdb::LogicalType::FLOAT,
       STANDARD_VECTOR_SIZE + irs::doc_limits::kScoresSlack);
   }
@@ -369,7 +366,7 @@ duckdb::Vector& HitBatcher::Scratch(Column& c) {
     c.scratch_idx ^= 1;
     auto& s = c.scratch[c.scratch_idx];
     if (!s) {
-      s = std::make_unique<irs::ColumnReader::VectorScratch>(c.out_type);
+      s = std::make_unique<irs::codecs::VectorScratch>(c.out_type);
       return s->vector;
     }
     return s->Reset();

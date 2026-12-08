@@ -49,7 +49,7 @@ size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
 }
 
 duckdb::Vector& GatherScratch(
-  std::unique_ptr<irs::ColumnReader::VectorScratch>& slot,
+  std::unique_ptr<irs::codecs::VectorScratch>& slot,
   const duckdb::LogicalType& type) {
   auto& scratch = ResetScratch(slot, type);
   duckdb::FlatVector::ValidityMutable(scratch).Reset();
@@ -359,7 +359,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
 void ExtractBinding::PlaceCast(
   duckdb::Vector& src, const duckdb::LogicalType& scan_type,
   duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n,
-  std::unique_ptr<irs::ColumnReader::VectorScratch>& slot, bool entire) const {
+  std::unique_ptr<irs::codecs::VectorScratch>& slot, bool entire) const {
   if (entire && at == 0) {
     duckdb::VectorOperations::Cast(*_context, src, out_vec, n);
     return;

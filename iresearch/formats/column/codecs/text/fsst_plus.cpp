@@ -162,6 +162,7 @@ struct Fetch;
 struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::FsstPlus;
   static constexpr bool kStoredSizes = false;
+  static constexpr bool kDecodesPrefixes = true;
   using Fetch = fsst_plus::Fetch;
 
   template<typename Frames>
@@ -294,10 +295,10 @@ struct Scan : EntryScan {
           ThrowCorrupted("text", "entry is inconsistent");
         }
         const auto chars = decoder.Chars(s.Data() + enc_off, enc, masks);
-        if (chars == fsst::kInvalidChars) [[unlikely]] {
+        if (!chars) [[unlikely]] {
           ThrowCorrupted("text", "entry is inconsistent");
         }
-        visit(e, prefix_chars[id] + chars);
+        visit(e, prefix_chars[id] + *chars);
         enc_off += enc;
       }
       first = to;
@@ -305,24 +306,26 @@ struct Scan : EntryScan {
   }
 
   template<typename Frames, typename Visit>
-  void ValuePrefixes(Frames& s, uint32_t first, uint32_t end, uint64_t bytes,
-                     Visit&& visit) {
+  void ValuePrefixes(Frames& s, uint32_t first, uint32_t end, Visit& visit) {
+    constexpr auto kNoId = std::numeric_limits<uint32_t>::max();
     for (auto f = s.FrameOf(first); first < end; ++f) {
       const auto& m = s.frames[f];
       const auto to = std::min(end, s.FrameEnd(f));
       if (s.decoded[f]) {
         for (auto e = first; e < to; ++e) {
-          visit(e, s.values[e].AsView(), false);
+          visit.Value(e, s.values[e].AsView(), true);
         }
         first = to;
         continue;
       }
-      const auto want = std::min<uint64_t>(bytes, m.raw_len);
-      auto* out = Reserve(starts, want + fsst::kPrefixSlack);
+      const uint64_t limit = m.raw_len;
+      auto* out = Reserve(
+        starts, std::min(visit.Bound(), limit) + fsst::kPrefixSlack);
       const uint64_t enc_end = CompEnd(m);
       uint64_t enc_off = groups.EntryOffset(s.length_reader, m, f, first);
-      uint32_t held = std::numeric_limits<uint32_t>::max();
-      uint32_t prev = std::numeric_limits<uint32_t>::max();
+      uint32_t held = kNoId;
+      uint32_t prev = kNoId;
+      uint64_t need = 0;
       for (auto e = first; e < to; ++e) {
         const auto id = ids.At(e);
         const uint64_t enc = s.length_reader.At(e);
@@ -331,9 +334,14 @@ struct Scan : EntryScan {
           ThrowCorrupted("text", "entry is inconsistent");
         }
         const auto prefix = Prefix(id);
-        if (prefix.size() >= want) {
-          visit(e, prefix, id == prev);
-        } else {
+        if (id == prev && prefix.size() >= need) {
+          visit.Same(e);
+          enc_off += enc;
+          continue;
+        }
+        std::string_view value = prefix;
+        bool whole = enc == 0;
+        const auto decode = [&](uint64_t want) IRS_FORCE_INLINE {
           if (held != id) {
             if (!prefix.empty()) {
               std::memcpy(out, prefix.data(), prefix.size());
@@ -341,14 +349,23 @@ struct Scan : EntryScan {
             held = id;
           }
           const auto rest = want - prefix.size();
-          const auto dec = enc == 0
-                             ? 0
-                             : decoder.DecodePrefix(s.Data() + enc_off, enc,
-                                                    out + prefix.size(), rest);
+          const auto dec = decoder.DecodePrefix(s.Data() + enc_off, enc,
+                                                out + prefix.size(), rest);
           if (dec > rest + fsst::kPrefixSlack) [[unlikely]] {
             ThrowCorrupted("text", "entry is inconsistent");
           }
-          visit(e, std::string_view{out, prefix.size() + dec}, false);
+          value = {out, prefix.size() + dec};
+          whole = dec < rest || value.size() >= limit;
+        };
+        if (const auto want = std::min(visit.Want(), limit);
+            !whole && prefix.size() < want) {
+          decode(want);
+        }
+        need = visit.Value(e, value, whole);
+        if (need > value.size() && !whole) {
+          decode(std::min(need, limit));
+          need = visit.Value(e, value, whole);
+          SDB_ASSERT(need <= value.size() || whole);
         }
         prev = id;
         enc_off += enc;
@@ -457,11 +474,10 @@ struct Fetch {
     const auto head = decoder->Chars(prefix.data(), prefix.size(), masks);
     const auto chars = decoder->Chars(
       reinterpret_cast<const char*>(base + h.off_data) + enc_off, enc, masks);
-    if (head == fsst::kInvalidChars || chars == fsst::kInvalidChars)
-      [[unlikely]] {
+    if (!head || !chars) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
-    return head + chars;
+    return *head + *chars;
   }
 
   void Open(const Header& h, duckdb::const_data_ptr_t base) {

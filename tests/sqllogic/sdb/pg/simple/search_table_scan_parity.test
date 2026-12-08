@@ -92,7 +92,6 @@ row_groups_scanned
 10
 
 
-# The statistics of strings bound no lengths compared with another column: such a filter is checked on the rows
 query
 SELECT count(*) AS n FROM ssp WHERE octet_length(s) < k;
 ----

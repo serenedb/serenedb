@@ -1089,6 +1089,7 @@ template<typename Codec>
 struct Scan {
   static constexpr ByteCodec kCodec = Codec::kCodec;
   static constexpr bool kStoredSizes = true;
+  static constexpr bool kDecodesPrefixes = false;
   using Fetch = blob::Fetch<Codec>;
 
   template<typename Frames>

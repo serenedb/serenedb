@@ -119,7 +119,7 @@ class PhraseRows {
   ReadContext _ctx;
   const ColumnReader* _column;
   ColumnReader::ScanState _state;
-  ColumnReader::VectorScratch _out;
+  codecs::VectorScratch _out;
   PhraseCheck _check;
   std::unique_ptr<ColumnReader::PointReader> _point;
 };

@@ -122,6 +122,7 @@ struct Fetch;
 struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::OnPair;
   static constexpr bool kStoredSizes = false;
+  static constexpr bool kDecodesPrefixes = true;
   using Fetch = onpair::Fetch;
 
   template<typename Frames>
@@ -207,20 +208,19 @@ struct Scan : EntryScan {
   }
 
   template<typename Frames, typename Visit>
-  void ValuePrefixes(Frames& s, uint32_t first, uint32_t end, uint64_t bytes,
-                     Visit&& visit) {
+  void ValuePrefixes(Frames& s, uint32_t first, uint32_t end, Visit& visit) {
     for (auto f = s.FrameOf(first); first < end; ++f) {
       const auto& m = s.frames[f];
       const auto to = std::min(end, s.FrameEnd(f));
       if (s.decoded[f]) {
         for (auto e = first; e < to; ++e) {
-          visit(e, s.values[e].AsView(), false);
+          visit.Value(e, s.values[e].AsView(), true);
         }
         first = to;
         continue;
       }
-      const auto want = std::min<uint64_t>(bytes, m.raw_len);
-      auto* out = Reserve(starts, want + kMaxToken);
+      const uint64_t limit = m.raw_len;
+      auto* out = Reserve(starts, std::min(visit.Bound(), limit) + kMaxToken);
       const auto tokens = TokenFrame(m, table.Bits());
       const auto* stream =
         reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
@@ -230,10 +230,17 @@ struct Scan : EntryScan {
         if (token + count > tokens.comp_len) [[unlikely]] {
           ThrowCorrupted("text", "entry is inconsistent");
         }
-        visit(e,
-              std::string_view{
-                out, table.DecodePrefix(stream, token, count, out, want)},
-              false);
+        auto decoded = table.DecodePrefix(stream, token, count, out,
+                                          std::min(visit.Want(), limit));
+        const auto need =
+          visit.Value(e, std::string_view{out, decoded.size},
+                      decoded.whole || decoded.size >= limit);
+        if (need > decoded.size && !decoded.whole && decoded.size < limit) {
+          decoded = table.DecodePrefix(stream, token, count, out,
+                                       std::min(need, limit));
+          visit.Value(e, std::string_view{out, decoded.size},
+                      decoded.whole || decoded.size >= limit);
+        }
         token += count;
       }
       first = to;

@@ -28,6 +28,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
@@ -59,44 +60,25 @@ class Table {
       });
   }
 
-  uint64_t DecodePrefix(const uint8_t* stream, uint64_t first, uint64_t count,
-                        char* out, uint64_t bytes) const {
+  struct Decoded {
+    uint64_t size;
+    bool whole;
+  };
+
+  Decoded DecodePrefix(const uint8_t* stream, uint64_t first, uint64_t count,
+                       char* out, uint64_t bytes) const {
     const auto* tokens = _tokens.data();
     const auto* data = _bytes.data();
-    const uint64_t bits = _bits;
-    const auto mask = _mask;
-    const auto limit = _count;
     uint64_t off = 0;
-    const auto copy = [&](uint32_t code) IRS_FORCE_INLINE {
-      if (code >= limit) [[unlikely]] {
-        Corrupted();
-      }
-      const auto token = tokens[code];
-      std::memcpy(out + off, data + (token & 0xFFFFFF), kMaxToken);
-      off += token >> 24;
-    };
-    auto bit = first * bits;
-    const auto end = (first + count) * bits;
-    const uint64_t batch = (64 - 7) / bits;
-    while (off < bytes && bit + batch * bits <= end) {
-      uint64_t word;
-      std::memcpy(&word, stream + bit / 8, sizeof(word));
-      word >>= bit % 8;
-      for (uint64_t k = 0; k < batch; ++k) {
-        copy(static_cast<uint32_t>(word) & mask);
-        if (off >= bytes) {
-          return off;
-        }
-        word >>= bits;
-      }
-      bit += batch * bits;
-    }
-    for (; bit != end && off < bytes; bit += bits) {
-      uint32_t word = 0;
-      std::memcpy(&word, stream + bit / 8, 3);
-      copy((word >> (bit % 8)) & mask);
-    }
-    return off;
+    const bool whole =
+      bytes != 0 &&
+      Codes<false>(stream, first, count, [&](uint32_t code) IRS_FORCE_INLINE {
+        const auto token = tokens[code];
+        std::memcpy(out + off, data + (token & 0xFFFFFF), kMaxToken);
+        off += token >> 24;
+        return off < bytes;
+      });
+    return {.size = off, .whole = whole || count == 0};
   }
 
   uint64_t Size(const uint8_t* stream, uint64_t first, uint64_t count) const {
@@ -120,13 +102,25 @@ class Table {
 
  private:
   template<bool kTail, typename Visit>
-  IRS_FORCE_INLINE void Codes(const uint8_t* stream, uint64_t first,
+  IRS_FORCE_INLINE bool Codes(const uint8_t* stream, uint64_t first,
                               uint64_t count, Visit&& visit) const {
+    constexpr bool kStops = std::is_same_v<decltype(visit(0u)), bool>;
     const uint64_t bits = _bits;
     const auto mask = _mask;
     const auto limit = _count;
     auto bit = first * bits;
     const auto end = (first + count) * bits;
+    const auto next = [&](uint32_t code) IRS_FORCE_INLINE {
+      if (code >= limit) [[unlikely]] {
+        Corrupted();
+      }
+      if constexpr (kStops) {
+        return visit(code);
+      } else {
+        visit(code);
+        return true;
+      }
+    };
     if constexpr (!kTail) {
       const uint64_t batch = (64 - 7) / bits;
       const auto readable = (end + 7) / 8 + kPadding;
@@ -138,10 +132,9 @@ class Table {
         for (uint64_t k = 0; k < batch; ++k) {
           const auto code = static_cast<uint32_t>(word) & mask;
           word >>= bits;
-          if (code >= limit) [[unlikely]] {
-            Corrupted();
+          if (!next(code)) {
+            return bit + (k + 1) * bits == end;
           }
-          visit(code);
         }
         bit += batch * bits;
       }
@@ -149,12 +142,11 @@ class Table {
     for (; bit != end; bit += bits) {
       uint32_t word = 0;
       std::memcpy(&word, stream + bit / 8, 3);
-      const auto code = (word >> (bit % 8)) & mask;
-      if (code >= limit) [[unlikely]] {
-        Corrupted();
+      if (!next((word >> (bit % 8)) & mask)) {
+        return bit + bits == end;
       }
-      visit(code);
     }
+    return true;
   }
 
   template<bool kTail>

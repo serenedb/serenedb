@@ -349,17 +349,15 @@ class BlobScanner {
     if (!_value.validity.RowIsValid(at)) {
       return {};
     }
-    const auto& value =
-      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(_value)[at];
-    return {reinterpret_cast<const irs::byte_type*>(value.GetData()),
-            value.GetSize()};
+    return duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(_value)[at]
+      .AsBytesView();
   }
 
  private:
   irs::ReadContext _ctx;
   const irs::ColumnReader* _column;
   irs::ColumnReader::ScanState _state;
-  irs::ColumnReader::VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
+  irs::codecs::VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
   duckdb::UnifiedVectorFormat _value;
   uint64_t _row = std::numeric_limits<uint64_t>::max();
 };

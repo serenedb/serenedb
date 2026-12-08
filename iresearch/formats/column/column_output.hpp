@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/enums/expression_type.hpp>
+#include <duckdb/common/operator/comparison_operators.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/common/types/vector.hpp>
@@ -40,6 +41,7 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -51,6 +53,20 @@ enum class ColumnOutput : uint8_t {
   Substring,
   RowsOnly,
   Invalid,
+};
+
+struct OutputAxis
+  : Axis<ColumnOutput::Values, ColumnOutput::OctetLength,
+         ColumnOutput::Utf8Length, ColumnOutput::Substring,
+         ColumnOutput::RowsOnly> {
+  static constexpr ColumnOutput Of(ColumnOutput output) noexcept {
+    return output;
+  }
+};
+
+template<>
+struct AxisFor<ColumnOutput> {
+  using Type = OutputAxis;
 };
 
 struct OutputArgs {
@@ -65,55 +81,23 @@ constexpr bool IsLength(ColumnOutput output) noexcept {
          output == ColumnOutput::Utf8Length;
 }
 
+constexpr bool IsDerived(ColumnOutput output) noexcept {
+  return IsLength(output) || output == ColumnOutput::Substring;
+}
+
 template<ColumnOutput O>
 inline constexpr bool kLengthOutput = IsLength(O);
 
 template<ColumnOutput O>
-inline constexpr bool kDerivedOutput =
-  kLengthOutput<O> || O == ColumnOutput::Substring;
-
-inline std::string_view AsciiSlice(std::string_view value,
-                                   OutputArgs args) noexcept {
-  return value.substr(std::min<size_t>(args.skip, value.size()), args.take);
-}
-
-inline std::string_view Utf8Slice(std::string_view value,
-                                  OutputArgs args) noexcept {
-  if (args.take == 0) {
-    return {};
-  }
-  const auto* p = value.data();
-  const uint64_t end_char = uint64_t{args.skip} + args.take;
-  const auto needed =
-    static_cast<size_t>(std::min<uint64_t>(value.size(), end_char));
-  size_t i = duckdb::Utf8Proc::AsciiPrefix(p, needed);
-  if (i == needed) {
-    return AsciiSlice(value, args);
-  }
-  size_t start = args.skip < i ? args.skip : value.size();
-  size_t end = value.size();
-  uint64_t chars = i;
-  for (; i < value.size(); ++i) {
-    if ((static_cast<uint8_t>(p[i]) & 0xC0) == 0x80) {
-      continue;
-    }
-    if (chars == args.skip) {
-      start = i;
-    } else if (chars == end_char) {
-      end = i;
-      break;
-    }
-    ++chars;
-  }
-  return start < end ? std::string_view{p + start, end - start}
-                     : std::string_view{};
-}
+inline constexpr bool kDerivedOutput = IsDerived(O);
 
 inline constexpr size_t kLengthOutputCount = 2;
 
 template<ColumnOutput O>
-  requires kLengthOutput<O>
-inline constexpr size_t kLengthSlot = O == ColumnOutput::OctetLength ? 0 : 1;
+consteval size_t LengthSlot() {
+  static_assert(kLengthOutput<O>);
+  return O == ColumnOutput::OctetLength ? 0 : 1;
+}
 
 constexpr ColumnOutput ForSegment(ColumnOutput output, bool ascii) noexcept {
   return output == ColumnOutput::Utf8Length && ascii ? ColumnOutput::OctetLength
@@ -127,29 +111,9 @@ inline duckdb::LogicalType OutputType(ColumnOutput output,
 
 inline std::string_view Slice(std::string_view value, OutputArgs args,
                               bool ascii) noexcept {
-  return ascii ? AsciiSlice(value, args) : Utf8Slice(value, args);
-}
-
-constexpr uint64_t SlicedBytes(OutputArgs args, bool ascii) noexcept {
-  return args.take == 0 ? 0
-                        : (uint64_t{args.skip} + args.take) * (ascii ? 1 : 4);
-}
-
-template<typename F>
-IRS_FORCE_INLINE decltype(auto) DispatchOutput(ColumnOutput output, F&& f) {
-  SDB_ASSERT(output != ColumnOutput::Invalid);
-  switch (output) {
-    case ColumnOutput::OctetLength:
-      return f.template operator()<ColumnOutput::OctetLength>();
-    case ColumnOutput::Utf8Length:
-      return f.template operator()<ColumnOutput::Utf8Length>();
-    case ColumnOutput::Substring:
-      return f.template operator()<ColumnOutput::Substring>();
-    case ColumnOutput::RowsOnly:
-      return f.template operator()<ColumnOutput::RowsOnly>();
-    default:
-      return f.template operator()<ColumnOutput::Values>();
-  }
+  return ascii ? value.substr(std::min<size_t>(args.skip, value.size()),
+                              args.take)
+               : duckdb::SubstringCodePoints(value, args.skip, args.take);
 }
 
 template<ColumnOutput O>
@@ -157,10 +121,6 @@ struct Output;
 
 template<>
 struct Output<ColumnOutput::OctetLength> {
-  IRS_FORCE_INLINE static int64_t Of(std::string_view value) noexcept {
-    return static_cast<int64_t>(value.size());
-  }
-
   IRS_FORCE_INLINE static int64_t Of(duckdb::string_t value) noexcept {
     return static_cast<int64_t>(value.GetSize());
   }
@@ -168,20 +128,15 @@ struct Output<ColumnOutput::OctetLength> {
 
 template<>
 struct Output<ColumnOutput::Utf8Length> {
-  IRS_FORCE_INLINE static int64_t Of(std::string_view value) noexcept {
-    return static_cast<int64_t>(
-      duckdb::Utf8CharacterCount(value.data(), value.size()));
-  }
-
   IRS_FORCE_INLINE static int64_t Of(duckdb::string_t value) noexcept {
-    return Of(std::string_view{value.GetData(), value.GetSize()});
+    return duckdb::Length<duckdb::string_t, int64_t>(value);
   }
 };
 
 template<ColumnOutput O, typename From, typename To>
-  requires kLengthOutput<O>
 void WriteLengths(const duckdb::Vector& values, duckdb::idx_t count, From from,
                   To to, duckdb::Vector& out) {
+  static_assert(kLengthOutput<O>);
   auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(out);
   auto& validity = duckdb::FlatVector::ValidityMutable(out);
   if (values.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
@@ -212,9 +167,7 @@ void WriteLengths(const duckdb::Vector& values, duckdb::idx_t count, From from,
 IRS_FORCE_INLINE inline duckdb::string_t SliceOf(duckdb::string_t value,
                                                  OutputArgs args,
                                                  bool ascii) noexcept {
-  const auto slice =
-    Slice(std::string_view{value.GetData(), value.GetSize()}, args, ascii);
-  return {slice.data(), static_cast<uint32_t>(slice.size())};
+  return duckdb::string_t{Slice(value.AsView(), args, ascii)};
 }
 
 template<typename From, typename To>
@@ -240,13 +193,16 @@ void WriteSlices(const duckdb::Vector& values, duckdb::idx_t count, From from,
 }
 
 template<ColumnOutput O, typename From, typename To>
-  requires kDerivedOutput<O>
 void WriteOutput(const duckdb::Vector& values, duckdb::idx_t count, From from,
-                 To to, duckdb::Vector& out, OutputArgs args) {
+                 To to, duckdb::Vector& out, OutputArgs args, bool ascii) {
+  static_assert(kDerivedOutput<O>);
   if constexpr (O == ColumnOutput::Substring) {
-    WriteSlices(values, count, from, to, out, args, false);
+    WriteSlices(values, count, from, to, out, args, ascii);
   } else {
-    WriteLengths<O>(values, count, from, to, out);
+    Resolve(ForSegment(O, ascii) != O, [&]<bool kBytes>() {
+      WriteLengths<kBytes ? ColumnOutput::OctetLength : O>(values, count, from,
+                                                           to, out);
+    });
   }
 }
 
@@ -332,6 +288,38 @@ inline OutputSpec OutputOf(const duckdb::Expression& expr) {
                    .take = static_cast<uint32_t>(count)}};
 }
 
+struct ComparisonAxis
+  : Axis<duckdb::ExpressionType::COMPARE_EQUAL,
+         duckdb::ExpressionType::COMPARE_NOTEQUAL,
+         duckdb::ExpressionType::COMPARE_LESSTHAN,
+         duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO,
+         duckdb::ExpressionType::COMPARE_GREATERTHAN,
+         duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO> {
+  static constexpr duckdb::ExpressionType Of(
+    duckdb::ExpressionType comparison) noexcept {
+    return comparison;
+  }
+
+  template<duckdb::ExpressionType K, typename F>
+  IRS_FORCE_INLINE static decltype(auto) Call(F&& f) {
+    using enum duckdb::ExpressionType;
+    if constexpr (K == COMPARE_EQUAL) {
+      return std::forward<F>(f).template operator()<duckdb::Equals>();
+    } else if constexpr (K == COMPARE_NOTEQUAL) {
+      return std::forward<F>(f).template operator()<duckdb::NotEquals>();
+    } else if constexpr (K == COMPARE_LESSTHAN) {
+      return std::forward<F>(f).template operator()<duckdb::LessThan>();
+    } else if constexpr (K == COMPARE_LESSTHANOREQUALTO) {
+      return std::forward<F>(f).template operator()<duckdb::LessThanEquals>();
+    } else if constexpr (K == COMPARE_GREATERTHAN) {
+      return std::forward<F>(f).template operator()<duckdb::GreaterThan>();
+    } else {
+      return std::forward<F>(f)
+        .template operator()<duckdb::GreaterThanEquals>();
+    }
+  }
+};
+
 struct LengthComparison {
   ColumnOutput output = ColumnOutput::Invalid;
   duckdb::ExpressionType comparison = duckdb::ExpressionType::INVALID;
@@ -356,21 +344,11 @@ struct LengthComparison {
 
   template<typename Visit>
   IRS_FORCE_INLINE decltype(auto) Resolve(Visit&& visit) const {
-    const auto c = constant;
-    switch (comparison) {
-      case duckdb::ExpressionType::COMPARE_EQUAL:
-        return visit([c](int64_t v) { return v == c; });
-      case duckdb::ExpressionType::COMPARE_NOTEQUAL:
-        return visit([c](int64_t v) { return v != c; });
-      case duckdb::ExpressionType::COMPARE_LESSTHAN:
-        return visit([c](int64_t v) { return v < c; });
-      case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        return visit([c](int64_t v) { return v <= c; });
-      case duckdb::ExpressionType::COMPARE_GREATERTHAN:
-        return visit([c](int64_t v) { return v > c; });
-      default:
-        return visit([c](int64_t v) { return v >= c; });
-    }
+    return irs::Resolve<ComparisonAxis>(
+      comparison, [&]<typename Op>() IRS_FORCE_INLINE -> decltype(auto) {
+        return visit([c = constant](int64_t v)
+                       IRS_FORCE_INLINE { return Op::Operation(v, c); });
+      });
   }
 };
 
@@ -379,6 +357,18 @@ inline LengthComparison LengthComparisonOf(const duckdb::Expression& expr) {
   if (const auto child =
         duckdb::ExpressionFilter::GetOptionalFilterChild(expr)) {
     filter = child.get();
+  }
+  bool empty = false;
+  if (const auto input =
+        duckdb::ExpressionFilter::GetEmptinessInput(*filter, empty)) {
+    if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*input)) {
+      return {};
+    }
+    return {
+      .output = ColumnOutput::OctetLength,
+      .comparison = empty ? duckdb::ExpressionType::COMPARE_EQUAL
+                          : duckdb::ExpressionType::COMPARE_GREATERTHAN,
+    };
   }
   if (filter->GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return {};
@@ -406,26 +396,19 @@ inline LengthComparison LengthComparisonOf(const duckdb::Expression& expr) {
     std::swap(length_side, constant_side);
     comparison = duckdb::FlipComparisonExpression(comparison);
   }
-  if (constant_side->GetExpressionClass() !=
-      duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return {};
-  }
   const auto output = OutputOf(*length_side).output;
+  int64_t constant = 0;
   if (!IsLength(output) ||
       !duckdb::ExpressionFilter::IsSimpleFilterColumnRef(
         *length_side->Cast<duckdb::BoundFunctionExpression>()
-           .GetChildren()[0])) {
-    return {};
-  }
-  const auto& value =
-    constant_side->Cast<duckdb::BoundConstantExpression>().GetValue();
-  if (value.IsNull() || value.type().id() != duckdb::LogicalTypeId::BIGINT) {
+           .GetChildren()[0]) ||
+      !ConstantArgument(*constant_side, constant)) {
     return {};
   }
   return {
     .output = output,
     .comparison = comparison,
-    .constant = value.GetValue<int64_t>(),
+    .constant = constant,
   };
 }
 

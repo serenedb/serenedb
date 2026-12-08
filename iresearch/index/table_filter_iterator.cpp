@@ -109,11 +109,11 @@ bool ColFilterStateCache::AdmitsNull(duckdb::ClientContext& context,
   return *e.admits_null;
 }
 
-irs::ColumnReader::VectorScratch& ColFilterStateCache::Scratch(
+irs::codecs::VectorScratch& ColFilterStateCache::Scratch(
   const duckdb::TableFilter& filter, const duckdb::LogicalType& type) {
   auto& e = Find(filter);
   if (!e.scratch) {
-    e.scratch = std::make_unique<irs::ColumnReader::VectorScratch>(type);
+    e.scratch = std::make_unique<irs::codecs::VectorScratch>(type);
   }
   SDB_ASSERT(e.scratch->vector.GetType() == type,
              "one pushed filter evaluates one column, whose type is fixed");
@@ -601,7 +601,7 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
       f.point = std::make_unique<irs::ColumnReader::PointReader>(
         *_col_reader, *f.reader, true);
       f.point_scratch =
-        std::make_unique<irs::ColumnReader::VectorScratch>(f.reader->Type());
+        std::make_unique<irs::codecs::VectorScratch>(f.reader->Type());
       f.point_heap =
         !duckdb::TypeIsConstantSize(f.reader->Type().InternalType());
       auto& executor =

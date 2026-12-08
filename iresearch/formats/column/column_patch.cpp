@@ -21,6 +21,7 @@
 #include "iresearch/formats/column/column_patch.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <duckdb/common/vector/constant_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -191,18 +192,18 @@ void ForEachRun(const ColumnPatch& patch, uint64_t first, uint64_t last,
 void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
                  duckdb::Vector& out, duckdb::idx_t at, size_t length,
                  const OutputSpec& output) {
-  const bool derived = DispatchOutput(output.output, [&]<ColumnOutput O>() {
+  if (!IsDerived(output.output)) {
+    out.Copy(chunk.values, *duckdb::FlatVector::IncrementalSelectionVector(),
+             chunk.values.size(), index, at, length);
+    return;
+  }
+  Resolve(output.output, [&]<ColumnOutput O>() {
     if constexpr (kDerivedOutput<O>) {
       WriteOutput<O>(
         chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
-        [at](duckdb::idx_t i) { return at + i; }, out, output.args);
+        [at](duckdb::idx_t i) { return at + i; }, out, output.args, false);
     }
-    return kDerivedOutput<O>;
   });
-  if (!derived) {
-    out.Copy(chunk.values, *duckdb::FlatVector::IncrementalSelectionVector(),
-             chunk.values.size(), index, at, length);
-  }
 }
 
 void ApplyRange(const ColumnPatch& patch, uint64_t first, uint64_t count,
@@ -685,7 +686,7 @@ duckdb::idx_t NullColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   s.st.offset_in_column = anchor + span;
   duckdb::ConstantVector::SetNull(scratch, duckdb::count_t{span});
-  return DispatchOutput(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+  return Resolve(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
     auto& values = codecs::ValuesFor<O>(s.st, _type, scratch);
     duckdb::ConstantVector::SetNull(values, duckdb::count_t{span});
     return codecs::FilterRows(sel, values, filter_state, span, sel_count);
@@ -820,11 +821,12 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
   const auto cur = _patch_base->GatherCursor(s);
   SDB_ASSERT(anchor >= cur, "GatherFilter requires ascending rows");
   _patch_base->Skip(s, anchor - cur);
-  return DispatchOutput(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+  return Resolve(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
     scratch.Reference(duckdb::Vector{OutputType(O, Type()), span});
     auto& values = codecs::ValuesFor<O>(s.st, Type(), scratch);
     {
-      const codecs::ScopedOutput reading_values{s.st, ColumnOutput::Values};
+      const auto output = std::exchange(s.st.output, ColumnOutput::Values);
+      const absl::Cleanup restore = [&] { s.st.output = output; };
       _patch_base->ScanCount(s, values, span, 0);
     }
     if (values.size() < span) {
@@ -832,7 +834,7 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
     }
     ApplyRange(*_patch, anchor, span, values, 0, kValuesOutput);
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                   scratch, s.st.args);
+                                   scratch, s.st.args, false);
   });
 }
 

@@ -303,6 +303,66 @@ inline char* Reserve(duckdb::ArenaAllocator& arena, uint64_t bytes) {
   return duckdb::char_ptr_cast(arena.Allocate(bytes));
 }
 
+template<typename Keep>
+class PrefixSlices {
+ public:
+  PrefixSlices(OutputArgs args, bool ascii, Keep keep) noexcept
+    : _args{args},
+      _ascii{ascii},
+      _end{uint64_t{args.skip} + args.take},
+      _want{_end},
+      _bound{ascii ? _end : 4 * _end},
+      _keep{std::move(keep)} {}
+
+  uint64_t Want() const noexcept { return _want; }
+  uint64_t Bound() const noexcept { return _bound; }
+
+  IRS_FORCE_INLINE uint64_t Value(uint32_t e, std::string_view prefix,
+                                  bool whole) {
+    std::string_view slice;
+    uint64_t need = 0;
+    if (_args.take != 0) {
+      const uint64_t size = prefix.size();
+      const auto needed = std::min(size, _end);
+      if (_ascii ||
+          duckdb::Utf8Proc::AsciiPrefix(prefix.data(), needed) == needed) {
+        slice = prefix.substr(std::min(uint64_t{_args.skip}, size), _args.take);
+        need = size >= _end ? _end : size + 1;
+      } else {
+        slice = duckdb::SubstringCodePoints(prefix, _args.skip, _args.take);
+        const uint64_t end =
+          slice.empty() ? size
+                        : static_cast<uint64_t>(slice.data() + slice.size() -
+                                                prefix.data());
+        if (end < size) {
+          need = end;
+          if (end >= _want) {
+            _want = std::min(end + 1, _bound);
+          }
+        } else if (whole) {
+          need = size + 1;
+        } else if (size < _bound) {
+          return _bound;
+        } else {
+          need = size;
+        }
+      }
+    }
+    _keep(e, slice, false);
+    return need;
+  }
+
+  IRS_FORCE_INLINE void Same(uint32_t e) { _keep(e, std::string_view{}, true); }
+
+ private:
+  OutputArgs _args;
+  bool _ascii;
+  uint64_t _end;
+  uint64_t _want;
+  uint64_t _bound;
+  Keep _keep;
+};
+
 template<uint64_t kExpansion, typename Decoder, typename Out>
 std::string_view DecodeAfter(const Decoder& decoder, std::string_view prefix,
                              const char* in, uint64_t enc, Out& out) {

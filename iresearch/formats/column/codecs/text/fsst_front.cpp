@@ -93,9 +93,10 @@ struct Fsst12 {
 
   struct ImportedTable final : SegmentScanState {
     duckdb_fsst12_decoder_t decoder;
+    mutable std::vector<uint8_t> masks;
   };
 
-  using Imported = std::shared_ptr<const duckdb_fsst12_decoder_t>;
+  using Imported = std::shared_ptr<const ImportedTable>;
 
   static bool Import(Imported& imported, std::string_view table,
                      const ColumnSegment& segment, bool shared) {
@@ -103,8 +104,7 @@ struct Fsst12 {
     if (slot && slot->decoded && slot->file_id == segment.cache_slot.file_id &&
         slot->offset == segment.shared_offset &&
         slot->size == segment.shared_size) {
-      const auto& held = utils::downCast<const ImportedTable>(*slot->decoded);
-      imported = Imported{slot->decoded, &held.decoder};
+      imported = std::static_pointer_cast<const ImportedTable>(slot->decoded);
       return true;
     }
     auto fresh = std::make_shared<ImportedTable>();
@@ -113,7 +113,7 @@ struct Fsst12 {
           table.size()) != table.size()) {
       return false;
     }
-    imported = Imported{fresh, &fresh->decoder};
+    imported = fresh;
     if (slot) {
       *slot = {
         .file_id = segment.cache_slot.file_id,
@@ -128,16 +128,16 @@ struct Fsst12 {
   static size_t Decompress(const Imported& imported, const unsigned char* in,
                            size_t size, unsigned char* out,
                            size_t capacity) noexcept {
-    return imported
-             ? duckdb_fsst12_decompress(imported.get(), size, in, capacity, out)
-             : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
+    return imported ? duckdb_fsst12_decompress(&imported->decoder, size, in,
+                                               capacity, out)
+                    : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
   }
 
   static size_t DecompressPrefix(const Imported& imported,
                                  const unsigned char* in, size_t size,
                                  unsigned char* out, size_t bytes) noexcept {
-    return imported ? duckdb_fsst12_decompress_prefix(imported.get(), size, in,
-                                                      bytes, out)
+    return imported ? duckdb_fsst12_decompress_prefix(&imported->decoder, size,
+                                                      in, bytes, out)
                     : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
   }
 
@@ -147,36 +147,29 @@ struct Fsst12 {
     if (!imported) {
       return DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
     }
-    const auto* len = imported->len;
+    const auto* len = imported->decoder.len;
     size_t bytes = 0;
-    size_t i = 0;
-    uint32_t code = 0;
-    for (; i + sizeof(code) <= size; i += 3) {
-      std::memcpy(&code, in + i, sizeof(code));
-      bytes += len[code & 4095] + len[code >> 12 & 4095];
-    }
-    code = 0;
-    switch (size - i) {
-      case 0:
-        return bytes;
-      case 2:
-        std::memcpy(&code, in + i, 2);
-        return bytes + len[code & 4095];
-      case 3:
-        std::memcpy(&code, in + i, 3);
-        return bytes + len[code & 4095] + len[code >> 12 & 4095];
-      default:
-        return DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
-    }
+    return Codes(in, size,
+                 [&](uint32_t code) IRS_FORCE_INLINE { bytes += len[code]; })
+             ? bytes
+             : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
   }
 
   static constexpr size_t kCodes = 4096;
 
-  static void LeadMasks(const Imported& imported, uint8_t* masks) noexcept {
-    for (size_t code = 0; code < kCodes; ++code) {
-      masks[code] =
-        imported ? LeadMask(imported->symbol[code], imported->len[code]) : 0;
+  static const uint8_t* LeadMasks(const Imported& imported,
+                                  std::vector<uint8_t>& own) {
+    auto& masks = imported ? imported->masks : own;
+    if (masks.empty()) {
+      masks.assign(kCodes, 0);
+      if (imported) {
+        const auto& table = imported->decoder;
+        for (size_t code = 0; code < kCodes; ++code) {
+          masks[code] = LeadMask(table.symbol[code], table.len[code]);
+        }
+      }
     }
+    return masks.data();
   }
 
   template<typename Visit>
@@ -187,29 +180,35 @@ struct Fsst12 {
     if (!imported) {
       return false;
     }
-    const auto* len = imported->len;
-    const auto symbol = [&](uint32_t code) IRS_FORCE_INLINE {
+    const auto* len = imported->decoder.len;
+    return Codes(in, size, [&](uint32_t code) IRS_FORCE_INLINE {
       visit(uint32_t{len[code]}, uint32_t{masks[code]});
-    };
+    });
+  }
+
+ private:
+  template<typename Code>
+  IRS_FORCE_INLINE static bool Codes(const unsigned char* in, size_t size,
+                                     Code&& code) noexcept {
     size_t i = 0;
-    uint32_t code = 0;
-    for (; i + sizeof(code) <= size; i += 3) {
-      std::memcpy(&code, in + i, sizeof(code));
-      symbol(code & 4095);
-      symbol(code >> 12 & 4095);
+    uint32_t block = 0;
+    for (; i + sizeof(block) <= size; i += 3) {
+      std::memcpy(&block, in + i, sizeof(block));
+      code(block & 4095);
+      code(block >> 12 & 4095);
     }
-    code = 0;
+    block = 0;
     switch (size - i) {
       case 0:
         return true;
       case 2:
-        std::memcpy(&code, in + i, 2);
-        symbol(code & 4095);
+        std::memcpy(&block, in + i, 2);
+        code(block & 4095);
         return true;
       case 3:
-        std::memcpy(&code, in + i, 3);
-        symbol(code & 4095);
-        symbol(code >> 12 & 4095);
+        std::memcpy(&block, in + i, 3);
+        code(block & 4095);
+        code(block >> 12 & 4095);
         return true;
       default:
         return false;
@@ -376,6 +375,19 @@ class LeadBits {
  public:
   class Cursor {
    public:
+    IRS_FORCE_INLINE Cursor(uint64_t* words, uint32_t* counts,
+                            uint64_t lcp) noexcept
+      : _words{words},
+        _counts{counts},
+        _word{static_cast<uint32_t>(lcp / 64)},
+        _shift{static_cast<uint32_t>(lcp % 64)},
+        _cur{_shift == 0 ? 0 : words[_word] & (~uint64_t{0} >> (64 - _shift))} {
+    }
+
+    IRS_FORCE_INLINE uint64_t Chars() const noexcept {
+      return _counts[_word] + std::popcount(_cur);
+    }
+
     IRS_FORCE_INLINE void Append(uint32_t len, uint64_t mask) noexcept {
       const auto shift = _shift;
       _cur |= mask << shift;
@@ -394,13 +406,11 @@ class LeadBits {
     IRS_FORCE_INLINE void Finish() const noexcept { _words[_word] = _cur; }
 
    private:
-    friend class LeadBits;
-
     uint64_t* _words;
     uint32_t* _counts;
-    uint64_t _cur;
     uint32_t _word;
     uint32_t _shift;
+    uint64_t _cur;
   };
 
   void Reserve(uint64_t bytes) {
@@ -411,17 +421,8 @@ class LeadBits {
     }
   }
 
-  IRS_FORCE_INLINE Cursor Share(uint64_t lcp, uint64_t& chars) noexcept {
-    Cursor cursor;
-    cursor._words = _words.data();
-    cursor._counts = _counts.data();
-    cursor._word = static_cast<uint32_t>(lcp / 64);
-    cursor._shift = static_cast<uint32_t>(lcp % 64);
-    cursor._cur = cursor._shift == 0 ? 0
-                                     : cursor._words[cursor._word] &
-                                         (~uint64_t{0} >> (64 - cursor._shift));
-    chars = cursor._counts[cursor._word] + std::popcount(cursor._cur);
-    return cursor;
+  IRS_FORCE_INLINE Cursor Share(uint64_t lcp) noexcept {
+    return {_words.data(), _counts.data(), lcp};
   }
 
  private:
@@ -443,8 +444,8 @@ void ChainChars(const fsst::Decoder<Impl>& fsst, const uint8_t* masks,
       ThrowCorrupted("text", "front coding is inconsistent");
     }
     bits.Reserve(lcp + enc * fsst::kMaxExpansion);
-    uint64_t chars = 0;
-    auto cursor = bits.Share(lcp, chars);
+    auto cursor = bits.Share(lcp);
+    uint64_t chars = cursor.Chars();
     uint64_t len = lcp;
     if (!fsst.Symbols(in + enc_off, enc, masks,
                       [&](uint32_t n, uint32_t mask) IRS_FORCE_INLINE {
@@ -463,37 +464,86 @@ void ChainChars(const fsst::Decoder<Impl>& fsst, const uint8_t* masks,
   }
 }
 
+template<typename Impl>
+IRS_FORCE_INLINE uint64_t DecodeSuffixPrefix(const fsst::Decoder<Impl>& fsst,
+                                             const char* in, uint64_t enc,
+                                             char* out, uint64_t want) {
+  const auto dec = fsst.DecodePrefix(in, enc, out, want);
+  if (dec > want + fsst::kPrefixSlack) [[unlikely]] {
+    ThrowCorrupted("text", "entry is inconsistent");
+  }
+  return dec;
+}
+
 template<typename Impl, typename Visit>
 void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
                    PackedReader& lengths, PackedReader& lcps, uint32_t restart,
                    uint32_t first, uint32_t end, uint64_t enc_off,
-                   uint64_t enc_end, uint64_t bytes, char* out, Visit&& visit) {
+                   uint64_t enc_end, uint64_t limit, char* out, Visit& visit) {
   constexpr auto kUnknown = std::numeric_limits<uint64_t>::max();
-  uint64_t held = 0;
+  const auto bound = std::min(visit.Bound(), limit);
   uint64_t prev_len = 0;
-  for (auto e = restart; e < end; ++e) {
+  uint64_t valid = 0;
+  if (first != restart) {
+    std::array<uint64_t, kChainRestart> keep;
+    uint64_t shared = std::min<uint64_t>(lcps.At(first), bound);
+    for (auto e = first; e-- != restart;) {
+      keep[e - restart] = shared;
+      shared = e == restart ? 0 : std::min<uint64_t>(shared, lcps.At(e));
+    }
+    for (auto e = restart; e < first; ++e) {
+      const uint64_t lcp = e == restart ? 0 : lcps.At(e);
+      const uint64_t enc = lengths.At(e);
+      if (!(lcp <= prev_len && enc_off + enc <= enc_end)) [[unlikely]] {
+        ThrowCorrupted("text", "front coding is inconsistent");
+      }
+      const auto want = keep[e - restart];
+      prev_len = enc == 0 ? lcp : kUnknown;
+      if (want > lcp && enc != 0) {
+        const auto dec = DecodeSuffixPrefix(fsst, in + enc_off, enc, out + lcp,
+                                            want - lcp);
+        prev_len = dec < want - lcp ? lcp + dec : kUnknown;
+      }
+      enc_off += enc;
+    }
+    valid = keep[first - 1 - restart];
+  }
+  uint64_t need = kUnknown;
+  for (auto e = first; e < end; ++e) {
     const uint64_t lcp = e == restart ? 0 : lcps.At(e);
     const uint64_t enc = lengths.At(e);
     if (!(lcp <= prev_len && enc_off + enc <= enc_end)) [[unlikely]] {
       ThrowCorrupted("text", "front coding is inconsistent");
     }
-    const bool same = e != restart && lcp >= bytes;
-    if (!same) {
-      const auto want = bytes - lcp;
-      const auto dec =
-        enc == 0 ? 0 : fsst.DecodePrefix(in + enc_off, enc, out + lcp, want);
-      if (dec > want + fsst::kPrefixSlack) [[unlikely]] {
-        ThrowCorrupted("text", "entry is inconsistent");
-      }
-      held = lcp + dec;
-      prev_len = dec < want ? held : kUnknown;
-    } else {
-      held = bytes;
+    if (e != first && lcp >= need) {
+      visit.Same(e);
+      valid = std::min(valid, lcp);
       prev_len = kUnknown;
+      enc_off += enc;
+      continue;
     }
-    if (e >= first) {
-      visit(e, std::string_view{out, held}, same);
+    uint64_t held = std::min(lcp, valid);
+    bool whole = (enc == 0 && held == lcp) || held >= limit;
+    const auto want = std::min(visit.Want(), limit);
+    if (held == lcp && want > lcp && enc != 0) {
+      const auto dec =
+        DecodeSuffixPrefix(fsst, in + enc_off, enc, out + lcp, want - lcp);
+      held = lcp + dec;
+      whole = dec < want - lcp || held >= limit;
     }
+    need = visit.Value(e, std::string_view{out, held}, whole);
+    if (need > held && !whole) {
+      SDB_ASSERT(held >= lcp);
+      const auto more = std::min(need, limit) - lcp;
+      const auto dec =
+        DecodeSuffixPrefix(fsst, in + enc_off, enc, out + lcp, more);
+      held = lcp + dec;
+      whole = dec < more || held >= limit;
+      need = visit.Value(e, std::string_view{out, held}, whole);
+      SDB_ASSERT(need <= held || whole);
+    }
+    valid = held;
+    prev_len = whole ? held : kUnknown;
     enc_off += enc;
   }
 }
@@ -574,6 +624,7 @@ template<typename Impl>
 struct Scan {
   static constexpr ByteCodec kCodec = Impl::kCodec;
   static constexpr bool kStoredSizes = false;
+  static constexpr bool kDecodesPrefixes = true;
   using Fetch = fsst_front::Fetch<Impl>;
 
   template<typename Frames>
@@ -1035,24 +1086,25 @@ struct Scan {
   }
 
   template<typename Frames, typename Visit>
-  void ValuePrefixes(Frames& s, uint32_t first, uint32_t end, uint64_t bytes,
-                     Visit&& visit) {
+  void ValuePrefixes(Frames& s, uint32_t first, uint32_t end, Visit& visit) {
     for (auto f = s.FrameOf(first); first < end; ++f) {
       const auto& m = s.frames[f];
       const auto to = std::min(end, s.FrameEnd(f));
       if (s.decoded[f]) {
         for (auto e = first; e < to; ++e) {
-          visit(e, s.values[e].AsView(), false);
+          visit.Value(e, s.values[e].AsView(), true);
         }
         first = to;
         continue;
       }
-      const auto want = std::min<uint64_t>(bytes, m.raw_len);
       const auto g = (first - m.first_entry) / kChainRestart;
-      ChainPrefixes(decoder, s.Data(), s.length_reader, lcps,
-                    m.first_entry + g * kChainRestart, first, to,
-                    groups.Offset(s.length_reader, m, f, g), CompEnd(m), want,
-                    Reserve(chain, want + fsst::kPrefixSlack), visit);
+      ChainPrefixes(
+        decoder, s.Data(), s.length_reader, lcps,
+        m.first_entry + g * kChainRestart, first, to,
+        groups.Offset(s.length_reader, m, f, g), CompEnd(m), m.raw_len,
+        Reserve(chain, std::min<uint64_t>(visit.Bound(), m.raw_len) +
+                         fsst::kPrefixSlack),
+        visit);
       first = to;
     }
   }
@@ -1121,17 +1173,13 @@ struct Fetch {
     if (groups.Empty()) {
       Open(segment, h, base);
     }
-    const auto enc_off = groups.EntryOffset(offsets, f, lo, entry);
-    const uint64_t enc = lengths.At(entry);
-    if (enc_off + enc > CompEnd(f)) [[unlikely]] {
-      ThrowCorrupted("text", "front coding is inconsistent");
-    }
-    const auto dec = decoder->DecodedSize(
-      reinterpret_cast<const char*>(base + h.off_data) + enc_off, enc);
-    if (dec > enc * fsst::kMaxExpansion) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
-    return lcps.At(entry) + dec;
+    uint64_t size = 0;
+    ChainSizes(*decoder, reinterpret_cast<const char*>(base + h.off_data),
+               lengths, lcps, entry, entry + 1,
+               groups.EntryOffset(offsets, f, lo, entry), CompEnd(f),
+               std::numeric_limits<uint64_t>::max(),
+               [&](uint32_t, uint64_t n) IRS_FORCE_INLINE { size = n; });
+    return size;
   }
 
   uint64_t CharLength(const ColumnSegment& segment, const Header& h,

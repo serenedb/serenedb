@@ -103,7 +103,7 @@ class ColumnSource final {
   const ColumnReader* _column;
   ReadContext* _ctx;
   std::optional<ColumnReader::ScanState> _scan;
-  std::optional<ColumnReader::VectorScratch> _batch;
+  std::optional<codecs::VectorScratch> _batch;
 };
 
 class ColumnWriter final {

@@ -43,8 +43,6 @@ body_bytes
 740
 
 
-# The length of an indexed expression the index stores is the length of its stored values, not of the column it is
-# computed from: lower() of 'İ' is 'i', one byte shorter
 statement ok
 CREATE TABLE ibl_lower (id INTEGER PRIMARY KEY, body TEXT)
 
@@ -95,7 +93,6 @@ field_bytes	name_bytes
 150	140
 
 
-# A nearest-neighbour search checks the length filter on each row it walks to
 statement ok
 CREATE TABLE ibl_hnsw (pk INTEGER PRIMARY KEY, emb FLOAT[8], url VARCHAR, note VARCHAR)
 

@@ -117,8 +117,6 @@ struct ListScanState;
 
 class ColumnReader {
  public:
-  using VectorScratch = codecs::VectorScratch;
-
   struct ScanState {
     ScanState();
     ScanState(ScanState&&);
@@ -138,8 +136,8 @@ class ColumnReader {
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
     duckdb::ValidityMask validity_spare;
-    std::unique_ptr<VectorScratch> scanned;
-    std::unique_ptr<VectorScratch> lengths;
+    std::unique_ptr<codecs::VectorScratch> scanned;
+    std::unique_ptr<codecs::VectorScratch> lengths;
     const duckdb::TableFilter* length_filter_of = nullptr;
     LengthComparison length_filter;
     std::unique_ptr<ListScanState> list;
@@ -389,7 +387,8 @@ class ColumnReader {
     void FetchDocs(std::span<const doc_id_t> docs) {
       SDB_ASSERT(docs.size() <= STANDARD_VECTOR_SIZE);
       if (!_batch) {
-        _batch = std::make_unique<VectorScratch>(duckdb::LogicalType::BLOB);
+        _batch =
+          std::make_unique<codecs::VectorScratch>(duckdb::LogicalType::BLOB);
       }
       PointReader::FetchRows(docs, doc_limits::min(), _batch->Reset(), 0);
     }
@@ -406,8 +405,8 @@ class ColumnReader {
       return {reinterpret_cast<const byte_type*>(s.GetData()), s.GetSize()};
     }
 
-    VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
-    std::unique_ptr<VectorScratch> _batch;
+    codecs::VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
+    std::unique_ptr<codecs::VectorScratch> _batch;
   };
 
  protected:
@@ -484,7 +483,7 @@ class ColumnReader {
                               duckdb::idx_t sel_count,
                               const duckdb::TableFilter& filter,
                               duckdb::TableFilterState& filter_state,
-                              duckdb::Vector& result) const;
+                              duckdb::Vector& result, bool ascii) const;
 
   void BeginScanVector(ScanState& s) const;
   void GatherWindow(ScanState& s, uint64_t anchor,
@@ -516,10 +515,10 @@ class ColumnReader {
 };
 
 inline duckdb::Vector& ResetScratch(
-  std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,
+  std::unique_ptr<codecs::VectorScratch>& slot, const auto& type,
   duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
   if (!slot || slot->cache.GetCapacity().GetIndex() < capacity) {
-    slot = std::make_unique<ColumnReader::VectorScratch>(
+    slot = std::make_unique<codecs::VectorScratch>(
       type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
   }
   return slot->Reset();

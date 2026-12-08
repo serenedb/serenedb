@@ -119,38 +119,45 @@ struct PlainScan final : SegmentScanState {
   }
 
   template<ColumnOutput O, typename Visit>
-  void LengthsAt(idx_t start, const duckdb::SelectionVector& rows, idx_t count,
-                 Visit&& visit) {
-    for (idx_t i = 0; i < count;) {
-      const auto first = rows.get_index(i);
-      auto j = i + 1;
-      while (j < count && rows.get_index(j) == first + (j - i)) {
-        ++j;
-      }
-      const auto from = static_cast<uint32_t>(start + first);
-      LeafLengths<O>(
-        from, from + static_cast<uint32_t>(j - i),
-        [&, i, first, from](uint32_t e, uint64_t n)
-          IRS_FORCE_INLINE { visit(i + (e - from), first + (e - from), n); });
-      i = j;
+  IRS_FORCE_INLINE void ForEachSelectedRun(idx_t start,
+                                           const duckdb::SelectionVector& rows,
+                                           idx_t count, Visit&& visit) {
+    if constexpr (Leaf::kWalksGroups && O != ColumnOutput::OctetLength) {
+      ForEachRun(
+        rows, count,
+        [start](idx_t last, idx_t next) IRS_FORCE_INLINE {
+          return (start + next) / kChainRestart * kChainRestart <=
+                 start + last + 1;
+        },
+        visit);
+    } else {
+      ForEachRun(rows, count, Contiguous, visit);
     }
   }
-
-  static constexpr bool kPrefixes = kDecodesPrefixes<Shape::Plain, Leaf>;
 
   template<typename Write>
   IRS_FORCE_INLINE void Slices(duckdb::Vector& result, uint32_t first,
                                uint32_t end, Write&& write) {
-    auto& arena = duckdb::StringVector::GetStringAllocator(result);
-    string_t slice;
-    entries.leaf->ValuePrefixes(
-      entries, first, end, SlicedBytes(args, ascii),
-      [&](uint32_t e, std::string_view value, bool same) IRS_FORCE_INLINE {
-        if (!same || e == first) {
-          slice = StoreString(arena, Slice(value, args, ascii));
+    auto& heap = duckdb::StringVector::GetStringHeap(result);
+    std::string_view last;
+    string_t stored;
+    bool fresh = false;
+    PrefixSlices visitor{
+      args, ascii,
+      [&](uint32_t e, std::string_view slice, bool same) IRS_FORCE_INLINE {
+        if (!same) {
+          last = slice;
+          fresh = true;
         }
-        write(e, slice);
-      });
+        write(e, [&] IRS_FORCE_INLINE {
+          if (fresh) {
+            stored = heap.AddBlob(last.data(), last.size());
+            fresh = false;
+          }
+          return stored;
+        });
+      }};
+    entries.leaf->ValuePrefixes(entries, first, end, visitor);
   }
 
   void SliceInPlace(duckdb::Vector& result, idx_t result_offset, idx_t count) {
@@ -170,13 +177,14 @@ struct PlainScan final : SegmentScanState {
       Lengths<O>(
         start, count,
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset);
-    } else if constexpr (O == ColumnOutput::Substring && kPrefixes) {
+    } else if constexpr (O == ColumnOutput::Substring &&
+                         Leaf::kDecodesPrefixes) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
       const auto from = static_cast<uint32_t>(start);
       Slices(result, from, from + static_cast<uint32_t>(count),
-             [out, from](uint32_t e, string_t slice)
-               IRS_FORCE_INLINE { out[e - from] = slice; });
+             [out, from](uint32_t e, auto slice)
+               IRS_FORCE_INLINE { out[e - from] = slice(); });
     } else if constexpr (O == ColumnOutput::Substring) {
       Decode(result, result_offset, start, count);
       SliceInPlace(result, result_offset, count);
@@ -212,27 +220,35 @@ struct PlainScan final : SegmentScanState {
     } else if constexpr (kLengthOutput<O>) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
-      LengthsAt<O>(start, rows, count,
-                   [out](idx_t i, idx_t, uint64_t n)
-                     IRS_FORCE_INLINE { out[i] = static_cast<int64_t>(n); });
-    } else if constexpr (O == ColumnOutput::Substring && !kPrefixes) {
+      ForEachSelectedRun<O>(
+        start, rows, count, [&](idx_t i, idx_t, idx_t first, idx_t end) {
+          auto k = i;
+          LeafLengths<O>(static_cast<uint32_t>(start + first),
+                         static_cast<uint32_t>(start + end),
+                         [&](uint32_t e, uint64_t n) IRS_FORCE_INLINE {
+                           if (e == start + rows.get_index(k)) {
+                             out[k++] = static_cast<int64_t>(n);
+                           }
+                         });
+        });
+    } else if constexpr (O == ColumnOutput::Substring &&
+                         !Leaf::kDecodesPrefixes) {
       SelectValues(result, result_offset, start, span, rows, count);
       SliceInPlace(result, result_offset, count);
     } else if constexpr (O == ColumnOutput::Substring) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
-      for (idx_t i = 0; i < count;) {
-        const auto first = rows.get_index(i);
-        auto j = i + 1;
-        while (j < count && rows.get_index(j) == first + (j - i)) {
-          ++j;
-        }
-        const auto from = static_cast<uint32_t>(start + first);
-        Slices(result, from, from + static_cast<uint32_t>(j - i),
-               [at = out + i, from](uint32_t e, string_t slice)
-                 IRS_FORCE_INLINE { at[e - from] = slice; });
-        i = j;
-      }
+      ForEachSelectedRun<O>(
+        start, rows, count, [&](idx_t i, idx_t, idx_t first, idx_t end) {
+          auto k = i;
+          Slices(result, static_cast<uint32_t>(start + first),
+                 static_cast<uint32_t>(start + end),
+                 [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
+                   if (e == start + rows.get_index(k)) {
+                     out[k++] = slice();
+                   }
+                 });
+        });
     } else {
       static_assert(false, "PlainScan::Select: unhandled ColumnOutput");
     }

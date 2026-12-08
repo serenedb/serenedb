@@ -15,19 +15,19 @@ t
 statement error
 SELECT regexp_replace('aéb', '^(a)\C(.*)', '[\1]');
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 statement error
 SELECT regexp_replace('aé', '\B', '-');
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 statement error
 SELECT regexp_split_to_array('aé', '\B');
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 query
@@ -89,7 +89,7 @@ r
 statement error
 SELECT regexp_replace('aéb', '^(a)\C.*', '[\1]');
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 query
@@ -123,31 +123,31 @@ aé €
 statement error
 SELECT regexp_extract('é', '(\C)', 1);
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 statement error
 SELECT octet_length((regexp_match('é', '(\C)'))[1]);
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 statement error
 SELECT octet_length((regexp_match('é', '\C'))[1]);
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 statement error
 SELECT regexp_match('é', '\C(\C)');
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 statement error
 SELECT regexp_match('é', '\C$');
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 query
@@ -166,7 +166,7 @@ INSERT INTO rab VALUES (1, 'é', '(\C)'), (2, 'ab', '(b)');
 statement error
 SELECT id, regexp_match(s, p) FROM rab ORDER BY id;
 ----
-db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
 
 
 query

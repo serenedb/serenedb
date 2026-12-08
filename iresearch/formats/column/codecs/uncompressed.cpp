@@ -635,15 +635,10 @@ void ReadStrings(const ColumnSegment& segment, ColumnScanState& state,
   const StringLayout layout{segment, ScanBase(state)};
   const auto start = state.GetPositionInSegment();
   layout.Validate(start, span);
-  const bool ascii = Ascii(segment.stats);
-  DispatchOutput(ForSegment(state.output, ascii), [&]<ColumnOutput O>() {
-    EmitAs<O>(state.values, result, state.args, ascii,
-              [&](duckdb::Vector& heap, auto write) {
-                for (idx_t i = 0; i < count; ++i) {
-                  write(result_offset + i,
-                        layout.Read(heap, start + row_at(i)));
-                }
-              });
+  EmitAs(segment.stats, state, result, [&](duckdb::Vector& heap, auto write) {
+    for (idx_t i = 0; i < count; ++i) {
+      write(result_offset + i, layout.Read(heap, start + row_at(i)));
+    }
   });
 }
 
@@ -653,15 +648,10 @@ void StringScan(const ColumnSegment& segment, ColumnScanState& state,
   const StringLayout layout{segment, ScanBase(state)};
   const auto start = state.GetPositionInSegment();
   layout.Validate(start, scan_count);
-  const bool ascii = Ascii(segment.stats);
-  DispatchOutput(ForSegment(state.output, ascii), [&]<ColumnOutput O>() {
-    EmitAs<O>(state.values, result, state.args, ascii,
-              [&](duckdb::Vector& heap, auto write) {
-                layout.Scan(heap, start, scan_count,
-                            [&](idx_t i, duckdb::string_t value) {
-                              write(result_offset + i, value);
-                            });
-              });
+  EmitAs(segment.stats, state, result, [&](duckdb::Vector& heap, auto write) {
+    layout.Scan(heap, start, scan_count, [&](idx_t i, duckdb::string_t value) {
+      write(result_offset + i, value);
+    });
   });
 }
 
@@ -679,17 +669,13 @@ void StringFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                      const duckdb::SelectionVector& result_sel,
                      idx_t result_offset) {
   const StringLayout layout{segment, state.GetOrInsertHandle(segment).Ptr()};
-  const bool ascii = Ascii(segment.stats);
-  DispatchOutput(ForSegment(state.output, ascii), [&]<ColumnOutput O>() {
-    EmitAs<O>(state.values, result, state.args, ascii,
-              [&](duckdb::Vector& heap, auto write) {
-                for (idx_t i = 0; i < count; ++i) {
-                  SDB_ASSERT(rows[i] < segment.count);
-                  layout.Validate(rows[i], 1);
-                  write(result_offset + result_sel.get_index(i),
-                        layout.Read(heap, rows[i]));
-                }
-              });
+  EmitAs(segment.stats, state, result, [&](duckdb::Vector& heap, auto write) {
+    for (idx_t i = 0; i < count; ++i) {
+      SDB_ASSERT(rows[i] < segment.count);
+      layout.Validate(rows[i], 1);
+      write(result_offset + result_sel.get_index(i),
+            layout.Read(heap, rows[i]));
+    }
   });
 }
 

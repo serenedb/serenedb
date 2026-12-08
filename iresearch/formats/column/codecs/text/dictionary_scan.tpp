@@ -78,6 +78,7 @@
 namespace irs::codecs::text {
 
 inline constexpr uint64_t kInListProbeCost = 8;
+inline constexpr uint64_t kSizedRowsShare = 4;
 
 class RowCodes {
  public:
@@ -475,10 +476,11 @@ struct DictionaryScan final : SegmentScanState {
 
   bool AdoptCached() {
     const auto cached = CachedDictionary(cache_slot);
-    if (cached) {
-      AdoptDictionary(*cached);
+    if (!cached) {
+      return false;
     }
-    return cached != nullptr;
+    AdoptDictionary(*cached);
+    return true;
   }
 
   void Allocate() {
@@ -558,23 +560,23 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   template<typename... Suffix>
-  std::string CacheKey(const Suffix&... suffix) const {
-    return SegmentCacheKey<DecodedDictionary>(
-      cache_slot.file_id, cache_slot.file_offset, suffix...);
+  std::string ArrayKey(const Suffix&... suffix) const {
+    return SegmentCacheKey<DecodedArray>(cache_slot.file_id,
+                                         cache_slot.file_offset, suffix...);
   }
 
   template<typename... Suffix>
-  bool AdoptCached(duckdb::buffer_ptr<duckdb::DictionaryEntry>& array,
-                   std::string& key, const Suffix&... suffix) {
+  bool AdoptCachedArray(duckdb::buffer_ptr<duckdb::DictionaryEntry>& array,
+                        std::string& key, const Suffix&... suffix) {
     if (array) {
       return true;
     }
     if (!Touched(cache_slot)) {
       return false;
     }
-    key = CacheKey(suffix...);
-    if (const auto hit = cache_slot.cache->Get<DecodedDictionary>(key)) {
-      array = hit->Dictionary();
+    key = ArrayKey(suffix...);
+    if (const auto hit = cache_slot.cache->Get<DecodedArray>(key)) {
+      array = hit->Array();
       return true;
     }
     return false;
@@ -586,18 +588,17 @@ struct DictionaryScan final : SegmentScanState {
     const duckdb::LogicalType& type, uint64_t count, uint64_t bytes,
     Fill&& fill, const Suffix&... suffix) {
     std::string key;
-    if (AdoptCached(array, key, suffix...)) {
+    if (AdoptCachedArray(array, key, suffix...)) {
       return array;
     }
     array = duckdb::DictionaryVector::CreateReusableDictionary(type, count);
     bytes += fill(array->data);
     if (SecondTouch(cache_slot) && HasRoom(cache_slot, bytes)) {
       if (key.empty()) {
-        key = CacheKey(suffix...);
+        key = ArrayKey(suffix...);
       }
-      cache_slot.cache->Put(
-        std::move(key),
-        duckdb::make_shared_ptr<DecodedDictionary>(array, bytes));
+      cache_slot.cache->Put(std::move(key),
+                            duckdb::make_shared_ptr<DecodedArray>(array, bytes));
     }
     return array;
   }
@@ -609,7 +610,7 @@ struct DictionaryScan final : SegmentScanState {
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& EntryLengths(bool walk) {
     const uint32_t n = entries.header.entry_count;
     return CachedArray(
-      entry_lengths[kLengthSlot<O>], duckdb::LogicalType::BIGINT, n,
+      entry_lengths[LengthSlot<O>()], duckdb::LogicalType::BIGINT, n,
       uint64_t{n} * (sizeof(int64_t) + 1),
       [&](duckdb::Vector& data) -> uint64_t {
         FillLengths<O>({duckdb::FlatVector::GetDataMutable<int64_t>(data), n},
@@ -626,7 +627,7 @@ struct DictionaryScan final : SegmentScanState {
     if (slices) {
       return slices;
     }
-    if constexpr (!kDecodesPrefixes<Shape::Dictionary, Leaf>) {
+    if constexpr (!Leaf::kDecodesPrefixes) {
       EnsureDictionary();
     }
     const uint32_t n = entries.header.entry_count;
@@ -639,32 +640,28 @@ struct DictionaryScan final : SegmentScanState {
   uint64_t FillSlices(duckdb::Vector& data) {
     const uint32_t n = entries.header.entry_count;
     auto* out = duckdb::FlatVector::GetDataMutable<string_t>(data);
-    auto& arena = duckdb::StringVector::GetStringAllocator(data);
-    uint64_t heap = 0;
+    auto& heap = duckdb::StringVector::GetStringHeap(data);
+    uint64_t bytes = 0;
     out[kNullEntry] = string_t{};
-    const auto keep = [&](uint32_t e, std::string_view value, bool same)
+    const auto keep = [&](uint32_t e, std::string_view slice, bool same)
                         IRS_FORCE_INLINE {
-                          if (same) {
+                          if (same || (e > kFirstEntry &&
+                                       slice == out[e - 1].AsView())) {
                             out[e] = out[e - 1];
                             return;
                           }
-                          const auto slice = Slice(value, args, ascii);
-                          if (e > kFirstEntry && slice == out[e - 1].AsView()) {
-                            out[e] = out[e - 1];
-                            return;
-                          }
-                          out[e] = StoreString(arena, slice);
-                          heap += slice.size();
+                          out[e] = heap.AddBlob(slice.data(), slice.size());
+                          bytes += slice.size();
                         };
     if (n > kFirstEntry) {
       if (full) {
         for (uint32_t e = kFirstEntry; e < n; ++e) {
-          keep(e, entries.values[e].AsView(), false);
+          keep(e, Slice(entries.values[e].AsView(), args, ascii), false);
         }
-      } else if constexpr (kDecodesPrefixes<Shape::Dictionary, Leaf>) {
+      } else if constexpr (Leaf::kDecodesPrefixes) {
         Open();
-        entries.leaf->ValuePrefixes(entries, kFirstEntry, n,
-                                    SlicedBytes(args, ascii), keep);
+        PrefixSlices visitor{args, ascii, keep};
+        entries.leaf->ValuePrefixes(entries, kFirstEntry, n, visitor);
       }
     }
     if (nullable) {
@@ -672,18 +669,26 @@ struct DictionaryScan final : SegmentScanState {
     } else if (n > kFirstEntry) {
       out[kNullEntry] = out[kFirstEntry];
     }
-    return heap;
+    return bytes;
   }
 
   template<ColumnOutput O>
   bool LengthsReady() {
-    auto& lengths = entry_lengths[kLengthSlot<O>];
-    if (!lengths && !std::exchange(lengths_probed[kLengthSlot<O>], true)) {
+    auto& lengths = entry_lengths[LengthSlot<O>()];
+    if (!lengths && !std::exchange(lengths_probed[LengthSlot<O>()], true)) {
       std::string key;
-      AdoptCached(lengths, key, "#", kLengthsKey<O>);
+      AdoptCachedArray(lengths, key, "#", kLengthsKey<O>);
     }
     return lengths ||
            (O == ColumnOutput::OctetLength && (Leaf::kStoredSizes || full));
+  }
+
+  bool SlicesReady() {
+    if (!slices && !std::exchange(slices_probed, true)) {
+      std::string key;
+      AdoptCachedArray(slices, key, "#slice", args.skip, ":", args.take);
+    }
+    return static_cast<bool>(slices);
   }
 
   const uint32_t* EntryOffsets() {
@@ -754,7 +759,7 @@ struct DictionaryScan final : SegmentScanState {
     if (cmp.output == ColumnOutput::Invalid) {
       return false;
     }
-    return DispatchOutput(ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() {
+    return Resolve(ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() {
       if constexpr (kLengthOutput<O>) {
         const uint32_t n = entries.header.entry_count;
         if (!every_entry && !LengthsReady<O>()) {
@@ -825,14 +830,8 @@ struct DictionaryScan final : SegmentScanState {
       return kFirstEntry;
     }
     OpenOrAdopt();
-    if (full) {
-      return kFirstEntry + entries.values[kFirstEntry].Empty();
-    }
-    uint64_t size = 0;
-    entries.leaf->ByteLengths(entries, kFirstEntry, kFirstEntry + 1,
-                              [&](uint32_t, uint64_t first)
-                                IRS_FORCE_INLINE { size = first; });
-    return kFirstEntry + (size == 0);
+    return kFirstEntry + (full ? entries.values[kFirstEntry].Empty()
+                               : EntrySize(kFirstEntry) == 0);
   }
 
   uint32_t Lower(std::string_view key) {
@@ -1127,18 +1126,25 @@ struct DictionaryScan final : SegmentScanState {
     template<typename Entry>
     static void Prepare(DictionaryScan& s, idx_t count, idx_t span,
                         Entry entry_at) {
-      if (Sized(s)) {
-        s.OpenOrAdopt();
-      } else {
+      if (s.entry_lengths[LengthSlot<O>()]) {
+        return;
+      }
+      if (!Sized(s)) {
         s.EnsureEntries(count, span, entry_at);
+        return;
+      }
+      s.OpenOrAdopt();
+      s.sized_rows += count;
+      if (!s.full && s.sized_rows * kSizedRowsShare >= s.entries.header.entry_count) {
+        Whole(s);
       }
     }
     template<typename F>
     IRS_FORCE_INLINE static void Rows(DictionaryScan& s, bool whole,
                                       duckdb::Vector&, F&& write) {
-      if (whole) {
-        write(Array<int64_t>{duckdb::FlatVector::GetData<int64_t>(
-          s.entry_lengths[kLengthSlot<O>]->data)});
+      if (const auto& lengths = s.entry_lengths[LengthSlot<O>()];
+          whole || lengths) {
+        write(Array<int64_t>{duckdb::FlatVector::GetData<int64_t>(lengths->data)});
         return;
       }
       if constexpr (O == ColumnOutput::OctetLength) {
@@ -1163,9 +1169,7 @@ struct DictionaryScan final : SegmentScanState {
   };
 
   struct AsSlices {
-    static bool Ready(DictionaryScan& s) noexcept {
-      return s.slices != nullptr;
-    }
+    static bool Ready(DictionaryScan& s) { return s.SlicesReady(); }
     static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
       DictionaryScan& s) {
       return s.Slices();
@@ -1437,6 +1441,8 @@ struct DictionaryScan final : SegmentScanState {
     entry_lengths;
   std::array<bool, kLengthOutputCount> lengths_probed{};
   duckdb::buffer_ptr<duckdb::DictionaryEntry> slices;
+  bool slices_probed = false;
+  uint64_t sized_rows = 0;
   HeapReference slice_reference;
   duckdb::buffer_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;

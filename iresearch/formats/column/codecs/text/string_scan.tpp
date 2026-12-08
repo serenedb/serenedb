@@ -320,13 +320,6 @@ struct EntryFrames {
   std::optional<Leaf> leaf;
 };
 
-template<Shape S, typename Leaf>
-inline constexpr bool kDecodesPrefixes =
-  requires(Leaf& leaf, EntryFrames<S, Leaf>& s) {
-    leaf.ValuePrefixes(s, uint32_t{}, uint32_t{}, uint64_t{},
-                       [](uint32_t, std::string_view, bool) {});
-  };
-
 template<typename Leaf>
 struct FetchFrames {
   bool Switch(const ColumnSegment& segment, data_ptr_t base, Shape shape) {
@@ -408,7 +401,7 @@ void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::Vector& result, idx_t result_offset,
                 duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
-  DispatchOutput(ForSegment(state.output, scan.ascii), [&]<ColumnOutput O>() {
+  Resolve(ForSegment(state.output, scan.ascii), [&]<ColumnOutput O>() {
     if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
       scan.template ScanVector<kScanned<O>>(
         state, result, state.GetPositionInSegment(), scan_count);
@@ -425,7 +418,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
-  DispatchOutput(ForSegment(state.output, scan.ascii), [&]<ColumnOutput O>() {
+  Resolve(ForSegment(state.output, scan.ascii), [&]<ColumnOutput O>() {
     scan.template Select<kScanned<O>>(state, result, result_offset,
                                       state.GetPositionInSegment(),
                                       vector_count, sel, sel_count, scan_type);
@@ -438,7 +431,7 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             idx_t& sel_count, const duckdb::TableFilter& filter,
             duckdb::TableFilterState& filter_state) {
   auto& scan = state.scan_state->Cast<Scan>();
-  DispatchOutput(ForSegment(state.output, scan.ascii), [&]<ColumnOutput O>() {
+  Resolve(ForSegment(state.output, scan.ascii), [&]<ColumnOutput O>() {
     scan.template Filter<O>(state, result, state.GetPositionInSegment(),
                             vector_count, sel, sel_count, filter, filter_state);
   });
@@ -549,16 +542,32 @@ void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
   auto& fetch = FetchState<Scan>(segment, state, base);
   auto& frames = fetch.frames;
   fetch.Read(base, rows, count, result, result_sel, result_offset);
+  auto& order = frames.order;
+  if (order.size() > 1) {
+    if constexpr (Scan::kDecodesWhole) {
+      if (!frames.decoded && fetch.PlanBatch(base)) {
+        frames.decoded = DecodeWhole<Scan>(segment);
+      }
+    } else {
+      [[maybe_unused]] const bool whole = fetch.PlanBatch(base);
+      SDB_ASSERT(!whole);
+    }
+  }
   auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
   if (frames.decoded) {
     const auto* values =
       duckdb::FlatVector::GetData<string_t>(frames.decoded->Dictionary()->data);
-    for (const auto& one : frames.order) {
+    for (const auto& one : order) {
       out[one.at] = Output<O>::Of(values[one.entry]);
     }
     return;
   }
-  for (const auto& one : frames.order) {
+  for (size_t i = 0; i < order.size(); ++i) {
+    const auto& one = order[i];
+    if (i != 0 && one.entry == order[i - 1].entry) {
+      out[one.at] = out[order[i - 1].at];
+      continue;
+    }
     out[one.at] =
       static_cast<int64_t>(O == ColumnOutput::OctetLength
                              ? frames.ByteLength(segment, base, one.entry)
@@ -571,7 +580,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t result_offset) {
   const bool ascii = Ascii(segment.stats);
-  DispatchOutput(ForSegment(state.output, ascii), [&]<ColumnOutput O>() {
+  Resolve(ForSegment(state.output, ascii), [&]<ColumnOutput O>() {
     if constexpr (kLengthOutput<O>) {
       FetchLengths<Scan, O>(segment, state, rows, count, result, result_sel,
                             result_offset);

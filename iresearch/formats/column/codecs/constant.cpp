@@ -164,9 +164,9 @@ void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
 }
 
 template<typename T, typename F>
-IRS_FORCE_INLINE void DispatchStored(ColumnOutput output, F&& f) {
+IRS_FORCE_INLINE void ResolveStored(ColumnOutput output, F&& f) {
   if constexpr (kStored<T>) {
-    DispatchOutput(output, f);
+    Resolve(output, f);
   } else {
     f.template operator()<ColumnOutput::Values>();
   }
@@ -202,7 +202,7 @@ template<typename T>
 void Scan(const ColumnSegment& segment, ColumnScanState& state,
           idx_t scan_count, duckdb::Vector& result, idx_t result_offset,
           duckdb::ScanVectorType scan_type) {
-  DispatchStored<T>(state.output, [&]<ColumnOutput O>() {
+  ResolveStored<T>(state.output, [&]<ColumnOutput O>() {
     ScanAs<T, O>(segment, state, scan_count, result, result_offset, scan_type);
   });
 }
@@ -230,7 +230,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
     }
   }
   auto* bytes = segment.size == 0 ? nullptr : &state.GetOrInsertHandle(segment);
-  DispatchStored<T>(state.output, [&]<ColumnOutput O>() {
+  ResolveStored<T>(state.output, [&]<ColumnOutput O>() {
     WithValue<T, O>(segment, bytes, result, state.args, [&](auto value) {
       auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
       for (idx_t i = 0; i < count; ++i) {
@@ -275,7 +275,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
             duckdb::SelectionVector&, idx_t& sel_count,
             const duckdb::TableFilter&,
             duckdb::TableFilterState& filter_state) {
-  DispatchStored<T>(state.output, [&]<ColumnOutput O>() {
+  ResolveStored<T>(state.output, [&]<ColumnOutput O>() {
     FilterAs<T, O>(segment, state, vector_count, result, sel_count,
                    filter_state);
   });

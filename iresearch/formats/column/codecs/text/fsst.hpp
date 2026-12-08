@@ -30,6 +30,7 @@
 #include <cstring>
 #include <duckdb/common/types/string_type.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,18 +48,17 @@ inline constexpr size_t kMaxExpansion = 8;
 inline constexpr size_t kPrefixSlack = 31;
 inline constexpr uint64_t kEncodeExpansion = 2;
 inline constexpr uint64_t kEncodeSlack = 8;
-inline constexpr uint64_t kInvalidChars = ~uint64_t{0};
 
 constexpr uint32_t Lead(uint32_t byte) noexcept {
   return (byte & 0xC0) != 0x80;
 }
 
-constexpr uint8_t LeadMask(uint64_t symbol, uint32_t len) noexcept {
-  uint32_t mask = 0;
-  for (uint32_t i = 0; i < len; ++i) {
-    mask |= Lead(static_cast<uint32_t>(symbol >> (8 * i)) & 0xFF) << i;
-  }
-  return static_cast<uint8_t>(mask);
+inline uint8_t LeadMask(uint64_t symbol, uint32_t len) noexcept {
+  const auto leads =
+    ~duckdb::Utf8ContinuationBytes(symbol) & duckdb::SwarWord::MSB;
+  const auto mask =
+    static_cast<uint32_t>(((leads >> 7) * 0x0102040810204080ULL) >> 56);
+  return static_cast<uint8_t>(mask & ((1u << len) - 1));
 }
 
 struct Fsst8 {
@@ -124,23 +124,25 @@ struct Fsst8 {
                                  const unsigned char* in,
                                  size_t size) noexcept {
     size_t bytes = 0;
-    size_t i = 0;
-    for (; i < size; ++i) {
-      if (in[i] == FSST_ESC) {
-        ++i;
-        ++bytes;
-      } else {
-        bytes += imported.len[in[i]];
-      }
-    }
-    return i == size ? bytes : DUCKDB_FSST_DECOMPRESS_INVALID_INPUT;
+    return Codes(
+             in, size,
+             [&](uint32_t code)
+               IRS_FORCE_INLINE { bytes += imported.len[code]; },
+             [&](uint32_t) IRS_FORCE_INLINE { ++bytes; })
+             ? bytes
+             : DUCKDB_FSST_DECOMPRESS_INVALID_INPUT;
   }
 
-  static void LeadMasks(const Imported& imported, uint8_t* masks) noexcept {
-    for (size_t code = 0; code < FSST_ESC; ++code) {
-      masks[code] = LeadMask(imported.symbol[code], imported.len[code]);
+  static const uint8_t* LeadMasks(const Imported& imported,
+                                  std::vector<uint8_t>& masks) {
+    if (masks.empty()) {
+      masks.resize(kCodes);
+      for (size_t code = 0; code < FSST_ESC; ++code) {
+        masks[code] = LeadMask(imported.symbol[code], imported.len[code]);
+      }
+      masks[FSST_ESC] = 0;
     }
-    masks[FSST_ESC] = 0;
+    return masks.data();
   }
 
   template<typename Visit>
@@ -148,9 +150,18 @@ struct Fsst8 {
                                        const uint8_t* masks,
                                        const unsigned char* in, size_t size,
                                        Visit&& visit) noexcept {
-    const auto symbol = [&](uint32_t code) IRS_FORCE_INLINE {
-      visit(uint32_t{imported.len[code]}, uint32_t{masks[code]});
-    };
+    return Codes(
+      in, size,
+      [&](uint32_t code) IRS_FORCE_INLINE {
+        visit(uint32_t{imported.len[code]}, uint32_t{masks[code]});
+      },
+      [&](uint32_t literal) IRS_FORCE_INLINE { visit(1u, Lead(literal)); });
+  }
+
+ private:
+  template<typename Code, typename Literal>
+  IRS_FORCE_INLINE static bool Codes(const unsigned char* in, size_t size,
+                                     Code&& code, Literal&& literal) noexcept {
     size_t i = 0;
     while (i + sizeof(uint32_t) <= size) {
       uint32_t block;
@@ -159,32 +170,31 @@ struct Fsst8 {
         (block & 0x80808080u) &
         ((((~block) & 0x7F7F7F7Fu) + 0x7F7F7F7Fu) ^ 0x80808080u);
       if (escapes == 0) [[likely]] {
-        symbol(in[i]);
-        symbol(in[i + 1]);
-        symbol(in[i + 2]);
-        symbol(in[i + 3]);
+        code(in[i]);
+        code(in[i + 1]);
+        code(in[i + 2]);
+        code(in[i + 3]);
         i += sizeof(block);
         continue;
       }
       const auto stop = i + static_cast<size_t>(std::countr_zero(escapes)) / 8;
       for (; i < stop; ++i) {
-        symbol(in[i]);
+        code(in[i]);
       }
       i += 2;
       if (i > size) [[unlikely]] {
         return false;
       }
-      visit(1u, Lead(in[i - 1]));
+      literal(in[i - 1]);
     }
     for (; i < size; ++i) {
-      const uint32_t code = in[i];
-      if (code == FSST_ESC) [[unlikely]] {
+      if (in[i] == FSST_ESC) [[unlikely]] {
         if (++i == size) [[unlikely]] {
           return false;
         }
-        visit(1u, Lead(in[i]));
+        literal(in[i]);
       } else {
-        symbol(code);
+        code(in[i]);
       }
     }
     return true;
@@ -294,13 +304,7 @@ class Decoder {
       _imported, reinterpret_cast<const unsigned char*>(in), in_length);
   }
 
-  const uint8_t* LeadMasks() {
-    if (_masks.empty()) {
-      _masks.resize(Impl::kCodes);
-      Impl::LeadMasks(_imported, _masks.data());
-    }
-    return _masks.data();
-  }
+  const uint8_t* LeadMasks() { return Impl::LeadMasks(_imported, _masks); }
 
   template<typename Visit>
   IRS_FORCE_INLINE bool Symbols(const char* in, size_t in_length,
@@ -312,14 +316,15 @@ class Decoder {
                          std::forward<Visit>(visit));
   }
 
-  uint64_t Chars(const char* in, size_t in_length,
-                 const uint8_t* masks) const noexcept {
+  std::optional<uint64_t> Chars(const char* in, size_t in_length,
+                                const uint8_t* masks) const noexcept {
     uint64_t chars = 0;
-    return Symbols(in, in_length, masks,
-                   [&](uint32_t, uint32_t mask)
-                     IRS_FORCE_INLINE { chars += std::popcount(mask); })
-             ? chars
-             : kInvalidChars;
+    if (!Symbols(in, in_length, masks,
+                 [&](uint32_t, uint32_t mask)
+                   IRS_FORCE_INLINE { chars += std::popcount(mask); })) {
+      return std::nullopt;
+    }
+    return chars;
   }
 
  private:

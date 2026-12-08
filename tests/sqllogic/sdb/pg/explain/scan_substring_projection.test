@@ -447,6 +447,50 @@ search_slices	search_filtered
 t	t
 
 
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(p, 20) AS p, left(t, 20) AS t, left(u, 20) AS u, left(n, 20) AS n,
+             substring(p, 24, 6) AS p2, substring(t, 24, 6) AS t2, left(d, 20) AS d, left(f, 20) AS f
+      FROM ssp WHERE i % 3 <> 1) k
+JOIN ssp s USING (i)
+WHERE k.p IS DISTINCT FROM left(s.p || '', 20) OR k.t IS DISTINCT FROM left(s.t || '', 20)
+   OR k.u IS DISTINCT FROM left(s.u || '', 20) OR k.n IS DISTINCT FROM left(s.n || '', 20)
+   OR k.p2 IS DISTINCT FROM substring(s.p || '', 24, 6) OR k.t2 IS DISTINCT FROM substring(s.t || '', 24, 6)
+   OR k.d IS DISTINCT FROM left(s.d || '', 20) OR k.f IS DISTINCT FROM left(s.f || '', 20);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, substring(p, 26, 9) AS p, substring(t, 26, 9) AS t, substring(u, 26, 9) AS u,
+             substring(n, 26, 9) AS n, length(p) AS lp, length(t) AS lt, octet_length(t) AS ot
+      FROM ssp WHERE i % 13 = 5 OR i % 4 = 1) k
+JOIN ssp s USING (i)
+WHERE k.p IS DISTINCT FROM substring(s.p || '', 26, 9) OR k.t IS DISTINCT FROM substring(s.t || '', 26, 9)
+   OR k.u IS DISTINCT FROM substring(s.u || '', 26, 9) OR k.n IS DISTINCT FROM substring(s.n || '', 26, 9)
+   OR k.lp IS DISTINCT FROM length(s.p || '') OR k.lt IS DISTINCT FROM length(s.t || '')
+   OR k.ot IS DISTINCT FROM octet_length(s.t || '');
+----
+mismatches
+0
+
+
+query
+SELECT (SELECT md5(string_agg(substring(d, 20, 8), ',' ORDER BY i)) FROM ssp)
+     = (SELECT md5(string_agg(substring(d || '', 20, 8), ',' ORDER BY i)) FROM ssp) AS dict_emoji,
+       (SELECT md5(string_agg(substring(q, 20, 8), ',' ORDER BY i)) FROM ssp)
+     = (SELECT md5(string_agg(substring(q || '', 20, 8), ',' ORDER BY i)) FROM ssp) AS fsst_plus_emoji,
+       (SELECT md5(string_agg(substring(o, 20, 8), ',' ORDER BY i)) FROM ssp)
+     = (SELECT md5(string_agg(substring(o || '', 20, 8), ',' ORDER BY i)) FROM ssp) AS onpair_emoji,
+       (SELECT md5(string_agg(left(t, 34), ',' ORDER BY i)) FROM ssp)
+     = (SELECT md5(string_agg(left(t || '', 34), ',' ORDER BY i)) FROM ssp) AS fsst12_long;
+----
+dict_emoji	fsst_plus_emoji	onpair_emoji	fsst12_long
+t	t	t	t
+
+
 statement ok
 CREATE TABLE ssp_live (
   i INT,

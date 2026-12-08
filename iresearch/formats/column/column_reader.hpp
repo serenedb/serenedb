@@ -139,6 +139,9 @@ class ColumnReader {
     duckdb::SelectionVector window_sel;
     duckdb::ValidityMask validity_spare;
     std::unique_ptr<VectorScratch> scanned;
+    std::unique_ptr<VectorScratch> lengths;
+    const duckdb::TableFilter* length_filter_of = nullptr;
+    LengthComparison length_filter;
     std::unique_ptr<ListScanState> list;
     struct Fetch {
       std::unique_ptr<codecs::ColumnSegment> segment;
@@ -476,6 +479,12 @@ class ColumnReader {
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& result) const;
+  duckdb::idx_t FilterScanned(ScanState& s, duckdb::idx_t span,
+                              duckdb::SelectionVector& sel,
+                              duckdb::idx_t sel_count,
+                              const duckdb::TableFilter& filter,
+                              duckdb::TableFilterState& filter_state,
+                              duckdb::Vector& result) const;
 
   void BeginScanVector(ScanState& s) const;
   void GatherWindow(ScanState& s, uint64_t anchor,

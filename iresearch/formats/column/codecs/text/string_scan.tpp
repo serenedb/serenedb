@@ -572,15 +572,20 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
-inline constexpr DecompressionFunction kStringDecompression{
-  .init_scan = InitScan<Scan>,
-  .scan = ScanVector<Scan>,
-  .select = Select<Scan>,
-  .filter = Filter<Scan>,
-  .fetch_rows = FetchRows<Scan>,
-  .get_segment_info = SegmentInfo,
-  .validity = Scan::kValidity,
-};
+inline constexpr DecompressionFunction kStringDecompression = [] consteval {
+  DecompressionFunction f{
+    .init_scan = InitScan<Scan>,
+    .scan = ScanVector<Scan>,
+    .select = Select<Scan>,
+    .fetch_rows = FetchRows<Scan>,
+    .get_segment_info = SegmentInfo,
+    .validity = Scan::kValidity,
+  };
+  if constexpr (Scan::kShape == Shape::Dictionary) {
+    f.filter = Filter<Scan>;
+  }
+  return f;
+}();
 
 template<typename Scan, typename Compression,
          const CompressionFunction& kFunction = kTextFunction<Compression>>

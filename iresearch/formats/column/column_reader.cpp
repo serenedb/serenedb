@@ -1078,17 +1078,52 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    DispatchOutput(s.st.output, [&]<ColumnOutput O>() {
-      auto& values = codecs::ValuesFor<O>(s.st, _type, result);
-      {
-        const codecs::ValuesOutput reading_values{s.st};
-        ColumnReader::ScanCount(s, values, span, 0);
-      }
-      approved = codecs::FilterValues<O>(values, sel, approved, filter_state,
-                                         span, result);
-    });
+    approved =
+      FilterScanned(s, span, sel, approved, filter, filter_state, result);
   }
   return approved;
+}
+
+duckdb::idx_t ColumnReader::FilterScanned(
+  ScanState& s, duckdb::idx_t span, duckdb::SelectionVector& sel,
+  duckdb::idx_t sel_count, const duckdb::TableFilter& filter,
+  duckdb::TableFilterState& filter_state, duckdb::Vector& result) const {
+  if (s.length_filter_of != &filter) {
+    s.length_filter_of = &filter;
+    s.length_filter =
+      LengthComparisonOf(*filter.Cast<duckdb::ExpressionFilter>().expr);
+  }
+  const auto& cmp = s.length_filter;
+  if (cmp.output != ColumnOutput::Invalid &&
+      (s.st.output == ColumnOutput::RowsOnly || s.st.output == cmp.output)) {
+    auto& lengths = s.st.output == cmp.output
+                      ? result
+                      : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
+    {
+      const codecs::ScopedOutput reading_lengths{s.st, cmp.output};
+      ColumnReader::ScanCount(s, lengths, span, 0);
+    }
+    const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
+    const auto& validity = duckdb::FlatVector::Validity(lengths);
+    duckdb::idx_t kept = 0;
+    cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
+      for (duckdb::idx_t i = 0; i < sel_count; ++i) {
+        const auto row = sel.get_index(i);
+        sel.set_index(kept, row);
+        kept += validity.RowIsValid(row) && pass(data[row]);
+      }
+    });
+    return kept;
+  }
+  return DispatchOutput(s.st.output, [&]<ColumnOutput O>() {
+    auto& values = codecs::ValuesFor<O>(s.st, _type, result);
+    {
+      const codecs::ScopedOutput reading_values{s.st, ColumnOutput::Values};
+      ColumnReader::ScanCount(s, values, span, 0);
+    }
+    return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
+                                   result);
+  });
 }
 
 bool ColumnReader::ValiditySpanAllValid(ScanState& s, uint64_t anchor,

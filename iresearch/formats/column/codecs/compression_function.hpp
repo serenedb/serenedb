@@ -168,16 +168,15 @@ struct ColumnScanState {
   std::unique_ptr<VectorScratch> values;
 };
 
-class ValuesOutput {
+class ScopedOutput {
  public:
-  explicit ValuesOutput(ColumnScanState& state) noexcept
-    : _state{state},
-      _output{std::exchange(state.output, ColumnOutput::Values)} {}
+  ScopedOutput(ColumnScanState& state, ColumnOutput output) noexcept
+    : _state{state}, _output{std::exchange(state.output, output)} {}
 
-  ValuesOutput(const ValuesOutput&) = delete;
-  ValuesOutput& operator=(const ValuesOutput&) = delete;
+  ScopedOutput(const ScopedOutput&) = delete;
+  ScopedOutput& operator=(const ScopedOutput&) = delete;
 
-  ~ValuesOutput() { _state.output = _output; }
+  ~ScopedOutput() { _state.output = _output; }
 
  private:
   ColumnScanState& _state;

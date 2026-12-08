@@ -608,10 +608,12 @@ SELECT (SELECT sum(length(p)) FROM slk_codes WHERE p <> '') = (SELECT sum(length
        (SELECT sum(length(u)) FROM slk_codes WHERE u <> '') = (SELECT sum(length(u || '')) FROM slk_codes WHERE u || '' <> '') AS u,
        (SELECT sum(length(n)) FROM slk_codes WHERE octet_length(n) < 15) = (SELECT sum(length(n || '')) FROM slk_codes WHERE octet_length(n || '') < 15) AS n,
        (SELECT sum(length(pl)) FROM slk_codes WHERE pl <> '') = (SELECT sum(length(pl || '')) FROM slk_codes WHERE pl || '' <> '') AS pl,
-       (SELECT sum(octet_length(pz)) FROM slk_codes WHERE length(pz) > 20) = (SELECT sum(octet_length(pz || '')) FROM slk_codes WHERE length(pz || '') > 20) AS pz;
+       (SELECT sum(octet_length(pz)) FROM slk_codes WHERE length(pz) > 20) = (SELECT sum(octet_length(pz || '')) FROM slk_codes WHERE length(pz || '') > 20) AS pz,
+       (SELECT sum(length(n)) FROM slk_codes WHERE length(n) > 20) = (SELECT sum(length(n || '')) FROM slk_codes WHERE length(n || '') > 20) AS onpair_chars,
+       (SELECT sum(length(un)) FROM slk_codes WHERE length(un) > 20) = (SELECT sum(length(un || '')) FROM slk_codes WHERE length(un || '') > 20) AS uncompressed_chars;
 ----
-p	t	u	n	pl	pz
-t	t	t	t	t	t
+p	t	u	n	pl	pz	onpair_chars	uncompressed_chars
+t	t	t	t	t	t	t	t
 
 
 query

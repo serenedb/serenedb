@@ -822,7 +822,7 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
     scratch.Reference(duckdb::Vector{OutputType(O, Type()), span});
     auto& values = codecs::ValuesFor<O>(s.st, Type(), scratch);
     {
-      const codecs::ValuesOutput reading_values{s.st};
+      const codecs::ScopedOutput reading_values{s.st, ColumnOutput::Values};
       _patch_base->ScanCount(s, values, span, 0);
     }
     if (values.size() < span) {

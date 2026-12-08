@@ -118,12 +118,21 @@ template<ColumnOutput O, typename From, typename To>
   requires kLengthOutput<O>
 void WriteLengths(const duckdb::Vector& values, duckdb::idx_t count, From from,
                   To to, duckdb::Vector& out) {
+  auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(out);
+  auto& validity = duckdb::FlatVector::ValidityMutable(out);
+  if (values.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
+      duckdb::FlatVector::Validity(values).CannotHaveNull() &&
+      validity.CannotHaveNull()) {
+    const auto* strings = duckdb::FlatVector::GetData<duckdb::string_t>(values);
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      data[to(i)] = Output<O>::Of(strings[from(i)]);
+    }
+    return;
+  }
   duckdb::UnifiedVectorFormat format;
   values.ToUnifiedFormat(format);
   const auto* strings =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
-  auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(out);
-  auto& validity = duckdb::FlatVector::ValidityMutable(out);
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto at = format.sel->get_index(from(i));
     const auto row = to(i);

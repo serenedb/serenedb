@@ -1,8 +1,8 @@
-statement error
-SELECT json_structure(repeat('[', 1000000) || repeat(']', 1000000)) AS s
+query
+SELECT json_structure(repeat('[', 1000000) || repeat(']', 1000000)) = repeat('[', 1000000) || '"NULL"' || repeat(']', 1000000) AS r
 ----
-db error: ERROR: stack depth limit exceeded
-
+r
+t
 
 query
 SELECT json_structure(repeat('[', 2000) || '1' || repeat(']', 2000)) = repeat('[', 2000) || '"BIGINT"' || repeat(']', 2000) AS r

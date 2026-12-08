@@ -1297,7 +1297,6 @@ bool TsDictFacetPushdown::AggregatesOk() const {
 
 void TsDictFacetPushdown::EmitScanColumns() {
   _cols.reserve(_aggr.groups.size());
-  _found->Bind().ts_dict.group_rows = true;
   for (size_t g = 0; g < _aggr.groups.size(); ++g) {
     const auto& key = _keys[g];
     auto& bind_data = _found->Bind();
@@ -2191,8 +2190,8 @@ class TsDictFilterClaim {
             _having_and[f] = std::make_unique<irs::BooleanFilter>();
           }
           _having_and[f]->Add(std::move(one), irs::Occur::Must);
-          const bool exact = !_bind_data.ts_dict.group_rows || _row_origin[i] ||
-                             (EnumeratedFieldCount() == 1 && !req.nulls);
+          const bool exact =
+            _row_origin[i] || (EnumeratedFieldCount() == 1 && !req.nulls);
           _routes[i] =
             exact ? TsDictRoute::HavingFast : TsDictRoute::PostFilter;
           break;
@@ -2218,8 +2217,7 @@ class TsDictFilterClaim {
         EnumFieldRefs refs;
         CollectEnumFieldRefs(filter, _key_by_field, _scan, refs);
         if (refs.OnlyField() &&
-            (EnumeratedFieldCount() == 1 ||
-             (_bind_data.ts_dict.group_rows && !refs.matched_key))) {
+            (EnumeratedFieldCount() == 1 || !refs.matched_key)) {
           _routes[i] = TsDictRoute::PostFilter;
           continue;
         }

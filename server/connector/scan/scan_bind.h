@@ -183,7 +183,6 @@ struct TsDictRequest {
 
 struct TsDictSpec {
   std::vector<TsDictRequest> requests;
-  bool group_rows = false;
 
   bool Active() const noexcept { return !requests.empty(); }
 

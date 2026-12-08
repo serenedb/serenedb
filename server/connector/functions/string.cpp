@@ -1725,13 +1725,24 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
   }
 
   // encode(bytea, text) -> text
-  duckdb::ScalarFunction encode{
-    "encode",
-    {duckdb::LogicalType::BLOB, duckdb::LogicalType::VARCHAR},
-    duckdb::LogicalType::VARCHAR,
-    EncodeFunction,
-    EncodeBind};
-  loader.RegisterFunction(std::move(encode));
+  {
+    duckdb::ScalarFunctionSet set{"encode"};
+    for (const auto& function :
+         loader.GetFunction(duckdb::Identifier{"encode"}).functions.functions) {
+      if (function->GetSignature().GetParameters().size() == 1) {
+        set.AddFunction(function);
+      }
+    }
+    set.AddFunction(duckdb::ScalarFunction{
+      "encode",
+      {duckdb::LogicalType::BLOB, duckdb::LogicalType::VARCHAR},
+      duckdb::LogicalType::VARCHAR,
+      EncodeFunction,
+      EncodeBind});
+    duckdb::CreateScalarFunctionInfo info{std::move(set)};
+    info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
+    loader.RegisterFunction(std::move(info));
+  }
 
   // decode(text, text) -> bytea
   duckdb::ScalarFunction decode{

@@ -101,5 +101,16 @@ h
 616263
 
 
+query
+SELECT encode('abc', 'hex') AS h
+----
+h
+616263
+
+
+statement error (22023)
+SELECT encode('abc', 'utf-16')
+
+
 statement ok
 DROP TABLE bytea_input_text

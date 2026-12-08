@@ -241,21 +241,13 @@ wild	{2}
 wild_pos	{2}
 
 query
-EXPLAIN SELECT id FROM bp_kw_idx
+EXPLAIN (FORMAT compact) SELECT id FROM bp_kw_idx
 WHERE v @@ ts_regexp('mr.beast', 'posix') OR v @@ ts_regexp('b.ea.st') OR v @@ ts_like('%beast')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: bp_kw_idx                             │
-│ Lookup: search                               │
-│ Index Filter:                                │
-│ ╭─ Automaton ──────────────────────────────╮ │
-│ │ Field: v(string)                         │ │
-│ │ Pattern: (?:mr.beast)|(?:b.ea.st)|%beast │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Projections: id                              │
-│ ~1 row                                       │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: bp_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: v(string); Pattern: (?:mr.beast)|(?:b.ea.st)|%beast}
 
 # A BYTEA pattern on a VARCHAR column compares bytes there too, and its
 # wildcard index finds what a keyword index finds.

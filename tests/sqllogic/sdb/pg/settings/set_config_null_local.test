@@ -2,14 +2,6 @@ statement ok
 SET statement_timeout = '5s';
 
 
-skipif pg-wire-extended
-statement error
-SELECT set_config('statement_timeout', NULL, true);
-----
-db error: ERROR: RESET LOCAL can only be used in transaction blocks
-
-
-onlyif pg-wire-extended
 query
 SELECT set_config('statement_timeout', NULL, true) AS v;
 ----

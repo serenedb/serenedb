@@ -30,6 +30,7 @@
 #include <duckdb.hpp>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
+#include <duckdb/common/enum_util.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
@@ -40,6 +41,7 @@
 #include <duckdb/function/scalar/string_functions.hpp>
 #include <duckdb/main/appender.hpp>
 #include <duckdb/main/client_context.hpp>
+#include <duckdb/main/config.hpp>
 #include <duckdb/planner/expression/bound_comparison_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
@@ -71,6 +73,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 namespace {
@@ -256,17 +259,6 @@ constexpr ColArm kColArms[] = {
   {"zstd9", COMPRESSION_ZSTD, 9},
   {"zstd12", COMPRESSION_ZSTD, 12},
   {"zstd19", COMPRESSION_ZSTD, 19},
-  {"dict_zxc1", COMPRESSION_DICT_ZXC, 1},
-  {"dict_zxc2", COMPRESSION_DICT_ZXC, 2},
-  {"dict_zxc3", COMPRESSION_DICT_ZXC, 3},
-  {"dict_zxc4", COMPRESSION_DICT_ZXC, 4},
-  {"dict_zxc5", COMPRESSION_DICT_ZXC, 5},
-  {"dict_zxc6", COMPRESSION_DICT_ZXC, 6},
-  {"dict_zxc7", COMPRESSION_DICT_ZXC, 7},
-  {"zxc1", COMPRESSION_ZXC, 1},
-  {"zxc3", COMPRESSION_ZXC, 3},
-  {"zxc5", COMPRESSION_ZXC, 5},
-  {"zxc7", COMPRESSION_ZXC, 7},
   {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
 };
 
@@ -886,8 +878,7 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
   }
   const auto source = ValueAt(Data().rows / 2).GetValue<std::string>();
   const auto continuation = [&](size_t i) {
-    return i < source.size() &&
-           (static_cast<unsigned char>(source[i]) & 0xC0) == 0x80;
+    return i < source.size() && duckdb::Utf8Proc::IsContinuation(source[i]);
   };
   auto begin = source.size() / 3;
   while (continuation(begin)) {
@@ -910,6 +901,10 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
 }
 
 void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
+  if (like && Data().type.InternalType() != duckdb::PhysicalType::VARCHAR) {
+    state.SkipWithError("LIKE needs a VARCHAR column");
+    return;
+  }
   auto& seg = GetColSeg(arm);
   const auto rows = Data().rows;
   const auto filter = MakeFilter(like);
@@ -1061,6 +1056,18 @@ constexpr DuckArm kDuckArms[] = {
   {"uncompressed", "uncompressed", nullptr},
 };
 
+[[nodiscard]] bool SkipUnsupported(benchmark::State& state, size_t arm) {
+  const auto* compression = kDuckArms[arm].compression;
+  if (!compression ||
+      duckdb::DBConfig::GetConfig(CsDb()).TryGetCompressionFunction(
+        duckdb::EnumUtil::FromString<duckdb::CompressionType>(compression),
+        Data().type.InternalType())) {
+    return false;
+  }
+  state.SkipWithError("DuckDB has no such compression for the column's type");
+  return true;
+}
+
 struct DuckSeg {
   std::string path;
   std::unique_ptr<duckdb::DuckDB> db;
@@ -1136,6 +1143,9 @@ DuckSeg& GetDuckSeg(size_t arm) {
 }
 
 void DuckSeal(benchmark::State& state, size_t arm) {
+  if (SkipUnsupported(state, arm)) {
+    return;
+  }
   DuckSeg seg;
   seg.path = "/dev/shm/sdb_ccr_" + std::to_string(::getpid()) + "_seal_" +
              kDuckArms[arm].name + ".db";
@@ -1162,6 +1172,9 @@ void WithStorage(DuckSeg& seg, F&& f) {
 }
 
 void DuckScan(benchmark::State& state, size_t arm, bool flat) {
+  if (SkipUnsupported(state, arm)) {
+    return;
+  }
   auto& seg = GetDuckSeg(arm);
   const duckdb::vector<duckdb::StorageIndex> columns{duckdb::StorageIndex{0}};
   WithStorage(seg, [&](duckdb::ClientContext& ctx, duckdb::DataTable& storage,
@@ -1191,6 +1204,9 @@ void DuckScan(benchmark::State& state, size_t arm, bool flat) {
 }
 
 void DuckFetch(benchmark::State& state, size_t arm, bool point) {
+  if (SkipUnsupported(state, arm)) {
+    return;
+  }
   auto& seg = GetDuckSeg(arm);
   const auto& rows = ScatteredRows();
   std::vector<duckdb::row_t> ids(rows.begin(), rows.end());

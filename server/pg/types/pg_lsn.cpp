@@ -64,11 +64,11 @@ std::optional<irs::pg::SqlErrorData> TryParseLsn(std::string_view text,
 
 bool LsnToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<uint64_t, duckdb::string_t>(
     source, result, count, [&](uint64_t lsn) {
       char buffer[kLsnBufferSize];
-      return duckdb::StringVector::AddString(result, buffer,
-                                             WriteLsn(lsn, buffer));
+      return heap.AddString(buffer, WriteLsn(lsn, buffer));
     });
   return true;
 }

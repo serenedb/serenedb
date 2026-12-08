@@ -44,12 +44,10 @@ INSERT INTO cfm
 
 # Pure count: no predicate, no filters -- answered from reader metadata.
 query
-EXPLAIN SELECT count(*) FROM cfm_idx;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_idx;
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 
 query
@@ -61,24 +59,13 @@ n
 
 # Predicate count: per-segment count() of the query.
 query
-EXPLAIN SELECT count(*) FROM cfm_idx WHERE body @@ ts_phrase('fox');
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_idx WHERE body @@ ts_phrase('fox');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: cfm_idx           │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Term ──────────────╮  │
-│ │ Field: body(string) │  │
-│ │ Value: fox          │  │
-│ ╰─────────────────────╯  │
-│ Output: row-count only   │
-│ ~40 rows                 │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=40) Index: cfm_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 query
@@ -92,25 +79,13 @@ n
 # node) and applied during the count -- the filter column is read only for the
 # filter, so the scan stays count-only and never touches the lookup source.
 query
-EXPLAIN SELECT count(*) FROM cfm_idx WHERE body @@ ts_phrase('fox') AND c > 150;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_idx WHERE body @@ ts_phrase('fox') AND c > 150;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: cfm_idx           │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Term ──────────────╮  │
-│ │ Field: body(string) │  │
-│ │ Value: fox          │  │
-│ ╰─────────────────────╯  │
-│ Column Filter: c > 150   │
-│ Output: row-count only   │
-│ ~8 rows                  │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=8) Index: cfm_idx; Lookup: search; Column Filter: (c > 150); Output: row-count only
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 query
@@ -147,20 +122,11 @@ n
 
 # `.col` filter without any search predicate: still count-only, no lookup.
 query
-EXPLAIN SELECT count(*) FROM cfm_idx WHERE c > 150;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_idx WHERE c > 150;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: cfm_idx           │
-│ Lookup: search           │
-│ Output: row-count only   │
-│ Column Filter: c > 150   │
-│ ~40 rows                 │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=40) Index: cfm_idx; Lookup: search; Output: row-count only; Column Filter: (c > 150)
 
 
 query
@@ -206,25 +172,13 @@ n
 # materialization, so the count must stream through the lookup -- the Lookup
 # line stays, and the scan still emits no column data (row-count only).
 query
-EXPLAIN SELECT count(*) FROM cfm_idx WHERE body @@ ts_phrase('fox') AND d > 1700;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_idx WHERE body @@ ts_phrase('fox') AND d > 1700;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: cfm_idx           │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Term ──────────────╮  │
-│ │ Field: body(string) │  │
-│ │ Value: fox          │  │
-│ ╰─────────────────────╯  │
-│ Column Filter: d > 1700  │
-│ Output: row-count only   │
-│ ~8 rows                  │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=8) Index: cfm_idx; Lookup: search; Column Filter: (d > 1700); Output: row-count only
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 query
@@ -302,12 +256,10 @@ INSERT INTO cfm_st SELECT i, 'x'||i FROM generate_series(101,200) g(i);
 
 
 query
-EXPLAIN SELECT count(*) FROM cfm_st;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_st;
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 
 query
@@ -318,19 +270,11 @@ n
 
 
 query
-EXPLAIN SELECT count(*) FROM cfm_st WHERE a > 150;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_st WHERE a > 150;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: cfm_st            │
-│ Output: row-count only   │
-│ Column Filter: a > 150   │
-│ ~40 rows                 │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=40) Table: cfm_st; Output: row-count only; Column Filter: (a > 150)
 
 
 query
@@ -424,12 +368,10 @@ CREATE INDEX cfm_v_idx ON cfm_v USING inverted(body cfm_v_en) INCLUDE (c, t);
 
 # Pure count: reader metadata, no source touch.
 query
-EXPLAIN SELECT count(*) FROM cfm_v_idx;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_v_idx;
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 
 query
@@ -449,24 +391,13 @@ n
 
 # Predicate + INCLUDE'd-column filter: counted in-scan, no lookup.
 query
-EXPLAIN SELECT count(*) FROM cfm_v_idx WHERE body @@ ts_phrase('fox') AND c > 150;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_v_idx WHERE body @@ ts_phrase('fox') AND c > 150;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: cfm_v_idx         │
-│ Index Filter:            │
-│ ╭─ Term ──────────────╮  │
-│ │ Field: body(string) │  │
-│ │ Value: fox          │  │
-│ ╰─────────────────────╯  │
-│ Column Filter: c > 150   │
-│ Output: row-count only   │
-│ ~8 rows                  │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=8) Index: cfm_v_idx; Column Filter: (c > 150); Output: row-count only
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 query
@@ -480,23 +411,13 @@ n
 # filter is dropped from the scan and the count stays count-only -- the
 # dangling filter column must not force the lookup path.
 query
-EXPLAIN SELECT count(*) FROM cfm_v_idx WHERE body @@ ts_phrase('fox') AND t BETWEEN 1 AND 1000;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_v_idx WHERE body @@ ts_phrase('fox') AND t BETWEEN 1 AND 1000;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: cfm_v_idx         │
-│ Index Filter:            │
-│ ╭─ Term ──────────────╮  │
-│ │ Field: body(string) │  │
-│ │ Value: fox          │  │
-│ ╰─────────────────────╯  │
-│ Output: row-count only   │
-│ ~40 rows                 │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=40) Index: cfm_v_idx; Output: row-count only
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 query
@@ -509,25 +430,13 @@ n
 # Lookup-column filter (extra is not INCLUDE'd): the count must stream
 # through the parquet lookup; the scan still emits no column data.
 query
-EXPLAIN SELECT count(*) FROM cfm_v_idx WHERE body @@ ts_phrase('fox') AND extra > 1700;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM cfm_v_idx WHERE body @@ ts_phrase('fox') AND extra > 1700;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────╮
-│ Aggregates: count_star()    │
-│ ~1 row                      │
-╰──────────────┬──────────────╯
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: cfm_v_idx            │
-│ Lookup: glob parquet        │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Column Filter: extra > 1700 │
-│ Output: row-count only      │
-│ ~8 rows                     │
-╰─────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=8) Index: cfm_v_idx; Lookup: glob parquet; Column Filter: (extra > 1700); Output: row-count only
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 query

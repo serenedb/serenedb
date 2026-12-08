@@ -26,9 +26,9 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/lazy.hpp>
 #include <memory>
 #include <span>
 #include <utility>
@@ -146,9 +146,9 @@ class StoreVersion {
     const irs::ColumnReader* after;
   };
 
-  void RecomputeLost(std::span<const irs::SegmentView> added,
+  void RecomputeLost(Columns& columns, std::span<const irs::SegmentView> added,
                      std::span<const irs::SegmentView> removed,
-                     std::span<const ReplacedColumn> replaced);
+                     std::span<const ReplacedColumn> replaced) const;
   const Columns& LoadedColumns() const;
   const Terms& LoadedTerms() const;
   Columns BuildColumns() const;
@@ -165,10 +165,8 @@ class StoreVersion {
   uint64_t _docs = 0;
   uint64_t _live = 0;
   uint64_t _patched = 0;
-  mutable irs::BlockingOnce _columns_once;
-  mutable Columns _columns;
-  mutable irs::BlockingOnce _terms_once;
-  mutable Terms _terms;
+  irs::Lazy<Columns> _columns;
+  irs::Lazy<Terms> _terms;
 };
 
 }  // namespace sdb::search

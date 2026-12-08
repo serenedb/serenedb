@@ -20,11 +20,13 @@
 
 #include "iresearch/index/hit_batcher.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/planner/filter/expression_filter.hpp>
 #include <duckdb/planner/filter/table_filter_functions.hpp>
+#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <duckdb/storage/table/column_segment.hpp>
 #include <limits>
 
@@ -42,16 +44,17 @@ bool IsListLike(const duckdb::LogicalType& type) noexcept {
 
 constexpr duckdb::idx_t kDenseDensity = 32;
 constexpr duckdb::idx_t kMinDenseBatch = 64;
+constexpr uint64_t kMinAhead = duckdb::InputFile::MAX_HINT;
 
 }  // namespace
 
 HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
                        irs::field_id pk_field_id, bool track_scores,
-                       bool prefetch)
+                       uint64_t ahead_bytes)
   : _projections{projections},
     _pk_field_id{pk_field_id},
     _track_scores{track_scores},
-    _prefetch{prefetch} {
+    _ahead_bytes{ahead_bytes} {
   _sel_data = duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
 }
@@ -80,6 +83,11 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_col = nullptr;
   _rg_cache_begin = 1;
   _rg_cache_end = 0;
+  _ahead_rg_begin = 0;
+  _ahead_rg_end = 0;
+  _ahead_next_end = 0;
+  _ahead_refill = 0;
+  _ahead_window = 0;
   _col_reader = &segment.Base().Columns();
   if (_ctx) {
     _ctx->Reset(*_col_reader);
@@ -334,7 +342,7 @@ void HitBatcher::CloseGroup() {
 }
 
 void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
-  if (!_prefetch) {
+  if (_ahead_bytes == 0) {
     return;
   }
   const auto* file = _ctx ? _ctx->File() : nullptr;
@@ -346,6 +354,52 @@ void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
     c.reader->CollectBlocks(anchor, anchor + span - 1, _extents);
   }
   file->Prefetch(_extents);
+  ReadAhead(*file, anchor);
+}
+
+void HitBatcher::ReadAhead(const duckdb::InputFile& file, uint64_t row) {
+  if (_rg_col == nullptr || (row >= _ahead_rg_begin && row < _ahead_rg_end)) {
+    return;
+  }
+  const auto rows = _rg_col->RowCount();
+  const bool follows = row >= _ahead_rg_end && row < _ahead_next_end;
+  const auto end = _rg_col->RowGroupEnd(row);
+  _ahead_rg_begin = row;
+  _ahead_rg_end = end;
+  _ahead_next_end = end < rows ? _rg_col->RowGroupEnd(end) : end;
+  if (!follows) {
+    _ahead_refill = 0;
+    _ahead_window = 0;
+    return;
+  }
+  if (end < _ahead_refill) {
+    return;
+  }
+  _ahead_window = std::min(_ahead_bytes, std::max(_ahead_window * 2, kMinAhead));
+  _extents.clear();
+  uint64_t bytes = 0;
+  auto at = end;
+  _ahead_refill = 0;
+  while (at < rows && bytes < _ahead_window) {
+    const auto next = _rg_col->RowGroupEnd(at);
+    const auto from = _extents.size();
+    for (const auto& c : _columns) {
+      c.reader->CollectBlocks(at, next - 1, _extents);
+    }
+    for (auto i = from; i != _extents.size(); ++i) {
+      bytes += _extents[i].size;
+    }
+    at = next;
+    if (_ahead_refill == 0 && bytes * 2 >= _ahead_window) {
+      _ahead_refill = at;
+    }
+  }
+  if (_ahead_refill == 0) {
+    _ahead_refill = at;
+  }
+  if (!_extents.empty()) {
+    file.Hint(_extents, bytes);
+  }
 }
 
 void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {

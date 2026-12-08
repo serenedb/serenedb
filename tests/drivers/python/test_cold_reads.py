@@ -341,6 +341,86 @@ def test_a_cold_filtered_scan_asks_ahead_only_for_the_rows_its_filter_leaves(
     assert _rounds(reads) <= 4, _rounds(reads)
 
 
+ROW_GROUP = 122880
+
+
+def _col_reads(log: list[dict]) -> tuple[list[dict], int]:
+    reads = sorted((entry for entry in log if entry["key"].endswith(".col")),
+                   key=lambda entry: entry["began"])
+    fetched = 0
+    for entry in reads:
+        first, _, last = entry["range"].removeprefix("bytes=").partition("-")
+        fetched += int(last) - int(first) + 1
+    return reads, fetched
+
+
+def _cold_search(tmp_path: Path, name: str, body: str, groups: int,
+                 query: str) -> tuple[list[dict], int, int]:
+    """The .col requests of [query] over a one-segment table of [groups] row groups whose body is [body], the bytes
+    they fetched and the bytes of the file."""
+    location = f"s3://bucket/{name}-{tmp_path.name}"
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret",
+                                          "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                conn.execute(
+                    "CREATE TEXT SEARCH DICTIONARY words AS "
+                    "split_by_non_alpha(case := 'lower')")
+                conn.execute(
+                    "CREATE TABLE logs(body TEXT, v UBIGINT) "
+                    "WITH (compaction_interval = 0) TABLESPACE idx")
+                conn.execute(
+                    "CREATE INDEX logs_body ON logs USING inverted(body words)")
+                conn.execute(
+                    f"INSERT INTO logs SELECT {body}, hash(i) "
+                    f"FROM range({groups * ROW_GROUP}) t(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) logs")
+                expected = conn.execute(query).fetchall()
+                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                conn.execute("SET GLOBAL enable_external_file_cache = true")
+                fake.latency = 0.05
+                fake.log = []
+                rows = conn.execute(query).fetchall()
+                log, fake.log = fake.log, None
+        finally:
+            server.stop()
+        with fake.lock:
+            stored = [len(obj.data) for (_, key), obj in fake.objects.items()
+                      if key.endswith(".col")]
+    assert rows == expected
+    assert len(stored) == 1, stored
+    reads, fetched = _col_reads(log)
+    return reads, fetched, stored[0]
+
+
+def test_a_cold_search_that_matches_every_row_group_reads_its_columns_ahead(
+        tmp_path: Path) -> None:
+    groups = 48
+    reads, fetched, stored = _cold_search(
+        tmp_path, "search-ahead", "'alpha'", groups,
+        "SELECT v % 7, count(*) FROM logs WHERE body @@ 'alpha' "
+        "GROUP BY ALL ORDER BY ALL")
+    assert fetched * 10 >= stored * 9, (fetched, stored)
+    assert len(reads) * 4 <= groups, len(reads)
+    assert _rounds(reads) <= 8, _rounds(reads)
+
+
+def test_a_cold_search_that_matches_few_row_groups_reads_only_their_columns(
+        tmp_path: Path) -> None:
+    groups = 48
+    reads, fetched, stored = _cold_search(
+        tmp_path, "search-sparse",
+        f"CASE WHEN (i // {ROW_GROUP}) % 8 = 0 THEN 'alpha' ELSE 'beta' END",
+        groups,
+        "SELECT v % 7, count(*) FROM logs WHERE body @@ 'alpha' "
+        "GROUP BY ALL ORDER BY ALL")
+    assert 0 < fetched * 5 < stored, (fetched, stored)
+
+
 @pytest.mark.parametrize("query", [
     "SELECT count(*) FROM logs WHERE body @@ ts_regexp('c.che')",
     "SELECT id FROM logs WHERE body @@ 'cache' "

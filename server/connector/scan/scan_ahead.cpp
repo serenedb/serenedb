@@ -235,6 +235,11 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
 
 }  // namespace
 
+uint64_t WorkerAheadBytes(const ScanGlobalState& g) {
+  return std::clamp(kScanAhead / std::max<uint64_t>(g.workers, 1),
+                    kMinWorkerAhead, kMaxWorkerAhead);
+}
+
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   for (const auto& filter : g.col_filters) {
     if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
@@ -256,8 +261,7 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
     !g.Ordered() && absl::c_none_of(g.col_filters, [](const auto& filter) {
       return filter.is_dynamic;
     });
-  g.ahead_bytes =
-    std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
+  g.ahead_bytes = WorkerAheadBytes(g);
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
   RowGroupChecks checks;

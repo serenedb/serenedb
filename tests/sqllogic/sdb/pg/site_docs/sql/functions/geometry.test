@@ -678,7 +678,7 @@ query
 SELECT ST_Length_Spheroid('LINESTRING(0 0,1 0)'::GEOMETRY)::bigint AS meters;
 ----
 meters
-110574
+111319
 
 # DOCS_TEST: st_perimeter_spheroid
 # DOCS_TEST_BODY

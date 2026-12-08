@@ -48,7 +48,7 @@
 
 namespace sdb::search {
 
-int SearchEngine::MaxConcurrentCompactions() noexcept {
+int SearchEngine::DefaultConcurrentCompactions() noexcept {
   return std::max<int>(1, static_cast<int>(CountLogicalCores()) / 4 - 1);
 }
 

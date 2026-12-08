@@ -142,10 +142,14 @@ struct PlainScan final : SegmentScanState {
   IRS_FORCE_INLINE void Slices(duckdb::Vector& result, uint32_t first,
                                uint32_t end, Write&& write) {
     auto& arena = duckdb::StringVector::GetStringAllocator(result);
+    string_t slice;
     entries.leaf->ValuePrefixes(
       entries, first, end, SlicedBytes(args, ascii),
-      [&](uint32_t e, std::string_view value) IRS_FORCE_INLINE {
-        write(e, StoreString(arena, Slice(value, args, ascii)));
+      [&](uint32_t e, std::string_view value, bool same) IRS_FORCE_INLINE {
+        if (!same || e == first) {
+          slice = StoreString(arena, Slice(value, args, ascii));
+        }
+        write(e, slice);
       });
   }
 

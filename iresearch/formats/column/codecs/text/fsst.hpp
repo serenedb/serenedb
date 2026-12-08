@@ -27,6 +27,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <duckdb/common/types/string_type.hpp>
 #include <memory>
 #include <span>
@@ -147,7 +148,35 @@ struct Fsst8 {
                                        const uint8_t* masks,
                                        const unsigned char* in, size_t size,
                                        Visit&& visit) noexcept {
-    for (size_t i = 0; i < size; ++i) {
+    const auto symbol = [&](uint32_t code) IRS_FORCE_INLINE {
+      visit(uint32_t{imported.len[code]}, uint32_t{masks[code]});
+    };
+    size_t i = 0;
+    while (i + sizeof(uint32_t) <= size) {
+      uint32_t block;
+      std::memcpy(&block, in + i, sizeof(block));
+      const uint32_t escapes =
+        (block & 0x80808080u) &
+        ((((~block) & 0x7F7F7F7Fu) + 0x7F7F7F7Fu) ^ 0x80808080u);
+      if (escapes == 0) [[likely]] {
+        symbol(in[i]);
+        symbol(in[i + 1]);
+        symbol(in[i + 2]);
+        symbol(in[i + 3]);
+        i += sizeof(block);
+        continue;
+      }
+      const auto stop = i + static_cast<size_t>(std::countr_zero(escapes)) / 8;
+      for (; i < stop; ++i) {
+        symbol(in[i]);
+      }
+      i += 2;
+      if (i > size) [[unlikely]] {
+        return false;
+      }
+      visit(1u, Lead(in[i - 1]));
+    }
+    for (; i < size; ++i) {
       const uint32_t code = in[i];
       if (code == FSST_ESC) [[unlikely]] {
         if (++i == size) [[unlikely]] {
@@ -155,7 +184,7 @@ struct Fsst8 {
         }
         visit(1u, Lead(in[i]));
       } else {
-        visit(uint32_t{imported.len[code]}, uint32_t{masks[code]});
+        symbol(code);
       }
     }
     return true;

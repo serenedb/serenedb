@@ -67,17 +67,34 @@ class Table {
     const auto mask = _mask;
     const auto limit = _count;
     uint64_t off = 0;
-    for (auto bit = first * bits, end = (first + count) * bits;
-         bit != end && off < bytes; bit += bits) {
-      uint32_t word = 0;
-      std::memcpy(&word, stream + bit / 8, 3);
-      const auto code = (word >> (bit % 8)) & mask;
+    const auto copy = [&](uint32_t code) IRS_FORCE_INLINE {
       if (code >= limit) [[unlikely]] {
         Corrupted();
       }
       const auto token = tokens[code];
       std::memcpy(out + off, data + (token & 0xFFFFFF), kMaxToken);
       off += token >> 24;
+    };
+    auto bit = first * bits;
+    const auto end = (first + count) * bits;
+    const uint64_t batch = (64 - 7) / bits;
+    while (off < bytes && bit + batch * bits <= end) {
+      uint64_t word;
+      std::memcpy(&word, stream + bit / 8, sizeof(word));
+      word >>= bit % 8;
+      for (uint64_t k = 0; k < batch; ++k) {
+        copy(static_cast<uint32_t>(word) & mask);
+        if (off >= bytes) {
+          return off;
+        }
+        word >>= bits;
+      }
+      bit += batch * bits;
+    }
+    for (; bit != end && off < bytes; bit += bits) {
+      uint32_t word = 0;
+      std::memcpy(&word, stream + bit / 8, 3);
+      copy((word >> (bit % 8)) & mask);
     }
     return off;
   }

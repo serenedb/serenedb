@@ -312,7 +312,7 @@ struct Scan : EntryScan {
       const auto to = std::min(end, s.FrameEnd(f));
       if (s.decoded[f]) {
         for (auto e = first; e < to; ++e) {
-          visit(e, s.values[e].AsView());
+          visit(e, s.values[e].AsView(), false);
         }
         first = to;
         continue;
@@ -322,6 +322,7 @@ struct Scan : EntryScan {
       const uint64_t enc_end = CompEnd(m);
       uint64_t enc_off = groups.EntryOffset(s.length_reader, m, f, first);
       uint32_t held = std::numeric_limits<uint32_t>::max();
+      uint32_t prev = std::numeric_limits<uint32_t>::max();
       for (auto e = first; e < to; ++e) {
         const auto id = ids.At(e);
         const uint64_t enc = s.length_reader.At(e);
@@ -331,7 +332,7 @@ struct Scan : EntryScan {
         }
         const auto prefix = Prefix(id);
         if (prefix.size() >= want) {
-          visit(e, prefix);
+          visit(e, prefix, id == prev);
         } else {
           if (held != id) {
             if (!prefix.empty()) {
@@ -347,8 +348,9 @@ struct Scan : EntryScan {
           if (dec > rest + fsst::kPrefixSlack) [[unlikely]] {
             ThrowCorrupted("text", "entry is inconsistent");
           }
-          visit(e, std::string_view{out, prefix.size() + dec});
+          visit(e, std::string_view{out, prefix.size() + dec}, false);
         }
+        prev = id;
         enc_off += enc;
       }
       first = to;

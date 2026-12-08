@@ -214,7 +214,7 @@ struct Scan : EntryScan {
       const auto to = std::min(end, s.FrameEnd(f));
       if (s.decoded[f]) {
         for (auto e = first; e < to; ++e) {
-          visit(e, s.values[e].AsView());
+          visit(e, s.values[e].AsView(), false);
         }
         first = to;
         continue;
@@ -230,8 +230,10 @@ struct Scan : EntryScan {
         if (token + count > tokens.comp_len) [[unlikely]] {
           ThrowCorrupted("text", "entry is inconsistent");
         }
-        visit(e, std::string_view{
-                   out, table.DecodePrefix(stream, token, count, out, want)});
+        visit(e,
+              std::string_view{
+                out, table.DecodePrefix(stream, token, count, out, want)},
+              false);
         token += count;
       }
       first = to;
@@ -440,18 +442,27 @@ void Table::CopyExact(char* to, const char* from, uint32_t len) noexcept {
 }
 
 const uint8_t* Table::LeadCounts() {
-  if (_leads.empty()) {
-    _leads.resize(_count);
-    for (uint32_t code = 0; code < _count; ++code) {
-      const auto token = _tokens[code];
-      const auto* from =
-        reinterpret_cast<const uint8_t*>(_bytes.data()) + (token & 0xFFFFFF);
-      uint32_t leads = 0;
-      for (uint32_t i = 0; i < token >> 24; ++i) {
-        leads += (from[i] & 0xC0) != 0x80;
-      }
-      _leads[code] = static_cast<uint8_t>(leads);
-    }
+  if (!_leads.empty()) {
+    return _leads.data();
+  }
+  constexpr uint64_t kHigh = 0x8080808080808080;
+  const auto* bytes = reinterpret_cast<const uint8_t*>(_bytes.data());
+  const auto words = _bytes.size() / sizeof(uint64_t);
+  std::vector<uint8_t> marks(words + sizeof(uint64_t), 0);
+  for (size_t w = 0; w < words; ++w) {
+    uint64_t word;
+    std::memcpy(&word, bytes + w * sizeof(word), sizeof(word));
+    const auto leads = (~(word & ~(word << 1)) & kHigh) >> 7;
+    marks[w] = static_cast<uint8_t>((leads * 0x0102040810204080) >> 56);
+  }
+  _leads.resize(_count);
+  for (uint32_t code = 0; code < _count; ++code) {
+    const auto token = _tokens[code];
+    const auto at = token & 0xFFFFFF;
+    uint64_t bits;
+    std::memcpy(&bits, marks.data() + at / 8, sizeof(bits));
+    _leads[code] = static_cast<uint8_t>(
+      std::popcount((bits >> (at % 8)) & ((uint64_t{1} << (token >> 24)) - 1)));
   }
   return _leads.data();
 }

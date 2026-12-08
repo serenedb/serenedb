@@ -626,30 +626,14 @@ struct DictionaryScan final : SegmentScanState {
     if (slices) {
       return slices;
     }
-    const uint32_t n = entries.header.entry_count;
-    if constexpr (kDecodesPrefixes<Shape::Dictionary, Leaf>) {
-      if (!full) {
-        return CachedArray(
-          slices, entries.type, n, uint64_t{n} * (sizeof(string_t) + 1),
-          [&](duckdb::Vector& data) { return FillSlices(data); }, "#slice",
-          args.skip, ":", args.take);
-      }
-    } else {
+    if constexpr (!kDecodesPrefixes<Shape::Dictionary, Leaf>) {
       EnsureDictionary();
     }
-    slices =
-      duckdb::DictionaryVector::CreateReusableDictionary(entries.type, n);
-    auto& data = slices->data;
-    duckdb::StringVector::AddHeapReference(data, entries.dictionary->data);
-    auto* out = duckdb::FlatVector::GetDataMutable<string_t>(data);
-    const auto* values = entries.values;
-    for (uint32_t e = 0; e < n; ++e) {
-      out[e] = SliceOf(values[e], args, ascii);
-    }
-    if (nullable) {
-      duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);
-    }
-    return slices;
+    const uint32_t n = entries.header.entry_count;
+    return CachedArray(
+      slices, entries.type, n, uint64_t{n} * (sizeof(string_t) + 1),
+      [&](duckdb::Vector& data) { return FillSlices(data); }, "#slice",
+      args.skip, ":", args.take);
   }
 
   uint64_t FillSlices(duckdb::Vector& data) {
@@ -658,15 +642,30 @@ struct DictionaryScan final : SegmentScanState {
     auto& arena = duckdb::StringVector::GetStringAllocator(data);
     uint64_t heap = 0;
     out[kNullEntry] = string_t{};
+    const auto keep = [&](uint32_t e, std::string_view value, bool same)
+                        IRS_FORCE_INLINE {
+                          if (same) {
+                            out[e] = out[e - 1];
+                            return;
+                          }
+                          const auto slice = Slice(value, args, ascii);
+                          if (e > kFirstEntry && slice == out[e - 1].AsView()) {
+                            out[e] = out[e - 1];
+                            return;
+                          }
+                          out[e] = StoreString(arena, slice);
+                          heap += slice.size();
+                        };
     if (n > kFirstEntry) {
-      Open();
-      entries.leaf->ValuePrefixes(
-        entries, kFirstEntry, n, SlicedBytes(args, ascii),
-        [&](uint32_t e, std::string_view value) IRS_FORCE_INLINE {
-          const auto slice = Slice(value, args, ascii);
-          out[e] = StoreString(arena, slice);
-          heap += slice.size();
-        });
+      if (full) {
+        for (uint32_t e = kFirstEntry; e < n; ++e) {
+          keep(e, entries.values[e].AsView(), false);
+        }
+      } else if constexpr (kDecodesPrefixes<Shape::Dictionary, Leaf>) {
+        Open();
+        entries.leaf->ValuePrefixes(entries, kFirstEntry, n,
+                                    SlicedBytes(args, ascii), keep);
+      }
     }
     if (nullable) {
       duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);

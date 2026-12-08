@@ -324,7 +324,7 @@ template<Shape S, typename Leaf>
 inline constexpr bool kDecodesPrefixes =
   requires(Leaf& leaf, EntryFrames<S, Leaf>& s) {
     leaf.ValuePrefixes(s, uint32_t{}, uint32_t{}, uint64_t{},
-                       [](uint32_t, std::string_view) {});
+                       [](uint32_t, std::string_view, bool) {});
   };
 
 template<typename Leaf>

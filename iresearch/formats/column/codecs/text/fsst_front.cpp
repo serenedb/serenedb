@@ -374,6 +374,35 @@ void ChainSizes(const fsst::Decoder<Impl>& fsst, const char* in,
 
 class LeadBits {
  public:
+  class Cursor {
+   public:
+    IRS_FORCE_INLINE void Append(uint32_t len, uint64_t mask) noexcept {
+      const auto shift = _shift;
+      _cur |= mask << shift;
+      const auto next = shift + len;
+      if (next < 64) [[likely]] {
+        _shift = next;
+        return;
+      }
+      _words[_word] = _cur;
+      _counts[_word + 1] = _counts[_word] + std::popcount(_cur);
+      ++_word;
+      _cur = next == 64 ? 0 : mask >> (64 - shift);
+      _shift = next - 64;
+    }
+
+    IRS_FORCE_INLINE void Finish() const noexcept { _words[_word] = _cur; }
+
+   private:
+    friend class LeadBits;
+
+    uint64_t* _words;
+    uint32_t* _counts;
+    uint64_t _cur;
+    uint32_t _word;
+    uint32_t _shift;
+  };
+
   void Reserve(uint64_t bytes) {
     const auto words = bytes / 64 + 2;
     if (words > _words.size()) {
@@ -382,36 +411,22 @@ class LeadBits {
     }
   }
 
-  IRS_FORCE_INLINE uint64_t Share(uint64_t lcp) noexcept {
-    _word = static_cast<uint32_t>(lcp / 64);
-    _shift = static_cast<uint32_t>(lcp % 64);
-    _cur = _shift == 0 ? 0 : _words[_word] & (~uint64_t{0} >> (64 - _shift));
-    return _counts[_word] + std::popcount(_cur);
+  IRS_FORCE_INLINE Cursor Share(uint64_t lcp, uint64_t& chars) noexcept {
+    Cursor cursor;
+    cursor._words = _words.data();
+    cursor._counts = _counts.data();
+    cursor._word = static_cast<uint32_t>(lcp / 64);
+    cursor._shift = static_cast<uint32_t>(lcp % 64);
+    cursor._cur = cursor._shift == 0 ? 0
+                                     : cursor._words[cursor._word] &
+                                         (~uint64_t{0} >> (64 - cursor._shift));
+    chars = cursor._counts[cursor._word] + std::popcount(cursor._cur);
+    return cursor;
   }
-
-  IRS_FORCE_INLINE void Append(uint32_t len, uint64_t mask) noexcept {
-    const auto shift = _shift;
-    _cur |= mask << shift;
-    const auto next = shift + len;
-    if (next < 64) [[likely]] {
-      _shift = next;
-      return;
-    }
-    _words[_word] = _cur;
-    _counts[_word + 1] = _counts[_word] + std::popcount(_cur);
-    ++_word;
-    _cur = next == 64 ? 0 : mask >> (64 - shift);
-    _shift = next - 64;
-  }
-
-  IRS_FORCE_INLINE void Finish() noexcept { _words[_word] = _cur; }
 
  private:
   ScratchVector<uint64_t> _words;
   std::vector<uint32_t> _counts;
-  uint64_t _cur = 0;
-  uint32_t _word = 0;
-  uint32_t _shift = 0;
 };
 
 template<typename Impl, typename Visit>
@@ -428,17 +443,18 @@ void ChainChars(const fsst::Decoder<Impl>& fsst, const uint8_t* masks,
       ThrowCorrupted("text", "front coding is inconsistent");
     }
     bits.Reserve(lcp + enc * fsst::kMaxExpansion);
-    uint64_t chars = bits.Share(lcp);
+    uint64_t chars = 0;
+    auto cursor = bits.Share(lcp, chars);
     uint64_t len = lcp;
     if (!fsst.Symbols(in + enc_off, enc, masks,
                       [&](uint32_t n, uint32_t mask) IRS_FORCE_INLINE {
-                        bits.Append(n, mask);
+                        cursor.Append(n, mask);
                         chars += std::popcount(mask);
                         len += n;
                       })) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
-    bits.Finish();
+    cursor.Finish();
     if (e >= first) {
       visit(e, chars);
     }
@@ -461,7 +477,8 @@ void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
     if (!(lcp <= prev_len && enc_off + enc <= enc_end)) [[unlikely]] {
       ThrowCorrupted("text", "front coding is inconsistent");
     }
-    if (lcp < bytes) {
+    const bool same = e != restart && lcp >= bytes;
+    if (!same) {
       const auto want = bytes - lcp;
       const auto dec =
         enc == 0 ? 0 : fsst.DecodePrefix(in + enc_off, enc, out + lcp, want);
@@ -475,7 +492,7 @@ void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
       prev_len = kUnknown;
     }
     if (e >= first) {
-      visit(e, std::string_view{out, held});
+      visit(e, std::string_view{out, held}, same);
     }
     enc_off += enc;
   }
@@ -1009,7 +1026,7 @@ struct Scan {
       const auto to = std::min(end, s.FrameEnd(f));
       if (s.decoded[f]) {
         for (auto e = first; e < to; ++e) {
-          visit(e, s.values[e].AsView());
+          visit(e, s.values[e].AsView(), false);
         }
         first = to;
         continue;

@@ -54,6 +54,232 @@ t	t	t
 
 
 query
+SELECT array_to_string(ARRAY[[1, 2], [3, 4]], ',') AS two,
+       array_to_string(ARRAY[[1, NULL], [3, 4]], ',', '*') AS two_star,
+       array_to_string(ARRAY[[1, NULL], [3, 4]], ',') AS two_skipped,
+       array_to_string(ARRAY[[['a', 'b'], ['c', NULL]], [['e', 'f'], ['g', 'h']]], '-', '?') AS three;
+----
+two	two_star	two_skipped	three
+1,2,3,4	1,*,3,4	1,3,4	a-b-c-?-e-f-g-h
+
+
+query
+SELECT array_to_string(ARRAY[NULL, NULL]::int[], ',') = '' AS all_skipped,
+       array_to_string(ARRAY[]::int[], ',') = '' AS empty,
+       array_to_string(ARRAY[1, 2], NULL) IS NULL AS null_separator,
+       array_to_string(NULL::int[], ',') IS NULL AS null_array;
+----
+all_skipped	empty	null_separator	null_array
+t	t	t	t
+
+
+query
+SELECT id, array_to_string(a, s, n) AS joined
+FROM (VALUES (1, ARRAY[1, NULL], ',', '*'), (2, ARRAY[3, NULL], NULL, '*'), (3, ARRAY[5, NULL], ';', NULL), (4, NULL, ',', '*')) t(id, a, s, n)
+ORDER BY id;
+----
+id	joined
+1	1,*
+2	NULL
+3	5
+4	NULL
+
+
+query
+SELECT id, array_to_string(a, s) AS joined
+FROM (VALUES (1, ARRAY[[1, 2], [3, NULL]], '-'), (2, ARRAY[[4, 5], [6, 7]], '')) t(id, a, s)
+ORDER BY id;
+----
+id	joined
+1	1-2-3
+2	4567
+
+
+query
+SELECT id, array_to_string(a, ',') = '' AS is_empty
+FROM (VALUES (1, ARRAY[1, 2]), (2, NULL), (3, ARRAY[]::int[]), (4, ARRAY[NULL]::int[])) t(id, a)
+ORDER BY id;
+----
+id	is_empty
+1	f
+2	NULL
+3	t
+4	t
+
+
+query
+SELECT array_to_string('{"1 2","3"}'::int2vector[], ',') AS vectors,
+       array_to_string('1 2 3'::int2vector, ',') AS one_vector,
+       array_to_string('{"1 2","3"}'::oidvector[], ';') AS oids;
+----
+vectors	one_vector	oids
+1 2,3	1,2,3	1 2;3
+
+
+query
+SELECT array_to_string(ARRAY[(-32768)::int2, 32767::int2], '') AS int2s,
+       array_to_string(ARRAY[(-2147483648)::int4, 2147483647, 0], ', ') AS int4s,
+       array_to_string(ARRAY[(-9223372036854775808)::int8, 9223372036854775807], ' | ') AS int8s,
+       array_to_string(ARRAY[1::oid, 2::oid], ',') AS oids;
+----
+int2s	int4s	int8s	oids
+-3276832767	-2147483648, 2147483647, 0	-9223372036854775808 | 9223372036854775807	1,2
+
+
+query
+SELECT array_to_string(ARRAY[1, 22, 333, 4444, 55555, 666666, 7777777, 88888888, 999999999, 1000000000], ',') AS widths,
+       array_to_string(ARRAY[12345678901234567, 1234567890123456, 123456789012345678, 9, 99999999, 100000000]::int8[], ';') AS wide;
+----
+widths	wide
+1,22,333,4444,55555,666666,7777777,88888888,999999999,1000000000	12345678901234567;1234567890123456;123456789012345678;9;99999999;100000000
+
+
+query
+SELECT array_to_string(ARRAY[1, NULL, 3], ',', 'a null text longer than twelve') AS long_null,
+       array_to_string(ARRAY[NULL, 12345678, NULL]::int[], '<a separator longer than twelve>', '?') AS long_glue,
+       array_to_string(ARRAY[1, 2], '') AS no_glue,
+       array_to_string(ARRAY[5, NULL, -7], ', ') AS skipped;
+----
+long_null	long_glue	no_glue	skipped
+1,a null text longer than twelve,3	?<a separator longer than twelve>12345678<a separator longer than twelve>?	12	5, -7
+
+
+query
+SELECT array_to_string(ARRAY[-1, 2, NULL, 3], ',', '*') AS int4_signed,
+       array_to_string(ARRAY[1, NULL, 3]::int8[], ',', '*') AS int8_plain,
+       array_to_string(ARRAY[-1, NULL, 3]::int8[], ',', '*') AS int8_signed,
+       array_to_string(ARRAY[1, NULL, 333, 4, 55555]::int8[], ',', '*') AS int8_widths,
+       array_to_string(ARRAY[-1, NULL, 333, -4, 55555]::int8[], ',', '*') AS int8_signed_widths;
+----
+int4_signed	int8_plain	int8_signed	int8_widths	int8_signed_widths
+-1,2,*,3	1,*,3	-1,*,3	1,*,333,4,55555	-1,*,333,-4,55555
+
+
+query
+SELECT array_to_string(ARRAY['a text value longer than twelve', 'short', '', NULL, 'exactly12chr'], ', ', '(null)') AS texts,
+       array_to_string(ARRAY['ab', 'cd', NULL], '', '') AS empty_null,
+       array_to_string(ARRAY['', ''], '-') AS one_dash,
+       array_to_string(ARRAY['a text value longer than twelve', 'x'], '<a separator longer than twelve>') AS long_all;
+----
+texts	empty_null	one_dash	long_all
+a text value longer than twelve, short, , (null), exactly12chr	abcd	-	a text value longer than twelve<a separator longer than twelve>x
+
+
+query
+SELECT id, array_to_string(a, ', ', n) AS joined
+FROM (VALUES (1, ARRAY[5, NULL, -7], NULL), (2, ARRAY[NULL, 12345678, NULL]::int[], 'none'), (3, ARRAY[1], 'x'), (4, NULL, 'x'), (5, ARRAY[100000000, 99999999, 1000000000], 'x')) t(id, a, n)
+ORDER BY id;
+----
+id	joined
+1	5, -7
+2	none, 12345678, none
+3	1
+4	NULL
+5	100000000, 99999999, 1000000000
+
+
+query
+SELECT id, array_to_string(a, s) IS NULL AS is_null, array_to_string(a, s) = '' AS is_empty
+FROM (VALUES (1, ARRAY[]::int[], ','), (2, ARRAY[]::int[], NULL)) t(id, a, s)
+ORDER BY id;
+----
+id	is_null	is_empty
+1	f	t
+2	t	NULL
+
+
+query
+SELECT id, array_to_string(a, ',') IS NULL AS is_null, array_to_string(a, ',') = '' AS is_empty, array_to_string(b, ', ', '?') = '' AS all_empty
+FROM (VALUES (1, ARRAY[]::int[], ARRAY[]::text[]), (2, NULL, ARRAY[]::text[]), (3, ARRAY[]::int[], ARRAY[]::text[])) t(id, a, b)
+ORDER BY id;
+----
+id	is_null	is_empty	all_empty
+1	f	t	t
+2	t	NULL	t
+3	f	t	t
+
+
+query
+SELECT array_to_string(array_agg(i ORDER BY i), ',') = string_agg(i::text, ',' ORDER BY i) AS same,
+       length(array_to_string(array_agg(i ORDER BY i), ',')) AS chars
+FROM generate_series(1, 3000) g(i);
+----
+same	chars
+t	13892
+
+
+query
+SELECT count(*) AS n,
+       sum(length(array_to_string(ARRAY[i, -i, i * 1000], ', '))) AS chars,
+       bool_and(array_to_string(ARRAY[i, -i, i * 1000], ', ') = i::text || ', ' || (-i)::text || ', ' || (i * 1000)::text) AS signed_same,
+       bool_and(array_to_string(ARRAY[i::int8, (i * 7919) % 1000003, i::int8 * 1000000007], ',') = i::text || ',' || ((i * 7919) % 1000003)::text || ',' || (i::int8 * 1000000007)::text) AS wide_same
+FROM generate_series(1, 5000) g(i);
+----
+n	chars	signed_same	wide_same
+5000	96679	t	t
+
+
+query
+SELECT array_to_string(array_agg(i ORDER BY i), ',') = string_agg(i::text, ',' ORDER BY i) AS same,
+       array_to_string(array_agg(-i ORDER BY i), ', ') = string_agg((-i)::text, ', ' ORDER BY i) AS negative_same,
+       array_to_string(array_agg(i::int8 * 1000000007 ORDER BY i), '') = string_agg((i::int8 * 1000000007)::text, '' ORDER BY i) AS wide_same,
+       length(array_to_string(array_agg(i ORDER BY i), ',')) AS chars
+FROM generate_series(1, 7000) g(i);
+----
+same	negative_same	wide_same	chars
+t	t	t	33892
+
+
+query
+SELECT array_to_string(array_agg(CASE WHEN i = 150 THEN -i ELSE i END ORDER BY i), ',') = string_agg((CASE WHEN i = 150 THEN -i ELSE i END)::text, ',' ORDER BY i) AS late_negative,
+       array_to_string(array_agg(CASE WHEN i = 150 THEN -i::int8 ELSE i::int8 * 1000000007 END ORDER BY i), ';') = string_agg((CASE WHEN i = 150 THEN -i::int8 ELSE i::int8 * 1000000007 END)::text, ';' ORDER BY i) AS late_negative_wide
+FROM generate_series(1, 200) g(i);
+----
+late_negative	late_negative_wide
+t	t
+
+
+query
+SELECT array_to_string(ARRAY[1, 2, 3], ', ') AS ints_wide,
+       array_to_string(ARRAY[1, 2, 3], '') AS ints_tight,
+       array_to_string(ARRAY[7], ', ') AS one,
+       array_to_string(ARRAY['a', 'b'], ' - ') AS texts_wide,
+       array_to_string(ARRAY['a', 'b', 'c'], '') AS texts_tight,
+       array_to_string(ARRAY[NULL, 'b', NULL], ', ', '?') AS marked,
+       array_to_string(ARRAY[NULL, 2, NULL], '', '') AS empty_marks,
+       array_to_string(ARRAY[1000000, NULL, 2000000, 3000000], ',') AS skipped_ints,
+       array_to_string(ARRAY['a text value longer than twelve', NULL, 'x'], '; ') AS skipped_texts;
+----
+ints_wide	ints_tight	one	texts_wide	texts_tight	marked	empty_marks	skipped_ints	skipped_texts
+1, 2, 3	123	7	a - b	abc	?, b, ?	2	1000000,2000000,3000000	a text value longer than twelve; x
+
+
+query
+SELECT array_to_string(ARRAY[-1, 22, -333, 4444, 55555555555]::int8[], ',') AS signed_widths,
+       array_to_string(ARRAY[1, NULL, 3]::int8[], ' <a long separator> ', '*') AS long_glue,
+       array_to_string(ARRAY[-1, 22, NULL, 4444, 55555555555]::int8[], ' <a long separator> ', '*') AS long_glue_widths,
+       array_to_string(ARRAY[7, 8, 9]::int8[], ' <a long separator> ') AS long_glue_plain;
+----
+signed_widths	long_glue	long_glue_widths	long_glue_plain
+-1,22,-333,4444,55555555555	1 <a long separator> * <a long separator> 3	-1 <a long separator> 22 <a long separator> * <a long separator> 4444 <a long separator> 55555555555	7 <a long separator> 8 <a long separator> 9
+
+
+query
+SELECT id, array_to_string(a, ',') AS ints, array_to_string(b, ', ') AS texts
+FROM (VALUES (1, ARRAY[1, 2], ARRAY['a', 'b']),
+             (2, NULL, NULL),
+             (3, ARRAY[]::int[], ARRAY[]::text[]),
+             (4, ARRAY[10, 20, 30, 40, 50, 60, 70], ARRAY['a text value longer than twelve', 'x'])) t(id, a, b)
+ORDER BY id;
+----
+id	ints	texts
+1	1,2	a, b
+2	NULL	NULL
+3	(empty)	(empty)
+4	10,20,30,40,50,60,70	a text value longer than twelve, x
+
+
+query
 SELECT array_position(ARRAY[10, 20, 30, 40], 30);
 ----
 array_position

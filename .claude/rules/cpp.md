@@ -27,5 +27,5 @@ Three kinds of code, with these rules in common: our own (`server/`, `iresearch/
 - No unnecessary copy or allocation; none at all in hot paths.
 - Refactors are free at runtime, an absent feature costs nothing, and test-only instrumentation exists only in debug builds.
 - Engine behaviour never depends on measured durations or wall-clock freshness: use exact, structural signals.
-- Microbenchmarks explain, end-to-end numbers decide: nothing gets slower than main on a meaningful case, and a benchmark is never tuned for at the expense of what it doesn't measure.
+- Microbenchmarks explain, end-to-end numbers decide: nothing gets slower than main on a meaningful case, and a benchmark is never tuned for at the expense of what it doesn't measure. The end-to-end numbers come from the `bench` suite against the merge base ([testing.md](testing.md), "Running").
 - Measure with the `perf` preset (frame pointers, which `bench` lacks), on a quiet machine: the dev machines are shared with CI runners and other developers, so check `top -b -n 2 -d 1 -o %CPU` before each run, never measure while a build or test runs, and discard numbers that overlapped other load.

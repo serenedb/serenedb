@@ -36,6 +36,7 @@ void PushdownTsDictAggregates(
 
 void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
                           duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+                          const duckdb::LogicalOperator& root,
                           PlanIndex& index);
 
 void LimitTsDictEnumerations(duckdb::LogicalOperator& plan);

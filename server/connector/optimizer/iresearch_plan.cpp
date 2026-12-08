@@ -1189,7 +1189,7 @@ void RewriteSearchCalls(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_UNNEST:
-      CollapseTsDictUnnest(plan, parent, rewrite.index);
+      CollapseTsDictUnnest(plan, parent, *root, rewrite.index);
       break;
     default:
       break;

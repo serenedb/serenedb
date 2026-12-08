@@ -87,6 +87,69 @@ terms
 {"\\"yy\\"","\\"zzz\\"",true}
 
 
+# Aggregates over a JSON column read its values, not the dictionary's terms.
+query
+EXPLAIN (FORMAT compact) SELECT j, count(*) FROM tdj_idx GROUP BY j
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=5) Index: tdj_idx; Lookup: search; Projections: j
+
+
+query
+SELECT j, count(*) AS n FROM tdj GROUP BY j ORDER BY j
+----
+j	n
+"x"	1
+"yy"	1
+"zzz"	1
+42	1
+true	1
+
+
+query
+SELECT j, count(*) AS n FROM tdj_idx GROUP BY j ORDER BY j
+----
+j	n
+"x"	1
+"yy"	1
+"zzz"	1
+42	1
+true	1
+
+
+query
+SELECT j, count(*) AS n FROM tdj_text GROUP BY j ORDER BY j
+----
+j	n
+"x"	1
+"yy"	1
+"zzz"	1
+42	1
+true	1
+
+
+query
+SELECT count(DISTINCT j) AS d, min(j) AS lo, max(j) AS hi FROM tdj
+----
+d	lo	hi
+5	"x"	true
+
+
+query
+SELECT count(DISTINCT j) AS d, min(j) AS lo, max(j) AS hi FROM tdj_idx
+----
+d	lo	hi
+5	"x"	true
+
+
+query
+SELECT count(DISTINCT j) AS d, min(j) AS lo, max(j) AS hi FROM tdj_text
+----
+d	lo	hi
+5	"x"	true
+
+
 statement ok
 DROP VIEW tdj_view
 

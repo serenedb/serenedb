@@ -39,8 +39,9 @@ RESET enable_profiling
 
 
 query
-SELECT json_extract(content, '$.operator[0].children[0].children[0].children[0].row_groups_scanned') AS row_groups_scanned
-FROM read_text('${__TEST_DIR__}/glo_ordered.json')
+SELECT t.value AS row_groups_scanned
+FROM read_text('${__TEST_DIR__}/glo_ordered.json') r, json_tree(r.content) t
+WHERE t.key = 'row_groups_scanned'
 ----
 row_groups_scanned
 1

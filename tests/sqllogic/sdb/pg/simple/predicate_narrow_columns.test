@@ -103,7 +103,7 @@ bigint in list	f
 integer equals above range	t
 integer in list with one out of range	f
 narrowing cast in the chain	f
-shifted then compared	f
+shifted then compared	t
 shifted then compared to a list	f
 smallint above above range	t
 smallint at least below range	f

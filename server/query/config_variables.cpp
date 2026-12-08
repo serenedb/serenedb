@@ -68,6 +68,7 @@
 #include "pg/version.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
+#include "search/engine.h"
 
 namespace sdb {
 namespace {
@@ -1393,6 +1394,27 @@ constexpr std::pair<std::string_view, VariableDescription>
             catalog::InvertedIndexSettings{}.compaction_max_segments);
         },
         RejectZero<"compaction_max_segments">,
+      },
+    },
+    {
+      kCompactionThreadsSetting,
+      {
+        kSuperuserSetting,
+        LogicalTypeId::UINTEGER,
+        "Background compactions that run at once, over all tables and "
+        "inverted indexes on views. 0 chooses "
+        "it from the machine: a quarter of its cores minus one, at least 1. "
+        "Raise it to finish compaction sooner after a bulk load, lower it to "
+        "leave more of the machine to queries. Default 0. Server-global.",
+        [] { return duckdb::Value::UINTEGER(0); },
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          search::SearchEngine::SetConcurrentCompactions(
+            value.GetValue<uint32_t>());
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          search::SearchEngine::SetConcurrentCompactions(0);
+        },
+        duckdb::SetScope::GLOBAL,
       },
     },
     {

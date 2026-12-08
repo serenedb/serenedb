@@ -287,8 +287,8 @@ StoreDelta Added(duckdb::StorageVersion version) {
   return delta;
 }
 
-std::optional<sdb::search::LoggedSegment> Replayed(
-  std::string record, duckdb::StorageVersion file) {
+std::optional<irs::SegmentEntry> Replayed(std::string record,
+                                          duckdb::StorageVersion file) {
   duckdb::DuckDB db{nullptr};
   duckdb::Connection connection{db};
   auto& context = *connection.context;
@@ -316,13 +316,7 @@ std::string Refusal(std::string record, duckdb::StorageVersion file) {
   return {};
 }
 
-struct ListedFile {
-  uint64_t kind = 0;
-  uint64_t size = 0;
-  std::string etag;
-};
-
-std::string AddRecord(std::span<const ListedFile> files) {
+std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes) {
   sdb::catalog::RecordBuffer out;
   duckdb::BinarySerializer object{out};
   object.Begin();
@@ -331,14 +325,12 @@ std::string AddRecord(std::span<const ListedFile> files) {
       list.WriteObject([&](duckdb::BinarySerializer& segment) {
         segment.WriteProperty<uint64_t>(101, "segment_id", kSegment);
         segment.WriteProperty<uint32_t>(102, "rows", 5);
+        segment.WriteProperty<uint64_t>(103, "kinds", kinds);
         segment.WriteList(
-          103, "files", files.size(),
+          104, "files", sizes.size(),
           [&](duckdb::BinarySerializer::List& listed, duckdb::idx_t i) {
             listed.WriteObject([&](duckdb::BinarySerializer& file) {
-              file.WriteProperty<uint64_t>(100, "kind", files[i].kind);
-              file.WriteProperty<uint64_t>(102, "size", files[i].size);
-              file.WritePropertyWithDefault<std::string>(103, "etag",
-                                                         files[i].etag);
+              file.WriteProperty<uint64_t>(101, "size", sizes[i]);
             });
           });
       });
@@ -372,51 +364,38 @@ TEST(SearchLogEntry, AFileRecordsItsIdOnlyWhenItDiffersFromItsSegment) {
   EXPECT_EQ(files, logged->files);
 }
 
-TEST(SearchLogEntry, AFileRecordsNoEtagAndReadsOne) {
-  const auto written = irs::BuildVersions().written;
-  StoreDelta delta;
-  auto& added = delta.add.emplace_back();
-  added.files.id = kSegment;
-  added.files.Add(irs::kSegFile, kSegment, 50);
-  added.files.Add(irs::kColFile, kSegment, 100);
-  added.rows = 5;
-  added.version = written;
-  const ListedFile seg{.kind = irs::kSegFile, .size = 50};
-  const ListedFile plain[] = {seg, {.kind = irs::kColFile, .size = 100}};
-  EXPECT_EQ(AddRecord(plain), Record(delta));
-
-  const ListedFile tagged[] = {
-    seg, {.kind = irs::kColFile, .size = 100, .etag = "\"5d41402a\""}};
-  const auto logged = Replayed(AddRecord(tagged), written);
-  ASSERT_TRUE(logged);
-  EXPECT_EQ(added.files, logged->files);
-}
-
 TEST(SearchLogEntry, ReplayRefusesADamagedFileList) {
   const auto written = irs::BuildVersions().written;
-  const ListedFile seg{.kind = irs::kSegFile, .size = 50};
-  const ListedFile col{.kind = irs::kColFile, .size = 100};
-  const ListedFile files[] = {seg, col};
-  const auto logged = Replayed(AddRecord(files), written);
+  constexpr uint64_t kSegCol = irs::kSegFile | irs::kColFile;
+  const uint64_t sizes[] = {50, 100};
+  const auto logged = Replayed(AddRecord(kSegCol, sizes), written);
   ASSERT_TRUE(logged);
-  EXPECT_EQ(irs::kSegFile | irs::kColFile, logged->files.kinds);
+  EXPECT_EQ(kSegCol, logged->files.kinds);
   EXPECT_EQ(kSegment, logged->files.Id(irs::kColFile));
+  EXPECT_EQ(50, logged->files.Size(irs::kSegFile));
   EXPECT_EQ(100, logged->files.Size(irs::kColFile));
 
-  const std::pair<std::vector<ListedFile>, std::string_view> damaged[] = {
-    {{col}, "search WAL: a segment without its segment file"},
-    {{seg, {.kind = irs::kColFile, .size = 0}},
-     "search WAL: an empty segment file"},
-    {{seg, seg}, "search WAL: a segment file of kind 1"},
-    {{seg, {.kind = irs::kColFile | irs::kIdxFile, .size = 1}},
-     "search WAL: a segment file of kind 6"},
-    {{seg, {.kind = 1 << irs::kFileKinds, .size = 1}},
-     "search WAL: a segment file of kind 128"},
-    {{seg, {.kind = uint64_t{1} << 40, .size = 1}},
-     "search WAL: a segment file of kind 1099511627776"},
+  struct Damaged {
+    uint64_t kinds = 0;
+    std::vector<uint64_t> sizes;
+    std::string_view error;
   };
-  for (const auto& [listed, expected] : damaged) {
-    EXPECT_EQ(expected, Refusal(AddRecord(listed), written));
+  const Damaged damaged[] = {
+    {irs::kColFile, {100}, "search WAL: a segment without its segment file"},
+    {kSegCol, {50, 0}, "search WAL: an empty segment file"},
+    {kSegCol, {50}, "search WAL: a file list that does not match its kinds 3"},
+    {irs::kSegFile,
+     {50, 100},
+     "search WAL: a file list that does not match its kinds 1"},
+    {irs::kSegFile | (1 << irs::kFileKinds),
+     {50, 1},
+     "search WAL: segment file kinds 129"},
+    {irs::kSegFile | (uint64_t{1} << 40),
+     {50, 1},
+     "search WAL: segment file kinds 1099511627777"},
+  };
+  for (const auto& [kinds, listed, expected] : damaged) {
+    EXPECT_EQ(expected, Refusal(AddRecord(kinds, listed), written));
   }
 }
 

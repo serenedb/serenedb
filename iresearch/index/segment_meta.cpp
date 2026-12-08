@@ -116,7 +116,7 @@ void CheckIndexRange(std::string_view what, field_id id, uint64_t offset,
 }
 
 void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
-                 uint64_t size, ColumnsMeta& meta) {
+                 uint64_t size, SegmentMeta& meta) {
   in.Set<duckdb::DatabaseInstance&>(db);
   in.ReadOptionalList(
     kSegColumns, "columns",
@@ -230,16 +230,7 @@ IvfEntry ReadIvf(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
 #endif
 
 void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
-               const SegmentFiles& files, IndexMeta& meta) {
-#ifndef IRESEARCH_NO_VECTOR
-  in.ReadOptionalList(
-    kSegHnsw, "hnsw",
-    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-        meta.hnsw.push_back(ReadHnsw(obj, files.Size(kIdxFile)));
-      });
-    });
-#endif
+               const SegmentFiles& files, SegmentMeta& meta) {
   in.ReadOptionalObject(
     kSegTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
       meta.terms = term_dict::ReadTerms(terms, stream, files.Size(kIdxFile));
@@ -252,6 +243,13 @@ void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
       });
     });
 #ifndef IRESEARCH_NO_VECTOR
+  in.ReadOptionalList(
+    kSegHnsw, "hnsw",
+    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+        meta.hnsw.push_back(ReadHnsw(obj, files.Size(kIdxFile)));
+      });
+    });
   in.ReadOptionalList(
     kSegIvf, "ivf", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
@@ -271,23 +269,18 @@ void CheckSegSize(const SegmentFiles& files, uint64_t size) {
 
 }  // namespace
 
-void WriteSegmentColumns(duckdb::BinarySerializer& out,
-                         const ColumnsMeta& meta) {
+void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
+  out.WriteOptionalObject(kSegTerms, "terms", !meta.terms.fields.empty(),
+                          [&](duckdb::BinarySerializer& terms) {
+                            term_dict::WriteTerms(terms, meta.terms);
+                          });
   out.WriteOptionalList(
-    kSegColumns, "columns", meta.columns.size(),
+    kSegNorms, "norms", meta.norms.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
       list.WriteObject([&](duckdb::BinarySerializer& obj) {
-        SerializeColumnMeta(obj, meta.columns[i]);
+        SerializeNormColumn(obj, meta.norms[i]);
       });
     });
-  out.WriteOptionalList(
-    kSegRowGroupStarts, "row_group_starts", meta.row_group_starts.size(),
-    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      list.WriteElement(meta.row_group_starts[i]);
-    });
-}
-
-void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta) {
 #ifndef IRESEARCH_NO_VECTOR
   out.WriteOptionalList(
     kSegHnsw, "hnsw", meta.hnsw.size(),
@@ -314,19 +307,6 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta) {
           });
       });
     });
-#endif
-  out.WriteOptionalObject(kSegTerms, "terms", !meta.terms.fields.empty(),
-                          [&](duckdb::BinarySerializer& terms) {
-                            term_dict::WriteTerms(terms, meta.terms);
-                          });
-  out.WriteOptionalList(
-    kSegNorms, "norms", meta.norms.size(),
-    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      list.WriteObject([&](duckdb::BinarySerializer& obj) {
-        SerializeNormColumn(obj, meta.norms[i]);
-      });
-    });
-#ifndef IRESEARCH_NO_VECTOR
   out.WriteOptionalList(
     kSegIvf, "ivf", meta.ivf.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -367,8 +347,8 @@ SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
   format_utils::UnpackMeta(
     [&] { return SegFile(files); }, body,
     [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
-      ReadColumns(in, db, files.Size(kColFile), meta.columns);
-      ReadIndex(in, stream, files, meta.index);
+      ReadColumns(in, db, files.Size(kColFile), meta);
+      ReadIndex(in, stream, files, meta);
     });
   return meta;
 }

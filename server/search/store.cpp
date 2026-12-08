@@ -667,9 +667,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
-      delta.add.push_back({.files = entry->segment->Files(),
-                           .rows = entry->Docs(),
-                           .version = entry->segment->Version()});
+      delta.add.push_back(entry->segment->Entry());
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
           SegmentDelta{.segment = entry->Id(), .deleted = deleted});

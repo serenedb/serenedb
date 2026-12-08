@@ -128,7 +128,7 @@ TEST_P(Columnstore2TestCase, reader_ctor) {
     auto& cw = irs::tests::OpenBlobColumn(*w, /*id=*/0);
     irs::tests::AppendBlob(cw, 1, {kPayload, sizeof(kPayload)});
     w->Commit(/*target_row=*/1);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   EXPECT_NE(irs::tests::MakeCsReader(_dir, kSegment), nullptr);
   EXPECT_EQ(irs::tests::MakeCsReader(_dir, "no_such_segment"), nullptr);
@@ -173,7 +173,7 @@ TEST_P(Columnstore2TestCase, empty_column) {
     irs::tests::OpenBlobColumn(*w, /*id=*/2);
     irs::tests::AppendBlob(cw1, kDoc, {kPayload, sizeof(kPayload)});
     w->Commit(kDoc);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -262,7 +262,7 @@ TEST_P(Columnstore2TestCase, empty_columns) {
     irs::tests::OpenBlobColumn(*w, /*id=*/0);
     irs::tests::OpenBlobColumn(*w, /*id=*/1);
     w->Commit(/*target_row=*/0);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -338,7 +338,7 @@ TEST_P(Columnstore2TestCase, sparse_mask_column) {
     // so the column ends at exactly kMax rows.
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -535,7 +535,7 @@ TEST_P(Columnstore2TestCase, sparse_column_m) {
     }
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -693,7 +693,7 @@ TEST_P(Columnstore2TestCase, sparse_column_mr) {
     }
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
 
   auto is_present = [](irs::doc_id_t doc) {
@@ -819,7 +819,7 @@ TEST_P(Columnstore2TestCase, SparseColumn) {
     }
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1007,7 +1007,7 @@ TEST_P(Columnstore2TestCase, sparse_column_gap) {
     }
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1182,7 +1182,7 @@ TEST_P(Columnstore2TestCase, sparse_column_tail_block) {
         cw, doc, {reinterpret_cast<const irs::byte_type*>(bytes), sz});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1334,7 +1334,7 @@ TEST_P(Columnstore2TestCase, sparse_column_tail_block_last_value) {
       irs::tests::AppendBlob(cw, doc, {buf, sz});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1471,7 +1471,7 @@ TEST_P(Columnstore2TestCase, sparse_column_full_blocks) {
         cw, doc, {reinterpret_cast<const irs::byte_type*>(s.data()), s.size()});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1610,7 +1610,7 @@ TEST_P(Columnstore2TestCase, sparse_column_full_blocks_all_equal) {
       irs::tests::AppendBlob(cw, doc, {p, kValue.size()});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1724,7 +1724,7 @@ TEST_P(Columnstore2TestCase, dense_mask_column) {
       w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     WriteEmptyBlobRange(cw, irs::doc_limits::min(), kMax);
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1854,7 +1854,7 @@ TEST_P(Columnstore2TestCase, dense_column) {
         cw, doc, {reinterpret_cast<const irs::byte_type*>(s.data()), s.size()});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1987,7 +1987,7 @@ TEST_P(Columnstore2TestCase, dense_column_range) {
         cw, doc, {reinterpret_cast<const irs::byte_type*>(s.data()), s.size()});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2149,7 +2149,7 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_m) {
       irs::tests::AppendBlob(cw_b, doc, {&b, 1});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2297,7 +2297,7 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
       irs::tests::AppendBlob(cw_b, doc, {&b, 1});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2444,7 +2444,7 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
       irs::tests::AppendBlob(cw_b, doc, {&b, 1});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2588,7 +2588,7 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_empty_tail) {
         cw, doc, {reinterpret_cast<const irs::byte_type*>(&doc), sizeof(doc)});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2722,7 +2722,7 @@ TEST_P(Columnstore2TestCase, dense_fixed_large_values) {
         cw, doc, {reinterpret_cast<const irs::byte_type*>(s.data()), s.size()});
     }
     w->Commit(kMax);
-    _dir.Seal(kSegment, w->TakeReader()->Meta());
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);

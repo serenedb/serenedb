@@ -51,7 +51,10 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                   root,
                   FileName(files.Id(kColFile)),
                   files.Size(kColFile),
-                  std::move(meta.columns),
+                  SegmentMeta{
+                    .columns = std::move(meta.columns),
+                    .row_group_starts = std::move(meta.row_group_starts),
+                  },
                   duckdb::MappedFileAccess::RANDOM} {
   const auto open = [&](uint8_t kind) {
     return format_utils::OpenInput(
@@ -60,7 +63,13 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
   };
   IndexInputs inputs{
     .file = open(kIdxFile),
-    .meta = std::move(meta.index),
+    .meta =
+      {
+        .terms = std::move(meta.terms),
+        .norms = std::move(meta.norms),
+        .hnsw = std::move(meta.hnsw),
+        .ivf = std::move(meta.ivf),
+      },
     .postings =
       {
         .doc = open(kDocFile),
@@ -75,59 +84,71 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                              duckdb::FileSystem& fs, std::string_view root,
                              std::string_view segment_name, uint64_t size,
-                             ColumnsMeta&& meta,
+                             SegmentMeta&& meta,
                              duckdb::MappedFileAccess access)
   : _db{&db},
     _file{format_utils::OpenInput(fs, root, FileName(segment_name, kColFile),
                                   size, access)},
     _ctx{db, _file.get()},
-    _meta{std::move(meta)} {
-  MakeReaders();
+    _row_group_starts{std::move(meta.row_group_starts)} {
+  MakeReaders(std::move(meta.columns));
 }
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                              duckdb::shared_ptr<duckdb::InputFile>&& file,
-                             ColumnsMeta&& meta)
+                             SegmentMeta&& meta)
   : _db{&db},
     _file{std::move(file)},
     _ctx{db, _file.get()},
-    _meta{std::move(meta)} {
-  MakeReaders();
+    _row_group_starts{std::move(meta.row_group_starts)} {
+  MakeReaders(std::move(meta.columns));
 }
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                              std::vector<std::unique_ptr<ColumnReader>> columns)
-  : _db{&db}, _ctx{db, nullptr}, _owned{std::move(columns)} {
-  for (const auto& col : _owned) {
-    AddColumn(*col);
+  : _db{&db}, _ctx{db, nullptr} {
+  _columns.reserve(columns.size());
+  for (auto& column : columns) {
+    AddColumn(std::move(column));
   }
-}
-
-SegmentReader::SegmentReader(duckdb::DatabaseInstance& db, IndexInputs inputs,
-                             HnswBases& hnsw)
-  : SegmentReader{db, std::vector<std::unique_ptr<ColumnReader>>{}} {
-  Adopt(std::move(inputs), hnsw, {});
 }
 
 SegmentReader::~SegmentReader() = default;
 
-void SegmentReader::MakeReaders() {
+void SegmentReader::MakeReaders(std::vector<ColumnMeta>&& columns) {
   const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
-  _owned.reserve(_meta.columns.size());
-  for (const auto& column : _meta.columns) {
-    AddColumn(*_owned.emplace_back(ColumnReader::Make(column, file_id)));
+  _columns.reserve(columns.size());
+  for (auto& column : columns) {
+    AddColumn(ColumnReader::Make(std::move(column), file_id));
   }
 }
 
-void SegmentReader::AddColumn(const ColumnReader& column) {
-  const bool ok = _by_id.emplace(column.Id(), &column).second;
-  SDB_ENSURE(ok, "columns: duplicate column field_id ", column.Id());
-  _columns.push_back(&column);
+void SegmentReader::AddColumn(std::unique_ptr<const ColumnReader> column) {
+  const auto* added = column.get();
+  const bool ok = _by_id.try_emplace(added->Id(), std::move(column)).second;
+  SDB_ENSURE(ok, "columns: duplicate column field_id ", added->Id());
+  _columns.push_back(added);
 }
 
 const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
-  auto it = _by_id.find(id);
-  return it == _by_id.end() ? nullptr : it->second;
+  const auto it = _by_id.find(id);
+  return it == _by_id.end() ? nullptr : it->second.get();
+}
+
+void WriteSegmentColumns(duckdb::BinarySerializer& out,
+                         const SegmentReader& columns) {
+  const auto readers = columns.Columns();
+  out.WriteOptionalList(
+    kSegColumns, "columns", readers.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteObject([&](duckdb::BinarySerializer& obj) {
+        SerializeColumnMeta(obj, readers[i]->Meta());
+      });
+    });
+  const auto starts = columns.RowGroupStarts();
+  out.WriteOptionalList(kSegRowGroupStarts, "row_group_starts", starts.size(),
+                        [&](duckdb::BinarySerializer::List& list,
+                            duckdb::idx_t i) { list.WriteElement(starts[i]); });
 }
 
 void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
@@ -150,7 +171,8 @@ void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
   }
   for (const auto& [id, ivf] : meta.ivf) {
     missing();
-    _centroids.emplace(id, std::make_unique<CentroidsTree>(ivf));
+    _centroids.emplace(id,
+                       std::make_unique<CentroidsTree>(ivf, id, *_index_file));
   }
 #else
   SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());

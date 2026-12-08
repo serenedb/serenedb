@@ -194,10 +194,10 @@ void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
   if (meta) {
     const auto reader = w.TakeReader();
     *meta =
-      irs::ParseSegmentMeta(CsDb(), {.sizes = tracker.Files()},
+      irs::ParseSegmentMeta(CsDb(), tracker.Written(0),
                             irs::format_utils::View(irs::WriteSegment(
                               tracker, [&](duckdb::BinarySerializer& out) {
-                                irs::WriteSegmentColumns(out, reader->Meta());
+                                irs::WriteSegmentColumns(out, *reader);
                               })));
   }
 }
@@ -302,9 +302,8 @@ const Seg& GetSeg(Shape shape) {
   irs::SegmentMeta meta;
   Write(tracker, GetData(shape), 0, &meta);
   slot->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(), fs, slot->root, kSeg,
-    tracker.Files()[irs::KindIndex(irs::kColFile)], std::move(meta.columns),
-    duckdb::MappedFileAccess::RANDOM);
+    CsDb(), fs, slot->root, kSeg, tracker.Written(0).Size(irs::kColFile),
+    std::move(meta), duckdb::MappedFileAccess::RANDOM);
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {
     std::fprintf(stderr, "column missing\n");

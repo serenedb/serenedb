@@ -302,7 +302,7 @@ class ColNumericCodecTest : public TestBase {
       pos += take;
     }
     ASSERT_TRUE(w.Commit(0));
-    dir.Seal(kSeg, w.TakeReader()->Meta());
+    dir.Seal(kSeg, *w.TakeReader());
   }
 
   void ExpectRow(const duckdb::Vector& out, duckdb::idx_t k, uint64_t g,
@@ -2499,7 +2499,7 @@ TEST_F(ColNumericCodecTest, FloatRowGroupsKeepTheirMinAndMax) {
         pos += take;
       }
       ASSERT_TRUE(w.Commit(0));
-      dir.Seal(kSeg, w.TakeReader()->Meta());
+      dir.Seal(kSeg, *w.TakeReader());
     };
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     write(dir, codec);
@@ -4072,7 +4072,7 @@ TEST_F(ColNumericCodecTest, ConstantRowGroupsKeepZeroSigns) {
         cw.Append(vec, STANDARD_VECTOR_SIZE);
       }
       ASSERT_TRUE(w.Commit(0));
-      dir.Seal(kSeg, w.TakeReader()->Meta());
+      dir.Seal(kSeg, *w.TakeReader());
     }
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
@@ -4151,7 +4151,7 @@ TEST_F(ColNumericCodecTest, FloatSpecialsKeepTheirBits) {
         pos += take;
       }
       ASSERT_TRUE(w.Commit(0));
-      dir.Seal(kSeg, w.TakeReader()->Meta());
+      dir.Seal(kSeg, *w.TakeReader());
     }
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
@@ -5492,7 +5492,7 @@ void WriteValues(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
     pos += take;
   }
   ASSERT_TRUE(w.Commit(0));
-  dir.Seal(kSeg, w.TakeReader()->Meta());
+  dir.Seal(kSeg, *w.TakeReader());
 }
 
 void ExpectValues(const tests::IndexDir& dir, const duckdb::LogicalType& type,

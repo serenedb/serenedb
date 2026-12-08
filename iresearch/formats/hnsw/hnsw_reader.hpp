@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
 #include <vector>
 
@@ -85,6 +86,7 @@ class HnswIndex final {
                                   const VectorFilterOptions& opts,
                                   HnswSearchLimits limits,
                                   AnnQueryCache* cache) const;
+  HnswData Decode(duckdb::InputFileReader& in, Parallel parallel) const;
 
   HnswMeta _meta;
   field_id _field;

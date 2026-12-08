@@ -62,15 +62,13 @@ class SegmentReader final {
                 SegmentMeta&& meta, HnswBases& hnsw);
   SegmentReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                 std::string_view root, std::string_view segment_name,
-                uint64_t size, ColumnsMeta&& meta,
+                uint64_t size, SegmentMeta&& meta,
                 duckdb::MappedFileAccess access);
   SegmentReader(duckdb::DatabaseInstance& db,
                 duckdb::shared_ptr<duckdb::InputFile>&& file,
-                ColumnsMeta&& meta);
+                SegmentMeta&& meta);
   SegmentReader(duckdb::DatabaseInstance& db,
                 std::vector<std::unique_ptr<ColumnReader>> columns);
-  SegmentReader(duckdb::DatabaseInstance& db, IndexInputs inputs,
-                HnswBases& hnsw);
   SegmentReader(const SegmentReader&) = delete;
   SegmentReader& operator=(const SegmentReader&) = delete;
   ~SegmentReader();
@@ -88,15 +86,13 @@ class SegmentReader final {
   const duckdb::InputFile* File() const noexcept { return _file.get(); }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
   std::span<const uint64_t> RowGroupStarts() const noexcept {
-    return _meta.row_group_starts;
+    return _row_group_starts;
   }
-  const ColumnsMeta& Meta() const noexcept { return _meta; }
 
   std::span<const field_id> FieldIds() const noexcept { return _ids; }
   std::span<const TermReader* const> Fields(field_id field) const;
   const HnswIndex* Hnsw(field_id field) const noexcept;
   const CentroidsTree* Centroids(field_id field) const noexcept;
-  const duckdb::InputFile& IndexFile() const noexcept { return *_index_file; }
   const PostingsReader& Postings() const noexcept { return _postings; }
   const SegmentNorms& Norms() const noexcept { return _norms; }
   template<typename Self>
@@ -118,18 +114,17 @@ class SegmentReader final {
     uint32_t count = 0;
   };
 
-  void AddColumn(const ColumnReader& column);
-  void MakeReaders();
+  void AddColumn(std::unique_ptr<const ColumnReader> column);
+  void MakeReaders(std::vector<ColumnMeta>&& columns);
   void Adopt(IndexInputs inputs, HnswBases& hnsw, std::string_view name);
   void AddDict(field_id field, const TermReader& dict);
 
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
-  ColumnsMeta _meta;
-  std::vector<std::unique_ptr<ColumnReader>> _owned;
+  std::vector<uint64_t> _row_group_starts;
   std::vector<const ColumnReader*> _columns;
-  containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
+  containers::FlatHashMap<field_id, std::unique_ptr<const ColumnReader>> _by_id;
   duckdb::shared_ptr<duckdb::InputFile> _index_file;
   term_dict::BlockStore _store;
   PostingsReader _postings;
@@ -145,6 +140,9 @@ class SegmentReader final {
   containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
 #endif
 };
+
+void WriteSegmentColumns(duckdb::BinarySerializer& out,
+                         const SegmentReader& columns);
 
 namespace term_dict {
 

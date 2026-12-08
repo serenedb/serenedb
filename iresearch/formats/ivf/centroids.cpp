@@ -37,6 +37,7 @@
 #include <pcg_random.hpp>
 #include <utility>
 
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
@@ -421,30 +422,38 @@ void CentroidsNode::Serialize(duckdb::WriteStream& out) const {
   }
 }
 
-const CentroidsNode& CentroidsTree::Root(const duckdb::InputFile& file) const {
-  return _root.Get([&] {
-    if (_meta.size == 0) {
+CentroidsTree::CentroidsTree(const IvfMeta& meta, field_id field,
+                             const duckdb::InputFile& file)
+  : _meta{meta}, _field{field}, _file{file} {
+  if (_meta.size == 0) {
+    _root.Get([&] {
       CentroidsNode root{_meta.level, _meta.d};
       root.size = 0;
       return root;
-    }
-    file.Prefetch(_meta.offset, _meta.size);
-    duckdb::InputFileReader in{file};
-    in.Seek(_meta.offset);
-    const auto layout = LayerLayout::Read(in, _meta.d);
-    const auto end =
-      _meta.level > 0 ? layout.FooterPos() : layout.OffsetsPos(0);
-    if (end != _meta.offset + _meta.size) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-        ERR_MSG("IVF root of ", layout.n_total, " centroids at offset ",
-                _meta.offset, " does not fill its ", _meta.size, " bytes"));
-    }
-    in.Seek(_meta.offset);
-    auto nodes = CentroidsNode::Deserialize(in, _meta.level, _meta.d, {0},
-                                            {layout.n_total});
-    file.Evict(_meta.offset, _meta.size);
-    return std::move(nodes.front());
+    });
+  }
+}
+
+const CentroidsNode& CentroidsTree::Root() const {
+  return _root.Get([&] {
+    SDB_ASSERT(_meta.size != 0);
+    return format_utils::ReadRange(
+      _file, _meta.offset, _meta.size, [&](duckdb::InputFileReader& in) {
+        const auto layout = LayerLayout::Read(in, _meta.d);
+        const auto end =
+          _meta.level > 0 ? layout.FooterPos() : layout.OffsetsPos(0);
+        if (end != _meta.offset + _meta.size) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+            ERR_MSG("IVF root of field ", _field, " with ", layout.n_total,
+                    " centroids at offset ", _meta.offset,
+                    " does not fill its ", _meta.size, " bytes"));
+        }
+        in.Seek(_meta.offset);
+        auto nodes = CentroidsNode::Deserialize(in, _meta.level, _meta.d, {0},
+                                                {layout.n_total});
+        return std::move(nodes.front());
+      });
   });
 }
 
@@ -453,7 +462,8 @@ void CentroidsTree::Search(std::span<const float> query,
                            std::vector<uint32_t>& out_ids,
                            std::vector<float>* out_centroids,
                            uint32_t beam) const {
-  const auto& root = Root(*in.File());
+  SDB_ASSERT(in.File().get() == &_file);
+  const auto& root = Root();
   if (root.size == 0) {
     out_ids.push_back(0);
     return;

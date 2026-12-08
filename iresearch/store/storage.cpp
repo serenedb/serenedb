@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/log.hpp"
 
 namespace irs {
@@ -128,11 +129,9 @@ FileTracker::~FileTracker() {
 
 SegmentFiles FileTracker::Written(uint64_t id) const noexcept {
   SegmentFiles files{.id = id};
-  for (size_t kind = 0; kind != kFileKinds; ++kind) {
-    if ((_kinds & (1U << kind)) != 0) {
-      files.Add(static_cast<uint8_t>(1U << kind), id, _files[kind]);
-    }
-  }
+  ForEachSetBit(_kinds, [&](uint32_t bit) {
+    files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit]);
+  });
   return files;
 }
 

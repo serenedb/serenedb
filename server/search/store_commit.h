@@ -28,7 +28,7 @@
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/segment_list.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/compression.hpp>
@@ -60,8 +60,6 @@ void MergePatches(std::vector<irs::FieldPatch>& patches,
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out);
 
-using LoggedSegment = irs::SegmentEntry;
-
 using ChunkVisit = absl::FunctionRef<void(duckdb::DataChunk& chunk)>;
 
 struct LoggedRows {
@@ -86,7 +84,7 @@ struct SegmentDelta {
 struct StoreDelta {
   std::vector<uint64_t> drop;
   uint64_t drop_memory = 0;
-  std::vector<LoggedSegment> add;
+  std::vector<irs::SegmentEntry> add;
   std::vector<LoggedRows> rows;
   std::vector<SegmentDelta> segments;
   std::vector<SegmentDelta> pieces;

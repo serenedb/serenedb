@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <duckdb/common/serializer/read_stream.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <vector>

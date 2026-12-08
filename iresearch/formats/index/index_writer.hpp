@@ -86,7 +86,7 @@ class IndexWriter final {
   bool Empty() const noexcept;
 
   format_utils::LazyOutput _out{kIdxFile};
-  IndexMeta _meta;
+  SegmentMeta _meta;
 #ifndef IRESEARCH_NO_VECTOR
   std::vector<std::unique_ptr<IvfWriter>> _ivf;
   std::vector<std::unique_ptr<HnswWriter>> _hnsw;

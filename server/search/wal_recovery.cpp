@@ -36,6 +36,7 @@
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -241,11 +242,8 @@ std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
         continue;
       }
       const auto& files = entry->segment->Files();
-      for (size_t kind = 0; kind != irs::kFileKinds; ++kind) {
-        if ((files.kinds & (1U << kind)) != 0) {
-          ids.push_back(files.ids[kind]);
-        }
-      }
+      irs::ForEachSetBit(files.kinds,
+                         [&](uint32_t bit) { ids.push_back(files.ids[bit]); });
     }
   }
   absl::c_sort(ids);

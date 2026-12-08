@@ -94,8 +94,7 @@ std::shared_ptr<const irs::SegmentDirectory> Unowned(const tests::IndexDir& dir,
 
 irs::Segment Reopen(const tests::IndexDir& dir, duckdb::FileSystem& fs,
                     const irs::SegmentView& segment) {
-  return irs::Segment{Unowned(dir, fs), segment.Docs(), segment.Base().Files(),
-                      segment.Base().Version()};
+  return irs::Segment{Unowned(dir, fs), segment.Base().Entry()};
 }
 
 std::string CorruptionOf(const tests::IndexDir& dir,
@@ -118,8 +117,10 @@ TEST(segment_test, open_segment_without_files) {
   const auto id = irs::NextSegmentId(dir.SegmentIds());
   auto& tracker = dir.Tracker(irs::FileName(id));
   irs::WriteSegment(tracker, [](duckdb::BinarySerializer&) {});
-  const irs::Segment segment{dir.Directory(), 0, tracker.Written(id),
-                             irs::BuildVersions().written};
+  const irs::Segment segment{dir.Directory(),
+                             {.files = tracker.Written(id),
+                              .rows = 0,
+                              .version = irs::BuildVersions().written}};
   ASSERT_EQ(0, segment.Docs());
   ASSERT_EQ(irs::kSegFile, segment.Files().kinds);
   ASSERT_TRUE(segment.Reader().Columns().empty());
@@ -193,8 +194,10 @@ TEST(segment_test, reads_its_segment_file_on_first_use) {
 
   tests::OpenedFiles fs{dir.Fs()};
   const auto directory = Unowned(dir, fs);
-  const irs::Segment segment{directory, written.Docs(), files,
-                             written.Base().Version()};
+  const irs::Segment segment{directory,
+                             {.files = files,
+                              .rows = written.Docs(),
+                              .version = written.Base().Entry().version}};
   EXPECT_EQ(3, segment.Docs());
   EXPECT_EQ(files, segment.Files());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
@@ -207,7 +210,9 @@ TEST(segment_test, reads_its_segment_file_on_first_use) {
   auto absent = files;
   absent.id = written.Id() + 1;
   absent.ids[irs::KindIndex(irs::kSegFile)] = absent.id;
-  const irs::Segment missing{directory, 3, absent, written.Base().Version()};
+  const irs::Segment missing{
+    directory,
+    {.files = absent, .rows = 3, .version = written.Base().Entry().version}};
   EXPECT_ANY_THROW(missing.Column(kName));
   EXPECT_ANY_THROW(missing.Field(kName));
   EXPECT_FALSE(missing.Opened());
@@ -297,26 +302,24 @@ TEST(segment_test, segment_list_round_trip) {
   for (const auto& segment : reader) {
     listed.push_back(&segment.Base());
   }
-  const auto opened = irs::OpenSegmentList(
-    Unowned(dir, dir.Fs()),
-    irs::format_utils::View(irs::WriteSegmentList(listed)));
+  const auto opened =
+    irs::OpenSegmentList(Unowned(dir, dir.Fs()), irs::WriteSegmentList(listed));
   ASSERT_EQ(listed.size(), opened.size());
   for (size_t i = 0; i != listed.size(); ++i) {
     EXPECT_EQ(listed[i]->Files(), opened[i]->Files());
     EXPECT_EQ(listed[i]->Docs(), opened[i]->Docs());
-    EXPECT_EQ(listed[i]->Version(), opened[i]->Version());
+    EXPECT_EQ(listed[i]->Entry().version, opened[i]->Entry().version);
     EXPECT_NE(nullptr, opened[i]->Column(kName));
   }
 
-  duckdb::MemoryStream newer;
+  std::string newer;
   {
     const tests::FakeBuild build{2, 1, 2};
     newer = irs::WriteSegmentList(listed);
   }
   const tests::FakeBuild older{1, 1, 1};
   try {
-    irs::OpenSegmentList(Unowned(dir, dir.Fs()),
-                         irs::format_utils::View(newer));
+    irs::OpenSegmentList(Unowned(dir, dir.Fs()), newer);
     ADD_FAILURE() << "opened a segment list of a newer storage version";
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();

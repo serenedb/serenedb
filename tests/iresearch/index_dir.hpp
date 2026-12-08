@@ -154,8 +154,9 @@ class IndexDir {
   irs::SegmentFiles Written(std::string_view segment) const;
   void Seal(std::string_view segment,
             irs::format_utils::MetaWriter parts) const;
-  void Seal(std::string_view segment, const irs::ColumnsMeta& columns,
-            const irs::IndexMeta& index = {}) const;
+  void Seal(std::string_view segment, const irs::SegmentReader& columns,
+            const irs::SegmentMeta& index = {}) const;
+  void Seal(std::string_view segment, const irs::SegmentMeta& meta) const;
   irs::SegmentMeta ReadMeta(std::string_view segment) const;
   std::unique_ptr<irs::SegmentReader> OpenIndex(std::string_view segment) const;
   std::unique_ptr<irs::SegmentReader> CommitNorms(

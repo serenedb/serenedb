@@ -28,7 +28,6 @@
 #include <cstdio>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/main/database.hpp>
-#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -84,8 +83,7 @@ void IndexBuilder::WriteSegmentList() {
     segments.push_back(&segment.Base());
   }
   irs::WriteWhole(_dir.Fs(), _dir.Fs().JoinPath(_dir.Root(), kSegmentListFile),
-                  irs::format_utils::View(irs::WriteSegmentList(segments)),
-                  true);
+                  irs::WriteSegmentList(segments), true);
 }
 
 void Batch::Add(std::string_view id, std::string_view text) {

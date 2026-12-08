@@ -24,23 +24,12 @@
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/serialization_traits.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <memory>
-#include <string>
 #include <string_view>
-#include <utility>
 
-#include "iresearch/formats/column/segment_norms.hpp"
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/file_names.hpp"
-#include "iresearch/index/index_features.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/bytes_utils.hpp"  // bstring
 #include "iresearch/utils/compression.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/type_limits.hpp"  // field_limits
 
 namespace irs {
 

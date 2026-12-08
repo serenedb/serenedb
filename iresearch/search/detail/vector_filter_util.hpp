@@ -63,11 +63,13 @@ inline std::shared_ptr<const QuantizerCodebook> ReadQuantizerCodebook(
                                    : quant_stats->MakeCodebook(query);
 }
 
-inline bool PrepareVectorState(
-  const CentroidsTree& ivf, const duckdb::InputFile& idx,
-  const SegmentView& segment, const PrepareContext& ctx,
-  const VectorFilterOptions& opts, uint32_t nprobe, VectorState& state,
-  QueryBuilder::ptr& inner_query, CodebookUse use, uint32_t beam = 0) {
+inline bool PrepareVectorState(const CentroidsTree& ivf,
+                               const SegmentView& segment,
+                               const PrepareContext& ctx,
+                               const VectorFilterOptions& opts, uint32_t nprobe,
+                               VectorState& state,
+                               QueryBuilder::ptr& inner_query, CodebookUse use,
+                               uint32_t beam = 0) {
   if (opts.query.empty() || nprobe == 0 || !field_limits::valid(opts.ann_id)) {
     return false;
   }
@@ -77,7 +79,7 @@ inline bool PrepareVectorState(
     return false;
   }
 
-  duckdb::InputFileReader idx_in{idx};
+  duckdb::InputFileReader idx_in{ivf.File()};
 
   const auto d = static_cast<uint32_t>(ivf.Dim());
 

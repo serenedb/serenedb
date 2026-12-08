@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <array>
+#include <atomic>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/main/database.hpp>
 #include <memory>
@@ -28,6 +30,7 @@
 #include <utility>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
 
@@ -67,23 +70,30 @@ class SegmentDirectory {
   bool _pack;
 };
 
-class SegmentFileHold {
+class SegmentFileSet {
  public:
-  SegmentFileHold(std::shared_ptr<const SegmentDirectory> directory,
-                  uint64_t number, uint8_t kinds);
-  SegmentFileHold(const SegmentFileHold&) = delete;
-  SegmentFileHold& operator=(const SegmentFileHold&) = delete;
-  ~SegmentFileHold();
+  SegmentFileSet(std::shared_ptr<const SegmentDirectory> directory,
+                 uint64_t number) noexcept
+    : _directory{std::move(directory)}, _number{number} {}
+  SegmentFileSet(const SegmentFileSet&) = delete;
+  SegmentFileSet& operator=(const SegmentFileSet&) = delete;
 
-  const std::shared_ptr<const SegmentDirectory>& Directory() const noexcept {
-    return _directory;
+  const SegmentDirectory& Directory() const noexcept { return *_directory; }
+  uint64_t Number() const noexcept { return _number; }
+
+  void Add(size_t part, uint8_t kinds) noexcept;
+  void Hold(size_t part) noexcept {
+    SDB_ASSERT(_users[part].load(std::memory_order_relaxed) != 0);
+    _users[part].fetch_add(1, std::memory_order_relaxed);
   }
-  uint8_t Kinds() const noexcept { return _kinds; }
+  void Release(size_t part) noexcept;
 
  private:
   std::shared_ptr<const SegmentDirectory> _directory;
   uint64_t _number;
-  uint8_t _kinds;
+  std::array<uint8_t, kFileParts.size()> _kinds{};
+  std::array<std::atomic<uint32_t>, kFileParts.size()> _users{};
+  std::atomic<uint32_t> _parts{0};
 };
 
 }  // namespace irs

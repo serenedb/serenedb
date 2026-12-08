@@ -409,8 +409,11 @@ HotColumnReader::HotColumnReader(
   field_id id, duckdb::LogicalType type, std::vector<ColumnBlockMeta> blocks,
   std::vector<WriteChunk> chunks,
   std::vector<std::unique_ptr<ColumnReader>> children)
-  : ColumnReader{id, std::move(type), std::move(blocks), nullptr,
-                 std::move(children)},
+  : ColumnReader{
+      ColumnMeta{.id = id, .type = std::move(type), .data = std::move(blocks)},
+      nullptr,
+      std::move(children),
+    },
     _chunks{std::move(chunks)} {
   _in_memory = true;
   _starts.reserve(_chunks.size() + 1);

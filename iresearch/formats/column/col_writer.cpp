@@ -142,9 +142,9 @@ bool ColWriter::Commit(uint64_t target_row,
   if (_committed) {
     return true;
   }
-  ColumnsMeta meta;
+  SegmentMeta meta;
   if (_columns.empty() && !_out.Opened()) {
-    _reader = std::make_shared<SegmentReader>(*_db, nullptr, ColumnsMeta{});
+    _reader = std::make_shared<SegmentReader>(*_db, nullptr, SegmentMeta{});
     _committed = true;
     return true;
   }

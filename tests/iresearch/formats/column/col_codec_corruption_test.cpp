@@ -134,7 +134,7 @@ class ColCodecCorruptionTest : public TestBase {
         pos += take;
       }
       ASSERT_TRUE(w.Commit(0));
-      dir.Seal(kSeg, w.TakeReader()->Meta());
+      dir.Seal(kSeg, *w.TakeReader());
     }
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);

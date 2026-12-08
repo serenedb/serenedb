@@ -46,16 +46,22 @@ inline constexpr size_t kFileKinds = 7;
 inline constexpr uint8_t kColumnFiles = kColFile;
 inline constexpr uint8_t kIndexFiles =
   kIdxFile | kDocFile | kPosFile | kPayFile | kNrmFile;
+inline constexpr std::array<uint8_t, 3> kFileParts{kSegFile, kColumnFiles,
+                                                   kIndexFiles};
 
 inline constexpr duckdb::field_id_t kSegColumns = 0;
 inline constexpr duckdb::field_id_t kSegRowGroupStarts = 1;
-inline constexpr duckdb::field_id_t kSegHnsw = 2;
-inline constexpr duckdb::field_id_t kSegTerms = 3;
-inline constexpr duckdb::field_id_t kSegNorms = 4;
+inline constexpr duckdb::field_id_t kSegTerms = 2;
+inline constexpr duckdb::field_id_t kSegNorms = 3;
+inline constexpr duckdb::field_id_t kSegHnsw = 4;
 inline constexpr duckdb::field_id_t kSegIvf = 5;
 
 constexpr size_t KindIndex(uint8_t kind) noexcept {
   return static_cast<size_t>(std::countr_zero(kind));
+}
+
+constexpr uint8_t LowestKind(uint8_t kinds) noexcept {
+  return static_cast<uint8_t>(1U << std::countr_zero(kinds));
 }
 
 using SegmentFileSizes = std::array<uint64_t, kFileKinds>;

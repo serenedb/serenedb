@@ -20,11 +20,10 @@
 
 #pragma once
 
+#include <array>
 #include <duckdb_versions/storage_version.hpp>
 #include <memory>
 #include <span>
-#include <utility>
-#include <vector>
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment_directory.hpp"
@@ -46,38 +45,43 @@ struct KeptPart {
   SegmentPart part = SegmentPart::Columns;
 };
 
+struct SegmentEntry {
+  uint64_t Id() const noexcept { return files.id; }
+
+  SegmentFiles files;
+  doc_id_t rows = 0;
+  duckdb::StorageVersion version = duckdb::StorageVersion::INVALID;
+};
+
 class Segment {
   struct Private {
     explicit Private() = default;
   };
 
  public:
-  using FileHolds = std::vector<std::shared_ptr<const SegmentFileHold>>;
+  using Parts = std::array<SegmentFileSet*, kFileParts.size()>;
 
-  Segment(std::shared_ptr<const SegmentDirectory> directory, doc_id_t docs,
-          const SegmentFiles& files, duckdb::StorageVersion version);
+  Segment(const std::shared_ptr<const SegmentDirectory>& directory,
+          const SegmentEntry& entry);
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
           std::shared_ptr<const SegmentReader>&& reader);
-  Segment(Private, FileHolds&& holds, const SegmentFiles& files, uint64_t bytes,
-          doc_id_t docs, duckdb::StorageVersion version) noexcept
-    : _holds{std::move(holds)},
-      _files{files},
-      _bytes{bytes},
-      _docs{docs},
-      _version{version} {}
+  Segment(Private, const Parts& parts, const SegmentEntry& entry,
+          uint64_t bytes) noexcept
+    : _parts{parts}, _entry{entry}, _bytes{bytes} {}
   Segment(const Segment&) = delete;
   Segment& operator=(const Segment&) = delete;
+  ~Segment();
 
   std::shared_ptr<const Segment> Reopen() const;
 
-  uint64_t Id() const noexcept { return _files.id; }
-  doc_id_t Docs() const noexcept { return _docs; }
-  duckdb::StorageVersion Version() const noexcept { return _version; }
-  const SegmentFiles& Files() const noexcept { return _files; }
+  uint64_t Id() const noexcept { return _entry.Id(); }
+  doc_id_t Docs() const noexcept { return _entry.rows; }
+  const SegmentFiles& Files() const noexcept { return _entry.files; }
+  const SegmentEntry& Entry() const noexcept { return _entry; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  bool InMemory() const noexcept { return _holds.empty(); }
+  bool InMemory() const noexcept { return !_parts.front(); }
   const SegmentDirectory& Directory() const noexcept {
-    return *_holds.front()->Directory();
+    return _parts.front()->Directory();
   }
 
   const SegmentReader& Reader() const;
@@ -102,11 +106,9 @@ class Segment {
     FileTracker& tracker, uint64_t id, doc_id_t docs,
     std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept);
 
-  FileHolds _holds;
-  SegmentFiles _files;
+  Parts _parts{};
+  SegmentEntry _entry;
   uint64_t _bytes;
-  doc_id_t _docs;
-  duckdb::StorageVersion _version;
   Lazy<std::shared_ptr<const SegmentReader>> _reader;
 };
 

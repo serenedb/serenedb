@@ -182,7 +182,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
       cw.Append(0, v, 1);
       w.Commit(/*target_row=*/1);
       irs::IndexWriter idx{dir.Tracker("flush_empty_typed")};
-      dir.Seal("flush_empty_typed", w.TakeReader()->Meta(),
+      dir.Seal("flush_empty_typed", *w.TakeReader(),
                idx.Commit({}, norms.Commit(1)).meta);
       index = dir.OpenIndex("flush_empty_typed");
     }

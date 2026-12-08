@@ -114,12 +114,11 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
                                 uint32_t effort) {
   VectorState state{ctx.memory};
   QueryBuilder::ptr inner;
-  const auto& idx = segment.Base().Reader().IndexFile();
   const auto nprobe =
     effort != 0 ? effort
                 : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
-                                tree.Levels() == 1 ? tree.Root(idx).size : 0);
-  if (!PrepareVectorState(tree, idx, segment, ctx, opts, nprobe, state, inner,
+                                tree.Levels() == 1 ? tree.Root().size : 0);
+  if (!PrepareVectorState(tree, segment, ctx, opts, nprobe, state, inner,
                           CodebookUse::Search,
                           IvfSearchBeam(nprobe, opts.min_search_fanout,
                                         opts.max_search_fanout))) {
@@ -144,9 +143,9 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
                                   bool inclusive) {
   VectorState state{ctx.memory};
   QueryBuilder::ptr inner;
-  if (!PrepareVectorState(tree, segment.Base().Reader().IndexFile(), segment,
-                          ctx, opts, std::numeric_limits<uint32_t>::max(),
-                          state, inner, CodebookUse::Range)) {
+  if (!PrepareVectorState(tree, segment, ctx, opts,
+                          std::numeric_limits<uint32_t>::max(), state, inner,
+                          CodebookUse::Range)) {
     return QueryBuilder::Empty();
   }
 

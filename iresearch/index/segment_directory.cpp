@@ -20,24 +20,29 @@
 
 #include "iresearch/index/segment_directory.hpp"
 
-#include <utility>
-
 #include "iresearch/index/file_names.hpp"
 
 namespace irs {
 
-SegmentFileHold::SegmentFileHold(
-  std::shared_ptr<const SegmentDirectory> directory, uint64_t number,
-  uint8_t kinds)
-  : _directory{std::move(directory)}, _number{number}, _kinds{kinds} {
+void SegmentFileSet::Add(size_t part, uint8_t kinds) noexcept {
+  SDB_ASSERT(kinds != 0 && _kinds[part] == 0);
+  _kinds[part] = kinds;
+  _users[part].store(1, std::memory_order_relaxed);
+  _parts.fetch_add(1, std::memory_order_relaxed);
   if (const auto& released = _directory->Released()) {
     released->Acquire();
   }
 }
 
-SegmentFileHold::~SegmentFileHold() {
+void SegmentFileSet::Release(size_t part) noexcept {
+  if (_users[part].fetch_sub(1, std::memory_order_acq_rel) != 1) {
+    return;
+  }
   if (const auto& released = _directory->Released()) {
-    released->Release(FileName(_number), _kinds);
+    released->Release(FileName(_number), _kinds[part]);
+  }
+  if (_parts.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+    delete this;
   }
 }
 

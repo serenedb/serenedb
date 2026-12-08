@@ -542,7 +542,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
       cw.Append(v, take);
     }
     ASSERT_TRUE(w.Commit(0));
-    dir.Seal("seg", w.TakeReader()->Meta());
+    dir.Seal("seg", *w.TakeReader());
   }
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);

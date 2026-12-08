@@ -174,7 +174,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     bool keep_deleted);
   uint64_t LiveDocs() const;
   uint64_t ByteSize() const;
-  irs::WrittenSegment OpenSegment(const LoggedSegment& segment) const;
+  irs::WrittenSegment OpenSegment(const irs::SegmentEntry& segment) const;
 
   struct Memory {
     std::vector<std::shared_ptr<const StoreEntry>> pieces;

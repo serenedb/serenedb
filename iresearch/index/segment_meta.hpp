@@ -40,33 +40,23 @@ namespace irs {
 
 inline constexpr std::string_view kSegExt = "seg";
 
-struct ColumnsMeta {
+struct SegmentMeta {
   std::vector<ColumnMeta> columns;
   std::vector<uint64_t> row_group_starts;
-};
-
-struct IndexMeta {
-  std::vector<HnswEntry> hnsw;
   term_dict::TermsMeta terms;
   std::vector<NormColumnSpec> norms;
+  std::vector<HnswEntry> hnsw;
   std::vector<IvfEntry> ivf;
-};
-
-struct SegmentMeta {
-  ColumnsMeta columns;
-  IndexMeta index;
 };
 
 struct IndexInputs {
   duckdb::shared_ptr<duckdb::InputFile> file;
-  IndexMeta meta;
+  SegmentMeta meta;
   PostingsInputs postings;
   SegmentNorms norms;
 };
 
-void WriteSegmentColumns(duckdb::BinarySerializer& out,
-                         const ColumnsMeta& meta);
-void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta);
+void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta);
 
 duckdb::MemoryStream SealSegment(format_utils::MetaWriter parts);
 

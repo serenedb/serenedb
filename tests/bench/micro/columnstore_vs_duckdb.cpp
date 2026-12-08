@@ -154,16 +154,15 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
     }
     w.Commit(seg->rows);
     const auto reader = w.TakeReader();
-    meta =
-      irs::ParseSegmentMeta(CsDb(), {.sizes = tracker.Files()},
-                            irs::format_utils::View(irs::WriteSegment(
-                              tracker, [&](duckdb::BinarySerializer& out) {
-                                irs::WriteSegmentColumns(out, reader->Meta());
-                              })));
-    col_size = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    meta = irs::ParseSegmentMeta(CsDb(), tracker.Written(0),
+                                 irs::format_utils::View(irs::WriteSegment(
+                                   tracker, [&](duckdb::BinarySerializer& out) {
+                                     irs::WriteSegmentColumns(out, *reader);
+                                   })));
+    col_size = tracker.Written(0).Size(irs::kColFile);
   }
   seg->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(), seg->fs, kRoot, kSeg, col_size, std::move(meta.columns),
+    CsDb(), seg->fs, kRoot, kSeg, col_size, std::move(meta),
     duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (seg->col == nullptr) {

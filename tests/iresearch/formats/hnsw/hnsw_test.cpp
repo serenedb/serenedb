@@ -610,7 +610,12 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
                                zeroed.Fs(),
                                zeroed.Root(),
                                files,
-                               {.index = std::move(meta.index)},
+                               {
+                                 .terms = std::move(meta.terms),
+                                 .norms = std::move(meta.norms),
+                                 .hnsw = std::move(meta.hnsw),
+                                 .ivf = std::move(meta.ivf),
+                               },
                                zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);

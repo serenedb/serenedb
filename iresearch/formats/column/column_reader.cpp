@@ -208,14 +208,13 @@ ColumnReader::ScanState& ColumnReader::ScanState::operator=(ScanState&&) =
   default;
 ColumnReader::ScanState::~ScanState() = default;
 
-ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
-                           std::vector<ColumnBlockMeta> segments,
+ColumnReader::ColumnReader(ColumnMeta&& meta,
                            std::unique_ptr<ColumnReader> validity,
                            std::vector<std::unique_ptr<ColumnReader>> children)
-  : ColumnReader{id, std::move(type),
-                 std::span<const ColumnBlockMeta>{segments},
+  : ColumnReader{meta.id, meta.type,
+                 std::span<const ColumnBlockMeta>{meta.data},
                  std::move(validity), std::move(children)} {
-  _owned_segments = std::move(segments);
+  _meta = std::move(meta);
 }
 
 ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
@@ -1857,8 +1856,15 @@ class ArrayColumnReader final : public ColumnReader {
   IRS_COLUMN_READER_GATHER_DENSE
 };
 
-std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
+std::unique_ptr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
                                                  uint64_t file_id) {
+  auto col = MakeView(meta, file_id);
+  col->_meta = std::move(meta);
+  return col;
+}
+
+std::unique_ptr<ColumnReader> ColumnReader::MakeView(const ColumnMeta& meta,
+                                                     uint64_t file_id) {
   const auto id = meta.type.id();
   const bool fieldless =
     meta.children.empty() &&
@@ -1882,7 +1888,7 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
   std::vector<std::unique_ptr<ColumnReader>> children;
   children.reserve(meta.children.size());
   for (const auto& c : meta.children) {
-    children.push_back(Make(c, file_id));
+    children.push_back(MakeView(c, file_id));
   }
 
   std::unique_ptr<ColumnReader> col;

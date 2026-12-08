@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
 
 #include <duckdb/common/constants.hpp>
@@ -34,6 +35,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "iresearch/formats/flush_state.hpp"
 
@@ -55,24 +57,19 @@ duckdb::MemoryStream PackMeta(duckdb::MemoryStream object);
 
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
 
-void WriteBytes(duckdb::BinarySerializer& out, duckdb::field_id_t field,
-                const char* tag, std::string_view bytes);
-
-void WriteEncoded(duckdb::BinarySerializer& out, duckdb::field_id_t field,
-                  const char* tag,
-                  absl::FunctionRef<void(duckdb::WriteStream&)> encode);
-
-std::string_view ReadBytes(duckdb::BinaryDeserializer& in,
-                           duckdb::InputFileReader& stream,
-                           duckdb::field_id_t field, const char* tag);
-
-std::string_view ReadOptionalBytes(duckdb::BinaryDeserializer& in,
-                                   duckdb::InputFileReader& stream,
-                                   duckdb::field_id_t field, const char* tag);
-
 duckdb::shared_ptr<duckdb::InputFile> OpenInput(
   duckdb::FileSystem& fs, std::string_view root, std::string_view name,
   uint64_t size, duckdb::MappedFileAccess access);
+
+template<typename Read>
+auto ReadRange(const duckdb::InputFile& file, uint64_t offset, uint64_t size,
+               Read&& read) {
+  file.Prefetch(offset, size);
+  absl::Cleanup evict = [&] { file.Evict(offset, size); };
+  duckdb::InputFileReader in{file};
+  in.Seek(offset);
+  return std::forward<Read>(read)(in);
+}
 
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,

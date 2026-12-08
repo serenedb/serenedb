@@ -638,7 +638,11 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
 NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
                                    const duckdb::LogicalType& type,
                                    uint64_t rows)
-  : ColumnReader{id, type, NullBlocks(type, rows), nullptr, {}} {
+  : ColumnReader{
+      ColumnMeta{.id = id, .type = type, .data = NullBlocks(type, rows)},
+      nullptr,
+      {},
+    } {
   _in_memory = true;
 }
 
@@ -690,11 +694,15 @@ PatchedColumnReader::PatchedColumnReader(
 
 PatchedColumnReader::PatchedColumnReader(
   const ColumnReader& base, std::shared_ptr<const ColumnPatch> patch)
-  : ColumnReader{base.Id(),
-                 base.Type(),
-                 PatchedBlocks(base, *patch),
-                 nullptr,
-                 {}},
+  : ColumnReader{
+      ColumnMeta{
+        .id = base.Id(),
+        .type = base.Type(),
+        .data = PatchedBlocks(base, *patch),
+      },
+      nullptr,
+      {},
+    },
     _patch{std::move(patch)} {
   _patch_base = &base;
   _validity_view = base.Validity();

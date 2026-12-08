@@ -170,7 +170,7 @@ class ColCodecPathsTest : public TestBase {
       pos += take;
     }
     ASSERT_TRUE(w.Commit(0));
-    dir.Seal(kSeg, w.TakeReader()->Meta());
+    dir.Seal(kSeg, *w.TakeReader());
   }
 
   static void ExpectRow(const Case& c, const std::vector<Value>& rows,

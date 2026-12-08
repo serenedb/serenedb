@@ -728,7 +728,7 @@ TEST_P(Format10TestCase, ires336) {
     fw.prepare(flush_state, 1);
     fw.write(irs::StringLayout::kStrings, term_reader);
     fw.end();
-    dir->Seal(segment_name, {}, idx.Commit({}, {}).meta);
+    dir->Seal(segment_name, idx.Commit({}, {}).meta);
   }
 
   const auto index = dir->OpenIndex(segment_name);

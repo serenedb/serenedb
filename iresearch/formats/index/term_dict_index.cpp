@@ -24,11 +24,11 @@
 #include <absl/base/internal/endian.h>
 
 #include <algorithm>
-#include <bit>
 #include <string_view>
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 
 namespace irs::term_dict {
 
@@ -142,11 +142,9 @@ BlockNeed DictIndex::NeedOf(const ByteSet& bytes) const noexcept {
     return need;
   }
   for (size_t i = 0; i != bytes.words.size(); ++i) {
-    for (uint64_t word = bytes.words[i] & _trie.masked.words[i]; word != 0;
-         word &= word - 1) {
-      const auto b = i * 64 + static_cast<size_t>(std::countr_zero(word));
-      need.bits |= uint64_t{1} << _trie.bits[b];
-    }
+    ForEachSetBit(bytes.words[i] & _trie.masked.words[i], [&](uint32_t bit) {
+      need.bits |= uint64_t{1} << _trie.bits[i * 64 + bit];
+    });
   }
   return need;
 }
@@ -170,9 +168,8 @@ void DictIndexBuilder::FinishMasks(DictSections& sections) const {
   for (const auto& seen : _seen) {
     AddAll(sections.held, seen);
     for (size_t i = 0; i != seen.words.size(); ++i) {
-      for (uint64_t word = seen.words[i]; word != 0; word &= word - 1) {
-        ++present[i * 64 + static_cast<size_t>(std::countr_zero(word))];
-      }
+      ForEachSetBit(seen.words[i],
+                    [&](uint32_t bit) { ++present[i * 64 + bit]; });
     }
   }
   auto& selected = sections.selected;

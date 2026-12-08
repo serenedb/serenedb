@@ -276,7 +276,7 @@ constexpr uint64_t kSegment = 1;
 
 struct WrittenIndex {
   irs::SegmentFiles files;
-  irs::IndexMeta index;
+  irs::SegmentMeta index;
 };
 
 WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,

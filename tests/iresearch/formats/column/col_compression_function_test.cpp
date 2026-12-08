@@ -118,7 +118,7 @@ class FlushedBlocks {
                      _file.size());
       out->Close();
     }
-    irs::ColumnsMeta footer;
+    irs::SegmentMeta footer;
     footer.columns.push_back(std::move(_meta));
     return irs::SegmentReader{
       dir.Db(), dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL),

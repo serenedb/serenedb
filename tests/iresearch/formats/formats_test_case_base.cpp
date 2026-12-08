@@ -371,7 +371,7 @@ TEST_P(FormatTestCase, fields_read_write) {
     writer.prepare(state, 1);
     writer.write(irs::StringLayout::kStrings, term_reader);
     writer.end();
-    dir().Seal("segment_name", {}, idx.Commit({}, {}).meta);
+    dir().Seal("segment_name", idx.Commit({}, {}).meta);
   }
 
   // read field
@@ -727,10 +727,11 @@ irs::SegmentFiles SegFiles(uint64_t id, uint64_t size) {
 }
 
 irs::SegmentFiles WriteSeg(const IndexDir& dir, uint64_t id,
-                           const irs::ColumnsMeta& columns = {}) {
+                           irs::SegmentMeta columns = {}) {
   auto& tracker = dir.Tracker(irs::FileName(id));
+  const irs::SegmentReader reader{dir.Db(), nullptr, std::move(columns)};
   irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-    irs::WriteSegmentColumns(out, columns);
+    irs::WriteSegmentColumns(out, reader);
   });
   return tracker.Written(id);
 }
@@ -784,9 +785,9 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   ASSERT_EQ(SegBytes(dir(), kId).size(), files.Size(irs::kSegFile));
 
   const auto meta = ReadSeg(dir(), files);
-  EXPECT_EQ((std::vector<uint64_t>{0, 64}), meta.columns.row_group_starts);
-  EXPECT_TRUE(meta.columns.columns.empty());
-  EXPECT_TRUE(meta.index.terms.fields.empty());
+  EXPECT_EQ((std::vector<uint64_t>{0, 64}), meta.row_group_starts);
+  EXPECT_TRUE(meta.columns.empty());
+  EXPECT_TRUE(meta.terms.fields.empty());
 
   for (const auto size :
        {files.Size(irs::kSegFile) - 1, files.Size(irs::kSegFile) + 1}) {
@@ -859,8 +860,9 @@ TEST_P(FormatTestCase, segment_file_unreadable_still_frees_its_files) {
   files.Add(irs::kIdxFile, kId, 4);
   ReplaceSeg(dir(), kId, "damaged");
   {
-    const irs::Segment segment{dir().Directory(), 1, files,
-                               irs::BuildVersions().written};
+    const irs::Segment segment{
+      dir().Directory(),
+      {.files = files, .rows = 1, .version = irs::BuildVersions().written}};
     EXPECT_ANY_THROW(segment.Column(0));
   }
   EXPECT_EQ(3, dir().RemoveReleased());
@@ -890,7 +892,7 @@ void RoundTrip(std::string_view segment_name, uint64_t row_count,
     irs::ColWriter w{db, dir.Tracker(segment_name)};
     populate(w);
     w.Commit(row_count);
-    dir.Seal(segment_name, w.TakeReader()->Meta());
+    dir.Seal(segment_name, *w.TakeReader());
   }
   irs::SegmentReader r = irs::tests::OpenColReader(dir, segment_name);
   verify(r);
@@ -1073,7 +1075,7 @@ TEST_P(FormatTestCase, columns_rw) {
     f4.PadNullsTo(kSeg1Rows);
 
     w.Commit(kSeg1Rows);
-    dir.Seal("_1", w.TakeReader()->Meta());
+    dir.Seal("_1", *w.TakeReader());
   }
 
   // Build segment _2 -----------------------------------------------------
@@ -1098,7 +1100,7 @@ TEST_P(FormatTestCase, columns_rw) {
     f2.PadNullsTo(kSeg2Rows);
 
     w.Commit(kSeg2Rows);
-    dir.Seal("_2", w.TakeReader()->Meta());
+    dir.Seal("_2", *w.TakeReader());
   }
 
   // Read segment _1 ------------------------------------------------------
@@ -1421,7 +1423,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
     }
 
     w.Commit(kRowCount);
-    dir.Seal("columns_rw_typed", w.TakeReader()->Meta());
+    dir.Seal("columns_rw_typed", *w.TakeReader());
   }
 
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "columns_rw_typed");
@@ -1609,7 +1611,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
         {buf.data(), buf.size()});
     }
     w.Commit(kRgRowCount);
-    dir.Seal("columns_rw_typed_rg", w.TakeReader()->Meta());
+    dir.Seal("columns_rw_typed_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader rr =
@@ -1808,7 +1810,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
       }
     }
     w.Commit(kBigRows);
-    dir.Seal("columns_rw_bit_mask_rg", w.TakeReader()->Meta());
+    dir.Seal("columns_rw_bit_mask_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader r =
@@ -1976,7 +1978,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
         irs::bytes_view{});
     }
     w.Commit(kBigRows);
-    dir.Seal("columns_rw_dense_mask_rg", w.TakeReader()->Meta());
+    dir.Seal("columns_rw_dense_mask_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader r =
@@ -2176,7 +2178,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
                         payload.size()});
     }
     w.Commit(kBigRows);
-    dir.Seal("columns_rw_big_document_rg", w.TakeReader()->Meta());
+    dir.Seal("columns_rw_big_document_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader r =
@@ -2256,7 +2258,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
       irs::tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
     }
     w.Commit(seg.row_count);
-    dir.Seal(seg.name, w.TakeReader()->Meta());
+    dir.Seal(seg.name, *w.TakeReader());
   };
 
   write_seg(segs[0], /*prefix=*/0);
@@ -2366,7 +2368,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
       irs::tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
     }
     w.Commit(kBigRows);
-    dir.Seal(kBigSeg, w.TakeReader()->Meta());
+    dir.Seal(kBigSeg, *w.TakeReader());
   }
   {
     irs::SegmentReader r = irs::tests::OpenColReader(dir, kBigSeg);
@@ -2561,7 +2563,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
       irs::tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
     }
     w.Commit(kBigRows);
-    dir.Seal("same_col_empty_repeat_rg", w.TakeReader()->Meta());
+    dir.Seal("same_col_empty_repeat_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader r =
@@ -2745,7 +2747,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
       }
     }
     w.Commit(kBigRows);
-    dir.Seal("sparse_dense_block_rg", w.TakeReader()->Meta());
+    dir.Seal("sparse_dense_block_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader r =
@@ -2994,7 +2996,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
       }
     }
     w.Commit(kBigRows);
-    dir.Seal("border_case_rg", w.TakeReader()->Meta());
+    dir.Seal("border_case_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader r = irs::tests::OpenColReader(dir, "border_case_rg");
@@ -3181,7 +3183,7 @@ TEST_P(FormatTestCase, columns_issue700) {
                         payload.size()});
     }
     w.Commit(kBigRows);
-    dir.Seal("issue700_rg", w.TakeReader()->Meta());
+    dir.Seal("issue700_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader r = irs::tests::OpenColReader(dir, "issue700_rg");

@@ -188,7 +188,7 @@ void WriteRanges(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
     }
   }
   w.Commit(LastRowExclusive(ranges));
-  dir.Seal(name, w.TakeReader()->Meta());
+  dir.Seal(name, *w.TakeReader());
 }
 
 // Compare a BLOB payload against the expected `PayloadFor(doc)` exactly.
@@ -655,7 +655,7 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
     irs::ColWriter w{Db(), dir.Tracker(kName2)};
     irs::tests::OpenBlobColumn(w, /*id=*/1);
     w.Commit(/*target_row=*/0);
-    dir.Seal(kName2, w.TakeReader()->Meta());
+    dir.Seal(kName2, *w.TakeReader());
   }
   irs::SegmentReader r2 = irs::tests::OpenColReader(dir, kName2);
   ASSERT_TRUE(r2.HasColumn(1));
@@ -800,7 +800,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
     const uint64_t target_row =
       static_cast<uint64_t>(valid_docs.back()) + 1 - irs::doc_limits::min();
     w.Commit(target_row);
-    dir.Seal(kName, w.TakeReader()->Meta());
+    dir.Seal(kName, *w.TakeReader());
   }
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
@@ -1078,7 +1078,7 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
                         payload.size()});
     }
     w.Commit(static_cast<uint64_t>(kSurvivingDoc) + 1 - irs::doc_limits::min());
-    dir.Seal(kName, w.TakeReader()->Meta());
+    dir.Seal(kName, *w.TakeReader());
   }
 
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);

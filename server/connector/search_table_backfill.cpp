@@ -43,6 +43,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -347,11 +348,7 @@ uint64_t ColumnBytes(const irs::ColumnReader& column) noexcept {
 
 uint64_t PartBytes(const irs::SegmentFiles& files, uint8_t kinds) noexcept {
   uint64_t bytes = 0;
-  for (size_t kind = 0; kind != irs::kFileKinds; ++kind) {
-    if ((kinds & (1U << kind)) != 0) {
-      bytes += files.sizes[kind];
-    }
-  }
+  irs::ForEachSetBit(kinds, [&](uint32_t bit) { bytes += files.sizes[bit]; });
   return bytes;
 }
 

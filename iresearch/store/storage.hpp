@@ -84,7 +84,6 @@ class FileTracker : private util::Noncopyable {
   std::string_view Name() const noexcept { return _name; }
   uint8_t Kinds() const noexcept { return _kinds; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  const SegmentFileSizes& Files() const noexcept { return _files; }
   SegmentFiles Written(uint64_t id) const noexcept;
 
   void Add(uint8_t kind) noexcept { _kinds |= kind; }

@@ -390,7 +390,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
       arrays.Append(a, STANDARD_VECTOR_SIZE);
     }
     writer.Commit(0);
-    dir.Seal("seg", writer.TakeReader()->Meta());
+    dir.Seal("seg", *writer.TakeReader());
   }
   const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
   const auto* plain = reader.Column(kPlain);
@@ -481,7 +481,7 @@ void WriteMixedColumn(const tests::IndexDir& dir, irs::field_id id,
     plain.Append(p, STANDARD_VECTOR_SIZE);
   }
   writer.Commit(0);
-  dir.Seal("seg", writer.TakeReader()->Meta());
+  dir.Seal("seg", *writer.TakeReader());
 }
 
 TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
@@ -550,8 +550,8 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
   ASSERT_LT(meta.size, kBlock);
   const auto file = dir.Open("centroids", duckdb::MappedFileAccess::NORMAL);
   ASSERT_LT(kNodes * kBlock, file->GetSize());
-  const irs::CentroidsTree tree{meta};
-  ASSERT_EQ(kNodes, tree.Root(*file).size);
+  const irs::CentroidsTree tree{meta, 0, *file};
+  ASSERT_EQ(kNodes, tree.Root().size);
   DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
   store.ResetRequests();
   duckdb::InputFileReader in{*file};
@@ -621,7 +621,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
       }
     }
     writer.Commit(0);
-    dir.Seal("seg", writer.TakeReader()->Meta());
+    dir.Seal("seg", *writer.TakeReader());
   }
   const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kVariant);

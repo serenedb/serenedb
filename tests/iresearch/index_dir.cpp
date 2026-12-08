@@ -193,8 +193,8 @@ Reader Reader::Reopen(
   for (const auto& [segment, deleted] : _segments) {
     SDB_ASSERT(!segment->InMemory());
     reopened._segments.push_back({
-      .segment = std::make_shared<const irs::Segment>(
-        directory, segment->Docs(), segment->Files(), segment->Version()),
+      .segment =
+        std::make_shared<const irs::Segment>(directory, segment->Entry()),
       .deleted = deleted,
     });
   }
@@ -310,11 +310,30 @@ void IndexDir::Seal(std::string_view segment,
   irs::WriteSegment(Tracker(segment), parts);
 }
 
-void IndexDir::Seal(std::string_view segment, const irs::ColumnsMeta& columns,
-                    const irs::IndexMeta& index) const {
+void IndexDir::Seal(std::string_view segment, const irs::SegmentReader& columns,
+                    const irs::SegmentMeta& index) const {
   Seal(segment, [&](duckdb::BinarySerializer& out) {
     irs::WriteSegmentColumns(out, columns);
     irs::WriteSegmentIndex(out, index);
+  });
+}
+
+void IndexDir::Seal(std::string_view segment,
+                    const irs::SegmentMeta& meta) const {
+  Seal(segment, [&](duckdb::BinarySerializer& out) {
+    out.WriteOptionalList(
+      irs::kSegColumns, "columns", meta.columns.size(),
+      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+        list.WriteObject([&](duckdb::BinarySerializer& obj) {
+          irs::SerializeColumnMeta(obj, meta.columns[i]);
+        });
+      });
+    out.WriteOptionalList(
+      irs::kSegRowGroupStarts, "row_group_starts", meta.row_group_starts.size(),
+      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+        list.WriteElement(meta.row_group_starts[i]);
+      });
+    irs::WriteSegmentIndex(out, meta);
   });
 }
 
@@ -334,7 +353,7 @@ std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
   };
   irs::IndexInputs inputs{
     .file = open(irs::kIdxFile),
-    .meta = ReadMeta(segment).index,
+    .meta = ReadMeta(segment),
     .postings =
       {
         .doc = open(irs::kDocFile),
@@ -343,14 +362,16 @@ std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
       },
   };
   inputs.norms = irs::SegmentNorms{open(irs::kNrmFile), inputs.meta.norms};
-  return std::make_unique<irs::SegmentReader>(Db(), std::move(inputs),
-                                              Directory()->Hnsw());
+  auto reader = std::make_unique<irs::SegmentReader>(
+    Db(), std::vector<std::unique_ptr<irs::ColumnReader>>{});
+  reader->OpenIndex(std::move(inputs), Directory()->Hnsw());
+  return reader;
 }
 
 std::unique_ptr<irs::SegmentReader> IndexDir::CommitNorms(
   std::string_view segment, irs::WrittenNorms norms) const {
   irs::IndexWriter idx{Tracker(segment)};
-  Seal(segment, {}, idx.Commit({}, std::move(norms)).meta);
+  Seal(segment, idx.Commit({}, std::move(norms)).meta);
   return OpenIndex(segment);
 }
 

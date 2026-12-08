@@ -172,9 +172,10 @@ class ColumnReader {
 
   virtual ~ColumnReader() = default;
 
-  static std::unique_ptr<ColumnReader> Make(const ColumnMeta& meta,
+  static std::unique_ptr<ColumnReader> Make(ColumnMeta&& meta,
                                             uint64_t file_id);
 
+  const ColumnMeta& Meta() const noexcept { return _meta; }
   field_id Id() const noexcept { return _id; }
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   uint64_t RowCount() const noexcept { return _row_count; }
@@ -419,10 +420,11 @@ class ColumnReader {
                std::span<const ColumnBlockMeta> segments,
                std::unique_ptr<ColumnReader> validity,
                std::vector<std::unique_ptr<ColumnReader>> children);
-  ColumnReader(field_id id, duckdb::LogicalType type,
-               std::vector<ColumnBlockMeta> segments,
-               std::unique_ptr<ColumnReader> validity,
+  ColumnReader(ColumnMeta&& meta, std::unique_ptr<ColumnReader> validity,
                std::vector<std::unique_ptr<ColumnReader>> children);
+
+  static std::unique_ptr<ColumnReader> MakeView(const ColumnMeta& meta,
+                                                uint64_t file_id);
 
   void FinishStats(duckdb::BaseStatistics stats);
 
@@ -511,7 +513,7 @@ class ColumnReader {
 
   field_id _id;
   std::unique_ptr<std::atomic<bool>[]> _touched;
-  std::vector<ColumnBlockMeta> _owned_segments;
+  ColumnMeta _meta;
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;

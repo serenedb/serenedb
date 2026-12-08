@@ -24,7 +24,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <cstring>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/fault_points.hpp>
@@ -32,7 +31,6 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
-#include <limits>
 #include <span>
 
 #include "iresearch/index/file_names.hpp"
@@ -44,18 +42,6 @@ namespace {
 
 constexpr duckdb::field_id_t kMetaFieldPacked =
   duckdb::MESSAGE_TERMINATOR_FIELD_ID - 1;
-
-std::string_view TakeBytes(duckdb::BinaryDeserializer& in,
-                           duckdb::InputFileReader& stream, const char* tag) {
-  const auto size = in.ReadUnsignedInt32();
-  const auto* bytes = stream.Peek(size);
-  if (!bytes) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-                    ERR_MSG("metadata ends inside its ", tag));
-  }
-  stream.Consume(size);
-  return {reinterpret_cast<const char*>(bytes), size};
-}
 
 void CheckSize(const duckdb::InputFile& file, std::string_view name,
                uint64_t size) {
@@ -135,44 +121,6 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
       read(inner, unpacked);
       inner.End();
     });
-}
-
-void WriteBytes(duckdb::BinarySerializer& out, duckdb::field_id_t field,
-                const char* tag, std::string_view bytes) {
-  SDB_ENSURE(bytes.size() <= std::numeric_limits<uint32_t>::max(), tag, " of ",
-             bytes.size(), " bytes");
-  out.WriteProperty(field, tag, duckdb::string_t{bytes});
-}
-
-void WriteEncoded(duckdb::BinarySerializer& out, duckdb::field_id_t field,
-                  const char* tag,
-                  absl::FunctionRef<void(duckdb::WriteStream&)> encode) {
-  duckdb::MemoryStream stream;
-  encode(stream);
-  WriteBytes(out, field, tag,
-             {reinterpret_cast<const char*>(stream.GetData()),
-              static_cast<size_t>(stream.GetPosition())});
-}
-
-std::string_view ReadBytes(duckdb::BinaryDeserializer& in,
-                           duckdb::InputFileReader& stream,
-                           duckdb::field_id_t field, const char* tag) {
-  in.OnPropertyBegin(field, tag);
-  const auto bytes = TakeBytes(in, stream, tag);
-  in.OnPropertyEnd();
-  return bytes;
-}
-
-std::string_view ReadOptionalBytes(duckdb::BinaryDeserializer& in,
-                                   duckdb::InputFileReader& stream,
-                                   duckdb::field_id_t field, const char* tag) {
-  std::string_view bytes;
-  const bool present = in.OnOptionalPropertyBegin(field, tag);
-  if (present) {
-    bytes = TakeBytes(in, stream, tag);
-  }
-  in.OnOptionalPropertyEnd(present);
-  return bytes;
 }
 
 duckdb::shared_ptr<duckdb::InputFile> OpenInput(

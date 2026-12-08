@@ -48,13 +48,13 @@ VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
   auto stats = duckdb::VariantStats::CreateEmpty(_type);
   for (const auto& rg : rgs) {
     VariantRg vrg;
-    vrg.unshredded = Make(*rg.unshredded, file_id);
+    vrg.unshredded = MakeView(*rg.unshredded, file_id);
     auto rg_s = duckdb::VariantStats::CreateEmpty(_type);
     duckdb::VariantStats::SetUnshreddedStats(
       rg_s, vrg.unshredded->MergedStatistics());
     _row_group_columns.emplace_back(*vrg.unshredded, 1, _row_count);
     if (rg.shredded) {
-      vrg.shredded = Make(*rg.shredded, file_id);
+      vrg.shredded = MakeView(*rg.shredded, file_id);
       duckdb::child_list_t<duckdb::LogicalType> intermediate_children;
       intermediate_children.emplace_back("unshredded", vrg.unshredded->Type());
       intermediate_children.emplace_back("shredded", vrg.shredded->Type());

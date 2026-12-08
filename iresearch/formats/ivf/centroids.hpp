@@ -146,18 +146,19 @@ class CentroidsBuilder;
 
 class CentroidsTree {
  public:
-  explicit CentroidsTree(const IvfMeta& meta) noexcept : _meta{meta} {}
+  CentroidsTree(const IvfMeta& meta, field_id field,
+                const duckdb::InputFile& file);
 
   CentroidsTree(const CentroidsTree&) = delete;
   CentroidsTree& operator=(const CentroidsTree&) = delete;
 
-  const CentroidsNode& Root(const duckdb::InputFile& file) const;
+  const CentroidsNode& Root() const;
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,
               std::vector<float>* out_centroids, uint32_t beam = 0) const;
 
-  const IvfMeta& Meta() const noexcept { return _meta; }
+  const duckdb::InputFile& File() const noexcept { return _file; }
   size_t Dim() const noexcept { return _meta.d; }
   VectorMetric Metric() const noexcept { return _meta.metric; }
   bool Empty() const noexcept { return _meta.d == 0; }
@@ -166,6 +167,8 @@ class CentroidsTree {
 
  private:
   IvfMeta _meta;
+  field_id _field;
+  const duckdb::InputFile& _file;
   Lazy<CentroidsNode> _root;
 };
 

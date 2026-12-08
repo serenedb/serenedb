@@ -395,7 +395,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       writer.write(field->dict, reader);
     }
     writer.end();
-    dir().Seal(kSegment, {}, idx.Commit({}, {}).meta);
+    dir().Seal(kSegment, idx.Commit({}, {}).meta);
     Open(dir());
   }
 
@@ -423,7 +423,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   irs::term_dict::TermsMeta TakeTerms() {
-    return dir().ReadMeta(kSegment).index.terms;
+    return dir().ReadMeta(kSegment).terms;
   }
 
   void RewriteTerms(const irs::term_dict::TermsMeta& terms) {

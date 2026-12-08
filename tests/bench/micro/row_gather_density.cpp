@@ -182,17 +182,16 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     }
     writer.Commit(c->windows * kWindow);
     const auto reader = writer.TakeReader();
-    meta =
-      irs::ParseSegmentMeta(CsDb(), {.sizes = tracker.Files()},
-                            irs::format_utils::View(irs::WriteSegment(
-                              tracker, [&](duckdb::BinarySerializer& out) {
-                                irs::WriteSegmentColumns(out, reader->Meta());
-                              })));
-    col_size = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    meta = irs::ParseSegmentMeta(CsDb(), tracker.Written(0),
+                                 irs::format_utils::View(irs::WriteSegment(
+                                   tracker, [&](duckdb::BinarySerializer& out) {
+                                     irs::WriteSegmentColumns(out, *reader);
+                                   })));
+    col_size = tracker.Written(0).Size(irs::kColFile);
   }
   con.Query("SET force_compression = 'auto'");
   c->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(), c->fs, kRoot, kSegName, col_size, std::move(meta.columns),
+    CsDb(), c->fs, kRoot, kSegName, col_size, std::move(meta),
     duckdb::MappedFileAccess::SEQUENTIAL);
   c->col = c->reader->Column(kField);
   if (!c->col) {

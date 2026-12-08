@@ -40,6 +40,7 @@
 #include <duckdb/function/macro_function.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database_manager.hpp>
+#include <duckdb/planner/collation_binding.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <tuple>
@@ -275,6 +276,9 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
   duckdb::Catalog::GetSystemCatalog(context).ScanSchemas(
     context, [&](duckdb::SchemaCatalogEntry& schema) {
       const auto& schema_name = schema.name.GetIdentifierName();
+      if (schema_name == duckdb::CollationFunctions::SCHEMA) {
+        return;
+      }
       const auto collect = [&](duckdb::CatalogType type,
                                std::optional<duckdb::MacroType> shadowing) {
         schema.Scan(context, type, [&](duckdb::CatalogEntry& entry) {

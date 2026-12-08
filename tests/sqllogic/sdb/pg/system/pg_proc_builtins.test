@@ -41,6 +41,13 @@ SELECT
 counts_match
 t
 
+query
+SELECT proname, pg_get_function_identity_arguments(oid) AS args FROM pg_proc WHERE proname IN ('de', 'nocase', 'chr', 'ln') ORDER BY 1, 2
+----
+proname	args
+chr	integer
+ln	double precision
+
 
 # oid is the primary key: one per overload, never reused.
 

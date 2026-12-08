@@ -330,8 +330,9 @@ statement error
 CREATE TEXT SEARCH DICTIONARY md5_then_upper AS (lambda x: unhex(md5(x))) | (lambda x: upper(x));
 ----
 db error: ERROR: sql: No function matches the given name and argument types 'upper(BLOB)'. You might need to add explicit type casts.
-	Candidate functions:
-	upper(string VARCHAR) -> VARCHAR
+Candidates:
+    upper(string VARCHAR) -> VARCHAR
+        Argument 1 of type BLOB cannot be implicitly cast to VARCHAR
 
 
 statement error

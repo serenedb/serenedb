@@ -389,7 +389,6 @@ default_tablespace
 default_transaction_invalidation_policy
 default_transaction_isolation
 default_transaction_read_only
-delim_join_as_cte
 dialect_compatibility_mode
 disable_timestamptz_casts
 disabled_optimizers
@@ -397,7 +396,6 @@ dynamic_or_filter_threshold
 enable_optimizer
 enable_profiling
 enable_progress_bar
-error_on_division_by_zero
 errors_as_json
 explain_output
 explain_output_format
@@ -418,7 +416,6 @@ integer_overflow
 IntervalStyle
 late_materialization_lookup_max_rows
 late_materialization_max_rows
-legacy_disable_null_type
 lock_timeout
 match_recognize_max_states
 max_decimal_width
@@ -443,7 +440,6 @@ preserve_insertion_order
 profiling_coverage
 profiling_renderer_settings
 progress_bar_time
-regex_match_operator_semantics
 reindex_interval
 row_group_size
 row_security
@@ -486,7 +482,6 @@ standard_conforming_strings
 statement_timeout
 streaming_buffer_size
 synchronize_seqscans
-table_function_identifier_conversion
 threads
 TimeZone
 tracked_metrics

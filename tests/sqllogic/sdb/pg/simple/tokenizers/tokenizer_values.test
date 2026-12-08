@@ -327,10 +327,7 @@ db error: ERROR: split_by_pattern(): required option "pattern" not given
 statement error
 SELECT split_text_csv(delimiter := ',', delimiter := ';');
 ----
-db error: ERROR: No function matches the given name and argument types 'split_text_csv("delimiter" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	split_text_csv("value" ANY, "delimiter" VARCHAR) -> VARCHAR[]
-	split_text_csv("delimiter" VARCHAR) -> tokenizer
+db error: ERROR: Duplicate named argument "delimiter" in 'split_text_csv'
 
 
 statement error
@@ -343,9 +340,11 @@ statement error
 SELECT generate_wildcard_ngrams(split_text(), [1]);
 ----
 db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, INTEGER[])'. You might need to add explicit type casts.
-	Candidate functions:
-	generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> VARCHAR[]
-	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
+Candidates:
+    generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> VARCHAR[]
+        Argument 2 of type INTEGER[] cannot be implicitly cast to INTEGER
+    generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
+        Takes at most 1 positional argument
 
 
 statement error
@@ -455,13 +454,12 @@ statement error
 SELECT ts_lexize((lambda x: upper(x)));
 ----
 db error: ERROR: No function matches the given name and argument types 'ts_lexize(lambda)'. You might need to add explicit type casts.
-	Candidate functions:
-	ts_lexize(col0 VARCHAR, col1 VARCHAR, /) -> VARCHAR[]
-	ts_lexize(col0 VARCHAR, col1 VARCHAR[], /) -> VARCHAR[]
-	ts_lexize(col0 VARCHAR, col1 BLOB, /) -> BLOB[]
-	ts_lexize(col0 VARCHAR, col1 BLOB[], /) -> BLOB[]
-	ts_lexize(col0 VARCHAR, col1 GEOMETRY, /) -> BLOB[]
-	ts_lexize(col0 lambda, col1 ANY, /) -> VARCHAR[]
+Candidates:
+    ts_lexize(VARCHAR, VARCHAR) -> VARCHAR[]
+    ts_lexize(VARCHAR, VARCHAR[]) -> VARCHAR[]
+    ts_lexize(VARCHAR, BLOB) -> BLOB[]
+    ... and 3 more
+        Required parameter at position 2 is missing
 
 
 statement error

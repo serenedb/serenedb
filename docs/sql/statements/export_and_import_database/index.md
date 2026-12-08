@@ -67,7 +67,7 @@ Use `FORMAT parquet`: it exports and imports far faster than the text formats an
 | :-- | :-- |
 | `parquet` | The same values. The export fails with `Parquet files do not support negative intervals` when a table holds a negative `INTERVAL`, because the Parquet interval type has no sign. |
 | `csv` (the default), `text`, `binary` | The same values, for every type. |
-| `json` | The same values, except: a `NUMERIC` passes through a double, so digits beyond its precision change (`1234567890.0123456789` loads as `1234567890.0123457536`); a `BYTEA` loads as the bytes of its escaped text (`\x00\xFF`) rather than the bytes themselves; a `JSON` value loads without its insignificant whitespace, and a JSON `null` loads as SQL `NULL`. |
+| `json` | The same values, except: a `JSON` value loads without its insignificant whitespace, and a JSON `null` loads as SQL `NULL`. |
 
 Fall back to `csv`, `text` or `binary` for a database that holds negative intervals.
 

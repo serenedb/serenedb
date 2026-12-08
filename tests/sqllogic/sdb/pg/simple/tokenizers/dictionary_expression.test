@@ -686,8 +686,9 @@ statement error
 CREATE TEXT SEARCH DICTIONARY bad_no_input AS upper('x');
 ----
 db error: ERROR: sql: No function matches the given name and argument types 'upper(VARCHAR, STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	upper(string VARCHAR) -> VARCHAR
+Candidates:
+    upper(string VARCHAR) -> VARCHAR
+        Takes at most 1 positional argument
 
 
 # A name close to a template is reported as a template typo; a distant one is

@@ -148,8 +148,8 @@ id	tag
 1	dark red
 4	émoji 🎉
 
-# ---- Partition types: the reader detects BIGINT and DATE and keeps the
-# rest as text; turning detection off or naming the types changes the view
+# ---- Partition types: the reader detects BIGINT, DATE and TIMESTAMP and keeps
+# the rest as text; turning detection off or naming the types changes the view
 # and the index alike.
 
 statement ok
@@ -172,8 +172,8 @@ SELECT id, big, typeof(big) AS big_t, dbl, typeof(dbl) AS dbl_t, flag, typeof(fl
 FROM ivhv_typed_idx ORDER BY id;
 ----
 id	big	big_t	dbl	dbl_t	flag	flag_t	day	day_t	ts	ts_t
-1	7	BIGINT	1.5	VARCHAR	true	VARCHAR	2024-01-01	DATE	2024-01-01 10:00:00	VARCHAR
-2	9000000000	BIGINT	-2.25	VARCHAR	false	VARCHAR	2024-02-29	DATE	2025-06-30 23:59:59	VARCHAR
+1	7	BIGINT	1.5	VARCHAR	true	VARCHAR	2024-01-01	DATE	2024-01-01 10:00:00	TIMESTAMP
+2	9000000000	BIGINT	-2.25	VARCHAR	false	VARCHAR	2024-02-29	DATE	2025-06-30 23:59:59	TIMESTAMP
 
 query
 SELECT id, big * 2 AS twice, day + 1 AS next_day FROM ivhv_typed_idx

@@ -145,16 +145,14 @@ id	c_f32	c_f64	c_dec16	c_dec32	c_dec64	c_dec128
 
 
 # ============================================================================
-# Strings, temporal types and UUID. BLOB has no JSON representation: COPY
-# writes the escaped text and reading it back yields those bytes, not the
-# original three.
+# Strings, BLOB, temporal types and UUID.
 # ============================================================================
 
 query
 SELECT id, c_varchar, c_blob, c_date, c_time, c_ts, c_ival, c_uuid FROM jsont_v ORDER BY id;
 ----
 id	c_varchar	c_blob	c_date	c_time	c_ts	c_ival	c_uuid
-1	héllo "x"	\\x5c7830305c7830315c784646	2024-02-29	13:45:06.123456	2024-02-29 13:45:06.123456	1 year 2 mons 3 days 04:05:06	123e4567-e89b-12d3-a456-426614174000
+1	héllo "x"	\\x0001ff	2024-02-29	13:45:06.123456	2024-02-29 13:45:06.123456	1 year 2 mons 3 days 04:05:06	123e4567-e89b-12d3-a456-426614174000
 2	(empty)	\\x	1970-01-01	00:00:00	1970-01-01 00:00:00	-5 days	00000000-0000-0000-0000-000000000000
 3	NULL	NULL	NULL	NULL	NULL	NULL	NULL
 4	quo"te and\\backslash	\\x41	9999-12-31	23:59:59.999999	9999-12-31 23:59:59.999999	00:00:00.000001	ffffffff-ffff-ffff-ffff-ffffffffffff

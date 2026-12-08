@@ -47,8 +47,9 @@ query error
 SELECT acldefault('r'::bcat_fmt, 10) AS a;
 ----
 db error: ERROR: No function matches the given name and argument types 'acldefault(bcat_fmt, INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	acldefault(col0 char, col1 oid, /) -> aclitem[]
+Candidates:
+    acldefault(char, oid) -> aclitem[]
+        Argument 1 of type bcat_fmt cannot be implicitly cast to char
 
 
 query

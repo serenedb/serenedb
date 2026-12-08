@@ -176,12 +176,12 @@ d5b88ca58fcd0545
 	id	v	a
 	1	a,b	['a,b', NULL]
 	2	a"b	['a"b', NULL]
-	3	a\\b	[a\\b, NULL]
+	3	a\\b	['a\\\\b', NULL]
 	4	(empty)	['', NULL]
 	5	NULL	['NULL', NULL]
-	6	\\N	[\\N, NULL]
+	6	\\N	['\\\\N', NULL]
 	7	a\tb	[a\tb, NULL]
-	8	\\.	[\\., NULL]
+	8	\\.	['\\\\.', NULL]
 	9	NULL	NULL
 055dc5f0e69c5d4c
 	id	v	a
@@ -209,12 +209,12 @@ e8363932c65c0672
 	id	v	a	same
 	1	a,b	['a,b', NULL]	t
 	2	a"b	['a"b', NULL]	t
-	3	a\\b	[a\\b, NULL]	t
+	3	a\\b	['a\\\\b', NULL]	t
 	4	NULL	['', NULL]	f
 	5	NULL	['NULL', NULL]	t
-	6	\\N	[\\N, NULL]	t
+	6	\\N	['\\\\N', NULL]	t
 	7	a\tb	[a\tb, NULL]	t
-	8	\\.	[\\., NULL]	t
+	8	\\.	['\\\\.', NULL]	t
 	9	NULL	NULL	t
 f70663f7cad298ed
 	v	a
@@ -302,10 +302,10 @@ d57e068266df5bb8
 	VARCHAR	VARCHAR[]
 d5f701400b101276
 	id	v	a
-	1	\\x0102	[\\x0102, NULL]
-	2	\\x	[\\x, NULL]
-	3	\\x612062	[\\x612062, NULL]
-	4	\\x5c27ff	[\\x5c27ff, NULL]
+	1	\\x0102	['\\\\x0102', NULL]
+	2	\\x	['\\\\x', NULL]
+	3	\\x612062	['\\\\x612062', NULL]
+	4	\\x5c27ff	['\\\\x5c27ff', NULL]
 	5	NULL	NULL
 9e95dde92e54952a
 	id	v	a
@@ -317,20 +317,6 @@ d5f701400b101276
 6f90ba7a12ad304d
 	v	a
 	VARCHAR	VARCHAR
-7e0015901d298dab
-	id	v	a	same
-	1	\\x5c7830315c783032	[\\x5c7830315c783032, NULL]	f
-	2	\\x	[\\x, NULL]	t
-	3	\\x612062	[\\x612062, NULL]	t
-	4	\\x5c7835435c7832375c784646	[\\x5c7835435c7832375c784646, NULL]	f
-	5	NULL	NULL	t
-9a38d235b51bb642
-	id	v	a	same
-	1	\\x5c7830315c783032	[\\x5c7830315c783032, NULL]	f
-	2	\\x	[\\x, NULL]	t
-	3	\\x612062	[\\x612062, NULL]	t
-	4	\\x5c7835435c7832375c784646	[\\x5c7835435c7832375c784646, NULL]	f
-	5	NULL	NULL	t
 277bf251d68ecdb3
 	v	a
 	VARCHAR	VARCHAR[]
@@ -1547,7 +1533,7 @@ e1b99b9448fbbac7
 d39f4dc28b267c86
 	id	v	a
 	1	42	[42, NULL]
-	2	a,b	[a,b, NULL]
+	2	a,b	['a,b', NULL]
 	3	NULL	NULL
 4004a0f0f119a08c
 	id	v	a
@@ -1562,12 +1548,12 @@ ba02c964984800d6
 c33ad076f2640a83
 	id	a	same
 	1	[42, NULL]	f
-	2	[a, b, NULL]	f
+	2	['a,b', NULL]	f
 	3	NULL	t
 0331b9b3354ceb6c
 	id	v	a	same
 	1	42	[42, NULL]	f
-	2	a,b	[a, b, NULL]	f
+	2	a,b	['a,b', NULL]	f
 	3	NULL	NULL	f
 060a9c9fbd42506b
 	v	a
@@ -1589,5 +1575,21 @@ caef543a00445d4b
 	v	a
 	VARCHAR	VARCHAR
 8b8db0f1f6cb23a1
+	v	a
+	VARCHAR	VARCHAR[]
+a18d34c31ce82ef0
+	id	v	a
+	1	POINT (1 2)	['POINT (1 2)', NULL]
+	2	LINESTRING (0 0, 1 1)	['LINESTRING (0 0, 1 1)', NULL]
+	3	NULL	NULL
+f4c03ab60e332021
+	id	v	a
+	1	"POINT (1 2)"	["POINT (1 2)",null]
+	2	"LINESTRING (0 0, 1 1)"	["LINESTRING (0 0, 1 1)",null]
+	3	NULL	NULL
+48b9542b85620924
+	v	a
+	VARCHAR	VARCHAR
+b56adb7785e7defc
 	v	a
 	VARCHAR	VARCHAR[]

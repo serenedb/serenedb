@@ -272,15 +272,27 @@ FROM
 ) AS superhot_data(kostya_iq);
 ----
 db error: ERROR: No function matches the given name and argument types 'sum(BIGINT[])'. You might need to add explicit type casts.
-	Candidate functions:
-	sum(arg DECIMAL) -> DECIMAL
-	sum(arg BOOLEAN, /) -> HUGEINT
-	sum(arg SMALLINT, /) -> HUGEINT
-	sum(arg INTEGER, /) -> HUGEINT
-	sum(arg BIGINT, /) -> HUGEINT
-	sum(arg HUGEINT, /) -> HUGEINT
-	sum(arg DOUBLE, /) -> DOUBLE
-	sum(arg BIGNUM, /) -> BIGNUM
+Candidates:
+    sum(arg DECIMAL) -> DECIMAL
+        Argument 1 of type BIGINT[] cannot be implicitly cast to DECIMAL
+    sum(arg BOOLEAN, /) -> HUGEINT
+        Argument 1 of type BIGINT[] cannot be implicitly cast to BOOLEAN
+    sum(arg SMALLINT, /) -> HUGEINT
+        Argument 1 of type BIGINT[] cannot be implicitly cast to SMALLINT
+    sum(arg INTEGER, /) -> HUGEINT
+        Argument 1 of type BIGINT[] cannot be implicitly cast to INTEGER
+    sum(arg BIGINT, /) -> HUGEINT
+        Argument 1 of type BIGINT[] cannot be implicitly cast to BIGINT
+    sum(arg HUGEINT, /) -> HUGEINT
+        Argument 1 of type BIGINT[] cannot be implicitly cast to HUGEINT
+    sum(arg UHUGEINT, /) -> UHUGEINT
+        Argument 1 of type BIGINT[] cannot be implicitly cast to UHUGEINT
+    sum(arg DOUBLE, /) -> DOUBLE
+        Argument 1 of type BIGINT[] cannot be implicitly cast to DOUBLE
+    sum(arg INTERVAL, /) -> INTERVAL
+        Argument 1 of type BIGINT[] cannot be implicitly cast to INTERVAL
+    sum(arg BIGNUM, /) -> BIGNUM
+        Argument 1 of type BIGINT[] cannot be implicitly cast to BIGNUM
 
 
 query error

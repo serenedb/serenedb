@@ -86,7 +86,7 @@ count
 # anchors, comments, formatting inside titles.
 connection docs database=postgres
 query
-SELECT count(*) FROM sdb_docs.docs WHERE content LIKE '---%' OR content LIKE '%import SqlLogicTest%' OR content LIKE '%<SqlLogicTest%' OR content LIKE '%<DocCallout%' OR content LIKE '%{#%' OR content LIKE '%<!--%' OR title LIKE '%`%';
+SELECT count(*) FROM sdb_docs.docs WHERE content LIKE '---%' OR content LIKE '%import SqlLogicTest%' OR content LIKE '%<SqlLogicTest%' OR content LIKE '%<DocCallout%' OR regexp_matches(content, '(^|[^`])\{#[A-Za-z0-9_-]+\}') OR content LIKE '%<!--%' OR title LIKE '%`%';
 ----
 count
 0

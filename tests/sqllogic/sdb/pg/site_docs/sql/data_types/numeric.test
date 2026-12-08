@@ -57,7 +57,7 @@ db error: ERROR: DECIMAL type width 60 exceeds the maximum DECIMAL width of 50 (
 statement error
 SELECT 9999999999999999999999999.9::DECIMAL(30, 1) * 9999999999999999999999999.9::DECIMAL(30, 1) AS product;
 ----
-Multiplication needs a DECIMAL of 60 digits, the maximum DECIMAL width is 50 (SET max_decimal_width to allow wider decimals)
+db error: ERROR: Multiplication needs a DECIMAL of 60 digits, the maximum DECIMAL width is 50 (SET max_decimal_width to allow wider decimals)
 
 
 statement ok

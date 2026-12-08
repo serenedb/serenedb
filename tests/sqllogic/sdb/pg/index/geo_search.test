@@ -1004,12 +1004,17 @@ SELECT id FROM geo_idx
 WHERE geo <-> '{"type":"Point","coordinates":[37.616,55.704]}' < 500.0
 ----
 db error: ERROR: No function matches the given name and argument types '<->(JSON, STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	"<->"(list1 FLOAT[], list2 FLOAT[]) -> FLOAT
-	"<->"(array1 FLOAT[ANY], array2 FLOAT[ANY]) -> FLOAT
-	"<->"(list1 DOUBLE[], list2 DOUBLE[]) -> DOUBLE
-	"<->"(array1 DOUBLE[ANY], array2 DOUBLE[ANY]) -> DOUBLE
-	"<->"(geom1 GEOMETRY, geom2 GEOMETRY) -> DOUBLE
+Candidates:
+    "<->"(list1 FLOAT[], list2 FLOAT[]) -> FLOAT
+        Argument 1 of type JSON cannot be implicitly cast to FLOAT[]
+    "<->"(array1 FLOAT[ANY], array2 FLOAT[ANY]) -> FLOAT
+        Argument 1 of type JSON cannot be implicitly cast to FLOAT[ANY]
+    "<->"(list1 DOUBLE[], list2 DOUBLE[]) -> DOUBLE
+        Argument 1 of type JSON cannot be implicitly cast to DOUBLE[]
+    "<->"(array1 DOUBLE[ANY], array2 DOUBLE[ANY]) -> DOUBLE
+        Argument 1 of type JSON cannot be implicitly cast to DOUBLE[ANY]
+    "<->"(geom1 GEOMETRY, geom2 GEOMETRY) -> DOUBLE
+        Argument 1 of type JSON cannot be implicitly cast to GEOMETRY
 
 
 # --- EXPLAIN: geo predicate composes with @@ inside IRESEARCH_SCAN ---

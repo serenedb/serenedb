@@ -83,8 +83,9 @@ class SegmentFileSet {
 
   void Add(size_t part, uint8_t kinds) noexcept;
   void Hold(size_t part) noexcept {
-    SDB_ASSERT(_users[part].load(std::memory_order_relaxed) != 0);
-    _users[part].fetch_add(1, std::memory_order_relaxed);
+    [[maybe_unused]] const auto users =
+      _users[part].fetch_add(1, std::memory_order_relaxed);
+    SDB_ASSERT(users != 0);
   }
   void Release(size_t part) noexcept;
 

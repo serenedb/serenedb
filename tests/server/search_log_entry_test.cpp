@@ -323,7 +323,7 @@ std::string AddRecord(uint64_t kinds, std::span<const uint64_t> sizes) {
   object.WriteList(
     102, "add", 1, [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
       list.WriteObject([&](duckdb::BinarySerializer& segment) {
-        segment.WriteProperty<uint64_t>(101, "segment_id", kSegment);
+        segment.WriteProperty<uint64_t>(101, "id", kSegment);
         segment.WriteProperty<uint32_t>(102, "rows", 5);
         segment.WriteProperty<uint64_t>(103, "kinds", kinds);
         segment.WriteList(

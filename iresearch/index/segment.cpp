@@ -191,13 +191,13 @@ std::shared_ptr<const Segment> OpenWritten(
                                              .version = BuildVersions().written,
                                            },
                                            SegmentBytes(files.sizes));
-  segment->_parts = MakeParts(directory, files, written);
+  segment->_parts.parts = MakeParts(directory, files, written);
   if (kept.from) {
     const auto part = static_cast<size_t>(absl::c_find(kFileParts, kept_kinds) -
                                           kFileParts.begin());
-    auto* set = kept.from->_parts[part];
+    auto* set = kept.from->_parts.parts[part];
     set->Hold(part);
-    segment->_parts[part] = set;
+    segment->_parts.parts[part] = set;
   }
   segment->_reader.Get([&] { return std::move(reader); });
   tracker.Disown();
@@ -224,7 +224,9 @@ Segment::Segment(const std::shared_ptr<const SegmentDirectory>& directory,
   : Segment{Private{}, MakeParts(directory, entry.files, entry.files.kinds),
             entry, SegmentBytes(entry.files.sizes)} {}
 
-Segment::~Segment() { ReleaseParts(_parts); }
+Segment::HeldParts::~HeldParts() { ReleaseParts(parts); }
+
+Segment::~Segment() = default;
 
 Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
                  std::shared_ptr<const SegmentReader>&& reader)
@@ -241,11 +243,12 @@ Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
 
 std::shared_ptr<const Segment> Segment::Reopen() const {
   SDB_ASSERT(!InMemory());
+  const auto& parts = _parts.parts;
   auto reopened =
-    std::make_shared<const Segment>(Private{}, _parts, _entry, _bytes);
-  for (size_t part = 0; part != _parts.size(); ++part) {
-    if (_parts[part]) {
-      _parts[part]->Hold(part);
+    std::make_shared<const Segment>(Private{}, parts, _entry, _bytes);
+  for (size_t part = 0; part != parts.size(); ++part) {
+    if (parts[part]) {
+      parts[part]->Hold(part);
     }
   }
   return reopened;

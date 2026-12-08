@@ -38,7 +38,7 @@
 namespace irs {
 
 inline constexpr duckdb::field_id_t kEntryVersion = 100;
-inline constexpr duckdb::field_id_t kEntrySegmentId = 101;
+inline constexpr duckdb::field_id_t kEntryId = 101;
 inline constexpr duckdb::field_id_t kEntryRows = 102;
 inline constexpr duckdb::field_id_t kEntryKinds = 103;
 inline constexpr duckdb::field_id_t kEntryFiles = 104;
@@ -56,7 +56,7 @@ void WriteSegmentEntry(auto& out, const SegmentEntry& segment) {
   out.WritePropertyWithDefault(
     kEntryVersion, "version", duckdb::StorageVersionToDisk(segment.version),
     duckdb::StorageVersionToDisk(BuildVersions().written));
-  out.WriteProperty(kEntrySegmentId, "segment_id", files.id);
+  out.WriteProperty(kEntryId, "id", files.id);
   out.WriteProperty(kEntryRows, "rows", segment.rows);
   out.WriteProperty(kEntryKinds, "kinds", uint64_t{files.kinds});
   auto rest = files.kinds;
@@ -81,7 +81,7 @@ SegmentEntry ReadSegmentEntry(auto& in, duckdb::StorageVersion version,
   segment.version =
     duckdb::StorageVersionFromDisk(in.ReadPropertyWithExplicitDefault(
       kEntryVersion, "version", duckdb::StorageVersionToDisk(version)));
-  in.ReadProperty(kEntrySegmentId, "segment_id", files.id);
+  in.ReadProperty(kEntryId, "id", files.id);
   in.ReadProperty(kEntryRows, "rows", segment.rows);
   uint64_t kinds = 0;
   in.ReadProperty(kEntryKinds, "kinds", kinds);

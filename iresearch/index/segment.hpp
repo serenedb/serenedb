@@ -79,9 +79,9 @@ class Segment {
   const SegmentFiles& Files() const noexcept { return _entry.files; }
   const SegmentEntry& Entry() const noexcept { return _entry; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  bool InMemory() const noexcept { return !_parts.front(); }
+  bool InMemory() const noexcept { return !_parts.parts.front(); }
   const SegmentDirectory& Directory() const noexcept {
-    return _parts.front()->Directory();
+    return _parts.parts.front()->Directory();
   }
 
   const SegmentReader& Reader() const;
@@ -106,7 +106,16 @@ class Segment {
     FileTracker& tracker, uint64_t id, doc_id_t docs,
     std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept);
 
-  Parts _parts{};
+  struct HeldParts {
+    explicit HeldParts(const Parts& held) noexcept : parts{held} {}
+    HeldParts(const HeldParts&) = delete;
+    HeldParts& operator=(const HeldParts&) = delete;
+    ~HeldParts();
+
+    Parts parts;
+  };
+
+  HeldParts _parts;
   SegmentEntry _entry;
   uint64_t _bytes;
   Lazy<std::shared_ptr<const SegmentReader>> _reader;

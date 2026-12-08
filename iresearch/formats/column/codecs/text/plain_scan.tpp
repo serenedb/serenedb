@@ -121,11 +121,20 @@ struct PlainScan final : SegmentScanState {
   }
 
   template<typename T>
-  void FilterLengths(idx_t start, const duckdb::SelectionVector& sel,
-                     idx_t sel_count, T* out) {
+  void KeepLengths(const LengthComparison& cmp, idx_t start,
+                   duckdb::SelectionVector& sel, idx_t& sel_count, T* lengths) {
     LengthsAt(start, sel, sel_count,
-              [out](idx_t, idx_t row, uint64_t size)
-                IRS_FORCE_INLINE { out[row] = static_cast<T>(size); });
+              [lengths](idx_t, idx_t row, uint64_t size)
+                IRS_FORCE_INLINE { lengths[row] = static_cast<T>(size); });
+    idx_t kept = 0;
+    cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
+      for (idx_t i = 0; i < sel_count; ++i) {
+        const auto row = sel.get_index(i);
+        sel.set_index(kept, row);
+        kept += pass(static_cast<int64_t>(lengths[row]));
+      }
+    });
+    sel_count = kept;
   }
 
   const LengthComparison& Recognized(const duckdb::TableFilter& filter) {
@@ -205,47 +214,24 @@ struct PlainScan final : SegmentScanState {
               idx_t span, duckdb::SelectionVector& sel, idx_t& sel_count,
               const duckdb::TableFilter& filter,
               duckdb::TableFilterState& filter_state) {
-    const auto& cmp = Recognized(filter);
-    if (ForSegment(cmp.output, ascii) != ColumnOutput::OctetLength) {
-      auto& values = ValuesFor<O>(state, entries.type, result);
-      Decode(values, 0, start, span);
-      sel_count =
-        FilterValues<O>(values, sel, sel_count, filter_state, span, result);
-      return;
-    }
-    const auto keep = [&](const auto* lengths) {
-      idx_t kept = 0;
-      cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
-        for (idx_t i = 0; i < sel_count; ++i) {
-          const auto row = sel.get_index(i);
-          sel.set_index(kept, row);
-          kept += pass(static_cast<int64_t>(lengths[row]));
+    if constexpr (O == ColumnOutput::OctetLength ||
+                  O == ColumnOutput::RowsOnly) {
+      if (const auto& cmp = Recognized(filter);
+          ForSegment(cmp.output, ascii) == ColumnOutput::OctetLength) {
+        if constexpr (O == ColumnOutput::OctetLength) {
+          KeepLengths(cmp, start, sel, sel_count,
+                      duckdb::FlatVector::GetDataMutable<int64_t>(result));
+        } else {
+          std::array<uint32_t, STANDARD_VECTOR_SIZE> lengths;
+          KeepLengths(cmp, start, sel, sel_count, lengths.data());
         }
-      });
-      sel_count = kept;
-    };
-    if constexpr (O == ColumnOutput::OctetLength) {
-      auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
-      FilterLengths(start, sel, sel_count, out);
-      keep(out);
-    } else {
-      std::array<uint32_t, STANDARD_VECTOR_SIZE> lengths;
-      FilterLengths(start, sel, sel_count, lengths.data());
-      keep(lengths.data());
-      if (sel_count == 0) {
         return;
       }
-      if constexpr (O == ColumnOutput::Values) {
-        Decode(result, 0, start, span);
-      } else if constexpr (O == ColumnOutput::Utf8Length) {
-        DecodeOutput<O>(
-          state.values, entries.type, sel_count,
-          [&](idx_t i) { return sel.get_index(i); }, result,
-          [&](duckdb::Vector& values) { Decode(values, 0, start, span); });
-      } else if constexpr (O != ColumnOutput::RowsOnly) {
-        static_assert(false, "PlainScan::Filter: unhandled ColumnOutput");
-      }
     }
+    auto& values = ValuesFor<O>(state, entries.type, result);
+    Decode(values, 0, start, span);
+    sel_count =
+      FilterValues<O>(values, sel, sel_count, filter_state, span, result);
   }
 
   EntryFrames<Shape::Plain, Leaf> entries;

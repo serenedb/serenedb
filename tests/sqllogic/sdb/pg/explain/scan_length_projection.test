@@ -569,6 +569,68 @@ t	t	t	t
 
 
 query
+SELECT (SELECT md5(string_agg(d, ',' ORDER BY i)) FROM slk_codes WHERE d <> '') = (SELECT md5(string_agg(d || '', ',' ORDER BY i)) FROM slk_codes WHERE d || '' <> '') AS d,
+       (SELECT md5(string_agg(f, ',' ORDER BY i)) FROM slk_codes WHERE f <> '') = (SELECT md5(string_agg(f || '', ',' ORDER BY i)) FROM slk_codes WHERE f || '' <> '') AS f,
+       (SELECT md5(string_agg(q, ',' ORDER BY i)) FROM slk_codes WHERE q <> '') = (SELECT md5(string_agg(q || '', ',' ORDER BY i)) FROM slk_codes WHERE q || '' <> '') AS q,
+       (SELECT md5(string_agg(o, ',' ORDER BY i)) FROM slk_codes WHERE o <> '') = (SELECT md5(string_agg(o || '', ',' ORDER BY i)) FROM slk_codes WHERE o || '' <> '') AS o,
+       (SELECT md5(string_agg(l, ',' ORDER BY i)) FROM slk_codes WHERE l <> '') = (SELECT md5(string_agg(l || '', ',' ORDER BY i)) FROM slk_codes WHERE l || '' <> '') AS l,
+       (SELECT md5(string_agg(z, ',' ORDER BY i)) FROM slk_codes WHERE z <> '') = (SELECT md5(string_agg(z || '', ',' ORDER BY i)) FROM slk_codes WHERE z || '' <> '') AS z,
+       (SELECT md5(string_agg(p, ',' ORDER BY i)) FROM slk_codes WHERE p <> '') = (SELECT md5(string_agg(p || '', ',' ORDER BY i)) FROM slk_codes WHERE p || '' <> '') AS p,
+       (SELECT md5(string_agg(t, ',' ORDER BY i)) FROM slk_codes WHERE t <> '') = (SELECT md5(string_agg(t || '', ',' ORDER BY i)) FROM slk_codes WHERE t || '' <> '') AS t,
+       (SELECT md5(string_agg(u, ',' ORDER BY i)) FROM slk_codes WHERE u <> '') = (SELECT md5(string_agg(u || '', ',' ORDER BY i)) FROM slk_codes WHERE u || '' <> '') AS u,
+       (SELECT md5(string_agg(n, ',' ORDER BY i)) FROM slk_codes WHERE n <> '') = (SELECT md5(string_agg(n || '', ',' ORDER BY i)) FROM slk_codes WHERE n || '' <> '') AS n,
+       (SELECT md5(string_agg(pl, ',' ORDER BY i)) FROM slk_codes WHERE pl <> '') = (SELECT md5(string_agg(pl || '', ',' ORDER BY i)) FROM slk_codes WHERE pl || '' <> '') AS pl,
+       (SELECT md5(string_agg(pz, ',' ORDER BY i)) FROM slk_codes WHERE pz <> '') = (SELECT md5(string_agg(pz || '', ',' ORDER BY i)) FROM slk_codes WHERE pz || '' <> '') AS pz,
+       (SELECT md5(string_agg(un, ',' ORDER BY i)) FROM slk_codes WHERE un <> '') = (SELECT md5(string_agg(un || '', ',' ORDER BY i)) FROM slk_codes WHERE un || '' <> '') AS un,
+       (SELECT md5(string_agg(c, ',' ORDER BY i)) FROM slk_codes WHERE c <> '') = (SELECT md5(string_agg(c || '', ',' ORDER BY i)) FROM slk_codes WHERE c || '' <> '') AS c;
+----
+d	f	q	o	l	z	p	t	u	n	pl	pz	un	c
+t	t	t	t	t	t	t	t	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT md5(string_agg(d, ',' ORDER BY i)) FROM slk_codes WHERE octet_length(d) > 20) = (SELECT md5(string_agg(d || '', ',' ORDER BY i)) FROM slk_codes WHERE octet_length(d || '') > 20) AS d,
+       (SELECT md5(string_agg(o, ',' ORDER BY i)) FROM slk_codes WHERE length(o) > 20) = (SELECT md5(string_agg(o || '', ',' ORDER BY i)) FROM slk_codes WHERE length(o || '') > 20) AS o,
+       (SELECT md5(string_agg(p, ',' ORDER BY i)) FROM slk_codes WHERE octet_length(p) > 20) = (SELECT md5(string_agg(p || '', ',' ORDER BY i)) FROM slk_codes WHERE octet_length(p || '') > 20) AS p,
+       (SELECT md5(string_agg(t, ',' ORDER BY i)) FROM slk_codes WHERE length(t) > 20) = (SELECT md5(string_agg(t || '', ',' ORDER BY i)) FROM slk_codes WHERE length(t || '') > 20) AS t,
+       (SELECT md5(string_agg(u, ',' ORDER BY i)) FROM slk_codes WHERE octet_length(u) <= 16) = (SELECT md5(string_agg(u || '', ',' ORDER BY i)) FROM slk_codes WHERE octet_length(u || '') <= 16) AS u,
+       (SELECT md5(string_agg(n, ',' ORDER BY i)) FROM slk_codes WHERE octet_length(n) < 15) = (SELECT md5(string_agg(n || '', ',' ORDER BY i)) FROM slk_codes WHERE octet_length(n || '') < 15) AS n,
+       (SELECT md5(string_agg(pl, ',' ORDER BY i)) FROM slk_codes WHERE octet_length(pl) > 20) = (SELECT md5(string_agg(pl || '', ',' ORDER BY i)) FROM slk_codes WHERE octet_length(pl || '') > 20) AS pl,
+       (SELECT md5(string_agg(pz, ',' ORDER BY i)) FROM slk_codes WHERE length(pz) > 20) = (SELECT md5(string_agg(pz || '', ',' ORDER BY i)) FROM slk_codes WHERE length(pz || '') > 20) AS pz;
+----
+d	o	p	t	u	n	pl	pz
+t	t	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT sum(length(p)) FROM slk_codes WHERE p <> '') = (SELECT sum(length(p || '')) FROM slk_codes WHERE p || '' <> '') AS p,
+       (SELECT sum(length(t)) FROM slk_codes WHERE octet_length(t) > 20) = (SELECT sum(length(t || '')) FROM slk_codes WHERE octet_length(t || '') > 20) AS t,
+       (SELECT sum(length(u)) FROM slk_codes WHERE u <> '') = (SELECT sum(length(u || '')) FROM slk_codes WHERE u || '' <> '') AS u,
+       (SELECT sum(length(n)) FROM slk_codes WHERE octet_length(n) < 15) = (SELECT sum(length(n || '')) FROM slk_codes WHERE octet_length(n || '') < 15) AS n,
+       (SELECT sum(length(pl)) FROM slk_codes WHERE pl <> '') = (SELECT sum(length(pl || '')) FROM slk_codes WHERE pl || '' <> '') AS pl,
+       (SELECT sum(octet_length(pz)) FROM slk_codes WHERE length(pz) > 20) = (SELECT sum(octet_length(pz || '')) FROM slk_codes WHERE length(pz || '') > 20) AS pz;
+----
+p	t	u	n	pl	pz
+t	t	t	t	t	t
+
+
+query
+SELECT (SELECT sum(octet_length(d)) + sum(length(f)) + sum(octet_length(q)) + sum(length(o)) FROM slk_codes WHERE i % 8 < 3)
+     = (SELECT sum(octet_length(d || '')) + sum(length(f || '')) + sum(octet_length(q || '')) + sum(length(o || '')) FROM slk_codes WHERE i % 8 < 3) AS first_scan;
+----
+first_scan
+t
+
+
+query
+SELECT (SELECT sum(octet_length(d)) + sum(length(f)) + sum(octet_length(q)) + sum(length(o)) FROM slk_codes WHERE i % 8 < 3)
+     = (SELECT sum(octet_length(d || '')) + sum(length(f || '')) + sum(octet_length(q || '')) + sum(length(o || '')) FROM slk_codes WHERE i % 8 < 3) AS cached_lengths;
+----
+cached_lengths
+t
+
+
+query
 SELECT count(*) AS mismatches
 FROM (SELECT i, octet_length(d) AS d, octet_length(f) AS f, octet_length(q) AS q, octet_length(o) AS o,
              octet_length(p) AS p, octet_length(t) AS t, octet_length(u) AS u, octet_length(n) AS n,

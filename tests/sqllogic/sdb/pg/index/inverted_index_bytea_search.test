@@ -1278,8 +1278,9 @@ statement error
 CREATE INDEX btext_upper_idx ON bfilter USING inverted(id, w btext_upper)
 ----
 db error: ERROR: Column 'w': sql: No function matches the given name and argument types 'upper(BLOB)'. You might need to add explicit type casts.
-	Candidate functions:
-	upper(string VARCHAR) -> VARCHAR
+Candidates:
+    upper(string VARCHAR) -> VARCHAR
+        Argument 1 of type BLOB cannot be implicitly cast to VARCHAR
 
 
 statement ok
@@ -1319,8 +1320,9 @@ statement error
 CREATE INDEX bb64t_idx ON bb64t USING inverted(id, t btext_b64)
 ----
 db error: ERROR: Column 't': sql: No function matches the given name and argument types 'to_base64(VARCHAR)'. You might need to add explicit type casts.
-	Candidate functions:
-	to_base64(blob BLOB) -> VARCHAR
+Candidates:
+    to_base64(blob BLOB) -> VARCHAR
+        Argument 1 of type VARCHAR cannot be implicitly cast to BLOB
 
 
 query

@@ -36,6 +36,8 @@ Conditions joined by `AND` are checked one after another, and the rows one condi
 | `fast` (default) | A condition that cannot fail may also move ahead of the ones that can, but a condition that came before one that can fail stays before it. A row that such a moved condition rejects never reaches the condition that can fail, so an error it would have raised on that row is skipped. |
 | `always` | Everything is ordered by cost, so a condition that can fail may run before the condition that guards it. |
 
+In every mode a volatile condition, such as one that calls `random()` or `nextval()`, keeps its place, and no condition moves across it: moving it would change how often it runs.
+
 PostgreSQL orders conditions by estimated cost alone, as `always` does, and its documentation suggests a `CASE` expression when the order must hold.
 
 The order the rules start from is not always the written one: a comparison of a column with a constant that is not pushed into the table scan is checked after the other conditions. With `fast`, the cheap conditions shrink the rows that an expensive condition that can fail runs on. Set `safe` when a query must fail on the rows the written order gives it. In this query the cast to `TINYINT` fails from 128 on. With `fast`, `range < 100` runs first and the query succeeds; with `safe`, the cast runs first and the query fails:

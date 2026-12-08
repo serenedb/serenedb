@@ -57,6 +57,8 @@ RecordBuffer StartupRecord();
 
 std::span<uint8_t> CatalogPart(std::span<uint8_t> payload);
 
+bool ChangesNothing(std::span<uint8_t> payload);
+
 std::vector<std::vector<uint8_t>> CompactHistory(
   std::span<const std::span<uint8_t>> parts);
 
@@ -65,7 +67,7 @@ using ReplayTarget = absl::FunctionRef<BaseCatalog*(duckdb::idx_t)>;
 BaseCatalog* InstanceCatalog(duckdb::ClientContext& context, duckdb::idx_t id);
 
 bool ReplayRecord(duckdb::ClientContext& context, ReplayTarget target,
-                  std::span<uint8_t> payload);
+                  std::span<uint8_t> payload, duckdb::StorageVersion version);
 
 bool ReplayCatalogPart(duckdb::ClientContext& context, ReplayTarget target,
                        std::span<uint8_t> catalog);

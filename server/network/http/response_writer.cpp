@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstring>
+#include <duckdb/common/number_text.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <string>
 #include <utility>
@@ -338,7 +339,7 @@ std::span<uint8_t> HttpResponseWriter::WriteNumber(message::Writer& writer,
   writer.Write(absl::numbers_internal::kFastToBufferSize, [&](uint8_t* out) {
     auto* begin = reinterpret_cast<char*>(out);
     const auto size = static_cast<size_t>(
-      absl::numbers_internal::FastIntToBuffer(value, begin) - begin);
+      duckdb::NumberText::WriteUnsigned(value, begin) - begin);
     number = {out, size};
     return size;
   });
@@ -348,7 +349,7 @@ std::span<uint8_t> HttpResponseWriter::WriteNumber(message::Writer& writer,
 void HttpResponseWriter::PatchNumber(std::span<uint8_t> field, uint64_t value) {
   char digits[absl::numbers_internal::kFastToBufferSize];
   const auto size = static_cast<size_t>(
-    absl::numbers_internal::FastIntToBuffer(value, digits) - digits);
+    duckdb::NumberText::WriteUnsigned(value, digits) - digits);
   SDB_ASSERT(size <= field.size());
   const size_t pad = field.size() - size;
   std::memset(field.data(), ' ', pad);

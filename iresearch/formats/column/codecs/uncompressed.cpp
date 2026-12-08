@@ -18,7 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
+#include <bit>
 #include <cstdlib>
 #include <cstring>
 #include <duckdb/common/helper.hpp>
@@ -34,6 +37,7 @@
 #include <duckdb/storage/segment/uncompressed.hpp>
 #include <duckdb/storage/statistics/stats_writer.hpp>
 #include <limits>
+#include <span>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
@@ -116,10 +120,51 @@ struct FixedSizeAppender {
   };
 
   template<typename Stats>
+  IRS_FORCE_INLINE static void CopyFlat(Stats& stats,
+                                        const duckdb::ValidityMask& validity,
+                                        const T* source, T* target,
+                                        idx_t offset, idx_t count) {
+    constexpr idx_t kBits = duckdb::ValidityMask::BITS_PER_VALUE;
+    const auto* words = validity.GetData();
+    bool any_valid = false;
+    bool any_null = false;
+    for (idx_t i = 0, take = 0; i < count; i += take) {
+      const idx_t row = offset + i;
+      const idx_t shift = row % kBits;
+      take = std::min(kBits - shift, count - i);
+      const auto all = ~duckdb::validity_t{0} >> (kBits - take);
+      const auto word = (words[row / kBits] >> shift) & all;
+      any_null |= word != all;
+      if (word == 0) {
+        absl::c_fill(std::span{target + i, take}, duckdb::NullValue<T>());
+        continue;
+      }
+      any_valid = true;
+      const T seed = source[row + std::countr_zero(word)];
+      for (idx_t k = 0; k < take; ++k) {
+        const bool valid = (word >> k) & 1;
+        const T value = source[row + k];
+        stats.UpdateMinMax(valid ? value : seed);
+        target[i + k] = valid ? value : duckdb::NullValue<T>();
+      }
+    }
+    if (any_valid) {
+      stats.SetHasValid();
+    }
+    if (any_null) {
+      stats.SetHasNull();
+    }
+  }
+
+  template<typename Stats>
   IRS_FORCE_INLINE static void Copy(Stats& stats,
                                     const duckdb::UnifiedVectorFormat& data,
                                     const T* source, T* target, idx_t offset,
                                     idx_t count) {
+    if (data.validity.CanHaveNull() && !data.sel->IsSet()) {
+      CopyFlat(stats, data.validity, source, target, offset, count);
+      return;
+    }
     if (data.validity.CanHaveNull()) {
       for (idx_t i = 0; i < count; ++i) {
         const auto source_idx = data.sel->get_index(offset + i);

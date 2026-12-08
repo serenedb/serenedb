@@ -403,21 +403,14 @@ duckdb::BoundCastInfo BindTSQueryBoostCast(duckdb::BindCastInput&,
 bool TSQueryToVarcharCast(duckdb::Vector& source, duckdb::Vector& result,
                           duckdb::idx_t count, duckdb::CastParameters&) {
   source.Flatten(count);
+  std::string scratch;
   for (duckdb::idx_t i = 0; i < count; ++i) {
     auto parts = ReadTSQueryRow(source, i);
     if (!parts) {
       duckdb::FlatVector::SetNull(result, i, true);
       continue;
     }
-    const auto rendered = RenderTSQueryValueText(TSQueryParts{
-      .text = std::string{parts->text},
-      .tokenizer = std::string{parts->tokenizer},
-      .scorer = std::string{parts->scorer},
-      .slop = parts->slop,
-      .boost = parts->boost,
-      .merge = parts->merge,
-      .min_match = parts->min_match,
-    });
+    const auto rendered = RenderTSQueryValueText(*parts, scratch);
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result)[i] =
       duckdb::StringVector::AddString(result, rendered);
   }
@@ -474,9 +467,8 @@ void TSQueryBoostFn(duckdb::DataChunk& args, duckdb::ExpressionState&,
 // Folds ts_* constructor/operator/parser calls into TSQUERY constants whose
 // text is the rendered SQL form. Registered as a pre-optimize hook so it runs
 // before the anchored iresearch claim regardless of which built-in optimizers
-// are enabled. Folds bottom-up (children first) -- the order that defines the
-// canonical text pinned in tsquery_type.test. `^` (TSQueryBoostFn) is a real
-// value function: excluded here, folded by the expression rewriter instead.
+// are enabled. `^` (TSQueryBoostFn) is a real value function: excluded here,
+// folded by the expression rewriter instead.
 class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
  public:
   explicit TSQueryFoldVisitor(duckdb::ClientContext& context)
@@ -498,21 +490,18 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
         }
       }
     }
-    const auto outer = _mode;
-    if (call && outer == Mode::Check) {
-      _mode = Folded(*call) ? Mode::Fold : Mode::Keep;
+    const auto outer = _keep;
+    if (call && !outer) {
+      if (auto folded = TryFoldTSQueryCall(_context, *call)) {
+        *slot = duckdb::make_uniq<duckdb::BoundConstantExpression>(
+          std::move(*folded));
+        return;
+      }
+      _keep = true;
     }
-    const auto mode = _mode;
     VisitExpressionChildren(**slot);
-    _mode = outer;
+    _keep = outer;
     RecordWrittenMinMatchBranches(**slot);
-    if (!call || mode != Mode::Fold) {
-      return;
-    }
-    auto folded = Folded(*call);
-    SDB_ASSERT(folded);
-    *slot =
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(std::move(*folded));
   }
 
   std::span<const duckdb::ColumnBinding> ScoreAnchors() const noexcept {
@@ -520,21 +509,8 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
   }
 
  private:
-  enum class Mode : uint8_t {
-    Check,
-    Fold,
-    Keep,
-  };
-
-  std::optional<duckdb::Value> Folded(
-    const duckdb::BoundFunctionExpression& call) const {
-    return TryFoldTSQueryCall(_context,
-                              call.Function().GetName().GetIdentifierName(),
-                              call.GetChildren());
-  }
-
   duckdb::ClientContext& _context;
-  Mode _mode = Mode::Check;
+  bool _keep = false;
   std::vector<duckdb::ColumnBinding> _score_anchors;
 };
 

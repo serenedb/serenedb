@@ -161,9 +161,6 @@ void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
   if (outcome.status.ok()) {
     SDB_TRACE(SEARCH, "successful compaction of Search index '", id,
               "', took: ", outcome.time_ms, "ms");
-  } else if (absl::IsUnavailable(outcome.status)) {
-    SDB_TRACE(SEARCH, "compaction of Search index '", id,
-              "' stopped by a backup");
   } else {
     SDB_WARN(SEARCH, "error after running for ", outcome.time_ms,
              "ms while compacting Search index '", id,
@@ -211,9 +208,9 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   if (quiet_claims != 0 && store->Settle()) {
     GetTargets().settle_log.store(true, std::memory_order_release);
   }
-  auto merge = store->Claim(
-    ClaimMaintenance(), MakeTierPolicy(settings, quiet_claims),
-    [] { return true; }, std::move(options), BuildWorkers());
+  auto merge =
+    store->Claim(MakeTierPolicy(settings, quiet_claims), [] { return true; },
+                 std::move(options), BuildWorkers());
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {

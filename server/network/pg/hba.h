@@ -27,6 +27,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -196,7 +197,7 @@ struct Decision {
 
 // First-match-wins scan (check_hba, hba.c:2337-2438). No match => implicit
 // reject (Decision{Reject, rule=nullptr}).
-Decision Decide(const Ruleset& ruleset, const ClientInfo& client,
+Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
                 const MembershipFn& is_member);
 
 // --- Authoring ---------------------------------------------------------------
@@ -211,6 +212,8 @@ struct ParseError {
 // caller's job (see SetHbaFromText). @file / include directives are recognized
 // but expand to nothing unless a file-reader hook is installed.
 std::optional<Ruleset> Parse(std::string_view text, ParseError& error);
+
+std::optional<AddrMatcher> ParseAddressBlock(std::string_view text);
 
 // --- Live ruleset holder (process-global, COW) -------------------------------
 //
@@ -231,11 +234,11 @@ void SetHbaRuleset(std::shared_ptr<const Ruleset> ruleset);
 // (CockroachDB DefaultHBAConfig). Also the basis for the mandatory prepend.
 Ruleset DefaultRuleset();
 
-// Parse `text`, force-prepend the un-removable safety rule if the ruleset does
-// not already begin with it, and -- on success -- atomically publish it as the
-// live ruleset. On a parse error the live ruleset is left untouched and the
-// error is returned (keep-last-good). An empty/all-comment text installs
-// DefaultRuleset(). This is the GUC set-handler's engine entry point.
+// Parse `text`, force-prepend the un-removable safety rule, and -- on success
+// -- atomically publish it as the live ruleset. On a parse error the live
+// ruleset is left untouched and the error is returned (keep-last-good). An
+// empty/all-comment text installs DefaultRuleset(). This is the GUC
+// set-handler's engine entry point.
 std::optional<ParseError> SetHbaFromText(std::string_view text);
 
 // Same as SetHbaFromText but persists the ruleset to the config file first and
@@ -245,10 +248,10 @@ std::optional<ParseError> SetHbaFromText(std::string_view text);
 // without sharing the ParseError type across a header seam.
 std::optional<std::string> SetHbaFromTextString(std::string_view text);
 
-// Set the path of the HBA config file (default <datadir>/pg_hba.conf). The
-// server resolves this from the data directory and calls this once at startup,
-// before the listeners accept, so the module owns file I/O without reaching the
-// data-directory singleton.
+// Set the path of the HBA config file (default <server directory>/pg_hba.conf).
+// The server resolves this from the server directory and calls this once at
+// startup, before the listeners accept, so the module owns file I/O without
+// reaching the storage layer.
 void SetHbaConfig(std::string path);
 
 // The configured HBA file path (empty if never set). Backs pg_hba_file_rules'

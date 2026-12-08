@@ -506,11 +506,22 @@ else()
     set(SDB_MUSL OFF)
 endif()
 
-execute_process(
-    COMMAND ${CMAKE_CXX_COMPILER} --print-libgcc-file-name --rtlib=compiler-rt
-    OUTPUT_VARIABLE SDB_BUILTINS_LIBRARY
-    OUTPUT_STRIP_TRAILING_WHITESPACE
+set(SDB_BUILTINS_LIBRARY
+    ""
+    CACHE FILEPATH
+    "Builtins archive to link instead of the target's compiler-rt one"
 )
+if(NOT SDB_BUILTINS_LIBRARY)
+    set(SDB_BUILTINS_QUERY --print-libgcc-file-name --rtlib=compiler-rt)
+    if(CMAKE_CXX_COMPILER_TARGET)
+        list(APPEND SDB_BUILTINS_QUERY --target=${CMAKE_CXX_COMPILER_TARGET})
+    endif()
+    execute_process(
+        COMMAND ${CMAKE_CXX_COMPILER} ${SDB_BUILTINS_QUERY}
+        OUTPUT_VARIABLE SDB_BUILTINS_LIBRARY
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+endif()
 # link nothing by default and use clang_rt for builtins
 set(SDB_DEFAULT_LIBS "-nodefaultlibs ${SDB_BUILTINS_LIBRARY}")
 if(SDB_MUSL)

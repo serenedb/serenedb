@@ -36,6 +36,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -50,7 +51,9 @@ struct ReplayToken {
   uint32_t offs_end;
 };
 
-class ReplayStream final : public analysis::TypedTokenizer<ReplayStream> {
+class ReplayStream final
+  : public ::tests::MockTokenizer<
+      ReplayStream, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "ReplayStream";
@@ -58,13 +61,6 @@ class ReplayStream final : public analysis::TypedTokenizer<ReplayStream> {
 
   void Reset(const std::vector<ReplayToken>* tokens) noexcept {
     _tokens = tokens;
-  }
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
   }
 
   template<TokenLayout Layout>

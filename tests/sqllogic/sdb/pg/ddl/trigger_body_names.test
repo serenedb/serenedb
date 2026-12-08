@@ -1,0 +1,85 @@
+statement ok
+CREATE SCHEMA tbn_s;
+
+
+statement ok
+CREATE TABLE tbn_ev (id INT);
+
+
+statement ok
+CREATE TABLE tbn_mev (id INT);
+
+
+statement ok
+CREATE TABLE tbn_s.tbn_log (id INT);
+
+
+statement ok
+CREATE TABLE tbn_log (id INT);
+
+
+statement ok
+CREATE TABLE tbn_s.tbn_sum (id INT, n INT);
+
+
+statement ok
+CREATE TABLE tbn_sum (id INT, n INT);
+
+
+statement ok
+SET search_path = tbn_s, public;
+
+
+statement ok
+CREATE TRIGGER tbn_del AFTER INSERT ON tbn_ev FOR EACH ROW DELETE FROM tbn_log WHERE id = NEW.id;
+
+
+statement ok
+CREATE TRIGGER tbn_merge AFTER INSERT ON tbn_mev REFERENCING NEW TABLE AS tbn_new FOR EACH STATEMENT
+MERGE INTO tbn_sum USING tbn_new AS src ON tbn_sum.id = src.id
+WHEN MATCHED THEN UPDATE SET n = tbn_sum.n + 1
+WHEN NOT MATCHED THEN INSERT VALUES (src.id, 1);
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+INSERT INTO tbn_s.tbn_log VALUES (1), (2);
+
+
+statement ok
+INSERT INTO public.tbn_log VALUES (1), (2);
+
+
+statement ok
+INSERT INTO tbn_ev VALUES (1);
+
+
+statement ok
+INSERT INTO tbn_mev VALUES (1);
+
+
+query
+SELECT 'tbn_s' AS s, id FROM tbn_s.tbn_log UNION ALL SELECT 'public', id FROM public.tbn_log ORDER BY s, id;
+----
+s	id
+public	1
+public	2
+tbn_s	2
+
+
+query
+SELECT 'tbn_s' AS s, id, n FROM tbn_s.tbn_sum UNION ALL SELECT 'public', id, n FROM public.tbn_sum ORDER BY s, id;
+----
+s	id	n
+tbn_s	1	1
+
+
+query
+SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name IN ('tbn_del', 'tbn_merge') ORDER BY trigger_name;
+----
+trigger_name	sql
+tbn_del	CREATE TRIGGER tbn_del AFTER INSERT ON tbn_ev FOR EACH ROW DELETE FROM tbn_s.tbn_log WHERE (id = "new".id);
+tbn_merge	CREATE TRIGGER tbn_merge AFTER INSERT ON tbn_mev REFERENCING NEW TABLE AS tbn_new FOR EACH STATEMENT MERGE INTO tbn_s.tbn_sum USING tbn_new AS src ON (tbn_sum.id = src.id) WHEN MATCHED THEN UPDATE SET n = (tbn_sum.n + 1) WHEN NOT MATCHED THEN INSERT VALUES (src.id, 1);

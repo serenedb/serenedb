@@ -206,6 +206,7 @@ add_executable(
     utils/bit_utils_tests.cpp
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
+    utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
@@ -226,6 +227,7 @@ add_executable(
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
     utils/serializer_tests.cpp
+    utils/simd_test.cpp
     utils/string_tests.cpp
     utils/utf8_utils_test.cpp
     utils/wildcard_utils_test.cpp
@@ -239,7 +241,6 @@ target_link_libraries(
         iresearch-merge-support
         iresearch-test-writer
         search-benchmark-common
-        zxc::zxc_lib
 )
 target_include_directories(
     iresearch-tests

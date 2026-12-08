@@ -24,6 +24,7 @@
 #include <duckdb/common/identifier.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
+#include <duckdb/formats/copy_options.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <span>
@@ -38,7 +39,6 @@
 namespace duckdb {
 
 class ClientContext;
-class PreparedStatement;
 
 }  // namespace duckdb
 namespace sdb::network::pg {
@@ -58,11 +58,6 @@ inline sdb::pg::VarFormat FormatFor(std::span<const sdb::pg::VarFormat> formats,
 void WriteParameterStatus(message::Buffer& out, std::string_view name,
                           std::string_view value);
 
-// How a chunk's rows are encoded onto the wire (see WriteDataChunk /
-// WriteCopyChunk):
-//   DataRow    -- one pg 'D' DataRow message per row (normal SELECT result)
-//   CopyBinary -- PGCOPY rows (int16 field-count + binary fields)
-//   CopyText   -- PG-text rows (TAB-separated fields, \N null, \n per row)
 enum class RowEncoding : uint8_t {
   DataRow,
   CopyBinary,
@@ -73,16 +68,13 @@ enum class RowEncoding : uint8_t {
 // [begin, end) -- the sub-range serves Execute max_rows paging; a full chunk is
 // [0, chunk.size()).
 void WriteDataChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    std::span<const sdb::pg::SerializationFunction> serializers,
+                    sdb::pg::ChunkSerializer& serializer,
                     sdb::pg::SerializationContext& context, duckdb::idx_t begin,
                     duckdb::idx_t end);
 
-// COPY ... TO STDOUT: PGCOPY rows (CopyBinary) or PG-text rows (CopyText). An
-// empty chunk emits no frame, so a chain of frames is always a valid
-// PGCOPY/COPY row sequence.
 template<RowEncoding Encoding>
 void WriteCopyChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    std::span<const sdb::pg::SerializationFunction> serializers,
+                    sdb::pg::ChunkSerializer& serializer,
                     sdb::pg::SerializationContext& context, bool binary_header);
 
 void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first);
@@ -90,14 +82,12 @@ void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first);
 // CopyOutResponse for a COPY TO STDOUT: overall format 0 (text) or 1 (binary),
 // the column count, and one per-column format code (each equal to the overall
 // format, as PG does). Sent by the session before the first CopyData.
-void WriteCopyOutResponse(message::Buffer& out, bool binary, int16_t columns);
+void WriteCopyOutResponse(message::Buffer& out, bool binary, size_t columns);
 
-// A CopyData frame carrying the COPY TO STDOUT (text) header line: the column
-// names, delimiter-separated and newline-terminated, with PG text escaping.
-// Sent after CopyOutResponse and before the row frames when HEADER is set.
-void WriteCopyTextHeader(message::Buffer& out,
-                         std::span<const duckdb::Identifier> names,
-                         sdb::pg::SerializationContext& context);
+void WriteCopyHeader(message::Buffer& out,
+                     std::span<const duckdb::Identifier> names,
+                     sdb::pg::SerializationContext& context,
+                     const duckdb::CopyFormatOptions& options);
 
 // The int16 -1 PGCOPY trailer as its own CopyData frame (end of the rows).
 void WriteCopyBinaryFooter(message::Buffer& out, bool binary_header);
@@ -110,15 +100,11 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
                          std::span<const duckdb::Identifier> names,
                          std::span<const sdb::pg::VarFormat> formats);
 
-// CommandComplete built straight from the prepared statement: writes the PG
-// verb (BuildCommandTag) and, for row-returning/affecting tags, the count --
-// "INSERT 0 N" / "UPDATE N" / "SELECT N" / "COPY N" / ... -- directly into
-// `out` with no intermediate tag string. `rows` is the affected/returned count
-// (ignored for tags without a row count, e.g. DDL / BEGIN / SET).
-void WriteCommandComplete(message::Buffer& out,
-                          const duckdb::PreparedStatement& prepared,
-                          uint64_t rows);
-
+// CommandComplete: writes the PG verb and, for row-returning/affecting tags,
+// the count -- "INSERT 0 N" / "UPDATE N" / "SELECT N" / "COPY N" / ... --
+// directly into `out` with no intermediate tag string. `rows` is the
+// affected/returned count (ignored for tags without a row count, e.g. DDL /
+// BEGIN / SET).
 void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
                           uint64_t rows);
 
@@ -165,7 +151,9 @@ void WriteNegotiateProtocolVersion(
 // CopyInResponse for a COPY FROM STDIN: overall format 0 (text) or 1 (binary),
 // the column count, and one per-column format code (each equal to the overall
 // format, as PG does). Sent by the session before it reads CopyData.
-void WriteCopyInResponse(message::Buffer& out, bool binary, int16_t columns);
+void WriteCopyInResponse(message::Buffer& out, bool binary, size_t columns);
+
+void CheckCopyColumns(size_t columns);
 
 // An AuthenticationRequest ('R' + Int32 code + payload), e.g. code 3
 // (CleartextPassword), 10 (SASL), 11 (SASLContinue), 12 (SASLFinal).

@@ -263,6 +263,23 @@ std::vector<irs::bstring> Words(size_t count, uint32_t seed) {
   return words;
 }
 
+std::vector<irs::bstring> RandomTerms(std::mt19937& rng,
+                                      std::string_view alphabet, size_t count,
+                                      size_t min_size, size_t max_size,
+                                      std::string_view prefix = {}) {
+  std::vector<irs::bstring> terms;
+  terms.reserve(count);
+  for (size_t i = 0; i != count; ++i) {
+    auto term = Bytes(prefix);
+    for (size_t n = min_size + rng() % (max_size - min_size + 1); n != 0; --n) {
+      term.push_back(
+        static_cast<irs::byte_type>(alphabet[rng() % alphabet.size()]));
+    }
+    terms.push_back(std::move(term));
+  }
+  return terms;
+}
+
 std::vector<Entry> Ladder(std::string_view last) {
   std::vector<irs::bstring> keys;
   for (size_t i = 0; i != 3000; ++i) {
@@ -1777,7 +1794,7 @@ TEST_P(TermDictTest, fields_small_empty_and_large) {
   }
 }
 
-TEST_P(TermDictTest, small_fields_are_copied_at_open) {
+TEST_P(TermDictTest, small_fields_read_their_block_in_place) {
   const Field fields[]{
     {.id = 1, .entries = MakeEntries({Bytes("x"), Bytes("y"), Bytes("z")})},
     {.id = 2, .entries = MakeEntries(Words(20000, 5))},
@@ -1792,10 +1809,10 @@ TEST_P(TermDictTest, small_fields_are_copied_at_open) {
   for (const auto& field : fields) {
     SCOPED_TRACE(testing::Message("field ") << field.id);
     const auto& impl = Blocks(*Get(field));
-    ASSERT_EQ(field.id != 2, impl.Small());
+    ASSERT_EQ(field.id != 2, impl.OneBlock());
     irs::term_dict::PinnedRange pinned;
     const auto* block = impl.Block(0, pinned).data();
-    ASSERT_EQ(impl.Small(), block < begin || end <= block);
+    ASSERT_TRUE(begin <= block && block < end);
     AssertField(impl, field.entries);
   }
 }
@@ -1829,7 +1846,7 @@ TEST_P(TermDictTest, open_takes_the_terms_from_the_footer) {
   }
 }
 
-TEST_P(TermDictTest, a_cold_open_loads_the_whole_dictionary) {
+TEST_P(TermDictTest, a_cold_open_reads_none_of_a_large_dictionary) {
   std::vector<irs::bstring> keys;
   for (size_t i = 0; i != 300000; ++i) {
     keys.push_back(Bytes(absl::StrCat("key-", i * 7919 % 1000003)));
@@ -1839,19 +1856,19 @@ TEST_P(TermDictTest, a_cold_open_loads_the_whole_dictionary) {
     {.id = 2, .entries = MakeEntries(keys)},
   };
   Write(fields);
-  if (_reader->Store().Mapped()) {
-    GTEST_SKIP() << "a mapped input reads its dictionary in place";
+  if (_reader->Store().Mapped() || _reader->Store().Input().IsUnbacked()) {
+    GTEST_SKIP() << "only a file on an object store is read on demand";
   }
   auto& cache = duckdb::ExternalFileCache::Get(dir().Db());
   cache.SetEnabled(false);
   cache.SetEnabled(true);
   Open(dir());
-  const auto& store = _reader->Store();
-  const auto begin = store.BlockOffset(0);
-  const auto end = store.BlockOffset(store.BlockCount());
-  ASSERT_LT(begin, end);
-  EXPECT_TRUE(store.Input().IsResident(begin, end - begin));
-  AssertField(Blocks(*Get(2)), fields[1].entries);
+  const auto& field = Blocks(*Get(2));
+  const uint32_t middle = field.Blocks() / 2;
+  const auto offset = field.BlockOffset(middle);
+  EXPECT_FALSE(_reader->Store().Input().IsResident(
+    offset, field.BlockOffset(middle + 1) - offset));
+  AssertField(field, fields[1].entries);
 }
 
 TEST_P(TermDictTest, open_readers_count_against_the_memory_limit) {
@@ -1866,11 +1883,10 @@ TEST_P(TermDictTest, open_readers_count_against_the_memory_limit) {
     {.id = 2, .entries = MakeEntries(Words(20000, 5))},
   };
   Write(fields);
-  EXPECT_LT(copies, used(duckdb::MemoryTag::ALLOCATOR));
+  EXPECT_EQ(copies, used(duckdb::MemoryTag::ALLOCATOR));
   EXPECT_LT(decoded, used(duckdb::MemoryTag::EXTENSION));
   AssertField(Blocks(*Get(1)), fields[0].entries);
   _reader.reset();
-  EXPECT_EQ(copies, used(duckdb::MemoryTag::ALLOCATOR));
   EXPECT_EQ(decoded, used(duckdb::MemoryTag::EXTENSION));
 }
 
@@ -2391,6 +2407,7 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
   ASSERT_EQ(irs::DictLayout::Numeric, terms.fields[0].layout);
   ASSERT_EQ(irs::NumericLayout::kNumbers.member, terms.fields[0].member);
   ASSERT_LT(1, terms.fields[1].term_count);
+  ASSERT_LT(terms.fields[1].first_block, terms.fields[1].last_block);
   ASSERT_EQ(1, terms.fields[2].term_count);
 
   const auto refused = [&](auto&& corrupt, int code) {
@@ -2408,6 +2425,9 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
     },
     ERRCODE_FEATURE_NOT_SUPPORTED);
   refused([](Terms& t) { t.fields[1].term_count = 0; },
+          ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[1].index.clear(); }, ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[1].index.push_back('x'); },
           ERRCODE_INDEX_CORRUPTED);
   refused([](Terms& t) { t.fields[2].record.clear(); },
           ERRCODE_INDEX_CORRUPTED);
@@ -2855,7 +2875,7 @@ TEST_P(TermDictTest, infix_walk_seeks_back_from_skipped_tail) {
   Write(fields);
   const auto* reader = Get(1);
   ASSERT_NE(nullptr, reader);
-  ASSERT_TRUE(Blocks(*reader).Small());
+  ASSERT_TRUE(Blocks(*reader).OneBlock());
   const irs::RegexpAcceptor acceptor{
     irs::ViewCast<irs::byte_type>(std::string_view{".*stand.*"})};
   auto it = reader->iterator(acceptor);
@@ -3399,26 +3419,28 @@ TEST_P(TermDictTest, walks_skip_blocks_missing_required_bytes) {
   ASSERT_EQ(expected.size(), i);
 }
 
-TEST_P(TermDictTest,
-       walks_read_block_prefixes_only_where_a_prefix_can_rule_out) {
+TEST_P(TermDictTest, walks_take_the_trie_only_where_a_prefix_can_rule_out) {
   auto plain = Words(20000, 13);
   auto lines = plain;
   for (uint32_t i = 0; i != 300; ++i) {
     lines.emplace_back(Bytes(absl::StrCat("line", i, "\nstation")));
   }
-  const Field fields[]{{.id = 1, .entries = MakeEntries(std::move(plain))},
-                       {.id = 2, .entries = MakeEntries(std::move(lines))}};
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries(std::move(plain))},
+    {.id = 2, .entries = MakeEntries(std::move(lines))},
+    {.id = 3, .entries = MakeEntries({Bytes("inter"), Bytes("internal")})},
+  };
   Write(fields);
   Open(dir());
-  const auto reads_prefixes = [](const irs::TermReader& reader, const auto& a) {
-    return irs::term_dict::UsesPrefixes(Blocks(reader).Index(), a);
+  const auto uses_trie = [](const irs::TermReader& reader, const auto& a) {
+    return irs::term_dict::UsesTrie(Blocks(reader).Index(), a);
   };
   struct Case {
     std::string_view pattern;
     bool plain;
     bool lines;
   };
-  for (const auto& [pattern, plain_reads, lines_reads] : {
+  for (const auto& [pattern, plain_trie, lines_trie] : {
          Case{"(?s).*tion", false, false},
          Case{".*tion", false, true},
          Case{".*(stand|struct).*", false, true},
@@ -3427,23 +3449,109 @@ TEST_P(TermDictTest,
        }) {
     SCOPED_TRACE(testing::Message("pattern ") << pattern);
     const irs::RegexpAcceptor a{irs::ViewCast<irs::byte_type>(pattern)};
-    for (const auto& [field, reads] : {std::pair{&fields[0], plain_reads},
-                                       std::pair{&fields[1], lines_reads}}) {
+    for (const auto& [field, trie] : {std::pair{&fields[0], plain_trie},
+                                      std::pair{&fields[1], lines_trie}}) {
       const auto* reader = Get(*field);
       ASSERT_NE(nullptr, reader);
-      ASSERT_EQ(reads, reads_prefixes(*reader, a));
+      ASSERT_EQ(trie, uses_trie(*reader, a));
       AssertWalk(*reader, field->entries, a);
     }
+    ASSERT_FALSE(uses_trie(*Get(fields[2]), a));
+    AssertWalk(*Get(fields[2]), fields[2].entries, a);
   }
   const irs::RegexpAcceptor like{
     irs::RegexpAcceptor::WildcardTag{},
     irs::ViewCast<irs::byte_type>(std::string_view{"%sta_ion%"})};
-  ASSERT_FALSE(reads_prefixes(*Get(fields[1]), like));
+  ASSERT_FALSE(uses_trie(*Get(fields[1]), like));
   AssertWalk(*Get(fields[1]), fields[1].entries, like);
   const auto description = irs::MakeParametricDescription(1, false);
   const irs::BasicLevenshteinAcceptor<false> fuzzy{
     description, {}, Bytes("station")};
-  ASSERT_TRUE(reads_prefixes(*Get(fields[0]), fuzzy));
+  ASSERT_TRUE(uses_trie(*Get(fields[0]), fuzzy));
+  AssertWalk(*Get(fields[0]), fields[0].entries, fuzzy);
+}
+
+TEST_P(TermDictTest,
+       trie_walks_skip_subtrees_whose_blocks_miss_required_bytes) {
+  std::mt19937 rng{23};
+  auto keys = RandomTerms(rng, "0123456789abcdef", 60000, 6, 14);
+  for (auto& word : Words(2000, 29)) {
+    keys.push_back(std::move(word));
+  }
+  const Field fields[]{{.id = 1, .entries = MakeEntries(std::move(keys))}};
+  Write(fields);
+  const auto* reader = Get(fields[0]);
+  ASSERT_NE(nullptr, reader);
+  const auto& index = Blocks(*reader).Index();
+  for (const std::string_view pattern :
+       {"[a-z]+ing", "[a-z]+tion", "[a-f]+al[a-z]*", "c[a-z]n[a-z]*", "[a-z]+s",
+        "(de|un)[a-z]*r"}) {
+    SCOPED_TRACE(testing::Message("pattern ") << pattern);
+    const irs::RegexpAcceptor a{irs::ViewCast<irs::byte_type>(pattern)};
+    ASSERT_TRUE(irs::term_dict::UsesTrie(index, a));
+    const auto need = index.NeedOf(a.Bytes().required);
+    ASSERT_NE(0U, need.bits);
+    uint32_t holding = 0;
+    for (uint32_t block = 0; block != index.Blocks(); ++block) {
+      holding += index.Holds(block, need) ? 1 : 0;
+    }
+    ASSERT_LT(4 * holding, index.Blocks());
+    AssertWalk(*reader, fields[0].entries, a);
+  }
+}
+
+TEST_P(TermDictTest, walks_find_every_match_over_any_key_shape) {
+  std::mt19937 rng{29};
+  std::string bytes;
+  for (size_t b = 0; b != 256; ++b) {
+    bytes.push_back(static_cast<char>(b));
+  }
+  const std::string_view kEdgeBytes{
+    "\x00\x01"
+    "ab\xFF",
+    5};
+  auto narrowing = RandomTerms(rng, "abxyz019", 3000, 1, 8, "https://web.");
+  for (auto& term : RandomTerms(rng, "abxyz019", 3000, 1, 8, "https://www.")) {
+    narrowing.push_back(std::move(term));
+  }
+  narrowing.push_back(Bytes("z"));
+  std::vector<std::vector<irs::bstring>> sets;
+  sets.push_back(
+    RandomTerms(rng, "0123456789abcdefghijklmnopqrstuvwxyz", 8000, 6, 10));
+  sets.push_back(RandomTerms(rng, bytes, 8000, 1, 8));
+  sets.push_back(RandomTerms(rng, kEdgeBytes, 5000, 0, 6));
+  sets.push_back(RandomTerms(rng, "abxyz019", 5000, 1, 8, "https://www."));
+  sets.push_back(std::move(narrowing));
+  sets.push_back(RandomTerms(rng, "ab", 8000, 10, 20));
+  std::vector<Field> fields;
+  for (auto& set : sets) {
+    fields.push_back({.id = static_cast<irs::field_id>(fields.size() + 1),
+                      .entries = MakeEntries(std::move(set))});
+  }
+  Write(fields);
+  const auto pattern = [](std::string_view p) {
+    return irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(p)};
+  };
+  const auto one = irs::MakeParametricDescription(1, false);
+  const auto two = irs::MakeParametricDescription(2, false);
+  for (const auto& field : fields) {
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    const auto* reader = Get(field);
+    ASSERT_NE(nullptr, reader);
+    for (const std::string_view p : {"(?s).*", "a.*", ".*b", "[ab]{2}x.*",
+                                     "a.c.*", "https://www\\.a[bx]z.*"}) {
+      SCOPED_TRACE(testing::Message("pattern ") << p);
+      AssertWalk(*reader, field.entries, pattern(p));
+    }
+    AssertWalk(
+      *reader, field.entries,
+      irs::BasicLevenshteinAcceptor<false>{one, {}, Bytes("abcdefgh")});
+    AssertWalk(
+      *reader, field.entries,
+      irs::BasicLevenshteinAcceptor<false>{one, {}, Bytes("https://www.abxy")});
+    AssertWalk(*reader, field.entries,
+               irs::BasicLevenshteinAcceptor<false>{two, {}, Bytes("abab")});
+  }
 }
 
 TEST_P(TermDictTest, fuzzy_walks_over_random_keys_read_near_their_matches) {
@@ -3633,7 +3741,7 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
     ASSERT_EQ(field.id == 2, reader->size() == 1);
     if (field.id != 2) {
       const auto& impl = Blocks(*reader);
-      ASSERT_EQ(field.id == 1, impl.Small());
+      ASSERT_EQ(field.id == 1, impl.OneBlock());
       ASSERT_EQ(field.id == 4, !impl.RangeLevels().empty());
     }
     const auto& entries = field.entries;
@@ -3802,7 +3910,7 @@ TEST_P(TermDictTest, reads_go_on_after_pages_leave_memory) {
   const auto* reader = Get(fields[0]);
   ASSERT_NE(nullptr, reader);
   const auto& impl = Blocks(*reader);
-  ASSERT_FALSE(impl.Small());
+  ASSERT_FALSE(impl.OneBlock());
   if (!impl.Store().Input().IsPaged()) {
     GTEST_SKIP() << "only a paged mapping tracks which pages are in memory";
   }
@@ -4147,22 +4255,6 @@ TEST(TermDictKeyTest, padded_mismatch_ignores_bytes_past_size) {
   }
 }
 
-std::unique_ptr<irs::term_dict::DictIndex> WrittenIndex(
-  const irs::term_dict::FieldHead& head, irs::bytes_view prefix,
-  uint32_t blocks, const irs::term_dict::Separators& separators,
-  irs::term_dict::DictSections sections) {
-  duckdb::MemoryStream stream;
-  if (blocks != 1) {
-    irs::term_dict::DictIndexJob job{head, prefix, blocks, separators,
-                                     std::move(sections)};
-    uint64_t budget = irs::term_dict::kUnlimitedSteps;
-    EXPECT_TRUE(job.Step(stream, budget));
-  }
-  stream.Rewind();
-  return std::make_unique<irs::term_dict::DictIndex>(head, prefix, blocks,
-                                                     separators, stream);
-}
-
 struct Prefixed {
   std::vector<irs::bstring> terms;
   std::vector<uint32_t> blocks;
@@ -4199,12 +4291,12 @@ std::unique_ptr<Prefixed> MakePrefixed(std::vector<irs::bstring> terms,
   head.min = irs::ViewCast<char>(irs::bytes_view{out->terms.front()});
   head.max = irs::ViewCast<char>(irs::bytes_view{out->terms.back()});
   constexpr auto kAll = ~uint64_t{0};
-  out->index = WrittenIndex(head, key_prefix, out->blocks.back() + 1,
-                            out->separators,
-                            irs::term_dict::DictSections{
-                              .trie = builder.Finish(),
-                              .held = {.words = {kAll, kAll, kAll, kAll}},
-                            });
+  out->index = std::make_unique<irs::term_dict::DictIndex>(
+    head, key_prefix, out->blocks.back() + 1, out->separators,
+    irs::term_dict::DictSections{
+      .draft = builder.Finish(),
+      .held = {.words = {kAll, kAll, kAll, kAll}},
+    });
   return out;
 }
 
@@ -4244,6 +4336,7 @@ void AssertRouting(std::vector<irs::bstring> terms, size_t block_size,
        i += 1 + dict->terms.size() / 512) {
     variants(irs::bstring{prefix} + dict->terms[i]);
   }
+  irs::term_dict::PrefixTrie::Finger finger;
   for (const auto& probe : probes) {
     SCOPED_TRACE(testing::Message("probe ") << probe.size());
     const irs::term_dict::PaddedKey padded{probe};
@@ -4252,35 +4345,70 @@ void AssertRouting(std::vector<irs::bstring> terms, size_t block_size,
       separators.begin());
     ASSERT_EQ(expected, index.BlockOf(padded.View()));
     for (const uint32_t last : {uint32_t{0}, expected / 2, expected}) {
-      ASSERT_EQ(expected, index.BlockFrom(last, padded.View()));
+      ASSERT_EQ(expected, index.FindFrom(last, padded.View()));
     }
+    const irs::bytes_view key{probe};
+    const bool present =
+      key.starts_with(prefix) &&
+      absl::c_binary_search(dict->terms, key.substr(prefix.size()));
+    const auto holding = index.BlockHolding(padded.View());
+    if (present || holding != irs::term_dict::kNoBlock) {
+      ASSERT_EQ(expected, holding);
+    }
+    ASSERT_EQ(holding, index.BlockHolding(padded.View(), finger));
+  }
+  finger = {};
+  for (size_t i = 0; i != dict->terms.size(); ++i) {
+    const irs::term_dict::PaddedKey padded{irs::bstring{prefix} +
+                                           dict->terms[i]};
+    ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View()));
+    ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View(), finger));
   }
 }
 
-template<typename A>
-std::vector<bool> LiveBlocksOf(const Prefixed& dict, const A& a) {
-  const uint32_t blocks = dict.blocks.back() + 1;
-  std::vector<bool> live(blocks);
-  irs::term_dict::BlockFilter<A> filter{*dict.index, a};
-  filter.Run(0, blocks, [&](uint32_t lo, uint32_t end) {
-    for (; lo != end; ++lo) {
-      live[lo] = true;
-    }
+struct NodeView {
+  irs::bstring path;
+  uint32_t seps;
+  bool terminal;
+  bool open;
+  bool separator;
+  bool leaf;
+
+  bool operator==(const NodeView&) const = default;
+};
+
+void DescribeNode(const irs::term_dict::PrefixTrie& trie, uint32_t node,
+                  uint32_t seps, irs::bstring& path,
+                  std::vector<NodeView>& nodes) {
+  nodes.push_back({
+    .path = path,
+    .seps = seps,
+    .terminal = trie.Terminal(node),
+    .open = trie.Open(node),
+    .separator = trie.Separator(node),
+    .leaf = trie.Leaf(node),
   });
-  return live;
+  const auto run = trie.RunOf(node, seps);
+  for (auto child = trie.ChildrenOf(node, 0);
+       child.Label() != irs::term_dict::kNoLabel; child.Next()) {
+    const auto label = static_cast<irs::byte_type>(child.Label());
+    EXPECT_EQ(child.Node(), trie.ChildOf(node, label));
+    const size_t size = path.size();
+    path.push_back(label);
+    path.append(trie.Edge(child.Node()));
+    const uint32_t child_seps = trie.SpanOf(run, child.Node()).seps;
+    DescribeNode(trie, child.Node(), child_seps, path, nodes);
+    path.resize(size);
+  }
 }
 
-template<typename A>
-bool AcceptsTerm(const A& a, irs::bytes_view term) {
-  auto state = a.Start();
-  for (const auto c : term) {
-    state = a.Step(state, c);
-    if (!A::Alive(state)) {
-      return false;
-    }
+std::vector<NodeView> Describe(const irs::term_dict::PrefixTrie& trie) {
+  std::vector<NodeView> nodes;
+  if (!trie.Empty()) {
+    irs::bstring path{trie.Chain()};
+    DescribeNode(trie, 0, 0, path, nodes);
   }
-  typename A::PayloadType payload{};
-  return a.Accept(state, payload);
+  return nodes;
 }
 
 size_t TermsWith(const std::vector<irs::bstring>& terms,
@@ -4332,81 +4460,68 @@ size_t AssertTrieNode(const irs::term_dict::PrefixTrie& trie, uint32_t node,
   return count;
 }
 
-void AssertLinks(const Prefixed& dict) {
-  const auto& index = *dict.index;
-  const auto& trie = index.Trie();
-  const auto separators = irs::term_dict::Slice(dict.separators);
-  const uint32_t blocks = index.Blocks();
-  for (uint32_t block = 0; block != blocks; ++block) {
-    SCOPED_TRACE(testing::Message("block ") << block);
-    const irs::bytes_view lower =
-      block == 0 ? irs::bytes_view{dict.terms.front()}
-                 : irs::term_dict::SeparatorAt(separators, block - 1);
-    const irs::bytes_view upper =
-      block + 1 == blocks ? irs::bytes_view{dict.terms.back()}
-                          : irs::term_dict::SeparatorAt(separators, block);
-    const auto prefix = lower.substr(0, irs::CommonPrefixLength(lower, upper));
-    uint32_t node = trie.Root();
-    uint32_t depth = 0;
-    while (depth != prefix.size() && !trie.Open(node) && !trie.Leaf(node)) {
-      const auto child = trie.ChildOf(node, prefix[depth]);
-      if (child == irs::term_dict::kNoNode) {
-        break;
-      }
-      node = child;
-      ++depth;
-    }
-    const auto link = index.Link(block);
-    ASSERT_EQ(node, link.node);
-    ASSERT_EQ(depth, link.depth);
-  }
+irs::term_dict::PrefixTrie Reread(const irs::term_dict::PrefixTrie& trie) {
+  duckdb::MemoryStream stream;
+  trie.Write(stream);
+  stream.Rewind();
+  return irs::term_dict::PrefixTrie{stream};
 }
 
-template<typename... Acceptors>
-void AssertTrie(std::vector<irs::bstring> terms, size_t block_size,
-                const Acceptors&... acceptors) {
+std::vector<irs::bstring> SeparatorsOf(const Prefixed& dict) {
+  const auto owned = irs::term_dict::Slice(dict.separators);
+  std::vector<irs::bstring> separators;
+  for (uint32_t i = 0; i + 1 < dict.separators.offsets.size(); ++i) {
+    separators.emplace_back(irs::term_dict::SeparatorAt(owned, i));
+  }
+  return separators;
+}
+
+void AssertSeparatorTrie(const Prefixed& dict) {
+  const auto& trie = dict.index->Trie();
+  const auto separators = SeparatorsOf(dict);
+  ASSERT_EQ(separators.size(), trie.Separators());
+  const auto nodes = Describe(trie);
+  ASSERT_FALSE(nodes.empty());
+  size_t marked = 0;
+  for (size_t i = 0; i != nodes.size(); ++i) {
+    const auto& node = nodes[i];
+    SCOPED_TRACE(testing::Message("node ")
+                 << i << " depth " << node.path.size());
+    if (i != 0) {
+      ASSERT_LT(nodes[i - 1].path, node.path);
+    }
+    ASSERT_NE(0U, TermsWith(dict.terms, node.path));
+    ASSERT_EQ(absl::c_binary_search(separators, node.path), node.separator);
+    ASSERT_EQ(absl::c_lower_bound(separators, node.path) - separators.begin(),
+              node.seps);
+    const bool term = absl::c_binary_search(dict.terms, node.path);
+    ASSERT_TRUE(term || !node.terminal);
+    ASSERT_TRUE(!term || node.terminal || node.open);
+    marked += node.separator ? 1 : 0;
+  }
+  ASSERT_EQ(separators.size(), marked);
+}
+
+void AssertTrie(std::vector<irs::bstring> terms, size_t block_size) {
   const auto dict = MakePrefixed(std::move(terms), block_size);
   const auto& trie = dict->index->Trie();
-  if (dict->blocks.back() != 0) {
-    ASSERT_FALSE(trie.Empty());
-    const irs::bytes_view first = dict->terms.front();
-    const irs::bytes_view last = dict->terms.back();
-    ASSERT_EQ(first.substr(0, irs::CommonPrefixLength(first, last)),
-              trie.Chain());
-    irs::bstring path;
-    ASSERT_EQ(dict->terms.size(),
-              AssertTrieNode(trie, trie.Root(), path, dict->terms));
-    AssertLinks(*dict);
+  if (dict->blocks.back() == 0) {
+    ASSERT_TRUE(trie.Empty());
+    return;
   }
-  const auto check = [&](const auto& a) {
-    const auto live = LiveBlocksOf(*dict, a);
-    for (size_t i = 0; i != dict->terms.size(); ++i) {
-      if (AcceptsTerm(a, dict->terms[i])) {
-        ASSERT_TRUE(live[dict->blocks[i]]);
-      }
-    }
-  };
-  (check(acceptors), ...);
+  ASSERT_FALSE(trie.Empty());
+  const irs::bytes_view first = dict->terms.front();
+  const irs::bytes_view last = dict->terms.back();
+  ASSERT_EQ(first.substr(0, irs::CommonPrefixLength(first, last)),
+            trie.Chain());
+  AssertSeparatorTrie(*dict);
+  const auto reread = Reread(trie);
+  ASSERT_EQ(trie.Nodes(), reread.Nodes());
+  ASSERT_EQ(trie.Separators(), reread.Separators());
+  ASSERT_EQ(Describe(trie), Describe(reread));
 }
 
-std::vector<irs::bstring> RandomTerms(std::mt19937& rng,
-                                      std::string_view alphabet, size_t count,
-                                      size_t min_size, size_t max_size,
-                                      std::string_view prefix = {}) {
-  std::vector<irs::bstring> terms;
-  terms.reserve(count);
-  for (size_t i = 0; i != count; ++i) {
-    auto term = Bytes(prefix);
-    for (size_t n = min_size + rng() % (max_size - min_size + 1); n != 0; --n) {
-      term.push_back(
-        static_cast<irs::byte_type>(alphabet[rng() % alphabet.size()]));
-    }
-    terms.push_back(std::move(term));
-  }
-  return terms;
-}
-
-TEST(TermDictPrefixTrieTest, trie_matches_terms_and_filter_keeps_matches) {
+TEST(TermDictPrefixTrieTest, trie_marks_every_separator_and_reads_back) {
   std::mt19937 rng{29};
   std::string bytes;
   for (size_t b = 0; b != 256; ++b) {
@@ -4416,45 +4531,26 @@ TEST(TermDictPrefixTrieTest, trie_matches_terms_and_filter_keeps_matches) {
     "\x00\x01"
     "ab\xFF",
     5};
-  const auto pattern = [](std::string_view p) {
-    return irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(p)};
-  };
-  const auto any = pattern("(?s).*");
-  const auto starts = pattern("a.*");
-  const auto ends = pattern(".*b");
-  const auto inner = pattern("[ab]{2}x.*");
-  const auto dotted = pattern("a.c.*");
-  const auto host = pattern("https://www\\.a[bx]z.*");
-  const auto one = irs::MakeParametricDescription(1, false);
-  const auto two = irs::MakeParametricDescription(2, false);
-  const irs::BasicLevenshteinAcceptor<false> near{one, {}, Bytes("abcdefgh")};
-  const irs::BasicLevenshteinAcceptor<false> url{
-    one, {}, Bytes("https://www.abxy")};
-  const irs::BasicLevenshteinAcceptor<false> far{two, {}, Bytes("abab")};
-  const auto assert_all = [&](std::vector<irs::bstring> terms, size_t block) {
-    AssertTrie(std::move(terms), block, any, starts, ends, inner, dotted, host,
-               near, url, far);
-  };
-  assert_all(
+  AssertTrie(
     RandomTerms(rng, "0123456789abcdefghijklmnopqrstuvwxyz", 20000, 6, 10), 7);
-  assert_all(RandomTerms(rng, bytes, 20000, 1, 8), 31);
-  assert_all(RandomTerms(rng, kEdgeBytes, 5000, 0, 6), 5);
-  assert_all(RandomTerms(rng, "abxyz019", 5000, 1, 8, "https://www."), 3);
-  assert_all(RandomTerms(rng, "abxyz019", 5000, 1, 8, "https://www."), 400);
+  AssertTrie(RandomTerms(rng, bytes, 20000, 1, 8), 31);
+  AssertTrie(RandomTerms(rng, kEdgeBytes, 5000, 0, 6), 5);
+  AssertTrie(RandomTerms(rng, "abxyz019", 5000, 1, 8, "https://www."), 3);
+  AssertTrie(RandomTerms(rng, "abxyz019", 5000, 1, 8, "https://www."), 400);
   auto narrowing = RandomTerms(rng, "abxyz019", 3000, 1, 8, "https://web.");
   for (auto& term : RandomTerms(rng, "abxyz019", 3000, 1, 8, "https://www.")) {
     narrowing.push_back(std::move(term));
   }
   narrowing.push_back(Bytes("z"));
-  assert_all(narrowing, 3);
+  AssertTrie(narrowing, 3);
   narrowing.pop_back();
-  assert_all(std::move(narrowing), 40);
-  assert_all(RandomTerms(rng, "ab", 20000, 10, 20), 50);
-  assert_all({Bytes("a"), Bytes("b")}, 1);
-  assert_all({irs::bstring{}, Bytes("x")}, 1);
-  assert_all({Bytes("abcdefgh"), Bytes("abcdefgz")}, 1);
-  assert_all({Bytes("abc"), Bytes("abcdefgh"), Bytes("abcdefgz")}, 1);
-  assert_all({Bytes("ab"), Bytes("abcd"), Bytes("abce")}, 2);
+  AssertTrie(std::move(narrowing), 40);
+  AssertTrie(RandomTerms(rng, "ab", 20000, 10, 20), 50);
+  AssertTrie({Bytes("a"), Bytes("b")}, 1);
+  AssertTrie({irs::bstring{}, Bytes("x")}, 1);
+  AssertTrie({Bytes("abcdefgh"), Bytes("abcdefgz")}, 1);
+  AssertTrie({Bytes("abc"), Bytes("abcdefgh"), Bytes("abcdefgz")}, 1);
+  AssertTrie({Bytes("ab"), Bytes("abcd"), Bytes("abce")}, 2);
 }
 
 TEST(TermDictPrefixTrieTest, routing_matches_upper_bound) {
@@ -4478,8 +4574,8 @@ TEST(TermDictPrefixTrieTest, routing_matches_upper_bound) {
   AssertRouting({Bytes("a"), Bytes("b")}, 1);
 }
 
-template<typename Root>
-void AssertRoot(std::vector<irs::bstring> separators) {
+void AssertSeparatorRouting(std::vector<irs::bstring> separators,
+                            irs::bytes_view min, irs::bytes_view max) {
   absl::c_sort(separators);
   separators.erase(std::unique(separators.begin(), separators.end()),
                    separators.end());
@@ -4490,12 +4586,29 @@ void AssertRoot(std::vector<irs::bstring> separators) {
     owned.arena.append(separator);
     owned.offsets.push_back(static_cast<uint32_t>(owned.arena.size()));
   }
-  const Root root{irs::term_dict::Slice(owned)};
-  ASSERT_EQ(views.size() + 1, root.Blocks());
+  irs::term_dict::FieldHead head;
+  head.id = 9;
+  head.member = irs::DictMember::Numbers;
+  head.term_count = views.size() + 1;
+  head.min = irs::ViewCast<char>(min);
+  head.max = irs::ViewCast<char>(max);
+  const auto blocks = static_cast<uint32_t>(views.size() + 1);
+  const irs::term_dict::DictIndex written{head, {}, blocks, owned, {}};
+  duckdb::MemoryStream stream;
+  written.Write(stream);
+  const auto size = stream.GetPosition();
+  stream.Rewind();
+  const irs::term_dict::DictIndex read{head, {}, blocks, stream};
+  ASSERT_EQ(size, stream.GetPosition());
+  ASSERT_EQ(Describe(written.Trie()), Describe(read.Trie()));
+  const auto chain = min.substr(0, irs::CommonPrefixLength(min, max));
+  ASSERT_EQ(chain, written.Trie().Chain());
   std::vector<irs::bstring> probes{
     irs::bstring{},
     irs::bstring(1, irs::byte_type{0}),
     irs::bstring(12, irs::byte_type{0xFF}),
+    irs::bstring{min},
+    irs::bstring{max},
   };
   for (const auto& separator : separators) {
     probes.emplace_back(separator);
@@ -4510,31 +4623,32 @@ void AssertRoot(std::vector<irs::bstring> separators) {
       }
     }
   }
-  for (const auto& probe : probes) {
-    const irs::bytes_view key{probe};
-    const irs::term_dict::PaddedKey padded{key};
-    const auto view = padded.View();
-    const size_t expected = absl::c_upper_bound(views, key) - views.begin();
-    ASSERT_EQ(expected, root.Find(view));
-    if constexpr (std::derived_from<Root, irs::term_dict::Root>) {
-      for (const size_t from : {size_t{0}, expected / 2, expected}) {
-        ASSERT_EQ(expected, root.FindFrom(from, view));
-      }
-      ASSERT_EQ(views.size() + 1, root.FindFrom(views.size() + 1, view));
+  for (const auto* index : {&written, &read}) {
+    for (const auto& probe : probes) {
+      const irs::bytes_view key{probe};
+      const irs::term_dict::PaddedKey padded{key};
+      const auto view = padded.View();
+      const auto expected =
+        static_cast<uint32_t>(absl::c_upper_bound(views, key) - views.begin());
+      ASSERT_EQ(expected, index->BlockOf(view));
+      ASSERT_EQ(key.starts_with(chain) ? expected : irs::term_dict::kNoBlock,
+                index->BlockHolding(view));
+      ASSERT_EQ(expected, index->FindFrom(expected / 2, view));
     }
   }
 }
 
-template<typename Root>
-void AssertRoots() {
-  AssertRoot<Root>({});
-  AssertRoot<Root>({Bytes("m")});
+TEST(TermDictIndexTest, separators_alone_route_every_key) {
+  const irs::bstring lowest;
+  const irs::bstring highest(16, irs::byte_type{0xFF});
+  AssertSeparatorRouting({Bytes("m")}, lowest, highest);
   std::vector<irs::bstring> urls;
   for (size_t i = 0; i != 3000; ++i) {
     urls.emplace_back(Bytes(
       absl::StrCat("https://host", i / 10, ".example.com/seg", i % 10, "/p")));
   }
-  AssertRoot<Root>(urls);
+  AssertSeparatorRouting(urls, lowest, highest);
+  AssertSeparatorRouting(urls, Bytes("https://host"), Bytes("https://host:"));
   std::vector<irs::bstring> ties;
   for (size_t i = 0; i != 64; ++i) {
     irs::bstring key = Bytes("prefix_");
@@ -4545,7 +4659,7 @@ void AssertRoots() {
     key.append(9, irs::byte_type{0xFF});
     ties.push_back(std::move(key));
   }
-  AssertRoot<Root>(ties);
+  AssertSeparatorRouting(ties, lowest, highest);
   std::mt19937 rng{31};
   std::vector<irs::bstring> random;
   for (size_t i = 0; i != 2000; ++i) {
@@ -4555,7 +4669,7 @@ void AssertRoots() {
     }
     random.push_back(std::move(key));
   }
-  AssertRoot<Root>(random);
+  AssertSeparatorRouting(random, lowest, highest);
   constexpr size_t kFanouts[] = {1,  2,  3,  4,  5,  6,  8,  9,  15, 16,  17,
                                  31, 32, 33, 47, 48, 49, 63, 64, 65, 100, 128};
   std::vector<irs::bstring> wide;
@@ -4567,230 +4681,50 @@ void AssertRoots() {
                                   static_cast<irs::byte_type>(2 * low + 1)});
     }
   }
-  AssertRoot<Root>(wide);
-}
-
-TEST(TermDictRootTest, tree_matches_upper_bound) {
-  AssertRoots<irs::term_dict::TreeRoot>();
-}
-
-TEST(TermDictRootTest, eytzinger_matches_upper_bound) {
-  AssertRoots<irs::term_dict::EytzingerRoot>();
-}
-
-TEST(TermDictRootTest, art_matches_upper_bound) {
-  AssertRoots<irs::term_dict::ArtRoot>();
-}
-
-template<bool Fixed>
-struct ChosenRoot : irs::term_dict::Root {
-  explicit ChosenRoot(irs::term_dict::SeparatorsView separators)
-    : Root{separators, Fixed} {}
-};
-
-TEST(TermDictRootTest, root_matches_upper_bound) {
-  AssertRoots<ChosenRoot<false>>();
-  AssertRoots<ChosenRoot<true>>();
-}
-
-template<bool Fixed>
-struct ReadRoot : irs::term_dict::Root {
-  explicit ReadRoot(irs::term_dict::SeparatorsView separators)
-    : Root{Reread(separators)} {}
-
-  static Root Reread(irs::term_dict::SeparatorsView separators) {
-    duckdb::MemoryStream stream;
-    Root{separators, Fixed}.Write(stream);
-    stream.Rewind();
-    return Root{separators, stream};
-  }
-};
-
-TEST(TermDictRootTest, read_root_matches_upper_bound) {
-  AssertRoots<ReadRoot<false>>();
-  AssertRoots<ReadRoot<true>>();
-}
-
-template<typename Root>
-irs::bstring SerializedRoot(const Root& root) {
-  duckdb::MemoryStream stream;
-  root.Write(stream);
-  return irs::bstring{stream.GetData(), stream.GetPosition()};
-}
-
-template<typename Root>
-void AssertSteppedRoot(irs::term_dict::SeparatorsView separators) {
-  Root stepped{separators, irs::term_dict::DeferredBuild{}};
-  typename Root::Fill fill;
-  uint64_t budget = 1;
-  while (!stepped.Build(fill, budget)) {
-    budget = 1;
-  }
-  ASSERT_EQ(SerializedRoot(Root{separators}), SerializedRoot(stepped));
-}
-
-TEST(TermDictRootTest, stepped_roots_write_the_same_bytes) {
-  std::vector<std::vector<irs::bstring>> sets{{}, {Bytes("m")}};
-  auto& urls = sets.emplace_back();
-  for (size_t i = 0; i != 3000; ++i) {
-    urls.emplace_back(Bytes(
-      absl::StrCat("https://host", i / 10, ".example.com/seg", i % 10, "/p")));
-  }
-  auto& ties = sets.emplace_back();
-  for (size_t i = 0; i != 640; ++i) {
-    irs::bstring key = Bytes("prefix_");
-    key.append(9 + i % 3, irs::byte_type{'t'});
-    key.push_back(static_cast<irs::byte_type>(i / 3));
-    key.push_back(static_cast<irs::byte_type>(i));
-    ties.push_back(std::move(key));
-  }
-  std::mt19937 rng{37};
-  auto& random = sets.emplace_back();
-  for (size_t i = 0; i != 2000; ++i) {
-    irs::bstring key(1 + rng() % 12, irs::byte_type{0});
-    for (auto& byte : key) {
-      byte = static_cast<irs::byte_type>(rng() % 4 == 0 ? 0xFF : rng() % 3);
+  AssertSeparatorRouting(wide, lowest, highest);
+  const auto stamp = [](uint64_t value) {
+    irs::bstring key(8, irs::byte_type{0});
+    for (size_t b = 0; b != key.size(); ++b) {
+      key[b] = static_cast<irs::byte_type>(value >> (56 - 8 * b));
     }
-    random.push_back(std::move(key));
-  }
-  for (auto& separators : sets) {
-    absl::c_sort(separators);
-    separators.erase(std::unique(separators.begin(), separators.end()),
-                     separators.end());
-    SCOPED_TRACE(separators.size());
-    irs::term_dict::Separators owned;
-    for (const auto& separator : separators) {
-      owned.arena.append(separator);
-      owned.offsets.push_back(static_cast<uint32_t>(owned.arena.size()));
+    return key;
+  };
+  constexpr uint64_t kBase = uint64_t{0x0187} << 48;
+  std::vector<irs::bstring> stamps;
+  uint64_t value = kBase;
+  irs::bstring last = stamp(value);
+  for (uint64_t i = 1; i != 3000; ++i) {
+    value += 7919 * (1 + i % 5);
+    const auto key = stamp(value);
+    if (i % 4 == 0) {
+      stamps.push_back(key.substr(
+        0,
+        irs::CommonPrefixLength(irs::bytes_view{last}, irs::bytes_view{key}) +
+          1));
     }
-    const auto slice = irs::term_dict::Slice(owned);
-    AssertSteppedRoot<irs::term_dict::TreeRoot>(slice);
-    AssertSteppedRoot<irs::term_dict::EytzingerRoot>(slice);
-    for (const bool fixed : {false, true}) {
-      irs::term_dict::RootBuilder builder{slice, fixed};
-      uint64_t budget = 1;
-      while (!builder.Step(budget)) {
-        budget = 1;
-      }
-      ASSERT_EQ(SerializedRoot(irs::term_dict::Root{slice, fixed}),
-                SerializedRoot(builder.Take()));
-    }
+    last = key;
   }
-}
-
-irs::term_dict::PrefixTrie ShapedTrie(std::string_view chain) {
-  using irs::term_dict::kTrieOpen;
-  using irs::term_dict::kTrieTerminal;
-  constexpr irs::byte_type kFlags[] = {0, kTrieTerminal, kTrieOpen,
-                                       kTrieTerminal};
-  constexpr irs::byte_type kLabels[] = {0, 'a', 'b', 'c'};
-  constexpr uint32_t kDepths[] = {0, 1, 1, 2};
-  constexpr uint32_t kFirst[] = {1, 3, 4, 4, 4};
-  return irs::term_dict::PrefixTrie{irs::term_dict::TrieShape{
-    .chain = irs::ViewCast<irs::byte_type>(chain),
-    .flags = kFlags,
-    .labels = kLabels,
-    .depths = kDepths,
-    .first = kFirst,
-  }};
-}
-
-irs::term_dict::PrefixTrie Reread(const irs::term_dict::PrefixTrie& trie) {
-  duckdb::MemoryStream stream;
-  trie.Write(stream);
-  stream.Rewind();
-  return irs::term_dict::PrefixTrie{stream};
-}
-
-void AssertShapedTrie(const irs::term_dict::PrefixTrie& valid,
-                      const irs::term_dict::PrefixTrie& chained) {
-  using namespace std::string_view_literals;
-  using irs::term_dict::kNoLabel;
-  using irs::term_dict::kNoNode;
-  ASSERT_EQ(4U, valid.Nodes());
-  ASSERT_TRUE(valid.Chain().empty());
-  ASSERT_EQ(0U, valid.Root());
-  const auto a = valid.ChildOf(valid.Root(), 'a');
-  const auto b = valid.ChildOf(valid.Root(), 'b');
-  ASSERT_NE(kNoNode, a);
-  ASSERT_NE(kNoNode, b);
-  ASSERT_EQ(kNoNode, valid.ChildOf(valid.Root(), 'c'));
-  ASSERT_TRUE(valid.Terminal(a));
-  ASSERT_FALSE(valid.Open(a));
-  ASSERT_TRUE(valid.Open(b));
-  ASSERT_TRUE(valid.Leaf(b));
-  const auto ac = valid.ChildOf(a, 'c');
-  ASSERT_TRUE(valid.Terminal(ac));
-  auto children = valid.ChildrenOf(valid.Root(), 0);
-  ASSERT_EQ('a', children.Label());
-  ASSERT_EQ(a, children.Node());
-  children.Next();
-  ASSERT_EQ('b', children.Label());
-  ASSERT_EQ(b, children.Node());
-  children.Next();
-  ASSERT_EQ(kNoLabel, children.Label());
-  ASSERT_EQ('b', valid.ChildrenOf(valid.Root(), 'b').Label());
-  ASSERT_EQ(kNoLabel, valid.ChildrenOf(valid.Root(), 'c').Label());
-  ASSERT_EQ(kNoLabel, valid.ChildrenOf(b, 0).Label());
-
-  ASSERT_EQ(4U, chained.Nodes());
-  ASSERT_EQ(irs::ViewCast<irs::byte_type>("xy"sv), chained.Chain());
-  const auto x = chained.Root();
-  ASSERT_FALSE(chained.Leaf(x));
-  ASSERT_FALSE(chained.Open(x));
-  ASSERT_FALSE(chained.Terminal(x));
-  ASSERT_EQ(kNoNode, chained.ChildOf(x, 'y'));
-  ASSERT_EQ(kNoLabel, chained.ChildrenOf(x, 'y').Label());
-  const auto y = chained.ChildOf(x, 'x');
-  ASSERT_NE(kNoNode, y);
-  ASSERT_FALSE(chained.Leaf(y));
-  children = chained.ChildrenOf(y, 0);
-  ASSERT_EQ('y', children.Label());
-  ASSERT_EQ(0U, children.Node());
-  children.Next();
-  ASSERT_EQ(kNoLabel, children.Label());
-  ASSERT_EQ(a, chained.ChildOf(chained.ChildOf(y, 'y'), 'a'));
-}
-
-TEST(TermDictPrefixTrieTest, nodes_follow_their_shape_and_read_back) {
-  const auto valid = ShapedTrie("");
-  const auto chained = ShapedTrie("xy");
-  AssertShapedTrie(valid, chained);
-  AssertShapedTrie(Reread(valid), Reread(chained));
+  AssertSeparatorRouting(stamps, stamp(kBase), last);
 }
 
 void AssertSpans(std::vector<irs::bstring> terms, std::span<const size_t> runs,
                  std::span<const uint32_t> spans) {
   absl::c_sort(terms);
   terms.erase(std::unique(terms.begin(), terms.end()), terms.end());
-  const auto feed = [&](irs::term_dict::PrefixTrieBuilder& builder) {
-    size_t at = 0;
-    for (size_t run = 0; at != terms.size(); ++run) {
-      builder.SetSpan(spans[run % spans.size()]);
-      const size_t end = std::min(terms.size(), at + runs[run % runs.size()]);
-      for (; at != end; ++at) {
-        builder.Add(terms[at]);
-      }
-    }
-  };
   irs::term_dict::PrefixTrieBuilder builder;
-  feed(builder);
-  const auto trie = builder.Finish();
-  irs::term_dict::PrefixTrieBuilder stepped;
-  feed(stepped);
-  uint64_t budget = 1;
-  while (!stepped.FinishStep(budget)) {
-    budget = 1;
+  size_t at = 0;
+  for (size_t run = 0; at != terms.size(); ++run) {
+    builder.SetSpan(spans[run % spans.size()]);
+    const size_t end = std::min(terms.size(), at + runs[run % runs.size()]);
+    for (; at != end; ++at) {
+      builder.Add(terms[at]);
+    }
   }
-  const auto serialized = [](const irs::term_dict::PrefixTrie& of) {
-    duckdb::MemoryStream stream;
-    of.Write(stream);
-    return irs::bstring{stream.GetData(), stream.GetPosition()};
-  };
-  ASSERT_EQ(serialized(trie), serialized(stepped.TakeTrie()));
-  irs::bstring path;
-  ASSERT_EQ(terms.size(), AssertTrieNode(trie, trie.Root(), path, terms,
-                                         *absl::c_max_element(spans)));
+  const irs::term_dict::PrefixTrie trie{
+    builder.Finish(), 0, [](uint32_t) { return irs::bytes_view{}; }};
+  irs::bstring path{trie.Chain()};
+  ASSERT_EQ(terms.size(),
+            AssertTrieNode(trie, 0, path, terms, *absl::c_max_element(spans)));
 }
 
 TEST(TermDictPrefixTrieTest, trie_follows_the_span_of_each_run) {
@@ -4845,9 +4779,9 @@ std::unique_ptr<MaskedIndex> IndexBlocks(
   head.term_count = terms;
   head.min = irs::ViewCast<char>(irs::bytes_view{blocks.front().front()});
   head.max = irs::ViewCast<char>(irs::bytes_view{blocks.back().back()});
-  out->index =
-    WrittenIndex(head, irs::bytes_view{}, static_cast<uint32_t>(blocks.size()),
-                 out->separators, builder.Finish());
+  out->index = std::make_unique<irs::term_dict::DictIndex>(
+    head, irs::bytes_view{}, static_cast<uint32_t>(blocks.size()),
+    out->separators, builder.Finish());
   return out;
 }
 
@@ -4931,16 +4865,12 @@ TEST(TermDictIndexTest, an_index_reads_back_as_written) {
     const auto size = stream.GetPosition();
     stream.Rewind();
     const irs::term_dict::DictIndex read{
-      dict->head, {}, written.Blocks(), dict->separators, stream};
+      dict->head, {}, written.Blocks(), stream};
     ASSERT_EQ(size, stream.GetPosition());
     ASSERT_EQ(written.Trie().Nodes(), read.Trie().Nodes());
     ASSERT_EQ(written.Trie().Chain(), read.Trie().Chain());
-    for (uint32_t block = 0; block != written.Blocks(); ++block) {
-      ASSERT_EQ(written.Link(block).node, read.Link(block).node);
-      ASSERT_EQ(written.Link(block).depth, read.Link(block).depth);
-      ASSERT_EQ(written.Separator(block == 0 ? 1 : block),
-                read.Separator(block == 0 ? 1 : block));
-    }
+    ASSERT_EQ(written.Trie().Separators(), read.Trie().Separators());
+    ASSERT_EQ(Describe(written.Trie()), Describe(read.Trie()));
     for (const auto& run : blocks) {
       for (const auto& term : run) {
         const irs::term_dict::PaddedKey padded{irs::bytes_view{term}};

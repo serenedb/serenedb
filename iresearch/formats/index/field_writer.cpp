@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cstring>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <utility>
@@ -562,10 +563,11 @@ void FieldWriter::EndTerms() {
 }
 
 bool FieldWriter::StepSections(uint64_t& budget) {
-  if (!_index.FinishStep(budget)) {
+  if (budget == 0) {
     return false;
   }
-  _sections.push_back(_index.TakeSections());
+  --budget;
+  _sections.push_back(_index.Finish());
   _index_pending = false;
   _phase = Phase::Idle;
   return true;
@@ -792,11 +794,7 @@ void FieldWriter::BeginIndexes() {
   _pw.End();
   _indexes = {};
   if (!_heads.empty()) {
-    auto& out = Out();
-    _indexes.blocks_end = out.Position();
-    WriteArray(out, _separators.offsets);
-    WriteArray(out, _separators.arena);
-    _indexes.separators_size = out.Position() - _indexes.blocks_end;
+    _indexes.blocks_end = Out().Position();
   }
   _phase = Phase::Indexes;
 }
@@ -808,32 +806,25 @@ bool FieldWriter::StepIndexes(uint64_t& budget) {
       ++_indexes.head;
       continue;
     }
-    auto& dict = _indexes.level == 0 ? head : head.levels[_indexes.level - 1];
-    if (!_indexes.job) {
-      if (budget == 0) {
-        return false;
-      }
-      auto& prefix = _indexes.prefix;
-      prefix.clear();
-      AppendOrdinal(prefix, _indexes.ordinal++, _ordinal_bytes);
-      const uint32_t blocks = dict.last_block - dict.first_block + 1;
-      if (blocks != 1) {
-        DictSections sections;
-        if (GatesTerms(dict.member, dict.width)) {
-          sections = std::move(_sections[_indexes.gated++]);
-        }
-        _indexes.at = Out().Position();
-        _indexes.job = std::make_unique<DictIndexJob>(
-          dict, prefix, blocks, _separators, std::move(sections));
-      }
+    if (budget == 0) {
+      return false;
     }
-    if (_indexes.job) {
-      auto& out = Out();
-      if (!_indexes.job->Step(out, budget)) {
-        return false;
+    auto& dict = _indexes.level == 0 ? head : head.levels[_indexes.level - 1];
+    auto& prefix = _indexes.prefix;
+    prefix.clear();
+    AppendOrdinal(prefix, _indexes.ordinal++, _ordinal_bytes);
+    if (const uint32_t blocks = dict.last_block - dict.first_block + 1;
+        blocks != 1) {
+      DictSections sections;
+      if (GatesTerms(dict.member, dict.width)) {
+        sections = std::move(_sections[_indexes.gated++]);
       }
-      dict.index.size = out.Position() - _indexes.at;
-      _indexes.job.reset();
+      _section.Rewind();
+      DictIndex{dict, prefix, blocks, _separators, std::move(sections)}.Write(
+        _section);
+      dict.index.assign(reinterpret_cast<const char*>(_section.GetData()),
+                        _section.GetPosition());
+      budget -= std::min<uint64_t>(budget, blocks);
     }
     if (_indexes.level++ == head.levels.size()) {
       _indexes.level = 0;
@@ -846,18 +837,14 @@ bool FieldWriter::StepIndexes(uint64_t& budget) {
 void FieldWriter::EndIndexes() {
   if (!_heads.empty()) {
     SDB_ASSERT(_indexes.gated == _sections.size());
-    auto& out = Out();
     TermsMeta terms{
       .blocks = _blocks,
       .first_page = _first_page,
       .spans = std::move(_spans),
       .blocks_end = _indexes.blocks_end,
       .fields = std::move(_heads),
-      .separators = {.size = _indexes.separators_size},
       .ordinal_bytes = _ordinal_bytes,
     };
-    [[maybe_unused]] const bool placed = PlaceSections(terms, out.Position());
-    SDB_ASSERT(placed);
     _idx->SetTerms(std::move(terms));
   }
   Reset();

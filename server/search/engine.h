@@ -38,8 +38,6 @@
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
-#include "utils/drain_gate.h"
-
 namespace sdb {
 
 class Runtime;
@@ -138,9 +136,6 @@ class SearchEngine final {
     }
   }
 
-  bool IsBackupActive() const noexcept { return _maintenance.IsClosed(); }
-  utils::DrainGate& Maintenance() noexcept { return _maintenance; }
-
   MergeWorkers BackgroundMerges() const;
   MergeContexts& Merges() noexcept { return _merges; }
 
@@ -172,24 +167,11 @@ class SearchEngine final {
   absl::Mutex _merging_mutex;
   size_t _merging ABSL_GUARDED_BY(_merging_mutex) = 0;
   bool _merging_closed ABSL_GUARDED_BY(_merging_mutex) = false;
-  utils::DrainGate _maintenance;
   std::atomic<int> _running_compactions{0};
   yaclib::WaitGroup<> _loops{1};
 };
 
 inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
-
-inline bool IsBackupActive() noexcept {
-  return GetSearchEngine().IsBackupActive();
-}
-
-inline utils::DrainGate::Pass ClaimMaintenance() noexcept {
-  return GetSearchEngine().Maintenance().TryEnter();
-}
-
-inline absl::Status BackupInProgressError() {
-  return absl::UnavailableError("a backup is in progress");
-}
 
 }  // namespace search
 }  // namespace sdb

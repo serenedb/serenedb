@@ -125,10 +125,10 @@ float Distance(const std::vector<float>& l, const std::vector<float>& r) {
   return sum;
 }
 
-std::shared_ptr<const irs::HnswData> Graph(const irs::SegmentView& segment) {
+const irs::HnswData* Graph(const irs::SegmentView& segment) {
   const auto* hnsw = segment.Hnsw(kVec);
   EXPECT_NE(nullptr, hnsw);
-  return hnsw ? hnsw->Load(irs::Serial) : nullptr;
+  return hnsw ? &hnsw->Load(irs::Serial) : nullptr;
 }
 
 double NeighborDistanceRatio(const irs::HnswGraph& graph, const Vectors& vecs) {

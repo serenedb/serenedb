@@ -38,7 +38,7 @@ class DynamicBitset {
  public:
   // NOLINTBEGIN
   using index_t = size_t;
-  using word_t = size_t;
+  using word_t = uint64_t;
   using allocator_type = std::allocator<word_t>;
   using word_ptr_deleter_t = memory::AllocatorArrayDeallocator<allocator_type>;
   using word_ptr_t = std::unique_ptr<word_t[], word_ptr_deleter_t>;
@@ -216,14 +216,14 @@ class DynamicBitset {
   }
 
   // counts bits set
-  size_t count() const noexcept { return math::Popcount(begin(), end()); }
+  size_t count() const noexcept { return CountBits(data(), _words); }
 
   size_t count(size_t first_word, size_t end_word) const noexcept {
     if (first_word >= end_word) {
       return 0;
     }
     SDB_ASSERT(end_word <= _words);
-    return math::Popcount(begin() + first_word, begin() + end_word);
+    return CountBits(data() + first_word, end_word - first_word);
   }
 
  private:

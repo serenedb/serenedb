@@ -29,13 +29,14 @@
 namespace sdb::lifecycle {
 namespace {
 
-TEST(Lifecycle, TheDataDirectoryIsAbsoluteAndNormalized) {
+TEST(Lifecycle, TheServerDirectoryIsAbsoluteAndNormalized) {
   const auto cwd = std::filesystem::current_path().string();
-  EXPECT_EQ(ResolveDataDir("/x/y"), "/x/y");
-  EXPECT_EQ(ResolveDataDir("/x/y///"), "/x/y");
-  EXPECT_EQ(ResolveDataDir("/x/./y//z/../"), "/x/y");
-  EXPECT_EQ(ResolveDataDir("data"), duckdb::FileSystem::JoinPath(cwd, "data"));
-  EXPECT_EQ(ResolveDataDir("./a/../data"),
+  EXPECT_EQ(ResolveServerDir("/x/y"), "/x/y");
+  EXPECT_EQ(ResolveServerDir("/x/y///"), "/x/y");
+  EXPECT_EQ(ResolveServerDir("/x/./y//z/../"), "/x/y");
+  EXPECT_EQ(ResolveServerDir("data"),
+            duckdb::FileSystem::JoinPath(cwd, "data"));
+  EXPECT_EQ(ResolveServerDir("./a/../data"),
             duckdb::FileSystem::JoinPath(cwd, "data"));
 }
 

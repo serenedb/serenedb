@@ -26,6 +26,7 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <duckdb/common/bit_utils.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -66,6 +67,7 @@
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::text {
@@ -298,10 +300,10 @@ class FilterVerdicts {
  private:
   static constexpr size_t kBitEntries = 64;
 
-  using U32x8 = uint32_t __attribute__((vector_size(32)));
-  using I32x8 = int32_t __attribute__((vector_size(32)));
-  using U8x8 = uint8_t __attribute__((vector_size(8)));
-  using Bools8 = bool __attribute__((ext_vector_type(8)));
+  using U32x8 = simd::U32x8;
+  using I32x8 = simd::I32x8;
+  using U8x8 = simd::U8x8;
+  using Bools8 = simd::Bools<8>;
 
   struct InRange {
     uint32_t lo;
@@ -377,7 +379,8 @@ class FilterVerdicts {
         }
       }
       U8x8 lanes;
-      std::memcpy(&lanes, kBitsetByteTable[accepts].data(), sizeof(lanes));
+      std::memcpy(&lanes, duckdb::SET_BIT_POSITIONS[accepts].data(),
+                  sizeof(lanes));
       const U32x8 kept_eight = first + __builtin_convertvector(lanes, U32x8);
       std::memcpy(kept_rows + kept, &kept_eight, sizeof(kept_eight));
       kept += std::popcount(accepts);

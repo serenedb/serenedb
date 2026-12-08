@@ -24,13 +24,10 @@
 
 #include <absl/numeric/int128.h>
 
-#include <bit>
 #include <cmath>
 #include <concepts>
-#include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <numeric>
 
 #include "iresearch/utils/assert.hpp"
 
@@ -55,13 +52,6 @@ constexpr uint64_t Proportion(uint64_t total, uint64_t part,
     return 0;
   }
   return static_cast<uint64_t>(absl::uint128{total} * part / whole);
-}
-
-template<typename Iterator>
-constexpr size_t Popcount(Iterator begin, Iterator end) noexcept {
-  return std::accumulate(begin, end, size_t{0}, [](size_t acc, auto word) {
-    return acc + std::popcount(word);
-  });
 }
 
 }  // namespace irs::math

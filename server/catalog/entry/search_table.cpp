@@ -27,9 +27,11 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/catalog/dependency_list.hpp>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/enum_util.hpp>
@@ -81,7 +83,6 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/dependency.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/record.h"
 #include "catalog/schema.h"
@@ -420,9 +421,9 @@ SearchTableEntry::SearchTableEntry(
   }
   auto& base = info.Base();
   if (base.oid == 0) {
-    ReadEntry<DatabaseCatalogEntry>(
+    ReadEntry<duckdb::DatabaseEntry>(
       catalog.GetName().GetIdentifierName(),
-      [&](const DatabaseCatalogEntry& database) {
+      [&](const duckdb::DatabaseEntry& database) {
         const auto& defaults = database.Options();
         for (const auto name : {kRowGroupSizeSetting, kBlockSizeSetting}) {
           const auto it = defaults.find(name);
@@ -595,8 +596,7 @@ bool SearchTableEntry::ScanColumnSegmentInfo(
 
 duckdb::virtual_column_map_t SearchTableEntry::GetVirtualColumns() const {
   duckdb::virtual_column_map_t result;
-  const auto keys = connector::primary_key::KeyColumns(*this);
-  result.reserve(keys.size() + 7);
+  result.reserve(7);
   result.insert({connector::kColumnIdentifierTableOid,
                  duckdb::TableColumn{duckdb::Identifier{"tableoid"},
                                      duckdb::LogicalType::BIGINT}});
@@ -604,11 +604,6 @@ duckdb::virtual_column_map_t SearchTableEntry::GetVirtualColumns() const {
                  duckdb::TableColumn{duckdb::Identifier{"rowid"},
                                      duckdb::LogicalType::ROW_TYPE}});
   AddPostgresSystemColumns(result);
-  for (size_t i = 0; i != keys.size(); ++i) {
-    const auto& column = GetColumns().GetColumn(keys[i]);
-    result.insert({connector::kColumnIdentifierPrimaryKeyBase + i,
-                   duckdb::TableColumn{column.Name(), column.Type()}});
-  }
   return result;
 }
 
@@ -1267,7 +1262,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterEntry(
     auto definition = Definition();
     definition->permissions = permissions;
     info.Cast<duckdb::AlterPermissionsInfo>().ApplyTo(
-      definition->permissions, type, &definition->columns);
+      definition->permissions, type, definition->columns);
     return Altered(context, info, std::move(definition));
   }
   if (info.type == duckdb::AlterType::REPLACE_DEFINITION) {
@@ -1487,19 +1482,34 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropConstraint(
     const auto field = (*it)->oid;
     auto transaction = catalog.GetCatalogTransaction(context);
     transaction.view.visibility_bound = duckdb::VisibilityBound::AllCommitted();
-    for (const auto& child : search::LiveReferencing(
-           *this, _storage->ReferencingKeys(), field, transaction)) {
-      if (!info.cascade) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-          ERR_MSG("cannot drop constraint ", info.constraint_name, " on table ",
-                  name.GetIdentifierName(),
-                  " because other objects depend on it"),
-          ERR_DETAIL("constraint ", child.spec->constraint, " on table ",
-                     child.table->name.GetIdentifierName(),
-                     " depends on index ", info.constraint_name),
-          ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
+    const auto children = search::LiveReferencing(
+      *this, _storage->ReferencingKeys(), field, transaction);
+    if (!info.cascade && !children.empty()) {
+      const auto index = absl::StrCat("index ", info.constraint_name);
+      const duckdb::CatalogEntryRetriever retriever{context};
+      std::vector<std::string> lines;
+      size_t hidden = 0;
+      for (const auto& child : children) {
+        if (retriever.Shows(*child.table)) {
+          lines.push_back(absl::StrCat(
+            "constraint ", child.spec->constraint, " on table ",
+            child.table->name.GetIdentifierName(), " depends on ", index));
+        } else {
+          ++hidden;
+        }
       }
+      if (hidden) {
+        lines.push_back(OthersDependOn(hidden, index));
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+        ERR_MSG("cannot drop constraint ", info.constraint_name, " on table ",
+                name.GetIdentifierName(),
+                " because other objects depend on it"),
+        ERR_DETAIL(absl::StrJoin(lines, "\n")),
+        ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
+    }
+    for (const auto& child : children) {
       if (child.table->Storage() == _storage) {
         own_references.push_back(child.spec->constraint);
         continue;
@@ -1788,9 +1798,7 @@ void SearchTableEntry::VerifyKey(duckdb::ClientContext& context,
       .VerifyReferences(context, *this, spec);
     return;
   }
-  SessionOf(context, catalog)
-    .SearchTxn()
-    .VerifyUniqueKey(context, _storage, spec);
+  SessionOf(context, catalog).SearchTxn().VerifyUniqueKey(context, *this, spec);
 }
 
 void SearchTableEntry::ReplaceStoreColumnsAtCommit(

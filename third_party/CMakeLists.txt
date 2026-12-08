@@ -124,7 +124,7 @@ set(ZLIBNG_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(WITH_GTEST OFF CACHE BOOL "" FORCE)
 set(WITH_OPTIM ON CACHE BOOL "" FORCE)
 set(WITH_REDUCED_MEM OFF CACHE BOOL "" FORCE)
-set(WITH_NEW_STRATEGIES OFF CACHE BOOL "" FORCE)
+set(WITH_NEW_STRATEGIES ON CACHE BOOL "" FORCE)
 set(WITH_NATIVE_INSTRUCTIONS OFF CACHE BOOL "" FORCE)
 set(WITH_RUNTIME_CPU_DETECTION ON CACHE BOOL "" FORCE)
 set(WITH_INFLATE_STRICT OFF CACHE BOOL "" FORCE)
@@ -174,29 +174,6 @@ set(ABSL_PROPAGATE_CXX_STD OFF CACHE BOOL "" FORCE)
 set(ABSL_USE_SYSTEM_INCLUDES ON CACHE BOOL "" FORCE)
 sdb_add_module(abseil-cpp NO_WARNINGS)
 target_link_libraries(absl_strings PUBLIC simdutf)
-
-################################################################################
-### zxc library -- lossless compression built for fast decode, an HTTP
-### response content-coding
-################################################################################
-
-set(ZXC_BUILD_CLI OFF CACHE BOOL "" FORCE)
-set(ZXC_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(ZXC_INSTALL OFF CACHE BOOL "" FORCE)
-set(ZXC_NATIVE_ARCH OFF CACHE BOOL "" FORCE)
-set(ZXC_ENABLE_LTO OFF CACHE BOOL "" FORCE)
-sdb_add_module(zxc)
-
-################################################################################
-### protozero library -- header-only protobuf wire format, used for OTLP
-################################################################################
-
-sdb_update_module(protozero)
-add_library(protozero INTERFACE)
-target_include_directories(
-    protozero
-    INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/protozero/include"
-)
 
 ################################################################################
 ### geographiclib-c library -- geodesic computations, used by duckdb_spatial
@@ -260,18 +237,6 @@ set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 sdb_add_module(benchmark)
-
-################################################################################
-### sse2neon library -- need this after abseil and highway
-################################################################################
-
-add_library(sse2neon INTERFACE)
-if(ARCH_AARCH64)
-    target_include_directories(
-        sse2neon
-        INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/sse2neon"
-    )
-endif()
 
 ################################################################################
 ### fastText library
@@ -611,26 +576,6 @@ endif()
 sdb_add_module(fmt)
 
 ################################################################################
-## jansson
-################################################################################
-
-set(JANSSON_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(JANSSON_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-set(JANSSON_WITHOUT_TESTS ON CACHE BOOL "" FORCE)
-set(JANSSON_INSTALL OFF CACHE BOOL "" FORCE)
-sdb_add_module(jansson)
-
-################################################################################
-## AVRO
-################################################################################
-
-set(ZLIB_FOUND ON CACHE BOOL "" FORCE)
-set(SNAPPY_FOUND ON CACHE BOOL "" FORCE)
-set(JANSSON_FOUND ON CACHE BOOL "" FORCE)
-set(THREADSAFE ON CACHE BOOL "" FORCE)
-sdb_add_module(avro DIR avro/lang/c NO_WARNINGS)
-
-################################################################################
 ## libxml2
 ################################################################################
 
@@ -720,13 +665,13 @@ else()
         set(SDB_TPC_EXTENSION_NAMES "tpch;tpcds;")
     endif()
     set(BUILD_EXTENSIONS
-        "core_functions;parquet;${SDB_TPC_EXTENSION_NAMES}json;httpfs;avro;iceberg;postgres_scanner;autocomplete;icu;inet;azure;spatial"
+        "core_functions;parquet;${SDB_TPC_EXTENSION_NAMES}json;arrow;httpfs;avro;iceberg;postgres_scanner;autocomplete;icu;inet;azure;spatial;markdown"
         CACHE STRING
         ""
         FORCE
     )
     set(STATICALLY_LINK_EXTENSIONS
-        "core_functions;parquet;${SDB_TPC_EXTENSION_NAMES}json;httpfs;avro;iceberg;postgres_scanner;autocomplete;icu;inet;azure;spatial;markdown;clickhouse_scanner"
+        "core_functions;parquet;${SDB_TPC_EXTENSION_NAMES}json;httpfs;avro;iceberg;postgres_scanner;autocomplete;icu;inet;azure;spatial;markdown;clickhouse_scanner;arrow"
         CACHE STRING
         ""
         FORCE
@@ -736,7 +681,6 @@ else()
     # these files after the BUILD_EXTENSIONS list is resolved.
     set(DUCKDB_EXTENSION_CONFIGS
         "${CMAKE_CURRENT_SOURCE_DIR}/duckdb_clickhouse/extension_config.cmake"
-        "${CMAKE_CURRENT_SOURCE_DIR}/duckdb_markdown/extension_config.cmake"
         CACHE STRING
         ""
         FORCE
@@ -746,12 +690,10 @@ endif()
 sdb_update_module(
     duckdb_httpfs
     duckdb_azure
-    duckdb_avro
     duckdb_iceberg
     duckdb_postgres
     postgres
     duckdb_inet
-    duckdb_markdown
     duckdb_spatial
     database-connector
 )
@@ -760,6 +702,10 @@ sdb_update_module(
 # INTERFACE), so expose simdutf's header to the whole duckdb subtree here. The duckdb_static PUBLIC link
 # to simdutf (added below) is what pulls the compiled simdutf object code into the final binary.
 include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/simdutf/include)
+include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/simdjson/include)
+if(SIMDJSON_DEVELOPMENT_CHECKS)
+    add_compile_definitions(SIMDJSON_DEVELOPMENT_CHECKS)
+endif()
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/duckdb_versions/include)
 
 sdb_add_module(duckdb COVERAGE)
@@ -802,6 +748,7 @@ target_link_libraries(
         # one PUBLIC edge propagates the simdutf include to duckdb core and to
         # every static extension (they each link duckdb_static).
         simdutf
+        simdjson
 )
 
 if(NOT IRESEARCH_BENCH)
@@ -829,6 +776,7 @@ if(NOT IRESEARCH_BENCH)
             autocomplete_extension
             inet_extension
             markdown_extension
+            arrow_extension
             spatial_extension
     )
 endif()

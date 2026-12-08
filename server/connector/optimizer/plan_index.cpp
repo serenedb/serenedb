@@ -22,6 +22,7 @@
 
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/operator/logical_cteref.hpp>
+#include <duckdb/planner/operator/logical_empty_result.hpp>
 #include <duckdb/planner/operator/logical_join.hpp>
 #include <duckdb/planner/operator/logical_materialized_cte.hpp>
 
@@ -212,17 +213,18 @@ ForwardedBinding PlanIndex::Walk(duckdb::ColumnBinding binding) const {
 }
 
 ScanColumn PlanIndex::Column(duckdb::ColumnBinding binding) {
-  const auto resolved = Walk(binding).binding;
-  return {Scan(resolved.table_index), resolved};
+  const auto [resolved, computed] = Walk(binding);
+  return {Scan(resolved.table_index), resolved,
+          duckdb::DConstants::INVALID_INDEX, computed};
 }
 
-ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding) {
-  auto cte_ref = duckdb::DConstants::INVALID_INDEX;
+ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding,
+                                        duckdb::idx_t cte_ref) {
   for (;;) {
-    const auto resolved = Walk(binding).binding;
+    const auto [resolved, computed] = Walk(binding);
     const auto ref = _cte_refs.find(resolved.table_index.index);
     if (ref == _cte_refs.end()) {
-      return {Scan(resolved.table_index), resolved, cte_ref};
+      return {Scan(resolved.table_index), resolved, cte_ref, computed};
     }
     if (cte_ref == duckdb::DConstants::INVALID_INDEX) {
       cte_ref = ref->first;
@@ -305,6 +307,12 @@ void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
       _cte_refs.try_emplace(ref.table_index.index, ref.cte_index.index);
       return;
     }
+    case duckdb::LogicalOperatorType::LOGICAL_EMPTY_RESULT:
+      for (const auto& binding :
+           op.Cast<duckdb::LogicalEmptyResult>().bindings) {
+        _emptied.insert(binding.table_index.index);
+      }
+      return;
     case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:
       break;
     default:

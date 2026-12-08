@@ -22,59 +22,64 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/standard_entry.hpp>
 #include <duckdb/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "search/search_analyzer_impl.h"
 
 namespace sdb::catalog {
 
-std::string PackTokenizerConfig(const irs::analysis::TokenizerConfig& config);
+std::string PackTokenizerOptions(const irs::analysis::TokenizerOptions& config);
 
-irs::analysis::TokenizerConfig UnpackTokenizerConfig(std::string_view name,
-                                                     std::string_view bytes);
+irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
+                                                       std::string_view bytes);
 
-class Tokenizer final : public std::enable_shared_from_this<Tokenizer> {
+std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound);
+
+[[noreturn]] void ThrowCrossDatabaseReference(
+  duckdb::ClientContext& context, const duckdb::CatalogEntry& entry);
+
+duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions&& bound);
+
+duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  duckdb::DatabaseInstance& db,
+  const irs::analysis::BoundTokenizerOptions& bound);
+
+class Tokenizer final {
  public:
-  struct Deleter {
-    std::shared_ptr<const Tokenizer> tokenizer;
+  using Deleter = irs::analysis::TokenizerPool::Deleter;
+  using TokenizerWrapper = irs::analysis::TokenizerPool::Lease;
 
-    void operator()(irs::analysis::Tokenizer* analyzer) const {
-      if (tokenizer) {
-        tokenizer->Release(irs::analysis::Tokenizer::ptr{analyzer});
-      } else {
-        delete analyzer;
-      }
-    }
-  };
-
-  using TokenizerWrapper = std::unique_ptr<irs::analysis::Tokenizer, Deleter>;
-
-  Tokenizer(search::Features features, irs::analysis::TokenizerConfig config)
+  Tokenizer(search::Features features, irs::analysis::TokenizerOptions config)
     : _config{std::move(config)}, _features{features} {}
 
-  TokenizerWrapper Acquire(duckdb::ClientContext& context) const;
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> Bind(
+    duckdb::ClientContext& context, const duckdb::LogicalType& input,
+    duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema =
+      nullptr) const;
 
-  const irs::analysis::TokenizerConfig& Config() const noexcept {
+  const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _config;
   }
 
   search::Features GetFeatures() const noexcept { return _features; }
 
  private:
-  void Release(irs::analysis::Tokenizer::ptr analyzer) const noexcept;
-
-  irs::analysis::TokenizerConfig _config;
+  irs::analysis::TokenizerOptions _config;
   search::Features _features;
   mutable absl::Mutex _mutex;
-  mutable std::vector<irs::analysis::Tokenizer::ptr> _pool
-    ABSL_GUARDED_BY(_mutex);
+  mutable irs::containers::FlatHashMap<
+    duckdb::LogicalTypeId, duckdb::shared_ptr<irs::analysis::TokenizerPool>>
+    _by_input ABSL_GUARDED_BY(_mutex);
 };
 
 using TokenizerRef = std::shared_ptr<const Tokenizer>;
@@ -91,7 +96,10 @@ class TokenizerCatalogEntry final : public duckdb::StandardEntry {
 
   const TokenizerRef& GetTokenizer() const noexcept { return _tokenizer; }
 
-  const irs::analysis::TokenizerConfig& Config() const noexcept {
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> Bind(
+    duckdb::ClientContext& context, const duckdb::LogicalType& input) const;
+
+  const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _tokenizer->Config();
   }
 
@@ -99,10 +107,6 @@ class TokenizerCatalogEntry final : public duckdb::StandardEntry {
 
   search::Features GetFeatures() const noexcept {
     return _tokenizer->GetFeatures();
-  }
-
-  Tokenizer::TokenizerWrapper Acquire(duckdb::ClientContext& context) const {
-    return _tokenizer->Acquire(context);
   }
 
   duckdb::unique_ptr<duckdb::CatalogEntry> Copy(

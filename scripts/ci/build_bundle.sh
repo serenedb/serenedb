@@ -46,7 +46,7 @@ if [[ "$ARCH" == x86_64 && -n "${SDB_STORE_HOST:-}" ]]; then
 fi
 mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CARGO_HOME_CACHE" "$CARGO_TARGET_CACHE"
 
-docker run --rm \
+./scripts/ci/machine.sh shared docker run --rm \
 	${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
 	--user "$(id -u):$(id -g)" \
 	-e HOME=/serenedb/out/home \
@@ -61,7 +61,7 @@ docker run --rm \
 	-v "$CCACHE_HOST_DIR:/.ccache" \
 	"$BUILD_IMAGE" /serenedb/scripts/ci/build.bash "${TARGETS[@]}"
 
-docker run --rm \
+./scripts/ci/machine.sh shared docker run --rm \
 	${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
 	--user "$(id -u):$(id -g)" \
 	-e HOME=/serenedb/out/home \

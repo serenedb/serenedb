@@ -107,7 +107,7 @@ statement ok
 VACUUM (COMPACT_TABLE) sirb_patched;
 
 statement ok
-CREATE TEMP TABLE sirb_patched_files AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/store/*.col');
+CREATE TEMP TABLE sirb_patched_files AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
 
 statement ok
 UPDATE sirb_patched SET body = body || '!' WHERE id % 20 = 0;
@@ -115,13 +115,13 @@ UPDATE sirb_patched SET body = body || '!' WHERE id % 20 = 0;
 sleep 3s
 
 query
-SELECT count(*) AS new_files FROM (SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/store/*.col') EXCEPT SELECT file FROM sirb_patched_files);
+SELECT count(*) AS new_files FROM (SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col') EXCEPT SELECT file FROM sirb_patched_files);
 ----
 new_files
 0
 
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT count(*) > 0 AS folded FROM (SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/store/*.col') EXCEPT SELECT file FROM sirb_patched_files);
+SELECT count(*) > 0 AS folded FROM (SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col') EXCEPT SELECT file FROM sirb_patched_files);
 ----
 folded
 t

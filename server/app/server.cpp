@@ -22,6 +22,7 @@
 #include "app/server.h"
 
 #include <absl/flags/flag.h>
+#include <sys/stat.h>
 
 #include <cstddef>
 #include <cstdlib>
@@ -61,6 +62,7 @@ namespace sdb::app {
 namespace {
 
 int RunServer(int argc, char* argv[]) {
+  ::umask(S_IRWXG | S_IRWXO);
   return RunWithEngine(argc, argv, Serve);
 }
 
@@ -72,14 +74,16 @@ int Serve() {
   auto server_config = ReadServerConfig();
   Runtime runtime{ReadIoThreads()};
   Storage storage{runtime, ReadStorageConfig()};
-  replication::SubscriptionEngine subscriptions{runtime.IoPool()};
-  JobScheduler jobs{runtime};
-  Server network{runtime.IoPool(), std::move(server_config)};
-  SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
-  irs::CrashHandler::SetState("running");
-  WaitForShutdown();
-  irs::CrashHandler::SetState("stopping");
-  return EXIT_SUCCESS;
+  {
+    replication::SubscriptionEngine subscriptions{runtime.IoPool()};
+    JobScheduler jobs{runtime};
+    Server network{runtime.IoPool(), std::move(server_config)};
+    SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
+    irs::CrashHandler::SetState("running");
+    WaitForShutdown();
+    irs::CrashHandler::SetState("stopping");
+  }
+  return storage.Close() ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {

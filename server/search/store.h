@@ -73,7 +73,6 @@
 #include "search/store_stats.h"
 #include "search/version_chain.h"
 #include "server/utils/metrics.h"
-#include "utils/drain_gate.h"
 
 namespace duckdb {
 
@@ -285,14 +284,13 @@ class Store final : public std::enable_shared_from_this<Store>,
   class Merge;
 
   [[nodiscard]] std::shared_ptr<Merge> Claim(
-    utils::DrainGate::Pass maintenance, const irs::CompactionPolicy& policy,
-    irs::MergeProgress progress,
+    const irs::CompactionPolicy& policy, irs::MergeProgress progress,
     std::shared_ptr<const irs::IndexFieldOptions> field_options,
     const irs::Workers& workers);
 
   ResultWithTime CompactUnsafe(
-    utils::DrainGate::Pass maintenance, const irs::CompactionPolicy& policy,
-    const irs::MergeProgress& progress, bool& empty_compaction,
+    const irs::CompactionPolicy& policy, const irs::MergeProgress& progress,
+    bool& empty_compaction,
     std::shared_ptr<const irs::IndexFieldOptions> field_options,
     const irs::Workers& workers, const MergeWorkers& merge);
   ResultWithTime CleanupUnsafe();
@@ -375,8 +373,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     bool contended = false;
   };
 
-  GroupCompaction CompactGroup(duckdb::ClientContext& context,
-                               std::span<const uint64_t> ids,
+  GroupCompaction CompactGroup(std::span<const uint64_t> ids,
                                const irs::MergeProgress& progress,
                                const irs::Workers& workers,
                                const MergeWorkers& merge);
@@ -454,8 +451,8 @@ class Store final : public std::enable_shared_from_this<Store>,
 
 class Store::Merge final {
  public:
-  Merge(std::shared_ptr<Store> store, utils::DrainGate::Pass maintenance,
-        const irs::CompactionPolicy& policy, irs::MergeProgress progress,
+  Merge(std::shared_ptr<Store> store, const irs::CompactionPolicy& policy,
+        irs::MergeProgress progress,
         std::shared_ptr<const irs::IndexFieldOptions> field_options,
         const irs::Workers& workers);
 
@@ -506,7 +503,6 @@ class Store::Merge final {
   MergeOutcome Commit();
 
   Entered _entered;
-  utils::DrainGate::Pass _maintenance;
   std::shared_ptr<Store> _store;
   Counted _counted;
   std::optional<metrics::Scoped> _active;
@@ -524,6 +520,11 @@ class Store::Merge final {
   MergeDone _done;
   std::optional<MergeContexts::Lease> _lease;
   std::unique_ptr<irs::RunningMerge> _running;
+};
+
+struct TableSnapshot {
+  std::shared_ptr<Store> store;
+  std::shared_ptr<const StoreVersion> state;
 };
 
 }  // namespace sdb::search

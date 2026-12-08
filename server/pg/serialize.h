@@ -22,38 +22,39 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <array>
 #include <duckdb/common/identifier.hpp>
 #include <duckdb/common/shared_ptr.hpp>
 #include <duckdb/common/typedefs.hpp>
 #include <duckdb/common/types.hpp>
+#include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>
+#include <duckdb/formats/csv_encoder.hpp>
+#include <duckdb/formats/nested_text.hpp>
+#include <duckdb/formats/text_rows.hpp>
+#include <duckdb/formats/value_text.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <tz_calendar.hpp>
+#include <vector>
 
 #include "pg/catalog/utils/session.h"
 #include "query/config.h"
 #include "server/utils/message_buffer.h"
 
-namespace duckdb {
-
-class ZoneLUT;
-
-}  // namespace duckdb
 namespace sdb::pg {
 
 enum class VarFormat : int16_t {
   Text = 0,
   Binary = 1,
-  // PG COPY text field renderer: reuses the Text value renderers but, driven by
-  // SerializationContext::copy_text, backslash-escapes the field body inline
-  // (no int32 length prefix; NULL is emitted as the two bytes \N by the
-  // caller's wrapper). Field/row framing (tab between columns, newline per row)
-  // is done by WriteCopyChunk<CopyText>, not the serializer.
   CopyText = 2,
+  CopyCsv = 3,
+  CopyCsvQuoted = 4,
 };
 
 // TODO: consider optimizing with type-switch + UnifiedVectorFormat per column
@@ -63,48 +64,42 @@ using SerializationFunction = bool (*)(
   struct SerializationContext& context,
   const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t row);
 
-enum class ArrayWrap : uint8_t {
-  ByValue,
-  Never,
-  Always,
-};
-
 struct RecordSerializers {
+  duckdb::LogicalType type;
   std::vector<SerializationFunction> functions;
-  std::vector<uint64_t> oids;  // populated for binary, empty for text
-  ArrayWrap array_wrap = ArrayWrap::ByValue;
+  std::vector<uint64_t> oids;
 };
 
 using TypesSerializationCache =
-  irs::containers::NodeHashMap<const duckdb::LogicalType*, RecordSerializers>;
+  irs::containers::NodeHashMap<const duckdb::LogicalTypeInfo*,
+                               RecordSerializers>;
 
 struct SerializationCaches {
   TypesSerializationCache types;
   std::unique_ptr<const Session> session;
 };
 
-struct SerializationContext {
-  message::Writer* writer = nullptr;
+struct SerializationSettings {
+  duckdb::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
   int8_t extra_float_digits = 0;
   ByteaOutput bytea_output;
   // The session a regclass / regnamespace rendering resolves through.
   duckdb::ClientContext* client = nullptr;
-  std::string_view quote_seq = "\"";  // can be mixed with backslashes
-  uint32_t backslash_count = 1;
-  bool in_record = false;
-  // PG COPY text mode: EmitEscaped additionally backslash-escapes the COPY
-  // control bytes (\b \f \n \r \t \v). Set together with backslash_count = 2
-  // (the COPY base, so a literal backslash becomes \\ and array/record depth
-  // doubling composes on top), so the existing Text renderers produce COPY-text
-  // output without a second pass.
-  bool copy_text = false;
+  duckdb::TextEscaping copy_escaping;
   char copy_delim = '\t';
   std::string copy_null = "\\N";
-  // Null means UTC (the default) and keeps the cheap ToString + "+00" path.
-  duckdb::unique_ptr<duckdb::TimeZone> time_zone;
-  duckdb::shared_ptr<const duckdb::ZoneLUT> zone_lut;
+  std::string copy_newline = "\n";
+  char csv_quote = '"';
+  char csv_escape = '"';
+  bool csv_single_column = false;
+  duckdb::ByteSet csv_specials;
+};
+
+struct SerializationContext : SerializationSettings {
+  message::Writer* writer = nullptr;
   std::unique_ptr<SerializationCaches> caches;
   std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded;
+  duckdb::idx_t decoded_begin = 0;
 };
 
 inline constexpr size_t kMaxMessageSize = std::numeric_limits<int32_t>::max();
@@ -119,6 +114,17 @@ IRS_FORCE_INLINE inline void CheckMessageSize(size_t size) {
   }
 }
 
+inline constexpr size_t kMaxColumns = std::numeric_limits<int16_t>::max();
+
+[[noreturn]] void ThrowTooManyColumns(size_t columns, size_t limit);
+
+IRS_FORCE_INLINE inline void CheckColumnCount(size_t columns,
+                                              size_t limit = kMaxColumns) {
+  if (columns > limit) [[unlikely]] {
+    ThrowTooManyColumns(columns, limit);
+  }
+}
+
 inline bool IsUtcTimeZoneName(std::string_view name) noexcept {
   return name == "UTC" || name == "GMT" || name == "Etc/UTC";
 }
@@ -126,8 +132,80 @@ inline bool IsUtcTimeZoneName(std::string_view name) noexcept {
 void FillContext(duckdb::ClientContext& client, SerializationContext& context);
 
 SerializationFunction GetSerialization(const duckdb::LogicalType& type,
-                                       VarFormat format,
                                        SerializationContext& context);
+
+class TextNode;
+
+struct RowShape {
+  char tag = '\0';
+  bool field_count = false;
+  bool delimited = false;
+  std::string_view first;
+  std::string_view before;
+  std::string_view after;
+};
+
+struct ColumnSerializer {
+  using Write = void (*)(SerializationContext& context,
+                         const duckdb::RecursiveUnifiedVectorFormat& vdata,
+                         duckdb::idx_t begin, duckdb::idx_t end,
+                         uint8_t** cursors);
+  using Size = void (*)(const SerializationContext& context,
+                        const duckdb::RecursiveUnifiedVectorFormat& vdata,
+                        duckdb::idx_t begin, duckdb::idx_t end,
+                        uint32_t* sizes);
+
+  Write write = nullptr;
+  Size size = nullptr;
+  size_t fixed = 0;
+  SerializationFunction field = nullptr;
+};
+
+class ChunkSerializer {
+ public:
+  ChunkSerializer(std::span<const duckdb::LogicalType> types,
+                  std::span<const VarFormat> formats,
+                  SerializationContext& context);
+  ~ChunkSerializer();
+
+  void Write(message::Buffer& out, SerializationContext& context,
+             const duckdb::DataChunk& chunk, duckdb::idx_t begin,
+             duckdb::idx_t end, const RowShape& shape);
+
+ private:
+  struct ScratchField {
+    message::Chunk* chunk;
+    size_t offset;
+    size_t size;
+  };
+
+  struct Binding {
+    ChunkSerializer* self = nullptr;
+    SerializationContext* context = nullptr;
+    size_t column = 0;
+  };
+
+  static void ExactSize(const duckdb::TextColumn& column, duckdb::idx_t begin,
+                        duckdb::idx_t count, uint32_t* sizes);
+  static void ExactWrite(const duckdb::TextColumn& column, duckdb::idx_t begin,
+                         duckdb::idx_t count, char** cursors);
+  static void BoundedRender(const void* state, duckdb::idx_t begin,
+                            duckdb::idx_t count, char** cursors);
+  static void FieldSize(const duckdb::TextColumn& column, duckdb::idx_t begin,
+                        duckdb::idx_t count, uint32_t* sizes);
+  static void FieldWrite(const duckdb::TextColumn& column, duckdb::idx_t begin,
+                         duckdb::idx_t count, char** cursors);
+
+  std::vector<ColumnSerializer> _columns;
+  std::vector<std::unique_ptr<TextNode>> _nodes;
+  std::vector<bool> _framed;
+  std::vector<Binding> _bindings;
+  std::vector<duckdb::TextRenderedColumn> _rendered;
+  duckdb::vector<duckdb::TextColumn> _text;
+  std::vector<std::vector<ScratchField>> _fields;
+  duckdb::TextRows _rows;
+  message::Buffer _scratch{1 << 10, 1 << 20};
+};
 
 void SetCopyText(SerializationContext& context, char delim,
                  std::string null_str);
@@ -135,9 +213,16 @@ void SetCopyText(SerializationContext& context, char delim,
 void SerializeCopyTextHeader(SerializationContext& context,
                              std::span<const duckdb::Identifier> names);
 
+void SetCopyCsv(SerializationContext& context, char delim, char quote,
+                char escape, std::string null_str, std::string new_line,
+                bool single_column);
+
+void SerializeCopyCsvHeader(SerializationContext& context,
+                            std::span<const duckdb::Identifier> names);
+
 void ByteaOutHex(char* buf, std::string_view value);
 
-void ByteaOutEscape(char* buf, std::string_view value);
+char* ByteaOutEscape(char* out, std::string_view value);
 
 size_t ByteaOutEscapeLength(std::string_view value);
 

@@ -25,6 +25,7 @@
 
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/open_file_info.hpp>
+#include <duckdb/common/path.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/main/database_file_opener.hpp>
 #include <exception>
@@ -145,15 +146,30 @@ duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 std::string_view content, bool durable) {
-  const auto target = durable ? absl::StrCat(path, ".tmp") : path;
-  fs.TryRemoveFile(target);
+  WriteWhole(
+    fs, path,
+    [&](duckdb::FileHandle& handle) {
+      handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
+                   content.size(), 0);
+    },
+    durable);
+}
+
+void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
+                absl::FunctionRef<void(duckdb::FileHandle&)> write,
+                bool durable) {
+  const bool remote = duckdb::Path::IsRemote(path);
+  durable = durable && !remote;
+  const auto target = durable ? absl::StrCat(path, kReplacingSuffix) : path;
+  if (!remote) {
+    fs.TryRemoveFile(target);
+  }
   {
     const auto handle =
       fs.OpenFile(target, duckdb::FileFlags::FILE_FLAGS_WRITE |
                             duckdb::FileFlags::FILE_FLAGS_FILE_CREATE |
                             duckdb::FileFlags::FILE_FLAGS_PRIVATE);
-    handle->Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
-                  content.size(), 0);
+    write(*handle);
     if (durable) {
       handle->Sync();
     }

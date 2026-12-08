@@ -78,7 +78,7 @@ CHECKPOINT;
 
 
 statement ok
-SET VARIABLE brs_dir = '${SDB_DATADIR}/engine_v1/store/*.idx';
+SET VARIABLE brs_dir = '${SDB_DATADIR}/segments/*.idx';
 
 
 statement ok
@@ -87,7 +87,7 @@ CREATE TEMP TABLE brs_old AS SELECT file FROM glob(getvariable('brs_dir'));
 
 statement ok
 CREATE TEMP TABLE brs_columns AS
-  SELECT file FROM glob('${SDB_DATADIR}/engine_v1/store/*.col');
+  SELECT file FROM glob('${SDB_DATADIR}/segments/*.col');
 
 
 query
@@ -142,7 +142,7 @@ left_over
 
 
 query
-SELECT count(*) AS kept FROM glob('${SDB_DATADIR}/engine_v1/store/*.col') g
+SELECT count(*) AS kept FROM glob('${SDB_DATADIR}/segments/*.col') g
 WHERE g.file IN (SELECT file FROM brs_columns);
 ----
 kept
@@ -150,7 +150,7 @@ kept
 
 
 statement ok
-SET VARIABLE brs_dir = '${SDB_DATADIR}/engine_v1/store/*.col';
+SET VARIABLE brs_dir = '${SDB_DATADIR}/segments/*.col';
 
 
 statement ok

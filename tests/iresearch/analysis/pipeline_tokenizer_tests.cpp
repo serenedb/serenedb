@@ -536,9 +536,9 @@ TEST(pipeline_token_stream_test, hold_position_tokenizer2) {
     std::vector<bool> nexts{true, true};
     std::vector<bool> resets{true};
     std::vector<irs::bytes_view> terms{term};
-    tokenizer1.reset(new PipelineTestAnalyzer2(
-      std::move(offsets), std::move(increments), std::move(nexts),
-      std::move(resets), std::move(terms)));
+    tokenizer1 = irs::MakeTrackedUnique<PipelineTestAnalyzer2>(
+      TestAccount(), std::move(offsets), std::move(increments),
+      std::move(nexts), std::move(resets), std::move(terms));
   }
   irs::analysis::Tokenizer::ptr tokenizer2;
   {
@@ -548,9 +548,9 @@ TEST(pipeline_token_stream_test, hold_position_tokenizer2) {
     std::vector<bool> nexts{true, true, false, true, true};
     std::vector<bool> resets{true, true};
     std::vector<irs::bytes_view> terms{term};
-    tokenizer2.reset(new PipelineTestAnalyzer2(
-      std::move(offsets), std::move(increments), std::move(nexts),
-      std::move(resets), std::move(terms)));
+    tokenizer2 = irs::MakeTrackedUnique<PipelineTestAnalyzer2>(
+      TestAccount(), std::move(offsets), std::move(increments),
+      std::move(nexts), std::move(resets), std::move(terms));
   }
   irs::analysis::Tokenizer::ptr tokenizer3;
   {
@@ -559,9 +559,9 @@ TEST(pipeline_token_stream_test, hold_position_tokenizer2) {
     std::vector<bool> nexts{true, false, false, false, true};
     std::vector<bool> resets{true, true, true, true};
     std::vector<irs::bytes_view> terms{term, term};
-    tokenizer3.reset(new PipelineTestAnalyzer2(
-      std::move(offsets), std::move(increments), std::move(nexts),
-      std::move(resets), std::move(terms)));
+    tokenizer3 = irs::MakeTrackedUnique<PipelineTestAnalyzer2>(
+      TestAccount(), std::move(offsets), std::move(increments),
+      std::move(nexts), std::move(resets), std::move(terms));
   }
 
   const AnalyzerTokens expected{{data, 0, 5, 0}, {data, 2, 3, 1}};

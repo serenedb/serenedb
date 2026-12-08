@@ -1816,8 +1816,7 @@ TEST(TrackedTest, SharedAndCountedObjectsOutliveTheLocalBudgetTheyCameFrom) {
     const irs::TrackedAllocator<> alloc{local};
     shared = irs::MakeTrackedShared<const Values>(alloc);
     counted.reset(new (alloc) Owned);
-    unique_shared =
-      irs::ShareTracked(irs::MakeTrackedUnique<const Owned>(alloc));
+    unique_shared = irs::ShareTracked(irs::MakeTrackedUnique<Owned>(alloc));
   }
   EXPECT_LT(3 * sizeof(Values), account.Used());
   shared.reset();

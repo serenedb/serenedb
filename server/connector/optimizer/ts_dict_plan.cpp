@@ -2292,9 +2292,9 @@ class TsDictFilterClaim {
 
   bool PushColumnFilters() {
     bool push = false;
-    for (size_t i = 0; i < _filters.size(); ++i) {
-      push |= _routes[i] == TsDictRoute::ColumnFilter &&
-              (_filters[i]->IsVolatile() || _filters[i]->CanThrow());
+    for (size_t i = 0; i < _filters.size() && !push; ++i) {
+      push = _routes[i] == TsDictRoute::ColumnFilter &&
+             (_filters[i]->IsVolatile() || _filters[i]->CanThrow());
     }
     if (!push) {
       return false;

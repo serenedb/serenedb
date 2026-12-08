@@ -1005,15 +1005,31 @@ struct Scan {
 
   template<typename Frames, typename Visit>
   void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    const auto* masks = decoder.LeadMasks();
     for (auto f = s.FrameOf(first); first < end; ++f) {
       const auto& m = s.frames[f];
       const auto to = std::min(end, s.FrameEnd(f));
       const auto g = (first - m.first_entry) / kChainRestart;
-      ChainChars(decoder, masks, s.Data(), s.length_reader, lcps,
-                 m.first_entry + g * kChainRestart, first, to,
-                 groups.Offset(s.length_reader, m, f, g), CompEnd(m), bits,
-                 visit);
+      const auto restart = m.first_entry + g * kChainRestart;
+      const auto enc_off = groups.Offset(s.length_reader, m, f, g);
+      if constexpr (Frames::kDedup) {
+        ChainChars(decoder, decoder.LeadMasks(), s.Data(), s.length_reader,
+                   lcps, restart, first, to, enc_off, CompEnd(m), bits, visit);
+      } else if (s.decoded[f]) {
+        for (auto e = first; e < to; ++e) {
+          visit(e, uint64_t{duckdb::Utf8CharacterCount(s.values[e].GetData(),
+                                                       s.values[e].GetSize())});
+        }
+      } else {
+        WalkInPlace(decoder, s.Data(), s.length_reader, lcps, restart, to,
+                    enc_off, CompEnd(m), chain,
+                    [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
+                      if (e >= first) {
+                        visit(e, uint64_t{duckdb::Utf8CharacterCount(
+                                   v.data(), v.size())});
+                      }
+                      return true;
+                    });
+      }
       first = to;
     }
   }

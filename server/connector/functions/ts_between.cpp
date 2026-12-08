@@ -68,6 +68,10 @@ bool IsText(duckdb::LogicalTypeId id) noexcept {
          id == duckdb::LogicalTypeId::BLOB;
 }
 
+bool IsNumber(duckdb::LogicalTypeId id) noexcept {
+  return term_dict::IsNumeric(id) || id == duckdb::LogicalTypeId::BIGNUM;
+}
+
 void AddRange(BoolTarget parent, const FilterContext& ctx,
               const SearchColumnInfo& column_info, const RangeArgs& args,
               std::string_view label) {
@@ -81,7 +85,7 @@ void AddRange(BoolTarget parent, const FilterContext& ctx,
   } else if (col_type == duckdb::LogicalTypeId::BOOLEAN) {
     compatible = val_type == duckdb::LogicalTypeId::BOOLEAN;
   } else if (term_dict::IsNumeric(col_type)) {
-    compatible = term_dict::IsNumeric(val_type);
+    compatible = IsNumber(val_type);
   } else {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(label, ": unsupported column type ",
@@ -172,8 +176,7 @@ RangeArgs ParseRangeArgs(const duckdb::BoundFunctionExpression& func) {
   GetBoolArg(*func.GetChildren()[3], out.max_incl,
              {"ts_between max_incl", kSyntaxHint});
   if (out.min && out.max && out.min->type().id() != out.max->type().id() &&
-      !(term_dict::IsNumeric(out.min->type().id()) &&
-        term_dict::IsNumeric(out.max->type().id()))) {
+      !(IsNumber(out.min->type().id()) && IsNumber(out.max->type().id()))) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_between bounds have mismatched types: ",

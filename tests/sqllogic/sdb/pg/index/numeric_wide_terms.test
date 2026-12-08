@@ -203,7 +203,7 @@ statement count 2
 INSERT INTO nwt_key VALUES (123456789012345678901234567890123456789012345678901234567890, 'the long one'), (42, 'the short one');
 
 query
-SELECT id FROM nwt_key_idx WHERE body @@ 'long';
+SELECT id FROM nwt_key_idx WHERE body @@ 'the long one';
 ----
 id
 123456789012345678901234567890123456789012345678901234567890
@@ -212,7 +212,7 @@ statement count 1
 DELETE FROM nwt_key WHERE id = 123456789012345678901234567890123456789012345678901234567890;
 
 query
-SELECT id FROM nwt_key_idx WHERE body @@ 'one';
+SELECT id FROM nwt_key_idx WHERE body @@ 'the long one' OR body @@ 'the short one';
 ----
 id
 42

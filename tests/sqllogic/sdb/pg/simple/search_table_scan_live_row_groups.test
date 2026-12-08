@@ -401,7 +401,7 @@ SET profiling_output = '${__TEST_DIR__}/slf_join.json'
 
 
 query
-SELECT count(*) AS n, sum(t.v) AS s FROM (VALUES (1)) s(x) JOIN slf t ON t.k = s.x;
+SELECT count(*) AS n, sum(t.v) AS s FROM (VALUES (1), (NULL)) s(x) JOIN slf t ON t.k = s.x;
 ----
 n	s
 2048	6147
@@ -412,7 +412,7 @@ SET profiling_output = '${__TEST_DIR__}/slf_key.json'
 
 
 query
-SELECT t.id, t.v FROM (VALUES (3000::BIGINT)) s(x) JOIN slf t ON t.id = s.x;
+SELECT t.id, t.v FROM (VALUES (3000::BIGINT), (NULL)) s(x) JOIN slf t ON t.id = s.x;
 ----
 id	v
 3000	4

@@ -362,6 +362,10 @@ bool Table::Open(std::string_view table) {
 
 void Table::Corrupted() { ThrowCorrupted("text", "entry is inconsistent"); }
 
+void Table::CopyExact(char* to, const char* from, uint32_t len) noexcept {
+  std::memcpy(to, from, len);
+}
+
 Codec::Codec() : _lengths{std::make_unique<std::array<uint16_t, 65536>>()} {}
 
 void Codec::Reset() {

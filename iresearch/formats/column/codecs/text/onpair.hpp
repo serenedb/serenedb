@@ -119,8 +119,8 @@ class Table {
         if (off + len > capacity) [[unlikely]] {
           Corrupted();
         }
-        if (off + kMaxToken > capacity) {
-          std::memcpy(out + off, from, len);
+        if (off + kMaxToken > capacity) [[unlikely]] {
+          CopyExact(out + off, from, len);
           off += len;
           return;
         }
@@ -130,6 +130,9 @@ class Table {
     });
     return off;
   }
+
+  IRS_NO_INLINE static void CopyExact(char* to, const char* from,
+                                      uint32_t len) noexcept;
 
   [[noreturn]] static void Corrupted();
 

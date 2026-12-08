@@ -911,6 +911,30 @@ bool IsReadableColumn(connector::ColumnId col, const PlannedScan& scan) {
                                                 : relation.Stores(col);
 }
 
+bool ComputesOverColumn(const duckdb::Expression& expr) {
+  using C = duckdb::ExpressionClass;
+  using T = duckdb::ExpressionType;
+  const auto cls = expr.GetExpressionClass();
+  if (cls == C::BOUND_COLUMN_REF || cls == C::BOUND_CONSTANT) {
+    return false;
+  }
+  const auto type = expr.GetExpressionType();
+  const bool plain_comparison =
+    type == T::COMPARE_EQUAL || type == T::COMPARE_NOTEQUAL ||
+    type == T::COMPARE_LESSTHAN || type == T::COMPARE_GREATERTHAN ||
+    type == T::COMPARE_LESSTHANOREQUALTO ||
+    type == T::COMPARE_GREATERTHANOREQUALTO || type == T::CONJUNCTION_AND;
+  if (!plain_comparison) {
+    return !expr.IsFoldable();
+  }
+  bool found = false;
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr, [&](const duckdb::Expression& child) {
+      found = found || ComputesOverColumn(child);
+    });
+  return found;
+}
+
 struct TsDictFacetKey {
   irs::field_id field_id = irs::field_limits::invalid();
   connector::ColumnId col_id = connector::kInvalidColumnId;
@@ -1870,6 +1894,7 @@ bool TsDictFacetPushdown::WhereOk() {
   const bool claimable =
     WithSearchGetters(*_found, _context, [&](const SearchGetters& getters) {
       auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
+      size_t computed_column_filters = 0;
       for (auto& expr : _where->expressions) {
         if (expr->HasParameter() || expr->IsVolatile()) {
           return false;
@@ -1883,6 +1908,9 @@ bool TsDictFacetPushdown::WhereOk() {
             !ContainsTSQueryExpr(*expr) &&
             !connector::ContainsIndexOnlyPredicate(*expr) &&
             IsIncludedColumn(ColumnFilterTarget(*expr, *_found), *_found)) {
+          if (ComputesOverColumn(*expr) && ++computed_column_filters > 1) {
+            return false;
+          }
           continue;
         }
         bool need_acceptor = false;
@@ -1941,10 +1969,9 @@ bool TsDictFacetPushdown::WhereOk() {
 // restrict documents (where side, executed once per segment) or
 // post-filter term rows.
 enum class TsDictRoute {
-  HavingFast,    // term-level acceptor tree -> having_filter
-  Where,         // document filter -> where proxy
-  PostFilter,    // term-level scalar over the emitted term rows
-  ColumnFilter,  // read of one column the scan reads -> scan table filter
+  HavingFast,  // term-level acceptor tree -> having_filter
+  Where,       // document filter -> where proxy
+  PostFilter,  // term-level scalar over the emitted term rows
   Rejected,
 };
 
@@ -2000,7 +2027,6 @@ class TsDictFilterClaim {
     ReclaimIntoWhere();
     PublishWhere();
     RewritePostFilters();
-    PushColumnFilters();
     DropConsumed();
   }
 
@@ -2196,7 +2222,6 @@ class TsDictFilterClaim {
           const auto col = ColumnFilterTarget(filter, _scan);
           if (IsReadableColumn(col, _scan)) {
             if (!filter.IsVolatile()) {
-              _routes[i] = TsDictRoute::ColumnFilter;
               continue;
             }
             reason = Unclaimable::Volatile;
@@ -2304,33 +2329,11 @@ class TsDictFilterClaim {
     }
   }
 
-  void PushColumnFilters() {
-    auto& get = _scan.Get();
-    for (size_t i = 0; i < _filters.size(); ++i) {
-      if (_routes[i] != TsDictRoute::ColumnFilter) {
-        continue;
-      }
-      auto expr = std::move(_filters[i]);
-      duckdb::ProjectionIndex column;
-      duckdb::ExpressionIterator::VisitExpressionMutable<
-        duckdb::BoundColumnRefExpression>(
-        expr, [&](duckdb::BoundColumnRefExpression& ref,
-                  duckdb::unique_ptr<duckdb::Expression>& child) {
-          column = ref.Binding().column_index;
-          child = duckdb::make_uniq<duckdb::BoundReferenceExpression>(
-            ref.GetAlias(), ref.GetReturnType(), 0ULL);
-        });
-      get.table_filters.PushFilter(
-        column, duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(expr)));
-    }
-  }
-
   void DropConsumed() {
     size_t out = 0;
     for (size_t i = 0; i < _filters.size(); ++i) {
       const bool drop = _routes[i] == TsDictRoute::HavingFast ||
-                        _routes[i] == TsDictRoute::Where ||
-                        _routes[i] == TsDictRoute::ColumnFilter;
+                        _routes[i] == TsDictRoute::Where;
       if (!drop) {
         if (out != i) {
           _filters[out] = std::move(_filters[i]);
@@ -2368,6 +2371,46 @@ void ClaimTsDictFilter(
     TsDictFilterClaim{filters, scan, context, getters}.Claim();
     return true;
   });
+}
+
+void PushTsDictColumnFilters(duckdb::unique_ptr<duckdb::LogicalOperator>& op) {
+  for (auto& child : op->children) {
+    PushTsDictColumnFilters(child);
+  }
+  if (op->type != duckdb::LogicalOperatorType::LOGICAL_FILTER ||
+      op->children.size() != 1 ||
+      op->children[0]->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
+    return;
+  }
+  auto& filter = op->Cast<duckdb::LogicalFilter>();
+  const auto* bind = SearchBindOf(*op->children[0]);
+  if (!bind || !bind->ts_dict.Active() || !filter.projection_map.empty()) {
+    return;
+  }
+  PlannedScan scan{op->children[0]->Cast<duckdb::LogicalGet>()};
+  auto& exprs = filter.expressions;
+  for (size_t i = 0; i < exprs.size();) {
+    if (!IsReadableColumn(ColumnFilterTarget(*exprs[i], scan), scan)) {
+      ++i;
+      continue;
+    }
+    auto expr = std::move(exprs[i]);
+    exprs.erase(exprs.begin() + i);
+    duckdb::ProjectionIndex column;
+    duckdb::ExpressionIterator::VisitExpressionMutable<
+      duckdb::BoundColumnRefExpression>(
+      expr, [&](duckdb::BoundColumnRefExpression& ref,
+                duckdb::unique_ptr<duckdb::Expression>& child) {
+        column = ref.Binding().column_index;
+        child = duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+          ref.GetAlias(), ref.GetReturnType(), 0ULL);
+      });
+    scan.Get().table_filters.PushFilter(
+      column, duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(expr)));
+  }
+  if (exprs.empty()) {
+    op = std::move(op->children[0]);
+  }
 }
 
 }  // namespace sdb::optimizer

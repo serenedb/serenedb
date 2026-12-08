@@ -72,7 +72,7 @@ WHERE amount >= 80 AND amount < 200 GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (amount BETWEEN 80 AND 200)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: ((amount >= 80) AND (amount < 200))
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -98,7 +98,7 @@ WHERE amount BETWEEN 80 AND 200 GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (amount BETWEEN 80 AND 200)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: ((amount >= 80) AND (amount <= 200))
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -154,7 +154,7 @@ WHERE ts::DATE = DATE '2026-01-01' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (ts BETWEEN '2026-01-01 00:00:00'::TIMESTAMP AND '2026-01-02 00:00:00'::TIMESTAMP)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: ((ts >= '2026-01-01 00:00:00'::TIMESTAMP) AND (ts < '2026-01-02 00:00:00'::TIMESTAMP))
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -178,7 +178,7 @@ WHERE ts >= TIMESTAMP '2026-01-02' AND ts < TIMESTAMP '2026-01-03' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (ts BETWEEN '2026-01-02 00:00:00'::TIMESTAMP AND '2026-01-03 00:00:00'::TIMESTAMP)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: ((ts >= '2026-01-02 00:00:00'::TIMESTAMP) AND (ts < '2026-01-03 00:00:00'::TIMESTAMP))
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -204,7 +204,7 @@ WHERE date_trunc('day', ts) = TIMESTAMP '2026-01-02' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (ts BETWEEN '2026-01-02 00:00:00'::TIMESTAMP AND '2026-01-03 00:00:00'::TIMESTAMP)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: ((ts >= '2026-01-02 00:00:00'::TIMESTAMP) AND (ts < '2026-01-03 00:00:00'::TIMESTAMP))
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -372,7 +372,7 @@ WHERE substr(svc, 1, 5) = 'front' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: prefix(svc, 'front')
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc >= 'front')
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -460,7 +460,7 @@ WHERE starts_with(svc, 'front') GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: starts_with(svc, 'front')
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc >= 'front')
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -516,7 +516,7 @@ WHERE svc ~ '^front' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: prefix(svc, 'front')
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc >= 'front')
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -654,7 +654,7 @@ WHERE svc LIKE 'front%' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: prefix(svc, 'front')
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc >= 'front')
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -740,9 +740,10 @@ EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM cev_idx
 WHERE abs(amount) >= 100 AND length(svc) > 7 GROUP BY sev
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (abs(amount) >= 100), (length(svc) > 7)
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=1) Projections: #1
+    FILTER (est=1) Expression: (abs(amount) >= 100)
+      IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; Projections: amount, sev; Column Filter: (length(svc) > 7)
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -766,11 +767,10 @@ EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM cev_idx
 WHERE abs(amount) >= 100 AND upper(svc) = 'FRONTEND' AND body @@ 'failed' GROUP BY sev
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; Column Filter: (abs(amount) >= 100), (upper(svc) = 'FRONTEND'); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
-      Index Filter:
-        Term {Field: body(string); Value: failed}
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; Column Filter: (abs(amount) >= 100), (upper(svc) = 'FRONTEND'); Projections: sev
+    Index Filter:
+      Term {Field: body(string); Value: failed}
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -881,7 +881,7 @@ WHERE Amount >= 80 AND Amount < 200 GROUP BY Sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cvw_idx; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (amount BETWEEN 80 AND 200)
+    IRESEARCH_SCAN (est=1) Index: cvw_idx; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: ((amount >= 80) AND (amount < 200))
 
 query TI
 SELECT Sev, count(*) AS n FROM cvw_idx
@@ -907,7 +907,7 @@ WHERE Ts::DATE = DATE '2026-01-01' AND Body @@ 'failed' GROUP BY Sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cvw_idx; Column Filter: (ts BETWEEN '2026-01-01 00:00:00'::TIMESTAMP AND '2026-01-02 00:00:00'::TIMESTAMP); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
+    IRESEARCH_SCAN (est=1) Index: cvw_idx; Column Filter: ((ts >= '2026-01-01 00:00:00'::TIMESTAMP) AND (ts < '2026-01-02 00:00:00'::TIMESTAMP)); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
       Index Filter:
         Term {Field: body(string); Value: failed}
 
@@ -990,7 +990,7 @@ WHERE ts::DATE = DATE '2026-01-02' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (ts BETWEEN '2026-01-02 00:00:00'::TIMESTAMP AND '2026-01-03 00:00:00'::TIMESTAMP)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: ((ts >= '2026-01-02 00:00:00'::TIMESTAMP) AND (ts < '2026-01-03 00:00:00'::TIMESTAMP))
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1016,7 +1016,7 @@ WHERE amount >= 80 AND amount < 200 GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (amount BETWEEN 80 AND 200)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: ((amount >= 80) AND (amount < 200))
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -1042,7 +1042,7 @@ WHERE svc LIKE 'front%' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: prefix(svc, 'front')
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc >= 'front')
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx

@@ -206,7 +206,7 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
   PROJECTION (est=0) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
     HASH_GROUP_BY (est=0) Groups: #0
-      IRESEARCH_SCAN (est=1) Index: td_like_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body; Column Filter: (s ~~ 'a%b')
+      IRESEARCH_SCAN (est=1) Index: td_like_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body; Column Filter: ((s >= 'a') AND (s < 'b') AND (s ~~ 'a%b'))
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_like_idx WHERE s LIKE 'a%b'

@@ -1590,7 +1590,8 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterAddColumn(
       if (auto& value = defaults.back(); !IsNullConstant(context, *value)) {
         Backfill(context, connector::TableColumnId(column), std::move(value));
       } else {
-        connector::RewriteOwnRows(context, BackfillTarget(context, 0, nullptr));
+        connector::RewriteOwnRows(context, BackfillTarget(context, 0, nullptr),
+                                  /*forked=*/false);
       }
       altered.ReplaceStoreColumnsAtCommit(context);
     });
@@ -1646,8 +1647,8 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropColumn(
     context, info, Altered(context, info, std::move(definition)),
     [&](SearchTableEntry& altered) {
       altered.ReplaceStoreColumnsAtCommit(context);
-      connector::RewriteOwnRows(context,
-                                altered.BackfillTarget(context, 0, nullptr));
+      connector::RewriteOwnRows(
+        context, altered.BackfillTarget(context, 0, nullptr), /*forked=*/false);
     });
 }
 

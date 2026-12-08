@@ -496,6 +496,18 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   ++w.rows_generation;
 }
 
+StoreRead ReadOwn(const Store& store, const StoreWrites& w) {
+  const auto own = OwnOf(w);
+  if (!w.fork) {
+    return store.Read(own);
+  }
+  StoreRead read{.state = w.fork->version};
+  if (HasOwn(own)) {
+    read.own = store.View(*read.state, own);
+  }
+  return read;
+}
+
 bool Owned(const StoreWrites& w, uint64_t id) {
   return id >= OwnRowsId(w.rows_generation) ||
          absl::c_any_of(w.own_segments,
@@ -672,7 +684,7 @@ void Writes::AddInlineRows(duckdb::ClientContext& context,
 
 void Writes::RewriteOwn(
   duckdb::ClientContext& context, const std::shared_ptr<Store>& store,
-  duckdb::Catalog& catalog,
+  duckdb::Catalog& catalog, bool forked,
   absl::FunctionRef<void(const irs::SegmentView&,
                          connector::SearchSinkInsertBaseImpl&)>
     feed) {
@@ -683,14 +695,20 @@ void Writes::RewriteOwn(
   auto& w = *found;
   {
     absl::MutexLock lock{&w.mutex};
-    if (!w.changes.HasBufferedRows() && w.own_segments.empty()) {
+    forked = forked && w.fork;
+    if (!forked && !w.changes.HasBufferedRows() && w.own_segments.empty()) {
       return;
     }
     std::vector<uint64_t> own{OwnRowsId(w.rows_generation)};
     for (const auto& segment : w.own_segments) {
       own.push_back(segment.segment->Id());
     }
-    const auto read = store->Read(OwnOf(w));
+    if (forked) {
+      for (const auto& sub : w.fork->version->Segments()) {
+        own.push_back(sub.Id());
+      }
+    }
+    const auto read = ReadOwn(*store, w);
     auto trx = std::make_unique<irs::SegmentSession>(store->Session());
     {
       const auto made =
@@ -701,6 +719,9 @@ void Writes::RewriteOwn(
           feed(sub, *made.sink);
         }
       }
+    }
+    if (forked) {
+      w.fork.reset();
     }
     const auto flushed = trx->Flush(/*sync=*/true);
     w.own_segments.assign(flushed.begin(), flushed.end());
@@ -2056,15 +2077,7 @@ StoreRead Writes::LatestView(duckdb::ClientContext& context, Store& store) {
   if (store.HasIndexes() && w->changes.HasBufferedRows()) {
     FlushRows(context, *w);
   }
-  const auto own = OwnOf(*w);
-  if (w->fork) {
-    StoreRead read{.state = w->fork->version};
-    if (HasOwn(own)) {
-      read.own = table.View(*read.state, own);
-    }
-    return read;
-  }
-  return table.Read(own);
+  return ReadOwn(table, *w);
 }
 
 void Writes::PrepareCommit(duckdb::ClientContext& context) {

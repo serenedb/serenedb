@@ -4,7 +4,8 @@ control substitution on
 # copy commits leaves no copy and every file of the source. A copy keeps its
 # snapshot when the source changes before the copy commits. A copy replays
 # whole when its source is dropped later, dropped in the same transaction, or
-# replaced by the copy itself, and when the copy is altered after the fork. A
+# replaced by the copy itself, and when the copy is altered after the fork or in
+# its own transaction. A
 # copy never tier-merges the segments it shares, after WAL replay or a
 # checkpoint. force_compression, or a source read through serenedb_fdw, copies.
 
@@ -191,6 +192,38 @@ statement ok
 CREATE TABLE copy_alt2 WITH (compaction_interval = 0) AS SELECT * FROM copy_alt;
 
 
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE copy_alt_tx WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+statement ok
+ALTER TABLE copy_alt_tx ADD COLUMN extra INT DEFAULT 7;
+
+
+statement ok
+ALTER TABLE copy_alt_tx ALTER COLUMN id TYPE BIGINT;
+
+
+statement ok
+ALTER TABLE copy_alt_tx DROP COLUMN score;
+
+
+statement ok
+INSERT INTO copy_alt_tx VALUES (-1, 'own row', 1);
+
+
+statement ok
+DELETE FROM copy_alt_tx WHERE id = 3002;
+
+
+statement ok
+COMMIT;
+
+
 # Copies with three shared segments and three of their own.
 statement ok
 CREATE TABLE msrc (id INT, body TEXT) WITH (compaction_interval = 0);
@@ -365,6 +398,7 @@ UNION ALL SELECT 'rsrc', count(*), sum(id), sum(length(body)) FROM rsrc
 UNION ALL SELECT 'copy_late', count(*), sum(id), sum(length(body)) FROM copy_late
 UNION ALL SELECT 'copy_alt', count(*), sum(id) + sum(extra), sum(length(body)) FROM copy_alt
 UNION ALL SELECT 'copy_alt2', count(*), sum(id) + sum(extra), sum(length(body)) FROM copy_alt2
+UNION ALL SELECT 'copy_alt_tx', count(*), sum(id) + sum(extra), sum(length(body)) FROM copy_alt_tx
 UNION ALL SELECT 'msrc', count(*), sum(id), sum(length(body)) FROM msrc
 UNION ALL SELECT 'mcopy', count(*), sum(id), sum(length(body)) FROM mcopy
 UNION ALL SELECT 'mcopy2', count(*), sum(id), sum(length(body)) FROM mcopy2
@@ -378,6 +412,7 @@ t	n	ids	bodies
 c_fdw	300	44850	1390
 copy_alt	2709	4363403	22451
 copy_alt2	2709	4363403	22451
+copy_alt_tx	2709	4363403	22451
 copy_late	130	8385	540
 copy_moved	2800	4354950	23045
 copy_orphan	110	5995	440
@@ -430,6 +465,7 @@ t	n	ids	bodies
 c_fdw	300	44850	1390
 copy_alt	2709	4363403	22451
 copy_alt2	2709	4363403	22451
+copy_alt_tx	2709	4363403	22451
 copy_late	130	8385	540
 copy_moved	2800	4354950	23045
 copy_orphan	110	5995	440
@@ -495,6 +531,7 @@ t	n	ids	bodies
 c_fdw	300	44850	1390
 copy_alt	2709	4363403	22451
 copy_alt2	2709	4363403	22451
+copy_alt_tx	2709	4363403	22451
 copy_late	130	8385	540
 copy_moved	2800	4354950	23045
 copy_orphan	110	5995	440

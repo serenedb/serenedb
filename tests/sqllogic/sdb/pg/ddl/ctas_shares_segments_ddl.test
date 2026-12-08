@@ -330,3 +330,257 @@ relname	columns
 kraced	1
 kraced_after	1
 kraced_copy	1
+
+
+# DDL that fills or indexes the rows of a copy made in its own transaction:
+# the copy's rows come from the source's segment, its unflushed rows, its
+# deletes and its updates.
+statement ok
+CREATE TABLE asrc (id INT, k INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO asrc SELECT i, i % 7, 'w' || (i % 10) FROM range(0, 200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) asrc;
+
+
+statement ok
+INSERT INTO asrc SELECT i, i % 7, 'w' || (i % 10) FROM range(200, 300) t(i);
+
+
+statement ok
+DELETE FROM asrc WHERE id % 50 = 0;
+
+
+statement ok
+UPDATE asrc SET body = 'patched' WHERE id = 3 OR id = 203;
+
+
+statement ok
+CREATE TABLE aparent (k INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO aparent SELECT i FROM range(0, 6) t(i);
+
+
+statement ok
+BEGIN;
+
+
+query
+EXPLAIN CREATE TABLE adefault WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ────────╮
+│ Shares Segments Of: asrc │
+╰──────────────────────────╯
+
+
+statement count 294
+CREATE TABLE adefault WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+UPDATE adefault SET k = 100 WHERE id < 10;
+
+
+statement ok
+DELETE FROM adefault WHERE id >= 290;
+
+
+statement ok
+INSERT INTO adefault VALUES (1000, 1, 'new');
+
+
+statement ok
+ALTER TABLE adefault ADD COLUMN extra INT DEFAULT 7;
+
+
+query
+SELECT count(*) AS n, sum(k) AS ks, sum(extra) AS extras, count(*) FILTER (WHERE body = 'patched') AS patched FROM adefault;
+----
+n	ks	extras	patched
+285	1726	1995	2
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n, sum(k) AS ks, sum(extra) AS extras, count(*) FILTER (WHERE body = 'patched') AS patched FROM adefault;
+----
+n	ks	extras	patched
+285	1726	1995	2
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE atype WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+ALTER TABLE atype ALTER COLUMN id TYPE BIGINT;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(id) AS non_null FROM atype;
+----
+n	ids	non_null
+294	44100	294
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(id) AS non_null FROM atype;
+----
+n	ids	non_null
+294	44100	294
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE aindex WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+CREATE INDEX aindex_idx ON aindex USING inverted (body);
+
+
+query
+SELECT (SELECT count(*) FROM aindex WHERE body @@ 'w3') AS w3, (SELECT count(*) FROM aindex WHERE body @@ 'patched') AS patched;
+----
+w3	patched
+28	2
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT (SELECT count(*) FROM aindex WHERE body @@ 'w3') AS w3, (SELECT count(*) FROM aindex WHERE body @@ 'patched') AS patched;
+----
+w3	patched
+28	2
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE adup WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+INSERT INTO adup VALUES (7, 0, 'again');
+
+
+statement error
+ALTER TABLE adup ADD PRIMARY KEY (id);
+----
+db error: ERROR: could not create unique index "adup_pkey"
+DETAIL: Key (id)=(7) is duplicated.
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE apkey WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+ALTER TABLE apkey ADD PRIMARY KEY (id);
+
+
+statement ok
+COMMIT;
+
+
+statement error
+INSERT INTO apkey VALUES (7, 0, 'again');
+----
+db error: ERROR: duplicate key value violates unique constraint "apkey_pkey"
+DETAIL: Key (id)=(7) already exists.
+
+
+query
+SELECT count(*) AS n, (SELECT body FROM apkey WHERE id = 203) AS patched FROM apkey;
+----
+n	patched
+294	patched
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE afkey WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement error
+ALTER TABLE afkey ADD FOREIGN KEY (k) REFERENCES aparent (k);
+----
+db error: ERROR: insert or update on table "afkey" violates foreign key constraint "afkey_k_fkey"
+DETAIL: Key (k)=(6) is not present in table "aparent".
+
+
+statement ok
+ROLLBACK;
+
+
+# DDL that leaves the rows alone keeps them shared.
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE akeep WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+DELETE FROM akeep WHERE id < 10;
+
+
+statement ok
+INSERT INTO akeep VALUES (1000, 1, 'new');
+
+
+statement ok
+ALTER TABLE akeep ADD COLUMN extra INT;
+
+
+statement ok
+ALTER TABLE akeep DROP COLUMN k;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(extra) AS extras, count(*) FILTER (WHERE body = 'patched') AS patched FROM akeep;
+----
+n	ids	extras	patched
+286	45055	0	1

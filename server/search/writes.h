@@ -264,6 +264,7 @@ class Writes {
 
   void RewriteOwn(duckdb::ClientContext& context,
                   const std::shared_ptr<Store>& store, duckdb::Catalog& catalog,
+                  bool forked,
                   absl::FunctionRef<void(const irs::SegmentView&,
                                          connector::SearchSinkInsertBaseImpl&)>
                     feed);

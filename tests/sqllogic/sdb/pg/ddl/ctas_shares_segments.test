@@ -468,30 +468,30 @@ query
 EXPLAIN CREATE TABLE c_order AS SELECT * FROM src ORDER BY id;
 ----
 QUERY PLAN
-╭─ CREATE_TABLE_AS ────────────────────────╮
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections:                             │
-│ CAST(#0 AS INTEGER),                     │
-│ __internal_decompress_string(#1), #2     │
-│ ~2,709 rows                              │
-╰─────────────────────┬────────────────────╯
-╭─ ORDER_BY ──────────┴────────────────────╮
-│ Order By: id ASC                         │
-│ ~2,709 rows                              │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections:                             │
-│ CAST(#0 AS SMALLINT),                    │
-│ __internal_compress_string_uhugeint(#1), │
-│ #2                                       │
-│ ~2,709 rows                              │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Table: src                               │
-│ Projections: id, body, score             │
-│ ~2,709 rows                              │
-╰──────────────────────────────────────────╯
+╭─ CREATE_TABLE_AS ──────────────────────────╮
+╰──────────────────────┬─────────────────────╯
+╭─ PROJECTION ─────────┴─────────────────────╮
+│ Projections:                               │
+│ CAST(#0 AS INTEGER),                       │
+│ __internal_decompress_string(#1), #2       │
+│ ~2,709 rows                                │
+╰──────────────────────┬─────────────────────╯
+╭─ ORDER_BY ───────────┴─────────────────────╮
+│ Order By: id ASC                           │
+│ ~2,709 rows                                │
+╰──────────────────────┬─────────────────────╯
+╭─ PROJECTION ─────────┴─────────────────────╮
+│ Projections:                               │
+│ CAST(id AS SMALLINT),                      │
+│ __internal_compress_string_uhugeint(body), │
+│ score                                      │
+│ ~2,709 rows                                │
+╰──────────────────────┬─────────────────────╯
+╭─ IRESEARCH_SCAN ─────┴─────────────────────╮
+│ Table: src                                 │
+│ Projections: id, body, score               │
+│ ~2,709 rows                                │
+╰────────────────────────────────────────────╯
 
 
 statement ok

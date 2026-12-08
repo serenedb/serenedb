@@ -1,0 +1,105 @@
+hash-threshold 100
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tdj_kw AS keyword() WITH (frequency)
+
+
+statement ok
+CREATE TABLE tdj(id INTEGER PRIMARY KEY, j JSON)
+
+
+statement ok
+INSERT INTO tdj VALUES (1, '"x"'), (2, '"yy"'), (3, '"zzz"'), (4, '42'), (5, 'true')
+
+
+statement ok
+CREATE INDEX tdj_idx ON tdj USING inverted(id, j tdj_kw)
+
+
+query
+SELECT list_sort(ts_dict_agg(j)) AS terms FROM tdj_idx
+----
+terms
+{x,yy,zzz}
+
+
+statement error
+SELECT ts_dict_agg(j) FROM tdj_idx WHERE length(j) > 3
+----
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "j" in the index with `INCLUDE`.
+
+
+statement error
+SELECT ts_dict_agg(j) FROM tdj_idx WHERE j = '"x"'::JSON
+----
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "j" in the index with `INCLUDE`.
+
+
+statement error
+SELECT ts_dict_agg(j) FROM tdj_idx WHERE json_type(j) = 'VARCHAR'
+----
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: A condition the index can't evaluate must be a post-filter over the enumerated field's terms or read one stored column: keep column "j" in the index with `INCLUDE`.
+
+
+statement ok
+CREATE INDEX tdj_stored ON tdj USING inverted(id, j tdj_kw) INCLUDE (j)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(j) FROM tdj_stored WHERE length(j) > 3
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=0) Projections: sdb_inverted_index_term$j, (sdb_inverted_index_term$j IS NOT NULL)
+    HASH_GROUP_BY (est=0) Groups: #0
+      IRESEARCH_SCAN (est=1) Index: tdj_stored; Lookup: search; TsDict: j; Projections: sdb_inverted_index_term$j; Column Filter: (length(CAST(j AS VARCHAR)) > 3)
+
+
+query
+SELECT list_sort(ts_dict_agg(j)) AS terms FROM tdj_stored WHERE length(j) > 3
+----
+terms
+{yy,zzz}
+
+
+query
+SELECT list_sort(list(id)) AS ids FROM tdj WHERE length(j) > 3
+----
+ids
+{2,3,5}
+
+
+query
+SELECT list_sort(ts_dict_agg(j)) AS terms FROM tdj_stored WHERE j = '"x"'::JSON
+----
+terms
+{x}
+
+
+query
+SELECT list_sort(ts_dict_agg(j)) AS terms FROM tdj_stored WHERE json_type(j) = 'VARCHAR'
+----
+terms
+{x,yy,zzz}
+
+
+statement ok
+CREATE INDEX tdj_text ON tdj USING inverted(id, j)
+
+
+query
+SELECT list_sort(ts_dict_agg(j)) AS terms FROM tdj_text WHERE length(j) > 3
+----
+terms
+{"\\"yy\\"","\\"zzz\\"",true}
+
+
+statement ok
+DROP TABLE tdj
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tdj_kw

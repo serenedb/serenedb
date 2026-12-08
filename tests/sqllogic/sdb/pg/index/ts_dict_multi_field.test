@@ -175,9 +175,34 @@ db error: ERROR: multi-field ts_dict_agg() WHERE accepts indexed document predic
 HINT: scalar term conditions are not supported here; filter in an outer query over unnest(ts_dict_agg(...))
 
 
-query TT
+query
 SELECT list_sort(ts_dict_agg(title)), list_sort(ts_dict_agg(body)) FROM mf_stored
 WHERE length(tag) = 3
+----
+list_sort	list_sort
+{red}	{apple,banana,cherry}
+
+
+statement ok
+CREATE INDEX mf_kw ON mf_docs USING inverted(title, body mf)
+
+
+statement error
+SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_kw
+WHERE length(title) = 3
+----
+db error: ERROR: multi-field ts_dict_agg() WHERE accepts indexed document predicates and keyword term acceptors only
+HINT: A condition the index can't evaluate must read one stored column: keep column "title" in the index with `INCLUDE`.
+
+
+statement ok
+CREATE INDEX mf_kw_stored ON mf_docs USING inverted(title, body mf)
+    INCLUDE (title)
+
+
+query
+SELECT list_sort(ts_dict_agg(title)), list_sort(ts_dict_agg(body)) FROM mf_kw_stored
+WHERE length(title) = 3
 ----
 list_sort	list_sort
 {red}	{apple,banana,cherry}

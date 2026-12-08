@@ -48,6 +48,7 @@
 #include <duckdb/planner/operator/logical_unnest.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
+#include <iresearch/index/field_meta.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -78,6 +79,7 @@
 #include "connector/optimizer/iresearch_plan_common.hpp"
 #include "connector/scan/scan_bind.h"
 #include "connector/search_filter_builder.hpp"
+#include "connector/term_dict.h"
 #include "pg/connection_context.h"
 
 namespace sdb::optimizer {
@@ -794,12 +796,18 @@ struct EnumFieldRefs {
   std::optional<size_t> matched_key;
   bool multi_enum = false;
   bool term_virtual = false;
-  bool term_only = false;
   bool non_enum = false;
   bool any_ref = false;
 
   bool OnlyField() const { return (matched_key || term_virtual) && !non_enum; }
 };
+
+bool DenotesTerm(const duckdb::LogicalType& type,
+                 const catalog::InvertedIndexField* info) {
+  const auto layout =
+    connector::term_dict::LayoutOf(type, info && info->HasJsonLeafFields());
+  return !irs::IsList(layout) && !irs::IsJson(layout);
+}
 
 void CollectEnumFieldRefs(
   const duckdb::Expression& expr,
@@ -813,15 +821,11 @@ void CollectEnumFieldRefs(
         refs.term_virtual = true;
         return;
       }
-      const auto type = ref.GetReturnType().id();
-      if (col_id != connector::kInvalidColumnId &&
-          type != duckdb::LogicalTypeId::LIST &&
-          type != duckdb::LogicalTypeId::ARRAY) {
+      if (col_id != connector::kInvalidColumnId) {
         const auto& index = *scan.Bind().relation.inverted_config;
-        const auto field = index.TermField(col_id);
-        const auto it = key_by_field.find(field);
-        if (it != key_by_field.end()) {
-          refs.term_only |= !index.IsKeywordField(field);
+        const auto it = key_by_field.find(index.TermField(col_id));
+        if (it != key_by_field.end() &&
+            DenotesTerm(ref.GetReturnType(), index.FindColumnInfo(col_id))) {
           if (!refs.matched_key) {
             refs.matched_key = it->second;
           } else if (*refs.matched_key != it->second) {
@@ -867,24 +871,9 @@ connector::ColumnId ColumnFilterTarget(const duckdb::Expression& expr,
   return walk(expr) ? col : connector::kInvalidColumnId;
 }
 
-bool IsColumnFilter(const duckdb::Expression& expr, const PlannedScan& scan) {
-  const auto col = ColumnFilterTarget(expr, scan);
-  if (col == connector::kInvalidColumnId) {
-    return false;
-  }
+bool IsStoredColumn(connector::ColumnId col, const PlannedScan& scan) {
   const auto* info = scan.Bind().relation.inverted_config->FindColumnInfo(col);
   return info && info->IsStored();
-}
-
-std::string ColumnToInclude(const duckdb::Expression& expr,
-                            const PlannedScan& scan) {
-  const auto& bind_data = scan.Bind();
-  const auto col = ColumnFilterTarget(expr, scan);
-  if (!bind_data.relation.IsInvertedIndex() ||
-      col > connector::kMaxRealColumnIdValue) {
-    return {};
-  }
-  return bind_data.DisplayColumnName(col);
 }
 
 bool ResidualComputesOverColumn(const duckdb::Expression& expr) {
@@ -1785,42 +1774,33 @@ bool IsAcceptorTreeOn(irs::Filter& filter, irs::field_id field) {
   return IsSingleAcceptor(filter, field);
 }
 
-[[noreturn]] void ThrowUnclaimableTsDictConjunct(
-  size_t nfields, std::string_view unstored_column) {
-  constexpr std::string_view kMultiField =
-    "multi-field ts_dict_agg() WHERE accepts indexed document predicates "
-    "and keyword term acceptors only";
-  constexpr std::string_view kSingleField =
-    "ts_dict_agg() WHERE accepts indexed document predicates "
-    "(@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar "
-    "post-filters over the enumerated field's terms";
-  constexpr std::string_view kStoredOnly =
-    "A condition the index can't evaluate must read one stored column";
-  constexpr std::string_view kPostFilterOrStored =
-    "A condition the index can't evaluate must be a post-filter over the "
-    "enumerated field's terms or read one stored column";
-  if (nfields > 1) {
-    if (!unstored_column.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG(kMultiField),
-                      ERR_HINT(kStoredOnly, ": keep column \"", unstored_column,
-                               "\" in the index with `INCLUDE`."));
-    }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG(kMultiField),
-                    ERR_HINT("scalar term conditions are not supported here; "
-                             "filter in an outer query over "
-                             "unnest(ts_dict_agg(...))"));
-  }
-  if (!unstored_column.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(kSingleField),
-      ERR_HINT(kPostFilterOrStored, ": keep column \"", unstored_column,
-               "\" in the index with `INCLUDE`."));
+[[noreturn]] void ThrowUnclaimableTsDictConjunct(size_t nfields,
+                                                 std::string_view include) {
+  const bool multi = nfields > 1;
+  const std::string_view rule =
+    multi ? "A condition the index can't evaluate must read one stored column"
+          : "A condition the index can't evaluate must be a post-filter over "
+            "the enumerated field's terms or read one stored column";
+  std::string hint;
+  if (!include.empty()) {
+    hint = absl::StrCat(rule, ": keep column \"", include,
+                        "\" in the index with `INCLUDE`.");
+  } else if (multi) {
+    hint =
+      "scalar term conditions are not supported here; filter in an outer "
+      "query over unnest(ts_dict_agg(...))";
+  } else {
+    hint = absl::StrCat(rule, " without IN, OR or a subquery.");
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(kSingleField),
-    ERR_HINT(kPostFilterOrStored, " without IN, OR or a subquery."));
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(multi ? "multi-field ts_dict_agg() WHERE accepts indexed document "
+                    "predicates and keyword term acceptors only"
+                  : "ts_dict_agg() WHERE accepts indexed document predicates "
+                    "(@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) "
+                    "plus scalar post-filters over the enumerated field's "
+                    "terms"),
+    ERR_HINT(hint));
 }
 
 irs::Filter::ptr ClaimOptimizedConjunct(
@@ -1875,7 +1855,7 @@ bool TsDictFacetPushdown::WhereOk() {
           return false;
         }
         if (!refs.matched_key && !refs.term_virtual && !refs.multi_enum &&
-            IsColumnFilter(*expr, *_found)) {
+            IsStoredColumn(ColumnFilterTarget(*expr, *_found), *_found)) {
           if (ResidualComputesOverColumn(*expr) && ++computed_residuals > 1) {
             return false;
           }
@@ -1946,8 +1926,9 @@ enum class TsDictRoute {
 // Routes every pushed-down conjunct of a ts_dict scan. Claim() runs the
 // phases in order: route each conjunct (term-level claims into a
 // per-field having conjunction, document-level into the shared where),
-// validate the residuals (single-field scalars post-filter, anything
-// else throws), fuse the having trees, re-claim keyword-source having
+// validate the residuals (single-field term scalars post-filter, a read
+// of one stored column filters documents, anything else throws), fuse the
+// having trees, re-claim keyword-source having
 // conjuncts into where (fusion by origin), publish the where proxy,
 // rewrite post-filter refs onto the term column, and drop the consumed
 // conjuncts.
@@ -1980,9 +1961,10 @@ class TsDictFilterClaim {
       _row_origin(filters.size(), false),
       _having_and(_bind_data.ts_dict.requests.size()),
       _where_and{std::make_unique<irs::BooleanFilter>()} {
-    _enum_fields.reserve(_bind_data.ts_dict.requests.size());
-    for (const auto& req : _bind_data.ts_dict.requests) {
-      _enum_fields.insert(req.field_id);
+    const auto& requests = _bind_data.ts_dict.requests;
+    _key_by_field.reserve(requests.size());
+    for (size_t r = 0; r < requests.size(); ++r) {
+      _key_by_field.try_emplace(requests[r].field_id, r);
     }
   }
 
@@ -2002,7 +1984,7 @@ class TsDictFilterClaim {
   }
 
   bool Enumerated(irs::field_id field) const {
-    return _enum_fields.contains(field);
+    return _key_by_field.contains(field);
   }
 
   template<typename Getter>
@@ -2161,32 +2143,38 @@ class TsDictFilterClaim {
   }
 
   void ValidateResiduals() {
-    irs::containers::FlatHashMap<irs::field_id, size_t> key_by_field;
-    for (size_t f = 0; f < EnumeratedFieldCount(); ++f) {
-      key_by_field.try_emplace(_bind_data.ts_dict.requests[f].field_id, f);
-    }
+    const auto& index = *_bind_data.relation.inverted_config;
+    const auto& requests = _bind_data.ts_dict.requests;
     for (size_t i = 0; i < _filters.size(); ++i) {
       const auto& filter = *_filters[i];
       if (_routes[i] != TsDictRoute::Rejected || filter.HasParameter()) {
         continue;
       }
-      EnumFieldRefs refs;
-      CollectEnumFieldRefs(filter, key_by_field, _scan, refs);
       const bool index_only = ContainsTSQueryExpr(filter) ||
                               connector::ContainsIndexOnlyPredicate(filter);
-      if (!index_only && EnumeratedFieldCount() == 1 && refs.OnlyField()) {
-        _routes[i] = TsDictRoute::PostFilter;
+      bool reads_terms = false;
+      if (!index_only) {
+        EnumFieldRefs refs;
+        CollectEnumFieldRefs(filter, _key_by_field, _scan, refs);
+        if (EnumeratedFieldCount() == 1 && refs.OnlyField()) {
+          _routes[i] = TsDictRoute::PostFilter;
+          continue;
+        }
+        reads_terms =
+          refs.term_virtual ||
+          (refs.matched_key &&
+           !index.IsKeywordField(requests[*refs.matched_key].field_id));
+      }
+      const auto col = ColumnFilterTarget(filter, _scan);
+      if (!reads_terms && IsStoredColumn(col, _scan)) {
         continue;
       }
-      if (!index_only && (refs.term_only || refs.term_virtual)) {
-        ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(), {});
-      }
-      if (IsColumnFilter(filter, _scan)) {
-        continue;
-      }
+      const bool includable = !index_only && !reads_terms &&
+                              _bind_data.relation.IsInvertedIndex() &&
+                              col <= connector::kMaxRealColumnIdValue;
       ThrowUnclaimableTsDictConjunct(
         EnumeratedFieldCount(),
-        index_only ? std::string{} : ColumnToInclude(filter, _scan));
+        includable ? _bind_data.DisplayColumnName(col) : std::string{});
     }
   }
 
@@ -2314,7 +2302,7 @@ class TsDictFilterClaim {
   std::vector<bool> _row_origin;
   std::vector<std::unique_ptr<irs::BooleanFilter>> _having_and;
   std::unique_ptr<irs::BooleanFilter> _where_and;
-  irs::containers::FlatHashSet<irs::field_id> _enum_fields;
+  irs::containers::FlatHashMap<irs::field_id, size_t> _key_by_field;
 };
 
 }  // namespace

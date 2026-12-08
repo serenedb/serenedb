@@ -125,8 +125,11 @@ duckdb::Value RandomNumeric(const duckdb::LogicalType& type, uint32_t width,
   for (auto& digit : std::span{digits}.first(1 + rng() % digits.size())) {
     digit = static_cast<char>('0' + rng() % 10);
   }
-  return Numeric(absl::StrCat(rng() % 2 == 0 ? "-" : "", digits, "e-", scale),
-                 type);
+  const auto* sign = rng() % 2 == 0 ? "-" : "";
+  if (scale == 0) {
+    return Numeric(absl::StrCat(sign, digits), type);
+  }
+  return Numeric(absl::StrCat(sign, digits, "e-", scale), type);
 }
 
 duckdb::Value RandomValue(const duckdb::LogicalType& type,

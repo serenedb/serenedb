@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <concepts>
 #include <cstring>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/number_text.hpp>
 #include <duckdb/common/optional.hpp>
 #include <duckdb/common/random_engine.hpp>
@@ -408,6 +409,8 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto& random = duckdb::ExecuteFunctionState::GetFunctionState(state)
                    ->Cast<RandomState>()
                    .random;
+  auto max_selectable = kMaxSelectable;
+  SDB_IF_FAILURE("array_shuffle_limit_4") { max_selectable = 4; }
   const auto count = args.size();
   duckdb::UnifiedVectorFormat lists;
   args.data[0].ToUnifiedFormat(count, lists);
@@ -441,7 +444,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       continue;
     }
     const auto entry = lists.GetData<duckdb::list_entry_t>()[index];
-    if (entry.length > kMaxSelectable) {
+    if (entry.length > max_selectable) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("array size exceeds the maximum allowed (",
                               kMaxSelectable, ")"));
@@ -456,7 +459,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
       picks = static_cast<duckdb::idx_t>(sample);
     }
-    if (absl::uint128{entry.offset - base} + entry.length > kMaxSelectable) {
+    if (absl::uint128{entry.offset - base} + entry.length > max_selectable) {
       flush();
       base = entry.offset;
     }

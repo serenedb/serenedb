@@ -22,6 +22,9 @@ statement ok
 CREATE FUNCTION void_note(x INTEGER) RETURNS void LANGUAGE SQL AS 'SELECT x';
 
 statement ok
+CREATE FUNCTION atomic_twice(x INTEGER) RETURNS INTEGER LANGUAGE SQL BEGIN ATOMIC SELECT x * 2; END;
+
+statement ok
 SET sdb_faults = 'crash_on_packet';
 
 statement error connection closed
@@ -66,19 +69,20 @@ vedernikoff	f	record	t	TABLE(name text, score integer)
 
 connection after_crash
 query
-SELECT strict_plus(NULL) AS for_null, strict_plus(1) AS for_one, void_note(1) IS NULL AS void_null, pg_typeof(void_note(1))::text AS void_type;
+SELECT strict_plus(NULL) AS for_null, strict_plus(1) AS for_one, void_note(1) IS NULL AS void_null, pg_typeof(void_note(1))::text AS void_type, atomic_twice(4) AS twice;
 ----
-for_null	for_one	void_null	void_type
-NULL	2	t	void
+for_null	for_one	void_null	void_type	twice
+NULL	2	t	void	8
 
 connection after_crash
 query
 SELECT proname, proisstrict, prorettype::regtype::text AS ret, trim(regexp_replace(pg_get_functiondef(oid), '[[:space:]]+', ' ', 'g')) AS definition
 FROM pg_proc
-WHERE proname IN ('strict_plus', 'void_note')
+WHERE proname IN ('strict_plus', 'void_note', 'atomic_twice')
 ORDER BY 1;
 ----
 proname	proisstrict	ret	definition
+atomic_twice	f	integer	CREATE OR REPLACE FUNCTION public.atomic_twice(x integer) RETURNS integer LANGUAGE sql BEGIN ATOMIC SELECT (x * 2); END
 strict_plus	t	integer	CREATE OR REPLACE FUNCTION public.strict_plus(x integer) RETURNS integer LANGUAGE sql STRICT AS $function$SELECT coalesce(x, 0) + 1$function$
 void_note	f	void	CREATE OR REPLACE FUNCTION public.void_note(x integer) RETURNS void LANGUAGE sql AS $function$SELECT x$function$
 
@@ -89,6 +93,10 @@ DROP FUNCTION strict_plus;
 connection after_crash
 statement ok
 DROP FUNCTION void_note;
+
+connection after_crash
+statement ok
+DROP FUNCTION atomic_twice;
 
 connection after_crash
 statement ok

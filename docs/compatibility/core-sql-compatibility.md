@@ -797,12 +797,12 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form |
 | pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
 | pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |
-| pg_get_functiondef                 | Yes           | A body given as a string is printed as written, one written out as `RETURN` or `BEGIN ATOMIC` in SereneDB's form, with its parameters by position (`$1`); a macro is printed as `CREATE MACRO` |
+| pg_get_functiondef                 | Yes           | A body given as a string is printed as written; one written out as `RETURN` or `BEGIN ATOMIC` is printed in SereneDB's one-line form, with each parameter as the body refers to it: by name, or by position (`$1`), where PostgreSQL prints the name of a named parameter; a macro is printed as `CREATE MACRO` |
 | pg_get_function_arguments          | Yes           |  |
 | pg_get_function_identity_arguments | Yes           |  |
 | pg_get_function_result             | Yes           |  |
 | pg_get_function_arg_default        | Yes           |  |
-| pg_get_function_sqlbody            | Yes           | A body written out as `RETURN` or `BEGIN ATOMIC`, in SereneDB's form with its parameters by position, as in `prosqlbody`; `NULL` for a body given as a string, which `prosrc` shows |
+| pg_get_function_sqlbody            | Yes           | A body written out as `RETURN` or `BEGIN ATOMIC`, as `pg_get_functiondef` prints it and as in `prosqlbody`; `NULL` for a body given as a string, which `prosrc` shows |
 | pg_get_partkeydef                  | Yes           | Always `NULL`, as is `pg_get_partition_constraintdef`: there are no partitioned tables |
 | pg_get_statisticsobjdef            | Yes           | Always `NULL`, as are `pg_get_statisticsobjdef_columns` and `pg_get_statisticsobjdef_expressions`: there are no extended statistics |
 | pg_get_serial_sequence             | Yes           | Finds the sequence named by the column's `nextval(...)` default |

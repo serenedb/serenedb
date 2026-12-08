@@ -250,7 +250,8 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
     out = {
       .id = info->field_id,
       .dict = TextOf(*info),
-      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get()};
+      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get(),
+      .bytes = TermsAreBytes(*info)};
     _held.push_back(std::move(*info));
     return true;
   }
@@ -286,6 +287,8 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
   if (column_info.index_fields) {
     provider.emplace(*column_info.index_fields);
     parser_ctx.fields = &*provider;
+  } else {
+    parser_ctx.default_bytes = TermsAreBytes(column_info);
   }
   parser_ctx.fuzzy_max_terms =
     column_info.levenshtein_max_terms.value_or(ctx.levenshtein_max_terms);

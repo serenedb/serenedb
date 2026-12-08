@@ -81,7 +81,6 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/inverted_index.h"
@@ -144,8 +143,10 @@ struct ReindexTarget {
   // which owns both.
   duckdb::optional_ptr<const catalog::InvertedIndexEntry> index;
   duckdb::unique_ptr<duckdb::CreateViewInfo> view_info;
+  bool view_as_owner = false;
   std::string relation_name;
   duckdb::idx_t relation_id = 0;
+  duckdb::idx_t relation_owner = 0;
 };
 
 duckdb::QualifiedName QualifiedIn(const ReindexTarget& target,
@@ -156,7 +157,6 @@ duckdb::QualifiedName QualifiedIn(const ReindexTarget& target,
 
 // Resolution plus every REINDEX precondition error.
 ReindexTarget ResolveTarget(duckdb::ClientContext& context,
-                            ConnectionContext& conn_ctx,
                             const std::string& name,
                             duckdb::vector<duckdb::Identifier> schema_path,
                             const std::string& catalog_p) {
@@ -179,8 +179,8 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
   }
   target.database_id = database->GetOid();
   target.schema_path = std::move(schema_path);
-  auto index_entry = duckdb::Catalog::GetEntry(
-    context,
+  auto index_entry = duckdb::CatalogEntryRetriever{context}.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{duckdb::CatalogType::INDEX_ENTRY,
                             QualifiedIn(target, duckdb::Identifier{name})},
     duckdb::OnEntryNotFound::RETURN_NULL);
@@ -203,17 +203,17 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
   auto& view = relation->Cast<duckdb::ViewCatalogEntry>();
   // PG semantics: REINDEX needs MAINTAIN (same as VACUUM). Enforced here --
   // the passes run on internal connections and reach no other gate.
-  if (!auth::ClosureFor(&context, conn_ctx.GetRoleId())
-         ->Can(duckdb::CatalogType::TABLE_ENTRY, view.permissions,
-               duckdb::AclMode::Maintain)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                    ERR_MSG("permission denied for index \"", name, "\""));
-  }
+  const duckdb::StatementNaming index_naming{.noun = "index",
+                                             .name = {&target.index->name, 1}};
+  duckdb::Check<duckdb::AclMode::Maintain>(context, duckdb::Role(context), view)
+    .Require(index_naming);
   target.relation_name = view.name.GetIdentifierName();
   target.relation_id = view.oid;
+  target.relation_owner = view.permissions.owner;
   target.view_info =
     duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateViewInfo>(
       view.GetInfo());
+  target.view_as_owner = view.BindsAsOwner();
   return target;
 }
 
@@ -272,7 +272,7 @@ class PassConnection {
       const auto& store = target.index->Storage();
       writes.RegisterIndex(store, *target.index);
       auto removed =
-        ResolveRemoves(writes.PinnedReader(context, *store), std::move(files),
+        ResolveRemoves(writes.PinnedVersion(context, *store), std::move(files),
                        std::move(masks), std::move(rows));
       if (!removed.Empty()) {
         SDB_PARK_ONCE_ON_FAILURE("reindex_delta_removes_resolved");
@@ -823,7 +823,8 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
   auto fp = ResolveViewFastPath(
     context,
     duckdb::Catalog::GetCatalog(context, duckdb::Identifier{target.database}),
-    *target.view_info, catalog::ParseKeyColumns(target.index->options));
+    *target.view_info, target.view_as_owner,
+    catalog::ParseKeyColumns(target.index->options));
   if (!fp) {
     return std::nullopt;
   }
@@ -886,7 +887,7 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
                           const ReindexTarget& target,
                           const std::shared_ptr<search::Store>& storage) {
   SDB_WAIT_ON_FAILURE("pause_reindex_claimed");
-  const auto state = storage->GetTable().State();
+  const auto state = storage->State();
   const auto& manifest = state->manifest;
   std::optional<Source> src;
   if (manifest) {
@@ -897,8 +898,7 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }
-  if (manifest->version && manifest->entries.empty() &&
-      storage->GetTable().Reader(*state).live_docs_count() > 0) {
+  if (manifest->version && manifest->entries.empty() && state->LiveDocs() > 0) {
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }
@@ -953,7 +953,7 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
                                 const std::string& catalog_p) {
   auto& conn_ctx = ConnectionContext::Get(context);
   const auto target =
-    ResolveTarget(context, conn_ctx, name, std::move(schema_path), catalog_p);
+    ResolveTarget(context, name, std::move(schema_path), catalog_p);
   const auto storage = target.index->Storage();
   if (!storage) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -971,14 +971,13 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
   progress.SetPhase(pg::progress_phase::Reindex::Refreshing);
   for (uint64_t attempt = 1;; ++attempt) {
     context.InterruptCheck();
-    ReindexSession session{conn_ctx.user(),          conn_ctx.GetRoleId(),
+    ReindexSession session{conn_ctx.user(),          target.relation_owner,
                            target.database,          target.database_id,
                            conn_ctx.GetBackendPid(), conn_ctx};
     session.Context().config.user_settings = context.config.user_settings;
     session.Begin();
-    const auto current =
-      ResolveTarget(session.Context(), session.Conn(), target.name,
-                    target.schema_path, target.database);
+    const auto current = ResolveTarget(session.Context(), target.name,
+                                       target.schema_path, target.database);
     if (current.index->Storage() != storage) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                       ERR_MSG("index \"", name, "\" does not exist"));
@@ -1125,8 +1124,8 @@ void ReindexByIdPragma(duckdb::ClientContext& context,
       conn_ctx.GetDatabaseId(), conn_ctx.GetBackendPid(), conn_ctx};
     session.Begin();
     const auto target =
-      ResolveTarget(session.Context(), session.Conn(), index_name,
-                    index->ParentSchemaPath(trx), database_name);
+      ResolveTarget(session.Context(), index_name, index->ParentSchemaPath(trx),
+                    database_name);
     if (target.index->Storage() != storage) {
       return;
     }

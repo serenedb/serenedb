@@ -89,9 +89,9 @@ struct SearchInsertLocalState : duckdb::LocalSinkState {
 struct SearchUpsertLocalState final : SearchInsertLocalState {
   duckdb::SelectionVector kept{STANDARD_VECTOR_SIZE};
   irs::DocRemovalBuilder replaced;
-  search::UnitRows unit_rows;
+  search::SegmentRows segment_rows;
   search::ConflictArbiter::Scratch conflict;
-  std::optional<search::UnitPatchBuilder> patches;
+  std::optional<search::SegmentPatchBuilder> patches;
 };
 
 void ReportProgress(duckdb::ExecutionContext& context,
@@ -345,19 +345,19 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
     gstate.arbiter->Replace(
       chunk, column_ids,
       [&](duckdb::idx_t, const search::KeyHolder& holder) {
-        lstate.replaced.Add(static_cast<uint32_t>(holder.unit), holder.doc);
+        lstate.replaced.Add(static_cast<uint32_t>(holder.segment), holder.doc);
       },
       lstate.conflict);
     AppendRows(context, gstate, lstate, chunk);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
-  auto& order = lstate.unit_rows.order;
+  auto& order = lstate.segment_rows.order;
   order.clear();
   gstate.arbiter->Replace(
     chunk, column_ids,
     [&](duckdb::idx_t row, const search::KeyHolder& holder) {
       order.emplace_back(
-        MakeRowPosition(static_cast<uint32_t>(holder.unit), holder.doc),
+        MakeRowPosition(static_cast<uint32_t>(holder.segment), holder.doc),
         static_cast<duckdb::sel_t>(row));
     },
     lstate.conflict);
@@ -376,24 +376,25 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   if (!_patched.empty()) {
     absl::c_sort(order);
     if (!lstate.patches) {
-      std::vector<search::UnitPatchBuilder::Column> columns;
+      std::vector<search::SegmentPatchBuilder::Column> columns;
       columns.reserve(_patched.size());
       for (const auto& column : _patched) {
         columns.push_back({.field = column.field, .type = column.type});
       }
       lstate.patches.emplace(std::move(columns));
     }
-    search::ForEachUnitRows(gstate.sdb_txn->SearchTxn().PinnedReader(
-                              context.client, *gstate.table.store),
-                            lstate.unit_rows,
-                            [&](uint64_t unit, std::span<const uint64_t> rows,
-                                const duckdb::SelectionVector& sel) {
-                              lstate.patches->Add(unit, rows, [&](size_t c) {
-                                return duckdb::Vector{
-                                  chunk.data[_patched[c].input], sel,
-                                  rows.size()};
-                              });
-                            });
+    search::ForEachSegmentRows(
+      gstate.sdb_txn->SearchTxn()
+        .PinnedVersion(context.client, *gstate.table.store)
+        .Segments(),
+      lstate.segment_rows,
+      [&](uint64_t segment, std::span<const uint64_t> rows,
+          const duckdb::SelectionVector& sel) {
+        lstate.patches->Add(segment, rows, [&](size_t c) {
+          return duckdb::Vector{chunk.data[_patched[c].input], sel,
+                                rows.size()};
+        });
+      });
   }
   duckdb::idx_t inserted = 0;
   for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {

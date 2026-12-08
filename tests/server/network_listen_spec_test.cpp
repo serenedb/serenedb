@@ -32,6 +32,8 @@
 #include "network/listen_protocol.h"
 #include "network/listen_spec.h"
 #include "network/pg/listen.h"
+#include "network/pg/login.h"
+#include "server/utils/asio_ns.h"
 
 using namespace sdb;
 using namespace sdb::network;
@@ -157,22 +159,26 @@ TEST(ListenSpec, MultipleCommaSeparated) {
 
 TEST(ListenSpec, HttpRepeatedApiListedOnce) {
   const auto specs =
-    Parse({"http://127.0.0.1:9200?api=es&api=otel&api=es&api=otel"});
+    Parse({"http://127.0.0.1:9200?api=mcp&api=otel&api=mcp&api=otel"});
   ASSERT_EQ(specs.size(), 1u);
   const auto& apis = HttpOptions(specs[0]).apis;
   ASSERT_EQ(apis.size(), 2u);
-  EXPECT_EQ(apis[0], Api("es"));
+  EXPECT_EQ(apis[0], Api("mcp"));
   EXPECT_EQ(apis[1], Api("otel"));
+  const auto es = Parse({"http://127.0.0.1:9200?api=es&api=es"});
+  ASSERT_EQ(HttpOptions(es[0]).apis.size(), 1u);
+  EXPECT_EQ(HttpOptions(es[0]).apis[0], Api("es"));
 }
 
 TEST(ListenSpec, HttpRegisteredApi) {
-  const auto specs = Parse(
-    {"http://127.0.0.1:9300?api=listen-spec-test&api=es&api=listen-spec-test"});
+  const auto specs =
+    Parse({"http://127.0.0.1:9300?api=listen-spec-test&api=mcp&"
+           "api=listen-spec-test"});
   ASSERT_EQ(specs.size(), 1u);
   const auto& apis = HttpOptions(specs[0]).apis;
   ASSERT_EQ(apis.size(), 2u);
   EXPECT_EQ(apis[0], Api("listen-spec-test"));
-  EXPECT_EQ(apis[1], Api("es"));
+  EXPECT_EQ(apis[1], Api("mcp"));
 }
 
 TEST(ListenSpec, UnknownApiIsRejected) {
@@ -247,10 +253,28 @@ constexpr Refused kRefused[] = {
    "TLS material is not valid on a plaintext http endpoint"},
   {"https://127.0.0.1:1?api=es&proxy_protocol=require",
    "proxy_protocol is not supported on an https listener"},
+  {"postgres://127.0.0.1:1?proxy_protocol=require",
+   "proxy_protocol in endpoint '[^']*' needs proxy_from"},
+  {"http://127.0.0.1:1?api=es&proxy_protocol=optional",
+   "proxy_protocol in endpoint '[^']*' needs proxy_from"},
+  {"postgres://127.0.0.1:1?proxy_from=10.0.0.1",
+   "'proxy_from' needs proxy_protocol"},
+  {"postgres://127.0.0.1:1?proxy_protocol=require&proxy_from=10.0.0.0/33",
+   "invalid proxy_from in endpoint '[^']*': '10.0.0.0/33'"},
+  {"postgres://127.0.0.1:1?proxy_protocol=require&proxy_from=lb.internal",
+   "invalid proxy_from in endpoint '[^']*': 'lb.internal'"},
+  {"postgres:///tmp/s.sock?proxy_protocol=require&proxy_from=10.0.0.1",
+   "'proxy_from' is not valid on a unix endpoint"},
   {"http://127.0.0.1:1?api=es&db=", "empty 'db' in endpoint"},
   {"http://127.0.0.1:1?api=es&schema=", "empty 'schema' in endpoint"},
   {"http://127.0.0.1:1?api=es&color=red", "unknown parameter 'color'"},
   {"http://127.0.0.1:1", "requires \\?api="},
+  {"http://127.0.0.1:1?api=es&api=mcp",
+   "api 'es' in endpoint '[^']*' needs a listener of its own"},
+  {"https://127.0.0.1:1?api=otel&api=es&api=otel",
+   "api 'es' in endpoint '[^']*' needs a listener of its own"},
+  {"http://127.0.0.1:1?api=test&api=test-open",
+   "api 'test-open' in endpoint '[^']*' needs a listener of its own"},
 };
 
 TEST(ListenSpec, ProtocolParamsAreChecked) {
@@ -410,14 +434,31 @@ TEST(ListenSpec, UnixModeAndGroup) {
 }
 
 TEST(ListenSpec, OperationalParams) {
-  const auto specs = Parse(
-    {"postgres://127.0.0.1:2?backlog=512&reuseport=on&proxy_protocol=require"});
+  const auto specs =
+    Parse({"postgres://127.0.0.1:2?backlog=512&reuseport=on&proxy_protocol="
+           "require&proxy_from=10.1.0.0/16&proxy_from=2001:db8::7"});
   ASSERT_EQ(specs.size(), 1u);
   ASSERT_TRUE(specs[0].backlog.has_value());
   EXPECT_EQ(*specs[0].backlog, 512);
   ASSERT_TRUE(specs[0].reuseport.has_value());
   EXPECT_TRUE(*specs[0].reuseport);
   EXPECT_EQ(specs[0].proxy, ProxyMode::Require);
+  const auto in = [&](std::string_view address) {
+    return network::pg::AddressIn(asio_ns::ip::make_address(address),
+                                  specs[0].proxy_from);
+  };
+  EXPECT_TRUE(in("10.1.200.3"));
+  EXPECT_FALSE(in("10.2.0.1"));
+  EXPECT_TRUE(in("2001:db8::7"));
+  EXPECT_FALSE(in("2001:db8::8"));
+  EXPECT_FALSE(in("127.0.0.1"));
+}
+
+TEST(ListenSpec, UnixProxyNeedsNoProxyFrom) {
+  const auto specs = Parse({"postgres:///run/s.sock?proxy_protocol=require"});
+  ASSERT_EQ(specs.size(), 1u);
+  EXPECT_EQ(specs[0].proxy, ProxyMode::Require);
+  EXPECT_TRUE(specs[0].proxy_from.empty());
 }
 
 }  // namespace

@@ -57,7 +57,7 @@ Startup leaves a table that exists as it is, and checks that every table has eve
 
 For a schema of your own, start the listener with `create_schema=false`: see [Your own schema](#your-own-schema).
 
-A table dropped or changed after startup fails each export to it with `503` until it is fixed: `the OpenTelemetry schema is missing: …` for a dropped table, and `invalid OpenTelemetry schema: column … is …, expected …` for a changed one. Other failures follow the OTLP retry rules: rejected data answers `400`, which clients do not retry, and a transient server condition (a transaction conflict, out of memory, shutdown) answers `503`, which they do.
+A table dropped or changed after startup fails each export to it with `503` until it is fixed: `the OpenTelemetry schema is missing: …` for a dropped table, and `invalid OpenTelemetry schema: column … is …, expected …` for a changed one. Other failures follow the OTLP retry rules: rejected data answers `400` and a role without `INSERT` on a table the export writes to answers `403` (`PERMISSION_DENIED`), which clients do not retry, and a transient server condition (a transaction conflict, out of memory, shutdown) answers `503`, which they do.
 
 Each export is written in one transaction, so a failed export stores nothing: a metrics export whose points span several `otel_metrics_*` tables is written to all of them or to none, and a client retry cannot duplicate the tables that succeeded the first time.
 
@@ -76,9 +76,9 @@ JSON follows the OTLP ProtoJSON rules: both lowerCamelCase and the original snak
 
 The same payload produces the same rows in either encoding.
 
-Request bodies may be compressed with any coding the HTTP listener supports — `gzip` (the collector's default), `zstd`, `br`, `deflate`, `lz4`, `zxc` or `snappy`; see [HTTP Compression](../configuration/http_compression.md). An unsupported `Content-Encoding` answers `415`, and a corrupt compressed body `400`, both before the payload is decoded.
+Request bodies may be compressed with any coding the HTTP listener supports — `gzip` (the collector's default), `zstd`, `br`, `deflate`, `lz4` or `snappy`; see [HTTP Compression](../configuration/http_compression.md). An unsupported `Content-Encoding` answers `415`, and a corrupt compressed body `400`, both before the payload is decoded.
 
-A request body is at most 100 MiB, and a larger one answers `413`. The limit applies to the body after decompression too. A listener that also serves other APIs (`?api=otel&api=es`) applies the largest of their limits to every request.
+A request body is at most 100 MiB, and a larger one answers `413`. The limit applies to the body after decompression too. A listener that also serves other APIs (`?api=otel&api=mcp`) applies the largest of their limits to every request.
 
 ### Batching
 
@@ -119,7 +119,7 @@ exporters:
 
 Errors of the export itself use `google.rpc.Status`, encoded the same way as the request: `400` for an undecodable payload.
 
-Authentication is the HTTP layer's usual Basic auth against the catalog roles.
+Authentication is the HTTP layer's usual Basic auth against the catalog roles, decided by the [client authentication rules](../security/client_authentication.md) as a `psql` login is.
 
 ### Mapping
 

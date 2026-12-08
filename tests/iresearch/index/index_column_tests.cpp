@@ -39,9 +39,9 @@
 
 #include <algorithm>
 #include <duckdb/main/database.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -95,7 +95,7 @@ irs::bytes_view AsBytes(const irs::bstring& buf) noexcept {
 // dependent), so the per-doc validity assertion lives in `FetchAndExpect`
 // below, which talks to the validity track via `BlobPointReader`.
 template<typename Present, typename Payload>
-void VisitAndExpect(const irs::ColReader& reader,
+void VisitAndExpect(const irs::SegmentColumns& reader,
                     const irs::ColumnReader& column, uint64_t docs_count,
                     Present is_present, Payload expected_payload) {
   uint64_t visited = 0;
@@ -130,7 +130,7 @@ void VisitAndExpect(const irs::ColReader& reader,
 // Per-doc lookup via BlobPointReader (the legacy "iterate" path; on the new
 // cs there's no warm/cold cache distinction at this level).
 template<typename Present, typename Payload>
-void FetchAndExpect(const irs::ColReader& reader,
+void FetchAndExpect(const irs::SegmentColumns& reader,
                     const irs::ColumnReader& column, uint64_t docs_count,
                     Present is_present, Payload expected_payload) {
   irs::ColumnReader::BlobPointReader cursor{reader, column};
@@ -192,7 +192,7 @@ std::vector<irs::doc_id_t> MakeScrambledDocs(uint64_t docs_count) {
 // and assert the validity/payload for each. Reused by the random-access
 // sub-scenarios in every test.
 template<typename Present, typename Payload>
-void FetchDocsAndExpect(const irs::ColReader& reader,
+void FetchDocsAndExpect(const irs::SegmentColumns& reader,
                         const irs::ColumnReader& column,
                         const std::vector<irs::doc_id_t>& docs,
                         Present is_present, Payload expected_payload) {
@@ -215,7 +215,7 @@ void FetchDocsAndExpect(const irs::ColReader& reader,
 // On the new cs, FetchValidity returns false for any row >= RowCount(),
 // so a fresh BlobPointReader sees `invalid()` as out-of-bounds.
 template<typename Present, typename Payload>
-void CheckBoundaries(const irs::ColReader& reader,
+void CheckBoundaries(const irs::SegmentColumns& reader,
                      const irs::ColumnReader& column, uint64_t docs_count,
                      Present is_present, Payload expected_payload) {
   irs::ColumnReader::BlobPointReader cursor{reader, column};
@@ -256,7 +256,7 @@ void CheckBoundaries(const irs::ColReader& reader,
 // cursor. Mirrors the legacy "seek + next(x5)" sub-scenario. Skips any
 // of the K..K+5 docs that fall outside the column's row range.
 template<typename Present, typename Payload>
-void SeekAndNextFive(const irs::ColReader& reader,
+void SeekAndNextFive(const irs::SegmentColumns& reader,
                      const irs::ColumnReader& column, uint64_t docs_count,
                      irs::doc_id_t start, Present is_present,
                      Payload expected_payload) {
@@ -286,7 +286,7 @@ void SeekAndNextFive(const irs::ColReader& reader,
 // "seek backwards" is to construct a fresh BlobPointReader at the
 // destination. This still proves the column can be re-entered at any row.
 template<typename Present, typename Payload>
-void SeekBackwardsAndNextFive(const irs::ColReader& reader,
+void SeekBackwardsAndNextFive(const irs::SegmentColumns& reader,
                               const irs::ColumnReader& column,
                               uint64_t docs_count, irs::doc_id_t big,
                               irs::doc_id_t small, Present is_present,
@@ -335,8 +335,7 @@ void SeekBackwardsAndNextFive(const irs::ColReader& reader,
 irs::ColumnWriter& OpenBlobColumnSmallRg(irs::ColWriter& w, irs::field_id id,
                                          uint32_t row_group_size) {
   return w.OpenColumn(id, duckdb::LogicalType::BLOB,
-                      /*skip_validity=*/false, row_group_size,
-                      duckdb::CompressionType::COMPRESSION_AUTO);
+                      {.row_group_size = row_group_size});
 }
 
 }  // namespace
@@ -408,7 +407,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
     writer->Commit(kDocsCount);
   }
 
-  auto check_round_trip = [&](const irs::ColReader& reader) {
+  auto check_round_trip = [&](const irs::SegmentColumns& reader) {
     // Invalid column id -> null.
     EXPECT_EQ(nullptr, reader.Column(/*id=*/42));
     EXPECT_FALSE(reader.HasColumn(/*id=*/42));
@@ -562,7 +561,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
   }
 
   auto verify_one_column =
-    [&](const irs::ColReader& reader, irs::field_id field,
+    [&](const irs::SegmentColumns& reader, irs::field_id field,
         std::function<std::string(irs::doc_id_t)> value_of) {
       const auto* col = reader.Column(field);
       ASSERT_NE(nullptr, col);
@@ -600,7 +599,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
       }
     };
 
-  auto verify_both = [&](const irs::ColReader& reader) {
+  auto verify_both = [&](const irs::SegmentColumns& reader) {
     verify_one_column(reader, kIdId, IdValue);
     verify_one_column(reader, kLabelId, LabelValue);
 
@@ -703,14 +702,14 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
   auto always_present = [](irs::doc_id_t) { return true; };
   auto empty_payload = [](irs::doc_id_t) { return irs::bstring{}; };
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
     // Multi-row-group: the writer must have produced >1 data RG given the
     // small row_group_size we chose.
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     // Full scan: every doc visited, payload always empty.
     {
@@ -807,12 +806,12 @@ TEST_P(IndexColumnTestCase,
     writer->Commit(kDocsCount);
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     VisitAndExpect(reader, *col, kDocsCount, always_present, MakePayload);
     FetchAndExpect(reader, *col, kDocsCount, always_present, MakePayload);
@@ -933,13 +932,13 @@ TEST_P(IndexColumnTestCase,
   auto always_present = [](irs::doc_id_t) { return true; };
   auto same_payload = [&](irs::doc_id_t) { return kPayload; };
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
     // 4096 rows / 1024 per RG -> 4 data RGs.
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     VisitAndExpect(reader, *col, kDocsCount, always_present, same_payload);
     FetchAndExpect(reader, *col, kDocsCount, always_present, same_payload);
@@ -1040,12 +1039,12 @@ TEST_P(IndexColumnTestCase,
     writer->Commit(kDocsCount);
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     // Full scan: every doc visited in order, decoded payload matches.
     {
@@ -1143,7 +1142,7 @@ TEST_P(IndexColumnTestCase,
     writer->Commit(kDocsCount);
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
@@ -1259,7 +1258,7 @@ TEST_P(IndexColumnTestCase,
     writer->Commit(kDocsCount);
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
@@ -1371,12 +1370,12 @@ TEST_P(IndexColumnTestCase,
     writer->Commit(kDocsCount);
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     // Full scan smoke check: cs Reader's data-side scan runs without
     // throwing and reports payloads for present docs. The data-side
@@ -1471,7 +1470,7 @@ TEST_P(IndexColumnTestCase,
     writer->Commit(kDocsCount);
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
@@ -1579,7 +1578,7 @@ TEST_P(IndexColumnTestCase,
     writer->Commit(kDocsCount);
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
@@ -1696,7 +1695,7 @@ TEST_P(IndexColumnTestCase,
     writer->Commit(kDocsCount);
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentColumns& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));

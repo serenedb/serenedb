@@ -23,9 +23,9 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/compiled_phrase.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/boolean_filter.hpp"
@@ -44,12 +44,10 @@ namespace {
 
 using irs::utils::downCast;
 
-duckdb::LogicalType StoredColumnType(const IndexReader& reader,
+duckdb::LogicalType StoredColumnType(std::span<const SegmentView> segments,
                                      field_id column) {
-  for (const auto& segment : reader) {
-    const auto* col_reader = segment.GetColReader();
-    if (const auto* stored =
-          col_reader ? col_reader->Column(column) : nullptr) {
+  for (const auto& segment : segments) {
+    if (const auto* stored = segment.Column(column)) {
       return stored->Type();
     }
   }
@@ -96,7 +94,7 @@ bool DeferPhrase(Filter::ptr& slot, const OptimizeContext& ctx) {
   if (!field_limits::valid(column)) {
     return false;
   }
-  auto type = StoredColumnType(ctx.deferral->reader, column);
+  auto type = StoredColumnType(ctx.deferral->segments, column);
   if (!type.IsValid()) {
     return false;
   }
@@ -122,7 +120,7 @@ bool DeferGeo(Filter::ptr& slot, const OptimizeContext& ctx) {
   auto& geo = downCast<GeoType>(*slot);
   auto& options = *geo.mutable_options();
   const auto column = options.store_field_id;
-  auto type = StoredColumnType(ctx.deferral->reader, column);
+  auto type = StoredColumnType(ctx.deferral->segments, column);
   if (type.InternalType() != duckdb::PhysicalType::VARCHAR) {
     return false;
   }
@@ -144,7 +142,7 @@ bool DeferWildcard(Filter::ptr& slot, const OptimizeContext& ctx) {
     return false;
   }
   const auto column = options.store_field_id;
-  auto type = StoredColumnType(ctx.deferral->reader, column);
+  auto type = StoredColumnType(ctx.deferral->segments, column);
   if (!type.IsValid()) {
     return false;
   }

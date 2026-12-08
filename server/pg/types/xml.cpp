@@ -35,6 +35,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <duckdb/common/vector/vector_iterator.hpp>
 #include <duckdb/common/vector/vector_writer.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
@@ -56,11 +57,10 @@
 #include "pg/types/float.h"
 #include "pg/types/logical.h"
 #include "query/config.h"
+#include "utils/json_builder.h"
 
 namespace sdb::pg {
 namespace {
-
-using connector::AsView;
 
 constexpr std::array<std::string_view, 2> kXmlOptions{"content", "document"};
 constexpr std::string_view kDefaultVersion = "1.0";
@@ -404,15 +404,16 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
   SDB_ASSERT(parameters.local_state);
   auto& parser = parameters.local_state->Cast<XmlInputState>().parser;
   bool converted = true;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count,
     [&](duckdb::string_t text) -> std::optional<duckdb::string_t> {
-      if (auto error = Check(parser, AsView(text), option)) {
+      if (auto error = Check(parser, text.AsView(), option)) {
         InputError(std::move(*error), parameters);
         converted = false;
         return std::nullopt;
       }
-      return duckdb::StringVector::AddString(result, text);
+      return heap.AddString(text);
     });
   return converted;
 }
@@ -427,12 +428,13 @@ duckdb::BoundCastInfo BindTextToXml(duckdb::BindCastInput& input,
 
 bool XmlToJson(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
-  simdjson::builder::string_builder json;
+  sdb::utils::JsonBuilder json;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count, [&](duckdb::string_t xml) {
-      json.clear();
-      json.escape_and_append_with_quotes(AsView(xml));
-      return duckdb::StringVector::AddString(result, json.view().value());
+      json.Clear();
+      json.AppendQuoted(xml.AsView());
+      return heap.AddString(json.View().data(), json.View().size());
     });
   return true;
 }
@@ -458,7 +460,7 @@ void WellFormed(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto& parser = ParserOf(state);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
     args.data[0], result, args.size(), [&](duckdb::string_t value) {
-      return parser.WellFormed(AsView(value), option);
+      return parser.WellFormed(value.AsView(), option);
     });
 }
 
@@ -476,29 +478,39 @@ void WellFormedByOptionFunction(duckdb::DataChunk& args,
 
 void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         duckdb::Vector& result) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t value) {
-      const auto text = AsView(value);
+      const auto text = value.AsView();
       if (text.find("--") != std::string_view::npos || text.ends_with('-')) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_XML_COMMENT),
                         ERR_MSG("invalid XML comment"));
       }
-      return duckdb::StringVector::AddString(result,
-                                             absl::StrCat("<!--", text, "-->"));
+      constexpr std::string_view kOpen = "<!--";
+      constexpr std::string_view kClose = "-->";
+      auto out = heap.EmptyString(kOpen.size() + text.size() + kClose.size());
+      auto* data = out.GetDataWriteable();
+      std::memcpy(data, kOpen.data(), kOpen.size());
+      std::memcpy(data + kOpen.size(), text.data(), text.size());
+      std::memcpy(data + kOpen.size() + text.size(), kClose.data(),
+                  kClose.size());
+      out.Finalize();
+      return out;
     });
 }
 
 void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t value) {
-      const std::string text{AsView(value)};
+      const std::string text{value.AsView()};
       const XmlString escaped{xmlEncodeSpecialChars(nullptr, AsXmlChars(text))};
       if (!escaped) {
         ThrowOutOfMemory();
       }
-      return duckdb::StringVector::AddString(
-        result, std::string{AsView(escaped.get())});
+      const auto view = AsView(escaped.get());
+      return heap.AddString(view.data(), view.size());
     });
 }
 
@@ -561,7 +573,9 @@ std::string NodeToXml(xmlNode* node) {
 
 std::string NumberToXml(double value) {
   char buffer[kNumberStrMaxLen];
-  return std::string{buffer, WriteFloat<true>(value, 1, buffer)};
+  const auto* end =
+    duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
+  return std::string{buffer, static_cast<size_t>(end - buffer)};
 }
 
 struct XmlNamespace {
@@ -670,7 +684,7 @@ std::vector<XmlNamespace> NamespacesOf(
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("neither namespace name nor URI may be null"));
     }
-    spaces.emplace_back(AsView(name.GetValue()), AsView(uri.GetValue()));
+    spaces.emplace_back(name.GetValue().AsView(), uri.GetValue().AsView());
   }
   return spaces;
 }
@@ -715,14 +729,14 @@ void XpathFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     if constexpr (kExists) {
       bool found = false;
-      EvaluateXpath(parser, AsView(path.GetValue()),
-                    AsView(document.GetValue()), spaces,
+      EvaluateXpath(parser, path.GetValue().AsView(),
+                    document.GetValue().AsView(), spaces,
                     [&](std::string&&) { found = true; });
       writer.WriteValue(found);
     } else {
       auto list = writer.WriteDynamicList();
-      EvaluateXpath(parser, AsView(path.GetValue()),
-                    AsView(document.GetValue()), spaces,
+      EvaluateXpath(parser, path.GetValue().AsView(),
+                    document.GetValue().AsView(), spaces,
                     [&](std::string&& item) {
                       list.WriteElement().WriteValue(duckdb::string_t{
                         item.data(), static_cast<uint32_t>(item.size())});
@@ -767,7 +781,7 @@ void XmlConcatFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   for (auto& column : args.data) {
     for (auto entry : column.Values<duckdb::string_t>()) {
       if (entry.IsValid()) {
-        rows[entry.GetIndex()].emplace_back(AsView(entry.GetValue()));
+        rows[entry.GetIndex()].emplace_back(entry.GetValue().AsView());
       }
     }
   }
@@ -839,7 +853,7 @@ struct XmlAgg {
   template<typename Input, typename State, typename Op>
   static void Operation(State& state, const Input& input,
                         duckdb::AggregateUnaryInput& unary_input) {
-    Append(state, unary_input.input.allocator, AsView(input));
+    Append(state, unary_input.input.allocator, input.AsView());
   }
 
   template<typename Input, typename State, typename Op>

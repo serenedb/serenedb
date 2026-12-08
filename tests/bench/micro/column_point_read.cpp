@@ -29,10 +29,11 @@
 #include <duckdb.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <filesystem>
-#include <iresearch/formats/column/col_reader.hpp>
+#include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <random>
@@ -40,6 +41,8 @@
 #include <vector>
 
 namespace {
+
+using enum duckdb::CompressionType;
 
 enum class Codec {
   BitpackingFor,
@@ -53,6 +56,11 @@ enum class Codec {
   Uncompressed,
   NullsSparse,
   NullsDense,
+  Lz4,
+  Fsst,
+  DictLz4,
+  DictZstd,
+  AutoText,
   kCount,
 };
 
@@ -78,6 +86,11 @@ duckdb::LogicalType TypeOf(Codec c) {
       return duckdb::LogicalType::DOUBLE;
     case Codec::DictFsst:
     case Codec::Zstd:
+    case Codec::Lz4:
+    case Codec::Fsst:
+    case Codec::DictLz4:
+    case Codec::DictZstd:
+    case Codec::AutoText:
       return duckdb::LogicalType::VARCHAR;
     default:
       return duckdb::LogicalType::BIGINT;
@@ -91,22 +104,32 @@ duckdb::CompressionType CompressionOf(Codec c) {
     case Codec::BitpackingConstantDelta:
     case Codec::NullsSparse:
     case Codec::NullsDense:
-      return duckdb::CompressionType::COMPRESSION_BITPACKING;
+      return COMPRESSION_BITPACKING;
     case Codec::Rle:
-      return duckdb::CompressionType::COMPRESSION_RLE;
+      return COMPRESSION_RLE;
     case Codec::Alp:
-      return duckdb::CompressionType::COMPRESSION_ALP;
+      return COMPRESSION_ALP;
     case Codec::AlpRd:
-      return duckdb::CompressionType::COMPRESSION_ALPRD;
+      return COMPRESSION_ALPRD;
     case Codec::DictFsst:
-      return duckdb::CompressionType::COMPRESSION_DICT_FSST;
+      return COMPRESSION_DICT_FSST;
     case Codec::Zstd:
-      return duckdb::CompressionType::COMPRESSION_ZSTD;
+      return COMPRESSION_ZSTD;
+    case Codec::Lz4:
+      return COMPRESSION_LZ4;
+    case Codec::Fsst:
+      return COMPRESSION_FSST;
+    case Codec::DictLz4:
+      return COMPRESSION_DICT_LZ4;
+    case Codec::DictZstd:
+      return COMPRESSION_DICT_ZSTD;
+    case Codec::AutoText:
+      return COMPRESSION_AUTO;
     case Codec::Uncompressed:
     case Codec::kCount:
-      return duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
+      return COMPRESSION_UNCOMPRESSED;
   }
-  return duckdb::CompressionType::COMPRESSION_AUTO;
+  return COMPRESSION_AUTO;
 }
 
 uint64_t Mix(uint64_t x) {
@@ -153,12 +176,18 @@ struct Generator {
         return;
       }
       case Codec::DictFsst:
-      case Codec::Zstd: {
+      case Codec::Zstd:
+      case Codec::Lz4:
+      case Codec::Fsst:
+      case Codec::DictLz4:
+      case Codec::DictZstd:
+      case Codec::AutoText: {
         auto* d = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec);
         for (uint64_t k = 0; k < take; ++k) {
           const auto g = base + k;
           std::string str;
-          if (codec == Codec::DictFsst) {
+          if (codec == Codec::DictFsst || codec == Codec::DictLz4 ||
+              codec == Codec::DictZstd) {
             str = "language_" + std::to_string(Mix(g) % 30);
           } else {
             const auto h = Mix(g);
@@ -222,9 +251,16 @@ std::filesystem::path BenchDir(Codec codec) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
 };
+
+uint32_t SegmentTarget() {
+  if (const char* e = std::getenv("SDB_BENCH_SEGMENT_TARGET")) {
+    return static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
+  }
+  return irs::kDefaultColSegmentTarget;
+}
 
 std::unique_ptr<Seg> BuildSeg(Codec codec) {
   auto seg = std::make_unique<Seg>();
@@ -232,11 +268,14 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   const auto root = BenchDir(codec).string();
   const auto rows = Rows();
   const auto type = TypeOf(codec);
+  irs::FileSizes sizes;
   {
     irs::FileTracker tracker{fs, root, kSeg};
-    irs::ColWriter w{CsDb(), tracker};
-    auto& cw = w.OpenColumn(kField, type, false, DEFAULT_ROW_GROUP_SIZE,
-                            CompressionOf(codec));
+    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+    auto& cw =
+      w.OpenColumn(kField, type,
+                   {.compression = CompressionOf(codec),
+                    .codec_params = {.segment_target = SegmentTarget()}});
     Generator gen{codec};
     uint64_t pos = 0;
     while (pos < rows) {
@@ -248,9 +287,10 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
       pos += take;
     }
     w.Commit(rows);
+    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
-  seg->reader = std::make_unique<irs::ColReader>(
-    CsDb(), fs, root, kSeg, true, duckdb::MappedFileAccess::SEQUENTIAL);
+  seg->reader = std::make_unique<irs::SegmentColumns>(
+    CsDb(), fs, root, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (!seg->col) {
     std::fprintf(stderr, "BuildSeg: column missing\n");
@@ -258,12 +298,14 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   }
   std::string codecs;
   for (const auto& block : seg->col->DataBlocks()) {
-    codecs += duckdb::CompressionTypeToString(block.codec->type) + " ";
+    absl::StrAppend(&codecs, duckdb::CompressionTypeToString(block.codec->type),
+                    " ");
   }
   if (const auto* validity = seg->col->Validity()) {
     codecs += "| validity ";
     for (const auto& block : validity->DataBlocks()) {
-      codecs += duckdb::CompressionTypeToString(block.codec->type) + " ";
+      absl::StrAppend(&codecs,
+                      duckdb::CompressionTypeToString(block.codec->type), " ");
     }
   }
   std::fprintf(stderr, "codec %d: %s\n", static_cast<int>(codec),
@@ -380,6 +422,11 @@ void DenseWarm(benchmark::State& state, Codec codec) {
   BENCHMARK_CAPTURE(fn, alprd, Codec::AlpRd);                            \
   BENCHMARK_CAPTURE(fn, dict_fsst, Codec::DictFsst);                     \
   BENCHMARK_CAPTURE(fn, zstd, Codec::Zstd);                              \
+  BENCHMARK_CAPTURE(fn, lz4, Codec::Lz4);                                \
+  BENCHMARK_CAPTURE(fn, fsst, Codec::Fsst);                              \
+  BENCHMARK_CAPTURE(fn, dict_lz4, Codec::DictLz4);                       \
+  BENCHMARK_CAPTURE(fn, dict_zstd, Codec::DictZstd);                     \
+  BENCHMARK_CAPTURE(fn, auto_text, Codec::AutoText);                     \
   BENCHMARK_CAPTURE(fn, uncompressed, Codec::Uncompressed);              \
   BENCHMARK_CAPTURE(fn, nulls_1pct, Codec::NullsSparse);                 \
   BENCHMARK_CAPTURE(fn, nulls_30pct, Codec::NullsDense)

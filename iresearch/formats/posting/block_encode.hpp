@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/formats/posting/block_io.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::block_codec {
 
@@ -93,43 +94,16 @@ struct Plan {
   uint32_t size = std::numeric_limits<uint32_t>::max();
 };
 
-using I8x8 = int8_t __attribute__((vector_size(8)));
-using I8x16 = int8_t __attribute__((vector_size(16)));
-using I8x32 = int8_t __attribute__((vector_size(32)));
-using F32x8 = float __attribute__((vector_size(32)));
+using simd::F32x8;
+using simd::I8x16;
+using simd::I8x32;
+using simd::I8x8;
 
 inline constexpr uint32_t kFloatExactWidth = 24;
 
-inline IRS_FORCE_INLINE uint32_t MoveMask8(I8x32 lanes) noexcept {
-#ifdef __AVX2__
-  return static_cast<uint32_t>(
-    _mm256_movemask_epi8(std::bit_cast<__m256i>(lanes)));
-#else
-  uint32_t mask = 0;
-  for (uint32_t k = 0; k != sizeof(lanes); ++k) {
-    mask |= uint32_t{lanes[k] < 0} << k;
-  }
-  return mask;
-#endif
-}
-
 inline IRS_FORCE_INLINE uint32_t SumBytes(I8x32 lanes) noexcept {
-#ifdef __AVX2__
-  const __m256i sums =
-    _mm256_sad_epu8(std::bit_cast<__m256i>(lanes), _mm256_setzero_si256());
-  const __m128i half = _mm_add_epi64(_mm256_castsi256_si128(sums),
-                                     _mm256_extracti128_si256(sums, 1));
-  return static_cast<uint32_t>(_mm_cvtsi128_si64(half) +
-                               _mm_extract_epi64(half, 1));
-#else
-  const auto bytes = std::bit_cast<U8x32>(lanes);
-  const U8x16 lo = __builtin_shufflevector(bytes, bytes, 0, 1, 2, 3, 4, 5, 6, 7,
-                                           8, 9, 10, 11, 12, 13, 14, 15);
-  const U8x16 hi =
-    __builtin_shufflevector(bytes, bytes, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-                            25, 26, 27, 28, 29, 30, 31);
-  return uint32_t{__builtin_reduce_add(lo)} + __builtin_reduce_add(hi);
-#endif
+  return __builtin_reduce_add(__builtin_convertvector(
+    std::bit_cast<U8x32>(lanes), simd::Vec<uint16_t, sizeof(lanes)>));
 }
 
 template<bool Exact>
@@ -208,7 +182,7 @@ class Stats {
       uint32_t count = 0;
       for (uint32_t j = 0; j != Vectors(); ++j) {
         count += static_cast<uint32_t>(
-          std::popcount(MoveMask8(_widths[j] > threshold)));
+          std::popcount(simd::MoveMask(_widths[j] > threshold)));
       }
       return count;
     }
@@ -217,8 +191,8 @@ class Stats {
   uint64_t Mask(uint32_t bits, uint32_t word) const noexcept {
     SDB_ASSERT(bits < kMaxWidth);
     const auto threshold = static_cast<int8_t>(bits);
-    return MoveMask8(_widths[2 * word] > threshold) |
-           uint64_t{MoveMask8(_widths[2 * word + 1] > threshold)} << 32;
+    return simd::MoveMask(_widths[2 * word] > threshold) |
+           uint64_t{simd::MoveMask(_widths[2 * word + 1] > threshold)} << 32;
   }
 
  private:
@@ -323,9 +297,8 @@ uint32_t WritePlan(const uint32_t* values, const Stats<Full>& stats,
   uint32_t highs[kMaxExceptions];
   uint32_t n = 0;
   for (uint32_t word = 0; word != stats.Words(); ++word) {
-    for (auto mask = stats.Mask(w, word); mask != 0; mask &= mask - 1) {
-      const uint32_t i =
-        word * kMaskBits + static_cast<uint32_t>(std::countr_zero(mask));
+    ForEachSetBit(stats.Mask(w, word), [&](uint32_t bit) IRS_FORCE_INLINE {
+      const uint32_t i = word * kMaskBits + bit;
       const uint32_t high = values[i] >> w;
       if (bytes) {
         p[2 * n] = static_cast<byte_type>(i);
@@ -335,7 +308,7 @@ uint32_t WritePlan(const uint32_t* values, const Stats<Full>& stats,
         highs[n] = high - 1;
       }
       ++n;
-    }
+    });
   }
   SDB_ASSERT(n == plan.count);
   if (bytes) {
@@ -569,8 +542,9 @@ inline constexpr block_codec::EncodeOptions kFreqOptions{
 
 template<typename Output>
 void WriteSlack(Output& out) {
-  static constexpr byte_type kZeros[block_codec::kInSlack]{};
-  out.WriteData(kZeros, sizeof(kZeros));
+  for (uint32_t i = 0; i != block_codec::kInSlack; ++i) {
+    out.template Write<byte_type>(0);
+  }
 }
 
 template<typename Output>

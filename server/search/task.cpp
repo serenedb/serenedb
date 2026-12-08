@@ -40,7 +40,6 @@
 #include <iresearch/utils/log.hpp>
 #include <memory>
 #include <vector>
-#include <yaclib/async/make.hpp>
 #include <yaclib/async/run.hpp>
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/future.hpp>
@@ -97,8 +96,8 @@ irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings, bool small,
   return irs::index_utils::MakePolicy(tier);
 }
 
-auto DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
-                  SearchEngine& engine) -> yaclib::Future<bool> {
+bool DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
+                  SearchEngine& engine) {
   absl::Cleanup release_slot = [&engine] { engine.ReleaseCompaction(); };
   SDB_IF_FAILURE("SearchCompactionTask::lockInvertedIndexStorage") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
@@ -110,28 +109,24 @@ auto DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
   // already dropped has nothing to merge.
   const auto options = idx->CompactionOptions();
   if (!options) {
-    co_return false;
+    return false;
   }
   metrics::Scoped guard{metrics::Gauge::CompactionActive};
 
   const auto progress = [] { return !ShouldStop(); };
 
   bool empty_compaction = false;
-  auto [res, time_ms] = co_await idx->CompactUnsafeAsync(
-    ClaimMaintenance(), policy, progress, empty_compaction, options.get(),
-    &AnnBuildEnv());
+  auto [res, time_ms] = idx->CompactUnsafe(policy, progress, empty_compaction,
+                                           options.get(), BuildWorkers());
   if (res.ok()) {
     SDB_TRACE(SEARCH, "successful compaction of Search index '", idx->GetId(),
               "', took: ", time_ms, "ms");
-  } else if (absl::IsUnavailable(res)) {
-    SDB_TRACE(SEARCH, "compaction of Search index '", idx->GetId(),
-              "' stopped by a backup");
   } else {
     SDB_WARN(SEARCH, "error after running for ", time_ms,
              "ms while compacting Search index '", idx->GetId(),
              "': ", res.message());
   }
-  co_return !empty_compaction;
+  return !empty_compaction;
 }
 
 // Fan out one CompactUnsafe per currently-free global slot. Each merge is
@@ -146,31 +141,28 @@ std::vector<yaclib::FutureOn<bool>> LaunchCompactionFanout(
   bool idle) noexcept {
   std::vector<yaclib::FutureOn<bool>> runs;
   for (auto free = engine.FreeCompactionSlots();
-       free > 0 && !ShouldStop() && !engine.IsBackupActive() &&
-       engine.TryAcquireCompaction();
-       --free) {
+       free > 0 && !ShouldStop() && engine.TryAcquireCompaction(); --free) {
     const bool small = engine.FreeCompactionSlots() == 0;
-    runs.push_back(
-      s.Run([&engine, weak, small, idle]() -> yaclib::Future<bool> {
-        if (ShouldStop() || engine.IsBackupActive()) {
-          engine.ReleaseCompaction();
-          return yaclib::MakeFuture(false);
-        }
-        auto idx = weak.lock();
-        if (!idx) {
-          engine.ReleaseCompaction();
-          return yaclib::MakeFuture(false);
-        }
-        SDB_IF_FAILURE("slow_search_task") { absl::SleepFor(absl::Seconds(5)); }
-        SDB_WAIT_ON_FAILURE("pause_compaction_run");
-        const auto& settings = idx->GetTasksSettings();
-        if (settings.compaction_interval_msec == 0) {
-          engine.ReleaseCompaction();
-          return yaclib::MakeFuture(false);
-        }
-        auto policy = MakeTierPolicy(settings, small, idle);
-        return DoCompaction(std::move(idx), std::move(policy), engine);
-      }));
+    runs.push_back(s.Run([&engine, weak, small, idle] {
+      if (ShouldStop()) {
+        engine.ReleaseCompaction();
+        return false;
+      }
+      auto idx = weak.lock();
+      if (!idx) {
+        engine.ReleaseCompaction();
+        return false;
+      }
+      SDB_IF_FAILURE("slow_search_task") { absl::SleepFor(absl::Seconds(5)); }
+      SDB_WAIT_ON_FAILURE("pause_compaction_run");
+      const auto& settings = idx->GetTasksSettings();
+      if (settings.compaction_interval_msec == 0) {
+        engine.ReleaseCompaction();
+        return false;
+      }
+      auto policy = MakeTierPolicy(settings, small, idle);
+      return DoCompaction(std::move(idx), std::move(policy), engine);
+    }));
   }
   return runs;
 }
@@ -234,7 +226,7 @@ yaclib::Future<> Compact(std::shared_ptr<Target> target) {
     SDB_WARN(SEARCH, "background compaction failed: ",
              duckdb::ErrorData{e}.RawMessage());
   }
-  if (produced && !engine.IsBackupActive()) {
+  if (produced) {
     if (const auto live = target->store.lock()) {
       live->RequestCleanup();
     }

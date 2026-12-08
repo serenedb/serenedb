@@ -31,8 +31,8 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr ClassificationTokenizer::Make(Options opts,
-                                             duckdb::SharedObjectCache& cache) {
+Tokenizer::ptr ClassificationTokenizer::Make(const Options& opts,
+                                             const MakeContext& ctx) {
   if (opts.model_location.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("classify_text: empty model location"));
@@ -46,13 +46,14 @@ Tokenizer::ptr ClassificationTokenizer::Make(Options opts,
                     ERR_MSG("classify_text: threshold must be in [0, 1]"));
   }
   auto model = irs::fast_text::GetOrBuildModel<fasttext::FastText>(
-    cache, opts.model_location);
+    ctx.cache, opts.model_location);
   return std::make_unique<ClassificationTokenizer>(opts, std::move(model));
 }
 
 ClassificationTokenizer::ClassificationTokenizer(const Options& options,
                                                  model_ptr model) noexcept
-  : _model{std::move(model)},
+  : TypedTokenizer{kTraits},
+    _model{std::move(model)},
     _threshold{options.threshold},
     _top_k{options.top_k} {
   SDB_ASSERT(_model);
@@ -60,7 +61,7 @@ ClassificationTokenizer::ClassificationTokenizer(const Options& options,
 
 template<TokenLayout Layout>
 bool ClassificationTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
-  fast_text::TextBuf text{std::string_view{raw.GetData(), raw.GetSize()}};
+  fast_text::TextBuf text{raw.AsView()};
   std::istream ss{&text};
   _predictions.clear();
   _model->predictLine(ss, _predictions, _top_k, static_cast<float>(_threshold));

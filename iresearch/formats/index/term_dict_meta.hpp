@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <duckdb/common/constants.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,14 +37,12 @@ struct TextHead {
   uint64_t total_freq = 0;
   field_id norm = field_limits::invalid();
   bool has_score_bounds = false;
-  std::string prefixes;
 };
 
-struct RangesHead {
-  uint64_t offset = 0;
-  uint64_t size = 0;
-  uint32_t prefix = 0;
-  std::vector<uint64_t> counts;
+struct IvfHead {
+  uint64_t tree = 0;
+  uint64_t stats = 0;
+  uint64_t root_size = 0;
 };
 
 struct FieldHead {
@@ -57,16 +56,17 @@ struct FieldHead {
   std::string min;
   std::string max;
   std::string record;
-  std::string record_inline;
   uint32_t first_block = 0;
   uint32_t first_entry = 0;
   uint32_t first_record = 0;
   uint32_t last_block = 0;
   uint32_t last_entry = 0;
-  uint64_t inline_base = 0;
-  uint64_t inline_size = 0;
+  std::string fsst_table;
+  std::string index;
   TextHead text;
-  RangesHead ranges;
+  std::optional<IvfHead> ivf;
+  std::vector<FieldHead> levels;
+  bool single_valued = false;
 };
 
 struct SpanningBlock {
@@ -78,13 +78,8 @@ struct TermsMeta {
   uint32_t blocks = 0;
   uint64_t first_page = 0;
   std::vector<SpanningBlock> spans;
-  std::string separators;
-  std::string fsst_table;
-  uint64_t inline_offset = 0;
-  uint64_t inline_size = 0;
-  uint64_t ranges_size = 0;
+  uint64_t blocks_end = 0;
   std::vector<FieldHead> fields;
-  std::string inline_starts;
   uint32_t ordinal_bytes = 1;
 };
 

@@ -163,3 +163,29 @@ SELECT pk, label FROM vec_n_idx WHERE emb IS NULL ORDER BY pk;
 pk	label
 2	missing-a
 4	missing-b
+
+
+statement ok
+INSERT INTO vec_n VALUES (6, NULL, 'missing-c')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vec_n;
+
+
+query
+SELECT pk, label FROM vec_n_idx
+  ORDER BY emb <-> [0, 0.9, 0.1]::FLOAT[3] LIMIT 3;
+----
+pk	label
+5	unit-z
+1	unit-x
+
+
+query
+SELECT pk, label FROM vec_n_idx WHERE emb IS NULL ORDER BY pk;
+----
+pk	label
+2	missing-a
+4	missing-b
+6	missing-c

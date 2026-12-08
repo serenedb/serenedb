@@ -83,8 +83,7 @@ enum class Reindex : int64_t {
 enum class BaseBackup : int64_t {
   Initializing = 1,
   WaitingForCheckpoint = 2,
-  WaitingForMaintenance = 3,
-  WaitingForCommits = 4,
+  WaitingForCommits = 3,
 };
 
 }  // namespace progress_phase
@@ -179,6 +178,7 @@ struct ProgressSource {
   int32_t pid{0};
   int64_t datid{0};
   bool client_backend{false};
+  duckdb::idx_t role{0};
   std::string user;
   std::string database;
   int64_t backend_start_us{0};
@@ -208,6 +208,7 @@ struct DatabaseStats {
 struct ProgressSnapshot {
   int32_t pid{0};
   int64_t datid{0};
+  duckdb::idx_t role{0};
   std::string user;
   std::string database;
   std::string query;
@@ -250,6 +251,8 @@ class ProgressRegistry {
   void ForgetDatabase(int64_t datid);
 
   size_t OtherSessions(int64_t datid, int32_t pid, absl::Duration wait) const;
+  size_t SessionsOf(duckdb::idx_t role) const;
+  size_t SessionsIn(int64_t datid) const;
 
  private:
   mutable absl::Mutex _mu;

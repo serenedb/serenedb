@@ -60,9 +60,9 @@ struct ParentDocs : lead::Node {
   virtual doc_id_t Prev() const noexcept = 0;
 };
 
-using ParentProvider = std::function<ParentDocs::ptr(const SubReader&)>;
+using ParentProvider = std::function<ParentDocs::ptr(const SegmentView&)>;
 
-using MatchProvider = std::function<lead::Node::ptr(const SubReader&)>;
+using MatchProvider = std::function<lead::Node::ptr(const SegmentView&)>;
 
 struct ByNestedOptions {
   using FilterType = ByNestedFilter;
@@ -99,7 +99,7 @@ bool IsValidMatch(const ByNestedOptions::MatchType& match) noexcept;
 
 class ByNestedFilter final : public FilterWithOptions<ByNestedOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

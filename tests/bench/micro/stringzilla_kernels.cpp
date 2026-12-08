@@ -21,6 +21,7 @@
 #include <benchmark/benchmark.h>
 #include <stringzilla/utf8_norm/serial.h>
 #include <stringzilla/utf8_wordbreaks/serial.h>
+#include <util/utf.h>
 #if defined(__x86_64__)
 #include <stringzilla/utf8_norm/icelake.h>
 #include <stringzilla/utf8_norm/skylake.h>
@@ -38,7 +39,6 @@
 #include <iresearch/analysis/text/sz/stringzilla.hpp>
 #include <iresearch/analysis/text/words/split_by_non_alpha.hpp>
 #include <iresearch/analysis/text/words/unicode.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
 #include <random>
 #include <span>
 #include <string>
@@ -56,10 +56,9 @@ constexpr sz_normal_form_t kForm = sz_normal_form_nfc_k;
 
 using Values = std::vector<std::string>;
 
-std::string Encode(uint32_t cp) {
-  std::string out(irs::utf8_utils::kMaxCharSize, '\0');
-  out.resize(irs::utf8_utils::FromChar32(
-    cp, reinterpret_cast<irs::byte_type*>(out.data())));
+std::string Encode(re2::Rune cp) {
+  std::string out(re2::UTFmax, '\0');
+  out.resize(re2::runetochar(out.data(), &cp));
   return out;
 }
 
@@ -411,13 +410,10 @@ enum class Isa : uint8_t {
 bool Supported(Isa isa) noexcept {
 #if defined(__x86_64__)
   if (isa == Isa::Icelake) {
-    return sz::HasAvx512();
+    return sz::UseIcelake();
   }
   if (isa == Isa::Skylake) {
-    static const bool kHas =
-      __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vl") &&
-      __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("bmi2");
-    return kHas;
+    return sz::UseSkylake();
   }
 #endif
   return isa == Isa::Any;

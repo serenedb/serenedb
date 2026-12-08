@@ -37,6 +37,7 @@
 #include <optional>
 #include <utility>
 
+#include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -384,10 +385,9 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(
   }
   std::vector<ColumnBlockMeta> blocks;
   if (HasOwnBlocks(column.type)) {
-    const auto codec =
-      duckdb::DBConfig::GetConfig(db).TryGetCompressionFunction(
-        duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
-        column.type.InternalType());
+    const auto* codec =
+      codecs::GetCodec(duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
+                       column.type.InternalType());
     SDB_ASSERT(codec);
     blocks.reserve(column.chunks.size());
     for (const auto& chunk : column.chunks) {
@@ -396,7 +396,7 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(
                         ? stats->Get(column.type, chunk)
                         : duckdb::BaseStatistics::CreateUnknown(column.type),
         .tuple_count = chunk.count,
-        .codec = codec.get(),
+        .codec = codec,
       });
     }
   }
@@ -532,7 +532,6 @@ duckdb::idx_t HotColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE, "GatherFilter decodes one vector");
   s.st.offset_in_column = anchor + span;
-  duckdb::idx_t approved = sel_count;
   if (anchor < _row_count) {
     const auto chunk = ChunkOf(anchor);
     const auto in_chunk = static_cast<duckdb::idx_t>(anchor - _starts[chunk]);
@@ -541,17 +540,13 @@ duckdb::idx_t HotColumnReader::GatherFilter(
         source.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
         source.GetType() == scratch.GetType()) {
       scratch.Reference(duckdb::Vector{source, in_chunk, in_chunk + span});
-      duckdb::ColumnSegment::FilterSelection(sel, scratch, filter_state, span,
-                                             approved);
-      return approved;
+      return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
     }
   }
   scratch.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::FlatVector::ValidityMutable(scratch).SetAllValid(span);
   CopyRows(anchor, span, scratch, 0, false);
-  duckdb::ColumnSegment::FilterSelection(sel, scratch, filter_state, span,
-                                         approved);
-  return approved;
+  return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
 }
 
 }  // namespace irs

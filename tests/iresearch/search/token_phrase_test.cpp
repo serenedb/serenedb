@@ -33,7 +33,7 @@
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
 #include <iresearch/search/detail/token_phrase.hpp>
@@ -71,7 +71,7 @@ irs::bytes_view Bytes(std::string_view text) {
 
 class DenseWords final : public irs::analysis::TypedTokenizer<DenseWords> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  DenseWords() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_dense_words";
@@ -89,9 +89,8 @@ class DenseWords final : public irs::analysis::TypedTokenizer<DenseWords> {
 
 class StackedWords final : public irs::analysis::TypedTokenizer<StackedWords> {
  public:
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
-  }
+  StackedWords() noexcept
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_stacked_words";
@@ -116,7 +115,7 @@ class StackedWords final : public irs::analysis::TypedTokenizer<StackedWords> {
 class RejectingWords final
   : public irs::analysis::TypedTokenizer<RejectingWords> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  RejectingWords() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_rejecting_words";
@@ -135,7 +134,7 @@ class RejectingWords final
 class ProgressWords final
   : public irs::analysis::TypedTokenizer<ProgressWords> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  ProgressWords() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_progress_words";
@@ -871,12 +870,13 @@ class Index : public tests::FamilyIndex {
   template<typename Words>
   Index(std::span<const std::string> docs, std::type_identity<Words>,
         Layout layout = {}) {
-    auto options = irs::tests::DefaultWriterOptions();
-    options.reader_options.scorer = layout.bounds;
-    options.norm_column_id = [](irs::field_id id) { return id + kNormBase; };
-    auto writer =
-      tests::IndexWriter::Make(_dir, tests::kOmCreate, std::move(options));
-    EXPECT_NE(nullptr, writer);
+    auto writer = _dir.Session({
+      .scorer = layout.bounds,
+      .fields =
+        tests::FieldOptions({}, DEFAULT_ROW_GROUP_SIZE, {},
+                            [](irs::field_id id) { return id + kNormBase; }),
+    });
+
     Words plain;
     Words positional;
     tests::AnalyzedField plain_field{
@@ -885,7 +885,7 @@ class Index : public tests::FamilyIndex {
                                           .id = kPositionalId,
                                           .features = layout.positional};
     for (size_t begin = 0; begin < docs.size(); begin += layout.segment_docs) {
-      auto ctx = writer->GetBatch();
+      auto& ctx = writer;
       const auto end = std::min(docs.size(), begin + layout.segment_docs);
       for (auto i = begin; i != end; ++i) {
         plain_field.value = docs[i];
@@ -894,7 +894,7 @@ class Index : public tests::FamilyIndex {
         EXPECT_TRUE(tests::InsertField(doc, plain_field));
         EXPECT_TRUE(tests::InsertField(doc, positional_field));
         if (i < layout.stored) {
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kStoreId, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(),
                                    plain_field);
         }
         if (layout.decoy) {
@@ -904,12 +904,11 @@ class Index : public tests::FamilyIndex {
           const auto reversed = absl::StrJoin(words, " ");
           const tests::AnalyzedField decoy_field{.value = reversed,
                                                  .id = kDecoyId};
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kDecoyId, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kDecoyId, doc.DocId(),
                                    decoy_field);
         }
       }
-      ctx.Commit();
-      writer->RefreshCommit();
+      _dir.Commit(writer);
     }
     Open();
   }
@@ -1007,7 +1006,8 @@ irs::Filter::ptr LoweredAnd(irs::ByPhrase phrase, std::string_view term) {
 irs::Filter::ptr IndexPart(const irs::ByPhrase& phrase, const Index& index,
                            const irs::Scorer* scorer = nullptr) {
   irs::Filter::ptr root = std::make_unique<irs::ByPhrase>(phrase);
-  irs::Deferral deferral{.reader = index.Reader()};
+  irs::Deferral deferral{.segments = index.Reader()};
+
   irs::Optimize(root, {.scored = static_cast<bool>(scorer),
                        .scorer = scorer,
                        .deferral = &deferral});
@@ -1335,6 +1335,37 @@ TEST(TokenPhraseIndexTest, conjunctions_seek_into_checked_batches) {
       index.Run(*LoweredAnd(
         PhraseOn(kPlainId, Phrase(text), Tokens<DenseWords>()), "rare")));
     ExpectLikePositions<DenseWords>(index, Phrase(text));
+  }
+}
+
+TEST(TokenPhraseIndexTest, sparse_and_dense_candidates_agree_with_positions) {
+  std::vector<std::string> docs;
+  for (size_t i = 0; i != 20000; ++i) {
+    auto text = absl::StrCat("x", i % 13, " y z");
+    if (i % 211 == 0) {
+      absl::StrAppend(&text, " quick brown");
+    } else if (i % 307 == 0) {
+      absl::StrAppend(&text, " brown quick");
+    } else if (i >= 9000 && i < 9600 && i % 3 != 0) {
+      absl::StrAppend(&text,
+                      i % 2 == 0 ? " quick brown fox" : " brown fox quick");
+    }
+    if (i % 5 == 0) {
+      absl::StrAppend(&text, " rare");
+    }
+    docs.push_back(std::move(text));
+  }
+  const Index index{docs, std::type_identity<DenseWords>{}};
+  for (const auto* text :
+       {"quick brown", "brown quick", "brown fox", "quick brown fox"}) {
+    SCOPED_TRACE(text);
+    ExpectLikePositions<DenseWords>(index, Phrase(text));
+    const auto expected =
+      index.Run(*LoweredAnd(PhraseOn(kPositionalId, Phrase(text)), "rare"));
+    ExpectFamilies(
+      expected,
+      index.Run(*LoweredAnd(
+        PhraseOn(kPlainId, Phrase(text), Tokens<DenseWords>()), "rare")));
   }
 }
 
@@ -1667,9 +1698,9 @@ TEST(TokenPhraseIndexTest, segments_without_the_field_match_nothing) {
     "", "", "", "quick brown fox", "brown quick", "fox"};
   const Index index{
     docs, std::type_identity<DenseWords>{}, {.segment_docs = 3}};
-  ASSERT_TRUE(absl::c_any_of(index.Reader(), [](const irs::SubReader& segment) {
-    return !segment.field(kPlainId);
-  }));
+  ASSERT_TRUE(absl::c_any_of(
+    index.Reader(),
+    [](const irs::SegmentView& segment) { return !segment.Field(kPlainId); }));
   ExpectLikePositions<DenseWords>(index, Phrase("quick brown"));
   EXPECT_EQ((std::vector<irs::doc_id_t>{3}),
             index.Docs(
@@ -1695,7 +1726,7 @@ TEST(TokenPhraseIndexTest, word_stats_sum_every_segment) {
   const Index index{
     docs, std::type_identity<DenseWords>{}, {.segment_docs = 2}};
   ASSERT_EQ(10U, index.Reader().size());
-  ASSERT_EQ(nullptr, index.Reader()[0].field(kPlainId));
+  ASSERT_EQ(nullptr, index.Reader()[0].Field(kPlainId));
   const auto stats =
     irs::PhraseWordStats(Phrase("quick brown"), index.Reader(), kPlainId,
                          irs::StringLayout::kStrings);

@@ -25,6 +25,8 @@
 #include <arpa/inet.h>
 #include <fast_float/fast_float.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -41,7 +43,6 @@
 #include <iresearch/utils/static_strings.hpp>
 #include <iterator>
 #include <memory>
-#include <ranges>
 
 namespace sdb::network::pg::hba {
 namespace {
@@ -419,18 +420,11 @@ std::optional<Rule> ParseLine(const std::vector<std::vector<Token>>& fields,
         rule.address.hostname.assign(left);
       } else if (slash != std::string_view::npos) {
         // CIDR.
-        const std::string_view pfx = addr_tok.substr(slash + 1);
-        unsigned prefix = 0;
-        const auto [p, ec] =
-          fast_float::from_chars(pfx.data(), pfx.data() + pfx.size(), prefix);
-        if (ec != std::errc{} || p != pfx.data() + pfx.size() ||
-            prefix > static_cast<unsigned>(FamilyWidth(fam))) {
+        auto block = ParseAddressBlock(addr_tok);
+        if (!block) {
           return fail("invalid CIDR mask in address");
         }
-        rule.address.kind = AddrMatcher::Kind::Mask;
-        rule.address.family = fam;
-        rule.address.addr = raw;
-        MaskFromPrefix(prefix, rule.address.mask);
+        rule.address = *std::move(block);
       } else {
         // Bare IP: read a separate netmask column.
         if (fields.size() <= idx) {
@@ -502,6 +496,26 @@ std::optional<Rule> ParseLine(const std::vector<std::vector<Token>>& fields,
 }
 
 }  // namespace
+
+std::optional<AddrMatcher> ParseAddressBlock(std::string_view text) {
+  const auto slash = text.find('/');
+  AddrMatcher block{.kind = AddrMatcher::Kind::Mask};
+  if (!PtonAny(text.substr(0, slash), block.family, block.addr)) {
+    return std::nullopt;
+  }
+  auto prefix = static_cast<unsigned>(FamilyWidth(block.family));
+  if (slash != std::string_view::npos) {
+    const std::string_view digits = text.substr(slash + 1);
+    const auto* end = digits.data() + digits.size();
+    const auto [p, ec] = fast_float::from_chars(digits.data(), end, prefix);
+    if (ec != std::errc{} || p != end ||
+        prefix > static_cast<unsigned>(FamilyWidth(block.family))) {
+      return std::nullopt;
+    }
+  }
+  MaskFromPrefix(prefix, block.mask);
+  return block;
+}
 
 MethodClass MethodExecutability(Method method) {
   switch (method) {
@@ -713,9 +727,9 @@ bool AddrMatcher::Matches(int client_family,
   return false;
 }
 
-Decision Decide(const Ruleset& ruleset, const ClientInfo& client,
+Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
                 const MembershipFn& is_member) {
-  for (const auto& rule : ruleset.rules) {
+  for (const auto& rule : rules) {
     // 1. Conn-type + SSL/GSS (hba.c:2352-2387).
     if (rule.conntype == ConnType::Local) {
       if (!client.is_local) {
@@ -903,19 +917,7 @@ std::optional<ParseError> SetHbaFromText(std::string_view text) {
     return std::nullopt;
   }
   Ruleset combined = ParseTrusted(SafetyRules());
-  // Force-prepend the safety rules unless the user's ruleset already begins
-  // with the exact same escape hatch (compare the leading lines verbatim), so
-  // we don't duplicate them.
-  const bool already_safe =
-    parsed->rules.size() >= combined.rules.size() &&
-    absl::c_equal(
-      combined.rules, parsed->rules | std::views::take(combined.rules.size()),
-      [](const Rule& lhs, const Rule& rhs) { return lhs.raw == rhs.raw; });
-  if (already_safe) {
-    combined = std::move(*parsed);
-  } else {
-    absl::c_move(parsed->rules, std::back_inserter(combined.rules));
-  }
+  absl::c_move(parsed->rules, std::back_inserter(combined.rules));
   Renumber(combined);
   SetHbaRuleset(std::make_shared<const Ruleset>(std::move(combined)));
   return std::nullopt;
@@ -943,7 +945,7 @@ absl::Mutex& PersistMutex() {
 std::optional<std::string> WriteConfigFile(std::string_view text) {
   const std::string& path = ConfigPath();
   if (path.empty()) {
-    return std::nullopt;  // no data directory (e.g. a unit test): live-only
+    return std::nullopt;  // no server directory (e.g. a unit test): live-only
   }
   auto& fs = irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
   try {
@@ -1068,13 +1070,22 @@ std::vector<RenderedRule> RenderHbaRules() {
 std::string LoadPersistedHba() {
   const std::string& path = ConfigPath();
   if (path.empty()) {
-    return {};  // no data directory configured -> keep the built-in default
+    return {};  // no server directory configured -> keep the built-in default
   }
   auto& fs = irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
   std::string text;
   try {
     if (!fs.FileExists(path)) {
       return {};  // no config file -> keep the built-in default
+    }
+    struct stat status{};
+    if (::stat(path.c_str(), &status) == 0 &&
+        ((status.st_mode & S_IWOTH) != 0 ||
+         (status.st_uid != ::geteuid() && status.st_uid != 0))) {
+      SDB_ERROR(GENERAL, "hba config file '", path,
+                "' is owned by a user other than the server's user and root, "
+                "or every user can write it -- keeping default");
+      return {};
     }
     text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
   } catch (const std::exception& e) {

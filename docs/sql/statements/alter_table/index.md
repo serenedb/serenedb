@@ -76,7 +76,7 @@ Add a primary key to a column of a table:
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_014" />
 
-The `RENAME TO` clause renames an entire table, changing its name in the schema. Indexes follow the rename, except in an [attached DuckDB file](../attach/duckdb.md), where a table that has an index can't be renamed. Views, functions, foreign keys and trigger bodies that refer to the table follow the new name, and the table's own triggers keep firing on it.
+The `RENAME TO` clause renames an entire table, changing its name in the schema. Indexes follow the rename, except in an [attached DuckDB file](../attach/duckdb.md), where a table that has an index can't be renamed. Views, functions, foreign keys and trigger bodies that refer to the table follow the new name, qualified with the table's schema where the new name alone would find another relation first, and the table's own triggers keep firing on it.
 
 <DocCallout type="tip">
     `ALTER TABLE` changes the schema of an existing table.
@@ -230,6 +230,14 @@ The `ADD CONSTRAINT` clause adds a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN 
 <SqlLogicTest id="sql/statements/alter_table/index/example_035" />
 
 The rows already in the table are checked against the new constraint: a duplicate key fails the statement with `could not create unique index "⟨name⟩"`, and a foreign key value missing from the referenced table with the error an `INSERT` of that row would raise.
+
+## `ALTER COLUMN ... SET COMPRESSION`
+
+`SET COMPRESSION codec`, optionally with `(compression_level = N)`, changes the codec a column is written with, as `USING COMPRESSION` sets it in `CREATE TABLE`; `SET COMPRESSION DEFAULT` returns the column to automatic selection. The same codecs and levels are accepted as at creation (see [Columnstore Storage & Compression](../../indexes/inverted/columnstore.md#choosing-a-codec)): the codec has to store the column's type, and only a codec that has levels takes one. A generated column takes a codec only when it is `STORED`.
+
+<SqlLogicTest id="sql/statements/alter_table/index/example_039" />
+
+The change applies to the segments written after it and is undone if its transaction rolls back; an older segment keeps its codec until a compaction includes it, which rewrites the column with the named codec and level. A codec that an inverted index names for the column through `INCLUDE` keeps precedence while that index exists. In a database file with a DuckDB storage version it fails at commit, since such a file holds only what DuckDB reads (see [DuckDB files](../attach/duckdb.md)).
 
 ## `ENABLE` / `DISABLE TRIGGER`
 

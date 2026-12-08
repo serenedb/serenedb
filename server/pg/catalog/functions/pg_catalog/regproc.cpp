@@ -34,6 +34,8 @@
 #include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry_retriever.hpp>
+#include <duckdb/catalog/permissions.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/string_util.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
@@ -46,8 +48,8 @@
 #include <utility>
 #include <vector>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
+#include "catalog/cluster.h"
 #include "connector/common.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/builtin_functions.h"
@@ -94,32 +96,47 @@ std::nullopt_t Miss(irs::pg::SqlErrorData* soft_error,
   return std::nullopt;
 }
 
-duckdb::optional_ptr<duckdb::SchemaCatalogEntry> FindSchema(
-  const Session& session, std::string_view name) {
+duckdb::optional_ptr<duckdb::SchemaCatalogEntry> LookupSchema(
+  const Session& session, std::string_view name, duckdb::AclMode use) {
   if (!session.database) {
     return nullptr;
   }
   const auto path = absl::c_find_if(
     session.search_path,
     [&](const SessionSchema& schema) { return schema.name == name; });
-  if (path != session.search_path.end()) {
+  if (path != session.search_path.end() && path->entry) {
     return path->entry;
   }
-  return session.database->GetSchema(*session.transaction,
-                                     duckdb::Identifier{name},
-                                     duckdb::OnEntryNotFound::RETURN_NULL);
+  const auto lookup = [&] {
+    return duckdb::CatalogEntryRetriever{*session.context, session.role}
+      .GetSchema(use,
+                 duckdb::EntryLookupInfo{
+                   duckdb::CatalogType::SCHEMA_ENTRY,
+                   duckdb::QualifiedName{session.database->GetName(),
+                                         duckdb::Identifier{},
+                                         duckdb::Identifier{name}}},
+                 duckdb::OnEntryNotFound::RETURN_NULL);
+  };
+  if (use != duckdb::AclMode::Usage) {
+    return lookup();
+  }
+  const auto [known, added] = session.usable_schemas.try_emplace(name);
+  if (added) {
+    known->second = lookup();
+  }
+  return known->second;
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> FindInSchema(
   const Session& session, std::string_view schema_name,
   duckdb::CatalogType type, std::string_view name) {
-  auto schema = FindSchema(session, schema_name);
+  auto schema = LookupSchema(session, schema_name, duckdb::AclMode::Usage);
   if (!schema) {
     return nullptr;
   }
   auto entry =
     FindMember(*session.transaction, *schema, type, duckdb::Identifier{name});
-  if (!entry || entry->internal) {
+  if (!entry || entry->internal || !Shown(session, *entry)) {
     return nullptr;
   }
   return entry;
@@ -133,7 +150,7 @@ std::optional<uint64_t> SchemaOid(const Session& session,
   if (const auto* system = FindSystemObject(kSystemNamespaces, schema)) {
     return system->oid;
   }
-  if (auto entry = FindSchema(session, schema)) {
+  if (auto entry = LookupSchema(session, schema, duckdb::AclMode::NoRights)) {
     return entry->oid;
   }
   return Miss(soft_error, SQL_ERROR_DATA(
@@ -148,20 +165,21 @@ IRS_NO_INLINE uint64_t UserRelationOid(const Session& session,
                                        std::string_view name) {
   const duckdb::Identifier identifier{name};
   for (const auto type : kRelationSets) {
-    if (const auto member =
+    if (auto member =
           FindMember(*session.transaction, schema, type, identifier)) {
-      return member->oid;
+      return Shown(session, *member) ? member->oid : kInvalidOid;
     }
   }
-  if (const auto member =
-        FindMember(*session.transaction, schema,
-                   duckdb::CatalogType::TYPE_ENTRY, identifier);
+  if (auto member = FindMember(*session.transaction, schema,
+                               duckdb::CatalogType::TYPE_ENTRY, identifier);
       member && duckdb::StructType::IsStruct(
                   member->Cast<duckdb::TypeCatalogEntry>().user_type)) {
-    return member->oid;
+    return Shown(session, *member) ? member->oid : kInvalidOid;
   }
   const auto key = FindKeyIndex(*session.context, schema, name);
-  return key.constraint ? key.constraint->index_oid : kInvalidOid;
+  return key.constraint && Shown(session, *key.table)
+           ? key.constraint->index_oid
+           : kInvalidOid;
 }
 
 uint64_t RelationOid(const Session& session, const SessionSchema& schema,
@@ -179,10 +197,9 @@ uint64_t TemporaryRelationOid(const Session& session, std::string_view name) {
   }
   const duckdb::Identifier identifier{name};
   for (const auto type : kRelationSets) {
-    if (const auto member =
-          FindMember(session.temporary->transaction, session.temporary->schema,
-                     type, identifier)) {
-      return member->oid;
+    if (auto member = FindMember(session.temporary->transaction,
+                                 session.temporary->schema, type, identifier)) {
+      return Shown(session, *member) ? member->oid : kInvalidOid;
     }
   }
   return kInvalidOid;
@@ -199,7 +216,7 @@ uint64_t ResolveRelation(const Session& session,
       session,
       SessionSchema{
         .name = schema,
-        .entry = FindSchema(session, schema),
+        .entry = LookupSchema(session, schema, duckdb::AclMode::Usage),
         .system = FindSystemObject(kSystemNamespaces, schema) != nullptr},
       relation);
   }
@@ -216,13 +233,22 @@ uint64_t ResolveRelation(const Session& session,
   return kInvalidOid;
 }
 
-const duckdb::MacroCatalogEntry* FindMacro(const Session& session,
-                                           uint64_t oid) {
-  const auto entry = EntryByOid(session, oid);
-  if (!entry || CatalogClassOid(entry->type) != kPgProcTable) {
-    return nullptr;
+MacroOverload FindMacro(const Session& session, uint64_t oid) {
+  if (!session.database || oid == kInvalidOid) {
+    return {};
   }
-  return &entry->Cast<duckdb::MacroCatalogEntry>();
+  auto entry = session.database->LookupOwner(*session.transaction, oid);
+  if (!entry || entry->internal ||
+      duckdb::ObjectKindOf(entry->type).pg_class != kPgProcTable ||
+      !Shown(session, *entry)) {
+    return {};
+  }
+  const auto& macro = entry->Cast<duckdb::MacroCatalogEntry>();
+  const auto overload = macro.FindOverload(oid);
+  if (!overload || !Shown(session, macro, *overload)) {
+    return {};
+  }
+  return {.entry = &macro, .macro = overload.get()};
 }
 
 namespace {
@@ -804,21 +830,6 @@ int32_t IntervalTypmod(std::span<const int32_t> typmods) {
   return (range << 16) | std::min(precision, kMaxTimePrecision);
 }
 
-int32_t TypmodValue(std::string_view text) {
-  int32_t value = 0;
-  if (absl::SimpleAtoi(text, &value)) {
-    return value;
-  }
-  if (absl::c_all_of(absl::StripPrefix(text, "-"), absl::ascii_isdigit)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("value \"", text, "\" is out of range for type integer"));
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-    ERR_MSG("invalid input syntax for type integer: \"", text, "\""));
-}
-
 constexpr std::array kTypmodTypes{kBpchar,      kVarchar, kBit,    kVarbit,
                                   kNumeric,     kTime,    kTimetz, kTimestamp,
                                   kTimestamptz, kInterval};
@@ -836,7 +847,7 @@ int32_t TypmodIn(uint64_t oid, std::span<const std::string> texts,
   std::vector<int32_t> typmods;
   typmods.reserve(texts.size());
   for (const auto& text : texts) {
-    typmods.emplace_back(TypmodValue(text));
+    typmods.emplace_back(ParseInt4(text));
   }
   if (oid == kBpchar) {
     return LengthTypmod(typmods, "char", kMaxAttrSize, kVarHdrSz);
@@ -876,7 +887,7 @@ uint64_t FindTypeIn(const Session& session, std::string_view schema,
   }
   if (auto entry =
         FindInSchema(session, schema, duckdb::CatalogType::TABLE_ENTRY, name)) {
-    return RowTypeOid(entry->oid);
+    return RowTypeOid(*entry);
   }
   for (size_t strip = 1; strip < name.size() && name[strip - 1] == '_';
        ++strip) {
@@ -886,7 +897,7 @@ uint64_t FindTypeIn(const Session& session, std::string_view schema,
           entry && ArrayTypeName(*session.transaction, *entry) == name) {
         return TypeArrayOid(type == duckdb::CatalogType::TYPE_ENTRY
                               ? entry->oid
-                              : RowTypeOid(entry->oid));
+                              : RowTypeOid(*entry));
       }
     }
   }
@@ -974,18 +985,22 @@ duckdb::optional_ptr<duckdb::CatalogEntry> AttachedRelation(
   const auto names = ParseNames(text, nullptr);
   if (!names || names->size() != 3 ||
       duckdb::DatabaseManager::TryGetDefaultDatabase(*session.context) ==
-        names->front() ||
-      !duckdb::Catalog::GetCatalogEntry(*session.context,
-                                        duckdb::Identifier{names->front()})) {
+        names->front()) {
+    return nullptr;
+  }
+  auto database = duckdb::Catalog::GetCatalogEntry(
+    *session.context, duckdb::Identifier{names->front()});
+  duckdb::CatalogEntryRetriever retriever{*session.context, session.role};
+  if (!database || !retriever.Shows(database->GetAttached())) {
     return nullptr;
   }
   const duckdb::QualifiedName name{duckdb::Identifier{(*names)[0]},
                                    duckdb::Identifier{(*names)[1]},
                                    duckdb::Identifier{(*names)[2]}};
   for (const auto type : kRelationSets) {
-    if (auto entry = duckdb::Catalog::GetEntry(
-          *session.context, duckdb::EntryLookupInfo{type, name},
-          duckdb::OnEntryNotFound::RETURN_NULL)) {
+    if (auto entry = retriever.GetEntry(duckdb::AclMode::NoRights,
+                                        duckdb::EntryLookupInfo{type, name},
+                                        duckdb::OnEntryNotFound::RETURN_NULL)) {
       return entry;
     }
   }
@@ -1203,10 +1218,12 @@ void CollectProcs(const Session& session, const BuiltinFunctions& builtins,
   for (const auto type : {duckdb::CatalogType::MACRO_ENTRY,
                           duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
     if (auto entry = FindInSchema(session, schema, type, name)) {
-      for (const auto& macro :
-           entry->Cast<duckdb::MacroCatalogEntry>().macros) {
-        add(entry->oid, entry->ParentSchemaOid(),
-            ProcArgs{.macro = MacroArgs(*macro)});
+      const auto& macro_entry = entry->Cast<duckdb::MacroCatalogEntry>();
+      for (const auto& macro : macro_entry.macros) {
+        if (Shown(session, macro_entry, *macro)) {
+          add(macro_entry.OverloadOid(*macro), entry->ParentSchemaOid(),
+              ProcArgs{.macro = MacroArgs(*macro)});
+        }
       }
     }
   }
@@ -1247,15 +1264,15 @@ std::optional<ProcInfo> FindProc(const Session& session,
     }
     return std::nullopt;
   }
-  const auto* macro = FindMacro(session, oid);
-  if (!macro) {
+  const auto found = FindMacro(session, oid);
+  if (!found.entry) {
     return std::nullopt;
   }
-  const auto object = NameOf(*session.transaction, *macro);
-  return ProcInfo{.nsp = macro->ParentSchemaOid(),
+  const auto object = NameOf(*session.transaction, *found.entry);
+  return ProcInfo{.nsp = found.entry->ParentSchemaOid(),
                   .schema = object.schema,
                   .name = object.name,
-                  .args = {.macro = MacroArgs(*macro->macros.front())}};
+                  .args = {.macro = MacroArgs(*found.macro)}};
 }
 
 bool ProcVisible(const Session& session, const BuiltinFunctions& builtins,
@@ -1565,9 +1582,9 @@ std::optional<uint64_t> RoleIn(const Session& session, std::string_view text,
   if (!name) {
     return std::nullopt;
   }
-  const auto graph = auth::RolesOf(session.context);
-  if (const auto* role = graph->FindByName(*name)) {
-    return role->first;
+  const auto roles = catalog::RolesOf(session.context);
+  if (const auto role = roles->FindByName(*name); role.IsValid()) {
+    return role.GetIndex();
   }
   return Miss(soft_error,
               SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -1576,8 +1593,8 @@ std::optional<uint64_t> RoleIn(const Session& session, std::string_view text,
 
 std::string RoleOut(const Session& session, uint64_t oid) {
   if (session.context) {
-    const auto graph = auth::RolesOf(session.context);
-    if (const auto name = graph->NameOf(oid); !name.empty()) {
+    const auto roles = catalog::RolesOf(session.context);
+    if (const auto name = roles->NameOf(oid); !name.empty()) {
       return QuoteIdentifier(name);
     }
   }
@@ -1896,23 +1913,6 @@ std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid) {
   return RelationVisible(session, object.schema, object.name);
 }
 
-namespace {
-
-duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(
-  const Session& session, uint64_t oid) {
-  if (oid & kRowTypeOidBit) {
-    const auto relation = RowTypeOwner(session, oid);
-    return relation ? relation->entry : nullptr;
-  }
-  const auto element = EntryByOid(session, TypeElementOid(oid));
-  if (!element || element->type != duckdb::CatalogType::TYPE_ENTRY) {
-    return nullptr;
-  }
-  return element;
-}
-
-}  // namespace
-
 bool TypeExists(const Session& session, uint64_t oid) {
   return TypeObject(session, oid) || ArrayElementEntry(session, oid);
 }
@@ -1948,7 +1948,7 @@ void ToRegFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t text) -> duckdb::optional<int64_t> {
-      const auto oid = RegIn(session, Kind, connector::AsView(text), &error);
+      const auto oid = RegIn(session, Kind, text.AsView(), &error);
       if (!oid) {
         return duckdb::nullopt;
       }
@@ -1964,7 +1964,7 @@ void ToRegtypmodFunction(duckdb::DataChunk& args,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t text) -> duckdb::optional<int32_t> {
-      const auto type = ResolveType(session, connector::AsView(text), &error);
+      const auto type = ResolveType(session, text.AsView(), &error);
       if (!type) {
         return duckdb::nullopt;
       }

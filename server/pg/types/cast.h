@@ -33,15 +33,6 @@
 
 namespace sdb::pg {
 
-struct ParsedNumber {
-  uint64_t magnitude;
-  bool negative;
-  bool out_of_range;
-  size_t end;
-};
-
-ParsedNumber ParseNumber(std::string_view text, size_t start);
-
 struct InputState : duckdb::FunctionLocalState {
   std::optional<irs::pg::SqlErrorData> error;
 };
@@ -59,8 +50,7 @@ bool TextInputCast(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, T>(
     source, result, count, [&](duckdb::string_t text) -> std::optional<T> {
       T value{};
-      auto error =
-        Parse(std::string_view{text.GetData(), text.GetSize()}, value);
+      auto error = Parse(text.AsView(), value);
       if (!error) {
         return value;
       }

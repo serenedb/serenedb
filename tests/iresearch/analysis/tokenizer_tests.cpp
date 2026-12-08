@@ -29,6 +29,8 @@
 #include <iresearch/utils/numeric_utils.hpp>
 #include <span>
 
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -67,12 +69,13 @@ void AssertNumericTerm(T value, std::string_view expected) {
 }
 
 TEST(numeric_terms_test, golden_terms) {
-  AssertNumericTerm(int64_t{0}, "\x60\x80\x00\x00\x00\x00\x00\x00\x00"sv);
-  AssertNumericTerm(int64_t{42}, "\x60\x80\x00\x00\x00\x00\x00\x00\x2A"sv);
-  AssertNumericTerm(int64_t{-1}, "\x60\x7F\xFF\xFF\xFF\xFF\xFF\xFF\xFF"sv);
-  AssertNumericTerm(int32_t{7}, "\x00\x80\x00\x00\x07"sv);
-  AssertNumericTerm(double{2.5}, "\xA0\xC0\x04\x00\x00\x00\x00\x00\x00"sv);
-  AssertNumericTerm(float{1.5f}, "\x20\xBF\xC0\x00\x00"sv);
+  AssertNumericTerm(int64_t{0}, "\x80\x00\x00\x00\x00\x00\x00\x00"sv);
+  AssertNumericTerm(int64_t{42}, "\x80\x00\x00\x00\x00\x00\x00\x2A"sv);
+  AssertNumericTerm(int64_t{-1}, "\x7F\xFF\xFF\xFF\xFF\xFF\xFF\xFF"sv);
+  AssertNumericTerm(uint64_t{42}, "\x00\x00\x00\x00\x00\x00\x00\x2A"sv);
+  AssertNumericTerm(int32_t{7}, "\x80\x00\x00\x07"sv);
+  AssertNumericTerm(double{2.5}, "\xC0\x04\x00\x00\x00\x00\x00\x00"sv);
+  AssertNumericTerm(float{1.5f}, "\xBF\xC0\x00\x00"sv);
 }
 
 template<typename T>
@@ -272,17 +275,12 @@ TEST(string_token_stream_tests, column_suspension) {
 namespace {
 
 class BulkMockTokenizer final
-  : public irs::analysis::TypedTokenizer<BulkMockTokenizer> {
+  : public tests::MockTokenizer<BulkMockTokenizer,
+                                irs::TokenTraits{.explicit_pos = true,
+                                                 .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "bulk_mock_tokenizer";
-  }
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
   }
 
   template<irs::TokenLayout Layout>
@@ -428,7 +426,7 @@ TEST(token_sink_tests, value_run_sink) {
 namespace {
 
 class SynthTermTokenizer final
-  : public irs::analysis::TypedTokenizer<SynthTermTokenizer> {
+  : public tests::MockTokenizer<SynthTermTokenizer> {
  public:
   static constexpr uint32_t kCount = 1500;
 
@@ -439,8 +437,6 @@ class SynthTermTokenizer final
   static constexpr std::string_view type_name() noexcept {
     return "synth_term_tokenizer";
   }
-
-  irs::TokenTraits Traits() const noexcept final { return {}; }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t, irs::TokenSink& sink) {
@@ -499,13 +495,12 @@ TEST(token_sink_tests, value_tokens_keep_synthesized_terms) {
 namespace {
 
 class OneTokenMockTokenizer final
-  : public irs::analysis::TypedTokenizer<OneTokenMockTokenizer> {
+  : public tests::MockTokenizer<OneTokenMockTokenizer,
+                                irs::TokenTraits{.unique = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "one_token_mock_tokenizer";
   }
-
-  irs::TokenTraits Traits() const noexcept final { return {.unique = true}; }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {

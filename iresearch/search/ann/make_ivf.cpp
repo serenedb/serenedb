@@ -18,20 +18,76 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+#include <cmath>
+#include <duckdb/common/fault_points.hpp>
+
 #include "iresearch/search/ann/family.hpp"
+#include "iresearch/search/ann/route.hpp"
+#include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::ann {
 namespace {
+
+constexpr double kColumnCheckCost = 250;
+constexpr double kProbeCandidateCost = 20;
+
+double ProbeCost(const QueryBuilder* query, double candidates,
+                 doc_id_t docs_count) noexcept {
+  if (!query) {
+    return 0;
+  }
+  const auto fold = static_cast<double>(query->Postings() +
+                                        irs::detail::SegmentWords(docs_count));
+  return std::min(fold, candidates * static_cast<double>(query->Leaves())) +
+         candidates * kProbeCandidateCost;
+}
+
+double ColumnChecks(double k, double share, double candidates) noexcept {
+  const auto admitted = candidates * share;
+  if (k == 0 || admitted <= k) {
+    return candidates;
+  }
+  return std::min(candidates, k / share * (1.0 + std::log(admitted / k)));
+}
+
+Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
+                 const Context& ctx) {
+  return RouteOf(
+    query, ctx, [&](const QueryBuilder& inner, const QueryBuilder* index_part) {
+      const auto candidates = static_cast<double>(query.State().estimation);
+      const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+      const auto docs = static_cast<double>(docs_count);
+      const auto index_share = ShareOf(index_part, docs);
+      const auto column_share =
+        index_share > 0 ? std::min(1.0, ShareOf(&inner, docs) / index_share)
+                        : 0.0;
+      const auto checks = ColumnChecks(static_cast<double>(ctx.k), column_share,
+                                       candidates * index_share);
+      if (ProbeCost(&inner, candidates, docs_count) <=
+          ProbeCost(index_part, candidates, docs_count) +
+            checks * kColumnCheckCost) {
+        return false;
+      }
+      SDB_IF_FAILURE("irs::IvfReadsColumns") {
+        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      }
+      return true;
+    });
+}
 
 template<typename Cluster>
 class VectorChain : public Root {
  public:
   template<typename Args>
-  VectorChain(ColumnArgsFetcher& fetcher, const SubReader& segment,
+  VectorChain(ColumnArgsFetcher& fetcher, const SegmentView& segment,
               const TermReader& field, const irs::detail::ScoreArgs& score,
               irs::detail::TableFilter* table, size_t count,
               const VectorState& state, Args&& args)
@@ -91,31 +147,21 @@ class VectorChain : public Root {
     const auto n = static_cast<uint32_t>(docs.size());
     uint32_t kept = 0;
     uint32_t i = 0;
-#ifdef __AVX2__
-    const auto edge = _mm256_set1_ps(floor);
     for (; i + 8 <= n; i += 8) {
-      const auto score = _mm256_loadu_ps(scores.data() + i);
-      auto spread = _mm256_setzero_ps();
+      const auto score = simd::Load<simd::F32x8>(scores.data() + i);
+      simd::F32x8 spread{};
       if constexpr (Errors) {
-        spread = _mm256_mul_ps(_mm256_set1_ps(_width),
-                               _mm256_loadu_ps(errors.data() + i));
+        spread = simd::Load<simd::F32x8>(errors.data() + i) * _width;
       }
-      const auto mask = static_cast<uint32_t>(_mm256_movemask_ps(
-        _mm256_cmp_ps(_mm256_add_ps(score, spread), edge, _CMP_NLT_UQ)));
+      const uint32_t mask = simd::MoveMask(~(score + spread < floor));
       if (mask == 0) {
         continue;
       }
-      const auto control = LeftPackControl(mask);
-      const auto ids =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(docs.data() + i));
-      _mm256_storeu_si256(reinterpret_cast<__m256i*>(batch.docs + kept),
-                          _mm256_permutevar8x32_epi32(ids, control));
-      _mm256_storeu_ps(_block + kept, _mm256_permutevar8x32_ps(score, control));
-      _mm256_storeu_ps(batch.spread + kept,
-                       _mm256_permutevar8x32_ps(spread, control));
-      kept += static_cast<uint32_t>(std::popcount(mask));
+      CompressStore(batch.docs + kept, simd::Load<simd::U32x8>(docs.data() + i),
+                    mask);
+      CompressStore(_block + kept, score, mask);
+      kept += CompressStore(batch.spread + kept, spread, mask);
     }
-#endif
     for (; i < n; ++i) {
       score_t spread = 0.f;
       if constexpr (Errors) {
@@ -130,7 +176,7 @@ class VectorChain : public Root {
   }
 
   uint32_t Spread(Batch& batch, uint32_t n) {
-    if (_table == nullptr) {
+    if (!_table) {
       for (uint32_t i = 0; i < n; ++i) {
         batch.spread[i] *= _boost;
       }
@@ -161,13 +207,14 @@ class VectorChain : public Root {
 namespace irs {
 
 ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
-  if (Inner() != nullptr) {
-    return detail::MakeKnnVector<ann::Family>(*this, ctx);
+  const auto [prefilter, routed] = ann::IvfRouteOf(*this, Segment(), ctx);
+  if (prefilter) {
+    return detail::MakeKnnVector<ann::Family>(*this, routed, prefilter);
   }
-  const auto record = Stats(ann::ScoredOf(ctx));
+  const auto record = Stats(ann::ScoredOf(routed));
   const detail::ScoreArgs score{.scorer = record.scorer,
                                 .stats = record.stats,
-                                .fetcher = &ctx.fetcher,
+                                .fetcher = &routed.fetcher,
                                 .boost = Boost()};
   const auto& field = *State().reader;
   return detail::ResolveClusters<detail::AcceptAll>(
@@ -175,12 +222,17 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
     [&]<typename Cluster>(size_t count,
                           const detail::ClusterFeed& feed) -> ann::Root::ptr {
       return memory::make_managed<ann::VectorChain<Cluster>>(
-        ctx.fetcher, Segment(), field, score, ctx.table, count, State(), feed);
+        routed.fetcher, Segment(), field, score, routed.table, count, State(),
+        feed);
     });
 }
 
 ann::Root::ptr RangeVectorQuery::PlanAnn(const ann::Context& ctx) const {
-  return detail::MakeQuery<ann::Family>(*this, ctx);
+  const auto [prefilter, routed] = ann::IvfRouteOf(*this, Segment(), ctx);
+  return Resolve(Inclusive(), [&]<bool Inclusive>() {
+    return detail::MakeVectorScored<ann::Family, detail::RadiusGate<Inclusive>>(
+      *this, routed, Threshold(), prefilter);
+  });
 }
 
 }  // namespace irs

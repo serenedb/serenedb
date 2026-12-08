@@ -162,6 +162,28 @@ t
 
 
 query
+SELECT pg_postmaster_start_time() < now() AS started_before, pg_conf_load_time() < now() AS loaded_before;
+----
+started_before	loaded_before
+t	t
+
+
+statement ok
+CREATE TABLE fi_server_times AS SELECT pg_postmaster_start_time() AS started, pg_conf_load_time() AS loaded;
+
+
+query
+SELECT started = pg_postmaster_start_time() AS same_start, loaded = pg_conf_load_time() AS same_load FROM fi_server_times;
+----
+same_start	same_load
+t	t
+
+
+statement ok
+DROP TABLE fi_server_times;
+
+
+query
 SELECT pg_safe_snapshot_blocking_pids(0);
 ----
 pg_safe_snapshot_blocking_pids

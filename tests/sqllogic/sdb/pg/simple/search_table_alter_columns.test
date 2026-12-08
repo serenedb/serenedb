@@ -592,18 +592,11 @@ INSERT INTO sac_vec VALUES (3, [3, 0], 30, 5), (4, [4, 0], 40, 50);
 
 
 query
-EXPLAIN SELECT id FROM sac_vec WHERE a = 10 OR c = 50
+EXPLAIN (FORMAT compact) SELECT id FROM sac_vec WHERE a = 10 OR c = 50
   ORDER BY emb <-> [0, 0]::FLOAT[2] LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Table: sac_vec                    │
-│ Row Filter: (a = 10) OR (c = 50)  │
-│ Score: l2_distance(emb, FLOAT[2]) │
-│ Top: 3                            │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Table: sac_vec; Row Filter: ((a = 10) OR (c = 50)); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: id
 
 
 query

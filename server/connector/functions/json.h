@@ -20,10 +20,54 @@
 
 #pragma once
 
+#include <absl/strings/numbers.h>
+
+#include <cstdint>
+#include <duckdb/common/json_document.hpp>
 #include <duckdb/main/database.hpp>
+#include <string_view>
 
 namespace sdb::connector {
 
 void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db);
+
+class PgJsonPath {
+ public:
+  void Clear() { _steps.clear(); }
+
+  void Index(int64_t index) {
+    _steps.push_back(
+      index < 0
+        ? duckdb::JSONPathStep::Index(0 - static_cast<uint64_t>(index), true)
+        : duckdb::JSONPathStep::Index(static_cast<uint64_t>(index)));
+  }
+
+  void Key(std::string_view key) {
+    _steps.push_back(duckdb::JSONPathStep::Key(key));
+  }
+
+  void Segment(std::string_view segment) {
+    int64_t index;
+    if (!absl::SimpleAtoi(segment, &index)) {
+      Key(segment);
+      return;
+    }
+    _steps.push_back(
+      index < 0
+        ? duckdb::JSONPathStep::Member(segment,
+                                       0 - static_cast<uint64_t>(index), true)
+        : duckdb::JSONPathStep::Member(segment, static_cast<uint64_t>(index)));
+  }
+
+  const duckdb::JSONPathTree& Tree() {
+    _tree.Clear();
+    _tree.Add(_steps, 0);
+    return _tree;
+  }
+
+ private:
+  duckdb::vector<duckdb::JSONPathStep> _steps;
+  duckdb::JSONPathTree _tree;
+};
 
 }  // namespace sdb::connector

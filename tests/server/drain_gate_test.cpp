@@ -80,6 +80,51 @@ TEST(DrainGateTest, EnterWaitsWhileClosed) {
   EXPECT_TRUE(enter.get());
 }
 
+TEST(DrainGateTest, ClosersShareTheGate) {
+  DrainGate gate;
+  auto first = irs::DuckDBEngine::Instance().CreateConnection();
+  auto closed = gate.Close(*first->context);
+
+  auto second = irs::DuckDBEngine::Instance().CreateConnection();
+  auto reclosed = gate.Close(*second->context);
+  ASSERT_TRUE(reclosed);
+
+  closed.reset();
+  EXPECT_FALSE(gate.TryEnter());
+  reclosed.reset();
+  EXPECT_TRUE(gate.TryEnter());
+}
+
+TEST(DrainGateTest, AnInterruptedCloserLeavesTheOtherClosed) {
+  DrainGate gate;
+  auto pass = gate.TryEnter();
+  ASSERT_TRUE(pass);
+  auto first = irs::DuckDBEngine::Instance().CreateConnection();
+  auto close_first =
+    std::async(std::launch::async, [&] { return gate.Close(*first->context); });
+  WaitClosed(gate);
+
+  auto second = irs::DuckDBEngine::Instance().CreateConnection();
+  auto& context = *second->context;
+  auto close_second =
+    std::async(std::launch::async, [&] { return gate.Close(context); });
+  EXPECT_NE(close_second.wait_for(kBlocked), std::future_status::ready);
+
+  context.Interrupt();
+  ASSERT_EQ(close_second.wait_for(kJoin), std::future_status::ready);
+  EXPECT_THROW(std::ignore = close_second.get(), duckdb::InterruptException);
+  EXPECT_TRUE(gate.IsClosed());
+  EXPECT_NE(close_first.wait_for(kBlocked), std::future_status::ready);
+
+  pass.reset();
+  ASSERT_EQ(close_first.wait_for(kJoin), std::future_status::ready);
+  auto closed = close_first.get();
+  ASSERT_TRUE(closed);
+  EXPECT_FALSE(gate.TryEnter());
+  closed.reset();
+  EXPECT_TRUE(gate.TryEnter());
+}
+
 TEST(DrainGateTest, InterruptEndsEnter) {
   DrainGate gate;
   auto closer = irs::DuckDBEngine::Instance().CreateConnection();

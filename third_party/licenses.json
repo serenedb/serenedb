@@ -25,25 +25,11 @@
       "files": ["third_party/duckdb/src/include/duckdb/storage/compression/alp/algorithm/LICENSE"]
     },
     {
-      "name": "Apache Avro C",
-      "url": "https://avro.apache.org",
-      "license": "Apache-2.0",
-      "files": ["third_party/avro/lang/c/LICENSE", "third_party/avro/lang/c/NOTICE"],
-      "paths": ["third_party/avro"]
-    },
-    {
       "name": "Apache Parquet",
       "url": "https://parquet.apache.org",
       "license": "Apache-2.0",
       "files": ["third_party/duckdb/third_party/parquet/LICENSE"],
       "paths": ["third_party/duckdb/third_party/parquet"]
-    },
-    {
-      "name": "Apache Thrift",
-      "url": "https://thrift.apache.org",
-      "license": "Apache-2.0",
-      "files": ["third_party/duckdb/third_party/thrift/thrift/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/thrift"]
     },
     {
       "name": "Azure SDK for C++",
@@ -133,8 +119,8 @@
       "name": "duckdb-avro",
       "url": "https://github.com/duckdb/duckdb-avro",
       "license": "MIT",
-      "files": ["third_party/duckdb_avro/LICENSE"],
-      "paths": ["third_party/duckdb_avro"]
+      "files": ["third_party/duckdb/extension/avro/LICENSE"],
+      "paths": ["third_party/duckdb/extension/avro"]
     },
     {
       "name": "duckdb-azure",
@@ -168,8 +154,15 @@
       "name": "duckdb-markdown",
       "url": "https://github.com/teaguesterling/duckdb_markdown",
       "license": "MIT",
-      "files": ["third_party/duckdb_markdown/LICENSE"],
-      "paths": ["third_party/duckdb_markdown"]
+      "files": ["third_party/duckdb/extension/markdown/LICENSE"],
+      "paths": ["third_party/duckdb/extension/markdown"]
+    },
+    {
+      "name": "duckdb-nanoarrow",
+      "url": "https://github.com/duckdb/duckdb-nanoarrow",
+      "license": "MIT",
+      "files": ["third_party/duckdb/extension/arrow/LICENSE"],
+      "paths": ["third_party/duckdb/extension/arrow"]
     },
     {
       "name": "duckdb-postgres",
@@ -267,13 +260,6 @@
       "url": "https://github.com/iresearch-toolkit/iresearch",
       "license": "Apache-2.0",
       "files": ["iresearch/LICENSE"]
-    },
-    {
-      "name": "Jansson",
-      "url": "https://github.com/akheron/jansson",
-      "license": "MIT",
-      "files": ["third_party/jansson/LICENSE"],
-      "paths": ["third_party/jansson"]
     },
     {
       "name": "Jaro-Winkler",
@@ -381,13 +367,6 @@
       "paths": ["third_party/duckdb/third_party/pdqsort"]
     },
     {
-      "name": "protozero",
-      "url": "https://github.com/mapbox/protozero",
-      "license": "BSD-2-Clause",
-      "files": ["third_party/protozero/LICENSE.md"],
-      "paths": ["third_party/protozero"]
-    },
-    {
       "name": "RE2",
       "url": "https://github.com/google/re2",
       "license": "BSD-3-Clause",
@@ -457,13 +436,6 @@
       "paths": ["third_party/libstemmer_c", "third_party/libstemmer_c-cmake"]
     },
     {
-      "name": "sse2neon",
-      "url": "https://github.com/DLTcollab/sse2neon",
-      "license": "MIT",
-      "files": ["third_party/sse2neon/LICENSE"],
-      "paths": ["third_party/sse2neon"]
-    },
-    {
       "name": "StringZilla",
       "url": "https://github.com/ashvardanian/StringZilla",
       "license": "Apache-2.0",
@@ -526,13 +498,6 @@
       "paths": ["third_party/yaclib"]
     },
     {
-      "name": "yyjson",
-      "url": "https://github.com/ibireme/yyjson",
-      "license": "MIT",
-      "files": ["third_party/duckdb/third_party/yyjson/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/yyjson"]
-    },
-    {
       "name": "zlib-ng",
       "url": "https://github.com/zlib-ng/zlib-ng",
       "license": "Zlib",
@@ -545,13 +510,6 @@
       "license": "BSD-3-Clause OR GPL-2.0-only",
       "files": ["third_party/zstd/LICENSE"],
       "paths": ["third_party/zstd"]
-    },
-    {
-      "name": "ZXC",
-      "url": "https://github.com/serenedb/zxc",
-      "license": "BSD-3-Clause",
-      "files": ["third_party/zxc/LICENSE"],
-      "paths": ["third_party/zxc"]
     }
   ]
 }

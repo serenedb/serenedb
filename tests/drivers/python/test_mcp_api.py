@@ -1,6 +1,6 @@
 """MCP (Model Context Protocol) endpoint tests.
 
-Exercises the stateless Streamable HTTP transport at /_mcp: JSON-RPC
+Exercises the stateless Streamable HTTP transport at /mcp: JSON-RPC
 initialize, tools/list and the documentation tools over the embedded docs.
 Skipped wholesale when no HTTP endpoint is configured (SDB_DRV_HTTP_PORT).
 """
@@ -47,16 +47,16 @@ def conn():
     c.close()
 
 
-def post(conn, payload, raw: str | None = None):
+def post(conn, payload, raw: str | None = None, auth: str = AUTH):
     body = raw if raw is not None else json.dumps(payload)
     conn.request(
         "POST",
-        "/_mcp",
+        "/mcp",
         body=body,
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
-            "Authorization": AUTH,
+            "Authorization": auth,
         },
     )
     response = conn.getresponse()
@@ -82,7 +82,7 @@ def call_tool(conn, name, arguments):
 
 
 def test_get_is_method_not_allowed(conn):
-    conn.request("GET", "/_mcp", headers={"Authorization": AUTH})
+    conn.request("GET", "/mcp", headers={"Authorization": AUTH})
     response = conn.getresponse()
     body = json.loads(response.read())
     assert response.status == 405
@@ -410,6 +410,56 @@ def test_check_sql_refuses_what_it_would_run(conn):
     for sql in ("SELECT 1; SELECT 2", "EXPLAIN ANALYZE SELECT 1"):
         text, is_error = call_tool(conn, "check_sql", {"sql": sql})
         assert is_error and text.startswith("check_sql:"), text
+
+
+def test_check_sql_never_runs_the_statement(conn):
+    import psycopg
+    from spec_loader import conn_kwargs
+
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("DROP TABLE IF EXISTS drv_mcp_kept")
+        pg.execute("CREATE TABLE drv_mcp_kept (a INT)")
+        pg.execute("INSERT INTO drv_mcp_kept VALUES (1)")
+        try:
+            for sql in ("ANALYZE DELETE FROM drv_mcp_kept",
+                        "(ANALYZE) DELETE FROM drv_mcp_kept",
+                        "analyze verbose DELETE FROM drv_mcp_kept"):
+                text, _ = call_tool(conn, "check_sql", {"sql": sql})
+                assert text.startswith("Invalid: Parser Error"), (sql, text)
+            kept = pg.execute("SELECT count(*) FROM drv_mcp_kept").fetchone()[0]
+            assert kept == 1
+        finally:
+            pg.execute("DROP TABLE drv_mcp_kept")
+
+
+def test_tools_report_a_session_that_cannot_open(conn):
+    import psycopg
+    from spec_loader import conn_kwargs
+
+    role, password = "drv_mcp_no_session", "drv-mcp-no-session-pw"
+    auth = "Basic " + base64.b64encode(f"{role}:{password}".encode()).decode()
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(
+            f"CREATE ROLE {role} LOGIN PASSWORD '{password}' CONNECTION LIMIT 0")
+        try:
+            for name, arguments in (
+                ("check_sql", {"sql": "SELECT 1"}),
+                ("read_doc", {"path": "cookbook/search/autocomplete.md"}),
+            ):
+                response, body = post(
+                    conn,
+                    {"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                     "params": {"name": name, "arguments": arguments}},
+                    auth=auth,
+                )
+                assert response.status == 200, body
+                result = body["result"]
+                assert result["isError"], result
+                assert result["content"][0]["text"].startswith(
+                    f"{name} failed: "), result
+        finally:
+            pg.execute(f"DROP ROLE {role}")
 
 
 def test_search_docs_reads_questions_and_pasted_errors(conn):

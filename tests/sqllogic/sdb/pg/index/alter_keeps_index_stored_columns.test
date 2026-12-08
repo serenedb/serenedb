@@ -1,0 +1,169 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY akisc_whole AS generate_wildcard_ngrams(keyword(), 3)
+
+
+statement ok
+CREATE TABLE akisc_codes (id INT PRIMARY KEY, w TEXT, n INT)
+  WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX akisc_codes_idx ON akisc_codes USING inverted (id, w akisc_whole)
+
+
+statement ok
+INSERT INTO akisc_codes VALUES (1, 'percent_alpha_one', 1), (2, 'beta_two', 2), (3, 'alpha', 3)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) akisc_codes
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE akisc_codes ADD COLUMN extra INT DEFAULT 1
+
+
+statement ok
+ROLLBACK
+
+
+query
+SELECT id FROM akisc_codes WHERE w LIKE '%alpha%' ORDER BY id
+----
+id
+1
+3
+
+
+statement ok
+ALTER TABLE akisc_codes ALTER COLUMN n TYPE BIGINT
+
+
+query
+SELECT id FROM akisc_codes WHERE w LIKE '%alpha%' ORDER BY id
+----
+id
+1
+3
+
+
+statement ok
+VACUUM (COMPACT_TABLE) akisc_codes
+
+
+query
+SELECT id FROM akisc_codes WHERE w LIKE '%alpha%' ORDER BY id
+----
+id
+1
+3
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY akisc_wild AS
+    generate_wildcard_ngrams(split_text_csv(' '), 3) WITH (frequency, position)
+
+
+statement ok
+CREATE TABLE akisc_docs (id INT PRIMARY KEY, body TEXT)
+  WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX akisc_docs_idx ON akisc_docs USING inverted (id, body akisc_wild)
+
+
+statement ok
+INSERT INTO akisc_docs VALUES (1, 'quick brown fox'), (2, 'slow quail'), (3, 'quack duck')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) akisc_docs
+
+
+statement ok
+ALTER TABLE akisc_docs ADD COLUMN extra INT DEFAULT 1
+
+
+query
+SELECT id FROM akisc_docs_idx WHERE body @@ ts_like('q%k') ORDER BY id
+----
+id
+1
+3
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY akisc_geo AS encode_geojson()
+
+
+statement ok
+CREATE TABLE akisc_places (id INT PRIMARY KEY, geo JSON)
+  WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX akisc_places_idx ON akisc_places USING inverted (id, geo akisc_geo)
+
+
+statement ok
+INSERT INTO akisc_places VALUES
+    (1, '{"type":"Point","coordinates":[37.6,55.71]}'),
+    (2, '{"type":"Point","coordinates":[10,10]}'),
+    (3, '{"type":"Point","coordinates":[37.61,55.72]}')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) akisc_places
+
+
+statement ok
+ALTER TABLE akisc_places ADD COLUMN extra INT DEFAULT 1
+
+
+query
+SELECT id FROM akisc_places_idx
+WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.5,55.6],[37.7,55.6],[37.7,55.8],[37.5,55.8],[37.5,55.6]]]}')
+ORDER BY id
+----
+id
+1
+3
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY akisc_words AS split_text(case := 'lower') WITH (frequency)
+
+
+statement ok
+CREATE TABLE akisc_expr (id INT PRIMARY KEY, body TEXT, n INT)
+  WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX akisc_expr_idx ON akisc_expr
+  USING inverted (id, (lower(body)) akisc_words, (lower(body)) included())
+
+
+statement ok
+INSERT INTO akisc_expr VALUES (1, 'Quick Brown Fox', 1), (2, 'Brown Quick Fox', 2), (3, 'Lazy Dog', 3)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) akisc_expr
+
+
+statement ok
+ALTER TABLE akisc_expr ALTER COLUMN n TYPE BIGINT
+
+
+query
+SELECT id, lower(body) AS stored FROM akisc_expr_idx WHERE lower(body) @@ 'quick' ORDER BY id
+----
+id	stored
+1	quick brown fox
+2	brown quick fox

@@ -26,6 +26,7 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
+#include <duckdb/catalog/catalog_entry/role_entry.hpp>
 #include <duckdb/catalog/catalog_transaction.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/main/config.hpp>
@@ -41,7 +42,6 @@
 #include "backup/pg_control.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/role.h"
 #include "network/credentials.h"
 #include "network/listen_protocol.h"
 #include "network/pg/hba.h"
@@ -50,7 +50,8 @@
 ABSL_FLAG(
   std::vector<std::string>, listen, {"postgres://127.0.0.1:7890"},
   "Listener URL(s), comma-separated or repeated (last-wins). Each is one "
-  "listener: postgres://host:port[?sslmode=...], http(s)://host:port?api=es, "
+  "listener: postgres://host:port[?sslmode=...], "
+  "http(s)://host:port?api=mcp&api=otel (es needs a listener of its own), "
   "postgres:///path/to.sock (unix). A postgres listener needs an explicit "
   "port, http(s) defaults to 80/443; a path after the port is ignored.");
 
@@ -85,19 +86,14 @@ ABSL_FLAG(uint64_t, max_connections, 0,
 namespace sdb {
 namespace {
 
-// Per-role credential source: looks the connecting user up in the catalog and,
-// if the role carries a stored SCRAM verifier (rolpassword), returns it so the
-// connection must authenticate. A role with no stored password returns nullopt
-// -> the pg-wire/http layer treats that as trust (logs in without a password),
-// matching PostgreSQL's "no password set" behaviour.
 class CatalogCredentialProvider final : public network::CredentialProvider {
  public:
   std::optional<network::Credential> LookupCredential(
     std::string_view username) const final {
     std::string stored;
-    catalog::ReadEntry<catalog::RoleCatalogEntry>(
+    catalog::ReadEntry<duckdb::RoleEntry>(
       username,
-      [&](const catalog::RoleCatalogEntry& role) { stored = role.Password(); });
+      [&](const duckdb::RoleEntry& role) { stored = role.Password(); });
     if (stored.empty()) {
       return std::nullopt;
     }
@@ -114,7 +110,7 @@ class CatalogCredentialProvider final : public network::CredentialProvider {
 
   network::ScramVerifier MockScram(std::string_view username) const final {
     return network::MockScramVerifier(
-      username, backup::PositionSource::Instance().MockNonce());
+      username, backup::PositionSource::Instance().GetMockNonce());
   }
 };
 

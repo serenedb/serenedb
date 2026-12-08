@@ -48,7 +48,7 @@ struct StaticView {
 };
 
 inline constexpr duckdb::AclItem kPublicSelect{
-  .grantee = kPublicGrantee,
+  .grantee = duckdb::ACL_ID_PUBLIC,
   .grantor = kRootUser,
   .privs = duckdb::AclMode::Select};
 
@@ -64,6 +64,7 @@ const SystemTable* FindSystemTable(duckdb::idx_t oid);
 std::span<SystemTable* const> SystemTableFunctions();
 const StaticView* GetSystemView(std::string_view schema, std::string_view name);
 const StaticView* FindSystemView(duckdb::idx_t oid);
+duckdb::idx_t SystemRuleRelation(duckdb::idx_t rule);
 duckdb::idx_t SystemRelationOid(std::string_view schema, std::string_view name);
 const duckdb::CreateMacroInfo* GetSystemFunction(std::string_view schema,
                                                  std::string_view name,
@@ -71,6 +72,7 @@ const duckdb::CreateMacroInfo* GetSystemFunction(std::string_view schema,
 
 const duckdb::Permissions& SystemPermissions(bool superuser_only);
 const duckdb::Permissions& SchemaPermissions();
+const duckdb::Permissions& PublicSchemaPermissions();
 
 void VisitSystemTables(std::string_view schema,
                        absl::FunctionRef<void(const SystemTable&)> visitor);

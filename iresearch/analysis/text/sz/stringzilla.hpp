@@ -50,89 +50,41 @@
 #include <stringzilla/utf8_tokens/sve2.h>
 #include <stringzilla/utf8_uncased_fold/neon.h>
 #include <stringzilla/utf8_uncased_fold/sve2.h>
-#ifdef __linux__
-#include <sys/auxv.h>
-#include <sys/prctl.h>
-#endif
 #endif
 
 #include <cstddef>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 
 namespace irs::analysis::sz {
 
 using SegmentFn = sz_size_t (*)(sz_cptr_t, sz_size_t, sz_size_t*, sz_size_t*,
                                 sz_size_t, sz_size_t*);
 
-#ifdef __x86_64__
-inline bool HasAvx512() noexcept {
 #ifdef ABSL_HAVE_MEMORY_SANITIZER
-  return false;
+inline constexpr bool kAvx512Kernels = false;
 #else
-  static const bool kHas = __builtin_cpu_supports("avx512bw") &&
-                           __builtin_cpu_supports("avx512vl") &&
-                           __builtin_cpu_supports("avx512dq") &&
-                           __builtin_cpu_supports("avx512vbmi") &&
-                           __builtin_cpu_supports("avx512vbmi2");
-  return kHas;
+inline constexpr bool kAvx512Kernels = true;
 #endif
-}
 
-inline bool HasAvx512Bw() noexcept {
-#ifdef ABSL_HAVE_MEMORY_SANITIZER
-  return false;
-#else
-  static const bool kHas = __builtin_cpu_supports("avx512f") &&
-                           __builtin_cpu_supports("avx512vl") &&
-                           __builtin_cpu_supports("avx512bw");
-  return kHas;
-#endif
-}
-#elif defined(__aarch64__)
-inline bool HasSve() noexcept {
-#ifdef __linux__
-  static const bool kHas = (getauxval(AT_HWCAP) & HWCAP_SVE) != 0;
-  return kHas;
-#else
-  return false;
-#endif
-}
+inline bool UseIcelake() noexcept { return kAvx512Kernels && HasAvx512Vbmi2(); }
 
-inline bool HasSve2() noexcept {
-#ifdef __linux__
-  static const bool kHas = (getauxval(AT_HWCAP2) & HWCAP2_SVE2) != 0;
-  return kHas;
-#else
-  return false;
-#endif
-}
+inline bool UseSkylake() noexcept { return kAvx512Kernels && HasAvx512(); }
 
-inline constexpr int kNeonBytes = 16;
+inline constexpr uint32_t kNeonBytes = 16;
 
-inline bool HasWideSve2() noexcept {
-#ifdef __linux__
-  static const bool kHas = [] {
-    if (!HasSve2()) {
-      return false;
-    }
-    const int vl = prctl(PR_SVE_GET_VL);
-    return vl > 0 && (vl & PR_SVE_VL_LEN_MASK) > kNeonBytes;
-  }();
-  return kHas;
-#else
-  return false;
-#endif
+inline bool UseWideSve2() noexcept {
+  return HasSve2() && SveBytes() > kNeonBytes;
 }
-#endif
 
 inline size_t Norm(const char* in, size_t n, sz_normal_form_t form,
                    char* out) noexcept {
 #ifdef __x86_64__
-  if (HasAvx512()) {
+  if (UseIcelake()) {
     return sz_utf8_norm_icelake(in, n, form, out);
   }
-  if (HasAvx512Bw()) {
+  if (UseSkylake()) {
     return sz_utf8_norm_skylake(in, n, form, out);
   }
   return sz_utf8_norm_haswell(in, n, form, out);
@@ -191,7 +143,7 @@ inline constexpr size_t kSerialFoldBytesAvx512 = 6;
 
 inline size_t Fold(const char* in, size_t n, char* out) noexcept {
 #ifdef __x86_64__
-  if (HasAvx512()) {
+  if (UseIcelake()) {
     if (n < kSerialFoldBytesAvx512 &&
         (n == 0 || static_cast<uint8_t>(in[0]) < 0xE0)) {
       return sz_utf8_uncased_fold_serial(in, n, out);
@@ -203,7 +155,7 @@ inline size_t Fold(const char* in, size_t n, char* out) noexcept {
   }
   return sz_utf8_uncased_fold_haswell(in, n, out);
 #elif defined(__aarch64__)
-  if (HasWideSve2()) {
+  if (UseWideSve2()) {
     return sz_utf8_uncased_fold_sve2(in, n, out);
   }
   return sz_utf8_uncased_fold_neon(in, n, out);
@@ -217,7 +169,7 @@ template<auto Haswell, auto Icelake>
 inline size_t Dispatch(const char* text, size_t length, size_t* starts,
                        size_t* lengths, size_t capacity,
                        size_t* consumed) noexcept {
-  if (HasAvx512()) {
+  if (UseIcelake()) {
     return Icelake(text, length, starts, lengths, capacity, consumed);
   }
   return Haswell(text, length, starts, lengths, capacity, consumed);
@@ -228,7 +180,7 @@ inline constexpr size_t kSerialSentenceBytes = 48;
 inline size_t Sentences(const char* text, size_t length, size_t* starts,
                         size_t* lengths, size_t capacity,
                         size_t* consumed) noexcept {
-  if (!HasAvx512() && length < kSerialSentenceBytes) {
+  if (!UseIcelake() && length < kSerialSentenceBytes) {
     return sz_utf8_sentences_serial(text, length, starts, lengths, capacity,
                                     consumed);
   }
@@ -266,7 +218,7 @@ inline SegmentFn GraphemesFor(const char* text, size_t length) noexcept {
   if (length < kSerialGraphemeBytes) {
     return sz_utf8_graphemes_serial;
   }
-  if (HasAvx512() && HasFourByteLead(text, length)) {
+  if (UseIcelake() && HasFourByteLead(text, length)) {
     return sz_utf8_graphemes_icelake;
   }
   return sz_utf8_graphemes_haswell;
@@ -286,7 +238,7 @@ inline size_t Sentences(const char* text, size_t length, size_t* starts,
 inline size_t Newlines(const char* text, size_t length, size_t* offsets,
                        size_t* lengths, size_t capacity,
                        size_t* consumed) noexcept {
-  if (HasWideSve2()) {
+  if (UseWideSve2()) {
     return sz_utf8_newlines_sve2(text, length, offsets, lengths, capacity,
                                  consumed);
   }
@@ -295,7 +247,7 @@ inline size_t Newlines(const char* text, size_t length, size_t* offsets,
 }
 
 inline SegmentFn GraphemesFor(const char*, size_t) noexcept {
-  if (HasWideSve2()) {
+  if (UseWideSve2()) {
     return sz_utf8_graphemes_sve2;
   }
   return sz_utf8_graphemes_neon;

@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
@@ -88,15 +89,15 @@ def _run_until_ready(datadir: Path) -> _Server:
 def test_info_timeline(tmp_path: Path) -> None:
     datadir = tmp_path / "data"
     first = _run_until_ready(datadir)
-    for line in ("starting SereneDB ", "Created database directory: ",
+    for line in ("starting SereneDB ", "Created server directory: ",
                  f"listening on postgres://127.0.0.1:{first.port}",
                  "SereneDB is ready for business",
                  "received shutdown signal", "SereneDB is shut down"):
         assert line in first.output(), first.output()
 
     second = _run_until_ready(datadir)
-    assert "Created database directory" not in second.output(), second.output()
-    assert "replayed the log" not in second.output(), second.output()
+    assert "Created server directory" not in second.output(), second.output()
+    assert "replayed the WAL" not in second.output(), second.output()
 
 
 def test_trace_logging_shuts_down_cleanly(tmp_path: Path) -> None:
@@ -126,7 +127,7 @@ def test_recovery_summary_after_a_crash(tmp_path: Path) -> None:
         server.proc.wait(timeout=60)
 
     restarted = _run_until_ready(datadir)
-    assert ("recovery: replayed the log into 1 of 1 table(s) in "
+    assert ("recovery: replayed the WAL into 1 of 1 table(s) in "
             in restarted.output()), restarted.output()
 
 
@@ -147,14 +148,14 @@ def test_search_table_recovery_summary_after_a_crash(tmp_path: Path) -> None:
         server.proc.wait(timeout=60)
 
     restarted = _run_until_ready(datadir)
-    assert ("recovery: replayed the log into 1 of 2 table(s) in "
+    assert ("recovery: replayed the WAL into 1 of 2 table(s) in "
             in restarted.output()), restarted.output()
 
 
 def test_terminate_while_starting(tmp_path: Path) -> None:
     server = _Server(tmp_path / "data")
     deadline = time.monotonic() + 60
-    while "Created database directory: " not in server.output():
+    while "Created server directory: " not in server.output():
         assert server.proc.poll() is None, server.output()
         assert time.monotonic() < deadline, server.output()
         time.sleep(0.005)
@@ -172,13 +173,60 @@ def test_second_instance_on_the_same_datadir(tmp_path: Path) -> None:
         second = _Server(datadir)
         try:
             assert second.proc.wait(timeout=60) != 0, second.output()
-            assert (f"the data directory is in use: '{datadir}/PG_VERSION' "
+            assert (f"the server directory is in use: '{datadir}/PG_VERSION' "
                     "is locked by a running server or a read-only attachment"
                     in second.output()), second.output()
         finally:
             second.stop()
     finally:
         first.stop()
+
+
+@pytest.mark.parametrize("flag,name", [("wal_directory", "wal"),
+                                       ("temp_directory", "temp")])
+def test_a_directory_of_a_running_server_is_refused(
+        tmp_path: Path, flag: str, name: str) -> None:
+    first_dir = tmp_path / "first"
+    first = _Server(first_dir)
+    try:
+        assert first.wait_ready(), first.output()
+        with psycopg.connect(host="127.0.0.1", port=first.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
+            conn.execute("CREATE TABLE t (a INT)")
+            conn.execute("INSERT INTO t VALUES (1)")
+        directory = first_dir / name
+        files = sorted(path.name for path in directory.iterdir())
+        second = _Server(tmp_path / "second", args=(f"--{flag}={directory}",))
+        try:
+            assert second.proc.wait(timeout=60) != 0, second.output()
+            output = second.output()
+            assert str(directory) in output, output
+            assert "is in use by another running server" in output, output
+        finally:
+            second.stop()
+        assert sorted(path.name for path in directory.iterdir()) == files
+        with psycopg.connect(host="127.0.0.1", port=first.port,
+                             user="postgres", dbname="postgres") as conn:
+            assert conn.execute("SELECT count(*) FROM t").fetchone()[0] == 1
+    finally:
+        first.stop()
+
+
+@pytest.mark.parametrize("spelling", ["{}", "{}/../shared/"])
+def test_one_directory_for_the_wal_and_the_temporary_files_is_refused(
+        tmp_path: Path, spelling: str) -> None:
+    shared = tmp_path / "shared"
+    temp = spelling.format(shared)
+    server = _Server(tmp_path / "data", args=(f"--wal_directory={shared}",
+                                              f"--temp_directory={temp}"))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert ("the WAL directory and the temporary directory are both "
+                f"'{temp}': give --wal_directory and --temp_directory "
+                "different directories" in server.output()), server.output()
+    finally:
+        server.stop()
 
 
 SEARCH_FAULT = "search_start_throws"
@@ -225,6 +273,19 @@ def test_io_threads(tmp_path: Path) -> None:
         server.stop()
 
 
+def test_max_temp_directory_size(tmp_path: Path) -> None:
+    server = _Server(tmp_path / "data", args=("--max_temp_directory_size=3GiB",))
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres") as conn:
+            assert conn.execute(
+                "SELECT current_setting('max_temp_directory_size')"
+            ).fetchone() == ("3.0 GiB",)
+    finally:
+        server.stop()
+
+
 def test_server_directory_flag_without_a_positional(tmp_path: Path) -> None:
     datadir = tmp_path / "data"
     server = _Server(datadir, datadir_flag=True)
@@ -240,7 +301,7 @@ def test_two_positional_data_directories(tmp_path: Path) -> None:
         [SERENED_BIN, str(tmp_path / "a"), str(tmp_path / "b")],
         capture_output=True, text=True, timeout=60)
     assert result.returncode != 0, result
-    assert ("expected at most one positional data-dir arg"
+    assert ("expected at most one positional server-dir arg"
             in result.stderr), result
     assert not (tmp_path / "a").exists()
 
@@ -252,7 +313,7 @@ def test_a_data_directory_that_cannot_be_created(tmp_path: Path) -> None:
     result = subprocess.run([SERENED_BIN, str(datadir)], capture_output=True,
                             text=True, timeout=60)
     assert result.returncode != 0, result
-    assert (f"Unable to create database directory '{datadir}'"
+    assert (f"Unable to create directory '{datadir}'"
             in result.stdout + result.stderr), result
 
 
@@ -263,9 +324,11 @@ def test_a_pg_version_that_cannot_be_checked(tmp_path: Path) -> None:
     result = subprocess.run([SERENED_BIN, str(datadir)], capture_output=True,
                             text=True, timeout=60)
     assert result.returncode != 0, result
-    assert (f"Unable to check '{datadir}/PG_VERSION'"
-            in result.stdout + result.stderr), result
-    assert not (datadir / "engine_v1").exists()
+    output = result.stdout + result.stderr
+    assert (f"Unable to open '{datadir}/PG_VERSION': Cannot check whether"
+            in output), result
+    assert "exists: Too many levels of symbolic links" in output, result
+    assert [path.name for path in datadir.iterdir()] == ["PG_VERSION"]
 
 
 @pytest.mark.parametrize("relative", [True, False])
@@ -317,6 +380,14 @@ def _wait_listening(server: _Server, port: int) -> None:
         time.sleep(0.2)
 
 
+def _wait_logged(server: _Server, text: str) -> None:
+    deadline = time.monotonic() + 60
+    while text not in server.output():
+        assert server.proc.poll() is None, server.output()
+        assert time.monotonic() < deadline, server.output()
+        time.sleep(0.2)
+
+
 def test_verify_full_listener_with_its_own_ca(tmp_path: Path) -> None:
     pem = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
     reserved = reserve_port()
@@ -327,7 +398,7 @@ def test_verify_full_listener_with_its_own_ca(tmp_path: Path) -> None:
                      args=("--tls_min_version=1.3",))
     try:
         _wait_listening(server, port)
-        assert f"listening on postgres://127.0.0.1:{port}" in server.output()
+        _wait_logged(server, f"listening on postgres://127.0.0.1:{port}")
         assert ", tls)" in server.output(), server.output()
     finally:
         server.stop()
@@ -351,7 +422,7 @@ def test_abstract_unix_socket(tmp_path: Path) -> None:
                     pass
             assert time.monotonic() < deadline, server.output()
             time.sleep(0.2)
-        assert f"(unix:@{name})" in server.output(), server.output()
+        _wait_logged(server, f"(unix:@{name})")
     finally:
         server.stop()
 
@@ -366,6 +437,31 @@ def test_unknown_unix_socket_group(tmp_path: Path, socket_dir: Path) -> None:
                 in server.output()), server.output()
     finally:
         server.stop()
+
+
+@pytest.mark.parametrize(("listen", "message"), [
+    ("postgres://127.0.0.1:{port}?proxy_from=10.0.0.0/8",
+     "'proxy_from' needs proxy_protocol in endpoint"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require",
+     "needs proxy_from: the addresses of the proxies trusted to send a "
+     "client's address"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require&proxy_from=nowhere",
+     "invalid proxy_from in endpoint"),
+    ("postgres://{socket_dir}?proxy_protocol=optional&proxy_from=10.0.0.1",
+     "'proxy_from' is not valid on a unix endpoint"),
+])
+def test_a_proxy_listener_without_trusted_proxies_is_refused(
+        tmp_path: Path, socket_dir: Path, listen: str, message: str) -> None:
+    reserved = reserve_port()
+    server = _Server(tmp_path / "data",
+                     listen.format(port=reserved.getsockname()[1],
+                                   socket_dir=socket_dir))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert message in server.output(), server.output()
+    finally:
+        server.stop()
+        reserved.close()
 
 
 @pytest.mark.parametrize("port", ["0", "65536", "70000"])
@@ -510,6 +606,48 @@ def test_startup_parameters_on_a_unix_socket(tmp_path: Path,
                     "unix_startup", "5s")
     finally:
         server.stop()
+
+
+def test_copy_and_binds_on_a_unix_socket_and_over_tls(tmp_path: Path,
+                                                       socket_dir: Path) -> None:
+    pem = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
+    reserved = reserve_port()
+    tls_port = reserved.getsockname()[1]
+    server = _Server(tmp_path / "data",
+                     f"postgres://{socket_dir}?port=5432,"
+                     f"postgres://127.0.0.1:{tls_port}?sslmode=require"
+                     f"&cert={pem}&key={pem}")
+    targets = [{"host": str(socket_dir), "port": 5432},
+               {"host": "127.0.0.1", "port": tls_port, "sslmode": "require"}]
+    try:
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                psycopg.connect(user="postgres", dbname="postgres",
+                                **targets[0]).close()
+                break
+            except psycopg.OperationalError:
+                assert (server.proc.poll() is None
+                        and time.monotonic() < deadline), server.output()
+                time.sleep(0.2)
+        _wait_listening(server, tls_port)
+        for k, target in enumerate(targets):
+            with psycopg.connect(user="postgres", dbname="postgres",
+                                 autocommit=True, **target) as conn:
+                table = f"transport_copy_{k}"
+                conn.execute(f"CREATE TABLE {table} (x INT, label TEXT)")
+                with conn.cursor() as cur:
+                    with cur.copy(f"COPY {table} FROM STDIN") as cp:
+                        cp.write(b"1\tone\n")
+                        time.sleep(0.2)
+                        cp.write(b"2\ttwo\n")
+                    cur.execute(f"SELECT count(*), sum(x) FROM {table}")
+                    assert cur.fetchone() == (2, 3)
+                    cur.execute("SELECT %b::numeric + 1", [Decimal("1.5")])
+                    assert cur.fetchone() == (Decimal("2.5"),)
+    finally:
+        server.stop()
+        reserved.close()
 
 
 def _qemu_x86_64() -> str | None:

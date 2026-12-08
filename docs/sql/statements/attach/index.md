@@ -15,7 +15,7 @@ Each kind of database has its own dedicated page:
 - [PostgreSQL](./postgres.md) — attach an external PostgreSQL database over a connection string.
 - [DuckDB](./duckdb.md) — attach a DuckDB database file, including remote files over HTTP and S3.
 
-An attachment belongs to the server, not to the session that made it: every session, in every database, sees it until `DETACH` or a restart of the server. For a **persistent** attachment of a PostgreSQL or ClickHouse instance, a DuckDB file or a SereneDB database directory — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](../create_server/index.md) instead.
+An attachment belongs to the server, not to the session that made it: every session, in every database, sees it until `DETACH` or a restart of the server. `ATTACH` and `DETACH` require a superuser. For a **persistent** attachment of a PostgreSQL or ClickHouse instance, a DuckDB file or a SereneDB database directory — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](../create_server/index.md) instead.
 
 ## `ATTACH`
 
@@ -29,11 +29,13 @@ The type of an attached database is either given explicitly with the `TYPE` opti
 
 - A **file path** attaches a [DuckDB database file](./duckdb.md).
 - A **connection string** (e.g. `host=… port=…`) attaches an external [PostgreSQL database](./postgres.md) with `TYPE postgres`.
-- A **data directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](../create_server/index.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.
+- A **server directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](../create_server/index.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.
 
 By default, `ATTACH` opens a database for reading and writing. Pass `READ_ONLY` to open it for reading only.
 
 Use `IF NOT EXISTS` to attach only when the alias is not already in use, or `OR REPLACE` to detach and replace an existing alias. An explicit alias can be given with `AS`; otherwise it is inferred from the database name.
+
+Inside a transaction, the new database is attached at once; rolling the transaction back detaches it again and, for `OR REPLACE`, attaches the database it replaced, which is closed only once the transaction commits.
 
 ## `DETACH`
 
@@ -111,7 +113,7 @@ Creates the table `default_db.my_schema.tbl`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_031" />
 
-If we create a conflict (i.e., we have both a schema and a catalog with the same name) the system requests that a fully qualified path is used instead:
+If both a schema of the current database and a database have the name, the name is the schema, and the database is reached with a fully qualified path. Creates the table `default_db.db22.tbl2`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_032" />
 

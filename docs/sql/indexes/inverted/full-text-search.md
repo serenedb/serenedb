@@ -55,8 +55,10 @@ The `##` operator builds a **proximity phrase** by chaining parts left to right:
 
 Each side of a `##` is a single **phrase part**. A part may be:
 
-- a **bare word** — but only a *single* token (a multi-word string is not a phrase part; use `ts_phrase` for that), or
+- a **bare string**, the same part as [`ts_phrase`](../../functions/search/full-text.md#ts_phrase) of it: the column's dictionary analyzes it, so with a dictionary that splits and lowercases words `'Quick Brown' ## 'fox'` matches `quick brown fox`, or
 - one of [`ts_phrase`](../../functions/search/full-text.md#ts_phrase), [`ts_starts_with`](../../functions/search/full-text.md#ts_starts_with), [`ts_like`](../../functions/search/full-text.md#ts_like), [`ts_regexp`](../../functions/search/full-text.md#ts_regexp), [`ts_levenshtein`](../../functions/search/full-text.md#ts_levenshtein), [`ts_any`](../../functions/search/full-text.md#ts_any) or [`ts_between`](../../functions/search/full-text.md#ts_between).
+
+A `ts_phrase` part keeps all its segments and gaps, so `ts_phrase('quick', 1, 'fox') ## 'dog'` matches `quick brown fox dog`. A part is never sloppy: `slop := N` or `::slop(N)` on a part fails with `## part must not carry a slop modifier`. The strings of a `ts_any` part go through the column's dictionary too, and each one stands for a single position: a string the dictionary splits into several, such as `'quick fox'`, fails with `## ts_any phrase part term 'quick fox' spans several positions`.
 
 These part types **mix freely**: any of them can occupy any position in a single chain, in any combination, with an independent gap between any pair — for example `ts_starts_with('qu') ## 1 ## ts_any(['fox', 'dog'])` chains a prefix part, a gap and an alternatives part.
 
@@ -89,7 +91,7 @@ A phrase without `position` is slower than with it, and the more rows contain al
 - `Verify: table filter`: the phrase is listed under `Table Filter` and checked together with the query's other filters, and the `Index Filter` looks up its words. This is the cheaper form when other conditions reject many rows. A phrase gets it when every row has to match it and the query doesn't rank by its score: no ranking, a constant score, or the phrase or a group around it scored with [`::score('constant(1)')` or `::score(NULL)`](../../functions/search/scoring.md#score-modifier).
 - `Verify: inline`: the phrase stays in the `Index Filter` and is checked as the index finds the rows. This applies to a phrase ranked by its score, under `OR` or `NOT`, in a query ranked by vector distance or calling [`ts_offsets`](../../functions/search/highlighting.md), in `ts_dict_agg`, and with a `ts_levenshtein` part while [`sdb_levenshtein_max_terms`](./maintenance.md#session-settings) isn't `0`.
 
-Without `position` and without the column's text, a phrase of two or more words fails with `ts_phrase on a column without positions needs the column's text in the index`. On a column indexed without a dictionary, which holds each value as one term, a phrase of two or more parts fails with `ts_phrase on a column without a text search dictionary matches only whole values`. Both messages start with the call that holds the phrase: `ts_phrase`, `##` or `to_tsquery`.
+Without `position` and without the column's text, a phrase of two or more words fails with `ts_phrase on a column without positions needs the column's text in the index`. On a list of JSON values only `position` answers a phrase: without it, the phrase fails with `ts_phrase on a list of JSON values needs positions`, even when the column's text is in the index. On a column indexed without a dictionary, which holds each value as one term, a phrase of two or more parts fails with `ts_phrase on a column without a text search dictionary matches only whole values`. Each message starts with the call that holds the phrase: `ts_phrase`, `##` or `to_tsquery`.
 
 ## Prefix, wildcard and regex
 
@@ -156,11 +158,17 @@ When the alternatives are a list, [`ts_any`](../../functions/search/full-text.md
 
 ## Range queries {#range-queries}
 
-Numeric, temporal, boolean, text and `BLOB` columns support range matching. On a text column each bound is analyzed with the column's dictionary and must give one token, so `keyword`, `normalize_tokens` and `collate_tokens` dictionaries work, and so does a tokenizing one for single-token bounds. [`ts_between`](../../functions/search/full-text.md#ts_between) takes lower and upper bounds (either may be `NULL` for unbounded) and inclusivity flags; [`ts_lt`](../../functions/search/full-text.md#ts_lt), `ts_le`, `ts_gt` and `ts_ge` are single-bound shortcuts:
+Numeric, `UUID`, temporal, boolean, text and `BLOB` columns support range matching. On a text column each bound is analyzed with the column's dictionary and must give one token, so `keyword`, `normalize_tokens` and `collate_tokens` dictionaries work, and so does a tokenizing one for single-token bounds. [`ts_between`](../../functions/search/full-text.md#ts_between) takes lower and upper bounds (either may be `NULL` for unbounded) and inclusivity flags; [`ts_lt`](../../functions/search/full-text.md#ts_lt), `ts_le`, `ts_gt` and `ts_ge` are single-bound shortcuts:
 
 <SqlLogicTest id="sql/indexes/inverted/full-text-search/example_014" />
 
 <SqlLogicTest id="sql/indexes/inverted/full-text-search/example_015" />
+
+A bound on a numeric column may be of any numeric type and selects the rows the same comparison selects on the table: a bound the column can't hold exactly, such as `5.125` on a `DECIMAL(9,2)` column or `6.5` on an `INTEGER` column, keeps the values on its side, and an equality with such a value matches no row. A bound outside the column type's range keeps every value or none. A `UUID` column takes `UUID` bounds and orders its values like their text:
+
+<SqlLogicTest id="sql/indexes/inverted/full-text-search/range_bounds_by_column_type" />
+
+On a numeric, `UUID` or temporal column other than an array, `count(*)` of a range, of an `IN` list, or of either `OR`ed with `IS NULL` is answered from the index's statistics without reading the matching rows, except in segments with deleted rows. A range that admits most of a column's values costs about as much as the values it leaves out.
 
 See the [Range Queries](../../../cookbook/search/range-queries.md) recipe for lexicographic ordering details.
 
@@ -196,11 +204,11 @@ For compatibility with PostgreSQL full-text search, SereneDB accepts the familia
 
 ## Convenience predicates
 
-Several wrapper functions read more naturally than `col @@ ts_*(...)` and expand to exactly that — [`phrase_matches`](../../functions/search/full-text.md#phrase_matches), [`has_all_tokens`](../../functions/search/full-text.md#has_all_tokens), [`has_any_tokens`](../../functions/search/full-text.md#has_any_tokens), [`ngram_matches`](../../functions/search/full-text.md#ngram_matches) and [`levenshtein_matches`](../../functions/search/full-text.md#levenshtein_matches). Plain SQL [`IS NULL` / `IS NOT NULL`](../../functions/search/full-text.md#is-null) on an indexed column is claimed by the index as well. See the [function reference](../../functions/search/full-text.md) for the full list.
+Several wrapper functions read more naturally than `col @@ ts_*(...)` and expand to exactly that — [`phrase_matches`](../../functions/search/full-text.md#phrase_matches), [`has_all_tokens`](../../functions/search/full-text.md#has_all_tokens), [`has_any_tokens`](../../functions/search/full-text.md#has_any_tokens), [`ngram_matches`](../../functions/search/full-text.md#ngram_matches) and [`levenshtein_matches`](../../functions/search/full-text.md#levenshtein_matches). Plain SQL [`IS NULL` / `IS NOT NULL`](../../functions/search/full-text.md#is-null) on an indexed column is answered by the index as well. See the [function reference](../../functions/search/full-text.md) for the full list.
 
 ## Inspecting the query plan
 
-A full-text search is a first-class part of the SQL query plan, not a black box bolted on the side. The `@@` predicate compiles to an **`IRESEARCH_SCAN`** over the inverted index, with the matched terms pushed into the scan as its `Index Filter`. `EXPLAIN` shows it:
+A full-text search is part of the SQL query plan: `@@` appears in it as an **`IRESEARCH_SCAN`** over the inverted index, with the search as the scan's `Index Filter`. `EXPLAIN` shows it:
 
 <SqlLogicTest id="sql/indexes/inverted/full-text-search/inspect_plan" />
 
@@ -210,9 +218,9 @@ When the query keeps only some of the matches — `ORDER BY … LIMIT k`, a plai
 
 Columns the index stores (`INCLUDE`d columns) are read from the index, by a `LOOKUP_JOIN` with an `IRESEARCH_SCAN` on its right. Other columns are read from the indexed table or view. When the query also returns stored columns, or its sort or filters already read a column the index does not store, those columns are read by a `LOOKUP_JOIN` with an `INDEX_SOURCE` on its right, keyed by the row's [identity in the source](./views.md#row-identity), which `Key` names as the source does (`Key: rowid` for a table); otherwise the `LOOKUP_JOIN` into the index reads them as well. A query can therefore show two `LOOKUP_JOIN`s, one above the other.
 
-A predicate the index cannot serve shows up as a `Column Filter` instead, checked row by row after the scan. A condition the index can only narrow down — a [phrase without `position`](#phrases-without-positions), a [geo predicate](./geospatial-search.md#how-rows-are-checked) or a re-checked [`ts_like`](../../functions/search/tokenizers/generate_wildcard_ngrams.md) pattern — keeps its lookup in the `Index Filter` and lists the exact check under `Table Filter`, where it runs with the query's other filters.
+A predicate the index cannot serve shows up as a `Column Filter` instead, checked row by row after the scan. A condition the index can only narrow down — a [phrase without `position`](#phrases-without-positions), a [geo predicate](./geospatial-search.md#how-rows-are-checked) or a [`ts_like`](../../functions/search/tokenizers/generate_wildcard_ngrams.md) pattern the grams can't decide alone — keeps its lookup in the `Index Filter` and lists the exact check under `Table Filter`, where it runs with the query's other filters.
 
-Because the search executes inside the scan, it composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../../../cookbook/performance/profiling.md) for reading plans, and [Ranking](./ranking.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
+A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../../../cookbook/performance/profiling.md) for reading plans, and [Ranking](./ranking.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
 
 ## Relevance ranking {#relevance-ranking}
 

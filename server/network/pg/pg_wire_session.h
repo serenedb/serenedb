@@ -74,6 +74,7 @@
 #include <yaclib/util/helper.hpp>
 
 #include "catalog/catalog.h"
+#include "connector/duckdb_copy_filesystem.h"
 #include "connector/duckdb_pg_text_copy.h"
 #include "network/cancel_registry.h"
 #include "network/connection.h"
@@ -82,6 +83,7 @@
 #include "network/gate.h"
 #include "network/io_executor.h"
 #include "network/pg/frame_reader.h"
+#include "network/pg/hba.h"
 #include "network/pg/pg_frame_codec.h"
 #include "network/pg/protocol_state.h"
 #include "network/pg/startup_request.h"
@@ -102,8 +104,6 @@ namespace sdb::network::pg {
 
 // `ssl` is non-null when TLS is configured; then the pg endpoint runs as
 // SocketKind::MaybeTls and answers SSLRequest with 'S' + an in-band upgrade.
-// `credentials` is the role-decoupled auth seam (null => trust everyone, as
-// today); a future RBAC layer supplies a real provider.
 enum class AuthMethod : uint8_t {
   Scram,
   Md5,
@@ -130,16 +130,19 @@ struct PgServerContext {
   std::chrono::milliseconds auth_timeout{0};
   // HAProxy PROXY-protocol preface policy (off / optional / require).
   ProxyMode proxy = ProxyMode::Off;
+  std::vector<hba::AddrMatcher> proxy_from;
 };
 
 // COPY wire format, from info->format (the lowercased copy-function name).
-// Binary and text are serenedb's own (de)serialized PG COPY formats; parquet
-// needs a seekable file; Other (csv / no FORMAT) goes through DuckDB's writer.
 enum class CopyFormat : uint8_t {
   Other,
   Text,
+  Csv,
   Binary,
   Parquet,
+  Arrow,
+  Arrows,
+  Avro,
 };
 
 // COPY direction over a stdin/stdout pipe. The patched parser rewrites STDIN /
@@ -183,6 +186,7 @@ class PgWireSession
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
   PgWireSession(PgServerContext& ctx, IoExecutor& exec)
@@ -201,6 +205,7 @@ class PgWireSession
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
   PgWireSession(PgServerContext& ctx, IoExecutor& exec)
@@ -219,6 +224,7 @@ class PgWireSession
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
   // Run is the session's sole owner: it grabs the one shared_from_this, starts
@@ -235,12 +241,28 @@ class PgWireSession
   // Stop hook: wake the COPY feeder and interrupt any running query.
   void OnStop() {
     _copy_gate.Kick();
+    _copy_room.Kick();
     if (_cancel_token) {
       _cancel_token->Cancel();
     }
   }
 
  protected:
+  class CopyDataOutput final : public connector::CopyOutput {
+   public:
+    explicit CopyDataOutput(PgWireSession& session) : _session{session} {}
+
+    size_t Write(std::string_view bytes) final {
+      if (!_session.SendBroken()) {
+        WriteCopyData(_session._send, bytes);
+      }
+      return _session._send.TotalCommitted();
+    }
+
+   private:
+    PgWireSession& _session;
+  };
+
   struct ClientTag {};
   PgWireSession(IoExecutor& exec, asio_ns::ssl::context& ssl, ClientTag)
     requires(Kind == SocketKind::Client)
@@ -287,21 +309,14 @@ class PgWireSession
   // writer. Shared so the two sync points cannot drift apart.
   void CommitAndReportReady();
 
-  // The transaction-boundary owners -- the only places the implicit block is
-  // resolved and txn-scoped portals are dropped, so the logic cannot smear.
   // Commit the implicit block if we own it (drops its portals); returns the
   // commit error, if any, for the caller to order against the CommandComplete.
   std::optional<irs::pg::SqlErrorData> CommitImplicitBlock();
-  // Roll the implicit block back if we own it (drops its portals); returns
-  // whether it rolled back (so the caller can fall through to the explicit
-  // case).
-  bool RollbackImplicitBlock();
   // After an explicit BEGIN/COMMIT/ROLLBACK ran: track ownership, and if it
   // closed the transaction drop the portals it owned.
   void AfterTxnStatement();
 
   yaclib::Task<bool> Authenticate();
-  void CapturePeerAddress();
   yaclib::Task<bool> AuthenticateCleartext(const Credential& credential);
   yaclib::Task<bool> AuthenticateMd5(std::string stored_md5);
   yaclib::Task<bool> AuthenticateScram(ScramVerifier verifier, bool doomed);
@@ -354,7 +369,7 @@ class PgWireSession
   // Run the leading statements of a command the parser expanded into several
   // (TRUNCATE of several tables, ALTER ... ADD COLUMN ... DEFAULT <volatile>)
   // in the session's implicit block, and plan the last one into the portal for
-  // ExecutePrepared, which reports its one CommandComplete.
+  // ExecutePrepared, which reports the command's one CommandComplete.
   yaclib::Task<> ExecuteCompound(Portal& portal);
   void HandleClose(std::string_view payload);
   // Re-plan a cached statement whose catalog view has moved on (PG's
@@ -381,7 +396,8 @@ class PgWireSession
     const duckdb::shared_ptr<duckdb::PreparedStatementEntry>& entry = nullptr,
     bool custom = false);
   BindInfo ParseBindVars(std::string_view cursor, const Statement& stmt,
-                         std::string_view statement_name);
+                         std::string_view statement_name,
+                         std::string_view portal_name);
 
   std::string_view DatabaseName() const;
   std::string_view UserName() const;
@@ -424,9 +440,6 @@ class PgWireSession
   // roll back inline; explicit -> invalidate so the next statement surfaces
   // 25P02), returning the discard mode the command loop must enter.
   PostError FunnelError(const std::exception& exception, char type);
-  void WriteCommandTag(const duckdb::PreparedStatement& prepared,
-                       duckdb::QueryResult& result,
-                       duckdb::StatementReturnType return_type);
   void WriteCommandTag(const sdb::pg::CommandTag& tag,
                        duckdb::QueryResult& result,
                        duckdb::StatementReturnType return_type);
@@ -446,12 +459,7 @@ class PgWireSession
   uint32_t _max_conn = 0;
   std::chrono::milliseconds _auth_timeout{0};
   ProxyMode _proxy = ProxyMode::Off;
-  // Client peer IP, captured once from the socket before auth. Unspecified
-  // (the default) for a unix socket or a capture failure -- both no-IP, so the
-  // gate falls back to is_local / fails closed. Normalized so a v4-mapped-v6
-  // loopback reads as IPv4. Feeds HBA CIDR matching and the passwordless-trust
-  // gate (via asio's address::is_loopback()).
-  asio_ns::ip::address _peer_addr;
+  std::span<const hba::AddrMatcher> _proxy_from;
   std::string _system_user;
   FrameReader _frames;
   // The current command frame's pending _recv consume. Normally the command
@@ -472,6 +480,7 @@ class PgWireSession
   // then kicks _copy_gate instead of RequestRun.
   std::atomic_bool _copy_route = false;
   Gate _copy_gate;
+  Gate _copy_room;
   std::atomic_bool _feeder_done = false;
   const bool _client = false;
   // Prepared-statement + portal stores (named + anon slots) and the cross-store

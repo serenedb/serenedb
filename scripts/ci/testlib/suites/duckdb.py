@@ -19,14 +19,12 @@ from .. import reports, store
 from ..scheduler import CRASHED, FAILED, PASSED, SKIPPED, STUCK, Fixture, Outcome, Unit
 from . import BELOW_RESOLUTION, Skip, plan, skipped
 
-SUITES = ("core", "cpp", "avro", "azure", "httpfs", "iceberg", "inet", "markdown",
-          "postgres_scanner", "spatial", "interop")
+SUITES = ("core", "cpp", "azure", "httpfs", "iceberg", "inet", "postgres_scanner", "spatial", "interop")
 SUITE_DIRS = {
-    "core": "third_party/duckdb", "cpp": "third_party/duckdb", "avro": "third_party/duckdb_avro",
+    "core": "third_party/duckdb", "cpp": "third_party/duckdb",
     "azure": "third_party/duckdb_azure", "httpfs": "third_party/duckdb_httpfs",
     "iceberg": "third_party/duckdb_iceberg", "inet": "third_party/duckdb_inet",
-    "markdown": "third_party/duckdb_markdown", "postgres_scanner": "third_party/duckdb_postgres",
-    "spatial": "third_party/duckdb_spatial",
+    "postgres_scanner": "third_party/duckdb_postgres", "spatial": "third_party/duckdb_spatial",
 }
 CORE_SERIAL = (
     "test/sql/storage/concurrent_checkpoint_append_before_snapshot.test_slow",
@@ -350,6 +348,7 @@ def _batch_run(ctx, suite, members, cpp, jobs, may_fail=frozenset()):
 
 def _parse_catch(text, members, label, may_fail=frozenset()):
     wanted = {name for name, _ in members}
+    squeezed = {re.sub(r"\s+", "", name): name for name in wanted}
     rule = "-" * 79
     lines = text.splitlines()
     took = {}
@@ -368,9 +367,16 @@ def _parse_catch(text, members, label, may_fail=frozenset()):
             ended_with[name] = (status, detail)
             pids[pid] = name
             continue
-        if line == rule and i + 1 < len(lines) and lines[i + 1].strip() in wanted:
-            current = lines[i + 1].strip()
-            continue
+        if line == rule:
+            header = []
+            for following in lines[i + 1:i + 6]:
+                if following == rule:
+                    break
+                header.append(following)
+            name = squeezed.get(re.sub(r"\s+", "", "".join(header)))
+            if name:
+                current = name
+                continue
         if current and ": FAILED:" in line and current not in failed and current not in may_fail:
             detail = next((ln.strip() for ln in lines[i + 1:i + 6] if ln.strip()), "")
             failed[current] = f"{line.strip()} {detail}"[:300]
@@ -603,6 +609,7 @@ class S3Fixture(_DockerFixture):
             S3_TEST_SERVER_AVAILABLE="1", AWS_DEFAULT_REGION="eu-west-1",
             AWS_ACCESS_KEY_ID="minio_duckdb_user", AWS_SECRET_ACCESS_KEY="minio_duckdb_user_password",
             DUCKDB_S3_ENDPOINT="duckdb-minio.com:9000", DUCKDB_S3_USE_SSL="false",
+            SDB_S3_ENDPOINT="duckdb-minio.com:9000", SDB_S3_USE_SSL="false",
             S3_ATTACH_DB="s3://test-bucket/presigned/attach.db")
 
 

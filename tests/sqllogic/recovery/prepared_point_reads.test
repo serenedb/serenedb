@@ -82,11 +82,10 @@ query
 EXPLAIN (FORMAT compact) EXECUTE ppr_count(5);
 ----
 QUERY PLAN
-EXECUTE
-  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-    IRESEARCH_SCAN (est=1) Table: ppr; Output: row-count only
-      Index Filter:
-        Bool
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Table: ppr; Output: row-count only
+    Index Filter:
+      Bool
 
 
 statement ok

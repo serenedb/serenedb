@@ -513,18 +513,16 @@ query
 EXPLAIN (FORMAT compact) EXECUTE ppl_offset;
 ----
 QUERY PLAN
-EXECUTE
-  TOP_N (est=3) Top: 3; Offset: 4; Order By: k ASC
-    IRESEARCH_SCAN (est=8192) Table: ppl; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
+TOP_N (est=3) Top: 3; Offset: 4; Order By: k ASC
+  IRESEARCH_SCAN (est=8192) Table: ppl; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
 
 
 query
 EXPLAIN (FORMAT compact) EXECUTE ppln_nulls;
 ----
 QUERY PLAN
-EXECUTE
-  TOP_N (est=3) Top: 3; Offset: 4; Order By: k ASC
-    IRESEARCH_SCAN (est=8192) Table: ppln; Projections: k; Column Filter: optional: ((k IS NULL) OR Dynamic Filter (k < ?))
+TOP_N (est=3) Top: 3; Offset: 4; Order By: k ASC
+  IRESEARCH_SCAN (est=8192) Table: ppln; Projections: k; Column Filter: optional: ((k IS NULL) OR Dynamic Filter (k < ?))
 
 
 query

@@ -50,19 +50,11 @@ c
 # Range filter that statistics confine to the last segment. The filter column
 # is read only for the filter, so the scan stays count-only.
 query
-EXPLAIN SELECT count(*) FROM stk WHERE x >= 20000;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM stk WHERE x >= 20000;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star()  │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Table: stk                │
-│ Output: row-count only    │
-│ Column Filter: x >= 20000 │
-│ ~4,800 rows               │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4800) Table: stk; Output: row-count only; Column Filter: (x >= 20000)
 
 
 query

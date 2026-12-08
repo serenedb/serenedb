@@ -153,27 +153,15 @@ SET sdb_faults = '-SearchIncludeFetchFault'
 
 
 query
-EXPLAIN SELECT pk, ext_only FROM doc_idx
+EXPLAIN (FORMAT compact) SELECT pk, ext_only FROM doc_idx
   WHERE body @@ ts_phrase('alpha') AND tag >= 100
   ORDER BY pk;
 ----
 QUERY PLAN
-╭─ ORDER_BY ──────────────╮
-│ Order By: pk ASC        │
-│ ~1 row                  │
-╰────────────┬────────────╯
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: doc_idx          │
-│ Lookup: search          │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: body(string) │ │
-│ │ Value: alpha        │ │
-│ ╰─────────────────────╯ │
-│ Projections: pk,        │
-│              ext_only   │
-│ ~1 row                  │
-╰─────────────────────────╯
+ORDER_BY (est=1) Order By: pk ASC
+  IRESEARCH_SCAN (est=1) Index: doc_idx; Lookup: search; Projections: pk, ext_only
+    Index Filter:
+      Term {Field: body(string); Value: alpha}
 
 
 query

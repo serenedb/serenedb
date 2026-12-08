@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/catalog/job_schedule.hpp>
 #include <duckdb/catalog/schema_info.hpp>
 #include <duckdb/common/error_data.hpp>
@@ -56,6 +57,7 @@ void VerifySchedule(const duckdb::JobSchedule& schedule);
 
 struct JobRunRecord {
   duckdb::idx_t database_oid = 0;
+  duckdb::idx_t job_oid = 0;
   duckdb::Identifier catalog;
   duckdb::Identifier schema;
   duckdb::Identifier name;
@@ -92,6 +94,7 @@ struct JobState {
   absl::Mutex mutex;
   duckdb::shared_ptr<duckdb::AttachedDatabase> temporary ABSL_GUARDED_BY(mutex);
   duckdb::idx_t session_database = 0;
+  duckdb::vector<duckdb::CatalogSearchEntry> session_path;
   JobDefinition definition;
   JobStatus status;
   uint64_t timer = 0;

@@ -107,6 +107,8 @@ inline constexpr std::string_view kPlainKind = "plain";
 inline constexpr std::string_view kIVFKind = "ivf";
 inline constexpr std::string_view kHNSWKind = "hnsw";
 
+bool IsIncluded(const duckdb::IndexCatalogEntry& index, size_t i);
+
 struct InvertedIndexKey : persistence::KeyRecord {
   std::string expression_text;
 };

@@ -27,20 +27,12 @@ d18_doubles	d38_doubles
 
 
 query
-EXPLAIN SELECT id FROM dex_idx WHERE d18 = 123456789012345.678
+EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d18 = 123456789012345.678
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: dex_idx                 │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Term ─────────────────────╮ │
-│ │ Field: d18(numeric)        │ │
-│ │ Value: 123456789012345.678 │ │
-│ ╰────────────────────────────╯ │
-│ Projections: id                │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: d18(numeric); Value: 123456789012345.678}
 
 
 query
@@ -66,50 +58,26 @@ id
 
 
 query
-EXPLAIN SELECT id FROM dex_idx WHERE d18 = 123456789012345.6785
+EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d18 = 123456789012345.6785
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: dex_idx                                    │
-│ Lookup: search                                    │
-│ Projections: id                                   │
-│ Column Filter:                                    │
-│ CAST(d18 AS DECIMAL(19,4)) = 123456789012345.6785 │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id; Column Filter: (CAST(d18 AS DECIMAL(19,4)) = 123456789012345.6785)
 
 
 query
-EXPLAIN SELECT id FROM dex_idx WHERE d18 >= 123456789012345.6785
+EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d18 >= 123456789012345.6785
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: dex_idx                                     │
-│ Lookup: search                                     │
-│ Projections: id                                    │
-│ Column Filter:                                     │
-│ CAST(d18 AS DECIMAL(19,4)) >= 123456789012345.6785 │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id; Column Filter: (CAST(d18 AS DECIMAL(19,4)) >= 123456789012345.6785)
 
 
 query
-EXPLAIN SELECT id FROM dex_idx WHERE d18 >= 123456789012345.6785 AND d18 <= 999999999999999.999
+EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d18 >= 123456789012345.6785 AND d18 <= 999999999999999.999
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: dex_idx                                     │
-│ Lookup: search                                     │
-│ Index Filter:                                      │
-│ ╭─ Granular Range ─────────────╮                   │
-│ │ Field: d18(numeric)          │                   │
-│ │ Range: <=999999999999999.999 │                   │
-│ ╰──────────────────────────────╯                   │
-│ Column Filter:                                     │
-│ CAST(d18 AS DECIMAL(19,4)) >= 123456789012345.6785 │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Column Filter: (CAST(d18 AS DECIMAL(19,4)) >= 123456789012345.6785); Projections: id
+  Index Filter:
+    Granular Range {Field: d18(numeric); Range: <=999999999999999.999}
 
 
 query
@@ -127,20 +95,12 @@ id
 
 
 query
-EXPLAIN SELECT id FROM dex_idx WHERE d38 = 1234567890123456789012345.12345
+EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d38 = 1234567890123456789012345.12345
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: dex_idx                             │
-│ Lookup: search                             │
-│ Index Filter:                              │
-│ ╭─ Term ─────────────────────────────────╮ │
-│ │ Field: d38(numeric)                    │ │
-│ │ Value: 1234567890123456789012345.12345 │ │
-│ ╰────────────────────────────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: d38(numeric); Value: 1234567890123456789012345.12345}
 
 
 query
@@ -178,22 +138,12 @@ SELECT id FROM dex WHERE d38 > 1234567890123456789012345.123455 ORDER BY id
 
 
 query
-EXPLAIN SELECT id FROM dex_idx WHERE d18 BETWEEN 123456789012345.6785 AND 999999999999999.999
+EXPLAIN (FORMAT compact) SELECT id FROM dex_idx WHERE d18 BETWEEN 123456789012345.6785 AND 999999999999999.999
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: dex_idx                                     │
-│ Lookup: search                                     │
-│ Index Filter:                                      │
-│ ╭─ Granular Range ─────────────╮                   │
-│ │ Field: d18(numeric)          │                   │
-│ │ Range: <=999999999999999.999 │                   │
-│ ╰──────────────────────────────╯                   │
-│ Column Filter:                                     │
-│ CAST(d18 AS DECIMAL(19,4)) >= 123456789012345.6785 │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: dex_idx; Lookup: search; Column Filter: (CAST(d18 AS DECIMAL(19,4)) >= 123456789012345.6785); Projections: id
+  Index Filter:
+    Granular Range {Field: d18(numeric); Range: <=999999999999999.999}
 
 
 query

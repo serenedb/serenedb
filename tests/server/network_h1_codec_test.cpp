@@ -36,7 +36,7 @@ namespace {
 std::string Flatten(sdb::message::SequenceView view) {
   std::string out;
   for (const auto buffer : view) {
-    out.append(static_cast<const char*>(buffer.data()), buffer.size());
+    out.append(reinterpret_cast<const char*>(buffer.data()), buffer.size());
   }
   return out;
 }

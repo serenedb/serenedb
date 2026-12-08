@@ -1,0 +1,7 @@
+query
+SELECT '{"caf\u00e9": 1}'::json ->> 'café' AS a, '{"C:\\temp": 1}'::json ->> 'C:\temp' AS b,
+       '{"C:\\temp": 1}'::json ->> 'C:\\temp' AS c, '{"caf\u00e9": {"x": 2}}'::json #>> '{café,x}' AS d,
+       '{"caf\u00e9": {"x": 2}}'::json -> 'café' AS e, json_extract_path_text('{"caf\u00e9": 3}', 'café') AS f
+----
+a	b	c	d	e	f
+1	1	NULL	2	{"x": 2}	3

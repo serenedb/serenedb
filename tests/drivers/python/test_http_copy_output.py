@@ -87,6 +87,32 @@ def test_every_request_runs_in_a_session_of_its_own(http_conn):
     assert all(s is sockets[0] for s in sockets)
 
 
+def test_a_request_whose_statements_raise_notices_answers(http_conn):
+    table = f"drv_http_copy_notice_{os.getpid()}"
+    assert copy(http_conn, f"CREATE TABLE {table} (a INT); "
+                           f"CREATE VIEW {table}_v AS SELECT a FROM {table}; "
+                           f"DROP TABLE {table} CASCADE; "
+                           "COPY (SELECT 1 AS a) TO STDOUT") == (200, b"1\n")
+    assert copy(http_conn, "COPY (SELECT 2 AS a) TO STDOUT") == (200, b"2\n")
+
+
+def test_reset_session_authorization_returns_to_the_request_user(http_conn):
+    role = f"drv_http_copy_auth_{os.getpid()}"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as conn:
+        conn.execute(f"DROP ROLE IF EXISTS {role}")
+        conn.execute(f"CREATE ROLE {role}")
+    try:
+        assert copy(http_conn, f"SET SESSION AUTHORIZATION {role}; "
+                               "COPY (SELECT current_user) TO STDOUT; "
+                               "RESET SESSION AUTHORIZATION; "
+                               "COPY (SELECT current_user = session_user AND "
+                               f"current_user <> '{role}') TO STDOUT"
+                    ) == (200, f"{role}\nt\n".encode())
+    finally:
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as conn:
+            conn.execute(f"DROP ROLE IF EXISTS {role}")
+
+
 def _running(conn: psycopg.Connection, marker: str) -> int:
     return conn.execute(
         "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' "

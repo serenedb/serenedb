@@ -25,6 +25,7 @@
 
 #include <cmath>
 #include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/execution/operator/scan/physical_table_scan.hpp>
 #include <duckdb/parser/constraints/not_null_constraint.hpp>
@@ -316,6 +317,7 @@ duckdb::unique_ptr<ScanBindData> MakeViewScanBindData(
   spec.name = view.name.GetIdentifierName();
   data->relation.kind = ScanEntryKind::InvertedIndex;
   spec.fast_path = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
+                                       view.BindsAsOwner(),
                                        catalog::ParseKeyColumns(index_options));
   data->lookup.supports_filters = false;
   if (spec.fast_path) {
@@ -665,20 +667,34 @@ duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
     path.emplace_back(part.GetValue<std::string>());
   }
   const auto qualified = duckdb::QualifiedName::FromPath(std::move(path));
-  auto index = duckdb::Catalog::GetEntry<duckdb::IndexCatalogEntry>(
-    context, qualified, duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!index || !catalog::IsInvertedIndex(*index)) {
+  const duckdb::EntryLookupInfo lookup{duckdb::CatalogType::INDEX_ENTRY,
+                                       qualified};
+  duckdb::CatalogEntryRetriever own_retriever{context};
+  auto& retriever =
+    input.binder ? input.binder->EntryRetriever() : own_retriever;
+  auto found = retriever.GetEntry(duckdb::AclMode::NoRights, lookup,
+                                  duckdb::OnEntryNotFound::RETURN_NULL);
+  if (!found || found->type != duckdb::CatalogType::INDEX_ENTRY ||
+      !catalog::IsInvertedIndex(found->Cast<duckdb::IndexCatalogEntry>())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("relation \"", qualified.Name().GetIdentifierName(),
                             "\" does not exist"));
   }
+  auto& index = found->Cast<duckdb::IndexCatalogEntry>();
   if (input.binder) {
     auto& properties = input.binder->GetStatementProperties();
-    properties.RegisterDBRead(index->ParentCatalog(), context);
-    properties.RegisterDataRead(*index, context, input.table_index);
+    properties.RegisterDBRead(index.ParentCatalog(), context);
+    properties.RegisterDataRead(index, context, input.table_index);
+  }
+  const auto& role =
+    input.binder ? input.binder->CheckAs() : duckdb::Role(context);
+  if (auto host =
+        index.GetRelation(index.catalog.GetCatalogTransaction(context));
+      host && host->type == duckdb::CatalogType::VIEW_ENTRY) {
+    duckdb::Check<duckdb::AclMode::Select>(context, role, *host).Require();
   }
   auto data = BindIndexScan(
-    context, irs::utils::downCast<catalog::InvertedIndexEntry>(*index));
+    context, irs::utils::downCast<catalog::InvertedIndexEntry>(index));
   data->IterateColumns([&](ColumnId id, const duckdb::LogicalType& type) {
     return_types.emplace_back(type);
     names.emplace_back(data->ColumnNameById(id));

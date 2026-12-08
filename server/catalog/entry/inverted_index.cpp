@@ -204,6 +204,13 @@ void SetJobOwnedBy(duckdb::CatalogTransaction transaction,
 
 }  // namespace
 
+bool IsIncluded(const duckdb::IndexCatalogEntry& index, size_t i) {
+  SDB_ASSERT(i < index.column_opclasses.size() &&
+             i < index.column_opclass_options.size());
+  return index.column_opclasses[i] == kIncludedKind &&
+         index.column_opclass_options[i];
+}
+
 bool IsKnownInvertedIndexOption(std::string_view name) {
   return absl::c_contains(kInvertedIndexSettings, name) ||
          absl::c_contains(kCreateOnlyOptions, name);

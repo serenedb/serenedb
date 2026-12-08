@@ -277,6 +277,7 @@ struct ScanBindData final : duckdb::FunctionData {
   bool ReadsParametersAtExecution() const final;
   bool RegistersDataVersions() const final { return true; }
   bool IsPointRead() const final;
+  bool IsIndexScan() const final { return true; }
 
   search::Store& Storage() const;
   search::ReadView Read(duckdb::ClientContext& context) const;

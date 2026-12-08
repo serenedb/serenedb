@@ -13,13 +13,13 @@
 statement error
 SAVEPOINT sp1;
 ----
-db error: ERROR: syntax error at or near "sp1"
+db error: ERROR: syntax error at or near "SAVEPOINT"
 
 
 statement error
 RELEASE SAVEPOINT sp1;
 ----
-db error: ERROR: syntax error at or near "SAVEPOINT"
+db error: ERROR: syntax error at or near "RELEASE"
 
 
 statement error

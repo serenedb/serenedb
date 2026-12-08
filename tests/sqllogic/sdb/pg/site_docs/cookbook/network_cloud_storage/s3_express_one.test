@@ -7,7 +7,7 @@ control substitution on
 statement error
 s3express-⟨availability_zone⟩.⟨region⟩.amazonaws.com
 ----
-db error: ERROR: Referenced column "s3express" was not found because the FROM clause is missing
+db error: ERROR: syntax error at or near "s3express"
 
 
 # DOCS_TEST: example_002

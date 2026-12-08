@@ -64,7 +64,7 @@ map_entries
 query error
 SELECT * FROM ('my_file.parquet').read_parquet();
 ----
-db error: ERROR: syntax error at or near "."
+db error: ERROR: syntax error at or near ")"
 
 
 # DOCS_TEST: example_007

@@ -882,7 +882,7 @@ bool IsReadableColumn(connector::ColumnId col, const PlannedScan& scan) {
                                                 : relation.Stores(col);
 }
 
-bool ResidualComputesOverColumn(const duckdb::Expression& expr) {
+bool ComputesOverColumn(const duckdb::Expression& expr) {
   using C = duckdb::ExpressionClass;
   using T = duckdb::ExpressionType;
   const auto cls = expr.GetExpressionClass();
@@ -901,7 +901,7 @@ bool ResidualComputesOverColumn(const duckdb::Expression& expr) {
   bool found = false;
   duckdb::ExpressionIterator::EnumerateChildren(
     expr, [&](const duckdb::Expression& child) {
-      found = found || ResidualComputesOverColumn(child);
+      found = found || ComputesOverColumn(child);
     });
   return found;
 }
@@ -1855,7 +1855,7 @@ bool TsDictFacetPushdown::WhereOk() {
   const bool claimable =
     WithSearchGetters(*_found, _context, [&](const SearchGetters& getters) {
       auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
-      size_t computed_residuals = 0;
+      size_t computed_column_filters = 0;
       for (auto& expr : _where->expressions) {
         if (expr->HasParameter()) {
           return false;
@@ -1867,7 +1867,7 @@ bool TsDictFacetPushdown::WhereOk() {
         }
         if (!refs.matched_key && !refs.term_virtual && !refs.multi_enum &&
             IsIncludedColumn(ColumnFilterTarget(*expr, *_found), *_found)) {
-          if (ResidualComputesOverColumn(*expr) && ++computed_residuals > 1) {
+          if (ComputesOverColumn(*expr) && ++computed_column_filters > 1) {
             return false;
           }
           continue;
@@ -1919,7 +1919,7 @@ bool TsDictFacetPushdown::WhereOk() {
 // the full dictionary is enumerated under the predicates. Scalar same-field
 // conjuncts post-filter the emitted term column (single-field mode only: on
 // multi-field rows the other fields' term columns are NULL, so a scalar
-// residue would silently drop them). Cross-field references and
+// post-filter would silently drop them). Cross-field references and
 // non-compilable @@ shapes are rejected. Having filters commit before the
 // mandatory re-claim validates; a re-claim failure aborts the query, so a
 // partially-claimed scan never executes.
@@ -1937,12 +1937,12 @@ enum class TsDictRoute {
 // Routes every pushed-down conjunct of a ts_dict scan. Claim() runs the
 // phases in order: route each conjunct (term-level claims into a
 // per-field having conjunction, document-level into the shared where),
-// validate the residuals (single-field term scalars post-filter, a read
-// of one stored column filters documents, anything else throws), fuse the
-// having trees, re-claim keyword-source having
-// conjuncts into where (fusion by origin), publish the where proxy,
-// rewrite post-filter refs onto the term column, and drop the consumed
-// conjuncts.
+// route what the index didn't claim (single-field term scalars
+// post-filter, a read of one column the scan reads filters documents,
+// anything else throws), fuse the having trees, re-claim keyword-source
+// having conjuncts into where (fusion by origin), publish the where
+// proxy, rewrite post-filter refs onto the term column, and drop the
+// consumed conjuncts.
 class TsDictFilterClaim {
  public:
   TsDictFilterClaim(
@@ -1981,7 +1981,7 @@ class TsDictFilterClaim {
 
   void Claim() {
     RouteConjuncts();
-    ValidateResiduals();
+    RouteUnclaimed();
     FuseHaving();
     ReclaimIntoWhere();
     PublishWhere();
@@ -2153,7 +2153,7 @@ class TsDictFilterClaim {
     }
   }
 
-  void ValidateResiduals() {
+  void RouteUnclaimed() {
     const auto& index = *_bind_data.relation.inverted_config;
     const auto& requests = _bind_data.ts_dict.requests;
     for (size_t i = 0; i < _filters.size(); ++i) {

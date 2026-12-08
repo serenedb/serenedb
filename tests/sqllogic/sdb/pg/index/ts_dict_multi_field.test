@@ -144,7 +144,7 @@ list_sort	list_sort
 {red}	{apple,banana,cherry}
 
 
-# Scalar residues cannot post-filter multi-field rows (the other fields' term
+# Scalar term conditions cannot post-filter multi-field rows (the other fields' term
 # columns are NULL on them), so they are rejected too.
 statement error
 SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_idx

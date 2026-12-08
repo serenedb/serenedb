@@ -303,7 +303,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       SDB_ASSERT(part.column->Type() == type && rows <= part.rows);
       ReadContext ctx{db};
       auto state = part.column->InitScan(ctx);
-      VectorScratch scratch{type};
+      codecs::VectorScratch scratch{type};
       for (uint64_t row = 0; row < rows;) {
         const auto take = static_cast<duckdb::idx_t>(
           std::min<uint64_t>(rows - row, STANDARD_VECTOR_SIZE));

@@ -28,7 +28,7 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <vector>
+#include <string_view>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
@@ -37,9 +37,11 @@
 #include "iresearch/search/filters/phrase_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/regexp_ngram.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "re2/re2.h"
 
 namespace irs {
@@ -135,15 +137,61 @@ extern template class QueryBuilderImpl<WildcardNGramQuery>;
 
 class ByWildcardNGram;
 
+class WildcardGrams {
+ public:
+  explicit WildcardGrams(TrackedAllocator<> alloc)
+    : _texts{alloc}, _literals{TrackedAllocator<Literal>{alloc}} {}
+
+  size_t size() const noexcept { return _literals.size(); }
+
+  std::span<const duckdb::string_t> Grams(size_t literal) const noexcept {
+    const size_t begin = literal == 0 ? 0 : _literals[literal - 1].end;
+    return std::span{_texts.begin(), _texts.end()}.subspan(
+      begin, _literals[literal].end - begin);
+  }
+
+  bool Prefix(size_t literal) const noexcept {
+    return _literals[literal].prefix;
+  }
+
+  void Open() {
+    _literals.push_back({.end = static_cast<uint32_t>(_texts.size())});
+  }
+
+  void Push(std::string_view gram) {
+    _texts.push_back(gram);
+    _literals.back().end = static_cast<uint32_t>(_texts.size());
+  }
+
+  void PushPrefix(std::string_view prefix) {
+    Push(prefix);
+    _literals.back().prefix = true;
+  }
+
+  void clear() noexcept {
+    _texts.clear();
+    _literals.clear();
+  }
+
+ private:
+  struct Literal {
+    uint32_t end = 0;
+    bool prefix = false;
+  };
+
+  containers::TrackedStrings _texts;
+  TrackedVector<Literal> _literals;
+};
+
 // `grams` holds the n-grams of every `Literal` of `query`, in depth-first
 // order. A pattern RE2 rejects gets a `None` query and no matcher.
 struct ByWildcardNGramOptions {
   using FilterType = ByWildcardNGram;
 
-  bstring pattern;
+  TrackedBstring pattern;
   RegexpSyntax syntax{RegexpSyntax::Perl};
   GramQuery query;
-  std::vector<ByPhraseOptions> grams;
+  WildcardGrams grams;
   bool has_pos{false};
   bool bytes{false};
   std::shared_ptr<const re2::RE2> matcher;
@@ -155,21 +203,25 @@ struct ByWildcardNGramOptions {
            store_field_id == other.store_field_id && query == other.query;
   }
 
-  ByWildcardNGramOptions() noexcept = default;
+  explicit ByWildcardNGramOptions(TrackedAllocator<> alloc) noexcept
+    : pattern{TrackedAllocator<byte_type>{alloc}}, query{alloc}, grams{alloc} {}
   ByWildcardNGramOptions(ByWildcardNGramOptions&&) noexcept = default;
   ByWildcardNGramOptions& operator=(ByWildcardNGramOptions&&) noexcept =
     default;
 
-  ByWildcardNGramOptions(std::string_view like,
+  ByWildcardNGramOptions(TrackedAllocator<> alloc, std::string_view like,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes, SharedBudget& session);
-  ByWildcardNGramOptions(bytes_view regexp, RegexpSyntax regexp_syntax,
+                         bool has_positions, bool bytes);
+  ByWildcardNGramOptions(TrackedAllocator<> alloc, bytes_view regexp,
+                         RegexpSyntax regexp_syntax,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes, SharedBudget& session);
+                         bool has_positions, bool bytes);
 };
 
 class ByWildcardNGram final : public FilterWithField<ByWildcardNGramOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 

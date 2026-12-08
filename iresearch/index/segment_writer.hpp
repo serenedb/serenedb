@@ -76,7 +76,7 @@ void SyncSegments(std::span<const WrittenSegment> segments);
 WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
                          std::shared_ptr<const SegmentColumns> columns,
-                         const WrittenNorms& norms,
+                         WrittenNorms norms,
                          std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted);
@@ -120,7 +120,7 @@ class SegmentWriter {
   };
 
   SegmentWriter(std::shared_ptr<const SegmentDirectory> directory,
-                const SegmentWriterOptions& options);
+                const SegmentWriterOptions& options, TrackedAllocator<> alloc);
   SegmentWriter(const SegmentWriter&) = delete;
   SegmentWriter& operator=(const SegmentWriter&) = delete;
   ~SegmentWriter();
@@ -302,7 +302,7 @@ class SegmentWriter {
   std::optional<TokenSink> _token_sink;
   FieldsInverter _fields;
   DocumentMaskBuilder _removed;
-  std::vector<field_id> _copied_columns;
+  TrackedVector<field_id> _copied_columns{TrackedAlloc()};
   TrackedVector<CopiedRows> _copied_rows{TrackedAlloc()};
   KeptPart _kept;
   std::string _error;

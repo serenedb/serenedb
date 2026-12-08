@@ -34,6 +34,8 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/tracked.hpp>
 
+#include "test_alloc.hpp"
+
 namespace tests {
 namespace {
 
@@ -48,15 +50,15 @@ StorageKind KindOf(std::string_view root) {
 }  // namespace
 
 std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
-  irs::ColumnOptionsProvider columns, uint32_t row_group_size,
-  irs::AnnFieldsByColumn anns, irs::NormColumnIdProvider norms) {
+  ColumnOptionsProvider columns, uint32_t row_group_size,
+  irs::AnnFieldsByColumn anns, NormColumnIdProvider norms) {
   if (!norms) {
     norms = [next =
                std::make_shared<std::atomic<irs::field_id>>(0)](irs::field_id) {
       return next->fetch_add(1, std::memory_order_relaxed);
     };
   }
-  return std::make_shared<const irs::FunctionFieldOptions>(
+  return std::make_shared<const FunctionFieldOptions>(
     std::move(columns), std::move(norms), row_group_size, std::move(anns));
 }
 
@@ -90,9 +92,11 @@ EmptySegment::EmptySegment(irs::doc_id_t docs)
 std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds) {
   auto files = segment.Base().Files();
   files.kinds = kinds;
-  auto names = irs::SegmentFileNames(files);
-  return {std::make_move_iterator(names.begin()),
-          std::make_move_iterator(names.end())};
+  std::set<std::string> names;
+  for (const auto& name : irs::SegmentFileNames(files, TestAccount())) {
+    names.emplace(name.AsView());
+  }
+  return names;
 }
 
 uint64_t Reader::Docs() const noexcept {
@@ -171,7 +175,7 @@ size_t Reader::Merge(
   for (const auto* candidate : candidates) {
     sources.push_back(*candidate);
   }
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::MergeWriter merger{directory, options, irs::TrackedAllocator<>{budget}};
   merger.Reset(sources);
   auto merged = merger.Flush(id, progress);
@@ -237,7 +241,7 @@ IndexDir::IndexDir(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
 
 std::unique_ptr<duckdb::BufferedFileWriter> IndexDir::Create(
   std::string_view name) const {
-  return irs::format_utils::OpenOutput(Fs(), Root(), name);
+  return irs::format_utils::OpenOutput(Fs(), Root(), name, TestAccount());
 }
 
 duckdb::shared_ptr<duckdb::InputFile> IndexDir::Open(
@@ -314,7 +318,7 @@ std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(
   std::string_view segment, irs::WrittenNorms norms) const {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::IndexWriter idx{Tracker(segment), irs::TrackedAllocator<>{budget}};
   idx.Commit({}, std::move(norms));
   return OpenIndex(segment);
@@ -335,7 +339,8 @@ irs::SegmentSession IndexDir::Session(const IndexOptions& options) const {
     Directory(),
     {.scorer = options.scorer, .workers = options.workers},
     SegmentIds(),
-    options.limits};
+    options.limits,
+    TestAccount()};
   session.SetFieldOptions(options.fields);
   return session;
 }

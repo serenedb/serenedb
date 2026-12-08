@@ -433,7 +433,10 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
                  "the documentation table ", table_name,
                  " keeps rows in memory or deletes after settling");
       const auto& segment = *entry->segment;
-      absl::c_for_each(irs::SegmentFileNames(segment.Files()), add);
+      for (const auto& file :
+           irs::SegmentFileNames(segment.Files(), irs::GlobalAccount())) {
+        add(file.AsView());
+      }
       irs::AppendSegmentList(segments, segment);
     }
     image.push_back(

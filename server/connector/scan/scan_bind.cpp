@@ -57,6 +57,7 @@
 #include "connector/search_filter_builder.hpp"
 #include "pg/connection_context.h"
 #include "query/config.h"
+#include "search/memory_account.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
 #include "search/writes.h"
@@ -378,13 +379,14 @@ float AnnRescoreWidth(duckdb::ClientContext& context,
 }
 
 template<typename AnnFilter>
-std::unique_ptr<AnnFilter> MakeAnnFilter(
-  const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner,
+irs::TrackedUniquePtr<AnnFilter> MakeAnnFilter(
+  irs::TrackedAllocator<> alloc, const VectorScorerOptions& vs,
+  std::shared_ptr<const irs::Filter> inner,
   std::shared_ptr<const irs::Filter> index_part, bool has_column_part) {
-  auto f = std::make_unique<AnnFilter>();
+  auto f = irs::MakeTrackedObject<AnnFilter>(alloc);
   *f->mutable_field_id() = vs.field_id;
   auto* o = f->mutable_options();
-  o->query = vs.query_vector;
+  o->query.assign(vs.query_vector.begin(), vs.query_vector.end());
   o->column_id = vs.field_id;
   o->ann_id = vs.ann_id;
   o->metric = vs.metric;
@@ -840,7 +842,8 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
     [](const duckdb::Expression&) -> std::optional<SearchColumnInfo> {
     return std::nullopt;
   };
-  auto root = std::make_unique<irs::BooleanFilter>();
+  const auto alloc = search::SessionAccount(context);
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(alloc);
   FilterScorers scorers;
   const auto status =
     MakeSearchFilter(*root, conjuncts, getter, context, expr_getter, &scorers);
@@ -851,21 +854,22 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   irs::Filter::ptr filter = std::move(root);
   EnsureIncludeSides(*filter);
   const auto scorer =
-    scan.score.text ? search::MakeScorer(*scan.score.text) : nullptr;
+    scan.score.text ? search::MakeScorer(alloc, *scan.score.text) : nullptr;
+  const irs::containers::FlatHashSet<irs::field_id> analyzed_fields{
+    claim.analyzed_fields.begin(), claim.analyzed_fields.end()};
   irs::OptimizeContext ctx{.scored = static_cast<bool>(scan.score.text),
+                           .analyzed_fields = &analyzed_fields,
                            .scorer = scorer.get()};
-  ctx.analyzed_fields.insert(claim.analyzed_fields.begin(),
-                             claim.analyzed_fields.end());
-  irs::Deferral deferral{.segments = reader.Segments()};
+  irs::Deferral deferral{alloc, reader.Segments()};
   if (scan.DefersChecks()) {
     ctx.deferral = &deferral;
   }
   irs::Optimize(filter, ctx);
-  out.filter = std::shared_ptr<const irs::Filter>{std::move(filter)};
+  out.filter = irs::ShareTracked(std::move(filter));
   out.scorers = std::move(scorers);
   out.checks = MakeChecks(std::move(deferral));
   if (!out.dual_filters.empty() && !index_only.empty()) {
-    auto rest = std::make_unique<irs::BooleanFilter>();
+    auto rest = irs::MakeTrackedObject<irs::BooleanFilter>(alloc);
     FilterScorers rest_scorers;
     const auto rest_status = MakeSearchFilter(
       *rest, index_only, getter, context, expr_getter, &rest_scorers);
@@ -874,21 +878,22 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
     EnsureIncludeSides(*rest_filter);
     irs::Optimize(rest_filter,
                   {.scored = false, .analyzed_fields = ctx.analyzed_fields});
-    out.index_only = std::move(rest_filter);
+    out.index_only = irs::ShareTracked(std::move(rest_filter));
   }
   return out;
 }
 
-irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
+irs::Filter::ptr MakeVectorFilter(irs::TrackedAllocator<> alloc,
+                                  const VectorScorerOptions& vs,
                                   std::shared_ptr<const irs::Filter> inner,
                                   float radius,
                                   std::shared_ptr<const irs::Filter> index_part,
                                   bool has_column_part) {
   if (vs.exact) {
-    auto f = std::make_unique<irs::ByVectorExact>();
+    auto f = irs::MakeTrackedObject<irs::ByVectorExact>(alloc);
     *f->mutable_field_id() = vs.field_id;
     auto* o = f->mutable_options();
-    o->query = vs.query_vector;
+    o->query.assign(vs.query_vector.begin(), vs.query_vector.end());
     o->ann_id = vs.ann_id;
     o->metric = vs.metric;
     o->radius = radius;
@@ -900,14 +905,14 @@ irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
   }
   if (vs.radius != std::numeric_limits<float>::max()) {
     auto f = MakeAnnFilter<irs::ByRadius>(
-      vs, std::move(inner), std::move(index_part), has_column_part);
+      alloc, vs, std::move(inner), std::move(index_part), has_column_part);
     auto* o = f->mutable_options();
     o->radius = radius;
     o->inclusive = vs.radius_inclusive;
     return f;
   }
   auto f = MakeAnnFilter<irs::ByVectorSimilarity>(
-    vs, std::move(inner), std::move(index_part), has_column_part);
+    alloc, vs, std::move(inner), std::move(index_part), has_column_part);
   auto* o = f->mutable_options();
   o->nprobe = vs.nprobe;
   o->min_search_fanout = vs.min_search_fanout;

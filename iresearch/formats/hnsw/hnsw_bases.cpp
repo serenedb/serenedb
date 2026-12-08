@@ -83,7 +83,8 @@ float ByteDot(const int8_t* row, const int16_t* q, uint32_t d) noexcept {
 }
 
 struct BasisBox {
-  BasisBox() : values{TrackedAllocator<float>{budget}} {}
+  explicit BasisBox(TrackedAllocator<> alloc)
+    : budget{alloc}, values{TrackedAllocator<float>{budget}} {}
 
   LocalBudget budget;
   TrackedVector<float> values;
@@ -92,17 +93,19 @@ struct BasisBox {
 }  // namespace
 
 HnswBases::Basis MakeBasis(
-  absl::FunctionRef<TrackedVector<float>(TrackedAllocator<>)> make) {
-  auto box = std::make_shared<BasisBox>();
+  absl::FunctionRef<TrackedVector<float>(TrackedAllocator<>)> make,
+  TrackedAllocator<> alloc) {
+  auto box = MakeTrackedShared<BasisBox>(alloc, alloc);
   box->values = make(TrackedAllocator<>{box->budget});
   return {box, &box->values};
 }
 
-HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis) {
+HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis,
+                                   TrackedAllocator<> alloc) {
   const auto d = static_cast<size_t>(
     std::llround(std::sqrt(static_cast<double>(basis.size()))));
   SDB_ASSERT(d * d == basis.size());
-  auto bytes = std::make_shared<HnswByteBasis>(d);
+  auto bytes = MakeTrackedShared<HnswByteBasis>(alloc, alloc, d);
   for (size_t row = 0; row < d; ++row) {
     const auto values = basis.subspan(row * d, d);
     float peak = 0.f;
@@ -131,7 +134,7 @@ HnswBases::ByteBasis HnswBases::Bytes(const Basis& basis) {
   std::erase_if(_narrowed, [](const Narrowed& narrowed) {
     return narrowed.basis.expired() || narrowed.bytes.expired();
   });
-  auto bytes = MakeByteBasis(*basis);
+  auto bytes = MakeByteBasis(*basis, TrackedAllocator<>{_budget});
   _narrowed.push_back({.basis = basis, .bytes = bytes});
   return bytes;
 }
@@ -176,7 +179,7 @@ std::shared_ptr<AnnQueryCache::Rotation> AnnQueryCache::Start(
   std::span<const float> query) {
   const auto d = static_cast<uint32_t>(query.size());
   auto rotation =
-    std::make_shared<Rotation>(account, d, HnswPanoramaLevels(d) + 1);
+    MakeTrackedShared<Rotation>(account, account, d, HnswPanoramaLevels(d) + 1);
   if (bytes) {
     rotation->unit = NarrowQuery(query, rotation->narrow);
   }

@@ -174,12 +174,11 @@ class EveryThirdOut final : public irs::detail::TableFilter {
 };
 
 irs::TermClause Clause(std::string_view value) {
-  return {.field = kBodyId,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}};
+  return {.field = kBodyId, .term = value};
 }
 
 irs::Filter::ptr PrefixOf(std::string_view prefix) {
-  auto filter = std::make_unique<irs::ByPrefix>();
+  auto filter = irs::MakeTrackedObject<irs::ByPrefix>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   filter->mutable_options()->term =
     irs::bstring{irs::ViewCast<irs::byte_type>(prefix)};
@@ -187,7 +186,7 @@ irs::Filter::ptr PrefixOf(std::string_view prefix) {
 }
 
 irs::Filter::ptr PhraseOf(const Phrase& phrase) {
-  auto filter = std::make_unique<irs::ByPhrase>();
+  auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   for (const auto term : {phrase.first, phrase.second}) {
     filter->mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -237,12 +236,12 @@ class BooleanWindowTest : public tests::IndexTestBase {
                               shape.must_not_phrases.size(), " -",
                               absl::StrJoin(shape.must_not_prefixes, "* -"),
                               " unions ", shape.must_unions.size()));
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     for (const auto term : shape.must) {
       filter.Add(Clause(term), irs::Occur::Must);
     }
     for (const auto& terms : shape.must_unions) {
-      auto any = std::make_unique<irs::BooleanFilter>();
+      auto any = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
       for (const auto term : terms) {
         any->Add(Clause(term), irs::Occur::Should);
       }

@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <duckdb.hpp>
 #include <duckdb/common/fault_points.hpp>
@@ -63,7 +64,7 @@ inline constexpr uint32_t kDim = 8;
 
 void SetAnn(tests::IndexOptions& opts, irs::AnnInfo ann) {
   irs::AnnFieldsByColumn anns;
-  anns[ann.column_id].push_back(ann.index_id);
+  anns.Add(ann.column_id, ann.index_id);
   opts.fields = tests::FieldOptions(
     [ann = std::move(ann)](irs::field_id id) {
       irs::ColumnOptions col;
@@ -159,10 +160,10 @@ irs::ByVectorSimilarity MakeKnnFilter(const std::vector<float>& query,
                                       irs::VectorMetric metric,
                                       irs::VectorQuantization quant,
                                       uint32_t ef) {
-  irs::ByVectorSimilarity filter;
+  irs::ByVectorSimilarity filter{TestAccount()};
   *filter.mutable_field_id() = kVec;
   auto& opts = *filter.mutable_options();
-  opts.query = query;
+  opts.query.assign(query.begin(), query.end());
   opts.column_id = kVec;
   opts.ann_id = kVec;
   opts.metric = metric;
@@ -739,21 +740,23 @@ TEST(HnswGraphFormatTest, PackedLinkArraysMustMatchTheLevels) {
                  sizeof(value));
   }
   bytes.append(kLevels.data(), kLevels.size());
-  const auto frames_of = [](uint64_t raw_bytes) {
-    irs::compression::Frames frames{.codec = irs::compression::Codec::Lz4,
-                                    .raw_bytes = raw_bytes};
-    if (raw_bytes != 0) {
-      frames.sizes.push_back(static_cast<uint32_t>(raw_bytes));
-    }
-    return frames;
-  };
   for (const auto& [base, upper] :
        {std::pair{kBaseBytes + sizeof(uint32_t), uint64_t{0}},
         std::pair{kBaseBytes, uint64_t{sizeof(uint32_t)}}}) {
+    std::array<uint32_t, 3> sizes{};
+    const auto frames_of = [&](size_t stream, uint64_t raw_bytes) {
+      irs::compression::Frames frames{.codec = irs::compression::Codec::Lz4,
+                                      .raw_bytes = raw_bytes};
+      if (raw_bytes != 0) {
+        sizes[stream] = static_cast<uint32_t>(raw_bytes);
+        frames.sizes = std::span{sizes}.subspan(stream, 1);
+      }
+      return frames;
+    };
     const irs::HnswGraphFrames frames{
-      .levels = frames_of(kLevels.size()),
-      .base = frames_of(base),
-      .upper = frames_of(upper),
+      .levels = frames_of(0, kLevels.size()),
+      .base = frames_of(1, base),
+      .upper = frames_of(2, upper),
     };
     duckdb::InputFileReader in{
       std::span<const duckdb::data_t>{bytes.data(), bytes.size()}};
@@ -993,9 +996,11 @@ void AppendBatch(const tests::IndexDir& dir, irs::SegmentSession& writer,
 }
 
 irs::HnswBases::Basis TestBasis(std::span<const float> values) {
-  return irs::MakeBasis([&](irs::TrackedAllocator<> box) {
-    return irs::TrackedVector<float>(values.begin(), values.end(), box);
-  });
+  return irs::MakeBasis(
+    [&](irs::TrackedAllocator<> box) {
+      return irs::TrackedVector<float>(values.begin(), values.end(), box);
+    },
+    TestAccount());
 }
 
 }  // namespace
@@ -1014,7 +1019,7 @@ TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
   const auto second = TestBasis(random(size_t{kD} * kD));
   const auto query = random(kD);
 
-  irs::AnnQueryCache cache;
+  irs::AnnQueryCache cache{TestAccount()};
   constexpr size_t kThreads = 8;
   std::vector<std::shared_ptr<const irs::PanoramaQuery>> got(2 * kThreads);
   std::vector<std::thread> threads;
@@ -1075,7 +1080,7 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesWithinItsPrecision) {
   ASSERT_EQ(bytes->codes.size(), basis->size());
   ASSERT_EQ(bytes->scales.size(), kD);
   EXPECT_EQ(bytes, bases.Bytes(basis));
-  irs::AnnQueryCache cache;
+  irs::AnnQueryCache cache{TestAccount()};
   const auto got = cache.Get(basis, bytes, query);
   double mass = 0;
   for (const auto v : query) {
@@ -1108,8 +1113,8 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesANonFiniteQueryAsTheFloatBasis) {
                           std::numeric_limits<float>::infinity()}) {
     std::vector<float> query(kD, 0.5f);
     query[7] = bad;
-    irs::AnnQueryCache narrow;
-    irs::AnnQueryCache wide;
+    irs::AnnQueryCache narrow{TestAccount()};
+    irs::AnnQueryCache wide{TestAccount()};
     const auto got = narrow.Get(basis, bases.Bytes(basis), query);
     const auto want = wide.Get(basis, nullptr, query);
     for (uint32_t row = 0; row < kD; ++row) {
@@ -1127,7 +1132,7 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesAnAlignedQueryAtTheWidestBasis) {
   const auto basis = TestBasis(std::vector<float>(size_t{kD} * kD, -1.f));
   const std::vector<float> query(kD, 1.f);
   irs::HnswBases bases;
-  irs::AnnQueryCache cache;
+  irs::AnnQueryCache cache{TestAccount()};
   const auto got = cache.Get(basis, bases.Bytes(basis), query);
   for (uint32_t row = 0; row < kD; ++row) {
     ASSERT_NEAR(got->rotated[row], -float{kD}, 1e-3f * kD) << "row " << row;
@@ -1140,7 +1145,7 @@ TEST(AnnQueryCacheTest, RotatedQueryIsChargedToTheRootAndGivenBack) {
   const std::vector<float> query(kD, 1.f);
   const auto base = TrackedMemory();
   {
-    irs::AnnQueryCache cache;
+    irs::AnnQueryCache cache{TestAccount()};
     const auto rotated = cache.Get(basis, nullptr, query);
     EXPECT_LT(base, TrackedMemory());
   }
@@ -1152,7 +1157,7 @@ TEST(AnnQueryCacheTest, UncachedRotationIsChargedToTheCallerAndGivenBack) {
   const auto basis = TestBasis(std::vector<float>(size_t{kD} * kD, 1.f));
   const std::vector<float> query(kD, 1.f);
   irs::SharedBudget session;
-  irs::AnnQueryCache cache;
+  irs::AnnQueryCache cache{TestAccount()};
   const auto cached = cache.Get(basis, nullptr, query);
   {
     irs::LocalBudget budget{session};

@@ -270,6 +270,8 @@ class IndexTokenizers {
 
   ColumnTokenizer Acquire(irs::field_id field_id) const;
 
+  irs::TrackedAllocator<> Allocator() const;
+
  private:
   std::shared_ptr<const InvertedIndexConfig> _config;
   duckdb::ClientContext* _context = nullptr;

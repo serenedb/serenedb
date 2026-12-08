@@ -77,7 +77,7 @@ auto StoreName() {
   };
 }
 
-irs::Filter::ptr Lower(std::unique_ptr<irs::ByPhrase> q,
+irs::Filter::ptr Lower(irs::TrackedUniquePtr<irs::ByPhrase> q,
                        const irs::Scorer* scorer = nullptr) {
   irs::Filter::ptr f = std::move(q);
   irs::Optimize(f, {.scored = scorer != nullptr});
@@ -142,7 +142,7 @@ void TfidfTestCase::TestQueryNorms() {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -189,7 +189,7 @@ void TfidfTestCase::TestQueryNorms() {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -240,7 +240,7 @@ TEST_P(TfidfTestCase, consts) {
 }
 
 TEST_P(TfidfTestCase, test_load) {
-  auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{});
+  auto scorer = irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{});
 
   ASSERT_NE(nullptr, scorer);
 }
@@ -248,7 +248,8 @@ TEST_P(TfidfTestCase, test_load) {
 TEST_P(TfidfTestCase, make_from_bool) {
   // `withNorms` argument
   {
-    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = true});
+    auto scorer =
+      irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{.with_norms = true});
     ASSERT_NE(nullptr, scorer);
     auto& tfidf = dynamic_cast<irs::TFIDF&>(*scorer);
     ASSERT_EQ(true, tfidf.normalize());
@@ -259,7 +260,7 @@ TEST_P(TfidfTestCase, make_from_bool) {
 TEST_P(TfidfTestCase, make_from_array) {
   // default args
   {
-    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{});
+    auto scorer = irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{});
     ASSERT_NE(nullptr, scorer);
     ASSERT_EQ(irs::Type<irs::TFIDF>::id(), scorer->type());
     auto& tfidf = dynamic_cast<irs::TFIDF&>(*scorer);
@@ -269,7 +270,8 @@ TEST_P(TfidfTestCase, make_from_array) {
 
   // `withNorms` argument
   {
-    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = true});
+    auto scorer =
+      irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{.with_norms = true});
     ASSERT_NE(nullptr, scorer);
     ASSERT_EQ(irs::Type<irs::TFIDF>::id(), scorer->type());
     auto& tfidf = dynamic_cast<irs::TFIDF&>(*scorer);
@@ -281,14 +283,15 @@ TEST_P(TfidfTestCase, make_from_array) {
 TEST_P(TfidfTestCase, test_normalize_features) {
   // default norms
   {
-    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{});
+    auto scorer = irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{});
     ASSERT_NE(nullptr, scorer);
     ASSERT_EQ(irs::IndexFeatures::Freq, scorer->GetIndexFeatures());
   }
 
   // with norms
   {
-    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = true});
+    auto scorer =
+      irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{.with_norms = true});
     ASSERT_NE(nullptr, scorer);
     ASSERT_EQ(irs::IndexFeatures::Freq | irs::IndexFeatures::Norm,
               scorer->GetIndexFeatures());
@@ -296,7 +299,8 @@ TEST_P(TfidfTestCase, test_normalize_features) {
 
   // without norms
   {
-    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = false});
+    auto scorer =
+      irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{.with_norms = false});
     ASSERT_NE(nullptr, scorer);
     ASSERT_EQ(irs::IndexFeatures::Freq, scorer->GetIndexFeatures());
   }
@@ -346,12 +350,12 @@ TEST_P(TfidfTestCase, test_phrase) {
 
   // "jumps high" with order
   {
-    irs::ByPhrase filter;
+    irs::ByPhrase filter{TestAccount()};
     *filter.mutable_field_id() = kPhraseAnl;
     auto& phrase = *filter.mutable_options();
-    phrase.push_back(irs::ByTermOptions{}).term =
+    phrase.push_back(irs::ByTermOptions{TestAccount()}).term =
       irs::ViewCast<irs::byte_type>(std::string_view("jumps"));
-    phrase.push_back(irs::ByTermOptions{}).term =
+    phrase.push_back(irs::ByTermOptions{TestAccount()}).term =
       irs::ViewCast<irs::byte_type>(std::string_view("high"));
 
     std::multimap<irs::score_t, std::string, std::greater<>> sorted;
@@ -394,7 +398,7 @@ TEST_P(TfidfTestCase, test_phrase) {
 
   // "cookies ca* p_e bisKuit meringue|marshmallows" with order
   {
-    auto filter = std::make_unique<irs::ByPhrase>();
+    auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *filter->mutable_field_id() = kPhraseAnl;
     auto& phrase = *filter->mutable_options();
     phrase.push_back<irs::ByTermOptions>().term =
@@ -402,15 +406,14 @@ TEST_P(TfidfTestCase, test_phrase) {
     phrase.push_back<irs::ByPrefixOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("ca"));
     phrase.push_back<irs::ByWildcardOptions>() = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("p_e"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("p_e"))};
     auto& lt = phrase.push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 1;
     lt.term = irs::ViewCast<irs::byte_type>(std::string_view("biscuit"));
     auto& ct = phrase.push_back<irs::TermSetOptions>();
-    ct.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("meringue")));
-    ct.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("marshmallows")));
+    ct.terms.push_back("meringue");
+    ct.terms.push_back("marshmallows");
+    ct.terms.SortUnique();
 
     std::multimap<irs::score_t, std::string, std::greater<>> sorted;
 
@@ -484,7 +487,7 @@ TEST_P(TfidfTestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("7"));
@@ -577,7 +580,7 @@ TEST_P(TfidfTestCase, test_query) {
     }
 
     auto reader = dir().Read();
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("6"));
@@ -679,21 +682,19 @@ TEST_P(TfidfTestCase, test_query) {
     }
 
     auto reader = dir().Read();
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     // doc 0, 2, 5
     filter.Add(
       irs::TermClause{
         .field = kField,
-        .term =
-          irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("6"))},
+        .term = "6",
       },
       irs::Occur::Should);
     // doc 3, 7
     filter.Add(
       irs::TermClause{
         .field = kField,
-        .term =
-          irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("8"))},
+        .term = "8",
       },
       irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -796,7 +797,7 @@ TEST_P(TfidfTestCase, test_query) {
     }
 
     auto reader = dir().Read();
-    irs::ByPrefix filter;
+    irs::ByPrefix filter{TestAccount()};
     *filter.mutable_field_id() = kPrefix;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -850,7 +851,7 @@ TEST_P(TfidfTestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -893,7 +894,7 @@ TEST_P(TfidfTestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -936,7 +937,7 @@ TEST_P(TfidfTestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -979,7 +980,7 @@ TEST_P(TfidfTestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -1022,7 +1023,7 @@ TEST_P(TfidfTestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByPhrase filter;
+    irs::ByPhrase filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     auto& phrase = *filter.mutable_options();
     phrase.push_back<irs::ByTermOptions>().term =
@@ -1066,7 +1067,7 @@ TEST_P(TfidfTestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::All filter;
+    irs::All filter{TestAccount()};
     filter.SetBoost(1.5f);
 
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
@@ -1093,7 +1094,7 @@ TEST_P(TfidfTestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::All filter;
+    irs::All filter{TestAccount()};
     filter.SetBoost(0.f);
 
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
@@ -1120,7 +1121,7 @@ TEST_P(TfidfTestCase, test_query) {
 TEST_P(TfidfTestCase, test_make) {
   // default values
   {
-    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{});
+    auto scorer = irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{});
     ASSERT_NE(nullptr, scorer);
     auto& scr = dynamic_cast<irs::TFIDF&>(*scorer);
     ASSERT_FALSE(scr.normalize());
@@ -1129,7 +1130,8 @@ TEST_P(TfidfTestCase, test_make) {
 
   // with_norms=true
   {
-    auto scorer = irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = true});
+    auto scorer =
+      irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{.with_norms = true});
     ASSERT_NE(nullptr, scorer);
     auto& scr = dynamic_cast<irs::TFIDF&>(*scorer);
     ASSERT_EQ(true, scr.normalize());
@@ -1160,7 +1162,7 @@ TEST_P(TfidfTestCase, test_order) {
   auto reader = dir().Read();
   auto& segment = *(reader.begin());
 
-  irs::ByTerm query;
+  irs::ByTerm query{TestAccount()};
   *query.mutable_field_id() = kField;
 
   auto scorer = irs::TFIDF{false, true};

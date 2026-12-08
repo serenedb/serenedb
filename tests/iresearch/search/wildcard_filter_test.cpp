@@ -61,11 +61,11 @@ namespace {
 
 template<typename Filter = irs::ByWildcard>
 Filter MakeFilter(irs::field_id field, std::string_view term) {
-  Filter q;
+  Filter q{TestAccount()};
   *q.mutable_field_id() = field;
   if constexpr (std::is_same_v<Filter, irs::ByWildcard>) {
-    *q.mutable_options() =
-      irs::ByWildcardOptions{irs::ViewCast<irs::byte_type>(term)};
+    *q.mutable_options() = irs::ByWildcardOptions{
+      TestAccount(), irs::ViewCast<irs::byte_type>(term)};
   } else {
     q.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   }
@@ -76,16 +76,18 @@ Filter MakeFilter(irs::field_id field, std::string_view term) {
 // (ByTerm / ByPrefix / AutomatonFilter), mirroring how callers build and
 // optimize wildcard filters in production.
 irs::Filter::ptr MakeWildcard(irs::field_id field, std::string_view term) {
-  auto filter = irs::CreateByWildcard(field, irs::StringLayout::kStrings,
-                                      irs::ViewCast<irs::byte_type>(term));
+  auto filter =
+    irs::CreateByWildcard(TestAccount(), field, irs::StringLayout::kStrings,
+                          irs::ViewCast<irs::byte_type>(term));
   irs::Optimize(filter);
   return filter;
 }
 
 irs::Filter::ptr MakeWildcard(irs::field_id field, std::string_view term,
                               const irs::Scorer* scorer) {
-  auto filter = irs::CreateByWildcard(field, irs::StringLayout::kStrings,
-                                      irs::ViewCast<irs::byte_type>(term));
+  auto filter =
+    irs::CreateByWildcard(TestAccount(), field, irs::StringLayout::kStrings,
+                          irs::ViewCast<irs::byte_type>(term));
   filter->SetScorer(scorer);
   irs::Optimize(filter, {.scored = true});
   return filter;
@@ -94,14 +96,14 @@ irs::Filter::ptr MakeWildcard(irs::field_id field, std::string_view term,
 }  // namespace
 
 TEST(by_wildcard_test, options) {
-  irs::ByWildcardOptions opts;
+  irs::ByWildcardOptions opts{TestAccount()};
   ASSERT_TRUE(opts.term.empty());
 }
 
 TEST(by_wildcard_test, ctor) {
-  irs::ByWildcard q;
+  irs::ByWildcard q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByWildcard>::id(), q.type());
-  ASSERT_EQ(irs::ByWildcardOptions{}, q.options());
+  ASSERT_EQ(irs::ByWildcardOptions{TestAccount()}, q.options());
   ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
@@ -129,7 +131,7 @@ TEST(by_wildcard_test, boost) {
     irs::score_t boost = 1.5f;
 
     irs::Filter::ptr q = irs::CreateByWildcard(
-      kFieldId, irs::StringLayout::kStrings,
+      TestAccount(), kFieldId, irs::StringLayout::kStrings,
       irs::ViewCast<irs::byte_type>(std::string_view("bar*")), boost);
     irs::Optimize(q);
     ASSERT_EQ(boost, q->GetBoost());
@@ -191,7 +193,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential_order) {
     uint64_t finish_docs_with_term = 0;
 
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::CustomSort>()};
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto& scorer = static_cast<tests::sort::CustomSort&>(*order.front());
 
     scorer.collectors_collect = [&](irs::byte_type*,
@@ -216,7 +218,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential_order) {
     Costs costs{docs.size()};
 
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::FrequencySort>()};
+      irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
 
     CheckQuery(*MakeWildcard(kPrefixId, "%", order.front().get()), order, docs,
                rdr);
@@ -228,7 +230,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential_order) {
     Costs costs{docs.size()};
 
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::FrequencySort>()};
+      irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
 
     CheckQuery(*MakeWildcard(kPrefixId, "a%", order.front().get()), order, docs,
                rdr);
@@ -447,7 +449,8 @@ TEST_P(WildcardFilterTestCase, visit) {
     tests::EmptyFilterVisitor visitor;
     irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto field_visitor = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(term, irs::PatternKind::Wildcard), arena);
+      irs::MakePatternSource(term, irs::PatternKind::Wildcard, TestAccount()),
+      arena);
     ASSERT_TRUE(field_visitor);
     field_visitor(segment, *reader, visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -465,7 +468,8 @@ TEST_P(WildcardFilterTestCase, visit) {
     tests::EmptyFilterVisitor visitor;
     irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto field_visitor = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(prefix, irs::PatternKind::Wildcard), arena);
+      irs::MakePatternSource(prefix, irs::PatternKind::Wildcard, TestAccount()),
+      arena);
     ASSERT_TRUE(field_visitor);
     field_visitor(segment, *reader, visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -487,7 +491,9 @@ TEST_P(WildcardFilterTestCase, visit) {
     tests::EmptyFilterVisitor visitor;
     irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto field_visitor = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(wildcard, irs::PatternKind::Wildcard), arena);
+      irs::MakePatternSource(wildcard, irs::PatternKind::Wildcard,
+                             TestAccount()),
+      arena);
     ASSERT_TRUE(field_visitor);
     field_visitor(segment, *reader, visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());

@@ -139,7 +139,8 @@ const MovedSegment* FindMoved(const StoreVersion& state, uint64_t id) noexcept {
 }
 
 void SetDeletes(StoreEntry& entry, irs::DocumentMask&& mask) {
-  entry.deleted = irs::MakeRootShared<const irs::DocumentMask>(std::move(mask));
+  entry.deleted = irs::MakeTrackedShared<const irs::DocumentMask>(
+    irs::GlobalAccount(), std::move(mask));
   entry.deleted_bytes = entry.deleted->ByteSize();
 }
 
@@ -162,11 +163,12 @@ bool LeaveDead(StoreVersion& state, Tick tick) {
       return false;
     }
     if (!moved) {
-      moved = state.moved ? irs::MakeRootShared<MovedSegments>(*state.moved)
-                          : irs::MakeRootShared<MovedSegments>(
-                              irs::TrackedAllocator<>{irs::gRootBudget});
-      deleted =
-        irs::MakeRootShared<const MovedSegment>(MovedSegment{.tick = tick});
+      moved = state.moved ? irs::MakeTrackedShared<MovedSegments>(
+                              irs::GlobalAccount(), *state.moved)
+                          : irs::MakeTrackedShared<MovedSegments>(
+                              irs::GlobalAccount(), irs::GlobalAccount());
+      deleted = irs::MakeTrackedShared<const MovedSegment>(
+        irs::GlobalAccount(), MovedSegment{.tick = tick});
     }
     moved->insert_or_assign(entry->Id(), deleted);
     return true;
@@ -183,7 +185,8 @@ std::shared_ptr<const irs::DocumentMask> Masked(
   if (mask.Empty()) {
     return nullptr;
   }
-  return irs::MakeRootShared<const irs::DocumentMask>(std::move(mask).Finish());
+  return irs::MakeTrackedShared<const irs::DocumentMask>(
+    irs::GlobalAccount(), std::move(mask).Finish());
 }
 
 std::shared_ptr<const irs::Segment> OwnRowsSegment(
@@ -198,23 +201,26 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
   }
   auto segment_columns = std::make_shared<const irs::SegmentColumns>(
     db, [&](irs::ArenaAllocator& arena) {
-      return irs::MakeColumnReaders(arena, columns.size(), [&](size_t i) {
-        return irs::HotColumnReader::Make(
-          db,
-          irs::StagedColumn{
-            .id = columns[i],
-            .type = types[i],
-            .chunks = irs::MakeChunks(
-              arena, chunks.size(),
-              [&](size_t c) {
-                return irs::WriteChunk{duckdb::Vector::Ref(chunks[c].data[i]),
-                                       chunks[c].size()};
-              }),
-          },
-          nullptr, arena);
-      });
+      return irs::SegmentColumns::Readers{
+        arena, columns.size(), [&](irs::ColumnReader::Owned& reader, size_t i) {
+          reader = irs::HotColumnReader::Make(
+            db,
+            irs::StagedColumn{
+              .id = columns[i],
+              .type = types[i],
+              .chunks = irs::MakeChunks(
+                arena, chunks.size(),
+                [&](size_t c) {
+                  return irs::WriteChunk{duckdb::Vector::Ref(chunks[c].data[i]),
+                                         chunks[c].size()};
+                }),
+            },
+            nullptr, arena);
+        }};
     });
-  return irs::MakeRootShared<const irs::Segment>(
+  return irs::MakeTrackedShared<const irs::Segment>(
+    irs::GlobalAccount(),
+
     id, static_cast<irs::doc_id_t>(rows.Count()), 0, std::move(segment_columns),
     std::make_shared<const irs::SegmentIndex>());
 }
@@ -328,7 +334,7 @@ void FollowPatch(const StoreVersion& state, uint64_t id, irs::field_id field,
     AddSegmentPatch(out, id, field, type, rows, values);
     return;
   }
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::TrackedVector<irs::MappedRow> mapped{irs::TrackedAllocator<>{budget}};
   for (const auto& map : moved->maps) {
     MapEntries(
@@ -359,7 +365,7 @@ std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
       next.push_back(std::move(patch));
     } else {
       for (const auto& [field, column] : patch.fields) {
-        irs::LocalBudget budget;
+        irs::LocalBudget budget{irs::GlobalAccount()};
         const auto entries =
           column->EntriesSince(nullptr, irs::TrackedAllocator<>{budget},
                                duckdb::Allocator::DefaultAllocator());
@@ -375,7 +381,7 @@ std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
 void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
                   const irs::ColumnPatch::Entries& entries,
                   const irs::DocMap& map, std::vector<irs::FieldPatch>& out) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::TrackedVector<irs::MappedRow> mapped{irs::TrackedAllocator<>{budget}};
   MapEntries(
     map, entries.rows, entries.values, mapped,
@@ -400,7 +406,8 @@ std::shared_ptr<const irs::DocumentMask> RowsOf(const SegmentPatch& patch) {
   if (patch.rows.size() == 1) {
     return patch.rows.front();
   }
-  return irs::MakeRootShared<const irs::DocumentMask>(PatchedDocs(patch));
+  return irs::MakeTrackedShared<const irs::DocumentMask>(irs::GlobalAccount(),
+                                                         PatchedDocs(patch));
 }
 
 const irs::ColumnPatch* FoldedPatch(std::span<const irs::FieldPatch> folded,
@@ -414,7 +421,7 @@ const irs::ColumnPatch* FoldedPatch(std::span<const irs::FieldPatch> folded,
 
 std::shared_ptr<const StoreVersion> InitialState(
   std::shared_ptr<const catalog::InvertedIndexConfig> config) {
-  auto initial = irs::MakeRootShared<StoreVersion>();
+  auto initial = irs::MakeTrackedShared<StoreVersion>(irs::GlobalAccount());
   initial->config = std::move(config);
   return initial;
 }
@@ -460,7 +467,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
     if (!patch->Overlaps(first, end)) {
       continue;
     }
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{irs::GlobalAccount()};
     const auto entries =
       patch->EntriesSince(nullptr, irs::TrackedAllocator<>{budget},
                           duckdb::Allocator::DefaultAllocator());
@@ -489,7 +496,7 @@ bool Empty(const StoreDelta& delta) noexcept {
 
 std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,
                                        uint64_t first) {
-  auto entry = irs::MakeRootShared<StoreEntry>();
+  auto entry = irs::MakeTrackedShared<StoreEntry>(irs::GlobalAccount());
   entry->segment = std::move(piece.segment);
   entry->deleted = std::move(piece.deleted);
   entry->deleted_bytes = entry->deleted ? entry->deleted->ByteSize() : 0;
@@ -559,15 +566,17 @@ void UniteRows(SegmentPatch& patch) {
     return;
   }
   if (patch.rows.empty()) {
-    patch.rows = {
-      irs::MakeRootShared<const irs::DocumentMask>(PatchedDocs(patch))};
+    patch.rows = {irs::MakeTrackedShared<const irs::DocumentMask>(
+      irs::GlobalAccount(), PatchedDocs(patch))};
     return;
   }
   irs::DocumentMaskBuilder united;
   for (const auto& part : patch.rows) {
     united.Merge(*part);
   }
-  patch.rows = {irs::MakeRootShared<const irs::DocumentMask>(
+  patch.rows = {irs::MakeTrackedShared<const irs::DocumentMask>(
+    irs::GlobalAccount(),
+
     std::move(united).Finish(irs::DocumentMaskBuilder::kCanonical))};
 }
 
@@ -625,7 +634,7 @@ void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
   }
   const auto fields = std::move(it->fields);
   patches.erase(it);
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   std::vector<irs::ColumnPatch::Entries> entries;
   entries.reserve(fields.size());
   for (const auto& [field, patch] : fields) {
@@ -738,12 +747,15 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
 }
 
 std::shared_ptr<StoreVersion> Store::SameEntries() const {
-  return irs::MakeRootShared<StoreVersion>(*Head().state);
+  return irs::MakeTrackedShared<StoreVersion>(irs::GlobalAccount(),
+                                              *Head().state);
 }
 
 irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
   irs::WrittenSegment opened;
-  opened.segment = irs::MakeRootShared<const irs::Segment>(
+  opened.segment = irs::MakeTrackedShared<const irs::Segment>(
+    irs::GlobalAccount(),
+
     _segments, segment.rows, segment.files);
   return opened;
 }
@@ -779,7 +791,9 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
       return deleted;
     }
     if (deleted) {
-      return irs::MakeRootShared<const irs::DocumentMask>(
+      return irs::MakeTrackedShared<const irs::DocumentMask>(
+        irs::GlobalAccount(),
+
         irs::DocumentMask::Union(deleted, std::move(own_it->second).Finish()));
     }
     return Masked(std::move(own_it->second));
@@ -825,7 +839,8 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
       view->entries.push_back(entry);
       continue;
     }
-    auto changed = irs::MakeRootShared<StoreEntry>(*entry);
+    auto changed =
+      irs::MakeTrackedShared<StoreEntry>(irs::GlobalAccount(), *entry);
     changed->deleted = std::move(deleted);
     changed->patches = std::move(patches);
     view->entries.push_back(std::move(changed));
@@ -833,7 +848,7 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
   const auto add_own =
     [&](std::shared_ptr<const irs::Segment> segment,
         const std::shared_ptr<const irs::DocumentMask>& deleted) {
-      auto entry = irs::MakeRootShared<StoreEntry>();
+      auto entry = irs::MakeTrackedShared<StoreEntry>(irs::GlobalAccount());
       entry->deleted = with_own(segment->Id(), deleted);
       entry->patches = with_patches(segment->Id(), nullptr);
       entry->segment = std::move(segment);
@@ -963,11 +978,11 @@ std::shared_ptr<const irs::DocRemoval> Store::Resolve(
   for (const auto& group : removal->groups) {
     Follow(*state, group.segment, group.docs, mapped);
   }
-  auto resolved = irs::MakeRootShared<irs::DocRemoval>();
+  auto resolved = irs::MakeTrackedShared<irs::DocRemoval>(irs::GlobalAccount());
   resolved->groups.reserve(mapped.size());
   for (auto& [id, docs] : mapped) {
     if (!docs.Empty()) {
-      resolved->groups.push_back({
+      resolved->groups.emplace_back(irs::DocRemoval::Group{
         .segment = id,
         .docs = std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical),
       });
@@ -1031,7 +1046,9 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     }
   }
   for (auto& [id, docs] : removed) {
-    deletes[id] = irs::MakeRootShared<const irs::DocumentMask>(
+    deletes[id] = irs::MakeTrackedShared<const irs::DocumentMask>(
+      irs::GlobalAccount(),
+
       std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical));
   }
   irs::containers::FlatHashSet<uint64_t> own;
@@ -1132,7 +1149,8 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
 bool Store::Apply(duckdb::ClientContext& context, Tick tick,
                   StoreCommit&& commit) {
   absl::MutexLock lock{&_state_mutex};
-  auto next = irs::MakeRootShared<StoreVersion>(*Head().state);
+  auto next =
+    irs::MakeTrackedShared<StoreVersion>(irs::GlobalAccount(), *Head().state);
   auto& entries = next->entries;
   if (commit.manifest) {
     next->manifest = std::move(commit.manifest);
@@ -1195,7 +1213,8 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   const auto parallel = irs::On(context);
   parallel(changes.size(), [&](size_t c) {
     auto& change = changes[c];
-    auto entry = irs::MakeRootShared<StoreEntry>(*entries[change.index]);
+    auto entry = irs::MakeTrackedShared<StoreEntry>(irs::GlobalAccount(),
+                                                    *entries[change.index]);
     for (const auto* docs : change.deletes) {
       AddDeletes(*entry, *docs, parallel);
     }
@@ -1218,7 +1237,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
 
 std::shared_ptr<StoreEntry> Store::SegmentEntry(
   irs::WrittenSegment&& segment) const {
-  auto entry = irs::MakeRootShared<StoreEntry>();
+  auto entry = irs::MakeTrackedShared<StoreEntry>(irs::GlobalAccount());
   entry->segment = std::move(segment.segment);
   entry->deleted = std::move(segment.deleted);
   entry->deleted_bytes = entry->deleted ? entry->deleted->ByteSize() : 0;
@@ -1274,7 +1293,7 @@ Store::Replacement Store::PrepareReplace(
       if (since == patch.get()) {
         continue;
       }
-      irs::LocalBudget budget;
+      irs::LocalBudget budget{irs::GlobalAccount()};
       const auto entries =
         patch->EntriesSince(since, irs::TrackedAllocator<>{budget},
                             duckdb::Allocator::DefaultAllocator());
@@ -1321,7 +1340,9 @@ Store::Replacement Store::PrepareReplace(
         if (!rows.Empty()) {
           entry->patched.emplace_back(
             tick,
-            irs::MakeRootShared<const irs::DocumentMask>(
+            irs::MakeTrackedShared<const irs::DocumentMask>(
+              irs::GlobalAccount(),
+
               std::move(rows).Finish(irs::DocumentMaskBuilder::kCanonical)));
         }
       }
@@ -1349,11 +1370,13 @@ Store::Replacement Store::PrepareReplace(
 std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
                                                    Replacement&& replacement) {
   absl::MutexLock lock{&_state_mutex};
-  auto next = irs::MakeRootShared<StoreVersion>(*Head().state);
+  auto next =
+    irs::MakeTrackedShared<StoreVersion>(irs::GlobalAccount(), *Head().state);
   auto& entries = next->entries;
-  auto moved = next->moved ? irs::MakeRootShared<MovedSegments>(*next->moved)
-                           : irs::MakeRootShared<MovedSegments>(
-                               irs::TrackedAllocator<>{irs::gRootBudget});
+  auto moved = next->moved ? irs::MakeTrackedShared<MovedSegments>(
+                               irs::GlobalAccount(), *next->moved)
+                           : irs::MakeTrackedShared<MovedSegments>(
+                               irs::GlobalAccount(), irs::GlobalAccount());
   const EntryPositions positions{
     entries, {replacement.replaced.begin(), replacement.replaced.end()}};
   irs::containers::FlatHashMap<uint64_t, MovedSegment> sources;
@@ -1370,8 +1393,8 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
     }
   }
   for (auto& [id, source] : sources) {
-    moved->insert_or_assign(
-      id, irs::MakeRootShared<const MovedSegment>(std::move(source)));
+    moved->insert_or_assign(id, irs::MakeTrackedShared<const MovedSegment>(
+                                  irs::GlobalAccount(), std::move(source)));
   }
   std::erase_if(
     entries, [&](const auto& entry) { return sources.contains(entry->Id()); });
@@ -1399,7 +1422,8 @@ void Store::Reopen(Tick tick, std::span<const uint64_t> entries) {
     if (i == next->entries.size()) {
       continue;
     }
-    auto entry = irs::MakeRootShared<StoreEntry>(*next->entries[i]);
+    auto entry = irs::MakeTrackedShared<StoreEntry>(irs::GlobalAccount(),
+                                                    *next->entries[i]);
     entry->segment = entry->segment->Reopen();
     next->entries[i] = std::move(entry);
     reopened = true;
@@ -1439,7 +1463,8 @@ void Store::Collect(Tick tick, Tick oldest) {
   }
   auto next = SameEntries();
   if (moved) {
-    auto kept = irs::MakeRootShared<MovedSegments>(*state.moved);
+    auto kept =
+      irs::MakeTrackedShared<MovedSegments>(irs::GlobalAccount(), *state.moved);
     absl::erase_if(*kept, settled);
     if (kept->empty()) {
       next->moved.reset();
@@ -1449,7 +1474,8 @@ void Store::Collect(Tick tick, Tick oldest) {
   }
   for (auto& entry : next->entries) {
     if (Settled(*entry, oldest)) {
-      auto pruned = irs::MakeRootShared<StoreEntry>(*entry);
+      auto pruned =
+        irs::MakeTrackedShared<StoreEntry>(irs::GlobalAccount(), *entry);
       ForgetSettled(*pruned, oldest);
       entry = std::move(pruned);
     }
@@ -1484,7 +1510,8 @@ void Store::Recover(std::vector<std::shared_ptr<StoreEntry>> entries,
                     uint64_t memory_end,
                     std::shared_ptr<const FileManifest> manifest) {
   absl::MutexLock lock{&_state_mutex};
-  auto next = irs::MakeRootShared<StoreVersion>(*Head().state);
+  auto next =
+    irs::MakeTrackedShared<StoreVersion>(irs::GlobalAccount(), *Head().state);
   next->entries.assign(std::make_move_iterator(entries.begin()),
                        std::make_move_iterator(entries.end()));
   next->memory_end = memory_end;

@@ -85,8 +85,10 @@ struct FreqScorer : irs::ScorerBase<void> {
     return irs::ScoreFunction::Make<FreqScorerContext>(ctx.memory, freq);
   }
 
-  irs::ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final {
-    return std::make_unique<irs::FreqNormWriter<irs::kScoreBoundMaxFreq>>();
+  irs::ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    irs::TrackedAllocator<> alloc) const final {
+    return irs::MakeTrackedUnique<irs::FreqNormWriter<irs::kScoreBoundMaxFreq>>(
+      alloc);
   }
 
   irs::ScoreBoundSource::ptr PrepareScoreBoundSource(
@@ -133,11 +135,17 @@ class MockPostingsField final : public irs::TermReader {
                                       irs::ArenaAllocator& arena) const final {
     return irs::SeekTermIterator::empty(arena);
   }
-  void ReadDocs(irs::bytes_view, Acceptor) const final {}
+  void ReadDocs(irs::bytes_view, Acceptor,
+                irs::TrackedAllocator<>) const final {}
   void ReadDocs(const irs::PostingMeta&, Acceptor) const final {}
-  irs::PostingMeta Lookup(irs::bytes_view) const final { return {}; }
-  void LookupBatch(size_t, TermAt, FoundTerm) const final {}
-  bool CoverRange(irs::bytes_view, irs::bytes_view, TermVisitor) const final {
+  irs::PostingMeta Lookup(irs::bytes_view,
+                          irs::TrackedAllocator<>) const final {
+    return {};
+  }
+  void LookupBatch(size_t, TermAt, FoundTerm,
+                   irs::TrackedAllocator<>) const final {}
+  bool CoverRange(irs::bytes_view, irs::bytes_view, TermVisitor,
+                  irs::TrackedAllocator<>) const final {
     return false;
   }
   const irs::FieldMeta& meta() const final { return _meta; }
@@ -430,7 +438,7 @@ void Format15TestCase::AssertPostingsWalk(irs::PostingsReader& reader,
                                           irs::IndexFeatures field_features,
                                           irs::IndexFeatures features,
                                           const irs::PostingMeta& meta) {
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   irs::PostingsSlot slot{.arena = &arena};
   auto& postings = reader.Postings(field_features, features, meta,

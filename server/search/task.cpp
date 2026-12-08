@@ -279,7 +279,7 @@ void DoCleanup(Store& idx) {
 }
 
 void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
-  auto target = irs::MakeRootShared<Target>();
+  auto target = irs::MakeTrackedShared<Target>(irs::GlobalAccount());
   const auto& settings = store->GetTasksSettings();
   const auto now = Clock::now();
   target->store = store;

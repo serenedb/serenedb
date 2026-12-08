@@ -49,6 +49,7 @@
 #include "engine_context.h"
 #include "index_dir.hpp"
 #include "search/store_version.h"
+#include "test_alloc.hpp"
 
 namespace sdb::test {
 
@@ -73,8 +74,12 @@ inline void WriteValues(
   const duckdb::Vector* pk = nullptr,
   catalog::PkColumnKind pk_kind = catalog::PkColumnKind::None) {
   connector::DuckDBSearchSinkInsertWriter sink{
-    trx, KeywordTokenizer, std::array<connector::ColumnId, 1>{kValueColumn},
-    connector::NoEntryInfoProvider(), pk_kind};
+    irs::TrackedAllocator<>{TestAccount()},
+    trx,
+    KeywordTokenizer,
+    std::array<connector::ColumnId, 1>{kValueColumn},
+    connector::NoEntryInfoProvider(),
+    pk_kind};
   duckdb::Vector column{duckdb::LogicalType::BIGINT, values.size()};
   std::ranges::copy(values,
                     duckdb::FlatVector::GetDataMutable<int64_t>(column));

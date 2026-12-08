@@ -41,9 +41,9 @@ namespace irs::top {
 template<typename P>
 Root::ptr PrunedConjunctionMaker<P>::Make(
   std::span<const irs::detail::PostingClause> terms,
-  std::span<const QueryBuilder* const> filters, irs::detail::Terms uniformity,
+  std::span<const QueryBuilder::ptr> filters, irs::detail::Terms uniformity,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Context& ctx, ScoreMergeType merge) {
   if (merge != ScoreMergeType::Sum) {
     return {};

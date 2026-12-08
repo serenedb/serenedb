@@ -22,6 +22,7 @@
 
 #include <util/utf.h>
 
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "string.hpp"
 
 namespace irs {
@@ -111,10 +112,20 @@ void AppendRune(String& out, re2::Rune rune, bool latin1) {
              re2::runetochar(utf8, &rune));
 }
 
+inline void AppendRune(containers::OwnedString& out, re2::Rune rune,
+                       bool latin1) {
+  if (latin1) {
+    out.push_back(static_cast<char>(rune));
+    return;
+  }
+  char utf8[re2::UTFmax];
+  out.Append({utf8, static_cast<size_t>(re2::runetochar(utf8, &rune))});
+}
+
 RegexpType ComputeRegexpType(bytes_view pattern, RegexpSyntax syntax) noexcept;
 
 bytes_view ExtractRegexpPrefix(bytes_view pattern) noexcept;
 
-bytes_view UnescapeRegexp(bytes_view in, bstring& out);
+bytes_view UnescapeRegexp(bytes_view in, TrackedBstring& out);
 
 }  // namespace irs

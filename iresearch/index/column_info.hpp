@@ -22,20 +22,22 @@
 
 #pragma once
 
-#include <absl/container/inlined_vector.h>
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <duckdb/storage/storage_info.hpp>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -222,12 +224,30 @@ struct ColCodecParams {
   bool operator==(const ColCodecParams&) const = default;
 };
 
-using ColumnOptionsProvider = std::function<ColumnOptions(field_id)>;
+class AnnFieldsByColumn {
+ public:
+  void Add(field_id column, field_id ann) {
+    const auto at = static_cast<size_t>(absl::c_upper_bound(_columns, column) -
+                                        _columns.begin());
+    _columns.insert(_columns.begin() + at, column);
+    absl::Cleanup undo = [&] noexcept {
+      _columns.erase(_columns.begin() + at);
+    };
+    _anns.insert(_anns.begin() + at, ann);
+    std::move(undo).Cancel();
+  }
 
-using NormColumnIdProvider = std::function<field_id(field_id)>;
+  std::span<const field_id> Of(field_id column) const noexcept {
+    const auto [first, last] = absl::c_equal_range(_columns, column);
+    return std::span{_anns}.subspan(
+      static_cast<size_t>(first - _columns.begin()),
+      static_cast<size_t>(last - first));
+  }
 
-using AnnFieldsByColumn =
-  containers::FlatHashMap<field_id, absl::InlinedVector<field_id, 1>>;
+ private:
+  TrackedVector<field_id> _columns{GlobalAccount()};
+  TrackedVector<field_id> _anns{GlobalAccount()};
+};
 
 // Per-column encoding config the writer consults at flush + merge time. The
 // host supplies one per operation, so a long-lived writer is never coupled to
@@ -239,8 +259,7 @@ class IndexFieldOptions {
   AnnFieldsByColumn anns;
 
   std::span<const field_id> AnnFields(field_id column) const noexcept {
-    const auto it = anns.find(column);
-    return it == anns.end() ? std::span<const field_id>{} : it->second;
+    return anns.Of(column);
   }
 
   virtual ~IndexFieldOptions() = default;
@@ -273,30 +292,5 @@ inline bool CompatibleFieldOptions(const IndexFieldOptions* prev,
   }
   return prev != nullptr && prev->EqualOptions(*next);
 }
-
-// Adapts the std::function providers to IndexFieldOptions; the writer's
-// fallback.
-class FunctionFieldOptions final : public IndexFieldOptions {
- public:
-  FunctionFieldOptions(ColumnOptionsProvider column_options,
-                       NormColumnIdProvider norm_column_id,
-                       uint32_t row_group_size, AnnFieldsByColumn anns) noexcept
-    : _column_options{std::move(column_options)},
-      _norm_column_id{std::move(norm_column_id)} {
-    this->row_group_size = row_group_size;
-    this->anns = std::move(anns);
-  }
-
-  ColumnOptions GetColumnOptions(field_id id) const final {
-    return _column_options ? _column_options(id) : ColumnOptions{};
-  }
-  field_id GetNormColumnId(field_id id) const final {
-    return _norm_column_id ? _norm_column_id(id) : field_limits::invalid();
-  }
-
- private:
-  ColumnOptionsProvider _column_options;
-  NormColumnIdProvider _norm_column_id;
-};
 
 }  // namespace irs

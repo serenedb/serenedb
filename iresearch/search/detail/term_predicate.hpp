@@ -27,8 +27,8 @@
 
 namespace irs {
 
-struct TermPredicate : RootCounted {
-  using ptr = std::unique_ptr<TermPredicate>;
+struct TermPredicate {
+  using ptr = TrackedUniquePtr<TermPredicate>;
 
   virtual ~TermPredicate() = default;
 
@@ -48,8 +48,10 @@ class TermPredicateImpl final : public TermPredicate {
 };
 
 template<typename Acceptor>
-TermPredicate::ptr MakeTermPredicate(Acceptor acceptor) {
-  return std::make_unique<TermPredicateImpl<Acceptor>>(std::move(acceptor));
+TermPredicate::ptr MakeTermPredicate(TrackedAllocator<> alloc,
+                                     Acceptor acceptor) {
+  return MakeTrackedUnique<TermPredicateImpl<Acceptor>>(alloc,
+                                                        std::move(acceptor));
 }
 
 struct AcceptAllTerms {

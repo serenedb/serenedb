@@ -28,6 +28,7 @@
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -42,7 +43,7 @@
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/tracked_buffer.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -66,9 +67,10 @@ class ColWriter final {
     _deferred = deferred;
   }
 
-  void SetRowGroupStarts(std::span<const uint64_t> starts) {
-    SDB_ASSERT(_columns.empty());
-    _row_group_starts.assign(starts.begin(), starts.end());
+  void SetRowGroupStarts(TrackedVector<uint64_t> starts) noexcept {
+    SDB_ASSERT(_columns.empty() &&
+               starts.get_allocator().Budget() == _alloc.Budget());
+    _row_group_starts = std::move(starts);
   }
 
   uint64_t RowGroupRows(uint64_t row, uint64_t uniform) const noexcept;
@@ -96,7 +98,7 @@ class ColWriter final {
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
 
  private:
-  ColumnMeta Close(ColumnWriter*& writer);
+  static ColumnMeta Close(std::optional<ColumnWriter>& writer);
 
   void EnsureOut();
 
@@ -109,7 +111,7 @@ class ColWriter final {
   std::shared_ptr<const SegmentColumns> _reader;
   TrackedUniquePtr<WriteContext> _write_ctx;
   ArenaAllocator _arena{_alloc.Budget()};
-  containers::TrackedBuffer<ColumnWriter*> _columns;
+  containers::StableVector<std::optional<ColumnWriter>> _columns{_alloc};
   containers::TrackedFlatHashMap<field_id, size_t> _by_id{_alloc};
   TrackedVector<uint64_t> _row_group_starts{_alloc};
   bool _committed = false;

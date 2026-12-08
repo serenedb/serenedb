@@ -43,10 +43,10 @@ std::optional<std::string_view> StemUncached(sb_stemmer* stemmer,
 void StemCache::Compact() {
   ArenaAllocator survivors{_arena.Account()};
   absl::Cleanup forget = [&] {
+    _stems.FreeLongKeys(_alloc);
     _stems.Clear();
     _arena.Release();
   };
-  _stems.MoveLongKeys(survivors);
   _stems.ForEachMapped([&](duckdb::string_t& stem) {
     stem = ArenaString(survivors, stem.AsView());
   });
@@ -57,11 +57,11 @@ void StemCache::Compact() {
 const duckdb::string_t& StemCache::Insert(const duckdb::string_t& word,
                                           std::string_view stem) {
   if (_stems.Size() == kMaxEntries) {
-    _stems.EraseHalf();
+    _stems.EraseHalf(_alloc);
     Compact();
   }
   const auto stored = ArenaString(_arena, stem);
-  auto& entry = _stems.Emplace(_arena, word);
+  auto& entry = _stems.Emplace(_alloc, word);
   entry = stored;
   return entry;
 }

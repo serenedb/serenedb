@@ -38,8 +38,8 @@ template<Options::Separate S>
 class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
                                   public IcuTextTokenizer {
  public:
-  explicit IcuTextAnalyzerImpl(const Options& opts)
-    : TypedTokenizer<IcuTextAnalyzerImpl>{kTraits},
+  IcuTextAnalyzerImpl(TrackedAllocator<> alloc, const Options& opts)
+    : TypedTokenizer<IcuTextAnalyzerImpl>{alloc, kTraits},
       _accept{opts.accept},
       _break{S == Options::Separate::Word ? duckdb::text::BreakKind::WORD
                                           : duckdb::text::BreakKind::SENTENCE,
@@ -130,13 +130,13 @@ struct Type<analysis::IcuTextAnalyzerImpl<S>>
 namespace irs::analysis {
 
 Tokenizer::ptr IcuTextTokenizer::Make(const Options& options,
-                                      const MakeContext& /*ctx*/) {
+                                      const MakeContext& ctx) {
   if (options.locale.IsBogus()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("split_text_icu: locale is required"));
   }
   return Resolve(options.separate, [&]<Options::Separate S> -> Tokenizer::ptr {
-    return std::make_unique<IcuTextAnalyzerImpl<S>>(options);
+    return MakeTrackedObject<IcuTextAnalyzerImpl<S>>(ctx.alloc, options);
   });
 }
 

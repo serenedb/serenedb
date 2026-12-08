@@ -79,7 +79,7 @@ bool HasNested(const irs::Filter& filter) {
   }
   bool nested = false;
   const_cast<irs::Filter&>(filter).VisitChildren(
-    [&](irs::Filter*& child, bool) {
+    [&](irs::Filter::ptr& child, bool) {
       if (!nested && child && HasNested(*child)) {
         nested = true;
       }
@@ -119,7 +119,7 @@ void ClassifySegments(ScanGlobalState& g) {
     }
     return;
   }
-  irs::LocalBudget init_budget;
+  irs::LocalBudget init_budget{search::SessionAccount(*g.client_context)};
   irs::ColFilterStateCache init_states{init_budget};
   irs::ColFilterClassification cls;
   for (uint32_t si = 0; si < g.total_segments; ++si) {
@@ -135,6 +135,7 @@ void ClassifySegments(ScanGlobalState& g) {
 void StartProfile(ScanGlobalState& g, const ScanBindData& bind,
                   uint64_t snapshot_ticks) {
   g.profile = std::make_unique<ScanProfile>(
+    search::SessionAccount(*g.client_context),
     g.filter ? IndexFilterTree(bind, *g.filter)
              : irs::FilterTree{duckdb::ExplainNode{}},
     ColumnChecks(g), bind.lookup.label,
@@ -265,7 +266,8 @@ const VectorScorerOptions& PrepareVectorScorer(
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   auto& bind_data = input.bind_data->Cast<ScanBindData>();
-  auto state = duckdb::make_uniq<ScanGlobalState>();
+  auto state =
+    duckdb::make_uniq<ScanGlobalState>(search::SessionAccount(context));
   const bool profiled =
     duckdb::QueryProfiler::Get(context).MetricIsTracked(kIndexProfileMetric);
   absl::Cleanup finish_init = [g = state.get()] {
@@ -385,9 +387,9 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   const auto where = state->ClaimedWhere();
   if (ss.score.vector) {
     const auto& vs = PrepareVectorScorer(*state, context, *ss.score.vector);
-    state->owned_filter =
-      MakeVectorFilter(vs, where, vs.EffectiveRadius(),
-                       state->ClaimedIndexOnly(), !state->dual_filters.empty());
+    state->owned_filter = MakeVectorFilter(
+      search::SessionAccount(context), vs, where, vs.EffectiveRadius(),
+      state->ClaimedIndexOnly(), !state->dual_filters.empty());
     state->filter = state->owned_filter.get();
   } else {
     state->filter = where ? where.get() : &MatchAllFilter();
@@ -419,9 +421,11 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   if (state->shape == ScanShape::TopK || state->shape == ScanShape::Ann ||
       state->shape == ScanShape::Stream) {
     if (ss.score.text) {
-      state->scorer_obj = search::MakeScorer(*ss.score.text);
+      state->scorer_obj =
+        search::MakeScorer(search::SessionAccount(context), *ss.score.text);
     } else if (ss.score.order) {
-      state->scorer_obj = std::make_unique<irs::VectorSimilarityScorer>();
+      state->scorer_obj =
+        irs::VectorSimilarityScorer::Make(search::SessionAccount(context), {});
     }
     state->stats_stage =
       state->scorer_obj && state->total_segments != 0 && !ss.score.vector;
@@ -481,9 +485,10 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 }
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
-  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
+  duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* state) {
   auto& g = state->Cast<ScanGlobalState>();
+  const auto alloc = search::SessionAccount(context.client);
   const auto worker = g.worker_count.fetch_add(1, std::memory_order_relaxed);
   duckdb::unique_ptr<duckdb::LocalTableFunctionState> result;
   switch (g.shape) {
@@ -492,29 +497,29 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::Count: {
-      result = duckdb::make_uniq<CountLocalState>();
+      result = duckdb::make_uniq<CountLocalState>(alloc);
       break;
     }
     case ScanShape::TopK: {
-      auto l = duckdb::make_uniq<TopKLocalState>();
+      auto l = duckdb::make_uniq<TopKLocalState>(alloc);
       l->worker = worker;
       InitTopKLocal(g, *l);
       result = std::move(l);
       break;
     }
     case ScanShape::Ann: {
-      auto l = duckdb::make_uniq<AnnLocalState>();
+      auto l = duckdb::make_uniq<AnnLocalState>(alloc);
       l->worker = worker;
       InitAnnLocal(g, *l);
       result = std::move(l);
       break;
     }
     case ScanShape::ColScan: {
-      result = duckdb::make_uniq<ColScanLocalState>();
+      result = duckdb::make_uniq<ColScanLocalState>(alloc);
       break;
     }
     case ScanShape::Stream: {
-      auto l = duckdb::make_uniq<StreamLocalState>();
+      auto l = duckdb::make_uniq<StreamLocalState>(alloc);
       l->BindOffsets(g);
       result = std::move(l);
       break;

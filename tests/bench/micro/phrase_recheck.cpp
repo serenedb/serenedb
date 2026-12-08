@@ -52,7 +52,6 @@
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <iresearch/utils/owned.hpp>
 #include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -156,14 +155,12 @@ irs::analysis::Tokenizer::ptr MakeText() {
 }
 
 irs::analysis::Tokenizer::ptr MakeStem() {
-  std::vector<irs::analysis::Tokenizer*> children;
-  irs::PushOwned(children,
-                 irs::analysis::TextTokenizer::Make({}, tests::MakeCtx()));
-  irs::PushOwned(children, irs::analysis::StemmingTokenizer::Make(
-                             {.locale = duckdb::text::Locale::FromName("en")},
-                             tests::MakeCtx()));
-  return std::make_unique<irs::analysis::PipelineTokenizer>(
-    std::move(children));
+  irs::analysis::Tokenizers children{TestAccount()};
+  children.push_back(irs::analysis::TextTokenizer::Make({}, tests::MakeCtx()));
+  children.push_back(irs::analysis::StemmingTokenizer::Make(
+    {.locale = duckdb::text::Locale::FromName("en")}, tests::MakeCtx()));
+  return irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), std::move(children));
 }
 
 struct Dictionary {
@@ -268,7 +265,7 @@ std::string Analyze(irs::analysis::Tokenizer& tokenizer,
 
 irs::ByPhraseOptions Parse(std::string_view text,
                            irs::analysis::Tokenizer& tokenizer) {
-  irs::ByPhraseOptions phrase;
+  irs::ByPhraseOptions phrase{TestAccount()};
   uint32_t min = 1;
   uint32_t max = 1;
   for (const auto word : absl::StrSplit(text, ' ', absl::SkipEmpty())) {
@@ -291,7 +288,8 @@ irs::ByPhraseOptions Parse(std::string_view text,
     }
     if (word.starts_with('%')) {
       phrase.push_back<irs::ByWildcardOptions>(min, max) =
-        irs::ByWildcardOptions{irs::ViewCast<irs::byte_type>(word)};
+        irs::ByWildcardOptions{TestAccount(),
+                               irs::ViewCast<irs::byte_type>(word)};
     } else if (word.ends_with('*')) {
       phrase.push_back<irs::ByPrefixOptions>(min, max).term =
         irs::ViewCast<irs::byte_type>(word.substr(0, word.size() - 1));
@@ -318,7 +316,7 @@ constexpr Mode kModes[] = {
 irs::Filter::ptr MakeFilter(size_t dictionary,
                             const irs::ByPhraseOptions& phrase,
                             const Mode& mode) {
-  auto filter = std::make_unique<irs::ByPhrase>();
+  auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *filter->mutable_field_id() = mode.positional ? kPositionalId : kPlainId;
   *filter->mutable_options() = phrase;
   if (!mode.positional) {
@@ -333,7 +331,7 @@ irs::Filter::ptr MakeFilter(size_t dictionary,
 }
 
 uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::QueryMemory query_memory{budget};
   irs::PlanMemory plan_memory{budget};
   uint64_t hits = 0;
@@ -352,7 +350,7 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
 
 double Scored(const tests::Reader& reader, const irs::Filter& filter,
               uint64_t& hits) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::StatsArena stats{budget};
   irs::PreparedCollector collector{filter, Bm25(), stats, 1};
   irs::QueryMemory query_memory{budget};

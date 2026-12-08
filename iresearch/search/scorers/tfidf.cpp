@@ -145,13 +145,14 @@ ScoreFunction TFIDF::PrepareScorer(const ScoreContext& ctx) const {
   });
 }
 
-ScoreBoundWriter::ptr TFIDF::PrepareScoreBoundWriter() const {
+ScoreBoundWriter::ptr TFIDF::PrepareScoreBoundWriter(
+  TrackedAllocator<> alloc) const {
   if (_normalize) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::DivNorm);
-    return std::make_unique<FreqNormWriter<kScoreBoundDivNorm>>();
+    return MakeTrackedUnique<FreqNormWriter<kScoreBoundDivNorm>>(alloc);
   }
   SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MaxFreq);
-  return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>();
+  return MakeTrackedUnique<FreqNormWriter<kScoreBoundMaxFreq>>(alloc);
 }
 
 ScoreBoundSource::ptr TFIDF::PrepareScoreBoundSource(PlanMemory& memory) const {

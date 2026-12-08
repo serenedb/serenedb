@@ -53,12 +53,12 @@ uint32_t WriteFooter(duckdb::BufferedFileWriter& out, TrackedAllocator<> alloc,
 Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
                   FileSizes sizes, TrackedAllocator<> alloc, FooterReader read);
 
-std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
-                                                       std::string_view root,
-                                                       std::string_view name);
+std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(
+  duckdb::FileSystem& fs, std::string_view root, std::string_view name,
+  TrackedAllocator<> alloc);
 
-std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
-                                                          uint8_t kind);
+std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(
+  FileTracker& tracker, uint8_t kind, TrackedAllocator<> alloc);
 
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out);
@@ -69,7 +69,8 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
 
 class LazyOutput {
  public:
-  explicit LazyOutput(uint8_t kind) noexcept : _kind{kind} {}
+  LazyOutput(uint8_t kind, TrackedAllocator<> alloc) noexcept
+    : _kind{kind}, _alloc{alloc} {}
 
   void Prepare(FileTracker& tracker) noexcept {
     SDB_ASSERT(!_out);
@@ -92,6 +93,7 @@ class LazyOutput {
   void Open();
 
   uint8_t _kind;
+  TrackedAllocator<> _alloc;
   FileTracker* _tracker = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
 };

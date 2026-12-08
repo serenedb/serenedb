@@ -47,14 +47,14 @@ std::shared_ptr<const QuantizerStats> MakeStats(TrackedAllocator<> alloc,
   const std::span<const byte_type> stats{pin.Ptr(), pin.Size()};
   switch (quant) {
     case VectorQuantization::None:
-      return quantizers::MakePanoramaStats(metric, d, std::move(pin));
+      return quantizers::MakePanoramaStats(metric, d, std::move(pin), alloc);
     case VectorQuantization::SQ8:
     case VectorQuantization::SQ4:
     case VectorQuantization::USQ8:
     case VectorQuantization::USQ4:
     case VectorQuantization::FP16:
     case VectorQuantization::BF16:
-      return quantizers::MakeScalarStats(metric, d, quant, stats);
+      return quantizers::MakeScalarStats(metric, d, quant, stats, alloc);
     case VectorQuantization::PQ:
       return quantizers::MakePqStats(metric, d, stats, row_major, alloc);
     case VectorQuantization::TQ:
@@ -65,7 +65,7 @@ std::shared_ptr<const QuantizerStats> MakeStats(TrackedAllocator<> alloc,
     case VectorQuantization::BQ:
       return quantizers::MakeBinaryStats(metric, d, stats, alloc);
     case VectorQuantization::OSQ:
-      return quantizers::MakeOsqStats(metric, d, stats);
+      return quantizers::MakeOsqStats(metric, d, stats, alloc);
   }
   return nullptr;
 }
@@ -76,7 +76,7 @@ bool PanoramaApplies(VectorMetric metric, uint32_t d) noexcept {
   return metric != VectorMetric::L1 && d >= kPanoramaMinDim;
 }
 
-std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
+TrackedUniquePtr<QuantizerWriter> MakeQuantizerWriter(
   TrackedAllocator<> alloc, const AnnInfo::Quantizer& quant, uint32_t d,
   VectorMetric metric, uint32_t pq_niter, bool row_major) {
   switch (quant.kind) {
@@ -142,7 +142,7 @@ QuantizerReader::ptr MakeQuantizerReader(
   return codebook ? codebook->MakeReader(*plan) : nullptr;
 }
 
-std::unique_ptr<QuantizerReader> MakeQuantizerReader(
+TrackedUniquePtr<QuantizerReader> MakeQuantizerReader(
   TrackedAllocator<> alloc,
   const std::shared_ptr<const QuantizerCodebook>& codebook) {
   return codebook ? codebook->MakeReader(alloc) : nullptr;

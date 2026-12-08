@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "index_dir.hpp"
+#include "test_alloc.hpp"
 
 namespace bench {
 
@@ -134,7 +135,7 @@ class Executor {
   irs::Scorer* _scorer_ptr{_scorer.get()};
   irs::analysis::Tokenizer::ptr _tokenizer;
   tests::Reader _reader;
-  irs::LocalBudget _budget;
+  irs::LocalBudget _budget{TestAccount()};
   irs::QueryMemory _query_memory{_budget};
   irs::PlanMemory _plan_memory{_budget};
 };

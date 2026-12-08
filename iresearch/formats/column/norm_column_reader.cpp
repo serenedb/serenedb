@@ -88,7 +88,8 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
   SDB_ASSERT(file || absl::c_all_of(meta.regions,
                                     [](const auto& m) { return m.bits == 0; }));
   const bool blocks = file && !file->IsMapped();
-  containers::SmallVector<duckdb::FileRange, 16> ranges;
+  containers::TrackedSmallVector<duckdb::FileRange, 16> ranges{
+    TrackedAllocator<duckdb::FileRange>{arena.Account()}};
   size_t window_count = 0;
   for (const auto& m : meta.regions) {
     if (m.bits == 0) {

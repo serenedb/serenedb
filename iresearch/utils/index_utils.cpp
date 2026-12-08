@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::index_utils {
 namespace {
@@ -94,7 +95,7 @@ bool operator<(const SegmentStats& lhs, const SegmentStats& rhs) noexcept {
 }
 
 struct CompactionCandidate {
-  using Iterator = std::vector<SegmentStats>::const_iterator;
+  using Iterator = TrackedVector<SegmentStats>::const_iterator;
   using Range = std::pair<Iterator, Iterator>;
 
   explicit CompactionCandidate(Iterator i) noexcept : segments{i, i} {}
@@ -232,7 +233,8 @@ CompactionPolicy MakePolicy(const CompactionBytesAccum& options) {
                    const CompactingSegments& compacting_segments) {
     auto byte_threshold = options.threshold;
     size_t all_segment_bytes_size = 0;
-    std::vector<std::pair<size_t, const SegmentView*>> segments;
+    using SizedSegment = std::pair<size_t, const SegmentView*>;
+    TrackedVector<SizedSegment> segments{GlobalAccount()};
     segments.reserve(reader.size());
 
     for (auto& segment : reader) {
@@ -362,7 +364,7 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
 
     /// Stage 1: get sorted list of segments and calculate overall stats
 
-    std::vector<tier::SegmentStats> sorted_segments;
+    TrackedVector<tier::SegmentStats> sorted_segments{GlobalAccount()};
     sorted_segments.reserve(reader.size());
 
     // get segments from index meta

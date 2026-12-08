@@ -77,9 +77,10 @@ void Loop(Row* row, uint32_t classes) noexcept {
 }
 
 template<typename KeyOf>
-uint32_t Refine(KeyOf&& key_of, std::array<uint8_t, kLabels>& bytemap,
+uint32_t Refine(TrackedAllocator<> alloc, KeyOf&& key_of,
+                std::array<uint8_t, kLabels>& bytemap,
                 std::array<uint8_t, kLabels>& representative) {
-  containers::FlatHashMap<uint64_t, uint8_t> ids;
+  containers::TrackedFlatHashMap<uint64_t, uint8_t> ids{alloc};
   uint32_t classes = 0;
   for (uint32_t label = 0; label != kLabels; ++label) {
     const auto [it, inserted] =
@@ -155,14 +156,19 @@ void Collect(std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
 }  // namespace
 
 RegexpConjunction::RegexpConjunction(
+  TrackedAllocator<> alloc,
   std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
   size_t max_mem)
-  : _size{patterns.size()}, _bytes{.dead = {}}, _max_mem{max_mem} {
+  : _budget{alloc},
+    _size{patterns.size()},
+    _bytes{.dead = {}},
+    _max_mem{max_mem} {
   Parts start{};
   Collect(patterns, _patterns, start, _lower, _suffixes, _infix, _bytes);
-  _classes =
-    Refine([&](uint32_t label) { return PatternsKey(patterns, label); },
-           _bytemap, _representative);
+  _classes = Refine(
+    TrackedAllocator<>{_budget},
+    [&](uint32_t label) { return PatternsKey(patterns, label); }, _bytemap,
+    _representative);
 
   absl::MutexLock lock{&_mutex};
   _dead = NewRow<Row>(_arena, _row_bytes, _classes);
@@ -263,11 +269,13 @@ RegexpConjunction::State RegexpConjunction::InternLocked(
 }
 
 FuzzyConjunction::FuzzyConjunction(
+  TrackedAllocator<> alloc,
   std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
   bytes_view lower, const KeyBytes& bytes,
   const std::array<uint8_t, 256>& fuzzy_bytemap, size_t max_mem,
   bool starts_with, bool byte_mode)
-  : _size{patterns.size()},
+  : _budget{alloc},
+    _size{patterns.size()},
     _starts_with{starts_with},
     _byte_mode{byte_mode},
     _lower{lower},
@@ -284,6 +292,7 @@ FuzzyConjunction::FuzzyConjunction(
     }
   } else {
     _classes = Refine(
+      TrackedAllocator<>{_budget},
       [&](uint32_t label) {
         return (PatternsKey(patterns, label) << 8) | fuzzy_bytemap[label];
       },

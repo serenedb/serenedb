@@ -78,7 +78,7 @@ auto StoreName() {
   };
 }
 
-irs::Filter::ptr Lower(std::unique_ptr<irs::ByPhrase> q,
+irs::Filter::ptr Lower(irs::TrackedUniquePtr<irs::ByPhrase> q,
                        const irs::Scorer* scorer = nullptr) {
   irs::Filter::ptr f = std::move(q);
   irs::Optimize(f, {.scored = scorer != nullptr});
@@ -147,7 +147,7 @@ void Bm25TestCase::TestQueryNorms() {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -193,7 +193,7 @@ void Bm25TestCase::TestQueryNorms() {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -241,14 +241,14 @@ TEST_P(Bm25TestCase, consts) {
 }
 
 TEST_P(Bm25TestCase, test_load) {
-  auto scorer = irs::BM25::Make(irs::BM25::Options{});
+  auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
   ASSERT_NE(nullptr, scorer);
 }
 
 TEST_P(Bm25TestCase, make_from_array) {
   // default args
   {
-    auto scorer = irs::BM25::Make(irs::BM25::Options{});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
     ASSERT_NE(nullptr, scorer);
     ASSERT_EQ(irs::Type<irs::BM25>::id(), scorer->type());
     auto& bm25 = dynamic_cast<irs::BM25&>(*scorer);
@@ -259,7 +259,8 @@ TEST_P(Bm25TestCase, make_from_array) {
 
   // custom `k` and `b`
   {
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.k1 = 1.5f, .b = 1.7f});
+    auto scorer =
+      irs::BM25::Make(TestAccount(), irs::BM25::Options{.k1 = 1.5f, .b = 1.7f});
     ASSERT_NE(nullptr, scorer);
     ASSERT_EQ(irs::Type<irs::BM25>::id(), scorer->type());
     auto& bm25 = dynamic_cast<irs::BM25&>(*scorer);
@@ -272,7 +273,7 @@ TEST_P(Bm25TestCase, make_from_array) {
 TEST_P(Bm25TestCase, test_normalize_features) {
   // default norms
   {
-    auto scorer = irs::BM25::Make(irs::BM25::Options{});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
     ASSERT_NE(nullptr, scorer);
     ASSERT_EQ(irs::IndexFeatures::Freq | irs::IndexFeatures::Norm,
               scorer->GetIndexFeatures());
@@ -280,7 +281,7 @@ TEST_P(Bm25TestCase, test_normalize_features) {
 
   // without norms (bm15) -- b = 0 selects the BM15 codepath.
   {
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.0f});
     ASSERT_NE(nullptr, scorer);
     ASSERT_EQ(irs::IndexFeatures::Freq, scorer->GetIndexFeatures());
   }
@@ -318,7 +319,7 @@ TEST_P(Bm25TestCase, test_bm1_idf_only) {
     add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto impl = irs::BM25::Make(irs::BM25::Options{.k1 = 0.f});
+  auto impl = irs::BM25::Make(TestAccount(), irs::BM25::Options{.k1 = 0.f});
   ASSERT_NE(nullptr, impl);
   ASSERT_TRUE(dynamic_cast<irs::BM25&>(*impl).IsBM1());
   ASSERT_EQ(irs::IndexFeatures::None, impl->GetIndexFeatures());
@@ -347,9 +348,9 @@ TEST_P(Bm25TestCase, test_bm1_idf_only) {
     filter.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   };
 
-  irs::ByTerm cookies;
+  irs::ByTerm cookies{TestAccount()};
   make_term(cookies, "cookies");
-  irs::ByTerm meringue;
+  irs::ByTerm meringue{TestAccount()};
   make_term(meringue, "meringue");
 
   const auto cookies_scores = collect(cookies);
@@ -370,11 +371,11 @@ TEST_P(Bm25TestCase, test_bm1_idf_only) {
   }
 
   auto make_ngram = [](std::initializer_list<std::string_view> ngrams) {
-    auto filter = std::make_unique<irs::ByNGramSimilarity>();
+    auto filter = irs::MakeTrackedObject<irs::ByNGramSimilarity>(TestAccount());
     *filter->mutable_field_id() = kPhraseAnl;
     auto& opts = *filter->mutable_options();
     for (auto ngram : ngrams) {
-      opts.ngrams.emplace_back(irs::ViewCast<irs::byte_type>(ngram));
+      opts.ngrams.push_back(ngram);
     }
     opts.threshold = 0.5f;
     return filter;
@@ -391,7 +392,7 @@ TEST_P(Bm25TestCase, test_bm1_idf_only) {
   ASSERT_FALSE(left_scores.empty());
   ASSERT_FALSE(right_scores.empty());
 
-  auto disjunction = std::make_unique<irs::BooleanFilter>();
+  auto disjunction = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   disjunction->Add(make_ngram({"cookies", "cake"}), irs::Occur::Should);
   disjunction->Add(make_ngram({"biscuit", "meringue"}), irs::Occur::Should);
   disjunction->SetMinShouldMatch(1);
@@ -448,7 +449,7 @@ TEST_P(Bm25TestCase, test_phrase) {
     add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto impl = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
+  auto impl = irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.0f});
 
   // read segment
   auto index = open_reader();
@@ -457,7 +458,7 @@ TEST_P(Bm25TestCase, test_phrase) {
 
   // "jumps high" with order
   {
-    irs::ByPhrase filter;
+    irs::ByPhrase filter{TestAccount()};
     *filter.mutable_field_id() = kPhraseAnl;
     filter.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("jumps"));
@@ -503,7 +504,7 @@ TEST_P(Bm25TestCase, test_phrase) {
 
   // "cookies ca* p_e bisKuit meringue|marshmallows" with order
   {
-    auto filter = std::make_unique<irs::ByPhrase>();
+    auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *filter->mutable_field_id() = kPhraseAnl;
     auto& phrase = *filter->mutable_options();
     phrase.push_back<irs::ByTermOptions>().term =
@@ -511,15 +512,14 @@ TEST_P(Bm25TestCase, test_phrase) {
     phrase.push_back<irs::ByPrefixOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("ca"));
     phrase.push_back<irs::ByWildcardOptions>() = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("p_e"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("p_e"))};
     auto& lt = phrase.push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 1;
     lt.term = irs::ViewCast<irs::byte_type>(std::string_view("biscuit"));
     auto& ct = phrase.push_back<irs::TermSetOptions>();
-    ct.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("meringue")));
-    ct.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("marshmallows")));
+    ct.terms.push_back("meringue");
+    ct.terms.push_back("marshmallows");
+    ct.terms.SortUnique();
 
     std::multimap<irs::score_t, std::string, std::greater<>> sorted;
 
@@ -592,7 +592,7 @@ TEST_P(Bm25TestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("7"));
@@ -684,7 +684,7 @@ TEST_P(Bm25TestCase, test_query) {
     }
 
     auto reader = dir().Read();
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("6"));
@@ -787,21 +787,19 @@ TEST_P(Bm25TestCase, test_query) {
     }
 
     auto reader = dir().Read();
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     // doc 0, 2, 5
     filter.Add(
       irs::TermClause{
         .field = kField,
-        .term =
-          irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("6"))},
+        .term = "6",
       },
       irs::Occur::Should);
     // doc 3, 7
     filter.Add(
       irs::TermClause{
         .field = kField,
-        .term =
-          irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("8"))},
+        .term = "8",
       },
       irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -903,7 +901,7 @@ TEST_P(Bm25TestCase, test_query) {
     }
 
     auto reader = dir().Read();
-    irs::ByPrefix filter;
+    irs::ByPrefix filter{TestAccount()};
     *filter.mutable_field_id() = kPrefix;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -956,7 +954,7 @@ TEST_P(Bm25TestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -1000,7 +998,7 @@ TEST_P(Bm25TestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -1044,7 +1042,7 @@ TEST_P(Bm25TestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -1088,7 +1086,7 @@ TEST_P(Bm25TestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByRange filter;
+    irs::ByRange filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
     filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
@@ -1132,7 +1130,7 @@ TEST_P(Bm25TestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::ByPhrase filter;
+    irs::ByPhrase filter{TestAccount()};
     *filter.mutable_field_id() = kField;
     filter.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("7"));
@@ -1176,7 +1174,7 @@ TEST_P(Bm25TestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::All filter;
+    irs::All filter{TestAccount()};
     filter.SetBoost(1.5f);
 
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
@@ -1201,7 +1199,7 @@ TEST_P(Bm25TestCase, test_query) {
   {
     irs::tests::BlobPointReader values{segment, *column};
 
-    irs::All filter;
+    irs::All filter{TestAccount()};
     filter.SetBoost(0.f);
 
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
@@ -1228,7 +1226,7 @@ TEST_P(Bm25TestCase, test_query) {
 TEST_P(Bm25TestCase, test_make) {
   // default values
   {
-    auto scorer = irs::BM25::Make(irs::BM25::Options{});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
     ASSERT_NE(nullptr, scorer);
     auto& scr = dynamic_cast<irs::BM25&>(*scorer);
     ASSERT_EQ(0.75f, scr.b());
@@ -1239,8 +1237,8 @@ TEST_P(Bm25TestCase, test_make) {
 
   // custom values
   {
-    auto scorer =
-      irs::BM25::Make(irs::BM25::Options{.k1 = 78.9f, .b = 123.456f});
+    auto scorer = irs::BM25::Make(
+      TestAccount(), irs::BM25::Options{.k1 = 78.9f, .b = 123.456f});
     ASSERT_NE(nullptr, scorer);
     auto& scr = dynamic_cast<irs::BM25&>(*scorer);
     ASSERT_EQ(123.456f, scr.b());
@@ -1251,7 +1249,8 @@ TEST_P(Bm25TestCase, test_make) {
 
   // bm11 -- b = 1 selects the BM11 codepath.
   {
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.k1 = 78.9f, .b = 1.0f});
+    auto scorer = irs::BM25::Make(TestAccount(),
+                                  irs::BM25::Options{.k1 = 78.9f, .b = 1.0f});
     ASSERT_NE(nullptr, scorer);
     auto& scr = dynamic_cast<irs::BM25&>(*scorer);
     ASSERT_EQ(1.f, scr.b());
@@ -1262,7 +1261,8 @@ TEST_P(Bm25TestCase, test_make) {
 
   // bm15 -- b = 0 selects the BM15 codepath.
   {
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.k1 = 78.9f, .b = 0.0f});
+    auto scorer = irs::BM25::Make(TestAccount(),
+                                  irs::BM25::Options{.k1 = 78.9f, .b = 0.0f});
     ASSERT_NE(nullptr, scorer);
     auto& scr = dynamic_cast<irs::BM25&>(*scorer);
     ASSERT_EQ(0.f, scr.b());
@@ -1295,7 +1295,7 @@ TEST_P(Bm25TestCase, test_order) {
   auto reader = dir().Read();
   auto& segment = *(reader.begin());
 
-  irs::ByTerm query;
+  irs::ByTerm query{TestAccount()};
   *query.mutable_field_id() = kField;
 
   irs::BM25 sort25;

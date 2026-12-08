@@ -154,7 +154,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       c.reader = r;
       c.out_type = p.extract_scan_type;
       c.list_like = IsListLike(c.out_type);
-      c.extract_binding = MakeArenaUnique<ExtractBinding>(_arena);
+      c.extract_binding.emplace();
       c.extract_binding->Bind(*r, *_ctx, p.extract_path, p.extract_scan_type,
                               context);
       if (!_rg_col) {
@@ -405,7 +405,7 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
   SDB_ASSERT(!dense || (at == 0 && span <= STANDARD_VECTOR_SIZE));
   if (!dense &&
       column_internal::FetchSparse(
-        c.point, _arena, *_col_reader, *c.reader,
+        c.point, _alloc, *_col_reader, *c.reader,
         std::span<const irs::doc_id_t>{&_docs[first], hits}, span, out, at)) {
     return;
   }

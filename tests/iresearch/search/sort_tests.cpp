@@ -29,6 +29,8 @@
 #include <iresearch/utils/query_memory.hpp>
 #include <type_traits>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 struct EmptyAttributeProvider : irs::AttributeProvider {
@@ -68,7 +70,7 @@ class AlignedScorer final
 }  // namespace
 
 TEST(ScoreFunctionTest, Noop) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   irs::score_t value{42.f};
 
@@ -98,7 +100,7 @@ TEST(ScoreFunctionTest, Default) {
 }
 
 TEST(ScoreFunctionTest, Constant) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   std::array<irs::score_t, 7> values;
   std::fill_n(std::begin(values), values.size(), 42.f);
@@ -152,7 +154,7 @@ struct Impl final : irs::ScoreOperator {
 };
 
 TEST(ScoreFunctionTest, construct) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   {
     irs::ScoreFunction func;
@@ -177,7 +179,7 @@ TEST(ScoreFunctionTest, construct) {
 }
 
 TEST(ScoreFunctionTest, reset) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   irs::ScoreFunction func;
 
@@ -204,7 +206,7 @@ TEST(ScoreFunctionTest, reset) {
 
 TEST(ScoreFunctionTest, copy) {
   static_assert(std::is_trivially_copyable_v<irs::ScoreFunction>);
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   {
     float tmp{1};
@@ -234,7 +236,7 @@ TEST(ScoreFunctionTest, copy) {
 }
 
 TEST(ScoreFunctionTest, equality) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   irs::ScoreFunction func0;
   auto func1 = irs::ScoreFunction::Constant(memory, 42.f);

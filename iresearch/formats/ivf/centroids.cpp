@@ -178,7 +178,7 @@ struct BuildSettings {
   }
 };
 
-size_t RemoveEmptyCentroids(TrainedCentroids& centroids, std::span<size_t> ids,
+size_t RemoveEmptyCentroids(std::span<float> centroids, std::span<size_t> ids,
                             size_t d) {
   size_t kept = 0;
   size_t prev = std::numeric_limits<size_t>::max();
@@ -195,21 +195,35 @@ size_t RemoveEmptyCentroids(TrainedCentroids& centroids, std::span<size_t> ids,
     }
     id = kept - 1;
   }
-  centroids.resize(kept * d);
   return kept;
 }
 
-auto BuildAndSplit(std::span<float> data, size_t d, std::span<size_t> ids,
-                   size_t n_clusters, VectorMetric metric, size_t niter,
-                   const float* rotation, TrackedAllocator<> alloc) {
-  auto centroids = TrainCentroids(
-    alloc, metric, data.data(), data.size() / d,
-    static_cast<uint32_t>(n_clusters), static_cast<uint32_t>(d), kTrainSeed,
+size_t TrainNode(TrackedVector<float>& out, std::span<const float> sample,
+                 size_t d, size_t k, VectorMetric metric, size_t niter,
+                 const float* rotation) {
+  const size_t first = out.size();
+  const size_t n = sample.size() / d;
+  out.resize(first + std::min(k, n) * d);
+  const size_t built = TrainCentroidsInto(
+    TrackedAllocator<>{out.get_allocator()}, metric, sample.data(), n,
+    static_cast<uint32_t>(k), static_cast<uint32_t>(d), kTrainSeed,
     static_cast<uint32_t>(niter), static_cast<uint32_t>(kClusterRedos),
-    ClusteringAlgo::Auto, rotation);
-  AssignNearestGrouped(alloc, metric, centroids, d, data, ids);
-  RemoveEmptyCentroids(centroids, ids, d);
-  return centroids;
+    ClusteringAlgo::Auto, rotation, std::span{out}.subspan(first));
+  out.resize(first + built * d);
+  return built;
+}
+
+size_t BuildAndSplit(TrackedVector<float>& out, std::span<float> data, size_t d,
+                     std::span<size_t> ids, size_t n_clusters,
+                     VectorMetric metric, size_t niter, const float* rotation) {
+  const size_t first = out.size();
+  TrainNode(out, data, d, n_clusters, metric, niter, rotation);
+  const auto centroids = std::span{out}.subspan(first);
+  AssignNearestGrouped(TrackedAllocator<>{out.get_allocator()}, metric,
+                       centroids, d, data, ids);
+  const size_t kept = RemoveEmptyCentroids(centroids, ids, d);
+  out.resize(first + kept * d);
+  return kept;
 }
 
 template<typename Fn>
@@ -236,11 +250,6 @@ void Build(CentroidsBuilder::Nodes& nodes, std::span<float> data, size_t d,
       rotation = MakeRotation(alloc, static_cast<uint32_t>(d), kTrainSeed);
     }
     return rotation.data();
-  };
-  const auto add_node = [&](std::span<const float> centroids) {
-    const size_t rows = centroids.size() / d;
-    nodes.centroids.append_range(centroids);
-    absl::c_fill(nodes.children.AppendRow(rows), 0);
   };
   constexpr size_t kRootSlot = std::numeric_limits<size_t>::max();
   struct CentroidsEntry {
@@ -280,25 +289,24 @@ void Build(CentroidsBuilder::Nodes& nodes, std::span<float> data, size_t d,
       const size_t sample_size = entry.sample.size() / d;
       if (settings.IsLeaf(sample_size)) {
         if (entry.slot == kRootSlot && sample_size > 0) {
-          add_node(TrainCentroids(
-            alloc, settings.metric, entry.sample.data(), sample_size,
-            /*k=*/1, static_cast<uint32_t>(d), kTrainSeed,
-            static_cast<uint32_t>(kLeafClusterIters),
-            static_cast<uint32_t>(kClusterRedos), ClusteringAlgo::Auto,
-            rotation_for(sample_size, 1)));
+          const size_t rows = TrainNode(
+            nodes.centroids, entry.sample, d, /*k=*/1, settings.metric,
+            kLeafClusterIters, rotation_for(sample_size, 1));
+          absl::c_fill(nodes.children.AppendRow(rows), 0);
         }
         // centroid from parent will route to this posting
         continue;
       }
       const size_t n_clusters = settings.Fanout(sample_size);
-      auto centroids = BuildAndSplit(
-        entry.sample, d, entry.ids, n_clusters, settings.metric, settings.niter,
-        rotation_for(sample_size, n_clusters), alloc);
-      size_t n_built = centroids.size() / d;
+      const size_t first = nodes.centroids.size();
+      size_t n_built = BuildAndSplit(
+        nodes.centroids, entry.sample, d, entry.ids, n_clusters,
+        settings.metric, settings.niter, rotation_for(sample_size, n_clusters));
 
       if (n_built == 1) {
-        centroids.resize(d * n_clusters);
-        const auto c = std::span{centroids}.first(d);
+        nodes.centroids.resize(first + d * n_clusters);
+        const auto centroids = std::span{nodes.centroids}.subspan(first);
+        const auto c = centroids.first(d);
         for (size_t c_id = 1; c_id < n_clusters; ++c_id) {
           absl::c_copy(c, centroids.begin() + c_id * d);
         }
@@ -319,7 +327,7 @@ void Build(CentroidsBuilder::Nodes& nodes, std::span<float> data, size_t d,
         nodes.children.Values()[entry.slot] = nodes.children.size();
       }
       const size_t first_row = nodes.children.Values().size();
-      add_node(centroids);
+      absl::c_fill(nodes.children.AppendRow(n_built), 0);
       ForEachGroup(entry.ids, n_built,
                    [&](size_t i, size_t start, size_t count) {
                      next.push_back(CentroidsEntry{
@@ -371,7 +379,8 @@ TrackedVector<CentroidsNodeView> CentroidsNode::ReadLayer(
   if (!file.IsMapped()) {
     bufs.centroids.reserve(bufs.centroids.size() + starts.size());
   }
-  containers::SmallVector<duckdb::FileRange, kLayerRanges> ranges;
+  containers::TrackedSmallVector<duckdb::FileRange, kLayerRanges> ranges{
+    TrackedAllocator<duckdb::FileRange>{bufs.child_offsets.get_allocator()}};
   size_t offsets_size = 0;
   for (auto&& [start, size] : std::views::zip(starts, sizes)) {
     if (size == 0) {

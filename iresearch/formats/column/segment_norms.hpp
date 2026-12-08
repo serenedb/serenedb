@@ -23,6 +23,7 @@
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
@@ -39,11 +40,6 @@ inline constexpr std::string_view kNormExt = "nrm";
 
 NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
                                      uint64_t file_size, ArenaAllocator& arena);
-
-struct WrittenNorms {
-  duckdb::shared_ptr<duckdb::InputFile> file;
-  std::span<const NormColumnSpec> specs;
-};
 
 class SegmentNorms final {
  public:
@@ -72,7 +68,8 @@ class SegmentNorms final {
   };
 
   struct LazyColumn {
-    explicit LazyColumn(const NormColumnMeta& meta) noexcept : meta{meta} {}
+    LazyColumn(TrackedAllocator<> alloc, const NormColumnMeta& meta) noexcept
+      : meta{meta}, budget{alloc} {}
 
     NormColumnMeta meta;
     mutable LocalBudget budget;
@@ -88,6 +85,12 @@ class SegmentNorms final {
 
   duckdb::shared_ptr<duckdb::InputFile> _file;
   TrackedUniquePtr<Columns> _columns;
+};
+
+struct WrittenNorms {
+  duckdb::shared_ptr<duckdb::InputFile> file;
+  std::span<const NormColumnSpec> specs;
+  std::optional<SegmentNorms> readable;
 };
 
 }  // namespace irs

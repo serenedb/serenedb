@@ -96,7 +96,7 @@ class DictIndex {
   uint32_t FindFrom(uint32_t block, Probe key) const noexcept {
     return std::max(block, BlockOf(key));
   }
-  uint32_t BlockEnd(bytes_view upper) const;
+  uint32_t BlockEnd(bytes_view upper, TrackedAllocator<> alloc) const;
 
   const PrefixTrie& Trie() const noexcept { return _trie; }
   bool Gated() const noexcept { return _gated; }

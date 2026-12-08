@@ -82,7 +82,8 @@ TEST(collation_token_stream_test, consts) {
 }
 
 TEST(collation_token_stream_test, empty_analyzer) {
-  ASSERT_THROW(irs::analysis::CollationTokenizer{{}}, std::exception);
+  ASSERT_THROW((irs::analysis::CollationTokenizer{TestAccount(), {}}),
+               std::exception);
 }
 
 std::vector<irs::bstring> ColumnTerms(irs::analysis::Tokenizer& stream,

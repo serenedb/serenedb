@@ -157,7 +157,8 @@ TEST(TopTermsSelector_test, test_top_k) {
   // segment 0
   irs::EmptyTermReader term_reader0(42);
   EXPECT_FALSE(term_reader0.CoverRange(
-    {}, {}, [](irs::bytes_view, const irs::PostingMeta&) { return true; }));
+    {}, {}, [](irs::bytes_view, const irs::PostingMeta&) { return true; },
+    TestAccount()));
   tests::EmptySegment segment0(100);
   const std::pair<std::string_view, TestPostingMeta> term_s0[]{
     {"A", {3, 3}}, {"C", {15, 15}}, {"E", {2, 2}}, {"G", {5, 5}}, {"I", {1, 1}},
@@ -272,7 +273,7 @@ TEST(TopTermsSelector_test, charges_its_heap) {
   constexpr size_t kLimit = 4096;
   const auto base = TrackedMemory();
   {
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{TestAccount()};
     irs::ArenaAllocator arena{budget};
     CollectorType collector(kLimit, arena);
     EXPECT_LE(base + static_cast<int64_t>(2 * kLimit * sizeof(SelectedState)),
@@ -284,7 +285,7 @@ TEST(TopTermsSelector_test, charges_its_heap) {
 TEST(TopTermsSelector_test, over_the_limit_throws) {
   const auto base = TrackedMemory();
   {
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{TestAccount()};
     irs::ArenaAllocator arena{budget};
     MemoryLimit limit{size_t{16} << 20};
     EXPECT_THROW(CollectorType(size_t{1} << 30, arena),

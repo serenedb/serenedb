@@ -31,11 +31,10 @@ namespace irs::hits {
 
 Root::ptr Family::MakeBoosted(
   std::span<const irs::detail::PostingClause> must,
-  std::span<const QueryBuilder* const> must_filters,
+  std::span<const QueryBuilder::ptr> must_filters,
   std::span<const irs::detail::PostingClause> should,
-  std::span<const QueryBuilder* const> should_filters,
-  const SegmentView& segment, const Context& ctx, ScoreMergeType merge,
-  score_t absorbed) {
+  std::span<const QueryBuilder::ptr> should_filters, const SegmentView& segment,
+  const Context& ctx, ScoreMergeType merge, score_t absorbed) {
   if (merge != ScoreMergeType::Sum || absorbed != 0 || must.size() != 1 ||
       should.size() != 1 || !must_filters.empty() || !should_filters.empty()) {
     return {};

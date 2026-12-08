@@ -392,8 +392,9 @@ TEST(GeoTokenizerTests, geojson_wkb_column_fill_matches_per_value) {
 
 TEST(GeoPointTokenizerTests, geopoint_column_fill_matches_per_value) {
   const auto object_opts = [] {
-    return GeoPointTokenizer::Options{.latitude = {"location", "lat"},
-                                      .longitude = {"location", "lng"}};
+    return GeoPointTokenizer::Options{
+      .latitude = tests::Strings("location", "lat"),
+      .longitude = tests::Strings("location", "lng")};
   };
   const std::vector<std::string> wkb_values = {
     PointWkb(2.0, 1.0), PointWkb(-73.9, 40.7), "not-wkb", PointWkb(13.4, 52.5)};
@@ -450,9 +451,10 @@ TEST(GeoPointTokenizerTests, array_and_object_forms_match_oracle) {
   EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
             via_array->terms);
 
-  auto object_stream = GeoPointTokenizer::Make(
-    {.latitude = {"location", "lat"}, .longitude = {"location", "lng"}},
-    tests::MakeCtx());
+  auto object_stream =
+    GeoPointTokenizer::Make({.latitude = tests::Strings("location", "lat"),
+                             .longitude = tests::Strings("location", "lng")},
+                            tests::MakeCtx());
   const auto via_object =
     AnalyzeGeo(*object_stream, R"({"location":{"lat":1.0,"lng":2.0}})");
   ASSERT_TRUE(via_object.has_value());
@@ -485,7 +487,7 @@ TEST(GeoPointTokenizerTests, rejects_invalid_input) {
   EXPECT_FALSE(AnalyzeGeo(*wkb_stream, PolygonWkb(ring)).has_value());
 
   auto mismatched = [] {
-    return GeoPointTokenizer::Make({.latitude = {"lat"}, .longitude = {}},
+    return GeoPointTokenizer::Make({.latitude = tests::Strings("lat")},
                                    tests::MakeCtx());
   };
   EXPECT_ANY_THROW(mismatched());

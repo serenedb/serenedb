@@ -27,6 +27,7 @@
 #include <s2/s2earth.h>
 #include <s2/s2point_region.h>
 
+#include <array>
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -70,7 +71,7 @@ constexpr auto kSingletonCapEps = 2 * std::numeric_limits<double>::epsilon();
 
 QueryBuilder::ptr MatchAll(const SegmentView& segment,
                            const PrepareContext& ctx) {
-  return irs::All{}.PrepareSegment(segment, ctx);
+  return irs::All{ctx.memory.Account()}.PrepareSegment(segment, ctx);
 }
 
 inline S2Cap FromPoint(const S2Point& origin) noexcept {
@@ -92,32 +93,34 @@ struct GeoPlanBox {
 
 using GeoTerms = std::span<const duckdb::string_t>;
 
-template<typename Region>
+template<typename Cells>
 GeoTerms PlanTerms(ArenaAllocator& arena,
                    const S2RegionTermIndexer::Options& options,
-                   const Region& region, std::string_view prefix) {
-  auto scratch = ArenaAllocator{arena.Account()};
-  ArenaAppender<duckdb::string_t> terms{scratch};
+                   const Cells& cells, std::string_view prefix) {
+  size_t count = 0;
+  geo_terms::VisitCells(options, cells, [&](S2CellId, bool) { ++count; });
+  std::span<duckdb::string_t> terms{arena.Allocate<duckdb::string_t>(count),
+                                    count};
+  auto* term = terms.data();
   const char marker = options.marker_character();
-  geo_terms::VisitQueryCells(options, region, [&](S2CellId id, bool covering) {
+  std::array<char, duckdb::string_t::INLINE_LENGTH> inlined;
+  geo_terms::VisitCells(options, cells, [&](S2CellId id, bool covering) {
     const auto size = geo_terms::TermSize(prefix, covering);
-    auto* bytes = scratch.Allocate<char>(size);
+    auto* bytes =
+      size <= inlined.size() ? inlined.data() : arena.Allocate<char>(size);
     geo_terms::WriteTerm(bytes, prefix, id, covering, marker);
-    terms.emplace_back(ArenaString(arena, std::string_view{bytes, size}));
+    *term++ = duckdb::string_t{bytes, static_cast<uint32_t>(size)};
   });
-  const auto built = terms.View();
-  std::span<duckdb::string_t> out{
-    arena.Allocate<duckdb::string_t>(built.size()), built.size()};
-  absl::c_copy(built, out.begin());
-  return out;
+  SDB_ASSERT(term == terms.data() + terms.size());
+  return terms;
 }
 
-std::span<const duckdb::string_t> PathOf(ArenaAllocator& arena,
-                                         std::span<const std::string> path) {
+std::span<const duckdb::string_t> PathOf(
+  ArenaAllocator& arena, const containers::TrackedStrings& path) {
   std::span<duckdb::string_t> out{arena.Allocate<duckdb::string_t>(path.size()),
                                   path.size()};
-  absl::c_transform(path, out.begin(), [&](std::string_view part) {
-    return ArenaString(arena, part);
+  absl::c_transform(path, out.begin(), [&](const duckdb::string_t& part) {
+    return ArenaString(arena, part.AsView());
   });
   return out;
 }
@@ -210,8 +213,9 @@ std::pair<S2Cap, bool> GetBound(BoundType type, S2Point origin,
 }
 
 BooleanFilter ExcludeCentre(const GeoDistanceFilter& filter) {
-  BooleanFilter root;
-  auto excl = std::make_unique<GeoDistanceFilter>();
+  const auto alloc = filter.get_allocator();
+  BooleanFilter root{alloc};
+  auto excl = MakeTrackedObject<GeoDistanceFilter>(alloc);
   *excl->mutable_field_id() = filter.field_id();
   *excl->mutable_dict() = filter.dict();
   auto& opts = *excl->mutable_options();
@@ -222,7 +226,7 @@ BooleanFilter ExcludeCentre(const GeoDistanceFilter& filter) {
   opts.range.max = 0;
   opts.range.max_type = BoundType::Inclusive;
   root.Add(std::move(excl), Occur::MustNot);
-  root.Add(std::make_unique<All>(), Occur::Must);
+  root.Add(MakeTrackedObject<All>(alloc), Occur::Must);
   return root;
 }
 
@@ -286,7 +290,9 @@ void PlanOpenInterval(const GeoDistanceFilterOptions& options, bool greater,
     return;
   }
 
-  const auto terms = PlanTerms(arena, options.options, bound, options.prefix);
+  const auto terms =
+    PlanTerms(arena, options.options,
+              geo_terms::QueryCovering(options.options, bound), options.prefix);
   if (incl) {
     Cells(plan, terms, GeoDistanceAcceptor<true>{bound});
     return;
@@ -343,7 +349,9 @@ void PlanInterval(const GeoDistanceFilterOptions& options,
 
   const auto ring = coverer.GetCovering(max_bound).Difference(
     coverer.GetInteriorCovering(min_bound));
-  const auto terms = PlanTerms(arena, options.options, ring, options.prefix);
+  const auto terms =
+    PlanTerms(arena, options.options,
+              geo_terms::QueryCovering(options.options, ring), options.prefix);
 
   Resolve(min_incl, [&]<bool MinIncl>() {
     Resolve(max_incl, [&]<bool MaxIncl>() {
@@ -364,7 +372,9 @@ void PlanShape(const GeoFilterOptions& options, ArenaAllocator& arena,
       ? PlanTerms(arena, options.options,
                   irs::utils::downCast<S2PointRegion>(*shape.region()).point(),
                   options.prefix)
-      : PlanTerms(arena, options.options, *shape.region(), {});
+      : PlanTerms(arena, options.options,
+                  geo_terms::QueryCovering(options.options, *shape.region()),
+                  {});
   switch (options.type) {
     case GeoFilterType::Intersects:
       Cells(plan, terms, GeoIntersectsAcceptor{&shape});
@@ -400,7 +410,8 @@ std::shared_ptr<const GeoPlan> PlanOnce(const auto& options, auto make,
   if (options.plan) {
     return options.plan;
   }
-  auto box = std::make_shared<GeoPlanBox>(std::move(budget));
+  const TrackedAllocator<> alloc{budget.Parent()};
+  auto box = MakeTrackedShared<GeoPlanBox>(alloc, std::move(budget));
   make(options, box->arena, box->plan);
   auto* plan = &box->plan;
   return std::shared_ptr<const GeoPlan>{std::move(box), plan};
@@ -422,7 +433,7 @@ GeoParser ParserOf(const GeoFilterOptionsBase& options, ArenaAllocator& arena,
       }
       return GeoParser{std::in_place_type<SourceJsonParser>, alloc};
     case StoredType::S2Region:
-      return GeoParser{std::in_place_type<S2ShapeParser>};
+      return GeoParser{std::in_place_type<S2ShapeParser>, alloc};
     case StoredType::S2Point:
     case StoredType::S2Centroid:
       return GeoParser{std::in_place_type<S2PointParser>};

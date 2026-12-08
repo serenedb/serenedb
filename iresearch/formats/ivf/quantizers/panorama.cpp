@@ -239,7 +239,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
   }
 
   QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  std::unique_ptr<QuantizerReader> MakeReader(
+  TrackedUniquePtr<QuantizerReader> MakeReader(
     TrackedAllocator<> alloc) const final;
 
   uint32_t Dim() const noexcept { return _stats->Dim(); }
@@ -273,7 +273,11 @@ class PanoramaQuantizerReader final : public QuantizerReader {
       _cb{std::move(cb)},
       _d{_cb->Dim()},
       _levels{_cb->Levels()},
-      _record_size{PanoramaRecordSize(_d, _levels)} {
+      _record_size{PanoramaRecordSize(_d, _levels)},
+      _active{alloc},
+      _byteset{alloc},
+      _exact{alloc},
+      _dots{alloc} {
     if (_levels == 0) {
       return;
     }
@@ -366,10 +370,10 @@ class PanoramaQuantizerReader final : public QuantizerReader {
   uint32_t _levels;
   uint32_t _record_size;
   uint32_t _group_size = 1;
-  std::vector<uint32_t> _active;
-  std::vector<uint8_t> _byteset;
-  std::vector<float> _exact;
-  std::vector<float> _dots;
+  TrackedVector<uint32_t> _active;
+  TrackedVector<uint8_t> _byteset;
+  TrackedVector<float> _exact;
+  TrackedVector<float> _dots;
 };
 
 template<VectorMetric M>
@@ -380,7 +384,7 @@ QuantizerReader::ptr PanoramaQuantizerCodebook<M>::MakeReader(
 }
 
 template<VectorMetric M>
-std::unique_ptr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader(
+TrackedUniquePtr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader(
   TrackedAllocator<> alloc) const {
   return MakeReaderT<PanoramaQuantizerCodebook<M>, PanoramaQuantizerReader<M>>(
     this, alloc);
@@ -396,21 +400,21 @@ PanoramaQuantizerStats<M>::MakeCodebook(TrackedAllocator<> alloc,
 
 }  // namespace
 
-std::shared_ptr<const QuantizerStats> MakePanoramaStats(VectorMetric metric,
-                                                        uint32_t d,
-                                                        duckdb::FilePin blob) {
+std::shared_ptr<const QuantizerStats> MakePanoramaStats(
+  VectorMetric metric, uint32_t d, duckdb::FilePin blob,
+  TrackedAllocator<> alloc) {
   std::shared_ptr<const QuantizerStats> stats;
   Resolve<RawMetricAxis>(metric, [&]<VectorMetric M> {
-    stats =
-      std::make_shared<const PanoramaQuantizerStats<M>>(d, std::move(blob));
+    stats = MakeTrackedShared<const PanoramaQuantizerStats<M>>(alloc, d,
+                                                               std::move(blob));
   });
   return stats;
 }
 
-std::unique_ptr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
-                                                    uint32_t d,
-                                                    VectorMetric metric) {
-  return std::make_unique<PanoramaQuantizerWriter>(d, metric, alloc);
+TrackedUniquePtr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
+                                                     uint32_t d,
+                                                     VectorMetric metric) {
+  return MakeTrackedUnique<PanoramaQuantizerWriter>(alloc, d, metric, alloc);
 }
 
 }  // namespace irs::quantizers

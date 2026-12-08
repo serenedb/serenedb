@@ -55,7 +55,15 @@ inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
   return Owner::Make(
     opts,
     {.input = input,
-     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
+     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache(),
+     .alloc = TestAccount()});
+}
+
+template<typename... Values>
+containers::TrackedStrings Strings(const Values&... values) {
+  containers::TrackedStrings strings{TestAccount()};
+  (strings.push_back(std::string_view{values}), ...);
+  return strings;
 }
 
 }  // namespace irs::tests
@@ -108,7 +116,7 @@ class CollectFnSink final : public irs::TokenConsumer, public irs::StoreSink {
     store.assign(blob.data(), blob.size());
   }
 
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   irs::bstring store;
 
@@ -245,11 +253,11 @@ TEST(GeoPointTokenizerTest, prepareQuery) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 2;
     opts.options.max_level = 22;
-    opts.latitude = {"foo"};
-    opts.longitude = {"bar"};
-    GeoPointTokenizer a(opts);
+    opts.latitude = tests::Strings("foo");
+    opts.longitude = tests::Strings("bar");
+    GeoPointTokenizer a(TestAccount(), opts);
 
-    GeoFilterOptionsBase options;
+    GeoFilterOptionsBase options{TestAccount()};
     a.prepare(options);
 
     EXPECT_EQ(options.prefix, "");
@@ -268,9 +276,9 @@ TEST(GeoPointTokenizerTest, prepareQuery) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 2;
     opts.options.max_level = 22;
-    GeoPointTokenizer a(opts);
+    GeoPointTokenizer a(TestAccount(), opts);
 
-    GeoFilterOptionsBase options;
+    GeoFilterOptionsBase options{TestAccount()};
     a.prepare(options);
 
     EXPECT_EQ(options.prefix, "");
@@ -288,7 +296,7 @@ TEST(GeoPointTokenizerTest, prepareQuery) {
 TEST(GeoPointTokenizerTest, ctor) {
   {
     GeoPointTokenizer::Options opts;
-    GeoPointTokenizer a(opts);
+    GeoPointTokenizer a(TestAccount(), opts);
     ASSERT_TRUE(opts.latitude.empty());
     ASSERT_TRUE(opts.longitude.empty());
     ASSERT_TRUE(irs::analysis::GeoTokenizer::IsGeoTokenizer(a));
@@ -299,11 +307,11 @@ TEST(GeoPointTokenizerTest, ctor) {
 
   {
     GeoPointTokenizer::Options opts;
-    opts.latitude = {"foo"};
-    opts.longitude = {"bar"};
-    GeoPointTokenizer a(opts);
-    ASSERT_EQ(std::vector<std::string>{"foo"}, a.latitude());
-    ASSERT_EQ(std::vector<std::string>{"bar"}, a.longitude());
+    opts.latitude = tests::Strings("foo");
+    opts.longitude = tests::Strings("bar");
+    GeoPointTokenizer a(TestAccount(), opts);
+    ASSERT_EQ(tests::Strings("foo"), a.latitude());
+    ASSERT_EQ(tests::Strings("bar"), a.longitude());
     ASSERT_TRUE(irs::analysis::GeoTokenizer::IsGeoTokenizer(a));
     ASSERT_FALSE(a.Traits().offsets);
     ASSERT_FALSE(a.Traits().store);
@@ -314,13 +322,13 @@ TEST(GeoPointTokenizerTest, ctor) {
 TEST(GeoPointTokenizerTest, tokenizePointFromArray) {
   auto json = tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
   json::ParseCoordinates<true>(json.value(), shape, false);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Point, shape.type());
 
   {
     GeoPointTokenizer::Options opts;
-    GeoPointTokenizer a(opts);
+    GeoPointTokenizer a(TestAccount(), opts);
     ASSERT_TRUE(a.latitude().empty());
     ASSERT_TRUE(a.longitude().empty());
     ASSERT_EQ(1, a.options().level_mod());
@@ -346,7 +354,7 @@ TEST(GeoPointTokenizerTest, tokenizePointFromArray) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    GeoPointTokenizer a(opts);
+    GeoPointTokenizer a(TestAccount(), opts);
     EXPECT_TRUE(a.latitude().empty());
     EXPECT_TRUE(a.longitude().empty());
     EXPECT_EQ(1, a.options().level_mod());
@@ -373,17 +381,17 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObject) {
   auto json_object =
     tests::FromJson(R"({ "lat": 63.57789956676574, "lon": 53.72314453125 })");
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
   json::ParseCoordinates<true>(json.value(), shape, false);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Point, shape.type());
 
   {
     GeoPointTokenizer::Options opts;
-    opts.latitude = {"lat"};
-    opts.longitude = {"lon"};
-    GeoPointTokenizer a(opts);
-    EXPECT_EQ(std::vector<std::string>{"lat"}, a.latitude());
-    EXPECT_EQ(std::vector<std::string>{"lon"}, a.longitude());
+    opts.latitude = tests::Strings("lat");
+    opts.longitude = tests::Strings("lon");
+    GeoPointTokenizer a(TestAccount(), opts);
+    EXPECT_EQ(tests::Strings("lat"), a.latitude());
+    EXPECT_EQ(tests::Strings("lon"), a.longitude());
     EXPECT_EQ(1, a.options().level_mod());
     EXPECT_FALSE(a.options().optimize_for_space());
     EXPECT_EQ("$", a.options().marker());
@@ -407,11 +415,11 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObject) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    opts.latitude = {"lat"};
-    opts.longitude = {"lon"};
-    GeoPointTokenizer a(opts);
-    EXPECT_EQ(std::vector<std::string>{"lat"}, a.latitude());
-    EXPECT_EQ(std::vector<std::string>{"lon"}, a.longitude());
+    opts.latitude = tests::Strings("lat");
+    opts.longitude = tests::Strings("lon");
+    GeoPointTokenizer a(TestAccount(), opts);
+    EXPECT_EQ(tests::Strings("lat"), a.latitude());
+    EXPECT_EQ(tests::Strings("lon"), a.longitude());
     EXPECT_EQ(1, a.options().level_mod());
     EXPECT_FALSE(a.options().optimize_for_space());
     EXPECT_EQ("$", a.options().marker());
@@ -436,17 +444,17 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObjectComplexPath) {
   auto json_object = tests::FromJson(
     R"({ "subObj": { "lat": 63.57789956676574, "lon": 53.72314453125 } })");
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
   json::ParseCoordinates<true>(json.value(), shape, false);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Point, shape.type());
 
   {
     GeoPointTokenizer::Options opts;
-    opts.latitude = {"subObj", "lat"};
-    opts.longitude = {"subObj", "lon"};
-    GeoPointTokenizer a(opts);
-    EXPECT_EQ((std::vector<std::string>{"subObj", "lat"}), a.latitude());
-    EXPECT_EQ((std::vector<std::string>{"subObj", "lon"}), a.longitude());
+    opts.latitude = tests::Strings("subObj", "lat");
+    opts.longitude = tests::Strings("subObj", "lon");
+    GeoPointTokenizer a(TestAccount(), opts);
+    EXPECT_EQ(tests::Strings("subObj", "lat"), a.latitude());
+    EXPECT_EQ(tests::Strings("subObj", "lon"), a.longitude());
     EXPECT_EQ(1, a.options().level_mod());
     EXPECT_FALSE(a.options().optimize_for_space());
     EXPECT_EQ("$", a.options().marker());
@@ -470,11 +478,11 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObjectComplexPath) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    opts.latitude = {"subObj", "lat"};
-    opts.longitude = {"subObj", "lon"};
-    GeoPointTokenizer a(opts);
-    EXPECT_EQ((std::vector<std::string>{"subObj", "lat"}), a.latitude());
-    EXPECT_EQ((std::vector<std::string>{"subObj", "lon"}), a.longitude());
+    opts.latitude = tests::Strings("subObj", "lat");
+    opts.longitude = tests::Strings("subObj", "lon");
+    GeoPointTokenizer a(TestAccount(), opts);
+    EXPECT_EQ(tests::Strings("subObj", "lat"), a.latitude());
+    EXPECT_EQ(tests::Strings("subObj", "lon"), a.longitude());
     EXPECT_EQ(1, a.options().level_mod());
     EXPECT_FALSE(a.options().optimize_for_space());
     EXPECT_EQ("$", a.options().marker());
@@ -552,14 +560,14 @@ TEST(GeoPointTokenizerTest, createFromOptions) {
 
   {
     GeoPointTokenizer::Options opts;
-    opts.latitude = {"foo"};
-    opts.longitude = {"bar"};
+    opts.latitude = tests::Strings("foo");
+    opts.longitude = tests::Strings("bar");
     auto a = tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoPointTokenizer&>(*a);
 
-    EXPECT_EQ(std::vector<std::string>{"bar"}, impl.longitude());
-    EXPECT_EQ(std::vector<std::string>{"foo"}, impl.latitude());
+    EXPECT_EQ(tests::Strings("bar"), impl.longitude());
+    EXPECT_EQ(tests::Strings("foo"), impl.latitude());
     EXPECT_EQ(1, impl.options().level_mod());
     EXPECT_FALSE(impl.options().optimize_for_space());
     EXPECT_EQ("$", impl.options().marker());
@@ -571,14 +579,14 @@ TEST(GeoPointTokenizerTest, createFromOptions) {
 
   {
     GeoPointTokenizer::Options opts;
-    opts.latitude = {"subObj", "foo"};
-    opts.longitude = {"subObj", "bar"};
+    opts.latitude = tests::Strings("subObj", "foo");
+    opts.longitude = tests::Strings("subObj", "bar");
     auto a = tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoPointTokenizer&>(*a);
 
-    EXPECT_EQ((std::vector<std::string>{"subObj", "foo"}), impl.latitude());
-    EXPECT_EQ((std::vector<std::string>{"subObj", "bar"}), impl.longitude());
+    EXPECT_EQ(tests::Strings("subObj", "foo"), impl.latitude());
+    EXPECT_EQ(tests::Strings("subObj", "bar"), impl.longitude());
     EXPECT_EQ(1, impl.options().level_mod());
     EXPECT_FALSE(impl.options().optimize_for_space());
     EXPECT_EQ("$", impl.options().marker());
@@ -638,7 +646,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
@@ -755,7 +763,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
@@ -874,7 +882,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polyline, shape.type());
 
@@ -1003,7 +1011,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolygon) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
@@ -1058,7 +1066,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Multipoint, shape.type());
 
@@ -1219,7 +1227,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(ShapeContainer::Type::S2Multipolyline, shape.type());
 
@@ -1302,7 +1310,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     ]
   })");
 
-  ShapeContainer shape;
+  ShapeContainer shape{irs::tests::GeoAlloc()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(ShapeContainer::Type::S2Point, shape.type());
 
@@ -1461,8 +1469,8 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
 TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
   auto json = tests::FromJson(R"([ 53.72314453125, 63.57789956676574 ])");
 
-  ShapeContainer shape;
-  std::vector<S2LatLng> cache;
+  ShapeContainer shape{irs::tests::GeoAlloc()};
+  TrackedVector<S2LatLng> cache{irs::tests::GeoAlloc()};
   ASSERT_TRUE(ParseShape<Parsing::OnlyPoint>(
     json.value(), shape, cache, coding::Options::Invalid, nullptr));
   ASSERT_EQ(ShapeContainer::Type::S2Point, shape.type());
@@ -1668,7 +1676,7 @@ TEST(GeoJsonTokenizerSourceTest, prepareQuery) {
     auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
 
-    GeoFilterOptionsBase options;
+    GeoFilterOptionsBase options{TestAccount()};
     a->prepare(options);
 
     EXPECT_EQ(options.prefix, "");
@@ -1691,7 +1699,7 @@ TEST(GeoJsonTokenizerSourceTest, prepareQuery) {
     auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
 
-    GeoFilterOptionsBase options;
+    GeoFilterOptionsBase options{TestAccount()};
     a->prepare(options);
 
     EXPECT_EQ(options.prefix, "");
@@ -1714,7 +1722,7 @@ TEST(GeoJsonTokenizerSourceTest, prepareQuery) {
     auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
 
-    GeoFilterOptionsBase options;
+    GeoFilterOptionsBase options{TestAccount()};
     a->prepare(options);
 
     EXPECT_EQ(options.prefix, "");
@@ -1960,16 +1968,16 @@ TEST(GeoJsonTokenizerShapeTest, storedShapeDecodesToTheParsedShape) {
                     &store)
                     .has_value());
       Decoder decoder{store.data(), store.size()};
-      irs::geo::ShapeContainer decoded;
-      std::vector<S2Point> points;
+      irs::geo::ShapeContainer decoded{irs::tests::GeoAlloc()};
+      TrackedVector<S2Point> points{irs::tests::GeoAlloc()};
       ASSERT_TRUE(decoded.Decode(decoder, points));
       EXPECT_EQ(0U, decoder.avail());
 
       simdjson::ondemand::parser parser;
       const simdjson::padded_string json{shape};
       auto doc = parser.iterate(json);
-      irs::geo::ShapeContainer expected;
-      std::vector<S2LatLng> cache;
+      irs::geo::ShapeContainer expected{irs::tests::GeoAlloc()};
+      TrackedVector<S2LatLng> cache{irs::tests::GeoAlloc()};
       ASSERT_TRUE(irs::geo::ParseShape<irs::geo::Parsing::GeoJson>(
         doc.get_value(), expected, cache,
         irs::geo::coding::Options{std::to_underlying(coding)}, nullptr));
@@ -1980,7 +1988,7 @@ TEST(GeoJsonTokenizerShapeTest, storedShapeDecodesToTheParsedShape) {
 
 TEST(GeoPointTokenizerShapeTest, tokenizePoint) {
   GeoPointTokenizer::Options opts;
-  GeoPointTokenizer a{opts, true};
+  GeoPointTokenizer a{TestAccount(), opts, true};
 
   WkbBuilder b;
   b.Header(1).PutXY(6.5, 50.3);
@@ -1996,7 +2004,7 @@ TEST(GeoPointTokenizerShapeTest, tokenizePoint) {
 
 TEST(GeoPointTokenizerShapeTest, rejectsNonPoint) {
   GeoPointTokenizer::Options opts;
-  GeoPointTokenizer a{opts, true};
+  GeoPointTokenizer a{TestAccount(), opts, true};
 
   WkbBuilder b;
   b.Header(3)
@@ -2013,14 +2021,14 @@ TEST(GeoPointTokenizerShapeTest, rejectsNonPoint) {
 TEST(GeoPointTokenizerTest, native_fill_matches_pull) {
   auto json = tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
   GeoPointTokenizer::Options opts;
-  GeoPointTokenizer ref_a(opts);
+  GeoPointTokenizer ref_a(TestAccount(), opts);
   const auto expected =
     FillGeoTerms(ref_a, json.text(), irs::TokenLayout::Terms);
   ASSERT_TRUE(expected.has_value());
   ASSERT_FALSE(expected->empty());
   for (const auto layout : {irs::TokenLayout::Terms, irs::TokenLayout::TermsPos,
                             irs::TokenLayout::TermsPosOffs}) {
-    GeoPointTokenizer fill_a(opts);
+    GeoPointTokenizer fill_a(TestAccount(), opts);
     const auto filled = FillGeoTerms(fill_a, json.text(), layout);
     ASSERT_TRUE(filled.has_value());
     ASSERT_EQ(*expected, *filled);

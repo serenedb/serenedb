@@ -124,8 +124,7 @@ uint64_t IntersectionOf(std::string_view a, std::string_view b) {
 }
 
 irs::TermClause Clause(std::string_view value) {
-  return {.field = kBodyId,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}};
+  return {.field = kBodyId, .term = value};
 }
 
 class CountSubtractTest : public tests::IndexTestBase {
@@ -179,15 +178,16 @@ class CountSubtractTest : public tests::IndexTestBase {
     SCOPED_TRACE(absl::StrCat(a, " ", b));
     const auto expected = UnionOf(a, b);
     {
-      irs::BooleanFilter filter;
+      irs::BooleanFilter filter{TestAccount()};
       filter.Add(Clause(a), irs::Occur::Should);
       filter.Add(Clause(b), irs::Occur::Should);
       filter.SetMinShouldMatch(1);
       CheckCount(filter, expected);
     }
     {
-      irs::BooleanFilter filter;
-      filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+      irs::BooleanFilter filter{TestAccount()};
+      filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                 irs::Occur::Must);
       filter.Add(Clause(a), irs::Occur::MustNot);
       filter.Add(Clause(b), irs::Occur::MustNot);
       CheckCount(filter, kDocs - expected);
@@ -196,7 +196,7 @@ class CountSubtractTest : public tests::IndexTestBase {
 
   void CheckIntersection(std::string_view a, std::string_view b) {
     SCOPED_TRACE(absl::StrCat("+", a, " +", b));
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Clause(a), irs::Occur::Must);
     filter.Add(Clause(b), irs::Occur::Must);
     CheckCount(filter, IntersectionOf(a, b));

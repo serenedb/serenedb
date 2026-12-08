@@ -89,18 +89,18 @@ class VersionChain final {
  private:
   struct Retired {
     uint64_t epoch = 0;
-    Version<State>* version = nullptr;
+    std::unique_ptr<Version<State>> version;
   };
 
   static constexpr size_t kMinGarbageBytes = size_t{1} << 20;
 
   static size_t Bytes(const Version<State>& version) noexcept;
-  static void Free(Version<State>* freed) noexcept;
   void Unlink(Version<State>* version) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Retire(Version<State>* version) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void AddGarbage(const Version<State>& version)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  Version<State>* TakeFree() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  std::vector<std::unique_ptr<Version<State>>> TakeFree()
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   std::atomic<Version<State>*> _head;
   absl::Mutex _mutex;

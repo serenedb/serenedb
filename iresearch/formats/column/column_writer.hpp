@@ -49,6 +49,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -193,6 +194,8 @@ class ColumnWriter final {
   void AppendList(const duckdb::Vector& vec, duckdb::idx_t count);
   void AppendStruct(const duckdb::Vector& vec, duckdb::idx_t count);
   WriteChunk& OpenChunk();
+  void OpenIngests(size_t slots);
+  const duckdb::LogicalType& SlotType(size_t slot) const;
   bool IngestsList() const noexcept {
     return !_ingest.empty() &&
            _type.InternalType() == duckdb::PhysicalType::LIST;
@@ -264,9 +267,9 @@ class ColumnWriter final {
   duckdb::CompressionType _global_method =
     duckdb::CompressionType::COMPRESSION_AUTO;
   codecs::CodecSet _disabled;
-  std::vector<WriteChunk> _staged;
-  std::vector<duckdb::VectorCache> _staged_caches;
-  std::unique_ptr<duckdb::Vector> _null_pad;
+  TrackedVector<WriteChunk> _staged;
+  TrackedVector<duckdb::VectorCache> _staged_caches;
+  TrackedUniquePtr<duckdb::Vector> _null_pad;
   duckdb::idx_t _staged_chunks = 0;
   uint64_t _staged_rows = 0;
   uint64_t _row_start = 0;
@@ -278,8 +281,9 @@ class ColumnWriter final {
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;
   duckdb::LogicalType _force_variant_shredding;
-  containers::TrackedBuffer<ListIngest*> _ingest;
-  std::vector<duckdb::UnifiedVectorFormat> _field_rows;
+  containers::Fixed<ListIngest> _ingests;
+  containers::Fixed<ListIngest*> _ingest;
+  TrackedVector<duckdb::UnifiedVectorFormat> _field_rows;
   ColumnMeta _meta;
   ColumnWriteState _state;
 };

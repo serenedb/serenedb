@@ -42,42 +42,56 @@ size_t WordCount(const ByPhraseOptions& phrase) noexcept {
 }
 
 void AddWordStats(const ByPhraseOptions& phrase, const TermReader& reader,
-                  std::span<PhraseWordStat> words) {
+                  std::span<PhraseWordStat> words, TrackedAllocator<> alloc) {
   auto* stat = words.data();
   const auto lookup = [&](bytes_view word) {
-    const auto meta = reader.Lookup(word);
+    const auto meta = reader.Lookup(word, alloc);
     stat->docs += meta.docs_count;
     stat->freq += meta.freq;
     ++stat;
   };
   for (const auto& info : phrase) {
-    std::visit(absl::Overload{
-                 [&](const ShingleOptions& shingle) {
-                   absl::c_for_each(shingle.words, lookup);
-                 },
-                 [&](const ByTermOptions& word) { lookup(word.term); },
-                 [&](const auto&) { ++stat; },
-               },
-               info.part);
+    std::visit(
+      absl::Overload{
+        [&](const ShingleOptions& shingle) {
+          for (const auto& word : shingle.words) {
+            lookup(word.AsBytesView());
+          }
+        },
+        [&](const ByTermOptions& word) { lookup(word.term.AsBytesView()); },
+        [&](const auto&) { ++stat; },
+      },
+      info.part);
   }
 }
 
+SearchRange<TrackedBstring> RangeIn(const SearchRange<TrackedBstring>& from,
+                                    TrackedAllocator<> alloc) {
+  SearchRange<TrackedBstring> range{alloc};
+  range.min = from.min;
+  range.max = from.max;
+  range.min_type = from.min_type;
+  range.max_type = from.max_type;
+  return range;
+}
+
 TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
-                             bytes_view separator) {
+                             bytes_view separator, TrackedAllocator<> alloc) {
   auto pattern = std::visit(
-    []<typename Part>(const Part& options) -> TermPredicate::ptr {
+    [alloc]<typename Part>(const Part& options) -> TermPredicate::ptr {
       if constexpr (std::is_same_v<Part, ByPrefixOptions>) {
         return MakeTermPredicate(
-          [prefix = bstring{options.term}](bytes_view term) {
-            return term.starts_with(prefix);
-          });
+          alloc, [prefix = TrackedBstring{bytes_view{options.term},
+                                          TrackedAllocator<byte_type>{alloc}}](
+                   bytes_view term) { return term.starts_with(prefix); });
       } else if constexpr (std::is_same_v<Part, ByRangeOptions>) {
-        return MakeTermPredicate([range = options.range](bytes_view term) {
-          return RangeAcceptor{{&range}, {&range}}(term);
-        });
+        return MakeTermPredicate(
+          alloc, [range = RangeIn(options.range, alloc)](bytes_view term) {
+            return RangeAcceptor{{&range}, {&range}}(term);
+          });
       } else if constexpr (std::is_same_v<Part, AutomatonOptions> ||
                            std::is_same_v<Part, LevenshteinAutomatonOptions>) {
-        return options.source ? options.source->Predicate() : nullptr;
+        return options.source ? options.source->Predicate(alloc) : nullptr;
       } else {
         return nullptr;
       }
@@ -86,10 +100,12 @@ TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
   if (!pattern || separator.empty()) {
     return pattern;
   }
-  return MakeTermPredicate([separator = bstring{separator},
-                            word = std::move(pattern)](bytes_view term) {
-    return term.find(separator) == bytes_view::npos && word->Accepts(term);
-  });
+  return MakeTermPredicate(
+    alloc,
+    [separator = TrackedBstring{separator, TrackedAllocator<byte_type>{alloc}},
+     word = std::move(pattern)](bytes_view term) {
+      return term.find(separator) == bytes_view::npos && word->Accepts(term);
+    });
 }
 
 void LayoutSlop(ArenaAllocator& arena, CompiledPhrase& phrase) {
@@ -275,7 +291,7 @@ std::span<PhraseWordStat> PhraseWordStats(ArenaAllocator& arena,
     return {};
   }
   const auto words = NoWordStats(arena, phrase);
-  AddWordStats(phrase, reader, words);
+  AddWordStats(phrase, reader, words, arena.Account());
   return words;
 }
 
@@ -289,7 +305,7 @@ std::span<PhraseWordStat> PhraseWordStats(ArenaAllocator& arena,
   const auto words = NoWordStats(arena, phrase);
   for (const auto& segment : segments) {
     if (const auto* reader = segment.Field(field, dict)) {
-      AddWordStats(phrase, *reader, words);
+      AddWordStats(phrase, *reader, words, arena.Account());
     }
   }
   return words;
@@ -357,19 +373,20 @@ CompiledPhrase::CompiledPhrase(ArenaAllocator& arena,
       case SlotKind::Term: {
         const auto* shingle = std::get_if<ShingleOptions>(&info.part);
         if (!shingle) {
-          add_word(std::get<ByTermOptions>(info.part).term);
+          add_word(std::get<ByTermOptions>(info.part).term.AsBytesView());
           break;
         }
-        add_word(shingle->words.front());
-        for (const auto& word : std::span{shingle->words}.subspan(1)) {
+        const auto& words = shingle->words;
+        add_word(words[0].AsBytesView());
+        for (size_t i = 1; i != words.size(); ++i) {
           ++slot;
           slots[slot].offs_min = slots[slot].offs_max = 1;
-          add_word(word);
+          add_word(words[i].AsBytesView());
         }
       } break;
       case SlotKind::Set:
         for (const auto& value : std::get<TermSetOptions>(info.part).terms) {
-          add(ArenaString(arena, bytes_view{value}));
+          add(ArenaString(arena, value.AsBytesView()));
         }
         break;
       case SlotKind::Expansion:
@@ -377,7 +394,8 @@ CompiledPhrase::CompiledPhrase(ArenaAllocator& arena,
           for (const auto value : expanded[part]) {
             add(value);
           }
-        } else if (auto owned = PatternOf(info.part, phrase.word_separator())) {
+        } else if (auto owned = PatternOf(info.part, phrase.word_separator(),
+                                          arena.Account())) {
           slots[slot].pattern = std::move(owned);
           patterns[pattern++] = slot;
         }

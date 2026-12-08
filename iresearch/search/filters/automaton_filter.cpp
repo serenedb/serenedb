@@ -28,12 +28,17 @@
 
 namespace irs {
 
-AutomatonOptions::AutomatonOptions(bytes_view pattern, PatternKind kind)
-  : pattern{pattern}, source{MakePatternSource(pattern, kind)}, kind{kind} {}
+AutomatonOptions::AutomatonOptions(TrackedAllocator<> alloc, bytes_view pattern,
+                                   PatternKind kind)
+  : pattern{pattern, TrackedAllocator<byte_type>{alloc}},
+    source{MakePatternSource(pattern, kind, alloc)},
+    kind{kind} {}
 
-AutomatonOptions::AutomatonOptions(bytes_view pattern,
+AutomatonOptions::AutomatonOptions(TrackedAllocator<> alloc, bytes_view pattern,
                                    TermAcceptorSource::ptr source)
-  : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
+  : pattern{pattern, TrackedAllocator<byte_type>{alloc}},
+    source{std::move(source)},
+    kind{PatternKind::Fused} {}
 
 field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source,
                                        ArenaAllocator& arena) {
@@ -79,7 +84,7 @@ TermPredicate::ptr AutomatonFilter::CompileTermPredicate() const {
   if (!options().source) {
     return nullptr;
   }
-  return options().source->Predicate();
+  return options().source->Predicate(get_allocator());
 }
 
 TermIterator::ptr AutomatonFilter::CompileTermIterator(

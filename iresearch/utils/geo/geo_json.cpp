@@ -88,7 +88,8 @@ void EncodeImpl(std::span<S2LatLng> cache, coding::Type type,
   }
 }
 
-void FillPoints(std::vector<S2Point>& points, std::span<const S2LatLng> cache) {
+void FillPoints(TrackedVector<S2Point>& points,
+                std::span<const S2LatLng> cache) {
   points.clear();
   points.reserve(cache.size());
   for (const auto& point : cache) {
@@ -233,7 +234,7 @@ bool ParseImpl(ondemand::value vertex_value, S2LatLng& vertex) {
 }
 
 template<bool Validation, bool GeoJson>
-void ParseImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
+void ParseImpl(ondemand::array array, TrackedVector<S2LatLng>& vertices) {
   vertices.clear();
 
   S2LatLng vertex;
@@ -277,7 +278,7 @@ void ParsePointImpl(ondemand::value json, S2LatLng& region) {
 }
 
 template<bool Validation>
-void ParsePointsImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
+void ParsePointsImpl(ondemand::array array, TrackedVector<S2LatLng>& vertices) {
   ParseImpl<Validation, true>(array, vertices);
   if (Validation && vertices.empty()) [[unlikely]] {
     THROW_SQL_ERROR(
@@ -286,7 +287,7 @@ void ParsePointsImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
 }
 
 template<bool Validation>
-void ParseLineImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
+void ParseLineImpl(ondemand::array array, TrackedVector<S2LatLng>& vertices) {
   ParseImpl<Validation, true>(array, vertices);
   RemoveAdjacentDuplicates(vertices);
   if (Validation && vertices.size() < 2) [[unlikely]] {
@@ -297,8 +298,8 @@ void ParseLineImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
 }
 
 template<bool Validation>
-void ParseLinesImpl(ondemand::array array, std::vector<S2Polyline>& lines,
-                    std::vector<S2LatLng>& vertices, coding::Options options,
+void ParseLinesImpl(ondemand::array array, TrackedVector<S2Polyline>& lines,
+                    TrackedVector<S2LatLng>& vertices, coding::Options options,
                     Encoder* encoder) {
   size_t n = 0;
   if (array.count_elements().get(n) != simdjson::SUCCESS) {
@@ -342,7 +343,7 @@ void ParseLinesImpl(ondemand::array array, std::vector<S2Polyline>& lines,
 }
 
 template<bool Validation>
-void MakeLoopValid(std::vector<S2LatLng>& vertices) noexcept(!Validation) {
+void MakeLoopValid(TrackedVector<S2LatLng>& vertices) noexcept(!Validation) {
   if (Validation && vertices.size() < 4) [[unlikely]] {
     THROW_SQL_ERROR(
       ERR_MSG("Invalid GeoJson Loop, must have at least 4 vertices"));
@@ -363,7 +364,7 @@ void MakeLoopValid(std::vector<S2LatLng>& vertices) noexcept(!Validation) {
 template<bool Validation>
 void ParseLoopImpl(ondemand::array loop,
                    std::vector<std::unique_ptr<S2Loop>>& loops,
-                   std::vector<S2LatLng>& vertices, S2Loop*& first,
+                   TrackedVector<S2LatLng>& vertices, S2Loop*& first,
                    coding::Options options, Encoder* encoder,
                    size_t multiplier) {
   // Coordinates of a Polygon are an array of LinearRing coordinate arrays.
@@ -452,8 +453,8 @@ S2Polygon CreatePolygon(std::vector<std::unique_ptr<S2Loop>>&& loops,
 
 template<bool Validation>
 void ParsePolygonImpl(ondemand::array array, S2Polygon& region,
-                      std::vector<S2LatLng>& vertices, coding::Options options,
-                      Encoder* encoder) {
+                      TrackedVector<S2LatLng>& vertices,
+                      coding::Options options, Encoder* encoder) {
   size_t n = 0;
   if (array.count_elements().get(n) != simdjson::SUCCESS) {
     if constexpr (Validation) {
@@ -488,8 +489,8 @@ void ParsePolygonImpl(ondemand::array array, S2Polygon& region,
 
 template<bool Validation>
 void ParsePolygonImpl(ondemand::value json, ShapeContainer& region,
-                      std::vector<S2LatLng>& vertices, coding::Options options,
-                      Encoder* encoder) {
+                      TrackedVector<S2LatLng>& vertices,
+                      coding::Options options, Encoder* encoder) {
   ondemand::array array;
   if (json.get_array().get(array) != simdjson::SUCCESS) {
     if constexpr (Validation) {
@@ -505,15 +506,14 @@ void ParsePolygonImpl(ondemand::value json, ShapeContainer& region,
   if (Validation && n == 0) [[unlikely]] {
     THROW_SQL_ERROR(ERR_MSG("Invalid GeoJSON Geometry Object."));
   }
-  std::unique_ptr<S2Polygon> d;
-  d = std::make_unique<S2Polygon>();
+  auto d = MakeTrackedUnique<S2Polygon>(region.get_allocator());
   ParsePolygonImpl<Validation>(array, *d, vertices, options, encoder);
   region.reset(std::move(d), ToShapeType(Type::Polygon), options);
 }
 
 template<bool Validation>
 void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
-                           std::vector<S2LatLng>& vertices,
+                           TrackedVector<S2LatLng>& vertices,
                            coding::Options options, Encoder* encoder) {
   ondemand::array array;
   if (json.get_array().get(array) != simdjson::SUCCESS) {
@@ -603,7 +603,7 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
 
 template<bool Validation>
 void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
-                     std::vector<S2LatLng>& cache, coding::Options options,
+                     TrackedVector<S2LatLng>& cache, coding::Options options,
                      Encoder* encoder) {
   ondemand::object object;
   if (json.get_object().get(object) != simdjson::SUCCESS) {
@@ -644,7 +644,8 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
       if (Validation && !is_s2) {
         EncodeImpl(cache, coding::Type::Polyline, options, encoder);
       }
-      auto d = std::make_unique<S2Polyline>(cache, S2Debug::DISABLE);
+      auto d = MakeTrackedUnique<S2Polyline>(region.get_allocator(), cache,
+                                             S2Debug::DISABLE);
       if (S2Error error; Validation && d->FindValidationError(&error)) {
         THROW_SQL_ERROR(ERR_MSG("Invalid Polyline: ", error.message()));
       }
@@ -665,7 +666,8 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
       if (Validation && !is_s2) {
         EncodeImpl(cache, coding::Type::MultiPoint, options, encoder);
       }
-      auto d = std::make_unique<S2MultiPointRegion>();
+      auto d = MakeTrackedUnique<S2MultiPointRegion>(region.get_allocator(),
+                                                     region.get_allocator());
       FillPoints(d->Impl(), cache);
       region.reset(std::move(d), ToShapeType(Type::MultiPoint), options);
     } break;
@@ -676,15 +678,14 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
           THROW_SQL_ERROR(ERR_MSG("Missing coordinates."));
         }
       }
-      std::vector<S2Polyline> lines;
-      ParseLinesImpl<Validation>(array, lines, cache, options,
+      auto d = MakeTrackedUnique<S2MultiPolylineRegion>(region.get_allocator(),
+                                                        region.get_allocator());
+      ParseLinesImpl<Validation>(array, d->Impl(), cache, options,
                                  is_s2 ? nullptr : encoder);
-      auto d = std::make_unique<S2MultiPolylineRegion>();
-      d->Impl() = std::move(lines);
       region.reset(std::move(d), ToShapeType(Type::MultiLinestring), options);
     } break;
     case Type::MultiPolygon: {
-      auto d = std::make_unique<S2Polygon>();
+      auto d = MakeTrackedUnique<S2Polygon>(region.get_allocator());
       ParseMultiPolygonImpl<Validation>(coordinates, *d, cache, options,
                                         is_s2 ? nullptr : encoder);
       region.reset(std::move(d), ToShapeType(Type::MultiPolygon), options);
@@ -757,7 +758,7 @@ void ParsePoint(ondemand::value json, S2LatLng& region) {
 
 template<bool Valid>
 void ParseRegion(ondemand::value json, ShapeContainer& region,
-                 std::vector<S2LatLng>& cache, coding::Options options,
+                 TrackedVector<S2LatLng>& cache, coding::Options options,
                  Encoder* encoder) {
   if constexpr (Valid) {
     ParseRegionImpl<true>(json, region, cache, options, encoder);
@@ -773,10 +774,10 @@ void ParseRegion(ondemand::value json, ShapeContainer& region,
 }
 
 template void ParseRegion<true>(ondemand::value json, ShapeContainer& region,
-                                std::vector<S2LatLng>& cache,
+                                TrackedVector<S2LatLng>& cache,
                                 coding::Options options, Encoder* encoder);
 template void ParseRegion<false>(ondemand::value json, ShapeContainer& region,
-                                 std::vector<S2LatLng>& cache,
+                                 TrackedVector<S2LatLng>& cache,
                                  coding::Options options, Encoder* encoder);
 
 template<bool Valid>

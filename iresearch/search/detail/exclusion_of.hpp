@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-
 #include <cmath>
 #include <span>
 #include <tuple>
@@ -41,13 +39,12 @@
 #include "iresearch/search/fill/set_leaves.hpp"
 #include "iresearch/search/probe/boolean_window.hpp"
 #include "iresearch/search/probe/leaves.hpp"
-#include "iresearch/utils/owned.hpp"
 
 namespace irs::detail {
 
 template<typename Term>
 bool ExcludeTerms(std::span<const Term> terms,
-                  std::span<const QueryBuilder* const> filters,
+                  std::span<const QueryBuilder::ptr> filters,
                   const TermReader* field,
                   const duckdb::InputFile*& doc) noexcept {
   if (!filters.empty() || terms.empty()) {
@@ -67,9 +64,8 @@ template<typename Term>
 class ExcludeCosts {
  public:
   ExcludeCosts(std::span<const Term> terms,
-               std::span<const QueryBuilder* const> filters,
-               uint64_t candidates, uint64_t span, doc_id_t docs_count,
-               ExcludeUse use) noexcept
+               std::span<const QueryBuilder::ptr> filters, uint64_t candidates,
+               uint64_t span, doc_id_t docs_count, ExcludeUse use) noexcept
     : _candidates{static_cast<double>(candidates)},
       _words{static_cast<double>(SegmentWords(docs_count))},
       _windows{static_cast<double>(SegmentWindows(docs_count))} {
@@ -294,7 +290,7 @@ class ExcludeCosts {
 template<typename Result, typename Input, bool kConcrete = true,
          typename P = NoPins, typename Term, typename Make>
 Result BuildExcludeProbes(PlanMemory& memory, std::span<const Term> metas,
-                          std::span<const QueryBuilder* const> filters,
+                          std::span<const QueryBuilder::ptr> filters,
                           const TermReader* field, const SegmentView& segment,
                           uint64_t candidates, Make&& make) {
   if constexpr (kConcrete) {
@@ -353,19 +349,18 @@ Result BuildExcludeProbes(PlanMemory& memory, std::span<const Term> metas,
 
 template<typename Result, typename Term, typename Make>
 Result BuildExcludeFills(PlanMemory& memory, std::span<const Term> metas,
-                         std::span<const QueryBuilder* const> filters,
+                         std::span<const QueryBuilder::ptr> filters,
                          const TermReader* field, const SegmentView& segment,
                          Make&& make) {
   auto local = ArenaAllocator{memory.Account()};
-  ArenaVector<FillNode*> fills{local};
-  absl::Cleanup drop = [&] noexcept { DestroyEach(fills); };
+  ArenaVector<FillNode::ptr> fills{local};
   if (!CollectFills(memory, metas, filters, field, segment, fills)) {
     return {};
   }
-  return make(std::forward_as_tuple(
-    memory, fills.size(), [&](fill::Erased& leaf, size_t i) {
-      leaf = fill::Erased{FillNode::ptr{std::exchange(fills[i], nullptr)}};
-    }));
+  return make(std::forward_as_tuple(memory, fills.size(),
+                                    [&](fill::Erased& leaf, size_t i) {
+                                      leaf = fill::Erased{std::move(fills[i])};
+                                    }));
 }
 
 inline constexpr auto kNoMaskFold = [](BitsetStorage&) noexcept {};
@@ -374,8 +369,8 @@ template<typename Result, typename Input, bool kConcrete, typename P = NoPins,
          typename Term, typename Fold, typename Make>
 Result BuildRestExcludes(PlanMemory& memory, ExcludeUse use,
                          std::span<const Term> metas,
-                         std::span<const QueryBuilder* const> filters,
-                         std::span<const QueryBuilder* const> costed,
+                         std::span<const QueryBuilder::ptr> filters,
+                         std::span<const QueryBuilder::ptr> costed,
                          const TermReader* field, const SegmentView& segment,
                          uint64_t candidates, uint64_t span, Fold&& fold,
                          Make&& make) {
@@ -409,7 +404,7 @@ Result BuildRestExcludes(PlanMemory& memory, ExcludeUse use,
 template<typename Result, typename Folded, typename P, typename Term,
          typename Build, typename Make>
 Result PeelMask(std::span<const Term> metas,
-                std::span<const QueryBuilder* const> filters,
+                std::span<const QueryBuilder::ptr> filters,
                 const SegmentView& segment, Build&& build, Make&& make) {
   SDB_ASSERT(!metas.empty() || !filters.empty());
   const auto split = SplitMask(filters);
@@ -444,12 +439,12 @@ template<typename Result, typename Input, typename P = NoPins, typename Term,
          typename Make>
 Result BuildExcludesOf(PlanMemory& memory, ExcludeUse use,
                        std::span<const Term> metas,
-                       std::span<const QueryBuilder* const> filters,
+                       std::span<const QueryBuilder::ptr> filters,
                        const TermReader* field, const SegmentView& segment,
                        uint64_t candidates, uint64_t span, Make&& make) {
   return PeelMask<Result, probe::BitsetDocs, P>(
     metas, filters, segment,
-    [&]<bool kConcrete>(std::span<const QueryBuilder* const> rest, auto&& fold,
+    [&]<bool kConcrete>(std::span<const QueryBuilder::ptr> rest, auto&& fold,
                         auto&& wrap) -> Result {
       return BuildRestExcludes<Result, Input, kConcrete, P>(
         memory, use, metas, rest, filters, field, segment, candidates, span,
@@ -461,7 +456,7 @@ Result BuildExcludesOf(PlanMemory& memory, ExcludeUse use,
 template<typename Result, typename Input, typename P = NoPins, typename Term,
          typename Make>
 Result BuildExcludeSideOf(PlanMemory& memory, std::span<const Term> metas,
-                          std::span<const QueryBuilder* const> filters,
+                          std::span<const QueryBuilder::ptr> filters,
                           const TermReader* field, const SegmentView& segment,
                           uint64_t candidates, uint64_t span, Make&& make) {
   return BuildExcludesOf<Result, Input, P, Term>(
@@ -472,7 +467,7 @@ Result BuildExcludeSideOf(PlanMemory& memory, std::span<const Term> metas,
 template<typename Result, typename Input, typename P = NoPins, typename Term,
          typename Make>
 Result BuildExcludeSideOf(PlanMemory& memory, std::span<const Term> metas,
-                          std::span<const QueryBuilder* const> filters,
+                          std::span<const QueryBuilder::ptr> filters,
                           const TermReader* field, const SegmentView& segment,
                           uint64_t candidates, Make&& make) {
   return BuildExcludeSideOf<Result, Input, P, Term>(
@@ -482,7 +477,7 @@ Result BuildExcludeSideOf(PlanMemory& memory, std::span<const Term> metas,
 
 template<typename Result, typename P = NoPins, typename Term, typename Make>
 Result BuildExcludeSide(PlanMemory& memory, std::span<const Term> terms,
-                        std::span<const QueryBuilder* const> filters,
+                        std::span<const QueryBuilder::ptr> filters,
                         const TermReader* field, const SegmentView& segment,
                         uint64_t candidates, uint64_t span, Make&& make) {
   return BuildExcludesOf<Result, void, P, Term>(
@@ -492,7 +487,7 @@ Result BuildExcludeSide(PlanMemory& memory, std::span<const Term> terms,
 
 template<typename Result, typename P = NoPins, typename Term, typename Make>
 Result BuildExcludeSide(PlanMemory& memory, std::span<const Term> terms,
-                        std::span<const QueryBuilder* const> filters,
+                        std::span<const QueryBuilder::ptr> filters,
                         const TermReader* field, const SegmentView& segment,
                         uint64_t candidates, Make&& make) {
   return BuildExcludeSide<Result, P, Term>(memory, terms, filters, field,
@@ -503,7 +498,7 @@ Result BuildExcludeSide(PlanMemory& memory, std::span<const Term> terms,
 template<typename Result, typename Input, typename P = NoPins, typename Term,
          typename Make>
 Result BuildBlockExcludesOf(PlanMemory& memory, std::span<const Term> metas,
-                            std::span<const QueryBuilder* const> filters,
+                            std::span<const QueryBuilder::ptr> filters,
                             const TermReader* field, const SegmentView& segment,
                             uint64_t candidates, uint64_t lead, Make&& make) {
   return BuildExcludesOf<Result, Input, P, Term>(
@@ -513,7 +508,7 @@ Result BuildBlockExcludesOf(PlanMemory& memory, std::span<const Term> metas,
 
 template<typename Result, typename P = NoPins, typename Term, typename Make>
 Result BuildBlockExcludes(PlanMemory& memory, std::span<const Term> terms,
-                          std::span<const QueryBuilder* const> filters,
+                          std::span<const QueryBuilder::ptr> filters,
                           const TermReader* field, const SegmentView& segment,
                           uint64_t candidates, uint64_t lead, Make&& make) {
   return BuildExcludesOf<Result, void, P, Term>(
@@ -523,7 +518,7 @@ Result BuildBlockExcludes(PlanMemory& memory, std::span<const Term> terms,
 
 template<typename Result, typename P = NoPins, typename Term, typename Make>
 Result BuildExcludeBitset(PlanMemory& memory, std::span<const Term> metas,
-                          std::span<const QueryBuilder* const> filters,
+                          std::span<const QueryBuilder::ptr> filters,
                           const TermReader* field, const SegmentView& segment,
                           const duckdb::InputFile* doc, Make&& make) {
   auto local = ArenaAllocator{memory.Account()};
@@ -537,7 +532,7 @@ Result BuildExcludeBitset(PlanMemory& memory, std::span<const Term> metas,
     if (!node) {
       return {};
     }
-    PushOwned(buckets.fills, std::move(node));
+    buckets.fills.emplace_back(std::move(node));
   }
   return make(BuildBitset<P>(memory, buckets, doc,
                              static_cast<doc_id_t>(segment.Docs())));
@@ -546,8 +541,8 @@ Result BuildExcludeBitset(PlanMemory& memory, std::span<const Term> metas,
 template<typename Result, bool kConcrete, typename P = NoPins, typename Term,
          typename Fold, typename Make>
 Result BuildRestWindowExcludes(PlanMemory& memory, std::span<const Term> metas,
-                               std::span<const QueryBuilder* const> filters,
-                               std::span<const QueryBuilder* const> costed,
+                               std::span<const QueryBuilder::ptr> filters,
+                               std::span<const QueryBuilder::ptr> costed,
                                const TermReader* field,
                                const SegmentView& segment, uint64_t candidates,
                                Fold&& fold, Make&& make) {
@@ -585,12 +580,12 @@ Result BuildRestWindowExcludes(PlanMemory& memory, std::span<const Term> metas,
 
 template<typename Result, typename P = NoPins, typename Term, typename Make>
 Result BuildWindowExcludes(PlanMemory& memory, std::span<const Term> metas,
-                           std::span<const QueryBuilder* const> filters,
+                           std::span<const QueryBuilder::ptr> filters,
                            const TermReader* field, const SegmentView& segment,
                            uint64_t candidates, Make&& make) {
   return PeelMask<Result, fill::ProbedAndNot<probe::BitsetDocs>, P>(
     metas, filters, segment,
-    [&]<bool kConcrete>(std::span<const QueryBuilder* const> rest, auto&& fold,
+    [&]<bool kConcrete>(std::span<const QueryBuilder::ptr> rest, auto&& fold,
                         auto&& wrap) -> Result {
       return BuildRestWindowExcludes<Result, kConcrete, P>(
         memory, metas, rest, filters, field, segment, candidates, fold, wrap);

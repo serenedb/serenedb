@@ -119,9 +119,9 @@ absl::Status Unsupported() {
     "INET constant can not be encoded as an index term");
 }
 
-void AddByteRange(BoolTarget target, irs::field_id field, irs::bstring min,
-                  irs::BoundType min_type, irs::bstring max,
-                  irs::BoundType max_type) {
+void AddByteRange(BoolTarget target, irs::field_id field,
+                  irs::TrackedBstring min, irs::BoundType min_type,
+                  irs::TrackedBstring max, irs::BoundType max_type) {
   auto& range = AddFilter<irs::ByRange>(target);
   *range.mutable_field_id() = field;
   range.SetScorer(&irs::ForceConstScore());
@@ -132,14 +132,14 @@ void AddByteRange(BoolTarget target, irs::field_id field, irs::bstring min,
   bounds.max_type = max_type;
 }
 
-void AddByteRange(BoolTarget target, irs::field_id field, irs::bstring min,
-                  irs::bstring max) {
+void AddByteRange(BoolTarget target, irs::field_id field,
+                  irs::TrackedBstring min, irs::TrackedBstring max) {
   AddByteRange(target, field, std::move(min), irs::BoundType::Inclusive,
                std::move(max), irs::BoundType::Inclusive);
 }
 
 void AddBytePrefix(BoolTarget target, irs::field_id field,
-                   irs::bstring prefix) {
+                   irs::TrackedBstring prefix) {
   auto& filter = AddFilter<irs::ByPrefix>(target);
   *filter.mutable_field_id() = field;
   filter.SetScorer(&irs::ForceConstScore());
@@ -186,14 +186,17 @@ void AddFamilyRange(BoolTarget target, const SearchColumnInfo& column,
   const bool exact_last = absl::c_any_of(pieces, [&](const auto& piece) {
     return exact(piece) && piece.last == last;
   });
-  const auto min_term = inet_terms::ExactTermOf(min.value);
-  const auto max_term = inet_terms::ExactTermOf(max.value);
+  const auto alloc = target.node->get_allocator();
+  const auto min_term = inet_terms::ExactTermOf(min.value, alloc);
+  const auto max_term = inet_terms::ExactTermOf(max.value, alloc);
   const bool exclude_head =
-    !exact_first && (min.type == irs::BoundType::Exclusive ||
-                     min_term != inet_terms::FirstExactTermOf(family, first));
+    !exact_first &&
+    (min.type == irs::BoundType::Exclusive ||
+     min_term != inet_terms::FirstExactTermOf(family, first, alloc));
   const bool exclude_tail =
-    !exact_last && (max.type == irs::BoundType::Exclusive ||
-                    max_term != inet_terms::LastExactTermOf(family, last));
+    !exact_last &&
+    (max.type == irs::BoundType::Exclusive ||
+     max_term != inet_terms::LastExactTermOf(family, last, alloc));
 
   const auto group =
     exclude_head || exclude_tail ? AddGroup(target, irs::Occur::Must) : target;
@@ -206,18 +209,20 @@ void AddFamilyRange(BoolTarget target, const SearchColumnInfo& column,
       AddByteRange(
         pieces_target, field,
         clip_first ? min_term
-                   : inet_terms::FirstExactTermOf(family, piece.first),
+                   : inet_terms::FirstExactTermOf(family, piece.first, alloc),
         clip_first ? min.type : irs::BoundType::Inclusive,
-        clip_last ? max_term : inet_terms::LastExactTermOf(family, piece.last),
+        clip_last ? max_term
+                  : inet_terms::LastExactTermOf(family, piece.last, alloc),
         clip_last ? max.type : irs::BoundType::Inclusive);
     } else if (piece.first == piece.last) {
       AddTerm(pieces_target, field, irs::StringLayout::kStrings,
-              inet_terms::LevelTermOf(family, piece.level, piece.first),
+              inet_terms::LevelTermOf(family, piece.level, piece.first, alloc),
               irs::kNoBoost, &irs::ForceConstScore());
     } else {
-      AddByteRange(pieces_target, field,
-                   inet_terms::LevelTermOf(family, piece.level, piece.first),
-                   inet_terms::LevelTermOf(family, piece.level, piece.last));
+      AddByteRange(
+        pieces_target, field,
+        inet_terms::LevelTermOf(family, piece.level, piece.first, alloc),
+        inet_terms::LevelTermOf(family, piece.level, piece.last, alloc));
     }
   }
   if (pieces.size() != 1) {
@@ -225,12 +230,13 @@ void AddFamilyRange(BoolTarget target, const SearchColumnInfo& column,
   }
   if (exclude_head) {
     AddByteRange({group.node, irs::Occur::MustNot}, field,
-                 inet_terms::FirstExactTermOf(family, first),
+                 inet_terms::FirstExactTermOf(family, first, alloc),
                  irs::BoundType::Inclusive, min_term, Flip(min.type));
   }
   if (exclude_tail) {
     AddByteRange({group.node, irs::Occur::MustNot}, field, max_term,
-                 Flip(max.type), inet_terms::LastExactTermOf(family, last),
+                 Flip(max.type),
+                 inet_terms::LastExactTermOf(family, last, alloc),
                  irs::BoundType::Inclusive);
   }
 }
@@ -251,8 +257,9 @@ void AddRange(BoolTarget target, const SearchColumnInfo& column,
     const bool from_family_min = !min || family > min->value.family;
     const bool to_family_max = !max || family < max->value.family;
     if (from_family_min && to_family_max) {
-      AddBytePrefix(group, column.field_id,
-                    inet_terms::CoarsestLevelPrefixOf(family));
+      AddBytePrefix(
+        group, column.field_id,
+        inet_terms::CoarsestLevelPrefixOf(family, group.node->get_allocator()));
       continue;
     }
     AddFamilyRange(
@@ -285,9 +292,10 @@ void AddContainedBy(BoolTarget target, const SearchColumnInfo& column,
   const auto field = column.field_id;
   const uint32_t bits = value.mask;
   const auto group = AddGroup(target, irs::Occur::Must);
+  const auto alloc = target.node->get_allocator();
   if (bits == 0) {
     AddBytePrefix(group, field,
-                  inet_terms::CoarsestLevelPrefixOf(value.family));
+                  inet_terms::CoarsestLevelPrefixOf(value.family, alloc));
     return;
   }
   const auto network = inet_terms::Network(value, bits);
@@ -299,25 +307,27 @@ void AddContainedBy(BoolTarget target, const SearchColumnInfo& column,
   if (level == 0) {
     AddByteRange(group, field,
                  inet_terms::ExactPrefixOf(value.family, network,
-                                           static_cast<uint16_t>(bits)),
-                 inet_terms::ExactUpperOf(value.family, broadcast));
+                                           static_cast<uint16_t>(bits), alloc),
+                 inet_terms::ExactUpperOf(value.family, broadcast, alloc));
     return;
   }
   if (inet_terms::LevelBits(value.family, level) == bits) {
     AddTerm(group, field, irs::StringLayout::kStrings,
-            inet_terms::LevelTermOf(value.family, level, network),
+            inet_terms::LevelTermOf(value.family, level, network, alloc),
             irs::kNoBoost, &irs::ForceConstScore());
   } else {
-    AddByteRange(group, field,
-                 inet_terms::LevelTermOf(value.family, level, network),
-                 inet_terms::LevelTermOf(value.family, level, broadcast));
+    AddByteRange(
+      group, field,
+      inet_terms::LevelTermOf(value.family, level, network, alloc),
+      inet_terms::LevelTermOf(value.family, level, broadcast, alloc));
   }
   const auto min_mask = inet_terms::MinMaskOf(value.family, network);
   if (min_mask < bits) {
-    AddByteRange(
-      {group.node, irs::Occur::MustNot}, field,
-      inet_terms::MaskTermOf(value.family, static_cast<uint8_t>(min_mask)),
-      inet_terms::MaskTermOf(value.family, static_cast<uint8_t>(bits - 1)));
+    AddByteRange({group.node, irs::Occur::MustNot}, field,
+                 inet_terms::MaskTermOf(value.family,
+                                        static_cast<uint8_t>(min_mask), alloc),
+                 inet_terms::MaskTermOf(value.family,
+                                        static_cast<uint8_t>(bits - 1), alloc));
   }
 }
 
@@ -325,10 +335,10 @@ void AddStrictlyContainedBy(BoolTarget target, const SearchColumnInfo& column,
                             const inet_terms::Inet& value) {
   const auto group = AddGroup(target, irs::Occur::Must);
   AddContainedBy(group, column, value);
-  AddBytePrefix(
-    {group.node, irs::Occur::MustNot}, column.field_id,
-    inet_terms::ExactPrefixOf(
-      value.family, inet_terms::Network(value, value.mask), value.mask));
+  AddBytePrefix({group.node, irs::Occur::MustNot}, column.field_id,
+                inet_terms::ExactPrefixOf(
+                  value.family, inet_terms::Network(value, value.mask),
+                  value.mask, target.node->get_allocator()));
 }
 
 void AddContains(BoolTarget target, const SearchColumnInfo& column,
@@ -336,12 +346,14 @@ void AddContains(BoolTarget target, const SearchColumnInfo& column,
   auto& filter = AddFilter<irs::ByPrefixes>(target);
   *filter.mutable_field_id() = column.field_id;
   filter.SetScorer(&irs::ForceConstScore());
-  std::vector<irs::bstring> prefixes;
+  const auto alloc = filter.get_allocator();
+  irs::containers::TrackedStrings prefixes{alloc};
   prefixes.reserve(max_mask + 1);
   for (uint32_t bits = 0; bits <= max_mask; ++bits) {
-    prefixes.push_back(
+    const auto prefix =
       inet_terms::ExactPrefixOf(value.family, inet_terms::Network(value, bits),
-                                static_cast<uint16_t>(bits)));
+                                static_cast<uint16_t>(bits), alloc);
+    prefixes.push_back(irs::ViewCast<char>(irs::bytes_view{prefix}));
   }
   filter.mutable_options()->SetPrefixes(std::move(prefixes));
 }
@@ -408,7 +420,8 @@ absl::Status FromInetEquality(BoolTarget filter, const FilterContext& ctx,
                         ? NegateScoped(filter, *operands.column)
                         : filter;
   AddTerm(target, operands.column->field_id, irs::StringLayout::kStrings,
-          inet_terms::ExactTermOf(*value), ctx.boost, &irs::ForceConstScore());
+          inet_terms::ExactTermOf(*value, filter.node->get_allocator()),
+          ctx.boost, &irs::ForceConstScore());
   return absl::OkStatus();
 }
 
@@ -469,7 +482,7 @@ absl::Status FromInetIn(BoolTarget filter, const FilterContext& ctx,
                         const SearchColumnInfo& column,
                         const duckdb::BoundOperatorExpression& op_expr) {
   const auto& children = op_expr.GetChildren();
-  std::vector<irs::bstring> terms;
+  irs::containers::TrackedStrings terms{filter.node->get_allocator()};
   terms.reserve(children.size() - 1);
   bool has_null = false;
   for (size_t i = 1; i < children.size(); ++i) {
@@ -486,14 +499,14 @@ absl::Status FromInetIn(BoolTarget filter, const FilterContext& ctx,
     if (!value) {
       return Unsupported();
     }
-    terms.push_back(inet_terms::ExactTermOf(*value));
+    inet_terms::AppendExactTerm(*value, terms);
   }
   if ((ctx.negated && has_null) || terms.empty()) {
     AddFilter<irs::Empty>(filter);
     return absl::OkStatus();
   }
   auto& node = AddTermSet(MaybeNegated(filter, ctx, column), column.field_id,
-                          irs::StringLayout::kStrings, terms, 1);
+                          irs::StringLayout::kStrings, std::move(terms), 1);
   node.SetBoost(ctx.boost);
   node.SetScorer(&irs::ForceConstScore());
   return absl::OkStatus();

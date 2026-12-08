@@ -23,15 +23,15 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/index/segment.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 void AppendSegmentList(std::string& out, const Segment& segment);
 
-std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
+TrackedVector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
   std::string_view text);
 

@@ -31,7 +31,7 @@
 namespace irs::count {
 
 Root::ptr MakeSubtractConjunction(std::span<const detail::PostingClause> terms,
-                                  std::span<const QueryBuilder* const> filters,
+                                  std::span<const QueryBuilder::ptr> filters,
                                   const SegmentView& segment,
                                   const Context& ctx) {
   SDB_ASSERT(terms.size() + filters.size() == 2);

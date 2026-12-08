@@ -43,6 +43,7 @@
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -219,6 +220,14 @@ void CopyLongKey(Table& table, Inserted it, const WordRef& key,
   std::move(forget).Cancel();
 }
 
+template<typename Table, typename Inserted>
+void CopyLongKey(Table& table, Inserted it, const WordRef& key,
+                 TrackedAllocator<> bytes) {
+  absl::Cleanup forget = [&] { table.erase(it); };
+  key.chars = containers::CopyString(bytes, key.chars.AsView());
+  std::move(forget).Cancel();
+}
+
 template<template<typename...> typename Table, typename... Mapped>
 class StringTable {
   static_assert(sizeof...(Mapped) <= 1);
@@ -268,20 +277,24 @@ class StringTable {
     ForEachTable([](auto& table) { table.clear(); });
   }
 
-  void EraseHalf() {
+  void EraseHalf(TrackedAllocator<> bytes) noexcept {
     size_t remove = Size() / 2;
     ForEachTable([&](auto& table) {
       const auto count = std::min(remove, table.size());
-      table.erase(table.begin(),
-                  std::next(table.begin(), static_cast<ptrdiff_t>(count)));
+      const auto end = std::next(table.begin(), static_cast<ptrdiff_t>(count));
+      if constexpr (std::is_same_v<std::decay_t<decltype(table)>, LongTable>) {
+        for (auto it = table.begin(); it != end; ++it) {
+          containers::FreeString(bytes, KeyOf(*it).chars);
+        }
+      }
+      table.erase(table.begin(), end);
       remove -= count;
     });
   }
 
-  void MoveLongKeys(ArenaAllocator& to) {
+  void FreeLongKeys(TrackedAllocator<> bytes) noexcept {
     for (const auto& entry : std::get<kFixedClasses>(_tables)) {
-      const auto& key = KeyOf(entry);
-      key.chars = ArenaString(to, key.chars.AsView());
+      containers::FreeString(bytes, KeyOf(entry).chars);
     }
   }
 
@@ -314,10 +327,12 @@ class StringTable {
     return _tables == rhs._tables;
   }
 
-  void Hash(
-    std::span<char, duckdb::MD5Context::MD5_HASH_LENGTH_TEXT> hex) const {
-    std::vector<__uint128_t> inline_words;
-    std::vector<std::string_view> long_words;
+  void Hash(std::span<char, duckdb::MD5Context::MD5_HASH_LENGTH_TEXT> hex,
+            TrackedAllocator<> alloc) const {
+    TrackedVector<__uint128_t> inline_words{
+      TrackedAllocator<__uint128_t>{alloc}};
+    TrackedVector<std::string_view> long_words{
+      TrackedAllocator<std::string_view>{alloc}};
     ForEachTable([&](const auto& table) {
       for (const auto& entry : table) {
         const auto& key = KeyOf(entry);
@@ -421,7 +436,7 @@ class StringMap final : public detail::StringTable<Table, Mapped> {
       [&](const auto& key) -> Mapped& { return this->TableFor(key)[key]; });
   }
 
-  Mapped& Emplace(ArenaAllocator& bytes, const auto& word) {
+  Mapped& Emplace(TrackedAllocator<> bytes, const auto& word) {
     return detail::Dispatch(
       detail::TermOf(word), [&](const auto& key) -> Mapped& {
         auto& table = this->TableFor(key);

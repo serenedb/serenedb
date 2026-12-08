@@ -47,6 +47,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -67,7 +68,7 @@ struct BodyField {
   bool Write(duckdb::WriteStream&) const { return true; }
 
   std::string value;
-  mutable irs::analysis::DelimitedTokenizer stream{" "};
+  mutable irs::analysis::DelimitedTokenizer stream{TestAccount(), " "};
 };
 
 std::string MakeBody(size_t i) {
@@ -137,12 +138,12 @@ const Index& IndexOf(size_t docs) {
 }
 
 irs::Filter::ptr Either(std::string_view lhs, std::string_view rhs) {
-  auto filter = std::make_unique<irs::BooleanFilter>();
+  auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   for (const auto term : {lhs, rhs}) {
     filter->Add(
       irs::TermClause{
         .field = kBodyId,
-        .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+        .term = term,
       },
       irs::Occur::Should);
   }
@@ -156,7 +157,7 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& segment = index.reader[0];
   const auto filter = Either(lhs, rhs);
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::StatsArena stats{budget};
   irs::PreparedCollector collector{*filter, kScorer, stats, 1};
   irs::QueryMemory query_memory{budget};

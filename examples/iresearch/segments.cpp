@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <duckdb/common/file_system.hpp>
-#include <functional>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/merge_writer.hpp>
@@ -33,22 +32,31 @@
 #include <utility>
 
 namespace examples {
+namespace {
+
+class NumberedNorms final : public irs::IndexFieldOptions {
+ public:
+  irs::ColumnOptions GetColumnOptions(irs::field_id) const final { return {}; }
+  irs::field_id GetNormColumnId(irs::field_id) const final {
+    return _next.fetch_add(1, std::memory_order_relaxed);
+  }
+
+ private:
+  mutable std::atomic<irs::field_id> _next{0};
+};
+
+}  // namespace
 
 Segments::Segments(duckdb::DatabaseInstance& db, std::string_view root)
   : _directory{std::make_shared<const irs::SegmentDirectory>(
       db, duckdb::FileSystem::GetFileSystem(db), std::string{root},
       std::make_shared<irs::ReleasedSegments>(),
       std::make_shared<irs::HnswBases>(), false)},
-    _fields{std::make_shared<const irs::FunctionFieldOptions>(
-      irs::ColumnOptionsProvider{},
-      [next = std::make_shared<std::atomic<irs::field_id>>(0)](irs::field_id) {
-        return next->fetch_add(1, std::memory_order_relaxed);
-      },
-      DEFAULT_ROW_GROUP_SIZE, irs::AnnFieldsByColumn{})},
+    _fields{std::make_shared<const NumberedNorms>()},
     _ids{std::make_unique<std::atomic_uint64_t>(0)} {}
 
 irs::SegmentSession Segments::Session() const {
-  irs::SegmentSession session{_directory, {}, *_ids, {}};
+  irs::SegmentSession session{_directory, {}, *_ids, {}, irs::GlobalAccount()};
   session.SetFieldOptions(_fields);
   return session;
 }
@@ -99,7 +107,7 @@ size_t Segments::Merge(const irs::CompactionPolicy& policy) {
     sources.push_back(*candidate);
     merged.push_back(static_cast<size_t>(candidate - _views.data()));
   }
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::MergeWriter merger{_directory,
                           {.field_options = _fields.get()},
                           irs::TrackedAllocator<>{budget}};

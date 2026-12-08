@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -41,7 +39,6 @@
 #include "iresearch/search/scorers/score_policy.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/owned.hpp"
 
 namespace irs::detail {
 
@@ -113,9 +110,9 @@ inline bool ScoresPerDocTerm(const PostingClause& posting) noexcept {
 
 template<typename Term, typename PlanChild>
 bool CollectDense(std::span<const Term> terms,
-                  std::span<const QueryBuilder* const> filters,
+                  std::span<const QueryBuilder::ptr> filters,
                   const TermReader* field, const duckdb::InputFile*& doc,
-                  ArenaVector<FillNode*>& rest, PlanChild&& plan) {
+                  ArenaVector<FillNode::ptr>& rest, PlanChild&& plan) {
   if (!terms.empty()) {
     doc = DocOf(FieldOf(terms.front(), field));
   }
@@ -127,7 +124,7 @@ bool CollectDense(std::span<const Term> terms,
     if (!node) {
       return false;
     }
-    PushOwned(rest, std::move(node));
+    rest.emplace_back(std::move(node));
   }
   return true;
 }
@@ -203,7 +200,7 @@ template<typename Result, typename Leaf, typename Plain, typename Term,
          typename Scoring, typename Make>
 Result BuildWindowMix(PlanMemory& memory, std::span<const Term> terms,
                       const TermReader* field, const duckdb::InputFile* input,
-                      ArenaVector<FillNode*>& rest, const Scoring& scoring,
+                      ArenaVector<FillNode::ptr>& rest, const Scoring& scoring,
                       Make&& make) {
   SDB_ASSERT(!terms.empty());
   if (rest.empty()) {
@@ -215,8 +212,7 @@ Result BuildWindowMix(PlanMemory& memory, std::span<const Term> terms,
   return make.template operator()<fill::SetLeaves<fill::Erased>>(
     memory, count + rest.size(), [&](fill::Erased& leaf, size_t i) {
       if (i >= count) {
-        leaf =
-          fill::Erased{FillNode::ptr{std::exchange(rest[i - count], nullptr)}};
+        leaf = fill::Erased{std::move(rest[i - count])};
         return;
       }
       const auto& own = FieldOf(terms[i], field);
@@ -266,13 +262,13 @@ template<typename Result, typename P = NoPins, typename Term, typename Scoring,
          typename Make>
 Result BuildWindowSet(PlanMemory& memory, std::span<const Term> terms,
                       const TermReader* field, const duckdb::InputFile* doc,
-                      ArenaVector<FillNode*>& rest, const Scoring& scoring,
+                      ArenaVector<FillNode::ptr>& rest, const Scoring& scoring,
                       Make&& make) {
   SDB_ASSERT(!terms.empty() || !rest.empty());
   if (terms.empty()) {
     return make.template operator()<fill::SetLeaves<fill::Erased>>(
       memory, rest.size(), [&](fill::Erased& leaf, size_t i) {
-        leaf = fill::Erased{FillNode::ptr{std::exchange(rest[i], nullptr)}};
+        leaf = fill::Erased{std::move(rest[i])};
       });
   }
   if constexpr (!kScores<Scoring>) {
@@ -291,8 +287,7 @@ Result BuildWindowSet(PlanMemory& memory, std::span<const Term> terms,
         });
     }
     auto local = ArenaAllocator{memory.Account()};
-    ArenaVector<FillNode*> leaves{local};
-    absl::Cleanup drop = [&] noexcept { DestroyEach(leaves); };
+    ArenaVector<FillNode::ptr> leaves{local};
     leaves.reserve(terms.size() + rest.size());
     for (size_t i = 0; i != terms.size(); ++i) {
       auto node = ScoredTermOf<P>(
@@ -301,15 +296,14 @@ Result BuildWindowSet(PlanMemory& memory, std::span<const Term> terms,
       if (!node) {
         return {};
       }
-      PushOwned(leaves, std::move(node));
+      leaves.emplace_back(std::move(node));
     }
-    for (auto*& node : rest) {
-      leaves.push_back(node);
-      node = nullptr;
+    for (auto& node : rest) {
+      leaves.emplace_back(std::move(node));
     }
     return make.template operator()<fill::SetLeaves<fill::Erased>>(
       memory, leaves.size(), [&](fill::Erased& leaf, size_t i) {
-        leaf = fill::Erased{FillNode::ptr{std::exchange(leaves[i], nullptr)}};
+        leaf = fill::Erased{std::move(leaves[i])};
       });
   }
 }

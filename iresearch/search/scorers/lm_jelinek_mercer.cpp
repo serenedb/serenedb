@@ -130,8 +130,9 @@ bool LMJelinekMercer::equals(const Scorer& other) const noexcept {
   return p._lambda == _lambda;
 }
 
-ScoreBoundWriter::ptr LMJelinekMercer::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundDivNorm>>();
+ScoreBoundWriter::ptr LMJelinekMercer::PrepareScoreBoundWriter(
+  TrackedAllocator<> alloc) const {
+  return MakeTrackedUnique<FreqNormWriter<kScoreBoundDivNorm>>(alloc);
 }
 
 ScoreBoundSource::ptr LMJelinekMercer::PrepareScoreBoundSource(

@@ -54,7 +54,7 @@ Scoring WithUniformity(Scoring scoring, detail::Terms uniformity) noexcept {
 
 template<typename P = NoPins, typename Scoring, typename Make>
 Node::ptr BuildMusts(std::span<const detail::PostingClause> terms,
-                     std::span<const QueryBuilder* const> filters,
+                     std::span<const QueryBuilder::ptr> filters,
                      const SegmentView& segment, uint64_t interrogations,
                      const Scoring& scoring, const detail::ScoredCtx& ctx,
                      Make&& make) {
@@ -87,7 +87,7 @@ Node::ptr BuildMusts(std::span<const detail::PostingClause> terms,
     auto node = filters.empty()
                   ? clause(terms.front(), nullptr, interrogations)
                   : clause(detail::PostingClause{TermState{nullptr, {}}},
-                           filters.front(), interrogations);
+                           filters.front().get(), interrogations);
     if (!node) {
       return {};
     }
@@ -109,7 +109,7 @@ Node::ptr BuildMusts(std::span<const detail::PostingClause> terms,
 
 template<typename P = NoPins, typename Scoring>
 Node::ptr MakeConjunction(std::span<const detail::PostingClause> terms,
-                          std::span<const QueryBuilder* const> filters,
+                          std::span<const QueryBuilder::ptr> filters,
                           const SegmentView& segment, uint64_t interrogations,
                           const Scoring& scoring, const detail::ScoredCtx& ctx,
                           score_t absorbed) {
@@ -127,7 +127,7 @@ Node::ptr MakeConjunction(std::span<const detail::PostingClause> terms,
     return filters.empty()
              ? clause(terms.front(), nullptr, interrogations)
              : clause(detail::PostingClause{TermState{nullptr, {}}},
-                      filters.front(), interrogations);
+                      filters.front().get(), interrogations);
   }
   return BuildMusts<P>(terms, filters, segment, interrogations, scoring, ctx,
                        [&]<typename Musts>(auto&& musts) -> Node::ptr {

@@ -44,6 +44,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -83,7 +84,7 @@ struct BodyField {
   bool Write(duckdb::WriteStream&) const { return true; }
 
   std::string value;
-  mutable irs::analysis::DelimitedTokenizer stream{" "};
+  mutable irs::analysis::DelimitedTokenizer stream{TestAccount(), " "};
 };
 
 struct Index {
@@ -237,8 +238,8 @@ Setup SetupOf(const Point& p) {
   const auto* field = segment.Field(kBodyId);
   SDB_ASSERT(field != nullptr);
   const auto term = ExcludedTerm(p.excluded);
-  const auto meta =
-    field->Lookup(irs::ViewCast<irs::byte_type>(std::string_view{term}));
+  const auto meta = field->Lookup(
+    irs::ViewCast<irs::byte_type>(std::string_view{term}), TestAccount());
   const auto& candidates = CandidatesOf(p.lead, p.ratio);
   return {segment, PostingClause{irs::TermState{field, meta}}, candidates,
           p.use == ExcludeUse::PerBlock ? p.lead : candidates.size()};
@@ -265,7 +266,7 @@ void BmExclude(benchmark::State& state) {
   const auto p = PointOf(state);
   const auto form = static_cast<ExcludeForm>(state.range(4));
   const auto s = SetupOf(p);
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   uint64_t kept = 0;
   for (auto _ : state) {
@@ -284,7 +285,7 @@ void BmExclude(benchmark::State& state) {
 }
 
 void BmCheck(benchmark::State& state) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   for (const auto use : {ExcludeUse::PerDoc, ExcludeUse::PerBlock}) {
     for (const auto excluded : kExcluded) {

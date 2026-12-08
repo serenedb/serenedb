@@ -229,7 +229,7 @@ void ReadPoint(R& r, S2LatLng& out) {
 }
 
 template<typename R>
-void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
+void ReadLineStringVertices(R& r, TrackedVector<S2LatLng>& cache) {
   uint32_t count;
   if (!r.ReadU32(count)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex count"));
@@ -255,7 +255,8 @@ void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
 // interior covers more than half the earth survive), and subsequent loops are
 // inverted only when they aren't already contained in the outer.
 template<typename R>
-void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
+void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out,
+                      TrackedAllocator<> alloc) {
   uint32_t ring_count;
   if (!r.ReadU32(ring_count)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated Polygon ring count"));
@@ -274,7 +275,7 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
         ERR_MSG("WKB: Polygon ring must have >= 4 vertices (closed); ring ", i,
                 " has ", vcount));
     }
-    std::vector<S2Point> pts;
+    TrackedVector<S2Point> pts{alloc};
     pts.reserve(vcount - 1);
     S2LatLng ll;
     for (uint32_t v = 0; v < vcount; ++v) {
@@ -320,14 +321,15 @@ void ParsePoint(R& r, ShapeContainer& region) {
 
 template<typename R>
 void ParseLineString(R& r, ShapeContainer& region) {
-  std::vector<S2LatLng> verts;
+  const auto alloc = region.get_allocator();
+  TrackedVector<S2LatLng> verts{alloc};
   ReadLineStringVertices(r, verts);
-  std::vector<S2Point> pts;
+  TrackedVector<S2Point> pts{alloc};
   pts.reserve(verts.size());
   for (const auto& ll : verts) {
     pts.push_back(ll.ToPoint());
   }
-  auto line = std::make_unique<S2Polyline>(pts, S2Debug::DISABLE);
+  auto line = MakeTrackedUnique<S2Polyline>(alloc, pts, S2Debug::DISABLE);
   if (!line->IsValid()) {
     THROW_SQL_ERROR(ERR_MSG("WKB: LineString is not a valid S2Polyline"));
   }
@@ -337,8 +339,8 @@ void ParseLineString(R& r, ShapeContainer& region) {
 template<typename R>
 void ParsePolygon(R& r, ShapeContainer& region) {
   std::vector<std::unique_ptr<S2Loop>> loops;
-  ReadPolygonLoops(r, loops);
-  auto poly = std::make_unique<S2Polygon>();
+  ReadPolygonLoops(r, loops, region.get_allocator());
+  auto poly = MakeTrackedUnique<S2Polygon>(region.get_allocator());
   poly->InitNested(std::move(loops));
   region.reset(std::move(poly), ShapeContainer::Type::S2Polygon);
 }
@@ -355,7 +357,8 @@ void ParseMultiPoint(R& r, ShapeContainer& region) {
   if (!r.ReadU32(count)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated MultiPoint count"));
   }
-  auto multi = std::make_unique<S2MultiPointRegion>();
+  auto multi = MakeTrackedUnique<S2MultiPointRegion>(region.get_allocator(),
+                                                     region.get_allocator());
   multi->Impl().reserve(count);
   for (uint32_t i = 0; i < count; ++i) {
     WithGeometryReader(r.cursor(), [&]<typename Sub>(Sub& sub) {
@@ -379,11 +382,12 @@ void ParseMultiLineString(R& r, ShapeContainer& region) {
   if (!r.ReadU32(count)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated MultiLineString count"));
   }
-  auto multi = std::make_unique<S2MultiPolylineRegion>();
+  const auto alloc = region.get_allocator();
+  auto multi = MakeTrackedUnique<S2MultiPolylineRegion>(alloc, alloc);
   multi->Impl().reserve(count);
   // Reused across sub-iterations so per-line scratch allocations don't
   // hit the allocator inside the loop.
-  std::vector<S2LatLng> verts;
+  TrackedVector<S2LatLng> verts{alloc};
   for (uint32_t i = 0; i < count; ++i) {
     WithGeometryReader(r.cursor(), [&]<typename Sub>(Sub& sub) {
       WkbType sub_type;
@@ -393,7 +397,7 @@ void ParseMultiLineString(R& r, ShapeContainer& region) {
           ERR_MSG("WKB: MultiLineString member ", i, " is not a LineString"));
       }
       ReadLineStringVertices(sub, verts);
-      std::vector<S2Point> pts;
+      TrackedVector<S2Point> pts{alloc};
       pts.reserve(verts.size());
       for (const auto& ll : verts) {
         pts.push_back(ll.ToPoint());
@@ -427,13 +431,13 @@ void ParseMultiPolygon(R& r, ShapeContainer& region) {
           ERR_MSG("WKB: MultiPolygon member ", i, " is not a Polygon"));
       }
       std::vector<std::unique_ptr<S2Loop>> loops;
-      ReadPolygonLoops(sub, loops);
+      ReadPolygonLoops(sub, loops, region.get_allocator());
       for (auto& loop : loops) {
         all_loops.push_back(std::move(loop));
       }
     });
   }
-  auto poly = std::make_unique<S2Polygon>();
+  auto poly = MakeTrackedUnique<S2Polygon>(region.get_allocator());
   poly->InitNested(std::move(all_loops));
   region.reset(std::move(poly), ShapeContainer::Type::S2Polygon);
 }

@@ -29,27 +29,55 @@
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/main/database_file_opener.hpp>
 #include <exception>
-#include <iterator>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/log.hpp"
 
 namespace irs {
 
-void ReleasedSegments::Release(std::string name, uint8_t kinds) {
+void ReleasedSegmentList::Push(containers::OwnedString name, uint8_t kinds) {
+  _kinds.push_back(kinds);
+  absl::Cleanup undo = [&] noexcept { _kinds.pop_back(); };
+  _names.push_back(std::move(name));
+  std::move(undo).Cancel();
+}
+
+void ReleasedSegmentList::Append(ReleasedSegmentList&& other) {
+  _kinds.insert(_kinds.end(), other._kinds.begin(), other._kinds.end());
+  absl::Cleanup undo = [&] noexcept { _kinds.resize(_names.size()); };
+  _names.Append(std::move(other._names));
+  std::move(undo).Cancel();
+  other._kinds.clear();
+}
+
+void ReleasedSegmentList::EraseIf(
+  absl::FunctionRef<bool(std::string_view name, uint8_t kinds)> erase) {
+  size_t i = 0;
+  size_t kept = 0;
+  _names.EraseIf([&](const duckdb::string_t& name) {
+    const auto kinds = _kinds[i++];
+    if (erase(name.AsView(), kinds)) {
+      return true;
+    }
+    _kinds[kept++] = kinds;
+    return false;
+  });
+  _kinds.resize(kept);
+}
+
+void ReleasedSegments::Release(containers::OwnedString name, uint8_t kinds) {
   std::shared_ptr<const Released> released;
   if (kinds != 0) {
     absl::MutexLock lock{&_mutex};
     if (!_closed) {
-      _segments.emplace_back(std::move(name), kinds);
+      _segments.Push(std::move(name), kinds);
       released = _released;
     }
   }
   if (_held.fetch_sub(1, std::memory_order_acq_rel) == 1) {
     Dropped dropped;
-    std::vector<ReleasedSegment> segments;
+    ReleasedSegmentList segments;
     {
       absl::MutexLock lock{&_mutex};
       dropped = std::exchange(_dropped, nullptr);
@@ -67,15 +95,14 @@ void ReleasedSegments::Release(std::string name, uint8_t kinds) {
   }
 }
 
-std::vector<ReleasedSegment> ReleasedSegments::Take() {
+ReleasedSegmentList ReleasedSegments::Take() {
   absl::MutexLock lock{&_mutex};
   return std::exchange(_segments, {});
 }
 
-void ReleasedSegments::Return(std::vector<ReleasedSegment> segments) {
+void ReleasedSegments::Return(ReleasedSegmentList segments) {
   absl::MutexLock lock{&_mutex};
-  _segments.insert(_segments.end(), std::make_move_iterator(segments.begin()),
-                   std::make_move_iterator(segments.end()));
+  _segments.Append(std::move(segments));
 }
 
 bool ReleasedSegments::Empty() const {
@@ -89,7 +116,7 @@ void ReleasedSegments::Close() {
 }
 
 void ReleasedSegments::Drop(Dropped dropped) {
-  std::vector<ReleasedSegment> segments;
+  ReleasedSegmentList segments;
   {
     absl::MutexLock lock{&_mutex};
     if (_held.load(std::memory_order_acquire) != 0) {
@@ -102,7 +129,8 @@ void ReleasedSegments::Drop(Dropped dropped) {
 }
 
 void ReleasedSegments::OnRelease(Released released) {
-  auto shared = std::make_shared<const Released>(std::move(released));
+  auto shared =
+    MakeTrackedShared<const Released>(GlobalAccount(), std::move(released));
   absl::MutexLock lock{&_mutex};
   _released = std::move(shared);
 }
@@ -112,7 +140,7 @@ FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
                          std::shared_ptr<ReleasedSegments> released)
   : _fs{fs},
     _root{root},
-    _name{name},
+    _name{GlobalAccount(), name},
     _released{std::move(released)},
     _kinds{kinds} {
   if (_released) {
@@ -127,8 +155,9 @@ FileTracker::~FileTracker() {
 }
 
 void FileTracker::Remove() noexcept {
-  RemoveIndexFiles(_fs, _root,
-                   SegmentFileNames(_name, std::exchange(_kinds, 0)));
+  RemoveIndexFiles(
+    _fs, _root,
+    SegmentFileNames(_name.View(), std::exchange(_kinds, 0), GlobalAccount()));
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
@@ -190,16 +219,18 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   fs.SyncDirectory(fs.JoinPath(path, ".."));
 }
 
-bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
-                      std::span<const std::string> names) {
-  if (names.empty()) {
+namespace {
+
+bool RemoveNames(duckdb::FileSystem& fs, std::string_view root, size_t count,
+                 absl::FunctionRef<std::string_view(size_t)> name) {
+  if (count == 0) {
     return true;
   }
   try {
     duckdb::vector<std::string> paths;
-    paths.reserve(names.size());
-    for (const auto& name : names) {
-      paths.push_back(fs.JoinPath(root, name));
+    paths.reserve(count);
+    for (size_t i = 0; i != count; ++i) {
+      paths.push_back(fs.JoinPath(root, name(i)));
     }
     fs.RemoveFiles(paths);
     return true;
@@ -210,14 +241,26 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
   }
 }
 
+}  // namespace
+
+bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
+                      std::span<const std::string> names) {
+  return RemoveNames(fs, root, names.size(),
+                     [&](size_t i) -> std::string_view { return names[i]; });
+}
+
+bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
+                      const containers::TrackedStrings& names) {
+  return RemoveNames(fs, root, names.size(),
+                     [&](size_t i) { return names[i].AsView(); });
+}
+
 void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
                     ReleasedSegments& released) {
   auto segments = released.Take();
-  std::vector<std::string> names;
-  for (const auto& segment : segments) {
-    for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {
-      names.push_back(std::move(name));
-    }
+  containers::TrackedStrings names{GlobalAccount()};
+  for (size_t i = 0; i != segments.size(); ++i) {
+    AppendSegmentFileNames(names, segments.Name(i), segments.Kinds(i));
   }
   if (!RemoveIndexFiles(fs, root, names)) {
     released.Return(std::move(segments));

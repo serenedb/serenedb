@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -79,7 +77,7 @@ class TrackedBuffer {
   template<typename... Args>
   T& emplace_back(TrackedAllocator<> alloc, Args&&... args) {
     if (_size == _capacity) {
-      Reserve(alloc, size_t{_size} + 1, _size);
+      Grow(alloc, size_t{_size} + 1, _size);
     }
     auto* value = std::construct_at(_data + _size, std::forward<Args>(args)...);
     ++_size;
@@ -89,14 +87,14 @@ class TrackedBuffer {
   T* Append(TrackedAllocator<> alloc, size_t count) {
     static_assert(std::is_trivially_copyable_v<T>);
     if (count > _capacity - _size) [[unlikely]] {
-      Reserve(alloc, size_t{_size} + count, _size);
+      Grow(alloc, size_t{_size} + count, _size);
     }
     return _data + std::exchange(_size, _size + static_cast<uint32_t>(count));
   }
 
   void Resize(TrackedAllocator<> alloc, size_t size) {
     if (size > _capacity) {
-      Reserve(alloc, size, _size);
+      Grow(alloc, size, _size);
     }
     if (size > _size) {
       std::uninitialized_value_construct_n(_data + _size, size - _size);
@@ -110,11 +108,20 @@ class TrackedBuffer {
   void Overwrite(TrackedAllocator<> alloc, size_t bound, Write&& write) {
     static_assert(std::is_trivially_copyable_v<T>);
     if (bound > _capacity) {
-      Reserve(alloc, bound, 0);
+      Grow(alloc, bound, 0);
     }
     const size_t size = write(_data);
     SDB_ASSERT(size <= bound);
     _size = static_cast<uint32_t>(size);
+  }
+
+  void Reserve(TrackedAllocator<> alloc, size_t size) {
+    if (size > _capacity) {
+      if (size > kMaxCapacity) [[unlikely]] {
+        ThrowAllocationFailure("buffer capacity exceeds 2^32 elements");
+      }
+      Relocate(alloc, size, _size);
+    }
   }
 
   void Truncate(size_t size) noexcept {
@@ -137,13 +144,19 @@ class TrackedBuffer {
  private:
   static constexpr size_t kMaxCapacity = std::numeric_limits<uint32_t>::max();
 
-  void Reserve(TrackedAllocator<> alloc, size_t needed, uint32_t keep) {
-    static_assert(std::is_nothrow_move_constructible_v<T>);
+  void Grow(TrackedAllocator<> alloc, size_t needed, uint32_t keep) {
     if (needed > kMaxCapacity) [[unlikely]] {
       ThrowAllocationFailure("buffer capacity exceeds 2^32 elements");
     }
-    const auto capacity = static_cast<uint32_t>(std::min(
-      std::max({needed, 2 * size_t{_capacity}, size_t{4}}), kMaxCapacity));
+    Relocate(alloc,
+             std::min(std::max({needed, 2 * size_t{_capacity}, size_t{4}}),
+                      kMaxCapacity),
+             keep);
+  }
+
+  void Relocate(TrackedAllocator<> alloc, size_t new_capacity, uint32_t keep) {
+    static_assert(std::is_nothrow_move_constructible_v<T>);
+    const auto capacity = static_cast<uint32_t>(new_capacity);
     TrackedAllocator<T> typed{alloc};
     auto* data = typed.allocate(capacity);
     std::uninitialized_move_n(_data, keep, data);
@@ -160,23 +173,5 @@ class TrackedBuffer {
   uint32_t _size = 0;
   uint32_t _capacity = 0;
 };
-
-template<typename T, typename... Args>
-T& EmplaceTracked(TrackedBuffer<T*>& owned, TrackedAllocator<> alloc,
-                  Args&&... args) {
-  auto*& slot = owned.emplace_back(alloc, nullptr);
-  absl::Cleanup drop = [&] noexcept { owned.Truncate(owned.size() - 1); };
-  slot = NewTracked<T>(alloc, std::forward<Args>(args)...);
-  std::move(drop).Cancel();
-  return *slot;
-}
-
-template<typename T>
-void FreeTracked(TrackedBuffer<T*>& owned, TrackedAllocator<> alloc) noexcept {
-  for (auto* p : owned) {
-    DeleteTracked(alloc, p);
-  }
-  owned.Free(alloc);
-}
 
 }  // namespace irs::containers

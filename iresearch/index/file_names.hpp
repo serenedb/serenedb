@@ -29,9 +29,11 @@
 #include <cstdint>
 #include <duckdb_versions/storage_version.hpp>
 #include <string>
-#include <vector>
+#include <string_view>
 
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -75,10 +77,15 @@ struct SegmentFiles {
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;
 
-std::vector<std::string> SegmentFileNames(std::string_view segment,
-                                          uint8_t kinds);
+void AppendSegmentFileNames(containers::TrackedStrings& names,
+                            std::string_view segment, uint8_t kinds);
 
-std::vector<std::string> SegmentFileNames(const SegmentFiles& files);
+containers::TrackedStrings SegmentFileNames(std::string_view segment,
+                                            uint8_t kinds,
+                                            TrackedAllocator<> alloc);
+
+containers::TrackedStrings SegmentFileNames(const SegmentFiles& files,
+                                            TrackedAllocator<> alloc);
 
 std::string FileName(uint64_t id);
 

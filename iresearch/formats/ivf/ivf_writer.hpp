@@ -129,7 +129,7 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   size_t _count;
   size_t _term_idx = 0;
   FieldMeta _meta;
-  mutable std::unique_ptr<IvfTermIterator> _it;
+  mutable TrackedUniquePtr<IvfTermIterator> _it;
 };
 
 class IvfWriter final {
@@ -147,7 +147,7 @@ class IvfWriter final {
 
  private:
   struct Result {
-    std::unique_ptr<QuantizerWriter> qw;
+    TrackedUniquePtr<QuantizerWriter> qw;
     BuiltIvf data;
   };
 
@@ -155,7 +155,7 @@ class IvfWriter final {
   AnnInfo _info;
   Result _result;
   bool _built = false;
-  std::unique_ptr<IvfTermReader> _reader;
+  TrackedUniquePtr<IvfTermReader> _reader;
 };
 
 }  // namespace irs

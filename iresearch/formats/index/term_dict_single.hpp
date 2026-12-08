@@ -48,18 +48,18 @@ class SingleTermReader final : public TermReader {
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
                                  ArenaAllocator& arena) const final;
 
-  PostingMeta Lookup(bytes_view term) const final {
+  PostingMeta Lookup(bytes_view term, TrackedAllocator<>) const final {
     return term == min() ? _single : PostingMeta{};
   }
-  void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
-  void ReadDocs(bytes_view term, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, Lookup(term), acceptor);
+  void LookupBatch(size_t count, TermAt term, FoundTerm found,
+                   TrackedAllocator<> alloc) const final;
+  void ReadDocs(bytes_view term, Acceptor acceptor,
+                TrackedAllocator<> alloc) const final {
+    ReadDocs(Lookup(term, alloc), acceptor);
   }
-  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, meta, acceptor);
-  }
-  bool CoverRange(bytes_view from, bytes_view to,
-                  TermVisitor visit) const final;
+  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
+  bool CoverRange(bytes_view from, bytes_view to, TermVisitor visit,
+                  TrackedAllocator<> alloc) const final;
 
   PostingsHandles Handles() const noexcept final;
 
@@ -69,7 +69,7 @@ class SingleTermReader final : public TermReader {
   bytes_view min() const noexcept final { return _term.AsBytesView(); }
   bytes_view max() const noexcept final { return _term.AsBytesView(); }
   void SampleTerms(
-    uint64_t,
+    uint64_t, TrackedAllocator<>,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final {
     const auto term = min();
     visit({&term, 1});
@@ -79,8 +79,6 @@ class SingleTermReader final : public TermReader {
 
   TermPostings& PostingsOf(IndexFeatures features, const PostingMeta& meta,
                            PostingsSlot& slot) const;
-  void VisitPostings(IndexFeatures features, const PostingMeta& meta,
-                     absl::FunctionRef<void(TermPostings&)> visit) const;
   const PostingMeta& SingleMeta() const noexcept { return _single; }
 
  private:

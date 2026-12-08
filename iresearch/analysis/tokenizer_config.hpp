@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-
 #include <memory>
-#include <optional>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -39,7 +36,6 @@
 #include "icu_text_tokenizer.hpp"
 #include "iresearch/analysis/keyword_tokenizer.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -87,15 +83,29 @@ using AllTemplates = TokenizerTemplates<
   FilterTokensTokenizer>;
 
 struct TokenizerOptions {
-  static void* operator new(size_t size) { return RootNew(size); }
-  static void operator delete(void* p, size_t size) noexcept {
-    RootDelete(p, size);
-  }
-
   AllTemplates::Definition config;
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::INVALID;
   duckdb::LogicalTypeId term_type = duckdb::LogicalTypeId::INVALID;
 };
+
+inline void AdoptSubtrees(ArenaAllocator& to, TokenizerOptions& node) noexcept {
+  std::visit(
+    [&](auto& options) {
+      std::apply([&](auto&... field) { (AdoptSubtree(to, field), ...); },
+                 utils::FieldsOf(options));
+    },
+    node.config);
+}
+
+inline void KeepSubtrees(TokenizerOptions& node,
+                         ArenaAllocator&& tree) noexcept {
+  std::visit(
+    [&](auto& options) {
+      std::apply([&](auto&... field) { (KeepSubtree(field, tree), ...); },
+                 utils::FieldsOf(options));
+    },
+    node.config);
+}
 
 struct BoundTokenizerOptions : TokenizerOptions {};
 
@@ -153,9 +163,10 @@ BoundTokenizerOptions Clone(const BoundTokenizerOptions& bound);
 bool RunsSql(const TokenizerOptions& options);
 
 inline Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
-                                      duckdb::SharedObjectCache& cache) {
+                                      duckdb::SharedObjectCache& cache,
+                                      TrackedAllocator<> alloc) {
   SDB_ENSURE(bound.term_type != duckdb::LogicalTypeId::INVALID);
-  const MakeContext ctx{.input = bound.input, .cache = cache};
+  const MakeContext ctx{.input = bound.input, .cache = cache, .alloc = alloc};
   return std::visit(
     [&]<typename Options>(const Options& options) -> Tokenizer::ptr {
       auto tokenizer = Options::Owner::Make(options, ctx);
@@ -165,25 +176,22 @@ inline Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
     bound.config);
 }
 
-inline Tokenizer::ptr CreateTokenizer(
-  const std::unique_ptr<TokenizerOptions>& bound,
-  duckdb::SharedObjectCache& cache) {
-  return bound ? CreateTokenizer(*bound, cache) : nullptr;
+inline Tokenizer::ptr CreateTokenizer(const TreeChild<TokenizerOptions>& bound,
+                                      duckdb::SharedObjectCache& cache,
+                                      TrackedAllocator<> alloc) {
+  return bound ? CreateTokenizer(*bound, cache, alloc) : nullptr;
 }
 
-inline std::vector<Tokenizer*> CreateTokenizers(
-  std::span<const std::optional<TokenizerOptions>> children,
-  duckdb::SharedObjectCache& cache) {
-  std::vector<Tokenizer*> tokenizers;
-  absl::Cleanup drop = [&] noexcept { DeleteEach(tokenizers); };
+inline Tokenizers CreateTokenizers(
+  const TreeChildren<TokenizerOptions>& children,
+  duckdb::SharedObjectCache& cache, TrackedAllocator<> alloc) {
+  Tokenizers tokenizers{alloc};
   tokenizers.reserve(children.size());
   for (const auto& child : children) {
-    SDB_ASSERT(child);
-    auto tokenizer = CreateTokenizer(*child, cache);
+    auto tokenizer = CreateTokenizer(child, cache, alloc);
     SDB_ENSURE(tokenizer);
-    PushOwned(tokenizers, std::move(tokenizer));
+    tokenizers.push_back(std::move(tokenizer));
   }
-  std::move(drop).Cancel();
   return tokenizers;
 }
 
@@ -191,15 +199,10 @@ BoundTokenizerOptions BindConfig(TokenizerOptions definition,
                                  const duckdb::LogicalType& input,
                                  BindContext& ctx);
 
-inline void BindChild(std::unique_ptr<TokenizerOptions>& child,
+inline void BindChild(TreeChild<TokenizerOptions>& child,
                       const duckdb::LogicalType& input, BindContext& ctx) {
-  child = std::make_unique<TokenizerOptions>(
-    BindConfig(std::move(*child), input, ctx));
-}
-
-inline void BindChild(std::optional<TokenizerOptions>& child,
-                      const duckdb::LogicalType& input, BindContext& ctx) {
-  *child = BindConfig(std::move(*child), input, ctx);
+  child =
+    TreeChild<TokenizerOptions>{BindConfig(std::move(*child), input, ctx)};
 }
 
 }  // namespace irs::analysis

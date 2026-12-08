@@ -49,9 +49,9 @@ class TokenizerPool::ShrinkHandle final : public duckdb::ObjectCacheEntry {
 
 void TokenizerPool::Deleter::operator()(Tokenizer* tokenizer) const noexcept {
   if (pool) {
-    Release(pool, Tokenizer::ptr{tokenizer});
+    Release(pool, Tokenizer::ptr{tokenizer, tracked});
   } else {
-    delete tokenizer;
+    tracked(tokenizer);
   }
 }
 
@@ -61,26 +61,25 @@ size_t TokenizerPool::MaxIdle() noexcept {
   return max_idle;
 }
 
-TokenizerPool::TokenizerPool(duckdb::DatabaseInstance& db,
+TokenizerPool::TokenizerPool(TrackedAllocator<> alloc,
+                             duckdb::DatabaseInstance& db,
                              BoundTokenizerOptions config, size_t max_idle)
-  : _db{db.shared_from_this()},
+  : _alloc{alloc},
+    _db{db.shared_from_this()},
     _config{std::move(config)},
     _handle_key{absl::StrCat(ShrinkHandle::ObjectType(), "-", absl::Hex{this})},
-    _max_idle{max_idle} {}
+    _max_idle{max_idle},
+    _idle{TrackedAllocator<IdleTokenizer>{alloc}} {}
 
-TokenizerPool::~TokenizerPool() noexcept { Drain(); }
+TokenizerPool::~TokenizerPool() noexcept = default;
 
-void TokenizerPool::Drain() noexcept {
-  Idle victims;
-  {
-    absl::MutexLock lock{&_mutex};
-    std::swap(victims, _idle);
-    _bytes = 0;
-    _handle_registered = false;
-  }
-  for (auto& [tokenizer, _] : victims) {
-    delete tokenizer;
-  }
+TokenizerPool::Idle TokenizerPool::Drain() noexcept {
+  Idle victims{TrackedAllocator<IdleTokenizer>{_alloc}};
+  absl::MutexLock lock{&_mutex};
+  victims.swap(_idle);
+  _bytes = 0;
+  _handle_registered = false;
+  return victims;
 }
 
 TokenizerPool::Lease TokenizerPool::Acquire(
@@ -91,17 +90,19 @@ TokenizerPool::Lease TokenizerPool::Acquire(
   {
     absl::MutexLock lock{&pool->_mutex};
     if (!pool->_idle.empty()) {
-      tokenizer.reset(pool->_idle.back().first);
-      pool->_bytes -= pool->_idle.back().second;
+      tokenizer = std::move(pool->_idle.back().tokenizer);
+      pool->_bytes -= pool->_idle.back().bytes;
       pool->_idle.pop_back();
     }
   }
   if (!tokenizer) {
     const auto db = pool->_db.lock();
     SDB_ASSERT(db);
-    tokenizer = CreateTokenizer(pool->_config, db->GetSharedObjectCache());
+    tokenizer =
+      CreateTokenizer(pool->_config, db->GetSharedObjectCache(), pool->_alloc);
   }
-  Lease lease{tokenizer.release(), Deleter{pool}};
+  const auto tracked = tokenizer.get_deleter();
+  Lease lease{tokenizer.release(), Deleter{pool, tracked}};
   if (context) {
     lease->Bind(*context);
   }
@@ -124,8 +125,7 @@ void TokenizerPool::Release(const duckdb::shared_ptr<TokenizerPool>& pool,
     }
     const size_t bytes = tokenizer->MemoryUsage();
     pool->_bytes += bytes;
-    pool->_idle.emplace_back(tokenizer.get(), bytes);
-    tokenizer.release();
+    pool->_idle.emplace_back(std::move(tokenizer), bytes);
     if (!pool->_handle_registered) {
       pool->_handle_registered = true;
       handle_bytes = std::max<size_t>(pool->_bytes, 1);
@@ -134,7 +134,8 @@ void TokenizerPool::Release(const duckdb::shared_ptr<TokenizerPool>& pool,
   if (handle_bytes != 0) {
     db->GetObjectCache().Put(
       pool->_handle_key,
-      duckdb::make_shared_ptr<ShrinkHandle>(pool, handle_bytes));
+      duckdb::shared_ptr<ShrinkHandle>{
+        MakeTrackedShared<ShrinkHandle>(pool->_alloc, pool, handle_bytes)});
   }
 }
 

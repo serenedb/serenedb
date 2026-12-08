@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/utils/containers/tracked_buffer.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "tokenizer.hpp"
 
@@ -40,10 +40,8 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
     return "strip_html";
   }
 
-  explicit HtmlStripTokenizer(Options opts) noexcept
-    : TypedTokenizer{kTraits}, _options{opts} {}
-
-  ~HtmlStripTokenizer() final { _word.Free(Allocator()); }
+  HtmlStripTokenizer(TrackedAllocator<> alloc, Options opts) noexcept
+    : TypedTokenizer{alloc, kTraits}, _options{opts}, _word{Scratch()} {}
 
   size_t MemoryUsage() const noexcept final { return _word.capacity(); }
 
@@ -52,7 +50,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
 
  private:
   Options _options;
-  containers::TrackedBuffer<char> _word;
+  TrackedScratchVector<char> _word;
 };
 
 }  // namespace irs::analysis

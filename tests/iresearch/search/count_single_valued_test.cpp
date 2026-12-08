@@ -72,7 +72,7 @@ irs::bstring Encode(int64_t value) {
 }
 
 irs::Filter::ptr Range(irs::field_id field, int64_t lo, int64_t hi) {
-  auto filter = std::make_unique<irs::ByGranularRange>();
+  auto filter = irs::MakeTrackedObject<irs::ByGranularRange>(TestAccount());
   *filter->mutable_field_id() = field;
   auto& range = filter->mutable_options()->range;
   irs::SetGranularNumericTerm(range.min, lo);
@@ -85,7 +85,7 @@ irs::Filter::ptr Range(irs::field_id field, int64_t lo, int64_t hi) {
 irs::TermClause Term(irs::field_id field, int64_t value) {
   return {.field = field,
           .dict = irs::NumericLayout::kNumbers,
-          .term = Encode(value)};
+          .term = irs::ViewCast<char>(irs::bytes_view{Encode(value)})};
 }
 
 class CountSingleValuedTest : public tests::IndexTestBase {
@@ -221,7 +221,7 @@ TEST_P(CountSingleValuedTest, ranges_count_from_term_statistics) {
 TEST_P(CountSingleValuedTest, prepared_queries_keep_disjoint_clauses) {
   auto writer = open_writer(tests::kOmCreate);
   Build(writer);
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   for (const auto value : {1, 2, 3}) {
     filter.Add(Term(kSingle, value), irs::Occur::Should);
   }
@@ -247,7 +247,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   {
     SCOPED_TRACE("distinct terms");
     constexpr int64_t kIn[]{1, 2, 3, 5, 17, 77, 123, 4000, 8888, 9000};
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     for (const auto value : kIn) {
       filter.Add(Term(kSingle, value), irs::Occur::Should);
     }
@@ -258,7 +258,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   }
   {
     SCOPED_TRACE("repeated one-document term");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Term(kUnique, 5), irs::Occur::Should);
     filter.Add(Term(kUnique, 5), irs::Occur::Should);
     filter.Add(Term(kUnique, 9), irs::Occur::Should);
@@ -267,7 +267,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   }
   {
     SCOPED_TRACE("range and a term inside it");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Range(kSingle, 0, 3000), irs::Occur::Should);
     filter.Add(Term(kSingle, 5), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -275,7 +275,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   }
   {
     SCOPED_TRACE("overlapping ranges");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Range(kSingle, 0, 3000), irs::Occur::Should);
     filter.Add(Range(kSingle, 2000, 5000), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -283,7 +283,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   }
   {
     SCOPED_TRACE("terms of a multi-valued field");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Term(kMulti, 2100), irs::Occur::Should);
     filter.Add(Term(kMulti, 300), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -298,19 +298,19 @@ TEST_P(CountSingleValuedTest, conjunctions_of_different_terms_are_empty) {
   auto writer = open_writer(tests::kOmCreate);
   Build(writer);
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Term(kSingle, 5), irs::Occur::Must);
     filter.Add(Term(kSingle, 6), irs::Occur::Must);
     CheckCount(filter, 0);
   }
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Range(kSingle, 0, 3000), irs::Occur::Must);
     filter.Add(Range(kSingle, 2000, 5000), irs::Occur::Must);
     CheckCount(filter, SingleIn(2000, 3000));
   }
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Term(kMulti, 2100), irs::Occur::Must);
     filter.Add(Term(kMulti, 300), irs::Occur::Must);
     CheckCount(filter,
@@ -323,29 +323,33 @@ TEST_P(CountSingleValuedTest, negations_subtract_term_statistics) {
   Build(writer);
   {
     SCOPED_TRACE("sparse range");
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     filter.Add(Range(kSingle, 1000, 2000), irs::Occur::MustNot);
     CheckCount(filter, kRows - SingleIn(1000, 2000));
   }
   {
     SCOPED_TRACE("dense range");
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     filter.Add(Range(kSingle, 1000, 8000), irs::Occur::MustNot);
     CheckCount(filter, kRows - SingleIn(1000, 8000));
   }
   {
     SCOPED_TRACE("multi-valued range");
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     filter.Add(Range(kMulti, 100, 2000), irs::Occur::MustNot);
     CheckCount(filter, kRows - MultiIn(100, 2000));
   }
   {
     SCOPED_TRACE("overlapping exclusions");
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     filter.Add(Range(kSingle, 0, 3000), irs::Occur::MustNot);
     filter.Add(Term(kSingle, 5), irs::Occur::MustNot);
     CheckCount(filter, kRows - SingleIn(0, 3000));
@@ -357,7 +361,7 @@ TEST_P(CountSingleValuedTest, deleted_documents_are_counted_out) {
   Build(writer);
   Remove(writer, 1000, 2999);
   CheckCount(*Range(kSingle, 100, 4100), SingleIn(100, 4100));
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   for (const auto value : {1, 2, 3, 5, 17}) {
     filter.Add(Term(kSingle, value), irs::Occur::Should);
   }

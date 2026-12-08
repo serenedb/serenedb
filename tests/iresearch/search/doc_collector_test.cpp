@@ -160,7 +160,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_basic) {
 
   // Test basic top-k retrieval with All filter
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -198,7 +198,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_larger_k) {
 
   // Test with k larger than matching documents
   {
-    irs::All filter;
+    irs::All filter{TestAccount()};
     constexpr size_t k = 1000;
 
     std::vector<irs::ScoreDoc> results(k);
@@ -229,7 +229,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_empty_results) {
 
   // Test with non-matching filter
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kNameFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("nonexistent_term_xyz"));
@@ -260,7 +260,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_all_filter) {
 
   // Test with All filter
   {
-    irs::All filter;
+    irs::All filter{TestAccount()};
     constexpr size_t k = 10;
 
     std::vector<irs::ScoreDoc> results(k);
@@ -317,7 +317,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_multi_segment) {
 
   // Test across multiple segments
   {
-    irs::All filter;
+    irs::All filter{TestAccount()};
     constexpr size_t k = 5;
 
     std::vector<irs::ScoreDoc> results(k);
@@ -348,7 +348,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_term_filter) {
 
   // Test with term filter
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kPrefixFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("abcd"));
@@ -401,7 +401,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_skips_deleted) {
   ASSERT_EQ(before - std::size(kRemoved), live);
 
   DocIdScorer scorer;
-  irs::All filter;
+  irs::All filter{TestAccount()};
   const size_t k = live + 8;
 
   std::vector<irs::ScoreDoc> results(k);
@@ -435,7 +435,7 @@ TEST_P(DocCollectorTestCase, test_lead_all_walks_live_docs) {
   dir().Commit(writer);
 
   auto reader = dir().Read();
-  irs::All filter;
+  irs::All filter{TestAccount()};
   size_t walked = 0;
   for (auto& segment : reader) {
     ASSERT_LT(segment.LiveDocs(), segment.Docs());
@@ -477,7 +477,7 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
   }
 
   auto by_name = [](std::string_view name) {
-    auto filter = std::make_unique<irs::ByTerm>();
+    auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
     *filter->mutable_field_id() = kNameFieldId;
     filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(name);
     return filter;
@@ -493,8 +493,9 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
   const std::vector<std::vector<std::string_view>> excluded{
     {"B"}, {"B", "E"}, {"A", "B"}};
   for (const auto& names : excluded) {
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     for (const auto name : names) {
       filter.Add(by_name(name), irs::Occur::MustNot);
     }
@@ -548,7 +549,7 @@ TEST_P(DocCollectorTestCase, test_count_all_skips_deleted) {
   dir().Commit(writer);
 
   auto reader = dir().Read();
-  irs::All filter;
+  irs::All filter{TestAccount()};
   size_t counted = 0;
   for (auto& segment : reader) {
     ASSERT_LT(segment.LiveDocs(), segment.Docs());
@@ -597,13 +598,10 @@ TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
   ASSERT_EQ(1, reader.size());
   const auto& segment = reader[0];
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   for (const std::string_view term : {"b", "c"}) {
-    filter.Add(
-      irs::TermClause{
-        .field = kNameFieldId,
-        .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}},
-      irs::Occur::Should);
+    filter.Add(irs::TermClause{.field = kNameFieldId, .term = term},
+               irs::Occur::Should);
   }
   filter.SetMinShouldMatch(1);
   irs::QueryMemory query_memory{TestAlloc().Budget()};
@@ -651,17 +649,11 @@ TEST_P(DocCollectorTestCase, test_execute_topk_disjunction) {
 
   // Test with disjunction filter (OR)
   {
-    irs::BooleanFilter filter;
-    filter.Add(
-      irs::TermClause{.field = kPrefixFieldId,
-                      .term = irs::bstring{irs::ViewCast<irs::byte_type>(
-                        std::string_view("abcd"))}},
-      irs::Occur::Should);
-    filter.Add(
-      irs::TermClause{.field = kPrefixFieldId,
-                      .term = irs::bstring{irs::ViewCast<irs::byte_type>(
-                        std::string_view("abcde"))}},
-      irs::Occur::Should);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::TermClause{.field = kPrefixFieldId, .term = "abcd"},
+               irs::Occur::Should);
+    filter.Add(irs::TermClause{.field = kPrefixFieldId, .term = "abcde"},
+               irs::Occur::Should);
     filter.SetMinShouldMatch(1);
     constexpr size_t k = 5;
 
@@ -693,7 +685,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_k_equals_one) {
 
   // Test with k=1
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -728,7 +720,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_verifies_top_docs) {
 
   // Test that top-k returns the highest scoring documents
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -770,7 +762,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_similar_scores) {
 
   // Test top-k with many duplicate scores
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -794,7 +786,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_similar_scores) {
 
   // Test with k larger than documents with max score
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -834,7 +826,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_all_same_score) {
 
   // Test top-k when all documents have identical score
   {
-    irs::All filter;
+    irs::All filter{TestAccount()};
     constexpr size_t k = 5;
 
     std::vector<irs::ScoreDoc> results(k);

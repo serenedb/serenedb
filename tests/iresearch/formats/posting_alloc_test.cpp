@@ -103,7 +103,7 @@ TEST_P(PostingAllocTestCase, doc_iterator_construction_bytes) {
 
   // The densest term in the field: the most block machinery any single term
   // makes the iterator set up, which is the worst case worth counting.
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto terms = field->iterator(arena);
   ASSERT_NE(nullptr, terms);

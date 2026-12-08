@@ -148,9 +148,9 @@ class EvenDocs final : public irs::detail::TableFilter {
 
 template<typename Fake>
 void CheckHandOff() {
-  const irs::All root;
-  const irs::All parent;
-  const irs::All child;
+  const irs::All root{TestAccount()};
+  const irs::All parent{TestAccount()};
+  const irs::All child{TestAccount()};
   const std::array<const irs::Filter*, 3> filters{&root, &parent, &child};
   irs::QueryProfile profile{TestAlloc(), filters, true};
   irs::PlanMemory memory{TestAlloc().Budget()};
@@ -170,8 +170,8 @@ void CheckHandOff() {
 }
 
 TEST(query_profile, plan_slot_per_node_and_type) {
-  const irs::All first;
-  const irs::All second;
+  const irs::All first{TestAccount()};
+  const irs::All second{TestAccount()};
   const std::array<const irs::Filter*, 2> filters{&first, &second};
   irs::QueryProfile profile{TestAlloc(), filters, true};
 
@@ -197,7 +197,7 @@ TEST(query_profile, plan_slot_per_node_and_type) {
 }
 
 TEST(query_profile, plan_keeps_a_slot_for_every_type) {
-  const irs::All filter;
+  const irs::All filter{TestAccount()};
   const std::array<const irs::Filter*, 1> filters{&filter};
   irs::QueryProfile profile{TestAlloc(), filters, true};
 
@@ -222,18 +222,18 @@ TEST(query_profile, plan_keeps_a_slot_for_every_type) {
 }
 
 TEST(query_profile, no_slots_without_nested_profile) {
-  const irs::All filter;
+  const irs::All filter{TestAccount()};
   const std::array<const irs::Filter*, 1> filters{&filter};
   const irs::QueryProfile profile{TestAlloc(), filters, false};
   EXPECT_TRUE(profile.Slots().empty());
 }
 
 TEST(query_profile, nodes_are_charged_to_the_account) {
-  const irs::All filter;
+  const irs::All filter{TestAccount()};
   const std::vector<const irs::Filter*> filters(4096, &filter);
   const auto base = TrackedMemory();
   {
-    irs::LocalBudget account;
+    irs::LocalBudget account{TestAccount()};
     irs::QueryProfile profile{irs::TrackedAllocator<>{account}, filters, true};
     profile.Plan(1, typeid(filter));
     EXPECT_LE(base + static_cast<int64_t>(filters.size() *
@@ -244,8 +244,8 @@ TEST(query_profile, nodes_are_charged_to_the_account) {
 }
 
 TEST(query_profile, fill_counts_documents_it_marks) {
-  const irs::All root;
-  const irs::All part;
+  const irs::All root{TestAccount()};
+  const irs::All part{TestAccount()};
   const std::array<const irs::Filter*, 2> filters{&root, &part};
   irs::QueryProfile profile{TestAlloc(), filters, true};
   irs::PlanMemory memory{TestAlloc().Budget()};
@@ -277,7 +277,7 @@ TEST(query_profile, fill_counts_documents_it_marks) {
 }
 
 TEST(query_profile, root_is_not_wrapped) {
-  const irs::All root;
+  const irs::All root{TestAccount()};
   const std::array<const irs::Filter*, 1> filters{&root};
   irs::QueryProfile profile{TestAlloc(), filters, true};
   irs::PlanMemory memory{TestAlloc().Budget()};
@@ -294,8 +294,8 @@ TEST(query_profile, handed_off_plan_belongs_to_the_filter_returning_it) {
 }
 
 TEST(query_profile, a_profiled_probe_reports_the_score_inputs_of_its_node) {
-  const irs::All root;
-  const irs::All part;
+  const irs::All root{TestAccount()};
+  const irs::All part{TestAccount()};
   const std::array<const irs::Filter*, 2> filters{&root, &part};
   irs::QueryProfile profile{TestAlloc(), filters, true};
   irs::PlanMemory memory{TestAlloc().Budget()};
@@ -308,8 +308,8 @@ TEST(query_profile, a_profiled_probe_reports_the_score_inputs_of_its_node) {
 }
 
 TEST(query_profile, roots_are_profiled_without_nested_parts) {
-  const irs::All root;
-  const irs::All part;
+  const irs::All root{TestAccount()};
+  const irs::All part{TestAccount()};
   const std::array<const irs::Filter*, 2> filters{&root, &part};
   irs::QueryProfile profile{TestAlloc(), filters, false};
   irs::PlanMemory memory{TestAlloc().Budget()};
@@ -340,7 +340,7 @@ TEST(query_profile, roots_are_profiled_without_nested_parts) {
 }
 
 TEST(query_profile, a_root_that_could_not_be_planned_stays_unplanned) {
-  const irs::All root;
+  const irs::All root{TestAccount()};
   const std::array<const irs::Filter*, 1> filters{&root};
   irs::QueryProfile profile{TestAlloc(), filters, false};
   irs::PlanMemory memory{TestAlloc().Budget()};
@@ -350,7 +350,7 @@ TEST(query_profile, a_root_that_could_not_be_planned_stays_unplanned) {
 }
 
 TEST(query_profile, column_checks_count_the_rows_they_check_and_drop) {
-  const irs::All root;
+  const irs::All root{TestAccount()};
   const std::array<const irs::Filter*, 1> filters{&root};
   irs::QueryProfile profile{TestAlloc(), filters, false};
   irs::PlanMemory memory{TestAlloc().Budget()};
@@ -392,7 +392,7 @@ TEST(query_profile, column_checks_count_the_rows_they_check_and_drop) {
 }
 
 TEST(query_profile, the_plan_memory_owns_the_checks_of_its_root) {
-  const irs::All root;
+  const irs::All root{TestAccount()};
   const std::array<const irs::Filter*, 1> filters{&root};
   irs::QueryProfile profile{TestAlloc(), filters, false};
   EvenDocs even;

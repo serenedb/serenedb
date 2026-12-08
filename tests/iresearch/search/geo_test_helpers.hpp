@@ -34,6 +34,8 @@
 #include <string_view>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace irs::tests {
 
 // A single test document: a GeoJSON geometry plus its row name. The geometry
@@ -95,9 +97,11 @@ class JsonDoc {
 
 inline JsonDoc FromJson(std::string_view json) { return JsonDoc{json}; }
 
+inline TrackedAllocator<> GeoAlloc() noexcept { return TestAccount(); }
+
 inline void ParseRegion(simdjson::ondemand::value json,
                         geo::ShapeContainer& region) {
-  std::vector<S2LatLng> cache;
+  TrackedVector<S2LatLng> cache{region.get_allocator()};
   geo::json::ParseRegion(json, region, cache);
 }
 
@@ -113,15 +117,26 @@ inline std::string GeoTerm(std::string_view prefix, S2CellId id, bool covering,
   return out;
 }
 
+inline const S2Point& QueryCells(const S2RegionTermIndexer::Options&,
+                                 const S2Point& point) {
+  return point;
+}
+
+inline S2CellUnion QueryCells(const S2RegionTermIndexer::Options& options,
+                              const S2Region& region) {
+  return geo_terms::QueryCovering(options, region);
+}
+
 template<typename Region>
 std::vector<std::string> GeoQueryTerms(
   const S2RegionTermIndexer::Options& options, const Region& region,
   std::string_view prefix) {
   std::vector<std::string> out;
   const char marker = options.marker_character();
-  geo_terms::VisitQueryCells(options, region, [&](S2CellId id, bool covering) {
-    out.push_back(GeoTerm(prefix, id, covering, marker));
-  });
+  geo_terms::VisitCells(options, QueryCells(options, region),
+                        [&](S2CellId id, bool covering) {
+                          out.push_back(GeoTerm(prefix, id, covering, marker));
+                        });
   return out;
 }
 

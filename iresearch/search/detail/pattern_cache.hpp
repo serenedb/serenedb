@@ -20,18 +20,19 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <list>
+#include <duckdb/common/types/string_type.hpp>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
@@ -65,11 +66,13 @@ constexpr PatternKind WildcardPattern(bool bytes) noexcept {
   return bytes ? PatternKind::WildcardBytes : PatternKind::Wildcard;
 }
 
-void AppendUnionPart(bstring& key, RegexpAcceptor::PartKind kind,
+void AppendUnionPart(TrackedBstring& key, RegexpAcceptor::PartKind kind,
                      bytes_view pattern);
-bstring UnionKey(std::span<const RegexpAcceptor::Part> parts);
-std::vector<RegexpAcceptor::Part> UnionParts(bytes_view key);
-std::string DescribeUnion(bytes_view key);
+TrackedBstring UnionKey(std::span<const RegexpAcceptor::Part> parts,
+                        TrackedAllocator<> alloc);
+TrackedVector<RegexpAcceptor::Part> UnionParts(bytes_view key,
+                                               TrackedAllocator<> alloc);
+std::string DescribeUnion(bytes_view key, TrackedAllocator<> alloc);
 
 class PatternCache {
  public:
@@ -77,10 +80,14 @@ class PatternCache {
 
   static PatternCache& Instance();
 
+  explicit PatternCache(TrackedAllocator<> alloc) noexcept
+    : _alloc{alloc}, _budget{alloc} {}
+
   ~PatternCache();
 
   std::shared_ptr<const RegexpAcceptor> Get(bytes_view pattern,
-                                            PatternKind kind);
+                                            PatternKind kind,
+                                            TrackedAllocator<> alloc);
 
   void SetCapacity(size_t bytes);
   size_t Capacity() const;
@@ -89,33 +96,57 @@ class PatternCache {
   void Clear();
 
  private:
-  struct Entry {
-    std::string_view Key() const noexcept {
-      return {reinterpret_cast<const char*>(this + 1), key_size};
-    }
-
-    Entry* prev;
-    Entry* next;
-    std::shared_ptr<const RegexpAcceptor> acceptor;
-    size_t bytes;
-    size_t key_size;
+  struct PatternKey {
+    PatternKind kind;
+    bytes_view pattern;
   };
 
-  Entry* NewEntry(std::string_view key,
-                  std::shared_ptr<const RegexpAcceptor> acceptor, size_t bytes);
-  void DeleteEntry(Entry* entry) noexcept;
-  void Unlink(Entry* entry) noexcept;
-  void PushFront(Entry* entry) noexcept;
-  std::shared_ptr<const RegexpAcceptor> TouchLocked(Entry* entry);
+  struct KeyHash {
+    using is_transparent = void;
+
+    size_t operator()(PatternKey key) const noexcept;
+    size_t operator()(const duckdb::string_t& key) const noexcept;
+  };
+
+  struct KeyEq {
+    using is_transparent = void;
+
+    bool operator()(const duckdb::string_t& lhs,
+                    const duckdb::string_t& rhs) const noexcept {
+      return lhs == rhs;
+    }
+    bool operator()(const duckdb::string_t& lhs, PatternKey rhs) const noexcept;
+    bool operator()(PatternKey lhs,
+                    const duckdb::string_t& rhs) const noexcept {
+      return (*this)(rhs, lhs);
+    }
+  };
+
+  struct Entry;
+  using Node = std::pair<const duckdb::string_t, Entry>;
+
+  struct Entry {
+    std::shared_ptr<const RegexpAcceptor> acceptor;
+    size_t bytes = 0;
+    Node* prev = nullptr;
+    Node* next = nullptr;
+  };
+
+  using Index = containers::NodeHashMap<duckdb::string_t, Entry, KeyHash, KeyEq,
+                                        TrackedAllocator<Node>>;
+
+  void Unlink(Node& node) noexcept;
+  void PushFront(Node& node) noexcept;
+  std::shared_ptr<const RegexpAcceptor> TouchLocked(Node& node);
   void EvictLocked();
   void ClearLocked() noexcept;
 
-  mutable std::mutex _mutex;
+  mutable absl::Mutex _mutex;
+  TrackedAllocator<> _alloc;
   LocalBudget _budget;
-  Entry* _head = nullptr;
-  Entry* _tail = nullptr;
-  containers::TrackedFlatHashMap<std::string_view, Entry*> _index{
-    TrackedAllocator<>{_budget}};
+  Node* _head = nullptr;
+  Node* _tail = nullptr;
+  Index _index{TrackedAllocator<Node>{_budget}};
   std::atomic_size_t _capacity{kDefaultCapacity};
   size_t _bytes{0};
 };

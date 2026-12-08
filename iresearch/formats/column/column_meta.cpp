@@ -145,8 +145,7 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d,
   meta.data = ReadBlockMetas(d, 2, "data", meta.type, data_arena);
   meta.validity =
     ReadBlockMetas(d, 3, "validity", duckdb::LogicalTypeId::VALIDITY, arena);
-  meta.children = DeserializeColumnMetas(d, 4, "children", arena, data_arena,
-                                         [](const ColumnMeta&) {});
+  meta.children = DeserializeColumnMetas(d, 4, "children", arena, data_arena);
   meta.variant_rgs = ReadObjects<VariantRgMeta>(
     d, 5, "variant_rgs", arena, [&](duckdb::BinaryDeserializer& obj) {
       VariantRgMeta rg;
@@ -170,13 +169,10 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d,
 
 containers::Fixed<ColumnMeta> DeserializeColumnMetas(
   duckdb::BinaryDeserializer& d, duckdb::field_id_t id, const char* tag,
-  ArenaAllocator& arena, ArenaAllocator& data_arena,
-  absl::FunctionRef<void(const ColumnMeta&)> check) {
+  ArenaAllocator& arena, ArenaAllocator& data_arena) {
   return ReadObjects<ColumnMeta>(
     d, id, tag, arena, [&](duckdb::BinaryDeserializer& obj) {
-      auto meta = DeserializeColumnMeta(obj, arena, data_arena);
-      check(meta);
-      return meta;
+      return DeserializeColumnMeta(obj, arena, data_arena);
     });
 }
 

@@ -89,8 +89,9 @@ ScoreFunction RawTF::PrepareScorer(const ScoreContext& ctx) const {
   });
 }
 
-ScoreBoundWriter::ptr RawTF::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>();
+ScoreBoundWriter::ptr RawTF::PrepareScoreBoundWriter(
+  TrackedAllocator<> alloc) const {
+  return MakeTrackedUnique<FreqNormWriter<kScoreBoundMaxFreq>>(alloc);
 }
 
 ScoreBoundSource::ptr RawTF::PrepareScoreBoundSource(PlanMemory& memory) const {

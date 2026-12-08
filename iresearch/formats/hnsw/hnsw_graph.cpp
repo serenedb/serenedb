@@ -20,14 +20,12 @@
 
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
 
 #include <cmath>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
-#include <iterator>
 #include <string_view>
 
 #include "iresearch/utils/assert.hpp"
@@ -79,19 +77,26 @@ uint64_t PackBatchBytes(bytes_view raw, uint32_t frame_bytes) noexcept {
 compression::Frames WritePacked(duckdb::WriteStream& out,
                                 compression::Method method, bytes_view raw,
                                 uint32_t frame_bytes,
-                                std::span<byte_type> slots, Parallel parallel) {
-  compression::Frames frames{
-    .codec = method.codec, .raw_bytes = raw.size(), .frame_bytes = frame_bytes};
+                                std::span<byte_type> slots,
+                                ArenaAllocator& arena, Parallel parallel) {
+  const auto count = compression::FrameCount(raw.size(), frame_bytes);
+  const std::span<uint32_t> sizes{arena.Allocate<uint32_t>(count), count};
   const auto batch = PackBatchBytes(raw, frame_bytes);
   for (uint64_t at = 0; at < raw.size(); at += batch) {
-    const auto packed = compression::Compress(method, raw.substr(at, batch),
-                                              frame_bytes, slots, parallel);
+    const auto piece = raw.substr(at, batch);
+    const auto packed = compression::Compress(
+      method, piece, frame_bytes, slots,
+      sizes.subspan(at / frame_bytes,
+                    compression::FrameCount(piece.size(), frame_bytes)),
+      arena.Account(), parallel);
     compression::ForEachStored(packed, slots.data(), [&](bytes_view frame) {
       out.WriteData(frame.data(), frame.size());
     });
-    absl::c_copy(packed.sizes, std::back_inserter(frames.sizes));
   }
-  return frames;
+  return {.codec = method.codec,
+          .raw_bytes = raw.size(),
+          .frame_bytes = frame_bytes,
+          .sizes = sizes};
 }
 
 [[noreturn]] void Corrupted(std::string_view what) {
@@ -106,7 +111,8 @@ void ReadPacked(duckdb::InputFileReader& in, const compression::Frames& frames,
   v.resize(frames.raw_bytes / sizeof(T));
   const std::span<byte_type> raw{reinterpret_cast<byte_type*>(v.data()),
                                  frames.raw_bytes};
-  const auto starts = compression::FrameStarts(frames);
+  const TrackedAllocator<> alloc{v.get_allocator()};
+  const auto starts = compression::FrameStarts(frames, alloc);
   const auto count = frames.sizes.size();
   auto batch_bytes = kPackBatchBytes;
   SDB_IF_FAILURE("irs::HnswGraphReadsFrameByFrame") { batch_bytes = 0; }
@@ -125,7 +131,7 @@ void ReadPacked(duckdb::InputFileReader& in, const compression::Frames& frames,
     compression::Decompress(
       frames, first, last, {stored.data(), size},
       raw.subspan(starts[first].raw, starts[last].raw - starts[first].raw),
-      parallel);
+      alloc, parallel);
   }
 }
 
@@ -181,6 +187,7 @@ void HnswGraph::Serialize(duckdb::WriteStream& out) const {
 }
 
 HnswGraphFrames HnswGraph::SerializePacked(duckdb::WriteStream& out,
+                                           ArenaAllocator& sizes,
                                            Parallel parallel) const {
   out.Write<uint32_t>(_m);
   out.Write<uint32_t>(_entry);
@@ -199,11 +206,11 @@ HnswGraphFrames HnswGraph::SerializePacked(duckdb::WriteStream& out,
   const std::span<byte_type> slots{buffer};
   HnswGraphFrames frames;
   frames.levels = WritePacked(out, compression::kLz4Hc9, levels,
-                              compression::kFrameBytes, slots, parallel);
+                              compression::kFrameBytes, slots, sizes, parallel);
   frames.base = WritePacked(out, compression::Strip(_m0), base, base_frame,
-                            slots, parallel);
+                            slots, sizes, parallel);
   frames.upper = WritePacked(out, compression::Strip(_m), upper, upper_frame,
-                             slots, parallel);
+                             slots, sizes, parallel);
   return frames;
 }
 

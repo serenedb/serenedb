@@ -23,13 +23,16 @@
 #include <cstdint>
 #include <duckdb/storage/statistics/base_statistics.hpp>
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
+#include <functional>
 #include <memory>
 #include <span>
+#include <utility>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -47,7 +50,7 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
 class HotChunkStats final {
  public:
   explicit HotChunkStats(TrackedAllocator<> alloc)
-    : _buffers{DuckAllocator(alloc)} {}
+    : _buffers{DuckAllocator(alloc)}, _full{alloc}, _full_distinct{alloc} {}
 
   duckdb::BaseStatistics Get(const duckdb::LogicalType& type,
                              const WriteChunk& chunk);
@@ -57,8 +60,15 @@ class HotChunkStats final {
 
  private:
   duckdb::Allocator _buffers;
-  containers::NodeHashMap<const void*, duckdb::BaseStatistics> _full;
-  containers::NodeHashMap<const void*, duckdb::DistinctStatistics>
+  containers::NodeHashMap<
+    const void*, duckdb::BaseStatistics, absl::Hash<const void*>,
+    std::equal_to<const void*>,
+    TrackedAllocator<std::pair<const void* const, duckdb::BaseStatistics>>>
+    _full;
+  containers::NodeHashMap<
+    const void*, duckdb::DistinctStatistics, absl::Hash<const void*>,
+    std::equal_to<const void*>,
+    TrackedAllocator<std::pair<const void* const, duckdb::DistinctStatistics>>>
     _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };

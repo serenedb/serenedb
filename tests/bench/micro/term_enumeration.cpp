@@ -75,7 +75,7 @@ struct KeywordField {
 
   irs::field_id id{irs::field_limits::invalid()};
   std::string_view value;
-  mutable irs::KeywordTokenizer stream;
+  mutable irs::KeywordTokenizer stream{TestAccount()};
 };
 
 inline irs::bytes_view AsBytes(std::string_view s) noexcept {
@@ -233,7 +233,7 @@ void ApplySizes(benchmark::internal::Benchmark* b) {
 }
 
 irs::RegexpAcceptor WildcardAcceptorOf(std::string_view pattern) {
-  return irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
+  return irs::RegexpAcceptor{TestAccount(), irs::RegexpAcceptor::WildcardTag{},
                              AsBytes(pattern)};
 }
 
@@ -283,8 +283,9 @@ void ExactSourceBuild(benchmark::State& state) {
   const auto targets = SampleTerms(index, 1000);
   size_t i = 0;
   for (auto _ : state) {
-    auto source = irs::MakePatternSource(AsBytes(targets[i++ % targets.size()]),
-                                         irs::PatternKind::Wildcard);
+    auto source =
+      irs::MakePatternSource(AsBytes(targets[i++ % targets.size()]),
+                             irs::PatternKind::Wildcard, TestAccount());
     benchmark::DoNotOptimize(source->ok());
   }
   state.SetItemsProcessed(state.iterations());
@@ -298,7 +299,7 @@ void ExactAcceptorWalk(benchmark::State& state) {
   compiled.reserve(targets.size());
   for (const auto& t : targets) {
     compiled.emplace_back(std::make_unique<irs::RegexpAcceptor>(
-      irs::RegexpAcceptor::WildcardTag{}, AsBytes(t)));
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{}, AsBytes(t)));
   }
   size_t i = 0;
   size_t produced = 0;
@@ -352,8 +353,8 @@ void PrefixSourceBuild(benchmark::State& state) {
   const std::string pattern =
     PrefixOf(static_cast<size_t>(state.range(1))) + '%';
   for (auto _ : state) {
-    auto source =
-      irs::MakePatternSource(AsBytes(pattern), irs::PatternKind::Wildcard);
+    auto source = irs::MakePatternSource(
+      AsBytes(pattern), irs::PatternKind::Wildcard, TestAccount());
     benchmark::DoNotOptimize(source->ok());
   }
   state.SetItemsProcessed(state.iterations());
@@ -423,7 +424,8 @@ void RangeBoundedWalk(benchmark::State& state) {
   irs::ArenaAllocator arena{TestAlloc().Budget()};
   for (auto _ : state) {
     arena.Rewind();
-    const auto predicate = irs::MakeTermPredicate(irs::AcceptAllTerms{});
+    const auto predicate =
+      irs::MakeTermPredicate(TestAccount(), irs::AcceptAllTerms{});
     irs::BoundedTermIterator it{arena, field.iterator(arena), AsBytes(min),
                                 AsBytes(max), predicate.get()};
     size_t n = 0;
@@ -440,7 +442,7 @@ void RangeIteratorScan(benchmark::State& state) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& field = FieldOf(index);
   const auto [min, max] = RangeBoundsOf(static_cast<int>(state.range(1)));
-  irs::ByRange filter;
+  irs::ByRange filter{TestAccount()};
   auto& range = filter.mutable_options()->range;
   range.min = AsBytes(min);
   range.min_type = irs::BoundType::Inclusive;
@@ -481,13 +483,14 @@ void InSeeks(benchmark::State& state) {
 constexpr std::string_view kRegexpPattern = "a.*[02468ace]";
 
 const irs::RegexpAcceptor& RegexpAcceptorFor() {
-  static const irs::RegexpAcceptor kAcceptor{AsBytes(kRegexpPattern)};
+  static const irs::RegexpAcceptor kAcceptor{TestAccount(),
+                                             AsBytes(kRegexpPattern)};
   return kAcceptor;
 }
 
 void RegexpAcceptorBuild(benchmark::State& state) {
   for (auto _ : state) {
-    const irs::RegexpAcceptor a{AsBytes(kRegexpPattern)};
+    const irs::RegexpAcceptor a{TestAccount(), AsBytes(kRegexpPattern)};
     benchmark::DoNotOptimize(a.ok());
   }
   state.SetItemsProcessed(state.iterations());
@@ -503,7 +506,7 @@ void RegexpAcceptorBuildScaling(benchmark::State& state) {
   }
   pattern += contains ? ").*" : ")";
   for (auto _ : state) {
-    const irs::RegexpAcceptor a{AsBytes(pattern)};
+    const irs::RegexpAcceptor a{TestAccount(), AsBytes(pattern)};
     benchmark::DoNotOptimize(a.ok());
   }
   state.SetBytesProcessed(static_cast<int64_t>(state.iterations()) *
@@ -512,8 +515,8 @@ void RegexpAcceptorBuildScaling(benchmark::State& state) {
 
 void RegexpSourceBuild(benchmark::State& state) {
   for (auto _ : state) {
-    auto source = irs::MakePatternSource(AsBytes(kRegexpPattern),
-                                         irs::PatternKind::RegexpPerl);
+    auto source = irs::MakePatternSource(
+      AsBytes(kRegexpPattern), irs::PatternKind::RegexpPerl, TestAccount());
     benchmark::DoNotOptimize(source->ok());
   }
   state.SetItemsProcessed(state.iterations());
@@ -530,12 +533,13 @@ void FuzzyWalk(benchmark::State& state) {
       target[target.size() / 2 + 1] = 'Y';
     }
   }
-  const auto description = irs::MakeParametricDescription(1, true);
+  const auto description =
+    irs::MakeParametricDescription(1, true, TestAccount());
   std::vector<std::unique_ptr<irs::BasicLevenshteinAcceptor<false>>> compiled;
   compiled.reserve(targets.size());
   for (const auto& target : targets) {
     compiled.push_back(std::make_unique<irs::BasicLevenshteinAcceptor<false>>(
-      description, irs::bytes_view{}, AsBytes(target)));
+      TestAccount(), description, irs::bytes_view{}, AsBytes(target)));
   }
   size_t i = 0;
   size_t produced = 0;
@@ -557,21 +561,22 @@ void RegexpAcceptorWalk(benchmark::State& state) {
 
 irs::TermAcceptorSource::ptr PrefixDriverSource() {
   return irs::MakePatternSource(AsBytes(PrefixOf(1) + '%'),
-                                irs::PatternKind::Wildcard);
+                                irs::PatternKind::Wildcard, TestAccount());
 }
 
 irs::TermBounds PrefixDriverBounds() {
   const auto prefix = PrefixOf(1);
-  return {.lower = irs::bstring{AsBytes(prefix)},
-          .upper = irs::UpperBoundOf(AsBytes(prefix))};
+  return irs::TermBounds{TestBytes(AsBytes(prefix)),
+                         irs::UpperBoundOf(AsBytes(prefix), TestAccount())};
 }
 
 void FusedSourceBuild(benchmark::State& state) {
   for (auto _ : state) {
     auto source = irs::MakeConjunctionSource(
       PrefixDriverSource(), PrefixDriverBounds(),
-      irs::CreateByRegexp(kKwFieldId, irs::StringLayout::kStrings,
-                          AsBytes(kRegexpPattern)));
+      irs::CreateByRegexp(TestAccount(), kKwFieldId,
+                          irs::StringLayout::kStrings, AsBytes(kRegexpPattern)),
+      TestAccount());
     benchmark::DoNotOptimize(source->ok());
   }
   state.SetItemsProcessed(state.iterations());
@@ -582,8 +587,9 @@ void FusedSourceWalk(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto source = irs::MakeConjunctionSource(
     PrefixDriverSource(), PrefixDriverBounds(),
-    irs::CreateByRegexp(kKwFieldId, irs::StringLayout::kStrings,
-                        AsBytes(kRegexpPattern)));
+    irs::CreateByRegexp(TestAccount(), kKwFieldId, irs::StringLayout::kStrings,
+                        AsBytes(kRegexpPattern)),
+    TestAccount());
   size_t produced = 0;
   for (auto _ : state) {
     produced += DrainSource(field, *source);
@@ -596,8 +602,9 @@ void FusedBoundsOnlyWalk(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto source = irs::MakeConjunctionSource(
     nullptr, PrefixDriverBounds(),
-    irs::CreateByRegexp(kKwFieldId, irs::StringLayout::kStrings,
-                        AsBytes(kRegexpPattern)));
+    irs::CreateByRegexp(TestAccount(), kKwFieldId, irs::StringLayout::kStrings,
+                        AsBytes(kRegexpPattern)),
+    TestAccount());
   size_t produced = 0;
   for (auto _ : state) {
     produced += DrainSource(field, *source);
@@ -670,7 +677,8 @@ void FusedSeparateWalks(benchmark::State& state) {
 }
 
 void StepRunSelfLoop(benchmark::State& state) {
-  static const irs::RegexpAcceptor kAny{AsBytes(std::string_view{".*"})};
+  static const irs::RegexpAcceptor kAny{TestAccount(),
+                                        AsBytes(std::string_view{".*"})};
   const std::string run(static_cast<size_t>(state.range(0)), 'a');
   const auto* p = reinterpret_cast<const irs::byte_type*>(run.data());
   for (auto _ : state) {
@@ -684,7 +692,8 @@ void StepRunSelfLoop(benchmark::State& state) {
 }
 
 void StepPerByte(benchmark::State& state) {
-  static const irs::RegexpAcceptor kAny{AsBytes(std::string_view{".*"})};
+  static const irs::RegexpAcceptor kAny{TestAccount(),
+                                        AsBytes(std::string_view{".*"})};
   const std::string run(static_cast<size_t>(state.range(0)), 'a');
   const auto* p = reinterpret_cast<const irs::byte_type*>(run.data());
   for (auto _ : state) {
@@ -740,7 +749,7 @@ void ExactIterator(benchmark::State& state) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& field = FieldOf(index);
   const auto targets = SampleTerms(index, 1000);
-  irs::ByTerm filter;
+  irs::ByTerm filter{TestAccount()};
   size_t i = 0;
   irs::ArenaAllocator arena{TestAlloc().Budget()};
   for (auto _ : state) {
@@ -756,7 +765,7 @@ void PrefixIteratorScan(benchmark::State& state) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& field = FieldOf(index);
   const std::string prefix = PrefixOf(static_cast<size_t>(state.range(1)));
-  irs::ByPrefix prefix_filter;
+  irs::ByPrefix prefix_filter{TestAccount()};
   prefix_filter.mutable_options()->term = AsBytes(prefix);
   size_t produced = 0;
   irs::ArenaAllocator arena{TestAlloc().Budget()};
@@ -777,7 +786,8 @@ void FullWalkFilteredIterator(benchmark::State& state) {
   for (auto _ : state) {
     arena.Rewind();
     irs::FilteredTermIterator it{
-      field.iterator(arena), irs::MakeTermPredicate([&](irs::bytes_view term) {
+      field.iterator(arena),
+      irs::MakeTermPredicate(TestAccount(), [&](irs::bytes_view term) {
         return predicate.Matches(term);
       })};
     produced += DrainIterator(it);
@@ -810,7 +820,7 @@ std::vector<std::unique_ptr<irs::RegexpAcceptor>> RegexpAcceptorsFor(
   acceptors.reserve(patterns.size());
   for (const auto& pattern : patterns) {
     acceptors.emplace_back(
-      std::make_unique<irs::RegexpAcceptor>(AsBytes(pattern)));
+      std::make_unique<irs::RegexpAcceptor>(TestAccount(), AsBytes(pattern)));
   }
   return acceptors;
 }
@@ -839,7 +849,7 @@ void OrPrefixesSeparateSeekScans(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto prefixes = DisjointPrefixes(static_cast<size_t>(state.range(1)));
   size_t produced = 0;
-  irs::ByPrefix prefix_filter;
+  irs::ByPrefix prefix_filter{TestAccount()};
   irs::ArenaAllocator arena{TestAlloc().Budget()};
   for (auto _ : state) {
     size_t n = 0;
@@ -858,7 +868,7 @@ void OrPrefixesUnionBuild(benchmark::State& state) {
   const auto pattern =
     RegexUnionPattern(PrefixPatternsFor(static_cast<size_t>(state.range(1))));
   for (auto _ : state) {
-    const irs::RegexpAcceptor fused{AsBytes(pattern)};
+    const irs::RegexpAcceptor fused{TestAccount(), AsBytes(pattern)};
     benchmark::DoNotOptimize(fused.ok());
   }
   state.SetItemsProcessed(state.iterations());
@@ -867,8 +877,9 @@ void OrPrefixesUnionBuild(benchmark::State& state) {
 void OrPrefixesFusedWalk(benchmark::State& state) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& field = FieldOf(index);
-  const irs::RegexpAcceptor fused{AsBytes(
-    RegexUnionPattern(PrefixPatternsFor(static_cast<size_t>(state.range(1)))))};
+  const irs::RegexpAcceptor fused{
+    TestAccount(), AsBytes(RegexUnionPattern(
+                     PrefixPatternsFor(static_cast<size_t>(state.range(1)))))};
   size_t produced = 0;
   for (auto _ : state) {
     produced += DrainAcceptor(field, fused);
@@ -896,7 +907,7 @@ void OrRegexpsUnionBuild(benchmark::State& state) {
   const auto pattern =
     RegexUnionPattern(RegexpPatternsFor(static_cast<size_t>(state.range(1))));
   for (auto _ : state) {
-    const irs::RegexpAcceptor fused{AsBytes(pattern)};
+    const irs::RegexpAcceptor fused{TestAccount(), AsBytes(pattern)};
     benchmark::DoNotOptimize(fused.ok());
   }
   state.SetItemsProcessed(state.iterations());
@@ -905,8 +916,9 @@ void OrRegexpsUnionBuild(benchmark::State& state) {
 void OrRegexpsFusedWalk(benchmark::State& state) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& field = FieldOf(index);
-  const irs::RegexpAcceptor fused{AsBytes(
-    RegexUnionPattern(RegexpPatternsFor(static_cast<size_t>(state.range(1)))))};
+  const irs::RegexpAcceptor fused{
+    TestAccount(), AsBytes(RegexUnionPattern(
+                     RegexpPatternsFor(static_cast<size_t>(state.range(1)))))};
   size_t produced = 0;
   for (auto _ : state) {
     produced += DrainAcceptor(field, fused);
@@ -937,7 +949,7 @@ void OrRegexpsOverlapFusedWalk(benchmark::State& state) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& field = FieldOf(index);
   const irs::RegexpAcceptor fused{
-    AsBytes(RegexUnionPattern(OverlappingRegexpPatterns()))};
+    TestAccount(), AsBytes(RegexUnionPattern(OverlappingRegexpPatterns()))};
   size_t produced = 0;
   for (auto _ : state) {
     produced += DrainAcceptor(field, fused);

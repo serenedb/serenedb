@@ -145,7 +145,7 @@ const irs::term_dict::TermReaderImpl& Blocks(const irs::TermReader& reader) {
 
 size_t BlockOf(const irs::term_dict::TermReaderImpl& impl,
                irs::bytes_view term) {
-  irs::term_dict::PaddedKey key;
+  irs::term_dict::PaddedKey key{TestAccount()};
   return impl.Index().BlockOf(key.Assign(impl.KeyPrefix(), term));
 }
 
@@ -174,7 +174,8 @@ std::vector<irs::PostingMeta> BatchLookup(
   std::vector<irs::PostingMeta> metas(terms.size());
   reader.LookupBatch(
     terms.size(), [&](size_t i) { return terms[i]; },
-    [&](size_t i, const irs::PostingMeta& meta) { metas[i] = meta; });
+    [&](size_t i, const irs::PostingMeta& meta) { metas[i] = meta; },
+    TestAccount());
   return metas;
 }
 
@@ -316,7 +317,7 @@ class EntriesReader final : public irs::BasicTermReader {
                                 : irs::IndexFeatures::None};
   }
 
-  void SampleTerms(uint64_t bytes,
+  void SampleTerms(uint64_t bytes, irs::TrackedAllocator<>,
                    absl::FunctionRef<void(std::span<const irs::bytes_view>)>
                      visit) const final {
     constexpr size_t kRun = 16;
@@ -360,7 +361,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       }
     }
     _docs = docs;
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{TestAccount()};
     const irs::TrackedAllocator<> alloc{budget};
     irs::FlushState state{
       .tracker = dir().Tracker(kSegment),
@@ -523,10 +524,13 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
 
   static void AssertDocs(const irs::TermReader& reader, const Entry& entry) {
     std::vector<irs::doc_id_t> actual;
-    reader.ReadDocs(entry.key, [&](irs::doc_id_t doc) {
-      actual.push_back(doc);
-      return true;
-    });
+    reader.ReadDocs(
+      entry.key,
+      [&](irs::doc_id_t doc) {
+        actual.push_back(doc);
+        return true;
+      },
+      TestAccount());
     ASSERT_EQ(entry.docs.size(), actual.size());
     for (size_t i = 0; i != actual.size(); ++i) {
       ASSERT_EQ(entry.docs[i].first, actual[i]);
@@ -540,7 +544,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     ASSERT_EQ(irs::bytes_view{entries.back().key}, reader.max());
 
     {
-      irs::LocalBudget arena_budget;
+      irs::LocalBudget arena_budget{TestAccount()};
       irs::ArenaAllocator arena{arena_budget};
       auto it = reader.iterator(arena);
       size_t i = 0;
@@ -554,7 +558,8 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
 
     for (const auto& entry : entries) {
-      ASSERT_EQ(entry.docs.size(), reader.Lookup(entry.key).docs_count);
+      ASSERT_EQ(entry.docs.size(),
+                reader.Lookup(entry.key, TestAccount()).docs_count);
       AssertDocs(reader, entry);
     }
 
@@ -572,9 +577,9 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     const auto metas = BatchLookup(reader, terms);
     for (size_t i = 0; i != terms.size(); ++i) {
       SCOPED_TRACE(testing::Message("batch probe ") << i);
-      AssertSameMeta(reader.Lookup(terms[i]), metas[i]);
+      AssertSameMeta(reader.Lookup(terms[i], TestAccount()), metas[i]);
     }
-    irs::LocalBudget arena_budget;
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
     auto shared = reader.iterator(arena);
     for (const auto& probe : probes) {
@@ -582,9 +587,10 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       const auto lb =
         absl::c_lower_bound(entries, irs::bytes_view{probe}, less);
       const bool present = lb != entries.end() && lb->key == probe;
-      ASSERT_EQ(present ? lb->docs.size() : 0, reader.Lookup(probe).docs_count);
+      ASSERT_EQ(present ? lb->docs.size() : 0,
+                reader.Lookup(probe, TestAccount()).docs_count);
 
-      irs::LocalBudget fresh_budget;
+      irs::LocalBudget fresh_budget{TestAccount()};
       irs::ArenaAllocator fresh_arena{fresh_budget};
       auto fresh = reader.iterator(fresh_arena);
       for (auto* it : {fresh.get(), shared.get()}) {
@@ -620,7 +626,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
         expected.emplace_back(entry.key);
       }
     }
-    irs::LocalBudget arena_budget;
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
     {
       auto it = reader.iterator(acceptor, arena);
@@ -653,18 +659,12 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   std::vector<irs::doc_id_t> DocsOf(const irs::TermReader& reader,
                                     const irs::PostingMeta& meta) const {
     std::vector<irs::doc_id_t> docs;
-    if (meta.docs_count == 1) {
-      docs.push_back(irs::doc_limits::min() + meta.doc_delta);
-      return docs;
-    }
-    _reader->Postings().VisitPostings(
-      reader.meta().index_features, irs::IndexFeatures::None, meta,
-      reader.HasScoreBounds(), [&](irs::TermPostings& it) {
-        irs::doc_id_t buffer[irs::doc_limits::kBlockSize];
-        while (const auto n = it.NextDocs(buffer, nullptr)) {
-          docs.insert(docs.end(), buffer, buffer + n);
-        }
-      });
+    _reader->Postings().ReadDocs(reader.meta().index_features, meta,
+                                 reader.HasScoreBounds(),
+                                 [&](irs::doc_id_t doc) {
+                                   docs.push_back(doc);
+                                   return true;
+                                 });
     return docs;
   }
 
@@ -771,7 +771,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       ASSERT_EQ(reader.key_width, level.key_width);
       std::vector<irs::bstring> keys;
       std::vector<irs::PostingMeta> metas;
-      irs::LocalBudget arena_budget;
+      irs::LocalBudget arena_budget{TestAccount()};
       irs::ArenaAllocator arena{arena_budget};
       for (auto it = level.iterator(arena); it->next();) {
         keys.emplace_back(it->value());
@@ -826,7 +826,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     std::vector<std::vector<irs::bstring>> starts;
     for (const auto* level : levels) {
       auto& level_starts = starts.emplace_back();
-      irs::LocalBudget arena_budget;
+      irs::LocalBudget arena_budget{TestAccount()};
       irs::ArenaAllocator arena{arena_budget};
       for (auto it = level->iterator(arena); it->next();) {
         irs::bstring start{it->value()};
@@ -852,13 +852,15 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       SCOPED_TRACE(testing::Message("round ") << round);
       std::vector<irs::bstring> keys;
       std::vector<irs::doc_id_t> actual;
-      reader.CoverRange(from, to,
-                        [&](irs::bytes_view key, const irs::PostingMeta& meta) {
-                          keys.emplace_back(key);
-                          const auto docs = DocsOf(reader, meta);
-                          actual.insert(actual.end(), docs.begin(), docs.end());
-                          return true;
-                        });
+      reader.CoverRange(
+        from, to,
+        [&](irs::bytes_view key, const irs::PostingMeta& meta) {
+          keys.emplace_back(key);
+          const auto docs = DocsOf(reader, meta);
+          actual.insert(actual.end(), docs.begin(), docs.end());
+          return true;
+        },
+        TestAccount());
       ASSERT_LE(keys.size(), bound);
       absl::c_sort(keys);
       for (size_t i = 0; i != keys.size(); ++i) {
@@ -966,24 +968,26 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
          {".b.*", "a[a-x].*|b.*", "x.*", ".*ing"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
       AssertWalk(*reader, field.entries,
-                 irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+                 irs::RegexpAcceptor{TestAccount(),
+                                     irs::ViewCast<irs::byte_type>(pattern)});
     }
     std::vector<irs::bytes_view> targets{field.entries.back().key};
     if (index + 1 != fields.size()) {
       targets.emplace_back(fields[index + 1].entries.front().key);
     }
-    const auto description = irs::MakeParametricDescription(1, false);
+    const auto description =
+      irs::MakeParametricDescription(1, false, TestAccount());
     for (const auto target : targets) {
       SCOPED_TRACE(testing::Message("target ") << irs::ViewCast<char>(target));
       const irs::BasicLevenshteinAcceptor<false> acceptor{
-        description, {}, target};
+        TestAccount(), description, {}, target};
       std::vector<irs::bytes_view> expected;
       for (const auto& entry : field.entries) {
         if (acceptor.Matches(entry.key)) {
           expected.emplace_back(entry.key);
         }
       }
-      irs::LocalBudget arena_budget;
+      irs::LocalBudget arena_budget{TestAccount()};
       irs::ArenaAllocator arena{arena_budget};
       auto it = reader->iterator(acceptor, arena);
       size_t i = 0;
@@ -1068,7 +1072,7 @@ TEST_P(TermDictTest, fixed_layout_by_key_width) {
               reader->key_width);
     if (reader->key_width != 0) {
       const size_t before = CacheMisses();
-      reader->Lookup(field.entries[100].key + irs::byte_type{0});
+      reader->Lookup(field.entries[100].key + irs::byte_type{0}, TestAccount());
       ASSERT_EQ(before, CacheMisses());
     }
     AssertField(*reader, field.entries);
@@ -1291,7 +1295,8 @@ TEST_P(TermDictTest, fsst_on_and_off) {
          {"inter.*", ".*ation", ".*stand.*", "[a-c].*ing[0-9]+"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
       AssertWalk(*reader, field.entries,
-                 irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+                 irs::RegexpAcceptor{TestAccount(),
+                                     irs::ViewCast<irs::byte_type>(pattern)});
     }
   }
 }
@@ -1395,17 +1400,21 @@ TEST_P(TermDictTest, single_term_fields) {
     for (const std::string_view pattern : {".*", "hel.*", "x.*", ".*o"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
       AssertWalk(*reader, field.entries,
-                 irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+                 irs::RegexpAcceptor{TestAccount(),
+                                     irs::ViewCast<irs::byte_type>(pattern)});
     }
-    const auto description = irs::MakeParametricDescription(1, false);
+    const auto description =
+      irs::MakeParametricDescription(1, false, TestAccount());
     for (const bool bytes : {false, true}) {
       SCOPED_TRACE(testing::Message("bytes ") << bytes);
       const auto fuzzy = irs::MakeLevenshteinAcceptor(
-        description, {}, Bytes("h\xC3\xA9llo"), bytes);
+        description, {}, Bytes("h\xC3\xA9llo"), bytes, TestAccount());
       fuzzy->Visit(
         [&](const auto& typed) { AssertWalk(*reader, field.entries, typed); });
-      irs::MakeLevenshteinPrefixAcceptor(fuzzy)->Visit(
-        [&](const auto& typed) { AssertWalk(*reader, field.entries, typed); });
+      irs::MakeLevenshteinPrefixAcceptor(fuzzy, TestAccount())
+        ->Visit([&](const auto& typed) {
+          AssertWalk(*reader, field.entries, typed);
+        });
     }
     AssertVisits(*reader, field.entries, 20);
     if (single) {
@@ -1594,7 +1603,8 @@ TEST_P(TermDictTest, infix_walks_across_front_coding) {
          {".*abc.*", ".*aba.*", ".*cabca.*", ".*bhc.*", "b.*acb.*"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
       AssertWalk(*reader, field.entries,
-                 irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+                 irs::RegexpAcceptor{TestAccount(),
+                                     irs::ViewCast<irs::byte_type>(pattern)});
     }
   }
 }
@@ -1613,7 +1623,7 @@ TEST_P(TermDictTest, skips_report_the_prefix_a_restart_shares) {
     SCOPED_TRACE(testing::Message("field ") << field.id);
     const auto& impl = Blocks(*Get(field));
     const size_t prefix = impl.KeyPrefix().size();
-    irs::term_dict::Cursor cursor{impl};
+    irs::term_dict::Cursor cursor{impl, TestAccount()};
     cursor.First();
     for (size_t i = 1; i != keys.size(); ++i) {
       SCOPED_TRACE(testing::Message("entry ") << i);
@@ -1641,7 +1651,7 @@ TEST_P(TermDictTest, keys_skipped_across_restarts_materialize) {
     const auto& entries = field.entries;
     for (const size_t stride : {size_t{1}, size_t{5}, size_t{23}}) {
       SCOPED_TRACE(testing::Message("stride ") << stride);
-      irs::term_dict::Cursor cursor{impl};
+      irs::term_dict::Cursor cursor{impl, TestAccount()};
       cursor.First();
       for (size_t i = 1; i != entries.size(); ++i) {
         SCOPED_TRACE(testing::Message("entry ") << i);
@@ -1685,12 +1695,12 @@ TEST_P(TermDictTest, seeks_find_every_term_in_any_order) {
   std::vector<size_t> order(entries.size());
   std::iota(order.begin(), order.end(), size_t{0});
   std::shuffle(order.begin(), order.end(), std::mt19937{17});
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto shared = reader->iterator(arena);
   for (const size_t i : order) {
     SCOPED_TRACE(testing::Message("term ") << i);
-    irs::LocalBudget fresh_budget;
+    irs::LocalBudget fresh_budget{TestAccount()};
     irs::ArenaAllocator fresh_arena{fresh_budget};
     auto fresh = reader->iterator(fresh_arena);
     for (auto* it : {fresh.get(), shared.get()}) {
@@ -1800,6 +1810,7 @@ TEST_P(TermDictTest, a_cold_open_reads_none_of_a_large_dictionary) {
 }
 
 TEST_P(TermDictTest, open_readers_count_against_the_memory_limit) {
+  dir().Tracker(kSegment);
   const auto before = irs::gRootBudget.Used();
   const Field fields[]{
     {.id = 1, .entries = MakeEntries({Bytes("x"), Bytes("y"), Bytes("z")})},
@@ -1847,7 +1858,7 @@ TEST_P(TermDictTest, headers_take_the_smaller_layout_per_block) {
       field.sample,
       BlockKinds(
         impl)[static_cast<size_t>(irs::term_dict::BlockKind::VarFsst)] > 1);
-    irs::term_dict::Cursor cursor{impl};
+    irs::term_dict::Cursor cursor{impl, TestAccount()};
     cursor.First();
     uint64_t entries = 0;
     uint64_t escaped = 0;
@@ -1971,7 +1982,7 @@ TEST(TermDictBlockTest, fixed_keys_decode_and_refuse_corruption) {
   };
   for (const auto [value, entry, at] : bounds) {
     SCOPED_TRACE(testing::Message("probe ") << uint32_t{value});
-    irs::term_dict::PaddedKey key;
+    irs::term_dict::PaddedKey key{TestAccount()};
     const auto bound = irs::term_dict::FixedLowerBound(
       view, key.Assign(irs::bytes_view{&value, 1}));
     ASSERT_EQ(entry, bound.entry);
@@ -1988,7 +1999,7 @@ TEST(TermDictBlockTest, fixed_keys_decode_and_refuse_corruption) {
   for (const auto& probe :
        {irs::bstring(8, irs::byte_type{0xFF}),
         irs::bstring(8, irs::byte_type{0xFF}) + irs::byte_type{0}}) {
-    irs::term_dict::PaddedKey key;
+    irs::term_dict::PaddedKey key{TestAccount()};
     ASSERT_EQ(
       2, irs::term_dict::FixedLowerBound(wide_view, key.Assign(probe)).entry);
   }
@@ -2622,7 +2633,7 @@ TEST_P(TermDictTest, json_layout_holds_six_dictionaries) {
   }
   ASSERT_EQ(nullptr, Get(3));
   const irs::RegexpAcceptor any{
-    irs::ViewCast<irs::byte_type>(std::string_view{".*"})};
+    TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view{".*"})};
   AssertWalk(*Get(1, irs::JsonLayout::kStrings), fields[0].entries, any);
   AssertWalk(*Get(1, irs::JsonLayout::kNumbers), fields[3].entries, any);
   AssertWalk(*Get(2), fields[6].entries, any);
@@ -2814,8 +2825,9 @@ TEST_P(TermDictTest, infix_walk_seeks_back_from_skipped_tail) {
   ASSERT_NE(nullptr, reader);
   ASSERT_TRUE(Blocks(*reader).OneBlock());
   const irs::RegexpAcceptor acceptor{
+    TestAccount(),
     irs::ViewCast<irs::byte_type>(std::string_view{".*stand.*"})};
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto it = reader->iterator(acceptor, arena);
   size_t found = 0;
@@ -2838,10 +2850,11 @@ TEST_P(TermDictTest, walks_are_charged_to_their_account) {
   const auto* reader = Get(1);
   ASSERT_NE(nullptr, reader);
   const irs::RegexpAcceptor acceptor{
+    TestAccount(),
     irs::ViewCast<irs::byte_type>(std::string_view{".*stand.*"})};
   const auto base = TrackedMemory();
   {
-    irs::LocalBudget arena_budget;
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
     auto it = reader->iterator(acceptor, arena);
     EXPECT_LT(base, TrackedMemory());
@@ -2874,7 +2887,8 @@ TEST_P(TermDictTest, acceptor_walks) {
         "nation", ".*", "zzz.*", "re.*con.*", ".*al[0-9]*"}) {
     SCOPED_TRACE(testing::Message("pattern ") << pattern);
     AssertWalk(*reader, fields[0].entries,
-               irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+               irs::RegexpAcceptor{TestAccount(),
+                                   irs::ViewCast<irs::byte_type>(pattern)});
   }
 
   using Kind = irs::RegexpAcceptor::PartKind;
@@ -2890,7 +2904,7 @@ TEST_P(TermDictTest, acceptor_walks) {
   };
   for (const auto& parts : unions) {
     AssertWalk(*reader, fields[0].entries,
-               irs::RegexpAcceptor{std::span{parts}});
+               irs::RegexpAcceptor{TestAccount(), std::span{parts}});
   }
 }
 
@@ -2940,12 +2954,14 @@ TEST_P(TermDictTest, walks_stay_inside_their_field) {
     for (const std::string_view pattern : {".b.*", "a[a-x].*|b.*"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
       AssertWalk(walked, entries,
-                 irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+                 irs::RegexpAcceptor{TestAccount(),
+                                     irs::ViewCast<irs::byte_type>(pattern)});
     }
-    const auto description = irs::MakeParametricDescription(1, false);
+    const auto description =
+      irs::MakeParametricDescription(1, false, TestAccount());
     const irs::BasicLevenshteinAcceptor<false> acceptor{
-      description, {}, next.min()};
-    irs::LocalBudget arena_budget;
+      TestAccount(), description, {}, next.min()};
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
     auto it = walked.iterator(acceptor, arena);
     ASSERT_FALSE(it->next());
@@ -2971,13 +2987,15 @@ TEST_P(TermDictTest, infix_walks_match_coded_and_raw_blocks) {
          {"%ion%", "%alism%", "%tionun%", "%ings%", "%ationalismpresent%",
           "%12%"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
-      AssertWalk(*reader, field.entries,
-                 irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                     irs::ViewCast<irs::byte_type>(pattern)});
+      AssertWalk(
+        *reader, field.entries,
+        irs::RegexpAcceptor{TestAccount(), irs::RegexpAcceptor::WildcardTag{},
+                            irs::ViewCast<irs::byte_type>(pattern)});
     }
     SCOPED_TRACE("pattern s.*tion.*");
     AssertWalk(*reader, field.entries,
                irs::RegexpAcceptor{
+                 TestAccount(),
                  irs::ViewCast<irs::byte_type>(std::string_view{"s.*tion.*"})});
   }
 }
@@ -3030,7 +3048,7 @@ TEST_P(TermDictTest, infix_walks_skip_empty_blocks_and_keep_split_matches) {
   Write(fields);
   const auto split_by_prefix = [](const irs::term_dict::TermReaderImpl& impl,
                                   std::string_view literal) {
-    irs::term_dict::Cursor cursor{impl};
+    irs::term_dict::Cursor cursor{impl, TestAccount()};
     cursor.First();
     do {
       const auto key = irs::ViewCast<char>(cursor.Entries().Key());
@@ -3060,9 +3078,10 @@ TEST_P(TermDictTest, infix_walks_skip_empty_blocks_and_keep_split_matches) {
     for (const std::string_view pattern :
          {"%google%", "%oogle%", "%gle%", "%abcdhkm%", "%gglle%"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
-      AssertWalk(*reader, field.entries,
-                 irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                     irs::ViewCast<irs::byte_type>(pattern)});
+      AssertWalk(
+        *reader, field.entries,
+        irs::RegexpAcceptor{TestAccount(), irs::RegexpAcceptor::WildcardTag{},
+                            irs::ViewCast<irs::byte_type>(pattern)});
     }
   }
 }
@@ -3087,9 +3106,10 @@ TEST_P(TermDictTest, infix_walks_skip_groups_without_a_hit) {
     ASSERT_NE(nullptr, reader);
     for (const std::string_view pattern : {"%777%", "%0123%", "%9/qq%"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
-      AssertWalk(*reader, field.entries,
-                 irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                     irs::ViewCast<irs::byte_type>(pattern)});
+      AssertWalk(
+        *reader, field.entries,
+        irs::RegexpAcceptor{TestAccount(), irs::RegexpAcceptor::WildcardTag{},
+                            irs::ViewCast<irs::byte_type>(pattern)});
     }
   }
 }
@@ -3122,9 +3142,10 @@ TEST_P(TermDictTest, key_filters_walk_fixed_width_and_empty_keys) {
   for (const auto& [field, pattern] : walks) {
     SCOPED_TRACE(testing::Message("field ")
                  << field->id << " pattern " << pattern);
-    AssertWalk(*Get(*field), field->entries,
-               irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                   irs::ViewCast<irs::byte_type>(pattern)});
+    AssertWalk(
+      *Get(*field), field->entries,
+      irs::RegexpAcceptor{TestAccount(), irs::RegexpAcceptor::WildcardTag{},
+                          irs::ViewCast<irs::byte_type>(pattern)});
   }
 }
 
@@ -3135,10 +3156,11 @@ TEST_P(TermDictTest, walks_past_the_dfa_budget_match_by_simulation) {
   ASSERT_NE(nullptr, reader);
   for (const std::string_view pattern : {"%ion%", "%ab%", "s%ing", "%e%e%e%"}) {
     SCOPED_TRACE(testing::Message("pattern ") << pattern);
-    AssertWalk(*reader, fields[0].entries,
-               irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                   irs::ViewCast<irs::byte_type>(pattern),
-                                   irs::RegexpAcceptor::kDefaultMaxMem, 2048});
+    AssertWalk(
+      *reader, fields[0].entries,
+      irs::RegexpAcceptor{TestAccount(), irs::RegexpAcceptor::WildcardTag{},
+                          irs::ViewCast<irs::byte_type>(pattern),
+                          irs::RegexpAcceptor::kDefaultMaxMem, 2048});
   }
 }
 
@@ -3162,9 +3184,9 @@ TEST_P(TermDictTest, infix_hits_refuse_corrupt_fsst_suffixes) {
     }
     std::vector<irs::byte_type> copy(bytes.begin(), bytes.end());
     copy[end - 1 - bytes.data()] = FSST_ESC;
-    irs::term_dict::BlockCursor cursor{impl.Fsst()};
+    irs::term_dict::BlockCursor cursor{impl.Fsst(), TestAccount()};
     cursor.Open({copy.data(), copy.size()}, irs::term_dict::kNoEntry);
-    irs::LocalBudget arena_budget;
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
     irs::term_dict::InfixFilter filter{infix, arena};
     ASSERT_SQL_ERROR(
@@ -3222,7 +3244,7 @@ TEST_P(TermDictTest, walks_match_in_and_across_the_block_prefix) {
     ASSERT_NE(nullptr, reader);
     const auto& impl = Blocks(*reader);
     ASSERT_GT(impl.Blocks(), 8);
-    irs::term_dict::Cursor cursor{impl};
+    irs::term_dict::Cursor cursor{impl, TestAccount()};
     cursor.First();
     size_t prefixed = 0;
     do {
@@ -3234,7 +3256,7 @@ TEST_P(TermDictTest, walks_match_in_and_across_the_block_prefix) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
       AssertWalk(*reader, field.entries,
                  irs::RegexpAcceptor{
-                   irs::RegexpAcceptor::WildcardTag{},
+                   TestAccount(), irs::RegexpAcceptor::WildcardTag{},
                    irs::ViewCast<irs::byte_type>(std::string_view{pattern})});
     }
   }
@@ -3270,15 +3292,17 @@ TEST_P(TermDictTest, suffix_walks_match_coded_and_raw_blocks) {
          {"%ion", "%s", "%tion", "%alism", "%ings", "%12", "%a", "%ationalism",
           "%ationalismpresent", "%nation", "%zz", "%#", "%n#", "%s#"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
-      AssertWalk(*reader, field.entries,
-                 irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                     irs::ViewCast<irs::byte_type>(pattern)});
+      AssertWalk(
+        *reader, field.entries,
+        irs::RegexpAcceptor{TestAccount(), irs::RegexpAcceptor::WildcardTag{},
+                            irs::ViewCast<irs::byte_type>(pattern)});
     }
     for (const std::string_view pattern : {".*(ing|ion)", ".*(s|al)", "s.*tion",
                                            ".*(ism|ation)s", ".*(#|ion)"}) {
       SCOPED_TRACE(testing::Message("pattern ") << pattern);
       AssertWalk(*reader, field.entries,
-                 irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+                 irs::RegexpAcceptor{TestAccount(),
+                                     irs::ViewCast<irs::byte_type>(pattern)});
     }
   }
 }
@@ -3306,22 +3330,22 @@ TEST_P(TermDictTest, fuzzy_walks_match_coded_and_raw_blocks) {
     }
     for (const uint8_t distance : {1, 2}) {
       for (const bool transpositions : {false, true}) {
-        const auto description =
-          irs::MakeParametricDescription(distance, transpositions);
+        const auto description = irs::MakeParametricDescription(
+          distance, transpositions, TestAccount());
         for (const auto& target : targets) {
           SCOPED_TRACE(testing::Message("target ")
                        << irs::ViewCast<char>(irs::bytes_view{target})
                        << " distance " << int{distance} << " transpositions "
                        << transpositions);
           const irs::BasicLevenshteinAcceptor<false> acceptor{
-            description, {}, target};
+            TestAccount(), description, {}, target};
           std::vector<irs::bytes_view> expected;
           for (const auto& entry : entries) {
             if (acceptor.Matches(entry.key)) {
               expected.emplace_back(entry.key);
             }
           }
-          irs::LocalBudget arena_budget;
+          irs::LocalBudget arena_budget{TestAccount()};
           irs::ArenaAllocator arena{arena_budget};
           auto it = reader->iterator(acceptor, arena);
           size_t i = 0;
@@ -3360,11 +3384,12 @@ TEST_P(TermDictTest, walks_skip_blocks_missing_required_bytes) {
         ".*zq[0-9]{2}.*", "zq00(1|3)."}) {
     SCOPED_TRACE(testing::Message("pattern ") << pattern);
     AssertWalk(*reader, entries,
-               irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+               irs::RegexpAcceptor{TestAccount(),
+                                   irs::ViewCast<irs::byte_type>(pattern)});
   }
 
   const irs::RegexpAcceptor rare{
-    irs::ViewCast<irs::byte_type>(std::string_view{".*q.*"})};
+    TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view{".*q.*"})};
   uint32_t holding = 0;
   const auto need = impl.Index().NeedOf(rare.Bytes().required);
   for (uint32_t block = 0; block != impl.Blocks(); ++block) {
@@ -3372,16 +3397,17 @@ TEST_P(TermDictTest, walks_skip_blocks_missing_required_bytes) {
   }
   ASSERT_LT(4 * holding, impl.Blocks());
   size_t found = 0;
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   for (auto it = reader->iterator(rare, arena); it->next();) {
     ++found;
   }
   ASSERT_EQ(80, found);
 
-  const auto description = irs::MakeParametricDescription(1, false);
+  const auto description =
+    irs::MakeParametricDescription(1, false, TestAccount());
   const irs::BasicLevenshteinAcceptor<false> fuzzy{
-    description, {}, Bytes("zq0017")};
+    TestAccount(), description, {}, Bytes("zq0017")};
   std::vector<irs::bytes_view> expected;
   for (const auto& entry : entries) {
     if (fuzzy.Matches(entry.key)) {
@@ -3427,7 +3453,8 @@ TEST_P(TermDictTest, walks_take_the_trie_only_where_a_prefix_can_rule_out) {
          Case{"[a-z]+ing", true, true},
        }) {
     SCOPED_TRACE(testing::Message("pattern ") << pattern);
-    const irs::RegexpAcceptor a{irs::ViewCast<irs::byte_type>(pattern)};
+    const irs::RegexpAcceptor a{TestAccount(),
+                                irs::ViewCast<irs::byte_type>(pattern)};
     for (const auto& [field, trie] : {std::pair{&fields[0], plain_trie},
                                       std::pair{&fields[1], lines_trie}}) {
       const auto* reader = Get(*field);
@@ -3439,13 +3466,14 @@ TEST_P(TermDictTest, walks_take_the_trie_only_where_a_prefix_can_rule_out) {
     AssertWalk(*Get(fields[2]), fields[2].entries, a);
   }
   const irs::RegexpAcceptor like{
-    irs::RegexpAcceptor::WildcardTag{},
+    TestAccount(), irs::RegexpAcceptor::WildcardTag{},
     irs::ViewCast<irs::byte_type>(std::string_view{"%sta_ion%"})};
   ASSERT_FALSE(uses_trie(*Get(fields[1]), like));
   AssertWalk(*Get(fields[1]), fields[1].entries, like);
-  const auto description = irs::MakeParametricDescription(1, false);
+  const auto description =
+    irs::MakeParametricDescription(1, false, TestAccount());
   const irs::BasicLevenshteinAcceptor<false> fuzzy{
-    description, {}, Bytes("station")};
+    TestAccount(), description, {}, Bytes("station")};
   ASSERT_TRUE(uses_trie(*Get(fields[0]), fuzzy));
   AssertWalk(*Get(fields[0]), fields[0].entries, fuzzy);
 }
@@ -3466,7 +3494,8 @@ TEST_P(TermDictTest,
        {"[a-z]+ing", "[a-z]+tion", "[a-f]+al[a-z]*", "c[a-z]n[a-z]*", "[a-z]+s",
         "(de|un)[a-z]*r"}) {
     SCOPED_TRACE(testing::Message("pattern ") << pattern);
-    const irs::RegexpAcceptor a{irs::ViewCast<irs::byte_type>(pattern)};
+    const irs::RegexpAcceptor a{TestAccount(),
+                                irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(irs::term_dict::UsesTrie(index, a));
     const auto need = index.NeedOf(a.Bytes().required);
     ASSERT_NE(0U, need.bits);
@@ -3509,10 +3538,10 @@ TEST_P(TermDictTest, walks_find_every_match_over_any_key_shape) {
   }
   Write(fields);
   const auto pattern = [](std::string_view p) {
-    return irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(p)};
+    return irs::RegexpAcceptor{TestAccount(), irs::ViewCast<irs::byte_type>(p)};
   };
-  const auto one = irs::MakeParametricDescription(1, false);
-  const auto two = irs::MakeParametricDescription(2, false);
+  const auto one = irs::MakeParametricDescription(1, false, TestAccount());
+  const auto two = irs::MakeParametricDescription(2, false, TestAccount());
   for (const auto& field : fields) {
     SCOPED_TRACE(testing::Message("field ") << field.id);
     const auto* reader = Get(field);
@@ -3522,14 +3551,15 @@ TEST_P(TermDictTest, walks_find_every_match_over_any_key_shape) {
       SCOPED_TRACE(testing::Message("pattern ") << p);
       AssertWalk(*reader, field.entries, pattern(p));
     }
-    AssertWalk(
-      *reader, field.entries,
-      irs::BasicLevenshteinAcceptor<false>{one, {}, Bytes("abcdefgh")});
-    AssertWalk(
-      *reader, field.entries,
-      irs::BasicLevenshteinAcceptor<false>{one, {}, Bytes("https://www.abxy")});
     AssertWalk(*reader, field.entries,
-               irs::BasicLevenshteinAcceptor<false>{two, {}, Bytes("abab")});
+               irs::BasicLevenshteinAcceptor<false>{
+                 TestAccount(), one, {}, Bytes("abcdefgh")});
+    AssertWalk(*reader, field.entries,
+               irs::BasicLevenshteinAcceptor<false>{
+                 TestAccount(), one, {}, Bytes("https://www.abxy")});
+    AssertWalk(*reader, field.entries,
+               irs::BasicLevenshteinAcceptor<false>{
+                 TestAccount(), two, {}, Bytes("abab")});
   }
 }
 
@@ -3549,17 +3579,18 @@ TEST_P(TermDictTest, fuzzy_walks_over_random_keys_read_near_their_matches) {
   const auto* reader = Get(2);
   ASSERT_NE(nullptr, reader);
   const auto& entries = fields[0].entries;
-  const auto description = irs::MakeParametricDescription(1, true);
+  const auto description =
+    irs::MakeParametricDescription(1, true, TestAccount());
   for (size_t i = 0; i < entries.size(); i += entries.size() / 16) {
     auto target = entries[i].key;
     target[target.size() / 2] = 'X';
     for (const auto& probe : {entries[i].key, target}) {
       const irs::BasicLevenshteinAcceptor<false> acceptor{
-        description, {}, probe};
+        TestAccount(), description, {}, probe};
       const auto expected = absl::c_count_if(entries, [&](const Entry& entry) {
         return acceptor.Matches(entry.key);
       });
-      irs::LocalBudget arena_budget;
+      irs::LocalBudget arena_budget{TestAccount()};
       irs::ArenaAllocator arena{arena_budget};
       auto it = reader->iterator(acceptor, arena);
       ptrdiff_t found = 0;
@@ -3609,30 +3640,34 @@ TEST_P(TermDictTest, walks_cross_long_shared_prefixes) {
         "(a{40}|b{45})z{2}"}) {
     SCOPED_TRACE(testing::Message("pattern ") << pattern);
     AssertWalk(*reader, entries,
-               irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+               irs::RegexpAcceptor{TestAccount(),
+                                   irs::ViewCast<irs::byte_type>(pattern)});
   }
 
   for (const std::string_view pattern : {"a{20}b.*", "a{40}q", "c{50}q.*"}) {
     SCOPED_TRACE(testing::Message("dead pattern ") << pattern);
-    irs::LocalBudget arena_budget;
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
     auto it = reader->iterator(
-      irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)}, arena);
+      irs::RegexpAcceptor{TestAccount(),
+                          irs::ViewCast<irs::byte_type>(pattern)},
+      arena);
     ASSERT_FALSE(it->next());
   }
 
-  const auto description = irs::MakeParametricDescription(1, true);
+  const auto description =
+    irs::MakeParametricDescription(1, true, TestAccount());
   for (size_t i = 0; i < entries.size(); i += entries.size() / 16) {
     SCOPED_TRACE(testing::Message("target ") << i);
     const irs::BasicLevenshteinAcceptor<false> acceptor{
-      description, {}, entries[i].key};
+      TestAccount(), description, {}, entries[i].key};
     std::vector<irs::bytes_view> expected;
     for (const auto& entry : entries) {
       if (acceptor.Matches(entry.key)) {
         expected.emplace_back(entry.key);
       }
     }
-    irs::LocalBudget arena_budget;
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
     auto it = reader->iterator(acceptor, arena);
     size_t found = 0;
@@ -3663,19 +3698,20 @@ TEST_P(TermDictTest, walks_match_short_and_edge_byte_terms) {
   ASSERT_GT(Blocks(*reader).Blocks(), 10);
   const auto& entries = fields[0].entries;
   for (const uint8_t distance : {1, 2}) {
-    const auto description = irs::MakeParametricDescription(distance, true);
+    const auto description =
+      irs::MakeParametricDescription(distance, true, TestAccount());
     for (size_t i = 0; i < entries.size(); i += entries.size() / 16) {
       SCOPED_TRACE(testing::Message("target ")
                    << i << " distance " << int{distance});
       const irs::BasicLevenshteinAcceptor<false> acceptor{
-        description, {}, entries[i].key};
+        TestAccount(), description, {}, entries[i].key};
       std::vector<irs::bytes_view> expected;
       for (const auto& entry : entries) {
         if (acceptor.Matches(entry.key)) {
           expected.emplace_back(entry.key);
         }
       }
-      irs::LocalBudget arena_budget;
+      irs::LocalBudget arena_budget{TestAccount()};
       irs::ArenaAllocator arena{arena_budget};
       auto it = reader->iterator(acceptor, arena);
       size_t found = 0;
@@ -3691,7 +3727,8 @@ TEST_P(TermDictTest, walks_match_short_and_edge_byte_terms) {
         "a", "\\x00"}) {
     SCOPED_TRACE(testing::Message("pattern ") << pattern);
     AssertWalk(*reader, entries,
-               irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+               irs::RegexpAcceptor{TestAccount(),
+                                   irs::ViewCast<irs::byte_type>(pattern)});
   }
 }
 
@@ -3734,7 +3771,7 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
     const auto& entries = field.entries;
     std::vector<std::pair<irs::PostingMeta, std::vector<irs::doc_id_t>>> saved;
     {
-      irs::LocalBudget arena_budget;
+      irs::LocalBudget arena_budget{TestAccount()};
       irs::ArenaAllocator arena{arena_budget};
       auto it = reader->iterator(arena);
       for (size_t i = 0; it->next(); ++i) {
@@ -3742,7 +3779,7 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
       }
     }
     {
-      irs::LocalBudget arena_budget;
+      irs::LocalBudget arena_budget{TestAccount()};
       irs::ArenaAllocator arena{arena_budget};
       auto it = reader->iterator(arena);
       for (size_t i = 0; i < entries.size(); i += 7) {
@@ -3752,7 +3789,8 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
     }
     std::vector<irs::bytes_view> terms;
     for (const auto& entry : entries) {
-      saved.emplace_back(reader->Lookup(entry.key), docs_of(entry));
+      saved.emplace_back(reader->Lookup(entry.key, TestAccount()),
+                         docs_of(entry));
       terms.emplace_back(entry.key);
     }
     const auto metas = BatchLookup(*reader, terms);
@@ -3768,14 +3806,16 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
         .to = round == 0 ? irs::bstring{} : bounds[rng() % bounds.size()],
         .metas = {},
       });
-      reader->CoverRange(visit.from, visit.to,
-                         [&](irs::bytes_view, const irs::PostingMeta& meta) {
-                           visit.metas.push_back(meta);
-                           return true;
-                         });
+      reader->CoverRange(
+        visit.from, visit.to,
+        [&](irs::bytes_view, const irs::PostingMeta& meta) {
+          visit.metas.push_back(meta);
+          return true;
+        },
+        TestAccount());
     }
     {
-      irs::LocalBudget arena_budget;
+      irs::LocalBudget arena_budget{TestAccount()};
       irs::ArenaAllocator arena{arena_budget};
       auto it = reader->iterator(arena);
       while (it->next()) {
@@ -3863,9 +3903,10 @@ TEST_P(TermDictTest, mapped_lookups_do_not_allocate) {
     ASSERT_NE(nullptr, reader);
     for (const auto& entry : field.entries) {
       const uint64_t before = ThreadAllocatedBytes();
-      const auto meta = reader->Lookup(entry.key);
+      const auto meta = reader->Lookup(entry.key, TestAccount());
       if (meta.docs_count == 1) {
-        reader->ReadDocs(entry.key, [](irs::doc_id_t) { return true; });
+        reader->ReadDocs(
+          entry.key, [](irs::doc_id_t) { return true; }, TestAccount());
       }
       ASSERT_EQ(before, ThreadAllocatedBytes());
     }
@@ -3892,7 +3933,7 @@ TEST_P(TermDictTest, mapped_batch_lookups_do_not_allocate) {
   const uint64_t before = ThreadAllocatedBytes();
   reader->LookupBatch(
     terms.size(), [&](size_t i) { return terms[i]; },
-    [&](size_t, const irs::PostingMeta&) { ++found; });
+    [&](size_t, const irs::PostingMeta&) { ++found; }, TestAccount());
   ASSERT_EQ(before, ThreadAllocatedBytes());
   ASSERT_EQ(terms.size(), found);
 }
@@ -3908,7 +3949,7 @@ TEST_P(TermDictTest, reads_go_on_after_pages_leave_memory) {
     GTEST_SKIP() << "only a paged mapping tracks which pages are in memory";
   }
   const auto& entries = fields[0].entries;
-  irs::term_dict::Cursor cursor{impl};
+  irs::term_dict::Cursor cursor{impl, TestAccount()};
   cursor.First();
   uint32_t block = cursor.BlockIndex();
   size_t at = 0;
@@ -3936,7 +3977,8 @@ TEST_P(TermDictTest, reads_go_on_after_pages_leave_memory) {
       metas[i] = meta;
       ++found;
       duckdb::PageResidency::Invalidate();
-    });
+    },
+    TestAccount());
   ASSERT_EQ(terms.size(), found);
   for (size_t i = 0; i != terms.size(); ++i) {
     AssertSameMeta(expected[i], metas[i]);
@@ -3990,17 +4032,22 @@ TEST_P(TermDictTest, ranges_stop_when_the_visitor_does) {
     SCOPED_TRACE(testing::Message("from ")
                  << from.size() << " to " << to.size());
     size_t total = 0;
-    reader->CoverRange(from, to, [&](irs::bytes_view, const irs::PostingMeta&) {
-      ++total;
-      return true;
-    });
+    reader->CoverRange(
+      from, to,
+      [&](irs::bytes_view, const irs::PostingMeta&) {
+        ++total;
+        return true;
+      },
+      TestAccount());
     for (const size_t stop : {1, 2, 3, 7, 20, 100}) {
       SCOPED_TRACE(testing::Message("stop ") << stop);
       size_t visits = 0;
-      reader->CoverRange(from, to,
-                         [&](irs::bytes_view, const irs::PostingMeta&) {
-                           return ++visits < stop;
-                         });
+      reader->CoverRange(
+        from, to,
+        [&](irs::bytes_view, const irs::PostingMeta&) {
+          return ++visits < stop;
+        },
+        TestAccount());
       EXPECT_EQ(std::min(stop, total), visits);
     }
   }
@@ -4024,11 +4071,13 @@ TEST_P(TermDictTest, point_range_visits_only_its_term) {
     std::vector<irs::bstring> keys;
     std::vector<irs::doc_id_t> docs;
     const bool covered = reader->CoverRange(
-      key, to, [&](irs::bytes_view visited, const irs::PostingMeta& meta) {
+      key, to,
+      [&](irs::bytes_view visited, const irs::PostingMeta& meta) {
         keys.emplace_back(visited);
         docs = DocsOf(*reader, meta);
         return true;
-      });
+      },
+      TestAccount());
     EXPECT_FALSE(covered);
     return std::pair{std::move(keys), std::move(docs)};
   };
@@ -4074,7 +4123,8 @@ TEST_P(TermDictTest, mapped_range_visits_do_not_allocate) {
     const irs::bytes_view to = bounds[rng() % bounds.size()];
     const uint64_t before = ThreadAllocatedBytes();
     reader->CoverRange(
-      from, to, [](irs::bytes_view, const irs::PostingMeta&) { return true; });
+      from, to, [](irs::bytes_view, const irs::PostingMeta&) { return true; },
+      TestAccount());
     ASSERT_EQ(before, ThreadAllocatedBytes());
   }
 }
@@ -4087,7 +4137,7 @@ INSTANTIATE_TEST_SUITE_P(
 TEST(TermDictKeyTest, padded_mismatch_ignores_bytes_past_size) {
   for (size_t size = 0; size != 2 * sizeof(uint64_t); ++size) {
     const irs::bstring key(size, irs::byte_type{'k'});
-    irs::term_dict::PaddedKey padded{key};
+    irs::term_dict::PaddedKey padded{TestAccount(), key};
     auto unpadded = std::make_unique_for_overwrite<irs::byte_type[]>(
       size + irs::term_dict::kKeyPad);
     std::memcpy(unpadded.get(), key.data(), size);
@@ -4187,10 +4237,11 @@ void AssertRouting(std::vector<irs::bstring> terms, size_t block_size,
        i += 1 + dict->terms.size() / 512) {
     variants(irs::bstring{prefix} + dict->terms[i]);
   }
-  irs::term_dict::PrefixTrie::Finger finger;
+  const irs::TrackedAllocator<> alloc = TestAccount();
+  irs::term_dict::PrefixTrie::Finger finger{alloc};
   for (const auto& probe : probes) {
     SCOPED_TRACE(testing::Message("probe ") << probe.size());
-    const irs::term_dict::PaddedKey padded{probe};
+    const irs::term_dict::PaddedKey padded{alloc, probe};
     const auto expected = static_cast<uint32_t>(
       absl::c_upper_bound(separators, irs::bytes_view{probe}) -
       separators.begin());
@@ -4208,10 +4259,11 @@ void AssertRouting(std::vector<irs::bstring> terms, size_t block_size,
     }
     ASSERT_EQ(holding, index.BlockHolding(padded.View(), finger));
   }
-  finger = {};
+  finger.steps.clear();
+  finger.key.clear();
   for (size_t i = 0; i != dict->terms.size(); ++i) {
-    const irs::term_dict::PaddedKey padded{irs::bstring{prefix} +
-                                           dict->terms[i]};
+    const irs::term_dict::PaddedKey padded{
+      alloc, irs::bstring{prefix} + dict->terms[i]};
     ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View()));
     ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View(), finger));
   }
@@ -4483,7 +4535,7 @@ void AssertSeparatorRouting(std::vector<irs::bstring> separators,
   for (const auto* index : {&written, &read}) {
     for (const auto& probe : probes) {
       const irs::bytes_view key{probe};
-      const irs::term_dict::PaddedKey padded{key};
+      const irs::term_dict::PaddedKey padded{TestAccount(), key};
       const auto view = padded.View();
       const auto expected =
         static_cast<uint32_t>(absl::c_upper_bound(views, key) - views.begin());
@@ -4738,7 +4790,8 @@ TEST(TermDictIndexTest, an_index_reads_back_as_written) {
     ASSERT_EQ(Describe(written.Trie()), Describe(read.Trie()));
     for (const auto& run : blocks) {
       for (const auto& term : run) {
-        const irs::term_dict::PaddedKey padded{irs::bytes_view{term}};
+        const irs::term_dict::PaddedKey padded{TestAccount(),
+                                               irs::bytes_view{term}};
         ASSERT_EQ(written.BlockOf(padded.View()), read.BlockOf(padded.View()));
       }
     }

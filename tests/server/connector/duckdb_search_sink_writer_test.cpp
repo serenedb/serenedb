@@ -251,7 +251,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
   const std::vector<connector::ColumnId> col_id{
     connector::ColumnId{1}, connector::ColumnId{2}, connector::ColumnId{3},
     connector::ColumnId{4}, connector::ColumnId{5}};
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, col_id};
+  DuckDBSearchSinkInsertWriter sink{TestAccount(), trx, AnalyzerProvider,
+                                    col_id};
 
   // Indexed term values per row (per column).
   const std::vector<std::string_view> string_values{
@@ -466,8 +467,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
     return nullptr;
   };
 
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, col_id,
-                                    std::move(entry_provider)};
+  DuckDBSearchSinkInsertWriter sink{TestAccount(), trx, AnalyzerProvider,
+                                    col_id, std::move(entry_provider)};
   auto pk_vec =
     MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1, 2, 3, 4});
   sink.Init(4, &pk_vec);
@@ -635,7 +636,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
     [&](irs::field_id id) -> const catalog::InvertedIndexField* {
     return id == col_id ? &list_entry : nullptr;
   };
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
+  DuckDBSearchSinkInsertWriter sink{TestAccount(), trx, AnalyzerProvider,
                                     std::vector<connector::ColumnId>{col_id},
                                     std::move(entry_provider)};
   auto pk_vec =
@@ -707,7 +708,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
     [&](irs::field_id id) -> const catalog::InvertedIndexField* {
     return id == col_id ? &list_entry : nullptr;
   };
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
+  DuckDBSearchSinkInsertWriter sink{TestAccount(), trx, AnalyzerProvider,
                                     std::vector<connector::ColumnId>{col_id},
                                     std::move(entry_provider)};
   auto pk_vec =
@@ -791,7 +792,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
 TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
   auto trx = _dir.Session();
   const connector::ColumnId col_id{1};
-  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, {col_id}};
+  DuckDBSearchSinkInsertWriter sink{
+    TestAccount(), trx, AnalyzerProvider, {col_id}};
 
   auto pk_vec = MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1});
   sink.Init(1, &pk_vec);

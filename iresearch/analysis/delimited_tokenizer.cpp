@@ -110,16 +110,17 @@ IRS_FORCE_INLINE void EmitToken(TokenSink& sink, const byte_type* base,
 
 }  // namespace
 
-DelimitedTokenizer::DelimitedTokenizer(std::string_view delimiter)
-  : TypedTokenizer{kTraits},
-    _delim(ViewCast<byte_type>(delimiter)),
+DelimitedTokenizer::DelimitedTokenizer(TrackedAllocator<> alloc,
+                                       std::string_view delimiter)
+  : TypedTokenizer{alloc, kTraits},
+    _delim(ViewCast<byte_type>(delimiter), Scratch()),
     _mode(delimiter.empty()       ? Mode::Chars
           : delimiter.size() == 1 ? Mode::Single
                                   : Mode::Multi) {}
 
 Tokenizer::ptr DelimitedTokenizer::Make(const Options& opts,
-                                        const MakeContext& /*ctx*/) {
-  return std::make_unique<DelimitedTokenizer>(opts.delimiter);
+                                        const MakeContext& ctx) {
+  return MakeTrackedObject<DelimitedTokenizer>(ctx.alloc, opts.delimiter);
 }
 
 template<TokenLayout Layout, DelimitedTokenizer::Mode M>

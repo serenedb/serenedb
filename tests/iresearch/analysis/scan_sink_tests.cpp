@@ -30,7 +30,6 @@
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/utils/owned.hpp>
 #include <limits>
 #include <optional>
 #include <random>
@@ -201,11 +200,8 @@ TokenizerOptions Icu(IcuTextTokenizer::Options::Separate separate,
 }
 
 Tokenizer::ptr Pipeline(std::vector<TokenizerOptions> stages) {
-  PipelineTokenizer::Options opts;
-  for (auto& stage : stages) {
-    opts.children.emplace_back(std::move(stage));
-  }
-  return tests::MakeBound(TokenizerOptions{std::move(opts)});
+  return tests::MakeBound(TokenizerOptions{
+    PipelineTokenizer::Options{.children = {std::from_range, stages}}});
 }
 
 std::vector<TokenizerOptions> Filters(int set) {
@@ -216,7 +212,8 @@ std::vector<TokenizerOptions> Filters(int set) {
       NormalizingTokenizer::Options{.locale = en, .accent = false});
   }
   if (set == 2 || set == 3) {
-    filters.emplace_back(StopwordsTokenizer::Options{.mask = {"the", "of"}});
+    filters.emplace_back(
+      StopwordsTokenizer::Options{.mask = tests::Strings("the", "of")});
   }
   if (set == 0 || set == 3) {
     filters.emplace_back(StemmingTokenizer::Options{.locale = en});
@@ -338,7 +335,8 @@ std::vector<Fixture> Fixtures() {
   out.emplace_back(
     "delimited",
     [] {
-      return DelimitedTokenizer::Make({.delimiter = " "}, tests::MakeCtx());
+      return DelimitedTokenizer::Make({.delimiter = TestString(" ")},
+                                      tests::MakeCtx());
     },
     false);
   return out;
@@ -517,13 +515,13 @@ TEST(scan_sink_test, cjk_scan_stops_early) {
 }
 
 TEST(scan_sink_test, failed_scan_rejects_the_value) {
-  std::vector<Tokenizer*> stages;
-  irs::PushOwned(stages, std::make_unique<FailOnMarker>());
-  irs::PushOwned(
-    stages,
+  irs::analysis::Tokenizers stages{TestAccount()};
+  stages.emplace_back(irs::MakeTrackedUnique<FailOnMarker>(TestAccount()));
+  stages.emplace_back(
     tests::MakeBound(TokenizerOptions{NormalizingTokenizer::Options{
       .locale = duckdb::text::Locale::FromName("en"), .accent = false}}));
-  const auto pipeline = std::make_unique<PipelineTokenizer>(std::move(stages));
+  const auto pipeline =
+    irs::MakeTrackedObject<PipelineTokenizer>(TestAccount(), std::move(stages));
   FailOnMarker front;
   for (Tokenizer* tokenizer : {static_cast<Tokenizer*>(pipeline.get()),
                                static_cast<Tokenizer*>(&front)}) {
@@ -536,13 +534,13 @@ TEST(scan_sink_test, failed_scan_rejects_the_value) {
 }
 
 TEST(scan_sink_test, unbind_drops_what_a_thrown_scan_left) {
-  std::vector<Tokenizer*> stages;
-  irs::PushOwned(stages, std::make_unique<ThrowOnMarker>());
-  irs::PushOwned(
-    stages,
+  irs::analysis::Tokenizers stages{TestAccount()};
+  stages.emplace_back(irs::MakeTrackedUnique<ThrowOnMarker>(TestAccount()));
+  stages.emplace_back(
     tests::MakeBound(TokenizerOptions{NormalizingTokenizer::Options{
       .locale = duckdb::text::Locale::FromName("en"), .accent = false}}));
-  const auto pipeline = std::make_unique<PipelineTokenizer>(std::move(stages));
+  const auto pipeline =
+    irs::MakeTrackedObject<PipelineTokenizer>(TestAccount(), std::move(stages));
   const auto expected = Fill(*pipeline, "Word");
   ASSERT_TRUE(expected.tokens);
   EXPECT_THROW(Scan(*pipeline, "THROW", 1), std::runtime_error);

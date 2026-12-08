@@ -420,7 +420,8 @@ class TokenizedField final : public tests::Ifield {
   TokenizedField(irs::field_id id, std::string_view value)
     : _id{id},
       _value{value},
-      _tokenizer{std::make_unique<irs::analysis::DelimitedTokenizer>(" ")} {}
+      _tokenizer{irs::MakeTrackedObject<irs::analysis::DelimitedTokenizer>(
+        TestAccount(), " ")} {}
 
   irs::field_id Id() const final { return _id; }
   std::string_view Name() const final { return {}; }
@@ -437,7 +438,7 @@ class TokenizedField final : public tests::Ifield {
  private:
   irs::field_id _id;
   std::string _value;
-  mutable std::unique_ptr<irs::analysis::DelimitedTokenizer> _tokenizer;
+  mutable irs::TrackedUniquePtr<irs::analysis::DelimitedTokenizer> _tokenizer;
 };
 
 struct ContentDocs {
@@ -564,7 +565,7 @@ class ScorePruneScoringTestCase : public IndexTestBase {
   // queries to the default field, which is unsuitable for these tests.
   irs::Filter::ptr ParseQuery(std::string_view query,
                               std::string_view default_field = "content") {
-    auto root = std::make_unique<irs::BooleanFilter>();
+    auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     const irs::field_id default_field_id = ColumnIdFor(default_field);
 
     size_t pos = 0;
@@ -605,7 +606,7 @@ class ScorePruneScoringTestCase : public IndexTestBase {
       root->Add(
         irs::TermClause{
           .field = field_id,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+          .term = term,
         },
         occur);
     }
@@ -752,7 +753,7 @@ TEST_P(ScorePruneScoringTestCase, PruningIsTakenForBoundedScorers) {
 TEST_P(ScorePruneScoringTestCase, IndriDirichletClaimsNoBounds) {
   const irs::IndriDirichlet scorer{2000.f};
   irs::PlanMemory memory{TestAlloc().Budget()};
-  EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter());
+  EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter(TestAccount()));
   EXPECT_EQ(nullptr, scorer.PrepareScoreBoundSource(memory));
 
   auto reader = CreateLargeIndex(scorer, 10);
@@ -791,10 +792,10 @@ TEST(score_prune_bound_type_test, reported_bound_types) {
     EXPECT_FALSE(scorer.Compatible(none));
     irs::PlanMemory memory{TestAlloc().Budget()};
     if (expected == irs::Scorer::ScoreBoundType::None) {
-      EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter());
+      EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter(TestAccount()));
       EXPECT_EQ(nullptr, scorer.PrepareScoreBoundSource(memory));
     } else {
-      EXPECT_NE(nullptr, scorer.PrepareScoreBoundWriter());
+      EXPECT_NE(nullptr, scorer.PrepareScoreBoundWriter(TestAccount()));
       EXPECT_NE(nullptr, scorer.PrepareScoreBoundSource(memory));
     }
   };
@@ -853,20 +854,18 @@ TEST_P(ScorePruneScoringTestCase, PruningIsTaken) {
 
   {
     SCOPED_TRACE("terms that add up");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.SetMergeType(irs::ScoreMergeType::Sum);
     filter.Add(
       irs::TermClause{
         .field = ColumnIdFor("content"),
-        .term = irs::bstring{irs::ViewCast<irs::byte_type>(
-          std::string_view{"index"})},
+        .term = "index",
       },
       irs::Occur::Should);
     filter.Add(
       irs::TermClause{
         .field = ColumnIdFor("content"),
-        .term = irs::bstring{irs::ViewCast<irs::byte_type>(
-          std::string_view{"search"})},
+        .term = "search",
       },
       irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -896,20 +895,18 @@ TEST_P(ScorePruneScoringTestCase, MaxMergePrunedVsBaseline) {
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
   auto reader = CreateLargeIndex(scorer, 10);
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   filter.SetMergeType(irs::ScoreMergeType::Max);
   filter.Add(
     irs::TermClause{
       .field = ColumnIdFor("content"),
-      .term =
-        irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{"index"})},
+      .term = "index",
     },
     irs::Occur::Should);
   filter.Add(
     irs::TermClause{
       .field = ColumnIdFor("content"),
-      .term =
-        irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{"search"})},
+      .term = "search",
     },
     irs::Occur::Should);
   filter.SetMinShouldMatch(1);
@@ -1116,12 +1113,12 @@ TEST_P(ScorePruneScoringTestCase, ScoredRunPastAGapMatchesAContiguousRun) {
     for (const uint32_t min_match : {1, 2, 3}) {
       SCOPED_TRACE(testing::Message()
                    << terms[0] << " min_match=" << min_match);
-      auto root = std::make_unique<irs::BooleanFilter>();
+      auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
       for (const auto term : terms) {
         root->Add(
           irs::TermClause{
             .field = kContentId,
-            .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+            .term = term,
           },
           irs::Occur::Should);
       }
@@ -1289,12 +1286,12 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
     filters.emplace_back(std::string{query}, ParseQuery(query));
   }
   {
-    auto root = std::make_unique<irs::BooleanFilter>();
+    auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     for (const std::string_view term : {"database", "physics", "search"}) {
       root->Add(
         irs::TermClause{
           .field = kTopicId,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+          .term = term,
         },
         irs::Occur::Should);
     }
@@ -1302,7 +1299,7 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
       root->Add(
         irs::TermClause{
           .field = kContentId,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+          .term = term,
         },
         irs::Occur::Should);
     }

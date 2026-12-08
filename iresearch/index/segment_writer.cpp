@@ -43,7 +43,7 @@ namespace irs {
 WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
                          std::shared_ptr<const SegmentColumns> columns,
-                         const WrittenNorms& norms,
+                         WrittenNorms norms,
                          std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted) {
@@ -52,11 +52,11 @@ WrittenSegment MakePiece(const SegmentDirectory& directory,
     bytes += utils::downCast<HotColumnReader>(*column).Bytes();
   }
   index->OpenPostings(std::move(postings));
-  index->OpenNorms(norms);
+  index->OpenNorms(std::move(norms));
   tracker.Remove();
   return {
-    .segment = MakeRootShared<const Segment>(
-      id, docs, bytes, std::move(columns), std::move(index)),
+    .segment = MakeTrackedShared<const Segment>(
+      GlobalAccount(), id, docs, bytes, std::move(columns), std::move(index)),
     .deleted = std::move(deleted),
   };
 }
@@ -71,8 +71,10 @@ SegmentWriter::Batch::~Batch() noexcept {
 }
 
 SegmentWriter::SegmentWriter(std::shared_ptr<const SegmentDirectory> directory,
-                             const SegmentWriterOptions& options)
-  : _directory{std::move(directory)},
+                             const SegmentWriterOptions& options,
+                             TrackedAllocator<> alloc)
+  : _budget{alloc},
+    _directory{std::move(directory)},
     _options{options},
     _fields{TrackedAlloc()} {}
 
@@ -140,7 +142,8 @@ std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved() {
   if (_removed.Empty()) {
     return nullptr;
   }
-  return MakeRootShared<const DocumentMask>(std::move(_removed).Finish());
+  return MakeTrackedShared<const DocumentMask>(GlobalAccount(),
+                                               std::move(_removed).Finish());
 }
 
 WrittenSegment SegmentWriter::Flush() {
@@ -163,9 +166,10 @@ WrittenSegment SegmentWriter::Flush() {
                      ActiveFieldOptions(), {}, _directory->Hnsw(), workers,
                      [] { return true; });
     auto norms = _norms_writer->Commit(_docs);
+    const auto& readable =
+      norms.readable.emplace(GlobalAccount(), norms.file, norms.specs);
     PostingsInputs postings;
     if (_docs != 0) {
-      const SegmentNorms readable{TrackedAlloc(), norms.file, norms.specs};
       FlushState state{
         .tracker = *_tracker,
         .norms = &readable,
@@ -200,15 +204,16 @@ WrittenSegment SegmentWriter::Seal() {
   _fields.FinalizeNorms();
   auto norms = _norms_writer->Commit(_docs);
   HotChunkStats stats{TrackedAlloc()};
-  auto columns = std::make_shared<const SegmentColumns>(
-    _directory->Db(), [&](ArenaAllocator& arena) {
+  auto columns = MakeTrackedShared<const SegmentColumns>(
+    GlobalAccount(), _directory->Db(), [&](ArenaAllocator& arena) {
       auto staged = _col_writer->Snapshot(_docs, arena);
-      return MakeColumnReaders(arena, staged.size(), [&](size_t i) {
-        return HotColumnReader::Make(_directory->Db(), std::move(staged[i]),
-                                     &stats, arena);
-      });
+      return SegmentColumns::Readers{
+        arena, staged.size(), [&](ColumnReader::Owned& reader, size_t i) {
+          reader = HotColumnReader::Make(_directory->Db(), std::move(staged[i]),
+                                         &stats, arena);
+        }};
     });
-  auto index = std::make_shared<SegmentIndex>();
+  auto index = MakeTrackedShared<SegmentIndex>(GlobalAccount());
   PieceFieldWriter field_writer{*index, /*compaction=*/false, TrackedAlloc()};
   FlushState state{
     .tracker = *_tracker,
@@ -216,9 +221,9 @@ WrittenSegment SegmentWriter::Seal() {
     .alloc = TrackedAlloc(),
   };
   _fields.Flush(field_writer, state);
-  auto written =
-    MakePiece(*_directory, *_tracker, _id, _docs, std::move(columns), norms,
-              std::move(index), field_writer.TakePostings(), TakeRemoved());
+  auto written = MakePiece(
+    *_directory, *_tracker, _id, _docs, std::move(columns), std::move(norms),
+    std::move(index), field_writer.TakePostings(), TakeRemoved());
   ResetState();
   return written;
 }

@@ -83,7 +83,6 @@ class TrackedAllocator;
 
 class LocalBudget {
  public:
-  constexpr LocalBudget() noexcept : _parent{&gRootBudget} {}
   constexpr explicit LocalBudget(SharedBudget& parent) noexcept
     : _parent{&parent} {}
   explicit LocalBudget(TrackedAllocator<> same_account) noexcept;
@@ -224,6 +223,7 @@ class TrackedAllocator {
   }
 
   template<typename U, typename... Args>
+    requires(!std::is_same_v<Base, std::allocator<T>>)
   void construct(U* p, Args&&... args) {
     Base base;
     std::allocator_traits<Base>::construct(base, p,
@@ -245,8 +245,13 @@ class TrackedAllocator {
 inline LocalBudget::LocalBudget(TrackedAllocator<> same_account) noexcept
   : _parent{&same_account.Budget().Account()} {}
 
+inline TrackedAllocator<> GlobalAccount() noexcept {
+  return TrackedAllocator<>{gRootBudget};
+}
+
 duckdb::Allocator DuckAllocator(TrackedAllocator<> alloc);
 
+void* TrackedAllocate(TrackedAllocator<> alloc, size_t size);
 void* TrackedMalloc(TrackedAllocator<> alloc, size_t size) noexcept;
 void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept;
 
@@ -278,14 +283,24 @@ struct TrackedDelete {
 
   template<typename T>
   void operator()(T* p) const noexcept {
+    void* object = const_cast<void*>(MostDerived(p));
     std::destroy_at(p);
     if (alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
-      ::operator delete(static_cast<void*>(p), size,
-                        std::align_val_t{alignment});
+      ::operator delete(object, size, std::align_val_t{alignment});
     } else {
-      ::operator delete(static_cast<void*>(p), size);
+      ::operator delete(object, size);
     }
     BudgetRef::FromOpaque(budget).Free(size);
+  }
+
+ private:
+  template<typename T>
+  static const volatile void* MostDerived(T* p) noexcept {
+    if constexpr (std::is_polymorphic_v<T>) {
+      return dynamic_cast<const volatile void*>(p);
+    } else {
+      return p;
+    }
   }
 };
 
@@ -327,6 +342,12 @@ TrackedUniquePtr<T> MakeTrackedUnique(TrackedAllocator<> alloc,
                                       Args&&... args) {
   return detail::MakeTracked<T>(
     alloc, [&](T* p) { std::construct_at(p, std::forward<Args>(args)...); });
+}
+
+template<typename T, typename... Args>
+TrackedUniquePtr<T> MakeTrackedObject(TrackedAllocator<> alloc,
+                                      Args&&... args) {
+  return MakeTrackedUnique<T>(alloc, alloc, std::forward<Args>(args)...);
 }
 
 template<typename T>
@@ -385,30 +406,40 @@ TrackedOwnedPtr<T> MakeTrackedOwned(TrackedAllocator<> alloc, Args&&... args) {
   return p;
 }
 
-void* RootNew(size_t size);
-void* RootNew(size_t size, std::align_val_t alignment);
-void RootDelete(void* p, size_t size) noexcept;
-void RootDelete(void* p, size_t size, std::align_val_t alignment) noexcept;
-
-struct RootCounted {
-  static void* operator new(size_t size) { return RootNew(size); }
-  static void* operator new(size_t size, std::align_val_t alignment) {
-    return RootNew(size, alignment);
-  }
-  static void* operator new(size_t, void* p) noexcept { return p; }
-  static void operator delete(void* p, size_t size) noexcept {
-    RootDelete(p, size);
-  }
-  static void operator delete(void* p, size_t size,
-                              std::align_val_t alignment) noexcept {
-    RootDelete(p, size, alignment);
-  }
-};
-
 template<typename T, typename... Args>
-std::shared_ptr<T> MakeRootShared(Args&&... args) {
-  return std::allocate_shared<T>(TrackedAllocator<>{gRootBudget},
+std::shared_ptr<T> MakeTrackedShared(TrackedAllocator<> alloc, Args&&... args) {
+  return std::allocate_shared<T>(TrackedAllocator<>{alloc.Budget().Account()},
                                  std::forward<Args>(args)...);
 }
+
+template<typename T>
+std::shared_ptr<T> ShareTracked(TrackedUniquePtr<T> owned) {
+  static_assert(!std::is_array_v<T>);
+  if (!owned) {
+    return {};
+  }
+  auto deleter = owned.get_deleter();
+  const auto from = BudgetRef::FromOpaque(deleter.budget);
+  const TrackedAllocator<> account{from.Account()};
+  if (!from.IsShared()) {
+    account.Budget().Charge(deleter.size);
+    from.Free(deleter.size);
+    deleter.budget = account.Budget().Opaque();
+  }
+  return std::shared_ptr<T>{owned.release(), deleter, account};
+}
+
+struct Counted {
+  static void* operator new(size_t size, TrackedAllocator<> alloc);
+  static void* operator new(size_t size, std::align_val_t alignment,
+                            TrackedAllocator<> alloc);
+  static void* operator new(size_t, void* p) noexcept { return p; }
+  static void operator delete(void* p) noexcept;
+  static void operator delete(void* p, std::align_val_t alignment) noexcept;
+  static void operator delete(void* p, TrackedAllocator<>) noexcept;
+  static void operator delete(void* p, std::align_val_t alignment,
+                              TrackedAllocator<>) noexcept;
+  static void operator delete(void*, void*) noexcept {}
+};
 
 }  // namespace irs

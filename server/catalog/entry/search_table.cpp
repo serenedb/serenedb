@@ -99,6 +99,7 @@
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
+#include "search/memory_account.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
 #include "search/store_version.h"
@@ -438,10 +439,11 @@ SearchTableEntry::SearchTableEntry(
   const bool fresh = !_storage;
   if (fresh) {
     auto& serene = catalog.Cast<SereneDBCatalog>();
-    _storage = irs::MakeRootShared<search::Store>(
-      serene.Directory(), serene.StoragePath(transaction, *this, _tablespace),
-      catalog.InMemory(), catalog.GetAttached().IsReadOnly(), catalog.GetOid(),
-      oid, _options, GetColumns());
+    _storage = irs::MakeTrackedShared<search::Store>(
+      irs::GlobalAccount(), serene.Directory(),
+      serene.StoragePath(transaction, *this, _tablespace), catalog.InMemory(),
+      catalog.GetAttached().IsReadOnly(), catalog.GetOid(), oid, _options,
+      GetColumns());
     _storage->MergeIndexConfig(oid, PrimaryKeyConfig(*this));
   }
   auto [specs, referencing] = search::ResolveTableKeys(*this, transaction);
@@ -558,7 +560,7 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
   };
   const auto virtual_columns = table.GetVirtualColumns();
   uint64_t start = 0;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   const auto segments = reader.Segments();
   for (size_t segment = 0; segment != segments.size(); ++segment) {
     const auto& sub = segments[segment];
@@ -1790,7 +1792,7 @@ void SearchTableEntry::VerifyExistingRows(
   const auto projections = ConstrainedColumns(_columns, constraint);
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::Get(context), GetTypes());
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{search::SessionAccount(context)};
   irs::ColFilterStateCache filter_states{budget};
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};

@@ -55,7 +55,7 @@ IndexBuilder::IndexBuilder(std::string_view path,
                            const IndexBuilderOptions& opts,
                            const BenchConfig& config)
   : _opts{opts},
-    _scorer{irs::BM25::Make(irs::BM25::Options{})},
+    _scorer{irs::BM25::Make(TestAccount(), irs::BM25::Options{})},
     _dir{::irs::DuckDBEngine::Instance().instance(),
          MakeDirectory(duckdb::FileSystem::GetFileSystem(
                          ::irs::DuckDBEngine::Instance().instance()),

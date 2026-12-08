@@ -83,7 +83,7 @@ class QuantizerWriter {
     return false;
   }
 
-  virtual std::unique_ptr<QuantizerWriter> CloneForEncode(
+  virtual TrackedUniquePtr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> /*alloc*/) const {
     return nullptr;
   }
@@ -174,7 +174,7 @@ class QuantizerCodebook
  public:
   virtual ~QuantizerCodebook() = default;
   virtual QuantizerReader::ptr MakeReader(PlanMemory& plan) const = 0;
-  virtual std::unique_ptr<QuantizerReader> MakeReader(
+  virtual TrackedUniquePtr<QuantizerReader> MakeReader(
     TrackedAllocator<> alloc) const = 0;
 };
 
@@ -210,7 +210,8 @@ class QuantizerStats : public std::enable_shared_from_this<QuantizerStats> {
   }
 
   virtual std::shared_ptr<const QuantizerCodeBound> MakeCodeBound(
-    std::span<const float> /*query*/, VectorMetric /*metric*/) const {
+    std::span<const float> /*query*/, VectorMetric /*metric*/,
+    TrackedAllocator<> /*alloc*/) const {
     return nullptr;
   }
 
@@ -225,7 +226,7 @@ constexpr bool QuantizerNeedsCentroid(VectorQuantization quant) noexcept {
 
 bool PanoramaApplies(VectorMetric metric, uint32_t d) noexcept;
 
-std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
+TrackedUniquePtr<QuantizerWriter> MakeQuantizerWriter(
   TrackedAllocator<> alloc, const AnnInfo::Quantizer& quant, uint32_t d,
   VectorMetric metric, uint32_t pq_niter = 0, bool row_major = false);
 
@@ -242,7 +243,7 @@ std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
 QuantizerReader::ptr MakeQuantizerReader(
   PlanMemory* plan, const std::shared_ptr<const QuantizerCodebook>& codebook);
 
-std::unique_ptr<QuantizerReader> MakeQuantizerReader(
+TrackedUniquePtr<QuantizerReader> MakeQuantizerReader(
   TrackedAllocator<> alloc,
   const std::shared_ptr<const QuantizerCodebook>& codebook);
 

@@ -55,11 +55,12 @@ class DFI final : public irs::ScorerBase<DFI, DFIStats> {
     return ScoreBoundType::MinNorm;
   }
 
-  static std::unique_ptr<DFI> Make(const Options& opts) {
+  static TrackedUniquePtr<DFI> Make(TrackedAllocator<> alloc,
+                                    const Options& opts) {
     if (opts.measure > DFIMeasure::ChiSquared) {
       THROW_SQL_ERROR(ERR_MSG("dfi: invalid measure"));
     }
-    return std::make_unique<DFI>(opts.measure);
+    return MakeTrackedUnique<DFI>(alloc, opts.measure);
   }
 
   explicit DFI(DFIMeasure measure = MEASURE()) noexcept : _measure{measure} {}
@@ -71,7 +72,8 @@ class DFI final : public irs::ScorerBase<DFI, DFIStats> {
     return IndexFeatures::Freq | IndexFeatures::Norm;
   }
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
+  ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    TrackedAllocator<> alloc) const final;
 
   ScoreBoundSource::ptr PrepareScoreBoundSource(PlanMemory& memory) const final;
 

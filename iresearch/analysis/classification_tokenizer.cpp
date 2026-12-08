@@ -47,27 +47,36 @@ Tokenizer::ptr ClassificationTokenizer::Make(const Options& opts,
   }
   auto model = irs::fast_text::GetOrBuildModel<fasttext::FastText>(
     ctx.cache, opts.model_location);
-  return std::make_unique<ClassificationTokenizer>(opts, std::move(model));
+  return MakeTrackedObject<ClassificationTokenizer>(ctx.alloc, opts,
+                                                    std::move(model));
 }
 
-ClassificationTokenizer::ClassificationTokenizer(const Options& options,
+ClassificationTokenizer::ClassificationTokenizer(TrackedAllocator<> alloc,
+                                                 const Options& options,
                                                  model_ptr model) noexcept
-  : TypedTokenizer{kTraits},
+  : TypedTokenizer{alloc, kTraits},
     _model{std::move(model)},
+    _words{fast_text::MakeVector<int32_t>(Scratch())},
+    _labels{fast_text::MakeVector<int32_t>(Scratch())},
+    _predictions{
+      fast_text::MakeVector<std::pair<fasttext::real, int32_t>>(Scratch())},
     _threshold{options.threshold},
     _top_k{options.top_k} {
   SDB_ASSERT(_model);
+  _model_dict = _model->getDictionary();
+  SDB_ASSERT(_model_dict);
 }
 
 template<TokenLayout Layout>
 bool ClassificationTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
   fast_text::TextBuf text{raw.AsView()};
   std::istream ss{&text};
-  _predictions.clear();
-  _model->predictLine(ss, _predictions, _top_k, static_cast<float>(_threshold));
+  _model->predictLine(ss, _words, _labels, _predictions, _top_k,
+                      static_cast<float>(_threshold));
 
   for (const auto& [score, label] : _predictions) {
-    sink.Emit<Layout>(label.data(), static_cast<uint32_t>(label.size()), 1);
+    const auto& name = _model_dict->getLabel(label);
+    sink.Emit<Layout>(name.data(), static_cast<uint32_t>(name.size()), 1);
   }
   return true;
 }

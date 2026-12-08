@@ -238,8 +238,9 @@ bool DFI::equals(const Scorer& other) const noexcept {
   return p._measure == _measure;
 }
 
-ScoreBoundWriter::ptr DFI::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundMinNorm>>();
+ScoreBoundWriter::ptr DFI::PrepareScoreBoundWriter(
+  TrackedAllocator<> alloc) const {
+  return MakeTrackedUnique<FreqNormWriter<kScoreBoundMinNorm>>(alloc);
 }
 
 ScoreBoundSource::ptr DFI::PrepareScoreBoundSource(PlanMemory& memory) const {

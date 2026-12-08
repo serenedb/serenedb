@@ -326,8 +326,8 @@ IvfTermReader::~IvfTermReader() = default;
 
 TermOnlyIterator& IvfTermReader::iterator() const {
   SDB_ASSERT(_ctx);
-  _it = std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets,
-                                          _ctx->Allocator());
+  _it = MakeTrackedUnique<IvfTermIterator>(_ctx->Allocator(), _cluster_docs,
+                                           _cluster_offsets, _ctx->Allocator());
   return *_it;
 }
 
@@ -405,11 +405,11 @@ const BasicTermReader* IvfWriter::ClusterReader(
     return nullptr;
   }
   if (!_reader) {
-    _reader = std::make_unique<IvfTermReader>(
-      _info.index_id, _result.data.cluster_docs, _result.data.cluster_offsets,
-      _result.qw.get(), col_reader.Column(_info.column_id), &ctx,
-      _result.data.d, &_result.data.cluster_centroids,
-      _info.metric == VectorMetric::Cosine);
+    _reader = MakeTrackedUnique<IvfTermReader>(
+      _alloc, _info.index_id, _result.data.cluster_docs,
+      _result.data.cluster_offsets, _result.qw.get(),
+      col_reader.Column(_info.column_id), &ctx, _result.data.d,
+      &_result.data.cluster_centroids, _info.metric == VectorMetric::Cosine);
   }
   return _reader.get();
 }

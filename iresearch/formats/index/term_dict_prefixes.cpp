@@ -236,7 +236,7 @@ PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
   MergeSeparators(work, separators, separator);
   CountSeparators(work, separators);
   CompressEdges(work);
-  _chain = Copied<byte_type>(arena, draft.chain);
+  _chain = draft.chain;
   _separators = separators;
 
   const auto& nodes = work.nodes;
@@ -331,9 +331,10 @@ PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
     }
   }
   const size_t route_words = size_t{routes} / 64 + 1;
-  TrackedBstring route_ends{alloc};
-  route_ends.reserve(size_t{routes} + 2);
-  route_ends.push_back(0);
+  const std::span route_ends{arena.Allocate<byte_type>(size_t{routes} + 2),
+                             size_t{routes} + 2};
+  size_t route_count = 0;
+  route_ends[route_count++] = 0;
   bits.wide.assign(route_words, 0);
   bits.separator.assign(route_words, 0);
   bits.edged.assign(route_words, 0);
@@ -351,11 +352,11 @@ PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
     if (below[node] == 0) {
       continue;
     }
-    const auto route = static_cast<uint32_t>(route_ends.size() - 1);
+    const auto route = static_cast<uint32_t>(route_count - 1);
     if (ends[node] < kWide) {
-      route_ends.push_back(static_cast<byte_type>(ends[node]));
+      route_ends[route_count++] = static_cast<byte_type>(ends[node]);
     } else {
-      route_ends.push_back(kWide);
+      route_ends[route_count++] = kWide;
       SetBit(bits.wide, route);
       wide_ends.push_back(ends[node]);
     }
@@ -368,8 +369,9 @@ PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
       edge_offsets.push_back(static_cast<uint32_t>(edge_bytes.size()));
     }
   }
-  route_ends.push_back(0);
-  _ends = Copied<byte_type>(arena, route_ends);
+  route_ends[route_count++] = 0;
+  SDB_ASSERT(route_count == route_ends.size());
+  _ends = route_ends;
   _wide_ends = Copied<uint32_t>(arena, wide_ends);
   _edge_offsets = Copied<uint32_t>(arena, edge_offsets);
   _edge_bytes = Copied<byte_type>(arena, edge_bytes);

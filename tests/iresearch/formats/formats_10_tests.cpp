@@ -329,7 +329,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
     // prepare reader
     irs::PostingsReader reader;
     reader.Open(postings);
-    irs::LocalBudget arena_budget;
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
     irs::PostingsSlot slot{.arena = &arena};
 
@@ -457,7 +457,7 @@ TEST_P(Format10TestCase, postings_read_write) {
     // prepare reader
     irs::PostingsReader reader;
     reader.Open(postings);
-    irs::LocalBudget arena_budget;
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
     irs::PostingsSlot slot{.arena = &arena};
 
@@ -758,7 +758,7 @@ TEST_P(Format10TestCase, ires336) {
   ASSERT_EQ(1, fields.size());
   const auto* field = fields.front();
   ASSERT_EQ(irs::StringLayout::kStrings, field->meta().dict);
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto it = field->iterator(arena);
   ASSERT_TRUE(it->seek(term));

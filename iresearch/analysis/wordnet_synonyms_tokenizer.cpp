@@ -25,6 +25,7 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -53,64 +54,81 @@ bool RegexWordnet(const std::string_view input, std::string_view* result) {
   return true;
 }
 
-std::vector<std::string_view> ParseParams(const std::string_view line,
-                                          const size_t line_number) {
-  std::string_view params;
-
-  if (!RegexWordnet(line, &params)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(
-        "expand_wordnet_synonyms: failed to parse synonyms: Failed parse line ",
-        line_number));
-  }
-
-  std::vector<std::string_view> outputs = absl::StrSplit(params, ',');
-  if (outputs.size() < kWordnetMinCountParams ||
-      outputs.size() > kWordnetMaxCountParams) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(
-        "expand_wordnet_synonyms: failed to parse synonyms: Failed parse line ",
-        line_number));
-  }
-  return outputs;
+[[noreturn]] void ThrowBadLine(size_t line_number) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(
+      "expand_wordnet_synonyms: failed to parse synonyms: Failed parse line ",
+      line_number));
 }
 
-template<typename Visit>
-void ForEachEntry(std::span<char> input, Visit&& visit) {
-  size_t line_number{};
+using Params = std::array<std::string_view, kWordnetMaxCountParams>;
 
-  for (std::string_view line :
-       absl::StrSplit(std::string_view{input.data(), input.size()}, '\n')) {
-    line_number++;
-    if (line.ends_with('\r')) {
-      line.remove_suffix(1);
+void ParseParams(std::string_view line, size_t line_number, Params& out) {
+  std::string_view params;
+  if (!RegexWordnet(line, &params)) {
+    ThrowBadLine(line_number);
+  }
+  size_t count = 0;
+  for (const std::string_view param : absl::StrSplit(params, ',')) {
+    if (count == out.size()) {
+      ThrowBadLine(line_number);
     }
-    if (line.empty()) {
-      continue;
+    out[count++] = param;
+  }
+  if (count < kWordnetMinCountParams) {
+    ThrowBadLine(line_number);
+  }
+}
+
+class WordnetEntries {
+ public:
+  explicit WordnetEntries(std::span<char> input) noexcept
+    : _input{input}, _rest{input.data(), input.size()} {}
+
+  bool Next() {
+    while (!_done) {
+      const auto end = _rest.find('\n');
+      auto line = _rest.substr(0, end);
+      if (end == std::string_view::npos) {
+        _done = true;
+      } else {
+        _rest.remove_prefix(end + 1);
+      }
+      ++_line_number;
+      if (line.ends_with('\r')) {
+        line.remove_suffix(1);
+      }
+      if (line.empty()) {
+        continue;
+      }
+      Parse(line);
+      return true;
     }
+    return false;
+  }
 
-    std::vector<std::string_view> params = ParseParams(line, line_number);
+  std::string_view Synonym() const noexcept { return _synonym; }
+  std::string_view Id() const noexcept { return _id; }
 
-    const std::string_view syn_set_id = params[0];
+ private:
+  void Parse(std::string_view line) {
+    Params params;
+    ParseParams(line, _line_number, params);
+
+    _id = params[0];
     const std::string_view raw_synonym = params[2];
 
     if (raw_synonym.size() < 3 || raw_synonym.front() != '\'' ||
         raw_synonym.back() != '\'') {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(
-          "expand_wordnet_synonyms: failed to parse synonyms: Failed parse "
-          "line ",
-          line_number));
+      ThrowBadLine(_line_number);
     }
 
-    std::string_view synonym = raw_synonym.substr(1, raw_synonym.size() - 2);
-    if (size_t quote = synonym.find("''"); quote != std::string_view::npos) {
-      char* dst = input.data() + (synonym.data() - input.data());
+    _synonym = raw_synonym.substr(1, raw_synonym.size() - 2);
+    if (size_t quote = _synonym.find("''"); quote != std::string_view::npos) {
+      char* dst = _input.data() + (_synonym.data() - _input.data());
       size_t size = quote + 1;
-      std::string_view tail = synonym.substr(quote + 2);
+      std::string_view tail = _synonym.substr(quote + 2);
       for (quote = tail.find("''"); quote != std::string_view::npos;
            quote = tail.find("''")) {
         std::memmove(dst + size, tail.data(), quote + 1);
@@ -119,12 +137,17 @@ void ForEachEntry(std::span<char> input, Visit&& visit) {
       }
       std::memmove(dst + size, tail.data(), tail.size());
       size += tail.size();
-      synonym = {dst, size};
+      _synonym = {dst, size};
     }
-
-    visit(synonym, syn_set_id);
   }
-}
+
+  std::span<char> _input;
+  std::string_view _rest;
+  std::string_view _synonym;
+  std::string_view _id;
+  size_t _line_number = 0;
+  bool _done = false;
+};
 
 struct Entry {
   uint32_t key;
@@ -135,79 +158,83 @@ struct Entry {
 }  // namespace
 
 WordnetSynonymsTokenizer::WordnetSynonymsTokenizer(
-  duckdb::shared_ptr<const State> state) noexcept
-  : TypedTokenizer{kTraits}, _state(std::move(state)) {
+  TrackedAllocator<> alloc, duckdb::shared_ptr<const State> state) noexcept
+  : TypedTokenizer{alloc, kTraits}, _state(std::move(state)) {
   SDB_ASSERT(_state);
 }
 
 duckdb::unique_ptr<WordnetSynonymsTokenizer::State>
-WordnetSynonymsTokenizer::MakeState(std::string_view text) {
+WordnetSynonymsTokenizer::MakeState(TrackedAllocator<> account,
+                                    std::string_view text) {
   if (text.size() > std::numeric_limits<uint32_t>::max()) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("expand_wordnet_synonyms: the synonyms text "
                             "exceeds the limit of ",
                             std::numeric_limits<uint32_t>::max(), " bytes"));
   }
-  auto state = duckdb::make_uniq<State>();
+  duckdb::unique_ptr<State> state{new (account) State{account}};
   if (text.empty()) {
     return state;
   }
   const TrackedAllocator<> alloc{state->budget};
-  state->text.Overwrite(alloc, text.size(), [&](char* p) {
-    std::memcpy(p, text.data(), text.size());
-    return text.size();
-  });
-  char* const base = state->text.data();
+  state->text = MakeTrackedUniqueForOverwrite<char[]>(alloc, text.size());
+  auto* const base = state->text.get();
+  std::memcpy(base, text.data(), text.size());
 
-  uint32_t synonyms = 0;
   TrackedVector<Entry> entries{alloc};
   entries.reserve(absl::c_count(text, '\n') + 1);
-  ForEachEntry({base, text.size()},
-               [&](std::string_view synonym, std::string_view id) {
-                 auto& group = state->mapping[synonym];
-                 if (group.size == 0) {
-                   group = {.begin = synonyms++, .size = 1};
-                 }
-                 entries.push_back({
-                   .key = group.begin,
-                   .id_begin = static_cast<uint32_t>(id.data() - base),
-                   .id_size = static_cast<uint32_t>(id.size()),
-                 });
-               });
+  TrackedVector<uint32_t> bounds{alloc};
+  for (WordnetEntries lines{{base, text.size()}}; lines.Next();) {
+    auto& group = state->mapping[lines.Synonym()];
+    if (group.size == 0) {
+      group.begin = static_cast<uint32_t>(bounds.size());
+      bounds.push_back(0);
+    }
+    ++group.size;
+    ++bounds[group.begin];
+    const auto id = lines.Id();
+    entries.push_back({
+      .key = group.begin,
+      .id_begin = static_cast<uint32_t>(id.data() - base),
+      .id_size = static_cast<uint32_t>(id.size()),
+    });
+  }
   if (entries.empty()) {
     return state;
   }
 
-  const auto id_of = [&](const Entry& entry) {
-    return std::string_view{base + entry.id_begin, entry.id_size};
-  };
-  absl::c_sort(entries, [&](const Entry& lhs, const Entry& rhs) {
-    return lhs.key != rhs.key ? lhs.key < rhs.key : id_of(lhs) < id_of(rhs);
-  });
-  entries.erase(std::ranges::unique(entries,
-                                    [&](const Entry& lhs, const Entry& rhs) {
-                                      return lhs.key == rhs.key &&
-                                             id_of(lhs) == id_of(rhs);
-                                    })
-                  .begin(),
-                entries.end());
+  uint32_t total = 0;
+  for (auto& bound : bounds) {
+    total += std::exchange(bound, total);
+  }
+  bounds.push_back(total);
+  state->ids =
+    MakeTrackedUniqueForOverwrite<std::string_view[]>(alloc, entries.size());
+  auto* const ids = state->ids.get();
+  for (const auto& entry : entries) {
+    ids[bounds[entry.key]++] = {base + entry.id_begin, entry.id_size};
+  }
+  entries = TrackedVector<Entry>{alloc};
 
-  TrackedVector<uint32_t> starts{alloc};
-  starts.reserve(synonyms + 1);
-  state->ids.Overwrite(alloc, entries.size(), [&](std::string_view* ids) {
-    for (size_t i = 0; i != entries.size(); ++i) {
-      if (i == 0 || entries[i].key != entries[i - 1].key) {
-        starts.push_back(static_cast<uint32_t>(i));
-      }
-      ids[i] = id_of(entries[i]);
+  uint32_t begin = 0;
+  uint32_t out = 0;
+  for (size_t key = 0; key + 1 < bounds.size(); ++key) {
+    const std::span range{ids + begin, ids + bounds[key]};
+    absl::c_sort(range);
+    const auto unique = range.first(
+      static_cast<size_t>(std::ranges::unique(range).begin() - range.begin()));
+    if (out != begin) {
+      absl::c_move(unique, ids + out);
     }
-    return entries.size();
-  });
-  starts.push_back(static_cast<uint32_t>(entries.size()));
+    begin = bounds[key];
+    bounds[key] = out;
+    out += static_cast<uint32_t>(unique.size());
+  }
+  bounds.back() = out;
   state->mapping.ForEachMapped([&](Group& group) {
     group = {
-      .begin = starts[group.begin],
-      .size = starts[group.begin + 1] - starts[group.begin],
+      .begin = bounds[group.begin],
+      .size = bounds[group.begin + 1] - bounds[group.begin],
     };
   });
 

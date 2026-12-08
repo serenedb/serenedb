@@ -45,14 +45,16 @@ namespace irs {
 namespace {
 
 void PrefetchPostings(const TermReader& reader,
-                      std::span<const MultiTermState::Entry> terms) {
+                      std::span<const MultiTermState::Entry> terms,
+                      TrackedAllocator<> alloc) {
   if (const auto* doc = reader.Handles().doc; doc != nullptr) {
     PrefetchDocExtents(
       *doc,
       terms | std::views::transform(
                 [](const MultiTermState::Entry& entry) -> const PostingMeta& {
                   return entry.cookie;
-                }));
+                }),
+      alloc);
   }
 }
 
@@ -89,7 +91,7 @@ QueryBuilder::ptr MultiTermQuery::Finish(ArenaUniquePtr<MultiTermQuery> query,
   query->_postings = sum;
   query->_leaves = static_cast<uint32_t>(terms.size());
   if (terms.size() > 1 && !scorer && query->_state.Reader() != nullptr) {
-    PrefetchPostings(*query->_state.Reader(), terms);
+    PrefetchPostings(*query->_state.Reader(), terms, ctx.memory.Account());
   }
 
   if (terms.size() == 1) {

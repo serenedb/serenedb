@@ -23,9 +23,37 @@
 #include <duckdb.hpp>
 #include <duckdb/storage/shared_object_cache.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/string.hpp>
+#include <string_view>
+
+#include "test_alloc.hpp"
 
 namespace tests {
+
+inline std::string_view StringOf(std::string_view value) { return value; }
+
+inline std::string_view StringOf(irs::bytes_view value) {
+  return irs::ViewCast<char>(value);
+}
+
+template<typename Range>
+irs::containers::TrackedStrings StringsOf(const Range& values) {
+  irs::containers::TrackedStrings strings{TestAccount()};
+  for (const auto& value : values) {
+    strings.push_back(StringOf(value));
+  }
+  return strings;
+}
+
+template<typename... Values>
+irs::containers::TrackedStrings Strings(const Values&... values) {
+  irs::containers::TrackedStrings strings{TestAccount()};
+  strings.reserve(sizeof...(values));
+  (strings.push_back(StringOf(values)), ...);
+  return strings;
+}
 
 inline duckdb::DatabaseInstance& Database() {
   return irs::DuckDBEngine::Instance().instance();
@@ -37,7 +65,7 @@ inline duckdb::SharedObjectCache& Cache() {
 
 inline irs::analysis::MakeContext MakeCtx(
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
-  return {.input = input, .cache = Cache()};
+  return {.input = input, .cache = Cache(), .alloc = TestAccount()};
 }
 
 duckdb::ClientContext& EngineContext();

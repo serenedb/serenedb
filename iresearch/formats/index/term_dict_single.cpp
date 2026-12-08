@@ -174,8 +174,8 @@ SeekTermIterator::ptr SingleTermReader::iterator(const FuzzyConjunction& a,
   return SingleFor(*this, a, arena);
 }
 
-void SingleTermReader::LookupBatch(size_t count, TermAt term,
-                                   FoundTerm found) const {
+void SingleTermReader::LookupBatch(size_t count, TermAt term, FoundTerm found,
+                                   TrackedAllocator<>) const {
   for (size_t i = 0; i != count; ++i) {
     if (term(i) == min()) {
       found(i, _single);
@@ -184,7 +184,7 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term,
 }
 
 bool SingleTermReader::CoverRange(bytes_view from, bytes_view to,
-                                  TermVisitor visit) const {
+                                  TermVisitor visit, TrackedAllocator<>) const {
   if ((from.empty() || from <= min()) && (to.empty() || min() < to)) {
     visit(min(), _single);
   }
@@ -209,11 +209,10 @@ TermPostings& SingleTermReader::PostingsOf(IndexFeatures features,
                                      _has_score_bounds, slot);
 }
 
-void SingleTermReader::VisitPostings(
-  IndexFeatures features, const PostingMeta& meta,
-  absl::FunctionRef<void(TermPostings&)> visit) const {
-  _owner->Postings().VisitPostings(_meta.index_features, features, meta,
-                                   _has_score_bounds, visit);
+void SingleTermReader::ReadDocs(const PostingMeta& meta,
+                                Acceptor acceptor) const {
+  _owner->Postings().ReadDocs(_meta.index_features, meta, _has_score_bounds,
+                              acceptor);
 }
 
 }  // namespace irs::term_dict

@@ -91,6 +91,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -222,7 +223,7 @@ struct BodyField {
   bool Write(duckdb::WriteStream&) const { return true; }
 
   std::string value;
-  mutable irs::analysis::DelimitedTokenizer stream{" "};
+  mutable irs::analysis::DelimitedTokenizer stream{TestAccount(), " "};
 };
 
 struct Index {
@@ -277,14 +278,14 @@ const Index& IndexOf(size_t docs, bool zipf = false) {
 }
 
 irs::Filter::ptr Term(std::string_view term) {
-  auto filter = std::make_unique<irs::ByTerm>();
+  auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   return filter;
 }
 
 irs::Filter::ptr Both(std::string_view lhs, std::string_view rhs) {
-  auto filter = std::make_unique<irs::BooleanFilter>();
+  auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   filter->Add(Term(lhs), irs::Occur::Must);
   filter->Add(Term(rhs), irs::Occur::Must);
   return filter;
@@ -293,7 +294,7 @@ irs::Filter::ptr Both(std::string_view lhs, std::string_view rhs) {
 // Prepared once per benchmark, outside the timed loop: what is being measured
 // is posting iteration, not filter preparation.
 struct Prepared {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::QueryMemory query_memory{budget};
   irs::PlanMemory plan_memory{budget};
   irs::QueryBuilder::ptr query;
@@ -514,7 +515,7 @@ void BmText(benchmark::State& state, uint32_t lhs, uint32_t rhs) {
   const auto rhs_term = ZipfTerm(rhs);
   const auto filter = Both(lhs_term, rhs_term);
 
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::QueryMemory query_memory{budget};
   irs::PlanMemory plan_memory{budget};
   size_t docs = 0;

@@ -21,7 +21,6 @@
 #include "iresearch/formats/column/segment_columns.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <atomic>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
@@ -109,15 +108,16 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
   }
   auto footer = ArenaAllocator{_arena.Account()};
   containers::Fixed<ColumnMeta> columns;
-  ArenaAppender<uint64_t> row_group_starts{footer};
+  ArenaAppender<uint64_t> row_group_starts{_arena};
   format_utils::ReadFooter(
     *_file, FileName(segment_name, kColFile), sizes, _arena.Account(),
     [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
       in.Set<duckdb::DatabaseInstance&>(db);
-      columns = DeserializeColumnMetas(in, kColFieldColumns, "columns", footer,
-                                       _arena, [&](const ColumnMeta& meta) {
-                                         CheckColumnMetaRanges(meta, data_size);
-                                       });
+      columns =
+        DeserializeColumnMetas(in, kColFieldColumns, "columns", footer, _arena);
+      for (const auto& meta : columns) {
+        CheckColumnMetaRanges(meta, data_size);
+      }
       in.ReadOptionalList(
         kColFieldRowGroupStarts, "row_group_starts",
         [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -132,12 +132,10 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
         });
       in.Unset<duckdb::DatabaseInstance>();
     });
-  absl::Cleanup destroy = [this] noexcept { DestroyEach(_readers); };
   Adopt({
     .columns = columns,
     .row_group_starts = row_group_starts.View(),
   });
-  std::move(destroy).Cancel();
 }
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
@@ -147,30 +145,28 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
   for (auto& meta : footer.columns) {
     MoveDataBlocks(meta, _arena);
   }
-  absl::Cleanup destroy = [this] noexcept { DestroyEach(_readers); };
+  const std::span<uint64_t> starts{
+    _arena.Allocate<uint64_t>(footer.row_group_starts.size()),
+    footer.row_group_starts.size()};
+  absl::c_copy(footer.row_group_starts, starts.begin());
+  footer.row_group_starts = starts;
   Adopt(footer);
-  std::move(destroy).Cancel();
 }
 
 void SegmentColumns::Adopt(ColFooter footer) {
   const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
   if (!footer.columns.empty()) {
-    Index(MakeColumnReaders(_arena, footer.columns.size(), [&](size_t i) {
-      return ColumnReader::Make(std::move(footer.columns[i]), file_id, _arena);
-    }));
+    Index(Readers{_arena, footer.columns.size(), [&](auto& reader, size_t i) {
+                    reader = ColumnReader::Make(std::move(footer.columns[i]),
+                                                file_id, _arena);
+                  }});
   }
-  const std::span<uint64_t> starts{
-    _arena.Allocate<uint64_t>(footer.row_group_starts.size()),
-    footer.row_group_starts.size()};
-  absl::c_copy(footer.row_group_starts, starts.begin());
-  _row_group_starts = starts;
+  _row_group_starts = footer.row_group_starts;
 }
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db, Build build)
   : _db{&db}, _ctx{db, nullptr, _arena.Account()} {
-  absl::Cleanup destroy = [this] noexcept { DestroyEach(_readers); };
   Index(build(_arena));
-  std::move(destroy).Cancel();
 }
 
 void SegmentColumns::Index(Readers readers) {
@@ -179,7 +175,7 @@ void SegmentColumns::Index(Readers readers) {
     _arena.Allocate<const ColumnReader*>(_readers.size()), _readers.size()};
   _by_id.reserve(columns.size());
   for (size_t i = 0; i != columns.size(); ++i) {
-    const auto* column = _readers[i];
+    const auto* column = _readers[i].get();
     columns[i] = column;
     const bool ok = _by_id.emplace(column->Id(), column).second;
     SDB_ENSURE(ok, "columns: duplicate column field_id ", column->Id());

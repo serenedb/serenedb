@@ -72,26 +72,26 @@ irs::bstring Bytes(std::string_view text) {
 }
 
 irs::Filter::ptr Term(std::string_view term, irs::field_id field = kBodyId) {
-  auto filter = std::make_unique<irs::ByTerm>();
+  auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   *filter->mutable_field_id() = field;
   filter->mutable_options()->term = Bytes(term);
   return filter;
 }
 
-std::unique_ptr<irs::BooleanFilter> AnyOf(
+irs::TrackedUniquePtr<irs::BooleanFilter> AnyOf(
   std::initializer_list<std::string_view> terms) {
-  auto filter = std::make_unique<irs::BooleanFilter>();
+  auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   for (const auto term : terms) {
-    filter->Add(irs::TermClause{.field = kBodyId, .term = Bytes(term)},
+    filter->Add(irs::TermClause{.field = kBodyId, .term = term},
                 irs::Occur::Should);
   }
   filter->SetMinShouldMatch(1);
   return filter;
 }
 
-std::unique_ptr<irs::ByPhrase> Phrase(
+irs::TrackedUniquePtr<irs::ByPhrase> Phrase(
   std::initializer_list<std::string_view> terms) {
-  auto phrase = std::make_unique<irs::ByPhrase>();
+  auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *phrase->mutable_field_id() = kBodyId;
   for (const auto term : terms) {
     phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -103,7 +103,7 @@ std::unique_ptr<irs::ByPhrase> Phrase(
 class UndescribedFilter final : public irs::Filter {
  public:
   explicit UndescribedFilter(irs::Filter::ptr inner)
-    : _inner{std::move(inner)} {}
+    : irs::Filter{inner->get_allocator()}, _inner{std::move(inner)} {}
 
   irs::QueryBuilder::ptr PrepareSegment(
     const irs::SegmentView& segment,
@@ -294,12 +294,12 @@ TEST_P(ExplainTest, boolean_lists_matched_clauses_and_adds_them_up) {
     }
   }
   {
-    irs::BooleanFilter filter;
-    filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("fox")},
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::TermClause{.field = kBodyId, .term = "fox"},
                irs::Occur::Must);
-    filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("quick")},
+    filter.Add(irs::TermClause{.field = kBodyId, .term = "quick"},
                irs::Occur::Must);
-    filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("dog")},
+    filter.Add(irs::TermClause{.field = kBodyId, .term = "dog"},
                irs::Occur::MustNot);
     const auto rows = Explain(filter, bm25, 1e-5f);
     ASSERT_EQ(2u, rows.size());
@@ -334,8 +334,8 @@ TEST_P(ExplainTest, phrase_sums_the_idf_of_its_terms) {
   auto alternatives = Phrase({"quick"});
   auto& set =
     alternatives->mutable_options()->push_back<irs::TermSetOptions>().terms;
-  set.emplace(Bytes("fox"));
-  set.emplace(Bytes("zebra"));
+  set.push_back("fox");
+  set.push_back("zebra");
   const auto matched = Explain(*alternatives, bm25, 0);
   ASSERT_FALSE(matched.empty());
   for (const auto& row : matched) {
@@ -367,12 +367,12 @@ TEST_P(ExplainTest, prefix_names_each_expanded_term) {
   };
   const std::vector<irs::bstring> expected{Bytes("a"), Bytes("and")};
 
-  irs::ByPrefix constant;
+  irs::ByPrefix constant{TestAccount()};
   *constant.mutable_field_id() = kBodyId;
   constant.mutable_options()->term = Bytes("a");
   EXPECT_EQ(expected, expanded(constant, Role::Max));
 
-  irs::ByPrefix scored;
+  irs::ByPrefix scored{TestAccount()};
   *scored.mutable_field_id() = kBodyId;
   scored.mutable_options()->term = Bytes("a");
   scored.SetScorer(&bm25);
@@ -386,8 +386,8 @@ TEST_P(ExplainTest, an_unscored_clause_names_its_terms) {
   BuildFixture();
   irs::BM25 bm25;
   irs::Unscored unscored;
-  irs::BooleanFilter filter;
-  filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("cat")},
+  irs::BooleanFilter filter{TestAccount()};
+  filter.Add(irs::TermClause{.field = kBodyId, .term = "cat"},
              irs::Occur::Should);
   auto lazy = Term("lazy");
   lazy->SetScorer(&unscored);
@@ -432,11 +432,11 @@ TEST_P(ExplainTest, an_unscored_clause_names_its_terms) {
 TEST_P(ExplainTest, a_fuzzy_match_names_the_term_it_matched) {
   BuildFixture();
   irs::BM25 bm25;
-  irs::ByEditDistanceOptions options;
+  irs::ByEditDistanceOptions options{TestAccount()};
   options.term = Bytes("quik");
   options.max_distance = 1;
-  const auto filter =
-    irs::LowerLevenshtein(kBodyId, irs::DictRef{}, options, irs::kNoBoost);
+  const auto filter = irs::LowerLevenshtein(
+    TestAccount(), kBodyId, irs::DictRef{}, options, irs::kNoBoost);
   ASSERT_NE(nullptr, filter);
   const auto rows = Explain(*filter, bm25, 1e-5f);
   ASSERT_EQ(3u, rows.size());
@@ -455,23 +455,27 @@ TEST_P(ExplainTest, a_fuzzy_match_names_the_term_it_matched) {
 TEST_P(ExplainTest, every_scorer_matches_execution) {
   BuildFixture();
   std::vector<irs::Scorer::ptr> scorers;
-  scorers.push_back(std::make_unique<irs::BM25>());
-  scorers.push_back(std::make_unique<irs::BM25>(1.2f, 0.f));
-  scorers.push_back(std::make_unique<irs::BM25>(1.2f, 1.f));
-  scorers.push_back(std::make_unique<irs::BM25>(0.f, 0.75f));
-  scorers.push_back(std::make_unique<irs::TFIDF>(false));
-  scorers.push_back(std::make_unique<irs::TFIDF>(true));
-  scorers.push_back(std::make_unique<irs::LMJelinekMercer>());
-  scorers.push_back(std::make_unique<irs::LMDirichlet>());
-  scorers.push_back(std::make_unique<irs::IndriDirichlet>());
-  scorers.push_back(std::make_unique<irs::DFI>(irs::DFIMeasure::Standardized));
-  scorers.push_back(std::make_unique<irs::DFI>(irs::DFIMeasure::Saturated));
-  scorers.push_back(std::make_unique<irs::DFI>(irs::DFIMeasure::ChiSquared));
-  scorers.push_back(std::make_unique<irs::IDF>());
-  scorers.push_back(std::make_unique<irs::RawTF>());
-  scorers.push_back(std::make_unique<irs::RawDL>());
-  scorers.push_back(std::make_unique<irs::RawBoost>());
-  scorers.push_back(std::make_unique<irs::ConstantScore>(2.f));
+  const auto account = TestAccount();
+  scorers.push_back(irs::MakeTrackedUnique<irs::BM25>(account));
+  scorers.push_back(irs::MakeTrackedUnique<irs::BM25>(account, 1.2f, 0.f));
+  scorers.push_back(irs::MakeTrackedUnique<irs::BM25>(account, 1.2f, 1.f));
+  scorers.push_back(irs::MakeTrackedUnique<irs::BM25>(account, 0.f, 0.75f));
+  scorers.push_back(irs::MakeTrackedUnique<irs::TFIDF>(account, false));
+  scorers.push_back(irs::MakeTrackedUnique<irs::TFIDF>(account, true));
+  scorers.push_back(irs::MakeTrackedUnique<irs::LMJelinekMercer>(account));
+  scorers.push_back(irs::MakeTrackedUnique<irs::LMDirichlet>(account));
+  scorers.push_back(irs::MakeTrackedUnique<irs::IndriDirichlet>(account));
+  scorers.push_back(
+    irs::MakeTrackedUnique<irs::DFI>(account, irs::DFIMeasure::Standardized));
+  scorers.push_back(
+    irs::MakeTrackedUnique<irs::DFI>(account, irs::DFIMeasure::Saturated));
+  scorers.push_back(
+    irs::MakeTrackedUnique<irs::DFI>(account, irs::DFIMeasure::ChiSquared));
+  scorers.push_back(irs::MakeTrackedUnique<irs::IDF>(account));
+  scorers.push_back(irs::MakeTrackedUnique<irs::RawTF>(account));
+  scorers.push_back(irs::MakeTrackedUnique<irs::RawDL>(account));
+  scorers.push_back(irs::MakeTrackedUnique<irs::RawBoost>(account));
+  scorers.push_back(irs::MakeTrackedUnique<irs::ConstantScore>(account, 2.f));
   for (const auto& scorer : scorers) {
     SCOPED_TRACE(scorer->ToString());
     const auto term = Term("fox");
@@ -491,8 +495,8 @@ TEST_P(ExplainTest, a_branch_keeps_its_own_scorer_or_none) {
   irs::BM25 bm25;
   irs::RawBoost raw_boost;
   irs::Unscored unscored;
-  irs::BooleanFilter filter;
-  filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("fox")},
+  irs::BooleanFilter filter{TestAccount()};
+  filter.Add(irs::TermClause{.field = kBodyId, .term = "fox"},
              irs::Occur::Should);
   auto dog = Term("dog");
   dog->SetScorer(&raw_boost);
@@ -558,8 +562,9 @@ TEST_P(ExplainTest, a_filter_without_statistics_still_explains_its_value) {
     EXPECT_EQ("sum", row.expression);
     EXPECT_TRUE(row.details.empty());
   }
-  for (const auto& row :
-       Explain(UndescribedFilter{std::make_unique<irs::All>()}, bm25, 0)) {
+  for (const auto& row : Explain(
+         UndescribedFilter{irs::MakeTrackedObject<irs::All>(TestAccount())},
+         bm25, 0)) {
     EXPECT_FALSE(irs::field_limits::valid(row.subject.field));
   }
 }
@@ -567,9 +572,9 @@ TEST_P(ExplainTest, a_filter_without_statistics_still_explains_its_value) {
 TEST_P(ExplainTest, a_single_ngram_explains_as_its_term) {
   BuildFixture();
   irs::BM25 bm25;
-  irs::ByNGramSimilarity filter;
+  irs::ByNGramSimilarity filter{TestAccount()};
   *filter.mutable_field_id() = kBodyId;
-  filter.mutable_options()->ngrams.push_back(Bytes("fox"));
+  filter.mutable_options()->ngrams.push_back("fox");
   const auto rows = Explain(filter, bm25, 0);
   ASSERT_EQ(5u, rows.size());
   for (const auto& row : rows) {
@@ -595,7 +600,7 @@ TEST_P(ExplainTest,
        a_match_without_frequency_says_whether_it_scores_its_boost) {
   BuildFixture();
   const irs::BM25 bm25{irs::BM25::K(), irs::BM25::B(), true};
-  irs::All all;
+  irs::All all{TestAccount()};
   for (const auto& row : Explain(all, bm25, 0)) {
     EXPECT_EQ("the match has no term frequency, so the clause scores its boost",
               row.note);
@@ -681,10 +686,11 @@ TEST_P(ExplainTest, rows_explained_backwards_reuse_the_plan_memory) {
 TEST_P(ExplainTest, a_scaled_constant_is_explained_without_growing_the_plan) {
   BuildFixture();
   irs::BM25 bm1{0.f, irs::BM25::B()};
-  irs::ByNGramSimilarity filter;
+  irs::ByNGramSimilarity filter{TestAccount()};
   *filter.mutable_field_id() = kBodyId;
-  filter.mutable_options()->ngrams = {Bytes("quick"), Bytes("fox"),
-                                      Bytes("zebra")};
+  for (const std::string_view ngram : {"quick", "fox", "zebra"}) {
+    filter.mutable_options()->ngrams.push_back(ngram);
+  }
   filter.mutable_options()->threshold = 0.5f;
   const auto& explained = Explain(filter, bm1, 0);
   ASSERT_FALSE(explained.empty());
@@ -730,7 +736,7 @@ TEST_P(ExplainTest, plans_and_rows_are_charged_to_their_account) {
   const auto& row = rows.front();
   const auto base = TrackedMemory();
   {
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{TestAccount()};
     irs::explain::StatsIndex stats{budget};
     irs::ArenaAllocator arena{budget};
     filter->ExplainStats(prepared.Collector(), stats);

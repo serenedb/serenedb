@@ -117,7 +117,7 @@ TEST(PathHierarchyTokenizerTests, test_forward_mode) {
 
 TEST(PathHierarchyTokenizerTests, test_single_element_path) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.reverse = false;
 
@@ -132,7 +132,7 @@ TEST(PathHierarchyTokenizerTests, test_single_element_path) {
 TEST(PathHierarchyTokenizerTests, test_custom_delimiter) {
   Options options;
   options.delimiter = "-";
-  options.replacement = "-";
+  options.replacement = TestString("-");
   options.reverse = false;
 
   std::string_view data = "a-b-c";
@@ -146,7 +146,7 @@ TEST(PathHierarchyTokenizerTests, test_custom_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_reset_multiple_times) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   auto stream =
     PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
@@ -179,7 +179,7 @@ TEST(PathHierarchyTokenizerTests, test_path_with_trailing_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_skip_exceeds_tokens) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 5;
   options.reverse = false;
 
@@ -193,7 +193,7 @@ TEST(PathHierarchyTokenizerTests, test_skip_exceeds_tokens) {
 
 TEST(PathHierarchyTokenizerTests, test_standart_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 2;
   options.reverse = false;
 
@@ -221,7 +221,7 @@ TEST(PathHierarchyTokenizerTests, test_empty_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_reset_without_next) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
 
   auto stream =
     PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
@@ -235,7 +235,7 @@ TEST(PathHierarchyTokenizerTests, test_reset_without_next) {
 
 TEST(PathHierarchyTokenizerTests, test_utf8_characters) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.reverse = false;
 
   std::string_view data = "/café/café/café";
@@ -250,8 +250,8 @@ TEST(PathHierarchyTokenizerTests, test_utf8_characters) {
 
 TEST(PathHierarchyTokenizerTests, test_forward_string_delimiter) {
   Options options;
-  options.delimiter = "::";
-  options.replacement = "::";
+  options.delimiter = TestString("::");
+  options.replacement = TestString("::");
   options.reverse = false;
 
   std::string_view data = "a::b::c";
@@ -265,8 +265,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_string_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_forward_string_delimiter_leading) {
   Options options;
-  options.delimiter = "::";
-  options.replacement = "::";
+  options.delimiter = TestString("::");
+  options.replacement = TestString("::");
   options.reverse = false;
 
   std::string_view data = "::a::b";
@@ -280,7 +280,7 @@ TEST(PathHierarchyTokenizerTests, test_forward_string_delimiter_leading) {
 
 TEST(PathHierarchyTokenizerTests, test_forward_string_delimiter_replacement) {
   Options options;
-  options.delimiter = "::";
+  options.delimiter = TestString("::");
   options.replacement = "|";
   options.reverse = false;
 
@@ -319,8 +319,8 @@ TEST(PathHierarchyTokenizerTests, test_forward_utf8_delimiter_bytes) {
 
 TEST(PathHierarchyTokenizerTests, test_forward_with_different_replacement) {
   Options options;
-  options.delimiter = "/";
-  options.replacement = "_";
+  options.delimiter = TestString("/");
+  options.replacement = TestString("_");
   options.reverse = false;
 
   std::string_view data = "/a/b/c";
@@ -334,7 +334,7 @@ TEST(PathHierarchyTokenizerTests, test_forward_with_different_replacement) {
 
 TEST(PathHierarchyTokenizerTests, test_consecutive_delimiters) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.reverse = false;
 
   std::string_view data = "//a///b//";
@@ -350,7 +350,7 @@ TEST(PathHierarchyTokenizerTests, test_consecutive_delimiters) {
 
 TEST(PathHierarchyTokenizerTests, test_basic_without_leading_delimiter) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.reverse = false;
 
   std::string_view data = "a/b/c";
@@ -364,7 +364,7 @@ TEST(PathHierarchyTokenizerTests, test_basic_without_leading_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_only_delimiter) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.reverse = false;
 
   std::string_view data = "/";
@@ -377,7 +377,7 @@ TEST(PathHierarchyTokenizerTests, test_only_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_only_delimiters) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.reverse = false;
 
   std::string_view data = "//";
@@ -390,7 +390,7 @@ TEST(PathHierarchyTokenizerTests, test_only_delimiters) {
 
 TEST(PathHierarchyTokenizerTests, test_delimiter_in_replacement) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "//";
   options.reverse = false;
 
@@ -405,7 +405,7 @@ TEST(PathHierarchyTokenizerTests, test_delimiter_in_replacement) {
 
 TEST(PathHierarchyTokenizerTests, test_forward_basic_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 1;
   options.reverse = false;
 
@@ -419,7 +419,7 @@ TEST(PathHierarchyTokenizerTests, test_forward_basic_skip) {
 
 TEST(PathHierarchyTokenizerTests, test_forward_end_of_delimiter_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 1;
   options.reverse = false;
 
@@ -434,7 +434,7 @@ TEST(PathHierarchyTokenizerTests, test_forward_end_of_delimiter_skip) {
 
 TEST(PathHierarchyTokenizerTests, test_forward_start_of_char_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 1;
   options.reverse = false;
 
@@ -449,7 +449,7 @@ TEST(PathHierarchyTokenizerTests, test_forward_start_of_char_skip) {
 TEST(PathHierarchyTokenizerTests,
      test_forward_start_of_char_end_of_delimiter_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 1;
   options.reverse = false;
 
@@ -464,7 +464,7 @@ TEST(PathHierarchyTokenizerTests,
 
 TEST(PathHierarchyTokenizerTests, test_forward_only_delimiter_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 1;
   options.reverse = false;
 
@@ -478,7 +478,7 @@ TEST(PathHierarchyTokenizerTests, test_forward_only_delimiter_skip) {
 
 TEST(PathHierarchyTokenizerTests, test_forward_only_delimiters_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 1;
   options.reverse = false;
 
@@ -508,8 +508,8 @@ TEST(PathHierarchyTokenizerTests, test_windows_path) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_mode) {
   Options options;
-  options.delimiter = ".";
-  options.replacement = "-";
+  options.delimiter = TestString(".");
+  options.replacement = TestString("-");
   options.reverse = true;
 
   std::string_view data("www.example.com");
@@ -524,8 +524,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_mode) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_domain_skip) {
   Options options;
-  options.delimiter = ".";
-  options.replacement = "-";
+  options.delimiter = TestString(".");
+  options.replacement = TestString("-");
   options.skip = 2;
   options.reverse = true;
 
@@ -540,7 +540,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_domain_skip) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_basic) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.reverse = true;
   options.skip = 0;
@@ -556,7 +556,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_basic) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_end_of_delimiter) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.reverse = true;
   options.skip = 0;
@@ -573,7 +573,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_end_of_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_start_of_char_end_of_delimiter) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.reverse = true;
   options.skip = 0;
@@ -589,7 +589,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_start_of_char_end_of_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiter) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.reverse = true;
   options.skip = 0;
@@ -604,7 +604,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiters) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.reverse = true;
   options.skip = 0;
@@ -619,7 +619,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiters) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_delimiter_in_replacement) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "//";
   options.reverse = true;
 
@@ -635,7 +635,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_delimiter_in_replacement) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_end_of_delimiter_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.skip = 1;
   options.reverse = true;
@@ -651,7 +651,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_end_of_delimiter_skip) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiter_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.skip = 1;
   options.reverse = true;
@@ -666,7 +666,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiter_skip) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiters_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.skip = 1;
   options.reverse = true;
@@ -681,7 +681,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_only_delimiters_skip) {
 
 TEST(PathHierarchyTokenizerTests, test_start_of_char_end_of_delimiter) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.reverse = false;
 
   std::string_view data = "a/b/c/";
@@ -714,7 +714,7 @@ TEST(PathHierarchyTokenizerTests, test_tokenizer_via_analyzer_forward) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_start_of_char_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.skip = 1;
   options.reverse = true;
@@ -730,7 +730,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_start_of_char_skip) {
 TEST(PathHierarchyTokenizerTests,
      test_reverse_start_of_char_end_of_delimiter_skip) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.skip = 1;
   options.reverse = true;
@@ -745,7 +745,7 @@ TEST(PathHierarchyTokenizerTests,
 
 TEST(PathHierarchyTokenizerTests, test_reverse_skip2) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
   options.skip = 2;
   options.reverse = true;
@@ -761,8 +761,8 @@ TEST(PathHierarchyTokenizerTests, test_reverse_skip2) {
 TEST(PathHierarchyTokenizerTests,
      test_reverse_with_replacement_char_collision) {
   PathHierarchyTokenizer::Options options;
-  options.delimiter = "/";
-  options.replacement = "_";
+  options.delimiter = TestString("/");
+  options.replacement = TestString("_");
   options.reverse = true;
 
   std::string_view data = "foo_bar/baz";
@@ -776,7 +776,7 @@ TEST(PathHierarchyTokenizerTests,
 
 TEST(PathHierarchyTokenizerTests, test_forward_offset_with_long_replacement) {
   PathHierarchyTokenizer::Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "---";
   options.reverse = false;
   options.skip = 0;
@@ -792,7 +792,7 @@ TEST(PathHierarchyTokenizerTests, test_forward_offset_with_long_replacement) {
 
 TEST(PathHierarchyTokenizerTests, test_replacement_contains_delimiter) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "_/_";
 
   std::string_view data = "a/b";
@@ -804,7 +804,7 @@ TEST(PathHierarchyTokenizerTests, test_replacement_contains_delimiter) {
 
 TEST(PathHierarchyTokenizerTests, test_skip_exactly_max) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 3;
   options.reverse = false;
 
@@ -817,7 +817,7 @@ TEST(PathHierarchyTokenizerTests, test_skip_exactly_max) {
 
 TEST(PathHierarchyTokenizerTests, test_skip_more_than_max) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.skip = 4;
   options.reverse = false;
 
@@ -830,7 +830,7 @@ TEST(PathHierarchyTokenizerTests, test_skip_more_than_max) {
 
 TEST(PathHierarchyTokenizerTests, test_reverse_consecutive_delimiters) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.reverse = true;
 
   std::string_view data = "a//b";
@@ -843,7 +843,7 @@ TEST(PathHierarchyTokenizerTests, test_reverse_consecutive_delimiters) {
 
 TEST(PathHierarchyTokenizerTests, test_long_path_exceeding_buffer) {
   Options options;
-  options.delimiter = "/";
+  options.delimiter = TestString("/");
   options.replacement = "/";
 
   std::string segment(5, 'a');
@@ -903,8 +903,8 @@ TEST(PathHierarchyTokenizerTests, test_load_json) {
     std::string_view data = "a.b.c";
     auto stream = PathHierarchyTokenizer::Make(
       Options{
-        .delimiter = ".",
-        .replacement = ".",
+        .delimiter = TestString("."),
+        .replacement = TestString("."),
       },
       tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
@@ -918,8 +918,8 @@ TEST(PathHierarchyTokenizerTests, test_load_json) {
     std::string_view data = "www.example.com";
     auto stream = PathHierarchyTokenizer::Make(
       Options{
-        .delimiter = ".",
-        .replacement = ".",
+        .delimiter = TestString("."),
+        .replacement = TestString("."),
         .reverse = true,
       },
       tests::MakeCtx());
@@ -952,8 +952,8 @@ TEST(PathHierarchyTokenizerTests, test_load_options) {
   // is direct construction with the same delimiter value -- the
   // round-trip itself is covered by VPack serializer tests elsewhere.
   std::string_view data = "/a/b";
-  auto stream =
-    PathHierarchyTokenizer::Make(Options{.delimiter = "/"}, tests::MakeCtx());
+  auto stream = PathHierarchyTokenizer::Make(
+    Options{.delimiter = TestString("/")}, tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 
   AssertTokenStreamContents(stream.get(), data, {"/a", "/a/b"}, {0, 0}, {2, 4});
@@ -976,11 +976,14 @@ TEST(PathHierarchyTokenizerTests, native_fills_match_pull) {
   configs.push_back(Options{.reverse = true});
   configs.push_back(Options{.skip = 1});
   configs.push_back(Options{.skip = 1, .reverse = true});
-  configs.push_back(Options{.delimiter = ".", .replacement = "-"});
   configs.push_back(
-    Options{.delimiter = ".", .replacement = "-", .reverse = true});
-  configs.push_back(Options{.delimiter = "::", .replacement = "->"});
-  configs.push_back(Options{.delimiter = "//"});
+    Options{.delimiter = TestString("."), .replacement = TestString("-")});
+  configs.push_back(Options{.delimiter = TestString("."),
+                            .replacement = TestString("-"),
+                            .reverse = true});
+  configs.push_back(
+    Options{.delimiter = TestString("::"), .replacement = TestString("->")});
+  configs.push_back(Options{.delimiter = TestString("//")});
 
   for (size_t c = 0; c < configs.size(); ++c) {
     auto pull_stream =
@@ -1037,13 +1040,13 @@ TEST(PathHierarchyTokenizerTests, test_forward_skip_with_replacement) {
                               expected_starts, expected_ends);
   };
 
-  test(Options{.replacement = "_", .skip = 1}, "a/b/c/d",
+  test(Options{.replacement = TestString("_"), .skip = 1}, "a/b/c/d",
        {"_b", "_b_c", "_b_c_d"}, {1, 1, 1}, {3, 5, 7});
-  test(Options{.replacement = "_", .skip = 1}, "/a/b/c", {"_b", "_b_c"}, {2, 2},
-       {4, 6});
-  test(Options{.replacement = "__", .skip = 1}, "a/b/c", {"__b", "__b__c"},
-       {1, 1}, {3, 5});
-  test(Options{.replacement = "_", .skip = 2}, "/a/b/c/d/e",
+  test(Options{.replacement = TestString("_"), .skip = 1}, "/a/b/c",
+       {"_b", "_b_c"}, {2, 2}, {4, 6});
+  test(Options{.replacement = TestString("__"), .skip = 1}, "a/b/c",
+       {"__b", "__b__c"}, {1, 1}, {3, 5});
+  test(Options{.replacement = TestString("_"), .skip = 2}, "/a/b/c/d/e",
        {"_c", "_c_d", "_c_d_e"}, {4, 4, 4}, {6, 8, 10});
 }
 
@@ -1060,14 +1063,14 @@ TEST(PathHierarchyTokenizerTests, test_forward_overlapping_delimiter) {
                               expected_starts, expected_ends);
   };
 
-  test(Options{.delimiter = "aa", .replacement = "aa"}, "aaXaaa",
-       {"aaX", "aaXaaa"}, {0, 0}, {3, 6});
-  test(Options{.delimiter = "aa", .replacement = "-"}, "aaXaaa", {"-X", "-X-a"},
-       {0, 0}, {3, 6});
-  test(Options{.delimiter = "aa", .replacement = "-"}, "aaaa", {"-", "--"},
-       {0, 0}, {2, 4});
-  test(Options{.delimiter = "aa", .replacement = "-"}, "XaaaaY",
-       {"X", "X-", "X--Y"}, {0, 0, 0}, {1, 3, 6});
+  test(Options{.delimiter = TestString("aa"), .replacement = TestString("aa")},
+       "aaXaaa", {"aaX", "aaXaaa"}, {0, 0}, {3, 6});
+  test(Options{.delimiter = TestString("aa"), .replacement = TestString("-")},
+       "aaXaaa", {"-X", "-X-a"}, {0, 0}, {3, 6});
+  test(Options{.delimiter = TestString("aa"), .replacement = TestString("-")},
+       "aaaa", {"-", "--"}, {0, 0}, {2, 4});
+  test(Options{.delimiter = TestString("aa"), .replacement = TestString("-")},
+       "XaaaaY", {"X", "X-", "X--Y"}, {0, 0, 0}, {1, 3, 6});
 }
 
 TEST(PathHierarchyTokenizerTests, test_reverse_overlapping_delimiter) {
@@ -1083,12 +1086,18 @@ TEST(PathHierarchyTokenizerTests, test_reverse_overlapping_delimiter) {
                               expected_starts, expected_ends);
   };
 
-  test(Options{.delimiter = "aa", .replacement = "aa", .reverse = true},
+  test(Options{.delimiter = TestString("aa"),
+               .replacement = TestString("aa"),
+               .reverse = true},
        "aaXaaa", {"aaXaaa", "Xaaa", "a"}, {0, 2, 5}, {6, 6, 6});
-  test(Options{.delimiter = "aa", .replacement = "-", .reverse = true},
+  test(Options{.delimiter = TestString("aa"),
+               .replacement = TestString("-"),
+               .reverse = true},
        "aaXaaa", {"-X-a", "X-a", "a"}, {0, 2, 5}, {6, 6, 6});
-  test(Options{.delimiter = "aa", .replacement = "-", .reverse = true}, "aaaa",
-       {"--", "-"}, {0, 2}, {4, 4});
+  test(Options{.delimiter = TestString("aa"),
+               .replacement = TestString("-"),
+               .reverse = true},
+       "aaaa", {"--", "-"}, {0, 2}, {4, 4});
 }
 
 TEST(PathHierarchyTokenizerTests, test_reverse_skip_window_straddle) {
@@ -1104,12 +1113,16 @@ TEST(PathHierarchyTokenizerTests, test_reverse_skip_window_straddle) {
                               expected_starts, expected_ends);
   };
 
-  test(
-    Options{.delimiter = "aa", .replacement = "aa", .skip = 1, .reverse = true},
-    "aaaa", {"aaa", "a"}, {0, 2}, {3, 3});
-  test(
-    Options{.delimiter = "aa", .replacement = "-", .skip = 1, .reverse = true},
-    "aaaa", {"-a", "a"}, {0, 2}, {3, 3});
+  test(Options{.delimiter = TestString("aa"),
+               .replacement = TestString("aa"),
+               .skip = 1,
+               .reverse = true},
+       "aaaa", {"aaa", "a"}, {0, 2}, {3, 3});
+  test(Options{.delimiter = TestString("aa"),
+               .replacement = TestString("-"),
+               .skip = 1,
+               .reverse = true},
+       "aaaa", {"-a", "a"}, {0, 2}, {3, 3});
 }
 
 TEST(PathHierarchyTokenizerTests, test_deep_path_with_replacement) {
@@ -1121,8 +1134,8 @@ TEST(PathHierarchyTokenizerTests, test_deep_path_with_replacement) {
   }
 
   {
-    auto stream = PathHierarchyTokenizer::Make(Options{.replacement = "_"},
-                                               tests::MakeCtx());
+    auto stream = PathHierarchyTokenizer::Make(
+      Options{.replacement = TestString("_")}, tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     auto tokens = tests::Analyze(*stream, data);
     ASSERT_TRUE(tokens.has_value());
@@ -1138,7 +1151,8 @@ TEST(PathHierarchyTokenizerTests, test_deep_path_with_replacement) {
 
   {
     auto stream = PathHierarchyTokenizer::Make(
-      Options{.replacement = "_", .reverse = true}, tests::MakeCtx());
+      Options{.replacement = TestString("_"), .reverse = true},
+      tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     auto tokens = tests::Analyze(*stream, data);
     ASSERT_TRUE(tokens.has_value());
@@ -1183,14 +1197,14 @@ TEST(PathHierarchyTokenizerTests, test_replaced_matches_view_tokens) {
       for (const uint32_t skip : {0, 1, 2}) {
         for (const bool reverse : {false, true}) {
           auto view_stream = PathHierarchyTokenizer::Make(
-            Options{.delimiter = std::string{delim},
-                    .replacement = std::string{delim},
+            Options{.delimiter = TestString(delim),
+                    .replacement = TestString(delim),
                     .skip = skip,
                     .reverse = reverse},
             tests::MakeCtx());
           auto replace_stream = PathHierarchyTokenizer::Make(
-            Options{.delimiter = std::string{delim},
-                    .replacement = std::string{replacement},
+            Options{.delimiter = TestString(delim),
+                    .replacement = TestString(replacement),
                     .skip = skip,
                     .reverse = reverse},
             tests::MakeCtx());
@@ -1237,8 +1251,8 @@ TEST(PathHierarchyTokenizerTests, column_fill_matches_per_value) {
   std::vector<Options> configs;
   for (const bool reverse : {false, true}) {
     for (const std::string_view replacement : {"/", "::"}) {
-      configs.push_back(Options{.delimiter = "/",
-                                .replacement = std::string{replacement},
+      configs.push_back(Options{.delimiter = TestString("/"),
+                                .replacement = TestString(replacement),
                                 .reverse = reverse});
     }
   }
@@ -1361,28 +1375,32 @@ void AssertColumnFillWaveSplit(Options options,
 TEST(PathHierarchyTokenizerTests, column_fill_wave_split_replaced_prefixes) {
   {
     SCOPED_TRACE("single_char_delimiter");
-    AssertColumnFillWaveSplit(Options{.delimiter = "/", .replacement = "::"},
-                              {"a/b/c", "aa/bb/cc/dd", "x/y/"});
+    AssertColumnFillWaveSplit(
+      Options{.delimiter = TestString("/"), .replacement = TestString("::")},
+      {"a/b/c", "aa/bb/cc/dd", "x/y/"});
   }
   {
     SCOPED_TRACE("two_char_delimiter");
-    AssertColumnFillWaveSplit(Options{.delimiter = "//", .replacement = "::"},
-                              {"a//b//c", "aa//bb//cc//dd", "x//y//"});
+    AssertColumnFillWaveSplit(
+      Options{.delimiter = TestString("//"), .replacement = TestString("::")},
+      {"a//b//c", "aa//bb//cc//dd", "x//y//"});
   }
 }
 
 TEST(PathHierarchyTokenizerTests, column_fill_wave_split_replaced_suffixes) {
   {
     SCOPED_TRACE("single_char_delimiter");
-    AssertColumnFillWaveSplit(
-      Options{.delimiter = "/", .replacement = "::", .reverse = true},
-      {"a/b/c", "aa/bb/cc/dd", "x/y/"});
+    AssertColumnFillWaveSplit(Options{.delimiter = TestString("/"),
+                                      .replacement = TestString("::"),
+                                      .reverse = true},
+                              {"a/b/c", "aa/bb/cc/dd", "x/y/"});
   }
   {
     SCOPED_TRACE("two_char_delimiter");
-    AssertColumnFillWaveSplit(
-      Options{.delimiter = "//", .replacement = "::", .reverse = true},
-      {"a//b//c", "aa//bb//cc//dd", "x//y//"});
+    AssertColumnFillWaveSplit(Options{.delimiter = TestString("//"),
+                                      .replacement = TestString("::"),
+                                      .reverse = true},
+                              {"a//b//c", "aa//bb//cc//dd", "x//y//"});
   }
 }
 

@@ -99,7 +99,7 @@ struct ScoreBoundSource : AttributeProvider, memory::ArenaOnly {
 };
 
 struct ScoreBoundWriter {
-  using ptr = std::unique_ptr<ScoreBoundWriter>;
+  using ptr = TrackedUniquePtr<ScoreBoundWriter>;
 
   virtual ~ScoreBoundWriter() = default;
 
@@ -127,8 +127,8 @@ struct ScoreContext {
   score_t boost = kNoBoost;
 };
 
-struct Scorer : RootCounted {
-  using ptr = std::unique_ptr<Scorer>;
+struct Scorer {
+  using ptr = TrackedUniquePtr<Scorer>;
 
   virtual ~Scorer() = default;
 
@@ -151,7 +151,8 @@ struct Scorer : RootCounted {
     return PrepareScorer(ctx).Score();
   }
 
-  virtual ScoreBoundWriter::ptr PrepareScoreBoundWriter() const = 0;
+  virtual ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    TrackedAllocator<> alloc) const = 0;
 
   virtual ScoreBoundSource::ptr PrepareScoreBoundSource(
     PlanMemory& memory) const = 0;
@@ -194,7 +195,8 @@ class ScorerBase : public Scorer {
   static_assert(std::is_void_v<StatsType> ||
                 std::is_trivially_constructible_v<StatsType>);
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const override {
+  ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    TrackedAllocator<>) const override {
     return nullptr;
   }
 

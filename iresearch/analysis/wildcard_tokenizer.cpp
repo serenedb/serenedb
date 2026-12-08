@@ -36,9 +36,9 @@ Tokenizer::ptr WildcardTokenizer::Make(const Options& options,
                                        const MakeContext& ctx) {
   const bool binary_terms =
     ResolvePatternTermType(options, ctx.input) == duckdb::LogicalTypeId::BLOB;
-  return std::make_unique<WildcardTokenizer>(
-    CreateTokenizer(options.base_analyzer, ctx.cache), options.ngram_size,
-    binary_terms);
+  return MakeTrackedObject<WildcardTokenizer>(
+    ctx.alloc, CreateTokenizer(options.base_analyzer, ctx.cache, ctx.alloc),
+    options.ngram_size, binary_terms);
 }
 
 duckdb::LogicalTypeId WildcardTokenizer::ResolvePatternTermType(
@@ -60,8 +60,8 @@ namespace {
 
 constexpr byte_type kBoundary = WildcardTokenizer::kBoundary;
 
-void AppendEncodedTerm(containers::TrackedBuffer<byte_type>& terms,
-                       TrackedAllocator<> alloc, duckdb::string_t term) {
+void AppendEncodedTerm(TrackedScratchVector<byte_type>& terms,
+                       duckdb::string_t term) {
   const size_t size = term.GetSize();
   if (size > std::numeric_limits<int32_t>::max()) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -70,7 +70,9 @@ void AppendEncodedTerm(containers::TrackedBuffer<byte_type>& terms,
                             std::numeric_limits<int32_t>::max(), " bytes"));
   }
   const auto vlen = bytes_io<uint32_t>::vsize(static_cast<uint32_t>(size));
-  auto* data = terms.Append(alloc, vlen + 1 + size + 1);
+  const auto idx = terms.size();
+  terms.resize(idx + vlen + 1 + size + 1);
+  auto* data = terms.data() + idx;
   WriteVarint<uint32_t>(static_cast<uint32_t>(size), data);
   *data++ = kBoundary;
   std::memcpy(data, term.GetData(), size);
@@ -80,28 +82,26 @@ void AppendEncodedTerm(containers::TrackedBuffer<byte_type>& terms,
 struct EncodeConsumer final : TokenConsumer {
   static constexpr TokenLayout kLayout = TokenLayout::Terms;
 
-  explicit EncodeConsumer(containers::TrackedBuffer<byte_type>& terms,
-                          TrackedAllocator<> alloc) noexcept
-    : terms{&terms}, alloc{alloc} {}
+  explicit EncodeConsumer(TrackedScratchVector<byte_type>& terms) noexcept
+    : terms{&terms} {}
 
   void Prepare(duckdb::string_t) noexcept {
     from = terms->size();
     ascii = true;
   }
 
-  void Discard() noexcept { terms->Truncate(from); }
+  void Discard() noexcept { terms->resize(from); }
 
   void Consume(TokenBatch& batch, DocRuns) final {
     for (const auto& term : batch.Terms()) {
-      AppendEncodedTerm(*terms, alloc, term);
+      AppendEncodedTerm(*terms, term);
       if (track_ascii) {
         ascii &= classify::IsAsciiValue(term.GetData(), term.GetSize());
       }
     }
   }
 
-  containers::TrackedBuffer<byte_type>* terms;
-  TrackedAllocator<> alloc;
+  TrackedScratchVector<byte_type>* terms;
   size_t from = 0;
   bool track_ascii = true;
   bool ascii = true;
@@ -109,10 +109,7 @@ struct EncodeConsumer final : TokenConsumer {
 
 }  // namespace
 
-WildcardTokenizer::~WildcardTokenizer() {
-  _terms.Free(Allocator());
-  _fill_bounds.Free(Allocator());
-}
+WildcardTokenizer::~WildcardTokenizer() = default;
 
 std::tuple<bool> WildcardTokenizer::PrepareBatch(BlockTraits traits) {
   return {traits.ascii};
@@ -120,7 +117,7 @@ std::tuple<bool> WildcardTokenizer::PrepareBatch(BlockTraits traits) {
 
 template<TokenLayout Layout, bool KnownAscii>
 bool WildcardTokenizer::AppendValue(duckdb::string_t raw, TokenSink& out) {
-  EncodeConsumer consumer{_terms, Allocator()};
+  EncodeConsumer consumer{_terms};
   if constexpr (KnownAscii) {
     consumer.track_ascii = !_base_keeps_ascii;
   } else {
@@ -151,7 +148,7 @@ bool WildcardTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
                         _terms.clear();
                         bool ascii = true;
                         for (const auto& term : tokens) {
-                          AppendEncodedTerm(_terms, Allocator(), term);
+                          AppendEncodedTerm(_terms, term);
                           if constexpr (!ascii_tag()) {
                             ascii = ascii && classify::IsAsciiValue(
                                                term.GetData(), term.GetSize());
@@ -200,7 +197,7 @@ void WildcardTokenizer::EmitTermGrams(TokenSink& sink, const byte_type* term,
     nsym = static_cast<uint32_t>(classify::BuildUtf8CpBounds(
       term, size,
       simdutf::validate_utf8(reinterpret_cast<const char*>(term) + 1, size - 2),
-      _fill_bounds, Allocator()));
+      _fill_bounds));
     bounds = _fill_bounds.data();
   }
   const auto n = static_cast<uint32_t>(_ngram.min_gram());
@@ -238,21 +235,23 @@ void WildcardTokenizer::EmitTerms(TokenSink& sink, size_t from) {
   }
 }
 
-WildcardTokenizer::WildcardTokenizer(Tokenizer::ptr base_analyzer,
+WildcardTokenizer::WildcardTokenizer(TrackedAllocator<> alloc,
+                                     Tokenizer::ptr base_analyzer,
                                      size_t ngram_size, bool binary_terms)
-  : TypedTokenizer{kTraits},
+  : TypedTokenizer{alloc, kTraits},
     _analyzer{std::move(base_analyzer)},
-    _ngram{NGramTokenizer::Options{
-      ngram_size,
-      ngram_size,
-      false,
-      NGramTokenizer::InputType::UTF8,
-      {},
-      {},
-    }},
+    _ngram{alloc,
+           NGramTokenizer::Options{
+             ngram_size,
+             ngram_size,
+             false,
+             NGramTokenizer::InputType::UTF8,
+           }},
+    _terms{Scratch()},
+    _fill_bounds{Scratch()},
     _binary_terms{binary_terms} {
   if (!_analyzer) {
-    _analyzer = std::make_unique<KeywordTokenizer>();
+    _analyzer = MakeTrackedObject<KeywordTokenizer>(alloc);
   }
   _base_keeps_ascii = _analyzer->Traits().keeps_ascii;
 }

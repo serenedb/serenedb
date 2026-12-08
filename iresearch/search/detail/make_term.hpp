@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -38,7 +36,6 @@
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
-#include "iresearch/utils/owned.hpp"
 
 namespace irs::detail {
 
@@ -73,10 +70,9 @@ typename Family::Result MakeConstantRows(const MultiTermQuery& query,
                                          const Ctx& ctx, ScoreMergeType merge) {
   auto& memory = Family::MemoryOf(ctx);
   auto local = ArenaAllocator{memory.Account()};
-  ArenaVector<FillNode*> rows{local};
-  absl::Cleanup drop = [&] noexcept { DestroyEach(rows); };
-  if (!PushOwned(rows,
-                 query.PlanFill({.memory = memory}, ScoreMergeType::Noop))) {
+  ArenaVector<FillNode::ptr> rows{local};
+  if (!rows.emplace_back(
+        query.PlanFill({.memory = memory}, ScoreMergeType::Noop))) {
     return {};
   }
   const TermScoring absorb{

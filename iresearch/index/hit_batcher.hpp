@@ -122,8 +122,8 @@ class HitBatcher {
     uint8_t scratch_idx = 0;
     duckdb::LogicalType out_type;
     irs::ColumnReader::ScanState state;
-    ArenaUniquePtr<irs::ColumnReader::PointReader> point;
-    ArenaUniquePtr<ExtractBinding> extract_binding;
+    std::optional<irs::ColumnReader::PointReader> point;
+    std::optional<ExtractBinding> extract_binding;
     std::array<std::optional<irs::ColumnReader::VectorScratch>, 2> scratch;
   };
 

@@ -40,7 +40,7 @@ using namespace std::string_view_literals;
 
 TEST(string_token_stream_tests, next_end) {
   const std::string str("QBVnCx4NCizekHA");
-  KeywordTokenizer ts;
+  KeywordTokenizer ts{TestAccount()};
 
   {
     const auto tokens = tests::Analyze(ts, str);
@@ -130,7 +130,7 @@ TEST(numeric_terms_test, block_matches_per_value) {
 }
 
 TEST(string_token_stream_tests, native_batch_fill) {
-  irs::KeywordTokenizer stream;
+  irs::KeywordTokenizer stream{TestAccount()};
   const std::string long_value(64, 'x');
 
   for (const auto v :
@@ -153,7 +153,7 @@ TEST(string_token_stream_tests, native_batch_fill) {
 }
 
 TEST(string_token_stream_tests, native_column_fill) {
-  irs::KeywordTokenizer stream;
+  irs::KeywordTokenizer stream{TestAccount()};
   ASSERT_TRUE(stream.Traits().unique);
   ASSERT_TRUE(stream.Traits().keyword);
 
@@ -199,7 +199,7 @@ TEST(string_token_stream_tests, native_column_fill) {
 }
 
 TEST(string_token_stream_tests, native_column_fill_dictionary) {
-  irs::KeywordTokenizer stream;
+  irs::KeywordTokenizer stream{TestAccount()};
 
   duckdb::Vector vec{duckdb::LogicalType::VARCHAR};
   auto* slots = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec);
@@ -245,7 +245,7 @@ TEST(string_token_stream_tests, column_suspension) {
                       static_cast<uint32_t>(storage[i].size()));
   }
 
-  irs::KeywordTokenizer stream;
+  irs::KeywordTokenizer stream{TestAccount()};
   size_t flushes = 0;
   size_t consumed = 0;
   const auto on_flush = [&](irs::TokenBatch& batch, irs::DocRuns runs) {
@@ -455,7 +455,7 @@ class SynthTermTokenizer final
 }  // namespace
 
 TEST(token_sink_tests, value_tokens) {
-  irs::analysis::DelimitedTokenizer stream{","};
+  irs::analysis::DelimitedTokenizer stream{TestAccount(), ","};
   std::string csv;
   for (size_t i = 0; i < 1500; ++i) {
     csv += "t" + std::to_string(i) + ",";
@@ -565,7 +565,7 @@ class OneTokenMockTokenizer final
 TEST(token_sink_tests, unique_hint) {
   OneTokenMockTokenizer stream;
   ASSERT_TRUE(stream.Traits().unique);
-  ASSERT_TRUE(irs::KeywordTokenizer{}.Traits().unique);
+  ASSERT_TRUE(irs::KeywordTokenizer{TestAccount()}.Traits().unique);
   ASSERT_FALSE(tests::EmptyTokenizer{}.Traits().unique);
 
   const std::string a{"aaa"};

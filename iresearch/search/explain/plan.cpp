@@ -22,14 +22,17 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
+#include <absl/functional/function_ref.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <duckdb/common/types/string_type.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -48,6 +51,7 @@
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -273,13 +277,8 @@ using Part = std::variant<LeafPart, GroupPart>;
 class GroupPart {
  public:
   GroupPart(ArenaAllocator& arena, Planner plan, bool max,
-            std::optional<score_t> absorbed)
-    : _cursor{.plan = std::move(plan)},
-      _parts{arena},
-      _max{max},
-      _absorbed{absorbed} {}
-
-  void Add(Part part);
+            std::optional<score_t> absorbed, size_t count,
+            absl::FunctionRef<Part(size_t)> make);
 
   Outcome Explain(doc_id_t doc, Node& out);
 
@@ -287,10 +286,19 @@ class GroupPart {
 
  private:
   Cursor _cursor;
-  ArenaVector<Part> _parts;
+  containers::Fixed<Part> _parts;
   bool _max;
   std::optional<score_t> _absorbed;
 };
+
+GroupPart::GroupPart(ArenaAllocator& arena, Planner plan, bool max,
+                     std::optional<score_t> absorbed, size_t count,
+                     absl::FunctionRef<Part(size_t)> make)
+  : _cursor{.plan = std::move(plan)},
+    _parts{arena, count, std::piecewise_construct,
+           [&](size_t i) { return std::tuple<Part>{make(i)}; }},
+    _max{max},
+    _absorbed{absorbed} {}
 
 Outcome ExplainPart(Part& part, doc_id_t doc, Node& out) {
   return std::visit(
@@ -300,8 +308,6 @@ Outcome ExplainPart(Part& part, doc_id_t doc, Node& out) {
 void UnplanPart(Part& part) {
   std::visit([](auto& alternative) { alternative.Unplan(); }, part);
 }
-
-void GroupPart::Add(Part part) { _parts.push_back(std::move(part)); }
 
 void GroupPart::Unplan() {
   _cursor.node = nullptr;
@@ -498,14 +504,17 @@ class Builder {
 
   GroupPart MakeTerms(const MultiTermQuery& query) {
     const auto& state = query.State();
-    GroupPart group{_memory, Planner{},
-                    query.MergeType() == ScoreMergeType::Max, std::nullopt};
     const auto* const scorer = query.Stats(Scoring()).scorer;
-    for (const auto& entry : state.Terms()) {
-      group.Add(MakeClause(
-        detail::ClauseOf(entry, state.Reader(), scorer, query.Boost())));
-    }
-    return group;
+    const auto terms = state.Terms();
+    return GroupPart{_memory,
+                     Planner{},
+                     query.MergeType() == ScoreMergeType::Max,
+                     std::nullopt,
+                     terms.size(),
+                     [&](size_t i) -> Part {
+                       return MakeClause(detail::ClauseOf(
+                         terms[i], state.Reader(), scorer, query.Boost()));
+                     }};
   }
 
   GroupPart MakeBoolean(const BooleanQuery& query) {
@@ -519,22 +528,34 @@ class Builder {
         scores_all(query.Bucket(Occur::Should))) {
       absorbed = query.Absorbed(_probes, _fetcher);
     }
-    GroupPart group{_memory,
-                    [&query, &memory = _probes] {
-                      return query.PlanProbe(
-                        detail::ScoredCtx{.memory = memory}, 1);
-                    },
-                    query.MergeType() == ScoreMergeType::Max, absorbed};
-    for (const auto occur : {Occur::Must, Occur::Should}) {
+    constexpr std::array kScoredOccurs{Occur::Must, Occur::Should};
+    size_t count = 0;
+    for (const auto occur : kScoredOccurs) {
       const auto& bucket = query.Bucket(occur);
-      for (const auto& clause : bucket.postings) {
-        group.Add(MakeClause(clause));
-      }
-      for (const auto& child : bucket.filters) {
-        group.Add(Make(*child));
-      }
+      count += bucket.postings.size() + bucket.filters.size();
     }
-    return group;
+    return GroupPart{_memory,
+                     [&query, &memory = _probes] {
+                       return query.PlanProbe(
+                         detail::ScoredCtx{.memory = memory}, 1);
+                     },
+                     query.MergeType() == ScoreMergeType::Max,
+                     absorbed,
+                     count,
+                     [&](size_t i) -> Part {
+                       for (const auto occur : kScoredOccurs) {
+                         const auto& bucket = query.Bucket(occur);
+                         if (i < bucket.postings.size()) {
+                           return MakeClause(bucket.postings[i]);
+                         }
+                         i -= bucket.postings.size();
+                         if (i < bucket.filters.size()) {
+                           return Make(*bucket.filters[i]);
+                         }
+                         i -= bucket.filters.size();
+                       }
+                       SDB_UNREACHABLE();
+                     }};
   }
 
   PlanMemory& _memory;

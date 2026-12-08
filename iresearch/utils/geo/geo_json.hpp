@@ -103,7 +103,7 @@ void ParsePoint(simdjson::ondemand::value json, S2LatLng& region);
 
 template<bool Valid = true>
 void ParseRegion(simdjson::ondemand::value json, ShapeContainer& region,
-                 std::vector<S2LatLng>& cache,
+                 TrackedVector<S2LatLng>& cache,
                  coding::Options options = coding::Options::Invalid,
                  Encoder* encoder = nullptr);
 

@@ -53,6 +53,7 @@
 #include "search/store_replay.h"
 #include "server/utils/frame_stream.h"
 #include "storage_versions.h"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -222,13 +223,13 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   }
   constexpr std::array<uint8_t, 4> kTail{1, 2, 3, 4};
   raw.WriteData(kTail.data(), kTail.size());
-  rows.staged = std::move(irs::compression::Compress(
-                            irs::compression::kZstd1, kFrame, 1,
-                            [&](size_t, irs::compression::FrameVisitor visit) {
-                              raw.ForEachFrame(visit);
-                            },
-                            irs::TrackedAllocator<>{irs::gRootBudget})
-                            .front());
+  auto blobs = irs::compression::Compress(
+    irs::compression::kZstd1, kFrame, 1,
+    [&](size_t, irs::compression::FrameVisitor visit) {
+      raw.ForEachFrame(visit);
+    },
+    TestAccount());
+  rows.staged = std::move(blobs.front());
   rows.scan = nullptr;
   ASSERT_FALSE(irs::compression::IsPlain(rows.staged));
   StoreDelta delta;

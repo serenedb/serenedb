@@ -35,7 +35,8 @@ const ParametricDescription& DefaultPDP(uint8_t distance,
     static Type Make(size_t idx) {
       const auto max_distance = uint8_t(idx >> 1);
       const auto with_transpositions = 0 != (idx % 2);
-      return MakeParametricDescription(max_distance, with_transpositions);
+      return MakeParametricDescription(max_distance, with_transpositions,
+                                       GlobalAccount());
     }
   };
 

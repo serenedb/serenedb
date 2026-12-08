@@ -27,14 +27,28 @@
 #include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/tracked.hpp>
+#include <string_view>
+
+inline irs::TrackedAllocator<> TestAccount() {
+  return irs::TrackedAllocator<>{irs::gRootBudget};
+}
 
 inline irs::LocalBudget& TestBudget() {
-  static absl::NoDestructor<irs::LocalBudget> budget;
+  static absl::NoDestructor<irs::LocalBudget> budget{TestAccount()};
   return *budget;
 }
 
 inline irs::TrackedAllocator<> TestAlloc() {
   return irs::TrackedAllocator<>{TestBudget()};
+}
+
+inline irs::TrackedString TestString(std::string_view value = {}) {
+  return irs::TrackedString{value, irs::TrackedAllocator<char>{TestAccount()}};
+}
+
+inline irs::TrackedBstring TestBytes(irs::bytes_view value = {}) {
+  return irs::TrackedBstring{
+    value, irs::TrackedAllocator<irs::byte_type>{TestAccount()}};
 }
 
 struct TestFetcherBudget {

@@ -42,16 +42,22 @@ struct SyncFiles {
 };
 
 void SyncBatch(GroupCommit<SyncFiles>::Batch batch) {
-  std::vector<SyncFiles> by_fs;
-  for (const auto* files : batch) {
-    auto it = absl::c_find_if(
-      by_fs, [&](const SyncFiles& same) { return same.fs == files->fs; });
-    if (it == by_fs.end()) {
-      it = by_fs.insert(by_fs.end(), SyncFiles{.fs = files->fs});
+  for (auto first = batch.begin(); first != batch.end(); ++first) {
+    auto* fs = (*first)->fs;
+    bool synced = false;
+    for (auto seen = batch.begin(); seen != first && !synced; ++seen) {
+      synced = (*seen)->fs == fs;
     }
-    it->paths.insert(it->paths.end(), files->paths.begin(), files->paths.end());
-  }
-  for (const auto& [fs, paths] : by_fs) {
+    if (synced) {
+      continue;
+    }
+    duckdb::vector<std::string> paths;
+    for (auto files = first; files != batch.end(); ++files) {
+      if ((*files)->fs == fs) {
+        paths.insert(paths.end(), (*files)->paths.begin(),
+                     (*files)->paths.end());
+      }
+    }
     fs->SyncFiles(paths);
   }
 }
@@ -64,8 +70,8 @@ GroupCommit<SyncFiles>& FlushSyncs() {
 void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
                   std::string_view name, uint8_t kinds) {
   duckdb::vector<std::string> paths;
-  for (const auto& file : SegmentFileNames(name, kinds)) {
-    paths.push_back(fs.JoinPath(root, file));
+  for (const auto& file : SegmentFileNames(name, kinds, GlobalAccount())) {
+    paths.push_back(fs.JoinPath(root, file.AsView()));
   }
   if (paths.empty()) {
     return;
@@ -115,8 +121,8 @@ std::shared_ptr<const Segment> OpenWritten(
     }
   }
   const auto hold = [&](uint8_t kinds) {
-    return std::make_shared<const SegmentFileHold>(directory, id,
-                                                   written & kinds);
+    return MakeTrackedShared<const SegmentFileHold>(GlobalAccount(), directory,
+                                                    id, written & kinds);
   };
   const bool pack = directory->Pack();
   if (pack) {
@@ -124,16 +130,17 @@ std::shared_ptr<const Segment> OpenWritten(
     index = {};
     CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
   }
-  auto segment = MakeRootShared<const Segment>(
-    Segment::Private{},
+  auto segment = MakeTrackedShared<const Segment>(
+    GlobalAccount(), Segment::Private{},
     keep_columns ? kept.from->_columns
                  : Segment::ColumnsPart{hold(kColumnFiles), std::move(columns)},
-    keep_index ? kept.from->_index
-               : Segment::IndexPart{hold(kIndexFiles),
-                                    pack ? nullptr
-                                         : std::make_shared<const SegmentIndex>(
-                                             directory->Db(), std::move(index),
-                                             directory->Hnsw())},
+    keep_index
+      ? kept.from->_index
+      : Segment::IndexPart{hold(kIndexFiles),
+                           pack ? nullptr
+                                : MakeTrackedShared<const SegmentIndex>(
+                                    GlobalAccount(), directory->Db(),
+                                    std::move(index), directory->Hnsw())},
     docs, files, SegmentBytes(files.sizes));
   tracker.Disown();
   if (pack) {
@@ -150,8 +157,10 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
   const auto& directory = segments.front().segment->Directory();
   SyncFiles files{.fs = &directory.Fs()};
   for (const auto& [segment, deleted] : segments) {
-    for (const auto& name : SegmentFileNames(segment->Files())) {
-      files.paths.push_back(directory.Fs().JoinPath(directory.Root(), name));
+    for (const auto& name :
+         SegmentFileNames(segment->Files(), GlobalAccount())) {
+      files.paths.push_back(
+        directory.Fs().JoinPath(directory.Root(), name.AsView()));
     }
   }
   duckdb::TaskScheduler::BlockingScope blocking;
@@ -160,14 +169,16 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
 
 Segment::Segment(std::shared_ptr<const SegmentDirectory> directory,
                  doc_id_t docs, SegmentFiles files)
-  : Segment{Private{},
-            ColumnsPart{std::make_shared<const SegmentFileHold>(
-              directory, files.columns, files.kinds & kColumnFiles)},
-            IndexPart{std::make_shared<const SegmentFileHold>(
-              std::move(directory), files.index, files.kinds & kIndexFiles)},
-            docs,
-            files,
-            SegmentBytes(files.sizes)} {}
+  : Segment{
+      Private{},
+      ColumnsPart{MakeTrackedShared<const SegmentFileHold>(
+        GlobalAccount(), directory, files.columns, files.kinds & kColumnFiles)},
+      IndexPart{MakeTrackedShared<const SegmentFileHold>(
+        GlobalAccount(), std::move(directory), files.index,
+        files.kinds & kIndexFiles)},
+      docs,
+      files,
+      SegmentBytes(files.sizes)} {}
 
 Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
                  std::shared_ptr<const SegmentColumns> columns,
@@ -181,16 +192,16 @@ Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
 
 std::shared_ptr<const Segment> Segment::Reopen() const {
   SDB_ASSERT(!InMemory());
-  return MakeRootShared<const Segment>(Private{}, ColumnsPart{_columns.Hold()},
-                                       IndexPart{_index.Hold()}, _docs, _files,
-                                       _bytes);
+  return MakeTrackedShared<const Segment>(
+    GlobalAccount(), Private{}, ColumnsPart{_columns.Hold()},
+    IndexPart{_index.Hold()}, _docs, _files, _bytes);
 }
 
 const SegmentColumns& Segment::Columns() const {
   return _columns.Get([&] {
     const auto& directory = Directory();
-    return std::make_shared<const SegmentColumns>(
-      directory.Db(), directory.Fs(), directory.Root(),
+    return MakeTrackedShared<const SegmentColumns>(
+      GlobalAccount(), directory.Db(), directory.Fs(), directory.Root(),
       FileName(_files.columns), _files.sizes[KindIndex(kColFile)],
       duckdb::MappedFileAccess::RANDOM);
   });
@@ -199,9 +210,9 @@ const SegmentColumns& Segment::Columns() const {
 const SegmentIndex& Segment::Index() const {
   return _index.Get([&] {
     const auto& directory = Directory();
-    return std::make_shared<const SegmentIndex>(
-      directory.Db(), directory.Fs(), directory.Root(), FileName(_files.index),
-      _files.sizes, directory.Hnsw());
+    return MakeTrackedShared<const SegmentIndex>(
+      GlobalAccount(), directory.Db(), directory.Fs(), directory.Root(),
+      FileName(_files.index), _files.sizes, directory.Hnsw());
   });
 }
 

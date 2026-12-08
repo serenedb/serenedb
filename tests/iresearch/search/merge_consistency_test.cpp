@@ -61,7 +61,7 @@ void FillTerm(irs::ByTerm& q, std::string_view field, std::string_view term) {
 }
 
 irs::ByTerm MakeTerm(std::string_view field, std::string_view term) {
-  irs::ByTerm q;
+  irs::ByTerm q{TestAccount()};
   FillTerm(q, field, term);
   return q;
 }
@@ -73,11 +73,11 @@ void FillPrefix(irs::ByPrefix& q, std::string_view field,
 }
 
 irs::TermClause MakeTermClause(std::string_view field, std::string_view term) {
-  return {.field = tests::FieldIdFor(field), .term = irs::bstring{Bytes(term)}};
+  return {.field = tests::FieldIdFor(field), .term = duckdb::string_t{term}};
 }
 
 irs::Filter::ptr MakePrefixPtr(std::string_view field, std::string_view term) {
-  auto q = std::make_unique<irs::ByPrefix>();
+  auto q = irs::MakeTrackedObject<irs::ByPrefix>(TestAccount());
   FillPrefix(*q, field, term);
   return q;
 }
@@ -86,19 +86,19 @@ irs::BooleanFilter MakeTerms(
   std::string_view field,
   const std::vector<std::pair<std::string_view, irs::score_t>>& terms,
   size_t min_match) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   for (const auto& [term, boost] : terms) {
-    q.Add(irs::TermClause{.field = tests::FieldIdFor(field),
-                          .term = irs::bstring{Bytes(term)},
-                          .boost = boost},
-          irs::Occur::Should);
+    q.Add(
+      irs::TermClause{
+        .field = tests::FieldIdFor(field), .term = term, .boost = boost},
+      irs::Occur::Should);
   }
   q.SetMinShouldMatch(static_cast<uint32_t>(min_match));
   return q;
 }
 
 irs::ByPrefix MakePrefix(std::string_view field, std::string_view term) {
-  irs::ByPrefix q;
+  irs::ByPrefix q{TestAccount()};
   *q.mutable_field_id() = tests::FieldIdFor(field);
   q.mutable_options()->term = Bytes(term);
   return q;
@@ -106,7 +106,7 @@ irs::ByPrefix MakePrefix(std::string_view field, std::string_view term) {
 
 irs::ByRange MakeRange(std::string_view field, std::string_view min,
                        std::string_view max) {
-  irs::ByRange q;
+  irs::ByRange q{TestAccount()};
   *q.mutable_field_id() = tests::FieldIdFor(field);
   auto& range = q.mutable_options()->range;
   range.min = Bytes(min);
@@ -345,7 +345,7 @@ TEST_P(MergeConsistencyTestCase, boolean) {
   ASSERT_EQ(4, rdr.size());
 
   {
-    irs::BooleanFilter root;
+    irs::BooleanFilter root{TestAccount()};
     root.Add(MakeTermClause("Fields", "BusinessEntityID"), irs::Occur::Should);
     root.Add(MakeTermClause("Fields", "StartDate"), irs::Occur::Should);
     root.SetMinShouldMatch(1);
@@ -353,18 +353,18 @@ TEST_P(MergeConsistencyTestCase, boolean) {
   }
 
   {
-    irs::BooleanFilter root;
+    irs::BooleanFilter root{TestAccount()};
     root.Add(MakeTermClause("Fields", "BusinessEntityID"), irs::Occur::Must);
     root.Add(MakePrefixPtr("Fields", "S"), irs::Occur::Must);
     CheckAllScorers(root, rdr);
   }
 
   {
-    auto sub = std::make_unique<irs::BooleanFilter>();
+    auto sub = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     sub->Add(MakeTermClause("Fields", "StartDate"), irs::Occur::Must);
     sub->Add(MakePrefixPtr("Fields", "B"), irs::Occur::Must);
 
-    irs::BooleanFilter root;
+    irs::BooleanFilter root{TestAccount()};
     root.Add(MakeTermClause("Fields", "BusinessEntityID"), irs::Occur::Should);
     root.Add(std::move(sub), irs::Occur::Should);
     root.SetMinShouldMatch(1);
@@ -377,7 +377,7 @@ TEST_P(MergeConsistencyTestCase, all) {
   auto rdr = open_reader();
   ASSERT_EQ(4, rdr.size());
 
-  irs::All filter;
+  irs::All filter{TestAccount()};
   CheckAllScorers(filter, rdr);
 }
 
@@ -392,11 +392,11 @@ TEST_P(MergeConsistencyTestCase, ngram_similarity) {
   ASSERT_EQ(2, rdr.size());
 
   // threshold < 1 with a scorer selects NGramCollector
-  irs::ByNGramSimilarity filter;
+  irs::ByNGramSimilarity filter{TestAccount()};
   *filter.mutable_field_id() = tests::FieldIdFor("field");
   filter.mutable_options()->threshold = 0.5f;
   for (auto ngram : {"at", "tl", "as", "ow"}) {
-    filter.mutable_options()->ngrams.emplace_back(Bytes(ngram));
+    filter.mutable_options()->ngrams.push_back(ngram);
   }
 
   CheckAllScorers(filter, rdr);
@@ -415,7 +415,7 @@ TEST_P(MergeConsistencyTestCase, phrase) {
 
   // fixed phrase -> TermsCollector
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = tests::FieldIdFor("phrase_anl");
     q.mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("quick");
     q.mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("brown");
@@ -424,7 +424,7 @@ TEST_P(MergeConsistencyTestCase, phrase) {
 
   // variadic phrase -> VariadicTermsCollector
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = tests::FieldIdFor("phrase_anl");
     q.mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("quick");
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Bytes("bro");
@@ -443,7 +443,7 @@ TEST_P(MergeConsistencyTestCase, edit_distance) {
   ASSERT_EQ(2, rdr.size());
 
   for (const size_t max_terms : {size_t{1024}, size_t{2}}) {
-    irs::ByEditDistance filter;
+    irs::ByEditDistance filter{TestAccount()};
     *filter.mutable_field_id() = tests::FieldIdFor("title");
     filter.mutable_options()->term = Bytes("aa");
     filter.mutable_options()->max_distance = 2;

@@ -96,16 +96,12 @@ uint64_t FillWindowHashes(const char* data, size_t count, size_t window,
 
 void FillWindowHashesCp(const byte_type* data, const byte_type* end,
                         const uint32_t* bounds, size_t count, size_t window,
-                        containers::TrackedBuffer<uint32_t>& units,
-                        TrackedAllocator<> alloc, uint32_t* out) {
-  const size_t size = count + window - 1;
-  units.Overwrite(alloc, size, [&](uint32_t* p) {
-    for (size_t k = 0; k < size; ++k) {
-      const auto* it = data + bounds[k];
-      p[k] = utf8_utils::ToChar32(it, end);
-    }
-    return size;
-  });
+                        TrackedVector<uint32_t>& units, uint32_t* out) {
+  units.resize(count + window - 1);
+  for (size_t k = 0; k < units.size(); ++k) {
+    const auto* it = data + bounds[k];
+    units[k] = utf8_utils::ToChar32(it, end);
+  }
   for (size_t j = 0; j < count; ++j) {
     out[j] = HashWindow(units.data() + j, window);
   }
@@ -126,8 +122,15 @@ const FillHashesFn kFillHashes = ResolveFillHashes();
 
 }  // namespace
 
-SparseNGramTokenizer::SparseNGramTokenizer(Options options)
-  : TypedTokenizer{kTraits}, _options(options) {
+SparseNGramTokenizer::SparseNGramTokenizer(TrackedAllocator<> alloc,
+                                           Options options)
+  : TypedTokenizer{alloc, kTraits},
+    _options(options),
+    _stack{Scratch()},
+    _pending{Scratch()},
+    _hashes{Scratch()},
+    _bounds{Scratch()},
+    _units{Scratch()} {
   _options.max_ngram_length = std::max<size_t>(_options.max_ngram_length, 3);
   _options.min_ngram_length =
     std::clamp<size_t>(_options.min_ngram_length, 3, _options.max_ngram_length);
@@ -140,9 +143,9 @@ void SparseNGramTokenizer::EnsureScratch() {
   if (!_hashes.empty()) [[likely]] {
     return;
   }
-  _stack.Resize(Allocator(), _options.max_ngram_length + kHeadSlack + 2);
-  _pending.Resize(Allocator(), 2 * (kBatch + _stack.size()));
-  _hashes.Resize(Allocator(), kBatch);
+  _stack.resize(_options.max_ngram_length + kHeadSlack + 2);
+  _pending.resize(2 * (kBatch + _stack.size()));
+  _hashes.resize(kBatch);
 }
 
 template<bool Symbols, bool Generic>
@@ -154,7 +157,7 @@ uint64_t SparseNGramTokenizer::FillHashes(Cursor& ctx) {
     if constexpr (Generic) {
       FillWindowHashesCp(ctx.data.data(), ctx.data.data() + ctx.data.size(),
                          _bounds.data() + ctx.pos, end - ctx.pos, window,
-                         _units, Allocator(), _hashes.data());
+                         _units, _hashes.data());
     } else {
       FillHashesCp(ctx.data.data(), ctx.data.data() + ctx.data.size(),
                    _bounds.data() + ctx.pos, end - ctx.pos, _hashes.data());
@@ -337,8 +340,7 @@ bool SparseNGramTokenizer::FillSymbols(duckdb::string_t raw, TokenSink& sink) {
   const size_t size = raw.GetSize();
   const EmitKSlot* const pending = _pending.data();
   const auto* const data = reinterpret_cast<const byte_type*>(raw.GetData());
-  const size_t units =
-    classify::BuildUtf8CpBounds(data, size, true, _bounds, Allocator());
+  const size_t units = classify::BuildUtf8CpBounds(data, size, true, _bounds);
   Cursor ctx{.data = {data, size}, .units = units};
   const uint32_t* const bounds = _bounds.data();
   while (Next<true, Generic>(ctx)) {

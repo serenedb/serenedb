@@ -29,6 +29,7 @@
 namespace irs {
 
 struct FieldTarget {
+  TrackedAllocator<> alloc;
   field_id id;
   DictRef dict;
   score_t boost;
@@ -36,8 +37,8 @@ struct FieldTarget {
   ScoreMergeType merge = ScoreMergeType::Max;
 
   template<typename Filter>
-  std::unique_ptr<Filter> Make() const {
-    auto filter = std::make_unique<Filter>();
+  TrackedUniquePtr<Filter> Make() const {
+    auto filter = MakeTrackedObject<Filter>(alloc);
     *filter->mutable_field_id() = id;
     *filter->mutable_dict() = dict;
     filter->SetBoost(boost);
@@ -62,7 +63,7 @@ struct FieldTarget {
 
   Filter::ptr Automaton(bytes_view pattern, PatternKind kind) const {
     auto filter = Make<AutomatonFilter>();
-    *filter->mutable_options() = AutomatonOptions{pattern, kind};
+    *filter->mutable_options() = AutomatonOptions{alloc, pattern, kind};
     filter->mutable_options()->merge = merge;
     return filter;
   }
@@ -71,6 +72,7 @@ struct FieldTarget {
 template<typename Node>
 FieldTarget TargetOf(const Node& node) noexcept {
   return {
+    .alloc = node.get_allocator(),
     .id = node.field_id(),
     .dict = node.dict(),
     .boost = node.GetBoost(),

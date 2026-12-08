@@ -660,7 +660,7 @@ const Corpus& GetFarApartCorpus() {
 
 irs::ByPhrase MakeSlopPhrase(std::string_view t0, std::string_view t1,
                              irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -672,7 +672,7 @@ irs::ByPhrase MakeSlopPhrase(std::string_view t0, std::string_view t1,
 
 irs::ByPhrase MakeSlopPhrase3(std::string_view t0, std::string_view t1,
                               std::string_view t2, irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -687,7 +687,7 @@ irs::ByPhrase MakeSlopPhrase3(std::string_view t0, std::string_view t1,
 irs::ByPhrase MakeSlopPhrase4(std::string_view t0, std::string_view t1,
                               std::string_view t2, std::string_view t3,
                               irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -712,7 +712,7 @@ irs::ByPhrase MakeSlopPhraseGap(std::string_view t0, std::string_view t1,
                                 irs::PosAttr::value_t gap,
                                 irs::PosAttr::value_t slop) {
   SDB_ASSERT(gap >= 1);
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -727,7 +727,7 @@ irs::ByPhrase MakeSlopPhraseGap(std::string_view t0, std::string_view t1,
 void AppendFixedPhrase(irs::BooleanFilter& or_filter, std::string_view first,
                        std::string_view second, irs::PosAttr::value_t gap) {
   SDB_ASSERT(gap >= 1);
-  auto phrase = std::make_unique<irs::ByPhrase>();
+  auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *phrase->mutable_field_id() = kFieldId;
   phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(first);
@@ -744,7 +744,7 @@ void AppendFixedPhrase(irs::BooleanFilter& or_filter, std::string_view first,
 irs::BooleanFilter MakeDisjunctionEquivalent(std::string_view t0,
                                              std::string_view t1,
                                              irs::PosAttr::value_t slop) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   for (irs::PosAttr::value_t g = 1; g <= slop + 1; ++g) {
     AppendFixedPhrase(q, t0, t1, g);
   }
@@ -793,7 +793,7 @@ void AppendSlopPhraseVariants(irs::BooleanFilter& or_filter,
     if (max_shift - min_shift > slop) {
       return;
     }
-    auto phrase = std::make_unique<irs::ByPhrase>();
+    auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *phrase->mutable_field_id() = kFieldId;
     phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(terms[perm[0]]);
@@ -826,7 +826,7 @@ void AppendSlopPhraseVariants(irs::BooleanFilter& or_filter,
 
 irs::BooleanFilter MakeDisjunctionEquivalentN(
   const std::vector<std::string_view>& terms, irs::PosAttr::value_t slop) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   AppendSlopPhraseVariants(q, terms, slop);
   return q;
 }
@@ -926,14 +926,13 @@ template<typename MakeFn>
 // by MergedPosStream). Variadic counterpart of the skewed the_commission
 // shape.
 irs::ByPhrase MakeSlopPhraseVariadic2(irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(std::string_view("the"));
   auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-  st.terms.emplace(
-    irs::ViewCast<irs::byte_type>(std::string_view("commission")));
-  st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("council")));
+  st.terms.push_back("commission");
+  st.terms.push_back("council");
   q.mutable_options()->set_slop(slop);
   return q;
 }
@@ -942,7 +941,7 @@ irs::ByPhrase MakeSlopPhraseVariadic2(irs::PosAttr::value_t slop) {
 // expansions ("the commission" variants OR "the council" variants).
 irs::BooleanFilter MakeDisjunctionEquivalentVariadic2(
   irs::PosAttr::value_t slop) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   AppendSlopPhraseVariants(q, {"the", "commission"}, slop);
   AppendSlopPhraseVariants(q, {"the", "council"}, slop);
   return q;
@@ -952,24 +951,22 @@ irs::BooleanFilter MakeDisjunctionEquivalentVariadic2(
 // expansion count K doubles relative to the two-term set while the
 // bind/merge machinery must stay flat.
 irs::ByPhrase MakeSlopPhraseVariadic4(irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(std::string_view("the"));
   auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-  st.terms.emplace(
-    irs::ViewCast<irs::byte_type>(std::string_view("commission")));
-  st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("council")));
-  st.terms.emplace(
-    irs::ViewCast<irs::byte_type>(std::string_view("parliament")));
-  st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("union")));
+  st.terms.push_back("commission");
+  st.terms.push_back("council");
+  st.terms.push_back("parliament");
+  st.terms.push_back("union");
   q.mutable_options()->set_slop(slop);
   return q;
 }
 
 irs::BooleanFilter MakeDisjunctionEquivalentVariadic4(
   irs::PosAttr::value_t slop) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   AppendSlopPhraseVariants(q, {"the", "commission"}, slop);
   AppendSlopPhraseVariants(q, {"the", "council"}, slop);
   AppendSlopPhraseVariants(q, {"the", "parliament"}, slop);

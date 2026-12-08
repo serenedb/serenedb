@@ -44,11 +44,16 @@
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <duckdb/planner/expression_binder/check_binder.hpp>
+#include <functional>
 #include <memory>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/static_strings.hpp"
@@ -193,6 +198,12 @@ duckdb::unique_ptr<duckdb::Expression> AsTokens(
     ctx, std::move(bound), list ? duckdb::LogicalType::LIST(term) : term);
 }
 
+bool IsNestedCall(const duckdb::Expression& expr) {
+  const auto expression_class = expr.GetExpressionClass();
+  return expression_class != duckdb::ExpressionClass::BOUND_REF &&
+         expression_class != duckdb::ExpressionClass::BOUND_CONSTANT;
+}
+
 bool IsDirectCall(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return false;
@@ -277,17 +288,12 @@ struct ResultRows {
 }  // namespace
 
 struct SqlCall {
-  struct Node;
-
-  struct Child {
-    uint32_t arg;
-    duckdb::VectorCache cache;
-    std::unique_ptr<Node> node;
-  };
+  struct Child;
 
   struct Node {
     Node(const duckdb::Expression& expr, duckdb::ExpressionState& node_state,
-         const duckdb::Vector& input, duckdb::Allocator& allocator) {
+         const duckdb::Vector& input, duckdb::Allocator& allocator,
+         ArenaAllocator& arena) {
       if (!IsDirectCall(expr)) {
         const auto& type = input.GetType();
         args.InitializeEmpty(std::span{&type, 1});
@@ -295,15 +301,16 @@ struct SqlCall {
         return;
       }
       const auto& call = expr.Cast<duckdb::BoundFunctionExpression>();
-      function = call.Function().GetFunctionCallback();
+      function = &call.Function().GetCallbacks().function;
       state = &node_state;
       const auto& exprs = call.GetChildren();
-      duckdb::vector<duckdb::LogicalType> types;
+      TrackedVector<duckdb::LogicalType> types{arena.Account()};
       types.reserve(exprs.size());
       for (const auto& child : exprs) {
         types.push_back(child->GetReturnType());
       }
       args.InitializeEmpty(types);
+      size_t nested = 0;
       for (uint32_t i = 0; i < exprs.size(); ++i) {
         const auto& child = *exprs[i];
         switch (child.GetExpressionClass()) {
@@ -316,42 +323,64 @@ struct SqlCall {
               duckdb::count_t(1));
             break;
           default:
-            children.push_back(
-              {i, duckdb::VectorCache{allocator, child.GetReturnType()},
-               std::make_unique<Node>(child, *node_state.child_states[i], input,
-                                      allocator)});
+            ++nested;
             break;
         }
       }
+      uint32_t next = 0;
+      children = containers::Fixed<Child>{
+        arena, nested, std::piecewise_construct, [&](size_t) {
+          while (!IsNestedCall(*exprs[next])) {
+            ++next;
+          }
+          const uint32_t i = next++;
+          return std::make_tuple(
+            i, std::cref(*exprs[i]), std::ref(*node_state.child_states[i]),
+            std::cref(input), std::ref(allocator), std::ref(arena));
+        }};
     }
 
     void Run(uint32_t count, duckdb::Vector& out) {
       for (auto& child : children) {
         auto& slot = args.data[child.arg];
         slot.ResetFromCache(child.cache);
-        child.node->Run(count, slot);
+        child.node.Run(count, slot);
       }
       args.SetChildCardinality(count);
-      function(args, *state, out);
+      (*function)(args, *state, out);
       duckdb::FlatVector::SetSize(out, count);
     }
 
-    duckdb::scalar_function_t function;
+    const duckdb::scalar_function_t* function = nullptr;
     duckdb::ExpressionState* state = nullptr;
     duckdb::DataChunk args;
-    std::vector<Child> children;
+    containers::Fixed<Child> children;
+  };
+
+  struct Child {
+    Child(uint32_t arg, const duckdb::Expression& expr,
+          duckdb::ExpressionState& state, const duckdb::Vector& input,
+          duckdb::Allocator& allocator, ArenaAllocator& arena)
+      : arg{arg},
+        cache{allocator, expr.GetReturnType()},
+        node{expr, state, input, allocator, arena} {}
+
+    uint32_t arg;
+    duckdb::VectorCache cache;
+    Node node;
   };
 
   SqlCall(duckdb::ClientContext& ctx, const duckdb::Expression& expr,
-          const duckdb::LogicalType& input)
+          const duckdb::LogicalType& input, TrackedAllocator<> alloc)
     : executor{ctx, expr},
       result_cache{executor.GetAllocator(), expr.GetReturnType()},
       result{result_cache},
+      arena{alloc},
       root{
         expr, *executor.GetStates()[0]->root_state,
         duckdb::Vector{
           input, reinterpret_cast<duckdb::data_ptr_t>(values.data()), kBatch},
-        executor.GetAllocator()} {}
+        executor.GetAllocator(), arena} {}
 
   void Run(uint32_t count) {
     result.ResetFromCache(result_cache);
@@ -372,18 +401,20 @@ struct SqlCall {
   duckdb::ExpressionExecutor executor;
   duckdb::VectorCache result_cache;
   duckdb::Vector result;
+  ArenaAllocator arena;
   Node root;
 };
 
 namespace {
 
-std::unique_ptr<SqlCall> BindCall(duckdb::ClientContext& ctx,
-                                  BoundSqlExpression& expression,
-                                  std::string_view owner,
-                                  const duckdb::LogicalType& input) {
+TrackedUniquePtr<SqlCall> BindCall(duckdb::ClientContext& ctx,
+                                   BoundSqlExpression& expression,
+                                   std::string_view owner,
+                                   const duckdb::LogicalType& input,
+                                   TrackedAllocator<> alloc) {
   const auto& expr = expression.Get(ctx, owner);
   try {
-    return std::make_unique<SqlCall>(ctx, expr, input);
+    return MakeTrackedUnique<SqlCall>(alloc, ctx, expr, input, alloc);
   } catch (const std::exception& e) {
     irs::pg::ThrowWithContext(owner, e);
   }
@@ -412,17 +443,19 @@ BoundSql BindSql(BindContext& ctx, std::string_view owner,
   duckdb::BinarySerializer::Serialize(*bound, stream);
   auto type = bound->GetReturnType();
   return {
-    .expression = std::make_shared<BoundSqlExpression>(
-      std::string{reinterpret_cast<const char*>(stream.GetData()),
-                  stream.GetPosition()},
+    .expression = MakeTrackedShared<BoundSqlExpression>(
+      GlobalAccount(), GlobalAccount(),
+      std::string_view{reinterpret_cast<const char*>(stream.GetData()),
+                       stream.GetPosition()},
       std::move(bound)),
     .type = std::move(type),
   };
 }
 
 BoundSqlExpression::BoundSqlExpression(
-  std::string bytes, duckdb::unique_ptr<duckdb::Expression> expr)
-  : _bytes{std::move(bytes)}, _expr{std::move(expr)} {}
+  TrackedAllocator<> alloc, std::string_view bytes,
+  duckdb::unique_ptr<duckdb::Expression> expr)
+  : _bytes{bytes, TrackedAllocator<char>{alloc}}, _expr{std::move(expr)} {}
 
 BoundSqlExpression::~BoundSqlExpression() = default;
 
@@ -447,8 +480,9 @@ const duckdb::Expression& BoundSqlExpression::Get(duckdb::ClientContext& ctx,
   return *_expr;
 }
 
-SqlTokenizer::SqlTokenizer(const Options& options, const MakeContext& ctx)
-  : Tokenizer{ResolveTraits(options)},
+SqlTokenizer::SqlTokenizer(TrackedAllocator<> alloc, const Options& options,
+                           const MakeContext& ctx)
+  : Tokenizer{alloc, ResolveTraits(options)},
     _expression{options.bound},
     _input{ctx.input} {
   SDB_ASSERT(_expression);
@@ -458,7 +492,7 @@ SqlTokenizer::~SqlTokenizer() = default;
 
 Tokenizer::ptr SqlTokenizer::Make(const Options& options,
                                   const MakeContext& ctx) {
-  return std::make_unique<SqlTokenizer>(options, ctx);
+  return MakeTrackedObject<SqlTokenizer>(ctx.alloc, options, ctx);
 }
 
 TokenizerOptions SqlTokenizer::Bind(Options def,
@@ -475,7 +509,7 @@ TokenizerOptions SqlTokenizer::Bind(Options def,
 }
 
 void SqlTokenizer::Bind(duckdb::ClientContext& ctx) {
-  _call = BindCall(ctx, *_expression, type_name(), _input);
+  _call = BindCall(ctx, *_expression, type_name(), _input, Scratch());
 }
 
 void SqlTokenizer::Unbind() noexcept { _call.reset(); }
@@ -546,15 +580,19 @@ bool Accepted(const duckdb::UnifiedVectorFormat& verdicts, uint32_t row) {
 
 SqlPredicate::SqlPredicate(std::string_view owner,
                            std::shared_ptr<BoundSqlExpression> expression,
-                           duckdb::LogicalTypeId input)
-  : _owner{owner}, _expression{std::move(expression)}, _input{input} {
+                           duckdb::LogicalTypeId input,
+                           TrackedAllocator<> alloc)
+  : _owner{owner},
+    _expression{std::move(expression)},
+    _input{input},
+    _alloc{alloc} {
   SDB_ASSERT(_expression);
 }
 
 SqlPredicate::~SqlPredicate() = default;
 
 void SqlPredicate::Bind(duckdb::ClientContext& ctx) {
-  _call = BindCall(ctx, *_expression, _owner, _input);
+  _call = BindCall(ctx, *_expression, _owner, _input, _alloc);
 }
 
 void SqlPredicate::Unbind() noexcept { _call.reset(); }

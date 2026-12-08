@@ -178,8 +178,7 @@ class DocumentMask final {
   std::shared_ptr<const byte_type> _frozen;
   std::unique_ptr<const roaring::api::roaring_bitmap_t, ViewFree> _view;
   roaring::api::roaring_bitmap_t _set;
-  TrackedVector<std::shared_ptr<const void>> _owners{
-    TrackedAllocator<>{gRootBudget}};
+  TrackedVector<std::shared_ptr<const void>> _owners{GlobalAccount()};
   size_t _count = 0;
   MaskKind _kind = MaskKind::Runs;
 };

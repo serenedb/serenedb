@@ -20,11 +20,15 @@
 
 #pragma once
 
+#include <absl/hash/hash.h>
+
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/main/database.hpp>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/idx_footer.hpp"
@@ -37,8 +41,14 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/tracked.hpp"
+
+#ifndef IRESEARCH_NO_VECTOR
+#include "iresearch/formats/ivf/centroids.hpp"
+#endif
 
 namespace irs {
 
@@ -73,15 +83,20 @@ class SegmentIndex final {
     return std::forward<Self>(self)._store;
   }
 
-  void AddPiece(FieldMeta meta, uint32_t width, bytes_view terms,
-                std::span<const PieceTermReader::Entry> entries, uint64_t docs,
+  void AddPiece(FieldMeta meta, uint32_t width,
+                TrackedScratchVector<byte_type>&& terms,
+                TrackedVector<PieceTermReader::Entry>&& entries, uint64_t docs,
                 uint64_t total_freq);
   size_t PieceBytes() const noexcept;
   void OpenPostings(PostingsInputs postings) {
     _postings.Open(std::move(postings));
   }
-  void OpenNorms(const WrittenNorms& norms) {
-    _norms = SegmentNorms{Allocator(), norms.file, norms.specs};
+  void OpenNorms(WrittenNorms&& norms) {
+    if (norms.readable) {
+      _norms = std::move(*norms.readable);
+    } else {
+      _norms = SegmentNorms{Allocator(), norms.file, norms.specs};
+    }
   }
 
  private:
@@ -92,22 +107,27 @@ class SegmentIndex final {
 
   void Adopt(IndexInputs inputs, HnswBases& hnsw);
   void AddDict(field_id field, ArenaUniquePtr<const TermReader> dict);
-  void Drop() noexcept;
 
-  LocalBudget _budget;
+  LocalBudget _budget{GlobalAccount()};
   ArenaAllocator _arena{_budget};
   duckdb::shared_ptr<duckdb::InputFile> _file;
   term_dict::BlockStore _store{Allocator()};
-  TrackedVector<const TermReader*> _readers{Allocator()};
+  TrackedVector<ArenaUniquePtr<const TermReader>> _readers{Allocator()};
   PostingsReader _postings;
   SegmentNorms _norms;
   TrackedVector<const TermReader*> _dicts{Allocator()};
   containers::TrackedFlatHashMap<field_id, FieldDicts> _by_id{Allocator()};
   TrackedVector<field_id> _ids{Allocator()};
+  size_t _piece_bytes = 0;
 #ifndef IRESEARCH_NO_VECTOR
-  containers::TrackedFlatHashMap<field_id, HnswIndex*> _hnsw{Allocator()};
-  containers::TrackedFlatHashMap<field_id, CentroidsTree*> _centroids{
+  ArenaAllocator _frame_sizes{GlobalAccount(), compression::kSizeChunks};
+  containers::Fixed<HnswIndex> _hnsw;
+  containers::TrackedFlatHashMap<field_id, const HnswIndex*> _hnsw_by_field{
     Allocator()};
+  containers::NodeHashMap<
+    field_id, CentroidsTree, absl::Hash<field_id>, std::equal_to<field_id>,
+    TrackedAllocator<std::pair<const field_id, CentroidsTree>>>
+    _centroids{Allocator()};
 #endif
 };
 
@@ -118,13 +138,6 @@ inline TermPostings& TermReaderImpl::PostingsOf(IndexFeatures features,
                                                 PostingsSlot& slot) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
                                      _has_score_bounds, slot);
-}
-
-inline void TermReaderImpl::VisitPostings(
-  IndexFeatures features, const PostingMeta& meta,
-  absl::FunctionRef<void(TermPostings&)> visit) const {
-  _owner->Postings().VisitPostings(_meta.index_features, features, meta,
-                                   _has_score_bounds, visit);
 }
 
 inline const BlockStore& TermReaderImpl::Store() const noexcept {

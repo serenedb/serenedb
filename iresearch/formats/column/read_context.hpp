@@ -105,7 +105,6 @@ class ReadContext final : public BlockManager {
 
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;
-  TrackedAllocator<> _alloc;
   containers::TrackedFlatHashMap<uint64_t, uint64_t> _sizes{_alloc};
   bool _random_access = false;
   duckdb::ObjectCache* _cache;

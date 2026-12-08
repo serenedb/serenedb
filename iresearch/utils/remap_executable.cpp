@@ -37,6 +37,8 @@
 #include <thread>
 #include <vector>
 
+#include "iresearch/utils/tracked.hpp"
+
 #if defined(__linux__)
 #include <dirent.h>
 #include <signal.h>
@@ -79,17 +81,17 @@ std::string ExecutablePath() {
   return ec ? std::string{} : path.string();
 }
 
-std::vector<Mapping> ExecutableMappings(std::string_view exe) {
-  std::vector<Mapping> mappings;
+TrackedVector<Mapping> ExecutableMappings(std::string_view exe) {
+  TrackedVector<Mapping> mappings{GlobalAccount()};
   if (exe.empty()) {
     return mappings;
   }
   std::ifstream maps{"/proc/self/maps"};
-  std::string line;
+  TrackedString line{GlobalAccount()};
   while (std::getline(maps, line)) {
     const auto path_at = line.find('/');
-    if (path_at == std::string::npos ||
-        line.compare(path_at, std::string::npos, exe) != 0) {
+    if (path_at == TrackedString::npos ||
+        line.compare(path_at, TrackedString::npos, exe) != 0) {
       continue;
     }
     const auto* const line_end = line.data() + line.size();
@@ -138,7 +140,7 @@ size_t Lock(const Mapping& mapping) {
 
 void ReadInParallel(std::span<const Mapping> mappings, size_t threads) {
   constexpr uintptr_t kChunk = uintptr_t{2} << 20;
-  std::vector<Mapping> chunks;
+  TrackedVector<Mapping> chunks{GlobalAccount()};
   for (const auto& mapping : mappings) {
     for (auto at = mapping.begin; at < mapping.end; at += kChunk) {
       chunks.push_back(
@@ -147,7 +149,7 @@ void ReadInParallel(std::span<const Mapping> mappings, size_t threads) {
   }
   std::atomic_size_t next{0};
   const auto count = std::min(threads, chunks.size());
-  std::vector<std::jthread> readers;
+  TrackedVector<std::jthread> readers{GlobalAccount()};
   readers.reserve(count);
   for (size_t i = 0; i != count; ++i) {
     readers.emplace_back([&] {

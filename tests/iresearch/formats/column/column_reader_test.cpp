@@ -357,9 +357,10 @@ TEST_F(ColumnReaderTest, CopiedBlocksReadBackBetweenAppendedRows) {
   ASSERT_NE(source, nullptr);
   {
     irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
-    const uint64_t starts[]{0, kBefore, kBefore + kRgSize,
-                            kBefore + 2 * kRgSize, kBefore + kRows};
-    w.SetRowGroupStarts(starts);
+    irs::TrackedVector<uint64_t> starts{
+      {0, kBefore, kBefore + kRgSize, kBefore + 2 * kRgSize, kBefore + kRows},
+      w.Allocator()};
+    w.SetRowGroupStarts(std::move(starts));
     auto& cw = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                             {.row_group_size = kRgSize});
     append(cw, kBefore, always, before_value);
@@ -1219,10 +1220,11 @@ void ExpectConcatReadsItsParts(
 
   irs::SegmentColumns reader{
     db, [&](irs::ArenaAllocator& arena) {
-      return irs::MakeColumnReaders(arena, 1, [&](size_t) {
-        return irs::HotColumnReader::Concat(
-          db, kId, type, irs::DistinctStats::Exact, parts, arena);
-      });
+      return irs::SegmentColumns::Readers{
+        arena, 1, [&](irs::ColumnReader::Owned& column, size_t) {
+          column = irs::HotColumnReader::Concat(
+            db, kId, type, irs::DistinctStats::Exact, parts, arena);
+        }};
     }};
   const auto* concat = reader.Column(kId);
   ASSERT_NE(nullptr, concat);

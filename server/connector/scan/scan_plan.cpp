@@ -392,7 +392,7 @@ void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
 }  // namespace
 
 const irs::Filter& MatchAllFilter() {
-  static const irs::All kInstance;
+  static const irs::All kInstance{irs::GlobalAccount()};
   return kInstance;
 }
 

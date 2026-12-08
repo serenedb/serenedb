@@ -148,7 +148,7 @@ Command ParseCommand(std::string_view name) {
 }
 
 Executor::Executor(std::string_view path)
-  : _scorer{irs::BM25::Make(irs::BM25::Options{})},
+  : _scorer{irs::BM25::Make(TestAccount(), irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
     _reader{OpenIndex(::irs::DuckDBEngine::Instance().instance(),
@@ -157,7 +157,7 @@ Executor::Executor(std::string_view path)
                       path)} {}
 
 Executor::Executor(tests::Reader reader)
-  : _scorer{irs::BM25::Make(irs::BM25::Options{})},
+  : _scorer{irs::BM25::Make(TestAccount(), irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
     _reader{std::move(reader)} {}
@@ -363,7 +363,7 @@ void Executor::PrintResults() const {
 }
 
 irs::Filter::ptr Executor::ParseFilter(std::string_view str, bool scored) {
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   irs::ParserContext context{*root, kTextFieldId, irs::StringLayout::kStrings,
                              *_tokenizer};
   if (!irs::ParseQuery(context, str)) {

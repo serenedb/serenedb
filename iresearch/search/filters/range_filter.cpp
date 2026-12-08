@@ -119,7 +119,7 @@ void ByRange::visit(const SegmentView& segment, const TermReader& reader,
 
 TermPredicate::ptr ByRange::CompileTermPredicate() const {
   const auto& range = options().range;
-  return MakeTermPredicate(RangeAcceptor{{&range}, {&range}});
+  return MakeTermPredicate(get_allocator(), RangeAcceptor{{&range}, {&range}});
 }
 
 TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader,

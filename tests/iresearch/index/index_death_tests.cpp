@@ -203,7 +203,7 @@ void IndexDeathTest::OpenReader(
   ASSERT_EQ(1, segment.LiveDocs());
   auto terms = segment.Field(kSameId);
   ASSERT_NE(nullptr, terms);
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto term_itr = terms->iterator(arena);
   ASSERT_TRUE(term_itr->next());

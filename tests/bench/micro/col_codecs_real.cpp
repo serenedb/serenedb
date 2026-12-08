@@ -834,7 +834,7 @@ void ColScanParallel(benchmark::State& state, const ColArm* arm,
       const uint64_t end =
         std::min(rows, vectors * (t + 1) / threads * STANDARD_VECTOR_SIZE);
       pool.emplace_back([&, begin, end] {
-        irs::LocalBudget budget;
+        irs::LocalBudget budget{TestAccount()};
         irs::ReadContext ctx{*seg.reader, irs::TrackedAllocator<>{budget}};
         ScanRange(*seg.col, ctx, begin, end);
       });

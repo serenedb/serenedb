@@ -48,11 +48,15 @@ inline void WriteTerm(char* out, std::string_view prefix, S2CellId id,
   std::memcpy(out, &be, sizeof be);
 }
 
-template<typename Visit>
-void VisitQueryCells(const S2RegionTermIndexer::Options& options,
-                     const S2Region& region, Visit&& visit) {
+inline S2CellUnion QueryCovering(const S2RegionTermIndexer::Options& options,
+                                 const S2Region& region) {
   S2RegionCoverer coverer{options};
-  const S2CellUnion covering = coverer.GetCovering(region);
+  return coverer.GetCovering(region);
+}
+
+template<typename Visit>
+void VisitCells(const S2RegionTermIndexer::Options& options,
+                const S2CellUnion& covering, Visit&& visit) {
   const int true_max_level = options.true_max_level();
   S2CellId prev_id = S2CellId::None();
   for (const S2CellId id : covering) {
@@ -77,8 +81,8 @@ void VisitQueryCells(const S2RegionTermIndexer::Options& options,
 }
 
 template<typename Visit>
-void VisitQueryCells(const S2RegionTermIndexer::Options& options,
-                     const S2Point& point, Visit&& visit) {
+void VisitCells(const S2RegionTermIndexer::Options& options,
+                const S2Point& point, Visit&& visit) {
   const S2CellId id{point};
   int level = options.true_max_level();
   visit(id.parent(level), false);

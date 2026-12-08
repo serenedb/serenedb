@@ -380,7 +380,7 @@ class ProductQuantizerCodebook final : public QuantizerCodebook {
   }
 
   QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  std::unique_ptr<QuantizerReader> MakeReader(
+  TrackedUniquePtr<QuantizerReader> MakeReader(
     TrackedAllocator<> alloc) const final;
 
   const faiss::ProductQuantizer& Pq() const noexcept { return _stats->Pq(); }
@@ -486,7 +486,7 @@ QuantizerReader::ptr ProductQuantizerCodebook<M>::MakeReader(
 }
 
 template<VectorMetric M>
-std::unique_ptr<QuantizerReader> ProductQuantizerCodebook<M>::MakeReader(
+TrackedUniquePtr<QuantizerReader> ProductQuantizerCodebook<M>::MakeReader(
   TrackedAllocator<> alloc) const {
   return MakeReaderT<ProductQuantizerCodebook<M>, ProductQuantizerReader<M>>(
     this, alloc);
@@ -889,9 +889,10 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode(
+  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> alloc) const final {
-    auto out = std::make_unique<ProductQuantizer8Writer>(_d, 0, 0, alloc);
+    auto out =
+      MakeTrackedUnique<ProductQuantizer8Writer>(alloc, _d, 0, 0, alloc);
     out->_pq = _pq;
     out->_centroids = _centroids;
     out->_cent_t = _cent_t;
@@ -1147,7 +1148,7 @@ class ProductQuantizer8Codebook final : public QuantizerCodebook {
   }
 
   QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  std::unique_ptr<QuantizerReader> MakeReader(
+  TrackedUniquePtr<QuantizerReader> MakeReader(
     TrackedAllocator<> alloc) const final;
 
   const std::shared_ptr<const ProductQuantizer8Stats<M>>& StatsPtr()
@@ -1584,7 +1585,7 @@ QuantizerReader::ptr ProductQuantizer8Codebook<M>::MakeReader(
 }
 
 template<VectorMetric M>
-std::unique_ptr<QuantizerReader> ProductQuantizer8Codebook<M>::MakeReader(
+TrackedUniquePtr<QuantizerReader> ProductQuantizer8Codebook<M>::MakeReader(
   TrackedAllocator<> alloc) const {
   return MakeReaderT<ProductQuantizer8Codebook<M>, ProductQuantizer8Reader<M>>(
     this, alloc);
@@ -1600,10 +1601,10 @@ ProductQuantizer8Stats<M>::MakeCodebook(TrackedAllocator<> alloc,
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
-                                              VectorMetric metric, uint32_t d,
-                                              uint32_t pq_m, uint32_t pq_niter,
-                                              bool row_major) {
+TrackedUniquePtr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
+                                               VectorMetric metric, uint32_t d,
+                                               uint32_t pq_m, uint32_t pq_niter,
+                                               bool row_major) {
   if (row_major) {
     return MakeWriterWithMetric<ProductQuantizer8Writer>(alloc, metric, d, pq_m,
                                                          pq_niter);
@@ -1616,9 +1617,11 @@ std::shared_ptr<const QuantizerStats> MakePqStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
   bool row_major, TrackedAllocator<> alloc) {
   if (row_major) {
-    return MakeStatsWithMetric<ProductQuantizer8Stats>(metric, d, stats, alloc);
+    return MakeStatsWithMetric<ProductQuantizer8Stats>(alloc, metric, d, stats,
+                                                       alloc);
   }
-  return MakeStatsWithMetric<ProductQuantizerStats>(metric, d, stats, alloc);
+  return MakeStatsWithMetric<ProductQuantizerStats>(alloc, metric, d, stats,
+                                                    alloc);
 }
 
 }  // namespace irs::quantizers

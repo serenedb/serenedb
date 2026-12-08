@@ -26,6 +26,9 @@
 #include <absl/strings/str_format.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
+#include <absl/types/span.h>
+
+#include <array>
 
 namespace sdb {
 namespace {
@@ -52,11 +55,11 @@ std::optional<UniqueId> UniqueId::FromBytes(std::string_view bytes) {
 }
 
 std::optional<UniqueId> UniqueId::FromHex(std::string_view hex) {
-  std::string bytes;
-  if (hex.size() != 2 * kBytes || !absl::HexStringToBytes(hex, &bytes)) {
+  std::array<char, kBytes> bytes;
+  if (!absl::HexStringToBytes(hex, absl::MakeSpan(bytes))) {
     return std::nullopt;
   }
-  return FromBytes(bytes);
+  return FromBytes({bytes.data(), bytes.size()});
 }
 
 std::string UniqueId::Bytes() const {

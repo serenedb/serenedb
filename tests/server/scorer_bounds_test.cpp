@@ -26,6 +26,7 @@
 #include <variant>
 
 #include "search/scorer_options.h"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -43,13 +44,14 @@ void CheckAlternative() {
   const irs::ScorerOptions own{P{}};
   SCOPED_TRACE(own.Name());
 
-  auto scorer = sdb::search::MakeScorer(own);
+  auto scorer = sdb::search::MakeScorer(TestAccount(), own);
   ASSERT_TRUE(scorer);
 
   const bool bounded = irs::BoundTypeOf(own) != BoundType::None;
 
-  EXPECT_EQ(bounded, static_cast<bool>(scorer->PrepareScoreBoundWriter()));
-  irs::LocalBudget budget;
+  EXPECT_EQ(bounded,
+            static_cast<bool>(scorer->PrepareScoreBoundWriter(TestAccount())));
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   EXPECT_EQ(bounded,
             static_cast<bool>(scorer->PrepareScoreBoundSource(memory)));

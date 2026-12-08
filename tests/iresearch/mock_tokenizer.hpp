@@ -23,12 +23,15 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 
+#include "test_alloc.hpp"
+
 namespace tests {
 
 template<typename Impl, irs::TokenTraits Fixed = irs::TokenTraits{}>
 class MockTokenizer : public irs::analysis::TypedTokenizer<Impl> {
  public:
-  MockTokenizer() noexcept : irs::analysis::TypedTokenizer<Impl>{Fixed} {}
+  MockTokenizer() noexcept
+    : irs::analysis::TypedTokenizer<Impl>{TestAccount(), Fixed} {}
 };
 
 }  // namespace tests

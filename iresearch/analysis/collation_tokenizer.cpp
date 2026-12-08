@@ -41,8 +41,9 @@ std::string CollationName(const duckdb::text::Locale& locale) {
 
 }  // namespace
 
-CollationTokenizer::CollationTokenizer(const Options& options)
-  : TypedTokenizer{kTraits}, _collator{CollationName(options.locale)} {}
+CollationTokenizer::CollationTokenizer(TrackedAllocator<> alloc,
+                                       const Options& options)
+  : TypedTokenizer{alloc, kTraits}, _collator{CollationName(options.locale)} {}
 
 template<TokenLayout Layout, typename Sink>
 bool CollationTokenizer::DoFill(duckdb::string_t raw, Sink& sink) {

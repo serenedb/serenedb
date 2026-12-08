@@ -58,11 +58,12 @@ struct SourceJsonParser {
   using allocator_type = TrackedAllocator<>;
 
   explicit SourceJsonParser(TrackedAllocator<> alloc) noexcept
-    : _buffer{alloc} {}
+    : _buffer{alloc}, _cache{alloc} {}
   SourceJsonParser(const SourceJsonParser&, TrackedAllocator<> alloc) noexcept
-    : _buffer{alloc} {}
+    : _buffer{alloc}, _cache{alloc} {}
   SourceJsonParser(SourceJsonParser&& other) noexcept
-    : _buffer{other._buffer.get_allocator()} {}
+    : _buffer{other._buffer.get_allocator()},
+      _cache{other._cache.get_allocator()} {}
   SourceJsonParser& operator=(const SourceJsonParser&) = delete;
   SourceJsonParser& operator=(SourceJsonParser&&) = delete;
 
@@ -84,7 +85,7 @@ struct SourceJsonParser {
  private:
   mutable simdjson::ondemand::parser _parser;
   mutable TrackedScratchVector<char> _buffer;
-  mutable std::vector<S2LatLng> _cache;
+  mutable TrackedVector<S2LatLng> _cache;
 };
 
 struct SourceWkbParser {
@@ -92,7 +93,7 @@ struct SourceWkbParser {
     SDB_ASSERT(!value.empty());
     const std::string_view bytes{reinterpret_cast<const char*>(value.data()),
                                  value.size()};
-    shape = {};
+    shape.clear();
     return irs::geo::ParseShapeWKB(bytes, shape);
   }
 };
@@ -201,6 +202,16 @@ struct SourcePointParser {
 };
 
 struct S2ShapeParser {
+  using allocator_type = TrackedAllocator<>;
+
+  explicit S2ShapeParser(TrackedAllocator<> alloc) noexcept : _cache{alloc} {}
+  S2ShapeParser(const S2ShapeParser&, TrackedAllocator<> alloc) noexcept
+    : _cache{alloc} {}
+  S2ShapeParser(S2ShapeParser&& other) noexcept
+    : _cache{other._cache.get_allocator()} {}
+  S2ShapeParser& operator=(const S2ShapeParser&) = delete;
+  S2ShapeParser& operator=(S2ShapeParser&&) = delete;
+
   bool operator()(bytes_view value, irs::geo::ShapeContainer& shape) const {
     SDB_ASSERT(!value.empty());
     Decoder decoder{value.data(), value.size()};
@@ -211,7 +222,7 @@ struct S2ShapeParser {
   }
 
  private:
-  mutable std::vector<S2Point> _cache;
+  mutable TrackedVector<S2Point> _cache;
 };
 
 struct S2PointParser {

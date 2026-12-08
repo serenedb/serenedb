@@ -27,11 +27,14 @@
 #include <vector>
 
 #include "iresearch/utils/geo/coding.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::geo {
 
 class S2MultiPolylineRegion final : public S2Region {
  public:
+  explicit S2MultiPolylineRegion(TrackedAllocator<> alloc) noexcept
+    : _impl{alloc} {}
   ~S2MultiPolylineRegion() final = default;
 
   // The result is not unit length, so you may want to normalize it.
@@ -56,13 +59,13 @@ class S2MultiPolylineRegion final : public S2Region {
   bool Contains(const S2Point& p) const final;
 
   void Encode(Encoder& encoder, coding::Options options) const;
-  bool Decode(Decoder& decoder, uint8_t tag, std::vector<S2Point>& cache);
+  bool Decode(Decoder& decoder, uint8_t tag, TrackedVector<S2Point>& cache);
 
   auto& Impl() noexcept { return _impl; }
   const auto& Impl() const noexcept { return _impl; }
 
  private:
-  std::vector<S2Polyline> _impl;
+  TrackedVector<S2Polyline> _impl;
 };
 
 }  // namespace irs::geo

@@ -53,6 +53,7 @@
 #include "connector/full_scanner.h"
 #include "connector/search_sink_writer.hpp"
 #include "search/log_entry.h"
+#include "search/memory_account.h"
 #include "search/task.h"
 
 namespace sdb::search {
@@ -199,7 +200,7 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
   for (size_t i = 0; i != column_ids.size(); ++i) {
     projections.push_back({.output_slot = i, .column_id = column_ids[i]});
   }
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{SessionAccount(context)};
   irs::ColFilterStateCache filter_states{budget};
   connector::FullScanner scanner{segment,  projections,   {},   {},
                                  &context, filter_states, false};
@@ -383,16 +384,17 @@ void TakeRemovals(std::vector<std::shared_ptr<const irs::DocRemoval>>& removals,
         })) {
       continue;
     }
-    auto rest = irs::MakeRootShared<irs::DocRemoval>();
+    auto rest = irs::MakeTrackedShared<irs::DocRemoval>(irs::GlobalAccount());
     for (const auto& group : removal->groups) {
       if (taken(group.segment)) {
         take(group.docs);
         continue;
       }
-      rest->groups.push_back(
-        {.segment = group.segment,
-         .docs = irs::DocumentMaskBuilder{group.docs}.Finish(
-           irs::DocumentMaskBuilder::kCanonical)});
+      rest->groups.emplace_back(irs::DocRemoval::Group{
+        .segment = group.segment,
+        .docs = irs::DocumentMaskBuilder{group.docs}.Finish(
+          irs::DocumentMaskBuilder::kCanonical),
+      });
     }
     removal = std::move(rest);
   }
@@ -410,8 +412,8 @@ std::shared_ptr<const irs::DocumentMask> TakeRowRemovals(
   if (taken.Empty()) {
     return nullptr;
   }
-  return irs::MakeRootShared<const irs::DocumentMask>(
-    std::move(taken).Finish());
+  return irs::MakeTrackedShared<const irs::DocumentMask>(
+    irs::GlobalAccount(), std::move(taken).Finish());
 }
 
 void ForEachLiveChunk(duckdb::ColumnDataCollection& rows,
@@ -925,12 +927,14 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
         }
       }
     }
-    auto translated = irs::MakeRootShared<irs::DocRemoval>();
+    auto translated =
+      irs::MakeTrackedShared<irs::DocRemoval>(irs::GlobalAccount());
     for (auto& [id, docs] : mapped) {
       if (!docs.Empty()) {
-        translated->groups.push_back({.segment = id,
-                                      .docs = std::move(docs).Finish(
-                                        irs::DocumentMaskBuilder::kCanonical)});
+        translated->groups.emplace_back(irs::DocRemoval::Group{
+          .segment = id,
+          .docs = std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical),
+        });
       }
     }
     removal = std::move(translated);
@@ -952,7 +956,7 @@ void Writes::AddPatches(const std::shared_ptr<Store>& store,
   absl::MutexLock lock{&w.mutex};
   ++w.revision;
   const auto rows_id = OwnRowsId(w.rows_generation);
-  auto changed = irs::MakeRootShared<irs::DocRemoval>();
+  auto changed = irs::MakeTrackedShared<irs::DocRemoval>(irs::GlobalAccount());
   changed->groups.reserve(patches.size());
   for (size_t p = 0; p != patches.size(); ++p) {
     auto& patch = patches[p];

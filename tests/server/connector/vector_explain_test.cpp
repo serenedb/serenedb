@@ -28,6 +28,7 @@
 #include "connector/score_emit.h"
 #include "connector/vector_explain.h"
 #include "gtest/gtest.h"
+#include "test_alloc.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -48,7 +49,7 @@ VectorScorerOptions Options(irs::VectorMetric metric, ScoreEmit emit) {
 }
 
 irs::ArenaAllocator& Arena() {
-  static irs::LocalBudget budget;
+  static irs::LocalBudget budget{TestAccount()};
   static irs::ArenaAllocator arena{budget};
   return arena;
 }

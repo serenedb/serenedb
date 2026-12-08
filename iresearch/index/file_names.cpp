@@ -28,7 +28,9 @@
 #include <fast_float/fast_float.h>
 
 #include <array>
+#include <string_view>
 #include <system_error>
+#include <utility>
 
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
@@ -62,6 +64,15 @@ static_assert([] {
   return kSegmentFileKinds.size() == kFileKinds;
 }());
 
+void PushFileName(containers::TrackedStrings& names, std::string_view name,
+                  std::string_view ext) {
+  containers::OwnedString file{names.get_allocator()};
+  file.Append(name);
+  file.push_back('.');
+  file.Append(ext);
+  names.push_back(std::move(file));
+}
+
 }  // namespace
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
@@ -72,25 +83,31 @@ uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
   return bytes;
 }
 
-std::vector<std::string> SegmentFileNames(std::string_view segment,
-                                          uint8_t kinds) {
-  std::vector<std::string> files;
+void AppendSegmentFileNames(containers::TrackedStrings& names,
+                            std::string_view segment, uint8_t kinds) {
   for (const auto& [kind, ext] : kSegmentFileKinds) {
     if ((kinds & kind) != 0) {
-      files.push_back(FileName(segment, ext));
+      PushFileName(names, segment, ext);
     }
   }
+}
+
+containers::TrackedStrings SegmentFileNames(std::string_view segment,
+                                            uint8_t kinds,
+                                            TrackedAllocator<> alloc) {
+  containers::TrackedStrings files{alloc};
+  AppendSegmentFileNames(files, segment, kinds);
   return files;
 }
 
-std::vector<std::string> SegmentFileNames(const SegmentFiles& files) {
+containers::TrackedStrings SegmentFileNames(const SegmentFiles& files,
+                                            TrackedAllocator<> alloc) {
   const auto columns = FileName(files.columns);
   const auto index = FileName(files.index);
-  std::vector<std::string> names;
+  containers::TrackedStrings names{alloc};
   for (const auto& [kind, ext] : kSegmentFileKinds) {
     if ((files.kinds & kind) != 0) {
-      names.push_back(
-        FileName((kind & kColumnFiles) != 0 ? columns : index, ext));
+      PushFileName(names, (kind & kColumnFiles) != 0 ? columns : index, ext);
     }
   }
   return names;

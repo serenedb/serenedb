@@ -196,7 +196,8 @@ std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
   irs::DocumentMaskBuilder built;
   built.Add(first);
   built.Add(last);
-  return irs::MakeRootShared<const irs::DocumentMask>(
+  return irs::MakeTrackedShared<const irs::DocumentMask>(
+    irs::GlobalAccount(),
     std::move(built).Finish(irs::DocumentMaskBuilder::kCanonical));
 }
 

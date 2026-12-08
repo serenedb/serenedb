@@ -102,6 +102,8 @@ bool IsValidMatch(const ByNestedOptions::MatchType& match) noexcept;
 
 class ByNestedFilter final : public FilterWithOptions<ByNestedOptions> {
  public:
+  using FilterWithOptions::FilterWithOptions;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 

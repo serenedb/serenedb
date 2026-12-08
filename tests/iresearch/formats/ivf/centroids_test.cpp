@@ -1303,7 +1303,7 @@ TEST(centroids_builder_test, build_assign_and_search_charge_their_accounts) {
   const auto data = MakeClusters(d, /*n_clusters=*/256, /*per_cluster=*/4);
   const auto base = TrackedMemory();
   {
-    LocalBudget budget;
+    LocalBudget budget{TestAccount()};
     const TrackedAllocator<> alloc{budget};
     auto builder = CentroidsBuilder::CreateFromSample(
       TrackedVector<float>(data.begin(), data.end(), alloc), d,
@@ -1322,7 +1322,7 @@ TEST(centroids_builder_test, build_assign_and_search_charge_their_accounts) {
     const auto tree =
       CentroidsTree::Deserialize(in, span.root_byte_size, alloc);
     ASSERT_GE(tree.Levels(), 2u);
-    LocalBudget query_budget;
+    LocalBudget query_budget{TestAccount()};
     TrackedVector<uint32_t> ids{TrackedAllocator<>{query_budget}};
     tree.Search({data.data(), d}, in, /*nprobe=*/4, ids, nullptr);
     EXPECT_FALSE(ids.empty());
@@ -1456,7 +1456,7 @@ TEST(faiss_memory_test, nearest_search_charges_transposed_centroids) {
   std::vector<faiss::idx_t> expected_labels(nx);
   faiss::knn_L2sqr(x.data(), y.data(), d, nx, ny, 1, expected_distances.data(),
                    expected_labels.data());
-  LocalBudget budget;
+  LocalBudget budget{TestAccount()};
   CountedMemory counted{.inner = ClusteringMemory(TrackedAllocator<>{budget})};
   const auto memory = Counting(counted);
   std::vector<float> distances(nx);
@@ -1473,7 +1473,7 @@ TEST(faiss_memory_test, clustering_charges_its_centroids) {
   constexpr size_t k = 32;
   constexpr size_t n = 1024;
   const auto data = RandomRows(n, d, 3);
-  LocalBudget budget;
+  LocalBudget budget{TestAccount()};
   CountedMemory counted{.inner = ClusteringMemory(TrackedAllocator<>{budget})};
   faiss::ClusteringParameters cp;
   cp.niter = 3;
@@ -1499,7 +1499,7 @@ TEST(faiss_memory_test, superkmeans_charges_its_rotation_and_centroids) {
   const auto data = RandomRows(n, d, 4);
   const auto rotation = MakeRotation(TestAlloc(), d, 7);
   const auto train = [&](const float* injected) {
-    LocalBudget budget;
+    LocalBudget budget{TestAccount()};
     CountedMemory counted{.inner =
                             ClusteringMemory(TrackedAllocator<>{budget})};
     faiss::SuperKMeansParameters cp;
@@ -1524,7 +1524,7 @@ TEST(faiss_memory_test, matrix_qr_charges_its_working_buffers) {
   constexpr int m = 256;
   constexpr int n = 128;
   auto a = RandomRows(m, n, 5);
-  LocalBudget budget;
+  LocalBudget budget{TestAccount()};
   CountedMemory counted{.inner = ClusteringMemory(TrackedAllocator<>{budget})};
   const auto memory = Counting(counted);
   faiss::matrix_qr(m, n, a.data(), &memory);
@@ -1537,7 +1537,7 @@ TEST(faiss_memory_test, product_quantizer_charges_table_and_working_buffers) {
   constexpr size_t m = 4;
   constexpr size_t n = 1024;
   const auto data = RandomRows(n, d, 6);
-  LocalBudget budget;
+  LocalBudget budget{TestAccount()};
   CountedMemory counted{.inner = ClusteringMemory(TrackedAllocator<>{budget})};
   {
     faiss::ProductQuantizer pq{d, m, 4, Counting(counted)};

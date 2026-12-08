@@ -488,10 +488,10 @@ class OsqQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode(
+  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> alloc) const final {
-    auto out = std::make_unique<OsqQuantizerWriter>(_lay.d, _lay.bits,
-                                                    _lay.query_bits, alloc);
+    auto out = MakeTrackedUnique<OsqQuantizerWriter>(alloc, _lay.d, _lay.bits,
+                                                     _lay.query_bits, alloc);
     out->_centroid = _centroid;
     return out;
   }
@@ -573,7 +573,7 @@ class OsqQuantizerCodebook final : public QuantizerCodebook {
   }
 
   QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  std::unique_ptr<QuantizerReader> MakeReader(
+  TrackedUniquePtr<QuantizerReader> MakeReader(
     TrackedAllocator<> alloc) const final;
 
   const std::shared_ptr<const OsqQuantizerStats<M>>& StatsPtr() const noexcept {
@@ -827,7 +827,7 @@ QuantizerReader::ptr OsqQuantizerCodebook<M>::MakeReader(
 }
 
 template<VectorMetric M>
-std::unique_ptr<QuantizerReader> OsqQuantizerCodebook<M>::MakeReader(
+TrackedUniquePtr<QuantizerReader> OsqQuantizerCodebook<M>::MakeReader(
   TrackedAllocator<> alloc) const {
   return MakeReaderT<OsqQuantizerCodebook<M>, OsqQuantizerReader<M>>(this,
                                                                      alloc);
@@ -842,10 +842,10 @@ std::shared_ptr<const QuantizerCodebook> OsqQuantizerStats<M>::MakeCodebook(
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
-                                               VectorMetric metric, uint32_t d,
-                                               uint32_t nb_bits,
-                                               uint32_t query_bits) {
+TrackedUniquePtr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
+                                                VectorMetric metric, uint32_t d,
+                                                uint32_t nb_bits,
+                                                uint32_t query_bits) {
   const uint32_t bits = nb_bits == 0 ? kOSQDefaultBits : nb_bits;
   return MakeWriterWithMetric<OsqQuantizerWriter>(
     alloc, metric, d, bits,
@@ -853,8 +853,9 @@ std::unique_ptr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
 }
 
 std::shared_ptr<const QuantizerStats> MakeOsqStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> stats) {
-  return MakeStatsWithMetric<OsqQuantizerStats>(metric, d, stats);
+  VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
+  TrackedAllocator<> alloc) {
+  return MakeStatsWithMetric<OsqQuantizerStats>(alloc, metric, d, stats);
 }
 
 }  // namespace irs::quantizers

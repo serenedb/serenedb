@@ -49,8 +49,9 @@ struct alignas(kFrozenAlignment) FrozenBlock {
 
 class FrozenBytes {
  public:
-  explicit FrozenBytes(uint64_t size)
-    : _blocks((size + kFrozenAlignment - 1) / kFrozenAlignment,
+  FrozenBytes(TrackedAllocator<> alloc, uint64_t size)
+    : _budget{alloc},
+      _blocks((size + kFrozenAlignment - 1) / kFrozenAlignment,
               TrackedAllocator<>{_budget}) {}
 
   byte_type* Data() noexcept {
@@ -165,10 +166,18 @@ std::shared_ptr<const void> Own(container_t* container, uint8_t type) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
                     ERR_MSG("Failed to allocate a document mask container"));
   }
-  return {container, ContainerFree{type}};
+  return {container, ContainerFree{type}, GlobalAccount()};
 }
 
 using OwnedContainer = std::unique_ptr<container_t, ContainerFree>;
+
+std::shared_ptr<const void> Share(OwnedContainer&& owned) {
+  if (!owned) {
+    return nullptr;
+  }
+  const auto type = owned.get_deleter().type;
+  return {owned.release(), ContainerFree{type}, GlobalAccount()};
+}
 
 struct UnitedContainer {
   OwnedContainer container;
@@ -310,7 +319,8 @@ bool operator==(const DocumentMask& lhs, const DocumentMask& rhs) {
 }
 
 DocumentMask DocumentMask::ReadFrozen(duckdb::ReadStream& in, uint64_t size) {
-  auto frozen = std::make_shared<FrozenBytes>(size);
+  auto frozen =
+    MakeTrackedShared<FrozenBytes>(GlobalAccount(), GlobalAccount(), size);
   auto* data = frozen->Data();
   in.ReadData(data, size);
   return DocumentMask{std::shared_ptr<const byte_type>{std::move(frozen), data},
@@ -356,9 +366,10 @@ DocumentMask DocumentMask::Union(
     int32_t from = -1;
     int32_t with = -1;
   };
-  std::vector<Step> steps;
+  const auto alloc = GlobalAccount();
+  TrackedVector<Step> steps{alloc};
   steps.reserve(static_cast<size_t>(from.size + with.size));
-  std::vector<size_t> touched;
+  TrackedVector<size_t> touched{alloc};
   touched.reserve(static_cast<size_t>(with.size));
   for (int32_t i = 0, j = 0; i != from.size || j != with.size;) {
     if (j == with.size || (i != from.size && from.keys[i] < with.keys[j])) {
@@ -370,7 +381,7 @@ DocumentMask DocumentMask::Union(
     steps.push_back({.key = with.keys[j], .from = both ? i++ : -1, .with = j});
     ++j;
   }
-  std::vector<UnitedContainer> united(touched.size());
+  TrackedVector<UnitedContainer> united(touched.size(), alloc);
   parallel((touched.size() + kBlock - 1) / kBlock, [&](size_t block) {
     const auto end = std::min(touched.size(), (block + 1) * kBlock);
     for (auto t = block * kBlock; t != end; ++t) {
@@ -393,7 +404,7 @@ DocumentMask DocumentMask::Union(
     int32_t slot = 0;
     size_t united = 0;
   };
-  std::vector<ToRun> to_runs;
+  TrackedVector<ToRun> to_runs{alloc};
   for (size_t t = 0; const auto& step : steps) {
     if (step.with < 0) {
       const auto i = step.from;
@@ -419,17 +430,16 @@ DocumentMask DocumentMask::Union(
       to_runs.push_back({.slot = ra.size, .united = t - 1});
       out._owners.emplace_back();
     } else {
-      out._owners.emplace_back(std::move(made.container));
+      out._owners.push_back(Share(std::move(made.container)));
     }
     roaring::internal::ra_append(&ra, step.key, container, made.type);
   }
   out._count = static_cast<size_t>(count);
   if (sparse != 0 && spans >= sparse * DocumentMaskBuilder::kBitsetFrom) {
     for (const auto& [k, t] : to_runs) {
-      out._owners[k] =
-        std::shared_ptr<const void>{std::move(united[t].container)};
+      out._owners[k] = Share(std::move(united[t].container));
     }
-    std::vector<OwnedContainer> dense(static_cast<size_t>(ra.size));
+    TrackedVector<OwnedContainer> dense(static_cast<size_t>(ra.size), alloc);
     parallel((dense.size() + kBlock - 1) / kBlock, [&](size_t block) {
       const auto end = std::min(dense.size(), (block + 1) * kBlock);
       for (auto k = block * kBlock; k != end; ++k) {
@@ -439,7 +449,7 @@ DocumentMask DocumentMask::Union(
     });
     for (size_t k = 0; k != dense.size(); ++k) {
       if (auto* bits = dense[k].get()) {
-        out._owners[k] = std::shared_ptr<const void>{std::move(dense[k])};
+        out._owners[k] = Share(std::move(dense[k]));
         ra.containers[k] = bits;
         ra.typecodes[k] = BITSET_CONTAINER_TYPE;
       }

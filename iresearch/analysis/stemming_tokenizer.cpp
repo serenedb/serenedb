@@ -44,13 +44,14 @@ TokenTraits StemmingTokenizer::ResolveTraits(const Options& options) {
   };
 }
 
-StemmingTokenizer::StemmingTokenizer(const Options& options)
-  : TypedTokenizer{ResolveTraits(options)}, _cache{Allocator()} {
+StemmingTokenizer::StemmingTokenizer(TrackedAllocator<> alloc,
+                                     const Options& options)
+  : TypedTokenizer{alloc, ResolveTraits(options)}, _cache{Scratch()} {
   if (options.locale.IsBogus()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("stem_words: invalid locale"));
   }
-  const std::string language{options.locale.GetLanguage()};
+  const TrackedString language{options.locale.GetLanguage(), Scratch()};
   _stemmer = make_stemmer_ptr(language.c_str(), nullptr);
 }
 

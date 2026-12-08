@@ -98,7 +98,8 @@ inline const catalog::InvertedIndexField* AllStoredEntry() {
 class SearchSinkInsertBaseImpl {
  public:
   SearchSinkInsertBaseImpl(
-    irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
+    irs::TrackedAllocator<> alloc, irs::SegmentSession& trx,
+    TokenizerProvider&& tokenizer_provider,
     EntryInfoProvider&& entry_info_provider,
     catalog::PkColumnKind pk = catalog::PkColumnKind::Has,
     std::vector<IndexedExpression>&& indexed_exprs = {},
@@ -314,11 +315,12 @@ class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
                                            public SearchSinkInsertBaseImpl {
  public:
   DuckDBSearchSinkInsertWriter(
-    irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
+    irs::TrackedAllocator<> alloc, irs::SegmentSession& trx,
+    TokenizerProvider&& tokenizer_provider,
     std::span<const ColumnId> indexed_columns,
     EntryInfoProvider&& entry_info_provider = NoEntryInfoProvider(),
     catalog::PkColumnKind pk = catalog::PkColumnKind::Has)
-    : SearchSinkInsertBaseImpl{trx, std::move(tokenizer_provider),
+    : SearchSinkInsertBaseImpl{alloc, trx, std::move(tokenizer_provider),
                                std::move(entry_info_provider), pk},
       _indexed{indexed_columns.begin(), indexed_columns.end()} {}
 

@@ -275,7 +275,7 @@ void ScorePruneTestCase::AssertTermFilter(const irs::Scorer& scorer,
                                           bool score_prune) {
   static const irs::field_id kFieldId = tests::FieldIdFor("name");
 
-  irs::ByTerm filter;
+  irs::ByTerm filter{TestAccount()};
   *filter.mutable_field_id() = kFieldId;
 
   auto reader = dir().Read();
@@ -314,14 +314,16 @@ void ScorePruneTestCase::AssertConjunctionFilter(const irs::Scorer& scorer,
 
     irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto terms = field->iterator(arena);
-    irs::BooleanFilter conjunction;
+    irs::BooleanFilter conjunction{TestAccount()};
     ASSERT_TRUE(terms->next());
     conjunction.Add(
-      irs::TermClause{.field = kFieldId, .term = irs::bstring{terms->value()}},
+      irs::TermClause{.field = kFieldId,
+                      .term = irs::ViewCast<char>(terms->value())},
       irs::Occur::Must);
     ASSERT_TRUE(terms->next());
     conjunction.Add(
-      irs::TermClause{.field = kFieldId, .term = irs::bstring{terms->value()}},
+      irs::TermClause{.field = kFieldId,
+                      .term = irs::ViewCast<char>(terms->value())},
       irs::Occur::Must);
 
     AssertResults(reader, conjunction, &scorer, score_prune, can_prune, 10);
@@ -345,12 +347,13 @@ void ScorePruneTestCase::AssertDisjunctionFilter(const irs::Scorer& scorer,
 
     irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto terms = field->iterator(arena);
-    irs::BooleanFilter disjunction;
+    irs::BooleanFilter disjunction{TestAccount()};
     for (size_t i = 0; i != 3; ++i) {
       ASSERT_TRUE(terms->next());
-      disjunction.Add(irs::TermClause{.field = kFieldId,
-                                      .term = irs::bstring{terms->value()}},
-                      irs::Occur::Should);
+      disjunction.Add(
+        irs::TermClause{.field = kFieldId,
+                        .term = irs::ViewCast<char>(terms->value())},
+        irs::Occur::Should);
     }
     disjunction.SetMinShouldMatch(1);
 
@@ -392,35 +395,35 @@ void ScorePruneTestCase::AssertWithNewSegmentsSparse(irs::Scorer* scorer) {
 }
 
 TEST_P(ScorePruneTestCase, TermFilterTFIDFDense) {
-  auto scorer_holder = std::make_unique<irs::TFIDF>(false);
+  auto scorer_holder = irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), false);
   auto* scorer = scorer_holder.get();
 
   AssertWithNewSegmentsDense(scorer);
 }
 
 TEST_P(ScorePruneTestCase, TermFilterTFIDFSparse) {
-  auto scorer_holder = std::make_unique<irs::TFIDF>(false);
+  auto scorer_holder = irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), false);
   auto* scorer = scorer_holder.get();
 
   AssertWithNewSegmentsSparse(scorer);
 }
 
 TEST_P(ScorePruneTestCase, TermFilterTFIDFWithNormsDense) {
-  auto scorer_holder = std::make_unique<irs::TFIDF>(true);
+  auto scorer_holder = irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), true);
   auto* scorer = scorer_holder.get();
 
   AssertWithNewSegmentsDense(scorer);
 }
 
 TEST_P(ScorePruneTestCase, TermFilterTFIDFWithNormsSparse) {
-  auto scorer_holder = std::make_unique<irs::TFIDF>(true);
+  auto scorer_holder = irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), true);
   auto* scorer = scorer_holder.get();
 
   AssertWithNewSegmentsSparse(scorer);
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM25MinNorm) {
-  auto scorer_holder = std::make_unique<irs::BM25>();
+  auto scorer_holder = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto* scorer = scorer_holder.get();
   ASSERT_FALSE(scorer->IsBM15());
   ASSERT_FALSE(scorer->IsBM11());
@@ -433,7 +436,7 @@ TEST_P(ScorePruneTestCase, TermFilterBM25MinNorm) {
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM25Dense) {
-  auto scorer_holder = std::make_unique<irs::BM25>();
+  auto scorer_holder = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto* scorer = scorer_holder.get();
   ASSERT_FALSE(scorer->IsBM15());
   ASSERT_FALSE(scorer->IsBM11());
@@ -442,7 +445,7 @@ TEST_P(ScorePruneTestCase, TermFilterBM25Dense) {
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM25Sparse) {
-  auto scorer_holder = std::make_unique<irs::BM25>();
+  auto scorer_holder = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto* scorer = scorer_holder.get();
   ASSERT_FALSE(scorer->IsBM15());
   ASSERT_FALSE(scorer->IsBM11());
@@ -451,7 +454,8 @@ TEST_P(ScorePruneTestCase, TermFilterBM25Sparse) {
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM15Dense) {
-  auto scorer_holder = std::make_unique<irs::BM25>(irs::BM25::K(), 0.f);
+  auto scorer_holder =
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(), 0.f);
   auto* scorer = scorer_holder.get();
   ASSERT_TRUE(scorer->IsBM15());
 
@@ -459,7 +463,8 @@ TEST_P(ScorePruneTestCase, TermFilterBM15Dense) {
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM15Sparse) {
-  auto scorer_holder = std::make_unique<irs::BM25>(irs::BM25::K(), 0.f);
+  auto scorer_holder =
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(), 0.f);
   auto* scorer = scorer_holder.get();
   ASSERT_TRUE(scorer->IsBM15());
 
@@ -467,7 +472,8 @@ TEST_P(ScorePruneTestCase, TermFilterBM15Sparse) {
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM11Dense) {
-  auto scorer_holder = std::make_unique<irs::BM25>(irs::BM25::K(), 1.f);
+  auto scorer_holder =
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(), 1.f);
   auto* scorer = scorer_holder.get();
   ASSERT_TRUE(scorer->IsBM11());
 
@@ -475,7 +481,8 @@ TEST_P(ScorePruneTestCase, TermFilterBM11Dense) {
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM11Sparse) {
-  auto scorer_holder = std::make_unique<irs::BM25>(irs::BM25::K(), 1.f);
+  auto scorer_holder =
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(), 1.f);
   auto* scorer = scorer_holder.get();
   ASSERT_TRUE(scorer->IsBM11());
 
@@ -483,21 +490,24 @@ TEST_P(ScorePruneTestCase, TermFilterBM11Sparse) {
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM01) {
-  auto scorer_holder = std::make_unique<irs::BM25>(irs::BM25::K(), 0.1f);
+  auto scorer_holder =
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(), 0.1f);
   auto* scorer = scorer_holder.get();
 
   AssertWithNewSegmentsDense(scorer);
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM02) {
-  auto scorer_holder = std::make_unique<irs::BM25>(irs::BM25::K(), 0.2f);
+  auto scorer_holder =
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(), 0.2f);
   auto* scorer = scorer_holder.get();
 
   AssertWithNewSegmentsDense(scorer);
 }
 
 TEST_P(ScorePruneTestCase, TermFilterBM04) {
-  auto scorer_holder = std::make_unique<irs::BM25>(irs::BM25::K(), 0.4f);
+  auto scorer_holder =
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(), 0.4f);
   auto* scorer = scorer_holder.get();
 
   AssertWithNewSegmentsDense(scorer);

@@ -1039,8 +1039,9 @@ void ApplyOpclassToEntry(
   } catch (const std::exception& e) {
     irs::pg::ThrowWithContext(absl::StrCat("Column '", label, "'"), e);
   }
-  entry.tokenizer = std::make_shared<irs::analysis::BoundTokenizerOptions>(
-    irs::analysis::Clone(tokenizer->Config()));
+  entry.tokenizer =
+    irs::MakeTrackedShared<irs::analysis::BoundTokenizerOptions>(
+      irs::GlobalAccount(), irs::analysis::Clone(tokenizer->Config()));
   FillEntryFromTokenizer(*dict, tokenizer->Config(), next_id, entry);
   if (IsGeoSourceAnalyzer(tokenizer->Config())) {
     // Nothing of the analyzer's own reaches the segment, so the query

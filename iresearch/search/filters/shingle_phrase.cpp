@@ -47,20 +47,24 @@ bool Indexes(const analysis::ShingleTokenizer& tokenizer,
            words, [&](bytes_view word) { return tokenizer.IsFrequent(word); });
 }
 
-bstring Join(bytes_view separator, std::span<const bytes_view> words) {
+containers::OwnedString Join(bytes_view separator,
+                             std::span<const bytes_view> words,
+                             TrackedAllocator<> alloc) {
   SDB_ASSERT(!words.empty());
   auto size = separator.size() * (words.size() - 1);
   for (const auto word : words) {
     size += word.size();
   }
-  bstring out;
-  out.reserve(size);
-  out.append(words.front());
+  containers::OwnedString out{alloc};
+  auto* data = absl::c_copy(ViewCast<char>(words.front()), out.Extend(size));
   for (const auto word : words.subspan(1)) {
-    out.append(separator).append(word);
+    data = absl::c_copy(ViewCast<char>(separator), data);
+    data = absl::c_copy(ViewCast<char>(word), data);
   }
   return out;
 }
+
+using Words = absl::InlinedVector<bytes_view, 8, TrackedAllocator<bytes_view>>;
 
 size_t Largest(const analysis::ShingleTokenizer& tokenizer,
                std::span<const bytes_view> words) noexcept {
@@ -75,24 +79,24 @@ size_t Largest(const analysis::ShingleTokenizer& tokenizer,
 
 }  // namespace
 
-std::optional<bstring> ShingleTerm(const analysis::ShingleTokenizer& tokenizer,
-                                   const ByPhraseOptions& phrase) {
+std::optional<containers::OwnedString> ShingleTerm(
+  const analysis::ShingleTokenizer& tokenizer, const ByPhraseOptions& phrase) {
   if (phrase.slop() != 0) {
     return std::nullopt;
   }
-  absl::InlinedVector<bytes_view, 8> words;
+  Words words{TrackedAllocator<bytes_view>{phrase.get_allocator()}};
   for (const auto& info : phrase) {
     const auto* term = std::get_if<ByTermOptions>(&info.part);
     if (!term ||
         (!words.empty() && (info.offs_min != 1 || info.offs_max != 1))) {
       return std::nullopt;
     }
-    words.emplace_back(term->term);
+    words.emplace_back(term->term.AsBytesView());
   }
   if (!Indexes(tokenizer, words)) {
     return std::nullopt;
   }
-  return Join(tokenizer.Separator(), words);
+  return Join(tokenizer.Separator(), words, phrase.get_allocator());
 }
 
 std::optional<ByPhraseOptions> ShingleCover(
@@ -101,8 +105,8 @@ std::optional<ByPhraseOptions> ShingleCover(
   if (phrase.slop() != 0) {
     return std::nullopt;
   }
-  ByPhraseOptions cover;
-  absl::InlinedVector<bytes_view, 8> run;
+  ByPhraseOptions cover{phrase.get_allocator()};
+  Words run{TrackedAllocator<bytes_view>{phrase.get_allocator()}};
   PosAttr::value_t run_min = 0;
   PosAttr::value_t run_max = 0;
   PosAttr::value_t lag = 0;
@@ -139,14 +143,18 @@ std::optional<ByPhraseOptions> ShingleCover(
         offs_min = offs_max =
           positions ? static_cast<PosAttr::value_t>(start - prev) : 1;
       }
-      auto term = Join(tokenizer.Separator(), words.subspan(start, count));
+      auto term = Join(tokenizer.Separator(), words.subspan(start, count),
+                       phrase.get_allocator());
       if (positions || count == 1) {
         cover.push_back<ByTermOptions>(offs_min, offs_max).term =
           std::move(term);
       } else {
         auto& shingle = cover.push_back<ShingleOptions>(offs_min, offs_max);
         shingle.term = std::move(term);
-        shingle.words.assign(words.begin() + i, words.begin() + start + count);
+        shingle.words.reserve(start + count - i);
+        for (const auto word : words.subspan(i, start + count - i)) {
+          shingle.words.push_back(ViewCast<char>(word));
+        }
       }
       shingled |= count > 1;
       prev = start;
@@ -160,7 +168,7 @@ std::optional<ByPhraseOptions> ShingleCover(
   for (const auto& info : phrase) {
     const auto* term = std::get_if<ByTermOptions>(&info.part);
     if (term && !run.empty() && info.offs_min == 1 && info.offs_max == 1) {
-      run.emplace_back(term->term);
+      run.emplace_back(term->term.AsBytesView());
       continue;
     }
     if (!flush()) {
@@ -169,7 +177,7 @@ std::optional<ByPhraseOptions> ShingleCover(
     if (term) {
       run_min = info.offs_min;
       run_max = info.offs_max;
-      run.emplace_back(term->term);
+      run.emplace_back(term->term.AsBytesView());
       continue;
     }
     if (!tokenizer.OutputUnigrams() ||

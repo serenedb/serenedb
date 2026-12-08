@@ -790,9 +790,10 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeIndex(
   if (const auto& store = entry->SearchStore()) {
     store->MergeIndexConfig(entry->oid, entry->Config());
   } else {
-    entry->AdoptStorage(irs::MakeRootShared<search::Store>(
-      _directory, StoragePath(transaction, *entry, entry->Tablespace()),
-      InMemory(), GetAttached().IsReadOnly(), GetOid(), entry->oid,
+    entry->AdoptStorage(irs::MakeTrackedShared<search::Store>(
+      irs::GlobalAccount(), _directory,
+      StoragePath(transaction, *entry, entry->Tablespace()), InMemory(),
+      GetAttached().IsReadOnly(), GetOid(), entry->oid,
       ResolveSettings(entry->options), entry->Config()->top_k_scorer, false));
   }
   return entry;

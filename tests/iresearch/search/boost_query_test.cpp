@@ -45,7 +45,8 @@ constexpr irs::field_id kContentFieldId = 1;
 class SpaceField : public tests::FieldBase {
  public:
   explicit SpaceField(irs::field_id field_id)
-    : _tokenizer{std::make_unique<irs::analysis::DelimitedTokenizer>(" ")} {
+    : _tokenizer{irs::MakeTrackedObject<irs::analysis::DelimitedTokenizer>(
+        TestAccount(), " ")} {
     id = field_id;
     index_features = irs::IndexFeatures::Freq | irs::IndexFeatures::Norm;
   }
@@ -62,7 +63,7 @@ class SpaceField : public tests::FieldBase {
   }
 
  private:
-  mutable std::unique_ptr<irs::analysis::DelimitedTokenizer> _tokenizer;
+  mutable irs::TrackedUniquePtr<irs::analysis::DelimitedTokenizer> _tokenizer;
   std::string _value;
 };
 
@@ -82,8 +83,8 @@ class BoostQueryTestCase : public tests::IndexTestBase {
 
   // Parse a Lucene query string into a BooleanFilter.
   static irs::Filter::ptr ParseQuery(std::string_view query) {
-    irs::analysis::DelimitedTokenizer tokenizer(" ");
-    auto root = std::make_unique<irs::BooleanFilter>();
+    irs::analysis::DelimitedTokenizer tokenizer(TestAccount(), " ");
+    auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     irs::ParserContext ctx{*root, kContentFieldId, irs::StringLayout::kStrings,
                            tokenizer};
     EXPECT_TRUE(irs::ParseQuery(ctx, query)) << ctx.error_message;
@@ -93,7 +94,7 @@ class BoostQueryTestCase : public tests::IndexTestBase {
   }
 
   static irs::Filter::ptr Term(std::string_view value) {
-    auto f = std::make_unique<irs::ByTerm>();
+    auto f = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
     *f->mutable_field_id() = kContentFieldId;
     f->mutable_options()->term = irs::ViewCast<irs::byte_type>(value);
     return f;
@@ -227,10 +228,10 @@ TEST_P(BoostQueryTestCase, OptionalOnlyActsAsDisjunction) {
 // the parser path.
 TEST_P(BoostQueryTestCase, ManualRequiredOptionalConstruction) {
   auto reader = CreateIndex();
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
 
   auto make_term = [](std::string_view value) {
-    auto f = std::make_unique<irs::ByTerm>();
+    auto f = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
     *f->mutable_field_id() = kContentFieldId;
     f->mutable_options()->term = irs::ViewCast<irs::byte_type>(value);
     return f;
@@ -253,7 +254,7 @@ TEST_P(BoostQueryTestCase, ManualRequiredOptionalConstruction) {
 
 TEST_P(BoostQueryTestCase, OptimizerPreservesDuplicateDisjunction) {
   ExpectOptimizerPreservesResults("OR(open, open, source)", [] {
-    auto o = std::make_unique<irs::BooleanFilter>();
+    auto o = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     o->Add(Term("open"), irs::Occur::Should);
     o->Add(Term("open"), irs::Occur::Should);
     o->Add(Term("source"), irs::Occur::Should);
@@ -264,7 +265,7 @@ TEST_P(BoostQueryTestCase, OptimizerPreservesDuplicateDisjunction) {
 
 TEST_P(BoostQueryTestCase, OptimizerPreservesDuplicateConjunction) {
   ExpectOptimizerPreservesResults("AND(open, source, open)", [] {
-    auto a = std::make_unique<irs::BooleanFilter>();
+    auto a = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     a->Add(Term("open"), irs::Occur::Must);
     a->Add(Term("source"), irs::Occur::Must);
     a->Add(Term("open"), irs::Occur::Must);
@@ -274,7 +275,7 @@ TEST_P(BoostQueryTestCase, OptimizerPreservesDuplicateConjunction) {
 
 TEST_P(BoostQueryTestCase, OptimizerPreservesDistinctDisjunction) {
   ExpectOptimizerPreservesResults("OR(open, source, software)", [] {
-    auto o = std::make_unique<irs::BooleanFilter>();
+    auto o = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     o->Add(Term("open"), irs::Occur::Should);
     o->Add(Term("source"), irs::Occur::Should);
     o->Add(Term("software"), irs::Occur::Should);
@@ -303,7 +304,7 @@ TEST_P(BoostQueryTestCase, OptimizerPreservesMixedDistinct) {
   auto reader = dir().Read();
 
   auto build = [] {
-    auto root = std::make_unique<irs::BooleanFilter>();
+    auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     root->Add(Term("alpha"), irs::Occur::Must);
     root->Add(Term("beta"), irs::Occur::Must);
     root->Add(Term("gamma"), irs::Occur::Should);

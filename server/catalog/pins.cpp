@@ -105,14 +105,16 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
 }
 
 bool Pins::ParkIfHeld(const std::string& root, uint64_t segment,
-                      std::span<const std::string> files) {
+                      std::span<const duckdb::string_t> files) {
   absl::MutexLock lock{&_mutex};
   if (!_held.contains(segment)) {
     return false;
   }
   auto& parked = _parked[segment];
   parked.root = root;
-  parked.files.insert(parked.files.end(), files.begin(), files.end());
+  for (const auto& file : files) {
+    parked.files.emplace_back(file.AsView());
+  }
   return true;
 }
 

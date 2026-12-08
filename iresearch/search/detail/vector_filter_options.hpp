@@ -32,6 +32,7 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
 #include "iresearch/search/queries/docs_mask_query.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -44,7 +45,10 @@ struct AnnExactCodes {
 };
 
 struct VectorFilterOptions {
-  std::vector<float> query;
+  explicit VectorFilterOptions(TrackedAllocator<> alloc)
+    : query{TrackedAllocator<float>{alloc}} {}
+
+  TrackedVector<float> query;
   field_id column_id = field_limits::invalid();
   field_id ann_id = field_limits::invalid();
   VectorMetric metric = VectorMetric::L2Sqr;

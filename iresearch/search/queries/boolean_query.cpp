@@ -141,7 +141,9 @@ void Append(ArenaAppender<T>& to, ArenaAppender<T>& from) {
 
 template<typename T>
 void Append(ArenaVector<T>& to, ArenaVector<T>& from) {
-  to.insert(to.end(), from.begin(), from.end());
+  for (auto& item : from) {
+    to.push_back(std::move(item));
+  }
   from.clear();
 }
 
@@ -159,11 +161,9 @@ std::span<const T> Exact(byte_type*& at, const ArenaAppender<T>& from) {
 template<typename T>
 std::span<T> Exact(byte_type*& at, ArenaVector<T>& from) {
   auto* out = reinterpret_cast<T*>(at);
-  absl::c_copy(from, out);
+  std::uninitialized_move(from.begin(), from.end(), out);
   at += from.size() * sizeof(T);
-  const std::span<T> taken{out, from.size()};
-  from.clear();
-  return taken;
+  return {out, from.size()};
 }
 
 BooleanQuery::PreparedClauses ExactClauses(
@@ -172,12 +172,12 @@ BooleanQuery::PreparedClauses ExactClauses(
   static_assert(
     alignof(detail::PostingClause) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__ &&
     alignof(detail::AllDocsClause) <= alignof(detail::PostingClause) &&
-    alignof(const QueryBuilder*) <= alignof(detail::AllDocsClause));
+    alignof(QueryBuilder::ptr) <= alignof(detail::AllDocsClause));
   size_t bytes = 0;
   for (const auto& bucket : from) {
     bytes += bucket.postings.View().size_bytes() +
              bucket.all_docs.View().size_bytes() +
-             bucket.filters.size() * sizeof(const QueryBuilder*);
+             bucket.filters.size() * sizeof(QueryBuilder::ptr);
   }
   BooleanQuery::PreparedClauses out;
   if (bytes != 0) {
@@ -310,7 +310,7 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
     auto& multi =
       const_cast<MultiTermQuery&>(irs::utils::downCast<MultiTermQuery>(*query));
     if (Scores(*query, occur) && multi.MergeType() != _merge_type) {
-      PushOwned(bucket.filters, std::move(query));
+      bucket.filters.emplace_back(std::move(query));
       return;
     }
     auto& state = multi.State();
@@ -332,7 +332,7 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
     state.Release();
     return;
   }
-  PushOwned(bucket.filters, std::move(query));
+  bucket.filters.emplace_back(std::move(query));
 }
 
 const BooleanQuery* BooleanBuilder::Dissolves(const QueryBuilder& child,
@@ -368,7 +368,7 @@ void BooleanBuilder::FlattenAll() {
         if (!filters[i] || !Dissolves(*filters[i], occur)) {
           continue;
         }
-        const QueryBuilder::ptr child{std::exchange(filters[i], nullptr)};
+        const auto child = std::move(filters[i]);
         Merge(irs::utils::downCast<BooleanQuery>(*child), occur);
         changed = true;
       }
@@ -396,7 +396,7 @@ void BooleanBuilder::MergeBucket(const BooleanQuery::PreparedBucket& from,
     bucket.all_docs.push_back(clause);
   }
   for (auto& clause : from.filters) {
-    Add(QueryBuilder::ptr{std::exchange(clause, nullptr)}, to);
+    Add(std::move(clause), to);
   }
 }
 
@@ -532,8 +532,7 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
   if (must_not.empty() && must.all_docs.empty() && should.all_docs.empty()) {
     const auto lone = [&](Bucket& bucket) -> QueryBuilder::ptr {
       if (bucket.postings.empty() && bucket.filters.size() == 1) {
-        return QueryBuilder::ptr{
-          std::exchange(bucket.filters.front(), nullptr)};
+        return std::move(bucket.filters.front());
       }
       if (bucket.filters.empty() && bucket.postings.size() == 1) {
         const auto& clause = bucket.postings.View().front();

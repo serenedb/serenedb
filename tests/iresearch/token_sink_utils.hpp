@@ -41,7 +41,8 @@ class EmptyTokenizer final
     return "empty_tokenizer";
   }
 
-  EmptyTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
+  EmptyTokenizer() noexcept
+    : TypedTokenizer{TestAccount(), irs::TokenTraits{}} {}
 
   template<irs::TokenLayout>
   bool DoFill(duckdb::string_t, irs::TokenSink&) noexcept {
@@ -167,7 +168,7 @@ class FnTokenSink final : public irs::TokenConsumer {
     _fn(batch, runs);
   }
 
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   irs::TokenLayout layout;
 

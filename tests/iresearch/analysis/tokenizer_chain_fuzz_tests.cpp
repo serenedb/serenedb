@@ -46,6 +46,7 @@ using namespace tests::fuzz;
 using irs::analysis::PipelineTokenizer;
 using irs::analysis::Tokenizer;
 using irs::analysis::TokenizerOptions;
+using irs::analysis::TreeChildren;
 using irs::analysis::UnionTokenizer;
 
 duckdb::ClientContext& Context() { return tests::EngineContext(); }
@@ -58,20 +59,22 @@ Tokenizer::ptr Build(const TokenizerOptions& config) {
   return tokenizer;
 }
 
-TokenizerOptions Chain(std::span<const Spec* const> stages) {
-  PipelineTokenizer::Options opts;
-  for (const auto* spec : stages) {
-    opts.children.emplace_back(spec->config());
+TreeChildren<TokenizerOptions> Configs(std::span<const Spec* const> specs) {
+  TreeChildren<TokenizerOptions> configs{specs.size()};
+  for (const auto* spec : specs) {
+    configs.Append(spec->config());
   }
-  return TokenizerOptions{std::move(opts)};
+  return configs;
+}
+
+TokenizerOptions Chain(std::span<const Spec* const> stages) {
+  return TokenizerOptions{
+    PipelineTokenizer::Options{.children = Configs(stages)}};
 }
 
 TokenizerOptions Branches(std::span<const Spec* const> members) {
-  UnionTokenizer::Options opts;
-  for (const auto* spec : members) {
-    opts.children.emplace_back(spec->config());
-  }
-  return TokenizerOptions{std::move(opts)};
+  return TokenizerOptions{
+    UnionTokenizer::Options{.children = Configs(members)}};
 }
 
 std::optional<std::vector<std::string>> Terms(Tokenizer& tokenizer,
@@ -245,11 +248,13 @@ TEST(TokenizerChainFuzz, NestedPipelineEqualsFlatPipeline) {
     SCOPED_TRACE(Describe(stages, " | "));
     std::uniform_int_distribution<size_t> cut{1, stages.size() - 1};
     const auto split = cut(rng);
-    PipelineTokenizer::Options nested;
-    nested.children.emplace_back(Chain(std::span{stages}.first(split)));
-    for (const auto* spec : std::span{stages}.subspan(split)) {
-      nested.children.emplace_back(spec->config());
+    const auto rest = std::span{stages}.subspan(split);
+    TreeChildren<TokenizerOptions> children{1 + rest.size()};
+    children.Append(Chain(std::span{stages}.first(split)));
+    for (const auto* spec : rest) {
+      children.Append(spec->config());
     }
+    PipelineTokenizer::Options nested{.children = std::move(children)};
     auto flat = Build(Chain(stages));
     auto grouped = Build(TokenizerOptions{std::move(nested)});
     ASSERT_NE(nullptr, flat);

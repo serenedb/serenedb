@@ -87,7 +87,7 @@ void InsertVectors(irs::SegmentSession& session, size_t rows, uint32_t d) {
 
 tests::IndexOptions WithAnn(irs::AnnInfo ann) {
   irs::AnnFieldsByColumn anns;
-  anns[ann.column_id].push_back(ann.index_id);
+  anns.Add(ann.column_id, ann.index_id);
   tests::IndexOptions opts;
   opts.fields = tests::FieldOptions(
     [ann = std::move(ann)](irs::field_id id) {

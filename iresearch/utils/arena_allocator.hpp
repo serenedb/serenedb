@@ -63,6 +63,15 @@ class ArenaAllocator {
   ArenaAllocator(const ArenaAllocator&) = delete;
   ArenaAllocator& operator=(const ArenaAllocator&) = delete;
 
+  ArenaAllocator(ArenaAllocator&& other) noexcept
+    : _account{other._account},
+      _head{std::exchange(other._head, nullptr)},
+      _spare{std::exchange(other._spare, nullptr)},
+      _pos{std::exchange(other._pos, nullptr)},
+      _end{std::exchange(other._end, nullptr)},
+      _next{std::exchange(other._next, other._chunks.first)},
+      _chunks{other._chunks} {}
+
   ArenaAllocator& operator=(ArenaAllocator&& other) noexcept {
     SDB_ASSERT(this != &other);
     Release();
@@ -161,6 +170,28 @@ class ArenaAllocator {
     if (_spare) {
       FreeChunk(std::exchange(_spare, nullptr));
     }
+  }
+
+  void Adopt(ArenaAllocator&& other) noexcept {
+    SDB_ASSERT(this != &other && _account == other._account);
+    if (other._head) {
+      other._head->used = static_cast<size_t>(other._pos - Data(other._head));
+      if (!_head) {
+        _head = std::exchange(other._head, nullptr);
+        _pos = other._pos;
+        _end = other._end;
+      } else {
+        auto* tail = other._head;
+        while (tail->prev) {
+          tail = tail->prev;
+        }
+        tail->prev = _head->prev;
+        _head->prev = std::exchange(other._head, nullptr);
+      }
+      other._pos = nullptr;
+      other._end = nullptr;
+    }
+    other.Release();
   }
 
   TrackedAllocator<> Account() const noexcept {
@@ -348,6 +379,15 @@ class ArenaAppender {
 
   void clear() noexcept { _size = 0; }
 
+  void reserve(size_t capacity) {
+    if (capacity <= _capacity) {
+      return;
+    }
+    _data = static_cast<T*>(_arena->Reallocate(
+      _data, _capacity * sizeof(T), capacity * sizeof(T), alignof(T)));
+    _capacity = capacity;
+  }
+
   std::span<T> Finish() noexcept {
     if (_data) {
       _arena->Shrink(_data, _capacity * sizeof(T), _size * sizeof(T));
@@ -357,12 +397,7 @@ class ArenaAppender {
   }
 
  private:
-  void Grow() {
-    const auto capacity = std::max(2 * _capacity, size_t{8});
-    _data = static_cast<T*>(_arena->Reallocate(
-      _data, _capacity * sizeof(T), capacity * sizeof(T), alignof(T)));
-    _capacity = capacity;
-  }
+  void Grow() { reserve(std::max(2 * _capacity, size_t{8})); }
 
   T* _data = nullptr;
   size_t _size = 0;

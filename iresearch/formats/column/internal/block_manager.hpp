@@ -27,6 +27,8 @@
 #include <duckdb/storage/metadata/metadata_manager.hpp>
 #include <duckdb/storage/storage_info.hpp>
 
+#include "iresearch/utils/tracked.hpp"
+
 namespace duckdb {
 
 class DatabaseInstance;
@@ -34,15 +36,22 @@ class DatabaseInstance;
 }  // namespace duckdb
 namespace irs {
 
+class CountedBlock final : public duckdb::Block, public Counted {
+ public:
+  using Block::Block;
+};
+
 class BlockManager : public duckdb::BlockManager {
  public:
   BlockManager(duckdb::DatabaseInstance& db,
                duckdb::optional_idx block_alloc_size,
-               duckdb::idx_t block_header_size) noexcept
+               duckdb::idx_t block_header_size,
+               TrackedAllocator<> alloc) noexcept
     : duckdb::BlockManager{duckdb::BufferManager::GetBufferManager(db),
                            block_alloc_size, block_header_size},
       _db{&db},
-      _allocator{&duckdb::BlockAllocator::Get(db)} {}
+      _allocator{&duckdb::BlockAllocator::Get(db)},
+      _alloc{alloc} {}
 
   duckdb::DatabaseInstance& Database() noexcept { return *_db; }
 
@@ -50,15 +59,16 @@ class BlockManager : public duckdb::BlockManager {
 
   duckdb::unique_ptr<duckdb::Block> ConvertBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer& source_buffer) final {
-    return duckdb::make_uniq<duckdb::Block>(source_buffer, block_id,
-                                            GetBlockHeaderSize());
+    return duckdb::unique_ptr<duckdb::Block>{
+      new (_alloc) CountedBlock(source_buffer, block_id, GetBlockHeaderSize())};
   }
   duckdb::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
     if (source_buffer) {
       return ConvertBlock(block_id, *source_buffer);
     }
-    return duckdb::make_uniq<duckdb::Block>(*_allocator, block_id, *this);
+    return duckdb::unique_ptr<duckdb::Block>{
+      new (_alloc) CountedBlock(*_allocator, block_id, *this)};
   }
 
   duckdb::block_id_t GetFreeBlockIdForCheckpoint() final {
@@ -76,6 +86,7 @@ class BlockManager : public duckdb::BlockManager {
  protected:
   duckdb::DatabaseInstance* _db;
   duckdb::BlockAllocator* _allocator;
+  TrackedAllocator<> _alloc;
 };
 
 }  // namespace irs

@@ -25,6 +25,8 @@
 #include <memory>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 struct Plain {
@@ -39,7 +41,7 @@ void NewDelete(benchmark::State& state) {
 }
 
 void NewDeleteTracked(benchmark::State& state) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   const irs::TrackedAllocator<> alloc{budget};
   for (auto _ : state) {
     auto object = irs::MakeTrackedUnique<Plain>(alloc);
@@ -65,7 +67,7 @@ void Growth(benchmark::State& state) {
 
 void GrowthTracked(benchmark::State& state) {
   const auto n = static_cast<uint32_t>(state.range(0));
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   for (auto _ : state) {
     irs::TrackedVector<uint32_t> values{irs::TrackedAllocator<>{budget}};
     Fill(values, n);

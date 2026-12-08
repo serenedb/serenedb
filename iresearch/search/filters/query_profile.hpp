@@ -180,7 +180,7 @@ class QueryProfile {
 
   Executed& Plan(uint32_t node, const std::type_info& type);
 
-  std::vector<ExecutedNode> Slots() const;
+  TrackedVector<ExecutedNode> Slots() const;
 
   uint64_t TimerTicks() const noexcept { return _timer_ticks; }
 

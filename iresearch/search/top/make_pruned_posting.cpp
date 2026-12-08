@@ -37,7 +37,7 @@ namespace irs::top {
 Root::ptr MakePrunedPosting(
   const irs::detail::PostingClause& posting,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Context& ctx) {
   SDB_ASSERT(posting.state.reader != nullptr);
   if (posting.stats.stats == nullptr) {

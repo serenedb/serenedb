@@ -51,11 +51,11 @@ namespace {
 irs::ByNGramSimilarity MakeFilter(irs::field_id field_id,
                                   const std::vector<std::string_view>& ngrams,
                                   float threshold = 1.f) {
-  irs::ByNGramSimilarity filter;
+  irs::ByNGramSimilarity filter{TestAccount()};
   *filter.mutable_field_id() = field_id;
   auto* opts = filter.mutable_options();
   for (auto& ngram : ngrams) {
-    opts->ngrams.emplace_back(irs::ViewCast<irs::byte_type>(ngram));
+    opts->ngrams.push_back(ngram);
   }
   opts->threshold = threshold;
   return filter;
@@ -95,15 +95,15 @@ irs::score_t GetFilterBoost(const NGramAttrs& attrs, tests::LeadCursor& doc) {
 }  // namespace
 
 TEST(ngram_similarity_base_test, options) {
-  irs::ByNGramSimilarityOptions opts;
+  irs::ByNGramSimilarityOptions opts{TestAccount()};
   ASSERT_TRUE(opts.ngrams.empty());
   ASSERT_EQ(1.f, opts.threshold);
 }
 
 TEST(ngram_similarity_base_test, ctor) {
-  irs::ByNGramSimilarity q;
+  irs::ByNGramSimilarity q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByNGramSimilarity>::id(), q.type());
-  ASSERT_EQ(irs::ByNGramSimilarityOptions{}, q.options());
+  ASSERT_EQ(irs::ByNGramSimilarityOptions{TestAccount()}, q.options());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
   ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
 
@@ -112,7 +112,8 @@ TEST(ngram_similarity_base_test, ctor) {
 }
 
 TEST(ngram_similarity_base_test, equal) {
-  ASSERT_EQ(irs::ByNGramSimilarity(), irs::ByNGramSimilarity());
+  ASSERT_EQ(irs::ByNGramSimilarity{TestAccount()},
+            irs::ByNGramSimilarity{TestAccount()});
 
   {
     constexpr irs::field_id kFieldA = 1;
@@ -177,7 +178,7 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
   {
     // no terms no field
     {
-      irs::ByNGramSimilarity q;
+      irs::ByNGramSimilarity q{TestAccount()};
 
       tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
                                      nullptr};
@@ -210,7 +211,7 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
 
     // no terms, return empty query
     {
-      irs::ByNGramSimilarity q;
+      irs::ByNGramSimilarity q{TestAccount()};
       q.SetBoost(boost);
 
       tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
@@ -1034,7 +1035,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_last_scored_test) {
   std::vector<size_t> frequency;
   std::vector<irs::score_t> scale_values;
 
-  irs::Scorer::ptr order{std::make_unique<CustomNGramScorer>()};
+  irs::Scorer::ptr order{
+    irs::MakeTrackedUnique<CustomNGramScorer>(TestAccount())};
   auto& scorer = static_cast<CustomNGramScorer&>(*order);
 
   scorer.collectors_collect = [&](irs::byte_type*,
@@ -1091,7 +1093,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_frequency_test) {
   std::vector<size_t> frequency;
   std::vector<irs::score_t> scale_values;
 
-  irs::Scorer::ptr order{std::make_unique<CustomNGramScorer>()};
+  irs::Scorer::ptr order{
+    irs::MakeTrackedUnique<CustomNGramScorer>(TestAccount())};
   auto& scorer = static_cast<CustomNGramScorer&>(*order);
 
   scorer.collectors_collect = [&](irs::byte_type*,
@@ -1146,7 +1149,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_norm_test) {
 
   Docs expected{8, 5, 11, 12, 1, 13, 2};
 
-  irs::Scorer::ptr scorer{std::make_unique<irs::TFIDF>(true)};
+  irs::Scorer::ptr scorer{
+    irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), true)};
 
   CheckQuery(filter, std::span{&scorer, 1}, expected, rdr);
 }
@@ -1164,12 +1168,14 @@ TEST_P(NGramSimilarityFilterTestCase, all_match_ngram_score_test) {
   auto rdr = open_reader();
 
   irs::Scorer::ptr scorers[] = {
-    std::make_unique<irs::TFIDF>(false),
-    std::make_unique<irs::TFIDF>(true),
-    std::make_unique<irs::BM25>(),
-    std::make_unique<irs::BM25>(0.F),                  // BM1
-    std::make_unique<irs::BM25>(irs::BM25::K(), 1.F),  // BM11
-    std::make_unique<irs::BM25>(irs::BM25::K(), 0.F),  // BM15
+    irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), false),
+    irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), true),
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount()),
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), 0.F),  // BM1
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(),
+                                      1.F),  // BM11
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(),
+                                      0.F),  // BM15
   };
 
   std::vector<irs::doc_id_t> ngram;
@@ -1178,7 +1184,7 @@ TEST_P(NGramSimilarityFilterTestCase, all_match_ngram_score_test) {
     irs::ByNGramSimilarity ngram_filter =
       MakeFilter(kFieldFieldId, {"at", "tl", "la", "as"}, 1.F);
 
-    irs::ByPhrase phrase_filter;
+    irs::ByPhrase phrase_filter{TestAccount()};
     *phrase_filter.mutable_field_id() = kFieldFieldId;
     for (const auto term : {"at", "tl", "la", "as"}) {
       phrase_filter.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -1208,7 +1214,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_test) {
 
   Docs expected{11, 12, 13, 1, 2, 8, 5};
 
-  irs::Scorer::ptr scorer{std::make_unique<irs::TFIDF>(false)};
+  irs::Scorer::ptr scorer{
+    irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), false)};
 
   CheckQuery(filter, std::span{&scorer, 1}, expected, rdr);
 }
@@ -1230,7 +1237,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_bm25_test) {
 
   Docs expected{8, 11, 12, 1, 5, 13, 2};
 
-  irs::Scorer::ptr scorer{std::make_unique<irs::BM25>()};
+  irs::Scorer::ptr scorer{irs::MakeTrackedUnique<irs::BM25>(TestAccount())};
 
   CheckQuery(filter, std::span{&scorer, 1}, expected, rdr);
 }
@@ -1252,7 +1259,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_bm15_test) {
 
   Docs expected{11, 12, 13, 1, 2, 8, 5};
 
-  irs::Scorer::ptr bm15{std::make_unique<irs::BM25>(irs::BM25::K(), 0.f)};
+  irs::Scorer::ptr bm15{
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(), 0.f)};
 
   CheckQuery(filter, std::span{&bm15, 1}, expected, rdr);
 }
@@ -1359,10 +1367,12 @@ TEST_P(NGramSimilarityFilterTestCase, negation_regression) {
 
   // Excluding needs something to exclude from: a node holding nothing but a
   // negation has no include side and so matches nothing.
-  irs::BooleanFilter not_ngram;
-  not_ngram.Add(std::make_unique<irs::All>(), irs::Occur::Must);
-  not_ngram.Add(std::make_unique<irs::ByNGramSimilarity>(ngram),
-                irs::Occur::MustNot);
+  irs::BooleanFilter not_ngram{TestAccount()};
+  not_ngram.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                irs::Occur::Must);
+  not_ngram.Add(
+    irs::MakeTrackedUnique<irs::ByNGramSimilarity>(TestAccount(), ngram),
+    irs::Occur::MustNot);
   auto not_ngram_opt = tests::Optimized(std::move(not_ngram));
   const auto not_hits = collect(*not_ngram_opt);
 

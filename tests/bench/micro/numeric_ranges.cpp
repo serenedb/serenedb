@@ -52,6 +52,8 @@
 #include <system_error>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 using irs::bstring;
@@ -270,7 +272,7 @@ class TermsReader final : public irs::BasicTermReader {
 
 irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
                             Ladder ladder, bool ranges, uint64_t rows) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, root, "segment"};
@@ -384,11 +386,13 @@ void VisitAdaptive(const irs::TermReader& field, uint64_t lo, uint64_t hi,
   const auto from = Key(from_buf, lo, 0);
   const auto to = Key(to_buf, hi, 0);
   to_buf[to.size()] = 0;
-  field.CoverRange(from, {to_buf, to.size() + 1},
-                   [&](bytes_view, const irs::PostingMeta& meta) {
-                     visit(meta);
-                     return true;
-                   });
+  field.CoverRange(
+    from, {to_buf, to.size() + 1},
+    [&](bytes_view, const irs::PostingMeta& meta) {
+      visit(meta);
+      return true;
+    },
+    TestAccount());
 }
 
 struct Query {
@@ -422,7 +426,7 @@ void VisitQuery(const Data& data, const Query& query, Visit& visit) {
   if (data.ladder == Ladder::Adaptive) {
     VisitAdaptive(*data.field, query.lo, query.hi, visit);
   } else {
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{TestAccount()};
     irs::ArenaAllocator arena{budget};
     auto it = data.field->iterator(arena);
     VisitShifts(*it, data.shifts, query.lo, query.hi, visit);
@@ -451,7 +455,7 @@ uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
   if (meta.docs_count == 1) {
     return 1;
   }
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::ArenaAllocator arena{budget};
   irs::PostingsSlot slot{.arena = &arena};
   auto& it = OpenDocs(data, meta, slot);
@@ -571,7 +575,7 @@ irs::detail::BitsetStorage Fold(
 }
 
 std::string ValidateFold(const Data& data) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   std::vector<irs::MultiTermState::Entry> terms;
   for (const auto& set : data.sets) {
@@ -706,7 +710,7 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
     return;
   }
   const auto& queries = data.sets[kind].queries;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   std::vector<irs::MultiTermState::Entry> terms;
   irs::doc_id_t buffer[irs::doc_limits::kBlockSize];

@@ -31,7 +31,7 @@
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/tracked_buffer.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -52,11 +52,10 @@ class SegmentNormsWriter final {
 
  private:
   NormColumnWriter& Add(field_id id, uint32_t row_group_size);
-  void DropWriters() noexcept;
 
-  format_utils::LazyOutput _out{kNrmFile};
+  format_utils::LazyOutput _out;
   ArenaAllocator _arena;
-  containers::TrackedBuffer<NormColumnWriter*> _writers;
+  containers::StableVector<NormColumnWriter> _writers;
   containers::TrackedFlatHashMap<field_id, NormColumnWriter*> _by_id;
   TrackedVector<containers::TrackedBuffer<NormRegionMeta>> _regions;
 };

@@ -41,11 +41,12 @@ class KeywordTokenizer : public analysis::TypedTokenizer<KeywordTokenizer>,
     .stable = true,
     .keeps_ascii = true,
   };
-  static ptr Make(const Options&, const analysis::MakeContext&) {
-    return std::make_unique<KeywordTokenizer>();
+  static ptr Make(const Options&, const analysis::MakeContext& ctx) {
+    return MakeTrackedObject<KeywordTokenizer>(ctx.alloc);
   }
 
-  KeywordTokenizer() noexcept : TypedTokenizer{kTraits} {}
+  explicit KeywordTokenizer(TrackedAllocator<> alloc) noexcept
+    : TypedTokenizer{alloc, kTraits} {}
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, TokenSink& sink) {

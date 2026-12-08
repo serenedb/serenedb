@@ -27,6 +27,7 @@
 #include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/utils/duckdb_engine.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -60,9 +61,10 @@ class SegmentAllDocs final : public lead::Node {
 const SegmentView& SegmentView::Empty() {
   static const Segment kSegment{
     0, 0, 0,
-    std::make_shared<const SegmentColumns>(DuckDBEngine::Instance().instance(),
-                                           nullptr, ColFooter{}),
-    std::make_shared<const SegmentIndex>()};
+    MakeTrackedShared<const SegmentColumns>(GlobalAccount(),
+                                            DuckDBEngine::Instance().instance(),
+                                            nullptr, ColFooter{}),
+    MakeTrackedShared<const SegmentIndex>(GlobalAccount())};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }

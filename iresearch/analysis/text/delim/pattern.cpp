@@ -26,18 +26,18 @@
 #include <algorithm>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/byte_set.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
+#include "iresearch/utils/re2_memory.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs::analysis::delim {
 namespace {
 
 bool AppendLiteral(std::span<const re2::Rune> runes, bool fold_case,
-                   bstring& literal) {
+                   containers::OwnedString& literal) {
   for (const auto rune : runes) {
     if (fold_case && (rune >= 128 ||
                       absl::ascii_isalpha(static_cast<unsigned char>(rune)))) {
@@ -48,7 +48,8 @@ bool AppendLiteral(std::span<const re2::Rune> runes, bool fold_case,
   return true;
 }
 
-bool AppendLiteralOf(re2::Regexp& re, bool fold_case, bstring& literal) {
+bool AppendLiteralOf(re2::Regexp& re, bool fold_case,
+                     containers::OwnedString& literal) {
   const bool fold =
     fold_case || (re.parse_flags() & re2::Regexp::FoldCase) != 0;
   if (re.op() == re2::kRegexpLiteral) {
@@ -62,20 +63,21 @@ bool AppendLiteralOf(re2::Regexp& re, bool fold_case, bstring& literal) {
   return false;
 }
 
-PatternFinder SplitOnLiteral(std::span<const re2::Rune> runes, bool fold_case) {
-  bstring literal;
-  literal.reserve(runes.size() * utf8_utils::kMaxCharSize);
+PatternFinder SplitOnLiteral(std::span<const re2::Rune> runes, bool fold_case,
+                             TrackedAllocator<> alloc) {
+  containers::OwnedString literal{alloc};
   if (!AppendLiteral(runes, fold_case, literal)) {
     return {};
   }
   return FinderFor<PatternFinder>(std::move(literal));
 }
 
-PatternFinder SplitOnAlternation(re2::Regexp& re, bool fold_case) {
-  std::vector<bstring> delimiters;
+PatternFinder SplitOnAlternation(re2::Regexp& re, bool fold_case,
+                                 TrackedAllocator<> alloc) {
+  containers::TrackedStrings delimiters{alloc};
   delimiters.reserve(static_cast<size_t>(re.nsub()));
   for (int i = 0; i < re.nsub(); ++i) {
-    bstring literal;
+    containers::OwnedString literal{delimiters.get_allocator()};
     if (!AppendLiteralOf(*re.sub()[i], fold_case, literal)) {
       return {};
     }
@@ -86,18 +88,20 @@ PatternFinder SplitOnAlternation(re2::Regexp& re, bool fold_case) {
 
 inline constexpr int kMaxClassRunes = 8;
 
-PatternFinder SplitOnRunes(re2::CharClass& cc) {
+PatternFinder SplitOnRunes(re2::CharClass& cc, TrackedAllocator<> alloc) {
   if (cc.size() > kMaxClassRunes) {
     return {};
   }
-  std::vector<bstring> delimiters;
+  containers::TrackedStrings delimiters{alloc};
   delimiters.reserve(static_cast<size_t>(cc.size()));
   for (const auto& range : cc) {
     if (range.lo <= 0xDFFF && range.hi >= 0xD800) {
       return {};
     }
     for (auto r = range.lo; r <= range.hi; ++r) {
-      AppendRune(delimiters.emplace_back(), r, false);
+      containers::OwnedString rune{delimiters.get_allocator()};
+      AppendRune(rune, r, false);
+      delimiters.push_back(std::move(rune));
     }
   }
   return FinderFor<PatternFinder>(std::move(delimiters));
@@ -113,7 +117,14 @@ re2::RE2::Options RegexOptions(int group) {
   return options;
 }
 
-PatternFinder FinderFor(const re2::RE2& pattern, int group) {
+re2::RE2::Options RegexOptions(int group, TrackedAllocator<> alloc) {
+  auto options = RegexOptions(group);
+  options.set_memory(Re2Memory(alloc));
+  return options;
+}
+
+PatternFinder FinderFor(const re2::RE2& pattern, int group,
+                        TrackedAllocator<> alloc) {
   SDB_ASSERT(pattern.ok());
   if (group > 0) {
     return {};
@@ -128,14 +139,14 @@ PatternFinder FinderFor(const re2::RE2& pattern, int group) {
   const bool fold_case = (re->parse_flags() & re2::Regexp::FoldCase) != 0;
   if (group < 0 && re->op() == re2::kRegexpLiteral) {
     const re2::Rune rune = re->rune();
-    return SplitOnLiteral({&rune, 1}, fold_case);
+    return SplitOnLiteral({&rune, 1}, fold_case, alloc);
   }
   if (group < 0 && re->op() == re2::kRegexpLiteralString) {
     return SplitOnLiteral({re->runes(), static_cast<size_t>(re->nrunes())},
-                          fold_case);
+                          fold_case, alloc);
   }
   if (group < 0 && re->op() == re2::kRegexpAlternate) {
-    return SplitOnAlternation(*re, fold_case);
+    return SplitOnAlternation(*re, fold_case, alloc);
   }
   if (re->op() != re2::kRegexpCharClass || (group == 0 && !(plus && greedy))) {
     return {};
@@ -146,7 +157,7 @@ PatternFinder FinderFor(const re2::RE2& pattern, int group) {
   }
   const auto last = *(cc->end() - 1);
   if (last.hi >= 128 && (last.lo > 128 || last.hi != re2::Runemax)) {
-    return group < 0 ? SplitOnRunes(*cc) : PatternFinder{};
+    return group < 0 ? SplitOnRunes(*cc, alloc) : PatternFinder{};
   }
   ByteSet set;
   for (const auto& range : *cc) {

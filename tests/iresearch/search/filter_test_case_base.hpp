@@ -74,7 +74,8 @@ void VisitTermSet(const irs::SegmentView& segment, const irs::TermReader& field,
 
 template<typename F>
 irs::Filter::ptr Optimized(F filter, const irs::Scorer* scorer = nullptr) {
-  irs::Filter::ptr root = std::make_unique<F>(std::move(filter));
+  const auto alloc = filter.get_allocator();
+  irs::Filter::ptr root = irs::MakeTrackedUnique<F>(alloc, std::move(filter));
   irs::Optimize(root, {.scored = scorer != nullptr});
   return root;
 }
@@ -200,7 +201,8 @@ class QueryWrapper : public irs::QueryBuilder {
 
 class FilterWrapper : public irs::Filter {
  public:
-  explicit FilterWrapper(const irs::Filter& filter) : _filter(filter) {}
+  explicit FilterWrapper(const irs::Filter& filter)
+    : irs::Filter{filter.get_allocator()}, _filter(filter) {}
 
   irs::QueryBuilder::ptr PrepareSegment(
     const irs::SegmentView& segment,

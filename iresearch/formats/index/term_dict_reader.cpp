@@ -33,6 +33,7 @@
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_rows.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 
 namespace irs::term_dict {
@@ -66,7 +67,7 @@ uint32_t BlocksOf(const BlockStore& store, const FieldHead& head) {
 class TermIteratorImpl : public SeekTermIterator {
  public:
   TermIteratorImpl(ArenaAllocator& arena, const TermReaderImpl& field) noexcept
-    : _cursor{field}, _postings{.arena = &arena} {}
+    : _cursor{field, arena.Account()}, _postings{.arena = &arena} {}
 
   void ReadaheadUntil(uint32_t end) noexcept {
     _cursor.ReadaheadUntil(end, true);
@@ -171,30 +172,34 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
 }
 
 void TermReaderImpl::SampleTerms(
-  uint64_t bytes,
+  uint64_t bytes, TrackedAllocator<> alloc,
   absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
   constexpr size_t kRun = 16;
   constexpr uint64_t kRunBytes = 256;
   const uint64_t runs = std::max<uint64_t>(1, bytes / kRunBytes);
   const uint32_t step =
     std::max<uint32_t>(1, static_cast<uint32_t>(Blocks() / runs));
-  Cursor cursor{*this};
-  std::array<bstring, kRun> keys;
+  Cursor cursor{*this, alloc};
+  containers::FlatRows<byte_type> keys{alloc};
   std::array<bytes_view, kRun> run;
   uint64_t taken = 0;
   for (uint32_t block = 0; block < Blocks() && taken < bytes; block += step) {
     cursor.Start(block);
-    size_t n = 0;
+    keys.clear();
     for (;;) {
-      keys[n].assign(cursor.Term());
-      run[n] = keys[n];
-      taken += keys[n].size();
-      if (++n == kRun || cursor.AtBlockEnd()) {
+      const auto term = cursor.Term();
+      absl::c_copy(term, keys.AppendRow(term.size()).begin());
+      taken += term.size();
+      if (keys.size() == kRun || cursor.AtBlockEnd()) {
         break;
       }
       cursor.Advance();
     }
-    visit({run.data(), n});
+    for (size_t i = 0; i != keys.size(); ++i) {
+      const auto key = keys[i];
+      run[i] = {key.data(), key.size()};
+    }
+    visit({run.data(), keys.size()});
   }
 }
 
@@ -215,11 +220,11 @@ void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
   in.MarkWarm(offset, size);
 }
 
-bool TermReaderImpl::Prefetch(bytes_view term) const {
+bool TermReaderImpl::Prefetch(bytes_view term, TrackedAllocator<> alloc) const {
   if (Excludes(term)) {
     return false;
   }
-  PaddedKey padded;
+  PaddedKey padded{alloc};
   const uint32_t block = _index.BlockOf(padded.Assign(KeyPrefix(), term));
   const uint64_t offset = BlockOffset(block);
   return Store().Input().Hint(offset, BlockOffset(block + 1) - offset);
@@ -248,7 +253,7 @@ SeekTermIterator::ptr TermReaderImpl::IteratorUntil(
   bytes_view upper, ArenaAllocator& arena) const {
   auto it = MakeArenaUnique<TermIteratorImpl>(arena, arena, *this);
   if (!upper.empty() && !OneBlock()) {
-    it->ReadaheadUntil(_index.BlockEnd(upper));
+    it->ReadaheadUntil(_index.BlockEnd(upper, arena.Account()));
   }
   return it;
 }
@@ -258,11 +263,12 @@ bool TermReaderImpl::Excludes(bytes_view term) const noexcept {
          (key_width != 0 && term.size() != key_width);
 }
 
-PostingMeta TermReaderImpl::Lookup(bytes_view term) const {
+PostingMeta TermReaderImpl::Lookup(bytes_view term,
+                                   TrackedAllocator<> alloc) const {
   if (Excludes(term)) {
     return {};
   }
-  PaddedKey padded;
+  PaddedKey padded{alloc};
   const auto probe = padded.Assign(KeyPrefix(), term);
   const uint32_t block = _index.BlockHolding(probe);
   if (block == kNoBlock) {
@@ -280,18 +286,21 @@ PostingMeta TermReaderImpl::Lookup(bytes_view term) const {
   return records.Read(*this, view, block, entry);
 }
 
-void TermReaderImpl::LookupBatch(size_t count, TermAt term,
-                                 FoundTerm found) const {
+void TermReaderImpl::LookupBatch(size_t count, TermAt term, FoundTerm found,
+                                 TrackedAllocator<> alloc) const {
   struct Probed {
     uint32_t index;
     uint32_t block;
     uint32_t key;
     uint32_t size;
   };
-  containers::SmallVector<Probed, kBatchTerms> probes;
-  containers::SmallVector<byte_type, kBatchKeyBytes> keys;
-  containers::SmallVector<duckdb::FileRange, kBatchTerms> blocks;
-  PrefixTrie::Finger finger;
+  containers::TrackedSmallVector<Probed, kBatchTerms> probes{
+    TrackedAllocator<Probed>{alloc}};
+  containers::TrackedSmallVector<byte_type, kBatchKeyBytes> keys{
+    TrackedAllocator<byte_type>{alloc}};
+  containers::TrackedSmallVector<duckdb::FileRange, kBatchTerms> blocks{
+    TrackedAllocator<duckdb::FileRange>{alloc}};
+  PrefixTrie::Finger finger{alloc};
   const auto prefix = KeyPrefix();
   uint32_t last = kNoBlock;
   size_t visited = 0;
@@ -378,6 +387,12 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
                            : records.Read(*this, view, parsed, entry));
     }
   }
+}
+
+void TermReaderImpl::ReadDocs(const PostingMeta& meta,
+                              Acceptor acceptor) const {
+  _owner->Postings().ReadDocs(_meta.index_features, meta, _has_score_bounds,
+                              acceptor);
 }
 
 PostingsHandles TermReaderImpl::Handles() const noexcept {

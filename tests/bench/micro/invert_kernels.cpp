@@ -1879,13 +1879,14 @@ void BM_PipelineLegacy(benchmark::State& state) {
   const auto& corpus = GetPipelineCorpus();
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
 
-  analysis::PipelineTokenizer::Options popts;
+  std::vector<analysis::TokenizerOptions> stages;
   auto add = [&](analysis::TokenizerOptions cfg) {
-    popts.children.emplace_back(std::move(cfg));
+    stages.push_back(std::move(cfg));
   };
   {
     analysis::TokenizerOptions c;
-    c.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
+    c.config =
+      analysis::DelimitedTokenizer::Options{.delimiter = TestString(",")};
     add(std::move(c));
   }
   {
@@ -1899,12 +1900,13 @@ void BM_PipelineLegacy(benchmark::State& state) {
   {
     analysis::TokenizerOptions c;
     analysis::StopwordsTokenizer::Options s;
-    s.mask = {"the", "and"};
+    s.mask = tests::Strings("the", "and");
     c.config = std::move(s);
     add(std::move(c));
   }
   analysis::TokenizerOptions cfg;
-  cfg.config = std::move(popts);
+  cfg.config =
+    analysis::PipelineTokenizer::Options{.children = {std::from_range, stages}};
   duckdb::DuckDB db{nullptr};
   duckdb::Connection con{db};
   auto analyzer =

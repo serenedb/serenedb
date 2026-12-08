@@ -47,12 +47,13 @@ class LMDirichlet final : public irs::ScorerBase<LMDirichlet, LMStats> {
     return ScoreBoundType::MinNorm;
   }
 
-  static std::unique_ptr<LMDirichlet> Make(const Options& opts) {
+  static TrackedUniquePtr<LMDirichlet> Make(TrackedAllocator<> alloc,
+                                            const Options& opts) {
     if (opts.mu < 0.f || !std::isfinite(opts.mu)) {
       THROW_SQL_ERROR(
         ERR_MSG("lm_dirichlet: mu must be a non-negative finite value"));
     }
-    return std::make_unique<LMDirichlet>(opts.mu);
+    return MakeTrackedUnique<LMDirichlet>(alloc, opts.mu);
   }
 
   explicit LMDirichlet(score_t mu = MU()) noexcept : _mu{mu} {}
@@ -64,7 +65,8 @@ class LMDirichlet final : public irs::ScorerBase<LMDirichlet, LMStats> {
     return IndexFeatures::Freq | IndexFeatures::Norm;
   }
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
+  ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    TrackedAllocator<> alloc) const final;
 
   ScoreBoundSource::ptr PrepareScoreBoundSource(PlanMemory& memory) const final;
 

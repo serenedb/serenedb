@@ -25,6 +25,8 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 
+#include "test_alloc.hpp"
+
 namespace bench {
 
 class DrainSink final : public irs::TokenConsumer, public irs::StoreSink {
@@ -48,7 +50,7 @@ class DrainSink final : public irs::TokenConsumer, public irs::StoreSink {
     return count;
   }
 
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   irs::TokenLayout layout;
   size_t count = 0;

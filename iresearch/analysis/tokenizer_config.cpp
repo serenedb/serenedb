@@ -22,11 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
-#include <memory>
-#include <optional>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -84,9 +81,8 @@ TokenizerOptions BindTemplate(Options options, const duckdb::LogicalType& input,
   return Options::Owner::Bind(std::move(options), input, ctx);
 }
 
-using Child = std::unique_ptr<TokenizerOptions>;
-using Stage = std::optional<TokenizerOptions>;
-using Children = std::vector<Stage>;
+using Child = TreeChild<TokenizerOptions>;
+using Children = TreeChildren<TokenizerOptions>;
 
 template<typename Field>
 Field CloneField(const Field& field) {
@@ -94,21 +90,13 @@ Field CloneField(const Field& field) {
 }
 
 Child CloneField(const Child& child) {
-  return child ? std::make_unique<TokenizerOptions>(Clone(*child)) : nullptr;
-}
-
-Stage CloneField(const Stage& child) {
-  if (!child) {
-    return std::nullopt;
-  }
-  return Clone(*child);
+  return child ? Child{Clone(*child)} : Child{};
 }
 
 Children CloneField(const Children& children) {
-  Children copy;
-  copy.reserve(children.size());
+  Children copy{children.size()};
   for (const auto& child : children) {
-    copy.push_back(CloneField(child));
+    copy.Append(Clone(child));
   }
   return copy;
 }
@@ -124,11 +112,9 @@ auto TokenizerFields(const Children& children) { return std::tie(children); }
 
 bool AnyRunsSql(const Child& child) { return child && RunsSql(*child); }
 
-bool AnyRunsSql(const Stage& child) { return child && RunsSql(*child); }
-
 bool AnyRunsSql(const Children& children) {
-  return absl::c_any_of(children,
-                        [](const Stage& child) { return AnyRunsSql(child); });
+  return absl::c_any_of(
+    children, [](const TokenizerOptions& child) { return RunsSql(child); });
 }
 
 }  // namespace

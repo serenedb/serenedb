@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
+#include <array>
 #include <bit>
 
 #include "iresearch/index/file_names.hpp"
@@ -45,19 +46,25 @@ struct ListedSegment {
   SegmentFiles files;
 };
 
-std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
-  std::vector<ListedSegment> segments;
+TrackedVector<ListedSegment> ReadSegmentList(std::string_view text) {
+  TrackedVector<ListedSegment> segments{GlobalAccount()};
   for (const std::string_view line :
        absl::StrSplit(text, '\n', absl::SkipEmpty())) {
-    const std::vector<std::string_view> parts = absl::StrSplit(line, ' ');
+    std::array<std::string_view, 4 + 2 * kFileKinds> parts;
+    size_t count = 0;
+    for (const std::string_view part : absl::StrSplit(line, ' ')) {
+      if (count == parts.size()) {
+        ThrowMalformed(line);
+      }
+      parts[count++] = part;
+    }
     uint32_t kinds = 0;
     auto& segment = segments.emplace_back();
-    if (parts.size() < 4 ||
-        !absl::SimpleAtoi(parts[0], &segment.files.columns) ||
+    if (count < 4 || !absl::SimpleAtoi(parts[0], &segment.files.columns) ||
         !absl::SimpleAtoi(parts[1], &segment.files.index) ||
         !absl::SimpleAtoi(parts[2], &kinds) || kinds >= (1U << kFileKinds) ||
         !absl::SimpleAtoi(parts[3], &segment.docs) ||
-        parts.size() != 4 + 2 * static_cast<size_t>(std::popcount(kinds))) {
+        count != 4 + 2 * static_cast<size_t>(std::popcount(kinds))) {
       ThrowMalformed(line);
     }
     segment.files.kinds = static_cast<uint8_t>(kinds);
@@ -92,12 +99,15 @@ void AppendSegmentList(std::string& out, const Segment& segment) {
   absl::StrAppend(&out, "\n");
 }
 
-std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
+TrackedVector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
   std::string_view text) {
-  std::vector<std::shared_ptr<const Segment>> segments;
-  for (const auto& [docs, files] : ReadSegmentList(text)) {
-    segments.push_back(MakeRootShared<const Segment>(directory, docs, files));
+  const auto listed = ReadSegmentList(text);
+  TrackedVector<std::shared_ptr<const Segment>> segments{GlobalAccount()};
+  segments.reserve(listed.size());
+  for (const auto& [docs, files] : listed) {
+    segments.push_back(MakeTrackedShared<const Segment>(
+      GlobalAccount(), directory, docs, files));
   }
   return segments;
 }

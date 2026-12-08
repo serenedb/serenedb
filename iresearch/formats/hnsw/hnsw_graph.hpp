@@ -42,6 +42,7 @@
 #include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
 #include "iresearch/utils/parallel_for.hpp"
@@ -313,6 +314,7 @@ class HnswGraph {
 
   void Serialize(duckdb::WriteStream& out) const;
   HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  ArenaAllocator& sizes,
                                   Parallel parallel) const;
   static HnswGraph Deserialize(duckdb::InputFileReader& in,
                                TrackedAllocator<> alloc);
@@ -403,8 +405,9 @@ class HnswGraphWriter {
 
   void Serialize(duckdb::WriteStream& out) const { _graph.Serialize(out); }
   HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  ArenaAllocator& sizes,
                                   Parallel parallel) const {
-    return _graph.SerializePacked(out, parallel);
+    return _graph.SerializePacked(out, sizes, parallel);
   }
 
  private:

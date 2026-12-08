@@ -67,13 +67,13 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
     SetField(wf, column_info);
     auto* opts = wf.mutable_options();
     *opts = {
+      wf.get_allocator(),
       pattern,
       irs::utils::downCast<irs::analysis::WildcardTokenizer>(
         *column_info.tokenizer.analyzer.get()),
       (column_info.tokenizer.features & irs::IndexFeatures::Pos) ==
         irs::IndexFeatures::Pos,
       bytes,
-      irs::gRootBudget,
     };
     SDB_ASSERT(
       irs::field_limits::valid(column_info.tokenizer.tokenizer_column));
@@ -81,7 +81,7 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
     return;
   }
   auto wildcard = irs::CreateByWildcard(
-    column_info.field_id, TextOf(column_info),
+    parent.node->get_allocator(), column_info.field_id, TextOf(column_info),
     irs::ViewCast<irs::byte_type>(std::string_view{pattern}), ctx.boost, bytes);
   if (!ctx.negated) {
     parent.Add(std::move(wildcard));

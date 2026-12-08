@@ -71,6 +71,7 @@
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
+#include "search/memory_account.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
 
@@ -401,14 +402,17 @@ ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
   SDB_ASSERT(_config);
   const auto& field = _config->TokenizerOf(field_id);
   if (!field.tokenizer) {
-    return {.analyzer = Tokenizer::TokenizerWrapper{
-              std::make_unique<irs::KeywordTokenizer>().release(),
-              Tokenizer::Deleter{}}};
+    return {.analyzer = irs::analysis::TokenizerPool::Unpooled(
+              irs::MakeTrackedObject<irs::KeywordTokenizer>(Allocator()))};
   }
   return {.analyzer =
             irs::analysis::TokenizerPool::Acquire(field.tokenizer, *_context),
           .features = field.features,
           .tokenizer_column = field.tokenizer_column};
+}
+
+irs::TrackedAllocator<> IndexTokenizers::Allocator() const {
+  return _context ? search::SessionAccount(*_context) : irs::GlobalAccount();
 }
 
 const InvertedIndexConfig::FieldTokenizer& InvertedIndexConfig::TokenizerOf(
@@ -440,9 +444,8 @@ InvertedIndexConfig::InvertedIndexConfig(
     SDB_ASSERT(entry);
     if (const auto& ann = entry->column_options.ann_info) {
       SDB_ASSERT(entry->IsStored());
-      auto& ids = anns[ann->column_id];
-      if (!absl::c_linear_search(ids, ann->index_id)) {
-        ids.push_back(ann->index_id);
+      if (!absl::c_linear_search(anns.Of(ann->column_id), ann->index_id)) {
+        anns.Add(ann->column_id, ann->index_id);
       }
     }
     if (key.normalized_expression.empty()) {

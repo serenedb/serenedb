@@ -33,7 +33,6 @@
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -47,7 +46,7 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
   struct PreparedBucket {
     std::span<const detail::PostingClause> postings;
     std::span<const detail::AllDocsClause> all_docs;
-    std::span<const QueryBuilder*> filters;
+    std::span<QueryBuilder::ptr> filters;
     detail::Terms uniformity = detail::Terms::Mixed;
     bool disjoint = false;
 
@@ -61,7 +60,7 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 
   static void Destroy(Clauses& clauses) noexcept {
     for (auto& bucket : clauses) {
-      DestroyEach(bucket.filters);
+      std::destroy(bucket.filters.begin(), bucket.filters.end());
     }
     clauses = {};
   }
@@ -119,7 +118,7 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
     return _clauses[OccurIndex(occur)].postings;
   }
 
-  std::span<const QueryBuilder* const> Queries(Occur occur) const noexcept {
+  std::span<const QueryBuilder::ptr> Queries(Occur occur) const noexcept {
     return _clauses[OccurIndex(occur)].filters;
   }
 
@@ -164,7 +163,7 @@ class BooleanBuilder {
 
     ArenaAppender<detail::PostingClause> postings;
     ArenaAppender<detail::AllDocsClause> all_docs;
-    ArenaVector<const QueryBuilder*> filters;
+    ArenaVector<QueryBuilder::ptr> filters;
     bool disjoint = false;
 
     size_t size() const noexcept {
@@ -187,12 +186,6 @@ class BooleanBuilder {
       _boost{boost},
       _merge_type{merge_type},
       _needs_terms{needs_terms} {}
-
-  ~BooleanBuilder() {
-    for (auto& bucket : _clauses) {
-      DestroyEach(bucket.filters);
-    }
-  }
 
   void Add(QueryBuilder::ptr query, Occur occur);
 

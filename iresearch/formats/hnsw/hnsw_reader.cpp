@@ -68,12 +68,15 @@ const HnswData& HnswIndex::Load(Parallel parallel) const {
       }
     };
     const auto read_rotation = [&] {
-      auto rotation = MakeBasis([&](TrackedAllocator<> box) {
-        TrackedVector<float> out(size_t{_meta.header.d} * _meta.header.d, box);
-        in.ReadOnce(reinterpret_cast<byte_type*>(out.data()),
-                    out.size() * sizeof(float));
-        return out;
-      });
+      auto rotation = MakeBasis(
+        [&](TrackedAllocator<> box) {
+          TrackedVector<float> out(size_t{_meta.header.d} * _meta.header.d,
+                                   box);
+          in.ReadOnce(reinterpret_cast<byte_type*>(out.data()),
+                      out.size() * sizeof(float));
+          return out;
+        },
+        alloc);
       data.rotation = _bases.Share(_field, std::move(rotation));
     };
     if (_meta.header.quant == VectorQuantization::None) {
@@ -184,7 +187,7 @@ AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
                                         data.byte_rotation, normalized)
                           : nullptr;
   auto bound = data.stats->MakeCodeBound(
-    panorama ? panorama->rotated : normalized, metric);
+    panorama ? panorama->rotated : normalized, metric, account);
   if (!bound) {
     return {};
   }

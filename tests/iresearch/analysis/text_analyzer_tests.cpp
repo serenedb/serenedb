@@ -61,9 +61,9 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
   const std::string lang{locale.GetLanguage()};
   const bool locale_case =
     lang == "tr" || lang == "az" || lang == "lt" || lang == "el";
-  PipelineTokenizer::Options pipeline;
+  std::vector<TokenizerOptions> stages;
   const auto add = [&](TokenizerOptions cfg) {
-    pipeline.children.emplace_back(std::move(cfg));
+    stages.push_back(std::move(cfg));
   };
   add({TextTokenizer::Options{.convert = locale_case ? irs::Case::None
                                                      : opts.case_convert}});
@@ -75,7 +75,7 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
   }
   if (!opts.stopwords.empty() || !opts.stopwords_path.empty()) {
     add({StopwordsTokenizer::Options{
-      .mask = std::move(opts.stopwords),
+      .mask = tests::StringsOf(opts.stopwords),
       .stopwords_path = std::move(opts.stopwords_path)}});
   }
   if (opts.stemming) {
@@ -89,7 +89,8 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
       .stream_bytes_type = NGramTokenizer::InputType::UTF8,
       .ngram_mode = NGramTokenizer::NGramMode::Prefix}});
   }
-  return tests::MakeBound(TokenizerOptions{std::move(pipeline)});
+  return tests::MakeBound(TokenizerOptions{
+    PipelineTokenizer::Options{.children = {std::from_range, stages}}});
 }
 
 std::string StopwordsDir() { return TestEnv::resource("en").string(); }

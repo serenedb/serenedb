@@ -118,8 +118,7 @@ inline constexpr Spec kSpecs[]{
 };
 
 irs::TermClause Clause(std::string_view value) {
-  return {.field = kBodyId,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}};
+  return {.field = kBodyId, .term = value};
 }
 
 bool AlmostEqual(irs::score_t lhs, irs::score_t rhs) {
@@ -350,7 +349,7 @@ struct Shape {
 };
 
 irs::Filter::ptr PrefixOf(std::string_view prefix) {
-  auto filter = std::make_unique<irs::ByPrefix>();
+  auto filter = irs::MakeTrackedObject<irs::ByPrefix>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   filter->mutable_options()->term =
     irs::bstring{irs::ViewCast<irs::byte_type>(prefix)};
@@ -358,7 +357,7 @@ irs::Filter::ptr PrefixOf(std::string_view prefix) {
 }
 
 irs::Filter::ptr PhraseOf(std::span<const std::string_view> parts) {
-  auto filter = std::make_unique<irs::ByPhrase>();
+  auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   for (const auto part : parts) {
     if (part.ends_with('*')) {
@@ -375,7 +374,7 @@ irs::Filter::ptr PhraseOf(std::span<const std::string_view> parts) {
 
 irs::Filter::ptr GappedPhraseOf(std::string_view first,
                                 std::string_view second) {
-  auto filter = std::make_unique<irs::ByPhrase>();
+  auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   auto& options = *filter->mutable_options();
   options.push_back<irs::ByTermOptions>().term =
@@ -391,7 +390,7 @@ irs::Filter::ptr GappedPhraseOf(std::string_view first,
 }
 
 irs::Filter::ptr GappedOf(std::span<const std::string_view> parts) {
-  auto filter = std::make_unique<irs::ByPhrase>();
+  auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   auto& options = *filter->mutable_options();
   options.push_back<irs::ByTermOptions>().term =
@@ -609,7 +608,7 @@ class PrunedTopTest : public tests::IndexTestBase {
                    shape.any.size(), " ", absl::StrJoin(shape.should, " "),
                    " -", absl::StrJoin(shape.must_not_prefixes, "* -"), "* ",
                    absl::StrJoin(shape.should_prefixes, "* ")));
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     for (const auto term : shape.must) {
       filter.Add(Clause(term), irs::Occur::Must);
     }
@@ -629,7 +628,7 @@ class PrunedTopTest : public tests::IndexTestBase {
       filter.SetMinShouldMatch(1);
     }
     for (const auto& terms : shape.any) {
-      auto group = std::make_unique<irs::BooleanFilter>();
+      auto group = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
       for (const auto term : terms) {
         group->Add(Clause(term), irs::Occur::Should);
       }
@@ -646,7 +645,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   };
 
   void CheckMixed(const Mixed& shape, irs::Occur occur) {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     std::vector<std::string> trace;
     for (const auto& parts : shape.phrases) {
       filter.Add(PhraseOf(parts), occur);
@@ -832,14 +831,14 @@ class PrunedTopTest : public tests::IndexTestBase {
         CheckRanking(*GappedPhraseOf("xray", "yankee*"), ks, runs);
       }
       SCOPED_TRACE("victor (yankee1 | yankee2)");
-      irs::ByPhrase alternatives;
+      irs::ByPhrase alternatives{TestAccount()};
       *alternatives.mutable_field_id() = kBodyId;
       alternatives.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{"victor"})};
       auto& set =
         alternatives.mutable_options()->push_back<irs::TermSetOptions>().terms;
       for (const std::string_view term : {"yankee1", "yankee2"}) {
-        set.emplace(irs::ViewCast<irs::byte_type>(term));
+        set.push_back(term);
       }
       CheckRanking(alternatives, ks, runs);
     }
@@ -855,7 +854,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   }
 
   void CheckHinted(const Shape& shape) {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     for (const auto term : shape.must) {
       filter.Add(Clause(term), irs::Occur::Must);
     }
@@ -1075,11 +1074,11 @@ TEST_P(PrunedTopTest, unions_merging_by_max) {
          {"cluster", "half"},
        }) {
     SCOPED_TRACE(absl::StrJoin(terms, " "));
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     absl::flat_hash_map<doc_id_t, irs::score_t> best;
     for (const auto term : terms) {
       filter.Add(Clause(term), irs::Occur::Should);
-      irs::BooleanFilter alone;
+      irs::BooleanFilter alone{TestAccount()};
       alone.Add(Clause(term), irs::Occur::Should);
       alone.SetMinShouldMatch(1);
       for (const auto& [doc, score] : Matches(alone)) {
@@ -1107,13 +1106,13 @@ TEST_P(PrunedTopTest, nested_groups_score_as_their_parts) {
   Build();
   using Scores = absl::flat_hash_map<doc_id_t, irs::score_t>;
   const auto alone = [&](irs::Filter::ptr leaf) {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(std::move(leaf), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
     return Matches(filter);
   };
   const auto term = [&](std::string_view value) {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Clause(value), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
     return Matches(filter);
@@ -1141,7 +1140,7 @@ TEST_P(PrunedTopTest, nested_groups_score_as_their_parts) {
   };
   const auto group = [](irs::Occur occur, std::string_view a,
                         std::string_view b, irs::ScoreMergeType merge) {
-    auto filter = std::make_unique<irs::BooleanFilter>();
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     filter->Add(Clause(a), occur);
     filter->Add(Clause(b), occur);
     if (occur == irs::Occur::Should) {
@@ -1171,7 +1170,7 @@ TEST_P(PrunedTopTest, nested_groups_score_as_their_parts) {
     const auto as = term(a);
     const auto bs = term(b);
     {
-      irs::BooleanFilter filter;
+      irs::BooleanFilter filter{TestAccount()};
       filter.Add(Clause(x), irs::Occur::Should);
       filter.Add(group(irs::Occur::Must, a, b, irs::ScoreMergeType::Sum),
                  irs::Occur::Should);
@@ -1180,7 +1179,7 @@ TEST_P(PrunedTopTest, nested_groups_score_as_their_parts) {
     }
     for (const auto merge :
          {irs::ScoreMergeType::Sum, irs::ScoreMergeType::Max}) {
-      irs::BooleanFilter filter;
+      irs::BooleanFilter filter{TestAccount()};
       filter.Add(Clause(x), irs::Occur::Must);
       filter.Add(group(irs::Occur::Should, a, b, merge), irs::Occur::Must);
       check(filter, both(xs, either(as, bs, merge)));
@@ -1188,16 +1187,18 @@ TEST_P(PrunedTopTest, nested_groups_score_as_their_parts) {
   }
   {
     SCOPED_TRACE("mid (all dense)");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Clause("mid"), irs::Occur::Must);
-    auto inner = std::make_unique<irs::BooleanFilter>();
-    inner->Add(std::make_unique<irs::All>(), irs::Occur::Should);
+    auto inner = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
+    inner->Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Should);
     inner->Add(Clause("dense"), irs::Occur::Should);
     inner->SetMinShouldMatch(1);
     filter.Add(std::move(inner), irs::Occur::Must);
     check(filter,
-          both(term("mid"), either(alone(std::make_unique<irs::All>()),
-                                   term("dense"), irs::ScoreMergeType::Sum)));
+          both(term("mid"),
+               either(alone(irs::MakeTrackedObject<irs::All>(TestAccount())),
+                      term("dense"), irs::ScoreMergeType::Sum)));
   }
 }
 
@@ -1205,8 +1206,9 @@ TEST_P(PrunedTopTest, absorbed_all_docs_and_constant_leads) {
   Build();
   const irs::ConstantScore constant{2.f};
   const auto all_and = [](std::string_view a, std::string_view b) {
-    auto filter = std::make_unique<irs::BooleanFilter>();
-    filter->Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
+    filter->Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                irs::Occur::Must);
     filter->Add(Clause(a), irs::Occur::Must);
     filter->Add(Clause(b), irs::Occur::Must);
     return filter;
@@ -1219,7 +1221,7 @@ TEST_P(PrunedTopTest, absorbed_all_docs_and_constant_leads) {
     CheckRanking(*all_and(a, b));
     for (const auto merge :
          {irs::ScoreMergeType::Sum, irs::ScoreMergeType::Max}) {
-      irs::BooleanFilter filter;
+      irs::BooleanFilter filter{TestAccount()};
       filter.Add(Clause(x), irs::Occur::Should);
       filter.Add(all_and(a, b), irs::Occur::Should);
       filter.SetMinShouldMatch(1);
@@ -1235,40 +1237,42 @@ TEST_P(PrunedTopTest, absorbed_all_docs_and_constant_leads) {
            {"sparse", "mid"},
          }) {
       SCOPED_TRACE(absl::StrCat("+all +", a, " +", b, " -dense"));
-      auto sparse = std::make_unique<irs::BooleanFilter>();
-      sparse->Add(std::make_unique<irs::All>(), irs::Occur::Must);
+      auto sparse = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
+      sparse->Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                  irs::Occur::Must);
       sparse->Add(Clause(a), irs::Occur::Must);
       sparse->Add(Clause(b), irs::Occur::Must);
       sparse->Add(Clause("dense"), irs::Occur::MustNot);
       CheckRanking(*sparse);
-      irs::BooleanFilter either;
+      irs::BooleanFilter either{TestAccount()};
       either.Add(Clause("edge"), irs::Occur::Should);
       either.Add(std::move(sparse), irs::Occur::Should);
       either.SetMinShouldMatch(1);
       either.SetMergeType(merge);
       CheckRanking(either);
     }
-    auto excluding = std::make_unique<irs::BooleanFilter>();
-    excluding->Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    auto excluding = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
+    excluding->Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                   irs::Occur::Must);
     excluding->Add(Clause("dense"), irs::Occur::Must);
     excluding->Add(Clause("half"), irs::Occur::Must);
     excluding->Add(Clause("mid"), irs::Occur::MustNot);
     CheckRanking(*excluding);
-    irs::BooleanFilter outer;
+    irs::BooleanFilter outer{TestAccount()};
     outer.Add(Clause("sparse"), irs::Occur::Should);
     outer.Add(std::move(excluding), irs::Occur::Should);
     outer.SetMinShouldMatch(1);
     outer.SetMergeType(merge);
     CheckRanking(outer);
 
-    auto group = std::make_unique<irs::BooleanFilter>();
+    auto group = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     auto constant_member = Clause("dense");
     constant_member.scorer = &constant;
     group->Add(std::move(constant_member), irs::Occur::Should);
     group->Add(Clause("half"), irs::Occur::Should);
     group->SetMinShouldMatch(1);
     group->SetMergeType(merge);
-    irs::BooleanFilter nested;
+    irs::BooleanFilter nested{TestAccount()};
     nested.Add(Clause("half"), irs::Occur::Must);
     nested.Add(std::move(group), irs::Occur::Must);
     CheckRanking(nested);
@@ -1278,7 +1282,7 @@ TEST_P(PrunedTopTest, absorbed_all_docs_and_constant_leads) {
     for (const bool constant_lead : {false, true}) {
       SCOPED_TRACE(absl::StrCat("constant lead ", constant_lead, " max ",
                                 merge == irs::ScoreMergeType::Max));
-      irs::BooleanFilter filter;
+      irs::BooleanFilter filter{TestAccount()};
       auto lead = Clause("half");
       if (constant_lead) {
         lead.scorer = &constant;
@@ -1296,7 +1300,7 @@ TEST_P(PrunedTopTest, phrases_left_alone_in_unions) {
   Build();
   for (const auto other : {"edge", "single", "holes"}) {
     SCOPED_TRACE(other);
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(PhraseOf({"run", "run"}), irs::Occur::Should);
     filter.Add(Clause(other), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -1312,7 +1316,7 @@ TEST_P(PrunedTopTest, phrases_matching_most_candidates_in_unions) {
          {"medal", "honor", "club"},
        }) {
     SCOPED_TRACE(absl::StrJoin(terms, " "));
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(PhraseOf({"pad", "pad"}), irs::Occur::Should);
     for (const auto term : terms) {
       filter.Add(Clause(term), irs::Occur::Should);
@@ -1326,7 +1330,7 @@ TEST_P(PrunedTopTest, sloppy_phrases_in_unions) {
   Build(PhrasesText);
   auto phrase = PhraseOf({"brass", "band"});
   static_cast<irs::ByPhrase&>(*phrase).mutable_options()->set_slop(1);
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   filter.Add(std::move(phrase), irs::Occur::Should);
   filter.Add(Clause("town"), irs::Occur::Should);
   filter.SetMinShouldMatch(1);
@@ -1335,9 +1339,9 @@ TEST_P(PrunedTopTest, sloppy_phrases_in_unions) {
 
 TEST_P(PrunedTopTest, constant_roots_rank_like_the_exhaustive_plan) {
   Build();
-  CheckRanking(irs::All{});
-  irs::BooleanFilter filter;
-  filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+  CheckRanking(irs::All{TestAccount()});
+  irs::BooleanFilter filter{TestAccount()};
+  filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()), irs::Occur::Must);
   filter.Add(Clause("dense"), irs::Occur::MustNot);
   CheckRanking(filter);
 }
@@ -1404,7 +1408,7 @@ TEST_P(PrunedTopTest, phrases_ranked_by_a_scorer_without_bounds) {
     SCOPED_TRACE(absl::StrJoin(parts, " "));
     CheckRanking(*PhraseOf(parts));
   }
-  irs::BooleanFilter phrases;
+  irs::BooleanFilter phrases{TestAccount()};
   phrases.Add(PhraseOf({"brass", "band"}), irs::Occur::Should);
   phrases.Add(PhraseOf({"harbor", "town"}), irs::Occur::Should);
   phrases.SetMinShouldMatch(1);
@@ -1433,8 +1437,8 @@ TEST_P(PrunedTopTest, phrase_shapes_without_score_bounds) {
 
 TEST_P(PrunedTopTest, a_lone_phrase_beside_an_unscored_all) {
   Build(PhrasesText);
-  irs::BooleanFilter filter;
-  auto all = std::make_unique<irs::All>();
+  irs::BooleanFilter filter{TestAccount()};
+  auto all = irs::MakeTrackedObject<irs::All>(TestAccount());
   all->SetBoost(0.f);
   filter.Add(std::move(all), irs::Occur::Must);
   filter.Add(PhraseOf({"brass", "band"}), irs::Occur::Must);
@@ -1517,7 +1521,7 @@ TEST_P(PrunedTopTest, profiled_phrase_parts_rank_the_same) {
   const auto check = [&](std::string_view trace, irs::Filter::ptr phrase,
                          auto other, irs::Occur occur) {
     SCOPED_TRACE(trace);
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     std::vector<const irs::Filter*> filters{&filter, phrase.get()};
     if constexpr (std::is_same_v<decltype(other), irs::Filter::ptr>) {
       filters.push_back(other.get());
@@ -1554,7 +1558,7 @@ TEST_P(PrunedTopTest, profiled_phrase_parts_rank_the_same) {
         Clause("medal"), irs::Occur::Should);
   check("\"town ~ o*\" club", GappedPhraseOf("town", "o*"), Clause("club"),
         irs::Occur::Must);
-  auto both = std::make_unique<irs::BooleanFilter>();
+  auto both = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   both->Add(Clause("alpha"), irs::Occur::Must);
   both->Add(Clause("beta"), irs::Occur::Must);
   check("\"harbor town\" | (alpha beta)", phrase("harbor", "town"),

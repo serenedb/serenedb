@@ -21,7 +21,6 @@
 #include "iresearch/formats/column/column_writer.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <duckdb/common/allocator.hpp>
@@ -95,14 +94,15 @@ void WriteBytes(ReadContext& source, uint64_t offset, uint64_t size,
 class BlockReadAhead {
  public:
   BlockReadAhead(const ReadContext& source,
-                 std::span<const ColumnBlockMeta> blocks) noexcept
-    : _file{source.File()}, _blocks{blocks} {}
+                 std::span<const ColumnBlockMeta> blocks,
+                 TrackedAllocator<> alloc) noexcept
+    : _file{source.File()}, _blocks{blocks}, _alloc{alloc} {}
 
   void At(size_t block) {
     if (_file == nullptr || block < _next || _end == _blocks.size()) {
       return;
     }
-    std::vector<duckdb::FileRange> ranges;
+    TrackedVector<duckdb::FileRange> ranges{_alloc};
     uint64_t bytes = 0;
     auto shared = std::numeric_limits<uint64_t>::max();
     const auto from = std::max(block, _end);
@@ -129,6 +129,7 @@ class BlockReadAhead {
 
   const duckdb::InputFile* _file;
   std::span<const ColumnBlockMeta> _blocks;
+  TrackedAllocator<> _alloc;
   size_t _next = 0;
   size_t _end = 0;
 };
@@ -636,10 +637,7 @@ void ColumnWriter::SealColumn(const duckdb::LogicalType& type,
   SealValidity(rows, state.validity);
 }
 
-ColumnWriter::~ColumnWriter() {
-  containers::FreeTracked(_ingest, get_allocator());
-  _state.Free(get_allocator());
-}
+ColumnWriter::~ColumnWriter() { _state.Free(get_allocator()); }
 
 TrackedAllocator<> ColumnWriter::get_allocator() const noexcept {
   return _owner->Allocator();
@@ -653,7 +651,10 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _type{std::move(type)},
     _options{options},
     _buffers{DuckAllocator(owner.Allocator())},
-    _deferred{deferred} {
+    _staged{owner.Allocator()},
+    _staged_caches{owner.Allocator()},
+    _deferred{deferred},
+    _field_rows{owner.Allocator()} {
   if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _variant_min_shred_size =
@@ -664,34 +665,56 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
   _meta.type = _type;
   _meta.compression_level = _options.codec_params.compression_level;
   if (_options.distinct != DistinctStats::None) {
-    _meta.distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
+    _meta.distinct = duckdb::shared_ptr<duckdb::DistinctStatistics>{
+      MakeTrackedShared<duckdb::DistinctStatistics>(get_allocator())};
   }
   OpenRowGroup();
   if (options.distinct != DistinctStats::None || deferred) {
     return;
   }
-  const auto alloc = get_allocator();
   if (_type.InternalType() == duckdb::PhysicalType::LIST) {
-    containers::EmplaceTracked<ListIngest>(_ingest, alloc, alloc, _type,
-                                           /*borrow=*/false);
+    OpenIngests(1);
     return;
   }
-  if (_type.id() != duckdb::LogicalTypeId::STRUCT) {
-    return;
+  if (_type.id() == duckdb::LogicalTypeId::STRUCT) {
+    OpenIngests(duckdb::StructType::GetChildCount(_type));
   }
-  absl::Cleanup drop = [&] noexcept {
-    containers::FreeTracked(_ingest, alloc);
+}
+
+const duckdb::LogicalType& ColumnWriter::SlotType(size_t slot) const {
+  if (_type.InternalType() == duckdb::PhysicalType::LIST) {
+    return _type;
+  }
+  return duckdb::StructType::GetChildType(_type, slot);
+}
+
+void ColumnWriter::OpenIngests(size_t slots) {
+  const auto is_list = [&](size_t slot) {
+    return SlotType(slot).InternalType() == duckdb::PhysicalType::LIST;
   };
-  const auto& fields = duckdb::StructType::GetChildTypes(_type);
-  for (size_t i = 0; i < fields.size(); ++i) {
-    if (fields[i].second.InternalType() != duckdb::PhysicalType::LIST) {
-      continue;
-    }
-    _ingest.Resize(alloc, fields.size());
-    _ingest[i] =
-      NewTracked<ListIngest>(alloc, alloc, fields[i].second, /*borrow=*/false);
+  size_t lists = 0;
+  for (size_t slot = 0; slot != slots; ++slot) {
+    lists += is_list(slot);
   }
-  std::move(drop).Cancel();
+  if (lists == 0) {
+    return;
+  }
+  auto& arena = _owner->Arena();
+  size_t slot = 0;
+  _ingests = {
+    arena, lists, std::piecewise_construct, [&](size_t) {
+      while (!is_list(slot)) {
+        ++slot;
+      }
+      return std::tuple<TrackedAllocator<>, const duckdb::LogicalType&, bool>{
+        get_allocator(), SlotType(slot++), /*borrow=*/false};
+    }};
+  size_t next = 0;
+  _ingest = {arena, slots, [&](ListIngest*& ingest, size_t i) {
+               if (is_list(i)) {
+                 ingest = &_ingests[next++];
+               }
+             }};
 }
 
 void ColumnWriter::OpenRowGroup() noexcept {
@@ -836,7 +859,8 @@ void ColumnWriter::PadNullsTo(uint64_t target_row) {
     return;
   }
   if (!_null_pad) {
-    _null_pad = std::make_unique<duckdb::Vector>(
+    _null_pad = MakeTrackedUnique<duckdb::Vector>(
+      get_allocator(),
       duckdb::VectorCache{_buffers, _type, STANDARD_VECTOR_SIZE});
     if (const auto physical = _type.InternalType();
         physical != duckdb::PhysicalType::STRUCT &&
@@ -962,7 +986,8 @@ void ColumnWriter::CopyValidity(const ColumnReader& column, ReadContext& source,
   while (stop < blocks.size() && validity->DataBlockFirstRow(stop) < end) {
     ++stop;
   }
-  BlockReadAhead ahead{source, blocks.subspan(begin, stop - begin)};
+  BlockReadAhead ahead{source, blocks.subspan(begin, stop - begin),
+                       get_allocator()};
   for (auto v = begin; v < stop; ++v) {
     ahead.At(v - begin);
     const auto v_first = validity->DataBlockFirstRow(v);
@@ -1091,7 +1116,7 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
       sink = &_state.children.front().data;
     }
     const auto copied = blocks.subspan(block, stop - block);
-    BlockReadAhead ahead{source, copied};
+    BlockReadAhead ahead{source, copied, get_allocator()};
     for (size_t i = 0; i < copied.size(); ++i) {
       if (!progress()) {
         return false;

@@ -55,8 +55,8 @@ class SplitByNonAlphaTokenizer final
 
   static ptr Make(const Options& opts, const MakeContext& ctx);
 
-  explicit SplitByNonAlphaTokenizer(Options opts) noexcept
-    : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}
+  SplitByNonAlphaTokenizer(TrackedAllocator<> alloc, Options opts) noexcept
+    : TypedTokenizer{alloc, ResolveTraits(opts)}, _options{opts} {}
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;

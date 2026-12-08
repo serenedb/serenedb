@@ -51,8 +51,19 @@ Kernel KernelFor(const Options& options) noexcept {
 
 }  // namespace
 
-NGramTokenizer::NGramTokenizer(Options options)
-  : TypedTokenizer{ResolveTraits(options)}, _options(std::move(options)) {
+NGramTokenizer::NGramTokenizer(TrackedAllocator<> alloc, const Options& options)
+  : TypedTokenizer{alloc, ResolveTraits(options)},
+    _options{
+      .min_gram = options.min_gram,
+      .max_gram = options.max_gram,
+      .preserve_original = options.preserve_original,
+      .stream_bytes_type = options.stream_bytes_type,
+      .start_marker = {options.start_marker,
+                       TrackedAllocator<byte_type>{alloc}},
+      .end_marker = {options.end_marker, TrackedAllocator<byte_type>{alloc}},
+      .ngram_mode = options.ngram_mode,
+    },
+    _fill_bounds{Scratch()} {
   _options.min_gram = std::max<size_t>(_options.min_gram, 1);
   _options.max_gram = std::max(_options.max_gram, _options.min_gram);
   _kernel = KernelFor(_options);
@@ -102,7 +113,7 @@ struct GramSink {
 };
 
 template<bool Plain>
-IRS_FORCE_INLINE bytes_view MarkerView(const bstring& marker) noexcept {
+IRS_FORCE_INLINE bytes_view MarkerView(bytes_view marker) noexcept {
   if constexpr (Plain) {
     return {};
   } else {
@@ -344,7 +355,7 @@ bool NGramTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
     nsym = static_cast<uint32_t>(classify::BuildUtf8CpBounds(
       base, size,
       simdutf::validate_utf8(reinterpret_cast<const char*>(base), size),
-      _fill_bounds, Allocator()));
+      _fill_bounds));
     bounds = _fill_bounds.data();
   }
   const GramSink<Layout, Identity> gram_sink{sink, base, size, bounds};

@@ -91,7 +91,7 @@ Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,
 Root::ptr MakePrunedPosting(
   const irs::detail::PostingClause& posting,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Context& ctx);
 
 Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
@@ -102,10 +102,10 @@ Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
 template<typename P>
 struct PrunedConjunctionMaker {
   static Root::ptr Make(std::span<const irs::detail::PostingClause> terms,
-                        std::span<const QueryBuilder* const> filters,
+                        std::span<const QueryBuilder::ptr> filters,
                         irs::detail::Terms uniformity,
                         std::span<const irs::detail::PostingClause> excludes,
-                        std::span<const QueryBuilder* const> exclude_filters,
+                        std::span<const QueryBuilder::ptr> exclude_filters,
                         const SegmentView& segment, const Context& ctx,
                         ScoreMergeType merge);
 };
@@ -113,9 +113,9 @@ struct PrunedConjunctionMaker {
 template<typename P>
 struct NestedPrunedConjunctionMaker {
   static Root::ptr Make(std::span<const irs::detail::PostingClause> terms,
-                        std::span<const QueryBuilder* const> filters,
+                        std::span<const QueryBuilder::ptr> filters,
                         std::span<const irs::detail::PostingClause> excludes,
-                        std::span<const QueryBuilder* const> exclude_filters,
+                        std::span<const QueryBuilder::ptr> exclude_filters,
                         const SegmentView& segment, const Context& ctx,
                         ScoreMergeType merge);
 };
@@ -123,11 +123,11 @@ struct NestedPrunedConjunctionMaker {
 template<bool kExcludes, typename Term, typename P = NoPins>
 struct PrunedDisjunctionMaker {
   static Root::ptr Make(std::span<const Term> terms,
-                        std::span<const QueryBuilder* const> filters,
+                        std::span<const QueryBuilder::ptr> filters,
                         irs::detail::Terms uniformity, const TermReader* field,
                         const Scorer* scorer, score_t boost,
                         std::span<const irs::detail::PostingClause> excludes,
-                        std::span<const QueryBuilder* const> exclude_filters,
+                        std::span<const QueryBuilder::ptr> exclude_filters,
                         const SegmentView& segment, const Context& ctx,
                         ScoreMergeType merge, uint32_t min_match = 1);
 };

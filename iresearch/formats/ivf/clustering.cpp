@@ -77,33 +77,30 @@ void ConfigureClusteringParams(faiss::ClusteringParameters& cp, uint32_t niter,
   cp.check_input_data_for_NaNs = false;
 }
 
-faiss::detail::AllocatedVector<float> RunSuperKMeans(
-  TrackedAllocator<> alloc, const float* data, size_t n, uint32_t k, uint32_t d,
-  uint32_t seed, uint32_t niter, uint32_t nredo,
-  const float* rotation = nullptr) {
+void RunSuperKMeans(TrackedAllocator<> alloc, const float* data, size_t n,
+                    uint32_t k, uint32_t d, uint32_t seed, uint32_t niter,
+                    uint32_t nredo, const float* rotation, float* out) {
   faiss::SuperKMeansParameters cp;
   ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
   cp.rotation = rotation;
   cp.allocator = ClusteringMemory(alloc);
   faiss::SuperKMeans kmeans(static_cast<int>(d), static_cast<int>(k), cp);
+  kmeans.centroids_out = out;
   kmeans.train(static_cast<faiss::idx_t>(n), data);
-  return std::move(kmeans.centroids);
 }
 
-faiss::detail::AllocatedVector<float> RunLloyd(TrackedAllocator<> alloc,
-                                               const float* data, size_t n,
-                                               uint32_t k, uint32_t d,
-                                               uint32_t seed, uint32_t niter,
-                                               uint32_t nredo, bool spherical) {
+void RunLloyd(TrackedAllocator<> alloc, const float* data, size_t n, uint32_t k,
+              uint32_t d, uint32_t seed, uint32_t niter, uint32_t nredo,
+              bool spherical, float* out) {
   faiss::ClusteringParameters cp;
   ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
   cp.spherical = spherical;
   cp.allocator = ClusteringMemory(alloc);
   faiss::Clustering clus(static_cast<int>(d), static_cast<int>(k), cp);
+  clus.centroids_out = out;
   TrackedFlatIndex index{
     alloc, d, spherical ? faiss::METRIC_INNER_PRODUCT : faiss::METRIC_L2};
   clus.train(static_cast<faiss::idx_t>(n), data, index);
-  return std::move(clus.centroids);
 }
 
 bool SuperKMeansGate(uint32_t d, uint32_t k, uint32_t min_k) {
@@ -315,27 +312,44 @@ void KeepTrainableRows(TrackedVector<float>& rows, size_t d) {
   }
 }
 
+size_t TrainCentroidsInto(TrackedAllocator<> alloc, VectorMetric metric,
+                          const float* data, size_t n, uint32_t k, uint32_t d,
+                          uint32_t seed, uint32_t niter, uint32_t nredo,
+                          ClusteringAlgo algo, const float* rotation,
+                          std::span<float> out) {
+  if (n == 0 || k == 0) {
+    return 0;
+  }
+  const bool use_skm = UsesSuperKMeans(metric, n, k, d, algo);
+  k = static_cast<uint32_t>(std::min<size_t>(k, n));
+  SDB_ASSERT(out.size() >= size_t{k} * d);
+  const bool angular = VectorMetricIsAngular(metric);
+  if (!use_skm) {
+    RunLloyd(alloc, data, n, k, d, seed, niter, nredo,
+             /*spherical=*/angular, out.data());
+    return k;
+  }
+  RunSuperKMeans(alloc, data, n, k, d, seed, niter, nredo, rotation,
+                 out.data());
+  if (angular) {
+    NormalizeRows(out.data(), k, d);
+  }
+  return k;
+}
+
 TrainedCentroids TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
                                 const float* data, size_t n, uint32_t k,
                                 uint32_t d, uint32_t seed, uint32_t niter,
                                 uint32_t nredo, ClusteringAlgo algo,
                                 const float* rotation) {
+  TrainedCentroids centroids{
+    faiss::detail::MemoryStlAllocator<float>{ClusteringMemory(alloc)}};
   if (n == 0 || k == 0) {
-    return TrainedCentroids{
-      faiss::detail::MemoryStlAllocator<float>{ClusteringMemory(alloc)}};
+    return centroids;
   }
-  const bool use_skm = UsesSuperKMeans(metric, n, k, d, algo);
-  k = static_cast<uint32_t>(std::min<size_t>(k, n));
-  const bool angular = VectorMetricIsAngular(metric);
-  if (!use_skm) {
-    return RunLloyd(alloc, data, n, k, d, seed, niter, nredo,
-                    /*spherical=*/angular);
-  }
-  auto centroids =
-    RunSuperKMeans(alloc, data, n, k, d, seed, niter, nredo, rotation);
-  if (angular) {
-    NormalizeRows(centroids.data(), centroids.size() / d, d);
-  }
+  centroids.resize(std::min<size_t>(k, n) * d);
+  TrainCentroidsInto(alloc, metric, data, n, k, d, seed, niter, nredo, algo,
+                     rotation, centroids);
   return centroids;
 }
 

@@ -31,7 +31,10 @@
 #include "iresearch/search/filters/lowering_rules.hpp"
 #include "iresearch/search/filters/range_rules.hpp"
 #include "iresearch/search/filters/term_filter.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 #ifndef IRESEARCH_NO_GEO
 #include "iresearch/search/filters/geo_filter.hpp"
@@ -40,8 +43,37 @@
 namespace irs {
 namespace {
 
-using Registry =
-  irs::containers::FlatHashMap<TypeInfo::type_id, std::vector<RuleDesc>>;
+class Registry {
+ public:
+  Registry() = default;
+  Registry(const Registry&) = delete;
+  Registry& operator=(const Registry&) = delete;
+
+  ~Registry() {
+    for (auto& [_, rules] : _rules) {
+      rules.Free(Alloc());
+    }
+  }
+
+  bool empty() const noexcept { return _rules.empty(); }
+
+  const containers::TrackedBuffer<RuleDesc>* Find(
+    TypeInfo::type_id type) const {
+    const auto it = _rules.find(type);
+    return it == _rules.end() ? nullptr : &it->second;
+  }
+
+  void Add(TypeInfo::type_id type, const RuleDesc& rule) {
+    _rules[type].emplace_back(Alloc(), rule);
+  }
+
+ private:
+  static TrackedAllocator<> Alloc() noexcept { return GlobalAccount(); }
+
+  containers::TrackedFlatHashMap<TypeInfo::type_id,
+                                 containers::TrackedBuffer<RuleDesc>>
+    _rules{Alloc()};
+};
 
 Registry& OptimizationRules() {
   static Registry gRules;
@@ -60,12 +92,12 @@ void RunRules(Filter::ptr& slot, const OptimizeContext& ctx) {
   bool changed = true;
   const auto& optimizations = OptimizationRules();
   while (changed) {
-    const auto it = optimizations.find(slot->type());
+    const auto* rules = optimizations.Find(slot->type());
     changed = false;
-    if (it == optimizations.end()) {
+    if (!rules) {
       break;
     }
-    for (const auto& rule : it->second) {
+    for (const auto& rule : *rules) {
       if (rule.apply(slot, ctx)) {
         SDB_ASSERT(slot);
         AssertValid(*slot);
@@ -95,7 +127,7 @@ void RunPass(Filter::ptr& root, const OptimizeContext& ctx) {
 template<typename GeoType>
 void PlanOnce(Filter& filter) {
   auto& options = *utils::downCast<GeoType>(filter).mutable_options();
-  options.plan = PlanGeo(options, LocalBudget{gRootBudget});
+  options.plan = PlanGeo(options, LocalBudget{filter.get_allocator()});
 }
 
 void PlanGeoFilters(Filter::ptr& root) {
@@ -115,7 +147,7 @@ void PlanGeoFilters(Filter::ptr& root) {
 void RegisterRule(RuleDesc rule) {
   auto& registry = OptimizationRules();
   for (const auto tid : rule.targets) {
-    registry[tid].push_back(rule);
+    registry.Add(tid, rule);
   }
 }
 

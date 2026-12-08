@@ -28,14 +28,15 @@
 
 namespace {
 
-std::unique_ptr<irs::analysis::WildcardTokenizer> MakeWildcard(
+irs::TrackedUniquePtr<irs::analysis::WildcardTokenizer> MakeWildcard(
   size_t ngram_size, std::string_view base_delimiter = {}) {
   irs::analysis::Tokenizer::ptr base;
   if (!base_delimiter.empty()) {
-    base = std::make_unique<irs::analysis::DelimitedTokenizer>(base_delimiter);
+    base = irs::MakeTrackedObject<irs::analysis::DelimitedTokenizer>(
+      TestAccount(), base_delimiter);
   }
-  return std::make_unique<irs::analysis::WildcardTokenizer>(std::move(base),
-                                                            ngram_size);
+  return irs::MakeTrackedObject<irs::analysis::WildcardTokenizer>(
+    TestAccount(), std::move(base), ngram_size);
 }
 
 class FlakyBaseTokenizer final
@@ -325,7 +326,8 @@ TEST(wildcard_tokenizer_tests, column_fill_matches_per_value) {
 
 TEST(wildcard_tokenizer_tests, base_fill_failure_leaves_no_residue) {
   irs::analysis::WildcardTokenizer stream{
-    std::make_unique<FlakyBaseTokenizer>(), 3};
+    TestAccount(), irs::MakeTrackedUnique<FlakyBaseTokenizer>(TestAccount()),
+    3};
   irs::ValueAnalyzer analyzer{TestAlloc()};
   irs::ValueTokens sink{TestAlloc()};
   ASSERT_FALSE(analyzer.Analyze(stream, "fail", sink));
@@ -334,8 +336,9 @@ TEST(wildcard_tokenizer_tests, base_fill_failure_leaves_no_residue) {
 
   ASSERT_TRUE(analyzer.Analyze(stream, "okey", sink));
 
-  irs::analysis::WildcardTokenizer fresh{std::make_unique<FlakyBaseTokenizer>(),
-                                         3};
+  irs::analysis::WildcardTokenizer fresh{
+    TestAccount(), irs::MakeTrackedUnique<FlakyBaseTokenizer>(TestAccount()),
+    3};
   irs::ValueAnalyzer expected_analyzer{TestAlloc()};
   irs::ValueTokens expected{TestAlloc()};
   ASSERT_TRUE(expected_analyzer.Analyze(fresh, "okey", expected));
@@ -368,7 +371,8 @@ TEST(wildcard_tokenizer_tests, row_fill_stores_the_whole_row_once) {
 
 TEST(wildcard_tokenizer_tests, row_fill_without_terms_stores_nothing) {
   irs::analysis::WildcardTokenizer stream{
-    std::make_unique<SilentBaseTokenizer>(), 3};
+    TestAccount(), irs::MakeTrackedUnique<SilentBaseTokenizer>(TestAccount()),
+    3};
   ASSERT_TRUE(FillRowTokens(stream, {}, 1).stores.empty());
   const auto silent = FillRowTokens(stream, {"quick", "brown"}, 2);
   ASSERT_TRUE(silent.terms.empty());
@@ -377,9 +381,11 @@ TEST(wildcard_tokenizer_tests, row_fill_without_terms_stores_nothing) {
 
 TEST(wildcard_tokenizer_tests, row_fill_drops_a_failed_element) {
   irs::analysis::WildcardTokenizer stream{
-    std::make_unique<FlakyBaseTokenizer>(), 3};
+    TestAccount(), irs::MakeTrackedUnique<FlakyBaseTokenizer>(TestAccount()),
+    3};
   irs::analysis::WildcardTokenizer per_element{
-    std::make_unique<FlakyBaseTokenizer>(), 3};
+    TestAccount(), irs::MakeTrackedUnique<FlakyBaseTokenizer>(TestAccount()),
+    3};
   const auto got = FillRowTokens(stream, {"okey", "fail", "done"}, 3);
   const auto expected = AnalyzeEachElement(per_element, {"okey", "done"}, 3);
   ASSERT_EQ(1U, expected.stores.size());
@@ -395,7 +401,8 @@ TEST(wildcard_tokenizer_tests, memory_usage_accounts_scratch) {
 
 TEST(wildcard_tokenizer_tests, base_without_tokens_is_not_a_failure) {
   irs::analysis::WildcardTokenizer stream{
-    std::make_unique<SilentBaseTokenizer>(), 3};
+    TestAccount(), irs::MakeTrackedUnique<SilentBaseTokenizer>(TestAccount()),
+    3};
   irs::ValueAnalyzer analyzer{TestAlloc()};
   irs::ValueTokens sink{TestAlloc()};
   ASSERT_TRUE(analyzer.Analyze(stream, "quick", sink));
@@ -405,7 +412,8 @@ TEST(wildcard_tokenizer_tests, base_without_tokens_is_not_a_failure) {
 
 TEST(wildcard_tokenizer_tests, grams_follow_the_base_output_not_the_input) {
   irs::analysis::WildcardTokenizer via_base{
-    std::make_unique<OmegaPrefixBaseTokenizer>(), 3};
+    TestAccount(),
+    irs::MakeTrackedUnique<OmegaPrefixBaseTokenizer>(TestAccount()), 3};
   auto keyword = MakeWildcard(3);
   const auto expected = PullTokens(*keyword,
                                    "\xCF\x89"

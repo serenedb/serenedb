@@ -31,9 +31,11 @@
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/tracked_buffer.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/tracked_strings_serde.hpp"
 
 namespace duckdb {
 
@@ -52,13 +54,14 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   template<typename Config>
   struct Fields {
     using Owner = ShingleTokenizer;
-    std::unique_ptr<Config> base_analyzer;
+    TreeChild<Config> base_analyzer;
     uint32_t min_shingle_size = 2;
     uint32_t max_shingle_size = 2;
     bool output_unigrams = true;
     bool fallback_unigrams = false;
-    bstring token_separator = bstring(1, kDefaultSeparator);
-    std::vector<bstring> frequent_words;
+    TrackedBstring token_separator = TrackedBstring(
+      1, kDefaultSeparator, TrackedAllocator<byte_type>{GlobalAccount()});
+    containers::TrackedStrings frequent_words{GlobalAccount()};
   };
   using Options = Fields<TokenizerOptions>;
 
@@ -70,13 +73,8 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
                                BindContext& ctx);
   static TokenTraits ResolveTraits(const Options& options);
 
-  ShingleTokenizer(Tokenizer::ptr base, const Options& options);
-
-  ~ShingleTokenizer() final {
-    _freq.Free(Allocator());
-    _shingle_sizes.Free(Allocator());
-    _tok_psum.Free(Allocator());
-  }
+  ShingleTokenizer(TrackedAllocator<> alloc, Tokenizer::ptr base,
+                   const Options& options);
 
   auto& Base(this auto& self) noexcept { return *self._analyzer; }
   uint32_t MinShingle() const noexcept { return _min; }
@@ -102,7 +100,7 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
 
   auto PrepareBatch(BlockTraits) {
     if (!_sub) {
-      _sub.emplace(_producer, Allocator());
+      _sub.emplace(_producer, Scratch());
     }
     return std::tuple{_output_unigrams, HasFrequentWords()};
   }
@@ -138,9 +136,9 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   bool _output_unigrams;
   bool _fallback_unigrams;
   TokenTraits _producer;
-  bstring _separator;
-  ArenaAllocator _frequent_words{Allocator()};
-  dict::StringSet<containers::TrackedFlatHashSet> _frequent{Allocator()};
+  TrackedBstring _separator;
+  ArenaAllocator _frequent_words{Scratch()};
+  dict::StringSet<containers::TrackedFlatHashSet> _frequent{Scratch()};
 
   struct Sub {
     Sub(TokenTraits producer, TrackedAllocator<> alloc)
@@ -154,9 +152,9 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   };
 
   std::optional<Sub> _sub;
-  containers::TrackedBuffer<uint8_t> _freq;
-  containers::TrackedBuffer<uint32_t> _shingle_sizes;
-  containers::TrackedBuffer<uint32_t> _tok_psum;
+  TrackedVector<uint8_t> _freq;
+  TrackedVector<uint32_t> _shingle_sizes;
+  TrackedVector<uint32_t> _tok_psum;
 };
 
 }  // namespace irs::analysis

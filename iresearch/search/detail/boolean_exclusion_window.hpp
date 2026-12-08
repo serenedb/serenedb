@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-
 #include <cstdint>
 #include <span>
 #include <tuple>
@@ -29,14 +27,13 @@
 #include <vector>
 
 #include "iresearch/search/detail/boolean_planner.hpp"
-#include "iresearch/utils/owned.hpp"
 
 namespace irs::detail::builder {
 
 template<typename Family, typename P, typename Ctx>
 Result<Family> MakeScoredNegation(
   std::span<const PostingClause> excludes,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, ScoreMergeType merge, score_t absorbed,
   const Ctx& ctx) {
   auto& memory = Family::MemoryOf(ctx);
@@ -66,7 +63,7 @@ Result<Family> ExclusionWindowMaker<Family, Ctx, P>::Make(
     const std::span should = query.Terms(Occur::Should);
     const std::span should_filters = query.Queries(Occur::Should);
     std::span<const PostingClause> terms;
-    std::span<const QueryBuilder* const> filters;
+    std::span<const QueryBuilder::ptr> filters;
     if (must.empty() && must_filters.empty()) {
       if (should.empty() && should_filters.empty()) {
         return MakeScoredNegation<Family, P>(excludes, exclude_filters, segment,
@@ -86,8 +83,7 @@ Result<Family> ExclusionWindowMaker<Family, Ctx, P>::Make(
     auto& memory = Family::MemoryOf(ctx);
     const duckdb::InputFile* doc = nullptr;
     auto local = ArenaAllocator{memory.Account()};
-    ArenaVector<FillNode*> rest{local};
-    absl::Cleanup drop = [&] noexcept { DestroyEach(rest); };
+    ArenaVector<FillNode::ptr> rest{local};
     if (!CollectDense(terms, filters, nullptr, doc, rest,
                       [&](const QueryBuilder& filter) {
                         return filter.PlanFill(Family::Scoring(ctx), merge);

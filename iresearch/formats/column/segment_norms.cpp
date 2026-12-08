@@ -134,7 +134,7 @@ SegmentNorms::SegmentNorms(TrackedAllocator<> alloc,
       .row_count = spec.meta.row_count,
       .regions = {regions, stored.size()},
     };
-    if (!by_id.try_emplace(spec.id, meta).second) [[unlikely]] {
+    if (!by_id.try_emplace(spec.id, alloc, meta).second) [[unlikely]] {
       ThrowCorrupted(".nrm reader: duplicate norms of field id ", spec.id);
     }
   }

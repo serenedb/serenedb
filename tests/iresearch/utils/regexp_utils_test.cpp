@@ -51,11 +51,11 @@ class RegexpUtilsTest : public TestBase {
   }
 
   static irs::RegexpAcceptor FromPerl(std::string_view pattern) {
-    return irs::RegexpAcceptor{ToBytesView(pattern)};
+    return irs::RegexpAcceptor{TestAccount(), ToBytesView(pattern)};
   }
 
   static irs::RegexpAcceptor FromPosix(std::string_view pattern) {
-    return irs::RegexpAcceptor{ToBytesView(pattern),
+    return irs::RegexpAcceptor{TestAccount(), ToBytesView(pattern),
                                irs::RegexpSyntax::PosixEre};
   }
 };
@@ -156,20 +156,20 @@ TEST_F(RegexpUtilsTest, extract_prefix) {
 // UnescapeRegexp
 
 TEST_F(RegexpUtilsTest, unescape_empty) {
-  irs::bstring out;
+  auto out = TestBytes();
   auto result = irs::UnescapeRegexp(ToBytesView(""), out);
   EXPECT_TRUE(result.empty());
   EXPECT_TRUE(out.empty());
 }
 
 TEST_F(RegexpUtilsTest, unescape_no_escapes) {
-  irs::bstring out;
+  auto out = TestBytes();
   auto result = irs::UnescapeRegexp(ToBytesView("hello"), out);
   EXPECT_EQ("hello", irs::ViewCast<char>(result));
 }
 
 TEST_F(RegexpUtilsTest, unescape_single_metacharacters) {
-  irs::bstring out;
+  auto out = TestBytes();
   EXPECT_EQ(".",
             irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\."), out)));
   EXPECT_EQ("*",
@@ -201,14 +201,14 @@ TEST_F(RegexpUtilsTest, unescape_single_metacharacters) {
 }
 
 TEST_F(RegexpUtilsTest, unescape_all_metacharacters_concatenated) {
-  irs::bstring out;
+  auto out = TestBytes();
   auto result = irs::UnescapeRegexp(
     ToBytesView("\\.\\*\\+\\?\\|\\(\\)\\[\\]\\^\\$\\\\\\{\\}"), out);
   EXPECT_EQ(".*+?|()[]^$\\{}", irs::ViewCast<char>(result));
 }
 
 TEST_F(RegexpUtilsTest, unescape_mixed_literals_and_escapes) {
-  irs::bstring out;
+  auto out = TestBytes();
   auto result = irs::UnescapeRegexp(ToBytesView("foo\\.bar\\*baz"), out);
   EXPECT_EQ("foo.bar*baz", irs::ViewCast<char>(result));
 }
@@ -216,7 +216,7 @@ TEST_F(RegexpUtilsTest, unescape_mixed_literals_and_escapes) {
 TEST_F(RegexpUtilsTest, unescape_clears_output_buffer) {
   // The function must clear() out before writing - callers may reuse
   // a buffer across multiple patterns.
-  irs::bstring out;
+  auto out = TestBytes();
   out.assign(ToBytesView("stale-data"));
   auto result = irs::UnescapeRegexp(ToBytesView("abc"), out);
   EXPECT_EQ("abc", irs::ViewCast<char>(result));
@@ -429,7 +429,7 @@ TEST_F(RegexpUtilsTest, complex_patterns_compile) {
     ASSERT_EQ(
       irs::RegexpType::Complex,
       irs::ComputeRegexpType(ToBytesView(pattern), irs::RegexpSyntax::Perl));
-    const irs::RegexpAcceptor acceptor{ToBytesView(pattern)};
+    const irs::RegexpAcceptor acceptor{TestAccount(), ToBytesView(pattern)};
     EXPECT_TRUE(acceptor.ok());
   }
 }
@@ -437,7 +437,7 @@ TEST_F(RegexpUtilsTest, complex_patterns_compile) {
 TEST_F(RegexpUtilsTest, unparsable_pattern_is_not_ok) {
   // An acceptor that could not compile accepts nothing, and says so rather
   // than accepting everything.
-  const irs::RegexpAcceptor acceptor{ToBytesView("(")};
+  const irs::RegexpAcceptor acceptor{TestAccount(), ToBytesView("(")};
   EXPECT_FALSE(acceptor.ok());
   EXPECT_FALSE(Accepts(acceptor, "("));
   EXPECT_FALSE(Accepts(acceptor, ""));
@@ -448,19 +448,20 @@ TEST_F(RegexpUtilsTest, perl_and_posix_syntaxes_differ) {
   // all, so the same pattern compiles in one dialect and is rejected by the
   // other -- which is why the syntax travels with the pattern rather than being
   // a global default.
-  const irs::RegexpAcceptor perl{ToBytesView("\\d"), irs::RegexpSyntax::Perl};
+  const irs::RegexpAcceptor perl{TestAccount(), ToBytesView("\\d"),
+                                 irs::RegexpSyntax::Perl};
   ASSERT_TRUE(perl.ok());
   EXPECT_TRUE(Accepts(perl, "7"));
   EXPECT_FALSE(Accepts(perl, "d"));
 
-  const irs::RegexpAcceptor posix{ToBytesView("\\d"),
+  const irs::RegexpAcceptor posix{TestAccount(), ToBytesView("\\d"),
                                   irs::RegexpSyntax::PosixEre};
   EXPECT_FALSE(posix.ok());
 
   // What both dialects share still means the same thing in both.
   for (const auto syntax :
        {irs::RegexpSyntax::Perl, irs::RegexpSyntax::PosixEre}) {
-    const irs::RegexpAcceptor a{ToBytesView("ab+c"), syntax};
+    const irs::RegexpAcceptor a{TestAccount(), ToBytesView("ab+c"), syntax};
     ASSERT_TRUE(a.ok());
     EXPECT_TRUE(Accepts(a, "abc"));
     EXPECT_TRUE(Accepts(a, "abbc"));
@@ -472,15 +473,15 @@ TEST_F(RegexpUtilsTest, perl_and_posix_syntaxes_differ) {
 // patterns over bytes a regexp source string could not carry.
 
 TEST_F(RegexpUtilsTest, wildcard_dialect) {
-  const irs::RegexpAcceptor prefix{irs::RegexpAcceptor::WildcardTag{},
-                                   ToBytesView("foo%")};
+  const irs::RegexpAcceptor prefix{
+    TestAccount(), irs::RegexpAcceptor::WildcardTag{}, ToBytesView("foo%")};
   ASSERT_TRUE(prefix.ok());
   EXPECT_TRUE(Accepts(prefix, "foo"));
   EXPECT_TRUE(Accepts(prefix, "foobar"));
   EXPECT_FALSE(Accepts(prefix, "fo"));
 
-  const irs::RegexpAcceptor single{irs::RegexpAcceptor::WildcardTag{},
-                                   ToBytesView("f_o")};
+  const irs::RegexpAcceptor single{
+    TestAccount(), irs::RegexpAcceptor::WildcardTag{}, ToBytesView("f_o")};
   ASSERT_TRUE(single.ok());
   EXPECT_TRUE(Accepts(single, "foo"));
   EXPECT_TRUE(Accepts(single, "fxo"));
@@ -488,8 +489,8 @@ TEST_F(RegexpUtilsTest, wildcard_dialect) {
   EXPECT_FALSE(Accepts(single, "fxxo"));
 
   // A regexp metacharacter is a literal byte here.
-  const irs::RegexpAcceptor literal_dot{irs::RegexpAcceptor::WildcardTag{},
-                                        ToBytesView("a.c")};
+  const irs::RegexpAcceptor literal_dot{
+    TestAccount(), irs::RegexpAcceptor::WildcardTag{}, ToBytesView("a.c")};
   ASSERT_TRUE(literal_dot.ok());
   EXPECT_TRUE(Accepts(literal_dot, "a.c"));
   EXPECT_FALSE(Accepts(literal_dot, "abc"));
@@ -1867,7 +1868,7 @@ TEST_F(RegexpUtilsTest, invalid_part_rejects_the_union) {
     {Kind::Perl, ToBytesView("(abc")},
     {Kind::Term, ToBytesView("zeta")},
   };
-  const irs::RegexpAcceptor a{parts};
+  const irs::RegexpAcceptor a{TestAccount(), parts};
   EXPECT_FALSE(a.ok());
   EXPECT_EQ("missing ): (abc", a.Error());
 }
@@ -1932,8 +1933,8 @@ TEST_F(RegexpUtilsTest, max_mem_default_allows_blowup_pattern) {
 }
 
 TEST_F(RegexpUtilsTest, max_mem_too_small_rejects_everything) {
-  const irs::RegexpAcceptor a{ToBytesView("[abc]{5}"), irs::RegexpSyntax::Perl,
-                              1};
+  const irs::RegexpAcceptor a{TestAccount(), ToBytesView("[abc]{5}"),
+                              irs::RegexpSyntax::Perl, 1};
   EXPECT_FALSE(a.ok());
   EXPECT_EQ("regular expression is too complex", a.Error());
   EXPECT_FALSE(Accepts(a, "abcab"));
@@ -1943,7 +1944,7 @@ TEST_F(RegexpUtilsTest, max_mem_too_small_rejects_everything) {
 TEST_F(RegexpUtilsTest, dfa_budget_exhausted_stays_exact) {
   for (const size_t budget : {size_t{1}, size_t{4} << 10}) {
     SCOPED_TRACE(testing::Message("budget: ") << budget);
-    const irs::RegexpAcceptor a{ToBytesView("[ab]*a[ab]{15}"),
+    const irs::RegexpAcceptor a{TestAccount(), ToBytesView("[ab]*a[ab]{15}"),
                                 irs::RegexpSyntax::Perl,
                                 irs::RegexpAcceptor::kDefaultMaxMem, budget};
     ASSERT_TRUE(a.ok());
@@ -1956,6 +1957,7 @@ TEST_F(RegexpUtilsTest, dfa_budget_exhausted_stays_exact) {
     EXPECT_FALSE(Accepts(a, BlowupMatch() + "c"));
     EXPECT_FALSE(Accepts(a, ""));
     const irs::RegexpAcceptor w{
+      TestAccount(),
       ToBytesView("(?i)^(the\\s+)?siemens\\b.*|.*\\bdata engineer\\b.*"),
       irs::RegexpSyntax::Perl, irs::RegexpAcceptor::kDefaultMaxMem, budget};
     ASSERT_TRUE(w.ok());
@@ -1968,7 +1970,7 @@ TEST_F(RegexpUtilsTest, dfa_budget_exhausted_stays_exact) {
 }
 
 TEST_F(RegexpUtilsTest, dfa_budget_exhausted_walk_state_is_unknown) {
-  const irs::RegexpAcceptor a{ToBytesView("[ab]*a[ab]{15}"),
+  const irs::RegexpAcceptor a{TestAccount(), ToBytesView("[ab]*a[ab]{15}"),
                               irs::RegexpSyntax::Perl,
                               irs::RegexpAcceptor::kDefaultMaxMem, 1};
   ASSERT_TRUE(a.ok());
@@ -1995,9 +1997,9 @@ TEST_F(RegexpUtilsTest, refused_large_row_keeps_later_rows_in_their_chunks) {
   }
   const auto pattern = absl::StrCat("(?:u{300}vc?|y{300}x)", chain,
                                     "z|[ab]*a[ab]{", kProbe - 1, "}");
-  const irs::RegexpAcceptor a{ToBytesView(pattern), irs::RegexpSyntax::Perl,
-                              irs::RegexpAcceptor::kDefaultMaxMem,
-                              size_t{1} << 40};
+  const irs::RegexpAcceptor a{
+    TestAccount(), ToBytesView(pattern), irs::RegexpSyntax::Perl,
+    irs::RegexpAcceptor::kDefaultMaxMem, size_t{1} << 40};
   ASSERT_TRUE(a.ok());
   const std::string ys(300, 'y');
   const std::string us(300, 'u');
@@ -2047,7 +2049,7 @@ TEST_F(RegexpUtilsTest, refused_large_row_keeps_later_rows_in_their_chunks) {
 }
 
 TEST_F(RegexpUtilsTest, max_mem_generous_budget_builds_normal_pattern) {
-  const irs::RegexpAcceptor a{ToBytesView("(a|b)(c|d)(e|f)"),
+  const irs::RegexpAcceptor a{TestAccount(), ToBytesView("(a|b)(c|d)(e|f)"),
                               irs::RegexpSyntax::Perl,
                               irs::RegexpAcceptor::kDefaultMaxMem};
   ASSERT_TRUE(a.ok());
@@ -2330,7 +2332,7 @@ TEST_F(RegexpUtilsTest, concurrent_first_use) {
       SCOPED_TRACE(testing::Message("budget: ") << budget);
       for (size_t round = 0; round != kRounds; ++round) {
         const irs::RegexpAcceptor shared{
-          ToBytesView(pattern), irs::RegexpSyntax::Perl,
+          TestAccount(), ToBytesView(pattern), irs::RegexpSyntax::Perl,
           irs::RegexpAcceptor::kDefaultMaxMem, budget};
         ASSERT_TRUE(shared.ok());
 
@@ -2421,12 +2423,13 @@ TEST_F(RegexpUtilsTest, conjunction_concurrent_first_use) {
     for (size_t round = 0; round != kRounds; ++round) {
       std::vector<std::shared_ptr<const irs::RegexpAcceptor>> parts;
       for (const auto pattern : kPatterns) {
-        parts.emplace_back(std::make_shared<const irs::RegexpAcceptor>(
-          ToBytesView(pattern), irs::RegexpSyntax::Perl,
-          irs::RegexpAcceptor::kDefaultMaxMem, budget));
+        parts.emplace_back(irs::MakeTrackedShared<const irs::RegexpAcceptor>(
+          TestAccount(), TestAccount(), ToBytesView(pattern),
+          irs::RegexpSyntax::Perl, irs::RegexpAcceptor::kDefaultMaxMem,
+          budget));
         ASSERT_TRUE(parts.back()->ok());
       }
-      const irs::RegexpConjunction shared{parts, budget};
+      const irs::RegexpConjunction shared{TestAccount(), parts, budget};
 
       std::latch start{kThreads};
       std::vector<std::vector<uint8_t>> actual(
@@ -2528,8 +2531,8 @@ TEST_F(RegexpUtilsTest, required_infix) {
   EXPECT_EQ("", infix(".*abcd.*|.*efgh.*"));
   EXPECT_EQ("", infix("bur.*"));
   EXPECT_TRUE(FromPerl(".*tion").RequiredInfix().empty());
-  const irs::RegexpAcceptor wildcard{irs::RegexpAcceptor::WildcardTag{},
-                                     ToBytesView("%ab_c%")};
+  const irs::RegexpAcceptor wildcard{
+    TestAccount(), irs::RegexpAcceptor::WildcardTag{}, ToBytesView("%ab_c%")};
   EXPECT_EQ("ab", std::string{irs::ViewCast<char>(wildcard.RequiredInfix())});
 }
 
@@ -2562,8 +2565,8 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   EXPECT_EQ("", suffix(FromPerl(".*tion|.*")));
   EXPECT_EQ("", suffix(FromPerl("bur.*")));
   const auto wildcard = [&](std::string_view pattern) {
-    return suffix(irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                      ToBytesView(pattern)});
+    return suffix(irs::RegexpAcceptor{
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{}, ToBytesView(pattern)});
   };
   EXPECT_EQ("tion", wildcard("%tion"));
   EXPECT_EQ("n", wildcard("b%r%n"));
@@ -2579,7 +2582,7 @@ TEST_F(RegexpUtilsTest, required_suffix) {
     {Kind::Term, ToBytesView("zeta")},
     {Kind::Perl, ToBytesView(".*(ing|ed)")},
   };
-  const irs::RegexpAcceptor fused{mixed};
+  const irs::RegexpAcceptor fused{TestAccount(), mixed};
   EXPECT_EQ("ed|ing|ska", suffix(fused));
   ASSERT_EQ(2, fused.ExemptKeys().size());
   EXPECT_EQ("auto", fused.ExemptKeys()[0].key.AsView());
@@ -2592,7 +2595,7 @@ TEST_F(RegexpUtilsTest, required_suffix) {
     {Kind::Prefix, ToBytesView("auto")}, {Kind::Term, ToBytesView("au")},
     {Kind::Prefix, ToBytesView("zeta")}, {Kind::Wildcard, ToBytesView("%ska")},
   };
-  const irs::RegexpAcceptor normalized{covered};
+  const irs::RegexpAcceptor normalized{TestAccount(), covered};
   ASSERT_EQ(3, normalized.ExemptKeys().size());
   EXPECT_EQ("au", normalized.ExemptKeys()[0].key.AsView());
   EXPECT_FALSE(normalized.ExemptKeys()[0].prefix);
@@ -2606,7 +2609,7 @@ TEST_F(RegexpUtilsTest, required_suffix) {
     {Kind::Wildcard, ToBytesView("%ska")},
     {Kind::Wildcard, ToBytesView("%ab%")},
   };
-  const irs::RegexpAcceptor unconstrained{open};
+  const irs::RegexpAcceptor unconstrained{TestAccount(), open};
   EXPECT_EQ("", suffix(unconstrained));
   EXPECT_TRUE(unconstrained.ExemptKeys().empty());
 }
@@ -2625,8 +2628,8 @@ TEST_F(RegexpUtilsTest, required_bytes) {
     return bytes(FromPerl(pattern).Bytes().required);
   };
   const auto wildcard = [&](std::string_view pattern) {
-    return bytes(irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                     ToBytesView(pattern)}
+    return bytes(irs::RegexpAcceptor{
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{}, ToBytesView(pattern)}
                    .Bytes()
                    .required);
   };
@@ -2654,35 +2657,43 @@ TEST_F(RegexpUtilsTest, required_bytes) {
     {Kind::Wildcard, ToBytesView("%ska")},
     {Kind::Term, ToBytesView("zeta")},
   };
-  EXPECT_EQ("a", bytes(irs::RegexpAcceptor{parts}.Bytes().required));
+  EXPECT_EQ("a",
+            bytes(irs::RegexpAcceptor{TestAccount(), parts}.Bytes().required));
 
   const std::shared_ptr<const irs::RegexpAcceptor> patterns[]{
-    std::make_shared<const irs::RegexpAcceptor>(ToBytesView("a.*")),
-    std::make_shared<const irs::RegexpAcceptor>(ToBytesView(".*b")),
+    irs::MakeTrackedShared<const irs::RegexpAcceptor>(
+      TestAccount(), TestAccount(), ToBytesView("a.*")),
+    irs::MakeTrackedShared<const irs::RegexpAcceptor>(
+      TestAccount(), TestAccount(), ToBytesView(".*b")),
   };
-  EXPECT_EQ("ab", bytes(irs::RegexpConjunction{patterns}.Bytes().required));
+  EXPECT_EQ(
+    "ab",
+    bytes(irs::RegexpConjunction{TestAccount(), patterns}.Bytes().required));
 
-  const auto description = irs::MakeParametricDescription(1, false);
+  const auto description =
+    irs::MakeParametricDescription(1, false, TestAccount());
   const irs::BasicLevenshteinAcceptor<false> fuzzy{
-    description, ToBytesView("x"), ToBytesView("aabc")};
+    TestAccount(), description, ToBytesView("x"), ToBytesView("aabc")};
   EXPECT_EQ("ax", bytes(fuzzy.Bytes().required));
-  EXPECT_EQ("abx",
-            bytes(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>{
-              std::span{patterns}.last(1),
-              std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-                description, ToBytesView("x"), ToBytesView("aabc"))}
-                    .Bytes()
-                    .required));
+  EXPECT_EQ(
+    "abx", bytes(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>{
+             TestAccount(), std::span{patterns}.last(1),
+             irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+               TestAccount(), TestAccount(), description, ToBytesView("x"),
+               ToBytesView("aabc"))}
+                   .Bytes()
+                   .required));
   const auto inner =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      description, ToBytesView("x"), ToBytesView("aabc"));
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), description, ToBytesView("x"),
+      ToBytesView("aabc"));
   EXPECT_EQ(
     "ax",
     bytes(irs::BasicLevenshteinPrefixAcceptor<false>{inner}.Bytes().required));
   EXPECT_EQ(
     "abx",
     bytes(irs::FuzzyConjunctionOf<irs::BasicLevenshteinPrefixAcceptor<false>>{
-      std::span{patterns}.last(1),
+      TestAccount(), std::span{patterns}.last(1),
       std::make_shared<const irs::BasicLevenshteinPrefixAcceptor<false>>(inner)}
             .Bytes()
             .required));
@@ -2722,10 +2733,12 @@ TEST_F(RegexpUtilsTest, required_bytes_hold_in_every_match) {
     EXPECT_NE(0, hits) << pattern;
   }
 
-  const auto description = irs::MakeParametricDescription(1, false);
+  const auto description =
+    irs::MakeParametricDescription(1, false, TestAccount());
   const irs::BasicLevenshteinPrefixAcceptor<false> prefix{
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      description, ToBytesView("x"), ToBytesView("aab1"))};
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), description, ToBytesView("x"),
+      ToBytesView("aab1"))};
   const auto& required = prefix.Bytes().required;
   ASSERT_TRUE(required.Contains('a'));
   ASSERT_TRUE(required.Contains('x'));
@@ -2777,15 +2790,15 @@ TEST_F(RegexpUtilsTest, dead_bytes) {
     return dead(FromPerl(pattern).Bytes().dead);
   };
   const auto wildcard = [&](std::string_view pattern) {
-    return dead(irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                    ToBytesView(pattern)}
+    return dead(irs::RegexpAcceptor{
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{}, ToBytesView(pattern)}
                   .Bytes()
                   .dead);
   };
   const auto bytes = [&](std::string_view pattern) {
     const irs::RegexpAcceptor::Part parts[]{
       {irs::RegexpAcceptor::PartKind::WildcardBytes, ToBytesView(pattern)}};
-    return dead(irs::RegexpAcceptor{parts}.Bytes().dead);
+    return dead(irs::RegexpAcceptor{TestAccount(), parts}.Bytes().dead);
   };
   EXPECT_EQ(Dead{}, wildcard("%tion"));
   EXPECT_EQ(Dead{}, wildcard("%nnec%"));
@@ -2804,10 +2817,12 @@ TEST_F(RegexpUtilsTest, dead_bytes) {
 
   const auto conjunction = [&](std::string_view l, std::string_view r) {
     const std::shared_ptr<const irs::RegexpAcceptor> patterns[]{
-      std::make_shared<const irs::RegexpAcceptor>(ToBytesView(l)),
-      std::make_shared<const irs::RegexpAcceptor>(ToBytesView(r)),
+      irs::MakeTrackedShared<const irs::RegexpAcceptor>(
+        TestAccount(), TestAccount(), ToBytesView(l)),
+      irs::MakeTrackedShared<const irs::RegexpAcceptor>(
+        TestAccount(), TestAccount(), ToBytesView(r)),
     };
-    return dead(irs::RegexpConjunction{patterns}.Bytes().dead);
+    return dead(irs::RegexpConjunction{TestAccount(), patterns}.Bytes().dead);
   };
   EXPECT_EQ(Dead{}, conjunction("(?s).*a.*", "(?s).*b"));
   EXPECT_EQ(Dead{"\n"}, conjunction(".*a.*", "(?s).*b"));
@@ -2870,7 +2885,8 @@ TEST_F(RegexpUtilsTest, finite_language) {
        {"a.*", "(?i)ab", "^ab", "ab$", "a\\bb", "[a-z]{3}", "x+"}) {
     EXPECT_FALSE(FromPerl(pattern).Finite()) << pattern;
   }
-  EXPECT_FALSE(
-    irs::RegexpAcceptor(irs::RegexpAcceptor::WildcardTag{}, ToBytesView("ab|c"))
-      .Finite());
+  EXPECT_FALSE(irs::RegexpAcceptor(TestAccount(),
+                                   irs::RegexpAcceptor::WildcardTag{},
+                                   ToBytesView("ab|c"))
+                 .Finite());
 }

@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <string_view>
+
+#include "iresearch/analysis/stopword_set.hpp"
 
 namespace irs::analysis::dict {
 
-void LoadStopwords(std::string_view path,
-                   absl::FunctionRef<void(std::string_view)> add);
+void LoadStopwords(StopwordSet& stopwords, std::string_view path,
+                   TrackedAllocator<> alloc);
 
 }  // namespace irs::analysis::dict

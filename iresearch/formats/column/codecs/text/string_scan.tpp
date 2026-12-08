@@ -89,7 +89,8 @@ struct EntryFrames {
       duckdb::StringVector::GetStringAllocator(dict_data).Allocate(
         header.raw_bytes));
     duckdb::StringVector::AddAuxiliaryData(
-      dict_data, duckdb::make_uniq<ImmutablePayloads>());
+      dict_data, duckdb::unique_ptr<ImmutablePayloads>{
+                   new (segment.ctx.Allocator()) ImmutablePayloads()});
     leaf.emplace(segment, *this);
   }
 
@@ -406,8 +407,9 @@ duckdb::shared_ptr<DecodedDictionary> DecodeWhole(
   Scan scan{segment, segment.Pin()};
   scan.EnsureDictionary();
   const auto bytes = scan.entries.CacheBytes();
-  return duckdb::make_shared_ptr<DecodedDictionary>(
-    std::move(scan.entries.dictionary), bytes);
+  return duckdb::shared_ptr<DecodedDictionary>{
+    MakeTrackedShared<DecodedDictionary>(
+      GlobalAccount(), std::move(scan.entries.dictionary), bytes)};
 }
 
 template<typename Scan>

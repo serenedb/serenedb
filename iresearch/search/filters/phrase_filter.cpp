@@ -26,6 +26,8 @@
 #include <absl/strings/str_format.h>
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -155,7 +157,8 @@ struct RangeBounds {
   }
 };
 
-std::shared_ptr<const RegexpAcceptor> WordAcceptor(bytes_view separator) {
+std::shared_ptr<const RegexpAcceptor> WordAcceptor(bytes_view separator,
+                                                   TrackedAllocator<> alloc) {
   if (separator.empty()) {
     return nullptr;
   }
@@ -165,9 +168,14 @@ std::shared_ptr<const RegexpAcceptor> WordAcceptor(bytes_view separator) {
   if (cp == utf8_utils::kInvalidChar32 || it != end) {
     return nullptr;
   }
-  const auto pattern = absl::StrFormat("[^\\x{%x}]*", cp);
-  auto acceptor = PatternCache::Instance().Get(
-    ViewCast<byte_type>(std::string_view{pattern}), PatternKind::RegexpPerl);
+  std::array<char, 32> pattern;
+  const auto size =
+    absl::SNPrintF(pattern.data(), pattern.size(), "[^\\x{%x}]*", cp);
+  SDB_ASSERT(size > 0 && static_cast<size_t>(size) < pattern.size());
+  auto acceptor =
+    PatternCache::Instance().Get(ViewCast<byte_type>(std::string_view{
+                                   pattern.data(), static_cast<size_t>(size)}),
+                                 PatternKind::RegexpPerl, alloc);
   return acceptor->ok() ? std::move(acceptor) : nullptr;
 }
 
@@ -179,7 +187,10 @@ class WordIterator final : public SeekFirstTermIterator<WordIterator<Bounds>> {
  public:
   WordIterator(ArenaAllocator& arena, const TermReader& reader, Bounds bounds,
                bytes_view separator)
-    : Base{reader.iterator(arena)}, _bounds{bounds}, _separator{separator} {}
+    : Base{reader.iterator(arena)},
+      _bounds{bounds},
+      _separator{separator},
+      _upper{TrackedAllocator<byte_type>{arena.Account()}} {}
 
   bool Start() { return _bounds.Start(*_impl); }
 
@@ -205,7 +216,7 @@ class WordIterator final : public SeekFirstTermIterator<WordIterator<Bounds>> {
 
   Bounds _bounds;
   bytes_view _separator;
-  bstring _upper;
+  TrackedBstring _upper;
 };
 
 class WordTermsVisitor final : public FilterVisitor {
@@ -450,7 +461,7 @@ void ApplyTermGroups(const ByPhraseOptions& options, ExpandedTerms part_terms,
         break;
       case SlotKind::Set:
         for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
-          add_term(term, slot);
+          add_term(term.AsBytesView(), slot);
         }
         break;
       case SlotKind::Expansion:
@@ -472,23 +483,6 @@ std::span<T> Zeroed(ArenaAllocator& arena, size_t n) {
   const std::span values{arena.Allocate<T>(n), n};
   absl::c_fill(values, T{});
   return values;
-}
-
-template<typename T>
-std::span<const T> Persist(ArenaAllocator& arena, std::span<const T> from) {
-  if (from.empty()) {
-    return {};
-  }
-  const std::span to{arena.Allocate<T>(from.size()), from.size()};
-  absl::c_copy(from, to.begin());
-  return to;
-}
-
-PhraseState Persist(ArenaAllocator& arena, PhraseState state) {
-  state.metas = Persist(arena, state.metas);
-  state.boosts = Persist(arena, state.boosts);
-  state.offsets = Persist(arena, state.offsets);
-  return state;
 }
 
 QueryBuilder::ptr MakeTokenPhraseQuery(const SegmentView& segment,
@@ -614,8 +608,13 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   }
 
   const bool boosted = counts.boosted && !is_ord_empty && !column;
-  PhraseTerms collected{scratch};
-  const std::span offsets{scratch.Allocate<uint32_t>(phrase_size + 1),
+  ArenaAllocator& state_arena = column ? scratch : ctx.memory;
+  PhraseTerms collected{state_arena};
+  collected.metas.reserve(counts.terms);
+  if (boosted) {
+    collected.boosts.reserve(counts.terms);
+  }
+  const std::span offsets{state_arena.Allocate<uint32_t>(phrase_size + 1),
                           phrase_size + 1};
   offsets[0] = 0;
   ArenaAppender<duckdb::string_t> visited{scratch};
@@ -647,7 +646,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
         const auto& set = std::get<TermSetOptions>(word.part).terms;
         size_t i = 0;
         for (const auto& term : set) {
-          if (terms->seek(term)) {
+          if (terms->seek(term.AsBytesView())) {
             const auto& meta = terms->cookie();
             if (collector) {
               collector->Term(ctx.thread, counter_idx + i).Collect(meta);
@@ -711,15 +710,13 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   const auto boost = ctx.boost;
   if (state.Fixed()) {
     auto query = MakeArenaUnique<FixedPhraseQuery>(
-      ctx.memory, segment, Persist(ctx.memory, state), std::move(positions),
-      boost, options.slop());
+      ctx.memory, segment, state, std::move(positions), boost, options.slop());
     query->SetStats(ctx.Record());
     return query;
   }
 
   auto query = MakeArenaUnique<VariadicPhraseQuery>(
-    ctx.memory, segment, Persist(ctx.memory, state), std::move(positions),
-    boost, options.slop());
+    ctx.memory, segment, state, std::move(positions), boost, options.slop());
   query->SetStats(ctx.Record());
   return query;
 }
@@ -746,7 +743,8 @@ bool ByPhrase::Prefetch(const SegmentView& segment) const {
   bool fetching = false;
   for (const auto& info : options()) {
     if (ByPhraseOptions::KindOf(info.part) == SlotKind::Term) {
-      fetching |= reader->Prefetch(ByPhraseOptions::TermOf(info.part));
+      fetching |=
+        reader->Prefetch(ByPhraseOptions::TermOf(info.part), get_allocator());
     }
   }
   return fetching;
@@ -781,7 +779,7 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         break;
       case SlotKind::Set:
         for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
-          terms.push_back(term);
+          terms.push_back(term.AsBytesView());
         }
         break;
       case SlotKind::Expansion:
@@ -795,23 +793,23 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
 void ByPhrase::ExplainTerms(const SegmentView& segment,
                             explain::TermNames& out) const {
   for (const auto& word : options()) {
-    PartFilter(field_id(), dict(), word.part, false)
+    PartFilter(get_allocator(), field_id(), dict(), word.part, false)
       ->ExplainTerms(segment, out);
   }
 }
 
-Filter::ptr PartFilter(field_id field, DictRef dict,
+Filter::ptr PartFilter(TrackedAllocator<> alloc, field_id field, DictRef dict,
                        ByPhraseOptions::PhrasePart part, bool max_synonyms) {
   return std::visit(
     [&]<typename Options>(Options& options) -> Filter::ptr {
       if constexpr (std::is_same_v<Options, TermSetOptions>) {
         if (options.terms.empty()) {
-          return Filter::empty();
+          return Filter::empty(alloc);
         }
-        auto node = std::make_unique<BooleanFilter>();
-        for (const auto& term : options.terms) {
-          node->Add(TermClause{.field = field, .dict = dict, .term = term},
-                    Occur::Should);
+        auto node = MakeTrackedObject<BooleanFilter>(alloc);
+        for (size_t i = 0; i != options.terms.size(); ++i) {
+          node->Add(TermClause{.field = field, .dict = dict},
+                    options.terms.Take(i), Occur::Should);
         }
         node->SetMinShouldMatch(1);
         if (max_synonyms) {
@@ -819,13 +817,13 @@ Filter::ptr PartFilter(field_id field, DictRef dict,
         }
         return node;
       } else if constexpr (std::is_same_v<Options, ShingleOptions>) {
-        auto node = std::make_unique<ByTerm>();
+        auto node = MakeTrackedObject<ByTerm>(alloc);
         *node->mutable_field_id() = field;
         *node->mutable_dict() = dict;
         node->mutable_options()->term = std::move(options.term);
         return node;
       } else {
-        auto node = std::make_unique<typename Options::FilterType>();
+        auto node = MakeTrackedObject<typename Options::FilterType>(alloc);
         *node->mutable_field_id() = field;
         *node->mutable_dict() = dict;
         *node->mutable_options() = std::move(options);
@@ -837,38 +835,43 @@ Filter::ptr PartFilter(field_id field, DictRef dict,
 
 bool ByPhraseOptions::LowerParts() {
   bool changed = false;
+  const auto alloc = get_allocator();
+  const TrackedAllocator<byte_type> bytes{alloc};
   for (auto& info : _phrase) {
-    if (const auto* t = std::get_if<TermSetOptions>(&info.part);
+    if (auto* t = std::get_if<TermSetOptions>(&info.part);
         t != nullptr && t->terms.size() == 1) {
-      info.part = ByTermOptions{*t->terms.begin()};
+      auto term = t->terms.Take(0);
+      ByTermOptions lowered{alloc};
+      lowered.term = std::move(term);
+      info.part = std::move(lowered);
       changed = true;
     } else if (const auto* w = std::get_if<ByWildcardOptions>(&info.part); w) {
-      bstring buf;
+      TrackedBstring buf{bytes};
       info.part = ExecuteWildcard(
         buf, bytes_view{w->term}, w->bytes,
-        [](bytes_view term) -> PhrasePart {
-          return ByTermOptions{bstring{term}};
+        [&](bytes_view term) -> PhrasePart { return TermOptions(alloc, term); },
+        [&](bytes_view prefix) -> PhrasePart {
+          ByPrefixOptions lowered{alloc};
+          lowered.term.assign(prefix);
+          return lowered;
         },
-        [](bytes_view prefix) -> PhrasePart {
-          return ByPrefixOptions{{bstring{prefix}}};
-        },
-        [kind = WildcardPattern(w->bytes)](bytes_view term) -> PhrasePart {
-          return AutomatonOptions{term, kind};
+        [&, kind = WildcardPattern(w->bytes)](bytes_view term) -> PhrasePart {
+          return AutomatonOptions{alloc, term, kind};
         });
       changed = true;
     } else if (const auto* r = std::get_if<ByRegexpOptions>(&info.part); r) {
-      bstring buf;
+      TrackedBstring buf{bytes};
       const auto kind = RegexpPattern(r->syntax, r->bytes);
       info.part = ExecuteRegexp(
         buf, bytes_view{r->pattern}, r->syntax,
-        [](bytes_view term) -> PhrasePart {
-          return ByTermOptions{bstring{term}};
+        [&](bytes_view term) -> PhrasePart { return TermOptions(alloc, term); },
+        [&](bytes_view prefix) -> PhrasePart {
+          ByPrefixOptions lowered{alloc};
+          lowered.term.assign(prefix);
+          return lowered;
         },
-        [](bytes_view prefix) -> PhrasePart {
-          return ByPrefixOptions{{bstring{prefix}}};
-        },
-        [kind](bytes_view pattern) -> PhrasePart {
-          return AutomatonOptions{pattern, kind};
+        [&, kind](bytes_view pattern) -> PhrasePart {
+          return AutomatonOptions{alloc, pattern, kind};
         });
       changed = true;
     } else if (const auto* e = std::get_if<ByEditDistanceOptions>(&info.part);
@@ -876,27 +879,27 @@ bool ByPhraseOptions::LowerParts() {
       const auto max_terms = e->max_terms;
       info.part = ExecuteLevenshtein(
         e->max_distance, e->provider, e->with_transpositions, e->prefix,
-        e->term, [] -> PhrasePart { return TermSetOptions{}; },
+        e->term, [&] -> PhrasePart { return TermSetOptions{alloc}; },
         [&] -> PhrasePart {
-          bstring whole;
-          whole.reserve(e->prefix.size() + e->term.size());
-          whole += e->prefix;
-          whole += e->term;
           if (e->starts_with) {
-            return ByPrefixOptions{{std::move(whole)}};
+            ByPrefixOptions whole{alloc};
+            whole.term.reserve(e->prefix.size() + e->term.size());
+            whole.term += e->prefix;
+            whole.term += e->term;
+            return whole;
           }
-          return ByTermOptions{std::move(whole)};
+          ByTermOptions whole{alloc};
+          auto* out = whole.term.Extend(e->prefix.size() + e->term.size());
+          std::memcpy(out, e->prefix.data(), e->prefix.size());
+          std::memcpy(out + e->prefix.size(), e->term.data(), e->term.size());
+          return whole;
         },
-        [e, max_terms](const ParametricDescription& d, bytes_view prefix,
-                       bytes_view term) -> PhrasePart {
-          return LevenshteinAutomatonOptions{d,
-                                             e->provider,
-                                             e->with_transpositions,
-                                             e->starts_with,
-                                             e->bytes,
-                                             prefix,
-                                             term,
-                                             max_terms};
+        [&, e, max_terms](const ParametricDescription& d, bytes_view prefix,
+                          bytes_view term) -> PhrasePart {
+          return LevenshteinAutomatonOptions{
+            alloc,          d,        e->provider, e->with_transpositions,
+            e->starts_with, e->bytes, prefix,      term,
+            max_terms};
         });
       changed = true;
     }
@@ -915,14 +918,14 @@ bool ByPhraseOptions::LowerParts() {
       continue;
     }
     if (!words) {
-      words = WordAcceptor(_word_separator);
+      words = WordAcceptor(_word_separator, alloc);
       if (!words) {
         break;
       }
     }
     const std::shared_ptr<const RegexpAcceptor> parts[] = {std::move(pattern),
                                                            words};
-    automaton->source = MakeJointSource(parts, nullptr);
+    automaton->source = MakeJointSource(parts, nullptr, alloc);
     changed = true;
   }
   return changed;

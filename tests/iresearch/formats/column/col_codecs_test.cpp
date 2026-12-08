@@ -728,7 +728,7 @@ TEST(ColTextKernelsTest, DictionaryFiltersKeepTheRowsOfAcceptedCodes) {
       }
     }
     for (const auto& accepted : sets) {
-      EntryRanges ranges;
+      EntryRanges ranges{TestAccount()};
       duckdb::SelectionVector listed{entries};
       duckdb::idx_t matches = 0;
       for (uint32_t e = 0; e < entries; ++e) {
@@ -970,14 +970,14 @@ TEST_F(ColCodecsTest, ColumnLevelOverridesTableLevel) {
     return info["level"];
   };
   for (const uint8_t column_level : {uint8_t{0}, uint8_t{9}}) {
-    irs::FunctionFieldOptions options{[column_level](irs::field_id) {
-                                        return irs::ColumnOptions{
-                                          .compression = COMPRESSION_DICT_ZSTD,
-                                          .compression_level = column_level};
-                                      },
-                                      [](irs::field_id id) { return id; },
-                                      1024,
-                                      {}};
+    tests::FunctionFieldOptions options{
+      [column_level](irs::field_id) {
+        return irs::ColumnOptions{.compression = COMPRESSION_DICT_ZSTD,
+                                  .compression_level = column_level};
+      },
+      [](irs::field_id id) { return id; },
+      1024,
+      {}};
     options.codec_params = irs::ColCodecParams{.compression_level = 2};
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
@@ -3994,7 +3994,7 @@ TEST_F(ColCodecsTest, CachedDictionariesUnderConcurrentReadersAndEviction) {
   for (uint64_t t = 0; t < 8; ++t) {
     readers.emplace_back([&, t] {
       std::mt19937_64 rng{t};
-      irs::LocalBudget budget;
+      irs::LocalBudget budget{TestAccount()};
       const irs::TrackedAllocator<> alloc{budget};
       for (int round = 0; round < 6; ++round) {
         irs::ReadContext ctx{r, alloc};
@@ -5731,7 +5731,8 @@ TEST_F(ColCodecsTest, SealedRowGroupsReleaseTheirInputs) {
       d[k] = duckdb::StringVector::AddString(source, *value(k));
     }
     duckdb::StringVector::AddAuxiliaryData(
-      source, duckdb::make_uniq<irs::ImmutablePayloads>());
+      source, duckdb::unique_ptr<irs::ImmutablePayloads>{
+                new (TestAccount()) irs::ImmutablePayloads()});
     duckdb::FlatVector::SetSize(source, kHalf);
     const auto& aux = source.GetBufferRef()->GetAuxiliaryData();
     ASSERT_TRUE(aux);
@@ -6183,7 +6184,8 @@ TEST_F(ColCodecsTest, AHeapReferenceWhoseTargetExpiredIsMadeAgain) {
   duckdb::Vector source{duckdb::LogicalType::VARCHAR, 4};
   source.SetValue(0, duckdb::Value{"a value longer than an inlined string"});
   duckdb::StringVector::AddAuxiliaryData(
-    source, duckdb::make_uniq<irs::ImmutablePayloads>());
+    source, duckdb::unique_ptr<irs::ImmutablePayloads>{
+              new (TestAccount()) irs::ImmutablePayloads()});
   duckdb::Vector result{duckdb::LogicalType::VARCHAR, 4};
   irs::codecs::text::HeapReference reference;
   irs::codecs::text::ReferenceOnce(reference, source, result);

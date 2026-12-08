@@ -773,7 +773,7 @@ inline FixedBound FixedLowerBound(const BlockView& view, Probe probe,
 }
 
 inline constexpr size_t kInlineKey = 64;
-using KeyBuffer = containers::SmallVector<byte_type, kInlineKey>;
+using KeyBuffer = containers::TrackedSmallVector<byte_type, kInlineKey>;
 
 template<typename Buffer>
 byte_type* Grow(Buffer& buffer, size_t size) {
@@ -820,8 +820,9 @@ inline uint32_t Find(const BlockView& view, Probe key,
 
 class BlockCursor {
  public:
-  explicit BlockCursor(const duckdb_fsst_decoder_t* fsst) noexcept
-    : _fsst{fsst} {}
+  BlockCursor(const duckdb_fsst_decoder_t* fsst,
+              TrackedAllocator<> alloc) noexcept
+    : _fsst{fsst}, _key{TrackedAllocator<byte_type>{alloc}} {}
 
   void Open(bytes_view block, uint32_t limit) {
     ++_generation;

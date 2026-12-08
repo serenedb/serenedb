@@ -61,7 +61,7 @@ namespace {
   irs::field_limits::invalid();
 
 irs::ByPrefix MakeFilter(irs::field_id field, const std::string_view term) {
-  irs::ByPrefix q;
+  irs::ByPrefix q{TestAccount()};
   *q.mutable_field_id() = field;
   q.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   return q;
@@ -76,11 +76,11 @@ irs::ByPrefix MakeFilter(irs::field_id field, const std::string_view term,
 
 irs::ByPrefixes MakePrefixesFilter(
   irs::field_id field, const std::vector<std::string_view>& prefixes) {
-  irs::ByPrefixes q;
+  irs::ByPrefixes q{TestAccount()};
   *q.mutable_field_id() = field;
-  std::vector<irs::bstring> terms;
+  irs::containers::TrackedStrings terms{TestAccount()};
   for (const auto prefix : prefixes) {
-    terms.emplace_back(irs::ViewCast<irs::byte_type>(prefix));
+    terms.push_back(prefix);
   }
   q.mutable_options()->SetPrefixes(std::move(terms));
   return q;
@@ -96,7 +96,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
     }
     auto rdr = open_reader();
 
-    CheckQuery(irs::ByPrefixes(), Docs{}, rdr);
+    CheckQuery(irs::ByPrefixes{TestAccount()}, Docs{}, rdr);
     CheckQuery(MakePrefixesFilter(kDuplicatedId, {}), Docs{}, rdr);
     CheckQuery(MakePrefixesFilter(kInvalidId, {"a"}), Docs{}, rdr);
     CheckQuery(MakePrefixesFilter(kSameId, {"xyz_invalid"}), Docs{}, rdr);
@@ -120,7 +120,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
     auto rdr = open_reader();
 
     // empty query
-    CheckQuery(irs::ByPrefix(), Docs{}, Costs{0}, rdr);
+    CheckQuery(irs::ByPrefix{TestAccount()}, Docs{}, Costs{0}, rdr);
 
     // empty prefix test collector call count for field/term/finish
     {
@@ -131,7 +131,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
       uint64_t finish_docs_with_term = 0;
 
       std::array<irs::Scorer::ptr, 1> order{
-        std::make_unique<tests::sort::CustomSort>()};
+        irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
 
       auto& scorer = static_cast<tests::sort::CustomSort&>(*order.front());
 
@@ -156,7 +156,8 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{31, 32, 1, 4, 9, 16, 21, 24, 26, 29};
       Costs costs{docs.size()};
 
-      irs::Scorer::ptr scorer{std::make_unique<tests::sort::FrequencySort>()};
+      irs::Scorer::ptr scorer{
+        irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
 
       CheckQuery(MakeFilter(kPrefixId, "", scorer.get()), std::span{&scorer, 1},
                  docs, rdr);
@@ -168,7 +169,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
       Costs costs{docs.size()};
 
       std::array<irs::Scorer::ptr, 1> order{
-        std::make_unique<tests::sort::FrequencySort>()};
+        irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
 
       CheckQuery(MakeFilter(kPrefixId, "a", order.front().get()), order, docs,
                  rdr);
@@ -180,8 +181,8 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
       Costs costs{docs.size()};
 
       std::array<irs::Scorer::ptr, 2> order{
-        std::make_unique<tests::sort::FrequencySort>(),
-        std::make_unique<tests::sort::FrequencySort>()};
+        irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount()),
+        irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
 
       CheckQuery(MakeFilter(kPrefixId, "a", order.front().get()), order, docs,
                  rdr);
@@ -205,7 +206,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
     auto rdr = open_reader();
 
     // empty query
-    CheckQuery(irs::ByPrefix(), Docs{}, Costs{0}, rdr);
+    CheckQuery(irs::ByPrefix{TestAccount()}, Docs{}, Costs{0}, rdr);
 
     // empty field
     CheckQuery(MakeFilter(kEmptyFieldId, "xyz"), Docs{}, Costs{0}, rdr);
@@ -298,14 +299,14 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
 };
 
 TEST(by_prefix_test, options) {
-  irs::ByPrefixOptions opts;
+  irs::ByPrefixOptions opts{TestAccount()};
   ASSERT_TRUE(opts.term.empty());
 }
 
 TEST(by_prefix_test, ctor) {
-  irs::ByPrefix q;
+  irs::ByPrefix q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), q.type());
-  ASSERT_EQ(irs::ByPrefixOptions{}, q.options());
+  ASSERT_EQ(irs::ByPrefixOptions{TestAccount()}, q.options());
   ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
@@ -420,7 +421,7 @@ TEST_P(PrefixFilterTestCase, by_prefixes_scored) {
   add_segment(gen);
   auto rdr = open_reader();
   std::array<irs::Scorer::ptr, 1> order{
-    std::make_unique<tests::sort::FrequencySort>()};
+    irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
   auto filter = MakePrefixesFilter(kPrefixId, {"a"});
   filter.SetScorer(order.front().get());
   CheckQuery(filter, order, Docs{31, 32, 1, 4, 16, 21, 26, 29}, rdr);
@@ -428,15 +429,15 @@ TEST_P(PrefixFilterTestCase, by_prefixes_scored) {
 
 TEST(ByPrefixesOptionsTest, SetPrefixesKeepsSortedUncoveredPrefixes) {
   const auto prefixes_of = [](const std::vector<std::string_view>& input) {
-    std::vector<irs::bstring> terms;
+    irs::containers::TrackedStrings terms{TestAccount()};
     for (const auto prefix : input) {
-      terms.emplace_back(irs::ViewCast<irs::byte_type>(prefix));
+      terms.push_back(prefix);
     }
-    irs::ByPrefixesOptions options;
+    irs::ByPrefixesOptions options{TestAccount()};
     options.SetPrefixes(std::move(terms));
     std::vector<std::string> result;
     for (const auto& prefix : options.Prefixes()) {
-      result.emplace_back(irs::ViewCast<char>(irs::bytes_view{prefix}));
+      result.emplace_back(prefix.AsView());
     }
     return result;
   };
@@ -468,7 +469,7 @@ TEST_P(PrefixFilterTestCase, visit) {
   // get term dictionary for field
   const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
-  irs::ByPrefixOptions options;
+  irs::ByPrefixOptions options{TestAccount()};
   options.term = irs::bstring{term};
   irs::ArenaAllocator arena{TestAlloc().Budget()};
   irs::ByPrefix::visit(segment, *reader, options, visitor, arena);
@@ -527,7 +528,7 @@ TEST_P(PrefixFilterTestCase, by_prefix_order_partial_field_stats) {
   size_t finish_count = 0;
 
   std::array<irs::Scorer::ptr, 1> order{
-    std::make_unique<tests::sort::CustomSort>()};
+    irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
   auto& scorer = static_cast<tests::sort::CustomSort&>(*order.front());
   scorer.collectors_collect = [&](irs::byte_type*,
                                   const irs::FieldCollector* field,
@@ -580,7 +581,8 @@ TEST_P(PrefixFilterTestCase, by_prefix_order_multiple_terms_score) {
     {4, {1.f / 3}}, {5, {1.f / 3}}, {6, {1.f / 3}},
   };
 
-  irs::Scorer::ptr scorer{std::make_unique<tests::sort::FrequencySort>()};
+  irs::Scorer::ptr scorer{
+    irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
   CheckQuery(MakeFilter(kNameId, "a", scorer.get()), std::span{&scorer, 1},
              expected, rdr);
 }
@@ -715,9 +717,13 @@ TEST_P(PrefixFilterTestCase, by_prefixes_matches_every_prefix_of_a_network) {
         expected.push_back(irs::doc_limits::min() + row);
       }
     }
-    irs::ByPrefixes q;
+    irs::ByPrefixes q{TestAccount()};
     *q.mutable_field_id() = kNetworkId;
-    q.mutable_options()->SetPrefixes(std::move(prefixes));
+    irs::containers::TrackedStrings tracked{TestAccount()};
+    for (const auto& prefix : prefixes) {
+      tracked.push_back(irs::ViewCast<char>(irs::bytes_view{prefix}));
+    }
+    q.mutable_options()->SetPrefixes(std::move(tracked));
     SCOPED_TRACE(testing::Message() << "target " << address << "/" << bits);
     CheckQuery(q, expected, rdr);
     if (HasFatalFailure() || HasNonfatalFailure()) {

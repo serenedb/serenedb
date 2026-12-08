@@ -61,7 +61,8 @@ void SliceChunks(TrackedVector<WriteChunk>& out, const duckdb::Vector& vec,
   }
 }
 
-void ListKeys::Node::Assign(const duckdb::Vector& vec) {
+void ListKeys::Node::Assign(TrackedAllocator<> alloc,
+                            const duckdb::Vector& vec) {
   vec.ToUnifiedFormat(format);
   flat = !format.sel->IsSet();
   all_valid = format.validity.CannotHaveNull();
@@ -70,21 +71,21 @@ void ListKeys::Node::Assign(const duckdb::Vector& vec) {
     case duckdb::PhysicalType::STRUCT: {
       kind = Kind::Struct;
       const auto& fields = duckdb::StructVector::GetEntries(vec);
-      children.resize(fields.size());
+      Resize(alloc, fields.size());
       for (size_t c = 0; c < fields.size(); ++c) {
-        children[c].Assign(fields[c]);
+        children[c].Assign(alloc, fields[c]);
       }
     } break;
     case duckdb::PhysicalType::LIST:
       kind = Kind::List;
-      children.resize(1);
-      children[0].Assign(duckdb::ListVector::GetChild(vec));
+      Resize(alloc, 1);
+      children[0].Assign(alloc, duckdb::ListVector::GetChild(vec));
       break;
     case duckdb::PhysicalType::ARRAY:
       kind = Kind::Array;
       width = duckdb::ArrayType::GetSize(type);
-      children.resize(1);
-      children[0].Assign(duckdb::ArrayVector::GetChild(vec));
+      Resize(alloc, 1);
+      children[0].Assign(alloc, duckdb::ArrayVector::GetChild(vec));
       break;
     case duckdb::PhysicalType::VARCHAR:
       kind = Kind::String;
@@ -98,6 +99,27 @@ void ListKeys::Node::Assign(const duckdb::Vector& vec) {
   }
 }
 
+void ListKeys::Node::Resize(TrackedAllocator<> alloc, size_t count) {
+  for (size_t c = count; c < children.size(); ++c) {
+    children[c].Free(alloc);
+  }
+  children.Resize(alloc, count);
+}
+
+void ListKeys::Node::Free(TrackedAllocator<> alloc) noexcept {
+  for (auto& child : children) {
+    child.Free(alloc);
+  }
+  children.Free(alloc);
+}
+
+void ListKeys::Clear() noexcept {
+  for (auto& chunk : _chunks) {
+    chunk.Free(_alloc);
+    chunk.format = duckdb::UnifiedVectorFormat{};
+  }
+}
+
 ListIngest::ListIngest(TrackedAllocator<> alloc,
                        const duckdb::LogicalType& type, bool borrow,
                        uint64_t code_base, uint64_t running)
@@ -107,6 +129,7 @@ ListIngest::ListIngest(TrackedAllocator<> alloc,
     _codes{alloc},
     _ends{alloc},
     _elems{alloc},
+    _keys{alloc},
     _heads{alloc},
     _reps{alloc},
     _fresh{alloc},

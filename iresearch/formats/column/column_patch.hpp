@@ -51,7 +51,7 @@ class ColumnPatch final {
     Chunk(const duckdb::LogicalType& type, duckdb::idx_t capacity);
     Chunk(Chunk&&) = delete;
 
-    LocalBudget budget{gRootBudget};
+    LocalBudget budget{GlobalAccount()};
     duckdb::Allocator buffers;
     TrackedVector<uint16_t> offsets;
     duckdb::Vector values;
@@ -130,13 +130,13 @@ class ColumnPatch final {
     Building& GroupOf(uint64_t id);
 
     duckdb::LogicalType _type;
-    std::vector<Building> _groups;
+    TrackedVector<Building> _groups{GlobalAccount()};
   };
 
  private:
   duckdb::LogicalType _type;
   TrackedVector<std::pair<uint64_t, std::shared_ptr<const Group>>> _groups{
-    TrackedAllocator<>{gRootBudget}};
+    GlobalAccount()};
   uint64_t _count = 0;
   uint64_t _bytes = 0;
   duckdb::BaseStatistics _stats;

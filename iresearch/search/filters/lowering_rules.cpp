@@ -94,7 +94,7 @@ struct NGramSimilarityLowerRule {
 bool WildcardSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
   auto& node = irs::utils::downCast<ByWildcard>(*slot);
   const auto target = TargetOf(node);
-  bstring buf;
+  TrackedBstring buf{TrackedAllocator<byte_type>{target.alloc}};
   auto lowered = ExecuteWildcard(
     buf, node.options().term, node.options().bytes,
     [&](bytes_view term) { return target.Term(term); },
@@ -110,7 +110,7 @@ bool WildcardSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
 bool RegexpSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
   auto& node = irs::utils::downCast<ByRegexp>(*slot);
   const auto target = TargetOf(node);
-  bstring buf;
+  TrackedBstring buf{TrackedAllocator<byte_type>{target.alloc}};
   auto lowered = ExecuteRegexp(
     buf, node.options().pattern, node.options().syntax,
     [&](bytes_view term) { return target.Term(term); },
@@ -145,7 +145,7 @@ bool PhraseSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   for (const auto& word : phrase.options()) {
     const auto* const terms = std::get_if<TermSetOptions>(&word.part);
     if (terms != nullptr && terms->terms.empty()) {
-      slot = std::make_unique<Empty>();
+      slot = MakeTrackedObject<Empty>(phrase.get_allocator());
       return true;
     }
   }
@@ -160,8 +160,8 @@ bool PhraseSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
       !ScoreIsIgnored(phrase, ctx)) {
     return false;
   }
-  auto lowered =
-    PartFilter(phrase.field_id(), phrase.dict(), std::move(part), constant);
+  auto lowered = PartFilter(phrase.get_allocator(), phrase.field_id(),
+                            phrase.dict(), std::move(part), constant);
   lowered->SetBoost(phrase.GetBoost());
   lowered->SetScorer(phrase.GetScorer());
   slot = std::move(lowered);
@@ -171,9 +171,9 @@ bool PhraseSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
 bool NGramSimilarityLowerRule::Apply(Filter::ptr& slot,
                                      const OptimizeContext& ctx) {
   auto& node = irs::utils::downCast<ByNGramSimilarity>(*slot);
-  const auto& ngrams = node.options().ngrams;
+  auto& ngrams = node.mutable_options()->ngrams;
   if (ngrams.empty()) {
-    slot = std::make_unique<Empty>();
+    slot = MakeTrackedObject<Empty>(node.get_allocator());
     return true;
   }
   const auto terms_count = ngrams.size();
@@ -182,22 +182,22 @@ bool NGramSimilarityLowerRule::Apply(Filter::ptr& slot,
     static_cast<size_t>(std::ceil(static_cast<float>(terms_count) * threshold)),
     size_t{1}, terms_count);
   if (terms_count == 1) {
-    auto by_term = std::make_unique<ByTerm>();
+    auto by_term = MakeTrackedObject<ByTerm>(node.get_allocator());
     *by_term->mutable_field_id() = node.field_id();
     *by_term->mutable_dict() = node.dict();
-    by_term->mutable_options()->term = ngrams.front();
+    by_term->mutable_options()->term = ngrams.Take(0);
     by_term->SetBoost(node.GetBoost());
     by_term->SetScorer(node.GetScorer());
     slot = std::move(by_term);
     return true;
   }
   if (ScoreIsIgnored(node, ctx) && min_match == 1) {
-    auto disjunction_node = std::make_unique<BooleanFilter>();
-    for (const auto& ngram : ngrams) {
+    auto disjunction_node =
+      MakeTrackedObject<BooleanFilter>(node.get_allocator());
+    for (size_t i = 0; i != ngrams.size(); ++i) {
       disjunction_node->Add(
-        TermClause{
-          .field = node.field_id(), .dict = node.dict(), .term = ngram},
-        Occur::Should);
+        TermClause{.field = node.field_id(), .dict = node.dict()},
+        ngrams.Take(i), Occur::Should);
     }
     disjunction_node->SetMinShouldMatch(1);
     disjunction_node->SetBoost(node.GetBoost());
@@ -226,19 +226,19 @@ void LowerNode(Filter::ptr& slot) {
   const auto type = slot->type();
   if (type == Type<ByWildcard>::id()) {
     auto& node = irs::utils::downCast<ByWildcard>(*slot);
-    slot = LowerWildcard(node.field_id(), node.dict(), node.options(),
-                         node.GetBoost());
+    slot = LowerWildcard(node.get_allocator(), node.field_id(), node.dict(),
+                         node.options(), node.GetBoost());
   } else if (type == Type<ByRegexp>::id()) {
     auto& node = irs::utils::downCast<ByRegexp>(*slot);
-    slot = LowerRegexp(node.field_id(), node.dict(), node.options(),
-                       node.GetBoost());
+    slot = LowerRegexp(node.get_allocator(), node.field_id(), node.dict(),
+                       node.options(), node.GetBoost());
   } else if (type == Type<ByEditDistance>::id()) {
     auto& node = irs::utils::downCast<ByEditDistance>(*slot);
     const auto& opts = node.options();
-    slot =
-      opts.max_distance == 0
-        ? LowerScoredExactLevenshtein(TargetOf(node), opts)
-        : LowerLevenshtein(node.field_id(), node.dict(), opts, node.GetBoost());
+    slot = opts.max_distance == 0
+             ? LowerScoredExactLevenshtein(TargetOf(node), opts)
+             : LowerLevenshtein(node.get_allocator(), node.field_id(),
+                                node.dict(), opts, node.GetBoost());
   }
 }
 

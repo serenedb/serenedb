@@ -80,7 +80,10 @@ struct MergedField {
   std::array<MergedMember, kDictMembers> members;
 };
 
-using FieldMetaMapT = containers::NodeHashMap<field_id, MergedField>;
+using FieldMetaMapT = containers::NodeHashMap<
+  field_id, MergedField, containers::NodeHashMap<field_id, MergedField>::hasher,
+  containers::NodeHashMap<field_id, MergedField>::key_equal,
+  TrackedAllocator<std::pair<const field_id, MergedField>>>;
 
 struct DictKey {
   field_id id;
@@ -380,7 +383,7 @@ class CompoundFieldIterator final : public BasicTermReader {
   field_id id() const noexcept final { return Meta().id; }
   FieldProperties properties() const noexcept final { return _props; }
   void SampleTerms(
-    uint64_t bytes,
+    uint64_t bytes, TrackedAllocator<> alloc,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
   TermOnlyIterator& iterator() const final;
 
@@ -497,14 +500,14 @@ bool CompoundFieldIterator::Next() {
 }
 
 void CompoundFieldIterator::SampleTerms(
-  uint64_t bytes,
+  uint64_t bytes, TrackedAllocator<> alloc,
   absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
   if (_field_iterator_mask.empty()) {
     return;
   }
   const uint64_t share = bytes / _field_iterator_mask.size();
   for (const auto& segment : _field_iterator_mask) {
-    segment.reader->SampleTerms(share, visit);
+    segment.reader->SampleTerms(share, alloc, visit);
   }
 }
 
@@ -864,7 +867,7 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
 
   const auto& progress_callback = progress ? progress : kProgressNoop;
 
-  FieldMetaMapT field_meta_map;
+  FieldMetaMapT field_meta_map{FieldMetaMapT::allocator_type{_alloc}};
   CompoundFieldIterator fields_itr{_readers.size(), progress_callback,
                                    _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
@@ -902,9 +905,10 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
     return {};
   }
 
+  const auto& readable =
+    norms.readable.emplace(GlobalAccount(), norms.file, norms.specs);
   PostingsInputs postings;
   if (docs != 0) {
-    const SegmentNorms readable{_alloc, norms.file, norms.specs};
     const FlushState state{
       .tracker = tracker,
       .norms = &readable,
@@ -937,7 +941,7 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
 WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id)};
   const absl::Cleanup remove = [&] { tracker.Remove(); };
-  FieldMetaMapT field_meta_map;
+  FieldMetaMapT field_meta_map{FieldMetaMapT::allocator_type{_alloc}};
   CompoundFieldIterator fields_itr{_readers.size(), kProgressNoop,
                                    _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
@@ -954,11 +958,11 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const auto merged_norm_ids =
     MergeNorms(norms_writer, sources, field_meta_map, _field_options, _alloc);
   auto norms = norms_writer.Commit(docs);
-  auto columns = std::make_shared<const SegmentColumns>(
-    _directory->Db(), [&](ArenaAllocator& arena) {
+  auto columns = MakeTrackedShared<const SegmentColumns>(
+    GlobalAccount(), _directory->Db(), [&](ArenaAllocator& arena) {
       return ConcatInMemory(_directory->Db(), sources, _field_options, arena);
     });
-  auto index = std::make_shared<SegmentIndex>();
+  auto index = MakeTrackedShared<SegmentIndex>(GlobalAccount());
   PieceFieldWriter field_writer{*index, /*compaction=*/true, _alloc};
   const FlushState state{
     .tracker = tracker,
@@ -970,8 +974,9 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
                    KeyedDicts(field_meta_map))) {
     return {};
   }
-  return MakePiece(*_directory, tracker, id, docs, std::move(columns), norms,
-                   std::move(index), field_writer.TakePostings(), nullptr);
+  return MakePiece(*_directory, tracker, id, docs, std::move(columns),
+                   std::move(norms), std::move(index),
+                   field_writer.TakePostings(), nullptr);
 }
 
 }  // namespace irs

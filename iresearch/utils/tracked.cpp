@@ -84,25 +84,6 @@ duckdb::data_ptr_t ChargedReallocate(duckdb::PrivateAllocatorData* data,
   return r;
 }
 
-template<typename Allocate>
-void* Tracked(BudgetRef budget, size_t size, Allocate&& allocate) noexcept {
-  try {
-    budget.Charge(size);
-    absl::Cleanup release = [&] { budget.Free(size); };
-    void* p = allocate();
-    if (!p) {
-      return nullptr;
-    }
-    absl::Cleanup drop = [&] { std::free(p); };
-    budget.Charge(malloc_usable_size(p) - size);
-    std::move(drop).Cancel();
-    std::move(release).Cancel();
-    return p;
-  } catch (const duckdb::OutOfMemoryException&) {
-    return nullptr;
-  }
-}
-
 }  // namespace
 
 void SharedBudget::Charge(size_t bytes) {
@@ -213,8 +194,27 @@ duckdb::Allocator DuckAllocator(TrackedAllocator<> alloc) {
     duckdb::make_uniq<BudgetAllocatorData>(alloc.Budget())};
 }
 
+void* TrackedAllocate(TrackedAllocator<> alloc, size_t size) {
+  const auto budget = alloc.Budget();
+  budget.Charge(size);
+  absl::Cleanup release = [&] { budget.Free(size); };
+  void* p = std::malloc(size);
+  if (!p) {
+    ThrowAllocationFailure("tracked allocation failed");
+  }
+  absl::Cleanup drop = [&] { std::free(p); };
+  budget.Charge(malloc_usable_size(p) - size);
+  std::move(drop).Cancel();
+  std::move(release).Cancel();
+  return p;
+}
+
 void* TrackedMalloc(TrackedAllocator<> alloc, size_t size) noexcept {
-  return Tracked(alloc.Budget(), size, [&] { return std::malloc(size); });
+  try {
+    return TrackedAllocate(alloc, size);
+  } catch (const duckdb::OutOfMemoryException&) {
+    return nullptr;
+  }
 }
 
 void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept {
@@ -237,30 +237,75 @@ void ThrowAllocationFailure(std::string_view message) {
   throw duckdb::OutOfMemoryException(std::string{message});
 }
 
-void* RootNew(size_t size) {
-  gRootBudget.Charge(size);
-  absl::Cleanup release = [&] noexcept { gRootBudget.Free(size); };
-  auto* p = ::operator new(size);
+namespace {
+
+struct CountedHeader {
+  void* budget;
+  size_t size;
+};
+
+size_t CountedOffset(size_t alignment) noexcept {
+  return std::max(alignment, size_t{__STDCPP_DEFAULT_NEW_ALIGNMENT__});
+}
+
+void* CountedNew(size_t size, size_t alignment, TrackedAllocator<> alloc) {
+  static_assert(sizeof(CountedHeader) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+  const auto offset = CountedOffset(alignment);
+  const auto total = size + offset;
+  const BudgetRef budget{alloc.Budget().Account()};
+  budget.Charge(total);
+  absl::Cleanup release = [&] noexcept { budget.Free(total); };
+  auto* raw = static_cast<std::byte*>(
+    alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__
+      ? ::operator new(total, std::align_val_t{alignment})
+      : ::operator new(total));
   std::move(release).Cancel();
-  return p;
+  auto* object = raw + offset;
+  std::construct_at(reinterpret_cast<CountedHeader*>(object) - 1,
+                    CountedHeader{.budget = budget.Opaque(), .size = total});
+  return object;
 }
 
-void* RootNew(size_t size, std::align_val_t alignment) {
-  gRootBudget.Charge(size);
-  absl::Cleanup release = [&] noexcept { gRootBudget.Free(size); };
-  auto* p = ::operator new(size, alignment);
-  std::move(release).Cancel();
-  return p;
+void CountedDelete(void* p, size_t alignment) noexcept {
+  if (!p) {
+    return;
+  }
+  const auto header = *(static_cast<CountedHeader*>(p) - 1);
+  auto* raw = static_cast<std::byte*>(p) - CountedOffset(alignment);
+  if (alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
+    ::operator delete(raw, header.size, std::align_val_t{alignment});
+  } else {
+    ::operator delete(raw, header.size);
+  }
+  BudgetRef::FromOpaque(header.budget).Free(header.size);
 }
 
-void RootDelete(void* p, size_t size) noexcept {
-  ::operator delete(p, size);
-  gRootBudget.Free(size);
+}  // namespace
+
+void* Counted::operator new(size_t size, TrackedAllocator<> alloc) {
+  return CountedNew(size, __STDCPP_DEFAULT_NEW_ALIGNMENT__, alloc);
 }
 
-void RootDelete(void* p, size_t size, std::align_val_t alignment) noexcept {
-  ::operator delete(p, size, alignment);
-  gRootBudget.Free(size);
+void* Counted::operator new(size_t size, std::align_val_t alignment,
+                            TrackedAllocator<> alloc) {
+  return CountedNew(size, static_cast<size_t>(alignment), alloc);
+}
+
+void Counted::operator delete(void* p) noexcept {
+  CountedDelete(p, __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+}
+
+void Counted::operator delete(void* p, std::align_val_t alignment) noexcept {
+  CountedDelete(p, static_cast<size_t>(alignment));
+}
+
+void Counted::operator delete(void* p, TrackedAllocator<>) noexcept {
+  CountedDelete(p, __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+}
+
+void Counted::operator delete(void* p, std::align_val_t alignment,
+                              TrackedAllocator<>) noexcept {
+  CountedDelete(p, static_cast<size_t>(alignment));
 }
 
 }  // namespace irs

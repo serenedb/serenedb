@@ -79,7 +79,7 @@ const std::vector<irs::bstring>& Hexes() {
 
 void Build(benchmark::State& state, const std::vector<irs::bstring>& terms) {
   irs::term_dict::PrefixTrieBuilder builder{TestAlloc()};
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::ArenaAllocator arena{budget};
   for (auto _ : state) {
     for (const auto& term : terms) {

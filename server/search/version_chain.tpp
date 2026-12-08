@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <iresearch/utils/assert.hpp>
@@ -44,16 +43,6 @@ VersionChain<State>::~VersionChain() {
   while (version) {
     delete std::exchange(version,
                          version->prev.load(std::memory_order_relaxed));
-  }
-  for (const auto& retired : _retired) {
-    delete retired.version;
-  }
-}
-
-template<typename State>
-void VersionChain<State>::Free(Version<State>* freed) noexcept {
-  while (freed) {
-    delete std::exchange(freed, freed->next);
   }
 }
 
@@ -116,21 +105,22 @@ void VersionChain<State>::Unlink(Version<State>* version) {
 
 template<typename State>
 void VersionChain<State>::Retire(Version<State>* version) {
-  _retired.push_back(
-    {.epoch = catalog::Transactions::Get().Epoch(), .version = version});
+  _retired.push_back({.epoch = catalog::Transactions::Get().Epoch(),
+                      .version = std::unique_ptr<Version<State>>{version}});
   _retired_count.store(static_cast<uint32_t>(_retired.size()),
                        std::memory_order_relaxed);
 }
 
 template<typename State>
-Version<State>* VersionChain<State>::TakeFree() {
+std::vector<std::unique_ptr<Version<State>>> VersionChain<State>::TakeFree() {
   const auto safe = catalog::Transactions::Get().SafeEpoch();
   const auto kept = absl::c_stable_partition(
     _retired, [&](const Retired& retired) { return retired.epoch > safe; });
-  Version<State>* freed = nullptr;
+  std::vector<std::unique_ptr<Version<State>>> freed;
+  freed.reserve(static_cast<size_t>(_retired.end() - kept));
   for (auto it = kept; it != _retired.end(); ++it) {
     _garbage_bytes -= Bytes(*it->version);
-    it->version->next = std::exchange(freed, it->version);
+    freed.push_back(std::move(it->version));
   }
   _retired.erase(kept, _retired.end());
   _retired_count.store(static_cast<uint32_t>(_retired.size()),
@@ -145,8 +135,7 @@ bool VersionChain<State>::FreeRetired() {
   if (_retired_count.load(std::memory_order_relaxed) == 0) {
     return false;
   }
-  Version<State>* freed = nullptr;
-  absl::Cleanup free = [&] noexcept { Free(freed); };
+  std::vector<std::unique_ptr<Version<State>>> freed;
   absl::MutexLock lock{&_mutex};
   freed = TakeFree();
   return !_retired.empty();
@@ -157,8 +146,7 @@ void VersionChain<State>::Prune(std::span<const Tick> running, Tick published) {
   if (_older.load(std::memory_order_relaxed) == 0) {
     return;
   }
-  Version<State>* freed = nullptr;
-  absl::Cleanup free = [&] noexcept { Free(freed); };
+  std::vector<std::unique_ptr<Version<State>>> freed;
   absl::MutexLock lock{&_mutex};
   auto* newer = _head.load(std::memory_order_relaxed);
   auto* version = newer->prev.load(std::memory_order_relaxed);

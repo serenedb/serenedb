@@ -43,7 +43,7 @@ TEST(raw_tf_test, consts) {
 }
 
 TEST(raw_tf_test, load) {
-  auto scorer = irs::RawTF::Make(irs::RawTF::Options{});
+  auto scorer = irs::RawTF::Make(TestAccount(), irs::RawTF::Options{});
   ASSERT_NE(nullptr, scorer);
   ASSERT_EQ(irs::Type<irs::RawTF>::id(), scorer->type());
   ASSERT_EQ(irs::IndexFeatures::Freq, scorer->GetIndexFeatures());
@@ -51,8 +51,8 @@ TEST(raw_tf_test, load) {
 
 TEST(raw_tf_test, equals) {
   // RawTF has no params -- any two instances are equal.
-  auto a = std::make_unique<irs::RawTF>();
-  auto b = std::make_unique<irs::RawTF>();
+  auto a = irs::MakeTrackedUnique<irs::RawTF>(TestAccount());
+  auto b = irs::MakeTrackedUnique<irs::RawTF>(TestAccount());
   ASSERT_TRUE(a->equals(*b));
 }
 
@@ -98,12 +98,12 @@ void RawTfIndexTest::BuildFixture() {
 TEST_P(RawTfIndexTest, scores_match_freq) {
   BuildFixture();
 
-  auto impl = std::make_unique<irs::RawTF>();
+  auto impl = irs::MakeTrackedUnique<irs::RawTF>(TestAccount());
 
   auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
-  irs::ByTerm filter;
+  irs::ByTerm filter{TestAccount()};
   *filter.mutable_field_id() = kBodyId;
   filter.mutable_options()->term =
     irs::ViewCast<irs::byte_type>(std::string_view("fox"));

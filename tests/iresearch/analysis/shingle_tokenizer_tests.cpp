@@ -165,13 +165,15 @@ class StackedTokenizer final
 
 ShingleTokenizer MakeAnalyzer(uint32_t min, uint32_t max, bool output_unigrams,
                               bool fallback_unigrams = false) {
-  return ShingleTokenizer{std::make_unique<WhitespaceTokenizer>(),
-                          {
-                            .min_shingle_size = min,
-                            .max_shingle_size = max,
-                            .output_unigrams = output_unigrams,
-                            .fallback_unigrams = fallback_unigrams,
-                          }};
+  return ShingleTokenizer{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = min,
+      .max_shingle_size = max,
+      .output_unigrams = output_unigrams,
+      .fallback_unigrams = fallback_unigrams,
+    }};
 }
 
 std::string ToString(irs::bytes_view v) {
@@ -402,13 +404,15 @@ TEST(ShingleTokenizerTest, default_token_separator_is_a_space) {
 }
 
 TEST(ShingleTokenizerTest, token_separator_multi_byte) {
-  ShingleTokenizer analyzer{std::make_unique<WhitespaceTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 3,
-                              .output_unigrams = true,
-                              .token_separator = Bytes("::"),
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 3,
+      .output_unigrams = true,
+      .token_separator = TestBytes(Bytes("::")),
+    }};
   const std::vector<std::string> expected{
     "a", "a::b", "a::b::c", "b", "b::c", "b::c::d", "c", "c::d", "d",
   };
@@ -416,13 +420,15 @@ TEST(ShingleTokenizerTest, token_separator_multi_byte) {
 }
 
 TEST(ShingleTokenizerTest, empty_token_separator_concatenates) {
-  ShingleTokenizer analyzer{std::make_unique<WhitespaceTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 3,
-                              .output_unigrams = true,
-                              .token_separator = {},
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 3,
+      .output_unigrams = true,
+      .token_separator = TestBytes(),
+    }};
   const std::vector<std::string> expected{
     "a", "ab", "abc", "b", "bc", "bcd", "c", "cd", "d",
   };
@@ -430,13 +436,15 @@ TEST(ShingleTokenizerTest, empty_token_separator_concatenates) {
 }
 
 TEST(ShingleTokenizerTest, empty_token_separator_keeps_positions) {
-  ShingleTokenizer analyzer{std::make_unique<WhitespaceTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                              .token_separator = {},
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+      .token_separator = TestBytes(),
+    }};
   const std::vector<TermInc> expected{
     {"a", 1}, {"ab", 0}, {"b", 1}, {"bc", 0}, {"c", 1},
   };
@@ -482,13 +490,15 @@ TEST(ShingleTokenizerTest, empty_input) {
 }
 
 TEST(ShingleTokenizerTest, frequent_words_escalation) {
-  ShingleTokenizer analyzer{std::make_unique<WhitespaceTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 3,
-                              .output_unigrams = false,
-                              .frequent_words = {Bytes("the"), Bytes("of")},
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 3,
+      .output_unigrams = false,
+      .frequent_words = tests::Strings(Bytes("the"), Bytes("of")),
+    }};
   const std::vector<std::string> frequent{
     "the",   Shingle({"the", "quick"}),   Shingle({"the", "quick", "brown"}),
     "quick", Shingle({"quick", "brown"}), "brown",
@@ -502,12 +512,14 @@ TEST(ShingleTokenizerTest, frequent_words_escalation) {
 }
 
 TEST(ShingleTokenizerTest, frequent_words_positions) {
-  ShingleTokenizer analyzer{std::make_unique<WhitespaceTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 3,
-                              .frequent_words = {Bytes("the")},
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 3,
+      .frequent_words = tests::Strings(Bytes("the")),
+    }};
   const std::vector<TermInc> expected{
     {"the", 1},
     {Shingle({"the", "quick"}), 0},
@@ -520,13 +532,15 @@ TEST(ShingleTokenizerTest, frequent_words_positions) {
 }
 
 TEST(ShingleTokenizerTest, frequent_words_escalation_skips_widths) {
-  ShingleTokenizer analyzer{std::make_unique<WhitespaceTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 4,
-                              .output_unigrams = false,
-                              .frequent_words = {Bytes("the")},
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 4,
+      .output_unigrams = false,
+      .frequent_words = tests::Strings(Bytes("the")),
+    }};
   const std::vector<std::string> expected{
     "alpha",
     Shingle({"alpha", "beta"}),
@@ -546,23 +560,27 @@ TEST(ShingleTokenizerTest, frequent_words_escalation_skips_widths) {
 }
 
 TEST(ShingleTokenizerTest, lucene_filler_gap) {
-  ShingleTokenizer analyzer{std::make_unique<StopwordTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<StopwordTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+    }};
   const std::vector<std::string> expected{"quick", "brown"};
   EXPECT_EQ(expected, Emit(analyzer, "quick the brown"));
 }
 
 TEST(ShingleTokenizerTest, lucene_filler_positions) {
-  ShingleTokenizer analyzer{std::make_unique<StopwordTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<StopwordTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+    }};
   const std::vector<TermInc> expected{
     {"quick", 1},
     {"brown", 2},
@@ -579,12 +597,14 @@ TEST(ShingleTokenizerTest, lucene_filler_positions) {
 }
 
 TEST(ShingleTokenizerTest, gap_stores_nothing) {
-  ShingleTokenizer analyzer{std::make_unique<StopwordTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<StopwordTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+    }};
   EXPECT_TRUE(StoreOf(analyzer, "quick the brown").empty());
   EXPECT_EQ((std::vector<std::string>{"quick", "brown",
                                       Shingle({"brown", "fox"}), "fox"}),
@@ -621,12 +641,14 @@ TEST(ShingleTokenizerTest, positions_without_unigrams) {
 }
 
 TEST(ShingleTokenizerTest, generated_base_tokens_are_copied) {
-  ShingleTokenizer analyzer{std::make_unique<UpperTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<UpperTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+    }};
   const std::string a = "alphabetlongword";
   const std::string b = "betatokenlongword";
   const auto input = a + " " + b;
@@ -675,13 +697,15 @@ TEST(ShingleTokenizerTest, column_fill_matches_per_value) {
 }
 
 TEST(ShingleTokenizerTest, empty_separator_column_fill_matches_per_value) {
-  ShingleTokenizer analyzer{std::make_unique<WhitespaceTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 3,
-                              .output_unigrams = true,
-                              .token_separator = {},
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 3,
+      .output_unigrams = true,
+      .token_separator = TestBytes(),
+    }};
   const std::vector<std::string> values{"quick brown fox", "a b c d", "lonely",
                                         "", "one two"};
 
@@ -759,12 +783,14 @@ TEST(ShingleTokenizerTest, column_fill_wave_split_matches_per_value) {
 }
 
 TEST(ShingleTokenizerTest, failed_base_fill_does_not_leak_into_next_value) {
-  ShingleTokenizer analyzer{std::make_unique<EmitThenFailTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<EmitThenFailTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+    }};
   EXPECT_FALSE(tests::AnalyzeTerms(analyzer, "poison").has_value());
   const std::vector<std::string> expected{
     "w1", Shingle({"w1", "w2"}), "w2", Shingle({"w2", "w3"}), "w3",
@@ -779,22 +805,26 @@ TEST(ShingleTokenizerTest, fill_row_matches_per_value) {
 }
 
 TEST(ShingleTokenizerTest, fill_row_keeps_gaps_per_element) {
-  ShingleTokenizer analyzer{std::make_unique<StopwordTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<StopwordTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+    }};
   AssertRowFillMatchesPerValue(analyzer, {"quick the brown", "the fox"});
 }
 
 TEST(ShingleTokenizerTest, fill_row_drops_a_failed_element) {
-  ShingleTokenizer analyzer{std::make_unique<EmitThenFailTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<EmitThenFailTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+    }};
   AssertRowFillMatchesPerValue(analyzer, {"w1 w2", "poison", "w3"});
 }
 
@@ -812,12 +842,14 @@ TEST(ShingleTokenizerTest, fill_row_stores_nothing) {
 }
 
 TEST(ShingleTokenizerTest, stacked_tokens_shingle_along_one_path) {
-  ShingleTokenizer analyzer{std::make_unique<StackedTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<StackedTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+    }};
   const auto emitted = Emit(analyzer, "x b|c y");
   const auto has = [&](std::string_view term) {
     return absl::c_linear_search(emitted, term);
@@ -850,12 +882,14 @@ TEST(ShingleTokenizerTest, offsets_run_from_first_to_last_word) {
             }),
             EmitWithOffs(bare, "a b  c"));
 
-  ShingleTokenizer frequent{std::make_unique<WhitespaceTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 4,
-                              .frequent_words = {Bytes("the")},
-                            }};
+  ShingleTokenizer frequent{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 4,
+      .frequent_words = tests::Strings(Bytes("the")),
+    }};
   EXPECT_EQ((std::vector<TermOffs>{
               {"alpha", 0, 5},
               {Shingle({"alpha", "beta"}), 0, 10},
@@ -875,12 +909,14 @@ TEST(ShingleTokenizerTest, offsets_run_from_first_to_last_word) {
 }
 
 TEST(ShingleTokenizerTest, offsets_cover_the_value_without_base_offsets) {
-  ShingleTokenizer analyzer{std::make_unique<StackedTokenizer>(),
-                            {
-                              .min_shingle_size = 2,
-                              .max_shingle_size = 2,
-                              .output_unigrams = true,
-                            }};
+  ShingleTokenizer analyzer{
+    TestAccount(),
+    irs::MakeTrackedUnique<StackedTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .output_unigrams = true,
+    }};
   EXPECT_FALSE(analyzer.Traits().offsets);
   const auto tokens = EmitWithOffs(analyzer, "x b|c y");
   ASSERT_EQ(6U, tokens.size());

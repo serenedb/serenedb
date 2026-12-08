@@ -189,6 +189,8 @@
 #include <string_view>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 using irs::MakeTermView;
@@ -1035,7 +1037,7 @@ struct Table {
     return set.MemoryBytes() + bytes.SizeInBytes();
   }
 
-  irs::ArenaAllocator bytes{irs::gRootBudget};
+  irs::ArenaAllocator bytes{TestAccount()};
   irs::analysis::dict::StringSet<> set;
 };
 
@@ -1399,9 +1401,11 @@ struct TableFind {
   explicit TableFind(const std::vector<std::string>& words) {
     uint32_t i = 0;
     for (const auto& word : words) {
-      map.Emplace(bytes, word) = i++;
+      map.Emplace(irs::TrackedAllocator<>{bytes}, word) = i++;
     }
   }
+
+  ~TableFind() { map.FreeLongKeys(irs::TrackedAllocator<>{bytes}); }
 
   IRS_FORCE_INLINE const uint32_t* Find(
     const duckdb::string_t& v) const noexcept {
@@ -1409,10 +1413,10 @@ struct TableFind {
   }
 
   size_t MemoryBytes() const noexcept {
-    return map.MemoryBytes() + bytes.SizeInBytes();
+    return map.MemoryBytes() + bytes.Used();
   }
 
-  irs::ArenaAllocator bytes{irs::gRootBudget};
+  irs::SharedBudget bytes{irs::SharedBudget::kUnlimited - 1};
   irs::analysis::dict::StringMap<uint32_t> map;
 };
 

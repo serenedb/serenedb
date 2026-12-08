@@ -30,7 +30,6 @@
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/text/dict/string_table.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis {
@@ -47,37 +46,35 @@ class WordnetSynonymsTokenizer final
 
   using SynonymsMap = dict::StringMap<Group, containers::TrackedFlatHashMap>;
 
-  struct State final : duckdb::ObjectCacheEntry {
+  struct State : duckdb::ObjectCacheEntry, Counted {
+    explicit State(TrackedAllocator<> alloc) noexcept : budget{alloc} {}
+
     static constexpr std::string_view ObjectType() {
       return "wordnet_synonyms_state";
     }
 
     std::string GetObjectType() final { return std::string{ObjectType()}; }
 
-    ~State() final {
-      text.Free(TrackedAllocator<>{budget});
-      ids.Free(TrackedAllocator<>{budget});
-    }
-
     duckdb::optional_idx GetEstimatedCacheMemory() const final {
-      return text.capacity() + ids.capacity() * sizeof(std::string_view) +
+      return text.get_deleter().count +
+             ids.get_deleter().count * sizeof(std::string_view) +
              mapping.MemoryBytes();
     }
 
     std::span<const std::string_view> Ids(Group group) const noexcept {
-      return {ids.data() + group.begin, group.size};
+      return {ids.get() + group.begin, group.size};
     }
 
     LocalBudget budget;
-    containers::TrackedBuffer<char> text;
-    containers::TrackedBuffer<std::string_view> ids;
+    TrackedUniquePtr<char[]> text;
+    TrackedUniquePtr<std::string_view[]> ids;
     SynonymsMap mapping{TrackedAllocator<>{budget}};
   };
 
   struct Options {
     using Owner = WordnetSynonymsTokenizer;
     // Inline synonyms file content (Wordnet `s(...)` lines).
-    std::string synonyms_text;
+    TrackedString synonyms_text{TrackedAllocator<char>{GlobalAccount()}};
   };
 
   static constexpr TokenTraits kTraits{
@@ -91,10 +88,11 @@ class WordnetSynonymsTokenizer final
     return "expand_wordnet_synonyms";
   }
 
-  static duckdb::unique_ptr<State> MakeState(std::string_view text);
+  static duckdb::unique_ptr<State> MakeState(TrackedAllocator<> account,
+                                             std::string_view text);
 
-  explicit WordnetSynonymsTokenizer(
-    duckdb::shared_ptr<const State> state) noexcept;
+  WordnetSynonymsTokenizer(TrackedAllocator<> alloc,
+                           duckdb::shared_ptr<const State> state) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);

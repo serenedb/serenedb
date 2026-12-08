@@ -49,7 +49,7 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
     SDB_ASSERT(collector->Size() == 1);
     collector->Field(ctx.thread).Collect(*reader);
   }
-  const auto meta = reader->Lookup(term);
+  const auto meta = reader->Lookup(term, ctx.memory.Account());
   if (meta.docs_count == 0) {
     return QueryBuilder::Empty(ctx.memory);
   }
@@ -66,7 +66,8 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
 
 bool ByTerm::Prefetch(const SegmentView& segment) const {
   const auto* reader = segment.Field(field_id());
-  return reader && reader->Prefetch(options().term);
+  return reader &&
+         reader->Prefetch(options().term.AsBytesView(), get_allocator());
 }
 
 PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,
@@ -79,17 +80,19 @@ PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,
 void ByTerm::ExplainStats(const PrepareCollector* collector,
                           explain::StatsIndex& out) const {
   SDB_ASSERT(collector);
-  const bytes_view term = options().term;
+  const auto term = options().term.AsBytesView();
   collector->Describe(field_id(), [&](size_t) { return term; }, out);
 }
 
 TermPredicate::ptr ByTerm::CompileTermPredicate() const {
-  return MakeTermPredicate(TermAcceptor{options().term});
+  return MakeTermPredicate(get_allocator(),
+                           TermAcceptor{options().term.AsBytesView()});
 }
 
 TermIterator::ptr ByTerm::CompileTermIterator(const TermReader& reader,
                                               ArenaAllocator& arena) const {
-  return MakeArenaUnique<ByTermIterator>(arena, arena, reader, options().term);
+  return MakeArenaUnique<ByTermIterator>(arena, arena, reader,
+                                         options().term.AsBytesView());
 }
 
 }  // namespace irs

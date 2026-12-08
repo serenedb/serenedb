@@ -31,6 +31,7 @@
 
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
+#include "search/memory_account.h"
 
 namespace sdb::connector {
 namespace {
@@ -38,7 +39,9 @@ namespace {
 irs::QueryMemory& QueryMemoryOf(ScanGlobalState& g, ScanLocalState& l) {
   if (!l.query_memory) {
     absl::MutexLock lock{&g.query_arenas_mutex};
-    l.query_memory = &g.query_arenas.emplace_back().memory;
+    l.query_memory =
+      &g.query_arenas.emplace_back(search::SessionAccount(*g.client_context))
+         .memory;
   }
   return *l.query_memory;
 }
@@ -71,12 +74,12 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     const auto& filter = !UsesColumnForms(g, segment) ? *g.filter
                          : index_only                 ? *index_only
                                                       : MatchAllFilter();
-    g.queries[seg_idx] =
-      (g.vector_scorer == nullptr ? irs::PrepareMasked(filter, segment, ctx)
-                                  : irs::PrepareFilter(*g.filter, segment, ctx))
-        .release();
+    g.queries[seg_idx] = g.vector_scorer == nullptr
+                           ? irs::PrepareMasked(filter, segment, ctx)
+                           : irs::PrepareFilter(*g.filter, segment, ctx);
     if (g.head_prefetch_min != 0) {
-      irs::PrefetchPostingHeads(*g.queries[seg_idx], g.head_prefetch_min);
+      irs::PrefetchPostingHeads(*g.queries[seg_idx], g.head_prefetch_min,
+                                ctx.memory.Account());
     }
   });
   return *g.queries[seg_idx];

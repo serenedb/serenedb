@@ -31,7 +31,7 @@ namespace irs::detail::builder {
 template<typename Family, typename Ctx>
 Result<Family> NegationMaker<Family, Ctx>::Make(
   std::span<const PostingClause> excludes,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
   if constexpr (requires {
                   Family::MakeLiveDocs(Family::MemoryOf(ctx), segment);

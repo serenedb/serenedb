@@ -77,7 +77,7 @@ tests::IndexOptions MakeWriterOptions(
   duckdb::CompressionType compression = COMPRESSION_AUTO,
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE) {
   irs::AnnFieldsByColumn anns;
-  anns[kVec].push_back(kVec);
+  anns.Add(kVec, kVec);
   auto columns = [compression](irs::field_id id) -> irs::ColumnOptions {
     irs::ColumnOptions col;
     if (id == kVec) {
@@ -144,7 +144,7 @@ tests::Reader BuildIndex(
 }
 
 irs::ByVectorSimilarity MakeKnnFilter() {
-  irs::ByVectorSimilarity filter;
+  irs::ByVectorSimilarity filter{TestAccount()};
   *filter.mutable_field_id() = kVec;
   auto& opts = *filter.mutable_options();
   opts.query.assign(kDim, 0.f);
@@ -207,7 +207,7 @@ class VectorSimilarityQueryTest : public ::testing::Test {
   ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
                          TestEnv::MemoryRoot()};
   tests::Reader _reader;
-  irs::ByVectorSimilarity _filter;
+  irs::ByVectorSimilarity _filter{TestAccount()};
   TestFetcher _fetcher;
   std::optional<::tests::PreparedFilter> _prepared;
 };
@@ -237,7 +237,7 @@ TEST_F(VectorSimilarityQueryTest, SeekOnly) {
 
 TEST_F(VectorSimilarityQueryTest, ScoredLeadAndProbe) {
   Build(300);
-  irs::ByRadius filter;
+  irs::ByRadius filter{TestAccount()};
   *filter.mutable_field_id() = kVec;
   auto& opts = *filter.mutable_options();
   opts.query.assign(kDim, 0.f);
@@ -409,7 +409,7 @@ TEST_F(VectorSimilarityQueryTest, MixedAdvanceSeekMultiBlock) {
 }
 
 irs::ByVectorExact MakeExactFilter(float x, float radius, bool inclusive) {
-  irs::ByVectorExact filter;
+  irs::ByVectorExact filter{TestAccount()};
   *filter.mutable_field_id() = kVec;
   auto& opts = *filter.mutable_options();
   opts.query.assign(kDim, 0.f);

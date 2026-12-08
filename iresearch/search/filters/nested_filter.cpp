@@ -22,7 +22,6 @@
 
 #include "nested_filter.hpp"
 
-#include <absl/cleanup/cleanup.h>
 #include <absl/functional/overload.h>
 
 #include <memory>
@@ -68,11 +67,10 @@ PrepareCollector::ptr ByNestedFilter::MakeCollectorImpl(
   }
 
   auto& arena = stats.Arena();
-  ArenaVector<PrepareCollector*> children{arena};
-  absl::Cleanup drop = [&] noexcept { DestroyEach(children); };
+  ArenaVector<PrepareCollector::ptr> children{arena};
   const auto* const order = GetOrder(match, scorer);
-  PushOwned(children,
-            order ? child->MakeCollector(*order, stats, threads) : nullptr);
+  children.push_back(order ? child->MakeCollector(*order, stats, threads)
+                           : nullptr);
   return MakeArenaUnique<CompoundCollector>(arena, scorer, std::move(children));
 }
 

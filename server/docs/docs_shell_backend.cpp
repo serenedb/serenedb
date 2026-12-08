@@ -103,19 +103,21 @@ std::string Section(std::string_view path) {
                                                      : path.substr(0, slash)};
 }
 
-std::map<std::string, size_t> TopSections(duckdb::DatabaseInstance& db) {
+std::map<std::string, size_t> TopSections(duckdb::DatabaseInstance& db,
+                                          irs::TrackedAllocator<> alloc) {
   std::map<std::string, size_t> sections;
-  for (const auto& path : ListPaths(db, "")) {
+  for (const auto& path : ListPaths(db, alloc, "")) {
     ++sections[Section(path)];
   }
   return sections;
 }
 
-std::string LinkTarget(duckdb::DatabaseInstance& db, std::string_view page,
+std::string LinkTarget(duckdb::DatabaseInstance& db,
+                       irs::TrackedAllocator<> alloc, std::string_view page,
                        std::string_view anchor) {
-  const auto entry = anchor.empty()
-                       ? ResolveLink(db, page)
-                       : ResolveLink(db, absl::StrCat(page, "#", anchor));
+  const auto entry =
+    anchor.empty() ? ResolveLink(db, alloc, page)
+                   : ResolveLink(db, alloc, absl::StrCat(page, "#", anchor));
   return entry ? entry->path : std::string{page};
 }
 
@@ -173,9 +175,10 @@ std::string Header(std::string_view path, std::string_view breadcrumb) {
 }
 
 std::string RenderEntry(const duckdb_shell::DocsRequest& request,
-                        const Entry& doc, std::vector<Choice>* sections) {
+                        irs::TrackedAllocator<> alloc, const Entry& doc,
+                        std::vector<Choice>* sections) {
   auto& db = *request.instance;
-  const auto children = Children(db, doc.path);
+  const auto children = Children(db, alloc, doc.path);
   connector::MarkdownLinks links{.site = kDocsSite,
                                  .first = children.size() + 1};
   auto out = Render(
@@ -203,8 +206,9 @@ std::string RenderEntry(const duckdb_shell::DocsRequest& request,
       if (link.page.empty()) {
         sections->push_back({.title = link.label, .url = link.url});
       } else {
-        sections->push_back({.title = link.label,
-                             .path = LinkTarget(db, link.page, link.anchor)});
+        sections->push_back(
+          {.title = link.label,
+           .path = LinkTarget(db, alloc, link.page, link.anchor)});
       }
       footer.append(Brief(Numbered(sections->size()), sections->back()));
     }
@@ -285,9 +289,10 @@ std::string UnderHeading(std::string_view directory) {
 }
 
 std::vector<Choice> DirectoryChoices(duckdb::DatabaseInstance& db,
+                                     irs::TrackedAllocator<> alloc,
                                      std::string_view directory) {
   const auto prefix = absl::StrCat(directory, "/");
-  const auto entries = ListPrefix(db, prefix, /*pages_only=*/true);
+  const auto entries = ListPrefix(db, alloc, prefix, /*pages_only=*/true);
   const auto section_of = [&](const Entry& entry) {
     const auto rest = std::string_view{entry.path}.substr(prefix.size());
     const auto file = rest.substr(0, rest.find('#'));
@@ -323,9 +328,10 @@ std::string NameKey(std::string_view name) {
 }
 
 template<typename Visit>
-void ForEachPlace(duckdb::DatabaseInstance& db, Visit&& visit) {
+void ForEachPlace(duckdb::DatabaseInstance& db, irs::TrackedAllocator<> alloc,
+                  Visit&& visit) {
   std::set<std::string> files;
-  for (const auto& path : ListPaths(db, "")) {
+  for (const auto& path : ListPaths(db, alloc, "")) {
     files.insert(path.substr(0, path.find('#')));
   }
   std::set<std::string_view> directories;
@@ -346,12 +352,14 @@ void ForEachPlace(duckdb::DatabaseInstance& db, Visit&& visit) {
 }
 
 std::vector<Choice> NamedPlaces(duckdb::DatabaseInstance& db,
+                                irs::TrackedAllocator<> alloc,
                                 std::string_view name) {
   const auto key = NameKey(name);
   std::vector<Choice> places;
   std::vector<Choice> directories;
   ForEachPlace(
-    db, [&](std::string_view place, std::string_view path, bool directory) {
+    db, alloc,
+    [&](std::string_view place, std::string_view path, bool directory) {
       if (NameKey(place) != key) {
         return;
       }
@@ -359,7 +367,7 @@ std::vector<Choice> NamedPlaces(duckdb::DatabaseInstance& db,
         directories.push_back({.title = absl::StrCat(path, "/ (section)"),
                                .path = std::string{path},
                                .directory = true});
-      } else if (const auto entry = FindByPath(db, path)) {
+      } else if (const auto entry = FindByPath(db, alloc, path)) {
         auto page = EntryChoice(*entry);
         absl::StrAppend(&page.title, " (page)");
         places.push_back(std::move(page));
@@ -370,11 +378,12 @@ std::vector<Choice> NamedPlaces(duckdb::DatabaseInstance& db,
 }
 
 std::vector<Choice> NameChoices(duckdb::DatabaseInstance& db,
+                                irs::TrackedAllocator<> alloc,
                                 std::string_view name, std::string_view kind) {
   std::vector<Choice> choices;
   std::vector<std::string> sections;
-  for (const auto& object : FindObjects(db, name, kind)) {
-    if (HasOwnSection(FindByPath(db, object.path), object)) {
+  for (const auto& object : FindObjects(db, alloc, name, kind)) {
+    if (HasOwnSection(FindByPath(db, alloc, object.path), object)) {
       if (absl::c_linear_search(sections, object.path)) {
         continue;
       }
@@ -383,36 +392,36 @@ std::vector<Choice> NameChoices(duckdb::DatabaseInstance& db,
     choices.push_back(ObjectChoice(object));
   }
   if (kind.empty()) {
-    for (auto& place : NamedPlaces(db, name)) {
+    for (auto& place : NamedPlaces(db, alloc, name)) {
       if (!absl::c_linear_search(sections, place.path)) {
         choices.push_back(std::move(place));
       }
     }
     if (choices.empty()) {
-      choices = EntryChoices(Lookup(db, name, Content::Include));
+      choices = EntryChoices(Lookup(db, alloc, name, Content::Include));
     }
   }
   return choices;
 }
 
 std::optional<std::string> RenderChoice(
-  const duckdb_shell::DocsRequest& request, const Choice& choice,
-  std::vector<Choice>* sections) {
-  const auto entry = FindByPath(*request.instance, choice.path);
+  const duckdb_shell::DocsRequest& request, irs::TrackedAllocator<> alloc,
+  const Choice& choice, std::vector<Choice>* sections) {
+  const auto entry = FindByPath(*request.instance, alloc, choice.path);
   if (choice.object && !HasOwnSection(entry, *choice.object)) {
     return RenderCard(request, *choice.object);
   }
   if (!entry) {
     return std::nullopt;
   }
-  return RenderEntry(request, *entry, sections);
+  return RenderEntry(request, alloc, *entry, sections);
 }
 
 std::vector<duckdb_shell::DocsCompletion> KindItems(
-  duckdb::DatabaseInstance& db, std::string_view flags,
-  std::string_view prefix) {
+  duckdb::DatabaseInstance& db, irs::TrackedAllocator<> alloc,
+  std::string_view flags, std::string_view prefix) {
   std::set<std::string> kinds;
-  for (const auto& object : Objects(db)) {
+  for (const auto& object : Objects(db, alloc)) {
     if (absl::StartsWithIgnoreCase(object.kind, prefix)) {
       kinds.insert(object.kind);
     }
@@ -426,14 +435,16 @@ std::vector<duckdb_shell::DocsCompletion> KindItems(
 }
 
 std::vector<std::string> Names(duckdb::DatabaseInstance& db,
+                               irs::TrackedAllocator<> alloc,
                                std::string_view prefix, std::string_view kind) {
   std::vector<std::string> places;
   if (kind.empty()) {
-    ForEachPlace(db, [&](std::string_view place, std::string_view, bool) {
-      places.emplace_back(place);
-    });
+    ForEachPlace(db, alloc,
+                 [&](std::string_view place, std::string_view, bool) {
+                   places.emplace_back(place);
+                 });
   }
-  return CompleteName(db, prefix, kind, kMaxCompletions, places);
+  return CompleteName(db, alloc, prefix, kind, kMaxCompletions, places);
 }
 
 struct Options {
@@ -497,10 +508,11 @@ class Session {
       return false;
     }
     const auto& [search, list, all, kind, term, url] = *options;
+    const auto alloc = irs::GlobalAccount();
 
     if (list) {
-      const auto hits =
-        ListPrefix(*request.instance, term, /*pages_only=*/term.empty());
+      const auto hits = ListPrefix(*request.instance, alloc, term,
+                                   /*pages_only=*/term.empty());
       if (hits.empty()) {
         out = absl::StrCat("Nothing under '", term, "'.\n");
         return false;
@@ -516,7 +528,7 @@ class Session {
         out = "Usage: .docs --search <query>\n";
         return false;
       }
-      return RenderSearch(request, term, out);
+      return RenderSearch(request, alloc, term, out);
     }
 
     if (kind.empty() && !all && IsNumber(term)) {
@@ -533,12 +545,12 @@ class Session {
         return false;
       }
       const auto choice = _list[n - 1];
-      return Open(request, choice, out);
+      return Open(request, alloc, choice, out);
     }
 
     if (term.empty() && !kind.empty()) {
       std::vector<Choice> choices;
-      absl::c_transform(Objects(*request.instance, kind),
+      absl::c_transform(Objects(*request.instance, alloc, kind),
                         std::back_inserter(choices), ObjectChoice);
       if (choices.empty()) {
         out = absl::StrCat("No objects of kind '", kind, "'.\n");
@@ -552,26 +564,26 @@ class Session {
     }
 
     if (term.empty() || term == "?") {
-      out = RenderIndex(request);
+      out = RenderIndex(request, alloc);
       return true;
     }
 
     if (kind.empty()) {
       const auto directory = absl::StripSuffix(term, "/");
       const bool listed =
-        !DirectoryChoices(*request.instance, directory).empty();
+        !DirectoryChoices(*request.instance, alloc, directory).empty();
       if (url || (!listed && LooksLikePath(term))) {
-        if (const auto doc = ResolveLink(*request.instance, term)) {
-          return Open(request, EntryChoice(*doc), out);
+        if (const auto doc = ResolveLink(*request.instance, alloc, term)) {
+          return Open(request, alloc, EntryChoice(*doc), out);
         }
       }
       if (listed) {
-        return Open(request,
+        return Open(request, alloc,
                     {.path = std::string{directory}, .directory = true}, out);
       }
     }
 
-    auto choices = NameChoices(*request.instance, CallName(term), kind);
+    auto choices = NameChoices(*request.instance, alloc, CallName(term), kind);
     if (choices.empty()) {
       if (!kind.empty()) {
         out = absl::StrCat("No ", kind, " is named '", term, "'.\n");
@@ -580,29 +592,29 @@ class Session {
       const bool words = term.find_first_of(" \t") != std::string::npos;
       std::vector<Entry> similar;
       if (!words) {
-        similar = Candidates(*request.instance, term, kMaxCandidates);
+        similar = Candidates(*request.instance, alloc, term, kMaxCandidates);
       }
       if (similar.empty()) {
         std::string error;
-        if (const auto hits = Search(*request.instance, term, kMaxCandidates,
-                                     Content::Include, error);
+        if (const auto hits = Search(*request.instance, alloc, term,
+                                     kMaxCandidates, Content::Include, error);
             !hits.empty()) {
           out = MatchingMenu(request, term, hits);
           return true;
         }
         if (words) {
-          similar = Candidates(*request.instance, term, kMaxCandidates);
+          similar = Candidates(*request.instance, alloc, term, kMaxCandidates);
         }
       }
       out = RenderCandidates(request, term, similar);
       return false;
     }
     if (all) {
-      out = RenderAll(request, choices);
+      out = RenderAll(request, alloc, choices);
       return true;
     }
     if (choices.size() == 1) {
-      return Open(request, choices.front(), out);
+      return Open(request, alloc, choices.front(), out);
     }
     out = Menu(request,
                absl::StrCat("'", connector::EscapeMarkdown(term), "' matches ",
@@ -616,6 +628,7 @@ class Session {
     const std::vector<std::string_view> words =
       absl::StrSplit(argument, ' ', absl::SkipEmpty());
     const bool typing = !argument.empty() && argument.back() != ' ';
+    const auto alloc = irs::GlobalAccount();
     std::string flags;
     std::string kind;
     bool list = false;
@@ -632,7 +645,8 @@ class Session {
       }
       if (flag == "--kind") {
         if (i + 1 == words.size() || (typing && i + 2 == words.size())) {
-          return KindItems(db, flags, i + 1 < words.size() ? words[i + 1] : "");
+          return KindItems(db, alloc, flags,
+                           i + 1 < words.size() ? words[i + 1] : "");
         }
         kind = words[++i];
         absl::StrAppend(&flags, "--kind ", kind, " ");
@@ -659,13 +673,13 @@ class Session {
       return ListItems(term);
     }
     if (!list && kind.empty() && term.empty()) {
-      return with_flags(TopSections(db) | std::views::keys |
+      return with_flags(TopSections(db, alloc) | std::views::keys |
                         std::ranges::to<std::vector<std::string>>());
     }
     if (list || (kind.empty() && LooksLikePath(term))) {
-      return with_flags(CompletePath(db, term, kMaxCompletions));
+      return with_flags(CompletePath(db, alloc, term, kMaxCompletions));
     }
-    return with_flags(Names(db, term, kind));
+    return with_flags(Names(db, alloc, term, kind));
   }
 
   bool Offered() const noexcept { return _offered; }
@@ -683,9 +697,10 @@ class Session {
     return out;
   }
 
-  std::string RenderIndex(const duckdb_shell::DocsRequest& request) {
+  std::string RenderIndex(const duckdb_shell::DocsRequest& request,
+                          irs::TrackedAllocator<> alloc) {
     std::vector<Choice> choices;
-    for (const auto& [name, count] : TopSections(*request.instance)) {
+    for (const auto& [name, count] : TopSections(*request.instance, alloc)) {
       choices.push_back({.title = absl::StrCat(name, " (", count, ")"),
                          .path = name,
                          .directory = !LooksLikePath(name)});
@@ -698,26 +713,27 @@ class Session {
                 std::move(choices));
   }
 
-  bool Open(const duckdb_shell::DocsRequest& request, const Choice& choice,
+  bool Open(const duckdb_shell::DocsRequest& request,
+            irs::TrackedAllocator<> alloc, const Choice& choice,
             std::string& out) {
     if (!choice.url.empty()) {
       out = Render(request, Brief("", choice));
       return true;
     }
     if (choice.directory) {
-      auto under = DirectoryChoices(*request.instance, choice.path);
+      auto under = DirectoryChoices(*request.instance, alloc, choice.path);
       if (under.empty()) {
         out = absl::StrCat("Nothing is documented under ", choice.path, ".\n");
         return false;
       }
       if (under.size() == 1) {
-        return Open(request, under.front(), out);
+        return Open(request, alloc, under.front(), out);
       }
       out = Menu(request, UnderHeading(choice.path), std::move(under));
       return true;
     }
     std::vector<Choice> sections;
-    auto rendered = RenderChoice(request, choice, &sections);
+    auto rendered = RenderChoice(request, alloc, choice, &sections);
     if (!rendered) {
       out = absl::StrCat("Nothing is documented at ", choice.path, ".\n");
       return false;
@@ -730,16 +746,18 @@ class Session {
   }
 
   std::string RenderAll(const duckdb_shell::DocsRequest& request,
+                        irs::TrackedAllocator<> alloc,
                         const std::vector<Choice>& choices) {
     std::vector<std::string> parts;
     std::vector<Choice> listed;
     for (const auto& choice : choices) {
       if (choice.directory) {
-        auto under = DirectoryChoices(*request.instance, choice.path);
+        auto under = DirectoryChoices(*request.instance, alloc, choice.path);
         parts.push_back(Render(
           request, Listing(UnderHeading(choice.path), under, listed.size())));
         absl::c_move(under, std::back_inserter(listed));
-      } else if (auto rendered = RenderChoice(request, choice, nullptr)) {
+      } else if (auto rendered =
+                   RenderChoice(request, alloc, choice, nullptr)) {
         parts.push_back(std::move(*rendered));
       }
     }
@@ -751,10 +769,11 @@ class Session {
   }
 
   bool RenderSearch(const duckdb_shell::DocsRequest& request,
-                    std::string_view query, std::string& out) {
+                    irs::TrackedAllocator<> alloc, std::string_view query,
+                    std::string& out) {
     std::string error;
-    const auto hits =
-      Search(*request.instance, query, kMaxCandidates, Content::Include, error);
+    const auto hits = Search(*request.instance, alloc, query, kMaxCandidates,
+                             Content::Include, error);
     if (!error.empty()) {
       out = absl::StrCat("Could not search for '", query, "': ", error, "\n");
       return false;

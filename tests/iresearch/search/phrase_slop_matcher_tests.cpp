@@ -164,7 +164,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_equivalence_fixed) {
   };
 
   for (const auto& s : specs) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       Term(s.terms[0]);
@@ -196,7 +196,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_equivalence_offsets) {
   }
   auto rdr = open_reader();
 
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kField;
   q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("quick");
   q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("fox");
@@ -246,7 +246,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_equivalence_variadic) {
   };
 
   for (const auto& s : specs) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     auto& opts = *q.mutable_options();
     if (s.first.prefix) {
@@ -289,7 +289,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_equivalence_offsets_variadic) {
   }
   auto rdr = open_reader();
 
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kField;
   q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Term("qui");
   q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("fox");
@@ -329,7 +329,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_solo_dispatch_equivalence) {
   auto rdr = open_reader();
 
   for (const irs::PosAttr::value_t slop : {1u, 3u}) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Term("qui");
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Term("fo");
@@ -393,7 +393,7 @@ TEST_P(PhraseSlopMatcherTestCase, multi_block_postings) {
 
   const auto make = [&](std::vector<std::string_view> terms,
                         irs::PosAttr::value_t slop) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     for (const auto t : terms) {
       q.mutable_options()->push_back<irs::ByTermOptions>().term = Term(t);
@@ -461,13 +461,13 @@ TEST_P(PhraseSlopMatcherTestCase, set_slot_stats_keep_terms_apart) {
       }
     };
 
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("aa");
     auto& set = q.mutable_options()->push_back<irs::TermSetOptions>();
-    set.terms.emplace(Term("red"));
-    set.terms.emplace(Term("ref"));
-    set.terms.emplace(Term("reo"));
+    set.terms.push_back("red");
+    set.terms.push_back("ref");
+    set.terms.push_back("reo");
 
     tests::PreparedFilter prepared{q, rdr, &sort, nullptr, mode};
 
@@ -497,12 +497,13 @@ TEST_P(PhraseSlopMatcherTestCase, set_slot_skips_terms_no_segment_has) {
     }
   };
 
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kField;
   q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("aa");
   auto& set = q.mutable_options()->push_back<irs::TermSetOptions>();
-  set.terms.emplace(Term("red"));
-  set.terms.emplace(Term("gone"));
+  set.terms.push_back("red");
+  set.terms.push_back("gone");
+  set.terms.SortUnique();
 
   tests::PreparedFilter prepared{q, rdr, &sort};
 
@@ -543,7 +544,7 @@ TEST_P(PhraseSlopMatcherTestCase, variadic_slot_stats_merge_by_term) {
       }
     };
 
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("aa");
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Term("re");

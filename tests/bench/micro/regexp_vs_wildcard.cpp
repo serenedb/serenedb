@@ -52,6 +52,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
 #include "utf8proc_wrapper.hpp"
@@ -401,18 +402,18 @@ class RegexpVsWildcardBench : public benchmark::Fixture {
 // Filter constructors
 
 irs::ByWildcard MakeWildcard(std::string_view pattern) {
-  irs::ByWildcard q;
+  irs::ByWildcard q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
-  *q.mutable_options() =
-    irs::ByWildcardOptions{irs::ViewCast<irs::byte_type>(pattern)};
+  *q.mutable_options() = irs::ByWildcardOptions{
+    TestAccount(), irs::ViewCast<irs::byte_type>(pattern)};
   return q;
 }
 
 irs::ByRegexp MakeRegexp(std::string_view pattern) {
-  irs::ByRegexp q;
+  irs::ByRegexp q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   *q.mutable_options() =
-    irs::ByRegexpOptions{irs::ViewCast<irs::byte_type>(pattern)};
+    irs::ByRegexpOptions{TestAccount(), irs::ViewCast<irs::byte_type>(pattern)};
   return q;
 }
 
@@ -436,7 +437,7 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
   // filter means an invalid pattern slipped through. The timed loop
   // would still run but would measure an empty fast-fail path, not
   // the real prepare pipeline.
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::QueryMemory memory{budget};
   {
     auto q = make();
@@ -464,7 +465,7 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
 template<typename MakeFn>
 void BenchExecuteOnly(benchmark::State& state, const tests::Reader& rdr,
                       MakeFn make) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::QueryMemory query_memory{budget};
   irs::PlanMemory plan_memory{budget};
   auto q = make();

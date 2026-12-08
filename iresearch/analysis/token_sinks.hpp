@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
 #include <duckdb/common/types/string_type.hpp>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -32,7 +32,6 @@
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -54,41 +53,26 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   ValueTokens(const ValueTokens&) = delete;
   ValueTokens& operator=(const ValueTokens&) = delete;
 
-  ~ValueTokens() {
-    const auto alloc = _arena.Account();
-    _terms.Free(alloc);
-    _store.Free(alloc);
-    if constexpr (L != TokenLayout::Terms) {
-      _pos.Free(alloc);
-    }
-    if constexpr (L == TokenLayout::TermsPosOffs) {
-      _offs_start.Free(alloc);
-      _offs_end.Free(alloc);
-    }
-  }
-
-  std::span<const duckdb::string_t> terms() const noexcept {
-    return {_terms.data(), _terms.size()};
-  }
-  bytes_view store() const noexcept { return {_store.data(), _store.size()}; }
+  std::span<const duckdb::string_t> terms() const noexcept { return _terms; }
+  bytes_view store() const noexcept { return _store; }
   bool interned() const noexcept { return _interned; }
 
   std::span<const uint32_t> pos() const noexcept
     requires(L != TokenLayout::Terms)
   {
-    return {_pos.data(), _pos.size()};
+    return _pos;
   }
 
   std::span<const uint32_t> offs_start() const noexcept
     requires(L == TokenLayout::TermsPosOffs)
   {
-    return {_offs_start.data(), _offs_start.size()};
+    return _offs_start;
   }
 
   std::span<const uint32_t> offs_end() const noexcept
     requires(L == TokenLayout::TermsPosOffs)
   {
-    return {_offs_end.data(), _offs_end.size()};
+    return _offs_end;
   }
 
   size_t MemoryUsage() const noexcept {
@@ -121,12 +105,10 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
     requires(L == TokenLayout::TermsPos)
   {
     Discard();
-    const auto alloc = _arena.Account();
-    absl::c_copy(terms, _terms.Append(alloc, terms.size()));
-    auto* const pos = _pos.Append(alloc, terms.size());
-    for (uint32_t i = 0; i < terms.size(); ++i) {
-      pos[i] = i + 1;
-    }
+    _terms.assign(terms.begin(), terms.end());
+    const auto ordinals = std::views::iota(
+      uint32_t{1}, uint32_t{1} + static_cast<uint32_t>(terms.size()));
+    _pos.assign(ordinals.begin(), ordinals.end());
   }
 
   void Discard() noexcept {
@@ -143,9 +125,9 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
 
   void Consume(TokenBatch& batch, DocRuns) final {
     const auto count = batch.count;
-    const auto alloc = _arena.Account();
-    auto* const terms = _terms.Append(alloc, count);
-    absl::c_copy(std::span{batch.terms, count}, terms);
+    const auto first = _terms.size();
+    _terms.insert(_terms.end(), batch.terms, batch.terms + count);
+    auto* const terms = _terms.data() + first;
     for (uint32_t i = 0; i < count; ++i) {
       const auto size = terms[i].GetSize();
       if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
@@ -158,31 +140,27 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
       terms[i] = Intern(data, static_cast<uint32_t>(size));
     }
     if constexpr (L != TokenLayout::Terms) {
-      auto* const pos = _pos.Append(alloc, count);
       if (_dense) {
-        for (uint32_t i = 0; i < count; ++i) {
-          pos[i] = _dense_pos + 1 + i;
-        }
+        const auto ordinals =
+          std::views::iota(_dense_pos + 1, _dense_pos + 1 + count);
+        _pos.insert(_pos.end(), ordinals.begin(), ordinals.end());
         _dense_pos += count;
       } else {
-        absl::c_copy(std::span{batch.pos, count}, pos);
+        _pos.insert(_pos.end(), batch.pos, batch.pos + count);
       }
     }
     if constexpr (L == TokenLayout::TermsPosOffs) {
       if (_offsets) {
-        absl::c_copy(std::span{batch.offs_start, count},
-                     _offs_start.Append(alloc, count));
-        absl::c_copy(std::span{batch.offs_end, count},
-                     _offs_end.Append(alloc, count));
+        _offs_start.insert(_offs_start.end(), batch.offs_start,
+                           batch.offs_start + count);
+        _offs_end.insert(_offs_end.end(), batch.offs_end,
+                         batch.offs_end + count);
       }
     }
   }
 
   void OnStore(doc_id_t, bytes_view blob) final {
-    _store.Overwrite(_arena.Account(), blob.size(), [&](byte_type* p) {
-      absl::c_copy(blob, p);
-      return blob.size();
-    });
+    _store.assign(blob.data(), blob.size());
   }
 
  private:
@@ -190,6 +168,11 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
 
   ValueTokens(TrackedAllocator<> alloc, TokenTraits producer)
     : _arena{alloc.Budget(), {.keep = kMaxRetainedArenaBytes}},
+      _terms{alloc},
+      _pos{alloc},
+      _offs_start{alloc},
+      _offs_end{alloc},
+      _store{alloc},
       _dense{!producer.explicit_pos},
       _offsets{producer.offsets} {}
 
@@ -199,16 +182,14 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   }
 
   ArenaAllocator _arena;
-  containers::TrackedBuffer<duckdb::string_t> _terms;
+  TrackedVector<duckdb::string_t> _terms;
   [[no_unique_address]] utils::Need<L != TokenLayout::Terms,
-                                    containers::TrackedBuffer<uint32_t>> _pos;
+                                    TrackedVector<uint32_t>> _pos;
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
-                                    containers::TrackedBuffer<uint32_t>>
-    _offs_start;
+                                    TrackedVector<uint32_t>> _offs_start;
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
-                                    containers::TrackedBuffer<uint32_t>>
-    _offs_end;
-  containers::TrackedBuffer<byte_type> _store;
+                                    TrackedVector<uint32_t>> _offs_end;
+  TrackedBstring _store;
   const char* _val_begin = nullptr;
   const char* _val_end = nullptr;
   uint32_t _dense_pos = 0;

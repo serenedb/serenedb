@@ -219,24 +219,25 @@ void BM25::Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
   out.expression = "boost * idf * tf";
 }
 
-ScoreBoundWriter::ptr BM25::PrepareScoreBoundWriter() const {
+ScoreBoundWriter::ptr BM25::PrepareScoreBoundWriter(
+  TrackedAllocator<> alloc) const {
   if (IsBM1()) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::None);
     return {};
   }
   if (IsBM15()) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MaxFreq);
-    return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>();
+    return MakeTrackedUnique<FreqNormWriter<kScoreBoundMaxFreq>>(alloc);
   }
   if (IsBM11()) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::DivNorm);
-    return std::make_unique<FreqNormWriter<kScoreBoundDivNorm>>();
+    return MakeTrackedUnique<FreqNormWriter<kScoreBoundDivNorm>>(alloc);
   }
   SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MinNorm);
   if (_approximate) {
-    return std::make_unique<FreqNormWriter<kScoreBoundAvgDL>>(_b);
+    return MakeTrackedUnique<FreqNormWriter<kScoreBoundAvgDL>>(alloc, _b);
   }
-  return std::make_unique<FreqNormWriter<kScoreBoundBM25>>(_b);
+  return MakeTrackedUnique<FreqNormWriter<kScoreBoundBM25>>(alloc, _b);
 }
 
 ScoreBoundSource::ptr BM25::PrepareScoreBoundSource(PlanMemory& memory) const {

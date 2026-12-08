@@ -93,6 +93,12 @@ class TrackedFlatIndex final : public faiss::Index {
 
 using TrainedCentroids = faiss::detail::AllocatedVector<float>;
 
+size_t TrainCentroidsInto(TrackedAllocator<> alloc, VectorMetric metric,
+                          const float* data, size_t n, uint32_t k, uint32_t d,
+                          uint32_t seed, uint32_t niter, uint32_t nredo,
+                          ClusteringAlgo algo, const float* rotation,
+                          std::span<float> out);
+
 TrainedCentroids TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
                                 const float* data, size_t n, uint32_t k,
                                 uint32_t d, uint32_t seed, uint32_t niter = 8,

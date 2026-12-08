@@ -23,9 +23,9 @@
 #include <atomic>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/index/segment_writer.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -37,7 +37,7 @@ class SegmentSession {
   SegmentSession() = default;
   SegmentSession(std::shared_ptr<const SegmentDirectory> directory,
                  const SegmentWriterOptions& options, std::atomic_uint64_t& ids,
-                 SegmentLimits limits);
+                 SegmentLimits limits, TrackedAllocator<> alloc);
   SegmentSession(SegmentSession&&) noexcept = default;
   SegmentSession& operator=(SegmentSession&&) noexcept = default;
 
@@ -65,8 +65,9 @@ class SegmentSession {
   SegmentWriterOptions _options;
   std::atomic_uint64_t* _ids = nullptr;
   SegmentLimits _limits;
-  std::unique_ptr<SegmentWriter> _writer;
-  std::vector<WrittenSegment> _flushed;
+  TrackedAllocator<> _alloc{GlobalAccount()};
+  TrackedUniquePtr<SegmentWriter> _writer;
+  TrackedVector<WrittenSegment> _flushed{_alloc};
   std::shared_ptr<const IndexFieldOptions> _field_options;
   uint64_t _hot_id = 0;
   bool _hot = false;

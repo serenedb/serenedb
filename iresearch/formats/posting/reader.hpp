@@ -55,10 +55,8 @@ class PostingsReader final {
                          const PostingMeta& meta, bool has_score_bounds,
                          PostingsSlot& slot) const;
 
-  void VisitPostings(IndexFeatures field_features,
-                     IndexFeatures required_features, const PostingMeta& meta,
-                     bool has_score_bounds,
-                     absl::FunctionRef<void(TermPostings&)> visit) const;
+  void ReadDocs(IndexFeatures field_features, const PostingMeta& meta,
+                bool has_score_bounds, TermReader::Acceptor acceptor) const;
 
  private:
   template<typename FieldTraits, typename Factory>
@@ -229,23 +227,33 @@ inline TermPostings& PostingsReader::Postings(IndexFeatures field_features,
     });
 }
 
-inline void PostingsReader::VisitPostings(
-  IndexFeatures field_features, IndexFeatures required_features,
-  const PostingMeta& meta, bool has_score_bounds,
-  absl::FunctionRef<void(TermPostings&)> visit) const {
+inline void PostingsReader::ReadDocs(IndexFeatures field_features,
+                                     const PostingMeta& meta,
+                                     bool has_score_bounds,
+                                     TermReader::Acceptor acceptor) const {
   if (meta.docs_count == 0) {
-    visit(TermPostings::empty());
     return;
   }
-
+  if (meta.docs_count == 1) {
+    acceptor(doc_limits::min() + meta.doc_delta);
+    return;
+  }
   IteratorImpl(
-    field_features, required_features,
+    field_features, IndexFeatures::None,
     [&]<typename IteratorTraits, typename FieldTraits> {
       Resolve(_doc_file.get(), [&]<typename InputType> {
         PostingsStream<IteratorTraits, FieldTraits, InputType> stream;
         stream.Prepare(meta, _doc_file.get(), _pos_file.get(), _pay_file.get(),
                        has_score_bounds);
-        visit(stream);
+        doc_id_t docs[doc_limits::kBlockSize];
+        while (const auto n = stream.NextDocs(docs, nullptr)) {
+          for (uint32_t i = 0; i != n; ++i) {
+            SDB_ASSERT(doc_limits::valid(docs[i]));
+            if (!acceptor(docs[i])) {
+              return;
+            }
+          }
+        }
       });
     });
 }

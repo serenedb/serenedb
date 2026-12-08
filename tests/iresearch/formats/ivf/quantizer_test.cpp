@@ -226,7 +226,7 @@ class ClusterScorer {
     return _buf;
   }
 
-  std::unique_ptr<QuantizerReader> _qr;
+  TrackedUniquePtr<QuantizerReader> _qr;
   PayloadBlockSetting _setting;
   bstring _bytes;
   duckdb::InputFileReader _in;
@@ -401,7 +401,7 @@ std::vector<float> MakePanoramaData(uint32_t d, size_t n, uint32_t seed) {
 
 struct PanoramaIndex {
   duckdb::MemoryStream file;
-  std::unique_ptr<QuantizerWriter> writer;
+  TrackedUniquePtr<QuantizerWriter> writer;
   bstring blob;
   uint64_t pay_start = 0;
   size_t n = 0;
@@ -1176,10 +1176,10 @@ TEST(pq_quantizer_test, cluster_spans_multiple_fastscan_blocks_with_odd_m) {
 
 namespace {
 
-std::unique_ptr<QuantizerWriter> MakeTrainedPq(VectorMetric metric, uint32_t d,
-                                               uint32_t pq_m,
-                                               const std::vector<float>& pts,
-                                               const std::vector<float>& cen) {
+TrackedUniquePtr<QuantizerWriter> MakeTrainedPq(VectorMetric metric, uint32_t d,
+                                                uint32_t pq_m,
+                                                const std::vector<float>& pts,
+                                                const std::vector<float>& cen) {
   auto w = MakeQuantizerWriter(
     TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric);
   w->Train(pts.data(), pts.size() / d);
@@ -1187,8 +1187,8 @@ std::unique_ptr<QuantizerWriter> MakeTrainedPq(VectorMetric metric, uint32_t d,
   return w;
 }
 
-std::unique_ptr<QuantizerWriter> MakeRaBitQ(uint32_t d, uint32_t nb_bits,
-                                            const std::vector<float>& cen) {
+TrackedUniquePtr<QuantizerWriter> MakeRaBitQ(uint32_t d, uint32_t nb_bits,
+                                             const std::vector<float>& cen) {
   auto w = MakeQuantizerWriter(
     TestAlloc(), {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d,
     VectorMetric::L2Sqr);
@@ -1199,7 +1199,7 @@ std::unique_ptr<QuantizerWriter> MakeRaBitQ(uint32_t d, uint32_t nb_bits,
 // A cluster split into group-aligned blocks must produce the same bytes as the
 // same cluster written in one call: blocks are self-contained.
 void ExpectBlockSplitIsTransparent(
-  const std::function<std::unique_ptr<QuantizerWriter>()>& make, uint32_t d,
+  const std::function<TrackedUniquePtr<QuantizerWriter>()>& make, uint32_t d,
   const std::vector<float>& points, std::span<const size_t> chunks) {
   auto whole_w = make();
   auto split_w = make();
@@ -1212,7 +1212,7 @@ void ExpectBlockSplitIsTransparent(
 // across a group boundary -- a stale sign bit, an unzeroed tail slot --
 // diverges from the single-writer payload.
 void ExpectGroupsAreSelfContained(
-  const std::function<std::unique_ptr<QuantizerWriter>()>& make, uint32_t d,
+  const std::function<TrackedUniquePtr<QuantizerWriter>()>& make, uint32_t d,
   const std::vector<float>& points, size_t head) {
   const size_t n = points.size() / d;
   const std::vector<float> tail(points.begin() + head * d, points.end());
@@ -1233,7 +1233,7 @@ void ExpectGroupsAreSelfContained(
 // stream: a lane mis-mapping silently returns a neighbour's distance, which
 // still looks like a plausible result.
 void ExpectSharedGroupsMatchSoloClusters(
-  const std::function<std::unique_ptr<QuantizerWriter>()>& make,
+  const std::function<TrackedUniquePtr<QuantizerWriter>()>& make,
   VectorQuantization quant, uint32_t d, VectorMetric metric,
   std::span<const size_t> sizes, const std::vector<float>& points,
   const std::vector<float>& centroids, const std::vector<float>& query) {
@@ -1697,9 +1697,9 @@ CodeFixture BuildCodes(VectorQuantization quant, uint32_t d, uint32_t nb_bits,
   return f;
 }
 
-std::unique_ptr<QuantizerReader> MakeKeyedReader(const CodeFixture& f,
-                                                 std::span<const float> query,
-                                                 const float* centroid) {
+TrackedUniquePtr<QuantizerReader> MakeKeyedReader(const CodeFixture& f,
+                                                  std::span<const float> query,
+                                                  const float* centroid) {
   auto codebook = f.stats->MakeCodebook(TestAlloc(), query);
   EXPECT_NE(codebook, nullptr);
   auto reader = MakeQuantizerReader(TestAlloc(), codebook);
@@ -2268,7 +2268,7 @@ TEST_P(code_bound_test, bounds_hold_every_stored_vector) {
         query[j] = query[j] * (qi % 3 == 0 ? 25.f : 1.f) + (qi % 2 ? 2.f : 0.f);
       }
       const auto keyed = cosine ? Normalized(query) : query;
-      const auto bound = f.stats->MakeCodeBound(keyed, metric);
+      const auto bound = f.stats->MakeCodeBound(keyed, metric, TestAccount());
       ASSERT_NE(bound, nullptr);
       std::vector<score_t> approx(kRows);
       std::vector<score_t> lower(kRows);
@@ -2306,7 +2306,7 @@ TEST_P(code_bound_test, constant_rows_bound_to_their_score) {
     query[j] = 0.1f * static_cast<float>(j) - 1.f;
   }
   const auto keyed = metric == VectorMetric::Cosine ? Normalized(query) : query;
-  const auto bound = f.stats->MakeCodeBound(keyed, metric);
+  const auto bound = f.stats->MakeCodeBound(keyed, metric, TestAccount());
   ASSERT_NE(bound, nullptr);
   std::vector<uint32_t> ids(kRows, 0);
   for (size_t i = 0; i < kRows; ++i) {
@@ -2488,12 +2488,15 @@ TEST(code_bound_test, only_byte_scalar_codes_are_bounded) {
   for (const auto quant : {VectorQuantization::SQ4, VectorQuantization::USQ4}) {
     const auto f =
       BuildCodes(quant, kDim, 0, VectorMetric::L2Sqr, points, kRows, {});
-    EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr), nullptr);
+    EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr, TestAccount()),
+              nullptr);
   }
   const auto f = BuildCodes(VectorQuantization::USQ8, kDim, 0,
                             VectorMetric::L2Sqr, points, kRows, {});
-  EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L1), nullptr);
-  EXPECT_NE(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr), nullptr);
+  EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L1, TestAccount()),
+            nullptr);
+  EXPECT_NE(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr, TestAccount()),
+            nullptr);
 }
 
 TEST(tq_quantizer_test, codes_span_the_dimension_rounded_to_sixteen) {
@@ -2567,7 +2570,7 @@ TEST(tq_quantizer_test, segments_of_an_index_share_one_codebook_per_query) {
   const auto second = build(VectorQuantization::TQ, 4);
   const auto narrower = build(VectorQuantization::TQ, 2);
   const auto sq8 = build(VectorQuantization::SQ8, 8);
-  AnnQueryCache cache;
+  AnnQueryCache cache{TestAccount()};
   const auto shared = cache.Codebook(TestAlloc(), *first.stats, query);
   EXPECT_EQ(shared, cache.Codebook(TestAlloc(), *second.stats, query));
   EXPECT_NE(shared, cache.Codebook(TestAlloc(), *narrower.stats, query));
@@ -2594,7 +2597,7 @@ TEST(tq_quantizer_test,
   const auto tq = BuildCodes(VectorQuantization::TQ, d, 4,
                              VectorMetric::InnerProduct, points, n, centroid);
   ASSERT_FALSE(tq.stats->CodebookKey().empty());
-  AnnQueryCache cache;
+  AnnQueryCache cache{TestAccount()};
   const QuantizerCodebook* first = nullptr;
   {
     auto worker = std::make_unique<SharedBudget>();
@@ -3691,14 +3694,14 @@ TEST(quantizer_memory_test, bq_training_sample_is_charged_and_refused) {
   };
   const auto base = TrackedMemory();
   {
-    LocalBudget budget;
+    LocalBudget budget{TestAccount()};
     const auto writer = train(budget);
     EXPECT_LE(base + static_cast<int64_t>(n * d * sizeof(float)),
               TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
   {
-    LocalBudget budget;
+    LocalBudget budget{TestAccount()};
     MemoryLimit limit{kMiB / 4};
     EXPECT_THROW(train(budget), duckdb::OutOfMemoryException);
   }
@@ -3718,7 +3721,7 @@ TEST(quantizer_memory_test, codebook_and_reader_charge_the_query_account) {
   std::vector<score_t> out(n);
   const auto base = TrackedMemory();
   {
-    LocalBudget budget;
+    LocalBudget budget{TestAccount()};
     const TrackedAllocator<> alloc{budget};
     const auto codebook = f.stats->MakeCodebook(alloc, query);
     const auto with_codebook = TrackedMemory();

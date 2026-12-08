@@ -52,7 +52,6 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -200,25 +199,23 @@ consteval StateId FsstEncoderState(ByteCodec leaf) noexcept {
   }
 }
 
-struct State : RootCounted {
+struct State {
   virtual ~State() = default;
 };
 
 struct ColumnDataCheckpointData {
-  ~ColumnDataCheckpointData() { DeleteEach(states); }
-
   template<typename S, typename... Args>
   S& Get(Args&&... args) {
     auto& state = states[std::to_underlying(S::kId)];
     if (!state) {
-      state = std::make_unique<S>(*this, std::forward<Args>(args)...).release();
+      state = MakeTrackedUnique<S>(alloc, *this, std::forward<Args>(args)...);
     }
     return static_cast<S&>(*state);
   }
 
   template<typename S>
   S* Find() noexcept {
-    return static_cast<S*>(states[std::to_underlying(S::kId)]);
+    return static_cast<S*>(states[std::to_underlying(S::kId)].get());
   }
 
   const duckdb::LogicalType& type;
@@ -231,7 +228,7 @@ struct ColumnDataCheckpointData {
   bool contested = false;
   uint8_t option = 0;
   WriteRows rows;
-  std::array<State*, magic_enum::enum_count<StateId>()> states{};
+  std::array<TrackedUniquePtr<State>, magic_enum::enum_count<StateId>()> states;
 };
 
 inline double ScoreOfBytes(uint64_t bytes,

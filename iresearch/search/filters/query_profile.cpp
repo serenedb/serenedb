@@ -366,8 +366,9 @@ QueryProfile::Executed& QueryProfile::Plan(uint32_t node,
   return *entry;
 }
 
-std::vector<QueryProfile::ExecutedNode> QueryProfile::Slots() const {
-  std::vector<ExecutedNode> slots;
+TrackedVector<QueryProfile::ExecutedNode> QueryProfile::Slots() const {
+  TrackedVector<ExecutedNode> slots{
+    TrackedAllocator<ExecutedNode>{_budget.Parent()}};
   const absl::MutexLock lock{&_mutex};
   for (uint32_t node = 0; node != _size; ++node) {
     for (const auto* executed : _executed[node]) {

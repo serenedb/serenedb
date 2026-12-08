@@ -225,7 +225,7 @@ class SegmentRemoves {
         !_deletes.AnyFile(min, max)) {
       return;
     }
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{irs::GlobalAccount()};
     irs::ReadContext ctx{segment.Base().Columns(),
                          irs::TrackedAllocator<>{budget}};
     KeyHalf<uint64_t> file_half{files, ctx};

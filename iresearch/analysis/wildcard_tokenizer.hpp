@@ -27,7 +27,7 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/containers/tracked_buffer.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/serializer.hpp"
 
 namespace duckdb {
@@ -47,7 +47,7 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   template<typename Config>
   struct Fields {
     using Owner = WildcardTokenizer;
-    std::unique_ptr<Config> base_analyzer;
+    TreeChild<Config> base_analyzer;
     size_t ngram_size = 3;
   };
   using Options = Fields<TokenizerOptions>;
@@ -65,8 +65,8 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
 
   static constexpr byte_type kBoundary{0xFF};
 
-  WildcardTokenizer(Tokenizer::ptr base_analyzer, size_t ngram_size,
-                    bool binary_terms = false);
+  WildcardTokenizer(TrackedAllocator<> alloc, Tokenizer::ptr base_analyzer,
+                    size_t ngram_size, bool binary_terms = false);
   ~WildcardTokenizer() override;
 
   template<TokenLayout Layout, bool KnownAscii>
@@ -115,9 +115,9 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
 
   Tokenizer::ptr _analyzer;
   NGram _ngram;
-  containers::TrackedBuffer<byte_type> _terms;
-  containers::TrackedBuffer<uint32_t> _fill_bounds;
-  ValueAnalyzer _sub_analyzer{Allocator()};
+  TrackedScratchVector<byte_type> _terms;
+  TrackedVector<uint32_t> _fill_bounds;
+  ValueAnalyzer _sub_analyzer{Scratch()};
   bool _base_keeps_ascii = false;
   bool _binary_terms = false;
 };

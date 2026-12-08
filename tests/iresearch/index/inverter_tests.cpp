@@ -188,7 +188,7 @@ TEST(TermViewTest, CaseConvertTermViewAsciiMatchesAbsl) {
 }
 
 TEST(InverterTermDictionaryTest, ResolveDedupIntern) {
-  LocalBudget arena_budget;
+  LocalBudget arena_budget{TestAccount()};
   ArenaAllocator arena{arena_budget};
   TermDictionary dict{arena, TestAlloc()};
 
@@ -210,7 +210,7 @@ TEST(InverterTermDictionaryTest, ResolveDedupIntern) {
 }
 
 TEST(InverterPostingLogTest, RunMerging) {
-  LocalBudget arena_budget;
+  LocalBudget arena_budget{TestAccount()};
   ArenaAllocator arena{arena_budget};
   PostingLog<TokenLayout::TermsPos> log{arena, TestAlloc()};
 
@@ -247,7 +247,7 @@ TEST(InverterPostingLogTest, RunMerging) {
 }
 
 TEST(InverterPostingLogTest, RunBridgingKnee) {
-  LocalBudget arena_budget;
+  LocalBudget arena_budget{TestAccount()};
   ArenaAllocator arena{arena_budget};
   PostingLog<TokenLayout::Terms> log{arena, TestAlloc()};
 
@@ -266,7 +266,7 @@ TEST(InverterPostingLogTest, RunBridgingKnee) {
 }
 
 TEST(InverterPackedColumnTest, RoundtripAcrossSeals) {
-  LocalBudget arena_budget;
+  LocalBudget arena_budget{TestAccount()};
   ArenaAllocator arena{arena_budget};
   PackedU32Column col{arena, TestAlloc()};
   std::vector<uint32_t> expect;
@@ -316,7 +316,7 @@ TEST(InverterPackedColumnTest, RoundtripAcrossSeals) {
 }
 
 TEST(InverterPackedColumnTest, SequentialIdsSharedArena) {
-  LocalBudget arena_budget;
+  LocalBudget arena_budget{TestAccount()};
   ArenaAllocator arena{arena_budget};
   PackedU32Column ids{arena, TestAlloc()};
   PackedU32Column unused{arena, TestAlloc()};
@@ -1181,7 +1181,7 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
   ASSERT_EQ(3, reader.Docs());
   const auto& segment = (reader)[0];
 
-  LocalBudget arena_budget;
+  LocalBudget arena_budget{TestAccount()};
   ArenaAllocator arena{arena_budget};
   const auto* keyword_reader = segment.Field(kKeyword);
   ASSERT_NE(nullptr, keyword_reader);
@@ -1282,7 +1282,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
   ASSERT_EQ(kFreq1Docs, reader.Docs());
   const auto& segment = (reader)[0];
 
-  LocalBudget arena_budget;
+  LocalBudget arena_budget{TestAccount()};
   ArenaAllocator arena{arena_budget};
   {
     const auto* field = segment.Field(kFreq3);
@@ -1433,7 +1433,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
   auto reader = dir.Read();
   const auto& segment = (reader)[0];
 
-  LocalBudget arena_budget;
+  LocalBudget arena_budget{TestAccount()};
   ArenaAllocator arena{arena_budget};
   const auto* keyword_reader = segment.Field(kKeyword);
   ASSERT_NE(nullptr, keyword_reader);
@@ -1600,7 +1600,8 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
 
   auto make_config = [] {
     analysis::TokenizerOptions cfg;
-    cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
+    cfg.config =
+      analysis::DelimitedTokenizer::Options{.delimiter = TestString(",")};
     return cfg;
   };
 
@@ -1661,7 +1662,8 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
 
   auto make_config = [] {
     analysis::TokenizerOptions cfg;
-    cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
+    cfg.config =
+      analysis::DelimitedTokenizer::Options{.delimiter = TestString(",")};
     return cfg;
   };
 
@@ -1841,7 +1843,8 @@ void AssertDictionaryMatchesFlat(MakeAnalyzer make, IndexFeatures features) {
 
 analysis::Tokenizer::ptr MakeSpaceDelimited() {
   analysis::TokenizerOptions cfg;
-  cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = " "};
+  cfg.config =
+    analysis::DelimitedTokenizer::Options{.delimiter = TestString(" ")};
   return ::tests::MakeBound(cfg);
 }
 
@@ -1858,7 +1861,8 @@ TEST(InverterDictionaryTest, ExplicitPositionsMatchFlat) {
        {IndexFeatures::Freq | IndexFeatures::Pos,
         IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs}) {
     AssertDictionaryMatchesFlat(
-      [] { return std::make_unique<WhitespaceSyn>(); }, features);
+      [] { return irs::MakeTrackedUnique<WhitespaceSyn>(TestAccount()); },
+      features);
   }
 }
 

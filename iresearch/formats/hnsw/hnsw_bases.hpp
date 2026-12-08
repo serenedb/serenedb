@@ -36,8 +36,9 @@
 namespace irs {
 
 struct HnswByteBasis {
-  explicit HnswByteBasis(size_t d)
-    : codes(d * d, TrackedAllocator<int8_t>{budget}),
+  HnswByteBasis(TrackedAllocator<> alloc, size_t d)
+    : budget{alloc},
+      codes(d * d, TrackedAllocator<int8_t>{budget}),
       scales(d, TrackedAllocator<float>{budget}) {}
 
   LocalBudget budget;
@@ -51,7 +52,8 @@ class HnswBases {
   using ByteBasis = std::shared_ptr<const HnswByteBasis>;
 
   HnswBases()
-    : _published{TrackedAllocator<>{_budget}},
+    : _budget{GlobalAccount()},
+      _published{TrackedAllocator<>{_budget}},
       _loaded{TrackedAllocator<>{_budget}},
       _narrowed{TrackedAllocator<>{_budget}} {}
 
@@ -77,9 +79,11 @@ class HnswBases {
 };
 
 HnswBases::Basis MakeBasis(
-  absl::FunctionRef<TrackedVector<float>(TrackedAllocator<>)> make);
+  absl::FunctionRef<TrackedVector<float>(TrackedAllocator<>)> make,
+  TrackedAllocator<> alloc);
 
-HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis);
+HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis,
+                                   TrackedAllocator<> alloc);
 
 struct PanoramaQuery {
   PanoramaQuery(TrackedAllocator<> account, size_t rotated_size,
@@ -98,8 +102,9 @@ class AnnQueryCache {
   using Basis = HnswBases::Basis;
   using ByteBasis = HnswBases::ByteBasis;
 
-  AnnQueryCache() = default;
-  AnnQueryCache(const AnnQueryCache&) noexcept {}
+  explicit AnnQueryCache(TrackedAllocator<> alloc) noexcept : _budget{alloc} {}
+  AnnQueryCache(const AnnQueryCache& other) noexcept
+    : _budget{TrackedAllocator<>{other._budget.Parent()}} {}
   AnnQueryCache& operator=(const AnnQueryCache&) noexcept { return *this; }
 
   std::shared_ptr<const PanoramaQuery> Get(const Basis& basis,

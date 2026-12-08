@@ -20,14 +20,11 @@
 
 #pragma once
 
+#include <fasttext.h>
+
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/fasttext_utils.hpp"
 
-namespace fasttext {
-
-class ImmutableFastText;
-class Dictionary;
-
-}  // namespace fasttext
 namespace duckdb {
 
 class SharedObjectCache;
@@ -57,8 +54,8 @@ class NearestNeighborsTokenizer final
     return "find_nearest_words";
   }
 
-  explicit NearestNeighborsTokenizer(const Options& options,
-                                     model_ptr model) noexcept;
+  NearestNeighborsTokenizer(TrackedAllocator<> alloc, const Options& options,
+                            model_ptr model) noexcept;
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
@@ -66,8 +63,9 @@ class NearestNeighborsTokenizer final
  private:
   model_ptr _model;
   std::shared_ptr<const fasttext::Dictionary> _model_dict;
-  std::vector<int32_t> _line_token_ids;
-  std::vector<int32_t> _line_token_label_ids;
+  fasttext::Ids _line_token_ids;
+  fasttext::Ids _line_token_label_ids;
+  fasttext::Predictions _neighbors;
   int32_t _top_k;
 };
 

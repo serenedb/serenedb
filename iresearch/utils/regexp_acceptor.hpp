@@ -36,6 +36,7 @@
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -105,15 +106,16 @@ class RegexpAcceptor {
   static constexpr int64_t kDefaultMaxMem = 64 << 20;
   static constexpr size_t kDefaultMaxDfaMem = size_t{16} << 20;
 
-  RegexpAcceptor(bytes_view pattern, RegexpSyntax syntax = RegexpSyntax::Perl,
+  RegexpAcceptor(TrackedAllocator<> alloc, bytes_view pattern,
+                 RegexpSyntax syntax = RegexpSyntax::Perl,
                  int64_t max_mem = kDefaultMaxMem,
                  size_t max_dfa_mem = kDefaultMaxDfaMem);
-  RegexpAcceptor(WildcardTag, bytes_view pattern,
+  RegexpAcceptor(TrackedAllocator<> alloc, WildcardTag, bytes_view pattern,
                  int64_t max_mem = kDefaultMaxMem,
                  size_t max_dfa_mem = kDefaultMaxDfaMem);
-  explicit RegexpAcceptor(std::span<const Part> parts,
-                          int64_t max_mem = kDefaultMaxMem,
-                          size_t max_dfa_mem = kDefaultMaxDfaMem);
+  RegexpAcceptor(TrackedAllocator<> alloc, std::span<const Part> parts,
+                 int64_t max_mem = kDefaultMaxMem,
+                 size_t max_dfa_mem = kDefaultMaxDfaMem);
   RegexpAcceptor(const RegexpAcceptor&) = delete;
   RegexpAcceptor& operator=(const RegexpAcceptor&) = delete;
   ~RegexpAcceptor();
@@ -129,19 +131,21 @@ class RegexpAcceptor {
   bool MatchesByLiteral() const noexcept { return _contained; }
 
   std::span<const duckdb::string_t> RequiredSuffixes() const noexcept {
-    return _suffixes;
+    return {_suffixes.begin(), _suffixes.size()};
   }
 
   std::span<const ExemptKey> ExemptKeys() const noexcept { return _exempt; }
 
-  bytes_view RequiredInfix() const noexcept { return _infix.AsBytesView(); }
+  bytes_view RequiredInfix() const noexcept {
+    return ViewCast<byte_type>(_infix.View());
+  }
 
   const KeyBytes& Bytes() const noexcept { return _bytes; }
 
   bool Finite() const noexcept { return _finite; }
 
   std::span<const duckdb::string_t> Literals() const noexcept {
-    return _literals;
+    return {_literals.begin(), _literals.size()};
   }
 
   const std::array<uint8_t, kMaxLabel + 1>& Bytemap() const noexcept {
@@ -256,10 +260,10 @@ class RegexpAcceptor {
   uint32_t _classes{0};
   State _start{nullptr};
   duckdb::string_t _lower{std::string_view{}};
-  std::span<const duckdb::string_t> _suffixes;
+  containers::TrackedStrings _suffixes{TrackedAllocator<>{_budget}};
   std::span<const ExemptKey> _exempt;
-  duckdb::string_t _infix{std::string_view{}};
-  std::span<const duckdb::string_t> _literals;
+  containers::OwnedString _infix{TrackedAllocator<>{_budget}};
+  containers::TrackedStrings _literals{TrackedAllocator<>{_budget}};
   KeyBytes _bytes;
   duckdb::string_t _error{std::string_view{}};
   bool _finite{false};

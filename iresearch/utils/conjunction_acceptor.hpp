@@ -75,7 +75,8 @@ class RegexpConjunction {
 
   using State = const Row*;
 
-  explicit RegexpConjunction(
+  RegexpConjunction(
+    TrackedAllocator<> alloc,
     std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
     size_t max_mem = RegexpAcceptor::kDefaultMaxDfaMem);
   RegexpConjunction(const RegexpConjunction&) = delete;
@@ -247,6 +248,7 @@ class FuzzyConjunction {
 
  protected:
   FuzzyConjunction(
+    TrackedAllocator<> alloc,
     std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
     bytes_view lower, const KeyBytes& bytes,
     const std::array<uint8_t, 256>& fuzzy_bytemap, size_t max_mem,
@@ -298,10 +300,12 @@ template<typename A>
 class FuzzyConjunctionOf final : public FuzzyConjunction {
  public:
   FuzzyConjunctionOf(
+    TrackedAllocator<> alloc,
     std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
     std::shared_ptr<const A> fuzzy,
     size_t max_mem = RegexpAcceptor::kDefaultMaxDfaMem)
-    : FuzzyConjunction{patterns,
+    : FuzzyConjunction{alloc,
+                       patterns,
                        fuzzy->LowerBound(),
                        fuzzy->Bytes(),
                        fuzzy->Bytemap(),
@@ -312,11 +316,11 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
     InternStart();
   }
 
-  static std::unique_ptr<const FuzzyConjunction> Make(
-    std::shared_ptr<const A> fuzzy,
+  static TrackedUniquePtr<const FuzzyConjunction> Make(
+    TrackedAllocator<> alloc, std::shared_ptr<const A> fuzzy,
     size_t max_mem = RegexpAcceptor::kDefaultMaxDfaMem) {
-    auto dfa = std::make_unique<const FuzzyConjunctionOf>(
-      std::span<const std::shared_ptr<const RegexpAcceptor>>{},
+    auto dfa = MakeTrackedUnique<FuzzyConjunctionOf>(
+      alloc, alloc, std::span<const std::shared_ptr<const RegexpAcceptor>>{},
       std::move(fuzzy), max_mem);
     if ((dfa->_fuzzy->MaxStates() + 2) * dfa->RowSize() > max_mem) {
       return nullptr;

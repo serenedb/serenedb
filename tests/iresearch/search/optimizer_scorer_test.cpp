@@ -36,8 +36,8 @@ namespace {
 
 inline constexpr irs::field_id kBodyId = 1;
 
-std::unique_ptr<irs::ByTerm> Term(std::string_view term) {
-  auto filter = std::make_unique<irs::ByTerm>();
+irs::TrackedUniquePtr<irs::ByTerm> Term(std::string_view term) {
+  auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   return filter;
@@ -70,7 +70,7 @@ irs::Filter::ptr Optimized(irs::Filter::ptr filter) {
 TEST(optimizer_scorer_test, single_child_collapse_keeps_the_scorer) {
   irs::RawTF tf;
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Scored("fox", tf), irs::Occur::Should);
   root->SetMinShouldMatch(1);
 
@@ -83,7 +83,7 @@ TEST(optimizer_scorer_test, single_child_collapse_keeps_the_scorer) {
 TEST(optimizer_scorer_test, term_clauses_keep_an_overridden_sibling_apart) {
   irs::RawTF tf;
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Scored("fox", tf), irs::Occur::Should);
   root->Add(Term("dog"), irs::Occur::Should);
   root->SetMinShouldMatch(1);
@@ -100,7 +100,7 @@ TEST(optimizer_scorer_test, term_clauses_keep_an_overridden_sibling_apart) {
 TEST(optimizer_scorer_test, term_clauses_group_around_an_override) {
   irs::RawTF tf;
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Scored("fox", tf), irs::Occur::Should);
   root->Add(Term("dog"), irs::Occur::Should);
   root->Add(Term("cat"), irs::Occur::Should);
@@ -120,7 +120,7 @@ TEST(optimizer_scorer_test, term_clauses_group_per_scorer) {
   irs::RawTF tf;
   irs::Unscored unscored;
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Scored("fox", tf), irs::Occur::Should);
   root->Add(Scored("dog", tf), irs::Occur::Should);
   root->Add(Scored("cat", unscored), irs::Occur::Should);
@@ -139,7 +139,7 @@ TEST(optimizer_scorer_test, term_clauses_group_per_scorer) {
 TEST(optimizer_scorer_test, term_clauses_survive_a_partial_min_match) {
   irs::RawTF tf;
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Scored("fox", tf), irs::Occur::Should);
   root->Add(Term("dog"), irs::Occur::Should);
   root->Add(Term("cat"), irs::Occur::Should);
@@ -155,7 +155,7 @@ TEST(optimizer_scorer_test, term_clauses_survive_a_partial_min_match) {
 }
 
 TEST(optimizer_scorer_test, term_clauses_unaffected_without_an_override) {
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Term("fox"), irs::Occur::Should);
   root->Add(Term("dog"), irs::Occur::Should);
   root->SetMinShouldMatch(1);
@@ -171,7 +171,7 @@ TEST(optimizer_scorer_test, term_clauses_unaffected_without_an_override) {
 TEST(optimizer_scorer_test, term_clauses_keep_agreeing_overrides) {
   irs::RawTF tf;
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Scored("fox", tf), irs::Occur::Should);
   root->Add(Scored("dog", tf), irs::Occur::Should);
   root->SetMinShouldMatch(1);
@@ -188,7 +188,7 @@ TEST(optimizer_scorer_test, term_clauses_keep_differing_overrides) {
   irs::RawTF tf;
   irs::Unscored unscored;
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Scored("fox", tf), irs::Occur::Should);
   root->Add(Scored("dog", unscored), irs::Occur::Should);
   root->SetMinShouldMatch(1);
@@ -207,7 +207,7 @@ TEST(optimizer_scorer_test, term_clauses_keep_differing_overrides) {
 TEST(optimizer_scorer_test, rules_replacing_a_node_carry_the_scorer_over) {
   irs::RawTF tf;
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Term("fox"), irs::Occur::Should);
   root->Add(Term("dog"), irs::Occur::Should);
   root->SetMinShouldMatch(1);
@@ -227,7 +227,7 @@ TEST(optimizer_scorer_test, rules_replacing_a_node_carry_the_scorer_over) {
 TEST(optimizer_scorer_test, lowering_a_wildcard_keeps_the_scorer) {
   irs::RawTF tf;
 
-  auto filter = std::make_unique<irs::ByWildcard>();
+  auto filter = irs::MakeTrackedObject<irs::ByWildcard>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   filter->mutable_options()->term =
     irs::ViewCast<irs::byte_type>(std::string_view{"fo%"});
@@ -242,7 +242,7 @@ TEST(optimizer_scorer_test, lowering_a_wildcard_keeps_the_scorer) {
 TEST(optimizer_scorer_test, lowering_an_edit_distance_keeps_the_scorer) {
   irs::Unscored unscored;
 
-  auto filter = std::make_unique<irs::ByEditDistance>();
+  auto filter = irs::MakeTrackedObject<irs::ByEditDistance>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   auto* opts = filter->mutable_options();
   opts->term = irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
@@ -256,7 +256,7 @@ TEST(optimizer_scorer_test, lowering_an_edit_distance_keeps_the_scorer) {
 }
 
 irs::Filter::ptr ExactFuzzyPrefix() {
-  auto filter = std::make_unique<irs::ByEditDistance>();
+  auto filter = irs::MakeTrackedObject<irs::ByEditDistance>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   auto* opts = filter->mutable_options();
   opts->term = irs::ViewCast<irs::byte_type>(std::string_view{"fo"});
@@ -286,7 +286,7 @@ TEST(optimizer_scorer_test, a_ranked_exact_fuzzy_prefix_stays_fuzzy) {
   ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), constant_scored->type());
   ASSERT_EQ(&constant, constant_scored->GetScorer());
 
-  auto group = std::make_unique<irs::BooleanFilter>();
+  auto group = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   group->Add(ExactFuzzyPrefix(), irs::Occur::Must);
   group->SetScorer(&constant);
   auto grouped = Optimized(std::move(group));
@@ -300,7 +300,7 @@ TEST(optimizer_scorer_test, a_replacement_keeps_its_own_scorer) {
   irs::RawTF tf;
   irs::Unscored unscored;
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   root->Add(Scored("fox", unscored), irs::Occur::Should);
   root->SetMinShouldMatch(1);
   root->SetScorer(&tf);

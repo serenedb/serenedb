@@ -107,7 +107,7 @@ TEST_P(FormatTestCase, fields_seek_ge) {
   auto& segment = reader[0];
   auto field = segment.Field(kFieldId, irs::NumericLayout::kNumbers);
   ASSERT_NE(nullptr, field);
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
 
   std::vector<irs::bstring> all_terms;
@@ -384,7 +384,7 @@ TEST_P(FormatTestCase, fields_read_write) {
     ASSERT_TRUE(index->Fields(999).empty());
     ASSERT_EQ(1, index->Fields(field.id).size());
     auto term_reader = index->Fields(field.id).front();
-    irs::LocalBudget arena_budget;
+    irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
 
     ASSERT_EQ(irs::StringLayout::kStrings, term_reader->meta().dict);
@@ -413,14 +413,17 @@ TEST_P(FormatTestCase, fields_read_write) {
            ++expected_sorted_term) {
         // A term that exists has postings, so a non-zero `docs_count` is both
         // the record and the found/absent answer.
-        ASSERT_GT(term_reader->Lookup(*expected_sorted_term).docs_count, 0);
+        ASSERT_GT(
+          term_reader->Lookup(*expected_sorted_term, TestAccount()).docs_count,
+          0);
       }
       irs::bstring above_max{term_reader->max()};
       above_max += irs::byte_type{0xFF};
-      ASSERT_EQ(0, term_reader->Lookup(above_max).docs_count);
-      ASSERT_EQ(
-        0,
-        term_reader->Lookup(irs::kEmptyStringView<irs::byte_type>).docs_count);
+      ASSERT_EQ(0, term_reader->Lookup(above_max, TestAccount()).docs_count);
+      ASSERT_EQ(0,
+                term_reader
+                  ->Lookup(irs::kEmptyStringView<irs::byte_type>, TestAccount())
+                  .docs_count);
     }
 
     // check terms using single "seek"

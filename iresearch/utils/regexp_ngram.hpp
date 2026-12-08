@@ -22,11 +22,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <duckdb/common/types/string_type.hpp>
 #include <string>
-#include <vector>
+#include <utility>
 
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "re2/re2.h"
 
 namespace irs {
@@ -34,7 +37,7 @@ namespace irs {
 // A condition every term matched by a regexp satisfies, after Cox's trigram
 // index query. `Literal` holds when `literal` is a substring of the term
 // wrapped in the boundary byte on both sides.
-struct GramQuery {
+struct GramNode {
   enum class Kind : uint8_t {
     All,
     None,
@@ -44,12 +47,41 @@ struct GramQuery {
   };
 
   Kind kind{Kind::All};
-  bstring literal;
-  std::vector<GramQuery> children;
+  duckdb::string_t literal{uint32_t{0}};
+  containers::TrackedBuffer<GramNode> children;
   bool begin{false};
   bool end{false};
+};
 
-  bool operator==(const GramQuery&) const = default;
+bool operator==(const GramNode& lhs, const GramNode& rhs) noexcept;
+
+class GramQuery {
+ public:
+  using Kind = GramNode::Kind;
+
+  explicit GramQuery(TrackedAllocator<> alloc) noexcept : _alloc{alloc} {}
+  GramQuery(TrackedAllocator<> alloc, Kind kind) noexcept
+    : _alloc{alloc}, _root{.kind = kind} {}
+  GramQuery(TrackedAllocator<> alloc, GramNode root) noexcept
+    : _alloc{alloc}, _root{std::move(root)} {}
+  GramQuery(GramQuery&& other) noexcept;
+  GramQuery& operator=(GramQuery&& other) noexcept;
+  ~GramQuery();
+
+  auto& operator*(this auto& self) noexcept { return self._root; }
+  auto* operator->(this auto& self) noexcept { return &self._root; }
+
+  GramNode Release() && noexcept;
+
+  TrackedAllocator<> get_allocator() const noexcept { return _alloc; }
+
+  bool operator==(const GramQuery& other) const noexcept {
+    return _root == other._root;
+  }
+
+ private:
+  TrackedAllocator<> _alloc;
+  GramNode _root;
 };
 
 struct GramQueryLimits {
@@ -65,12 +97,13 @@ struct GramPlan {
   bool exact{false};
 };
 
-re2::RE2::Options RegexpOptions(RegexpSyntax syntax, bool bytes = false);
+re2::RE2::Options RegexpOptions(RegexpSyntax syntax, bool bytes,
+                                TrackedAllocator<> alloc);
 
 GramPlan ExtractGramQuery(bytes_view pattern, RegexpSyntax syntax,
                           size_t gram_size, byte_type boundary,
-                          const GramQueryLimits& limits = {},
-                          bool bytes = false);
+                          const GramQueryLimits& limits, bool bytes,
+                          TrackedAllocator<> alloc);
 
 size_t LeafCount(const GramQuery& query) noexcept;
 

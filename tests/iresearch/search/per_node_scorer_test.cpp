@@ -44,7 +44,7 @@ using namespace tests;
 inline constexpr irs::field_id kBodyId = 1;
 
 irs::Filter::ptr ScoredTerm(std::string_view term, const irs::Scorer& scorer) {
-  auto inner = std::make_unique<irs::ByTerm>();
+  auto inner = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   *inner->mutable_field_id() = kBodyId;
   inner->mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   inner->SetScorer(&scorer);
@@ -56,9 +56,9 @@ irs::Filter::ptr Scored(irs::Filter::ptr inner, const irs::Scorer& scorer) {
   return inner;
 }
 
-std::unique_ptr<irs::ByPhrase> Phrase(
+irs::TrackedUniquePtr<irs::ByPhrase> Phrase(
   std::initializer_list<std::string_view> terms) {
-  auto phrase = std::make_unique<irs::ByPhrase>();
+  auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *phrase->mutable_field_id() = kBodyId;
   for (auto term : terms) {
     phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -67,13 +67,13 @@ std::unique_ptr<irs::ByPhrase> Phrase(
   return phrase;
 }
 
-std::unique_ptr<irs::ByNGramSimilarity> NGram(
+irs::TrackedUniquePtr<irs::ByNGramSimilarity> NGram(
   std::initializer_list<std::string_view> ngrams, float threshold) {
-  auto filter = std::make_unique<irs::ByNGramSimilarity>();
+  auto filter = irs::MakeTrackedObject<irs::ByNGramSimilarity>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   auto* opts = filter->mutable_options();
   for (auto ngram : ngrams) {
-    opts->ngrams.emplace_back(irs::ViewCast<irs::byte_type>(ngram));
+    opts->ngrams.push_back(ngram);
   }
   opts->threshold = threshold;
   return filter;
@@ -83,7 +83,7 @@ void AddTerm(irs::BooleanFilter& filter, std::string_view term) {
   filter.Add(
     irs::TermClause{
       .field = kBodyId,
-      .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+      .term = term,
     },
     irs::Occur::Should);
 }
@@ -150,7 +150,7 @@ TEST_P(PerNodeScorerTest, branch_scorer_overrides_the_query_scorer) {
   irs::RawBoost raw_boost;
 
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     AddTerm(filter, "fox");
     AddTerm(filter, "cat");
     filter.SetMinShouldMatch(1);
@@ -164,7 +164,7 @@ TEST_P(PerNodeScorerTest, branch_scorer_overrides_the_query_scorer) {
   }
 
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     AddTerm(filter, "fox");
     filter.Add(ScoredTerm("cat", raw_boost), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -206,12 +206,11 @@ TEST_P(PerNodeScorerTest, override_on_an_excluded_branch_changes_nothing) {
   irs::RawBoost raw_boost;
 
   auto build = [&](bool with_override) {
-    auto root = std::make_unique<irs::BooleanFilter>();
+    auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     root->Add(
       irs::TermClause{
         .field = kBodyId,
-        .term =
-          irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("fox"))},
+        .term = "fox",
       },
       irs::Occur::Must);
     if (with_override) {
@@ -220,8 +219,7 @@ TEST_P(PerNodeScorerTest, override_on_an_excluded_branch_changes_nothing) {
       root->Add(
         irs::TermClause{
           .field = kBodyId,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(
-            std::string_view("cat"))},
+          .term = "cat",
         },
         irs::Occur::MustNot);
     }
@@ -245,7 +243,7 @@ TEST_P(PerNodeScorerTest, unscored_branch_contributes_no_score) {
   irs::RawTF raw_tf;
   irs::Unscored unscored;
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   AddTerm(filter, "fox");
   filter.Add(ScoredTerm("cat", unscored), irs::Occur::Should);
   filter.SetMinShouldMatch(1);
@@ -265,7 +263,7 @@ TEST_P(PerNodeScorerTest, phrase_branch_scorer_overrides_the_query_scorer) {
   irs::RawBoost raw_boost;
 
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     AddTerm(filter, "cat");
     filter.Add(Phrase({"fox"}), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -279,7 +277,7 @@ TEST_P(PerNodeScorerTest, phrase_branch_scorer_overrides_the_query_scorer) {
   }
 
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     AddTerm(filter, "cat");
     filter.Add(Scored(Phrase({"fox"}), raw_boost), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -299,7 +297,7 @@ TEST_P(PerNodeScorerTest, unscored_phrase_branch_contributes_no_score) {
   irs::RawTF raw_tf;
   irs::Unscored unscored;
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   AddTerm(filter, "cat");
   filter.Add(Scored(Phrase({"fox"}), unscored), irs::Occur::Should);
   filter.SetMinShouldMatch(1);
@@ -318,9 +316,10 @@ TEST_P(PerNodeScorerTest, all_branch_honours_the_override) {
   irs::RawTF raw_tf;
   irs::ConstantScore constant{42.f};
 
-  irs::BooleanFilter baseline;
+  irs::BooleanFilter baseline{TestAccount()};
   AddTerm(baseline, "fox");
-  baseline.Add(std::make_unique<irs::All>(), irs::Occur::Should);
+  baseline.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Should);
   baseline.SetMinShouldMatch(1);
   const auto before = Score(baseline, raw_tf);
   ASSERT_EQ(3u, before.size());
@@ -331,9 +330,9 @@ TEST_P(PerNodeScorerTest, all_branch_honours_the_override) {
     ASSERT_FLOAT_EQ(1.f, (it++)->second);
   }
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   AddTerm(filter, "fox");
-  filter.Add(Scored(std::make_unique<irs::All>(), constant),
+  filter.Add(Scored(irs::MakeTrackedObject<irs::All>(TestAccount()), constant),
              irs::Occur::Should);
   filter.SetMinShouldMatch(1);
   const auto after = Score(filter, raw_tf);
@@ -355,21 +354,21 @@ TEST_P(PerNodeScorerTest, lowered_wildcard_branch_honours_the_override) {
   // `fo%` lowers to a prefix before any segment is touched; the node's own
   // scorer has to survive the rewrite.
   const auto wildcard = [] {
-    auto node = std::make_unique<irs::ByWildcard>();
+    auto node = irs::MakeTrackedObject<irs::ByWildcard>(TestAccount());
     *node->mutable_field_id() = kBodyId;
     node->mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view{"fo%"});
     return node;
   };
 
-  irs::BooleanFilter baseline;
+  irs::BooleanFilter baseline{TestAccount()};
   AddTerm(baseline, "cat");
   baseline.Add(wildcard(), irs::Occur::Should);
   baseline.SetMinShouldMatch(1);
   const auto before =
     Score(*tests::Optimized(std::move(baseline), &raw_tf), raw_tf);
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   AddTerm(filter, "cat");
   filter.Add(Scored(wildcard(), unscored), irs::Occur::Should);
   filter.SetMinShouldMatch(1);
@@ -386,14 +385,14 @@ TEST_P(PerNodeScorerTest, ngram_branch_honours_the_override) {
   irs::RawTF raw_tf;
   irs::Unscored unscored;
 
-  irs::BooleanFilter baseline;
+  irs::BooleanFilter baseline{TestAccount()};
   AddTerm(baseline, "cat");
   baseline.Add(NGram({"fox", "dog"}, 0.5f), irs::Occur::Should);
   baseline.SetMinShouldMatch(1);
   const auto before = Score(baseline, raw_tf);
   ASSERT_EQ(3u, before.size());
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   AddTerm(filter, "cat");
   filter.Add(Scored(NGram({"fox", "dog"}, 0.5f), unscored), irs::Occur::Should);
   filter.SetMinShouldMatch(1);
@@ -413,7 +412,7 @@ TEST_P(PerNodeScorerTest, override_on_a_group_reaches_a_phrase_leaf) {
   irs::RawTF raw_tf;
   irs::Unscored unscored;
 
-  auto group = std::make_unique<irs::BooleanFilter>();
+  auto group = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   AddTerm(*group, "cat");
   group->Add(Phrase({"fox"}), irs::Occur::Should);
   group->SetMinShouldMatch(1);

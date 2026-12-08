@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -54,7 +52,6 @@
 #include "iresearch/search/probe/plan.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/owned.hpp"
 
 namespace irs::detail::builder {
 
@@ -193,17 +190,16 @@ Result<Family> MakeDisjunctionOfTerms(std::span<const Term> terms,
 
 template<typename Family, typename Ctx>
 Result<Family> MakeWindowOfNodes(std::span<const PostingClause> terms,
-                                 std::span<const QueryBuilder* const> filters,
+                                 std::span<const QueryBuilder::ptr> filters,
                                  const SegmentView& segment, const Ctx& ctx) {
   auto& memory = Family::MemoryOf(ctx);
   auto local = ArenaAllocator{memory.Account()};
-  ArenaVector<FillNode*> nodes{local};
-  absl::Cleanup drop = [&] noexcept { DestroyEach(nodes); };
+  ArenaVector<FillNode::ptr> nodes{local};
   const auto take = [&](FillNode::ptr node) {
     if (!node) {
       return false;
     }
-    PushOwned(nodes, std::move(node));
+    nodes.emplace_back(std::move(node));
     return true;
   };
   if (!VisitOrderedOf(
@@ -220,11 +216,10 @@ Result<Family> MakeWindowOfNodes(std::span<const PostingClause> terms,
   return Family::template MakeWindow<fill::Erased, Others, utils::Empty,
                                      utils::Empty>(
     ctx, ScoreMergeType::Noop, utils::Empty{},
-    std::forward_as_tuple(FillNode::ptr{std::exchange(nodes.front(), nullptr)}),
+    std::forward_as_tuple(std::move(nodes.front())),
     std::forward_as_tuple(memory, nodes.size() - 1,
                           [&](fill::Erased& leaf, size_t i) {
-                            leaf = fill::Erased{FillNode::ptr{
-                              std::exchange(nodes[i + 1], nullptr)}};
+                            leaf = fill::Erased{std::move(nodes[i + 1])};
                           }),
     std::forward_as_tuple(), std::forward_as_tuple());
 }
@@ -255,7 +250,7 @@ template<typename Family, typename P = NoPins, typename Term, typename Scoring,
 Result<Family> MakeWindowDisjunction(std::span<const Term> terms,
                                      const TermReader* field,
                                      const duckdb::InputFile* doc,
-                                     ArenaVector<FillNode*>& rest,
+                                     ArenaVector<FillNode::ptr>& rest,
                                      const Scoring& scoring, const Ctx& ctx,
                                      score_t absorbed) {
   return BuildWindowSet<Result<Family>, P>(
@@ -340,10 +335,10 @@ inline constexpr bool kWindowBatches =
   requires { requires Family::kWindowBatches; };
 
 template<typename Family, typename P = NoPins, typename Ctx>
-Result<Family> MakeWindowConjunction(
-  std::span<const PostingClause> terms,
-  std::span<const QueryBuilder* const> filters, const SegmentView& segment,
-  const Ctx& ctx) {
+Result<Family> MakeWindowConjunction(std::span<const PostingClause> terms,
+                                     std::span<const QueryBuilder::ptr> filters,
+                                     const SegmentView& segment,
+                                     const Ctx& ctx) {
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if constexpr (Family::kWindowNodes) {
     if (!filters.empty()) {
@@ -369,7 +364,7 @@ Result<Family> MakeWindowConjunction(
 
 template<typename Result, typename P = NoPins, typename Term, typename Make>
 Result BuildNegationWindow(PlanMemory& memory, std::span<const Term> terms,
-                           std::span<const QueryBuilder* const> filters,
+                           std::span<const QueryBuilder::ptr> filters,
                            const SegmentView& segment, Make&& make) {
   SDB_ASSERT(!terms.empty() || !filters.empty());
   using Excludes = fill::FilledAndNot<fill::SetLeaves<fill::Erased>>;
@@ -380,8 +375,7 @@ Result BuildNegationWindow(PlanMemory& memory, std::span<const Term> terms,
         std::forward<decltype(lead)>(lead), std::forward_as_tuple());
     }
     auto local = ArenaAllocator{memory.Account()};
-    ArenaVector<FillNode*> nodes{local};
-    absl::Cleanup drop = [&] noexcept { DestroyEach(nodes); };
+    ArenaVector<FillNode::ptr> nodes{local};
     if (!CollectFills(memory, terms, split.rest, nullptr, segment, nodes)) {
       return {};
     }
@@ -389,11 +383,10 @@ Result BuildNegationWindow(PlanMemory& memory, std::span<const Term> terms,
       std::forward<decltype(lead)>(lead),
       std::forward_as_tuple(
         std::piecewise_construct,
-        std::forward_as_tuple(
-          memory, nodes.size(), [&](fill::Erased& leaf, size_t i) {
-            leaf =
-              fill::Erased{FillNode::ptr{std::exchange(nodes[i], nullptr)}};
-          })));
+        std::forward_as_tuple(memory, nodes.size(),
+                              [&](fill::Erased& leaf, size_t i) {
+                                leaf = fill::Erased{std::move(nodes[i])};
+                              })));
   };
   return ResolveMask<P, Result>(
     split.masked, segment,
@@ -410,7 +403,7 @@ Result BuildNegationWindow(PlanMemory& memory, std::span<const Term> terms,
 template<typename Family, typename Ctx>
 Result<Family> MakeWindowNegation(
   std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Ctx& ctx) {
   return BuildNegationWindow<Result<Family>>(
     Family::MemoryOf(ctx), exclude_terms, exclude_filters, segment,
@@ -427,9 +420,9 @@ Result<Family> MakeWindowNegation(
 template<typename Family, typename P, typename Ctx>
 Result<Family> MakeWindowExclusion(
   std::span<const PostingClause> terms,
-  std::span<const QueryBuilder* const> filters,
+  std::span<const QueryBuilder::ptr> filters,
   std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
   SDB_ASSERT(!terms.empty() || !filters.empty());
   auto& memory = Family::MemoryOf(ctx);
@@ -497,7 +490,7 @@ Result<Family> MakeWindowExclusion(
 template<typename Family, typename P = NoPins, typename Scoring, typename Ctx>
 Result<Family> MakeWindowThreshold(std::span<const PostingClause> terms,
                                    const duckdb::InputFile* doc,
-                                   ArenaVector<FillNode*>& rest,
+                                   ArenaVector<FillNode::ptr>& rest,
                                    uint32_t min_match, const Scoring& scoring,
                                    const Ctx& ctx, score_t absorbed) {
   auto& memory = Family::MemoryOf(ctx);
@@ -551,7 +544,7 @@ template<typename Family, typename P = NoPins, typename Scoring, typename Make,
          typename Ctx>
 Result<Family> BuildSparseConjunction(
   std::span<const PostingClause> terms,
-  std::span<const QueryBuilder* const> filters, const SegmentView& segment,
+  std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
   const Ctx& ctx, const Scoring& scoring, Make&& make) {
   auto& memory = Family::MemoryOf(ctx);
   if constexpr (kScores<Scoring>) {
@@ -573,10 +566,10 @@ Result<Family> BuildSparseConjunction(
 
 template<typename Family, typename P = NoPins, typename Scoring, typename Score,
          typename Ctx>
-Result<Family> MakeSparseConjunction(
-  std::span<const PostingClause> terms,
-  std::span<const QueryBuilder* const> filters, const SegmentView& segment,
-  const Ctx& ctx, const Scoring& scoring, Score score) {
+Result<Family> MakeSparseConjunction(std::span<const PostingClause> terms,
+                                     std::span<const QueryBuilder::ptr> filters,
+                                     const SegmentView& segment, const Ctx& ctx,
+                                     const Scoring& scoring, Score score) {
   return BuildSparseConjunction<Family, P>(
     terms, filters, segment, ctx, scoring,
     [&]<typename Head, typename Tail>(auto&& head,
@@ -592,7 +585,7 @@ Result<Family> MakeSparseConjunction(
 template<typename Family, typename P = NoPins, typename Score, typename Ctx>
 Result<Family> MakeSparseExclusionOf(
   LeadNode::ptr include, std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, uint64_t candidates, const Ctx& ctx,
   ScoreMergeType merge, Score score) {
   SDB_ASSERT(include);
@@ -610,7 +603,7 @@ Result<Family> MakeSparseExclusionOf(
 template<typename Family, typename Ctx>
 Result<Family> MakeSparseNegation(
   std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
   if (OnlyMask(exclude_terms, exclude_filters)) {
     return MakeWindowNegation<Family>(exclude_terms, exclude_filters, segment,
@@ -647,9 +640,9 @@ Result<Family> MakeSparseNegation(
 template<typename Family, typename P, typename Ctx>
 Result<Family> MakeSparseExclusion(
   std::span<const PostingClause> terms,
-  std::span<const QueryBuilder* const> filters,
+  std::span<const QueryBuilder::ptr> filters,
   std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
   SDB_ASSERT(!terms.empty() || !filters.empty());
   auto& memory = Family::MemoryOf(ctx);
@@ -705,15 +698,14 @@ Result<Family> MakeSparseExclusion(
 template<typename Family, typename P = NoPins, typename Term, typename Scoring,
          typename Ctx>
 Result<Family> MakeDisjunction(std::span<const Term> terms,
-                               std::span<const QueryBuilder* const> filters,
+                               std::span<const QueryBuilder::ptr> filters,
                                const TermReader* field,
                                const SegmentView& segment,
                                const Scoring& scoring, const Ctx& ctx,
                                score_t absorbed) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   const duckdb::InputFile* doc = nullptr;
-  ArenaVector<FillNode*> rest{Family::MemoryOf(ctx)};
-  absl::Cleanup drop = [&] noexcept { DestroyEach(rest); };
+  ArenaVector<FillNode::ptr> rest{Family::MemoryOf(ctx)};
   if (!CollectDense(terms, filters, field, doc, rest,
                     [&](const QueryBuilder& child) {
                       return PlanFillOf<Family>(child, ctx, scoring);
@@ -739,15 +731,14 @@ Result<Family> MakeDisjunction(std::span<const Term> terms,
 
 template<typename Family, typename P = NoPins, typename Scoring, typename Ctx>
 Result<Family> MakeThreshold(std::span<const PostingClause> terms,
-                             std::span<const QueryBuilder* const> filters,
+                             std::span<const QueryBuilder::ptr> filters,
                              const SegmentView& segment, uint32_t min_match,
                              const Scoring& scoring, const Ctx& ctx,
                              score_t absorbed) {
   SDB_ASSERT(min_match > 1);
   const duckdb::InputFile* doc = nullptr;
   auto local = ArenaAllocator{Family::MemoryOf(ctx).Account()};
-  ArenaVector<FillNode*> rest{local};
-  absl::Cleanup drop = [&] noexcept { DestroyEach(rest); };
+  ArenaVector<FillNode::ptr> rest{local};
   if (!CollectDense(terms, filters, nullptr, doc, rest,
                     [&](const QueryBuilder& child) {
                       return PlanFillOf<Family>(child, ctx, scoring);

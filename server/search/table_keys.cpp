@@ -190,10 +190,10 @@ TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
                        })) {
       spec.key.types = spec.types;
     }
-    auto referencing = irs::MakeRootShared<const Referencing>(
-      Referencing{.table = table.Storage()->GetId(),
-                  .field = spec.key.field,
-                  .referenced = spec.referenced_field});
+    auto referencing = irs::MakeTrackedShared<const Referencing>(
+      irs::GlobalAccount(), Referencing{.table = table.Storage()->GetId(),
+                                        .field = spec.key.field,
+                                        .referenced = spec.referenced_field});
     parent->Storage()->AddReferencing(referencing);
     keys.referencing.push_back(std::move(referencing));
     keys.specs.push_back(std::move(spec));
@@ -378,13 +378,16 @@ void KeyProbe::ForEach(std::string_view key,
                        absl::FunctionRef<bool(const KeyHolder&)> visit) const {
   bool more = true;
   for (const auto& source : _segments) {
-    source.field->ReadDocs(Bytes(key), [&](irs::doc_id_t doc) {
-      if (source.masks.Contains(doc)) {
-        return true;
-      }
-      more = visit({.segment = source.id, .doc = doc});
-      return more;
-    });
+    source.field->ReadDocs(
+      Bytes(key),
+      [&](irs::doc_id_t doc) {
+        if (source.masks.Contains(doc)) {
+          return true;
+        }
+        more = visit({.segment = source.id, .doc = doc});
+        return more;
+      },
+      irs::GlobalAccount());
     if (!more) {
       return;
     }
@@ -427,7 +430,8 @@ void KeyProbe::ForEachSorted(
           visit(rest[i], {.segment = source.id, .doc = doc});
           return false;
         });
-      });
+      },
+      irs::GlobalAccount());
     std::erase_if(rest, [&](uint32_t index) { return found[index]; });
   }
 }
@@ -450,7 +454,7 @@ void ForEachSegmentKey(
     const irs::DocumentMask* gone = nullptr;
     irs::SeekTermIterator::ptr terms;
   };
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ArenaAllocator arena{budget};
   std::vector<Cursor> cursors;
   cursors.reserve(segments.size());
@@ -550,7 +554,7 @@ std::vector<std::string> SplitSegmentKeys(
       continue;
     }
     const auto share = std::max<uint64_t>(1, wanted * reader->size() / total);
-    reader->SampleTerms(share * kSampleRunBytes,
+    reader->SampleTerms(share * kSampleRunBytes, irs::GlobalAccount(),
                         [&](std::span<const irs::bytes_view> run) {
                           for (const auto term : run) {
                             samples.emplace_back(Chars(term));

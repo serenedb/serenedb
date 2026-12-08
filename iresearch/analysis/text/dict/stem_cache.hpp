@@ -36,7 +36,12 @@ namespace irs::analysis::dict {
 class StemCache {
  public:
   explicit StemCache(TrackedAllocator<> alloc)
-    : _stems{alloc}, _arena{alloc.Budget()} {}
+    : _stems{alloc}, _alloc{alloc}, _arena{alloc.Budget()} {}
+
+  StemCache(const StemCache&) = delete;
+  StemCache& operator=(const StemCache&) = delete;
+
+  ~StemCache() { _stems.FreeLongKeys(_alloc); }
 
   IRS_FORCE_INLINE const duckdb::string_t* Find(
     const duckdb::string_t& word) const noexcept {
@@ -59,6 +64,7 @@ class StemCache {
   void Compact();
 
   StringMap<duckdb::string_t, containers::TrackedFlatHashMap> _stems;
+  TrackedAllocator<> _alloc;
   ArenaAllocator _arena;
 };
 

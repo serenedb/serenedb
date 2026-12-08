@@ -48,14 +48,13 @@ ColWriter::~ColWriter() {
   if (_out && !_committed) {
     Rollback();
   }
-  containers::FreeTracked(_columns, _alloc);
 }
 
 void ColWriter::EnsureOut() {
   if (_out) {
     return;
   }
-  _out = format_utils::PrepareOutput(_tracker, kColFile);
+  _out = format_utils::PrepareOutput(_tracker, kColFile, _alloc);
   _write_ctx =
     MakeTrackedUnique<WriteContext>(_alloc, _db->GetBufferManager(), *_out);
 }
@@ -81,10 +80,10 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
   if (!_deferred) {
     EnsureOut();
   }
-  auto& writer = containers::EmplaceTracked<ColumnWriter>(
-    _columns, _alloc, *this, id, std::move(type), options, _deferred);
-  _by_id.emplace(id, _columns.size() - 1);
-  return writer;
+  _by_id.emplace(id, _columns.size());
+  auto& writer = _columns.emplace_back(std::in_place, *this, id,
+                                       std::move(type), options, _deferred);
+  return *writer;
 }
 
 ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
@@ -102,11 +101,11 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
   return OpenColumn(id, std::move(type), options);
 }
 
-ColumnMeta ColWriter::Close(ColumnWriter*& writer) {
+ColumnMeta ColWriter::Close(std::optional<ColumnWriter>& writer) {
   SDB_ASSERT(writer);
   writer->Finish();
   auto meta = writer->TakeMeta();
-  DeleteTracked(_alloc, std::exchange(writer, nullptr));
+  writer.reset();
   return meta;
 }
 
@@ -130,7 +129,7 @@ containers::Fixed<StagedColumn> ColWriter::Snapshot(
 
 size_t ColWriter::StagedBytes() const noexcept {
   size_t bytes = 0;
-  for (const auto* writer : _columns) {
+  for (const auto& writer : _columns) {
     bytes += writer->StagedBytes();
   }
   return bytes;
@@ -155,8 +154,8 @@ bool ColWriter::Commit(uint64_t target_row,
     return true;
   }
   if (_columns.empty() && !_out) {
-    _reader =
-      std::make_shared<const SegmentColumns>(*_db, nullptr, ColFooter{});
+    _reader = MakeTrackedShared<const SegmentColumns>(_alloc, *_db, nullptr,
+                                                      ColFooter{});
     _committed = true;
     return true;
   }
@@ -194,8 +193,8 @@ bool ColWriter::Commit(uint64_t target_row,
     });
   auto file = format_utils::CloseOutput(*_out, _tracker, kColFile, footer_len);
   _out.reset();
-  _reader =
-    std::make_shared<const SegmentColumns>(*_db, std::move(file), footer);
+  _reader = MakeTrackedShared<const SegmentColumns>(_alloc, *_db,
+                                                    std::move(file), footer);
   _committed = true;
   return true;
 }

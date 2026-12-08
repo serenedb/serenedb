@@ -34,28 +34,28 @@ IRS_FORCE_INLINE inline uint32_t ClassifyUtf8LeadBlock(
 }  // namespace
 
 size_t BuildUtf8CpBounds(const byte_type* data, size_t size, bool valid_utf8,
-                         containers::TrackedBuffer<uint32_t>& out,
-                         TrackedAllocator<> alloc) {
+                         TrackedVector<uint32_t>& out) {
+  if (out.size() < size + 1) {
+    out.resize(size + 1);
+  }
+  uint32_t* bounds = out.data();
   size_t n = 0;
-  out.Overwrite(alloc, size + 1, [&](uint32_t* bounds) {
-    if (valid_utf8) {
-      DrainClassified(
-        data, size, true,
-        [](const byte_type* block)
-          IRS_FORCE_INLINE { return ClassifyUtf8LeadBlock(block); },
-        [](byte_type c)
-          IRS_FORCE_INLINE { return !duckdb::Utf8Proc::IsContinuation(c); },
-        [&](size_t pos)
-          IRS_FORCE_INLINE { bounds[n++] = static_cast<uint32_t>(pos); });
-    } else {
-      const auto* end = data + size;
-      for (const auto* it = data; it != end; it = utf8_utils::Next(it, end)) {
-        bounds[n++] = static_cast<uint32_t>(it - data);
-      }
+  if (valid_utf8) {
+    DrainClassified(
+      data, size, true,
+      [](const byte_type* block)
+        IRS_FORCE_INLINE { return ClassifyUtf8LeadBlock(block); },
+      [](byte_type c)
+        IRS_FORCE_INLINE { return !duckdb::Utf8Proc::IsContinuation(c); },
+      [&](size_t pos)
+        IRS_FORCE_INLINE { bounds[n++] = static_cast<uint32_t>(pos); });
+  } else {
+    const auto* end = data + size;
+    for (const auto* it = data; it != end; it = utf8_utils::Next(it, end)) {
+      bounds[n++] = static_cast<uint32_t>(it - data);
     }
-    bounds[n] = static_cast<uint32_t>(size);
-    return n + 1;
-  });
+  }
+  bounds[n] = static_cast<uint32_t>(size);
   return n;
 }
 

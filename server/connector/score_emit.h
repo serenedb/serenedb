@@ -125,8 +125,9 @@ struct VectorScorerOptions {
 };
 
 irs::Filter::ptr MakeVectorFilter(
-  const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner,
-  float radius, std::shared_ptr<const irs::Filter> index_part = nullptr,
+  irs::TrackedAllocator<> alloc, const VectorScorerOptions& vs,
+  std::shared_ptr<const irs::Filter> inner, float radius,
+  std::shared_ptr<const irs::Filter> index_part = nullptr,
   bool has_column_part = false);
 
 }  // namespace sdb::connector

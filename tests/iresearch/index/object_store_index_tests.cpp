@@ -110,7 +110,7 @@ TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_its_block) {
   store.ResetRequests();
 
   const auto term = irs::ViewCast<irs::byte_type>(std::string_view{"A"});
-  irs::ByTerm filter;
+  irs::ByTerm filter{TestAccount()};
   *filter.mutable_field_id() = tests::FieldIdFor("name");
   filter.mutable_options()->term = term;
   for (const auto& segment : reader) {
@@ -122,7 +122,7 @@ TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_its_block) {
   for (const auto& segment : reader) {
     const auto* terms = segment.Field(tests::FieldIdFor("name"));
     ASSERT_NE(nullptr, terms);
-    EXPECT_EQ(1, terms->Lookup(term).docs_count);
+    EXPECT_EQ(1, terms->Lookup(term, TestAccount()).docs_count);
     EXPECT_FALSE(filter.Prefetch(segment));
   }
   EXPECT_EQ(3, store.Requests().get);
@@ -152,7 +152,7 @@ TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
 
   const auto term =
     irs::ViewCast<irs::byte_type>(std::string_view{"name-2048"});
-  irs::ByTerm filter;
+  irs::ByTerm filter{TestAccount()};
   *filter.mutable_field_id() = tests::FieldIdFor("name");
   filter.mutable_options()->term = term;
   for (const auto& segment : reader) {
@@ -164,7 +164,7 @@ TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
   for (const auto& segment : reader) {
     const auto* terms = segment.Field(tests::FieldIdFor("name"));
     ASSERT_NE(nullptr, terms);
-    EXPECT_EQ(1, terms->Lookup(term).docs_count);
+    EXPECT_EQ(1, terms->Lookup(term, TestAccount()).docs_count);
     EXPECT_FALSE(filter.Prefetch(segment));
   }
   EXPECT_EQ(3, store.Requests().get);
@@ -202,7 +202,7 @@ TEST(ObjectStoreIndexTest, norms_are_read_when_first_scored) {
   for (const auto& segment : reader) {
     const auto* terms = segment.Field(kText);
     ASSERT_NE(nullptr, terms);
-    EXPECT_NE(0, terms->Lookup(term).docs_count);
+    EXPECT_NE(0, terms->Lookup(term, TestAccount()).docs_count);
   }
   const auto opened = store.Requests();
   for (const auto& segment : reader) {
@@ -711,8 +711,9 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
   const auto meta = [&](irs::field_id field, std::string_view term) {
     const auto* terms = segment.Field(field);
     EXPECT_NE(nullptr, terms);
-    return std::pair{terms->Handles(),
-                     terms->Lookup(irs::ViewCast<irs::byte_type>(term))};
+    return std::pair{
+      terms->Handles(),
+      terms->Lookup(irs::ViewCast<irs::byte_type>(term), TestAccount())};
   };
   const auto [words, long_list] = meta(kWords, "long");
   const auto short_list = meta(kWords, "short").second;
@@ -720,30 +721,28 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
   ASSERT_LT(1, short_list.docs_count);
 
   const auto clause = [](std::string_view term) {
-    return irs::TermClause{
-      .field = kWords,
-      .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}};
+    return irs::TermClause{.field = kWords, .term = term};
   };
   irs::QueryMemory memory{TestAlloc().Budget()};
-  irs::BooleanFilter only;
+  irs::BooleanFilter only{TestAccount()};
   only.Add(clause("long"), irs::Occur::Must);
   const auto only_query = only.PrepareSegment(segment, {.memory = memory});
-  irs::BooleanFilter either;
+  irs::BooleanFilter either{TestAccount()};
   either.Add(clause("long"), irs::Occur::Should);
   either.Add(clause("short"), irs::Occur::Should);
   either.SetMinShouldMatch(1);
   const auto terms_query = either.PrepareSegment(segment, {.memory = memory});
   auto& cache = duckdb::ExternalFileCache::Get(Db());
   DropCachedBlocks(cache);
-  irs::PrefetchPostingHeads(*only_query, 2);
+  irs::PrefetchPostingHeads(*only_query, 2, memory.Account());
   EXPECT_FALSE(words.doc->IsResident(long_list.doc_start, 1));
-  irs::PrefetchPostingHeads(*terms_query, 2);
+  irs::PrefetchPostingHeads(*terms_query, 2, memory.Account());
   EXPECT_TRUE(words.doc->IsResident(long_list.doc_start, 1));
   EXPECT_TRUE(
     words.doc->IsResident(long_list.doc_start + long_list.doc_delta, 1));
   EXPECT_TRUE(words.doc->IsResident(short_list.doc_start, 1));
 
-  irs::ByPhrase phrase;
+  irs::ByPhrase phrase{TestAccount()};
   *phrase.mutable_field_id() = kText;
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(std::string_view{"quick"});
@@ -754,21 +753,21 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
   ASSERT_NE(nullptr, text.pos);
   DropCachedBlocks(cache);
   EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
-  irs::PrefetchPostingHeads(*phrase_query, 1);
+  irs::PrefetchPostingHeads(*phrase_query, 1, memory.Account());
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
   EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
 
-  irs::ByPrefix prefix;
+  irs::ByPrefix prefix{TestAccount()};
   *prefix.mutable_field_id() = kWords;
   prefix.mutable_options()->term =
     irs::ViewCast<irs::byte_type>(std::string_view{"sh"});
   const auto prefix_query = prefix.PrepareSegment(segment, {.memory = memory});
   DropCachedBlocks(cache);
   EXPECT_FALSE(words.doc->IsResident(short_list.doc_start, 1));
-  irs::PrefetchPostingHeads(*prefix_query, 1);
+  irs::PrefetchPostingHeads(*prefix_query, 1, memory.Account());
   EXPECT_TRUE(words.doc->IsResident(short_list.doc_start, 1));
 
-  irs::ByPhrase variadic;
+  irs::ByPhrase variadic{TestAccount()};
   *variadic.mutable_field_id() = kText;
   variadic.mutable_options()->push_back<irs::ByPrefixOptions>().term =
     irs::ViewCast<irs::byte_type>(std::string_view{"qui"});
@@ -778,7 +777,7 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
     variadic.PrepareSegment(segment, {.memory = memory});
   DropCachedBlocks(cache);
   EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
-  irs::PrefetchPostingHeads(*variadic_query, 1);
+  irs::PrefetchPostingHeads(*variadic_query, 1, memory.Account());
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
   EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
 }

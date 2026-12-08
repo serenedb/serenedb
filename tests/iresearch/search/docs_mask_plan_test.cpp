@@ -76,15 +76,14 @@ enum class Pattern {
 };
 
 irs::Filter::ptr Term(irs::field_id field, std::string_view value) {
-  auto filter = std::make_unique<irs::ByTerm>();
+  auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   *filter->mutable_field_id() = field;
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(value);
   return filter;
 }
 
 irs::TermClause Clause(irs::field_id field, std::string_view value) {
-  return {.field = field,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}};
+  return {.field = field, .term = value};
 }
 
 struct Query {
@@ -98,28 +97,28 @@ std::vector<Query> Queries() {
   queries.push_back({"third", Term(kThird, "y")});
   queries.push_back({"rare", Term(kRare, "y")});
   queries.push_back({"block", Term(kBlock, "y")});
-  queries.push_back({"all", std::make_unique<irs::All>()});
+  queries.push_back({"all", irs::MakeTrackedObject<irs::All>(TestAccount())});
   {
-    auto filter = std::make_unique<irs::BooleanFilter>();
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     filter->Add(Clause(kThird, "y"), irs::Occur::Must);
     filter->Add(Clause(kHalf, "y"), irs::Occur::Must);
     queries.push_back({"third_and_half", std::move(filter)});
   }
   {
-    auto filter = std::make_unique<irs::BooleanFilter>();
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     filter->Add(Clause(kThird, "y"), irs::Occur::Should);
     filter->Add(Clause(kRare, "y"), irs::Occur::Should);
     filter->SetMinShouldMatch(1);
     queries.push_back({"third_or_rare", std::move(filter)});
   }
   {
-    auto filter = std::make_unique<irs::BooleanFilter>();
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     filter->Add(Clause(kThird, "y"), irs::Occur::Must);
     filter->Add(Clause(kRare, "y"), irs::Occur::Should);
     queries.push_back({"third_plus_rare", std::move(filter)});
   }
   {
-    auto filter = std::make_unique<irs::BooleanFilter>();
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     filter->Add(Clause(kThird, "y"), irs::Occur::Should);
     filter->Add(Clause(kRare, "y"), irs::Occur::Should);
     filter->Add(Clause(kHalf, "y"), irs::Occur::Should);
@@ -127,26 +126,27 @@ std::vector<Query> Queries() {
     queries.push_back({"two_of_three", std::move(filter)});
   }
   {
-    auto filter = std::make_unique<irs::BooleanFilter>();
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     filter->Add(Clause(kThird, "y"), irs::Occur::Must);
     filter->Add(Clause(kRare, "y"), irs::Occur::MustNot);
     queries.push_back({"third_not_rare", std::move(filter)});
   }
   {
-    auto filter = std::make_unique<irs::BooleanFilter>();
-    filter->Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
+    filter->Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                irs::Occur::Must);
     filter->Add(Clause(kRare, "y"), irs::Occur::MustNot);
     queries.push_back({"not_rare", std::move(filter)});
   }
   {
-    auto filter = std::make_unique<irs::BooleanFilter>();
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     filter->Add(Clause(kBlock, "y"), irs::Occur::Must);
     filter->Add(Clause(kThird, "y"), irs::Occur::Must);
     filter->Add(Clause(kRare, "y"), irs::Occur::MustNot);
     queries.push_back({"block_and_third_not_rare", std::move(filter)});
   }
   const auto buckets = [] {
-    auto any = std::make_unique<irs::BooleanFilter>();
+    auto any = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     for (int b = 0; b != 300; ++b) {
       any->Add(Clause(kBucket, std::to_string(b)), irs::Occur::Should);
     }
@@ -154,23 +154,25 @@ std::vector<Query> Queries() {
     return any;
   };
   {
-    auto filter = std::make_unique<irs::BooleanFilter>();
-    filter->Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
+    filter->Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                irs::Occur::Must);
     filter->Add(buckets(), irs::Occur::MustNot);
     queries.push_back({"not_buckets", std::move(filter)});
   }
   {
-    auto both = std::make_unique<irs::BooleanFilter>();
+    auto both = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     both->Add(Clause(kThird, "y"), irs::Occur::Must);
     both->Add(Clause(kHalf, "y"), irs::Occur::Must);
-    auto filter = std::make_unique<irs::BooleanFilter>();
-    filter->Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
+    filter->Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                irs::Occur::Must);
     filter->Add(buckets(), irs::Occur::MustNot);
     filter->Add(std::move(both), irs::Occur::MustNot);
     queries.push_back({"not_buckets_not_third_and_half", std::move(filter)});
   }
   {
-    auto filter = std::make_unique<irs::BooleanFilter>();
+    auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     std::vector<irs::Filter::ptr> parts;
     for (int b = 0; b != 10; ++b) {
       filter->Add(Clause(kBucket, std::to_string(b)), irs::Occur::Should);
@@ -180,7 +182,7 @@ std::vector<Query> Queries() {
     queries.push_back({"few_buckets", std::move(filter), std::move(parts)});
   }
   {
-    auto filter = std::make_unique<irs::ByPrefix>();
+    auto filter = irs::MakeTrackedObject<irs::ByPrefix>(TestAccount());
     *filter->mutable_field_id() = kBucket;
     filter->mutable_options()->term =
       irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{"123"})};
@@ -329,7 +331,8 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
           [&](doc_id_t doc) {
             removal.Add(index, doc);
             return true;
-          });
+          },
+          TestAccount());
       }
       dir().Remove(*std::move(removal).Finish(snapshot));
     }
@@ -350,7 +353,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
 
  private:
   void CheckQueries(const tests::Reader& reader) {
-    const auto scorer = irs::BM25::Make(irs::BM25::Options{});
+    const auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
     for (const auto& query : Queries()) {
       SCOPED_TRACE(query.name);
       uint64_t total = 0;
@@ -410,7 +413,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
 
   static void CheckFlattened(const tests::Reader& reader,
                              const irs::Scorer& scorer) {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Clause(kThird, "y"), irs::Occur::Should);
     filter.Add(Clause(kRare, "y"), irs::Occur::Should);
     filter.SetMinShouldMatch(1);

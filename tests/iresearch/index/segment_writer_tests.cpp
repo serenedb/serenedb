@@ -50,7 +50,7 @@ TEST_F(SegmentWriterTests, memory_index_field) {
     std::string_view Value() const { return "true"; }
     std::string_view Name() const { return "test_field"; }
     irs::field_id Id() const noexcept { return 1; }
-    mutable irs::KeywordTokenizer _stream;
+    mutable irs::KeywordTokenizer _stream{TestAccount()};
   };
 
   FieldT field;
@@ -60,8 +60,8 @@ TEST_F(SegmentWriterTests, memory_index_field) {
   {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-    auto writer =
-      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    auto writer = irs::MakeTrackedUnique<irs::SegmentWriter>(
+      TestAccount(), dir.Directory(), options, TestAccount());
     writer->Start(1);
 
     ASSERT_EQ(0, writer->MemoryActive());
@@ -83,8 +83,8 @@ TEST_F(SegmentWriterTests, memory_index_field) {
   {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-    auto writer =
-      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    auto writer = irs::MakeTrackedUnique<irs::SegmentWriter>(
+      TestAccount(), dir.Directory(), options, TestAccount());
     writer->Start(1);
 
     ASSERT_EQ(0, writer->MemoryActive());
@@ -145,8 +145,8 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
   {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-    auto writer =
-      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    auto writer = irs::MakeTrackedUnique<irs::SegmentWriter>(
+      TestAccount(), dir.Directory(), options, TestAccount());
     ASSERT_EQ(0u, writer->MemoryActive());
     writer->Start(1);
     ASSERT_EQ(0u, writer->MemoryActive());
@@ -168,8 +168,8 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
   {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-    auto writer =
-      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    auto writer = irs::MakeTrackedUnique<irs::SegmentWriter>(
+      TestAccount(), dir.Directory(), options, TestAccount());
     ASSERT_EQ(0u, writer->MemoryActive());
     writer->Start(1);
 
@@ -208,7 +208,7 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
       tests::WriteStr(out, std::string_view{"hello"});
       return true;
     }
-    mutable irs::KeywordTokenizer _stream;
+    mutable irs::KeywordTokenizer _stream{TestAccount()};
   };
 
   IndexedField field;
@@ -217,8 +217,8 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
   {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-    auto writer =
-      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    auto writer = irs::MakeTrackedUnique<irs::SegmentWriter>(
+      TestAccount(), dir.Directory(), options, TestAccount());
     writer->Start(1);
 
     for (size_t i = 0; i < 100; ++i) {
@@ -239,8 +239,8 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
   {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-    auto writer =
-      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    auto writer = irs::MakeTrackedUnique<irs::SegmentWriter>(
+      TestAccount(), dir.Directory(), options, TestAccount());
     writer->Start(1);
 
     std::optional<irs::SegmentWriter::Batch> batch;

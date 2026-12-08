@@ -75,7 +75,8 @@ struct TextField {
   irs::analysis::Tokenizer::ptr tokenizer{
     irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{},
                                        {.input = duckdb::LogicalTypeId::VARCHAR,
-                                        .cache = Db().GetSharedObjectCache()})};
+                                        .cache = Db().GetSharedObjectCache(),
+                                        .alloc = irs::GlobalAccount()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -150,7 +151,7 @@ irs::Filter::ptr ParseQuery(std::string_view query_str,
                             irs::field_id default_field,
                             irs::analysis::Tokenizer& tokenizer,
                             bool scored = false) {
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
   irs::ParserContext context{*root, default_field, irs::StringLayout::kStrings,
                              tokenizer};
   if (!irs::ParseQuery(context, query_str)) {
@@ -169,7 +170,7 @@ irs::Filter::ptr ParseQuery(std::string_view query_str,
 size_t CountMatches(std::span<const irs::SegmentView> reader,
                     const irs::Filter& filter) {
   // Counting does not score, so there is no collector and no statistics.
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{filter.get_allocator()};
   irs::QueryMemory query_memory{budget};
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
@@ -198,7 +199,7 @@ size_t CountMatches(std::span<const irs::SegmentView> reader,
 std::shared_ptr<const irs::DocRemoval> MatchingDocs(
   std::span<const irs::SegmentView> reader, const irs::Filter& filter) {
   irs::DocRemovalBuilder removal;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{filter.get_allocator()};
   irs::QueryMemory query_memory{budget};
   irs::PlanMemory plan_memory{budget};
   for (uint32_t index = 0; index != reader.size(); ++index) {
@@ -367,7 +368,7 @@ void ReadStoredFields(std::span<const irs::SegmentView> reader) {
       continue;
     }
 
-    irs::LocalBudget budget;
+    irs::LocalBudget budget{irs::GlobalAccount()};
     irs::ColumnReader::PointReader title_cursor{
       col_reader, *title_col, irs::TrackedAllocator<>{budget}};
     irs::ColumnReader::PointReader body_cursor{col_reader, *body_col,
@@ -435,11 +436,12 @@ int BasicMain() {
   irs::InitOptimizeRules();
 
   {
-    auto scorer = irs::BM25::Make(irs::BM25::Options{});
+    auto scorer = irs::BM25::Make(irs::GlobalAccount(), irs::BM25::Options{});
     auto tokenizer = irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{},
       {.input = duckdb::LogicalTypeId::VARCHAR,
-       .cache = Db().GetSharedObjectCache()});
+       .cache = Db().GetSharedObjectCache(),
+       .alloc = irs::GlobalAccount()});
 
     examples::Segments segments{Db(), "memory://basic"};
 

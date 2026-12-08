@@ -76,6 +76,8 @@
 #include <iresearch/utils/shared.hpp>
 #include <random>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 using irs::kPostingBlock;
@@ -450,7 +452,7 @@ Harness MakeHarness(irs::PlanMemory& memory, Variant v, int64_t seed) {
 // time is directly comparable across shapes.
 template<Variant V, Shape S>
 void Bm(benchmark::State& state) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   auto h = MakeHarness(memory, V, state.range(0));
   std::array<score_t, kPostingBlock> out{};

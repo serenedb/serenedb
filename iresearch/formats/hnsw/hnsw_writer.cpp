@@ -331,8 +331,8 @@ TrackedVector<float> LoadVectors(const ColumnReader& col, ReadContext& ctx,
 inline constexpr uint64_t kHnswMinRowsPerEncoder = 32768;
 
 struct EncodePart {
-  LocalBudget budget;
-  std::unique_ptr<QuantizerWriter> writer;
+  std::optional<LocalBudget> budget;
+  TrackedUniquePtr<QuantizerWriter> writer;
 };
 
 bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
@@ -347,8 +347,8 @@ bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
   size_t cloned = 0;
   for (; cloned + 1 < want; ++cloned) {
     auto& part = spare[cloned];
-    part.budget = LocalBudget{alloc};
-    part.writer = qw.CloneForEncode(TrackedAllocator<>{part.budget});
+    part.budget.emplace(alloc);
+    part.writer = qw.CloneForEncode(TrackedAllocator<>{*part.budget});
     if (!part.writer) {
       break;
     }
@@ -436,11 +436,11 @@ struct HnswCodeBuildDist {
   uint32_t d = 0;
   std::span<const float> pair_terms;
   std::shared_ptr<const QuantizerCodebook> query_book;
-  std::unique_ptr<QuantizerReader> query_reader;
+  TrackedUniquePtr<QuantizerReader> query_reader;
   TrackedVector<float> decoded_query;
   bool symmetric = false;
   std::shared_ptr<const QuantizerCodebook> pair_book;
-  std::unique_ptr<QuantizerReader> pair_reader;
+  TrackedUniquePtr<QuantizerReader> pair_reader;
   TrackedVector<float> decoded_pair;
   uint32_t pair_key = kHnswInvalidNode;
   const float* window = nullptr;
@@ -555,7 +555,7 @@ struct HnswCodeDistFactory {
   }
 
  private:
-  std::unique_ptr<QuantizerReader> MakeReader(TrackedAllocator<> alloc) const {
+  TrackedUniquePtr<QuantizerReader> MakeReader(TrackedAllocator<> alloc) const {
     const TrackedVector<float> scratch(d, 0.f, alloc);
     auto book = stats->MakeBuildCodebook(alloc, scratch);
     auto reader = MakeQuantizerReader(alloc, book);
@@ -601,7 +601,7 @@ struct HnswInsertJob {
       _memory{MakeTrackedUniqueForOverwrite<WorkerMemory[]>(graph.Allocator(),
                                                             workers)} {
     for (auto& worker : Workers()) {
-      worker.budget = LocalBudget{graph.Allocator()};
+      worker.budget.emplace(graph.Allocator());
     }
   }
 
@@ -653,7 +653,7 @@ struct HnswInsertJob {
   };
 
   struct alignas(64) WorkerMemory {
-    LocalBudget budget;
+    std::optional<LocalBudget> budget;
     std::optional<WorkerSlot> slot;
   };
 
@@ -664,7 +664,7 @@ struct HnswInsertJob {
   WorkerSlot& Slot(size_t worker) {
     auto& memory = Workers()[worker];
     if (!memory.slot) {
-      const TrackedAllocator<> alloc{memory.budget};
+      const TrackedAllocator<> alloc{*memory.budget};
       auto& slot = memory.slot.emplace(_factory, alloc);
       slot.scratch.search.visited.Reset(_rows, HnswWalkVisits(_ef, _graph.M0()),
                                         HnswWalks::Many);
@@ -1106,9 +1106,11 @@ HnswBases::Basis AcquireBasis(HnswBases& bases, field_id field,
     basis = donor.index->Load(On(workers)).rotation;
   }
   if (!basis && enough) {
-    basis = MakeBasis([&](TrackedAllocator<> box) {
-      return TrainPanoramaBasis(vectors, valid, d, alloc, box);
-    });
+    basis = MakeBasis(
+      [&](TrackedAllocator<> box) {
+        return TrainPanoramaBasis(vectors, valid, d, alloc, box);
+      },
+      alloc);
   }
   if (basis) {
     basis = bases.Publish(field, std::move(basis));
@@ -1377,7 +1379,7 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
   if (raw) {
     _graph.Serialize(out);
   } else {
-    graph = _graph.SerializePacked(out, On(workers));
+    graph = _graph.SerializePacked(out, index.FrameSizes(), On(workers));
   }
   if (_qw) {
     _qw->Serialize(out);

@@ -64,12 +64,7 @@ void WriteGraphFrames(duckdb::BinarySerializer& graph,
 IndexWriter::IndexWriter(FileTracker& tracker, TrackedAllocator<> alloc)
   : _tracker{tracker}, _alloc{alloc} {}
 
-IndexWriter::~IndexWriter() {
-#ifndef IRESEARCH_NO_VECTOR
-  containers::FreeTracked(_ivf, _alloc);
-  containers::FreeTracked(_hnsw, _alloc);
-#endif
-}
+IndexWriter::~IndexWriter() = default;
 
 bool IndexWriter::BuildVectors(const SegmentColumns& columns,
                                const IndexFieldOptions* options,
@@ -93,14 +88,12 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
       }
       auto info = *options->GetColumnOptions(ann).ann_info;
       if (info.kind == AnnKind::Hnsw) {
-        auto& hnsw = containers::EmplaceTracked<HnswWriter>(
-          _hnsw, _alloc, std::move(info), bases, _alloc);
+        auto& hnsw = _hnsw.emplace_back(std::move(info), bases, _alloc);
         hnsw.Compute(*column, *_ctx, donors, workers);
         continue;
       }
       SDB_ASSERT(info.kind == AnnKind::Ivf);
-      auto& ivf = containers::EmplaceTracked<IvfWriter>(
-        _ivf, _alloc, std::move(info), _alloc);
+      auto& ivf = _ivf.emplace_back(std::move(info), _alloc);
       ivf.Compute(*column, *_ctx);
       if (const auto* clusters = ivf.ClusterReader(*_ctx, columns)) {
         _clusters.push_back(clusters);
@@ -113,7 +106,7 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
 
 void IndexWriter::EnsureOut() {
   if (!_out) {
-    _out = format_utils::PrepareOutput(_tracker, kIdxFile);
+    _out = format_utils::PrepareOutput(_tracker, kIdxFile, _alloc);
   }
 }
 
@@ -147,11 +140,11 @@ bool IndexWriter::Empty() const noexcept {
 
 IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
 #ifndef IRESEARCH_NO_VECTOR
-  for (auto* ivf : _ivf) {
-    ivf->Flush(*this);
+  for (auto& ivf : _ivf) {
+    ivf.Flush(*this);
   }
-  for (auto* hnsw : _hnsw) {
-    hnsw->Flush(*this, *_workers);
+  for (auto& hnsw : _hnsw) {
+    hnsw.Flush(*this, *_workers);
   }
 #endif
   if (Empty() && !_out && norms.specs.empty()) {

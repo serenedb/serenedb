@@ -35,11 +35,15 @@ QueryBuilder::ptr ByWildcard::PrepareSegment(const SegmentView&,
     ERR_MSG("ByWildcard must be lowered by the optimizer before prepare"));
 }
 
-Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
-                          const ByWildcardOptions& options, score_t boost) {
-  const FieldTarget target{
-    .id = id, .dict = dict, .boost = boost, .merge = options.merge};
-  bstring buf;
+Filter::ptr LowerWildcard(TrackedAllocator<> alloc, irs::field_id id,
+                          DictRef dict, const ByWildcardOptions& options,
+                          score_t boost) {
+  const FieldTarget target{.alloc = alloc,
+                           .id = id,
+                           .dict = dict,
+                           .boost = boost,
+                           .merge = options.merge};
+  TrackedBstring buf{TrackedAllocator<byte_type>{alloc}};
   return ExecuteWildcard(
     buf, options.term, options.bytes,
     [&](bytes_view term) { return target.Term(term); },
@@ -49,9 +53,10 @@ Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
     });
 }
 
-Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
-                             score_t boost, bool bytes) {
-  auto filter = std::make_unique<ByWildcard>();
+Filter::ptr CreateByWildcard(TrackedAllocator<> alloc, irs::field_id id,
+                             DictRef dict, bytes_view term, score_t boost,
+                             bool bytes) {
+  auto filter = MakeTrackedObject<ByWildcard>(alloc);
   *filter->mutable_field_id() = id;
   *filter->mutable_dict() = dict;
   filter->mutable_options()->term = term;
@@ -61,22 +66,27 @@ Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
 }
 
 TermPredicate::ptr ByWildcard::CompileTermPredicate() const {
-  bstring buf;
+  const auto alloc = get_allocator();
+  const TrackedAllocator<byte_type> bytes{alloc};
+  TrackedBstring buf{bytes};
   return ExecuteWildcard(
     buf, options().term, options().bytes,
-    [](bytes_view term) -> TermPredicate::ptr {
+    [&](bytes_view term) -> TermPredicate::ptr {
       return MakeTermPredicate(
-        [term = bstring{term}](bytes_view key) { return key == term; });
+        alloc, [term = TrackedBstring{term, bytes}](bytes_view key) {
+          return key == term;
+        });
     },
-    [](bytes_view prefix) -> TermPredicate::ptr {
-      return MakeTermPredicate([prefix = bstring{prefix}](bytes_view key) {
-        return key.starts_with(prefix);
-      });
+    [&](bytes_view prefix) -> TermPredicate::ptr {
+      return MakeTermPredicate(
+        alloc, [prefix = TrackedBstring{prefix, bytes}](bytes_view key) {
+          return key.starts_with(prefix);
+        });
     },
     [&](bytes_view pattern) -> TermPredicate::ptr {
       const auto source =
-        MakePatternSource(pattern, WildcardPattern(options().bytes));
-      return source->ok() ? source->Predicate() : nullptr;
+        MakePatternSource(pattern, WildcardPattern(options().bytes), alloc);
+      return source->ok() ? source->Predicate(alloc) : nullptr;
     });
 }
 

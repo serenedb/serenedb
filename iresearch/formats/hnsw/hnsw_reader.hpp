@@ -66,7 +66,11 @@ class HnswIndex final {
  public:
   HnswIndex(HnswMeta meta, field_id field, HnswBases& bases,
             const duckdb::InputFile& file) noexcept
-    : _meta{std::move(meta)}, _field{field}, _bases{bases}, _file{file} {}
+    : _meta{std::move(meta)},
+      _field{field},
+      _bases{bases},
+      _file{file},
+      _budget{GlobalAccount()} {}
 
   QueryBuilder::ptr PrepareKnn(const SegmentView& segment,
                                const PrepareContext& ctx,

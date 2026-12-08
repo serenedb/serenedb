@@ -38,12 +38,14 @@ uint64_t VisitInto(MultiTermQuery& query, const PrepareContext& ctx,
                    const TermReader& reader, bytes_view from, bytes_view to) {
   MultiTermVisitor mtv{ctx, query.State(), reader};
   uint64_t docs = 0;
-  const bool covered =
-    reader.CoverRange(from, to, [&](bytes_view term, const PostingMeta& meta) {
+  const bool covered = reader.CoverRange(
+    from, to,
+    [&](bytes_view term, const PostingMeta& meta) {
       docs += meta.docs_count;
       mtv.Visit(term, meta, kNoBoost);
       return true;
-    });
+    },
+    ctx.memory.Account());
   if (covered) {
     query.State().MarkRangePostings();
   }
@@ -87,7 +89,7 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
               Occur::Must);
   builder.Add(MultiTermQuery::Finish(std::move(tails), ctx), Occur::MustNot);
   if (null_docs != 0) {
-    const auto null_meta = nulls->Lookup(kSlotTerm);
+    const auto null_meta = nulls->Lookup(kSlotTerm, ctx.memory.Account());
     SDB_ASSERT(null_meta.docs_count == null_docs);
     builder.AddTerm(nulls, null_meta, kNoBoost, Occur::MustNot, {});
   }
@@ -117,8 +119,12 @@ QueryBuilder::ptr ByGranularRange::PrepareSegment(const SegmentView& segment,
   }
   const bool has_min = rng.min_type != BoundType::Unbounded && !rng.min.empty();
   const bool has_max = rng.max_type != BoundType::Unbounded && !rng.max.empty();
-  const bstring from = has_min ? RangeLower(rng.min, rng.min_type) : bstring{};
-  const bstring to = has_max ? RangeUpper(rng.max, rng.max_type) : bstring{};
+  const auto alloc = ctx.memory.Account();
+  const TrackedAllocator<byte_type> bytes{alloc};
+  const auto from =
+    has_min ? RangeLower(rng.min, rng.min_type, alloc) : TrackedBstring{bytes};
+  const auto to =
+    has_max ? RangeUpper(rng.max, rng.max_type, alloc) : TrackedBstring{bytes};
   auto query = MakeArenaUnique<MultiTermQuery>(ctx.memory, ctx.memory, segment,
                                                ctx.boost, ScoreMergeType::Max);
   const auto inside = VisitInto(*query, ctx, *reader, from, to);

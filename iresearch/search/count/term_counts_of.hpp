@@ -24,7 +24,9 @@
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
-#include "iresearch/utils/owned.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::count {
@@ -34,15 +36,13 @@ class TermCountsOf final : public TermCounts {
  public:
   TermCountsOf(PlanMemory& memory, detail::LazyBitset& set,
                const duckdb::InputFile* doc, IndexFeatures layout, bool bounds)
-    : _set{set},
-      _scratch{memory},
-      _probes{memory},
+    : _memory{memory},
+      _set{set},
+      _probes{TrackedAllocator<Probe>{memory.Account()}},
       _reader{doc},
       _doc{doc},
       _layout{layout},
       _bounds{bounds} {}
-
-  ~TermCountsOf() final { DestroyEach(_probes); }
 
   uint64_t Count(const PostingMeta& term, doc_id_t min, doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
@@ -66,14 +66,13 @@ class TermCountsOf final : public TermCounts {
       detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
       return Scan(posting, min, max);
     }
-    while (_probes.size() <= ordinal) {
-      _probes.emplace_back(nullptr);
+    if (_probes.size() <= ordinal) {
+      _probes.resize(ordinal + 1);
     }
     auto& slot = _probes[ordinal];
     if (!slot) {
-      slot = MakeArenaUnique<detail::PostingProbe<Input>>(_scratch, term, _doc,
-                                                          _layout, _bounds)
-               .release();
+      slot = MakeArenaUnique<detail::PostingProbe<Input>>(_memory, term, _doc,
+                                                          _layout, _bounds);
     }
     return Scan(*slot, min, max);
   }
@@ -121,9 +120,11 @@ class TermCountsOf final : public TermCounts {
     }
   }
 
+  using Probe = ArenaUniquePtr<detail::PostingProbe<Input>>;
+
+  PlanMemory& _memory;
   detail::LazyBitset& _set;
-  ArenaAllocator& _scratch;
-  ArenaVector<detail::PostingProbe<Input>*> _probes;
+  TrackedVector<Probe> _probes;
   detail::PostingReader<Input> _reader;
   const duckdb::InputFile* _doc;
   IndexFeatures _layout;

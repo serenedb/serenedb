@@ -197,20 +197,20 @@ std::string RangeValue(const SearchRange<T>& range, const LogicalType& type) {
 
 std::string QuotedTerms(const auto& terms) {
   return absl::StrJoin(terms, "", [](std::string* out, const auto& term) {
-    absl::StrAppend(out, "'", TermToString(term), "',");
+    absl::StrAppend(out, "'", TermToString(term.AsView()), "',");
   });
 }
 
 // Renders one phrase-part option variant.
 struct PhrasePartVisitor : util::Noncopyable {
   auto operator()(const ByTermOptions& opts) const {
-    absl::StrAppend(out, "Term:", TermToString(opts.term));
+    absl::StrAppend(out, "Term:", TermToString(opts.term.AsBytesView()));
   }
   auto operator()(const TermSetOptions& opts) const {
     absl::StrAppend(out, "Terms:[", QuotedTerms(opts.terms), "]");
   }
   auto operator()(const ShingleOptions& opts) const {
-    absl::StrAppend(out, "Shingle:", TermToString(opts.term), "[",
+    absl::StrAppend(out, "Shingle:", TermToString(opts.term.AsBytesView()), "[",
                     QuotedTerms(opts.words), "]");
   }
   auto operator()(const ByPrefixOptions& opts) const {
@@ -261,9 +261,10 @@ struct PhrasePartVisitor : util::Noncopyable {
 };
 
 template<typename Options>
-std::string_view GeoVerify(const Options& options) {
+std::string_view GeoVerify(const Options& options, TrackedAllocator<> alloc) {
   return field_limits::valid(options.store_field_id) &&
-             PlanGeo(options, irs::LocalBudget{})->kind == GeoPlan::Kind::Cells
+             PlanGeo(options, irs::LocalBudget{alloc})->kind ==
+               GeoPlan::Kind::Cells
            ? "inline"
            : "false";
 }
@@ -346,7 +347,7 @@ struct FilterPrinter {
   std::string NGramList(const ByNGramSimilarity& filter) const {
     return absl::StrJoin(filter.options().ngrams, "",
                          [](std::string* o, const auto& ngram) {
-                           absl::StrAppend(o, TermToString(ngram));
+                           absl::StrAppend(o, TermToString(ngram.AsView()));
                          });
   }
 
@@ -412,9 +413,10 @@ struct FilterPrinter {
         leaves.attributes["Values"] = absl::StrJoin(
           run, ", ", [&](std::string* o, const TermClause& clause) {
             const auto start = o->size();
-            absl::StrAppend(
-              o, quote,
-              FieldValue(clause.field, clause.dict, clause.term, type), quote);
+            absl::StrAppend(o, quote,
+                            FieldValue(clause.field, clause.dict,
+                                       clause.term.AsBytesView(), type),
+                            quote);
             const auto pad = [&] { return o->size() == start ? "" : " "; };
             if (clause.boost != kNoBoost) {
               absl::StrAppend(o, pad(), "(", clause.boost, ")");
@@ -491,7 +493,7 @@ struct FilterPrinter {
       ExplainNode node{"Term"};
       node.attributes["Field"] = FieldName(f.field_id(), f.dict());
       node.attributes["Value"] =
-        FieldValue(f.field_id(), f.dict(), f.options().term,
+        FieldValue(f.field_id(), f.dict(), f.options().term.AsBytesView(),
                    FieldType(f.field_id(), f.dict()));
       return node;
     }
@@ -558,9 +560,10 @@ struct FilterPrinter {
       node.attributes["Prefixes"] =
         prefixes.empty()
           ? std::string{"0"}
-          : absl::StrCat(prefixes.size(), ", ",
-                         PrefixValue(prefixes.front(), field_type), " .. ",
-                         PrefixValue(prefixes.back(), field_type));
+          : absl::StrCat(
+              prefixes.size(), ", ",
+              PrefixValue(prefixes.front().AsBytesView(), field_type), " .. ",
+              PrefixValue(prefixes.back().AsBytesView(), field_type));
       return node;
     }
     if (type == Type<ByNestedFilter>::id()) {
@@ -594,7 +597,7 @@ struct FilterPrinter {
       const auto& options = f.options();
       node.attributes["Pattern"] =
         options.kind == PatternKind::Union
-          ? TermToString(irs::DescribeUnion(options.pattern))
+          ? TermToString(irs::DescribeUnion(options.pattern, f.get_allocator()))
           : TermToString(options.pattern);
       AddWordsMergeAttribute(node, options.merge);
       return node;
@@ -643,7 +646,8 @@ struct FilterPrinter {
       node.attributes["Op"] = std::string{GeoFilterTypeName(f.options().type)};
       node.attributes["Shape"] =
         std::string{GeoShapeTypeName(f.options().shape.type())};
-      node.attributes["Verify"] = std::string{GeoVerify(f.options())};
+      node.attributes["Verify"] =
+        std::string{GeoVerify(f.options(), f.get_allocator())};
       return node;
     }
     if (type == Type<GeoDistanceFilter>::id()) {
@@ -651,7 +655,8 @@ struct FilterPrinter {
       ExplainNode node{"Geo Distance"};
       node.attributes["Field"] = FieldName(f.field_id(), f.dict());
       node.attributes["Range"] = GeoDistanceRange(f);
-      node.attributes["Verify"] = std::string{GeoVerify(f.options())};
+      node.attributes["Verify"] =
+        std::string{GeoVerify(f.options(), f.get_allocator())};
       return node;
     }
     if (type == Type<ByRadius>::id()) {

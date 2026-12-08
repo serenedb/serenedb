@@ -50,13 +50,11 @@ class TermOutput final : public duckdb::text::TransformOutput {
 };
 
 template<sz_normal_form_t Form>
-std::string_view ComposeInto(std::string_view in,
-                             containers::TrackedBuffer<char>& out,
-                             TrackedAllocator<> alloc) {
-  out.Overwrite(alloc, normalize::Bound<Form>(in.size()),
-                [&](char* p)
-                  IRS_FORCE_INLINE { return normalize::Compose<Form>(in, p); });
-  return {out.data(), out.size()};
+void ComposeInto(std::string_view in, TrackedString& out) {
+  out.resize_and_overwrite(normalize::Bound<Form>(in.size()),
+                           [&](char* p, size_t) IRS_FORCE_INLINE {
+                             return normalize::Compose<Form>(in, p);
+                           });
 }
 
 NormalizationForm ToNormalizationForm(NormForm form) noexcept {
@@ -117,7 +115,7 @@ duckdb::text::TransformOptions MakeTransformOptions(
                                                         : CaseFolding::DEFAULT,
     .strip_marks = !options.accent,
     .strip_before_case = fast,
-    .keep_marks = options.keep_marks,
+    .keep_marks = {options.keep_marks.begin(), options.keep_marks.end()},
   };
 }
 
@@ -146,11 +144,22 @@ TokenTraits NormalizingTokenizer::ResolveTraits(const Options& opts) {
   };
 }
 
-NormalizingTokenizer::NormalizingTokenizer(Options options,
+NormalizingTokenizer::NormalizingTokenizer(TrackedAllocator<> alloc,
+                                           const Options& options,
                                            duckdb::SharedObjectCache& cache)
-  : TypedTokenizer{ResolveTraits(options)},
-    _options{std::move(options)},
-    _transform{MakeTransformOptions(_options), cache} {
+  : TypedTokenizer{alloc, ResolveTraits(options)},
+    _options{
+      .locale = options.locale,
+      .case_convert = options.case_convert,
+      .accent = options.accent,
+      .form = options.form,
+      .fold = options.fold,
+      .keep_marks = {options.keep_marks.begin(), options.keep_marks.end(),
+                     TrackedAllocator<uint32_t>{alloc}},
+    },
+    _transform{MakeTransformOptions(_options), cache},
+    _norm_buf{Scratch()},
+    _decompose_buf{Scratch()} {
   _case_path = PathFor(_options);
   if (_options.fold) {
     _options.case_convert = Case::Lower;
@@ -190,7 +199,7 @@ size_t NormalizingTokenizer::ConvertCase(std::string_view bytes,
 
 Tokenizer::ptr NormalizingTokenizer::Make(const Options& opts,
                                           const MakeContext& ctx) {
-  return std::make_unique<NormalizingTokenizer>(opts, ctx.cache);
+  return MakeTrackedObject<NormalizingTokenizer>(ctx.alloc, opts, ctx.cache);
 }
 
 template<TokenLayout Layout, typename Sink>
@@ -227,7 +236,8 @@ bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
     return true;
   }
   if (compose) {
-    bytes = ComposeInto<kForm>(bytes, _norm_buf, Allocator());
+    ComposeInto<kForm>(bytes, _norm_buf);
+    bytes = _norm_buf;
   }
   sink.template Emit<Layout>(
     normalize::Bound<kForm>(CaseBound<C>(bytes.size())),
@@ -238,10 +248,9 @@ bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
         [[likely]] {
         return n;
       }
-      const auto composed =
-        ComposeInto<kForm>(converted, _norm_buf, Allocator());
-      std::memcpy(out, composed.data(), composed.size());
-      return composed.size();
+      ComposeInto<kForm>(converted, _norm_buf);
+      std::memcpy(out, _norm_buf.data(), _norm_buf.size());
+      return _norm_buf.size();
     });
   return true;
 }
@@ -253,12 +262,13 @@ bool NormalizingTokenizer::DecomposedEmit(const duckdb::string_t& raw,
     F == NormForm::Nfkd ? sz_normal_form_nfkd_k : sz_normal_form_nfd_k;
   auto bytes = raw.AsView();
   if constexpr (C != Case::None) {
-    bytes = ComposeInto<kForm>(bytes, _decompose_buf, Allocator());
-    _norm_buf.Overwrite(
-      Allocator(), CaseBound<C>(bytes.size()), [&](char* p) IRS_FORCE_INLINE {
+    ComposeInto<kForm>(bytes, _decompose_buf);
+    bytes = _decompose_buf;
+    _norm_buf.resize_and_overwrite(
+      CaseBound<C>(bytes.size()), [&](char* p, size_t) IRS_FORCE_INLINE {
         return ConvertCase<C>(bytes, reinterpret_cast<byte_type*>(p));
       });
-    bytes = {_norm_buf.data(), _norm_buf.size()};
+    bytes = _norm_buf;
   }
   sink.template Emit<Layout>(normalize::Bound<kForm>(bytes.size()),
                              [&](byte_type* out) IRS_FORCE_INLINE {

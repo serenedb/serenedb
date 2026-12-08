@@ -126,7 +126,7 @@ void ParseGeoConstant(const duckdb::Value& value,
       }
       // ParseShape (geo_json.cpp) uses the cache as scratch for LatLng
       // pre-quantization; ParseShapeWKB no longer needs one.
-      std::vector<S2LatLng> cache;
+      irs::TrackedVector<S2LatLng> cache{shape.get_allocator()};
       if (!irs::geo::ParseShape<irs::geo::Parsing::GeoJson>(json, shape, cache,
                                                             coding, nullptr)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -220,7 +220,7 @@ std::pair<irs::GeoDistanceFilter*, double> PrepareGeoDistanceFilter(
   auto* options = geo_filter.mutable_options();
   SetupGeoFilter(*column_info, *options);
 
-  irs::geo::ShapeContainer centroid_shape;
+  irs::geo::ShapeContainer centroid_shape{geo_filter.get_allocator()};
   ParseGeoConstant(*centroid_val, options->coding, centroid_shape);
   options->origin = centroid_shape.centroid();
 
@@ -321,7 +321,7 @@ void FromGeoInRange(BoolTarget filter, const FilterContext& ctx,
   auto* options = geo_filter.mutable_options();
   SetupGeoFilter(*column_info, *options);
 
-  irs::geo::ShapeContainer centroid_shape;
+  irs::geo::ShapeContainer centroid_shape{geo_filter.get_allocator()};
   ParseGeoConstant(*centroid_val, options->coding, centroid_shape);
   options->origin = centroid_shape.centroid();
 
@@ -391,7 +391,7 @@ bool FromGeoFilter(BoolTarget filter, const FilterContext& ctx,
   auto* options = geo_filter.mutable_options();
   SetupGeoFilter(*column_info, *options);
 
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{geo_filter.get_allocator()};
   ParseGeoConstant(*shape_val, options->coding, shape);
   options->shape = std::move(shape);
 

@@ -31,6 +31,7 @@
 #include <string>
 
 #include "gtest/gtest.h"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -79,7 +80,7 @@ class WkbBuilder {
 TEST(WkbParser, Point) {
   WkbBuilder b;
   b.Header(1).PutXY(6.5, 50.3);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   ASSERT_TRUE(ParseShapeWKB(b.View(), shape));
   EXPECT_EQ(ShapeContainer::Type::S2Point, shape.type());
 }
@@ -87,7 +88,7 @@ TEST(WkbParser, Point) {
 TEST(WkbParser, LineString) {
   WkbBuilder b;
   b.Header(2).PutU32(3).PutXY(0.0, 0.0).PutXY(1.0, 1.0).PutXY(2.0, 1.5);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   ASSERT_TRUE(ParseShapeWKB(b.View(), shape));
   EXPECT_EQ(ShapeContainer::Type::S2Polyline, shape.type());
   ASSERT_NE(shape.region(), nullptr);
@@ -101,7 +102,7 @@ TEST(WkbParser, Polygon_SingleRing) {
     .PutU32(5);  // 5 vertices (closed)
   b.PutXY(0.0, 0.0).PutXY(1.0, 0.0).PutXY(1.0, 1.0).PutXY(0.0, 1.0).PutXY(0.0,
                                                                           0.0);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   ASSERT_TRUE(ParseShapeWKB(b.View(), shape));
   EXPECT_EQ(ShapeContainer::Type::S2Polygon, shape.type());
 }
@@ -122,7 +123,7 @@ TEST(WkbParser, Polygon_WithHole) {
   b.PutXY(4.0, 4.0).PutXY(4.0, 6.0).PutXY(6.0, 6.0).PutXY(6.0, 4.0).PutXY(4.0,
                                                                           4.0);
 
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   ASSERT_TRUE(ParseShapeWKB(b.View(), shape));
   ASSERT_EQ(ShapeContainer::Type::S2Polygon, shape.type());
 
@@ -139,7 +140,7 @@ TEST(WkbParser, Polygon_RingTooShort) {
   WkbBuilder b;
   b.Header(3).PutU32(1).PutU32(3);  // only 3 vertices, need 4
   b.PutXY(0.0, 0.0).PutXY(1.0, 0.0).PutXY(0.0, 0.0);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
 }
 
@@ -148,7 +149,7 @@ TEST(WkbParser, MultiPoint) {
   b.Header(4).PutU32(2);
   b.Header(1).PutXY(6.5, 50.3);
   b.Header(1).PutXY(7.0, 51.0);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   ASSERT_TRUE(ParseShapeWKB(b.View(), shape));
   EXPECT_EQ(ShapeContainer::Type::S2Multipoint, shape.type());
 }
@@ -158,7 +159,7 @@ TEST(WkbParser, MultiLineString) {
   b.Header(5).PutU32(2);
   b.Header(2).PutU32(2).PutXY(0.0, 0.0).PutXY(1.0, 1.0);
   b.Header(2).PutU32(2).PutXY(2.0, 2.0).PutXY(3.0, 3.0);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   ASSERT_TRUE(ParseShapeWKB(b.View(), shape));
   EXPECT_EQ(ShapeContainer::Type::S2Multipolyline, shape.type());
 }
@@ -174,7 +175,7 @@ TEST(WkbParser, MultiPolygon_TwoDisjoint) {
   b.Header(3).PutU32(1).PutU32(5);
   b.PutXY(5.0, 5.0).PutXY(6.0, 5.0).PutXY(6.0, 6.0).PutXY(5.0, 6.0).PutXY(5.0,
                                                                           5.0);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   ASSERT_TRUE(ParseShapeWKB(b.View(), shape));
   EXPECT_EQ(ShapeContainer::Type::S2Polygon, shape.type());
 }
@@ -182,7 +183,7 @@ TEST(WkbParser, MultiPolygon_TwoDisjoint) {
 TEST(WkbParser, EwkbPoint_AcceptsCRS84) {
   WkbBuilder b;
   b.EwkbHeader(1, 4326).PutXY(6.5, 50.3);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   ASSERT_TRUE(ParseShapeWKB(b.View(), shape));
   EXPECT_EQ(ShapeContainer::Type::S2Point, shape.type());
 }
@@ -190,7 +191,7 @@ TEST(WkbParser, EwkbPoint_AcceptsCRS84) {
 TEST(WkbParser, EwkbPoint_RejectsNonCRS84) {
   WkbBuilder b;
   b.EwkbHeader(1, 3857).PutXY(6.5, 50.3);  // Web Mercator
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
 }
 
@@ -198,33 +199,33 @@ TEST(WkbParser, RejectsZM) {
   WkbBuilder b;
   b.PutU8(1).PutU32(1 | 0x80000000);  // PointZ via EWKB flag
   b.PutXY(0.0, 0.0).PutDouble(0.0);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
 }
 
 TEST(WkbParser, RejectsGeometryCollection) {
   WkbBuilder b;
   b.Header(7).PutU32(0);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
 }
 
 TEST(WkbParser, RejectsEmpty) {
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   EXPECT_FALSE(ParseShapeWKB({}, shape));
 }
 
 TEST(WkbParser, RejectsTruncatedPoint) {
   WkbBuilder b;
   b.Header(1).PutDouble(6.5);  // missing latitude
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
 }
 
 TEST(WkbParser, RejectsBadByteOrder) {
   WkbBuilder b;
   b.PutU8(2).PutU32(1).PutXY(0.0, 0.0);  // byte-order must be 0 or 1
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
 }
 
@@ -249,7 +250,7 @@ TEST(WkbParser, BigEndian_Point) {
   };
   push_be_double(lng);
   push_be_double(lat);
-  ShapeContainer shape;
+  ShapeContainer shape{TestAccount()};
   ASSERT_TRUE(ParseShapeWKB(buf, shape));
   EXPECT_EQ(ShapeContainer::Type::S2Point, shape.type());
 }

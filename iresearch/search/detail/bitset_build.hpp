@@ -40,7 +40,6 @@
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -312,14 +311,14 @@ class PostingReader {
 
 template<typename Term, typename Sink, typename Input>
 void ReadTerms(std::span<const Term> terms, const TermReader* field,
-               PostingReader<Input>& r, Sink& sink) {
+               PostingReader<Input>& r, Sink& sink, TrackedAllocator<> alloc) {
   const auto metas =
     terms | std::views::transform([](const Term& term) -> const PostingMeta& {
       return CookieOf(term);
     });
   if (absl::c_any_of(
         metas, [](const PostingMeta& meta) { return DocExtent(meta) != 0; })) {
-    PrefetchDocExtents(r.File(), metas);
+    PrefetchDocExtents(r.File(), metas, alloc);
   }
   for (size_t i = 0; i != terms.size(); ++i) {
     const auto& meta = CookieOf(terms[i]);
@@ -357,18 +356,11 @@ struct BitsetBuckets {
       fills{arena},
       exclude_fills{arena} {}
 
-  BitsetBuckets(BitsetBuckets&&) = default;
-
-  ~BitsetBuckets() {
-    DestroyEach(fills);
-    DestroyEach(exclude_fills);
-  }
-
   ArenaAllocator* arena;
   ArenaAppender<Clauses> must;
   ArenaAppender<PostingClause> must_not;
-  ArenaVector<FillNode*> fills;
-  ArenaVector<FillNode*> exclude_fills;
+  ArenaVector<FillNode::ptr> fills;
+  ArenaVector<FillNode::ptr> exclude_fills;
   const SegmentView* masked = nullptr;
 
   size_t Seed(doc_id_t docs_count) const noexcept {

@@ -25,8 +25,8 @@
 namespace irs::analysis {
 
 Tokenizer::ptr SplitByNonAlphaTokenizer::Make(const Options& opts,
-                                              const MakeContext& /*ctx*/) {
-  return std::make_unique<SplitByNonAlphaTokenizer>(opts);
+                                              const MakeContext& ctx) {
+  return MakeTrackedObject<SplitByNonAlphaTokenizer>(ctx.alloc, opts);
 }
 
 bool SplitByNonAlphaTokenizer::Scan(const duckdb::string_t& value,

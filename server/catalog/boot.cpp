@@ -42,6 +42,7 @@
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -222,21 +223,27 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
 bool RemoveOrphans(std::span<const StoreListing> listings,
                    std::span<const LiveStorage> live) {
   irs::containers::FlatHashMap<std::string_view,
-                               irs::containers::FlatHashSet<std::string>>
+                               irs::containers::TrackedStrings>
     owned;
   for (const auto& one : live) {
-    one.storage->CollectFiles(owned[one.storage->Path()]);
+    auto& files = owned.try_emplace(one.storage->Path(), irs::GlobalAccount())
+                    .first->second;
+    one.storage->CollectFiles(files);
+  }
+  for (auto& [path, files] : owned) {
+    files.Sort();
   }
   auto& pins = Pins::Get();
   bool removed = true;
   for (const auto& listing : listings) {
-    const auto& keep = owned[listing.directory];
+    const auto keep = owned.find(listing.directory);
     std::vector<std::string> orphans;
     for (const auto& file : listing.files) {
       uint64_t id = 0;
-      if (keep.contains(file) ||
+      const duckdb::string_t name{file};
+      if ((keep != owned.end() && absl::c_binary_search(keep->second, name)) ||
           (irs::ParseSegmentId(file, id) &&
-           pins.ParkIfHeld(listing.directory, id, std::span{&file, 1}))) {
+           pins.ParkIfHeld(listing.directory, id, std::span{&name, 1}))) {
         continue;
       }
       orphans.push_back(file);

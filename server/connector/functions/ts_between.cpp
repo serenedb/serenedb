@@ -36,9 +36,10 @@ namespace {
 // No tokens means no match, which is distinct from an unbounded NULL.
 bool AnalyzeRangeBound(irs::analysis::Tokenizer& analyzer,
                        const duckdb::Value& value, std::string_view label,
-                       irs::bstring& out) {
+                       irs::TrackedBstring& out,
+                       irs::TrackedAllocator<> alloc) {
   const auto& text = duckdb::StringValue::Get(value);
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{alloc};
   irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   irs::ValueTokens tokens{irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, text, tokens)) {
@@ -100,14 +101,14 @@ void AddRange(BoolTarget parent, const FilterContext& ctx,
   }
 
   if (IsText(col_type)) {
-    irs::ByRangeOptions options;
+    irs::ByRangeOptions options{parent.node->get_allocator()};
     const auto analyze = [&](const duckdb::Value* value, bool inclusive,
-                             irs::bstring& term, irs::BoundType& type) {
+                             irs::TrackedBstring& term, irs::BoundType& type) {
       if (!value) {
         return true;
       }
       type = inclusive ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
-      return AnalyzeRangeBound(ctx.tokenizer, *value, label, term);
+      return AnalyzeRangeBound(ctx.tokenizer, *value, label, term, ctx.Alloc());
     };
     const bool has_min = analyze(args.min, args.min_incl, options.range.min,
                                  options.range.min_type);

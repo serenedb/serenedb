@@ -78,18 +78,44 @@ class Runs {
 
 }  // namespace
 
+DocRemovalBuilder::DocRemovalBuilder(const DocRemovalBuilder& other)
+  : _slots{other._slots}, _last{other._last} {
+  _builders.reserve(other._builders.size());
+  for (const auto& builder : other._builders) {
+    _builders.emplace_back(builder);
+  }
+}
+
 DocumentMaskBuilder& DocRemovalBuilder::Group(uint32_t index) {
-  if (_last < _groups.size() && _groups[_last].first == index) {
-    return _groups[_last].second;
+  if (_last < _slots.size() && _slots[_last].index == index) {
+    return _builders[_slots[_last].builder];
   }
   auto it = absl::c_lower_bound(
-    _groups, index,
-    [](const auto& group, uint32_t key) { return group.first < key; });
-  if (it == _groups.end() || it->first != index) {
-    it = _groups.emplace(it, index, DocumentMaskBuilder{});
+    _slots, index,
+    [](const Slot& slot, uint32_t key) { return slot.index < key; });
+  if (it == _slots.end() || it->index != index) {
+    const auto builder = static_cast<uint32_t>(_builders.size());
+    _builders.emplace_back();
+    it = _slots.insert(it, Slot{.index = index, .builder = builder});
   }
-  _last = static_cast<size_t>(it - _groups.begin());
-  return it->second;
+  _last = static_cast<size_t>(it - _slots.begin());
+  return _builders[it->builder];
+}
+
+DocumentMaskBuilder& DocRemovalBuilder::Append(uint32_t index,
+                                               DocumentMaskBuilder&& builder) {
+  SDB_ASSERT(_slots.empty() || _slots.back().index < index);
+  _slots.reserve(_slots.size() + 1);
+  const auto slot = static_cast<uint32_t>(_builders.size());
+  auto& appended = _builders.emplace_back(std::move(builder));
+  _slots.push_back({.index = index, .builder = slot});
+  return appended;
+}
+
+void DocRemovalBuilder::Clear() noexcept {
+  _slots.clear();
+  _builders.clear();
+  _last = 0;
 }
 
 void DocRemovalBuilder::Add(uint32_t index, doc_id_t doc) {
@@ -107,17 +133,17 @@ DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
     uint32_t index = 0;
     DocumentMaskBuilder* docs = nullptr;
   };
-  LocalBudget budget;
+  LocalBudget budget{GlobalAccount()};
   ArenaAllocator arena{budget};
   size_t total = 0;
   for (const auto& part : parts) {
-    total += part._groups.size();
+    total += part._slots.size();
   }
   const std::span<Part> all{arena.Allocate<Part>(total), total};
   size_t at = 0;
   for (auto& part : parts) {
-    for (auto& [index, docs] : part._groups) {
-      all[at++] = {.index = index, .docs = &docs};
+    for (const auto& slot : part._slots) {
+      all[at++] = {.index = slot.index, .docs = &part._builders[slot.builder]};
     }
   }
   absl::c_stable_sort(all, [](const Part& lhs, const Part& rhs) {
@@ -136,41 +162,39 @@ DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
   const auto bounds = starts.Finish();
   DocumentMaskBuilder::Union(builders, bounds, arena, parallel);
   DocRemovalBuilder out;
-  out._groups.reserve(bounds.size() - 1);
+  out._slots.reserve(bounds.size() - 1);
+  out._builders.reserve(bounds.size() - 1);
   for (size_t g = 0; g + 1 != bounds.size(); ++g) {
-    out._groups.emplace_back(all[bounds[g]].index,
-                             std::move(*builders[bounds[g]]));
+    out.Append(all[bounds[g]].index, std::move(*builders[bounds[g]]));
   }
   for (auto& part : parts) {
-    part._groups = {};
-    part._last = 0;
+    part.Clear();
   }
   return out;
 }
 
 std::shared_ptr<const DocRemoval> DocRemovalBuilder::Finish(
   std::span<const SegmentView> segments, Parallel parallel) && {
-  std::erase_if(_groups,
-                [](const auto& group) { return group.second.Empty(); });
-  LocalBudget budget;
-  TrackedVector<std::optional<DocumentMask>> masks(_groups.size(),
+  std::erase_if(
+    _slots, [&](const Slot& slot) { return _builders[slot.builder].Empty(); });
+  LocalBudget budget{GlobalAccount()};
+  TrackedVector<std::optional<DocumentMask>> masks(_slots.size(),
                                                    TrackedAllocator<>{budget});
-  parallel(_groups.size(), [&](size_t i) {
-    masks[i].emplace(
-      std::move(_groups[i].second).Finish(DocumentMaskBuilder::kCanonical));
+  parallel(_slots.size(), [&](size_t i) {
+    masks[i].emplace(std::move(_builders[_slots[i].builder])
+                       .Finish(DocumentMaskBuilder::kCanonical));
   });
-  auto removal = MakeRootShared<DocRemoval>();
-  removal->groups.reserve(_groups.size());
-  for (size_t i = 0; i != _groups.size(); ++i) {
-    const auto index = _groups[i].first;
+  auto removal = MakeTrackedShared<DocRemoval>(GlobalAccount());
+  removal->groups.reserve(_slots.size());
+  for (size_t i = 0; i != _slots.size(); ++i) {
+    const auto index = _slots[i].index;
     SDB_ASSERT(index < segments.size());
-    removal->groups.push_back({
+    removal->groups.emplace_back(DocRemoval::Group{
       .segment = segments[index].Id(),
       .docs = std::move(*masks[i]),
     });
   }
-  _groups = {};
-  _last = 0;
+  Clear();
   return removal;
 }
 

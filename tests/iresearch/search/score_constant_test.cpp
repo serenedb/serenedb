@@ -94,7 +94,7 @@ class WordsField : public tests::FieldBase {
   bool Write(duckdb::WriteStream&) const final { return false; }
 
   std::string _value;
-  mutable irs::analysis::DelimitedTokenizer _stream{" "};
+  mutable irs::analysis::DelimitedTokenizer _stream{TestAccount(), " "};
 };
 
 struct Case {
@@ -106,84 +106,98 @@ struct Case {
 
 const std::array kCases{
   Case{"bm25",
-       [] -> irs::Scorer::ptr { return irs::BM25::Make(irs::BM25::Options{}); },
+       [] -> irs::Scorer::ptr {
+         return irs::BM25::Make(TestAccount(), irs::BM25::Options{});
+       },
        {true, false, false},
        {false, true, true}},
   Case{"bm15",
        [] -> irs::Scorer::ptr {
-         return irs::BM25::Make(irs::BM25::Options{.b = 0.f});
+         return irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.f});
        },
        {true, false, false},
        {false, true, true}},
   Case{"bm11",
        [] -> irs::Scorer::ptr {
-         return irs::BM25::Make(irs::BM25::Options{.b = 1.f});
+         return irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 1.f});
        },
        {true, false, false},
        {false, true, true}},
   Case{"bm1",
        [] -> irs::Scorer::ptr {
-         return irs::BM25::Make(irs::BM25::Options{.k1 = 0.f});
+         return irs::BM25::Make(TestAccount(), irs::BM25::Options{.k1 = 0.f});
        },
        {true, true, true},
        {false, false, false}},
   Case{"tfidf",
        [] -> irs::Scorer::ptr {
-         return irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = false});
+         return irs::TFIDF::Make(TestAccount(),
+                                 irs::TFIDF::Options{.with_norms = false});
        },
        {true, false, false},
        {false, true, true}},
   Case{"tfidf_norm",
        [] -> irs::Scorer::ptr {
-         return irs::TFIDF::Make(irs::TFIDF::Options{.with_norms = true});
+         return irs::TFIDF::Make(TestAccount(),
+                                 irs::TFIDF::Options{.with_norms = true});
        },
        {true, false, false},
        {false, true, true}},
-  Case{
-    "raw_tf",
-    [] -> irs::Scorer::ptr { return irs::RawTF::Make(irs::RawTF::Options{}); },
-    {true, false, false},
-    {false, true, true}},
-  Case{
-    "raw_dl",
-    [] -> irs::Scorer::ptr { return irs::RawDL::Make(irs::RawDL::Options{}); },
-    {true, false, false},
-    {false, false, true}},
+  Case{"raw_tf",
+       [] -> irs::Scorer::ptr {
+         return irs::RawTF::Make(TestAccount(), irs::RawTF::Options{});
+       },
+       {true, false, false},
+       {false, true, true}},
+  Case{"raw_dl",
+       [] -> irs::Scorer::ptr {
+         return irs::RawDL::Make(TestAccount(), irs::RawDL::Options{});
+       },
+       {true, false, false},
+       {false, false, true}},
   Case{"dfi",
-       [] -> irs::Scorer::ptr { return irs::DFI::Make(irs::DFI::Options{}); },
+       [] -> irs::Scorer::ptr {
+         return irs::DFI::Make(TestAccount(), irs::DFI::Options{});
+       },
        {true, false, false},
        {false, true, true}},
   Case{"lm_dirichlet",
        [] -> irs::Scorer::ptr {
-         return irs::LMDirichlet::Make(irs::LMDirichlet::Options{});
+         return irs::LMDirichlet::Make(TestAccount(),
+                                       irs::LMDirichlet::Options{});
        },
        {true, false, false},
        {false, true, true}},
   Case{"lm_jelinek_mercer",
        [] -> irs::Scorer::ptr {
-         return irs::LMJelinekMercer::Make(irs::LMJelinekMercer::Options{});
+         return irs::LMJelinekMercer::Make(TestAccount(),
+                                           irs::LMJelinekMercer::Options{});
        },
        {true, false, false},
        {false, true, true}},
   Case{"indri_dirichlet",
        [] -> irs::Scorer::ptr {
-         return irs::IndriDirichlet::Make(irs::IndriDirichlet::Options{});
+         return irs::IndriDirichlet::Make(TestAccount(),
+                                          irs::IndriDirichlet::Options{});
        },
        {true, false, false},
        {false, true, true}},
   Case{"constant",
        [] -> irs::Scorer::ptr {
-         return irs::ConstantScore::Make(irs::ConstantScore::Options{});
+         return irs::ConstantScore::Make(TestAccount(),
+                                         irs::ConstantScore::Options{});
        },
        {true, true, true},
        {false, false, false}},
   Case{"idf",
-       [] -> irs::Scorer::ptr { return irs::IDF::Make(irs::IDF::Options{}); },
+       [] -> irs::Scorer::ptr {
+         return irs::IDF::Make(TestAccount(), irs::IDF::Options{});
+       },
        {true, true, true},
        {false, false, false}},
   Case{"raw_boost",
        [] -> irs::Scorer::ptr {
-         return irs::RawBoost::Make(irs::RawBoost::Options{});
+         return irs::RawBoost::Make(TestAccount(), irs::RawBoost::Options{});
        },
        {true, true, true},
        {false, false, false}},
@@ -222,7 +236,7 @@ TEST_P(ScoreConstantTest, folds_only_what_reads_nothing_per_document) {
     for (const auto id : {kNone, kFreq, kFreqNorm}) {
       SCOPED_TRACE(testing::Message()
                    << c.name << " over field " << NameOf(id));
-      irs::ByTerm filter;
+      irs::ByTerm filter{TestAccount()};
       *filter.mutable_field_id() = id;
       filter.mutable_options()->term =
         irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
@@ -257,7 +271,7 @@ TEST_P(ScoreConstantTest, every_combination_executes) {
     for (const auto id : {kNone, kFreq, kFreqNorm}) {
       SCOPED_TRACE(testing::Message()
                    << c.name << " over field " << NameOf(id));
-      irs::ByTerm filter;
+      irs::ByTerm filter{TestAccount()};
       *filter.mutable_field_id() = id;
       filter.mutable_options()->term =
         irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
@@ -301,7 +315,7 @@ TEST_P(ScoreConstantTest, every_root_answers_every_combination) {
     for (const auto id : {kNone, kFreq, kFreqNorm}) {
       SCOPED_TRACE(testing::Message()
                    << c.name << " over field " << NameOf(id));
-      irs::ByTerm filter;
+      irs::ByTerm filter{TestAccount()};
       *filter.mutable_field_id() = id;
       filter.mutable_options()->term =
         irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
@@ -374,16 +388,13 @@ TEST_P(ScoreConstantTest, constant_over_freq_field_steps_over_full_blocks) {
   auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
-  auto scorer = irs::BM25::Make(irs::BM25::Options{.k1 = 0.f});
+  auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{.k1 = 0.f});
   ASSERT_NE(nullptr, scorer);
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   for (const auto* term : {"common", "rare"}) {
-    filter.Add(
-      irs::TermClause{.field = kFreqNorm,
-                      .term = irs::bstring{irs::ViewCast<irs::byte_type>(
-                        std::string_view{term})}},
-      irs::Occur::Should);
+    filter.Add(irs::TermClause{.field = kFreqNorm, .term = term},
+               irs::Occur::Should);
   }
   filter.SetMinShouldMatch(1);
 
@@ -409,8 +420,8 @@ TEST_P(ScoreConstantTest, bm25_degrades_to_freq_one_norm_one) {
   ASSERT_EQ(1, index.size());
   const auto& segment = *index.begin();
 
-  auto scorer = irs::BM25::Make(irs::BM25::Options{});
-  irs::ByTerm filter;
+  auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
+  irs::ByTerm filter{TestAccount()};
   *filter.mutable_field_id() = kNone;
   filter.mutable_options()->term =
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});

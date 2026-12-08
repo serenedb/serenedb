@@ -32,6 +32,7 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -81,19 +82,19 @@ class SeekFirstTermIterator : public WrappedTermIterator {
   bool _started = false;
 };
 
-inline void AssignAfterKey(bstring& out, bytes_view key) {
+inline void AssignAfterKey(auto& out, bytes_view key) {
   out.reserve(key.size() + 1);
   out.assign(key);
   out.push_back(0);
 }
 
-inline bstring AfterKey(bytes_view key) {
-  bstring after;
+inline TrackedBstring AfterKey(bytes_view key, TrackedAllocator<> alloc) {
+  TrackedBstring after{TrackedAllocator<byte_type>{alloc}};
   AssignAfterKey(after, key);
   return after;
 }
 
-inline void AssignUpperBoundOf(bstring& out, bytes_view prefix) {
+inline void AssignUpperBoundOf(auto& out, bytes_view prefix) {
   out.assign(prefix);
   while (!out.empty()) {
     if (out.back() != 0xFF) {
@@ -104,34 +105,39 @@ inline void AssignUpperBoundOf(bstring& out, bytes_view prefix) {
   }
 }
 
-inline bstring UpperBoundOf(bytes_view prefix) {
-  bstring upper;
+inline TrackedBstring UpperBoundOf(bytes_view prefix,
+                                   TrackedAllocator<> alloc) {
+  TrackedBstring upper{TrackedAllocator<byte_type>{alloc}};
   AssignUpperBoundOf(upper, prefix);
   return upper;
 }
 
-inline bstring RangeLower(bytes_view min, BoundType type) {
+inline TrackedBstring RangeLower(bytes_view min, BoundType type,
+                                 TrackedAllocator<> alloc) {
+  const TrackedAllocator<byte_type> bytes{alloc};
   switch (type) {
     case BoundType::Unbounded:
-      return {};
+      return TrackedBstring{bytes};
     case BoundType::Inclusive:
-      return bstring{min};
+      return TrackedBstring{min, bytes};
     case BoundType::Exclusive:
-      return AfterKey(min);
+      return AfterKey(min, alloc);
   }
-  return {};
+  return TrackedBstring{bytes};
 }
 
-inline bstring RangeUpper(bytes_view max, BoundType type) {
+inline TrackedBstring RangeUpper(bytes_view max, BoundType type,
+                                 TrackedAllocator<> alloc) {
+  const TrackedAllocator<byte_type> bytes{alloc};
   switch (type) {
     case BoundType::Unbounded:
-      return {};
+      return TrackedBstring{bytes};
     case BoundType::Inclusive:
-      return AfterKey(max);
+      return AfterKey(max, alloc);
     case BoundType::Exclusive:
-      return bstring{max};
+      return TrackedBstring{max, bytes};
   }
-  return {};
+  return TrackedBstring{bytes};
 }
 
 class BoundedTermIterator : public SeekTermIterator {
@@ -235,7 +241,9 @@ class ByTermIterator : public TermIterator {
  public:
   ByTermIterator(ArenaAllocator& arena, const TermReader& reader,
                  bytes_view term)
-    : _arena{&arena}, _reader{&reader}, _meta{reader.Lookup(term)} {
+    : _arena{&arena},
+      _reader{&reader},
+      _meta{reader.Lookup(term, arena.Account())} {
     _term.value = term;
   }
 

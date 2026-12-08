@@ -29,7 +29,6 @@
 #include <span>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
@@ -38,6 +37,7 @@
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/bytes_utils.hpp"  // bstring
 #include "iresearch/utils/compression.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -86,9 +86,10 @@ struct HnswEntry {
 };
 
 struct IdxFooter {
-  std::vector<HnswEntry> hnsw;
+  TrackedVector<HnswEntry> hnsw{GlobalAccount()};
   std::optional<term_dict::TermsMeta> terms;
   std::span<const NormColumnSpec> norms;
+  ArenaAllocator frame_sizes{GlobalAccount(), compression::kSizeChunks};
 };
 
 struct PostingsInputs {

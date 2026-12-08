@@ -895,11 +895,13 @@ void DeleteBuckets(bench::IndexBuilder& builder, size_t from, size_t to) {
     }
     for (auto bucket = from; bucket != to; ++bucket) {
       const auto token = BucketToken(bucket);
-      field->ReadDocs(irs::ViewCast<irs::byte_type>(std::string_view{token}),
-                      [&](irs::doc_id_t doc) {
-                        removal.Add(index, doc);
-                        return true;
-                      });
+      field->ReadDocs(
+        irs::ViewCast<irs::byte_type>(std::string_view{token}),
+        [&](irs::doc_id_t doc) {
+          removal.Add(index, doc);
+          return true;
+        },
+        TestAccount());
     }
   }
   builder.Remove(*std::move(removal).Finish(reader));
@@ -1618,7 +1620,7 @@ class TermScoreOracle {
 
  private:
   struct Term {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     std::unique_ptr<tests::PreparedFilter> prepared;
     TestFetcher fetcher;
     std::unique_ptr<tests::LeadCursor> it;
@@ -1640,7 +1642,7 @@ TEST_F(LoadTest, ScoreAccuracyAcrossQueryShapes) {
   constexpr size_t kTopK = 100;
 
   const auto& reader = gExecutor->GetReader();
-  auto scorer_ptr = irs::BM25::Make(irs::BM25::Options{});
+  auto scorer_ptr = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
   ASSERT_TRUE(scorer_ptr);
   const auto& scorer = *scorer_ptr;
 
@@ -1738,7 +1740,7 @@ TEST_F(LoadTest, ScoreAccuracyAcrossQueryShapes) {
 
 TEST_F(LoadTest, DisjunctionScoreAccuracy) {
   const auto& reader = gExecutor->GetReader();
-  auto scorer_ptr = irs::BM25::Make(irs::BM25::Options{});
+  auto scorer_ptr = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
   ASSERT_TRUE(scorer_ptr);
   const auto& scorer = *scorer_ptr;
 
@@ -1760,7 +1762,7 @@ TEST_F(LoadTest, DisjunctionScoreAccuracy) {
 
     for (size_t segment_idx = 0; [[maybe_unused]] auto& segment : reader) {
       for (auto term_str : terms) {
-        irs::ByTerm filter;
+        irs::ByTerm filter{TestAccount()};
         *filter.mutable_field_id() = bench::kTextFieldId;
         filter.mutable_options()->term =
           irs::ViewCast<irs::byte_type>(irs::bytes_view{
@@ -2039,7 +2041,7 @@ TEST_F(LoadTest, DocsRangeMatchesWhole) {
 }
 
 TEST_F(LoadTest, HitsRangeMatchesWhole) {
-  auto scorer = irs::BM25::Make(irs::BM25::Options{});
+  auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
   ASSERT_TRUE(scorer);
   auto factories = MakeFactories(*gExecutor);
   TestHitsRangeMatchesWhole(gExecutor->GetReader(), factories, kWindowSizes,
@@ -2047,7 +2049,7 @@ TEST_F(LoadTest, HitsRangeMatchesWhole) {
 }
 
 TEST_F(LoadTest, TopRangeMatchesWhole) {
-  auto scorer = irs::BM25::Make(irs::BM25::Options{});
+  auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
   ASSERT_TRUE(scorer);
   auto factories = MakeFactories(*gExecutor);
   TestTopRangeMatchesWhole(gExecutor->GetReader(), factories, kWindowSizes,

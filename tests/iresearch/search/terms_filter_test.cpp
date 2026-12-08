@@ -75,30 +75,28 @@ std::set<irs::bstring> SortedTerms(const TermsSpec& options) {
 }
 
 irs::BooleanFilter MakeFilter(irs::field_id field, const TermsSpec& options) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   std::set<std::string_view> seen;
   for (auto& term : options.terms) {
     if (!seen.insert(term.first).second) {
       continue;
     }
-    q.Add(
-      irs::TermClause{
-        .field = field,
-        .term = irs::bstring{irs::ViewCast<irs::byte_type>(term.first)},
-        .boost = term.second},
-      irs::Occur::Should);
+    q.Add(irs::TermClause{.field = field,
+                          .term = std::string_view{term.first},
+                          .boost = term.second},
+          irs::Occur::Should);
   }
   // A threshold larger than the bucket can never be met, and `BooleanFilter`
   // cannot hold one -- `SetMinShouldMatch` rejects it -- so what the caller
   // asked for is the query that matches nothing.
   if (options.min_match > options.terms.size()) {
-    q.Add(std::make_unique<irs::Empty>(), irs::Occur::Must);
+    q.Add(irs::MakeTrackedObject<irs::Empty>(TestAccount()), irs::Occur::Must);
     return q;
   }
   // A threshold of none demands nothing of the optional bucket: its clauses
   // only score, so the matching side has to say what it matches.
   if (options.min_match == 0 && !options.terms.empty()) {
-    auto all = std::make_unique<irs::All>();
+    auto all = irs::MakeTrackedObject<irs::All>(TestAccount());
     // It says what matches, not what anything is worth: the terms carry the
     // whole score.
     all->SetScorer(&irs::Unscored::Instance());
@@ -118,7 +116,7 @@ irs::BooleanFilter MakeFilter(
 }  // namespace
 
 TEST(by_terms_test, ctor) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), q.type());
   ASSERT_EQ(0, q.Size(irs::Occur::Must));
   ASSERT_EQ(0, q.Size(irs::Occur::Should));
@@ -219,7 +217,8 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
 
-    irs::Scorer::ptr impl{std::make_unique<tests::sort::CustomSort>()};
+    irs::Scorer::ptr impl{
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto* scorer = static_cast<tests::sort::CustomSort*>(impl.get());
 
     scorer->collectors_collect = [&](irs::byte_type*,
@@ -248,7 +247,7 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
     const auto filter = MakeFilter(
       kPrefixId, {{"abcd", 0.5f}, {"abcd", 1.f}, {"abc", 1.f}, {"abcy", 1.f}});
 
-    irs::Scorer::ptr impl{std::make_unique<irs::RawBoost>()};
+    irs::Scorer::ptr impl{irs::MakeTrackedUnique<irs::RawBoost>(TestAccount())};
     CheckQuery(filter, std::span{&impl, 1}, docs, rdr, true, true);
   }
 
@@ -261,7 +260,7 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
       kPrefixId,
       {{"abcd", -1.f}, {"abcd", 0.5f}, {"abc", 0.65}, {"abcy", 0.5f}});
 
-    irs::Scorer::ptr impl{std::make_unique<irs::RawBoost>()};
+    irs::Scorer::ptr impl{irs::MakeTrackedUnique<irs::RawBoost>(TestAccount())};
     CheckQuery(filter, std::span{&impl, 1}, docs, rdr, true, true);
   }
 }
@@ -280,7 +279,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
   // No terms at all is not a boolean with an unmeetable threshold, it is the
   // empty query.
-  CheckQuery(irs::Empty{}, Docs{}, Costs{0}, rdr);
+  CheckQuery(irs::Empty{TestAccount()}, Docs{}, Costs{0}, rdr);
 
   // empty field
   CheckQuery(
@@ -299,7 +298,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
   // no value requested to match -- which is the empty query, not a boolean
   // holding a threshold no bucket can meet
-  CheckQuery(irs::Empty{}, Docs{}, Costs{0}, rdr);
+  CheckQuery(irs::Empty{TestAccount()}, Docs{}, Costs{0}, rdr);
 
   // match all
   {
@@ -562,7 +561,8 @@ TEST_P(TermsFilterTestCase, min_match) {
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
 
-    irs::Scorer::ptr impl{std::make_unique<tests::sort::CustomSort>()};
+    irs::Scorer::ptr impl{
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto* scorer = static_cast<tests::sort::CustomSort*>(impl.get());
 
     scorer->collectors_collect = [&](irs::byte_type*,
@@ -648,7 +648,7 @@ TEST_P(TermsFilterTestCase, compile_term_iterator_matches_predicate) {
   };
 
   {
-    irs::ByTerm f;
+    irs::ByTerm f{TestAccount()};
     *f.mutable_field_id() = kDuplicatedId;
     f.mutable_options()->term = irs::bstring{B("abcd")};
     check(f, true);
@@ -661,13 +661,13 @@ TEST_P(TermsFilterTestCase, compile_term_iterator_matches_predicate) {
           true);
   }
   {
-    irs::ByPrefix f;
+    irs::ByPrefix f{TestAccount()};
     *f.mutable_field_id() = kDuplicatedId;
     f.mutable_options()->term = irs::bstring{B("a")};
     check(f, true);
   }
   {
-    irs::ByRange f;
+    irs::ByRange f{TestAccount()};
     *f.mutable_field_id() = kDuplicatedId;
     f.mutable_options()->range.min = irs::bstring{B("a")};
     f.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -676,9 +676,10 @@ TEST_P(TermsFilterTestCase, compile_term_iterator_matches_predicate) {
     check(f, true);
   }
   {
-    irs::AutomatonOptions options{B("a.*|v.*"), irs::PatternKind::RegexpPerl};
+    irs::AutomatonOptions options{TestAccount(), B("a.*|v.*"),
+                                  irs::PatternKind::RegexpPerl};
     ASSERT_TRUE(options.source->ok());
-    irs::AutomatonFilter f;
+    irs::AutomatonFilter f{TestAccount()};
     *f.mutable_field_id() = kDuplicatedId;
     *f.mutable_options() = std::move(options);
     check(f, true);
@@ -694,11 +695,11 @@ TEST_P(TermsFilterTestCase, levenshtein_iterator_boosts) {
   const auto* reader = rdr[0].Field(kDuplicatedId);
   ASSERT_NE(nullptr, reader);
 
-  irs::ByEditDistanceOptions options;
+  irs::ByEditDistanceOptions options{TestAccount()};
   options.term = irs::bstring{B("abcd")};
   options.max_distance = 1;
   const auto lowered = irs::LowerLevenshtein(
-    kDuplicatedId, irs::StringLayout::kStrings, options, 2.f);
+    TestAccount(), kDuplicatedId, irs::StringLayout::kStrings, options, 2.f);
   ASSERT_NE(nullptr, lowered);
 
   const auto pred = lowered->CompileTermPredicate();

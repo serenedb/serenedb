@@ -30,8 +30,9 @@ namespace irs::analysis {
 
 Tokenizer::ptr ShingleTokenizer::Make(const Options& options,
                                       const MakeContext& ctx) {
-  return std::make_unique<ShingleTokenizer>(
-    CreateTokenizer(options.base_analyzer, ctx.cache), options);
+  return MakeTrackedObject<ShingleTokenizer>(
+    ctx.alloc, CreateTokenizer(options.base_analyzer, ctx.cache, ctx.alloc),
+    options);
 }
 
 TokenTraits ShingleTokenizer::ResolveTraits(const Options& options) {
@@ -52,21 +53,26 @@ TokenizerOptions ShingleTokenizer::Bind(Options def,
   return {.config = std::move(def), .term_type = term_type};
 }
 
-ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
-  : TypedTokenizer{TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits,
+ShingleTokenizer::ShingleTokenizer(TrackedAllocator<> alloc,
+                                   Tokenizer::ptr base, const Options& options)
+  : TypedTokenizer{alloc,
+                   TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits,
                               options)},
     _analyzer{std::move(base)},
     _min{options.min_shingle_size},
     _max{options.max_shingle_size},
     _output_unigrams{options.output_unigrams},
     _fallback_unigrams{options.fallback_unigrams},
-    _separator{options.token_separator} {
+    _separator{options.token_separator, Scratch()},
+    _freq{Scratch()},
+    _shingle_sizes{Scratch()},
+    _tok_psum{Scratch()} {
   if (!_analyzer) {
-    _analyzer = std::make_unique<KeywordTokenizer>();
+    _analyzer = MakeTrackedObject<KeywordTokenizer>(alloc);
   }
   _producer = _analyzer->Traits();
   for (const auto& word : options.frequent_words) {
-    _frequent.Insert(_frequent_words, ViewCast<char>(bytes_view{word}));
+    _frequent.Insert(_frequent_words, word.AsView());
   }
   if (HasFrequentWords()) {
     _output_unigrams = true;
@@ -77,10 +83,10 @@ ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
 template<bool HasFrequent>
 void ShingleTokenizer::BuildTables(std::span<const duckdb::string_t> tok) {
   const auto n = static_cast<uint32_t>(tok.size());
-  _tok_psum.Resize(Allocator(), n + 1);
+  _tok_psum.resize(n + 1);
   _tok_psum[0] = 0;
   if constexpr (HasFrequent) {
-    _freq.Resize(Allocator(), n);
+    _freq.resize(n);
   }
   for (uint32_t k = 0; k < n; ++k) {
     _tok_psum[k + 1] = _tok_psum[k] + tok[k].GetSize();
@@ -138,7 +144,7 @@ void ShingleTokenizer::EmitBaseTokens(const duckdb::string_t* raw,
       }
       for (uint32_t s = _min; s <= reach; ++s) {
         if (s == _min || orv) {
-          sizes.emplace_back(Allocator(), s);
+          sizes.push_back(s);
         }
         if (i + s < n) {
           orv |= _freq[i + s] != 0;

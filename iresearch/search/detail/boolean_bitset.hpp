@@ -37,7 +37,6 @@
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/owned.hpp"
 
 namespace irs::detail {
 
@@ -60,7 +59,7 @@ inline bool ClauseTerms(const QueryBuilder& child, BitsetBuckets& out) {
 
 template<typename Term>
 bool CollectConjunctionBuckets(std::span<const Term> terms,
-                               std::span<const QueryBuilder* const> filters,
+                               std::span<const QueryBuilder::ptr> filters,
                                const TermReader* field, BitsetBuckets& out) {
   return VisitOrderedOf(
     terms, filters, true, 0, std::numeric_limits<size_t>::max(),
@@ -74,7 +73,7 @@ bool CollectConjunctionBuckets(std::span<const Term> terms,
 
 template<typename Result, typename P = NoPins, typename Term>
 Result MakeConjunctionBitset(PlanMemory& memory, std::span<const Term> terms,
-                             std::span<const QueryBuilder* const> filters,
+                             std::span<const QueryBuilder::ptr> filters,
                              const TermReader* field,
                              const SegmentView& segment, TableFilter* table) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
@@ -102,7 +101,7 @@ struct ExcludeFills {
 
 template<typename Term>
 void CollectExcludeBuckets(std::span<const Term> terms,
-                           std::span<const QueryBuilder* const> filters,
+                           std::span<const QueryBuilder::ptr> filters,
                            const TermReader* field, doc_id_t docs_count,
                            BitsetBuckets& out, ExcludeFills& fills) {
   for (size_t i = 0; i != terms.size(); ++i) {
@@ -115,7 +114,7 @@ void CollectExcludeBuckets(std::span<const Term> terms,
       clause.fill +
       static_cast<double>(SegmentWindows(docs_count)) *
         (clause.nested ? kEagerNestedWindowCost : kEagerChildWindowCost);
-    fills.children.emplace_back(child);
+    fills.children.emplace_back(child.get());
   }
 }
 
@@ -126,7 +125,7 @@ inline bool PlanExcludeFills(PlanMemory& memory, const ExcludeFills& fills,
     if (!node) {
       return false;
     }
-    PushOwned(out.exclude_fills, std::move(node));
+    out.exclude_fills.emplace_back(std::move(node));
   }
   return true;
 }
@@ -193,7 +192,7 @@ Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
     auto buckets = DisjunctionBuckets(arena, groups.should, nullptr);
     if (groups.should_fills != nullptr) {
       buckets.fills =
-        std::exchange(*groups.should_fills, ArenaVector<FillNode*>{memory});
+        std::exchange(*groups.should_fills, ArenaVector<FillNode::ptr>{memory});
     }
     return MakeBitsetNode<Result, P>(memory, std::move(buckets), doc,
                                      docs_count, table);

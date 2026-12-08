@@ -166,11 +166,11 @@ size_t DictIndex::MemoryBytes() const noexcept {
          (OneBlock() ? 0 : _trie.MemoryBytes()) + _masks.size_bytes();
 }
 
-uint32_t DictIndex::BlockEnd(bytes_view upper) const {
+uint32_t DictIndex::BlockEnd(bytes_view upper, TrackedAllocator<> alloc) const {
   if (upper.empty() || upper > MaxTerm()) {
     return _blocks;
   }
-  PaddedKey key;
+  PaddedKey key{alloc};
   return BlockOf(key.Assign(KeyPrefix(), upper)) + 1;
 }
 

@@ -37,7 +37,8 @@ class ClientContext;
 }  // namespace duckdb
 namespace sdb::search {
 
-std::unique_ptr<irs::Scorer> MakeScorer(const irs::ScorerOptions& spec);
+irs::Scorer::ptr MakeScorer(irs::TrackedAllocator<> alloc,
+                            const irs::ScorerOptions& spec);
 
 std::optional<irs::ScorerOptions> ExtractScorerFromBound(
   const duckdb::BoundFunctionExpression& func, std::string_view name);

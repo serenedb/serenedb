@@ -173,8 +173,8 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
       if (entry->deleted) {
         deleted.Merge(*entry->deleted);
       }
-      entry->deleted = irs::MakeRootShared<const irs::DocumentMask>(
-        std::move(deleted).Finish());
+      entry->deleted = irs::MakeTrackedShared<const irs::DocumentMask>(
+        irs::GlobalAccount(), std::move(deleted).Finish());
     }
     if (entry->deleted && entry->deleted->Count() >= entry->Docs()) {
       return;

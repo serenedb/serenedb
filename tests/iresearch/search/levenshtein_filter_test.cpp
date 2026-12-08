@@ -75,7 +75,7 @@ irs::field_id FieldIdFor(std::string_view name) {
 
 irs::ByTerm MakeTermFilter(const std::string_view& field,
                            const std::string_view term) {
-  irs::ByTerm q;
+  irs::ByTerm q{TestAccount()};
   *q.mutable_field_id() = FieldIdFor(field);
   q.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   return q;
@@ -87,7 +87,7 @@ irs::ByEditDistance MakeFilter(const std::string_view& field,
                                size_t max_terms = 0,
                                bool with_transpositions = false,
                                const std::string_view prefix = "") {
-  irs::ByEditDistance q;
+  irs::ByEditDistance q{TestAccount()};
   *q.mutable_field_id() = FieldIdFor(field);
   q.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   q.mutable_options()->max_distance = max_distance;
@@ -98,8 +98,8 @@ irs::ByEditDistance MakeFilter(const std::string_view& field,
 }
 
 irs::Filter::ptr Lower(irs::ByEditDistance filter) {
-  irs::Filter::ptr ptr =
-    std::make_unique<irs::ByEditDistance>(std::move(filter));
+  irs::Filter::ptr ptr = irs::MakeTrackedUnique<irs::ByEditDistance>(
+    TestAccount(), std::move(filter));
   irs::Optimize(ptr);
   return ptr;
 }
@@ -119,7 +119,7 @@ irs::Filter::ptr MakeLevenshtein(const std::string_view& field,
 class LevenshteinFilterTestCase : public tests::FilterTestCaseBase {};
 
 TEST(by_edit_distance_test, options) {
-  irs::ByEditDistanceOptions opts;
+  irs::ByEditDistanceOptions opts{TestAccount()};
   ASSERT_EQ(0, opts.max_distance);
   ASSERT_EQ(0, opts.max_terms);
   ASSERT_FALSE(opts.with_transpositions);
@@ -129,9 +129,9 @@ TEST(by_edit_distance_test, options) {
 }
 
 TEST(by_edit_distance_test, ctor) {
-  irs::ByEditDistance q;
+  irs::ByEditDistance q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByEditDistance>::id(), q.type());
-  ASSERT_EQ(irs::ByEditDistanceOptions{}, q.options());
+  ASSERT_EQ(irs::ByEditDistanceOptions{TestAccount()}, q.options());
   ASSERT_FALSE(irs::field_limits::valid(q.field_id()));
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
@@ -162,7 +162,7 @@ TEST(by_edit_distance_test, equal) {
     ASSERT_NE(q, rhs);
   }
   {
-    irs::ByPrefix rhs;
+    irs::ByPrefix rhs{TestAccount()};
     *rhs.mutable_field_id() = kFieldId;
     rhs.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("bar"));
@@ -172,6 +172,7 @@ TEST(by_edit_distance_test, equal) {
 
 TEST(levenshtein_automaton_filter_test, equal) {
   const irs::LevenshteinAutomatonOptions base{
+    TestAccount(),
     irs::DefaultPDP(1, true),
     nullptr,
     true,
@@ -198,7 +199,7 @@ TEST(levenshtein_automaton_filter_test, equal) {
 }
 
 TEST(levenshtein_automaton_filter_test, no_acceptor_no_predicate) {
-  const irs::LevenshteinAutomatonFilter filter;
+  const irs::LevenshteinAutomatonFilter filter{TestAccount()};
   ASSERT_EQ(nullptr, filter.CompileTermPredicate());
 }
 
@@ -206,16 +207,17 @@ TEST(by_edit_distance_test, starts_with_lowering) {
   auto opts = MakeFilter("field", "ar", 0, 0, true, "b").options();
   {
     const auto lowered =
-      irs::LowerLevenshtein(kFieldId, {}, opts, irs::kNoBoost);
+      irs::LowerLevenshtein(TestAccount(), kFieldId, {}, opts, irs::kNoBoost);
     ASSERT_NE(nullptr, lowered);
     ASSERT_EQ(irs::Type<irs::ByTerm>::id(), lowered->type());
-    ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view{"bar"}),
-              irs::utils::downCast<irs::ByTerm>(*lowered).options().term);
+    ASSERT_EQ(
+      irs::ViewCast<irs::byte_type>(std::string_view{"bar"}),
+      irs::utils::downCast<irs::ByTerm>(*lowered).options().term.AsBytesView());
   }
   opts.starts_with = true;
   {
     const auto lowered =
-      irs::LowerLevenshtein(kFieldId, {}, opts, irs::kNoBoost);
+      irs::LowerLevenshtein(TestAccount(), kFieldId, {}, opts, irs::kNoBoost);
     ASSERT_NE(nullptr, lowered);
     ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), lowered->type());
     ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view{"bar"}),
@@ -228,7 +230,8 @@ TEST(by_edit_distance_test, starts_with_lowering) {
     ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), lowered->type());
   }
   opts.max_distance = 1;
-  const auto lowered = irs::LowerLevenshtein(kFieldId, {}, opts, irs::kNoBoost);
+  const auto lowered =
+    irs::LowerLevenshtein(TestAccount(), kFieldId, {}, opts, irs::kNoBoost);
   ASSERT_NE(nullptr, lowered);
   ASSERT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), lowered->type());
   const auto& automaton =
@@ -252,7 +255,7 @@ TEST(by_edit_distance_test, starts_with_lowering) {
 TEST(by_edit_distance_test, boost) {
   // no boost
   {
-    irs::ByEditDistance q;
+    irs::ByEditDistance q{TestAccount()};
     *q.mutable_field_id() = kFieldId;
     q.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("bar*"));
@@ -265,7 +268,7 @@ TEST(by_edit_distance_test, boost) {
   {
     irs::score_t boost = 1.5f;
 
-    irs::ByEditDistance q;
+    irs::ByEditDistance q{TestAccount()};
     *q.mutable_field_id() = kFieldId;
     q.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("bar*"));
@@ -302,7 +305,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
   auto rdr = open_reader();
 
   // empty query
-  CheckQuery(*Lower({}), Docs{}, Costs{0}, rdr);
+  CheckQuery(*Lower(irs::ByEditDistance{TestAccount()}), Docs{}, Costs{0}, rdr);
 
   {
     Docs docs{28, 29};
@@ -313,7 +316,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
     uint64_t finish_docs_with_term = 0;
 
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::CustomSort>()};
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto& scorer = static_cast<tests::sort::CustomSort&>(*order.front());
 
     scorer.collectors_collect = [&](irs::byte_type*,
@@ -341,7 +344,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
     uint64_t finish_docs_with_term = 0;
 
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::CustomSort>()};
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto& scorer = static_cast<tests::sort::CustomSort&>(*order.front());
 
     scorer.collectors_collect = [&](irs::byte_type*,
@@ -369,7 +372,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
     uint64_t finish_docs_with_term = 0;
 
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::CustomSort>()};
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto& scorer = static_cast<tests::sort::CustomSort&>(*order.front());
 
     scorer.collectors_collect = [&](irs::byte_type*,
@@ -400,7 +403,7 @@ TEST_P(ByEditDistanceTestCase, test_filter) {
   auto rdr = open_reader();
 
   // empty query
-  CheckQuery(*Lower({}), Docs{}, Costs{0}, rdr);
+  CheckQuery(*Lower(irs::ByEditDistance{TestAccount()}), Docs{}, Costs{0}, rdr);
   CheckQuery(*MakeLevenshtein("title", "", 0, 0, false), Docs{}, Costs{0}, rdr);
 
   //////////////////////////////////////////////////////////////////////////////
@@ -640,14 +643,15 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     add_segment(gen, tests::kOmCreate, std::move(opts));
   }
 
-  std::array<irs::Scorer::ptr, 1> order{irs::BM25::Make(irs::BM25::Options{})};
+  std::array<irs::Scorer::ptr, 1> order{
+    irs::BM25::Make(TestAccount(), irs::BM25::Options{})};
   ASSERT_NE(nullptr, order.front());
 
   auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
   {
-    irs::ByEditDistance filter;
+    irs::ByEditDistance filter{TestAccount()};
     *filter.mutable_field_id() = kIdId;
     auto& opts = *filter.mutable_options();
     opts.term = irs::ViewCast<irs::byte_type>(std::string_view("end202"));
@@ -655,8 +659,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     opts.provider = irs::DefaultPDP;
     opts.with_transpositions = true;
 
-    irs::Filter::ptr lowered =
-      std::make_unique<irs::ByEditDistance>(std::move(filter));
+    irs::Filter::ptr lowered = irs::MakeTrackedUnique<irs::ByEditDistance>(
+      TestAccount(), std::move(filter));
     irs::Optimize(lowered, {.scored = true});
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
@@ -690,7 +694,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
   }
 
   {
-    irs::ByEditDistance filter;
+    irs::ByEditDistance filter{TestAccount()};
     *filter.mutable_field_id() = kIdId;
     auto& opts = *filter.mutable_options();
     opts.term = irs::ViewCast<irs::byte_type>(std::string_view("end202"));
@@ -698,8 +702,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     opts.provider = irs::DefaultPDP;
     opts.with_transpositions = true;
 
-    irs::Filter::ptr lowered =
-      std::make_unique<irs::ByEditDistance>(std::move(filter));
+    irs::Filter::ptr lowered = irs::MakeTrackedUnique<irs::ByEditDistance>(
+      TestAccount(), std::move(filter));
     irs::Optimize(lowered, {.scored = true});
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
@@ -731,7 +735,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
 
   // with prefix
   {
-    irs::ByEditDistance filter;
+    irs::ByEditDistance filter{TestAccount()};
     *filter.mutable_field_id() = kIdId;
     auto& opts = *filter.mutable_options();
     opts.prefix = irs::ViewCast<irs::byte_type>(std::string_view("end"));
@@ -740,8 +744,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     opts.provider = irs::DefaultPDP;
     opts.with_transpositions = true;
 
-    irs::Filter::ptr lowered =
-      std::make_unique<irs::ByEditDistance>(std::move(filter));
+    irs::Filter::ptr lowered = irs::MakeTrackedUnique<irs::ByEditDistance>(
+      TestAccount(), std::move(filter));
     irs::Optimize(lowered, {.scored = true});
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
@@ -775,7 +779,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
   }
 
   {
-    irs::ByEditDistance filter;
+    irs::ByEditDistance filter{TestAccount()};
     *filter.mutable_field_id() = kIdId;
     auto& opts = *filter.mutable_options();
     opts.term = irs::ViewCast<irs::byte_type>(std::string_view("asm212"));
@@ -783,8 +787,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     opts.provider = irs::DefaultPDP;
     opts.with_transpositions = true;
 
-    irs::Filter::ptr lowered =
-      std::make_unique<irs::ByEditDistance>(std::move(filter));
+    irs::Filter::ptr lowered = irs::MakeTrackedUnique<irs::ByEditDistance>(
+      TestAccount(), std::move(filter));
     irs::Optimize(lowered, {.scored = true});
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
@@ -838,7 +842,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
   }
 
   {
-    irs::ByEditDistance filter;
+    irs::ByEditDistance filter{TestAccount()};
     *filter.mutable_field_id() = kIdId;
     auto& opts = *filter.mutable_options();
     opts.term = irs::ViewCast<irs::byte_type>(std::string_view("et038-pm"));
@@ -846,8 +850,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     opts.provider = irs::DefaultPDP;
     opts.with_transpositions = true;
 
-    irs::Filter::ptr lowered =
-      std::make_unique<irs::ByEditDistance>(std::move(filter));
+    irs::Filter::ptr lowered = irs::MakeTrackedUnique<irs::ByEditDistance>(
+      TestAccount(), std::move(filter));
     irs::Optimize(lowered, {.scored = true});
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
@@ -901,7 +905,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
 
   // with prefix
   {
-    irs::ByEditDistance filter;
+    irs::ByEditDistance filter{TestAccount()};
     *filter.mutable_field_id() = kIdId;
     auto& opts = *filter.mutable_options();
     opts.prefix = irs::ViewCast<irs::byte_type>(std::string_view("et038"));
@@ -910,8 +914,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     opts.provider = irs::DefaultPDP;
     opts.with_transpositions = true;
 
-    irs::Filter::ptr lowered =
-      std::make_unique<irs::ByEditDistance>(std::move(filter));
+    irs::Filter::ptr lowered = irs::MakeTrackedUnique<irs::ByEditDistance>(
+      TestAccount(), std::move(filter));
     irs::Optimize(lowered, {.scored = true});
     tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
@@ -986,7 +990,8 @@ TEST_P(ByEditDistanceTestCase, visit) {
     const auto& filter = irs::utils::downCast<irs::ByTerm>(*lowered);
 
     tests::EmptyFilterVisitor visitor;
-    tests::VisitTerm(segment, *reader, filter.options().term, visitor);
+    tests::VisitTerm(segment, *reader, filter.options().term.AsBytesView(),
+                     visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
     ASSERT_EQ(1, visitor.visit_calls_counter());
     ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{
@@ -1066,7 +1071,7 @@ TEST_P(ByEditDistanceTestCase, visit) {
 
 static void AppendPrefix(irs::BooleanFilter& root, std::string_view field,
                          std::string_view term) {
-  auto prefix = std::make_unique<irs::ByPrefix>();
+  auto prefix = irs::MakeTrackedObject<irs::ByPrefix>(TestAccount());
   *prefix->mutable_field_id() = FieldIdFor(field);
   prefix->mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   root.Add(std::move(prefix), irs::Occur::Must);
@@ -1074,13 +1079,14 @@ static void AppendPrefix(irs::BooleanFilter& root, std::string_view field,
 
 static void AppendEditDistance(irs::BooleanFilter& root,
                                irs::ByEditDistance filter) {
-  root.Add(std::make_unique<irs::ByEditDistance>(std::move(filter)),
+  root.Add(irs::MakeTrackedUnique<irs::ByEditDistance>(TestAccount(),
+                                                       std::move(filter)),
            irs::Occur::Must);
 }
 
 TEST(by_edit_distance_test, fuse_prefix_into_levenshtein) {
   {
-    irs::BooleanFilter root;
+    irs::BooleanFilter root{TestAccount()};
     AppendPrefix(root, "title", "aa");
     AppendEditDistance(root, MakeFilter("title", "aaaa", 2, 0));
     auto optimized = tests::Optimized(std::move(root));
@@ -1089,7 +1095,7 @@ TEST(by_edit_distance_test, fuse_prefix_into_levenshtein) {
     ASSERT_EQ(*optimized, *MakeLevenshtein("title", "aa", 2, 0, false, "aa"));
   }
   {
-    irs::BooleanFilter root;
+    irs::BooleanFilter root{TestAccount()};
     AppendPrefix(root, "title", "aaa");
     AppendEditDistance(root, MakeFilter("title", "ab", 1, 0, false, "aa"));
     auto optimized = tests::Optimized(std::move(root));
@@ -1098,7 +1104,7 @@ TEST(by_edit_distance_test, fuse_prefix_into_levenshtein) {
     ASSERT_EQ(*optimized, *MakeLevenshtein("title", "b", 1, 0, false, "aaa"));
   }
   {
-    irs::BooleanFilter root;
+    irs::BooleanFilter root{TestAccount()};
     AppendPrefix(root, "title", "aa");
     AppendEditDistance(root, MakeFilter("title", "b", 1, 0, false, "aaa"));
     auto optimized = tests::Optimized(std::move(root));
@@ -1109,7 +1115,7 @@ TEST(by_edit_distance_test, fuse_prefix_into_levenshtein) {
 }
 
 TEST(by_edit_distance_test, fuse_prefix_multiple) {
-  irs::BooleanFilter root;
+  irs::BooleanFilter root{TestAccount()};
   AppendPrefix(root, "title", "aa");
   AppendEditDistance(root, MakeFilter("title", "aaaa", 2, 0));
   AppendEditDistance(root, MakeFilter("title", "aab", 1, 0));
@@ -1124,7 +1130,7 @@ TEST(by_edit_distance_test, fuse_prefix_multiple) {
 }
 
 TEST(by_edit_distance_test, fuse_prefix_non_matching) {
-  irs::BooleanFilter root;
+  irs::BooleanFilter root{TestAccount()};
   AppendPrefix(root, "title", "zz");
   AppendEditDistance(root, MakeFilter("title", "aaaa", 2, 0));
   auto optimized = tests::Optimized(std::move(root));
@@ -1138,7 +1144,7 @@ TEST(by_edit_distance_test, fuse_prefix_non_matching) {
 }
 
 TEST(by_edit_distance_test, fuse_prefix_different_field) {
-  irs::BooleanFilter root;
+  irs::BooleanFilter root{TestAccount()};
   AppendPrefix(root, "title", "aa");
   AppendEditDistance(root, MakeFilter("body", "aaaa", 2, 0));
   auto optimized = tests::Optimized(std::move(root));
@@ -1156,14 +1162,14 @@ TEST_P(ByEditDistanceTestCase, fuse_prefix) {
   auto rdr = open_reader();
 
   {
-    irs::BooleanFilter root;
+    irs::BooleanFilter root{TestAccount()};
     AppendPrefix(root, "title", "aa");
     AppendEditDistance(root, MakeFilter("title", "aaaa", 2, 1024));
     CheckQuery(*tests::Optimized(std::move(root)),
                Docs{5, 7, 13, 16, 19, 27, 32}, rdr);
   }
   {
-    irs::BooleanFilter root;
+    irs::BooleanFilter root{TestAccount()};
     AppendPrefix(root, "title", "aaa");
     AppendEditDistance(root, MakeFilter("title", "aaaw", 0, 1024));
     CheckQuery(*tests::Optimized(std::move(root)), Docs{32}, rdr);
@@ -1179,7 +1185,7 @@ TEST_P(ByEditDistanceTestCase, blends_document_frequency) {
   auto rdr = open_reader();
   ASSERT_EQ(1, rdr.size());
 
-  auto scorer = irs::BM25::Make(irs::BM25::Options{});
+  auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
   const auto scores_of = [&](const irs::Filter& filter) {
     std::map<irs::doc_id_t, irs::score_t> scores;
     tests::PreparedFilter prepared{filter, rdr, scorer.get()};
@@ -1410,13 +1416,14 @@ TEST_P(ByEditDistanceTestCase, max_merge_is_kept_whole_in_a_sum_parent) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  auto scorer = irs::BM25::Make(irs::BM25::Options{});
+  auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
 
   const auto make = [](irs::ScoreMergeType merge) {
-    auto root = std::make_unique<irs::BooleanFilter>();
+    auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
     root->SetMergeType(merge);
     root->Add(MakeLevenshtein("title", "aaaaa", 1), irs::Occur::Should);
-    root->Add(std::make_unique<irs::ByTerm>(MakeTermFilter("title", "def")),
+    root->Add(irs::MakeTrackedUnique<irs::ByTerm>(
+                TestAccount(), MakeTermFilter("title", "def")),
               irs::Occur::Should);
     root->SetMinShouldMatch(1);
     return root;

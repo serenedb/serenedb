@@ -43,6 +43,8 @@
 #include <thread>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 using namespace irs;
 
 namespace {
@@ -590,7 +592,7 @@ int Main(int argc, char** argv) {
     const std::vector<std::string> cparts = absl::StrSplit(cfg.name, ':');
     const uint32_t pq_niter =
       pq_m != 0 && cparts.size() > 2 ? ParseNumber<uint32_t>(cparts[2]) : 0;
-    LocalBudget budget;
+    LocalBudget budget{TestAccount()};
     auto writer = MakeQuantizerWriter(
       TrackedAllocator<>{budget},
       AnnInfo::Quantizer{.kind = cfg.quant,

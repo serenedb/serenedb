@@ -50,7 +50,7 @@ class InsertSink final : public irs::TokenConsumer {
 
   bool ok() const noexcept { return _ok; }
 
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   irs::TokenLayout layout;
 

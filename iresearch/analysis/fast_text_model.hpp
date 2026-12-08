@@ -30,8 +30,17 @@
 
 #include "iresearch/utils/fasttext_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::fast_text {
+
+fasttext::MemoryAllocator Memory(TrackedAllocator<> alloc) noexcept;
+
+template<typename T>
+fasttext::AllocatedVector<T> MakeVector(TrackedAllocator<> alloc) noexcept {
+  return fasttext::AllocatedVector<T>{
+    fasttext::MemoryStlAllocator<T>{Memory(alloc)}};
+}
 
 class TextBuf final : public std::streambuf {
  public:
@@ -42,7 +51,8 @@ class TextBuf final : public std::streambuf {
 };
 
 class Model final : public fasttext::ImmutableFastText,
-                    public duckdb::ObjectCacheEntry {
+                    public duckdb::ObjectCacheEntry,
+                    public Counted {
  public:
   static constexpr std::string_view ObjectType() {
     return "sdb_fasttext_model";
@@ -60,8 +70,9 @@ duckdb::shared_ptr<const T> GetOrBuildModel(duckdb::SharedObjectCache& cache,
                                             const std::string& location) {
   try {
     const auto key = absl::StrCat(Model::ObjectType(), ":", location);
-    auto model = cache.GetOrBuild<Model>(
-      key, [&] { return duckdb::make_uniq<Model>(location); });
+    auto model = cache.GetOrBuild<Model>(key, [&] {
+      return duckdb::unique_ptr<Model>{new (GlobalAccount()) Model(location)};
+    });
     const T* raw = model.get();
     return duckdb::shared_ptr<const T>{std::move(model), raw};
   } catch (const std::exception& e) {

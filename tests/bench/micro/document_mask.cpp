@@ -47,6 +47,7 @@
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/string.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -289,7 +290,7 @@ class BitsetProbeMask {
 
  private:
   size_t _bytes;
-  irs::LocalBudget _budget;
+  irs::LocalBudget _budget{TestAccount()};
   irs::ArenaAllocator _arena{_budget};
   mutable irs::probe::BitsetDocs _docs;
 };
@@ -297,7 +298,7 @@ class BitsetProbeMask {
 class BitsetExactMask {
  public:
   explicit BitsetExactMask(std::span<const doc_id_t> deleted)
-    : _bits{kPaddedBits} {
+    : _bits{kPaddedBits, TestAccount()} {
     for (const auto doc : deleted) {
       _bits.set(static_cast<size_t>(doc - kBegin));
     }
@@ -830,7 +831,7 @@ BENCHMARK(BmMergeHashSet)->Name("Merge/hashset")->Apply(RatioShape);
 
 void BmMergeBitset(benchmark::State& state) {
   const auto parts = SplitChain(Deleted(state.range(0), state.range(1)));
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::ArenaAllocator arena{budget};
   std::vector<irs::detail::BitsetStorage> links;
   links.reserve(kChainLinks);

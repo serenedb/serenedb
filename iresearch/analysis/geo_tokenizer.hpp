@@ -28,13 +28,14 @@
 #include <simdjson.h>
 
 #include <span>
-#include <string>
 #include <tuple>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/geo/coding.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
 #include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/tracked_strings_serde.hpp"
 
 namespace irs {
 
@@ -75,12 +76,11 @@ class GeoTokenizer : private util::Noncopyable {
                TrackedAllocator<> alloc);
 
   size_t ScratchMemoryUsage() const noexcept {
-    return _json_buf.get_deleter().count +
-           _covering.capacity() * sizeof(S2CellId);
+    return _json_buf.get_deleter().count;
   }
 
   void ClearStaged() noexcept {
-    _covering.clear();
+    _covering = {};
     _point_id = S2CellId::None();
   }
   void StagePoint(const S2Point& point) noexcept {
@@ -91,7 +91,8 @@ class GeoTokenizer : private util::Noncopyable {
     StagePoint(point);
   }
   void StageCovering(const S2Region& region) {
-    _coverer.GetCovering(region, &_covering);
+    const auto cells = _coverer.GetCoveringCells(region);
+    _covering = {cells.data(), cells.size()};
   }
 
   virtual void Store(TokenSink& /*sink*/) {}
@@ -103,7 +104,7 @@ class GeoTokenizer : private util::Noncopyable {
   void EmitTerms(TokenSink& sink);
 
   S2RegionCoverer _coverer;
-  std::vector<S2CellId> _covering;
+  std::span<const S2CellId> _covering;
   S2CellId _point_id = S2CellId::None();
   simdjson::ondemand::parser _json_parser;
   TrackedAllocator<> _alloc;
@@ -117,8 +118,8 @@ class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
   struct Options {
     using Owner = GeoPointTokenizer;
     irs::geo::GeoOptions options;
-    std::vector<std::string> latitude;
-    std::vector<std::string> longitude;
+    containers::TrackedStrings latitude{GlobalAccount()};
+    containers::TrackedStrings longitude{GlobalAccount()};
   };
   static constexpr TokenTraits kTraits{};
   static analysis::Tokenizer::ptr Make(const Options& opts,
@@ -131,7 +132,8 @@ class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
     return "encode_geopoint";
   }
 
-  explicit GeoPointTokenizer(const Options& options, bool wkb = false);
+  GeoPointTokenizer(TrackedAllocator<> alloc, const Options& options,
+                    bool wkb = false);
 
   using GeoTokenizer::PrepareBatch;
 
@@ -149,13 +151,13 @@ class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
 
  private:
   static bool FindDouble(simdjson::ondemand::object& object,
-                         std::span<const std::string> path, double& out);
+                         std::span<const duckdb::string_t> path, double& out);
 
   bool ParsePoint(simdjson::ondemand::value json, S2LatLng& out) const;
 
   bool _from_array;
-  std::vector<std::string> _latitude;
-  std::vector<std::string> _longitude;
+  containers::TrackedStrings _latitude;
+  containers::TrackedStrings _longitude;
 };
 
 class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
@@ -194,7 +196,8 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
     return "encode_geojson";
   }
 
-  explicit GeoJsonTokenizer(const Options& options, bool wkb = false);
+  GeoJsonTokenizer(TrackedAllocator<> alloc, const Options& options,
+                   bool wkb = false);
 
   using GeoTokenizer::PrepareBatch;
 
@@ -225,7 +228,7 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
 
   irs::geo::ShapeContainer _shape;
   S2Point _centroid;
-  std::vector<S2LatLng> _cache;
+  TrackedVector<S2LatLng> _cache;
   Encoder _encoder;
   irs::geo::coding::Options _s2_coding{irs::geo::coding::Options::Invalid};
   Type _type;

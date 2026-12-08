@@ -32,6 +32,8 @@
 #include <string_view>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 constexpr size_t kBatch = 2048;
@@ -104,7 +106,7 @@ std::vector<std::string> Numbers() {
 }
 
 void Read(benchmark::State& state, const std::vector<std::string>& values) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::ArenaAllocator strings{budget};
   irs::JsonLeafReader reader{strings};
   Instructions counter;

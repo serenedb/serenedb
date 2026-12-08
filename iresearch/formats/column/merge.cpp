@@ -41,6 +41,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/flat_rows.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -51,11 +52,12 @@ namespace {
 class DistinctMerger {
  public:
   explicit DistinctMerger(TrackedAllocator<> alloc)
-    : _buffers{DuckAllocator(alloc)} {}
+    : _alloc{alloc}, _buffers{DuckAllocator(alloc)} {}
 
   void Begin(DistinctStats mode) {
     _mode = mode;
-    _distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
+    _distinct = duckdb::shared_ptr<duckdb::DistinctStatistics>{
+      MakeTrackedShared<duckdb::DistinctStatistics>(_alloc)};
   }
 
   bool MergeStored(const ColumnReader& col) {
@@ -76,6 +78,7 @@ class DistinctMerger {
   }
 
  private:
+  TrackedAllocator<> _alloc;
   duckdb::Allocator _buffers;
   DistinctStats _mode = DistinctStats::None;
   duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
@@ -208,11 +211,16 @@ RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
   return plan;
 }
 
-std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
-  std::span<const MergeSource> sources,
-  const IndexFieldOptions* field_options) {
-  std::vector<std::pair<field_id, const ColumnReader*>> ordered_cols;
-  containers::FlatHashSet<field_id> seen_ids;
+struct OrderedColumn {
+  field_id id;
+  const ColumnReader* column;
+};
+
+TrackedVector<OrderedColumn> OrderedColumns(
+  std::span<const MergeSource> sources, const IndexFieldOptions* field_options,
+  TrackedAllocator<> alloc) {
+  TrackedVector<OrderedColumn> ordered_cols{alloc};
+  containers::TrackedFlatHashSet<field_id> seen_ids{alloc};
   for (const auto& s : sources) {
     if (!s.col_reader) {
       continue;
@@ -232,15 +240,15 @@ std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
 
 }  // namespace
 
-ColumnReader::Children ConcatInMemory(duckdb::DatabaseInstance& db,
-                                      std::span<const MergeSource> sources,
-                                      const IndexFieldOptions* field_options,
-                                      ArenaAllocator& arena) {
+containers::Fixed<ColumnReader::Owned> ConcatInMemory(
+  duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
+  const IndexFieldOptions* field_options, ArenaAllocator& arena) {
   SDB_ASSERT(absl::c_none_of(
     sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
-  const auto ordered = OrderedColumns(sources, field_options);
-  std::vector<HotColumnPart> parts(sources.size());
-  return MakeColumnReaders(arena, ordered.size(), [&](size_t c) {
+  const auto ordered = OrderedColumns(sources, field_options, arena.Account());
+  containers::Fixed<ColumnReader::Owned> columns{arena, ordered.size()};
+  TrackedVector<HotColumnPart> parts(sources.size(), arena.Account());
+  for (size_t c = 0; c != ordered.size(); ++c) {
     const auto& [id, first_col] = ordered[c];
     for (size_t i = 0; i < sources.size(); ++i) {
       const auto& s = sources[i];
@@ -249,22 +257,25 @@ ColumnReader::Children ConcatInMemory(duckdb::DatabaseInstance& db,
     const auto distinct = field_options
                             ? field_options->GetColumnOptions(id).distinct
                             : DistinctStats::None;
-    return HotColumnReader::Concat(db, id, first_col->Type(), distinct, parts,
-                                   arena);
-  });
+    columns[c] = HotColumnReader::Concat(db, id, first_col->Type(), distinct,
+                                         parts, arena);
+  }
+  return columns;
 }
 
 bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
                const IndexFieldOptions* field_options,
                absl::FunctionRef<bool()> progress) {
-  const auto ordered_cols = OrderedColumns(sources, field_options);
+  const auto ordered_cols =
+    OrderedColumns(sources, field_options, output.Allocator());
   if (ordered_cols.empty()) {
     return true;
   }
 
   const auto alloc = output.Allocator();
   ArenaAllocator arena{alloc.Budget()};
-  std::vector<std::optional<ReadContext>> source_ctxs(sources.size());
+  containers::Fixed<std::optional<ReadContext>> source_ctxs{arena,
+                                                            sources.size()};
   TrackedVector<size_t> first_window(sources.size() + 1, alloc);
   first_window[0] = 0;
   for (size_t i = 0; i < sources.size(); ++i) {
@@ -304,8 +315,8 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
   if (field_options) {
     row_group_size = field_options->row_group_size;
   }
-  const auto plan = PlanRowGroups(sources, row_group_size, alloc);
-  output.SetRowGroupStarts(plan.starts);
+  auto plan = PlanRowGroups(sources, row_group_size, alloc);
+  output.SetRowGroupStarts(std::move(plan.starts));
   for (const auto& [field_id_v, first_col] : ordered_cols) {
     const auto opts = field_options
                         ? field_options->GetColumnOptions(field_id_v)

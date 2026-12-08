@@ -27,11 +27,12 @@ void FillBitset(PlanMemory& memory, BitsetBuckets& buckets,
                 BitsetStorage& bits) {
   auto* const words = bits.Words();
   const auto seed = buckets.Seed(docs_count);
+  const auto alloc = memory.Account();
   Resolve(doc, [&]<typename Input> {
     PostingReader<Input> reader{doc};
     if (!buckets.must.empty()) {
       OrBits or_seed{words};
-      ReadTerms(buckets.must.View()[seed], nullptr, reader, or_seed);
+      ReadTerms(buckets.must.View()[seed], nullptr, reader, or_seed, alloc);
     }
     for (auto& node : buckets.fills) {
       SDB_ASSERT(node);
@@ -57,13 +58,13 @@ void FillBitset(PlanMemory& memory, BitsetBuckets& buckets,
       SDB_ASSERT(!clause.empty());
       if (AppliedInPlace(clause, docs_count)) {
         RetainBits retain{words};
-        ReadTerms(clause, nullptr, reader, retain);
+        ReadTerms(clause, nullptr, reader, retain, alloc);
         retain.Finish(bits.WordCount());
         continue;
       }
       auto* const other = open_scratch();
       OrBits or_clause{other};
-      ReadTerms(clause, nullptr, reader, or_clause);
+      ReadTerms(clause, nullptr, reader, or_clause, alloc);
       for (uint32_t w = 0, count = bits.WordCount(); w != count; ++w) {
         words[w] &= other[w];
       }
@@ -72,7 +73,7 @@ void FillBitset(PlanMemory& memory, BitsetBuckets& buckets,
     if (!buckets.must_not.empty()) {
       ClearBits clear{words};
       ReadTerms(std::span<const PostingClause>{buckets.must_not.View()},
-                nullptr, reader, clear);
+                nullptr, reader, clear, alloc);
     }
     if (!buckets.exclude_fills.empty()) {
       auto* const other = open_scratch();

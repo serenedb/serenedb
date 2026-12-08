@@ -92,7 +92,7 @@ const std::vector<uint32_t>& IndexNorms() {
         if (terms == nullptr || !irs::field_limits::valid(terms->meta().norm)) {
           continue;
         }
-        irs::LocalBudget budget;
+        irs::LocalBudget budget{TestAccount()};
         auto norms =
           segment.Norms(terms->meta().norm, irs::TrackedAllocator<>{budget});
         if (!norms) {

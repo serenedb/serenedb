@@ -38,6 +38,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/duckdb_engine.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs {
 

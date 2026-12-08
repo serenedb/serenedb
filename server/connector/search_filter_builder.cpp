@@ -198,7 +198,8 @@ bool BoolConstant(const duckdb::Value& value) {
 }
 
 bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
-                   const duckdb::Value& value, irs::TermClause& out);
+                   const duckdb::Value& value, irs::TermClause& out,
+                   irs::containers::OwnedString& term);
 
 ComparisonOp GetComparisonOp(duckdb::ExpressionType type) {
   switch (type) {
@@ -439,19 +440,23 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
 }
 
 irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
-                               irs::DictRef dict, std::span<irs::bstring> terms,
+                               irs::DictRef dict,
+                               irs::containers::TrackedStrings&& terms,
                                size_t min_match) {
+  terms.SortUnique();
+  return AddTermSet(parent, field, dict, terms, 0, terms.size(), min_match);
+}
+
+irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
+                               irs::DictRef dict,
+                               irs::containers::TrackedStrings& terms,
+                               size_t from, size_t to, size_t min_match) {
   auto& node = AddFilter<irs::BooleanFilter>(parent);
-  absl::c_sort(terms);
-  terms = terms.subspan(
-    0, static_cast<size_t>(std::unique(terms.begin(), terms.end()) -
-                           terms.begin()));
-  const bool all = min_match >= terms.size();
+  const bool all = min_match >= to - from;
   const auto occur = all ? irs::Occur::Must : irs::Occur::Should;
-  for (auto& term : terms) {
-    node.Add(
-      irs::TermClause{.field = field, .dict = dict, .term = std::move(term)},
-      occur);
+  for (size_t i = from; i != to; ++i) {
+    node.Add(irs::TermClause{.field = field, .dict = dict}, terms.Take(i),
+             occur);
   }
   if (!all) {
     SetMinMatch(node, min_match);
@@ -994,17 +999,16 @@ absl::Status FromKeyLookup(BoolTarget filter, const FilterContext& ctx,
     return absl::UnimplementedError(
       "a key lookup on a collated column compares the collation's form");
   }
-  std::vector<irs::bstring> terms;
+  irs::containers::TrackedStrings terms{filter.node->get_allocator()};
   terms.reserve(values.size());
   for (const auto* value : values) {
     if (value->type() != info.logical_type) {
       return absl::UnimplementedError("the value's type is not the key's");
     }
-    const auto key = EncodeKeyValue(*value);
-    terms.emplace_back(irs::ViewCast<irs::byte_type>(std::string_view{key}));
+    terms.push_back(EncodeKeyValue(*value));
   }
   auto& node = AddTermSet(negated ? NegateScoped(filter, info) : filter,
-                          info.key_field, kConstraintKeyDict, terms,
+                          info.key_field, kConstraintKeyDict, std::move(terms),
                           /*min_match=*/1);
   node.SetBoost(ctx.boost);
   node.SetScorer(LeafScorer(info));
@@ -1076,11 +1080,12 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
   }
   irs::TermClause clause{.scorer = LeafScorer(*column_info),
                          .boost = ctx.boost};
-  if (auto s = SetupTermClause(clause, *column_info, *exact); !s.ok()) {
+  irs::containers::OwnedString term{filter.node->get_allocator()};
+  if (auto s = SetupTermClause(clause, term, *column_info, *exact); !s.ok()) {
     return s;
   }
   const auto target = negated ? NegateScoped(filter, *column_info) : filter;
-  target.Add(std::move(clause));
+  target.Add(clause, std::move(term));
   return absl::OkStatus();
 }
 
@@ -1352,7 +1357,8 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     node.SetScorer(LeafScorer(*column_info));
     return absl::OkStatus();
   }
-  std::vector<irs::bstring> terms;
+  const irs::TrackedAllocator<> root{target.node->get_allocator()};
+  irs::containers::TrackedStrings terms{root};
   terms.reserve(values.size());
   irs::TermClause clause;
   for (const auto* value : values) {
@@ -1360,19 +1366,20 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     if (!exact) {
       continue;
     }
+    irs::containers::OwnedString term{root};
     if (!TryEncodeTerm(column_info->layout, column_info->logical_type, *exact,
-                       clause)) {
+                       clause, term)) {
       return absl::UnimplementedError(absl::StrCat(
         "Unsupported type for IN filter: ", static_cast<int>(type_id)));
     }
-    terms.push_back(std::move(clause.term));
+    terms.push_back(std::move(term));
   }
   if (terms.empty()) {
     AddFilter<irs::Empty>(target);
     return absl::OkStatus();
   }
   auto& node = AddTermSet(target, column_info->field_id,
-                          ValuesOf(*column_info, type_id), terms,
+                          ValuesOf(*column_info, type_id), std::move(terms),
                           /*min_match=*/1);
   node.SetBoost(ctx.boost);
   node.SetScorer(LeafScorer(*column_info));
@@ -1975,6 +1982,7 @@ const irs::Scorer* ResolveScoreOverride(const FilterContext& ctx,
                "index."));
   }
   auto owned = search::MakeScorer(
+    ctx.Alloc(),
     search::ParseScorerExpression(&ctx.client_context, expr, "::score"));
   if (!owned) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1987,7 +1995,7 @@ const irs::Scorer* ResolveScoreOverride(const FilterContext& ctx,
     return known->get();
   }
   const auto* scorer = owned.get();
-  sink.emplace_back(std::move(owned));
+  sink.push_back(irs::ShareTracked(std::move(owned)));
   return scorer;
 }
 
@@ -2009,7 +2017,7 @@ Claim ClaimOf(irs::BooleanFilter& scope) {
       return claim;
     }
     if (clauses[0]->type() != irs::Type<irs::BooleanFilter>::id()) {
-      claim.leaf = clauses[0];
+      claim.leaf = clauses[0].get();
       return claim;
     }
     claim.group = &irs::utils::downCast<irs::BooleanFilter>(*clauses[0]);
@@ -2067,15 +2075,17 @@ void ApplyScoreOverride(const FilterContext& ctx, irs::BooleanFilter& scope,
 // A modifier claims exactly the clauses the inner build produced, and a
 // bucket gives no way to name them afterwards -- the term side is sorted
 // rather than appended -- so the build gets a node of its own.
-std::unique_ptr<irs::BooleanFilter> OpenScope() {
-  return std::make_unique<irs::BooleanFilter>();
+irs::TrackedUniquePtr<irs::BooleanFilter> OpenScope(
+  irs::TrackedAllocator<> alloc) {
+  return irs::MakeTrackedObject<irs::BooleanFilter>(alloc);
 }
 
-BoolTarget ScopeTarget(const std::unique_ptr<irs::BooleanFilter>& scope) {
+BoolTarget ScopeTarget(const irs::TrackedUniquePtr<irs::BooleanFilter>& scope) {
   return {scope.get(), irs::Occur::Must};
 }
 
-void CloseScope(BoolTarget parent, std::unique_ptr<irs::BooleanFilter> scope) {
+void CloseScope(BoolTarget parent,
+                irs::TrackedUniquePtr<irs::BooleanFilter> scope) {
   if (!scope->Empty()) {
     parent.Add(std::move(scope));
   }
@@ -2157,7 +2167,7 @@ bool TryDispatchScoreCast(BoolTarget parent, const FilterContext& ctx,
     return false;
   }
   const auto* scorer = ResolveScoreOverride(ctx, *expr);
-  auto scope = OpenScope();
+  auto scope = OpenScope(ctx.Alloc());
   BuildTSQuery(ScopeTarget(scope), ctx, column_info,
                duckdb::BoundCastExpression::Child(cast_expr));
   ApplyScoreOverride(ctx, *scope, scorer);
@@ -2176,7 +2186,7 @@ bool TryDispatchMergeCast(BoolTarget parent, const FilterContext& ctx,
   if (!merge) {
     return false;
   }
-  auto scope = OpenScope();
+  auto scope = OpenScope(ctx.Alloc());
   BuildTSQuery(ScopeTarget(scope), ctx, column_info,
                duckdb::BoundCastExpression::Child(cast_expr));
   ApplyMerge(*scope, *merge);
@@ -2221,10 +2231,10 @@ bool TryDispatchMinMatchCast(BoolTarget parent, const FilterContext& ctx,
   return true;
 }
 
-std::unique_ptr<irs::BooleanFilter> BuildSqlModifierScope(
+irs::TrackedUniquePtr<irs::BooleanFilter> BuildSqlModifierScope(
   const FilterContext& ctx, const duckdb::Expression& child,
   std::string_view modifier, std::string_view hint) {
-  auto scope = OpenScope();
+  auto scope = OpenScope(ctx.Alloc());
   if (auto s = FromExpression(ScopeTarget(scope), ctx, child); !s.ok()) {
     ThrowUnclaimedModifier(modifier, s, hint);
   }
@@ -2942,18 +2952,25 @@ struct NumericBound {
     Empty,
   };
 
-  Kind kind = Kind::Unbounded;
-  irs::bstring term;
-  bool strict = false;
+  explicit NumericBound(irs::TrackedAllocator<> alloc,
+                        Kind kind = Kind::Unbounded, bool strict = false)
+    : kind{kind},
+      term{irs::TrackedAllocator<irs::byte_type>{alloc}},
+      strict{strict} {}
+
+  Kind kind;
+  irs::TrackedBstring term;
+  bool strict;
 };
 
-NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
+NumericBound ResolveNumericBound(irs::TrackedAllocator<> alloc,
+                                 const duckdb::LogicalType& type,
                                  const duckdb::Value& value, bool upper,
                                  bool strict) {
   auto cast = CastToColumn(value, type);
   if (cast.outside != 0) {
     if ((cast.outside > 0) != upper) {
-      return {.kind = NumericBound::Kind::Empty};
+      return NumericBound{alloc, NumericBound::Kind::Empty};
     }
     cast = CastToColumn(upper ? duckdb::Value::MaximumValue(type)
                               : duckdb::Value::MinimumValue(type),
@@ -2962,7 +2979,7 @@ NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
   } else if (const int order = CastOrder(cast.value, value); order != 0) {
     strict = upper ? order > 0 : order < 0;
   }
-  NumericBound bound{.kind = NumericBound::Kind::Term, .strict = strict};
+  NumericBound bound{alloc, NumericBound::Kind::Term, strict};
   WithNumericValue(type, cast.value,
                    [&](auto v) { irs::SetGranularNumericTerm(bound.term, v); });
   return bound;
@@ -2983,24 +3000,28 @@ void SetNumericBound(irs::ByGranularRangeOptions::range_type& range, bool upper,
 }
 
 bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
-                   const duckdb::Value& value, irs::TermClause& out) {
+                   const duckdb::Value& value, irs::TermClause& out,
+                   irs::containers::OwnedString& term) {
+  SDB_ASSERT(term.empty());
   const auto type_id = type.id();
   if (type_id == duckdb::LogicalTypeId::VARCHAR ||
       type_id == duckdb::LogicalTypeId::BLOB) {
     out.dict = {.layout = layout, .member = irs::DictMember::Strings};
-    out.term.assign(AsRawBytes(value));
+    term.Append(irs::ViewCast<char>(AsRawBytes(value)));
     return true;
   }
   if (type_id == duckdb::LogicalTypeId::BOOLEAN) {
     out.dict = {.layout = layout,
                 .member = irs::BoolMember(BoolConstant(value))};
-    out.term.clear();
     return true;
   }
   if (term_dict::IsNumeric(type_id)) {
     out.dict = {.layout = layout, .member = irs::DictMember::Numbers};
-    WithNumericValue(type, value,
-                     [&](auto v) { irs::SetGranularNumericTerm(out.term, v); });
+    WithNumericValue(type, value, [&](auto v) {
+      std::array<irs::byte_type, irs::numeric_utils::kNumericTermMaxSize> buf;
+      term.Append(irs::ViewCast<char>(
+        irs::numeric_utils::EncodeNumericTerm(buf.data(), v)));
+    });
     return true;
   }
   return false;
@@ -3025,13 +3046,14 @@ void AddNumericRange(BoolTarget target, const FilterContext& ctx,
                      bool min_strict, const duckdb::Value* max,
                      bool max_strict) {
   const auto& type = info.logical_type;
-  NumericBound lower;
-  NumericBound upper;
+  const auto alloc = target.node->get_allocator();
+  NumericBound lower{alloc};
+  NumericBound upper{alloc};
   if (min) {
-    lower = ResolveNumericBound(type, *min, false, min_strict);
+    lower = ResolveNumericBound(alloc, type, *min, false, min_strict);
   }
   if (max) {
-    upper = ResolveNumericBound(type, *max, true, max_strict);
+    upper = ResolveNumericBound(alloc, type, *max, true, max_strict);
   }
   if (lower.kind == NumericBound::Kind::Empty ||
       upper.kind == NumericBound::Kind::Empty) {
@@ -3048,6 +3070,7 @@ void AddNumericRange(BoolTarget target, const FilterContext& ctx,
 }
 
 absl::Status SetupTermClause(irs::TermClause& clause,
+                             irs::containers::OwnedString& term,
                              const SearchColumnInfo& column_info,
                              const duckdb::Value& value) {
   SDB_ASSERT(!value.IsNull(),
@@ -3062,7 +3085,7 @@ absl::Status SetupTermClause(irs::TermClause& clause,
   }
 
   if (!TryEncodeTerm(column_info.layout, column_info.logical_type, value,
-                     clause)) {
+                     clause, term)) {
     return absl::UnimplementedError(absl::StrCat(
       "Unsupported type for term filter: ", static_cast<int>(type_id)));
   }
@@ -3296,7 +3319,8 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
   // pays for the node that names them.
   const bool scoped =
     !parts->scorer.empty() || parts->merge != TSQueryMerge::Default;
-  auto scope = scoped ? OpenScope() : nullptr;
+  auto scope = scoped ? OpenScope(ctx.Alloc())
+                      : irs::TrackedUniquePtr<irs::BooleanFilter>{};
   const auto into = scoped ? ScopeTarget(scope) : parent;
   const auto emit = [&](const FilterContext& sub_ctx) {
     if (structured) {
@@ -3546,7 +3570,7 @@ absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
   if (conjunct.GetRewriteGuard() != duckdb::RewriteGuard::DERIVED) {
     return FromExpression(filter, ctx, conjunct);
   }
-  auto scope = OpenScope();
+  auto scope = OpenScope(ctx.Alloc());
   if (auto s = FromExpression(ScopeTarget(scope), ctx, conjunct); !s.ok()) {
     return s;
   }
@@ -3562,7 +3586,7 @@ absl::Status MakeSearchFilter(
   std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers) {
-  irs::KeywordTokenizer identity;
+  irs::KeywordTokenizer identity{root.get_allocator()};
   duckdb::column_binding_map_t<SearchColumnInfo> column_cache;
   ExprCache expr_cache;
 
@@ -3593,11 +3617,12 @@ absl::Status MakeSearchFilter(
   return absl::OkStatus();
 }
 
-std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
+irs::TrackedUniquePtr<irs::BooleanFilter> MakeConjunctFilter(
   const duckdb::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers) {
-  auto node = std::make_unique<irs::BooleanFilter>();
+  auto node =
+    irs::MakeTrackedObject<irs::BooleanFilter>(search::SessionAccount(context));
   const auto status = MakeSearchFilter(*node, {&conjunct, 1}, column_getter,
                                        context, expr_getter, scorers);
   if (!status.ok() || node->Empty()) {

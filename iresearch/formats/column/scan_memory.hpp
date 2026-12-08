@@ -29,7 +29,7 @@
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/utils/containers/tracked_buffer.hpp"
+#include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -52,8 +52,7 @@ struct ListDictionary {
   uint64_t ends_begin = 0;
   uint64_t ends_end = 0;
   duckdb::buffer_ptr<duckdb::DictionaryEntry> lists;
-  uint64_t words = 0;
-  TrackedVector<uint64_t> decoded;
+  bitset decoded;
   TrackedVector<uint32_t> ranks;
   TrackedVector<ListRun> runs;
   TrackedScratchVector<uint64_t> ends;
@@ -95,13 +94,6 @@ struct VariantScanState {
 struct ScanMemory {
   explicit ScanMemory(TrackedAllocator<> alloc) : retired_states{alloc} {}
 
-  ~ScanMemory() {
-    for (auto* opened : retired) {
-      TrackedOwnDelete{}(opened);
-    }
-    retired.Free(get_allocator());
-  }
-
   TrackedAllocator<> get_allocator() const noexcept {
     return retired_states.get_allocator();
   }
@@ -109,7 +101,6 @@ struct ScanMemory {
   codecs::SharedScanState shared;
   TrackedOwnedPtr<OpenedBlock> block;
   TrackedOwnedPtr<OpenedBlock> fetch;
-  containers::TrackedBuffer<OpenedBlock*> retired;
   TrackedVector<ColumnReader::ScanState> retired_states;
   TrackedUniquePtr<ColumnReader::ScanState[]> children;
   std::optional<ColumnReader::VectorScratch> scratch;

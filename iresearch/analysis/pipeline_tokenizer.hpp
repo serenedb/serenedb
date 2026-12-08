@@ -22,15 +22,13 @@
 
 #include <limits>
 #include <memory>
-#include <optional>
 #include <span>
 #include <tuple>
-#include <vector>
 
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/containers/tracked_buffer.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -52,14 +50,11 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
                                BindContext& ctx);
   static TokenTraits ResolveTraits(const Options& options);
-  static void AppendStage(std::vector<std::optional<TokenizerOptions>>& stages,
-                          TokenizerOptions stage);
+  static TokenizerOptions Concat(TokenizerOptions lhs, TokenizerOptions rhs);
 
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 
-  explicit PipelineTokenizer(std::vector<Tokenizer*>&& children);
-
-  ~PipelineTokenizer() final;
+  PipelineTokenizer(TrackedAllocator<> alloc, Tokenizers children);
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<PipelineTokenizer>::id();
@@ -138,11 +133,6 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _rebase.link = this;
     }
 
-    ~ChainSink() {
-      DeleteTracked(_arena.Account(), _scratch);
-      _cruns.Free(_arena.Account());
-    }
-
     void SetFilters(std::span<TokenStage* const> filters) noexcept {
       _filters = filters;
     }
@@ -152,7 +142,8 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _out_layout = out_layout;
       _brackets = brackets;
       if (_terminal && !_scratch) {
-        _scratch = NewTracked<TokenSink>(_arena.Account(), _arena.Account());
+        _scratch =
+          MakeTrackedUnique<TokenSink>(_arena.Account(), _arena.Account());
         _scratch->Bind(_rebase, nullptr);
       }
     }
@@ -166,8 +157,9 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
     void SetThrough(TokenConsumer* through) {
       _through = through;
-      if (through && _cruns.empty()) {
-        _cruns.Resize(_arena.Account(), TokenBatch::kCapacity + 1);
+      if (through && !_cruns) {
+        _cruns = MakeTrackedUniqueForOverwrite<DocRun[]>(
+          _arena.Account(), TokenBatch::kCapacity + 1);
       }
     }
 
@@ -270,7 +262,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
     std::span<TokenStage* const> _filters;
     TokenConsumer* _through = nullptr;
-    containers::TrackedBuffer<DocRun> _cruns;
+    TrackedUniquePtr<DocRun[]> _cruns;
     TokenExpander* _expander;
     Tokenizer* _terminal;
     TokenSink* _out = nullptr;
@@ -282,7 +274,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     doc_id_t _first_doc = 0;
     ChainPos _pos;
     ChildPos _cp;
-    TokenSink* _scratch = nullptr;
+    TrackedUniquePtr<TokenSink> _scratch;
     Rebase _rebase;
     ArenaAllocator _arena;
     TokenLayout _out_layout{};
@@ -301,25 +293,18 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     uint64_t _valid[TokenBatch::kValidWords];
   };
 
-  struct LinkSpec {
-    TokenExpander* expander;
-    Tokenizer* terminal;
-    bool dense;
-    bool stable;
-  };
-
-  void BuildLinks(std::span<const LinkSpec> specs);
   void BindLinks(TokenSink& sink, TokenLayout layout, bool column);
   IRS_NO_INLINE void DiscardLinks() noexcept;
 
-  std::vector<Tokenizer*> _pipeline;
+  Tokenizers _pipeline;
   Tokenizer* _front = nullptr;
   BlockTraits _wanted_traits{};
   // Whether any non-front child reads the ascii block fact: only then is a
   // mixed block worth refining per value.
   bool _split_mixed_blocks = false;
-  std::vector<TokenStage*> _filters;
-  std::span<ChainSink> _links;
+  TrackedVector<TokenStage*> _filters{Scratch()};
+  ArenaAllocator _arena{Scratch()};
+  containers::Fixed<ChainSink> _links;
   ChainSink* _head = nullptr;
   size_t _chain = 0;
   bool _interpose = false;

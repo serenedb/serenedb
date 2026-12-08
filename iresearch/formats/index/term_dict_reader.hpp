@@ -70,18 +70,18 @@ class TermReaderImpl final : public TermReader {
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
                                  ArenaAllocator& arena) const final;
 
-  PostingMeta Lookup(bytes_view term) const final;
-  void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
-  void ReadDocs(bytes_view term, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, Lookup(term), acceptor);
+  PostingMeta Lookup(bytes_view term, TrackedAllocator<> alloc) const final;
+  void LookupBatch(size_t count, TermAt term, FoundTerm found,
+                   TrackedAllocator<> alloc) const final;
+  void ReadDocs(bytes_view term, Acceptor acceptor,
+                TrackedAllocator<> alloc) const final {
+    ReadDocs(Lookup(term, alloc), acceptor);
   }
-  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, meta, acceptor);
-  }
-  bool CoverRange(bytes_view from, bytes_view to,
-                  TermVisitor visit) const final;
+  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
+  bool CoverRange(bytes_view from, bytes_view to, TermVisitor visit,
+                  TrackedAllocator<> alloc) const final;
 
-  bool Prefetch(bytes_view term) const final;
+  bool Prefetch(bytes_view term, TrackedAllocator<> alloc) const final;
   PostingsHandles Handles() const noexcept final;
 
   const FieldMeta& meta() const noexcept final { return _meta; }
@@ -90,7 +90,7 @@ class TermReaderImpl final : public TermReader {
   bytes_view min() const noexcept final { return _index.MinTerm(); }
   bytes_view max() const noexcept final { return _index.MaxTerm(); }
   void SampleTerms(
-    uint64_t bytes,
+    uint64_t bytes, TrackedAllocator<> alloc,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
@@ -98,8 +98,6 @@ class TermReaderImpl final : public TermReader {
   const BlockStore& Store() const noexcept;
   TermPostings& PostingsOf(IndexFeatures features, const PostingMeta& meta,
                            PostingsSlot& slot) const;
-  void VisitPostings(IndexFeatures features, const PostingMeta& meta,
-                     absl::FunctionRef<void(TermPostings&)> visit) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
   bool OneBlock() const noexcept { return _index.OneBlock(); }

@@ -20,13 +20,10 @@
 
 #pragma once
 
+#include <fasttext.h>
+
 #include "iresearch/analysis/tokenizer.hpp"
 
-namespace fasttext {
-
-class FastText;
-
-}  // namespace fasttext
 namespace duckdb {
 
 class SharedObjectCache;
@@ -58,15 +55,18 @@ class ClassificationTokenizer final
   static constexpr auto kTermType = duckdb::LogicalTypeId::VARCHAR;
   static ptr Make(const Options& opts, const MakeContext& ctx);
 
-  explicit ClassificationTokenizer(const Options& options,
-                                   model_ptr model) noexcept;
+  ClassificationTokenizer(TrackedAllocator<> alloc, const Options& options,
+                          model_ptr model) noexcept;
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
  private:
   model_ptr _model;
-  std::vector<std::pair<float, std::string>> _predictions;
+  std::shared_ptr<const fasttext::Dictionary> _model_dict;
+  fasttext::Ids _words;
+  fasttext::Ids _labels;
+  fasttext::Predictions _predictions;
   double _threshold;
   int32_t _top_k;
 };

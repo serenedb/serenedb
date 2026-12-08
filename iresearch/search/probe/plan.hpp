@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-
 #include <span>
 
 #include "iresearch/search/detail/bitset_of.hpp"
@@ -40,7 +38,6 @@
 #include "iresearch/search/scorers/score_policy.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/owned.hpp"
 
 namespace irs::probe {
 
@@ -78,7 +75,7 @@ Node::ptr MakeSparse(PlanMemory& memory, Score score, Args&&... args) {
 
 template<typename Term, typename Scoring>
 Node::ptr MakeSparseDisjunction(
-  std::span<const Term> terms, std::span<const QueryBuilder* const> filters,
+  std::span<const Term> terms, std::span<const QueryBuilder::ptr> filters,
   const TermReader* field, const SegmentView& segment, uint64_t interrogations,
   const Scoring& scoring, const detail::ScoredCtx& ctx, score_t absorbed) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
@@ -102,7 +99,7 @@ Node::ptr MakeSparseDisjunction(
 
 template<typename Term>
 Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
-                                std::span<const QueryBuilder* const> filters,
+                                std::span<const QueryBuilder::ptr> filters,
                                 const TermReader* field,
                                 const detail::TermScoring& scoring,
                                 const detail::ScoredCtx& ctx,
@@ -110,8 +107,7 @@ Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
   auto& memory = ctx.memory;
   const duckdb::InputFile* doc = nullptr;
   auto local = ArenaAllocator{memory.Account()};
-  ArenaVector<detail::FillNode*> rest{local};
-  absl::Cleanup drop = [&] noexcept { DestroyEach(rest); };
+  ArenaVector<detail::FillNode::ptr> rest{local};
   if (!detail::CollectDense(terms, filters, field, doc, rest,
                             [&](const QueryBuilder& child) {
                               return child.PlanFill(ctx, scoring.merge);
@@ -131,7 +127,7 @@ Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
 
 template<typename Term>
 bool TakeTermSetsWindow(std::span<const Term> terms,
-                        std::span<const QueryBuilder* const> filters,
+                        std::span<const QueryBuilder::ptr> filters,
                         const TermReader* field, doc_id_t docs_count,
                         uint64_t interrogations) {
   const duckdb::InputFile* doc =
@@ -157,7 +153,7 @@ bool TakeTermSetsWindow(std::span<const Term> terms,
 
 template<typename Term, typename Scoring>
 Node::ptr MakeDisjunction(std::span<const Term> terms,
-                          std::span<const QueryBuilder* const> filters,
+                          std::span<const QueryBuilder::ptr> filters,
                           const TermReader* field, const SegmentView& segment,
                           uint64_t interrogations, const Scoring& scoring,
                           const detail::ScoredCtx& ctx, score_t absorbed = 0) {
@@ -200,7 +196,7 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
 
 template<typename Scoring>
 Node::ptr MakeSparseThreshold(std::span<const detail::PostingClause> terms,
-                              std::span<const QueryBuilder* const> filters,
+                              std::span<const QueryBuilder::ptr> filters,
                               const SegmentView& segment, uint32_t min_match,
                               uint64_t interrogations, const Scoring& scoring,
                               const detail::ScoredCtx& ctx, score_t absorbed) {

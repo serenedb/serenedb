@@ -111,7 +111,7 @@ class StoreVersion {
   const FieldTermRange* TermRange(irs::field_id field, irs::DictRef dict) const;
 
   irs::TrackedVector<std::shared_ptr<const StoreEntry>> entries{
-    irs::TrackedAllocator<>{irs::gRootBudget}};
+    irs::GlobalAccount()};
   std::shared_ptr<const MovedSegments> moved;
   std::shared_ptr<const catalog::InvertedIndexConfig> config;
   std::shared_ptr<const FileManifest> manifest;

@@ -36,15 +36,21 @@
 
 namespace irs::analysis {
 
-class TokenizerPool final : public duckdb::ObjectCacheEntry {
+class TokenizerPool final : public duckdb::ObjectCacheEntry, public Counted {
  public:
   struct Deleter {
     duckdb::shared_ptr<TokenizerPool> pool;
+    TrackedDelete tracked;
 
     void operator()(Tokenizer* tokenizer) const noexcept;
   };
 
   using Lease = std::unique_ptr<Tokenizer, Deleter>;
+
+  static Lease Unpooled(Tokenizer::ptr tokenizer) noexcept {
+    const auto tracked = tokenizer.get_deleter();
+    return Lease{tokenizer.release(), Deleter{nullptr, tracked}};
+  }
 
   static constexpr std::string_view ObjectType() {
     return "sdb_tokenizer_pool";
@@ -57,12 +63,14 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
                                                std::string_view key,
                                                Bind&& bind) {
     return db.GetSharedObjectCache().GetOrBuild<TokenizerPool>(key, [&] {
-      return duckdb::make_uniq<TokenizerPool>(db, std::forward<Bind>(bind)());
+      return duckdb::unique_ptr<TokenizerPool>{
+        new (GlobalAccount())
+          TokenizerPool(GlobalAccount(), db, std::forward<Bind>(bind)())};
     });
   }
 
-  TokenizerPool(duckdb::DatabaseInstance& db, BoundTokenizerOptions config,
-                size_t max_idle = MaxIdle());
+  TokenizerPool(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
+                BoundTokenizerOptions config, size_t max_idle = MaxIdle());
   ~TokenizerPool() noexcept final;
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return 0u; }
@@ -77,15 +85,22 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
 
  private:
   class ShrinkHandle;
-  using Idle = std::vector<std::pair<Tokenizer*, size_t>>;
+
+  struct IdleTokenizer {
+    Tokenizer::ptr tokenizer;
+    size_t bytes;
+  };
+
+  using Idle = TrackedVector<IdleTokenizer>;
 
   static size_t MaxIdle() noexcept;
 
   static void Release(const duckdb::shared_ptr<TokenizerPool>& pool,
                       Tokenizer::ptr tokenizer) noexcept;
 
-  void Drain() noexcept;
+  Idle Drain() noexcept;
 
+  TrackedAllocator<> _alloc;
   duckdb::weak_ptr<duckdb::DatabaseInstance> _db;
   BoundTokenizerOptions _config;
   std::string _handle_key;

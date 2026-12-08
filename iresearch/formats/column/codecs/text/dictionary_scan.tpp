@@ -213,6 +213,10 @@ class FilterVerdicts {
   explicit FilterVerdicts(TrackedAllocator<> alloc)
     : _verdicts{alloc}, _pending{alloc} {}
 
+  TrackedAllocator<> get_allocator() const noexcept {
+    return TrackedAllocator<>{_verdicts.get_allocator()};
+  }
+
   bool Empty() const noexcept { return _verdicts.empty() && !_ranged; }
   bool Lazy() const noexcept { return _lazy; }
   idx_t Matches() const noexcept { return _matches; }
@@ -467,11 +471,13 @@ struct DictionaryScan final : SegmentScanState {
       validity.Initialize(count);
       validity.SetInvalid(kNullEntry);
     }
+    const TrackedAllocator<> alloc{entries.frames.get_allocator()};
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<duckdb::VectorBufferHolder>(
-              owner->data.GetBufferRef()));
+      view, duckdb::unique_ptr<CountedBufferHolder>{
+              new (alloc) CountedBufferHolder(owner->data.GetBufferRef())});
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<ImmutablePayloads>());
+      view,
+      duckdb::unique_ptr<ImmutablePayloads>{new (alloc) ImmutablePayloads()});
     entries.dictionary =
       duckdb::make_buffer<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
@@ -502,10 +508,11 @@ struct DictionaryScan final : SegmentScanState {
     }
     const auto bytes = entries.CacheBytes();
     if (HasRoom(cache_slot, bytes)) {
-      cache_slot.cache->Put(
-        SegmentCacheKey<DecodedDictionary>(cache_slot.file_id,
-                                           cache_slot.file_offset),
-        duckdb::make_shared_ptr<DecodedDictionary>(entries.dictionary, bytes));
+      cache_slot.cache->Put(SegmentCacheKey<DecodedDictionary>(
+                              cache_slot.file_id, cache_slot.file_offset),
+                            duckdb::shared_ptr<DecodedDictionary>{
+                              MakeTrackedShared<DecodedDictionary>(
+                                GlobalAccount(), entries.dictionary, bytes)});
     }
   }
 
@@ -582,9 +589,12 @@ struct DictionaryScan final : SegmentScanState {
               *op.GetChildren()[0])) {
           return false;
         }
-        out = type == duckdb::ExpressionType::OPERATOR_IS_NULL
-                ? EntryRanges{{0, 1}}
-                : Normalize({{1, n}});
+        if (type == duckdb::ExpressionType::OPERATOR_IS_NULL) {
+          out.assign({EntryRange{0, 1}});
+        } else {
+          out.assign({EntryRange{1, n}});
+          Normalize(out);
+        }
         return true;
       }
       case duckdb::ExpressionClass::BOUND_FUNCTION:
@@ -608,7 +618,7 @@ struct DictionaryScan final : SegmentScanState {
         if (!Resolve(*children[0], out)) {
           return false;
         }
-        EntryRanges ranges;
+        EntryRanges ranges{out.get_allocator()};
         for (size_t i = 1; i < children.size(); ++i) {
           if (!Resolve(*children[i], ranges)) {
             return false;
@@ -617,7 +627,7 @@ struct DictionaryScan final : SegmentScanState {
             out = Intersect(out, ranges);
           } else {
             out.insert(out.end(), ranges.begin(), ranges.end());
-            out = Normalize(std::move(out));
+            Normalize(out);
           }
         }
         return true;
@@ -635,7 +645,7 @@ struct DictionaryScan final : SegmentScanState {
         (children.size() - 1) * kInListProbeCost * std::bit_width(n) > n) {
       return false;
     }
-    EntryRanges ranges;
+    EntryRanges ranges{out.get_allocator()};
     for (const auto& child : children.subspan(1)) {
       if (child->GetExpressionClass() !=
           duckdb::ExpressionClass::BOUND_CONSTANT) {
@@ -650,7 +660,8 @@ struct DictionaryScan final : SegmentScanState {
         ranges.push_back(EqualRange(duckdb::StringValue::Get(*value)));
       }
     }
-    out = Normalize(std::move(ranges));
+    Normalize(ranges);
+    out = std::move(ranges);
     return true;
   }
 
@@ -683,7 +694,8 @@ struct DictionaryScan final : SegmentScanState {
       constant = data->constant;
     }
     if (version == 0) {
-      out = Normalize({{0, entries.header.entry_count}});
+      out.assign({EntryRange{0, entries.header.entry_count}});
+      Normalize(out);
     } else if (constant.type().id() != duckdb::LogicalTypeId::VARCHAR) {
       return false;
     } else {
@@ -722,26 +734,27 @@ struct DictionaryScan final : SegmentScanState {
     const std::string_view key = duckdb::StringValue::Get(value);
     switch (comparison) {
       case duckdb::ExpressionType::COMPARE_EQUAL:
-        out = Normalize({EqualRange(key)});
+        out.assign({EqualRange(key)});
         break;
       case duckdb::ExpressionType::COMPARE_NOTEQUAL: {
         const auto [lo, hi] = EqualRange(key);
-        out = Normalize({{1, lo}, {hi, n}});
+        out.assign({EntryRange{1, lo}, EntryRange{hi, n}});
         break;
       }
       case duckdb::ExpressionType::COMPARE_LESSTHAN:
-        out = Normalize({{1, Lower(key)}});
+        out.assign({EntryRange{1, Lower(key)}});
         break;
       case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        out = Normalize({{1, Upper(key)}});
+        out.assign({EntryRange{1, Upper(key)}});
         break;
       case duckdb::ExpressionType::COMPARE_GREATERTHAN:
-        out = Normalize({{Upper(key), n}});
+        out.assign({EntryRange{Upper(key), n}});
         break;
       default:
-        out = Normalize({{Lower(key), n}});
+        out.assign({EntryRange{Lower(key), n}});
         break;
     }
+    Normalize(out);
     return true;
   }
 
@@ -817,7 +830,7 @@ struct DictionaryScan final : SegmentScanState {
     const auto dict_count = entries.header.entry_count;
     const bool dense = sel_count * 4 >= vector_count;
     if (verdicts.Empty() || BoundMoved()) {
-      if (EntryRanges ranges;
+      if (EntryRanges ranges{verdicts.get_allocator()};
           Resolve(*filter.Cast<duckdb::ExpressionFilter>().expr, ranges)) {
         verdicts.Accept(ranges, dict_count);
       } else {

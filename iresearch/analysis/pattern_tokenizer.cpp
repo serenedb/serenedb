@@ -55,11 +55,12 @@ namespace irs::analysis {
 class PatternRegexTokenizer final
   : public TypedTokenizer<PatternRegexTokenizer> {
  public:
-  PatternRegexTokenizer(std::unique_ptr<re2::RE2>&& pattern, int group)
-    : TypedTokenizer{PatternTokenizer::kTraits},
+  PatternRegexTokenizer(TrackedAllocator<> alloc,
+                        TrackedUniquePtr<re2::RE2>&& pattern, int group)
+    : TypedTokenizer{alloc, PatternTokenizer::kTraits},
       _pattern{std::move(pattern)},
       _group{group},
-      _matches(static_cast<size_t>(std::max(group, 0)) + 1) {}
+      _matches(static_cast<size_t>(std::max(group, 0)) + 1, Scratch()) {}
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink) {
@@ -110,9 +111,9 @@ class PatternRegexTokenizer final
   }
 
  private:
-  std::unique_ptr<re2::RE2> _pattern;
+  TrackedUniquePtr<re2::RE2> _pattern;
   int _group;
-  std::vector<re2::StringPiece> _matches;
+  TrackedVector<re2::StringPiece> _matches;
 };
 
 namespace {
@@ -147,13 +148,13 @@ duckdb::LogicalTypeId PatternTokenizer::ResolveTermType(
 }
 
 Tokenizer::ptr PatternTokenizer::Make(const Options& opts,
-                                      const MakeContext& /*ctx*/) {
+                                      const MakeContext& ctx) {
   if (opts.pattern.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("split_by_pattern: empty pattern"));
   }
-  auto regex =
-    std::make_unique<re2::RE2>(opts.pattern, delim::RegexOptions(opts.group));
+  auto regex = MakeTrackedUnique<re2::RE2>(
+    ctx.alloc, opts.pattern, delim::RegexOptions(opts.group, ctx.alloc));
   if (!regex->ok()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
                     ERR_MSG("split_by_pattern: invalid regular expression: ",
@@ -166,11 +167,12 @@ Tokenizer::ptr PatternTokenizer::Make(const Options& opts,
       ERR_MSG("split_by_pattern: group ", opts.group,
               " out of range, pattern has ", num_groups, " capturing groups"));
   }
-  if (auto split =
-        delim::Make<PatternTokenizer>(delim::FinderFor(*regex, opts.group))) {
+  if (auto split = delim::Make<PatternTokenizer>(
+        delim::FinderFor(*regex, opts.group, ctx.alloc), ctx.alloc)) {
     return split;
   }
-  return std::make_unique<PatternRegexTokenizer>(std::move(regex), opts.group);
+  return MakeTrackedObject<PatternRegexTokenizer>(ctx.alloc, std::move(regex),
+                                                  opts.group);
 }
 
 }  // namespace irs::analysis

@@ -583,8 +583,9 @@ irs::TermIterator::ptr ExpectedTerms(irs::ArenaAllocator& arena,
   }
   return irs::MakeArenaUnique<irs::FilteredTermIterator>(
     arena, std::move(terms),
-    irs::MakeTermPredicate(
-      [acceptor](irs::bytes_view term) { return acceptor->Matches(term); }));
+    irs::MakeTermPredicate(TestAccount(), [acceptor](irs::bytes_view term) {
+      return acceptor->Matches(term);
+    }));
 }
 
 irs::SeekTermIterator::ptr ActualTerms(irs::ArenaAllocator& arena,
@@ -605,7 +606,7 @@ void AssertTermsNext(const irs::SegmentView& segment,
   irs::bstring actual_max_buf;
   size_t actual_size = 0;
 
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto expected_term = ExpectedTerms(arena, expected_field, acceptor);
 
@@ -641,7 +642,7 @@ void AssertTermsSeek(const Field& expected_field,
                      irs::IndexFeatures features,
                      const irs::RegexpAcceptor* acceptor,
                      size_t lookahead = 10) {
-  irs::LocalBudget arena_budget;
+  irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
   auto expected_term = ExpectedTerms(arena, expected_field, acceptor);
 
@@ -652,7 +653,7 @@ void AssertTermsSeek(const Field& expected_field,
   size_t term_index = 0;
   for (; expected_term->next();) {
     SCOPED_TRACE(absl::StrCat("term_index=", term_index));
-    irs::LocalBudget term_budget;
+    irs::LocalBudget term_budget{TestAccount()};
     irs::ArenaAllocator term_arena{term_budget};
     {
       ASSERT_TRUE(actual_term_with_state->seek(expected_term->value()));

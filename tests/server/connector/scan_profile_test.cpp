@@ -32,6 +32,7 @@
 
 #include "connector/scan/scan_profile.h"
 #include "gtest/gtest.h"
+#include "test_alloc.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -90,13 +91,13 @@ const duckdb::ExplainValue& Entry(const ScanProfile::Info& info,
 }
 
 TEST(scan_profile, each_report_renders_the_plans_made_so_far) {
-  const irs::All root;
-  const irs::All part;
+  const irs::All root{TestAccount()};
+  const irs::All part{TestAccount()};
   irs::FilterTree tree{.root = duckdb::ExplainNode{"And"}};
   tree.root.children.emplace_back("Phrase");
   tree.boxes.push_back({.filter = &root});
   tree.boxes.push_back({.filter = &part, .parent = 0, .node = 1});
-  ScanProfile profile{std::move(tree), {}, "", true, 0};
+  ScanProfile profile{TestAccount(), std::move(tree), {}, "", true, 0};
   profile.FinishInit();
 
   duckdb::OperatorMetrics first;
@@ -122,14 +123,14 @@ TEST(scan_profile, each_report_renders_the_plans_made_so_far) {
 }
 
 TEST(scan_profile, a_filter_never_prepared_shows_no_counts) {
-  const irs::All root;
-  const irs::All inner;
+  const irs::All root{TestAccount()};
+  const irs::All inner{TestAccount()};
   irs::FilterTree tree{.root = duckdb::ExplainNode{"Vector Similarity"}};
   tree.root.children.emplace_back("Term");
   tree.boxes.push_back({.filter = &root});
   tree.boxes.push_back({.filter = &inner, .parent = 0, .node = 1});
-  ScanProfile profile{std::move(tree), {}, "", false, 0};
-  irs::LocalBudget budget;
+  ScanProfile profile{TestAccount(), std::move(tree), {}, "", false, 0};
+  irs::LocalBudget budget{TestAccount()};
   irs::QueryMemory memory{budget};
   profile.Query().Prepare(root, irs::SegmentView::Empty(), {.memory = memory});
 
@@ -149,11 +150,15 @@ TEST(scan_profile, a_filter_never_prepared_shows_no_counts) {
 TEST(scan_profile, column_filter_shows_what_its_checks_saw) {
   ScanChecks checks;
   checks.nodes.emplace_back("Column");
-  ScanProfile profile{irs::FilterTree{duckdb::ExplainNode{}}, std::move(checks),
-                      "", false, 0};
+  ScanProfile profile{TestAccount(),
+                      irs::FilterTree{duckdb::ExplainNode{}},
+                      std::move(checks),
+                      "",
+                      false,
+                      0};
   EvenDocs even;
   irs::detail::TableFilter* table = &even;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::PlanMemory memory{budget};
   irs::QueryProfile::OwnedChecks owned;
   profile.Query().WrapTableChecks(memory, table, owned);

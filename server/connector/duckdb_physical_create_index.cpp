@@ -81,6 +81,7 @@
 #include "pg/progress_registry.h"
 #include "pg/types/logical.h"
 #include "query/config_variable_names.h"
+#include "search/memory_account.h"
 #include "search/store.h"
 #include "search/table_keys.h"
 
@@ -314,8 +315,8 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
       } else {
         const auto options = catalog::ResolveSettings(index_entry.options);
         auto& serene = index_entry.catalog.Cast<catalog::SereneDBCatalog>();
-        auto storage = irs::MakeRootShared<search::Store>(
-          serene.Directory(),
+        auto storage = irs::MakeTrackedShared<search::Store>(
+          irs::GlobalAccount(), serene.Directory(),
           serene.StoragePath(transaction, index_entry,
                              index_entry.Tablespace()),
           serene.InMemory(), false, serene.GetOid(), index_entry.oid, options,
@@ -429,7 +430,7 @@ SereneDBPhysicalCreateIndex::GetLocalSinkState(
   lstate->version = inverted_storage.Version();
   lstate->search_trx->SetFieldOptions(gstate.config);
   lstate->writer = std::make_unique<DuckDBSearchSinkInsertWriter>(
-    *lstate->search_trx,
+    search::SessionAccount(context.client), *lstate->search_trx,
     [&gstate](irs::field_id id) { return gstate.tokenizers.Acquire(id); },
     IndexedColumnIds(*gstate.config), MakeEntryInfoProvider(*gstate.config),
     gstate.config->pk);

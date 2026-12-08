@@ -83,7 +83,7 @@ bool IsMaxOnly(const Range& node) noexcept {
 }
 
 template<typename Range>
-const bstring& RangeBound(const Range& node, bool min) noexcept {
+const TrackedBstring& RangeBound(const Range& node, bool min) noexcept {
   const auto& rng = node.options().range;
   return min ? rng.min : rng.max;
 }
@@ -94,7 +94,7 @@ Filter::ptr MergeSameBounds(const Range& lhs, const Range& rhs, bool min,
   const auto& tighter =
     (RangeBound(lhs, min) < RangeBound(rhs, min)) == min ? rhs : lhs;
   const auto& looser = &tighter == &lhs ? rhs : lhs;
-  auto merged = std::make_unique<Range>();
+  auto merged = MakeTrackedObject<Range>(lhs.get_allocator());
   *merged->mutable_field_id() = lhs.field_id();
   *merged->mutable_dict() = lhs.dict();
   *merged->mutable_options() = tighter.options();
@@ -117,22 +117,23 @@ Filter::ptr MergeRangeBounds(const Range& lo, const Range& hi,
                              ScoreMergeType merge_type, bool scored) {
   const score_t boost =
     scored ? MergedBoost(merge_type, lo.GetBoost(), hi.GetBoost()) : kNoBoost;
+  const auto alloc = lo.get_allocator();
   if (RangeBound(lo, true) > RangeBound(hi, false)) {
-    return std::make_unique<Empty>();
+    return MakeTrackedObject<Empty>(alloc);
   }
   if (RangeBound(lo, true) == RangeBound(hi, false)) {
     if (lo.options().range.min_type == BoundType::Inclusive &&
         hi.options().range.max_type == BoundType::Inclusive) {
-      auto by_term = std::make_unique<ByTerm>();
+      auto by_term = MakeTrackedObject<ByTerm>(alloc);
       *by_term->mutable_field_id() = lo.field_id();
       *by_term->mutable_dict() = lo.dict();
       by_term->mutable_options()->term = RangeBound(lo, true);
       by_term->SetBoost(boost);
       return by_term;
     }
-    return std::make_unique<Empty>();
+    return MakeTrackedObject<Empty>(alloc);
   }
-  auto merged = std::make_unique<Range>();
+  auto merged = MakeTrackedObject<Range>(alloc);
   *merged->mutable_field_id() = lo.field_id();
   *merged->mutable_dict() = lo.dict();
   auto& options = *merged->mutable_options();
@@ -146,10 +147,11 @@ Filter::ptr MergeRangeBounds(const Range& lo, const Range& hi,
 template<typename Range>
 bool MergeComplementaryRanges(BooleanFilter& node, const OptimizeContext& ctx) {
   auto& children = node.Bucket(Occur::Must).filters;
-  const auto is_range = [](const Filter* child) {
+  const auto is_range = [](const Filter::ptr& child) {
     return child->type() == Type<Range>::id();
   };
-  std::vector<bool> consumed(children.size(), false);
+  TrackedVector<bool> consumed(children.size(), false,
+                               TrackedAllocator<bool>{node.get_allocator()});
   const bool scores = !ScoreIsIgnored(node, ctx);
   bool changed = false;
   for (size_t i = 0; i < children.size(); ++i) {
@@ -179,16 +181,15 @@ bool MergeComplementaryRanges(BooleanFilter& node, const OptimizeContext& ctx) {
         continue;
       }
       const auto* scorer = children[i]->GetScorer();
-      Filter::ptr merged;
       if (same) {
-        merged = MergeSameBounds(lo, hi, min_only, node.MergeType(), scores);
+        children[i] =
+          MergeSameBounds(lo, hi, min_only, node.MergeType(), scores);
       } else if (min_only) {
-        merged = MergeRangeBounds(lo, hi, node.MergeType(), scores);
+        children[i] = MergeRangeBounds(lo, hi, node.MergeType(), scores);
       } else {
-        merged = MergeRangeBounds(hi, lo, node.MergeType(), scores);
+        children[i] = MergeRangeBounds(hi, lo, node.MergeType(), scores);
       }
-      merged->SetScorer(scorer);
-      delete std::exchange(children[i], merged.release());
+      children[i]->SetScorer(scorer);
       consumed[j] = true;
       changed = true;
       break;
@@ -197,12 +198,16 @@ bool MergeComplementaryRanges(BooleanFilter& node, const OptimizeContext& ctx) {
   if (!changed) {
     return false;
   }
+  auto out = children.begin();
   for (size_t i = 0; i < consumed.size(); ++i) {
-    if (consumed[i]) {
-      delete std::exchange(children[i], nullptr);
+    if (!consumed[i]) {
+      if (out != children.begin() + static_cast<ptrdiff_t>(i)) {
+        *out = std::move(children[i]);
+      }
+      ++out;
     }
   }
-  std::erase(children, nullptr);
+  children.erase(out, children.end());
   return true;
 }
 
@@ -276,14 +281,15 @@ bool CoversTerm(const Filter& child, const TermClause& clause) noexcept {
   if (KeyOf(child) != FieldKey{.field = clause.field, .dict = clause.dict}) {
     return false;
   }
+  const auto term = clause.term.AsBytesView();
   if (const auto* prefix = AsPrefix(child); prefix != nullptr) {
-    return bytes_view{clause.term}.starts_with(prefix->term);
+    return term.starts_with(prefix->term);
   }
   if (const auto* fuzzy = AsUncappedFuzzy(child); fuzzy != nullptr) {
-    return AtDistanceZero(*fuzzy, clause.term);
+    return AtDistanceZero(*fuzzy, term);
   }
   const auto* range = AsRange(child);
-  return range != nullptr && Accepts(*range, clause.term);
+  return range != nullptr && Accepts(*range, term);
 }
 
 bool Covers(const Filter& wider, const Filter& narrower) noexcept {
@@ -309,20 +315,22 @@ bool Covers(const Filter& wider, const Filter& narrower) noexcept {
          bytes_view{FuzzyOptions(narrower).prefix}.starts_with(prefix->term);
 }
 
-size_t DropRedundant(std::vector<Filter*>& filters, bool required) {
-  std::vector<const Filter*> fuzzies;
-  for (const auto* child : filters) {
+size_t DropRedundant(TrackedVector<Filter::ptr>& filters, bool required,
+                     TrackedAllocator<> alloc) {
+  const TrackedAllocator<const Filter*> pointers{alloc};
+  TrackedVector<const Filter*> fuzzies{pointers};
+  for (const auto& child : filters) {
     if (IsFuzzy(*child)) {
-      fuzzies.push_back(child);
+      fuzzies.push_back(child.get());
     }
   }
   if (fuzzies.empty()) {
     return 0;
   }
-  std::vector<const Filter*> live;
+  TrackedVector<const Filter*> live{pointers};
   live.reserve(filters.size());
-  for (const auto* child : filters) {
-    live.push_back(child);
+  for (const auto& child : filters) {
+    live.push_back(child.get());
   }
   return EraseFilters(filters, [&](const Filter& child) {
     const bool redundant =
@@ -338,7 +346,7 @@ size_t DropRedundant(std::vector<Filter*>& filters, bool required) {
   });
 }
 
-bool CoveredTerm(std::span<Filter* const> filters,
+bool CoveredTerm(std::span<const Filter::ptr> filters,
                  const TermClause& clause) noexcept {
   return AnyFilter(
     filters, [&](const Filter& child) { return CoversTerm(child, clause); });
@@ -346,7 +354,10 @@ bool CoveredTerm(std::span<Filter* const> filters,
 
 class PrefixIndex {
  public:
-  bool Build(std::span<Filter* const> filters, size_t min_count) {
+  explicit PrefixIndex(TrackedAllocator<> alloc)
+    : _map{TrackedAllocator<std::pair<const Key, Entry>>{alloc}} {}
+
+  bool Build(std::span<const Filter::ptr> filters, size_t min_count) {
     size_t count = 0;
     for (const auto& child : filters) {
       count += static_cast<size_t>(AsPrefix(*child) != nullptr);
@@ -358,7 +369,7 @@ class PrefixIndex {
     for (const auto& child : filters) {
       if (const auto* prefix = AsPrefix(*child); prefix != nullptr) {
         const auto [field, dict] = KeyOf(*child);
-        _map.try_emplace(Key{field, dict, prefix->term}, Entry{child});
+        _map.try_emplace(Key{field, dict, prefix->term}, Entry{child.get()});
       }
     }
     for (auto& [key, entry] : _map) {
@@ -410,7 +421,7 @@ class PrefixIndex {
   };
   using Key = std::tuple<field_id, DictRef, bytes_view>;
 
-  containers::FlatHashMap<Key, Entry> _map;
+  containers::TrackedFlatHashMap<Key, Entry> _map;
 };
 
 bool DropSubsumed(BooleanFilter& node, const OptimizeContext& ctx,
@@ -420,7 +431,7 @@ bool DropSubsumed(BooleanFilter& node, const OptimizeContext& ctx,
   }
   bool changed = false;
   auto& excluded = node.Bucket(Occur::MustNot);
-  PrefixIndex excluded_index;
+  PrefixIndex excluded_index{node.get_allocator()};
   const bool has_excluded = excluded_index.Build(excluded.filters, 1) ||
                             AnyFilter(excluded.filters, IsFuzzy);
   for (const auto occur : {Occur::Must, Occur::Should, Occur::MustNot}) {
@@ -431,11 +442,9 @@ bool DropSubsumed(BooleanFilter& node, const OptimizeContext& ctx,
     const bool required = occur == Occur::Must;
 
     if (occur != Occur::MustNot) {
-      const auto before = bucket.terms.size();
-      std::erase_if(bucket.terms, [&](const TermClause& clause) {
-        return CoveredTerm(excluded.filters, clause);
-      });
-      if (bucket.terms.size() != before) {
+      if (bucket.terms.EraseIf([&](const TermClause& clause) {
+            return CoveredTerm(excluded.filters, clause);
+          }) != 0) {
         if (required) {
           empty_node = true;
           return true;
@@ -465,19 +474,19 @@ bool DropSubsumed(BooleanFilter& node, const OptimizeContext& ctx,
           });
         }) != 0;
     } else {
-      const auto before = bucket.terms.size();
-      std::erase_if(bucket.terms, [&](const TermClause& clause) {
+      changed |= bucket.terms.EraseIf([&](const TermClause& clause) {
         return CoveredTerm(bucket.filters, clause);
-      });
-      changed |= bucket.terms.size() != before;
+      }) != 0;
     }
 
-    if (PrefixIndex index; index.Build(bucket.filters, 2)) {
+    if (PrefixIndex index{node.get_allocator()};
+        index.Build(bucket.filters, 2)) {
       changed |= EraseFilters(bucket.filters, [&](const Filter& child) {
                    return index.Subsumed(child, required);
                  }) != 0;
     }
-    changed |= DropRedundant(bucket.filters, required) != 0;
+    changed |=
+      DropRedundant(bucket.filters, required, node.get_allocator()) != 0;
   }
   return changed;
 }
@@ -490,8 +499,9 @@ bool Degenerate(Filter::ptr& slot) {
       rng.max_type == BoundType::Unbounded) {
     return false;
   }
+  const auto alloc = node.get_allocator();
   if (rng.min > rng.max) {
-    slot = std::make_unique<Empty>();
+    slot = MakeTrackedObject<Empty>(alloc);
     return true;
   }
   if (rng.min != rng.max) {
@@ -499,7 +509,7 @@ bool Degenerate(Filter::ptr& slot) {
   }
   if (rng.min_type == BoundType::Inclusive &&
       rng.max_type == BoundType::Inclusive) {
-    auto by_term = std::make_unique<ByTerm>();
+    auto by_term = MakeTrackedObject<ByTerm>(alloc);
     *by_term->mutable_field_id() = node.field_id();
     *by_term->mutable_dict() = node.dict();
     by_term->mutable_options()->term = rng.min;
@@ -508,7 +518,7 @@ bool Degenerate(Filter::ptr& slot) {
     slot = std::move(by_term);
     return true;
   }
-  slot = std::make_unique<Empty>();
+  slot = MakeTrackedObject<Empty>(alloc);
   return true;
 }
 
@@ -528,7 +538,7 @@ bool AndRangeMergeRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   bool empty_node = false;
   bool changed = DropSubsumed(node, ctx, empty_node);
   if (empty_node) {
-    slot = std::make_unique<Empty>();
+    slot = MakeTrackedObject<Empty>(node.get_allocator());
     return true;
   }
   if (node.Filters(Occur::Must).size() < 2) {

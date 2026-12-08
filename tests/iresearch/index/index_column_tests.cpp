@@ -1799,7 +1799,7 @@ TEST(ColFilterStateCacheTest, RowChunksAreChargedToTheCacheAccount) {
     duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT};
   const auto base = TrackedMemory();
   {
-    irs::LocalBudget session;
+    irs::LocalBudget session{TestAccount()};
     irs::ColFilterStateCache cache{session};
     const auto& chunk = cache.Chunk(kept, types);
     EXPECT_EQ(types.size(), chunk.ColumnCount());
@@ -1811,4 +1811,22 @@ TEST(ColFilterStateCacheTest, RowChunksAreChargedToTheCacheAccount) {
     EXPECT_THROW(cache.Chunk(refused, types), duckdb::OutOfMemoryException);
   }
   EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(ColFilterStateCacheTest, ARowChunkThatRanOutOfMemoryIsBuiltAgain) {
+  irs::LocalBudget session{TestAccount()};
+  irs::ColFilterStateCache cache{session};
+  const duckdb::ExpressionFilter filter{
+    duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      duckdb::Value::BOOLEAN(true))};
+  const std::array<duckdb::LogicalType, 2> types{duckdb::LogicalType::BIGINT,
+                                                 duckdb::LogicalType::VARCHAR};
+  {
+    MemoryLimit limit{4096};
+    EXPECT_THROW(cache.Chunk(filter, types), duckdb::OutOfMemoryException);
+  }
+  const auto& chunk = cache.Chunk(filter, types);
+  ASSERT_EQ(types.size(), chunk.ColumnCount());
+  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, chunk.data[1].GetType().id());
+  EXPECT_EQ(&chunk, &cache.Chunk(filter, types));
 }

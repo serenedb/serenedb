@@ -30,7 +30,7 @@ namespace irs::probe {
 template<typename Scoring>
 Node::ptr OptionalMaker<Scoring>::Make(
   std::span<const detail::PostingClause> should,
-  std::span<const QueryBuilder* const> should_filters, uint32_t min_match,
+  std::span<const QueryBuilder::ptr> should_filters, uint32_t min_match,
   const SegmentView& segment, uint64_t interrogations, const Scoring& scoring,
   const detail::ScoredCtx& ctx, score_t absorbed) {
   SDB_ASSERT(min_match != 0);

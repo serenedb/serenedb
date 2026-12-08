@@ -44,14 +44,16 @@
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/containers/tracked_buffer.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/tracked.hpp"
 
-namespace irs {
+#ifndef IRESEARCH_NO_VECTOR
+#include "iresearch/formats/hnsw/hnsw_writer.hpp"
+#include "iresearch/formats/ivf/ivf_writer.hpp"
+#endif
 
-class HnswWriter;
-class IvfWriter;
+namespace irs {
 
 class IndexWriter final {
  public:
@@ -66,6 +68,8 @@ class IndexWriter final {
   void AddIvf(field_id id, term_dict::IvfHead ivf);
 
   void AddHnsw(field_id id, HnswMeta meta);
+
+  ArenaAllocator& FrameSizes() noexcept { return _footer.frame_sizes; }
 
   void SetTerms(term_dict::TermsMeta terms) noexcept;
 
@@ -89,11 +93,11 @@ class IndexWriter final {
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   IdxFooter _footer;
 #ifndef IRESEARCH_NO_VECTOR
-  containers::TrackedBuffer<IvfWriter*> _ivf;
-  containers::TrackedBuffer<HnswWriter*> _hnsw;
+  containers::StableVector<IvfWriter> _ivf{_alloc};
+  containers::StableVector<HnswWriter> _hnsw{_alloc};
 #endif
   std::optional<ReadContext> _ctx;
-  std::vector<const BasicTermReader*> _clusters;
+  TrackedVector<const BasicTermReader*> _clusters{_alloc};
   const Workers* _workers = nullptr;
 };
 

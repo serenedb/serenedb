@@ -193,11 +193,14 @@ class QueryBuilder : public memory::ArenaOnly {
   mutable uint32_t _profile_node = 0;
 };
 
-class Filter : public RootCounted {
+class Filter {
  public:
-  using ptr = std::unique_ptr<Filter>;
+  using ptr = TrackedUniquePtr<Filter>;
 
+  explicit Filter(TrackedAllocator<> alloc) noexcept : _alloc{alloc} {}
   virtual ~Filter() = default;
+
+  TrackedAllocator<> get_allocator() const noexcept { return _alloc; }
 
   IRS_FORCE_INLINE bool operator==(const Filter& rhs) const noexcept {
     return equals(rhs);
@@ -233,7 +236,7 @@ class Filter : public RootCounted {
 
   virtual TypeInfo::type_id type() const noexcept = 0;
 
-  using ChildVisitor = absl::FunctionRef<void(Filter*&, bool negated)>;
+  using ChildVisitor = absl::FunctionRef<void(Filter::ptr&, bool negated)>;
 
   virtual void VisitChildren(ChildVisitor) {}
 
@@ -242,7 +245,7 @@ class Filter : public RootCounted {
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader,
                                                 ArenaAllocator& arena) const;
 
-  static Filter::ptr empty();
+  static Filter::ptr empty(TrackedAllocator<> alloc);
 
  protected:
   virtual PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
@@ -254,6 +257,7 @@ class Filter : public RootCounted {
   }
 
  private:
+  TrackedAllocator<> _alloc;
   const Scorer* _scorer = nullptr;
   score_t _boost = kNoBoost;
 };
@@ -286,6 +290,8 @@ class FilterWithType : public Filter {
  public:
   using FilterType = Type;
 
+  using Filter::Filter;
+
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<Type>::id();
   }
@@ -297,6 +303,9 @@ class FilterWithOptions : public FilterWithType<typename Options::FilterType> {
   using options_type = Options;
   using FilterType = typename options_type::FilterType;
 
+  explicit FilterWithOptions(TrackedAllocator<> alloc)
+    : FilterWithType<FilterType>{alloc}, _options{MakeOptions(alloc)} {}
+
   const options_type& options() const noexcept { return _options; }
   options_type* mutable_options() noexcept { return &_options; }
 
@@ -307,6 +316,14 @@ class FilterWithOptions : public FilterWithType<typename Options::FilterType> {
   }
 
  private:
+  static options_type MakeOptions(TrackedAllocator<> alloc) {
+    if constexpr (std::is_constructible_v<options_type, TrackedAllocator<>>) {
+      return options_type{alloc};
+    } else {
+      return options_type{};
+    }
+  }
+
   [[no_unique_address]] options_type _options;
 };
 
@@ -315,6 +332,8 @@ class FilterWithField : public FilterWithOptions<Options> {
  public:
   using options_type = typename FilterWithOptions<Options>::options_type;
   using FilterType = typename options_type::FilterType;
+
+  using FilterWithOptions<Options>::FilterWithOptions;
 
   irs::field_id field_id() const noexcept { return _field_id; }
   irs::field_id* mutable_field_id() noexcept { return &_field_id; }
@@ -356,8 +375,10 @@ class FilterWithField : public FilterWithOptions<Options> {
 
 class Empty final : public FilterWithType<Empty> {
  public:
+  using FilterWithType<Empty>::FilterWithType;
+
   TermPredicate::ptr CompileTermPredicate() const final {
-    return MakeTermPredicate(AcceptNoTerms{});
+    return MakeTermPredicate(get_allocator(), AcceptNoTerms{});
   }
 
  public:

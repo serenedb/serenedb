@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <span>
@@ -187,7 +188,7 @@ void WalkTopTerms(ArenaAllocator& arena, const TermReader& reader,
   const auto prefix = options.parametric->LowerBound();
   const auto term = bytes_view{options.target}.substr(prefix.size());
   std::shared_ptr<const LevenshteinPrefixAcceptor> narrow;
-  bstring past;
+  TrackedBstring past{TrackedAllocator<byte_type>{arena.Account()}};
   auto distance = static_cast<uint8_t>(options.no_distance - 1);
   std::array<size_t, ParametricDescription::kMaxDistance + 1> reached{};
   const auto reaches = [&](score_t boost, uint8_t d) {
@@ -213,8 +214,11 @@ void WalkTopTerms(ArenaAllocator& arena, const TermReader& reader,
       if (description) {
         distance = narrowed;
         AssignAfterKey(past, it->value());
+        const auto alloc = arena.Account();
         auto acceptor = MakeLevenshteinPrefixAcceptor(
-          MakeLevenshteinAcceptor(description, prefix, term, options.bytes));
+          MakeLevenshteinAcceptor(description, prefix, term, options.bytes,
+                                  alloc),
+          alloc);
         it.emplace(options.starts_with
                      ? reader.iterator(*acceptor, arena)
                      : reader.iterator(*acceptor->Inner(), arena),
@@ -358,15 +362,10 @@ Filter::ptr MakeLevenshteinFilter(const FieldTarget& target,
                                   const ParametricDescription& d,
                                   size_t max_terms) {
   auto filter = target.Make<LevenshteinAutomatonFilter>();
-  *filter->mutable_options() =
-    LevenshteinAutomatonOptions{d,
-                                opts.provider,
-                                opts.with_transpositions,
-                                opts.starts_with,
-                                opts.bytes,
-                                opts.prefix,
-                                opts.term,
-                                max_terms};
+  *filter->mutable_options() = LevenshteinAutomatonOptions{
+    target.alloc,     d,          opts.provider, opts.with_transpositions,
+    opts.starts_with, opts.bytes, opts.prefix,   opts.term,
+    max_terms};
   filter->mutable_options()->merge = target.merge;
   return filter;
 }
@@ -413,11 +412,13 @@ PrepareCollector::ptr LevenshteinAutomatonFilter::MakeCollectorImpl(
 }
 
 LevenshteinAutomatonOptions::LevenshteinAutomatonOptions(
-  const ParametricDescription& d, ByEditDistanceAllOptions::pdp_f provider,
-  bool with_transpositions, bool starts_with, bool bytes, bytes_view prefix,
-  bytes_view term, size_t max_terms)
-  : parametric{MakeLevenshteinAcceptor(d, prefix, term, bytes)},
-    source{MakeFuzzySource(parametric, starts_with)},
+  TrackedAllocator<> alloc, const ParametricDescription& d,
+  ByEditDistanceAllOptions::pdp_f provider, bool with_transpositions,
+  bool starts_with, bool bytes, bytes_view prefix, bytes_view term,
+  size_t max_terms)
+  : target{TrackedAllocator<byte_type>{alloc}},
+    parametric{MakeLevenshteinAcceptor(d, prefix, term, bytes, alloc)},
+    source{MakeFuzzySource(parametric, starts_with, alloc)},
     provider{provider ? provider : &DefaultPDP},
     utf8_target_size{Utf8TargetSize(prefix, term, bytes)},
     no_distance{static_cast<byte_type>(d.max_distance() + 1)},
@@ -430,13 +431,17 @@ LevenshteinAutomatonOptions::LevenshteinAutomatonOptions(
   target += term;
 }
 
-Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,
-                             const ByEditDistanceOptions& opts, score_t boost) {
-  const FieldTarget target{
-    .id = id, .dict = dict, .boost = boost, .merge = opts.merge};
+Filter::ptr LowerLevenshtein(TrackedAllocator<> alloc, irs::field_id id,
+                             DictRef dict, const ByEditDistanceOptions& opts,
+                             score_t boost) {
+  const FieldTarget target{.alloc = alloc,
+                           .id = id,
+                           .dict = dict,
+                           .boost = boost,
+                           .merge = opts.merge};
   return ExecuteLevenshtein(
     opts.max_distance, opts.provider, opts.with_transpositions, opts.prefix,
-    opts.term, [] -> Filter::ptr { return std::make_unique<Empty>(); },
+    opts.term, [&] -> Filter::ptr { return MakeTrackedObject<Empty>(alloc); },
     [&] { return LowerExactLevenshtein(target, opts); },
     [&](const ParametricDescription& d, bytes_view, bytes_view) {
       return MakeLevenshteinFilter(target, opts, d, opts.max_terms);
@@ -456,11 +461,15 @@ Filter::ptr LowerExactLevenshtein(const FieldTarget& target,
     auto filter =
       target.Make<std::conditional_t<kStartsWith, ByPrefix, ByTerm>>();
     auto& options = *filter->mutable_options();
-    options.term.reserve(opts.prefix.size() + opts.term.size());
-    options.term += opts.prefix;
-    options.term += opts.term;
     if constexpr (kStartsWith) {
+      options.term.reserve(opts.prefix.size() + opts.term.size());
+      options.term += opts.prefix;
+      options.term += opts.term;
       options.merge = target.merge;
+    } else {
+      auto* out = options.term.Extend(opts.prefix.size() + opts.term.size());
+      std::memcpy(out, opts.prefix.data(), opts.prefix.size());
+      std::memcpy(out + opts.prefix.size(), opts.term.data(), opts.term.size());
     }
     return filter;
   });
@@ -470,11 +479,12 @@ TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicate() const {
   if (!options().source) {
     return nullptr;
   }
-  return options().source->Predicate();
+  return options().source->Predicate(get_allocator());
 }
 
 TermPredicate::ptr ByEditDistance::CompileTermPredicate() const {
-  auto lowered = LowerLevenshtein(field_id(), dict(), options(), kNoBoost);
+  auto lowered =
+    LowerLevenshtein(get_allocator(), field_id(), dict(), options(), kNoBoost);
   if (!lowered) {
     return nullptr;
   }
@@ -482,10 +492,10 @@ TermPredicate::ptr ByEditDistance::CompileTermPredicate() const {
   if (!predicate) {
     return nullptr;
   }
-  return MakeTermPredicate([lowered = std::move(lowered),
-                            predicate = std::move(predicate)](bytes_view term) {
-    return predicate->Accepts(term);
-  });
+  return MakeTermPredicate(
+    get_allocator(),
+    [lowered = std::move(lowered), predicate = std::move(predicate)](
+      bytes_view term) { return predicate->Accepts(term); });
 }
 
 TermIterator::ptr LevenshteinAutomatonFilter::CompileTermIterator(

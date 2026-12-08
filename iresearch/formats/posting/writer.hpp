@@ -159,10 +159,11 @@ class BlockGroup {
   uint32_t _blocks = 0;
 };
 
-inline ScoreBoundWriter::ptr PrepareScoreBoundWriter(ScorerPtr scorer) {
+inline ScoreBoundWriter::ptr PrepareScoreBoundWriter(ScorerPtr scorer,
+                                                     TrackedAllocator<> alloc) {
   ScoreBoundWriter::ptr writer = nullptr;
   if (scorer) {
-    writer = (*scorer).PrepareScoreBoundWriter();
+    writer = (*scorer).PrepareScoreBoundWriter(alloc);
   }
   return writer;
 }
@@ -186,6 +187,9 @@ class PostingsWriter final {
   explicit PostingsWriter(TrackedAllocator<> alloc)
     : _index{alloc},
       _docs{alloc},
+      _doc_out{kDocFile, alloc},
+      _pos_out{kPosFile, alloc},
+      _pay_out{kPayFile, alloc},
       _pos_group{alloc},
       _pay_group{alloc},
       _term_docs{alloc} {}
@@ -296,9 +300,9 @@ class PostingsWriter final {
   TrackedVector<uint64_t> _docs;
   size_t _docs_first_word = std::numeric_limits<size_t>::max();
   size_t _docs_end_word = 0;
-  format_utils::LazyOutput _doc_out{kDocFile};  // Postings (doc+freq)
-  format_utils::LazyOutput _pos_out{kPosFile};  // Positions
-  format_utils::LazyOutput _pay_out{kPayFile};  // Payload (pay+offs)
+  format_utils::LazyOutput _doc_out;  // Postings (doc+freq)
+  format_utils::LazyOutput _pos_out;  // Positions
+  format_utils::LazyOutput _pay_out;  // Payload (pay+offs)
   PostingsInputs _inputs;
   DocBuffer _doc;  // Document stream
   PosBuffer _pos;  // Proximity stream
@@ -366,7 +370,7 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
     _pay_group.Reset();
   }
 
-  _writer = PrepareScoreBoundWriter(state.scorer);
+  _writer = PrepareScoreBoundWriter(state.scorer, _term_docs.get_allocator());
   _norms = state.norms;
 
   // Prepare documents bitset

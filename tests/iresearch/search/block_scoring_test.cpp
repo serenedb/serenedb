@@ -122,8 +122,8 @@ using namespace tests;
 class DelimitedField : public tests::FieldBase {
  public:
   DelimitedField(std::string_view name, std::string_view delimiter)
-    : _tokenizer(
-        std::make_unique<irs::analysis::DelimitedTokenizer>(delimiter)) {
+    : _tokenizer(irs::MakeTrackedObject<irs::analysis::DelimitedTokenizer>(
+        TestAccount(), delimiter)) {
     this->name = name;
     index_features = irs::IndexFeatures::Freq;
   }
@@ -141,7 +141,7 @@ class DelimitedField : public tests::FieldBase {
   }
 
  private:
-  mutable std::unique_ptr<irs::analysis::DelimitedTokenizer> _tokenizer;
+  mutable irs::TrackedUniquePtr<irs::analysis::DelimitedTokenizer> _tokenizer;
   std::string _value;
 };
 
@@ -327,7 +327,7 @@ class BlockScoringTestCase : public IndexTestBase {
   // queries to the default field, which is unsuitable for these tests.
   irs::Filter::ptr ParseQuery(std::string_view query,
                               irs::field_id default_field = kContentId) {
-    auto root = std::make_unique<irs::BooleanFilter>();
+    auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
 
     size_t pos = 0;
     while (pos < query.size()) {
@@ -367,7 +367,7 @@ class BlockScoringTestCase : public IndexTestBase {
       root->Add(
         irs::TermClause{
           .field = field_id,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+          .term = term,
         },
         occur);
     }

@@ -437,10 +437,10 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode(
+  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> alloc) const final {
-    auto out = std::make_unique<BinaryQuantizerWriter>(
-      _lay.d, _lay.bits, _lay.half, _query_bits, alloc);
+    auto out = MakeTrackedUnique<BinaryQuantizerWriter>(
+      alloc, _lay.d, _lay.bits, _lay.half, _query_bits, alloc);
     out->_model = _model;
     out->_ready = true;
     return out;
@@ -673,7 +673,7 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
   }
 
   QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  std::unique_ptr<QuantizerReader> MakeReader(
+  TrackedUniquePtr<QuantizerReader> MakeReader(
     TrackedAllocator<> alloc) const final;
 
   const std::shared_ptr<const BinaryQuantizerStats<M>>& StatsPtr()
@@ -914,7 +914,7 @@ QuantizerReader::ptr BinaryQuantizerCodebook<M>::MakeReader(
 }
 
 template<VectorMetric M>
-std::unique_ptr<QuantizerReader> BinaryQuantizerCodebook<M>::MakeReader(
+TrackedUniquePtr<QuantizerReader> BinaryQuantizerCodebook<M>::MakeReader(
   TrackedAllocator<> alloc) const {
   return MakeReaderT<BinaryQuantizerCodebook<M>, BinaryQuantizerReader<M>>(
     this, alloc);
@@ -931,8 +931,8 @@ template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
 BinaryQuantizerStats<M>::MakeBuildCodebook(TrackedAllocator<> alloc,
                                            std::span<const float> query) const {
-  return std::make_shared<const BinaryQuantizerCodebook<M>>(
-    alloc,
+  return MakeTrackedShared<const BinaryQuantizerCodebook<M>>(
+    alloc, alloc,
     std::static_pointer_cast<const BinaryQuantizerStats<M>>(shared_from_this()),
     query, 1U, true);
 }
@@ -941,19 +941,19 @@ template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
 BinaryQuantizerStats<M>::MakeRangeCodebook(TrackedAllocator<> alloc,
                                            std::span<const float> query) const {
-  return std::make_shared<const BinaryQuantizerCodebook<M>>(
-    alloc,
+  return MakeTrackedShared<const BinaryQuantizerCodebook<M>>(
+    alloc, alloc,
     std::static_pointer_cast<const BinaryQuantizerStats<M>>(shared_from_this()),
     query, _query_bits == 1 ? 8U : _query_bits, false);
 }
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
-                                                  VectorMetric metric,
-                                                  uint32_t d, uint32_t nb_bits,
-                                                  bool half_bit,
-                                                  uint32_t query_bits) {
+TrackedUniquePtr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
+                                                   VectorMetric metric,
+                                                   uint32_t d, uint32_t nb_bits,
+                                                   bool half_bit,
+                                                   uint32_t query_bits) {
   return MakeWriterWithMetric<BinaryQuantizerWriter>(alloc, metric, d, nb_bits,
                                                      half_bit, query_bits);
 }
@@ -961,7 +961,8 @@ std::unique_ptr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
 std::shared_ptr<const QuantizerStats> MakeBinaryStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
   TrackedAllocator<> alloc) {
-  return MakeStatsWithMetric<BinaryQuantizerStats>(metric, d, stats, alloc);
+  return MakeStatsWithMetric<BinaryQuantizerStats>(alloc, metric, d, stats,
+                                                   alloc);
 }
 
 }  // namespace irs::quantizers

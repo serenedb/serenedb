@@ -24,7 +24,9 @@
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -34,10 +36,18 @@ struct FilterVisitor;
 struct ByTermOptions {
   using FilterType = ByTerm;
 
-  bstring term;
+  explicit ByTermOptions(TrackedAllocator<> alloc) noexcept : term{alloc} {}
+
+  containers::OwnedString term;
 
   bool operator==(const ByTermOptions& rhs) const noexcept = default;
 };
+
+inline ByTermOptions TermOptions(TrackedAllocator<> alloc, bytes_view term) {
+  ByTermOptions options{alloc};
+  options.term = term;
+  return options;
+}
 
 struct TermAcceptor {
   bytes_view term;
@@ -47,12 +57,14 @@ struct TermAcceptor {
 
 class ByTerm : public FilterWithField<ByTermOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final {
     auto sub_ctx = ctx;
     sub_ctx.boost *= GetBoost();
     return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
-                          options().term);
+                          options().term.AsBytesView());
   }
   static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,

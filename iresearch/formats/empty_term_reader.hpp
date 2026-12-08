@@ -62,13 +62,18 @@ class EmptyTermReader final : public irs::TermReader {
     return SeekTermIterator::empty(arena);
   }
 
-  PostingMeta Lookup(bytes_view) const noexcept final { return {}; }
-  void LookupBatch(size_t, TermAt, FoundTerm) const noexcept final {}
-  bool CoverRange(bytes_view, bytes_view, TermVisitor) const noexcept final {
+  PostingMeta Lookup(bytes_view, TrackedAllocator<>) const noexcept final {
+    return {};
+  }
+  void LookupBatch(size_t, TermAt, FoundTerm,
+                   TrackedAllocator<>) const noexcept final {}
+  bool CoverRange(bytes_view, bytes_view, TermVisitor,
+                  TrackedAllocator<>) const noexcept final {
     return false;
   }
 
-  void ReadDocs(bytes_view, Acceptor acceptor) const noexcept final {}
+  void ReadDocs(bytes_view, Acceptor, TrackedAllocator<>) const noexcept final {
+  }
   void ReadDocs(const PostingMeta&, Acceptor) const noexcept final {}
 
   const FieldMeta& meta() const noexcept final { return FieldMeta::kEmpty; }

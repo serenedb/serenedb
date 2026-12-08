@@ -37,7 +37,8 @@ SegmentFileHold::SegmentFileHold(
 
 SegmentFileHold::~SegmentFileHold() {
   if (const auto& released = _directory->Released()) {
-    released->Release(FileName(_number), _kinds);
+    released->Release(
+      containers::OwnedString{GlobalAccount(), FileName(_number)}, _kinds);
   }
 }
 

@@ -27,6 +27,8 @@
 #include <string>
 #include <string_view>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 using irs::JsonLeafKind;
@@ -34,7 +36,7 @@ using irs::JsonLeafReader;
 
 class JsonLeafReaderTest : public ::testing::Test {
  protected:
-  irs::LocalBudget _budget;
+  irs::LocalBudget _budget{TestAccount()};
   irs::ArenaAllocator _strings{_budget};
   JsonLeafReader _reader{_strings};
 };

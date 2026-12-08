@@ -78,7 +78,7 @@ class WhitespaceTokenizer final
   }
 };
 
-std::unique_ptr<irs::analysis::ShingleTokenizer> MakeShingles(
+irs::TrackedUniquePtr<irs::analysis::ShingleTokenizer> MakeShingles(
   uint32_t min, uint32_t max, bool frequent = false) {
   irs::analysis::ShingleTokenizer::Options options{
     .min_shingle_size = min,
@@ -86,11 +86,12 @@ std::unique_ptr<irs::analysis::ShingleTokenizer> MakeShingles(
   };
   if (frequent) {
     for (const std::string_view word : {"the", "of", "and"}) {
-      options.frequent_words.emplace_back(irs::ViewCast<irs::byte_type>(word));
+      options.frequent_words.push_back(word);
     }
   }
-  return std::make_unique<irs::analysis::ShingleTokenizer>(
-    std::make_unique<WhitespaceTokenizer>(), std::move(options));
+  return irs::MakeTrackedObject<irs::analysis::ShingleTokenizer>(
+    TestAccount(), irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    std::move(options));
 }
 
 std::vector<std::string> MakeCorpus(size_t num_docs, size_t words_per_doc) {
@@ -198,14 +199,13 @@ constexpr Strategy kStrategies[] = {
 
 struct Index {
   const Strategy* strategy;
-  std::unique_ptr<irs::analysis::Tokenizer> tokenizer;
+  irs::analysis::Tokenizer::ptr tokenizer;
   tests::Reader reader;
 };
 
-std::unique_ptr<irs::analysis::Tokenizer> MakeTokenizer(
-  const Strategy& strategy) {
+irs::analysis::Tokenizer::ptr MakeTokenizer(const Strategy& strategy) {
   if (strategy.max_gram == 0) {
-    return std::make_unique<WhitespaceTokenizer>();
+    return irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount());
   }
   return MakeShingles(2, strategy.max_gram, strategy.frequent);
 }
@@ -271,14 +271,14 @@ const Index& IndexOf(size_t strategy) {
 
 template<typename Filter, typename Options>
 irs::Filter::ptr MakeFilter(Options&& options) {
-  auto filter = std::make_unique<Filter>();
+  auto filter = irs::MakeTrackedObject<Filter>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   *filter->mutable_options() = std::forward<Options>(options);
   return filter;
 }
 
 irs::ByPhraseOptions ParsePhrase(std::string_view text) {
-  irs::ByPhraseOptions phrase;
+  irs::ByPhraseOptions phrase{TestAccount()};
   irs::PosAttr::value_t offs_min = 1;
   irs::PosAttr::value_t offs_max = 1;
   for (const auto word : absl::StrSplit(text, ' ', absl::SkipEmpty())) {
@@ -312,7 +312,8 @@ irs::ByPhraseOptions ParsePhrase(std::string_view text) {
       fuzzy.max_distance = static_cast<irs::byte_type>(distance);
     } else if (word.contains('%')) {
       phrase.push_back<irs::ByWildcardOptions>(offs_min, offs_max) =
-        irs::ByWildcardOptions{irs::ViewCast<irs::byte_type>(word)};
+        irs::ByWildcardOptions{TestAccount(),
+                               irs::ViewCast<irs::byte_type>(word)};
     } else if (word.ends_with('*')) {
       phrase.push_back<irs::ByPrefixOptions>(offs_min, offs_max).term =
         irs::ViewCast<irs::byte_type>(word.substr(0, word.size() - 1));
@@ -341,7 +342,9 @@ irs::Filter::ptr MakePhrase(const Index& index, std::string_view text,
     irs::utils::downCast<irs::analysis::ShingleTokenizer>(*index.tokenizer);
   if (cover) {
     if (auto term = irs::ShingleTerm(shingles, phrase)) {
-      return MakeFilter<irs::ByTerm>(irs::ByTermOptions{std::move(*term)});
+      irs::ByTermOptions options{TestAccount()};
+      options.term = std::move(*term);
+      return MakeFilter<irs::ByTerm>(std::move(options));
     }
   }
   if (!strategy.positions) {
@@ -357,7 +360,7 @@ irs::Filter::ptr MakePhrase(const Index& index, std::string_view text,
 }
 
 uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::QueryMemory query_memory{budget};
   irs::PlanMemory plan_memory{budget};
   uint64_t hits = 0;
@@ -377,7 +380,7 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
 double Scored(const tests::Reader& reader, const irs::Filter& filter,
               uint64_t& hits) {
   static const irs::BM25 kScorer;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::StatsArena stats{budget};
   irs::PreparedCollector collector{filter, kScorer, stats, 1};
   irs::QueryMemory query_memory{budget};

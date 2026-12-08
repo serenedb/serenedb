@@ -175,19 +175,25 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a,
 }  // namespace
 
 PieceTermReader::PieceTermReader(const SegmentIndex& owner, FieldMeta meta,
-                                 uint32_t width, bytes_view terms,
-                                 std::span<const Entry> entries, uint64_t docs,
+                                 uint32_t width,
+                                 TrackedScratchVector<byte_type>&& terms,
+                                 TrackedVector<Entry>&& entries, uint64_t docs,
                                  uint64_t total_freq)
   : _owner{&owner},
     _meta{std::move(meta)},
-    _terms{IsNull(terms) ? bytes_view{&kNoTermBytes, 0} : terms},
-    _entries{entries},
+    _terms{std::move(terms)},
+    _entries{std::move(entries)},
     _docs{docs} {
   SDB_ASSERT(!_entries.empty());
   SDB_ENSURE(total_freq <= std::numeric_limits<uint32_t>::max(),
              "piece: total frequency ", total_freq, " exceeds uint32_t::max");
   key_width = width;
   _freq.value = static_cast<uint32_t>(total_freq);
+}
+
+bytes_view PieceTermReader::Terms() const noexcept {
+  return _terms.empty() ? bytes_view{&kNoTermBytes, 0}
+                        : bytes_view{_terms.data(), _terms.size()};
 }
 
 size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
@@ -240,13 +246,13 @@ SeekTermIterator::ptr PieceTermReader::iterator(const FuzzyConjunction& a,
   return Filtered(*this, a, arena);
 }
 
-PostingMeta PieceTermReader::Lookup(bytes_view term) const {
+PostingMeta PieceTermReader::Lookup(bytes_view term, TrackedAllocator<>) const {
   const auto i = Find(term);
   return i == _entries.size() ? PostingMeta{} : _entries[i].meta;
 }
 
-void PieceTermReader::LookupBatch(size_t count, TermAt term,
-                                  FoundTerm found) const {
+void PieceTermReader::LookupBatch(size_t count, TermAt term, FoundTerm found,
+                                  TrackedAllocator<>) const {
   for (size_t i = 0; i != count; ++i) {
     if (const auto at = Find(term(i)); at != _entries.size()) {
       found(i, _entries[at].meta);
@@ -254,17 +260,18 @@ void PieceTermReader::LookupBatch(size_t count, TermAt term,
   }
 }
 
-void PieceTermReader::ReadDocs(bytes_view term, Acceptor acceptor) const {
-  ReadPostingDocs(*this, Lookup(term), acceptor);
+void PieceTermReader::ReadDocs(bytes_view term, Acceptor acceptor,
+                               TrackedAllocator<> alloc) const {
+  ReadDocs(Lookup(term, alloc), acceptor);
 }
 
 void PieceTermReader::ReadDocs(const PostingMeta& meta,
                                Acceptor acceptor) const {
-  ReadPostingDocs(*this, meta, acceptor);
+  _owner->Postings().ReadDocs(_meta.index_features, meta, false, acceptor);
 }
 
 bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
-                                 TermVisitor visit) const {
+                                 TermVisitor visit, TrackedAllocator<>) const {
   const size_t begin = from.empty() ? 0 : LowerBound(from);
   const size_t end = to.empty() ? _entries.size() : LowerBound(to);
   for (auto i = begin; i < end; ++i) {
@@ -276,7 +283,7 @@ bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
 }
 
 void PieceTermReader::SampleTerms(
-  uint64_t bytes,
+  uint64_t bytes, TrackedAllocator<>,
   absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
   constexpr size_t kRun = 16;
   constexpr uint64_t kRunBytes = 256;
@@ -313,19 +320,12 @@ TermPostings& PieceTermReader::PostingsOf(IndexFeatures features,
                                      false, slot);
 }
 
-void PieceTermReader::VisitPostings(
-  IndexFeatures features, const PostingMeta& meta,
-  absl::FunctionRef<void(TermPostings&)> visit) const {
-  _owner->Postings().VisitPostings(_meta.index_features, features, meta, false,
-                                   visit);
-}
-
 PieceFieldWriter::PieceFieldWriter(SegmentIndex& fields, bool compaction,
                                    TrackedAllocator<> alloc)
   : _pw{alloc},
     _fields{&fields},
-    _terms{alloc},
-    _entries{alloc},
+    _terms{fields.Allocator()},
+    _entries{fields.Allocator()},
     _compaction{compaction} {}
 
 void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {
@@ -387,9 +387,8 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
     }
   }
   const auto stats = _pw.EndField();
-  _fields->AddPiece(std::move(meta), reader.key_width,
-                    {_terms.data(), _terms.size()}, _entries, stats.docs_count,
-                    total_freq);
+  _fields->AddPiece(std::move(meta), reader.key_width, std::move(_terms),
+                    std::move(_entries), stats.docs_count, total_freq);
 }
 
 void PieceFieldWriter::WriteSlot(field_id id, DictRef dict,
@@ -423,8 +422,8 @@ void PieceFieldWriter::EndSlot(field_id id, DictRef dict,
   _pw.EndField();
   FieldMeta meta{id, IndexFeatures::None};
   meta.dict = dict;
-  _fields->AddPiece(std::move(meta), 0, {_terms.data(), _terms.size()},
-                    _entries, posting.docs_count, 0);
+  _fields->AddPiece(std::move(meta), 0, std::move(_terms), std::move(_entries),
+                    posting.docs_count, 0);
 }
 
 void PieceFieldWriter::end() { _pw.End(); }

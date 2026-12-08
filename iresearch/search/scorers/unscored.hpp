@@ -35,8 +35,9 @@ class Unscored final : public irs::ScorerBase<Unscored, void> {
     bool operator==(const Options&) const = default;
   };
 
-  static std::unique_ptr<Unscored> Make(const Options&) {
-    return std::make_unique<Unscored>();
+  static TrackedUniquePtr<Unscored> Make(TrackedAllocator<> alloc,
+                                         const Options&) {
+    return MakeTrackedUnique<Unscored>(alloc);
   }
 
   static const Unscored& Instance() noexcept {

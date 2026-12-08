@@ -134,8 +134,12 @@ class PrefixTrie {
   };
 
   struct Finger {
-    containers::SmallVector<Step, 32> steps;
-    bstring key;
+    explicit Finger(TrackedAllocator<> alloc)
+      : steps{TrackedAllocator<Step>{alloc}},
+        key{TrackedAllocator<byte_type>{alloc}} {}
+
+    containers::TrackedSmallVector<Step, 32> steps;
+    TrackedBstring key;
   };
 
   PrefixTrie() = default;

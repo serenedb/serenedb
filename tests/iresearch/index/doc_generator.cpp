@@ -344,7 +344,8 @@ CsvDocGenerator::CsvDocGenerator(const std::filesystem::path& file,
                                  DocTemplate& doc)
   : _doc(doc),
     _ifs(file.native(), std::ifstream::in | std::ifstream::binary),
-    _stream(std::make_unique<irs::analysis::DelimitedTokenizer>(",")) {
+    _stream(irs::MakeTrackedObject<irs::analysis::DelimitedTokenizer>(
+      TestAccount(), ",")) {
   _doc.init();
   _doc.reset();
 }
@@ -354,7 +355,7 @@ const Document* CsvDocGenerator::next() {
     return nullptr;
   }
 
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::ValueAnalyzer analyzer{irs::TrackedAllocator<>{budget}};
   irs::ValueTokens tokens{irs::TrackedAllocator<>{budget}};
   if (!analyzer.Analyze(*_stream, _line, tokens)) {
@@ -767,13 +768,15 @@ std::shared_ptr<const irs::DocRemoval> RemovalOf(
     }
     const auto* masked = segment.Deleted();
     for (const auto& value : terms.values) {
-      field->ReadDocs(irs::ViewCast<irs::byte_type>(std::string_view{value}),
-                      [&](irs::doc_id_t doc) {
-                        if (!(masked && masked->Contains(doc))) {
-                          removal.Add(index, doc);
-                        }
-                        return true;
-                      });
+      field->ReadDocs(
+        irs::ViewCast<irs::byte_type>(std::string_view{value}),
+        [&](irs::doc_id_t doc) {
+          if (!(masked && masked->Contains(doc))) {
+            removal.Add(index, doc);
+          }
+          return true;
+        },
+        TestAccount());
     }
   }
   return std::move(removal).Finish(reader);

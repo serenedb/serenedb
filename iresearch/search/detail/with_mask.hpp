@@ -41,12 +41,12 @@
 namespace irs::detail {
 
 struct MaskSplit {
-  std::span<const QueryBuilder* const> rest;
+  std::span<const QueryBuilder::ptr> rest;
   bool masked = false;
 };
 
 inline MaskSplit SplitMask(
-  std::span<const QueryBuilder* const> filters) noexcept {
+  std::span<const QueryBuilder::ptr> filters) noexcept {
   if (!filters.empty() && filters.back()->Kind() == QueryKind::DocsMask) {
     return {filters.first(filters.size() - 1), true};
   }
@@ -55,13 +55,13 @@ inline MaskSplit SplitMask(
 
 template<typename Term>
 bool OnlyMask(std::span<const Term> terms,
-              std::span<const QueryBuilder* const> filters) noexcept {
+              std::span<const QueryBuilder::ptr> filters) noexcept {
   return terms.empty() && filters.size() == 1 &&
          filters.front()->Kind() == QueryKind::DocsMask;
 }
 
 template<typename Make>
-decltype(auto) ResolveExcludePins(std::span<const QueryBuilder* const> filters,
+decltype(auto) ResolveExcludePins(std::span<const QueryBuilder::ptr> filters,
                                   const SegmentView& segment, Make&& make) {
   const auto* doc = SegmentDoc(segment);
   if (!SplitMask(filters).masked) {

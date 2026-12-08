@@ -49,7 +49,7 @@ enum class ProbeOrder : uint8_t {
 
 template<typename Term, typename Visit>
 bool VisitClauses(std::span<const Term> terms,
-                  std::span<const QueryBuilder* const> filters,
+                  std::span<const QueryBuilder::ptr> filters,
                   const TermReader* field, const Scorer* scorer, score_t boost,
                   ProbeOrder order, Visit&& visit) {
   return VisitOrderedOf(
@@ -65,7 +65,7 @@ bool VisitClauses(std::span<const Term> terms,
 
 template<typename Term, typename Scoring>
 bool ConcreteClauses(std::span<const Term> terms,
-                     std::span<const QueryBuilder* const> filters,
+                     std::span<const QueryBuilder::ptr> filters,
                      const TermReader* field, const Scoring& scoring,
                      const duckdb::InputFile*& doc) {
   if (!filters.empty() || terms.empty()) {
@@ -89,7 +89,7 @@ bool ConcreteClauses(std::span<const Term> terms,
 template<typename Result, typename P = NoPins, typename Term, typename Scoring,
          typename ProbeClause, typename Make>
 Result BuildProbeLeaves(PlanMemory& memory, std::span<const Term> terms,
-                        std::span<const QueryBuilder* const> filters,
+                        std::span<const QueryBuilder::ptr> filters,
                         const TermReader* field, const SegmentView& segment,
                         uint64_t interrogations, ProbeOrder order,
                         const Scoring& scoring, ProbeClause&& clause,

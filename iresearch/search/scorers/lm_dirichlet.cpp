@@ -139,8 +139,9 @@ bool LMDirichlet::equals(const Scorer& other) const noexcept {
   return p._mu == _mu;
 }
 
-ScoreBoundWriter::ptr LMDirichlet::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundMinNorm>>();
+ScoreBoundWriter::ptr LMDirichlet::PrepareScoreBoundWriter(
+  TrackedAllocator<> alloc) const {
+  return MakeTrackedUnique<FreqNormWriter<kScoreBoundMinNorm>>(alloc);
 }
 
 ScoreBoundSource::ptr LMDirichlet::PrepareScoreBoundSource(

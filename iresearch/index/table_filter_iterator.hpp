@@ -46,9 +46,10 @@
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -115,7 +116,6 @@ class ColFilterStateCache {
 
   ColFilterStateCache(const ColFilterStateCache&) = delete;
   ColFilterStateCache& operator=(const ColFilterStateCache&) = delete;
-  ~ColFilterStateCache();
 
   TrackedAllocator<> Allocator() const noexcept {
     return _entries.get_allocator();
@@ -136,10 +136,13 @@ class ColFilterStateCache {
 
  private:
   struct Entry {
-    const duckdb::TableFilter* filter = nullptr;
+    explicit Entry(const duckdb::TableFilter& filter) noexcept
+      : filter{&filter} {}
+
+    const duckdb::TableFilter* filter;
     duckdb::unique_ptr<duckdb::TableFilterState> state;
-    irs::ColumnReader::VectorScratch* scratch = nullptr;
-    duckdb::DataChunk* chunk = nullptr;
+    std::optional<irs::ColumnReader::VectorScratch> scratch;
+    std::optional<duckdb::DataChunk> chunk;
     std::optional<bool> admits_null;
   };
 
@@ -153,7 +156,7 @@ class ColFilterStateCache {
   Entry& Find(const duckdb::TableFilter& filter);
 
   std::optional<Buffers> _buffers;
-  TrackedVector<Entry> _entries;
+  containers::StableVector<Entry> _entries;
   QueryMemory _query;
   PlanMemory _plan;
   TrackedVector<containers::Fixed<ColFilterLeaf>> _leaves;
@@ -167,6 +170,12 @@ class ColFilterStateCache {
 // of the projected filter columns.
 class ColFilterChain {
  public:
+  struct ColObjects {
+    std::optional<irs::ColumnReader::PointReader> point;
+    std::optional<irs::ColumnReader::VectorScratch> point_scratch;
+    std::optional<irs::ExtractBinding> extract;
+  };
+
   struct Col {
     const irs::ColumnReader* reader = nullptr;
     irs::field_id field = 0;
@@ -205,14 +214,12 @@ class ColFilterChain {
     // DICTIONARY view over codec-owned buffers), so every use goes through
     // VectorScratch::Reset() -- never reuse it dirty. Cache-owned.
     irs::ColumnReader::VectorScratch* scratch = nullptr;
-    ArenaUniquePtr<irs::ColumnReader::PointReader> point;
-    ArenaUniquePtr<irs::ColumnReader::VectorScratch> point_scratch;
+    ColObjects* objects = nullptr;
     duckdb::ExpressionFilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
     std::span<const std::string_view> extract_path;
     const duckdb::LogicalType* extract_type = nullptr;
-    ArenaUniquePtr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
   };
@@ -227,8 +234,8 @@ class ColFilterChain {
     if (_bound) {
       _bound->rows = {};
       _bound->cols = {};
+      _bound->objects = {};
       _bound->scans = {};
-      DestroyEach(_bound->points);
       _bound->points = {};
       _bound->arena.Rewind();
     }
@@ -361,18 +368,18 @@ class ColFilterChain {
     duckdb::DataChunk* chunk = nullptr;
     std::span<const irs::ColumnReader*> readers;
     std::span<irs::ColumnReader::ScanState> scans;
-    std::span<irs::ColumnReader::PointReader*> points;
+    std::span<std::optional<irs::ColumnReader::PointReader>> points;
     std::span<ColFilterLeaf> leaves;
   };
 
   struct Bound {
     explicit Bound(BudgetRef budget) noexcept : arena{budget} {}
-    ~Bound() { DestroyEach(points); }
 
     ArenaAllocator arena;
+    containers::Fixed<ColObjects> objects;
     containers::Fixed<Col> cols;
     containers::Fixed<irs::ColumnReader::ScanState> scans;
-    containers::Fixed<irs::ColumnReader::PointReader*> points;
+    containers::Fixed<std::optional<irs::ColumnReader::PointReader>> points;
     std::span<Row> rows;
   };
 
@@ -399,7 +406,7 @@ class ColFilterChain {
   // Adaptive execution order over `Cols()` (duckdb ScanFilterInfo): cheaper /
   // more selective filters drift to the front by measured runtime. Kept
   // across segments while the filter count is stable.
-  duckdb::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
+  TrackedUniquePtr<duckdb::AdaptiveFilter> _adaptive;
 };
 
 // Whole-segment classification of a scan's pushed `.col` filters (see

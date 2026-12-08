@@ -76,7 +76,8 @@ struct TermReader : public AttributeProvider {
   // df == 1 term straight from its record -- which is why a primary-key probe
   // goes through here rather than building a term iterator and a postings
   // iterator per key.
-  virtual void ReadDocs(bytes_view term, Acceptor acceptor) const = 0;
+  virtual void ReadDocs(bytes_view term, Acceptor acceptor,
+                        TrackedAllocator<> alloc) const = 0;
   virtual void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const = 0;
 
   // The record of `term`; `docs_count == 0` when the field does not hold it,
@@ -85,15 +86,18 @@ struct TermReader : public AttributeProvider {
   // first and walks the dictionary on the stack, so an exact-match probe costs
   // no iterator at all -- which is what an exact-match filter wants, since it
   // has nowhere to walk to afterwards.
-  virtual PostingMeta Lookup(bytes_view term) const = 0;
+  virtual PostingMeta Lookup(bytes_view term,
+                             TrackedAllocator<> alloc) const = 0;
 
-  virtual bool Prefetch(bytes_view term) const { return false; }
+  virtual bool Prefetch(bytes_view term, TrackedAllocator<> alloc) const {
+    return false;
+  }
 
-  virtual void LookupBatch(size_t count, TermAt term,
-                           FoundTerm found) const = 0;
+  virtual void LookupBatch(size_t count, TermAt term, FoundTerm found,
+                           TrackedAllocator<> alloc) const = 0;
 
-  virtual bool CoverRange(bytes_view from, bytes_view to,
-                          TermVisitor visit) const = 0;
+  virtual bool CoverRange(bytes_view from, bytes_view to, TermVisitor visit,
+                          TrackedAllocator<> alloc) const = 0;
 
   virtual SeekTermIterator::ptr iterator(const RegexpAcceptor& acceptor,
                                          ArenaAllocator& arena) const = 0;
@@ -126,7 +130,8 @@ struct TermReader : public AttributeProvider {
   virtual bytes_view max() const = 0;
 
   virtual void SampleTerms(
-    uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
+    uint64_t, TrackedAllocator<>,
+    absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
 
   // Returns true if the field has per-block score bounds persisted.
   virtual bool HasScoreBounds() const = 0;
@@ -137,28 +142,5 @@ struct TermReader : public AttributeProvider {
   uint32_t key_width = 0;
   bool single_valued = false;
 };
-
-template<typename Field>
-void ReadPostingDocs(const Field& field, const PostingMeta& meta,
-                     TermReader::Acceptor acceptor) {
-  if (meta.docs_count == 0) {
-    return;
-  }
-  if (meta.docs_count == 1) {
-    acceptor(doc_limits::min() + meta.doc_delta);
-    return;
-  }
-  field.VisitPostings(IndexFeatures::None, meta, [&](TermPostings& docs_it) {
-    doc_id_t docs[doc_limits::kBlockSize];
-    while (const auto n = docs_it.NextDocs(docs, nullptr)) {
-      for (uint32_t i = 0; i != n; ++i) {
-        SDB_ASSERT(doc_limits::valid(docs[i]));
-        if (!acceptor(docs[i])) {
-          return;
-        }
-      }
-    }
-  });
-}
 
 }  // namespace irs

@@ -29,6 +29,7 @@
 
 #include "connector/inet_terms.h"
 #include "gtest/gtest.h"
+#include "test_alloc.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -71,11 +72,13 @@ std::vector<irs::bstring> TermsOf(std::string_view text) {
 size_t TermCount(std::string_view text) { return TermsOf(text).size(); }
 
 std::vector<irs::bstring> ExactAndLevelTermsOf(const inet_terms::Inet& value) {
-  std::vector<irs::bstring> terms{inet_terms::ExactTermOf(value)};
+  std::vector<irs::bstring> terms{irs::bstring{
+    irs::bytes_view{inet_terms::ExactTermOf(value, TestAccount())}}};
   const auto network = inet_terms::Network(value, value.mask);
   for (uint32_t level = 1; level <= inet_terms::LevelCount(value.family);
        ++level) {
-    terms.push_back(inet_terms::LevelTermOf(value.family, level, network));
+    terms.emplace_back(irs::bytes_view{
+      inet_terms::LevelTermOf(value.family, level, network, TestAccount())});
   }
   return terms;
 }
@@ -86,8 +89,8 @@ void ExpectTermsMatchHelpers(inet_terms::Family family, uint64_t upper,
   ASSERT_TRUE(value.has_value());
   auto expected = ExactAndLevelTermsOf(*value);
   if (mask < inet_terms::MaxBits(value->family)) {
-    expected.push_back(
-      inet_terms::MaskTermOf(value->family, static_cast<uint8_t>(mask)));
+    expected.emplace_back(irs::bytes_view{inet_terms::MaskTermOf(
+      value->family, static_cast<uint8_t>(mask), TestAccount())});
   }
   EXPECT_EQ(expected, TermsOf(family, upper, lower, mask))
     << int{std::to_underlying(family)} << " " << upper << " " << lower << "/"
@@ -101,28 +104,31 @@ TEST(inet_terms_test, exact_terms_sort_like_postgres) {
     "::/0",      "::/63",       "::/64",      "::1/127",
     "::1",       "8000::/1",    "8000::1/1",  "ffff::1"};
   for (size_t i = 1; i < ordered.size(); ++i) {
-    EXPECT_LT(inet_terms::ExactTermOf(Parse(ordered[i - 1])),
-              inet_terms::ExactTermOf(Parse(ordered[i])))
+    EXPECT_LT(inet_terms::ExactTermOf(Parse(ordered[i - 1]), TestAccount()),
+              inet_terms::ExactTermOf(Parse(ordered[i]), TestAccount()))
       << ordered[i - 1] << " < " << ordered[i];
   }
 }
 
 TEST(inet_terms_test, exact_term_omits_an_address_equal_to_its_network) {
-  EXPECT_EQ(7, inet_terms::ExactTermOf(Parse("10.0.0.1")).size());
-  EXPECT_EQ(7, inet_terms::ExactTermOf(Parse("10.0.0.0/8")).size());
-  EXPECT_EQ(11, inet_terms::ExactTermOf(Parse("10.0.0.5/8")).size());
-  EXPECT_EQ(19, inet_terms::ExactTermOf(Parse("2001:db8::1")).size());
-  EXPECT_EQ(19, inet_terms::ExactTermOf(Parse("2001:db8::/32")).size());
-  EXPECT_EQ(35, inet_terms::ExactTermOf(Parse("2001:db8::1/32")).size());
+  const auto size = [](std::string_view text) {
+    return inet_terms::ExactTermOf(Parse(text), TestAccount()).size();
+  };
+  EXPECT_EQ(7, size("10.0.0.1"));
+  EXPECT_EQ(7, size("10.0.0.0/8"));
+  EXPECT_EQ(11, size("10.0.0.5/8"));
+  EXPECT_EQ(19, size("2001:db8::1"));
+  EXPECT_EQ(19, size("2001:db8::/32"));
+  EXPECT_EQ(35, size("2001:db8::1/32"));
 }
 
 TEST(inet_terms_test, equal_values_share_the_exact_term) {
-  EXPECT_EQ(inet_terms::ExactTermOf(Parse("10.0.0.1")),
-            inet_terms::ExactTermOf(Parse("10.0.0.1/32")));
-  EXPECT_NE(inet_terms::ExactTermOf(Parse("10.0.0.1/8")),
-            inet_terms::ExactTermOf(Parse("10.0.0.2/8")));
-  EXPECT_NE(inet_terms::ExactTermOf(Parse("10.0.0.0/8")),
-            inet_terms::ExactTermOf(Parse("10.0.0.0/16")));
+  const auto term = [](std::string_view text) {
+    return inet_terms::ExactTermOf(Parse(text), TestAccount());
+  };
+  EXPECT_EQ(term("10.0.0.1"), term("10.0.0.1/32"));
+  EXPECT_NE(term("10.0.0.1/8"), term("10.0.0.2/8"));
+  EXPECT_NE(term("10.0.0.0/8"), term("10.0.0.0/16"));
 }
 
 TEST(inet_terms_test, levels_are_prefixes_of_the_exact_term) {
@@ -321,8 +327,10 @@ TEST(inet_terms_test, first_and_last_exact_terms_bound_a_network) {
         "::", "2001:db8::", "2001:db8::1"}) {
     const auto value = Parse(network);
     const auto bytes = inet_terms::Network(value, value.mask);
-    const auto first = inet_terms::FirstExactTermOf(value.family, bytes);
-    const auto last = inet_terms::LastExactTermOf(value.family, bytes);
+    const auto first =
+      inet_terms::FirstExactTermOf(value.family, bytes, TestAccount());
+    const auto last =
+      inet_terms::LastExactTermOf(value.family, bytes, TestAccount());
     for (uint32_t mask = 0; mask <= inet_terms::MaxBits(value.family); ++mask) {
       auto host = value;
       host.mask = static_cast<uint16_t>(mask);
@@ -330,7 +338,7 @@ TEST(inet_terms_test, first_and_last_exact_terms_bound_a_network) {
         if (with_host_bits) {
           host.address = inet_terms::Broadcast(value, mask);
         }
-        const auto term = inet_terms::ExactTermOf(host);
+        const auto term = inet_terms::ExactTermOf(host, TestAccount());
         const bool same_network = inet_terms::Network(host, mask) == bytes;
         EXPECT_EQ(same_network, first <= term && term <= last)
           << network << " mask " << mask << " host bits " << with_host_bits;
@@ -378,14 +386,14 @@ TEST(inet_terms_test, written_terms_keep_their_on_disk_bytes) {
 }
 
 TEST(inet_terms_test, describe_renders_terms) {
-  EXPECT_EQ("10.0.0.5/8",
-            inet_terms::Describe(inet_terms::ExactTermOf(Parse("10.0.0.5/8"))));
-  EXPECT_EQ("2001:db8::1", inet_terms::Describe(
-                             inet_terms::ExactTermOf(Parse("2001:db8::1"))));
-  EXPECT_EQ("/16", inet_terms::Describe(
-                     inet_terms::MaskTermOf(inet_terms::Family::V4, 16)));
+  EXPECT_EQ("10.0.0.5/8", inet_terms::Describe(inet_terms::ExactTermOf(
+                            Parse("10.0.0.5/8"), TestAccount())));
+  EXPECT_EQ("2001:db8::1", inet_terms::Describe(inet_terms::ExactTermOf(
+                             Parse("2001:db8::1"), TestAccount())));
+  EXPECT_EQ("/16", inet_terms::Describe(inet_terms::MaskTermOf(
+                     inet_terms::Family::V4, 16, TestAccount())));
   EXPECT_EQ("ipv6", inet_terms::Describe(inet_terms::CoarsestLevelPrefixOf(
-                      inet_terms::Family::V6)));
+                      inet_terms::Family::V6, TestAccount())));
 }
 
 }  // namespace

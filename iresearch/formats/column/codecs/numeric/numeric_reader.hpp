@@ -330,7 +330,8 @@ class FrameReader {
       const auto room = _scan ? _cache->GetMaxMemoryRacy() / kScanCacheDivisor
                               : _cache->GetMaxMemoryRacy();
       if (_cache->GetCurrentMemoryRacy() + m.frame.raw_len <= room) {
-        admitted = duckdb::make_shared_ptr<DecodedFrame>(m.frame.raw_len);
+        admitted = duckdb::shared_ptr<DecodedFrame>{
+          MakeTrackedShared<DecodedFrame>(GlobalAccount(), m.frame.raw_len)};
         dst = admitted->Data();
       }
     }

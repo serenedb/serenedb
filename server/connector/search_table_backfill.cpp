@@ -44,6 +44,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/stable_vector.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -67,6 +68,7 @@
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
 #include "query/config_variable_names.h"
+#include "search/memory_account.h"
 #include "search/store.h"
 #include "search/store_version.h"
 #include "search/writes.h"
@@ -75,6 +77,8 @@ namespace sdb::connector {
 namespace {
 
 struct RowSource {
+  explicit RowSource(irs::TrackedAllocator<> alloc) : budget{alloc} {}
+
   std::vector<irs::ColumnstoreProjection> projections;
   duckdb::DataChunk chunk;
   irs::LocalBudget budget;
@@ -459,6 +463,9 @@ struct Assignment {
 };
 
 struct Slice {
+  explicit Slice(irs::TrackedAllocator<> alloc)
+    : source{alloc}, kept_source{alloc} {}
+
   RowSource source;
   RowSource kept_source;
   irs::SegmentSession trx;
@@ -719,7 +726,12 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   // Built here, never on a worker: the sink factory reads the catalog and
   // InitRowSource takes the context allocator.
   const auto config = shard.Config();
-  std::vector<Slice> slices(slice_count);
+  const auto account = search::SessionAccount(context);
+  irs::containers::StableVector<Slice> slices{account};
+  slices.reserve(slice_count);
+  for (size_t i = 0; i < slice_count; ++i) {
+    slices.emplace_back(account);
+  }
   std::optional<ColumnPlan> plan;
   for (auto& slice : slices) {
     slice.trx = shard.Session();
@@ -847,7 +859,8 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
     [&](const search::StoreVersion& reader, size_t index,
         const irs::DocumentMask& docs) {
       if (!source) {
-        InitRowSource(context, target, source.emplace());
+        InitRowSource(context, target,
+                      source.emplace(search::SessionAccount(context)));
       }
       irs::DocumentMask::Cursor cursor{docs};
       std::array<irs::MaskRun, 64> runs;
@@ -974,7 +987,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
 
 void RewriteOwnRows(duckdb::ClientContext& context,
                     const SearchBackfillTarget& target) {
-  RowSource source;
+  RowSource source{search::SessionAccount(context)};
   InitRowSource(context, target, source);
   ConnectionContext::Get(context).Transaction().SearchTxn().RewriteOwn(
     context, target.shard, *target.catalog,

@@ -20,27 +20,22 @@
 
 #include "union_tokenizer.hpp"
 
-#include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
-
 #include <duckdb/common/vector/flat_vector.hpp>
+#include <ranges>
 #include <span>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
-#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
 
-UnionTokenizer::UnionTokenizer(std::vector<Tokenizer*>&& options)
-  : Tokenizer{kTraits} {
-  for (size_t i = 0; i < options.size(); ++i) {
-    SDB_ASSERT(options[i]);
-    const auto traits = options[i]->Traits();
+UnionTokenizer::UnionTokenizer(TrackedAllocator<> alloc, Tokenizers options)
+  : Tokenizer{alloc, kTraits}, _subs{std::move(options)} {
+  for (size_t i = 0; i < _subs.size(); ++i) {
+    SDB_ASSERT(_subs[i]);
+    const auto traits = _subs[i]->Traits();
     if (traits.store) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("union: child ", i,
@@ -48,7 +43,6 @@ UnionTokenizer::UnionTokenizer(std::vector<Tokenizer*>&& options)
                               "union cannot deliver"));
     }
   }
-  _subs = std::exchange(options, {});
 }
 
 TokenizerOptions UnionTokenizer::Bind(Options def,
@@ -59,34 +53,30 @@ TokenizerOptions UnionTokenizer::Bind(Options def,
             .term_type = TextOrBytes(type_name(), input)};
   }
   auto term_type = duckdb::LogicalTypeId::VARCHAR;
+  Options out{.children = Options::Children{def.children.size()}};
   for (auto& child : def.children) {
-    if (!child) {
-      THROW_SQL_ERROR(ERR_MSG("union: null child analyzer config"));
-    }
-    BindChild(child, input, ctx);
-    if (term_type != child->term_type) {
+    auto bound = BindConfig(std::move(child), input, ctx);
+    if (term_type != bound.term_type) {
       term_type = duckdb::LogicalTypeId::BLOB;
     }
+    out.children.Append(std::move(bound));
   }
-  return {.config = std::move(def), .term_type = term_type};
+  return {.config = std::move(out), .term_type = term_type};
 }
 
 Tokenizer::ptr UnionTokenizer::Make(const Options& options,
                                     const MakeContext& ctx) {
-  auto subs = CreateTokenizers(options.children, ctx.cache);
-  absl::Cleanup drop = [&] noexcept { DeleteEach(subs); };
-  return std::make_unique<UnionTokenizer>(std::move(subs));
+  return MakeTrackedObject<UnionTokenizer>(
+    ctx.alloc, CreateTokenizers(options.children, ctx.cache, ctx.alloc));
 }
 
-UnionTokenizer::~UnionTokenizer() {
-  _state.Free(Allocator());
-  DeleteEach(_subs);
-}
+UnionTokenizer::~UnionTokenizer() = default;
 
 void UnionTokenizer::SubTokens::Consume(TokenBatch& batch, DocRuns) {
   const auto count = batch.count;
-  auto* const added = terms.Append(_arena.Account(), count);
-  absl::c_copy(std::span{batch.terms, count}, added);
+  const auto first = terms.size();
+  terms.insert(terms.end(), batch.terms, batch.terms + count);
+  auto* const added = terms.data() + first;
   for (uint32_t i = 0; i < count; ++i) {
     const auto size = added[i].GetSize();
     if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
@@ -100,20 +90,19 @@ void UnionTokenizer::SubTokens::Consume(TokenBatch& batch, DocRuns) {
     _sub_interned = true;
     added[i] = ArenaString(_arena, std::string_view{data, size});
   }
-  auto* const out = pos.Append(_arena.Account(), count);
   if (_dense) {
-    for (uint32_t i = 0; i < count; ++i) {
-      out[i] = _dense_pos + 1 + i;
-    }
+    const auto ordinals =
+      std::views::iota(_dense_pos + 1, _dense_pos + 1 + count);
+    pos.insert(pos.end(), ordinals.begin(), ordinals.end());
     _dense_pos += count;
   } else {
-    absl::c_copy(std::span{batch.pos, count}, out);
+    pos.insert(pos.end(), batch.pos, batch.pos + count);
   }
 }
 
 void UnionTokenizer::CollectSubs(duckdb::string_t data) {
-  if (_state.size() != _subs.size()) {
-    _state.Resize(Allocator(), _subs.size());
+  if (!_state) {
+    _state = MakeTrackedUniqueForOverwrite<Sub[]>(Scratch(), _subs.size());
     for (size_t k = 0; k < _subs.size(); ++k) {
       _state[k].dense = !_subs[k]->Traits().explicit_pos;
     }
@@ -131,7 +120,7 @@ void UnionTokenizer::CollectSubs(duckdb::string_t data) {
 
 template<TokenLayout Layout>
 void UnionTokenizer::EmitMerged(TokenSink& sink, duckdb::string_t raw) {
-  const std::span<Sub> subs{_state.data(), _state.size()};
+  const std::span<Sub> subs{_state.get(), _subs.size()};
   const auto* const terms = _tokens.terms.data();
   const auto* const pos = _tokens.pos.data();
   const auto* const vbeg = raw.GetData();

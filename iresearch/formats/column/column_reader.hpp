@@ -20,9 +20,6 @@
 
 #pragma once
 
-#include <absl/cleanup/cleanup.h>
-#include <absl/functional/function_ref.h>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -49,7 +46,6 @@
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -133,8 +129,7 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d,
                                  ArenaAllocator& data_arena);
 containers::Fixed<ColumnMeta> DeserializeColumnMetas(
   duckdb::BinaryDeserializer& d, duckdb::field_id_t id, const char* tag,
-  ArenaAllocator& arena, ArenaAllocator& data_arena,
-  absl::FunctionRef<void(const ColumnMeta&)> check);
+  ArenaAllocator& arena, ArenaAllocator& data_arena);
 
 inline constexpr ArenaChunks kBlockChunks{.first = 512};
 
@@ -142,6 +137,7 @@ struct OpenedBlock {
   explicit OpenedBlock(BudgetRef budget) : arena{budget, kBlockChunks} {}
   OpenedBlock(const OpenedBlock&) = delete;
   OpenedBlock& operator=(const OpenedBlock&) = delete;
+  ~OpenedBlock();
 
   TrackedAllocator<> get_allocator() const noexcept { return arena.Account(); }
 
@@ -149,6 +145,7 @@ struct OpenedBlock {
   ArenaUniquePtr<codecs::ColumnSegment> segment;
   ArenaUniquePtr<codecs::SegmentScanState> scan;
   ArenaUniquePtr<codecs::ColumnFetchState> fetch;
+  TrackedOwnedPtr<OpenedBlock> replaced;
 };
 
 struct ScanMemory;
@@ -205,12 +202,12 @@ class ColumnReader {
   };
 
   using Owned = ArenaUniquePtr<const ColumnReader>;
-  using Children = containers::Fixed<const ColumnReader*>;
+  using Children = containers::Fixed<Owned>;
   using BlockMetas = containers::Fixed<ColumnBlockMeta>;
 
   ColumnReader(ArenaAllocator& arena, field_id id, duckdb::LogicalType type,
                BlockMetas&& segments, Owned validity, Children&& children);
-  virtual ~ColumnReader() { DestroyEach(_children); }
+  virtual ~ColumnReader() = default;
 
   static ArenaUniquePtr<ColumnReader> Make(ColumnMeta&& meta, uint64_t file_id,
                                            ArenaAllocator& arena);
@@ -246,7 +243,7 @@ class ColumnReader {
             _type.id() == duckdb::LogicalTypeId::LIST ||
             _type.id() == duckdb::LogicalTypeId::MAP) &&
                !_children.empty()
-             ? _children.front()
+             ? _children.front().get()
              : nullptr;
   }
   uint64_t ArraySize() const noexcept { return _array_size; }
@@ -548,18 +545,6 @@ class ColumnReader {
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };
-
-template<typename Make>
-ColumnReader::Children MakeColumnReaders(ArenaAllocator& arena, size_t count,
-                                         Make&& make) {
-  ColumnReader::Children readers{arena, count};
-  absl::Cleanup destroy = [&] noexcept { DestroyEach(readers); };
-  for (size_t i = 0; i != count; ++i) {
-    readers[i] = make(i).release();
-  }
-  std::move(destroy).Cancel();
-  return readers;
-}
 
 inline duckdb::Vector& ResetScratch(
   std::optional<ColumnReader::VectorScratch>& slot, const auto& type,

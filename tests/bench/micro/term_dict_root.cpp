@@ -139,7 +139,7 @@ class KeysReader final : public irs::BasicTermReader {
   irs::FieldProperties properties() const final { return {}; }
 
   void SampleTerms(
-    uint64_t bytes,
+    uint64_t bytes, irs::TrackedAllocator<>,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final {
     constexpr size_t kRun = 16;
     uint64_t total = 0;
@@ -193,7 +193,7 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, "segment"};
@@ -307,7 +307,7 @@ void Lookup(benchmark::State& state, const std::string& base, bool hit) {
   for (auto _ : state) {
     uint64_t sum = 0;
     for (const auto key : views) {
-      sum += data.field->Lookup(key).docs_count;
+      sum += data.field->Lookup(key, TestAccount()).docs_count;
     }
     benchmark::DoNotOptimize(sum);
   }
@@ -330,7 +330,8 @@ void LookupBatch(benchmark::State& state, const std::string& base, size_t kind,
     uint64_t sum = 0;
     data.field->LookupBatch(
       views.size(), [&](size_t i) { return views[i]; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
+      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; },
+      TestAccount());
     benchmark::DoNotOptimize(sum);
   }
   state.SetItemsProcessed(
@@ -420,6 +421,7 @@ void Patterns(benchmark::State& state, const std::string& base) {
   for (const auto& target : TargetsOf(data)) {
     const auto word = irs::ViewCast<char>(bytes_view{target});
     acceptors.push_back(std::make_unique<const irs::RegexpAcceptor>(
+      TestAccount(),
       irs::ViewCast<irs::byte_type>(std::string_view{
         absl::StrCat(word.substr(0, 1), ".", word.substr(2), ".*")})));
   }
@@ -472,10 +474,10 @@ void Fuzzy(benchmark::State& state, const std::string& base, uint8_t distance,
   for (const auto& target : targets) {
     fuzzy.push_back(
       std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-        description, bytes_view{}, target));
+        TestAccount(), description, bytes_view{}, target));
     dfas.push_back(
       irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-        fuzzy.back()));
+        TestAccount(), fuzzy.back()));
   }
   size_t terms = 0;
   irs::ArenaAllocator arena{TestAlloc().Budget()};
@@ -507,7 +509,7 @@ void Wildcards(benchmark::State& state, const std::string& base,
   std::vector<std::unique_ptr<const irs::RegexpAcceptor>> acceptors;
   for (const auto pattern : patterns) {
     acceptors.push_back(std::make_unique<const irs::RegexpAcceptor>(
-      irs::RegexpAcceptor::WildcardTag{},
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{},
       irs::ViewCast<irs::byte_type>(pattern)));
   }
   size_t terms = 0;
@@ -618,17 +620,18 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
     }
     const auto word = irs::ViewCast<char>(bytes_view{target});
     regexps.push_back(std::make_unique<const irs::RegexpAcceptor>(
+      TestAccount(),
       irs::ViewCast<irs::byte_type>(std::string_view{
         absl::StrCat(word.substr(0, 1), ".", word.substr(2), ".*")})));
   }
   for (const auto pattern : kInfixes) {
     regexps.push_back(std::make_unique<const irs::RegexpAcceptor>(
-      irs::RegexpAcceptor::WildcardTag{},
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{},
       irs::ViewCast<irs::byte_type>(pattern)));
   }
   for (const auto pattern : kSuffixes) {
     regexps.push_back(std::make_unique<const irs::RegexpAcceptor>(
-      irs::RegexpAcceptor::WildcardTag{},
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{},
       irs::ViewCast<irs::byte_type>(pattern)));
   }
   std::vector<std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>>>
@@ -641,10 +644,10 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
       for (size_t i = 0; i != std::min(kChecked, targets.size()); ++i) {
         fuzzy.push_back(
           std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-            description, bytes_view{}, targets[i]));
+            TestAccount(), description, bytes_view{}, targets[i]));
         dfas.push_back(
           irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-            fuzzy.back()));
+            TestAccount(), fuzzy.back()));
       }
     }
   }
@@ -685,7 +688,7 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
   for (auto _ : state) {
     for (const auto& key : data.hit) {
       ++checked;
-      if (field.Lookup(key).docs_count != 1) {
+      if (field.Lookup(key, TestAccount()).docs_count != 1) {
         state.SkipWithError(absl::StrCat("hit not found: ",
                                          irs::ViewCast<char>(bytes_view{key})));
         return;
@@ -693,7 +696,7 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
     }
     for (const auto& key : data.miss) {
       ++checked;
-      if (field.Lookup(key).docs_count != 0) {
+      if (field.Lookup(key, TestAccount()).docs_count != 0) {
         state.SkipWithError(
           absl::StrCat("miss found: ", irs::ViewCast<char>(bytes_view{key})));
         return;
@@ -728,10 +731,11 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
           views.size(), [&](size_t i) { return views[i]; },
           [&](size_t i, const irs::PostingMeta& meta) {
             got[i] = meta.docs_count;
-          });
+          },
+          TestAccount());
         for (size_t i = 0; i != views.size(); ++i) {
           ++checked;
-          if (got[i] != field.Lookup(views[i]).docs_count) {
+          if (got[i] != field.Lookup(views[i], TestAccount()).docs_count) {
             state.SkipWithError(absl::StrCat("batch differs at ", i, ": ",
                                              irs::ViewCast<char>(views[i])));
             return;

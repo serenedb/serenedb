@@ -166,6 +166,25 @@ TEST(StemCacheBudgetTest, long_word_keys_charge_its_account) {
   EXPECT_EQ(0, session.Used());
 }
 
+TEST(StemCacheBudgetTest, evicted_long_word_keys_are_freed) {
+  constexpr size_t kEntries = size_t{1} << 16;
+  const auto word = [](size_t i) {
+    return absl::StrCat(std::string(32, 'w'), i);
+  };
+  irs::SharedBudget session{irs::SharedBudget::kUnlimited - 1};
+  {
+    irs::LocalBudget budget{session};
+    StemCache cache{irs::TrackedAllocator<>{budget}};
+    for (size_t i = 0; i < 2 * kEntries; ++i) {
+      cache.Insert(irs::MakeTermView(word(i)), "s");
+    }
+    const auto last = word(2 * kEntries - 1);
+    ASSERT_NE(nullptr, cache.Find(irs::MakeTermView(last)));
+    EXPECT_EQ("s", cache.Find(irs::MakeTermView(last))->AsView());
+  }
+  EXPECT_EQ(0, session.Used());
+}
+
 TEST(StemCacheBudgetTest, failed_compaction_empties_the_cache) {
   constexpr size_t kEntries = size_t{1} << 16;
   const std::string stem(32, 's');

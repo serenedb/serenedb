@@ -49,8 +49,9 @@ class ScanProfile {
  public:
   using Info = duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>;
 
-  ScanProfile(irs::FilterTree filter, ScanChecks checks,
-              std::string lookup_source, bool nested, uint64_t snapshot_ticks);
+  ScanProfile(irs::TrackedAllocator<> alloc, irs::FilterTree filter,
+              ScanChecks checks, std::string lookup_source, bool nested,
+              uint64_t snapshot_ticks);
 
   irs::QueryProfile& Query() noexcept { return _query; }
 

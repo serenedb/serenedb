@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <deque>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/page_residency.hpp>
 #include <filesystem>
@@ -48,6 +49,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -217,7 +220,7 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, "segment"};
@@ -404,10 +407,11 @@ uint64_t SumDocs(const Data& data, const irs::PostingMeta& meta) {
 void Locate(benchmark::State& state, Variant variant) {
   const auto& data = Load(variant);
   const auto& field = *data.field;
-  std::vector<irs::term_dict::PaddedKey> keys(data.hits.size());
+  std::deque<irs::term_dict::PaddedKey> keys;
   std::vector<irs::term_dict::Probe> probes;
   for (size_t i = 0; i != data.hits.size(); ++i) {
-    probes.push_back(keys[i].Assign(field.KeyPrefix(), data.hits[i]));
+    probes.push_back(
+      keys.emplace_back(TestAccount()).Assign(field.KeyPrefix(), data.hits[i]));
   }
   Probes(state, probes.size(),
          [&](size_t i) { return field.Index().BlockOf(probes[i]); });
@@ -426,13 +430,14 @@ void Cover(benchmark::State& state, Variant variant, size_t span, bool docs) {
   uint64_t postings = 0;
   Probes(state, ranges.size(), [&](size_t i) {
     uint64_t sum = 0;
-    data.field->CoverRange(ranges[i].first, ranges[i].second,
-                           [&](bytes_view, const irs::PostingMeta& meta) {
-                             sum +=
-                               docs ? SumDocs(data, meta) : meta.docs_count;
-                             ++postings;
-                             return true;
-                           });
+    data.field->CoverRange(
+      ranges[i].first, ranges[i].second,
+      [&](bytes_view, const irs::PostingMeta& meta) {
+        sum += docs ? SumDocs(data, meta) : meta.docs_count;
+        ++postings;
+        return true;
+      },
+      TestAccount());
     return sum;
   });
   state.counters["postings_per_range"] =
@@ -447,14 +452,15 @@ void Lookup(benchmark::State& state, Variant variant, bool hit) {
     state.SkipWithError("no probes");
     return;
   }
-  Probes(state, keys.size(),
-         [&](size_t i) { return data.field->Lookup(keys[i]).docs_count; });
+  Probes(state, keys.size(), [&](size_t i) {
+    return data.field->Lookup(keys[i], TestAccount()).docs_count;
+  });
 }
 
 void LookupDocs(benchmark::State& state, Variant variant) {
   const auto& data = Load(variant);
   Probes(state, data.hits.size(), [&](size_t i) {
-    return SumDocs(data, data.field->Lookup(data.hits[i]));
+    return SumDocs(data, data.field->Lookup(data.hits[i], TestAccount()));
   });
 }
 
@@ -465,7 +471,8 @@ void LookupBatch(benchmark::State& state, Variant variant) {
     uint64_t sum = 0;
     data.field->LookupBatch(
       batch.size(), [&](size_t i) { return bytes_view{batch[i]}; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
+      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; },
+      TestAccount());
     return sum;
   });
   state.counters["ns_per_item"] = benchmark::Counter(
@@ -475,7 +482,7 @@ void LookupBatch(benchmark::State& state, Variant variant) {
 
 void Seek(benchmark::State& state, Variant variant) {
   const auto& data = Load(variant);
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::ArenaAllocator arena{budget};
   auto it = data.field->iterator(arena);
   Probes(state, data.hits.size(), [&](size_t i) {
@@ -485,7 +492,7 @@ void Seek(benchmark::State& state, Variant variant) {
 
 void Scan(benchmark::State& state, Variant variant, bool meta) {
   const auto& data = Load(variant);
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   irs::ArenaAllocator arena{budget};
   Probes(state, 1, [&](size_t) {
     uint64_t sum = 0;
@@ -597,12 +604,13 @@ void ColdCover(benchmark::State& state, Variant variant, size_t span,
   }
   Cold(state, data, ranges.size(), "cover", [&](size_t i) {
     uint64_t sum = 0;
-    data.field->CoverRange(ranges[i].first, ranges[i].second,
-                           [&](bytes_view, const irs::PostingMeta& meta) {
-                             sum +=
-                               docs ? SumDocs(data, meta) : meta.docs_count;
-                             return true;
-                           });
+    data.field->CoverRange(
+      ranges[i].first, ranges[i].second,
+      [&](bytes_view, const irs::PostingMeta& meta) {
+        sum += docs ? SumDocs(data, meta) : meta.docs_count;
+        return true;
+      },
+      TestAccount());
     return sum;
   });
 }
@@ -611,7 +619,7 @@ void ColdLookup(benchmark::State& state, Variant variant, bool docs) {
   const auto& data = Load(variant);
   Cold(state, data, std::min(kColdLookups, data.hits.size()), "lookup",
        [&](size_t i) {
-         const auto meta = data.field->Lookup(data.hits[i]);
+         const auto meta = data.field->Lookup(data.hits[i], TestAccount());
          return docs ? SumDocs(data, meta) : meta.docs_count;
        });
 }

@@ -41,7 +41,8 @@ class GeoVerifier {
   GeoVerifier(const ColumnReader& stored_field,
               const SegmentColumns& col_reader, Parser& parser,
               Acceptor& acceptor, TrackedAllocator<> alloc)
-    : _cursor{col_reader, stored_field, alloc},
+    : _shape{alloc},
+      _cursor{col_reader, stored_field, alloc},
       _acceptor{acceptor},
       _parser{std::make_obj_using_allocator<std::remove_const_t<Parser>>(
         alloc, parser)} {

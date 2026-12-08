@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <cmath>
@@ -54,7 +53,6 @@
 #include "iresearch/search/top/pruned_leaves.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/owned.hpp"
 
 namespace irs::top {
 
@@ -143,9 +141,9 @@ inline bool PhraseOf(const QueryBuilder& child, NestedClause& out) noexcept {
 template<typename P>
 Root::ptr NestedPrunedConjunctionMaker<P>::Make(
   std::span<const irs::detail::PostingClause> terms,
-  std::span<const QueryBuilder* const> filters,
+  std::span<const QueryBuilder::ptr> filters,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder* const> exclude_filters,
+  std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Context& ctx, ScoreMergeType merge) {
   SDB_ASSERT(!filters.empty());
   if (merge != ScoreMergeType::Sum || terms.size() + filters.size() < 2) {
@@ -216,16 +214,11 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
   if (matches < static_cast<double>(ctx.k) * kNestedMatchesPerHit) {
     return {};
   }
-  containers::Fixed<fill::Node*> fills{scratch, clauses.size()};
-  containers::Fixed<PrunedClause*> phrase_clauses{scratch, clauses.size()};
-  absl::Cleanup drop = [&] noexcept {
-    DestroyEach(fills);
-    DestroyEach(phrase_clauses);
-  };
+  containers::Fixed<fill::Node::ptr> fills{scratch, clauses.size()};
+  containers::Fixed<PrunedClause::ptr> phrase_clauses{scratch, clauses.size()};
   for (size_t i = 1; i != clauses.size(); ++i) {
     if (clauses[i].phrase != nullptr) {
-      phrase_clauses[i] =
-        MakeConjunctionClause(*clauses[i].phrase, ctx).release();
+      phrase_clauses[i] = MakeConjunctionClause(*clauses[i].phrase, ctx);
       if (!phrase_clauses[i]) {
         return {};
       }
@@ -234,7 +227,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     if (clauses[i].constant == nullptr) {
       continue;
     }
-    fills[i] = clauses[i].constant->PlanFill(ScoredOf(ctx), merge).release();
+    fills[i] = clauses[i].constant->PlanFill(ScoredOf(ctx), merge);
     if (!fills[i]) {
       return {};
     }
@@ -264,15 +257,14 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     const auto erased = [&](size_t i) -> PrunedClause::ptr {
       const auto& clause = clauses[i];
       if (clause.phrase != nullptr) {
-        return PrunedClause::ptr{std::exchange(phrase_clauses[i], nullptr)};
+        return std::move(phrase_clauses[i]);
       }
       if (clause.constant != nullptr) {
         return MakeArenaUnique<PrunedClauseImpl<Window>>(
           ctx.memory, std::piecewise_construct,
           std::forward_as_tuple(ctx.memory, size_t{1},
                                 [&](fill::Erased& leaf, size_t) {
-                                  leaf = fill::Erased{fill::Node::ptr{
-                                    std::exchange(fills[i], nullptr)}};
+                                  leaf = fill::Erased{std::move(fills[i])};
                                 }),
           irs::detail::Scored{&ctx.memory, merge, 0}, clause.bound);
       }

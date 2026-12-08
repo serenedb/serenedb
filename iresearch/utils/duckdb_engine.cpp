@@ -23,6 +23,7 @@
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 
 #include <duckdb/common/case_insensitive_map.hpp>
 #include <duckdb/common/identifier.hpp>
@@ -47,23 +48,23 @@ namespace irs {
 namespace {
 
 duckdb::LogLevel ParseLogLevel(std::string_view raw) {
-  auto s = absl::AsciiStrToLower(raw);
-  if (s == "trace") {
+  if (absl::EqualsIgnoreCase(raw, "trace")) {
     return duckdb::LogLevel::LOG_TRACE;
   }
-  if (s == "debug") {
+  if (absl::EqualsIgnoreCase(raw, "debug")) {
     return duckdb::LogLevel::LOG_DEBUG;
   }
-  if (s == "info") {
+  if (absl::EqualsIgnoreCase(raw, "info")) {
     return duckdb::LogLevel::LOG_INFO;
   }
-  if (s == "warn" || s == "warning") {
+  if (absl::EqualsIgnoreCase(raw, "warn") ||
+      absl::EqualsIgnoreCase(raw, "warning")) {
     return duckdb::LogLevel::LOG_WARNING;
   }
-  if (s == "error") {
+  if (absl::EqualsIgnoreCase(raw, "error")) {
     return duckdb::LogLevel::LOG_ERROR;
   }
-  if (s == "fatal") {
+  if (absl::EqualsIgnoreCase(raw, "fatal")) {
     return duckdb::LogLevel::LOG_FATAL;
   }
   return duckdb::LogConfig::DEFAULT_LOG_LEVEL;

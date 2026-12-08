@@ -106,7 +106,8 @@ std::shared_ptr<ColumnPatch::Chunk> MergeChunk(const duckdb::LogicalType& type,
       ++a;
     }
   }
-  auto chunk = MakeRootShared<ColumnPatch::Chunk>(type, count);
+  auto chunk =
+    MakeTrackedShared<ColumnPatch::Chunk>(GlobalAccount(), type, count);
   chunk->offsets.reserve(count);
   std::array<duckdb::sel_t, ColumnPatch::kChunkRows> picked;
   const duckdb::Vector* source = nullptr;
@@ -286,7 +287,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
   const ColumnPatch* base, const duckdb::LogicalType& type,
   std::span<const uint64_t> rows, const duckdb::Vector& values) {
   SDB_ASSERT(rows.size() == values.size());
-  auto next = MakeRootShared<ColumnPatch>(type);
+  auto next = MakeTrackedShared<ColumnPatch>(GlobalAccount(), type);
   if (base) {
     next->_groups = base->_groups;
     next->_count = base->_count;
@@ -299,7 +300,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
       next->_groups, group_id,
       [](const auto& entry, uint64_t id) { return entry.first < id; });
     const bool existing = it != next->_groups.end() && it->first == group_id;
-    auto group = MakeRootShared<Group>(type);
+    auto group = MakeTrackedShared<Group>(GlobalAccount(), type);
     const Group* old_group = existing ? it->second.get() : nullptr;
     if (old_group) {
       group->chunks = old_group->chunks;
@@ -345,7 +346,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
 std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
                                                       const ColumnPatch& added,
                                                       Parallel parallel) {
-  auto next = MakeRootShared<ColumnPatch>(added._type);
+  auto next = MakeTrackedShared<ColumnPatch>(GlobalAccount(), added._type);
   if (base) {
     next->_groups = base->_groups;
     next->_count = base->_count;
@@ -358,7 +359,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     int64_t count = 0;
     int64_t bytes = 0;
   };
-  LocalBudget budget{gRootBudget};
+  LocalBudget budget{GlobalAccount()};
   TrackedVector<Touched> touched(added._groups.size(),
                                  TrackedAllocator<>{budget});
   for (size_t g = 0, at = 0; g != added._groups.size(); ++g) {
@@ -385,10 +386,10 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
       entry.group = from;
       return;
     }
-    auto group = MakeRootShared<Group>(added._type);
+    auto group = MakeTrackedShared<Group>(GlobalAccount(), added._type);
     group->chunks = old->chunks;
     bool overwritten = true;
-    LocalBudget rows_budget{gRootBudget};
+    LocalBudget rows_budget{GlobalAccount()};
     TrackedVector<uint64_t> rows{TrackedAllocator<>{rows_budget}};
     for (size_t c = 0; c != kGroupChunks; ++c) {
       const auto& chunk = from->chunks[c];
@@ -521,7 +522,7 @@ bool ColumnPatch::SameRows(const ColumnPatch& other) const noexcept {
 }
 
 void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
-  std::vector<doc_id_t> rows;
+  TrackedVector<doc_id_t> rows{GlobalAccount()};
   ForEachChunk([&](uint64_t first, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {
       const auto doc =
@@ -581,10 +582,10 @@ void ColumnPatch::Builder::Add(std::span<const uint64_t> rows,
 }
 
 std::shared_ptr<const ColumnPatch> ColumnPatch::Builder::Finish() && {
-  auto patch = MakeRootShared<ColumnPatch>(_type);
+  auto patch = MakeTrackedShared<ColumnPatch>(GlobalAccount(), _type);
   patch->_groups.reserve(_groups.size());
   for (auto& building : _groups) {
-    auto group = MakeRootShared<Group>(_type);
+    auto group = MakeTrackedShared<Group>(GlobalAccount(), _type);
     for (size_t c = 0; c != kGroupChunks; ++c) {
       auto& chunk = building.chunks[c];
       if (!chunk) {

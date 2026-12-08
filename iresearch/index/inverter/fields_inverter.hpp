@@ -41,6 +41,8 @@
 #include "iresearch/index/inverter/term_dictionary.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -68,7 +70,8 @@ class FieldInverter : util::Noncopyable {
     : _term_ids{term_ids},
       _dict{arena, alloc},
       _log{MakePostingLog(arena, alloc, LayoutFromFeatures(index_features))},
-      _meta{id, index_features} {
+      _meta{id, index_features},
+      _dict_id{alloc} {
     if (!norms || !IsSubsetOf(IndexFeatures::Norm, index_features)) {
       return;
     }
@@ -746,7 +749,7 @@ class FieldInverter : util::Noncopyable {
   uint32_t _norm_row_group_size = 0;
   FieldMeta _meta;
   mutable std::string _error;
-  std::string _dict_id;
+  TrackedString _dict_id;
   uint32_t _dict_base = 0;
   uint32_t _dict_size = 0;
   uint32_t _fill_entry = kNoEntry;
@@ -762,7 +765,8 @@ struct TermMember {
 };
 
 using TermMembers = TrackedVector<TermMember>;
-using DocMembers = std::deque<TrackedVector<doc_id_t>>;
+using DocList = containers::TrackedBuffer<doc_id_t>;
+using DocMembers = std::deque<DocList, TrackedAllocator<DocList>>;
 
 inline constexpr size_t kTermMembers = 2;
 inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
@@ -816,18 +820,19 @@ class MemberDocs {
   }
 
   std::span<const doc_id_t> Of(DictMember member) const noexcept {
-    return Docs(member);
+    const auto& docs = Docs(member);
+    return {docs.data(), docs.size()};
   }
 
  private:
-  static void PushTo(TrackedVector<doc_id_t>& docs, doc_id_t doc) {
+  void PushTo(DocList& docs, doc_id_t doc) const {
     SDB_ASSERT(docs.empty() || docs.back() <= doc);
     if (docs.empty() || docs.back() != doc) {
-      docs.push_back(doc);
+      docs.emplace_back(_docs->get_allocator(), doc);
     }
   }
 
-  TrackedVector<doc_id_t>& Docs(DictMember member) const noexcept {
+  DocList& Docs(DictMember member) const noexcept {
     SDB_ASSERT(Contains({.layout = _layout, .member = member}));
     return (*_docs)[_first + DocIndex(member)];
   }
@@ -842,8 +847,16 @@ class FieldsInverter : util::Noncopyable {
   explicit FieldsInverter(TrackedAllocator<> alloc)
     : _alloc{alloc},
       _arena{alloc.Budget()},
+      _fields{alloc},
       _terms{alloc},
+      _docs{alloc},
       _fields_map{alloc} {}
+
+  ~FieldsInverter() {
+    for (auto& docs : _docs) {
+      docs.Free(_alloc);
+    }
+  }
 
   void SetNormsWriter(SegmentNormsWriter* w) noexcept { _norms = w; }
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept {
@@ -897,7 +910,7 @@ class FieldsInverter : util::Noncopyable {
       }
     }
     for (auto& docs : _docs) {
-      docs = TrackedVector<doc_id_t>{_alloc};
+      docs.Free(_alloc);
     }
     _fields.clear();
     _arena.Rewind();
@@ -920,13 +933,11 @@ class FieldsInverter : util::Noncopyable {
         .terms = _terms.size(), .docs = _docs.size(), .layout = layout};
       absl::Cleanup undo = [&] {
         _terms.erase(_terms.begin() + entry.terms, _terms.end());
-        _docs.erase(_docs.begin() + entry.docs, _docs.end());
+        _docs.resize(entry.docs);
         _fields_map.erase(it);
       };
       _terms.resize(entry.terms + kTermMembers);
-      for (size_t n = kDocMembers; n != 0; --n) {
-        _docs.emplace_back(_alloc);
-      }
+      _docs.resize(entry.docs + kDocMembers);
       std::move(undo).Cancel();
       it->second = entry;
     }
@@ -950,7 +961,7 @@ class FieldsInverter : util::Noncopyable {
   TrackedAllocator<> _alloc;
   ArenaAllocator _arena;
   std::array<uint32_t, TokenBatch::kCapacity> _term_ids;
-  std::deque<FieldInverter> _fields;
+  containers::StableVector<FieldInverter> _fields;
   TermMembers _terms;
   DocMembers _docs;
   FieldsMap _fields_map;

@@ -60,6 +60,8 @@
 #include <string_view>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 using irs::analysis::dict::StemCache;
@@ -400,7 +402,7 @@ void BmZipfCached(benchmark::State& state, const Language* lang) {
     return;
   }
   const auto stemmer = irs::make_stemmer_ptr(lang->algorithm, nullptr);
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{TestAccount()};
   StemCache cache{irs::TrackedAllocator<>{budget}};
   for (const auto& word : corpus.all) {
     benchmark::DoNotOptimize(cache.Stem(stemmer.get(), word));

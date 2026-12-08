@@ -20,31 +20,27 @@
 
 #pragma once
 
-#include <memory>
-#include <utility>
+#include <re2/memory.h>
+
+#include <cstddef>
+
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
-template<typename Objects, typename T, typename Delete>
-T* PushOwned(Objects& objects, std::unique_ptr<T, Delete> object) {
-  objects.push_back(object.get());
-  return object.release();
-}
-
-template<typename Objects>
-void DestroyEach(Objects&& objects) noexcept {
-  for (auto*& object : objects) {
-    if (object) {
-      std::destroy_at(std::exchange(object, nullptr));
-    }
-  }
-}
-
-template<typename Objects>
-void DeleteEach(Objects&& objects) noexcept {
-  for (auto*& object : objects) {
-    delete std::exchange(object, nullptr);
-  }
+inline re2::MemoryAllocator Re2Memory(TrackedAllocator<> alloc) noexcept {
+  return {
+    .allocate = [](void* budget, size_t size) -> void* {
+      return TrackedAllocator<std::byte>{BudgetRef::FromOpaque(budget)}
+        .allocate(size);
+    },
+    .deallocate =
+      [](void* budget, void* p, size_t size) {
+        TrackedAllocator<std::byte>{BudgetRef::FromOpaque(budget)}.deallocate(
+          static_cast<std::byte*>(p), size);
+      },
+    .opaque = alloc.Budget().Opaque(),
+  };
 }
 
 }  // namespace irs

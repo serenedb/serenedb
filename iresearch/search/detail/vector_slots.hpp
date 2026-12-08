@@ -141,6 +141,10 @@ class RawVectorReader {
     SetQuery(recipe.query, recipe.metric);
   }
 
+  TrackedAllocator<> get_allocator() const noexcept {
+    return _query.get_allocator();
+  }
+
   void SetQuery(std::span<const float> query, VectorMetric metric) {
     _query.assign(query.begin(), query.end());
     _dist = ResolveScoringDistance(metric);

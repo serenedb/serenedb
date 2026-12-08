@@ -42,7 +42,7 @@ size_t MinMatchCount(size_t terms_count, float threshold) noexcept {
 QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx,
   irs::field_id field_name, DictRef dict,
-  const std::vector<irs::bstring>& ngrams, float threshold, score_t boost) {
+  const containers::TrackedStrings& ngrams, float threshold, score_t boost) {
   SDB_ASSERT(irs::field_limits::valid(field_name));
   SDB_ASSERT(!ngrams.empty());
   const auto terms_count = ngrams.size();
@@ -50,7 +50,7 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
   const TermReader* field = segment.Field(field_name, dict);
 
   if (terms_count == 1) {
-    return ByTerm::PrepareSegment(segment, ctx, field, ngrams.front());
+    return ByTerm::PrepareSegment(segment, ctx, field, ngrams[0].AsBytesView());
   }
 
   auto* ngram_collector =
@@ -78,7 +78,7 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
   auto local = ArenaAllocator{ctx.memory.Account()};
   auto term = field->iterator(local);
   for (const auto& ngram : ngrams) {
-    if (term->seek(ngram)) {
+    if (term->seek(ngram.AsBytesView())) {
       const auto& meta = metas[present++] = term->cookie();
       if (ngram_collector) {
         ngram_collector->Term(ctx.thread, term_idx).Collect(meta);
@@ -128,7 +128,7 @@ void ByNGramSimilarity::ExplainStats(const PrepareCollector* collector,
   }
   const auto& ngrams = options().ngrams;
   collector->Describe(
-    field_id(), [&](size_t i) { return bytes_view{ngrams[i]}; }, out);
+    field_id(), [&](size_t i) { return ngrams[i].AsBytesView(); }, out);
 }
 
 }  // namespace irs

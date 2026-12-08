@@ -55,7 +55,7 @@ namespace {
 
 irs::ByTerm MakeFilter(irs::field_id field, const std::string_view term,
                        irs::DictRef dict = irs::StringLayout::kStrings) {
-  irs::ByTerm q;
+  irs::ByTerm q{TestAccount()};
   *q.mutable_field_id() = field;
   *q.mutable_dict() = dict;
   q.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
@@ -75,7 +75,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     // read segment
     auto rdr = open_reader();
 
-    CheckQuery(irs::ByTerm(), Docs{}, Costs{0}, rdr);
+    CheckQuery(irs::ByTerm{TestAccount()}, Docs{}, Costs{0}, rdr);
 
     // empty term
     CheckQuery(MakeFilter(kNameId, ""), Docs{}, Costs{0}, rdr);
@@ -505,7 +505,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     auto rdr = open_reader();
 
     // empty query
-    CheckQuery(irs::ByTerm(), Docs{}, rdr);
+    CheckQuery(irs::ByTerm{TestAccount()}, Docs{}, rdr);
 
     // empty term
     CheckQuery(MakeFilter(kNameId, ""), Docs{}, rdr);
@@ -638,14 +638,14 @@ TEST_P(TermFilterTestCase, visit) {
 }
 
 TEST(by_prefix_test, options_simple) {
-  irs::ByTermOptions opts;
+  irs::ByTermOptions opts{TestAccount()};
   ASSERT_TRUE(opts.term.empty());
 }
 
 TEST(by_term_test, ctor) {
-  irs::ByTerm q;
+  irs::ByTerm q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByTerm>::id(), q.type());
-  ASSERT_EQ(irs::ByTermOptions{}, q.options());
+  ASSERT_EQ(irs::ByTermOptions{TestAccount()}, q.options());
   ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }

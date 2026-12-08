@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <span>
@@ -34,6 +35,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
+#include "iresearch/utils/re2_memory.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/utils/wildcard_utils.hpp"
 #include "re2/prog.h"
@@ -159,7 +161,7 @@ bool SameRegexp(re2::Regexp* a, re2::Regexp* b) {
   return true;
 }
 
-void AppendPieces(re2::Regexp* re, std::vector<re2::Regexp*>& pieces) {
+void AppendPieces(re2::Regexp* re, auto& pieces) {
   if (re->op() == re2::kRegexpConcat) {
     for (int i = 0; i != re->nsub(); ++i) {
       AppendPieces(re->sub()[i], pieces);
@@ -169,7 +171,10 @@ void AppendPieces(re2::Regexp* re, std::vector<re2::Regexp*>& pieces) {
   }
 }
 
-bool ExactRunes(re2::Regexp* re, std::vector<re2::Rune>& runes) {
+using Runes = TrackedVector<re2::Rune>;
+using RegexpList = TrackedVector<re2::Regexp*>;
+
+bool ExactRunes(re2::Regexp* re, Runes& runes) {
   switch (re->op()) {
     case re2::kRegexpLiteral:
       if ((re->parse_flags() & re2::Regexp::FoldCase) != 0) {
@@ -266,46 +271,20 @@ ByteSet RequiredBytesOf(re2::Regexp* re, size_t depth) {
   return out;
 }
 
-class ByteBuilder {
- public:
-  explicit ByteBuilder(ArenaAllocator& arena) noexcept : _bytes{arena} {}
+using containers::OwnedString;
+using containers::TrackedStrings;
 
-  ByteBuilder& operator+=(byte_type b) {
-    _bytes.push_back(b);
-    return *this;
-  }
-
-  ByteBuilder& operator+=(bytes_view bytes) {
-    for (const auto b : bytes) {
-      _bytes.push_back(b);
-    }
-    return *this;
-  }
-
-  void append(const byte_type* data, size_t size) {
-    *this += bytes_view{data, size};
-  }
-
-  duckdb::string_t Finish() noexcept {
-    const auto bytes = _bytes.Finish();
-    return duckdb::string_t{
-      ViewCast<char>(bytes_view{bytes.data(), bytes.size()})};
-  }
-
- private:
-  ArenaAppender<byte_type> _bytes;
-};
-
-duckdb::string_t Joined(ArenaAllocator& arena, const duckdb::string_t& head,
-                        const duckdb::string_t& tail) {
-  ByteBuilder joined{arena};
-  joined += head.AsBytesView();
-  joined += tail.AsBytesView();
-  return joined.Finish();
+OwnedString Joined(TrackedAllocator<> alloc, const duckdb::string_t& head,
+                   const duckdb::string_t& tail) {
+  OwnedString joined{alloc};
+  auto* out = joined.Extend(head.GetSize() + tail.GetSize());
+  std::memcpy(out, head.GetData(), head.GetSize());
+  std::memcpy(out + head.GetSize(), tail.GetData(), tail.GetSize());
+  return joined;
 }
 
-bool AppendExact(std::span<re2::Regexp* const> pieces, ByteBuilder& out) {
-  std::vector<re2::Rune> runes;
+bool AppendExact(std::span<re2::Regexp* const> pieces, OwnedString& out) {
+  Runes runes{Runes::allocator_type{out.get_allocator()}};
   for (auto* piece : pieces) {
     runes.clear();
     if (EmptyWidth(piece->op())) {
@@ -330,25 +309,21 @@ bool Unbounded(std::span<re2::Regexp* const> pieces) {
 
 constexpr size_t kMaxSuffixes = 64;
 
-using Strings = ArenaAppender<duckdb::string_t>;
-
-std::span<duckdb::string_t> SuffixesOf(re2::Regexp* re, ArenaAllocator& arena) {
-  Strings out{arena};
+TrackedStrings SuffixesOf(re2::Regexp* re, TrackedAllocator<> alloc) {
+  TrackedStrings out{alloc};
   if (re->op() == re2::kRegexpAlternate) {
     for (int i = 0; i != re->nsub(); ++i) {
-      const auto sub = SuffixesOf(re->sub()[i], arena);
+      auto sub = SuffixesOf(re->sub()[i], alloc);
       if (sub.empty()) {
-        return {};
+        return TrackedStrings{alloc};
       }
-      for (const auto& suffix : sub) {
-        out.push_back(suffix);
-      }
+      out.Append(std::move(sub));
     }
-    return out.Finish();
+    return out;
   }
-  std::vector<re2::Regexp*> pieces;
+  RegexpList pieces{RegexpList::allocator_type{alloc}};
   AppendPieces(re, pieces);
-  std::vector<re2::Rune> runes;
+  Runes runes{Runes::allocator_type{alloc}};
   auto first = pieces.end();
   while (first != pieces.begin()) {
     auto* piece = *(first - 1);
@@ -357,72 +332,66 @@ std::span<duckdb::string_t> SuffixesOf(re2::Regexp* re, ArenaAllocator& arena) {
     }
     --first;
   }
-  ByteBuilder tail_bytes{arena};
-  AppendExact({first, pieces.end()}, tail_bytes);
-  const auto tail = tail_bytes.Finish();
-  Strings heads{arena};
+  OwnedString tail{alloc};
+  AppendExact({first, pieces.end()}, tail);
+  TrackedStrings heads{alloc};
   auto bound = first;
   if (first != pieces.begin() &&
       (*(first - 1))->op() == re2::kRegexpAlternate) {
     auto* alternate = *(first - 1);
     for (int i = 0; i != alternate->nsub(); ++i) {
-      std::vector<re2::Regexp*> branch;
+      RegexpList branch{RegexpList::allocator_type{alloc}};
       AppendPieces(alternate->sub()[i], branch);
-      ByteBuilder head{arena};
+      OwnedString head{alloc};
       if (!AppendExact(branch, head)) {
         heads.clear();
         break;
       }
-      heads.push_back(head.Finish());
+      head.Append(tail.View());
+      heads.push_back(std::move(head));
     }
     if (!heads.empty()) {
       --bound;
     }
   }
   if (!Unbounded({pieces.begin(), bound})) {
-    return {};
+    return out;
   }
   if (heads.empty()) {
-    if (!tail.Empty()) {
-      out.push_back(tail);
+    if (!tail.empty()) {
+      out.push_back(std::move(tail));
     }
-    return out.Finish();
+    return out;
   }
-  for (const auto& head : heads.View()) {
-    const auto suffix = Joined(arena, head, tail);
-    if (suffix.Empty()) {
-      return {};
-    }
-    out.push_back(suffix);
+  if (absl::c_any_of(heads, [](const duckdb::string_t& suffix) {
+        return suffix.GetSize() == 0;
+      })) {
+    return out;
   }
-  return out.Finish();
+  return heads;
 }
 
-std::span<duckdb::string_t> NormalizeSuffixes(
-  std::span<duckdb::string_t> suffixes) {
-  absl::c_sort(
-    suffixes, [](const duckdb::string_t& a, const duckdb::string_t& b) {
-      return a.GetSize() != b.GetSize() ? a.GetSize() < b.GetSize()
-                                        : a.AsBytesView() < b.AsBytesView();
-    });
-  size_t kept = 0;
-  for (const auto suffix : suffixes) {
-    if (absl::c_none_of(
-          suffixes.first(kept), [&](const duckdb::string_t& shorter) {
-            return suffix.AsBytesView().ends_with(shorter.AsBytesView());
-          })) {
-      suffixes[kept++] = suffix;
+void NormalizeSuffixes(TrackedStrings& suffixes) {
+  suffixes.SortBy([](const duckdb::string_t& a, const duckdb::string_t& b) {
+    return a.GetSize() != b.GetSize() ? a.GetSize() < b.GetSize()
+                                      : a.AsBytesView() < b.AsBytesView();
+  });
+  TrackedStrings kept{suffixes.get_allocator()};
+  for (size_t i = 0; i != suffixes.size(); ++i) {
+    const auto suffix = suffixes[i].AsBytesView();
+    if (absl::c_none_of(kept, [&](const duckdb::string_t& shorter) {
+          return suffix.ends_with(shorter.AsBytesView());
+        })) {
+      kept.push_back(suffixes.Take(i));
     }
   }
-  if (kept > kMaxSuffixes) {
-    kept = 0;
+  if (kept.size() > kMaxSuffixes) {
+    kept.clear();
   }
-  const auto out = suffixes.first(kept);
-  absl::c_stable_sort(out,
-                      [](const duckdb::string_t& a, const duckdb::string_t& b) {
-                        return a.AsBytesView().back() < b.AsBytesView().back();
-                      });
-  return out;
+  kept.StableSortBy([](const duckdb::string_t& a, const duckdb::string_t& b) {
+    return a.AsBytesView().back() < b.AsBytesView().back();
+  });
+  suffixes = std::move(kept);
 }
 
 std::span<RegexpAcceptor::ExemptKey> NormalizeExempt(
@@ -448,32 +417,6 @@ std::span<RegexpAcceptor::ExemptKey> NormalizeExempt(
   return keys.first(kept);
 }
 
-std::span<duckdb::string_t> SortedUnique(std::span<duckdb::string_t> strings) {
-  absl::c_sort(strings,
-               [](const duckdb::string_t& a, const duckdb::string_t& b) {
-                 return a.AsBytesView() < b.AsBytesView();
-               });
-  const auto duplicates = std::ranges::unique(
-    strings, [](const duckdb::string_t& a, const duckdb::string_t& b) {
-      return a.AsBytesView() == b.AsBytesView();
-    });
-  return strings.first(
-    static_cast<size_t>(duplicates.begin() - strings.begin()));
-}
-
-std::span<const duckdb::string_t> Stored(
-  ArenaAllocator& arena, std::span<const duckdb::string_t> strings) {
-  if (strings.empty()) {
-    return {};
-  }
-  std::span<duckdb::string_t> stored{
-    arena.Allocate<duckdb::string_t>(strings.size()), strings.size()};
-  for (size_t i = 0; i != strings.size(); ++i) {
-    stored[i] = ArenaString(arena, strings[i].AsView());
-  }
-  return stored;
-}
-
 std::span<const RegexpAcceptor::ExemptKey> Stored(
   ArenaAllocator& arena, std::span<const RegexpAcceptor::ExemptKey> keys) {
   if (keys.empty()) {
@@ -490,11 +433,11 @@ std::span<const RegexpAcceptor::ExemptKey> Stored(
   return stored;
 }
 
-duckdb::string_t InfixOf(re2::Regexp* re, ArenaAllocator& arena) {
-  std::vector<re2::Regexp*> pieces;
+OwnedString InfixOf(re2::Regexp* re, TrackedAllocator<> alloc) {
+  RegexpList pieces{RegexpList::allocator_type{alloc}};
   AppendPieces(re, pieces);
-  std::vector<re2::Rune> runes;
-  duckdb::string_t best{std::string_view{}};
+  Runes runes{Runes::allocator_type{alloc}};
+  OwnedString best{alloc};
   bool unbounded = false;
   for (auto it = pieces.begin(); it != pieces.end();) {
     runes.clear();
@@ -504,7 +447,7 @@ duckdb::string_t InfixOf(re2::Regexp* re, ArenaAllocator& arena) {
       ++it;
       continue;
     }
-    ByteBuilder run_bytes{arena};
+    OwnedString run{alloc};
     for (; it != pieces.end(); ++it) {
       runes.clear();
       if (EmptyWidth((*it)->op())) {
@@ -515,12 +458,11 @@ duckdb::string_t InfixOf(re2::Regexp* re, ArenaAllocator& arena) {
       }
       const bool latin1 = ((*it)->parse_flags() & re2::Regexp::Latin1) != 0;
       for (const auto rune : runes) {
-        AppendRune(run_bytes, rune, latin1);
+        AppendRune(run, rune, latin1);
       }
     }
-    const auto run = run_bytes.Finish();
-    if (unbounded && run.GetSize() > best.GetSize()) {
-      best = run;
+    if (unbounded && run.size() > best.size()) {
+      best = std::move(run);
     }
   }
   return best;
@@ -529,8 +471,8 @@ duckdb::string_t InfixOf(re2::Regexp* re, ArenaAllocator& arena) {
 constexpr size_t kMaxLiterals = 1024;
 constexpr size_t kMaxLiteralDepth = 64;
 
-bool FiniteLanguage(re2::Regexp* re, size_t depth, ArenaAllocator& arena,
-                    Strings& out) {
+bool FiniteLanguage(re2::Regexp* re, size_t depth, TrackedAllocator<> alloc,
+                    TrackedStrings& out) {
   if (depth == kMaxLiteralDepth) {
     return false;
   }
@@ -541,20 +483,20 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, ArenaAllocator& arena,
       return true;
     case re2::kRegexpEmptyMatch:
       out.clear();
-      out.emplace_back(std::string_view{});
+      out.push_back(std::string_view{});
       return true;
     case re2::kRegexpLiteral:
     case re2::kRegexpLiteralString: {
-      std::vector<re2::Rune> runes;
+      Runes runes{Runes::allocator_type{alloc}};
       if (!ExactRunes(re, runes)) {
         return false;
       }
-      ByteBuilder literal{arena};
+      OwnedString literal{alloc};
       for (const auto rune : runes) {
         AppendRune(literal, rune, latin1);
       }
       out.clear();
-      out.push_back(literal.Finish());
+      out.push_back(std::move(literal));
       return true;
     }
     case re2::kRegexpCharClass: {
@@ -568,36 +510,36 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, ArenaAllocator& arena,
       out.clear();
       for (const auto& range : *re->cc()) {
         for (auto rune = range.lo; rune <= range.hi; ++rune) {
-          ByteBuilder literal{arena};
+          OwnedString literal{alloc};
           AppendRune(literal, rune, latin1);
-          out.push_back(literal.Finish());
+          out.push_back(std::move(literal));
         }
       }
       return true;
     }
     case re2::kRegexpCapture:
-      return FiniteLanguage(re->sub()[0], depth + 1, arena, out);
+      return FiniteLanguage(re->sub()[0], depth + 1, alloc, out);
     case re2::kRegexpQuest:
-      if (!FiniteLanguage(re->sub()[0], depth + 1, arena, out) ||
+      if (!FiniteLanguage(re->sub()[0], depth + 1, alloc, out) ||
           out.size() == kMaxLiterals) {
         return false;
       }
-      out.emplace_back(std::string_view{});
+      out.push_back(std::string_view{});
       return true;
     case re2::kRegexpConcat: {
       out.clear();
-      out.emplace_back(std::string_view{});
-      Strings part{arena};
-      Strings next{arena};
+      out.push_back(std::string_view{});
+      TrackedStrings part{alloc};
+      TrackedStrings next{alloc};
       for (int i = 0; i != re->nsub(); ++i) {
-        if (!FiniteLanguage(re->sub()[i], depth + 1, arena, part) ||
+        if (!FiniteLanguage(re->sub()[i], depth + 1, alloc, part) ||
             (!part.empty() && out.size() > kMaxLiterals / part.size())) {
           return false;
         }
         next.clear();
-        for (const auto& head : out.View()) {
-          for (const auto& tail : part.View()) {
-            next.push_back(Joined(arena, head, tail));
+        for (const auto& head : out) {
+          for (const auto& tail : part) {
+            next.push_back(Joined(alloc, head, tail));
           }
         }
         std::swap(out, next);
@@ -606,15 +548,13 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, ArenaAllocator& arena,
     }
     case re2::kRegexpAlternate: {
       out.clear();
-      Strings part{arena};
+      TrackedStrings part{alloc};
       for (int i = 0; i != re->nsub(); ++i) {
-        if (!FiniteLanguage(re->sub()[i], depth + 1, arena, part) ||
+        if (!FiniteLanguage(re->sub()[i], depth + 1, alloc, part) ||
             out.size() + part.size() > kMaxLiterals) {
           return false;
         }
-        for (const auto& word : part.View()) {
-          out.push_back(word);
-        }
+        out.Append(std::move(part));
       }
       return true;
     }
@@ -623,16 +563,15 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, ArenaAllocator& arena,
   }
 }
 
-using Alt = std::vector<re2::Regexp*>;
 using Pieces = std::span<re2::Regexp* const>;
+using Alt = Pieces;
 
-re2::Regexp* ConcatOf(Pieces pieces, ParseFlags flags) {
-  std::vector<re2::Regexp*> subs;
-  subs.reserve(pieces.size());
-  for (auto* piece : pieces) {
-    subs.push_back(piece->Incref());
+re2::Regexp* ConcatOf(ArenaAllocator& arena, Pieces pieces, ParseFlags flags) {
+  auto* subs = arena.Allocate<re2::Regexp*>(pieces.size());
+  for (size_t i = 0; i != pieces.size(); ++i) {
+    subs[i] = pieces[i]->Incref();
   }
-  return re2::Regexp::Concat(subs.data(), static_cast<int>(subs.size()), flags);
+  return re2::Regexp::Concat(subs, static_cast<int>(pieces.size()), flags);
 }
 
 bool LiteralLed(const Alt& alt) noexcept {
@@ -649,17 +588,17 @@ re2::Rune RuneAt(re2::Regexp* literal, int i) {
                                               : literal->runes()[i];
 }
 
-re2::Regexp* RuneRange(re2::Regexp* literal, int from, int to) {
+re2::Regexp* RuneRange(ArenaAllocator& arena, re2::Regexp* literal, int from,
+                       int to) {
   const auto flags = literal->parse_flags();
   if (to - from == 1) {
     return re2::Regexp::NewLiteral(RuneAt(literal, from), flags);
   }
-  std::vector<re2::Rune> runes;
-  runes.reserve(static_cast<size_t>(to - from));
+  auto* runes = arena.Allocate<re2::Rune>(static_cast<size_t>(to - from));
   for (int i = from; i != to; ++i) {
-    runes.push_back(RuneAt(literal, i));
+    runes[i - from] = RuneAt(literal, i);
   }
-  return re2::Regexp::LiteralString(runes.data(), to - from, flags);
+  return re2::Regexp::LiteralString(runes, to - from, flags);
 }
 
 bool LiteralLess(re2::Regexp* a, re2::Regexp* b) {
@@ -678,7 +617,7 @@ bool LiteralLess(re2::Regexp* a, re2::Regexp* b) {
 
 class Factoring {
  public:
-  Factoring() = default;
+  explicit Factoring(ArenaAllocator& arena) noexcept : _arena{arena} {}
   Factoring(const Factoring&) = delete;
   Factoring& operator=(const Factoring&) = delete;
   ~Factoring() {
@@ -687,9 +626,15 @@ class Factoring {
     }
   }
 
-  re2::Regexp* Factor(std::vector<Alt> alts, ParseFlags flags, size_t depth) {
-    std::vector<re2::Regexp*> out;
-    out.reserve(alts.size());
+  std::span<Alt> Rows(size_t count) {
+    auto* rows = _arena.Allocate<Alt>(count);
+    std::uninitialized_default_construct_n(rows, count);
+    return {rows, count};
+  }
+
+  re2::Regexp* Factor(std::span<Alt> alts, ParseFlags flags, size_t depth) {
+    auto* out = _arena.Allocate<re2::Regexp*>(alts.size());
+    int emitted = 0;
     bool empty = false;
     const auto emit = [&](re2::Regexp* re) {
       if (re->op() == re2::kRegexpEmptyMatch) {
@@ -699,14 +644,14 @@ class Factoring {
         }
         empty = true;
       }
-      out.push_back(re);
+      SDB_ASSERT(static_cast<size_t>(emitted) < alts.size());
+      out[emitted++] = re;
     };
     if (depth == kMaxDepth) {
       for (const auto& alt : alts) {
-        emit(ConcatOf(alt, flags));
+        emit(ConcatOf(_arena, alt, flags));
       }
-      return re2::Regexp::AlternateNoFactor(
-        out.data(), static_cast<int>(out.size()), flags);
+      return re2::Regexp::AlternateNoFactor(out, emitted, flags);
     }
 
     const auto front = [](const Alt& a, size_t n) { return a[n]; };
@@ -736,24 +681,22 @@ class Factoring {
     if (alts.size() > 1) {
       if (const auto [end, shared] = run(0, alts.size(), front);
           end == alts.size()) {
-        std::vector<Alt> rest;
-        rest.reserve(alts.size());
-        for (const auto& alt : alts) {
-          rest.emplace_back(alt.begin() + shared, alt.end());
+        const auto rest = Rows(alts.size());
+        for (size_t k = 0; k != alts.size(); ++k) {
+          rest[k] = alts[k].subspan(shared);
         }
-        re2::Regexp* parts[]{ConcatOf(Pieces{alts[0]}.first(shared), flags),
-                             Factor(std::move(rest), flags, depth + 1)};
+        re2::Regexp* parts[]{ConcatOf(_arena, alts[0].first(shared), flags),
+                             Factor(rest, flags, depth + 1)};
         return re2::Regexp::Concat(parts, 2, flags);
       }
       if (const auto [end, shared] = run(0, alts.size(), back);
           end == alts.size()) {
-        std::vector<Alt> rest;
-        rest.reserve(alts.size());
-        for (const auto& alt : alts) {
-          rest.emplace_back(alt.begin(), alt.end() - shared);
+        const auto rest = Rows(alts.size());
+        for (size_t k = 0; k != alts.size(); ++k) {
+          rest[k] = alts[k].first(alts[k].size() - shared);
         }
-        re2::Regexp* parts[]{Factor(std::move(rest), flags, depth + 1),
-                             ConcatOf(Pieces{alts[0]}.last(shared), flags)};
+        re2::Regexp* parts[]{Factor(rest, flags, depth + 1),
+                             ConcatOf(_arena, alts[0].last(shared), flags)};
         return re2::Regexp::Concat(parts, 2, flags);
       }
     }
@@ -770,15 +713,14 @@ class Factoring {
       for (size_t i = pending; i != end;) {
         const auto [j, shared] = run(i, end, back);
         if (j - i == 1) {
-          emit(ConcatOf(alts[i], flags));
+          emit(ConcatOf(_arena, alts[i], flags));
         } else {
-          std::vector<Alt> rest;
-          rest.reserve(j - i);
+          const auto rest = Rows(j - i);
           for (size_t k = i; k != j; ++k) {
-            rest.emplace_back(alts[k].begin(), alts[k].end() - shared);
+            rest[k - i] = alts[k].first(alts[k].size() - shared);
           }
-          re2::Regexp* parts[]{Factor(std::move(rest), flags, depth + 1),
-                               ConcatOf(Pieces{alts[i]}.last(shared), flags)};
+          re2::Regexp* parts[]{Factor(rest, flags, depth + 1),
+                               ConcatOf(_arena, alts[i].last(shared), flags)};
           emit(re2::Regexp::Concat(parts, 2, flags));
         }
         i = j;
@@ -807,20 +749,22 @@ class Factoring {
           common = same;
         }
         flush(i);
-        std::vector<Alt> rest;
-        rest.reserve(j - i);
+        const auto rest = Rows(j - i);
         for (size_t k = i; k != j; ++k) {
           auto* literal = alts[k].front();
-          auto& tail = rest.emplace_back();
-          tail.reserve(alts[k].size());
+          auto* tail = _arena.Allocate<re2::Regexp*>(alts[k].size());
+          size_t size = 0;
           if (common != RuneCount(literal)) {
-            tail.push_back(_fresh.emplace_back(
-              RuneRange(literal, common, RuneCount(literal))));
+            tail[size++] = _fresh.emplace_back(
+              RuneRange(_arena, literal, common, RuneCount(literal)));
           }
-          tail.insert(tail.end(), alts[k].begin() + 1, alts[k].end());
+          for (auto* piece : alts[k].subspan(1)) {
+            tail[size++] = piece;
+          }
+          rest[k - i] = {tail, size};
         }
-        re2::Regexp* parts[]{RuneRange(first, 0, common),
-                             Factor(std::move(rest), flags, depth + 1)};
+        re2::Regexp* parts[]{RuneRange(_arena, first, 0, common),
+                             Factor(rest, flags, depth + 1)};
         emit(re2::Regexp::Concat(parts, 2, flags));
         i = j;
         pending = j;
@@ -832,38 +776,40 @@ class Factoring {
         continue;
       }
       flush(i);
-      std::vector<Alt> rest;
-      rest.reserve(end - i);
+      const auto rest = Rows(end - i);
       for (size_t k = i; k != end; ++k) {
-        rest.emplace_back(alts[k].begin() + shared, alts[k].end());
+        rest[k - i] = alts[k].subspan(shared);
       }
-      re2::Regexp* parts[]{ConcatOf(Pieces{alts[i]}.first(shared), flags),
-                           Factor(std::move(rest), flags, depth + 1)};
+      re2::Regexp* parts[]{ConcatOf(_arena, alts[i].first(shared), flags),
+                           Factor(rest, flags, depth + 1)};
       emit(re2::Regexp::Concat(parts, 2, flags));
       i = end;
       pending = end;
     }
     flush(alts.size());
-    return re2::Regexp::AlternateNoFactor(out.data(),
-                                          static_cast<int>(out.size()), flags);
+    return re2::Regexp::AlternateNoFactor(out, emitted, flags);
   }
 
  private:
   static constexpr size_t kMaxDepth = 32;
 
-  std::vector<re2::Regexp*> _fresh;
+  ArenaAllocator& _arena;
+  RegexpList _fresh{RegexpList::allocator_type{_arena.Account()}};
 };
 
-re2::Regexp* FactorAlternation(re2::Regexp** subs, int nsubs,
-                               ParseFlags flags) {
-  std::vector<Alt> alts(static_cast<size_t>(nsubs));
-  for (int i = 0; i != nsubs; ++i) {
-    AppendPieces(subs[i], alts[static_cast<size_t>(i)]);
-  }
+re2::Regexp* FactorAlternation(re2::Regexp** subs, int nsubs, ParseFlags flags,
+                               TrackedAllocator<> account) {
+  ArenaAllocator local{account};
   re2::Regexp* re;
   {
-    Factoring factoring;
-    re = factoring.Factor(std::move(alts), flags, 0);
+    Factoring factoring{local};
+    const auto alts = factoring.Rows(static_cast<size_t>(nsubs));
+    for (int i = 0; i != nsubs; ++i) {
+      ArenaAppender<re2::Regexp*> pieces{local};
+      AppendPieces(subs[i], pieces);
+      alts[static_cast<size_t>(i)] = pieces.Finish();
+    }
+    re = factoring.Factor(alts, flags, 0);
   }
   for (int i = 0; i != nsubs; ++i) {
     subs[i]->Decref();
@@ -877,6 +823,9 @@ re2::Regexp* FactorAlternation(re2::Regexp** subs, int nsubs,
 // own.
 class RegexpRewriter : public re2::Regexp::Walker<re2::Regexp*> {
  public:
+  explicit RegexpRewriter(TrackedAllocator<> account) noexcept
+    : _account{account} {}
+
   bool HasError() const noexcept { return _error; }
 
   re2::Regexp* PostVisit(re2::Regexp* re, re2::Regexp* /*parent_arg*/,
@@ -907,7 +856,7 @@ class RegexpRewriter : public re2::Regexp::Walker<re2::Regexp*> {
       case re2::kRegexpConcat:
         return re2::Regexp::Concat(child_args, nchild_args, flags);
       case re2::kRegexpAlternate:
-        return FactorAlternation(child_args, nchild_args, flags);
+        return FactorAlternation(child_args, nchild_args, flags, _account);
 
       case re2::kRegexpCharClass:
         SDB_ASSERT(nchild_args == 0);
@@ -951,6 +900,7 @@ class RegexpRewriter : public re2::Regexp::Walker<re2::Regexp*> {
     }
   }
 
+  TrackedAllocator<> _account;
   bool _error{false};
 };
 
@@ -1033,11 +983,12 @@ constexpr Utf8At Utf8After(Utf8At at, byte_type b) noexcept {
   SDB_UNREACHABLE();
 }
 
-re2::Regexp* WildcardTree(bytes_view pattern, bool bytes) {
+re2::Regexp* WildcardTree(bytes_view pattern, bool bytes,
+                          TrackedAllocator<> alloc) {
   const auto any = [bytes] {
     return bytes ? ByteClass(0x00, RegexpAcceptor::kMaxLabel) : AnyCodePoint();
   };
-  std::vector<re2::Regexp*> parts;
+  RegexpList parts{RegexpList::allocator_type{alloc}};
   parts.reserve(pattern.size());
   bool escaped = false;
   for (const auto c : pattern) {
@@ -1065,8 +1016,9 @@ re2::Regexp* WildcardTree(bytes_view pattern, bool bytes) {
                              kWildcardFlags);
 }
 
-re2::Regexp* BytesTree(bytes_view bytes, bool any_tail) {
-  std::vector<re2::Rune> runes(bytes.begin(), bytes.end());
+re2::Regexp* BytesTree(bytes_view bytes, bool any_tail,
+                       TrackedAllocator<> alloc) {
+  Runes runes(bytes.begin(), bytes.end(), Runes::allocator_type{alloc});
   re2::Regexp* parts[2];
   int count = 0;
   if (!runes.empty()) {
@@ -1121,7 +1073,7 @@ re2::Regexp* RegexpTree(bytes_view pattern, RegexpSyntax syntax, bool bytes,
     return nullptr;
   }
 
-  RegexpRewriter rewriter;
+  RegexpRewriter rewriter{arena.Account()};
   re2::Regexp* re = rewriter.Walk(simple, nullptr);
   simple->Decref();
   if (re && (rewriter.HasError() || rewriter.stopped_early())) {
@@ -1136,21 +1088,24 @@ re2::Regexp* RegexpTree(bytes_view pattern, RegexpSyntax syntax, bool bytes,
 
 }  // namespace
 
-RegexpAcceptor::RegexpAcceptor(bytes_view pattern, RegexpSyntax syntax,
-                               int64_t max_mem, size_t max_dfa_mem)
-  : _max_dfa_mem{max_dfa_mem} {
+RegexpAcceptor::RegexpAcceptor(TrackedAllocator<> alloc, bytes_view pattern,
+                               RegexpSyntax syntax, int64_t max_mem,
+                               size_t max_dfa_mem)
+  : _budget{alloc}, _max_dfa_mem{max_dfa_mem} {
   Compile(pattern, syntax, false, max_mem);
 }
 
-RegexpAcceptor::RegexpAcceptor(WildcardTag, bytes_view pattern, int64_t max_mem,
+RegexpAcceptor::RegexpAcceptor(TrackedAllocator<> alloc, WildcardTag,
+                               bytes_view pattern, int64_t max_mem,
                                size_t max_dfa_mem)
-  : _max_dfa_mem{max_dfa_mem} {
+  : _budget{alloc}, _max_dfa_mem{max_dfa_mem} {
   Compile(pattern, RegexpSyntax::Perl, true, max_mem);
 }
 
-RegexpAcceptor::RegexpAcceptor(std::span<const Part> parts, int64_t max_mem,
+RegexpAcceptor::RegexpAcceptor(TrackedAllocator<> alloc,
+                               std::span<const Part> parts, int64_t max_mem,
                                size_t max_dfa_mem)
-  : _max_dfa_mem{max_dfa_mem} {
+  : _budget{alloc}, _max_dfa_mem{max_dfa_mem} {
   CompileParts(parts, max_mem);
 }
 
@@ -1158,22 +1113,24 @@ RegexpAcceptor::~RegexpAcceptor() = default;
 
 void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
                              bool wildcard, int64_t max_mem) {
+  const TrackedAllocator<> alloc{_budget};
   re2::Regexp* re = wildcard
-                      ? WildcardTree(pattern, false)
+                      ? WildcardTree(pattern, false, alloc)
                       : RegexpTree(pattern, syntax, false, _arena, _error);
   if (re) {
-    auto scratch = ArenaAllocator{_arena.Account()};
-    _suffixes = Stored(_arena, NormalizeSuffixes(SuffixesOf(re, scratch)));
+    _suffixes = SuffixesOf(re, alloc);
+    NormalizeSuffixes(_suffixes);
     if (_suffixes.empty()) {
-      _infix = ArenaString(_arena, InfixOf(re, scratch).AsView());
+      _infix = InfixOf(re, alloc);
     }
-    if (Strings literals{scratch};
-        !wildcard && FiniteLanguage(re, 0, scratch, literals)) {
-      _literals = Stored(_arena, SortedUnique(literals.Finish()));
+    if (TrackedStrings literals{alloc};
+        !wildcard && FiniteLanguage(re, 0, alloc, literals)) {
+      literals.SortUnique();
+      _literals = std::move(literals);
       _finite = true;
     }
     _bytes.required = RequiredBytesOf(re, 0);
-    _prog.reset(re->CompileToProg(max_mem));
+    _prog.reset(re->CompileToProg(max_mem, Re2Memory(alloc)));
     re->Decref();
     if (!_prog) {
       _error = duckdb::string_t{kTooComplex};
@@ -1187,9 +1144,10 @@ void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
 void RegexpAcceptor::CompileParts(std::span<const Part> parts,
                                   int64_t max_mem) {
   auto scratch = ArenaAllocator{_arena.Account()};
-  std::vector<re2::Regexp*> text;
-  std::vector<re2::Regexp*> bytes;
-  Strings suffixes{scratch};
+  const TrackedAllocator<> alloc{_budget};
+  RegexpList text{RegexpList::allocator_type{alloc}};
+  RegexpList bytes{RegexpList::allocator_type{alloc}};
+  TrackedStrings suffixes{alloc};
   ArenaAppender<ExemptKey> exempt{scratch};
   bool ok = true;
   bool constrained = true;
@@ -1197,13 +1155,13 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
     re2::Regexp* re = nullptr;
     switch (part.kind) {
       case PartKind::Term:
-        re = BytesTree(part.pattern, false);
+        re = BytesTree(part.pattern, false, alloc);
         break;
       case PartKind::Prefix:
-        re = BytesTree(part.pattern, true);
+        re = BytesTree(part.pattern, true, alloc);
         break;
       case PartKind::Wildcard:
-        re = WildcardTree(part.pattern, false);
+        re = WildcardTree(part.pattern, false, alloc);
         break;
       case PartKind::Perl:
         re =
@@ -1214,7 +1172,7 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
                         _error);
         break;
       case PartKind::WildcardBytes:
-        re = WildcardTree(part.pattern, true);
+        re = WildcardTree(part.pattern, true, alloc);
         _text = false;
         break;
       case PartKind::PerlBytes:
@@ -1236,24 +1194,22 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
         .key = duckdb::string_t{ViewCast<char>(part.pattern)},
         .prefix = part.kind == PartKind::Prefix,
       });
-    } else if (const auto found = SuffixesOf(re, scratch); found.empty()) {
+    } else if (auto found = SuffixesOf(re, alloc); found.empty()) {
       constrained = false;
     } else {
-      for (const auto& suffix : found) {
-        suffixes.push_back(suffix);
-      }
+      suffixes.Append(std::move(found));
     }
     (part.kind == PartKind::Perl || part.kind == PartKind::PosixEre ? text
                                                                     : bytes)
       .push_back(re);
   }
-  auto kept = NormalizeSuffixes(suffixes.Finish());
+  NormalizeSuffixes(suffixes);
   auto keys = exempt.Finish();
-  if (!ok || !constrained || kept.empty()) {
-    kept = {};
+  if (!ok || !constrained || suffixes.empty()) {
+    suffixes.clear();
     keys = {};
   }
-  _suffixes = Stored(_arena, kept);
+  _suffixes = std::move(suffixes);
   _exempt = Stored(_arena, NormalizeExempt(keys));
   if (!ok) {
     for (auto* re : text) {
@@ -1266,31 +1222,31 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
     bytes.clear();
   }
 
-  const auto group = [](std::vector<re2::Regexp*>& subs) -> re2::Regexp* {
+  const auto group = [&](RegexpList& subs) -> re2::Regexp* {
     if (subs.size() < 2) {
       return subs.empty() ? nullptr : subs.front();
     }
     const auto flags = static_cast<ParseFlags>(subs.front()->parse_flags());
-    return FactorAlternation(subs.data(), static_cast<int>(subs.size()), flags);
+    return FactorAlternation(subs.data(), static_cast<int>(subs.size()), flags,
+                             scratch.Account());
   };
   re2::Regexp* trees[]{group(text), group(bytes)};
   auto* only = !trees[0] ? trees[1] : !trees[1] ? trees[0] : nullptr;
   if (only && _suffixes.empty()) {
-    _infix = ArenaString(_arena, InfixOf(only, scratch).AsView());
+    _infix = InfixOf(only, alloc);
   }
   bool finite = trees[0] || trees[1];
-  Strings literals{scratch};
+  TrackedStrings literals{alloc};
   for (auto* tree : trees) {
-    Strings words{scratch};
+    TrackedStrings words{alloc};
     if (tree && finite) {
-      finite = FiniteLanguage(tree, 0, scratch, words);
-      for (const auto& word : words.View()) {
-        literals.push_back(word);
-      }
+      finite = FiniteLanguage(tree, 0, alloc, words);
+      literals.Append(std::move(words));
     }
   }
   if (finite && literals.size() <= kMaxLiterals) {
-    _literals = Stored(_arena, SortedUnique(literals.Finish()));
+    literals.SortUnique();
+    _literals = std::move(literals);
     _finite = true;
   }
 
@@ -1305,7 +1261,7 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
   bool compiled = true;
   for (size_t i = 0; i != 2; ++i) {
     if (trees[i]) {
-      progs[i].reset(trees[i]->CompileToProg(max_mem));
+      progs[i].reset(trees[i]->CompileToProg(max_mem, Re2Memory(alloc)));
       trees[i]->Decref();
       compiled = compiled && progs[i];
     }
@@ -1691,13 +1647,13 @@ bool RegexpAcceptor::Matches(bytes_view term) const {
 
 bool RegexpAcceptor::Simulate(State from, bytes_view rest) const {
   struct Scratch {
-    std::vector<int> current;
-    std::vector<int> next;
-    std::vector<int> resolved;
-    std::vector<int> stack;
-    std::vector<uint32_t> current_index;
-    std::vector<uint32_t> next_index;
-    std::vector<uint32_t> resolved_index;
+    TrackedVector<int> current{GlobalAccount()};
+    TrackedVector<int> next{GlobalAccount()};
+    TrackedVector<int> resolved{GlobalAccount()};
+    TrackedVector<int> stack{GlobalAccount()};
+    TrackedVector<uint32_t> current_index{GlobalAccount()};
+    TrackedVector<uint32_t> next_index{GlobalAccount()};
+    TrackedVector<uint32_t> resolved_index{GlobalAccount()};
   };
   thread_local Scratch scratch;
   const auto size = static_cast<size_t>(Size());

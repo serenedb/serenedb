@@ -41,7 +41,6 @@
 #include "iresearch/types.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/owned.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -58,7 +57,7 @@ struct ColFooter {
 
 class SegmentColumns final {
  public:
-  using Readers = containers::Fixed<const ColumnReader*>;
+  using Readers = containers::Fixed<ArenaUniquePtr<const ColumnReader>>;
   using Build = absl::FunctionRef<Readers(ArenaAllocator& arena)>;
 
   SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
@@ -70,8 +69,6 @@ class SegmentColumns final {
 
   SegmentColumns(const SegmentColumns&) = delete;
   SegmentColumns& operator=(const SegmentColumns&) = delete;
-
-  ~SegmentColumns() { DestroyEach(_readers); }
 
   bool HasColumn(field_id id) const noexcept { return _by_id.contains(id); }
   const ColumnReader* Column(field_id id) const noexcept;
@@ -93,7 +90,7 @@ class SegmentColumns final {
 
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  LocalBudget _budget;
+  LocalBudget _budget{GlobalAccount()};
   ArenaAllocator _arena{_budget};
   ReadContext _ctx;
   Readers _readers;

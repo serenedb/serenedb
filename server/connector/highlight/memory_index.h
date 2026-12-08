@@ -30,11 +30,11 @@ namespace sdb::connector::highlight {
 
 class MemoryIndex {
  public:
-  MemoryIndex();
+  explicit MemoryIndex(irs::TrackedAllocator<> alloc);
 
   template<typename WriteDocs>
   irs::WrittenSegment IndexChunk(size_t row_count, WriteDocs&& write_docs) {
-    irs::SegmentSession session{_directory, {}, _ids, {}};
+    irs::SegmentSession session{_directory, {}, _ids, {}, _alloc};
     session.SetHot(irs::NextSegmentId(_ids));
     {
       auto doc = session.Insert(static_cast<irs::doc_id_t>(row_count));
@@ -48,6 +48,7 @@ class MemoryIndex {
   duckdb::MemoryFileSystem _fs;
   std::shared_ptr<const irs::SegmentDirectory> _directory;
   std::atomic_uint64_t _ids{0};
+  irs::TrackedAllocator<> _alloc;
 };
 
 }  // namespace sdb::connector::highlight

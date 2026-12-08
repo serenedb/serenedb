@@ -1098,16 +1098,16 @@ struct Scan {
   template<typename Frames, typename Visit>
   IRS_FORCE_INLINE void ByteLengths(Frames& s, uint32_t first, uint32_t end,
                                     Visit&& visit) {
-    auto& reader = s.length_reader;
-    for (uint32_t e = first; e < end;) {
-      const auto group = e / kGroup;
-      reader.Load(group);
-      const uint32_t* lengths = reader.values;
-      const auto stop =
-        static_cast<uint32_t>(std::min<uint64_t>(end, (group + 1) * kGroup));
-      for (; e < stop; ++e) {
-        visit(e, uint64_t{lengths[e % kGroup]});
-      }
+    s.length_reader.ForEach(
+      first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
+        visit(static_cast<uint32_t>(e), uint64_t{len});
+      });
+  }
+
+  IRS_FORCE_INLINE static void CheckLength(uint64_t off, uint64_t len,
+                                           uint64_t raw_len) {
+    if (off + len > raw_len) [[unlikely]] {
+      ThrowCorrupted("text", "entry lengths are inconsistent");
     }
   }
 
@@ -1122,40 +1122,34 @@ struct Scan {
 
   template<typename Frames, typename Visit>
   void WalkValues(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    auto& reader = s.length_reader;
-    for (auto f = s.FrameOf(first); first < end; ++f) {
-      const auto& m = s.frames[f];
-      const auto to = std::min(end, s.FrameEnd(f));
-      if (s.decoded[f]) {
-        for (auto e = first; e < to; ++e) {
-          visit(e, s.values[e].AsView());
+    s.ForEachFrame(
+      first, end,
+      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
+        if (s.decoded[f]) {
+          for (auto e = from; e < to; ++e) {
+            visit(e, s.values[e].AsView());
+          }
+          return;
         }
-        first = to;
-        continue;
-      }
-      if (walk_frame != f) {
-        InflateFrame(s.header, s.base, m, f, Reserve(walk, m.raw_len));
-        walk_frame = f;
-        walk_entry = m.first_entry;
-        walk_off = 0;
-      } else if (first < walk_entry) {
-        walk_entry = m.first_entry;
-        walk_off = 0;
-      }
-      for (; walk_entry < first; ++walk_entry) {
-        walk_off += reader.At(walk_entry);
-      }
-      for (auto e = first; e < to; ++e) {
-        const uint64_t len = reader.At(e);
-        if (walk_off + len > m.raw_len) [[unlikely]] {
-          ThrowCorrupted("text", "entry lengths are inconsistent");
+        if (walk_frame != f) {
+          InflateFrame(s.header, s.base, m, f, Reserve(walk, m.raw_len));
+          walk_frame = f;
+          walk_entry = m.first_entry;
+          walk_off = 0;
+        } else if (from < walk_entry) {
+          walk_entry = m.first_entry;
+          walk_off = 0;
         }
-        visit(e, std::string_view{walk.data() + walk_off, len});
-        walk_off += len;
-      }
-      walk_entry = to;
-      first = to;
-    }
+        walk_off += s.length_reader.Sum(walk_entry, from);
+        s.length_reader.ForEach(
+          from, to, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
+            CheckLength(walk_off, len, m.raw_len);
+            visit(static_cast<uint32_t>(e),
+                  std::string_view{walk.data() + walk_off, len});
+            walk_off += len;
+          });
+        walk_entry = to;
+      });
   }
 
   template<typename Frames>
@@ -1172,25 +1166,15 @@ struct Scan {
                                      Emit&& emit) {
     const auto& m = s.frames[f];
     const uint32_t first = m.first_entry;
-    const uint32_t end = s.FrameEnd(f);
     const uint64_t raw_len = m.raw_len;
-    auto& reader = s.length_reader;
     uint64_t off = 0;
-    for (uint32_t e = first; e < end;) {
-      const auto group = e / kGroup;
-      reader.Load(group);
-      const uint32_t* lengths = reader.values;
-      const auto stop =
-        static_cast<uint32_t>(std::min<uint64_t>(end, (group + 1) * kGroup));
-      for (; e < stop; ++e) {
-        const auto len = lengths[e % kGroup];
-        if (off + len > raw_len) [[unlikely]] {
-          ThrowCorrupted("text", "entry lengths are inconsistent");
-        }
-        emit(e - first, duckdb::string_t{out + off, len});
+    s.length_reader.ForEach(
+      first, s.FrameEnd(f), [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
+        CheckLength(off, len, raw_len);
+        emit(static_cast<uint32_t>(e - first),
+             duckdb::string_t{out + off, len});
         off += len;
-      }
-    }
+      });
     if (off != raw_len) [[unlikely]] {
       ThrowCorrupted("text", "entry lengths are inconsistent");
     }

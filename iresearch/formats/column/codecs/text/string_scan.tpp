@@ -138,6 +138,34 @@ struct EntryFrames {
     return static_cast<uint32_t>(it - frames.begin()) - 1;
   }
 
+  template<typename Visit>
+  IRS_FORCE_INLINE void ForEachFrame(uint32_t first, uint32_t end,
+                                     Visit&& visit) {
+    if (first >= end) {
+      return;
+    }
+    for (auto f = FrameOf(first); first < end; ++f) {
+      const auto to = std::min(end, FrameEnd(f));
+      visit(f, frames[f], first, to);
+      first = to;
+    }
+  }
+
+  template<typename Visit>
+  void ValuePrefixes(uint32_t first, uint32_t end, Visit& visit) {
+    ForEachFrame(first, end,
+                 [&](uint32_t f, const FrameMeta& m, uint32_t from,
+                     uint32_t to) {
+                   if (decoded[f]) {
+                     for (auto e = from; e < to; ++e) {
+                       visit.Value(e, values[e].AsView(), true);
+                     }
+                     return;
+                   }
+                   leaf->FramePrefixes(*this, f, m, from, to, visit);
+                 });
+  }
+
   bool Complete() const noexcept { return decoded_count == frames.size(); }
 
   void DecodeAll() {

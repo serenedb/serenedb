@@ -1042,71 +1042,59 @@ struct Scan {
 
   template<typename Frames, typename Visit>
   void ByteLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    for (auto f = s.FrameOf(first); first < end; ++f) {
-      const auto& m = s.frames[f];
-      const auto to = std::min(end, s.FrameEnd(f));
-      const bool head = first == m.first_entry;
-      ChainSizes(
-        decoder, s.Data(), s.length_reader, lcps, first, to,
-        head ? m.comp_off : groups.EntryOffset(s.length_reader, m, f, first),
-        CompEnd(m), head ? 0 : std::numeric_limits<uint64_t>::max(), visit);
-      first = to;
-    }
+    s.ForEachFrame(
+      first, end,
+      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
+        const bool head = from == m.first_entry;
+        ChainSizes(
+          decoder, s.Data(), s.length_reader, lcps, from, to,
+          head ? m.comp_off : groups.EntryOffset(s.length_reader, m, f, from),
+          CompEnd(m), head ? 0 : std::numeric_limits<uint64_t>::max(), visit);
+      });
   }
 
   template<typename Frames, typename Visit>
   void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    for (auto f = s.FrameOf(first); first < end; ++f) {
-      const auto& m = s.frames[f];
-      const auto to = std::min(end, s.FrameEnd(f));
-      const auto g = (first - m.first_entry) / kChainRestart;
-      const auto restart = m.first_entry + g * kChainRestart;
-      const auto enc_off = groups.Offset(s.length_reader, m, f, g);
-      if constexpr (Frames::kDedup) {
-        ChainChars(decoder, decoder.LeadMasks(), s.Data(), s.length_reader,
-                   lcps, restart, first, to, enc_off, CompEnd(m), bits, visit);
-      } else if (s.decoded[f]) {
-        for (auto e = first; e < to; ++e) {
-          visit(e, uint64_t{duckdb::Utf8CharacterCount(s.values[e].GetData(),
-                                                       s.values[e].GetSize())});
+    s.ForEachFrame(
+      first, end,
+      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
+        const auto g = (from - m.first_entry) / kChainRestart;
+        const auto restart = m.first_entry + g * kChainRestart;
+        const auto enc_off = groups.Offset(s.length_reader, m, f, g);
+        if constexpr (Frames::kDedup) {
+          ChainChars(decoder, decoder.LeadMasks(), s.Data(), s.length_reader,
+                     lcps, restart, from, to, enc_off, CompEnd(m), bits,
+                     visit);
+        } else if (s.decoded[f]) {
+          for (auto e = from; e < to; ++e) {
+            visit(e, uint64_t{duckdb::Utf8CharacterCount(
+                       s.values[e].GetData(), s.values[e].GetSize())});
+          }
+        } else {
+          WalkInPlace(decoder, s.Data(), s.length_reader, lcps, restart, to,
+                      enc_off, CompEnd(m), chain,
+                      [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
+                        if (e >= from) {
+                          visit(e, uint64_t{duckdb::Utf8CharacterCount(
+                                     v.data(), v.size())});
+                        }
+                        return true;
+                      });
         }
-      } else {
-        WalkInPlace(decoder, s.Data(), s.length_reader, lcps, restart, to,
-                    enc_off, CompEnd(m), chain,
-                    [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
-                      if (e >= first) {
-                        visit(e, uint64_t{duckdb::Utf8CharacterCount(
-                                   v.data(), v.size())});
-                      }
-                      return true;
-                    });
-      }
-      first = to;
-    }
+      });
   }
 
   template<typename Frames, typename Visit>
-  void ValuePrefixes(Frames& s, uint32_t first, uint32_t end, Visit& visit) {
-    for (auto f = s.FrameOf(first); first < end; ++f) {
-      const auto& m = s.frames[f];
-      const auto to = std::min(end, s.FrameEnd(f));
-      if (s.decoded[f]) {
-        for (auto e = first; e < to; ++e) {
-          visit.Value(e, s.values[e].AsView(), true);
-        }
-        first = to;
-        continue;
-      }
-      const auto g = (first - m.first_entry) / kChainRestart;
-      ChainPrefixes(
-        decoder, s.Data(), s.length_reader, lcps,
-        m.first_entry + g * kChainRestart, first, to,
-        groups.Offset(s.length_reader, m, f, g), CompEnd(m), m.raw_len,
-        Reserve(chain, std::min<uint64_t>(visit.Bound(), m.raw_len) +
-                         fsst::kPrefixSlack),
-        visit);
-      first = to;
-    }
+  void FramePrefixes(Frames& s, uint32_t f, const FrameMeta& m, uint32_t first,
+                     uint32_t to, Visit& visit) {
+    const auto g = (first - m.first_entry) / kChainRestart;
+    ChainPrefixes(decoder, s.Data(), s.length_reader, lcps,
+                  m.first_entry + g * kChainRestart, first, to,
+                  groups.Offset(s.length_reader, m, f, g), CompEnd(m),
+                  m.raw_len,
+                  Reserve(chain, std::min<uint64_t>(visit.Bound(), m.raw_len) +
+                                   fsst::kPrefixSlack),
+                  visit);
   }
 
   uint64_t HeapBytes() const noexcept { return group_heap_bytes; }

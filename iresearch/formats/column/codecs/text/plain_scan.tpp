@@ -157,7 +157,7 @@ struct PlainScan final : SegmentScanState {
           return stored;
         });
       }};
-    entries.leaf->ValuePrefixes(entries, first, end, visitor);
+    entries.ValuePrefixes(first, end, visitor);
   }
 
   void SliceInPlace(duckdb::Vector& result, idx_t result_offset, idx_t count) {

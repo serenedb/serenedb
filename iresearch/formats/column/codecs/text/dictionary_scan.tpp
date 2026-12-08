@@ -661,7 +661,7 @@ struct DictionaryScan final : SegmentScanState {
       } else if constexpr (Leaf::kDecodesPrefixes) {
         Open();
         PrefixSlices visitor{args, ascii, keep};
-        entries.leaf->ValuePrefixes(entries, kFirstEntry, n, visitor);
+        entries.ValuePrefixes(kFirstEntry, n, visitor);
       }
     }
     if (nullable) {

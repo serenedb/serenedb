@@ -221,9 +221,16 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
                            const irs::SegmentColumns& col_reader, uint32_t rg,
                            uint32_t end) {
   const auto& groups = g.segments[l.unit.seg].groups;
-  const auto stop = static_cast<uint32_t>(
-    std::min<uint64_t>(end, rg + 1 + std::max<uint64_t>(l.projected_rgs, 1)));
-  for (auto next = std::max(l.projected_rg, rg + 1); next < stop; ++next) {
+  const auto first = rg + 1;
+  const auto declared = std::max(l.projected_rg, first);
+  const auto ahead =
+    std::min(std::max<uint64_t>(l.projected_rgs, 1), l.projected_run - 1);
+  if (uint64_t{declared - first} * 4 > ahead) {
+    return;
+  }
+  const auto stop =
+    static_cast<uint32_t>(std::min<uint64_t>(end, first + ahead));
+  for (auto next = declared; next < stop; ++next) {
     const auto group = RowGroupRows(groups, next);
     if (RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
                      group.end)) {
@@ -235,33 +242,31 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
 
 }  // namespace
 
-uint64_t WorkerAheadBytes(const ScanGlobalState& g) {
-  return std::clamp(kScanAhead / std::max<uint64_t>(g.workers, 1),
-                    kMinWorkerAhead, kMaxWorkerAhead);
-}
-
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
+  const bool searched = g.shape == ScanShape::Stream;
   for (const auto& filter : g.col_filters) {
     if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
-      g.ahead_fields.push_back(filter.field);
+      (searched ? g.ahead_projections : g.ahead_fields).push_back(filter.field);
     }
   }
   for (const auto& projection : g.cs_projections) {
     const auto field = static_cast<irs::field_id>(projection.column_id);
-    if (g.col_filters.empty()) {
+    if (g.col_filters.empty() && !searched) {
       g.ahead_fields.push_back(field);
-    } else if (!absl::c_linear_search(g.ahead_fields, field)) {
+    } else if (!absl::c_linear_search(g.ahead_fields, field) &&
+               !absl::c_linear_search(g.ahead_projections, field)) {
       g.ahead_projections.push_back(field);
     }
-  }
-  if (g.ahead_fields.empty()) {
-    return;
   }
   g.ahead_projected =
     !g.Ordered() && absl::c_none_of(g.col_filters, [](const auto& filter) {
       return filter.is_dynamic;
     });
-  g.ahead_bytes = WorkerAheadBytes(g);
+  g.ahead_bytes =
+    std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
+  if (g.ahead_fields.empty()) {
+    return;
+  }
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
   RowGroupChecks checks;
@@ -310,7 +315,7 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
     }
     MoveReadAhead(g, l, rows.begin);
   }
-  if (g.Ordered()) {
+  if (g.Ordered() || g.ahead_fields.empty()) {
     return;
   }
   const AheadScratch scratch{l.filter_states, l.ahead_cls, l.declare_checks,
@@ -328,6 +333,9 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
                      absl::c_lower_bound(l.ahead_live, rg));
   l.ahead_rg = std::max(l.ahead_rg, rg);
   l.ahead_extents.clear();
+  if (g.ahead_fields.empty()) {
+    l.ahead_rg = std::max(l.ahead_rg, end);
+  }
   while (l.ahead_rg < end &&
          (l.ahead_rgs == 0 || l.ahead_live.size() < l.ahead_rgs)) {
     const auto next = l.ahead_rg++;
@@ -352,7 +360,10 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   }
   const auto passed =
     l.produced_rows - std::exchange(l.ahead_produced, l.produced_rows);
-  if (passed * kProjectedPass >= g.rg_size && !g.ahead_projections.empty()) {
+  if (passed * kProjectedPass < g.rg_size) {
+    l.projected_run = 0;
+  } else if (!g.ahead_projections.empty()) {
+    ++l.projected_run;
     CollectProjected(g, l, columns, row);
     if (g.ahead_projected) {
       CollectProjectedAhead(g, l, columns, rg, end);

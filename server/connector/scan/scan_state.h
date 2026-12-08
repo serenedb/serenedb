@@ -639,6 +639,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t ahead_produced = 0;
   uint64_t projected_until = std::numeric_limits<uint64_t>::max();
   uint64_t projected_rgs = 0;
+  uint64_t projected_run = 0;
   irs::ColFilterClassification ahead_cls;
   RowGroupChecks ahead_checks;
   RowGroupChecks declare_checks;
@@ -765,7 +766,6 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
-uint64_t WorkerAheadBytes(const ScanGlobalState& g);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

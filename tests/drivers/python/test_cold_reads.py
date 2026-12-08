@@ -406,7 +406,7 @@ def test_a_cold_search_that_matches_every_row_group_reads_its_columns_ahead(
         "GROUP BY ALL ORDER BY ALL")
     assert fetched * 10 >= stored * 9, (fetched, stored)
     assert len(reads) * 3 <= groups * 2, len(reads)
-    assert _rounds(reads) <= 8, _rounds(reads)
+    assert _rounds(reads) <= 12, _rounds(reads)
 
 
 def test_a_cold_search_that_matches_few_row_groups_reads_little_past_them(

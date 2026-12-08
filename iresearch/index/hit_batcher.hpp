@@ -25,7 +25,6 @@
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -42,8 +41,7 @@ namespace irs {
 class HitBatcher {
  public:
   HitBatcher(std::span<const ColumnstoreProjection> projections,
-             irs::field_id pk_field_id, bool track_scores,
-             uint64_t ahead_bytes);
+             irs::field_id pk_field_id, bool track_scores, bool prefetch);
 
   HitBatcher(const HitBatcher&) = delete;
   HitBatcher& operator=(const HitBatcher&) = delete;
@@ -137,7 +135,6 @@ class HitBatcher {
 
   void CloseGroup();
   void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
-  void ReadAhead(const duckdb::InputFile& file, uint64_t row, uint64_t read);
   void ScatterGroup(uint64_t anchor, duckdb::idx_t span);
   std::pair<uint64_t, duckdb::idx_t> BuildSel(duckdb::idx_t first,
                                               duckdb::idx_t n);
@@ -166,7 +163,7 @@ class HitBatcher {
   std::span<const ColumnstoreProjection> _projections;
   const irs::field_id _pk_field_id;
   const bool _track_scores;
-  const uint64_t _ahead_bytes;
+  const bool _prefetch;
 
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentColumns* _col_reader = nullptr;
@@ -190,12 +187,6 @@ class HitBatcher {
   uint64_t _group_rg_end = 0;
   uint64_t _rg_cache_begin = 1;
   uint64_t _rg_cache_end = 0;
-  uint64_t _ahead_begin = 0;
-  uint64_t _ahead_end = 0;
-  uint64_t _ahead_next_end = 0;
-  uint64_t _ahead_refill = 0;
-  uint64_t _ahead_hinted = 0;
-  uint64_t _ahead_run = 0;
 
   // Codec scans may zero-copy the output (e.g. FixedSizeScan SetData's the
   // vector straight at the pinned block), so every batch goes through

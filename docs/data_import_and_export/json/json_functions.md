@@ -122,6 +122,8 @@ Examples using a solar-system dataset:
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_022" />
 
+Dot notation reads a member as `->` does, and a subscript reads an array element ([0-based](../../data_import_and_export/json/overview.md#indexing)):
+
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_023" />
 
 <SqlLogicTest id="data_import_and_export/json/json_functions/example_024" />

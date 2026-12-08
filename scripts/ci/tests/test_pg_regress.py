@@ -336,7 +336,7 @@ def test_the_regression_tests_join_whichever_suites_a_run_has(argv, suites):
 def test_a_run_validating_only_the_changed_postgres_tests_keeps_the_regression_tests_it_asked_for():
     units = [Unit(uid, uid.split(":")[0], None) for uid in (
         "postgres:pg-wire-simple:pg/a.test", "postgres:pg-regress:boolean", "pg-regress:boolean")]
-    assert cli.keep_changed_postgres(units, []) == units[1:]
+    assert cli.keep_changed(units, [], {"postgres"}) == units[1:]
 
 
 def test_a_private_server_that_hangs_or_dies_when_its_test_ends_fails_the_unit():

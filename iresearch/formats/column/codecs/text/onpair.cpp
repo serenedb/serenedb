@@ -143,6 +143,7 @@ struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::OnPair;
   static constexpr bool kStoredSizes = false;
   static constexpr bool kDecodesPrefixes = true;
+  static constexpr bool kWalksGroups = false;
   using Fetch = onpair::Fetch;
 
   template<typename Frames>

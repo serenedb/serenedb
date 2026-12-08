@@ -625,6 +625,7 @@ struct Scan {
   static constexpr ByteCodec kCodec = Impl::kCodec;
   static constexpr bool kStoredSizes = false;
   static constexpr bool kDecodesPrefixes = true;
+  static constexpr bool kWalksGroups = true;
   using Fetch = fsst_front::Fetch<Impl>;
 
   template<typename Frames>

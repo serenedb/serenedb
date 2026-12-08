@@ -170,6 +170,7 @@ struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::FsstPlus;
   static constexpr bool kStoredSizes = false;
   static constexpr bool kDecodesPrefixes = true;
+  static constexpr bool kWalksGroups = false;
   using Fetch = fsst_plus::Fetch;
 
   template<typename Frames>

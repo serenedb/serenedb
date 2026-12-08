@@ -149,16 +149,16 @@ query
 EXPLAIN SELECT count(*) FROM ssp WHERE s <> '';
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────╮
-│ Aggregates: count_star()           │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ─┴─────────────────╮
-│ Table: ssp                         │
-│ Output: row-count only             │
-│ Column Filter: octet_length(s) > 0 │
-│ ~8,000 rows                        │
-╰────────────────────────────────────╯
+╭─ UNGROUPED_AGGREGATE ────╮
+│ Aggregates: count_star() │
+│ ~1 row                   │
+╰─────────────┬────────────╯
+╭─ IRESEARCH_SCAN ─────────╮
+│ Table: ssp               │
+│ Output: row-count only   │
+│ Column Filter: s != ''   │
+│ ~8,000 rows              │
+╰──────────────────────────╯
 
 
 query

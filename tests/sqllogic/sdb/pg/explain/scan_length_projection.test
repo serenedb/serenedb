@@ -194,7 +194,7 @@ EXPLAIN (FORMAT compact) SELECT sum(length(d)) FROM slk WHERE d <> '';
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
-  IRESEARCH_SCAN (est=4000) Table: slk; Projections: length(d); Column Filter: (octet_length(d) > 0)
+  IRESEARCH_SCAN (est=4000) Table: slk; Projections: length(d); Column Filter: (d != '')
 
 
 query
@@ -202,7 +202,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM slk WHERE octet_length(l) > 0;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=4000) Table: slk; Output: row-count only; Column Filter: (octet_length(l) > 0)
+  IRESEARCH_SCAN (est=4000) Table: slk; Output: row-count only; Column Filter: (l != '')
 
 
 query
@@ -516,7 +516,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_codes WHERE pl <> '';
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=4000) Table: slk_codes; Output: row-count only; Column Filter: (octet_length(pl) > 0)
+  IRESEARCH_SCAN (est=4000) Table: slk_codes; Output: row-count only; Column Filter: (pl != '')
 
 
 query
@@ -775,6 +775,8 @@ query
 EXPLAIN (FORMAT compact) SELECT sum(len(d)), sum(character_length(f)) FROM slk;
 ----
 QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=20000) Table: slk; Projections: len(d), character_length(f)
 
 
 query
@@ -801,6 +803,9 @@ query
 EXPLAIN (FORMAT compact) SELECT sum(length(b)), sum(octet_length(b)) FROM slk_bytea;
 ----
 QUERY PLAN
+PROJECTION (est=1) Projections: sum(length(b)), sum(octet_length(b))
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=5000) Table: slk_bytea; Projections: octet_length(b)
 
 
 query

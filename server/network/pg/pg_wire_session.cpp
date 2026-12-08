@@ -502,7 +502,6 @@ bool PgWireSession<Kind>::SetupConnection() {
   client_config.get_result_collector = MakeWireCollector;
   client_config.enable_progress_bar = true;
   client_config.print_progress_bar = false;
-  client_config.progress_update_interval_ms = 100;
   // Fires per chunk on every write sink (INSERT/DELETE/UPDATE/MERGE and
   // COPY ... TO), so every write statement reports exact tuple/byte counts.
   client_config.sink_progress_callback =

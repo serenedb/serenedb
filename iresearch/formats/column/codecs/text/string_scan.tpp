@@ -602,7 +602,19 @@ void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
   auto& frames = fetch.frames;
   fetch.Read(base, rows, count, result, result_sel, result_offset);
   auto& order = frames.order;
-  if (order.size() > 1) {
+  auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
+  if constexpr (Scan::kShape == Shape::Dictionary) {
+    if (const auto* lengths = fetch.template Lengths<Scan, O>(
+          segment, frames.decoded ? 0 : order.size())) {
+      for (const auto& one : order) {
+        out[one.at] = lengths[one.entry];
+      }
+      return;
+    }
+    absl::c_sort(order, [](const EntryAt& l, const EntryAt& r) {
+      return l.entry < r.entry;
+    });
+  } else if (order.size() > 1) {
     if constexpr (Scan::kDecodesWhole) {
       if (!frames.decoded && fetch.PlanBatch(base)) {
         frames.decoded = DecodeWhole<Scan>(segment);
@@ -612,7 +624,6 @@ void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
       SDB_ASSERT(!whole);
     }
   }
-  auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
   if (frames.decoded) {
     const auto* values =
       duckdb::FlatVector::GetData<string_t>(frames.decoded->Dictionary()->data);

@@ -125,6 +125,33 @@ struct DictionaryFetch final : SegmentScanState {
     code_frames.reset();
     frames.decoded = CachedDictionary(segment.cache_slot);
     room = HasRoom(segment.cache_slot, DictionaryBytes(frames.header));
+    lengths = {};
+    lengths_probed = {};
+    sized = 0;
+  }
+
+  template<typename Scan, ColumnOutput O>
+  const int64_t* Lengths(const ColumnSegment& segment, uint64_t touched) {
+    auto& array = lengths[LengthSlot<O>()];
+    if (!array && !std::exchange(lengths_probed[LengthSlot<O>()], true) &&
+        Touched(segment.cache_slot)) {
+      const auto& slot = segment.cache_slot;
+      if (const auto hit = slot.cache->Get<DecodedArray>(
+            SegmentCacheKey<DecodedArray>(slot.file_id, slot.file_offset, "#",
+                                          Scan::template kLengthsKey<O>))) {
+        array = hit->Array();
+      }
+    }
+    if (!array) {
+      sized += touched;
+      if (touched == 0 ||
+          sized * kSizedEntriesShare < frames.header.entry_count) {
+        return nullptr;
+      }
+      Scan scan{segment, segment.Pin(), {.output = O}};
+      array = scan.template EntryLengths<O>(true);
+    }
+    return duckdb::FlatVector::GetData<int64_t>(array->data);
   }
 
   void Read(data_ptr_t base, const idx_t* rows, idx_t count,
@@ -211,6 +238,10 @@ struct DictionaryFetch final : SegmentScanState {
   FetchFrames<Leaf> frames;
   bool room = false;
   std::optional<RowCodes> code_frames;
+  std::array<duckdb::buffer_ptr<duckdb::DictionaryEntry>, kLengthOutputCount>
+    lengths;
+  std::array<bool, kLengthOutputCount> lengths_probed{};
+  uint64_t sized = 0;
 };
 
 class FilterVerdicts {

@@ -108,6 +108,83 @@ banana
 cherry
 
 
+statement ok
+CREATE TABLE td_inc(id INTEGER PRIMARY KEY, body VARCHAR)
+
+
+statement ok
+INSERT INTO td_inc VALUES (1, 'apple banana cherry'), (2, 'apple date')
+
+
+statement ok
+CREATE INDEX td_inc_idx ON td_inc USING inverted(body td_simple) INCLUDE (body)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) FROM td_inc_idx WHERE length(body) > 4
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=0) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
+    HASH_GROUP_BY (est=0) Groups: #0
+      FILTER (est=1) Expression: (length(sdb_inverted_index_term$body) > 4)
+        IRESEARCH_SCAN (est=4) Index: td_inc_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+
+
+query
+SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
+FROM td_inc_idx WHERE length(body) > 4 ORDER BY term
+----
+term	docs
+apple	2
+banana	1
+cherry	1
+
+
+statement error
+SELECT ts_dict_agg(body) FROM td_inc_idx
+WHERE CASE WHEN body @@ 'apple' THEN 1 ELSE 0 END = 1
+----
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: `@@` and its shorthands are evaluated by the index only, and it can't evaluate this condition.
+
+
+statement ok
+DROP TABLE td_inc
+
+
+# Column conditions reach the scan in any conjunct order, volatile ones too.
+statement ok
+CREATE TABLE td_col(id INTEGER PRIMARY KEY, body VARCHAR, s VARCHAR, n INTEGER)
+
+statement ok
+INSERT INTO td_col VALUES (1, 'apple banana', '7', 2), (2, 'cherry date', '3', 1), (3, 'apple fig', '9', 2)
+
+statement ok
+CREATE INDEX td_col_idx ON td_col USING inverted(body td_simple)
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE length(s) = 1 AND CAST(s AS INTEGER) > 5
+----
+list_sort
+{apple,banana,fig}
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE CAST(s AS INTEGER) > 5 AND length(s) = 1
+----
+list_sort
+{apple,banana,fig}
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE n + random() * 0 > 1 AND id < 3
+----
+list_sort
+{apple,banana}
+
+statement ok
+DROP TABLE td_col
+
+
 # Scalar term-dictionary aggregates: the min/max term (across both segments).
 query TT
 SELECT ts_dict_min(body) AS lo,

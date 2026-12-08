@@ -42,6 +42,7 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/index/storage_versions.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -419,7 +420,8 @@ std::vector<irs::field_id> DistinctColumns(
 bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {
   SDB_IF_FAILURE("search_backfill_rewrites_all") { return false; }
   const auto& segment = view.Base();
-  if (segment.InMemory()) {
+  if (segment.InMemory() ||
+      segment.Entry().version != irs::BuildVersions().written) {
     return false;
   }
   const auto kinds = segment.Files().kinds;

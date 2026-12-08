@@ -149,6 +149,7 @@ std::shared_ptr<const Segment> OpenWritten(
     keep_columns ? kColumnFiles : (keep_index ? kIndexFiles : 0);
   SDB_ASSERT(!kept.from ||
              (kept.from->Entry().version == BuildVersions().written &&
+              (kept.from->Files().kinds & kept_kinds) != 0 &&
               (tracker.Kinds() & kept_kinds) == 0));
   SegmentMeta kept_index;
   if (keep_index) {
@@ -194,10 +195,9 @@ std::shared_ptr<const Segment> OpenWritten(
   if (kept.from) {
     const auto part = static_cast<size_t>(absl::c_find(kFileParts, kept_kinds) -
                                           kFileParts.begin());
-    if (auto* set = kept.from->_parts[part]) {
-      set->Hold(part);
-      segment->_parts[part] = set;
-    }
+    auto* set = kept.from->_parts[part];
+    set->Hold(part);
+    segment->_parts[part] = set;
   }
   segment->_reader.Get([&] { return std::move(reader); });
   tracker.Disown();

@@ -727,7 +727,7 @@ SELECT (cell).col, (cell).row, (cell).x, (cell).y
 FROM (
   SELECT unnest(ST_AsGrid('POLYGON((0 0, 4 0, 4 2, 0 2, 0 0))'::GEOMETRY, 2, 1, false)) AS cell
 ) AS grid
-ORDER BY col, row;
+ORDER BY 1, 2;
 ----
 col	row	x	y
 0	0	1	0.5

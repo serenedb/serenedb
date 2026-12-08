@@ -2286,7 +2286,14 @@ TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
   refused([](Terms& t) { t.fields[1].index = {}; }, ERRCODE_INDEX_CORRUPTED);
   refused([](Terms& t) { t.fields[1].index.masks.push_back(0); },
           ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[1].index.bits[0] = 64; },
+          ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[1].last_block = t.fields[1].first_block; },
+          ERRCODE_INDEX_CORRUPTED);
   refused([](Terms& t) { t.fields[2].record.size = 0; },
+          ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { ++t.fields[2].record.size; }, ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[2].width = irs::term_dict::kMaxStride + 1; },
           ERRCODE_INDEX_CORRUPTED);
   refused([](Terms& t) { t.ordinal_bytes = 0; }, ERRCODE_FEATURE_NOT_SUPPORTED);
   refused(
@@ -2475,6 +2482,81 @@ TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
       member(field, 0, "string", single_record);
     },
     ERRCODE_FEATURE_NOT_SUPPORTED);
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(4, "min", 1U << 20);
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [&](duckdb::BinarySerializer& dict) {
+      single_record(dict);
+      dict.WriteProperty<uint32_t>(14, "fsst_table", 1U << 20);
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty(5, "record",
+                         std::string(irs::term_dict::kMaxRecordBytes + 1, 'r'));
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(
+        5, "record", static_cast<uint32_t>(irs::term_dict::kMaxRecordBytes));
+    });
+  });
+  constexpr auto kRanges = static_cast<uint32_t>(irs::IndexFeatures::Ranges);
+  const auto level_of = [](uint32_t features) {
+    return [features](duckdb::BinarySerializer& dict) {
+      dict.WriteList(
+        15, "levels", 1,
+        [features](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+          list.WriteObject([features](duckdb::BinarySerializer& level) {
+            level.WriteProperty<uint32_t>(0, "features", features);
+            level.WriteProperty<uint64_t>(1, "term_count", 2);
+            level.WriteProperty<uint64_t>(2, "doc_count", 1);
+            level.WriteProperty<uint32_t>(3, "width", 8);
+            level.WriteProperty(6, "max", std::string{"b"});
+            level.WriteProperty<uint32_t>(7, "first_block", 0);
+            level.WriteProperty<uint32_t>(10, "last_block", 0);
+            level.WriteProperty<uint32_t>(11, "last_entry", 0);
+          });
+        });
+    };
+  };
+  refused_field([&](duckdb::BinarySerializer& field) {
+    numeric(field, [&](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(3, "width", 8);
+      single_record(dict);
+      level_of(0)(dict);
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    numeric(field, [&](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(0, "features", kRanges);
+      dict.WriteProperty<uint32_t>(3, "width", 8);
+      single_record(dict);
+      level_of(kRanges)(dict);
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [&](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(0, "features", kRanges);
+      dict.WriteProperty<uint64_t>(1, "term_count", 2);
+      dict.WriteProperty<uint64_t>(2, "doc_count", 1);
+      dict.WriteProperty<uint32_t>(3, "width", 8);
+      dict.WriteProperty(6, "max", std::string{"b"});
+      dict.WriteProperty<uint32_t>(7, "first_block", 0);
+      dict.WriteProperty<uint32_t>(10, "last_block", 0);
+      dict.WriteProperty<uint32_t>(11, "last_entry", 0);
+      level_of(kRanges)(dict);
+    });
+  });
 
   RewriteTerms(terms);
   Open(dir());

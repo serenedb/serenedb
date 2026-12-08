@@ -21,7 +21,6 @@
 #include "iresearch/index/segment.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <array>
 #include <duckdb/common/exception.hpp>
@@ -184,25 +183,22 @@ std::shared_ptr<const Segment> OpenWritten(
     columns->OpenIndex(std::move(index), directory->Hnsw());
     reader = std::move(columns);
   }
-  auto parts = MakeParts(directory, files, written);
-  absl::Cleanup release = [&] { ReleaseParts(parts); };
+  auto segment = std::make_shared<Segment>(Segment::Private{}, Segment::Parts{},
+                                           SegmentEntry{
+                                             .files = files,
+                                             .rows = docs,
+                                             .version = BuildVersions().written,
+                                           },
+                                           SegmentBytes(files.sizes));
+  segment->_parts = MakeParts(directory, files, written);
   if (kept.from) {
     const auto part = static_cast<size_t>(absl::c_find(kFileParts, kept_kinds) -
                                           kFileParts.begin());
     if (auto* set = kept.from->_parts[part]) {
       set->Hold(part);
-      parts[part] = set;
+      segment->_parts[part] = set;
     }
   }
-  auto segment =
-    std::make_shared<const Segment>(Segment::Private{}, parts,
-                                    SegmentEntry{
-                                      .files = files,
-                                      .rows = docs,
-                                      .version = BuildVersions().written,
-                                    },
-                                    SegmentBytes(files.sizes));
-  std::move(release).Cancel();
   segment->_reader.Get([&] { return std::move(reader); });
   tracker.Disown();
   return segment;

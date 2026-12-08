@@ -97,9 +97,7 @@ HnswData HnswIndex::Decode(duckdb::InputFileReader& in,
     data.stats = ReadQuantizerStats(in, _meta.header.quant, _meta.header.d,
                                     EffectiveQuantMetric(_meta.header.metric),
                                     /*row_major=*/true);
-    if (!data.stats) {
-      return HnswData{};
-    }
+    SDB_ASSERT(data.stats);
     if (QuantizerNeedsCentroid(_meta.header.quant)) {
       read_floats(data.centroid, _meta.header.d);
     }

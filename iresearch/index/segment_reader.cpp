@@ -262,11 +262,7 @@ PieceTermReader& SegmentReader::AddPiece(FieldMeta meta, uint32_t width) {
 
 void SegmentReader::SealPiece(PieceTermReader& reader, uint64_t docs,
                               uint64_t total_freq) {
-  SDB_ASSERT(&reader == &_pieces.back());
-  if (reader.size() == 0) {
-    _pieces.pop_back();
-    return;
-  }
+  SDB_ASSERT(&reader == &_pieces.back() && reader.size() != 0);
   reader.Seal(docs, total_freq);
   AddDict(reader.meta().id, reader);
 }

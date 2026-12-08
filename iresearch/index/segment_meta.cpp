@@ -26,6 +26,7 @@
 
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 
@@ -178,9 +179,24 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
   }
 }
 
+template<typename Enum>
+Enum ReadKnown(duckdb::BinaryDeserializer& obj, duckdb::field_id_t property,
+               const char* tag, std::string_view index, field_id id) {
+  const auto value = obj.ReadProperty<uint8_t>(property, tag);
+  if (!magic_enum::enum_contains<Enum>(value)) [[unlikely]] {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(index, " of field ", id, " has ", tag, " ", uint32_t{value},
+              ", which this release of SereneDB does not have; it was written "
+              "by a newer release"));
+  }
+  return static_cast<Enum>(value);
+}
+
 HnswEntry ReadHnsw(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
+  const auto id = obj.ReadProperty<uint64_t>(kHnswId, "id");
   HnswEntry entry{
-    .id = obj.ReadProperty<uint64_t>(kHnswId, "id"),
+    .id = id,
     .meta =
       {
         .offset = obj.ReadProperty<uint64_t>(kHnswOffset, "offset"),
@@ -188,10 +204,10 @@ HnswEntry ReadHnsw(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
         .header =
           {
             .d = obj.ReadProperty<uint32_t>(kHnswD, "d"),
-            .metric = static_cast<VectorMetric>(
-              obj.ReadProperty<uint8_t>(kHnswMetric, "metric")),
-            .quant = static_cast<VectorQuantization>(
-              obj.ReadProperty<uint8_t>(kHnswQuant, "quant")),
+            .metric = ReadKnown<VectorMetric>(obj, kHnswMetric, "metric",
+                                              "HNSW index", id),
+            .quant = ReadKnown<VectorQuantization>(obj, kHnswQuant, "quant",
+                                                   "HNSW index", id),
             .record_size =
               obj.ReadProperty<uint32_t>(kHnswRecordSize, "record_size"),
             .rows = obj.ReadProperty<uint64_t>(kHnswRows, "rows"),
@@ -209,16 +225,17 @@ HnswEntry ReadHnsw(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
 }
 
 IvfEntry ReadIvf(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
+  const auto id = obj.ReadProperty<uint64_t>(kIvfId, "id");
   IvfEntry entry{
-    .id = obj.ReadProperty<uint64_t>(kIvfId, "id"),
+    .id = id,
     .meta =
       {
         .offset = obj.ReadProperty<uint64_t>(kIvfOffset, "offset"),
         .size = obj.ReadProperty<uint64_t>(kIvfSize, "size"),
         .stats = obj.ReadProperty<uint64_t>(kIvfStats, "stats"),
         .d = obj.ReadProperty<uint32_t>(kIvfD, "d"),
-        .metric = static_cast<VectorMetric>(
-          obj.ReadProperty<uint8_t>(kIvfMetric, "metric")),
+        .metric =
+          ReadKnown<VectorMetric>(obj, kIvfMetric, "metric", "IVF index", id),
         .level = obj.ReadProperty<uint32_t>(kIvfLevel, "level"),
       },
   };

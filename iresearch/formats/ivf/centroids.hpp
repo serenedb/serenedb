@@ -160,7 +160,6 @@ class CentroidsTree {
 
   const duckdb::InputFile& File() const noexcept { return _file; }
   size_t Dim() const noexcept { return _meta.d; }
-  VectorMetric Metric() const noexcept { return _meta.metric; }
   bool Empty() const noexcept { return _meta.d == 0; }
   size_t Levels() const noexcept { return size_t{_meta.level} + 1; }
   uint64_t QuantStatsOffset() const noexcept { return _meta.stats; }

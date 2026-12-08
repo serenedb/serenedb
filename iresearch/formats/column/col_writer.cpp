@@ -32,7 +32,6 @@
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
-#include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -45,7 +44,7 @@ ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
 }
 
 ColWriter::~ColWriter() {
-  if (_out.Opened() && !_committed) {
+  if (_out.Opened()) {
     Rollback();
   }
 }
@@ -143,7 +142,7 @@ bool ColWriter::Commit(uint64_t target_row,
     return true;
   }
   SegmentMeta meta;
-  if (_columns.empty() && !_out.Opened()) {
+  if (_columns.empty()) {
     _reader = std::make_shared<SegmentReader>(*_db, nullptr, SegmentMeta{});
     _committed = true;
     return true;

@@ -798,6 +798,97 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
   ASSERT_SQL_ERROR(dir.OpenIndex(kSegment), ERRCODE_DATA_CORRUPTED);
 }
 
+std::string Refusal(absl::FunctionRef<void()> open, int code) {
+  try {
+    open();
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(code, e.error().errcode) << e.what();
+    return e.what();
+  }
+  ADD_FAILURE() << "expected irs::SqlException";
+  return {};
+}
+
+std::string OpenRefusal(uint64_t size, uint8_t metric, uint8_t quant,
+                        int code) {
+  constexpr std::string_view kSegment = "refused";
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  dir.Seal(kSegment, [&](duckdb::BinarySerializer& out) {
+    out.WriteList(irs::kSegHnsw, "hnsw", 1,
+                  [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+                    list.WriteObject([&](duckdb::BinarySerializer& obj) {
+                      obj.WriteProperty<uint64_t>(0, "id", kVec);
+                      obj.WriteProperty<uint64_t>(1, "offset", 0);
+                      obj.WriteProperty<uint64_t>(2, "size", size);
+                      obj.WriteProperty<uint32_t>(3, "d", kDim);
+                      obj.WriteProperty<uint8_t>(4, "metric", metric);
+                      obj.WriteProperty<uint8_t>(5, "quant", quant);
+                      obj.WriteProperty<uint32_t>(6, "record_size", 0);
+                      obj.WriteProperty<uint64_t>(7, "rows", 1);
+                      obj.WriteProperty<bool>(8, "rotated", false);
+                    });
+                  });
+  });
+  return Refusal([&] { dir.OpenIndex(kSegment); }, code);
+}
+
+TEST(HnswGraphFormatTest, AnIndexOutsideTheIndexFileIsCorrupted) {
+  constexpr auto kL2 = static_cast<uint8_t>(irs::VectorMetric::L2Sqr);
+  constexpr auto kNone = static_cast<uint8_t>(irs::VectorQuantization::None);
+  const auto past_end = OpenRefusal(16, kL2, kNone, ERRCODE_INDEX_CORRUPTED);
+  EXPECT_NE(std::string::npos,
+            past_end.find("HNSW index of field 1 out of range (offset 0, "
+                          "size 16)"))
+    << past_end;
+  const auto missing = OpenRefusal(0, kL2, kNone, ERRCODE_INDEX_CORRUPTED);
+  EXPECT_NE(std::string::npos, missing.find("refers to a missing `.idx` file"))
+    << missing;
+}
+
+TEST(HnswGraphFormatTest, AnUnknownMetricOrQuantizationIsRefused) {
+  constexpr auto kL2 = static_cast<uint8_t>(irs::VectorMetric::L2Sqr);
+  constexpr auto kNone = static_cast<uint8_t>(irs::VectorQuantization::None);
+  const auto metric = OpenRefusal(0, 200, kNone, ERRCODE_FEATURE_NOT_SUPPORTED);
+  EXPECT_NE(std::string::npos,
+            metric.find("HNSW index of field 1 has metric 200, which this "
+                        "release of SereneDB does not have"))
+    << metric;
+  const auto quant = OpenRefusal(0, kL2, 200, ERRCODE_FEATURE_NOT_SUPPORTED);
+  EXPECT_NE(std::string::npos,
+            quant.find("HNSW index of field 1 has quant 200, which this "
+                       "release of SereneDB does not have"))
+    << quant;
+}
+
+TEST(HnswGraphFormatTest, AnIndexThatEndsBeforeItsDataIsCorrupted) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  const auto reader =
+    BuildIndex(dir, MakeVectors(200, 17), irs::VectorMetric::L2Sqr,
+               irs::VectorQuantization::None);
+  ASSERT_EQ(1U, reader.size());
+  const auto& segment = reader[0].Base();
+  auto meta = irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Files());
+  ASSERT_EQ(1U, meta.hnsw.size());
+  --meta.hnsw.front().meta.size;
+  const irs::SegmentReader shorter{dir.Db(),
+                                   dir.Fs(),
+                                   dir.Root(),
+                                   segment.Files(),
+                                   {
+                                     .terms = std::move(meta.terms),
+                                     .norms = std::move(meta.norms),
+                                     .hnsw = std::move(meta.hnsw),
+                                     .ivf = std::move(meta.ivf),
+                                   },
+                                   dir.Directory()->Hnsw()};
+  const auto message = Refusal([&] { shorter.Hnsw(kVec)->Load(irs::Serial); },
+                               ERRCODE_INDEX_CORRUPTED);
+  EXPECT_NE(std::string::npos, message.find("HNSW index of field 1 ends at"))
+    << message;
+}
+
 INSTANTIATE_TEST_SUITE_P(
   metrics, HnswIndexTest,
   ::testing::Combine(

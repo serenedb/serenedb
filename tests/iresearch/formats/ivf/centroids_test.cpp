@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstring>
 #include <duckdb.hpp>
+#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
@@ -294,6 +295,26 @@ TEST(centroids_builder_test, root_is_read_from_the_index_file) {
   EXPECT_EQ(0, empty_tree.Root().size);
   EXPECT_EQ(1, empty_tree.Levels());
   EXPECT_EQ(d, empty_tree.Dim());
+}
+
+TEST(centroids_meta_test, an_unknown_metric_is_refused) {
+  duckdb::DuckDB db;
+  ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
+  dir.Seal("seg", [](duckdb::BinarySerializer& out) {
+    out.WriteList(kSegIvf, "ivf", 1,
+                  [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+                    list.WriteObject([](duckdb::BinarySerializer& obj) {
+                      obj.WriteProperty<uint64_t>(0, "id", 1);
+                      obj.WriteProperty<uint64_t>(1, "offset", 0);
+                      obj.WriteProperty<uint64_t>(2, "size", 0);
+                      obj.WriteProperty<uint64_t>(3, "stats", 0);
+                      obj.WriteProperty<uint32_t>(4, "d", 4);
+                      obj.WriteProperty<uint8_t>(5, "metric", 200);
+                      obj.WriteProperty<uint32_t>(6, "level", 0);
+                    });
+                  });
+  });
+  ASSERT_SQL_ERROR(dir.OpenIndex("seg"), ERRCODE_FEATURE_NOT_SUPPORTED);
 }
 
 // The optional gathered-centroid span returns, per vector, the same centroid

@@ -280,6 +280,23 @@ TEST_F(VectorSimilarityQueryTest, ScoredLeadAndProbe) {
   }
 }
 
+TEST_F(VectorSimilarityQueryTest, RadiusOfAnotherDimensionMatchesNothing) {
+  Build(100);
+  irs::ByRadius filter;
+  *filter.mutable_field_id() = kVec;
+  auto& opts = *filter.mutable_options();
+  opts.query.assign(kDim + 1, 0.f);
+  opts.column_id = kVec;
+  opts.ann_id = kVec;
+  opts.metric = irs::VectorMetric::L2Sqr;
+  opts.quant = irs::VectorQuantization::SQ8;
+  opts.radius = 100000.f;
+  const tests::PreparedFilter prepared{filter, _reader};
+  ASSERT_EQ(1U, prepared.size());
+  ASSERT_NE(nullptr, prepared.Query(0));
+  EXPECT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
+}
+
 TEST_F(VectorSimilarityQueryTest, KnnScoresAreTheSameInHitsLeadAndTop) {
   Build(300);
   irs::VectorSimilarityScorer scorer;

@@ -34,10 +34,8 @@ namespace irs::term_dict {
 
 DictTrie BuildTrie(const FieldHead& head, bytes_view prefix, uint32_t blocks,
                    const Separators& separators, DictSections&& sections) {
+  SDB_ASSERT(blocks > 1);
   DictTrie trie;
-  if (blocks == 1) {
-    return trie;
-  }
   SDB_ASSERT(size_t{head.first_block} + blocks <= separators.offsets.size());
   const auto slice = Slice(separators, head.first_block, blocks - 1);
   const bool gated = GatesTerms(head.member, head.width);

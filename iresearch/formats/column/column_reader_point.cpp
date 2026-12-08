@@ -151,7 +151,8 @@ void ColumnReader::PointReader::FetchBlock(OpenBlock& block,
                                            duckdb::idx_t offset) {
   FetchSegmentRows(*block.segment, block.state, _local.data(), _local.size(),
                    out, sel, offset);
-  if (!BorrowsBlockStrings(*block.segment) || IsLength(block.state.spec.output)) {
+  if (!BorrowsBlockStrings(*block.segment) ||
+      IsLength(block.state.spec.output)) {
     return;
   }
   auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out);

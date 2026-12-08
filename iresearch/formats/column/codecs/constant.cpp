@@ -186,16 +186,17 @@ void ScanAs(const ColumnSegment& segment, ColumnScanState& state,
       return;
     }
   }
-  WithValue<T, O>(segment, Bytes(state), result, state.spec.args, [&](auto value) {
-    auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
-    if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
-      std::fill_n(data + result_offset, scan_count, value);
-      return;
-    }
-    data[0] = value;
-    result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
-    duckdb::FlatVector::SetSize(result, duckdb::count_t(scan_count));
-  });
+  WithValue<T, O>(
+    segment, Bytes(state), result, state.spec.args, [&](auto value) {
+      auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
+      if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
+        std::fill_n(data + result_offset, scan_count, value);
+        return;
+      }
+      data[0] = value;
+      result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+      duckdb::FlatVector::SetSize(result, duckdb::count_t(scan_count));
+    });
 }
 
 template<typename T>

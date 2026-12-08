@@ -330,10 +330,10 @@ class PrefixSlices {
         need = size >= _end ? _end : size + 1;
       } else {
         slice = duckdb::SubstringCodePoints(prefix, _args.skip, _args.take);
-        const uint64_t end =
-          slice.empty() ? size
-                        : static_cast<uint64_t>(slice.data() + slice.size() -
-                                                prefix.data());
+        const uint64_t end = slice.empty()
+                               ? size
+                               : static_cast<uint64_t>(
+                                   slice.data() + slice.size() - prefix.data());
         if (end < size) {
           need = end;
           if (end >= _want) {

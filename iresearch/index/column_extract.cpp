@@ -48,9 +48,8 @@ size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
   return fields.size();
 }
 
-duckdb::Vector& GatherScratch(
-  std::unique_ptr<irs::codecs::VectorScratch>& slot,
-  const duckdb::LogicalType& type) {
+duckdb::Vector& GatherScratch(std::unique_ptr<irs::codecs::VectorScratch>& slot,
+                              const duckdb::LogicalType& type) {
   auto& scratch = ResetScratch(slot, type);
   duckdb::FlatVector::ValidityMutable(scratch).Reset();
   return scratch;

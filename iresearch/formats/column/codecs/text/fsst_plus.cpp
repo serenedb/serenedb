@@ -266,16 +266,16 @@ struct Scan : EntryScan {
     s.ForEachFrame(
       first, end,
       [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        WalkEntries(
-          s, f, m, from, to,
-          [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
-            IRS_FORCE_INLINE {
-              const auto dec = decoder.DecodedSize(s.Data() + enc_off, enc);
-              if (dec > enc * fsst::kMaxExpansion) [[unlikely]] {
-                ThrowCorrupted("text", "entry is inconsistent");
-              }
-              visit(e, Prefix(id).size() + dec);
-            });
+        WalkEntries(s, f, m, from, to,
+                    [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
+                      IRS_FORCE_INLINE {
+                        const auto dec =
+                          decoder.DecodedSize(s.Data() + enc_off, enc);
+                        if (dec > enc * fsst::kMaxExpansion) [[unlikely]] {
+                          ThrowCorrupted("text", "entry is inconsistent");
+                        }
+                        visit(e, Prefix(id).size() + dec);
+                      });
       });
   }
 
@@ -293,16 +293,16 @@ struct Scan : EntryScan {
     s.ForEachFrame(
       first, end,
       [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        WalkEntries(
-          s, f, m, from, to,
-          [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
-            IRS_FORCE_INLINE {
-              const auto chars = decoder.Chars(s.Data() + enc_off, enc, masks);
-              if (!chars) [[unlikely]] {
-                ThrowCorrupted("text", "entry is inconsistent");
-              }
-              visit(e, prefix_chars[id] + *chars);
-            });
+        WalkEntries(s, f, m, from, to,
+                    [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
+                      IRS_FORCE_INLINE {
+                        const auto chars =
+                          decoder.Chars(s.Data() + enc_off, enc, masks);
+                        if (!chars) [[unlikely]] {
+                          ThrowCorrupted("text", "entry is inconsistent");
+                        }
+                        visit(e, prefix_chars[id] + *chars);
+                      });
       });
   }
 
@@ -316,45 +316,44 @@ struct Scan : EntryScan {
     uint32_t held = kNoId;
     uint32_t prev = kNoId;
     uint64_t need = 0;
-    WalkEntries(
-      s, f, m, first, to,
-      [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
-        IRS_FORCE_INLINE {
-          const auto prefix = Prefix(id);
-          if (id == prev && prefix.size() >= need) {
-            visit.Same(e);
-            return;
-          }
-          std::string_view value = prefix;
-          bool whole = enc == 0;
-          const auto decode = [&](uint64_t want) IRS_FORCE_INLINE {
-            if (held != id) {
-              if (!prefix.empty()) {
-                std::memcpy(out, prefix.data(), prefix.size());
-              }
-              held = id;
-            }
-            const auto rest = want - prefix.size();
-            const auto dec = decoder.DecodePrefix(s.Data() + enc_off, enc,
-                                                  out + prefix.size(), rest);
-            if (dec > rest + fsst::kPrefixSlack) [[unlikely]] {
-              ThrowCorrupted("text", "entry is inconsistent");
-            }
-            value = {out, prefix.size() + dec};
-            whole = dec < rest || value.size() >= limit;
-          };
-          if (const auto want = std::min(visit.Want(), limit);
-              !whole && prefix.size() < want) {
-            decode(want);
-          }
-          need = visit.Value(e, value, whole);
-          if (need > value.size() && !whole) {
-            decode(std::min(need, limit));
-            need = visit.Value(e, value, whole);
-            SDB_ASSERT(need <= value.size() || whole);
-          }
-          prev = id;
-        });
+    WalkEntries(s, f, m, first, to,
+                [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
+                  IRS_FORCE_INLINE {
+                    const auto prefix = Prefix(id);
+                    if (id == prev && prefix.size() >= need) {
+                      visit.Same(e);
+                      return;
+                    }
+                    std::string_view value = prefix;
+                    bool whole = enc == 0;
+                    const auto decode = [&](uint64_t want) IRS_FORCE_INLINE {
+                      if (held != id) {
+                        if (!prefix.empty()) {
+                          std::memcpy(out, prefix.data(), prefix.size());
+                        }
+                        held = id;
+                      }
+                      const auto rest = want - prefix.size();
+                      const auto dec = decoder.DecodePrefix(
+                        s.Data() + enc_off, enc, out + prefix.size(), rest);
+                      if (dec > rest + fsst::kPrefixSlack) [[unlikely]] {
+                        ThrowCorrupted("text", "entry is inconsistent");
+                      }
+                      value = {out, prefix.size() + dec};
+                      whole = dec < rest || value.size() >= limit;
+                    };
+                    if (const auto want = std::min(visit.Want(), limit);
+                        !whole && prefix.size() < want) {
+                      decode(want);
+                    }
+                    need = visit.Value(e, value, whole);
+                    if (need > value.size() && !whole) {
+                      decode(std::min(need, limit));
+                      need = visit.Value(e, value, whole);
+                      SDB_ASSERT(need <= value.size() || whole);
+                    }
+                    prev = id;
+                  });
   }
 
   uint64_t HeapBytes() const noexcept { return entry_heap_bytes + heap.size(); }

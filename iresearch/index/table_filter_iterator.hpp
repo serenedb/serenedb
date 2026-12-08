@@ -110,7 +110,7 @@ class ColFilterStateCache {
                   const duckdb::TableFilter& filter,
                   const duckdb::LogicalType& type);
   irs::codecs::VectorScratch& Scratch(const duckdb::TableFilter& filter,
-                                            const duckdb::LogicalType& type);
+                                      const duckdb::LogicalType& type);
   duckdb::DataChunk& Chunk(duckdb::ClientContext& context,
                            const duckdb::TableFilter& filter,
                            std::span<const duckdb::LogicalType> types);

@@ -127,9 +127,10 @@ void EmitAs(const duckdb::BaseStatistics& stats, State& state,
                    IRS_FORCE_INLINE { out[at] = Output<O>::Of(value); });
     } else if constexpr (O == ColumnOutput::Substring) {
       auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-      emit(result, [out, args = state.spec.args, ascii](duckdb::idx_t at,
-                                                        duckdb::string_t value)
-                     IRS_FORCE_INLINE { out[at] = SliceOf(value, args, ascii); });
+      emit(result,
+           [out, args = state.spec.args, ascii](duckdb::idx_t at,
+                                                duckdb::string_t value)
+             IRS_FORCE_INLINE { out[at] = SliceOf(value, args, ascii); });
     } else {
       auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
       emit(result, [out](duckdb::idx_t at, duckdb::string_t value)

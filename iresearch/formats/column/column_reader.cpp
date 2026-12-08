@@ -591,7 +591,8 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
                    : result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
       segment.function.scan(segment, s.st, scan_count, result, result_offset,
                             scan_type);
-      if (BorrowsBlockStrings(segment) && !IsLength(s.st.spec.output)) [[unlikely]] {
+      if (BorrowsBlockStrings(segment) && !IsLength(s.st.spec.output))
+        [[unlikely]] {
         CertifyStrings(s, segment, result);
       }
       s.st.offset_in_column += scan_count;
@@ -1009,19 +1010,19 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
     const auto approved =
       FilterBlock(s, anchor + base, count, part_rows, offered, filter,
                   filter_state, null_check, part);
-    codecs::ForEachRun(
-      part_rows, approved, codecs::Contiguous,
-      [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
-          duckdb::idx_t end) {
-        if (null_check == NullCheckKind::None &&
-            s.st.spec.output != ColumnOutput::RowsOnly) {
-          duckdb::ImmutableStrings::Copy(part, result, end, first,
-                                         base + first);
-        }
-        for (; i < j; ++i) {
-          rows.set_index(kept++, base + part_rows.get_index(i));
-        }
-      });
+    codecs::ForEachRun(part_rows, approved, codecs::Contiguous,
+                       [&](duckdb::idx_t i, duckdb::idx_t j,
+                           duckdb::idx_t first, duckdb::idx_t end) {
+                         if (null_check == NullCheckKind::None &&
+                             s.st.spec.output != ColumnOutput::RowsOnly) {
+                           duckdb::ImmutableStrings::Copy(part, result, end,
+                                                          first, base + first);
+                         }
+                         for (; i < j; ++i) {
+                           rows.set_index(kept++,
+                                          base + part_rows.get_index(i));
+                         }
+                       });
   }
   for (duckdb::idx_t i = 0; i < kept; ++i) {
     sel.set_index(i, rows.get_index(i));
@@ -1072,8 +1073,9 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    approved = FilterScanned(s, span, sel, approved, filter, filter_state,
-                             result, within_segment && codecs::Ascii(seg.stats));
+    approved =
+      FilterScanned(s, span, sel, approved, filter, filter_state, result,
+                    within_segment && codecs::Ascii(seg.stats));
   }
   return approved;
 }

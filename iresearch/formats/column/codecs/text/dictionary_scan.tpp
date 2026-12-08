@@ -597,8 +597,8 @@ struct DictionaryScan final : SegmentScanState {
       if (key.empty()) {
         key = ArrayKey(suffix...);
       }
-      cache_slot.cache->Put(std::move(key),
-                            duckdb::make_shared_ptr<DecodedArray>(array, bytes));
+      cache_slot.cache->Put(
+        std::move(key), duckdb::make_shared_ptr<DecodedArray>(array, bytes));
     }
     return array;
   }
@@ -643,16 +643,15 @@ struct DictionaryScan final : SegmentScanState {
     auto& heap = duckdb::StringVector::GetStringHeap(data);
     uint64_t bytes = 0;
     out[kNullEntry] = string_t{};
-    const auto keep = [&](uint32_t e, std::string_view slice, bool same)
-                        IRS_FORCE_INLINE {
-                          if (same || (e > kFirstEntry &&
-                                       slice == out[e - 1].AsView())) {
-                            out[e] = out[e - 1];
-                            return;
-                          }
-                          out[e] = heap.AddBlob(slice.data(), slice.size());
-                          bytes += slice.size();
-                        };
+    const auto keep = [&](uint32_t e, std::string_view slice,
+                          bool same) IRS_FORCE_INLINE {
+      if (same || (e > kFirstEntry && slice == out[e - 1].AsView())) {
+        out[e] = out[e - 1];
+        return;
+      }
+      out[e] = heap.AddBlob(slice.data(), slice.size());
+      bytes += slice.size();
+    };
     if (n > kFirstEntry) {
       if (full) {
         for (uint32_t e = kFirstEntry; e < n; ++e) {
@@ -1135,7 +1134,8 @@ struct DictionaryScan final : SegmentScanState {
       }
       s.OpenOrAdopt();
       s.sized_rows += count;
-      if (!s.full && s.sized_rows * kSizedRowsShare >= s.entries.header.entry_count) {
+      if (!s.full &&
+          s.sized_rows * kSizedRowsShare >= s.entries.header.entry_count) {
         Whole(s);
       }
     }
@@ -1144,7 +1144,8 @@ struct DictionaryScan final : SegmentScanState {
                                       duckdb::Vector&, F&& write) {
       if (const auto& lengths = s.entry_lengths[LengthSlot<O>()];
           whole || lengths) {
-        write(Array<int64_t>{duckdb::FlatVector::GetData<int64_t>(lengths->data)});
+        write(
+          Array<int64_t>{duckdb::FlatVector::GetData<int64_t>(lengths->data)});
         return;
       }
       if constexpr (O == ColumnOutput::OctetLength) {

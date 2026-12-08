@@ -111,8 +111,7 @@ struct Tokens {
 
 IRS_FORCE_INLINE Tokens LocateTokens(const Table& table, ChainGroups& groups,
                                      PackedReader& counts, const FrameMeta& m,
-                                     uint32_t f, uint32_t e,
-                                     const char* data) {
+                                     uint32_t f, uint32_t e, const char* data) {
   const auto tokens = TokenFrame(m, table.Bits());
   const auto first = groups.EntryOffset(counts, tokens, f, e);
   const uint64_t count = counts.At(e);
@@ -172,14 +171,14 @@ struct Scan : EntryScan {
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
     const auto& m = s.frames[f];
     uint64_t off = 0;
-    WalkTokens(s, f, m, m.first_entry, s.FrameEnd(f),
-               [&](uint32_t e, const uint8_t* stream, uint64_t token,
-                   uint64_t count) {
-                 const auto n = table.Decode(stream, token, count, out + off,
-                                             m.raw_len - off);
-                 s.Keep(e, std::string_view{out + off, n});
-                 off += n;
-               });
+    WalkTokens(
+      s, f, m, m.first_entry, s.FrameEnd(f),
+      [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count) {
+        const auto n =
+          table.Decode(stream, token, count, out + off, m.raw_len - off);
+        s.Keep(e, std::string_view{out + off, n});
+        off += n;
+      });
     if (off != m.raw_len) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
@@ -196,11 +195,10 @@ struct Scan : EntryScan {
     s.ForEachFrame(
       first, end,
       [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        WalkTokens(s, f, m, from, to,
-                   [&](uint32_t e, const uint8_t* stream, uint64_t token,
-                       uint64_t count) IRS_FORCE_INLINE {
-                     visit(e, table.Size(stream, token, count));
-                   });
+        WalkTokens(
+          s, f, m, from, to,
+          [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count)
+            IRS_FORCE_INLINE { visit(e, table.Size(stream, token, count)); });
       });
   }
 
@@ -229,9 +227,8 @@ struct Scan : EntryScan {
         IRS_FORCE_INLINE {
           auto decoded = table.DecodePrefix(stream, token, count, out,
                                             std::min(visit.Want(), limit));
-          const auto need =
-            visit.Value(e, std::string_view{out, decoded.size},
-                        decoded.whole || decoded.size >= limit);
+          const auto need = visit.Value(e, std::string_view{out, decoded.size},
+                                        decoded.whole || decoded.size >= limit);
           if (need > decoded.size && !decoded.whole && decoded.size < limit) {
             decoded = table.DecodePrefix(stream, token, count, out,
                                          std::min(need, limit));

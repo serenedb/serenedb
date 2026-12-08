@@ -55,10 +55,9 @@ enum class ColumnOutput : uint8_t {
   Invalid,
 };
 
-struct OutputAxis
-  : Axis<ColumnOutput::Values, ColumnOutput::OctetLength,
-         ColumnOutput::Utf8Length, ColumnOutput::Substring,
-         ColumnOutput::RowsOnly> {
+struct OutputAxis : Axis<ColumnOutput::Values, ColumnOutput::OctetLength,
+                         ColumnOutput::Utf8Length, ColumnOutput::Substring,
+                         ColumnOutput::RowsOnly> {
   static constexpr ColumnOutput Of(ColumnOutput output) noexcept {
     return output;
   }
@@ -111,9 +110,9 @@ inline duckdb::LogicalType OutputType(ColumnOutput output,
 
 inline std::string_view Slice(std::string_view value, OutputArgs args,
                               bool ascii) noexcept {
-  return ascii ? value.substr(std::min<size_t>(args.skip, value.size()),
-                              args.take)
-               : duckdb::SubstringCodePoints(value, args.skip, args.take);
+  return ascii
+           ? value.substr(std::min<size_t>(args.skip, value.size()), args.take)
+           : duckdb::SubstringCodePoints(value, args.skip, args.take);
 }
 
 template<ColumnOutput O>

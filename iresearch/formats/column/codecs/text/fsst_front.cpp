@@ -500,8 +500,8 @@ void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
       const auto want = keep[e - restart];
       prev_len = enc == 0 ? lcp : kUnknown;
       if (want > lcp && enc != 0) {
-        const auto dec = DecodeSuffixPrefix(fsst, in + enc_off, enc, out + lcp,
-                                            want - lcp);
+        const auto dec =
+          DecodeSuffixPrefix(fsst, in + enc_off, enc, out + lcp, want - lcp);
         prev_len = dec < want - lcp ? lcp + dec : kUnknown;
       }
       enc_off += enc;
@@ -1064,8 +1064,7 @@ struct Scan {
         const auto enc_off = groups.Offset(s.length_reader, m, f, g);
         if constexpr (Frames::kDedup) {
           ChainChars(decoder, decoder.LeadMasks(), s.Data(), s.length_reader,
-                     lcps, restart, from, to, enc_off, CompEnd(m), bits,
-                     visit);
+                     lcps, restart, from, to, enc_off, CompEnd(m), bits, visit);
         } else if (s.decoded[f]) {
           for (auto e = from; e < to; ++e) {
             visit(e, uint64_t{duckdb::Utf8CharacterCount(

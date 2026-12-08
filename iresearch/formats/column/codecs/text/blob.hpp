@@ -1169,13 +1169,14 @@ struct Scan {
     const uint32_t first = m.first_entry;
     const uint64_t raw_len = m.raw_len;
     uint64_t off = 0;
-    s.length_reader.ForEach(
-      first, s.FrameEnd(f), [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-        CheckLength(off, len, raw_len);
-        emit(static_cast<uint32_t>(e - first),
-             duckdb::string_t{out + off, len});
-        off += len;
-      });
+    s.length_reader.ForEach(first, s.FrameEnd(f),
+                            [&](duckdb::idx_t e, uint32_t len)
+                              IRS_FORCE_INLINE {
+                                CheckLength(off, len, raw_len);
+                                emit(static_cast<uint32_t>(e - first),
+                                     duckdb::string_t{out + off, len});
+                                off += len;
+                              });
     if (off != raw_len) [[unlikely]] {
       ThrowCorrupted("text", "entry lengths are inconsistent");
     }

@@ -15,29 +15,18 @@ statement ok
 SET profiling_renderer_settings = {'deterministic': true};
 
 query
-EXPLAIN INSERT INTO u
+EXPLAIN (FORMAT compact) INSERT INTO u
   SELECT * FROM (VALUES (5, 'i5'), (7, 'i7')) v(x, y)
   UNION ALL
   SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet');
 ----
 QUERY PLAN
-╭─ INSERT ──────────────────────────╮
-╰─────────────────┬─────────────────╯
-╭─ PROJECTION ────┴─────────────────╮
-│ Projections: CAST(#0 AS INTEGER), │
-│              #1                   │
-│ ~60,002 rows                      │
-╰─────────────────┬─────────────────╯
-╭─ UNION ─────────┴─────────────────╮
-╰─────────────────┬─────────────────╯
-                  ├─────────────────────────────────╮
-╭─ PROJECTION ────┴─────────────────╮  ╭─ READ_PARQUET ─────────╮
-│ Projections: x, y                 │  │ Function: READ_PARQUET │
-│ ~2 rows                           │  │ Projections: x, y      │
-╰─────────────────┬─────────────────╯  │ ~60,000 rows           │
-╭─ COLUMN_DATA_SCAN ────────────────╮  ╰────────────────────────╯
-│ ~2 rows                           │
-╰───────────────────────────────────╯
+INSERT
+  PROJECTION (est=60002) Projections: CAST(#0 AS INTEGER), #1
+    UNION
+      PROJECTION (est=2) Projections: x, y
+        COLUMN_DATA_SCAN (est=2)
+      READ_PARQUET (est=60000) Function: READ_PARQUET; Projections: x, y
 
 statement ok
 SET threads = 1;

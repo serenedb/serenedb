@@ -1,0 +1,73 @@
+control substitution on
+
+statement ok
+CREATE ROLE rmos_grp;
+
+
+statement ok
+CREATE ROLE rmos_u;
+
+
+statement ok
+CREATE ROLE rmos_boss;
+
+
+statement ok
+GRANT rmos_grp TO rmos_boss WITH ADMIN OPTION;
+
+
+statement ok
+SET sdb_faults = 'role_membership_unscoped';
+
+
+statement ok
+SET ROLE rmos_boss;
+
+
+statement ok
+GRANT rmos_grp TO rmos_u;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+REVOKE rmos_grp FROM rmos_u;
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT count(*) AS memberships FROM pg_auth_members WHERE member = 'rmos_u'::regrole;
+----
+memberships
+0
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS memberships FROM pg_auth_members WHERE member = 'rmos_u'::regrole;
+----
+memberships
+0
+
+
+connection after_crash
+query
+SELECT r.rolname AS role, g.rolname AS grantor
+FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid JOIN pg_roles g ON g.oid = m.grantor
+WHERE m.member = 'rmos_boss'::regrole;
+----
+role	grantor
+rmos_grp	postgres

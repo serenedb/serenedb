@@ -14,7 +14,9 @@ import json
 import select
 import socket
 import struct
+import threading
 import time
+from datetime import datetime, timedelta
 
 import pytest
 from spec_loader import conn_kwargs
@@ -206,11 +208,12 @@ def row_description(msgs):
     return None
 
 
-def await_copied(poller, table, count):
+def await_copied(poller, table, count, at_least=False):
     deadline = time.time() + 10
+    op = ">=" if at_least else "="
     while first_field(poller.run(
             "select count(*) from pg_stat_progress_copy "
-            f"where relid = '{table}'::regclass and tuples_processed = {count}")) != b"1":
+            f"where relid = '{table}'::regclass and tuples_processed {op} {count}")) != b"1":
         assert time.time() < deadline, f"COPY into {table} never took {count} rows"
         time.sleep(0.05)
 
@@ -460,6 +463,26 @@ def test_startup_utf8_client_encoding_no_warning():
         )
 
 
+def test_startup_role_parameter_sets_the_current_role():
+    other = WireConn()
+    try:
+        other.run_ok("CREATE ROLE ns_startup_role")
+        try:
+            m = _startup_collect({"role": "ns_startup_role"})
+            assert "Z" in types(m) and "E" not in types(m), types(m)
+            assert dict(param_status(m)).get("is_superuser") == "off", param_status(m)
+        finally:
+            other.run_ok("DROP ROLE ns_startup_role")
+    finally:
+        other.close()
+
+
+def test_startup_search_path_parameter_applies():
+    m = _startup_collect({"search_path": "pg_catalog"})
+    assert "Z" in types(m) and "E" not in types(m), types(m)
+    assert dict(param_status(m)).get("search_path") == "pg_catalog", param_status(m)
+
+
 def _run_with(conn, query: str, params=()):
     conn.parse("", query)
     conn.bind("", "", params=params)
@@ -504,6 +527,16 @@ def test_execute_in_a_named_statement_runs_the_statement_as_it_is_now(conn):
     assert run_named() == [b"ONE"]
     assert run_named() == [b"ONE"]
     assert executions("named_exec_byk") == b"2"
+    conn.run_ok("DEALLOCATE named_exec_byk")
+    conn.run_ok(
+        "PREPARE named_exec_byk(INT) AS "
+        "UPDATE named_exec_kv SET v = 'uno' WHERE k = $1")
+    conn.bind("", "named_exec_s1")
+    conn.execute("")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    assert tags(msgs) == [b"UPDATE 1\x00"], tags(msgs)
 
     conn.run_ok("PREPARE named_exec_now AS SELECT now() IS NOT NULL AS ok")
     assert all_fields(_run_with(conn, "EXECUTE named_exec_now")) == [b"t"]
@@ -863,6 +896,12 @@ def test_char_oid18_text_param(conn, param, text):
         (1033, 0, b"garbage", "22P02"),
         (1033, 0, b"nobody_missing=r/postgres", "42704"),
         (2205, 0, b"no_such_table_x", "42P01"),
+        (114, 0, b"x", "22P02"),
+        (114, 0, b"[1] 2", "22P02"),
+        (114, 1, b"{x}", "22P02"),
+        (3802, 1, b"\x01[1 2]", "22P02"),
+        (1700, 1, b"\x00", "08P01"),
+        (1231, 0, b"{1,2", "22P02"),
     ],
 )
 def test_malformed_parameter_is_refused(conn, oid, fmt, param, sqlstate):
@@ -873,12 +912,253 @@ def test_malformed_parameter_is_refused(conn, oid, fmt, param, sqlstate):
     assert sqlstates(conn.drain_to_ready()) == [sqlstate]
 
 
+@pytest.mark.parametrize(
+    "sql, param, sqlstate, message",
+    [
+        ("select $1::int4", b"abc", "22P02",
+         'invalid input syntax for type integer: "abc"'),
+        ("select $1::int2", b"99999", "22003",
+         'value "99999" is out of range for type smallint'),
+        ("select $1::date", b"2024-13-01", "22008",
+         'date/time field value out of range: "2024-13-01"'),
+    ],
+)
+def test_malformed_typed_parameter_names_the_value(conn, sql, param, sqlstate,
+                                                   message):
+    conn.parse("", sql, oids=(0,))
+    conn.bind("", "", params=(param,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert sqlstates(m) == [sqlstate]
+    assert [(e.get("M"), e.get("W")) for e in errors(m)] == [
+        (message, "unnamed portal parameter $1 = '...'")
+    ]
+
+
+@pytest.mark.parametrize(
+    "sql, oid, fmt, param, message",
+    [
+        ("select $1::text", 25, 0, b"a\x00b",
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 1, b"a\x00b",
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 0, b"a\xffb",
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text", 25, 1, b"a\xffb",
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::int4", 23, 0, b"1\x00",
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+    ],
+)
+def test_parameter_text_must_be_utf8_without_zero_bytes(conn, sql, oid, fmt,
+                                                        param, message):
+    conn.parse("", sql, oids=(oid,))
+    conn.bind("", "", params=(param,), formats=(fmt,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert sqlstates(m) == ["22021"]
+    assert [(e.get("M"), e.get("W")) for e in errors(m)] == [
+        (message, "unnamed portal parameter $1 = '...'")
+    ]
+
+
+def test_malformed_parameter_of_a_named_portal_names_the_portal(conn):
+    conn.parse("", "select $1::int4", oids=(0,))
+    conn.bind("p1", "", params=(b"abc",))
+    conn.execute("p1")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert sqlstates(m) == ["22P02"]
+    assert [(e.get("M"), e.get("W")) for e in errors(m)] == [
+        ('invalid input syntax for type integer: "abc"',
+         "portal \"p1\" parameter $1 = '...'")
+    ]
+
+
+@pytest.mark.parametrize(
+    "param, sqlstate, message",
+    [
+        (b"abc", "22P02", 'invalid input syntax for type numeric: "abc"'),
+        (b"123456", "22003", "numeric field overflow"),
+    ],
+)
+def test_malformed_column_parameter_is_refused(conn, param, sqlstate, message):
+    conn.run_ok("drop table if exists raw_bad_numeric_param")
+    conn.run_ok("create table raw_bad_numeric_param (n numeric(5,2))")
+    conn.parse("", "insert into raw_bad_numeric_param values ($1)", oids=(0,))
+    conn.bind("", "", params=(param,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert sqlstates(m) == [sqlstate], errors(m)
+    assert errors(m)[0]["M"] == message
+    assert first_field(
+        conn.run_ok("select count(*) from raw_bad_numeric_param")) == b"0"
+    conn.run_ok("drop table raw_bad_numeric_param")
+
+
 def test_malformed_map_parameter_is_refused(conn):
     conn.parse("", "select $1::MAP(INT, INT)::text", oids=(0,))
     conn.bind("", "", params=(b'{"(1,2)"x}',), formats=(0,))
     conn.execute("")
     conn.sync()
     assert sqlstates(conn.drain_to_ready()) == ["22P02"]
+
+
+def _micros_since_2000(*parts):
+    return (datetime(*parts) - datetime(2000, 1, 1)) // timedelta(microseconds=1)
+
+
+def _record(*fields):
+    out = struct.pack("!i", len(fields))
+    for oid, value in fields:
+        out += struct.pack("!Ii", oid, len(value)) + value
+    return out
+
+
+def _array_of(oid, *elements):
+    out = struct.pack("!iiIii", 1, 0, oid, len(elements), 1)
+    for element in elements:
+        out += struct.pack("!i", len(element)) + element
+    return out
+
+
+_TS = _micros_since_2000(2024, 1, 2, 3, 4, 5)
+_TS_MS = _micros_since_2000(2024, 1, 2, 3, 4, 5, 123000)
+_TS_US = _micros_since_2000(2024, 1, 2, 3, 4, 5, 123456)
+
+
+@pytest.mark.parametrize(
+    "sql, fmt, param, expected",
+    [
+        ("select $1::tinyint = -5::tinyint", 0, b"-5", b"t"),
+        ("select $1::utinyint = 200::utinyint", 0, b"200", b"t"),
+        ("select $1::usmallint = 60000::usmallint", 0, b"60000", b"t"),
+        ("select $1::uinteger = 4000000000::uinteger", 0, b"4000000000", b"t"),
+        ("select $1::hugeint = '170141183460469231731687303715884105727'::hugeint",
+         0, b"170141183460469231731687303715884105727", b"t"),
+        ("select $1::uhugeint = '340282366920938463463374607431768211455'::uhugeint",
+         0, b"340282366920938463463374607431768211455", b"t"),
+        ("select $1::time_ns = '01:02:03.123456789'::time_ns", 0,
+         b"01:02:03.123456789", b"t"),
+        ("select $1::timestamp_s = '2024-01-02 03:04:05'::timestamp_s", 0,
+         b"2024-01-02 03:04:05", b"t"),
+        ("select $1::timestamp_ms = '2024-01-02 03:04:05.123'::timestamp_ms", 0,
+         b"2024-01-02 03:04:05.123", b"t"),
+        ("select $1::timestamp_ns = '2024-01-02 03:04:05.123456789'::timestamp_ns",
+         0, b"2024-01-02 03:04:05.123456789", b"t"),
+        ("select $1::timestamptz_ns = "
+         "'2024-01-02 03:04:05.123456789+00'::timestamptz_ns",
+         0, b"2024-01-02 03:04:05.123456789+00", b"t"),
+        ("select ($1::STRUCT(a INTEGER, b VARCHAR)).b", 0, b"(1,x)", b"x"),
+        ("select $1::bignum = '123'::bignum", 0, b"123", b"t"),
+        ("select $1::tinyint = -5::tinyint", 1, struct.pack("!h", -5), b"t"),
+        ("select $1::utinyint = 200::utinyint", 1, struct.pack("!h", 200), b"t"),
+        ("select $1::usmallint = 60000::usmallint", 1, struct.pack("!i", 60000),
+         b"t"),
+        ("select $1::uinteger = 4000000000::uinteger", 1,
+         struct.pack("!q", 4000000000), b"t"),
+        ("select $1::money = '12.34'::money", 1, struct.pack("!q", 1234), b"t"),
+        ("select $1::time_ns = '01:02:03.123456'::time_ns", 1,
+         struct.pack("!q", 3723123456), b"t"),
+        ("select $1::timestamp_s = '2024-01-02 03:04:05'::timestamp_s", 1,
+         struct.pack("!q", _TS), b"t"),
+        ("select $1::timestamp_ms = '2024-01-02 03:04:05.123'::timestamp_ms", 1,
+         struct.pack("!q", _TS_MS), b"t"),
+        ("select $1::timestamp_ns = '2024-01-02 03:04:05.123456'::timestamp_ns", 1,
+         struct.pack("!q", _TS_US), b"t"),
+        ("select $1::timestamptz_ns = "
+         "'2024-01-02 03:04:05.123456+00'::timestamptz_ns", 1,
+         struct.pack("!q", _TS_US), b"t"),
+        ("select $1::macaddr = '08:00:2b:01:02:03'::macaddr", 1,
+         bytes.fromhex("08002b010203"), b"t"),
+        ("select $1::macaddr8 = '08:00:2b:01:02:03:04:05'::macaddr8", 1,
+         bytes.fromhex("08002b0102030405"), b"t"),
+        ("select $1::bit(3) = B'101'", 1, struct.pack("!i", 3) + b"\xa0", b"t"),
+        ("select ($1::STRUCT(a INTEGER, b VARCHAR)).b", 1,
+         _record((23, struct.pack("!i", 1)), (25, b"x")), b"x"),
+        ("select ($1::MAP(VARCHAR, INTEGER))['k']", 1,
+         _array_of(2249, _record((25, b"k"), (23, struct.pack("!i", 1)))), b"1"),
+        ("select $1::bignum = '123'::bignum", 1, b"\x00\x01", "22P03"),
+    ],
+)
+def test_parameter_of_a_duckdb_type(conn, sql, fmt, param, expected):
+    conn.parse("", sql, oids=(0,))
+    conn.bind("", "", params=(param,), formats=(fmt,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    if isinstance(expected, str):
+        assert sqlstates(m) == [expected], errors(m)
+        return
+    assert "E" not in types(m), errors(m)
+    assert first_field(m) == expected, first_field(m)
+
+
+_INET_LOCALHOST = bytes([2, 32, 0, 4, 127, 0, 0, 1])
+
+
+@pytest.mark.parametrize(
+    "sql, fmt, params, expected",
+    [
+        ("select $1::STRUCT(a INTEGER), $2::STRUCT(a DATE)", 1,
+         (_record((23, struct.pack("!i", 1))),
+          _record((1082, struct.pack("!i", 8766)))),
+         [b"(1)", b"(2024-01-01)"]),
+        ("select $1::STRUCT(a INET), $2::STRUCT(a BIGINT)", 1,
+         (_record((869, _INET_LOCALHOST)), _record((20, _INET_LOCALHOST))),
+         [b"(127.0.0.1)", b"(153122406641172481)"]),
+        ("select $1::STRUCT(a INTEGER), $2::STRUCT(a DATE)", 0,
+         (b"(1)", b"(2024-01-01)"),
+         [b"(1)", b"(2024-01-01)"]),
+        ("select ($1::MAP(VARCHAR, INTEGER))['k'], "
+         "($2::MAP(VARCHAR, DATE))['k']", 1,
+         (_array_of(2249, _record((25, b"k"), (23, struct.pack("!i", 1)))),
+          _array_of(2249, _record((25, b"k"),
+                                  (1082, struct.pack("!i", 8766))))),
+         [b"1", b"2024-01-01"]),
+    ],
+)
+def test_record_parameters_of_different_types_in_one_bind(conn, sql, fmt,
+                                                          params, expected):
+    conn.parse("", sql, oids=(0, 0))
+    conn.bind("", "", params=params, formats=(fmt, fmt))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert "E" not in types(m), errors(m)
+    assert all_fields(m) == expected, all_fields(m)
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_composite_type_parameters_of_different_types_in_one_bind(conn,
+                                                                  declared):
+    conn.run_ok("drop type if exists raw_bind_ci")
+    conn.run_ok("drop type if exists raw_bind_cd")
+    conn.run_ok("create type raw_bind_ci as (a int4)")
+    conn.run_ok("create type raw_bind_cd as (a date)")
+    try:
+        sql, oids = "select $1::raw_bind_ci, $2::raw_bind_cd", (0, 0)
+        if declared:
+            sql, oids = "select $1, $2", tuple(
+                int(first_field(conn.run_ok(f"select '{name}'::regtype::oid")))
+                for name in ("raw_bind_ci", "raw_bind_cd")
+            )
+        conn.parse("", sql, oids=oids)
+        conn.bind("", "", params=(
+            _record((23, struct.pack("!i", 1))),
+            _record((1082, struct.pack("!i", 8766))),
+        ), formats=(1, 1))
+        conn.execute("")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert "E" not in types(m), errors(m)
+        assert all_fields(m) == [b"(1)", b"(2024-01-01)"], all_fields(m)
+    finally:
+        conn.run("drop type if exists raw_bind_ci")
+        conn.run("drop type if exists raw_bind_cd")
 
 
 def test_aclitem_text_param_is_canonical(conn):
@@ -2007,6 +2287,36 @@ def test_copy_from_stdin_extended(conn):
         conn.run_ok("drop table if exists smoke_copy_ext")
 
 
+def test_copy_from_stdin_answers_a_hidden_table_as_a_missing_one(conn):
+    conn.run_ok("drop table if exists copy_hidden_t")
+    conn.run_ok("drop role if exists copy_hidden_reader")
+    conn.run_ok("create table copy_hidden_t(a int, b text, c int)")
+    conn.run_ok("create role copy_hidden_reader")
+    try:
+        conn.run_ok("set role copy_hidden_reader")
+        answers = {}
+        for table in ("copy_hidden_t", "copy_hidden_missing"):
+            for columns in ("", " (zzz)"):
+                conn.parse("", f"copy {table}{columns} from stdin")
+                conn.bind("", "")
+                conn.execute("")
+                assert conn.read_msg()[0] == "1"
+                assert conn.read_msg()[0] == "2"
+                t, payload = conn.read_msg()
+                assert t == "G"
+                conn.send("c")
+                conn.sync()
+                found = errors(conn.drain_to_ready())
+                assert found
+                message = found[0]["M"].split("\n")[0].replace(table, "<table>")
+                answers.setdefault(table, []).append((payload, found[0]["C"], message))
+        assert answers["copy_hidden_t"] == answers["copy_hidden_missing"]
+    finally:
+        conn.run_ok("reset role")
+        conn.run_ok("drop table if exists copy_hidden_t")
+        conn.run_ok("drop role if exists copy_hidden_reader")
+
+
 def test_copy_from_stdin_quoted_upper_case_format(conn):
     conn.run_ok("drop table if exists smoke_copy_fmt_case")
     conn.run_ok("create table smoke_copy_fmt_case(a int, b text)")
@@ -2088,6 +2398,109 @@ def test_copy_takes_rows_while_the_client_waits(conn):
 
 @pytest.mark.faults
 @pytest.mark.usefixtures("own_server")
+def test_copy_readers_waiting_for_data_leave_their_threads_to_other_sessions(conn):
+    c = WireConn()
+    try:
+        conn.run_ok("drop table if exists t_copy_slots")
+        conn.run_ok("create table t_copy_slots(a int)")
+        c.send("Q", _cstr("copy t_copy_slots from stdin (format csv)"))
+        assert c.read_msg()[0] == "G"
+        c.send("d", b"1\n2\n")
+        await_copied(conn, "t_copy_slots", 2)
+        conn.run_ok("set sdb_faults='pause_copy_take_blocked'")
+        c.send("d", b"3\n4\n")
+        deadline = time.time() + 10
+        while "E" in types(conn.run("set sdb_faults='-pause_copy_take_blocked:parked'")):
+            assert time.time() < deadline, "the COPY never waited for data again"
+            time.sleep(0.05)
+        conn.run_ok("set sdb_faults='pause_copy_take_blocked:release'")
+        c.send("c")
+        m = c.drain_to_ready()
+        assert tags(m) == [b"COPY 4\x00"], errors(m)
+    finally:
+        conn.run("reset sdb_faults")
+        c.close()
+        conn.run("drop table if exists t_copy_slots")
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_copy_takes_rows_that_arrive_while_earlier_rows_are_held(conn):
+    c = WireConn()
+    try:
+        conn.run_ok("drop table if exists t_copy_held")
+        conn.run_ok("create table t_copy_held(a int)")
+        conn.run_ok("set sdb_faults='pause_copy_from_mid_stream'")
+        c.send("Q", _cstr("copy t_copy_held from stdin"))
+        assert c.read_msg()[0] == "G"
+        c.send("d", b"1\n2\n")
+        await_copied(conn, "t_copy_held", 2)
+        conn.run_ok("set sdb_faults='pause_copy_take_blocked'")
+        c.send("d", b"3\n4\n")
+        deadline = time.time() + 10
+        while "E" in types(conn.run("set sdb_faults='-pause_copy_take_blocked:parked'")):
+            assert time.time() < deadline, "the COPY never waited for more data"
+            time.sleep(0.05)
+        conn.run_ok("set sdb_faults='pause_copy_take_blocked:release'")
+        conn.run_ok("set sdb_faults='-pause_copy_from_mid_stream'")
+        await_copied(conn, "t_copy_held", 4)
+        c.send("c")
+        m = c.drain_to_ready()
+        assert tags(m) == [b"COPY 4\x00"], errors(m)
+    finally:
+        conn.run("reset sdb_faults")
+        c.close()
+        conn.run("drop table if exists t_copy_held")
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_copy_stops_reading_while_its_rows_wait(conn):
+    block = b"1234567890\n" * 6000
+    blocks = 800
+    sent = 0
+    finished = threading.Event()
+    c = WireConn()
+
+    def write():
+        nonlocal sent
+        try:
+            for _ in range(blocks):
+                c.send("d", block)
+                sent += 1
+        finally:
+            finished.set()
+
+    conn.run_ok("set sdb_faults='pause_copy_from_mid_stream'")
+    try:
+        c.run_ok("set threads = 1")
+        c.run_ok("drop table if exists t_copy_backlog")
+        c.run_ok("create table t_copy_backlog(a bigint)")
+        c.send("Q", _cstr("copy t_copy_backlog from stdin"))
+        assert c.read_msg()[0] == "G"
+        writer = threading.Thread(target=write, daemon=True)
+        writer.start()
+        deadline = time.time() + 60
+        last = -1
+        while sent != last:
+            assert time.time() < deadline, "the client never stopped sending"
+            last = sent
+            time.sleep(1)
+        assert not finished.is_set() and sent < blocks
+        conn.run_ok("set sdb_faults='-pause_copy_from_mid_stream'")
+        writer.join(timeout=120)
+        assert finished.is_set()
+        c.send("c")
+        m = c.drain_to_ready()
+        assert tags(m) == [b"COPY %d\x00" % (blocks * 6000)], errors(m)
+    finally:
+        conn.run("reset sdb_faults")
+        c.close()
+        conn.run("drop table if exists t_copy_backlog")
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
 def test_copy_feeder_wake_outlives_the_session(conn):
     conn.run_ok("set sdb_faults='copy_feeder_done_wake'")
     c = WireConn()
@@ -2112,6 +2525,51 @@ def test_copy_feeder_wake_outlives_the_session(conn):
         conn.run("set sdb_faults='-copy_feeder_done_wake'")
         c.sock.close()
         conn.run("drop table if exists t_copy_done_wake")
+
+
+@pytest.mark.parametrize("options,row,rows,taken", [
+    ("format csv, sample_size 1000", b"%d,%s\n", 3072, 3072),
+    ("format csv, auto_detect false", b"%d,%s\n", 3072, 3072),
+    ("format json", b'{"a": %d, "b": "%s"}\n', 3072, 3072),
+])
+def test_copy_from_stdin_takes_rows_before_its_stream_ends(conn, options, row, rows, taken):
+    c = WireConn()
+    try:
+        conn.run_ok("drop table if exists t_copy_open")
+        conn.run_ok("create table t_copy_open(a int, b text)")
+        c.send("Q", _cstr(f"copy t_copy_open from stdin ({options})"))
+        assert c.read_msg()[0] == "G"
+        c.send("d", b"".join(row % (i, b"x" * 1000) for i in range(rows)))
+        await_copied(conn, "t_copy_open", taken, at_least=True)
+        c.send("c")
+        m = c.drain_to_ready()
+        assert tags(m) == [b"COPY %d\x00" % rows], errors(m)
+    finally:
+        c.close()
+        conn.run("drop table if exists t_copy_open")
+
+
+def test_copy_from_stdin_takes_avro_blocks_before_its_stream_ends(conn):
+    rows = 3072
+    written = conn.run(
+        f"copy (select i::int as a, repeat('x', 1000) as b from range({rows}) t(i)) "
+        "to stdout (format avro)")
+    payload = b"".join(p for t, p in written if t == "d")
+    assert len(payload) > 2 << 20, len(payload)
+    c = WireConn()
+    try:
+        conn.run_ok("drop table if exists t_copy_open_avro")
+        conn.run_ok("create table t_copy_open_avro(a int, b text)")
+        c.send("Q", _cstr("copy t_copy_open_avro from stdin (format avro)"))
+        assert c.read_msg()[0] == "G"
+        c.send("d", payload)
+        await_copied(conn, "t_copy_open_avro", rows)
+        c.send("c")
+        m = c.drain_to_ready()
+        assert tags(m) == [b"COPY %d\x00" % rows], errors(m)
+    finally:
+        c.close()
+        conn.run("drop table if exists t_copy_open_avro")
 
 
 def test_copy_to_stdout_extended(conn):
@@ -2361,13 +2819,17 @@ def test_copy_text_eod_marker_across_frames(conn):
         ([b"1\tone\r\n\\.", b"\r\n"], (1, 1), None),
         ([b"1\tone\r\n\\.\r", b"\n"], (1, 1), None),
         ([b"1\tone\n\\", b".", b"\n"], (1, 1), None),
-        ([b"1\tone\n\\."], (1, 1), None),
+        ([b"1\tone\n\\."], None, marker_alone),
         ([b"1\tone\n\\.\n", b"2\ttwo\n"], (1, 1), None),
         ([b"1\tone\n\\", b"N\ttwo\n"], (2, 1), None),
         ([b"\\N\tone\n"], (1, 0), None),
         ([b"1\tone\n\\.x\n"], None, marker_alone),
-        ([b"1\tone\n\\.\rx\n"], None, marker_alone),
+        ([b"1\tone\n\\.\rx\n"], None, "literal carriage return found in data"),
         ([b"1\ta\\.b\n"], None, marker_alone),
+        ([b"1\tone\\\n\\.\n"], None, marker_alone),
+        ([b"1\tone\\", b"\n\\.\n"], None, marker_alone),
+        ([b"1\tone\n2\ttwo\\\\\n\\.\n3\tthree\n"], (2, 2), None),
+        ([b"1\tone\n2\ttwo\\", b"\\\n\\.\n3\tthree\n"], (2, 2), None),
     ]
     conn.run_ok("drop table if exists smoke_copy_eod_frames")
     assert "E" not in types(conn.run("create table smoke_copy_eod_frames(a int, b text)"))
@@ -3293,6 +3755,7 @@ def _assert_pivot_result(msgs):
     assert names == ["Q1", "Q2", "Q3"], names
     vals = [f.decode() for f in all_fields(msgs)]
     assert vals == ["15", "20", "30"], vals
+    assert tags(msgs) == [b"SELECT 1\x00"], tags(msgs)
 
 
 def test_pivot_simple_protocol(conn):
@@ -3896,6 +4359,56 @@ def test_discard_all_in_a_transaction_block_is_25001(conn):
     assert not errors(conn.run("DISCARD ALL"))
 
 
+def _execute_named(conn, name):
+    conn.bind("", name)
+    conn.execute("")
+    conn.sync()
+    return conn.drain_to_ready()
+
+
+def test_transaction_block_rules_follow_the_block_at_execute(conn):
+    other = WireConn()
+    try:
+        _parse_ok(conn, "ns_block_drop", "DROP DATABASE IF EXISTS ns_block_absent")
+        _parse_ok(conn, "ns_block_discard", "DISCARD ALL")
+        other.run_ok("CREATE ROLE ns_block_role")
+        try:
+            m = _execute_named(conn, "ns_block_drop")
+            assert not errors(m), errors(m)
+            assert not errors(_simple(conn, "BEGIN"))
+            assert sqlstates(_execute_named(conn, "ns_block_drop")) == ["25001"]
+            assert not errors(_simple(conn, "ROLLBACK"))
+            m = _execute_named(conn, "ns_block_discard")
+            assert not errors(m), errors(m)
+        finally:
+            other.run_ok("DROP ROLE ns_block_role")
+    finally:
+        other.close()
+
+
+@pytest.mark.usefixtures("own_server")
+def test_prepared_statement_counts_one_plan_per_execution(conn):
+    other = WireConn()
+    try:
+        conn.run_ok("PREPARE ns_counted AS SELECT 1")
+        _parse_ok(conn, "ns_counted_execute", "EXECUTE ns_counted")
+        other.run_ok("CREATE ROLE ns_counted_role")
+        try:
+            for _ in range(2):
+                m = _execute_named(conn, "ns_counted_execute")
+                assert not errors(m), errors(m)
+        finally:
+            other.run_ok("DROP ROLE ns_counted_role")
+        m = conn.run_ok(
+            "SELECT generic_plans, custom_plans FROM pg_prepared_statements "
+            "WHERE name = 'ns_counted'"
+        )
+        assert all_fields(m) == [b"2", b"0"], all_fields(m)
+    finally:
+        other.close()
+        conn.run_ok("DEALLOCATE ALL")
+
+
 def test_sql_execute_runs_protocol_statement(conn):
     _parse_ok(conn, "ns_exec", "select $1::int4 + 1", oids=(23,))
     m = _simple(conn, "EXECUTE ns_exec(41)")
@@ -4209,6 +4722,27 @@ def test_sequence_sqlstates(conn):
     assert not errors(_simple(conn, "DROP SEQUENCE ns_seq"))
 
 
+def test_database_owner_membership_is_feature_not_supported(conn):
+    assert not errors(_simple(conn, "DROP ROLE IF EXISTS ns_dor_member"))
+    assert not errors(_simple(conn, "CREATE ROLE ns_dor_member"))
+    assert sqlstates(_simple(conn, "GRANT pg_database_owner TO ns_dor_member")) == ["0A000"]
+    assert sqlstates(_simple(conn, "GRANT ns_dor_member TO pg_database_owner")) == ["0A000"]
+    assert not errors(_simple(conn, "DROP ROLE ns_dor_member"))
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "ALTER SERVER ns_no_server OWNER TO postgres",
+        "DROP SERVER ns_no_server",
+        "DROP SUBSCRIPTION ns_no_subscription",
+        "DROP TEXT SEARCH DICTIONARY ns_no_dictionary",
+    ],
+)
+def test_missing_object_is_undefined_object(conn, query):
+    assert sqlstates(_simple(conn, query)) == ["42704"]
+
+
 def test_deallocate_all_releases_protocol_statements(conn):
     handles = (
         "SELECT count(*) FROM sdb_prepared_statements()"
@@ -4309,6 +4843,40 @@ def test_string_over_the_size_limit(conn):
         ("54000", "Cannot create a string of size: '5368709120', the maximum "
                   "supported string size is: '4294967295'")
     ]
+
+
+def _int4_array(dims, values):
+    payload = struct.pack("!iii", len(dims), 0, 23)
+    for size in dims:
+        payload += struct.pack("!ii", size, 1)
+    for value in values:
+        payload += struct.pack("!ii", 4, value)
+    return payload
+
+
+@pytest.mark.parametrize(
+    "dims, values, expected",
+    [([2], [7, 9], b"2"), ([3, 0], [], b"0"), ([0x7FFFFFFF, 0], [], b"0")],
+)
+def test_int4_array_binary_param(conn, dims, values, expected):
+    conn.parse("", "select cardinality($1::int4[])", oids=(1007,))
+    conn.bind("", "", params=(_int4_array(dims, values),), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert "E" not in types(m), errors(m)
+    assert first_field(m) == expected
+
+
+@pytest.mark.parametrize("dims", [[0x7FFFFFFF], [0x10000, 0x10000]])
+def test_int4_array_binary_param_with_more_elements_than_bytes(conn, dims):
+    conn.parse("", "select cardinality($1::int4[])", oids=(1007,))
+    conn.bind("", "", params=(_int4_array(dims, [1]),), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert errors(m), m
+    conn.run_ok("select 1")
 
 
 def test_xact_start_is_the_start_of_each_statements_transaction(conn):

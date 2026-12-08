@@ -13,6 +13,7 @@ class Config:
 
 CONFIGS = {
     "perf": Config("perf", 1.0, 16),
+    "bench": Config("bench", 1.0, 16),
     "dev": Config("dev", 2.0, 16),
     "asan": Config("asan", 8.0, 8),
     "tsan": Config("tsan", 12.0, 4),

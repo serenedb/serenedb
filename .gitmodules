@@ -83,14 +83,6 @@
 	path = third_party/curl
 	url = https://github.com/serenedb/curl.git
 	shallow = true
-[submodule "third_party/jansson"]
-	path = third_party/jansson
-	url = https://github.com/serenedb/jansson.git
-	shallow = true
-[submodule "third_party/avro"]
-	path = third_party/avro
-	url = https://github.com/serenedb/avro.git
-	shallow = true
 [submodule "third_party/duckdb"]
 	path = third_party/duckdb
 	url = https://github.com/serenedb/duckdb.git
@@ -98,10 +90,6 @@
 [submodule "third_party/duckdb_httpfs"]
 	path = third_party/duckdb_httpfs
 	url = https://github.com/serenedb/duckdb-httpfs.git
-	shallow = true
-[submodule "third_party/duckdb_avro"]
-	path = third_party/duckdb_avro
-	url = https://github.com/serenedb/duckdb-avro.git
 	shallow = true
 [submodule "third_party/duckdb_iceberg"]
 	path = third_party/duckdb_iceberg
@@ -167,10 +155,6 @@
 	path = third_party/duckdb_spatial
 	url = https://github.com/serenedb/duckdb-spatial.git
 	shallow = true
-[submodule "third_party/duckdb_markdown"]
-	path = third_party/duckdb_markdown
-	url = https://github.com/serenedb/duckdb_markdown.git
-	shallow = true
 [submodule "third_party/cmark-gfm"]
 	path = third_party/cmark-gfm
 	url = https://github.com/serenedb/cmark-gfm.git
@@ -182,14 +166,6 @@
 [submodule "third_party/libstemmer_c"]
 	path = third_party/libstemmer_c
 	url = https://github.com/serenedb/libstemmer_c.git
-	shallow = true
-[submodule "third_party/protozero"]
-	path = third_party/protozero
-	url = https://github.com/serenedb/protozero.git
-	shallow = true
-[submodule "third_party/zxc"]
-	path = third_party/zxc
-	url = https://github.com/serenedb/zxc.git
 	shallow = true
 [submodule "third_party/geographiclib-c"]
 	path = third_party/geographiclib-c

@@ -44,24 +44,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM pdm_v_idx WHERE body @@ ts_phrase('quick brown') ORDER BY emb <-> [0, 0, 1]::FLOAT[3] LIMIT 2
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_v_idx WHERE body @@ ts_phrase('quick brown') ORDER BY emb <-> [0, 0, 1]::FLOAT[3] LIMIT 2
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: pdm_v_idx                         │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ Phrase ─────────────────────────────╮ │
-│ │ Field: body(string)                  │ │
-│ │ Parts:                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│ │ Verify: inline                       │ │
-│ ╰──────────────────────────────────────╯ │
-│ Score: l2_distance(emb, FLOAT[3])        │
-│ Top: 2                                   │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pdm_v_idx; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 2; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: inline}
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms FROM pdm_v_idx WHERE body @@ ts_phrase('quick brown')
@@ -70,43 +58,16 @@ terms
 {brown,dog,fox,quick,the}
 
 query
-EXPLAIN SELECT list_sort(ts_dict_agg(body)) AS terms FROM pdm_v_idx WHERE body @@ ts_phrase('quick brown')
+EXPLAIN (FORMAT compact) SELECT list_sort(ts_dict_agg(body)) AS terms FROM pdm_v_idx WHERE body @@ ts_phrase('quick brown')
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: terms                        │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ UNGROUPED_AGGREGATE ─────────────────────╮
-│ Aggregates:                               │
-│ list(#0) FILTER (WHERE #1) Filter: #1     │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ PROJECTION ────────┴─────────────────────╮
-│ Projections:                              │
-│ sdb_inverted_index_term$body,             │
-│ sdb_inverted_index_term$body IS NOT NULL  │
-│ ~3 rows                                   │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ ~3 rows                                   │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: pdm_v_idx                          │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Phrase ─────────────────────────────╮  │
-│ │ Field: body(string)                  │  │
-│ │ Parts:                               │  │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │  │
-│ │ Verify: inline                       │  │
-│ ╰──────────────────────────────────────╯  │
-│ TsDict: body                              │
-│ Projections:                              │
-│ sdb_inverted_index_term$body              │
-│ ~6 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: terms
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+    PROJECTION (est=3) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
+      HASH_GROUP_BY (est=3) Groups: #0
+        IRESEARCH_SCAN (est=6) Index: pdm_v_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+          Index Filter:
+            Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: inline}
 
 query
 SELECT id FROM pdm_v_idx WHERE NOT body @@ ts_phrase('quick brown') ORDER BY id
@@ -116,25 +77,14 @@ id
 4
 
 query
-EXPLAIN SELECT id FROM pdm_v_idx WHERE NOT body @@ ts_phrase('quick brown')
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_v_idx WHERE NOT body @@ ts_phrase('quick brown')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────╮
-│ Index: pdm_v_idx                                                │
-│ Lookup: search                                                  │
-│ Index Filter:                                                   │
-│ ╭─ Not ─────────────╮                                           │
-│ ╰─────────┬─────────╯                                           │
-│           ├────────────────────────────────╮                    │
-│ ╭─ Terms ─┴─────────╮  ╭─ Phrase ──────────┴──────────────────╮ │
-│ │ Field: body(null) │  │ Field: body(string)                  │ │
-│ ╰───────────────────╯  │ Parts:                               │ │
-│                        │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│                        │ Verify: inline                       │ │
-│                        ╰──────────────────────────────────────╯ │
-│ Projections: id                                                 │
-│ ~1 row                                                          │
-╰─────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pdm_v_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: body(null)}
+      Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: inline}
 
 query
 SELECT id, ts_highlight(body, ts_offsets(body)) AS h FROM pdm_v_idx WHERE body @@ ts_phrase('quick brown') ORDER BY id
@@ -144,27 +94,13 @@ id	h
 3	the <b>quick brown</b> dog
 
 query
-EXPLAIN SELECT id, ts_highlight(body, ts_offsets(body)) AS h FROM pdm_v_idx WHERE body @@ ts_phrase('quick brown')
+EXPLAIN (FORMAT compact) SELECT id, ts_highlight(body, ts_offsets(body)) AS h FROM pdm_v_idx WHERE body @@ ts_phrase('quick brown')
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: id, h                       │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: pdm_v_idx                         │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ Phrase ─────────────────────────────╮ │
-│ │ Field: body(string)                  │ │
-│ │ Parts:                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│ │ Verify: inline                       │ │
-│ ╰──────────────────────────────────────╯ │
-│ Offsets: body                            │
-│ Projections: body, id                    │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+PROJECTION (est=1) Projections: id, h
+  IRESEARCH_SCAN (est=1) Index: pdm_v_idx; Lookup: search; Offsets: body; Projections: body, id
+    Index Filter:
+      Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: inline}
 
 statement ok
 CREATE TABLE pdm_s (id INTEGER, body VARCHAR)
@@ -176,259 +112,122 @@ statement ok
 CREATE INDEX pdm_s_text ON pdm_s USING inverted (id, body pdm_words)
 
 query
-EXPLAIN SELECT id FROM pdm_text WHERE body @@ to_tsquery('"qu* fox"~2')
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_text WHERE body @@ to_tsquery('"qu* fox"~2')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: pdm_text                                  │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Terms ──┴──────────╮  ╭─ Starts With ───────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Values: 'fox'       │  │ Prefix: qu          │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯ │
-│ Table Filter:                                    │
-│ ╭─ Phrase ─────────────────────────────────╮     │
-│ │ Field: body(string)                      │     │
-│ │ Parts: Prefix:qu(0, 0); Term:fox(1, 1);  │     │
-│ │ Slop: 2                                  │     │
-│ │ Verify: table filter                     │     │
-│ ╰──────────────────────────────────────────╯     │
-│ Projections: id                                  │
-│ ~120 rows                                        │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_text; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'fox'}
+      Starts With {Field: body(string); Prefix: qu}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Prefix:qu(0, 0); Term:fox(1, 1);"; Slop: 2; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM pdm_text WHERE body @@ to_tsquery('"q?ick b*n fo*"~2')
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_text WHERE body @@ to_tsquery('"q?ick b*n fo*"~2')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────╮
-│ Index: pdm_text                                                           │
-│ Lookup: search                                                            │
-│ Index Filter:                                                             │
-│ ╭─ And ───────────────╮                                                   │
-│ ╰──────────┬──────────╯                                                   │
-│            ├────────────────────────┬────────────────────────╮            │
-│ ╭─ Automaton ─────────╮  ╭─ Automaton ─────────╮  ╭─ Starts With ───────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Pattern: q_ick      │  │ Pattern: b%n        │  │ Prefix: fo          │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯  ╰─────────────────────╯ │
-│ Table Filter:                                                             │
-│ ╭─ Phrase ──────────────────────────────────────────────────────╮         │
-│ │ Field: body(string)                                           │         │
-│ │ Parts:                                                        │         │
-│ │ Automaton:q_ick(0, 0); Automaton:b%n(1, 1); Prefix:fo(1, 1);  │         │
-│ │ Slop: 2                                                       │         │
-│ │ Verify: table filter                                          │         │
-│ ╰───────────────────────────────────────────────────────────────╯         │
-│ Projections: id                                                           │
-│ ~120 rows                                                                 │
-╰───────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_text; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Automaton {Field: body(string); Pattern: q_ick}
+      Automaton {Field: body(string); Pattern: b%n}
+      Starts With {Field: body(string); Prefix: fo}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Automaton:q_ick(0, 0); Automaton:b%n(1, 1); Prefix:fo(1, 1);"; Slop: 2; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM pdm_text WHERE body @@ to_tsquery('"qu* fox"~2') AND body @@ 'the'
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_text WHERE body @@ to_tsquery('"qu* fox"~2') AND body @@ 'the'
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: pdm_text                                   │
-│ Lookup: search                                    │
-│ Index Filter:                                     │
-│ ╭─ And ────────────────╮                          │
-│ ╰───────────┬──────────╯                          │
-│             ├────────────────────────╮            │
-│ ╭─ Terms ───┴──────────╮  ╭─ Starts With ───────╮ │
-│ │ Field: body(string)  │  │ Field: body(string) │ │
-│ │ Values: 'fox', 'the' │  │ Prefix: qu          │ │
-│ ╰──────────────────────╯  ╰─────────────────────╯ │
-│ Table Filter:                                     │
-│ ╭─ Phrase ─────────────────────────────────╮      │
-│ │ Field: body(string)                      │      │
-│ │ Parts: Prefix:qu(0, 0); Term:fox(1, 1);  │      │
-│ │ Slop: 2                                  │      │
-│ │ Verify: table filter                     │      │
-│ ╰──────────────────────────────────────────╯      │
-│ Projections: id                                   │
-│ ~120 rows                                         │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_text; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'fox', 'the'}
+      Starts With {Field: body(string); Prefix: qu}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Prefix:qu(0, 0); Term:fox(1, 1);"; Slop: 2; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM pdm_text WHERE body @@ (to_tsquery('"qu* fox"~2'))::score('constant(1)')
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_text WHERE body @@ (to_tsquery('"qu* fox"~2'))::score('constant(1)')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────╮
-│ Index: pdm_text                                       │
-│ Lookup: search                                        │
-│ Index Filter:                                         │
-│ ╭─ And ────────────────────╮                          │
-│ │ Merge: max               │                          │
-│ │ Score: constant(value=1) │                          │
-│ ╰─────────────┬────────────╯                          │
-│               ├──────────────────────────╮            │
-│ ╭─ Terms ─────┴────────────╮  ╭─ Starts With ───────╮ │
-│ │ Field: body(string)      │  │ Field: body(string) │ │
-│ │ Values: 'fox'            │  │ Prefix: qu          │ │
-│ ╰──────────────────────────╯  ╰─────────────────────╯ │
-│ Table Filter:                                         │
-│ ╭─ Phrase ─────────────────────────────────╮          │
-│ │ Field: body(string)                      │          │
-│ │ Parts: Prefix:qu(0, 0); Term:fox(1, 1);  │          │
-│ │ Slop: 2                                  │          │
-│ │ Verify: table filter                     │          │
-│ │ Score: constant(value=1)                 │          │
-│ ╰──────────────────────────────────────────╯          │
-│ Projections: id                                       │
-│ ~120 rows                                             │
-╰───────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_text; Lookup: search; Projections: id
+  Index Filter:
+    And {Merge: max; Score: constant(value=1)}
+      Terms {Field: body(string); Values: 'fox'}
+      Starts With {Field: body(string); Prefix: qu}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Prefix:qu(0, 0); Term:fox(1, 1);"; Slop: 2; Verify: table filter; Score: constant(value=1)}
 
 query
-EXPLAIN SELECT id FROM pdm_text WHERE body @@ (to_tsquery('"qu* fox"~2') || 'dog')
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_text WHERE body @@ (to_tsquery('"qu* fox"~2') || 'dog')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────╮
-│ Index: pdm_text                                                       │
-│ Lookup: search                                                        │
-│ Index Filter:                                                         │
-│ ╭─ Or ────────────────╮                                               │
-│ ╰──────────┬──────────╯                                               │
-│            ├───────────────────────────────────╮                      │
-│ ╭─ Terms ──┴──────────╮  ╭─ Phrase ────────────┴────────────────────╮ │
-│ │ Field: body(string) │  │ Field: body(string)                      │ │
-│ │ Values: 'dog'       │  │ Parts: Prefix:qu(0, 0); Term:fox(1, 1);  │ │
-│ ╰─────────────────────╯  │ Slop: 2                                  │ │
-│                          │ Verify: inline                           │ │
-│                          ╰──────────────────────────────────────────╯ │
-│ Projections: id                                                       │
-│ ~120 rows                                                             │
-╰───────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_text; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'dog'}
+      Phrase {Field: body(string); Parts: "Prefix:qu(0, 0); Term:fox(1, 1);"; Slop: 2; Verify: inline}
 
 query
-EXPLAIN SELECT id FROM pdm_text WHERE body @@ (ts_phrase('quick') ## ts_between('b', 'c', true, false))
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_text WHERE body @@ (ts_phrase('quick') ## ts_between('b', 'c', true, false))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: pdm_text                                  │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Terms ──┴──────────╮  ╭─ Range ──┴──────────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Values: 'quick'     │  │ Range: >=b, <c      │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯ │
-│ Table Filter:                                    │
-│ ╭─ Phrase ────────────────────────────────╮      │
-│ │ Field: body(string)                     │      │
-│ │ Parts:                                  │      │
-│ │ Term:quick(0, 0); Range: [b..c)(1, 1);  │      │
-│ │ Verify: table filter                    │      │
-│ ╰─────────────────────────────────────────╯      │
-│ Projections: id                                  │
-│ ~120 rows                                        │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_text; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'quick'}
+      Range {Field: body(string); Range: >=b, <c}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Range: [b..c)(1, 1);"; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM pdm_syn_text WHERE body @@ to_tsquery('"red au*"~2')
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_syn_text WHERE body @@ to_tsquery('"red au*"~2')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: pdm_syn_text                          │
-│ Lookup: search                               │
-│ Index Filter:                                │
-│ ╭─ Phrase ─────────────────────────────────╮ │
-│ │ Field: body(string)                      │ │
-│ │ Parts: Term:red(0, 0); Prefix:au(1, 1);  │ │
-│ │ Slop: 2                                  │ │
-│ │ Verify: inline                           │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Projections: id                              │
-│ ~120 rows                                    │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_syn_text; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:red(0, 0); Prefix:au(1, 1);"; Slop: 2; Verify: inline}
 
 query
-EXPLAIN SELECT id FROM pdm_syn_text WHERE body @@ (ts_phrase('red') ## ts_starts_with('au'))
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_syn_text WHERE body @@ (ts_phrase('red') ## ts_starts_with('au'))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: pdm_syn_text                              │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Terms ──┴──────────╮  ╭─ Starts With ───────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Values: 'red'       │  │ Prefix: au          │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯ │
-│ Table Filter:                                    │
-│ ╭─ Phrase ─────────────────────────────────╮     │
-│ │ Field: body(string)                      │     │
-│ │ Parts: Term:red(0, 0); Prefix:au(1, 1);  │     │
-│ │ Verify: table filter                     │     │
-│ ╰──────────────────────────────────────────╯     │
-│ Projections: id                                  │
-│ ~120 rows                                        │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_syn_text; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'red'}
+      Starts With {Field: body(string); Prefix: au}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:red(0, 0); Prefix:au(1, 1);"; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM pdm_s_text WHERE body @@ to_tsquery('"qu* fox"~2')
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_s_text WHERE body @@ to_tsquery('"qu* fox"~2')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: pdm_s_text                                │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Terms ──┴──────────╮  ╭─ Starts With ───────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Values: 'fox'       │  │ Prefix: qu          │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯ │
-│ Table Filter:                                    │
-│ ╭─ Phrase ─────────────────────────────────╮     │
-│ │ Field: body(string)                      │     │
-│ │ Parts: Prefix:qu(0, 0); Term:fox(1, 1);  │     │
-│ │ Slop: 2                                  │     │
-│ │ Verify: table filter                     │     │
-│ ╰──────────────────────────────────────────╯     │
-│ Projections: id                                  │
-│ ~120 rows                                        │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_s_text; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'fox'}
+      Starts With {Field: body(string); Prefix: qu}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Prefix:qu(0, 0); Term:fox(1, 1);"; Slop: 2; Verify: table filter}
 
 statement ok
 SET sdb_levenshtein_max_terms = 0
 
 query
-EXPLAIN SELECT id FROM pdm_text WHERE body @@ to_tsquery('"quik~1 fox"~2')
+EXPLAIN (FORMAT compact) SELECT id FROM pdm_text WHERE body @@ to_tsquery('"quik~1 fox"~2')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────╮
-│ Index: pdm_text                                       │
-│ Lookup: search                                        │
-│ Index Filter:                                         │
-│ ╭─ And ───────────────╮                               │
-│ ╰──────────┬──────────╯                               │
-│            ├────────────────────────╮                 │
-│ ╭─ Terms ──┴──────────╮  ╭─ Levenshtein ───────╮      │
-│ │ Field: body(string) │  │ Field: body(string) │      │
-│ │ Values: 'fox'       │  │ Target: quik        │      │
-│ ╰─────────────────────╯  │ Max Terms: 0        │      │
-│                          ╰─────────────────────╯      │
-│ Table Filter:                                         │
-│ ╭─ Phrase ──────────────────────────────────────────╮ │
-│ │ Field: body(string)                               │ │
-│ │ Parts:                                            │ │
-│ │ LevenshteinAutomaton:quik(0, 0); Term:fox(1, 1);  │ │
-│ │ Slop: 2                                           │ │
-│ │ Verify: table filter                              │ │
-│ ╰───────────────────────────────────────────────────╯ │
-│ Projections: id                                       │
-│ ~120 rows                                             │
-╰───────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=120) Index: pdm_text; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'fox'}
+      Levenshtein {Field: body(string); Target: quik; Max Terms: 0}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "LevenshteinAutomaton:quik(0, 0); Term:fox(1, 1);"; Slop: 2; Verify: table filter}
 
 statement ok
 RESET sdb_levenshtein_max_terms

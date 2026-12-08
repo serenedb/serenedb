@@ -55,6 +55,7 @@
 #include <duckdb.hpp>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -85,6 +86,16 @@ std::string SelectIdentsN(int n) {
   std::string sql = "SELECT c0";
   for (int i = 1; i < n; ++i) {
     sql += ", c" + std::to_string(i);
+  }
+  return sql;
+}
+
+std::string SelectLiteralsN(std::string_view literal, int n) {
+  std::string sql = "SELECT ";
+  sql += literal;
+  for (int i = 1; i < n; ++i) {
+    sql += ", ";
+    sql += literal;
   }
   return sql;
 }
@@ -130,10 +141,21 @@ BENCHMARK_CAPTURE(Parse, parse_idents_n4, SelectIdentsN(4));
 BENCHMARK_CAPTURE(Parse, parse_idents_n16, SelectIdentsN(16));
 BENCHMARK_CAPTURE(Parse, parse_idents_n64, SelectIdentsN(64));
 BENCHMARK_CAPTURE(Parse, parse_rows, std::string{kRows});
+BENCHMARK_CAPTURE(Parse, parse_ints_n64, SelectLiteralsN("1234567", 64));
+BENCHMARK_CAPTURE(Parse, parse_decimals_n64, SelectLiteralsN("1234.5e-3", 64));
+BENCHMARK_CAPTURE(Parse, parse_hex_n64, SelectLiteralsN("0x7FFF1234", 64));
 
 // Parse vs parse+bind+plan, same statements: the gap is bind/plan.
 BENCHMARK_CAPTURE(Prepare, prepare_select1, std::string{"SELECT 1"});
 BENCHMARK_CAPTURE(Prepare, prepare_rows, std::string{kRows});
+BENCHMARK_CAPTURE(Prepare, prepare_ints_n64, SelectLiteralsN("1234567", 64));
+BENCHMARK_CAPTURE(Prepare, prepare_hex_n64, SelectLiteralsN("0x7FFF1234", 64));
+BENCHMARK_CAPTURE(Prepare, prepare_hex128_n64,
+                  SelectLiteralsN("0x7FFF1234ABCD5678EF01", 64));
+BENCHMARK_CAPTURE(
+  Prepare, prepare_hex256_n64,
+  SelectLiteralsN(
+    "0x7FFF1234ABCD5678EF017FFF1234ABCD5678EF017FFF1234ABCD5678EF012345", 64));
 
 static int Main(int argc, char** argv) {
   const int rc = sdb::bench::RunBenchmarks(argc, argv);

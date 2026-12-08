@@ -30,16 +30,16 @@ query
 SELECT id, body FROM kek.pepe_idx WHERE body @@ 'pepe';
 ----
 id	body
-1	kek pepe body
+1	public pepe body
 
 statement ok
-SET search_path = public, kek;
+SET search_path = kek, public;
 
 query
 SELECT id, body FROM kek.pepe_idx WHERE body @@ 'doge';
 ----
 id	body
-2	kek doge body
+2	public doge body
 
 statement ok
 RESET search_path;
@@ -69,7 +69,7 @@ id	body
 1	much wow
 
 query
-EXPLAIN SELECT id, body FROM doge_idx WHERE body @@ 'wow';
+EXPLAIN (FORMAT compact) SELECT id, body FROM doge_idx WHERE body @@ 'wow';
 ----
 QUERY PLAN
 <slt:ignore>Lookup: duckdb<slt:ignore>
@@ -91,7 +91,7 @@ id	body
 1	stonks go up
 
 query
-EXPLAIN SELECT id, body FROM stonks_idx WHERE body @@ 'stonks';
+EXPLAIN (FORMAT compact) SELECT id, body FROM stonks_idx WHERE body @@ 'stonks';
 ----
 QUERY PLAN
 <slt:ignore>Lookup: csv<slt:ignore>
@@ -109,7 +109,7 @@ id	body
 2	hodl the line
 
 query
-EXPLAIN SELECT id, body FROM hodl_idx WHERE body @@ 'hodl';
+EXPLAIN (FORMAT compact) SELECT id, body FROM hodl_idx WHERE body @@ 'hodl';
 ----
 QUERY PLAN
 <slt:ignore>Lookup: csv<slt:ignore>
@@ -125,13 +125,16 @@ statement ok
 CREATE INDEX nyan_idx ON nyan_v USING inverted (id, body meme_res_en);
 
 query
-EXPLAIN SELECT id FROM nyan_idx WHERE body @@ 'nyan';
+EXPLAIN (FORMAT compact) SELECT id FROM nyan_idx WHERE body @@ 'nyan';
 ----
 QUERY PLAN
-<slt:ignore>Lookup: view<slt:ignore>
+<slt:ignore>Lookup: json<slt:ignore>
 
-statement error materialising real columns from this view-backed inverted index is not yet supported
+query
 SELECT id, body FROM nyan_idx WHERE body @@ 'nyan';
+----
+id	body
+1	nyan cat flies
 
 statement ok
 COPY (SELECT * FROM (VALUES (1, 'nyan cat flies'), (2, 'grumpy cat sits')) t(id, body))
@@ -150,7 +153,7 @@ id	body
 2	grumpy cat sits
 
 query
-EXPLAIN SELECT id, body FROM grumpy_idx WHERE body @@ 'grumpy';
+EXPLAIN (FORMAT compact) SELECT id, body FROM grumpy_idx WHERE body @@ 'grumpy';
 ----
 QUERY PLAN
 <slt:ignore>Lookup: json<slt:ignore>

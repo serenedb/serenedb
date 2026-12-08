@@ -11,7 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness"),
-                str(ROOT / "tests" / "sqllogic")]
+                str(ROOT / "tests" / "sqllogic"), str(ROOT / "tests" / "pg_regress")]
 
 import ci  # noqa: E402
 import generated  # noqa: E402
@@ -42,7 +42,7 @@ def test_a_changed_test_picks_its_units_in_every_suite(monkeypatch, tmp_path):
              unit("recovery:recovery/c.test"), unit("sqllogic:pg-wire-simple:sdb/other.test"),
              unit("duckdb:core:batch:test/sql/x.test+1",
                   members=("duckdb:core:test/sql/x.test", "duckdb:core:test/sql/y.test")),
-             unit("duckdb:avro:batch:test/sql/x.test+0", members=("duckdb:avro:test/sql/x.test",)),
+             unit("duckdb:inet:batch:test/sql/x.test+0", members=("duckdb:inet:test/sql/x.test",)),
              unit("network:hba"), unit("drivers:python"), unit("drivers:java")]
     picked, tests = changed(monkeypatch, tmp_path, {
         "tests/sqllogic/sdb/a.test": "", "tests/sqllogic/pg/b.test": "",
@@ -170,6 +170,7 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
 
 @pytest.mark.parametrize("config,args,targets", [
     ("perf", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game"),
+    ("bench", [], "serenedb search-benchmark-game"),
     ("dev", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game "
                 "croaring-tests iresearch-load-tests iresearch-tests re2-tests serenedb-tests "
                 "unittest"),
@@ -231,6 +232,16 @@ def test_shards_balance_cpu_seconds():
     assert {"wide"} in shards
 
 
+def test_a_run_makes_its_temporary_directory_only_once_a_unit_needs_one(monkeypatch, tmp_path):
+    monkeypatch.setenv("SDB_TEST_TMP_ROOT", str(tmp_path / "tmp"))
+    ctx = scheduler.Context(root=ROOT, build=None, config=SimpleNamespace(slowdown=1.0), out_dir=tmp_path,
+                            timing=None, jobs=1, mem_gb=1.0, verbose=False, base_env={})
+    assert not (tmp_path / "tmp").exists()
+    first, second = ctx.unit_tmp(), ctx.unit_tmp()
+    assert first.parent == second.parent == ctx.tmp_root and first.is_dir() and second.is_dir()
+    assert ctx.tmp_root.parent == tmp_path / "tmp"
+
+
 def test_a_failure_after_the_run_was_interrupted_is_not_a_failure():
     out = scheduler._interrupted_outcome(Outcome(FAILED, "exit None", members={
         "m:a": (PASSED, 1.0, ""), "m:b": (FAILED, 0.0, "exit None")}))
@@ -242,13 +253,38 @@ def test_a_failure_after_the_run_was_interrupted_is_not_a_failure():
 def test_test_durations_below_the_clock_resolution_are_not_zero():
     results, _ = gtest.parse_log("[ RUN      ] A.b\n[       OK ] A.b (0 ms)\n")
     assert results["A.b"][1] > 0
-    members = [("/w/third_party/duckdb_avro/test/sql/a.test", "test/sql/a.test")]
+    members = [("/w/third_party/duckdb_inet/test/sql/a.test", "test/sql/a.test")]
     out, _, _ = duckdb._parse_events(
-        "[1/1] (100%): /w/third_party/duckdb_avro/test/sql/a.test took 0.000s\n"
-        '[TEST_EVENT] {"event":"end","name":"/w/third_party/duckdb_avro/test/sql/a.test","status":"ok"}\n',
-        members, "duckdb:avro")
-    assert out["duckdb:avro:test/sql/a.test"][0] == PASSED
-    assert out["duckdb:avro:test/sql/a.test"][1] > 0
+        "[1/1] (100%): /w/third_party/duckdb_inet/test/sql/a.test took 0.000s\n"
+        '[TEST_EVENT] {"event":"end","name":"/w/third_party/duckdb_inet/test/sql/a.test","status":"ok"}\n',
+        members, "duckdb:inet")
+    assert out["duckdb:inet:test/sql/a.test"][0] == PASSED
+    assert out["duckdb:inet:test/sql/a.test"][1] > 0
+
+
+def test_a_failing_catch_test_whose_name_wraps_is_the_one_that_failed():
+    name = "A whole file is mapped from its minimum size up and read below it, with the file's bytes either way"
+    other = "A short test"
+    rule = "-" * 79
+    log = "\n".join([
+        rule,
+        "A whole file is mapped from its minimum size up and read below it, with the",
+        "file's bytes either way",
+        rule,
+        "test/common/test_row_ranges.cpp:1643",
+        "." * 79,
+        "",
+        "test/common/test_row_ranges.cpp:1643: FAILED:",
+        "due to unexpected exception with message:",
+        "  Assertion triggered: size > 0",
+        "",
+        f"[1/2] (50%): {name} took 0.073s",
+        f"[2/2] (100%): {other} took 0.001s",
+    ])
+    out, _ = duckdb._parse_catch(log, [(name, "a"), (other, "b")], "duckdb:cpp")
+    assert out["duckdb:cpp:a"][0] == FAILED
+    assert out["duckdb:cpp:a"][2].startswith("test/common/test_row_ranges.cpp:1643: FAILED:")
+    assert out["duckdb:cpp:b"][0] == PASSED
 
 
 def test_an_untimed_gtest_runs_alone_and_timed_ones_batch(monkeypatch):
@@ -298,7 +334,7 @@ def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypa
 
 def test_extension_test_ids_do_not_depend_on_the_checkout():
     ctx = SimpleNamespace(root=Path("/somewhere/serenedb"))
-    assert duckdb._relative(ctx, "avro", "/somewhere/serenedb/third_party/duckdb_avro/test/sql/a.test") \
+    assert duckdb._relative(ctx, "inet", "/somewhere/serenedb/third_party/duckdb_inet/test/sql/a.test") \
         == "test/sql/a.test"
     assert duckdb._relative(ctx, "core", "test/sql/a.test") == "test/sql/a.test"
 
@@ -313,16 +349,16 @@ def test_only_the_changed_postgres_tests_run_beside_every_other_suite(monkeypatc
 @pytest.mark.parametrize("postgres,expected", [
     (None, ""), ("changed", "--postgres changed --changed origin/main"), ("all", "--postgres all")])
 def test_select_suites_adds_the_postgres_validation(capsys, postgres, expected):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, everything=True, iresearch=False, re2=False,
-                                         croaring=False, duckdb_suites="", no_duckdb=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=True, iresearch=False,
+                                         re2=False, croaring=False, duckdb_suites="", no_duckdb=False,
                                          postgres=postgres))
     assert capsys.readouterr().out.strip() == expected
 
 
 @pytest.mark.parametrize("croaring", [False, True])
 def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, everything=False, iresearch=False, re2=False,
-                                         croaring=croaring, duckdb_suites="", no_duckdb=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+                                         re2=False, croaring=croaring, duckdb_suites="", no_duckdb=False,
                                          postgres=None))
     assert ("--suite croaring" in capsys.readouterr().out) is croaring
 

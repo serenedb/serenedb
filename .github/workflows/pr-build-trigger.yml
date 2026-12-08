@@ -29,12 +29,15 @@ jobs:
       contents: read
       pull-requests: write
       statuses: write
+    env:
+      BENCHMARKS: clickbench searchbench search-benchmark-game vectorbench
     steps:
       - name: Post the CI comments and the fork notice
         if: github.event_name == 'pull_request_target'
         uses: actions/github-script@v9
         with:
           script: |
+            const BENCHMARKS = process.env.BENCHMARKS.split(' ');
             const body = [
               '<!-- serenedb-ci-trigger -->',
               '### CI Triggers',
@@ -48,8 +51,14 @@ jobs:
               '- [ ] iresearch sanitizers (the iresearch tests the diff selects in asan, tsan and msan too)',
               '- [ ] Bugfix check (the changed tests must fail on the merge base)',
               '- [ ] sqlite corpus (tests/sqllogic/any/pg/sqlite)',
+              '- [ ] PostgreSQL regression tests (tests/pg_regress, against serened in every config and against PostgreSQL in perf)',
               '- [ ] BigLake tests (sqllogic + recovery + stress against the real catalog)',
               '- Flaky check runs: 1 (the tests the diff changes run this many times in every config; any failing run makes the test flaky)',
+              '',
+              '#### Benchmarks (a release build against its merge base, on a build machine the job has to itself while it measures; they report as "serenedb | benchmarks", which is not the merge check)',
+              ...BENCHMARKS.map(name => `- [ ] ${name}`),
+              '- [ ] Large scale (searchbench 1b, clickbench full, vectorbench 10m; every benchmark when none is ticked)',
+              '- [ ] Benchmarks only (the ticked benchmarks, every one when none is ticked, without the build & test configs)',
               '',
               '---',
               '- [ ] **Trigger Jobs**',
@@ -125,6 +134,7 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
+            const BENCHMARKS = process.env.BENCHMARKS.split(' ');
             const comment = context.payload.comment;
             const body = comment.body || '';
             const branch = process.env.PR_BRANCH;
@@ -139,21 +149,33 @@ jobs:
             const everything = isChecked('Ignore diff, run everything');
             const bugfix = isChecked('Bugfix check');
             const corpus = isChecked('sqlite corpus');
+            const pgRegress = isChecked('PostgreSQL regression tests');
             const biglake = isChecked('BigLake tests');
             const duckdbSanitizers = isChecked('DuckDB sanitizers');
             const iresearchSanitizers = isChecked('iresearch sanitizers');
             const devOnly = isChecked('Dev only');
+            const benchLarge = isChecked('Large scale');
+            const benchOnly = isChecked('Benchmarks only');
+            let benches = BENCHMARKS.filter(name => isChecked(name));
+            if ((benchLarge || benchOnly) && benches.length === 0) {
+              benches = BENCHMARKS;
+            }
+            const bench = benches.length === BENCHMARKS.length ? 'all' : benches.join(' ');
             const flakyRuns = Math.min(10, Math.max(1, Number(body.match(/Flaky check runs:\s*(\d+)/)?.[1] ?? 1)));
 
             const { owner, repo } = context.repo;
-            const statusContext = devOnly ? 'serenedb | dev only' : 'serenedb | build & test';
+            const statusContext = benchOnly ? 'serenedb | benchmarks'
+              : devOnly ? 'serenedb | dev only' : 'serenedb | build & test';
+            const contexts = bench && !benchOnly ? [statusContext, 'serenedb | benchmarks'] : [statusContext];
 
-            await github.rest.repos.createCommitStatus({
-              owner, repo, sha,
-              state: 'pending',
-              description: 'Build queued',
-              context: statusContext,
-            });
+            for (const name of contexts) {
+              await github.rest.repos.createCommitStatus({
+                owner, repo, sha,
+                state: 'pending',
+                description: 'Build queued',
+                context: name,
+              });
+            }
 
             // A superseding run is cancelled by build-manual's per-PR concurrency
             // group (keyed on PR_NUMBER). Cancelling by branch here would also kill
@@ -170,7 +192,7 @@ jobs:
               workflow_id: 'build-manual.yml',
               ref: dispatchRef,
               inputs: {
-                LOCATION: devOnly ? 'dev-only' : allArch ? 'all' : 'linux-amd64',
+                LOCATION: benchOnly ? 'bench-only' : devOnly ? 'dev-only' : allArch ? 'all' : 'linux-amd64',
                 EVERYTHING: everything.toString(),
                 BUGFIX: bugfix.toString(),
                 CORPUS: corpus.toString(),
@@ -185,6 +207,9 @@ jobs:
                   PR_BRANCH: branch,
                   PR_STATUS_CONTEXT: statusContext,
                   FLAKY_RUNS: flakyRuns,
+                  PG_REGRESS: pgRegress,
+                  BENCH: bench,
+                  BENCH_SCALE: benchLarge ? 'large' : 'ci',
                 }),
               },
             });
@@ -203,17 +228,19 @@ jobs:
               }
             }
 
-            // Update pending status with run URL so the check is clickable in PR
-            await github.rest.repos.createCommitStatus({
-              owner, repo, sha,
-              state: 'pending',
-              description: 'Build in progress',
-              context: statusContext,
-              target_url: runUrl,
-            });
+            for (const name of contexts) {
+              await github.rest.repos.createCommitStatus({
+                owner, repo, sha,
+                state: 'pending',
+                description: 'Build in progress',
+                context: name,
+                target_url: runUrl,
+              });
+            }
 
             const opts = [
               allArch && 'all architectures',
+              bench && `benchmarks ${bench}${benchLarge ? ' large' : ''}${benchOnly ? ' only' : ''}`,
               biglake && 'biglake',
               bugfix && 'bugfix',
               corpus && 'corpus',
@@ -221,6 +248,7 @@ jobs:
               duckdbSanitizers && 'duckdb sanitizers',
               everything && 'everything',
               iresearchSanitizers && 'iresearch sanitizers',
+              pgRegress && 'pg regress',
             ].filter(Boolean);
             const optsStr = opts.length > 0 ? opts.join(', ') : 'default';
             const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 16) + ' UTC';

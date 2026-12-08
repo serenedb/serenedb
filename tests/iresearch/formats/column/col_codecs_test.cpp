@@ -539,13 +539,13 @@ TEST_F(ColCodecsTest, AnFsst12TableImportedForAnotherFileIsNotReused) {
   second_segment->shared_state = &slot;
   irs::codecs::ColumnScanState first_state;
   first_state.scan_state =
-    first_segment->function.init_scan(*first_segment, first_state.Spec());
+    first_segment->function.init_scan(*first_segment, first_state.spec);
   ASSERT_EQ(slot.file_id, first_segment->cache_slot.file_id);
   const auto first_table = slot.decoded;
   ASSERT_TRUE(first_table);
   irs::codecs::ColumnScanState second_state;
   second_state.scan_state =
-    second_segment->function.init_scan(*second_segment, second_state.Spec());
+    second_segment->function.init_scan(*second_segment, second_state.spec);
   EXPECT_EQ(slot.file_id, second_segment->cache_slot.file_id);
   EXPECT_NE(slot.decoded, first_table);
   const auto rows =
@@ -3218,7 +3218,7 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
         SCOPED_TRACE(static_cast<int>(length));
         for (const duckdb::idx_t stride : {1, 3, 97}) {
           auto state = col->InitScan(r.Ctx());
-          state.st.output = length;
+          state.st.spec.output = length;
           for (uint64_t anchor = 0; anchor < kRows;
                anchor += STANDARD_VECTOR_SIZE) {
             const auto span =
@@ -3259,7 +3259,7 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
           auto filter_state =
             duckdb::TableFilterState::Initialize(*con.context, filter);
           auto state = col->InitScan(r.Ctx());
-          state.st.output = output;
+          state.st.spec.output = output;
           for (uint64_t anchor = 0; anchor < kRows;
                anchor += STANDARD_VECTOR_SIZE) {
             const auto span =
@@ -3388,7 +3388,7 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
                                    .args = args};
         for (const duckdb::idx_t stride : {1, 3, 97}) {
           auto state = col->InitScan(r.Ctx());
-          state.st.SetOutput(spec);
+          state.st.spec = spec;
           for (uint64_t anchor = 0; anchor < kOutputRows;
                anchor += STANDARD_VECTOR_SIZE) {
             const auto span =
@@ -3444,7 +3444,7 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
             auto filter_state =
               duckdb::TableFilterState::Initialize(*con.context, filters[f]);
             auto state = col->InitScan(r.Ctx());
-            state.st.SetOutput(spec);
+            state.st.spec = spec;
             for (uint64_t anchor = 0; anchor < kOutputRows;
                  anchor += STANDARD_VECTOR_SIZE) {
               const auto span =
@@ -6539,7 +6539,7 @@ TEST_F(ColCodecsTest, ARoaringScanStateMovedBackReloadsItsContainer) {
   irs::ReadContext ctx{r};
   const auto segment = col->OpenSegment(0, ctx);
   irs::codecs::ColumnScanState state;
-  state.scan_state = segment->function.init_scan(*segment, state.Spec());
+  state.scan_state = segment->function.init_scan(*segment, state.spec);
   const auto scan = [&](uint64_t row, duckdb::idx_t count) {
     state.offset_in_column = row;
     duckdb::Vector out{duckdb::LogicalType::BOOLEAN, STANDARD_VECTOR_SIZE};

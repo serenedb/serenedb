@@ -488,7 +488,7 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   auto& segment = *s.segments.emplace_back(Open(s.window.block, *s.ctx, &s));
   ShareState(s, segment);
   s.opened_block = s.window.block;
-  s.st.scan_state = segment.function.init_scan(segment, s.st.Spec());
+  s.st.scan_state = segment.function.init_scan(segment, s.st.spec);
   s.st.internal_index = 0;
 }
 
@@ -591,7 +591,7 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
                    : result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
       segment.function.scan(segment, s.st, scan_count, result, result_offset,
                             scan_type);
-      if (BorrowsBlockStrings(segment) && !IsLength(s.st.output)) [[unlikely]] {
+      if (BorrowsBlockStrings(segment) && !IsLength(s.st.spec.output)) [[unlikely]] {
         CertifyStrings(s, segment, result);
       }
       s.st.offset_in_column += scan_count;
@@ -679,7 +679,7 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
       }
       s.fetch_window = Locate(rows[i], s.window);
       s.fetch.segment = Open(s.fetch_window.block, *s.ctx);
-      s.fetch.state.SetOutput(s.st.Spec());
+      s.fetch.state.spec = s.st.spec;
       ShareState(s, *s.fetch.segment);
     }
     auto end = i;
@@ -1014,7 +1014,7 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
       [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
           duckdb::idx_t end) {
         if (null_check == NullCheckKind::None &&
-            s.st.output != ColumnOutput::RowsOnly) {
+            s.st.spec.output != ColumnOutput::RowsOnly) {
           duckdb::ImmutableStrings::Copy(part, result, end, first,
                                          base + first);
         }
@@ -1089,7 +1089,7 @@ duckdb::idx_t ColumnReader::FilterScanned(
       LengthComparisonOf(*filter.Cast<duckdb::ExpressionFilter>().expr);
   }
   const auto& cmp = s.length_filter;
-  const auto output = s.st.output;
+  const auto output = s.st.spec.output;
   if (cmp.output != ColumnOutput::Invalid &&
       (output == ColumnOutput::RowsOnly || output == cmp.output ||
        (IsLength(output) && cmp.Emptiness()))) {
@@ -1098,8 +1098,8 @@ duckdb::idx_t ColumnReader::FilterScanned(
                       ? result
                       : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
     {
-      s.st.output = into_result ? output : cmp.output;
-      const absl::Cleanup restore = [&] { s.st.output = output; };
+      s.st.spec.output = into_result ? output : cmp.output;
+      const absl::Cleanup restore = [&] { s.st.spec.output = output; };
       ColumnReader::ScanCount(s, lengths, span, 0);
     }
     const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
@@ -1117,12 +1117,12 @@ duckdb::idx_t ColumnReader::FilterScanned(
   return Resolve(output, [&]<ColumnOutput O>() {
     auto& values = codecs::ValuesFor<O>(s.st, _type, result);
     {
-      s.st.output = ColumnOutput::Values;
-      const absl::Cleanup restore = [&] { s.st.output = output; };
+      s.st.spec.output = ColumnOutput::Values;
+      const absl::Cleanup restore = [&] { s.st.spec.output = output; };
       ColumnReader::ScanCount(s, values, span, 0);
     }
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                   result, s.st.args, ascii);
+                                   result, s.st.spec.args, ascii);
   });
 }
 

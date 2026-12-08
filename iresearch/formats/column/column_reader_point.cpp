@@ -62,7 +62,7 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
     const auto bytes = blocks.reader->_segments[window.block].byte_size;
     Evict(bytes);
     block.segment = blocks.reader->Open(window.block, _ctx);
-    block.state.SetOutput(blocks.output);
+    block.state.spec = blocks.output;
     block.bytes = bytes;
     _open_bytes += bytes;
     _open.push_back(&block);
@@ -151,7 +151,7 @@ void ColumnReader::PointReader::FetchBlock(OpenBlock& block,
                                            duckdb::idx_t offset) {
   FetchSegmentRows(*block.segment, block.state, _local.data(), _local.size(),
                    out, sel, offset);
-  if (!BorrowsBlockStrings(*block.segment) || IsLength(block.state.output)) {
+  if (!BorrowsBlockStrings(*block.segment) || IsLength(block.state.spec.output)) {
     return;
   }
   auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out);

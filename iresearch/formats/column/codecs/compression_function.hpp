@@ -119,7 +119,7 @@ template<typename State, typename Emit>
 void EmitAs(const duckdb::BaseStatistics& stats, State& state,
             duckdb::Vector& result, Emit&& emit) {
   const bool ascii = Ascii(stats);
-  Resolve(ForSegment(state.output, ascii), [&]<ColumnOutput O>() {
+  Resolve(ForSegment(state.spec.output, ascii), [&]<ColumnOutput O>() {
     if constexpr (kLengthOutput<O>) {
       auto& heap = Scratch(state.values, duckdb::LogicalType::VARCHAR);
       auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
@@ -127,8 +127,8 @@ void EmitAs(const duckdb::BaseStatistics& stats, State& state,
                    IRS_FORCE_INLINE { out[at] = Output<O>::Of(value); });
     } else if constexpr (O == ColumnOutput::Substring) {
       auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-      emit(result, [out, args = state.args, ascii](duckdb::idx_t at,
-                                                   duckdb::string_t value)
+      emit(result, [out, args = state.spec.args, ascii](duckdb::idx_t at,
+                                                        duckdb::string_t value)
                      IRS_FORCE_INLINE { out[at] = SliceOf(value, args, ascii); });
     } else {
       auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
@@ -165,16 +165,8 @@ struct ColumnScanState {
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
   bool dynamic_filter = false;
-  ColumnOutput output = ColumnOutput::Values;
-  OutputArgs args;
+  OutputSpec spec = kValuesOutput;
   std::unique_ptr<VectorScratch> values;
-
-  void SetOutput(const OutputSpec& spec) noexcept {
-    output = spec.output;
-    args = spec.args;
-  }
-
-  OutputSpec Spec() const noexcept { return {.output = output, .args = args}; }
 };
 
 struct ColumnFetchState {
@@ -190,14 +182,8 @@ struct ColumnFetchState {
 
   duckdb::BufferHandle handle;
   std::unique_ptr<SegmentScanState> segment_state;
-  ColumnOutput output = ColumnOutput::Values;
-  OutputArgs args;
+  OutputSpec spec = kValuesOutput;
   std::unique_ptr<VectorScratch> values;
-
-  void SetOutput(const OutputSpec& spec) noexcept {
-    output = spec.output;
-    args = spec.args;
-  }
 };
 
 using FlushSegmentFn = absl::FunctionRef<void(

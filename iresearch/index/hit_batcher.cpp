@@ -106,7 +106,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.out_type = irs::OutputType(output.output, r.Type());
     c.list_like = IsListLike(r.Type());
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
-    c.state->st.SetOutput(output);
+    c.state->st.spec = output;
     if (!_rg_col) {
       _rg_col = &r;
     }
@@ -394,7 +394,7 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
   if (!dense && column_internal::FetchSparse(
                   c.point, *_col_reader, *c.reader,
                   std::span<const irs::doc_id_t>{&_docs[first], hits}, span,
-                  out, at, c.state->st.Spec())) {
+                  out, at, c.state->st.spec)) {
     return;
   }
   column_internal::GatherSelected(*c.reader, *c.state, anchor, _sel, hits, span,

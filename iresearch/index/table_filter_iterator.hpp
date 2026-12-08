@@ -187,7 +187,7 @@ class ColFilterChain {
 
     void Configure() noexcept {
       scan.st.dynamic_filter = is_dynamic;
-      scan.st.SetOutput(output);
+      scan.st.spec = output;
     }
   };
 

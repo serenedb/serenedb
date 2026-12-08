@@ -429,7 +429,7 @@ void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::Vector& result, idx_t result_offset,
                 duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
-  Resolve(ForSegment(state.output, scan.ascii), [&]<ColumnOutput O>() {
+  Resolve(ForSegment(state.spec.output, scan.ascii), [&]<ColumnOutput O>() {
     if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
       scan.template ScanVector<kScanned<O>>(
         state, result, state.GetPositionInSegment(), scan_count);
@@ -446,7 +446,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
-  Resolve(ForSegment(state.output, scan.ascii), [&]<ColumnOutput O>() {
+  Resolve(ForSegment(state.spec.output, scan.ascii), [&]<ColumnOutput O>() {
     scan.template Select<kScanned<O>>(state, result, result_offset,
                                       state.GetPositionInSegment(),
                                       vector_count, sel, sel_count, scan_type);
@@ -459,7 +459,7 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             idx_t& sel_count, const duckdb::TableFilter& filter,
             duckdb::TableFilterState& filter_state) {
   auto& scan = state.scan_state->Cast<Scan>();
-  Resolve(ForSegment(state.output, scan.ascii), [&]<ColumnOutput O>() {
+  Resolve(ForSegment(state.spec.output, scan.ascii), [&]<ColumnOutput O>() {
     scan.template Filter<O>(state, result, state.GetPositionInSegment(),
                             vector_count, sel, sel_count, filter, filter_state);
   });
@@ -608,7 +608,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t result_offset) {
   const bool ascii = Ascii(segment.stats);
-  Resolve(ForSegment(state.output, ascii), [&]<ColumnOutput O>() {
+  Resolve(ForSegment(state.spec.output, ascii), [&]<ColumnOutput O>() {
     if constexpr (kLengthOutput<O>) {
       FetchLengths<Scan, O>(segment, state, rows, count, result, result_sel,
                             result_offset);
@@ -619,7 +619,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
       const auto at = [&](idx_t i) {
         return result_offset + result_sel.get_index(i);
       };
-      WriteSlices(values, count, at, at, result, state.args, ascii);
+      WriteSlices(values, count, at, at, result, state.spec.args, ascii);
     } else {
       FetchValues<Scan>(segment, state, rows, count, result, result_sel,
                         result_offset);

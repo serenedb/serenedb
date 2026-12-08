@@ -686,7 +686,7 @@ duckdb::idx_t NullColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   s.st.offset_in_column = anchor + span;
   duckdb::ConstantVector::SetNull(scratch, duckdb::count_t{span});
-  return Resolve(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+  return Resolve(s.st.spec.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
     auto& values = codecs::ValuesFor<O>(s.st, _type, scratch);
     duckdb::ConstantVector::SetNull(values, duckdb::count_t{span});
     return codecs::FilterRows(sel, values, filter_state, span, sel_count);
@@ -738,14 +738,14 @@ duckdb::idx_t PatchedColumnReader::Scan(ScanState& s, duckdb::Vector& result,
     ResetOutput(*_patch_base, s);
     const auto n = _patch_base->ScanCount(s, result, count, 0);
     if (n != 0) {
-      ApplyRange(*_patch, first, n, result, 0, s.st.Spec());
+      ApplyRange(*_patch, first, n, result, 0, s.st.spec);
     }
     return n;
   }
   const auto n = _patch_base->Scan(s, result, count);
   if (n != 0 && _patch->Overlaps(first, first + n)) {
     Own(result, n);
-    ApplyRange(*_patch, first, n, result, 0, s.st.Spec());
+    ApplyRange(*_patch, first, n, result, 0, s.st.spec);
   }
   return n;
 }
@@ -756,7 +756,7 @@ duckdb::idx_t PatchedColumnReader::ScanCount(
   const auto first = _patch_base->GatherCursor(s);
   const auto n = _patch_base->ScanCount(s, result, count, result_offset);
   if (n != 0 && _patch->Overlaps(first, first + n)) {
-    ApplyRange(*_patch, first, n, result, result_offset, s.st.Spec());
+    ApplyRange(*_patch, first, n, result, result_offset, s.st.spec);
   }
   return n;
 }
@@ -793,7 +793,7 @@ void PatchedColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
   _patch_base->GatherScatter(s, anchor, sel, hits, out, at);
   if (hits != 0 && _patch->Overlaps(anchor + sel.get_index(0),
                                     anchor + sel.get_index(hits - 1) + 1)) {
-    ApplySelected(s.st.Spec(), anchor, sel, hits, out, at);
+    ApplySelected(s.st.spec, anchor, sel, hits, out, at);
   }
 }
 
@@ -805,7 +805,7 @@ void PatchedColumnReader::GatherDense(ScanState& s, uint64_t anchor,
   if (hits != 0 && _patch->Overlaps(anchor + sel.get_index(0),
                                     anchor + sel.get_index(hits - 1) + 1)) {
     Own(out, hits);
-    ApplySelected(s.st.Spec(), anchor, sel, hits, out, 0);
+    ApplySelected(s.st.spec, anchor, sel, hits, out, 0);
   }
 }
 
@@ -821,12 +821,12 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
   const auto cur = _patch_base->GatherCursor(s);
   SDB_ASSERT(anchor >= cur, "GatherFilter requires ascending rows");
   _patch_base->Skip(s, anchor - cur);
-  return Resolve(s.st.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+  return Resolve(s.st.spec.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
     scratch.Reference(duckdb::Vector{OutputType(O, Type()), span});
     auto& values = codecs::ValuesFor<O>(s.st, Type(), scratch);
     {
-      const auto output = std::exchange(s.st.output, ColumnOutput::Values);
-      const absl::Cleanup restore = [&] { s.st.output = output; };
+      const auto output = std::exchange(s.st.spec.output, ColumnOutput::Values);
+      const absl::Cleanup restore = [&] { s.st.spec.output = output; };
       _patch_base->ScanCount(s, values, span, 0);
     }
     if (values.size() < span) {
@@ -834,7 +834,7 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
     }
     ApplyRange(*_patch, anchor, span, values, 0, kValuesOutput);
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                   scratch, s.st.args, false);
+                                   scratch, s.st.spec.args, false);
   });
 }
 

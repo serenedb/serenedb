@@ -492,7 +492,7 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   auto& segment = *s.segments.emplace_back(Open(s.window.block, *s.ctx, &s));
   ShareState(s, segment);
   s.opened_block = s.window.block;
-  s.st.scan_state = segment.function.init_scan(segment);
+  s.st.scan_state = segment.function.init_scan(segment, s.st.Spec());
   s.st.internal_index = 0;
 }
 
@@ -683,7 +683,7 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
       }
       s.fetch_window = Locate(rows[i], s.window);
       s.fetch.segment = Open(s.fetch_window.block, *s.ctx);
-      s.fetch.state.output = s.st.output;
+      s.fetch.state.SetOutput(s.st.Spec());
       ShareState(s, *s.fetch.segment);
     }
     auto end = i;
@@ -1122,7 +1122,7 @@ duckdb::idx_t ColumnReader::FilterScanned(
       ColumnReader::ScanCount(s, values, span, 0);
     }
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                   result);
+                                   result, s.st.args);
   });
 }
 

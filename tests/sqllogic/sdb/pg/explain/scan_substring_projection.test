@@ -1,0 +1,538 @@
+statement ok
+CREATE TABLE ssp (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  f TEXT USING COMPRESSION dict_fsst12,
+  q TEXT USING COMPRESSION dict_fsst_plus,
+  o TEXT USING COMPRESSION dict_onpair,
+  l TEXT USING COMPRESSION dict_lz4,
+  z TEXT USING COMPRESSION dict_zstd,
+  p TEXT USING COMPRESSION fsst,
+  t TEXT USING COMPRESSION fsst12,
+  u TEXT USING COMPRESSION fsst_plus,
+  n TEXT USING COMPRESSION onpair,
+  pl TEXT USING COMPRESSION lz4,
+  pz TEXT USING COMPRESSION zstd,
+  un TEXT USING COMPRESSION uncompressed,
+  a TEXT USING COMPRESSION dict_fsst,
+  pa TEXT USING COMPRESSION fsst,
+  c TEXT
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp
+SELECT i, v, v, v, v, v, v, v, v, v, v, v, v, v, w, w, 'константа-🦆'
+FROM (
+  SELECT i,
+         CASE WHEN i % 17 = 0 OR i BETWEEN 4096 AND 6143 THEN NULL
+              WHEN i % 19 = 0 THEN ''
+              WHEN i % 5 = 0 THEN 'ab'
+              WHEN i % 3 = 0 THEN 'https://пример.рф/путь/' || lpad((i / 7)::TEXT, 5, '0') || repeat('🦆', i % 4) || repeat('ё', i % 6)
+              ELSE 'https://example.com/path/' || lpad((i / 11)::TEXT, 5, '0') || repeat('z', i % 29) END AS v,
+         CASE WHEN i % 23 = 0 THEN NULL
+              ELSE 'https://example.com/a/' || lpad((i % 997)::TEXT, 4, '0') || repeat('/x', i % 9) END AS w
+  FROM range(30000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp;
+
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS codecs
+FROM pragma_storage_info('ssp')
+WHERE segment_type <> 'VALIDITY' AND column_name <> 'i'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	codecs
+a	DICT_FSST
+c	Constant
+d	DICT_FSST
+f	DICT_FSST12
+l	DICT_LZ4
+n	ONPAIR
+o	DICT_ONPAIR
+p	FSST
+pa	FSST
+pl	LZ4
+pz	ZSTD
+q	DICT_FSST_PLUS
+t	FSST12
+u	FSST_PLUS
+un	Uncompressed
+z	DICT_ZSTD
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), substring(p, 3, 4), substr(o, 2, 7), left(c, 3) FROM ssp;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"left\\"(d, 5), \\"substring\\"(p, 3, 4), substr(o, 2, 7), \\"left\\"(c, 3)"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, -2), substring(p, 0, 3), substring(o, -4, 2), left(l, i), substring(z, 2) FROM ssp;
+----
+QUERY PLAN
+PROJECTION (est=30000) Projections: "\\"left\\"(d, -2), \\"substring\\"(p, 0, 3), \\"substring\\"(o, -4, 2), \\"left\\"(l, CAST(i AS BIGINT)), \\"substring\\"(z, 2)"
+  IRESEARCH_SCAN (est=30000) Table: ssp; Projections: d, p, o, l, i, z
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 3), left(d, 4) FROM ssp;
+----
+QUERY PLAN
+PROJECTION (est=30000) Projections: "\\"left\\"(d, 3), \\"left\\"(d, 4)"
+  IRESEARCH_SCAN (est=30000) Table: ssp; Projections: d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 5), d IS NULL, substring(p, 2, 3), p IS NOT NULL FROM ssp;
+----
+QUERY PLAN
+PROJECTION (est=30000) Projections: d, (d IS NULL), p, (p IS NOT NULL)
+  IRESEARCH_SCAN (est=30000) Table: ssp; Projections: "\\"left\\"(d, 5), \\"substring\\"(p, 2, 3)"
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 5) AS d, d IS NULL AS dn, substring(p, 2, 3) AS p, p IS NOT NULL AS pn FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 5) OR k.dn <> (s.d IS NULL)
+   OR k.p IS DISTINCT FROM substring(s.p || '', 2, 3) OR k.pn <> (s.p IS NOT NULL);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 0) AS d, left(f, 0) AS f, left(q, 0) AS q, left(o, 0) AS o, left(l, 0) AS l, left(z, 0) AS z,
+             left(p, 0) AS p, left(t, 0) AS t, left(u, 0) AS u, left(n, 0) AS n, left(pl, 0) AS pl, left(pz, 0) AS pz,
+             left(un, 0) AS un, left(a, 0) AS a, left(pa, 0) AS pa, left(c, 0) AS c
+      FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 0) OR k.f IS DISTINCT FROM left(s.f || '', 0)
+   OR k.q IS DISTINCT FROM left(s.q || '', 0) OR k.o IS DISTINCT FROM left(s.o || '', 0)
+   OR k.l IS DISTINCT FROM left(s.l || '', 0) OR k.z IS DISTINCT FROM left(s.z || '', 0)
+   OR k.p IS DISTINCT FROM left(s.p || '', 0) OR k.t IS DISTINCT FROM left(s.t || '', 0)
+   OR k.u IS DISTINCT FROM left(s.u || '', 0) OR k.n IS DISTINCT FROM left(s.n || '', 0)
+   OR k.pl IS DISTINCT FROM left(s.pl || '', 0) OR k.pz IS DISTINCT FROM left(s.pz || '', 0)
+   OR k.un IS DISTINCT FROM left(s.un || '', 0) OR k.a IS DISTINCT FROM left(s.a || '', 0)
+   OR k.pa IS DISTINCT FROM left(s.pa || '', 0) OR k.c IS DISTINCT FROM left(s.c || '', 0);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 1) AS d, left(f, 1) AS f, left(q, 1) AS q, left(o, 1) AS o, left(l, 1) AS l, left(z, 1) AS z,
+             left(p, 1) AS p, left(t, 1) AS t, left(u, 1) AS u, left(n, 1) AS n, left(pl, 1) AS pl, left(pz, 1) AS pz,
+             left(un, 1) AS un, left(a, 1) AS a, left(pa, 1) AS pa, left(c, 1) AS c
+      FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 1) OR k.f IS DISTINCT FROM left(s.f || '', 1)
+   OR k.q IS DISTINCT FROM left(s.q || '', 1) OR k.o IS DISTINCT FROM left(s.o || '', 1)
+   OR k.l IS DISTINCT FROM left(s.l || '', 1) OR k.z IS DISTINCT FROM left(s.z || '', 1)
+   OR k.p IS DISTINCT FROM left(s.p || '', 1) OR k.t IS DISTINCT FROM left(s.t || '', 1)
+   OR k.u IS DISTINCT FROM left(s.u || '', 1) OR k.n IS DISTINCT FROM left(s.n || '', 1)
+   OR k.pl IS DISTINCT FROM left(s.pl || '', 1) OR k.pz IS DISTINCT FROM left(s.pz || '', 1)
+   OR k.un IS DISTINCT FROM left(s.un || '', 1) OR k.a IS DISTINCT FROM left(s.a || '', 1)
+   OR k.pa IS DISTINCT FROM left(s.pa || '', 1) OR k.c IS DISTINCT FROM left(s.c || '', 1);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 20) AS d, left(f, 20) AS f, left(q, 20) AS q, left(o, 20) AS o, left(l, 20) AS l, left(z, 20) AS z,
+             left(p, 20) AS p, left(t, 20) AS t, left(u, 20) AS u, left(n, 20) AS n, left(pl, 20) AS pl, left(pz, 20) AS pz,
+             left(un, 20) AS un, left(a, 20) AS a, left(pa, 20) AS pa, left(c, 20) AS c
+      FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 20) OR k.f IS DISTINCT FROM left(s.f || '', 20)
+   OR k.q IS DISTINCT FROM left(s.q || '', 20) OR k.o IS DISTINCT FROM left(s.o || '', 20)
+   OR k.l IS DISTINCT FROM left(s.l || '', 20) OR k.z IS DISTINCT FROM left(s.z || '', 20)
+   OR k.p IS DISTINCT FROM left(s.p || '', 20) OR k.t IS DISTINCT FROM left(s.t || '', 20)
+   OR k.u IS DISTINCT FROM left(s.u || '', 20) OR k.n IS DISTINCT FROM left(s.n || '', 20)
+   OR k.pl IS DISTINCT FROM left(s.pl || '', 20) OR k.pz IS DISTINCT FROM left(s.pz || '', 20)
+   OR k.un IS DISTINCT FROM left(s.un || '', 20) OR k.a IS DISTINCT FROM left(s.a || '', 20)
+   OR k.pa IS DISTINCT FROM left(s.pa || '', 20) OR k.c IS DISTINCT FROM left(s.c || '', 20);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 31) AS d, left(f, 31) AS f, left(q, 31) AS q, left(o, 31) AS o, left(l, 31) AS l, left(z, 31) AS z,
+             left(p, 31) AS p, left(t, 31) AS t, left(u, 31) AS u, left(n, 31) AS n, left(pl, 31) AS pl, left(pz, 31) AS pz,
+             left(un, 31) AS un, left(a, 31) AS a, left(pa, 31) AS pa, left(c, 31) AS c
+      FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 31) OR k.f IS DISTINCT FROM left(s.f || '', 31)
+   OR k.q IS DISTINCT FROM left(s.q || '', 31) OR k.o IS DISTINCT FROM left(s.o || '', 31)
+   OR k.l IS DISTINCT FROM left(s.l || '', 31) OR k.z IS DISTINCT FROM left(s.z || '', 31)
+   OR k.p IS DISTINCT FROM left(s.p || '', 31) OR k.t IS DISTINCT FROM left(s.t || '', 31)
+   OR k.u IS DISTINCT FROM left(s.u || '', 31) OR k.n IS DISTINCT FROM left(s.n || '', 31)
+   OR k.pl IS DISTINCT FROM left(s.pl || '', 31) OR k.pz IS DISTINCT FROM left(s.pz || '', 31)
+   OR k.un IS DISTINCT FROM left(s.un || '', 31) OR k.a IS DISTINCT FROM left(s.a || '', 31)
+   OR k.pa IS DISTINCT FROM left(s.pa || '', 31) OR k.c IS DISTINCT FROM left(s.c || '', 31);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 200) AS d, left(f, 200) AS f, left(q, 200) AS q, left(o, 200) AS o, left(l, 200) AS l, left(z, 200) AS z,
+             left(p, 200) AS p, left(t, 200) AS t, left(u, 200) AS u, left(n, 200) AS n, left(pl, 200) AS pl, left(pz, 200) AS pz,
+             left(un, 200) AS un, left(a, 200) AS a, left(pa, 200) AS pa, left(c, 200) AS c
+      FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM s.d OR k.f IS DISTINCT FROM s.f OR k.q IS DISTINCT FROM s.q OR k.o IS DISTINCT FROM s.o
+   OR k.l IS DISTINCT FROM s.l OR k.z IS DISTINCT FROM s.z OR k.p IS DISTINCT FROM s.p OR k.t IS DISTINCT FROM s.t
+   OR k.u IS DISTINCT FROM s.u OR k.n IS DISTINCT FROM s.n OR k.pl IS DISTINCT FROM s.pl OR k.pz IS DISTINCT FROM s.pz
+   OR k.un IS DISTINCT FROM s.un OR k.a IS DISTINCT FROM s.a OR k.pa IS DISTINCT FROM s.pa OR k.c IS DISTINCT FROM s.c;
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, substring(d, 1, 12) AS d, substring(f, 1, 12) AS f, substring(q, 1, 12) AS q, substring(o, 1, 12) AS o,
+             substring(l, 1, 12) AS l, substring(z, 1, 12) AS z, substring(p, 1, 12) AS p, substring(t, 1, 12) AS t,
+             substring(u, 1, 12) AS u, substring(n, 1, 12) AS n, substring(pl, 1, 12) AS pl, substring(pz, 1, 12) AS pz,
+             substring(un, 1, 12) AS un, substring(a, 1, 12) AS a, substring(pa, 1, 12) AS pa, substring(c, 1, 12) AS c
+      FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM substring(s.d || '', 1, 12) OR k.f IS DISTINCT FROM substring(s.f || '', 1, 12)
+   OR k.q IS DISTINCT FROM substring(s.q || '', 1, 12) OR k.o IS DISTINCT FROM substring(s.o || '', 1, 12)
+   OR k.l IS DISTINCT FROM substring(s.l || '', 1, 12) OR k.z IS DISTINCT FROM substring(s.z || '', 1, 12)
+   OR k.p IS DISTINCT FROM substring(s.p || '', 1, 12) OR k.t IS DISTINCT FROM substring(s.t || '', 1, 12)
+   OR k.u IS DISTINCT FROM substring(s.u || '', 1, 12) OR k.n IS DISTINCT FROM substring(s.n || '', 1, 12)
+   OR k.pl IS DISTINCT FROM substring(s.pl || '', 1, 12) OR k.pz IS DISTINCT FROM substring(s.pz || '', 1, 12)
+   OR k.un IS DISTINCT FROM substring(s.un || '', 1, 12) OR k.a IS DISTINCT FROM substring(s.a || '', 1, 12)
+   OR k.pa IS DISTINCT FROM substring(s.pa || '', 1, 12) OR k.c IS DISTINCT FROM substring(s.c || '', 1, 12);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, substring(d, 24, 6) AS d, substring(f, 24, 6) AS f, substring(q, 24, 6) AS q, substring(o, 24, 6) AS o,
+             substring(l, 24, 6) AS l, substring(z, 24, 6) AS z, substring(p, 24, 6) AS p, substring(t, 24, 6) AS t,
+             substring(u, 24, 6) AS u, substring(n, 24, 6) AS n, substring(pl, 24, 6) AS pl, substring(pz, 24, 6) AS pz,
+             substring(un, 24, 6) AS un, substring(a, 24, 6) AS a, substring(pa, 24, 6) AS pa, substring(c, 24, 6) AS c
+      FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM substring(s.d || '', 24, 6) OR k.f IS DISTINCT FROM substring(s.f || '', 24, 6)
+   OR k.q IS DISTINCT FROM substring(s.q || '', 24, 6) OR k.o IS DISTINCT FROM substring(s.o || '', 24, 6)
+   OR k.l IS DISTINCT FROM substring(s.l || '', 24, 6) OR k.z IS DISTINCT FROM substring(s.z || '', 24, 6)
+   OR k.p IS DISTINCT FROM substring(s.p || '', 24, 6) OR k.t IS DISTINCT FROM substring(s.t || '', 24, 6)
+   OR k.u IS DISTINCT FROM substring(s.u || '', 24, 6) OR k.n IS DISTINCT FROM substring(s.n || '', 24, 6)
+   OR k.pl IS DISTINCT FROM substring(s.pl || '', 24, 6) OR k.pz IS DISTINCT FROM substring(s.pz || '', 24, 6)
+   OR k.un IS DISTINCT FROM substring(s.un || '', 24, 6) OR k.a IS DISTINCT FROM substring(s.a || '', 24, 6)
+   OR k.pa IS DISTINCT FROM substring(s.pa || '', 24, 6) OR k.c IS DISTINCT FROM substring(s.c || '', 24, 6);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, substr(d, 100, 5) AS d, substr(f, 13, 1) AS f, substr(q, 40, 3) AS q, substr(o, 26, 4) AS o,
+             substr(l, 100, 5) AS l, substr(z, 13, 1) AS z, substr(p, 40, 3) AS p, substr(t, 26, 4) AS t,
+             substr(u, 100, 5) AS u, substr(n, 13, 1) AS n, substr(pl, 40, 3) AS pl, substr(pz, 26, 4) AS pz,
+             substr(un, 100, 5) AS un, substr(a, 13, 1) AS a, substr(pa, 40, 3) AS pa, substr(c, 26, 4) AS c
+      FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM substr(s.d || '', 100, 5) OR k.f IS DISTINCT FROM substr(s.f || '', 13, 1)
+   OR k.q IS DISTINCT FROM substr(s.q || '', 40, 3) OR k.o IS DISTINCT FROM substr(s.o || '', 26, 4)
+   OR k.l IS DISTINCT FROM substr(s.l || '', 100, 5) OR k.z IS DISTINCT FROM substr(s.z || '', 13, 1)
+   OR k.p IS DISTINCT FROM substr(s.p || '', 40, 3) OR k.t IS DISTINCT FROM substr(s.t || '', 26, 4)
+   OR k.u IS DISTINCT FROM substr(s.u || '', 100, 5) OR k.n IS DISTINCT FROM substr(s.n || '', 13, 1)
+   OR k.pl IS DISTINCT FROM substr(s.pl || '', 40, 3) OR k.pz IS DISTINCT FROM substr(s.pz || '', 26, 4)
+   OR k.un IS DISTINCT FROM substr(s.un || '', 100, 5) OR k.a IS DISTINCT FROM substr(s.a || '', 13, 1)
+   OR k.pa IS DISTINCT FROM substr(s.pa || '', 40, 3) OR k.c IS DISTINCT FROM substr(s.c || '', 26, 4);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, -2) AS d, substring(p, 0, 3) AS p, substring(o, -4, 2) AS o, left(l, i % 7) AS l, substring(z, 2) AS z
+      FROM ssp) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', -2) OR k.p IS DISTINCT FROM substring(s.p || '', 0, 3)
+   OR k.o IS DISTINCT FROM substring(s.o || '', -4, 2) OR k.l IS DISTINCT FROM left(s.l || '', i % 7)
+   OR k.z IS DISTINCT FROM substring(s.z || '', 2);
+----
+mismatches
+0
+
+
+statement error
+SELECT substring(d, 4294967296, 0) FROM ssp WHERE i = 1;
+----
+db error: ERROR: Substring offset outside of supported range (> 4294967295)
+
+
+statement error
+SELECT left(d, 4294967296) FROM ssp WHERE i = 1;
+----
+db error: ERROR: Substring length outside of supported range (> 4294967295)
+
+
+query
+SELECT substring(d, 4294967295, 0) AS empty, substring(d, 1, 4294967295) = d AS whole FROM ssp WHERE i = 1;
+----
+empty	whole
+(empty)	t
+
+
+query
+SELECT left(d, 3) AS three, left(d, 4) AS four, count(*) FROM ssp WHERE i < 40 GROUP BY 1, 2 ORDER BY 1 NULLS FIRST, 2;
+----
+three	four	count
+NULL	NULL	3
+(empty)	(empty)	2
+ab	ab	7
+htt	http	28
+
+
+query
+SELECT (SELECT md5(string_agg(left(d, 30), ',' ORDER BY i)) FROM ssp WHERE d LIKE '%пример%')
+     = (SELECT md5(string_agg(left(d || '', 30), ',' ORDER BY i)) FROM ssp WHERE d || '' LIKE '%пример%') AS dict_like,
+       (SELECT md5(string_agg(left(d, 27), ',' ORDER BY i)) FROM ssp WHERE d > 'https://example.com/path/01')
+     = (SELECT md5(string_agg(left(d || '', 27), ',' ORDER BY i)) FROM ssp WHERE d || '' > 'https://example.com/path/01') AS dict_range,
+       (SELECT md5(string_agg(substring(o, 9, 11), ',' ORDER BY i)) FROM ssp WHERE o IN ('ab', ''))
+     = (SELECT md5(string_agg(substring(o || '', 9, 11), ',' ORDER BY i)) FROM ssp WHERE o || '' IN ('ab', '')) AS dict_in,
+       (SELECT md5(string_agg(left(f, 26), ',' ORDER BY i)) FROM ssp WHERE length(f) > 40)
+     = (SELECT md5(string_agg(left(f || '', 26), ',' ORDER BY i)) FROM ssp WHERE length(f || '') > 40) AS dict_length_filter,
+       (SELECT md5(string_agg(left(q, 26), ',' ORDER BY i)) FROM ssp WHERE q <> '')
+     = (SELECT md5(string_agg(left(q || '', 26), ',' ORDER BY i)) FROM ssp WHERE q || '' <> '') AS dict_not_empty,
+       (SELECT md5(string_agg(left(p, 30), ',' ORDER BY i)) FROM ssp WHERE p LIKE '%пример%')
+     = (SELECT md5(string_agg(left(p || '', 30), ',' ORDER BY i)) FROM ssp WHERE p || '' LIKE '%пример%') AS plain_like,
+       (SELECT md5(string_agg(left(pl, 30), ',' ORDER BY i)) FROM ssp WHERE octet_length(pl) > 40)
+     = (SELECT md5(string_agg(left(pl || '', 30), ',' ORDER BY i)) FROM ssp WHERE octet_length(pl || '') > 40) AS plain_length_filter,
+       (SELECT md5(string_agg(left(c, 4), ',' ORDER BY i)) FROM ssp WHERE c LIKE 'конст%')
+     = (SELECT md5(string_agg(left(c || '', 4), ',' ORDER BY i)) FROM ssp WHERE c || '' LIKE 'конст%') AS constant_filter,
+       (SELECT md5(string_agg(left(un, 30), ',' ORDER BY i)) FROM ssp WHERE un LIKE '%пример%')
+     = (SELECT md5(string_agg(left(un || '', 30), ',' ORDER BY i)) FROM ssp WHERE un || '' LIKE '%пример%') AS uncompressed_filter;
+----
+dict_like	dict_range	dict_in	dict_length_filter	dict_not_empty	plain_like	plain_length_filter	constant_filter	uncompressed_filter
+t	t	t	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT md5(string_agg(left(d, 28) || left(f, 28) || left(q, 28) || left(o, 28) || left(l, 28) || left(z, 28), ',' ORDER BY i)) FROM ssp WHERE i % 97 = 5)
+     = (SELECT md5(string_agg(left(d || '', 28) || left(f || '', 28) || left(q || '', 28) || left(o || '', 28) || left(l || '', 28) || left(z || '', 28), ',' ORDER BY i)) FROM ssp WHERE i % 97 = 5) AS dict_sparse,
+       (SELECT md5(string_agg(left(p, 28) || left(t, 28) || left(u, 28) || left(n, 28) || left(pl, 28) || left(pz, 28), ',' ORDER BY i)) FROM ssp WHERE i % 97 = 5)
+     = (SELECT md5(string_agg(left(p || '', 28) || left(t || '', 28) || left(u || '', 28) || left(n || '', 28) || left(pl || '', 28) || left(pz || '', 28), ',' ORDER BY i)) FROM ssp WHERE i % 97 = 5) AS plain_sparse,
+       (SELECT md5(string_agg(substring(d, 3, 25) || substring(f, 3, 25) || substring(q, 3, 25) || substring(o, 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 5 = 0 OR i >= 20000)
+     = (SELECT md5(string_agg(substring(d || '', 3, 25) || substring(f || '', 3, 25) || substring(q || '', 3, 25) || substring(o || '', 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 5 = 0 OR i >= 20000) AS dict_mixed,
+       (SELECT md5(string_agg(substring(p, 3, 25) || substring(t, 3, 25) || substring(u, 3, 25) || substring(n, 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3)
+     = (SELECT md5(string_agg(substring(p || '', 3, 25) || substring(t || '', 3, 25) || substring(u || '', 3, 25) || substring(n || '', 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS plain_runs;
+----
+dict_sparse	plain_sparse	dict_mixed	plain_runs
+t	t	t	t
+
+
+query
+SELECT (SELECT md5(string_agg(coalesce(k, '-') || ':' || c, ',' ORDER BY k)) FROM (SELECT left(a, 26) AS k, count(*) AS c FROM ssp GROUP BY 1))
+     = (SELECT md5(string_agg(coalesce(k, '-') || ':' || c, ',' ORDER BY k)) FROM (SELECT left(a || '', 26) AS k, count(*) AS c FROM ssp GROUP BY 1)) AS ascii_groups,
+       (SELECT md5(string_agg(coalesce(k, '-') || ':' || c, ',' ORDER BY k)) FROM (SELECT left(d, 25) AS k, count(*) AS c FROM ssp GROUP BY 1))
+     = (SELECT md5(string_agg(coalesce(k, '-') || ':' || c, ',' ORDER BY k)) FROM (SELECT left(d || '', 25) AS k, count(*) AS c FROM ssp GROUP BY 1)) AS groups;
+----
+ascii_groups	groups
+t	t
+
+
+query
+SELECT (SELECT md5(string_agg(left(o, 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3)
+     = (SELECT md5(string_agg(left(o || '', 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS first_scan;
+----
+first_scan
+t
+
+
+query
+SELECT (SELECT md5(string_agg(left(o, 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3)
+     = (SELECT md5(string_agg(left(o || '', 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS second_scan;
+----
+second_scan
+t
+
+
+query
+SELECT (SELECT md5(string_agg(left(o, 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3)
+     = (SELECT md5(string_agg(left(o || '', 33), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS cached_slices;
+----
+cached_slices
+t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i, left(d, 7), substring(p, 2, 3) FROM ssp ORDER BY i DESC LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: i DESC
+    IRESEARCH_SCAN (est=30000) Table: ssp; Projections: i, rowid; Column Filter: optional: Dynamic Filter (i > ?)
+  IRESEARCH_SCAN (est=3) Index: ssp; Projections: "\\"left\\"(d, 7), \\"substring\\"(p, 2, 3)"
+
+
+query
+SELECT i, left(d, 7), substring(p, 2, 3), left(un, 9), left(c, 2) FROM ssp ORDER BY i DESC LIMIT 4;
+----
+i	left	substring	left	left
+29999	https:/	ttp	https://e	ко
+29998	https:/	ttp	https://e	ко
+29997	https:/	ttp	https://п	ко
+29996	https:/	ttp	https://e	ко
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 29) AS d, left(f, 29) AS f, left(q, 29) AS q, left(o, 29) AS o, left(l, 29) AS l, left(z, 29) AS z,
+             left(p, 29) AS p, left(t, 29) AS t, left(u, 29) AS u, left(n, 29) AS n, left(pl, 29) AS pl, left(pz, 29) AS pz,
+             left(un, 29) AS un, left(a, 29) AS a, left(pa, 29) AS pa, left(c, 29) AS c
+      FROM ssp ORDER BY i DESC LIMIT 60) k
+JOIN ssp s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 29) OR k.f IS DISTINCT FROM left(s.f || '', 29)
+   OR k.q IS DISTINCT FROM left(s.q || '', 29) OR k.o IS DISTINCT FROM left(s.o || '', 29)
+   OR k.l IS DISTINCT FROM left(s.l || '', 29) OR k.z IS DISTINCT FROM left(s.z || '', 29)
+   OR k.p IS DISTINCT FROM left(s.p || '', 29) OR k.t IS DISTINCT FROM left(s.t || '', 29)
+   OR k.u IS DISTINCT FROM left(s.u || '', 29) OR k.n IS DISTINCT FROM left(s.n || '', 29)
+   OR k.pl IS DISTINCT FROM left(s.pl || '', 29) OR k.pz IS DISTINCT FROM left(s.pz || '', 29)
+   OR k.un IS DISTINCT FROM left(s.un || '', 29) OR k.a IS DISTINCT FROM left(s.a || '', 29)
+   OR k.pa IS DISTINCT FROM left(s.pa || '', 29) OR k.c IS DISTINCT FROM left(s.c || '', 29);
+----
+mismatches
+0
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ssp_words AS split_text(case := 'lower') WITH (frequency)
+
+
+statement ok
+CREATE INDEX ssp_idx ON ssp USING inverted (i, a ssp_words) INCLUDE (d, p)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT left(d, 26), substring(p, 9, 7) FROM ssp_idx WHERE a @@ '0007';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=6000) Index: ssp_idx; Lookup: search; Projections: "\\"left\\"(d, 26), \\"substring\\"(p, 9, 7)"
+  Index Filter:
+    Term {Field: a(string); Value: 0007}
+
+
+query
+SELECT (SELECT md5(string_agg(left(d, 26) || substring(p, 9, 7), ',' ORDER BY i)) FROM ssp_idx WHERE a @@ '0007')
+     = (SELECT md5(string_agg(left(d || '', 26) || substring(p || '', 9, 7), ',' ORDER BY i)) FROM ssp WHERE a LIKE '%/0007%') AS search_slices,
+       (SELECT md5(string_agg(left(d, 26), ',' ORDER BY i)) FROM ssp_idx WHERE a @@ '0007' AND d LIKE '%example%')
+     = (SELECT md5(string_agg(left(d || '', 26), ',' ORDER BY i)) FROM ssp WHERE a LIKE '%/0007%' AND d || '' LIKE '%example%') AS search_filtered;
+----
+search_slices	search_filtered
+t	t
+
+
+statement ok
+CREATE TABLE ssp_live (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  p TEXT USING COMPRESSION fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp_live
+SELECT i, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i % 11 = 0 THEN NULL
+              WHEN i % 7 = 0 THEN ''
+              WHEN i % 3 = 0 THEN 'значение-' || (i % 40) || repeat('ё', i % 9)
+              ELSE 'value-' || (i % 50) || repeat('x', i % 17) END AS v
+  FROM range(6000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_live;
+
+
+statement ok
+UPDATE ssp_live SET d = 'обновлено-' || i || repeat('ж', i % 5), p = NULL WHERE i % 5 = 0;
+
+
+statement ok
+ALTER TABLE ssp_live ADD COLUMN n TEXT;
+
+
+statement ok
+UPDATE ssp_live SET n = repeat('ё', i % 4) || 'добавлено-' || i WHERE i % 3 = 0;
+
+
+statement ok
+INSERT INTO ssp_live
+SELECT i, 'горячая-' || i || repeat('ш', i % 7), repeat('h', i % 19), CASE WHEN i % 2 = 0 THEN 'n-' || i END
+FROM range(6000, 7000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i, left(d, 8), substring(p, 2, 5), left(n, 6) FROM ssp_live ORDER BY i DESC LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: i DESC
+    IRESEARCH_SCAN (est=7000) Table: ssp_live; Projections: i, rowid; Column Filter: optional: Dynamic Filter (i > ?)
+  IRESEARCH_SCAN (est=3) Index: ssp_live; Projections: "\\"left\\"(d, 8), \\"substring\\"(p, 2, 5), \\"left\\"(n, 6)"
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 8) AS d, substring(p, 2, 5) AS p, left(n, 6) AS n FROM ssp_live) k
+JOIN ssp_live s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 8)
+   OR k.p IS DISTINCT FROM substring(s.p || '', 2, 5)
+   OR k.n IS DISTINCT FROM left(s.n || '', 6);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, left(d, 8) AS d, substring(p, 2, 5) AS p, left(n, 6) AS n FROM ssp_live ORDER BY i DESC LIMIT 1200) k
+JOIN ssp_live s USING (i)
+WHERE k.d IS DISTINCT FROM left(s.d || '', 8)
+   OR k.p IS DISTINCT FROM substring(s.p || '', 2, 5)
+   OR k.n IS DISTINCT FROM left(s.n || '', 6);
+----
+mismatches
+0
+
+
+query
+SELECT (SELECT md5(string_agg(left(d, 12), ',' ORDER BY i)) FROM ssp_live WHERE d <> '')
+     = (SELECT md5(string_agg(left(d || '', 12), ',' ORDER BY i)) FROM ssp_live WHERE d || '' <> '') AS patched_filtered,
+       (SELECT md5(string_agg(substring(p, 3, 4), ',' ORDER BY i)) FROM ssp_live WHERE octet_length(p) > 3)
+     = (SELECT md5(string_agg(substring(p || '', 3, 4), ',' ORDER BY i)) FROM ssp_live WHERE octet_length(p || '') > 3) AS hot_filtered,
+       (SELECT md5(string_agg(left(n, 5), ',' ORDER BY i)) FROM ssp_live WHERE n <> '')
+     = (SELECT md5(string_agg(left(n || '', 5), ',' ORDER BY i)) FROM ssp_live WHERE n || '' <> '') AS added_filtered,
+       (SELECT md5(string_agg(left(d, 12), ',' ORDER BY i)) FROM ssp_live WHERE i % 97 = 5)
+     = (SELECT md5(string_agg(left(d || '', 12), ',' ORDER BY i)) FROM ssp_live WHERE i % 97 = 5) AS scattered;
+----
+patched_filtered	hot_filtered	added_filtered	scattered
+t	t	t	t

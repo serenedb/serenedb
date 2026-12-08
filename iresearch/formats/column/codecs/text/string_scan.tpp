@@ -64,17 +64,25 @@ struct EntryFrames {
   static constexpr bool kDedup = S == Shape::Dictionary;
   static constexpr uint32_t kFirstEntry = kDedup ? 1 : 0;
 
-  EntryFrames(const ColumnSegment& segment, duckdb::BufferHandle handle_p,
-              bool load)
+  EntryFrames(const ColumnSegment& segment, duckdb::BufferHandle handle_p)
     : handle{std::move(handle_p)},
       base{handle.GetDataMutable()},
       header{SegmentHeader(base, segment, S, Leaf::kCodec)},
       type{segment.type},
-      length_reader{base + header.off_lengths, header.length_width} {
-    if (!load) {
+      length_reader{base + header.off_lengths, header.length_width} {}
+
+  void Open(const ColumnSegment& segment) {
+    if (leaf) {
       return;
     }
     LoadFrames();
+    leaf.emplace(segment, *this);
+  }
+
+  void Allocate() {
+    if (values) {
+      return;
+    }
     if constexpr (kDedup) {
       dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
         type, header.entry_count);
@@ -90,7 +98,6 @@ struct EntryFrames {
         header.raw_bytes));
     duckdb::StringVector::AddAuxiliaryData(
       dict_data, duckdb::make_uniq<ImmutablePayloads>());
-    leaf.emplace(segment, *this);
   }
 
   void LoadFrames() {
@@ -313,6 +320,13 @@ struct EntryFrames {
   std::optional<Leaf> leaf;
 };
 
+template<Shape S, typename Leaf>
+inline constexpr bool kDecodesPrefixes =
+  requires(Leaf& leaf, EntryFrames<S, Leaf>& s) {
+    leaf.ValuePrefixes(s, uint32_t{}, uint32_t{}, uint64_t{},
+                       [](uint32_t, std::string_view) {});
+  };
+
 template<typename Leaf>
 struct FetchFrames {
   bool Switch(const ColumnSegment& segment, data_ptr_t base, Shape shape) {
@@ -360,6 +374,13 @@ struct FetchFrames {
                            entry);
   }
 
+  uint64_t CharLength(const ColumnSegment& segment, data_ptr_t base,
+                      uint32_t entry) {
+    Locate(base, entry);
+    return leaf.CharLength(segment, header, base, lengths, frame_index, frame,
+                           entry);
+  }
+
   bool switched = false;
   uint32_t frame_index = 0;
   uint32_t frame_end = 0;
@@ -373,8 +394,9 @@ struct FetchFrames {
 };
 
 template<typename Scan>
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
-  return std::make_unique<Scan>(segment, segment.Pin());
+std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
+                                           const OutputSpec& output) {
+  return std::make_unique<Scan>(segment, segment.Pin(), output);
 }
 
 template<ColumnOutput O>
@@ -425,7 +447,7 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
 template<typename Scan>
 duckdb::shared_ptr<DecodedDictionary> DecodeWhole(
   const ColumnSegment& segment) {
-  Scan scan{segment, segment.Pin()};
+  Scan scan{segment, segment.Pin(), kValuesOutput};
   scan.EnsureDictionary();
   const auto bytes = scan.entries.CacheBytes();
   return duckdb::make_shared_ptr<DecodedDictionary>(
@@ -526,19 +548,6 @@ void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
   auto* base = state.GetOrInsertHandle(segment).GetDataMutable();
   auto& fetch = FetchState<Scan>(segment, state, base);
   auto& frames = fetch.frames;
-  if constexpr (O == ColumnOutput::Utf8Length) {
-    if (!frames.decoded) {
-      DecodeOutput<O>(
-        state.values, segment.type, count,
-        [&](idx_t i) { return result_offset + result_sel.get_index(i); },
-        result,
-        [&](duckdb::Vector& values) {
-          FetchValues<Scan>(segment, state, rows, count, values, result_sel,
-                            result_offset);
-        });
-      return;
-    }
-  }
   fetch.Read(base, rows, count, result, result_sel, result_offset);
   auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
   if (frames.decoded) {
@@ -551,7 +560,9 @@ void FetchLengths(const ColumnSegment& segment, ColumnFetchState& state,
   }
   for (const auto& one : frames.order) {
     out[one.at] =
-      static_cast<int64_t>(frames.ByteLength(segment, base, one.entry));
+      static_cast<int64_t>(O == ColumnOutput::OctetLength
+                             ? frames.ByteLength(segment, base, one.entry)
+                             : frames.CharLength(segment, base, one.entry));
   }
 }
 
@@ -559,16 +570,24 @@ template<typename Scan>
 void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t result_offset) {
-  DispatchOutput(ForSegment(state.output, Ascii(segment.stats)),
-                 [&]<ColumnOutput O>() {
-                   if constexpr (kLengthOutput<O>) {
-                     FetchLengths<Scan, O>(segment, state, rows, count, result,
-                                           result_sel, result_offset);
-                   } else {
-                     FetchValues<Scan>(segment, state, rows, count, result,
-                                       result_sel, result_offset);
-                   }
-                 });
+  const bool ascii = Ascii(segment.stats);
+  DispatchOutput(ForSegment(state.output, ascii), [&]<ColumnOutput O>() {
+    if constexpr (kLengthOutput<O>) {
+      FetchLengths<Scan, O>(segment, state, rows, count, result, result_sel,
+                            result_offset);
+    } else if constexpr (O == ColumnOutput::Substring) {
+      auto& values = Scratch(state.values, segment.type);
+      FetchValues<Scan>(segment, state, rows, count, values, result_sel,
+                        result_offset);
+      const auto at = [&](idx_t i) {
+        return result_offset + result_sel.get_index(i);
+      };
+      WriteSlices(values, count, at, at, result, state.args, ascii);
+    } else {
+      FetchValues<Scan>(segment, state, rows, count, result, result_sel,
+                        result_offset);
+    }
+  });
 }
 
 template<typename Scan>

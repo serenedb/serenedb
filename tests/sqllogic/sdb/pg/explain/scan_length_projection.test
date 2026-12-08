@@ -686,3 +686,86 @@ i	octet_length	octet_length	octet_length	octet_length	octet_length	octet_length	
 19998	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
 19997	20	20	20	20	20	20	20	20
 19996	19	19	19	19	19	19	19	19
+
+
+statement ok
+CREATE TABLE slk_chars (
+  i INT,
+  d TEXT USING COMPRESSION dict_fsst,
+  f TEXT USING COMPRESSION dict_fsst12,
+  q TEXT USING COMPRESSION dict_fsst_plus,
+  o TEXT USING COMPRESSION dict_onpair,
+  l TEXT USING COMPRESSION dict_lz4,
+  z TEXT USING COMPRESSION dict_zstd,
+  p TEXT USING COMPRESSION fsst,
+  t TEXT USING COMPRESSION fsst12,
+  u TEXT USING COMPRESSION fsst_plus,
+  n TEXT USING COMPRESSION onpair,
+  pl TEXT USING COMPRESSION lz4,
+  pz TEXT USING COMPRESSION zstd
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO slk_chars
+SELECT i, v, v, v, v, v, v, v, v, v, v, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i % 17 = 0 THEN NULL
+              WHEN i % 19 = 0 THEN ''
+              ELSE repeat('ёжик и ', 3 + i % 11) || lpad((i / 7)::TEXT, 5, '0') || repeat('🦆', i % 3) || chr((1 + i % 120)::INT) END AS v
+  FROM range(30000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) slk_chars;
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, length(d) AS d, length(f) AS f, length(q) AS q, length(o) AS o, length(l) AS l, length(z) AS z,
+             length(p) AS p, length(t) AS t, length(u) AS u, length(n) AS n, length(pl) AS pl, length(pz) AS pz
+      FROM slk_chars) k
+JOIN slk_chars s USING (i)
+WHERE k.d IS DISTINCT FROM length(s.d || '') OR k.f IS DISTINCT FROM length(s.f || '')
+   OR k.q IS DISTINCT FROM length(s.q || '') OR k.o IS DISTINCT FROM length(s.o || '')
+   OR k.l IS DISTINCT FROM length(s.l || '') OR k.z IS DISTINCT FROM length(s.z || '')
+   OR k.p IS DISTINCT FROM length(s.p || '') OR k.t IS DISTINCT FROM length(s.t || '')
+   OR k.u IS DISTINCT FROM length(s.u || '') OR k.n IS DISTINCT FROM length(s.n || '')
+   OR k.pl IS DISTINCT FROM length(s.pl || '') OR k.pz IS DISTINCT FROM length(s.pz || '');
+----
+mismatches
+0
+
+
+query
+SELECT (SELECT sum(length(d)) + sum(length(f)) + sum(length(q)) + sum(length(o)) + sum(length(l)) + sum(length(z)) FROM slk_chars WHERE i % 7 = 3)
+     = (SELECT sum(length(d || '')) + sum(length(f || '')) + sum(length(q || '')) + sum(length(o || '')) + sum(length(l || '')) + sum(length(z || '')) FROM slk_chars WHERE i % 7 = 3) AS dict_rows,
+       (SELECT sum(length(p)) + sum(length(t)) + sum(length(u)) + sum(length(n)) + sum(length(pl)) + sum(length(pz)) FROM slk_chars WHERE i % 7 = 3)
+     = (SELECT sum(length(p || '')) + sum(length(t || '')) + sum(length(u || '')) + sum(length(n || '')) + sum(length(pl || '')) + sum(length(pz || '')) FROM slk_chars WHERE i % 7 = 3) AS plain_rows,
+       (SELECT count(*) FROM slk_chars WHERE length(p) > 40) = (SELECT count(*) FROM slk_chars WHERE length(p || '') > 40) AS fsst_filter_only,
+       (SELECT count(*) FROM slk_chars WHERE length(t) > 40) = (SELECT count(*) FROM slk_chars WHERE length(t || '') > 40) AS fsst12_filter_only,
+       (SELECT count(*) FROM slk_chars WHERE length(pl) > 40) = (SELECT count(*) FROM slk_chars WHERE length(pl || '') > 40) AS lz4_filter_only,
+       (SELECT sum(length(d)) FROM slk_chars WHERE d > 'ёжик и ёжик и ёжик и ёжик') = (SELECT sum(length(d || '')) FROM slk_chars WHERE d || '' > 'ёжик и ёжик и ёжик и ёжик') AS dict_bound,
+       (SELECT sum(length(q)) FROM slk_chars WHERE q <> '') = (SELECT sum(length(q || '')) FROM slk_chars WHERE q || '' <> '') AS dict_empty_end;
+----
+dict_rows	plain_rows	fsst_filter_only	fsst12_filter_only	lz4_filter_only	dict_bound	dict_empty_end
+t	t	t	t	t	t	t
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, length(d) AS d, length(f) AS f, length(q) AS q, length(o) AS o, length(l) AS l, length(z) AS z,
+             length(p) AS p, length(t) AS t, length(u) AS u, length(n) AS n, length(pl) AS pl, length(pz) AS pz
+      FROM slk_chars ORDER BY i DESC LIMIT 60) k
+JOIN slk_chars s USING (i)
+WHERE k.d IS DISTINCT FROM length(s.d || '') OR k.f IS DISTINCT FROM length(s.f || '')
+   OR k.q IS DISTINCT FROM length(s.q || '') OR k.o IS DISTINCT FROM length(s.o || '')
+   OR k.l IS DISTINCT FROM length(s.l || '') OR k.z IS DISTINCT FROM length(s.z || '')
+   OR k.p IS DISTINCT FROM length(s.p || '') OR k.t IS DISTINCT FROM length(s.t || '')
+   OR k.u IS DISTINCT FROM length(s.u || '') OR k.n IS DISTINCT FROM length(s.n || '')
+   OR k.pl IS DISTINCT FROM length(s.pl || '') OR k.pz IS DISTINCT FROM length(s.pz || '');
+----
+mismatches
+0

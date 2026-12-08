@@ -101,7 +101,7 @@ FullScanner::FullScanner(
     b.state = std::make_unique<irs::ColumnReader::ScanState>(
       share_payloads ? column_reader->InitScan(_ctx)
                      : column_reader->InitScan(*_ctx));
-    b.state->st.output = projection.output;
+    b.state->st.SetOutput(projection.output);
   }
 
   _filters.FinishBind();

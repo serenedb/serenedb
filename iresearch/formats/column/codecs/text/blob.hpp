@@ -975,6 +975,24 @@ struct Fetch {
                              uint32_t lo, const FrameMeta& f, uint32_t entry,
                              duckdb::Vector& result, duckdb::idx_t result_idx,
                              bool batched) {
+    const auto value = Slice(h, base, lengths, lo, f, entry, batched);
+    auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+    out[result_idx] =
+      duckdb::StringVector::AddStringOrBlob(result, value.data(), value.size());
+  }
+
+  uint64_t CharLength(const ColumnSegment&, const Header& h,
+                      duckdb::data_ptr_t base, PackedReader& lengths,
+                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
+    const auto value = Slice(h, base, lengths, lo, f, entry, false);
+    return duckdb::Utf8CharacterCount(value.data(), value.size());
+  }
+
+  IRS_FORCE_INLINE std::string_view Slice(const Header& h,
+                                          duckdb::data_ptr_t base,
+                                          PackedReader& lengths, uint32_t lo,
+                                          const FrameMeta& f, uint32_t entry,
+                                          bool batched) {
     if (frame != lo) {
       Open(lo, f, batched);
     }
@@ -989,9 +1007,7 @@ struct Fetch {
     if (decoded < want) {
       Inflate(h, base, lo, f, want, batched);
     }
-    auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-    out[result_idx] =
-      duckdb::StringVector::AddStringOrBlob(result, frame_data + offset, len);
+    return {frame_data + offset, len};
   }
 
   void Open(uint32_t lo, const FrameMeta& f, bool batched) {
@@ -1091,6 +1107,53 @@ struct Scan {
       for (; e < stop; ++e) {
         visit(e, uint64_t{lengths[e % kGroup]});
       }
+    }
+  }
+
+  template<typename Frames, typename Visit>
+  void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    WalkValues(
+      s, first, end, [&](uint32_t e, std::string_view value) IRS_FORCE_INLINE {
+        visit(e,
+              uint64_t{duckdb::Utf8CharacterCount(value.data(), value.size())});
+      });
+  }
+
+  template<typename Frames, typename Visit>
+  void WalkValues(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    auto& reader = s.length_reader;
+    for (auto f = s.FrameOf(first); first < end; ++f) {
+      const auto& m = s.frames[f];
+      const auto to = std::min(end, s.FrameEnd(f));
+      if (s.decoded[f]) {
+        for (auto e = first; e < to; ++e) {
+          visit(e, s.values[e].AsView());
+        }
+        first = to;
+        continue;
+      }
+      if (walk_frame != f) {
+        InflateFrame(s.header, s.base, m, f, Reserve(walk, m.raw_len));
+        walk_frame = f;
+        walk_entry = m.first_entry;
+        walk_off = 0;
+      } else if (first < walk_entry) {
+        walk_entry = m.first_entry;
+        walk_off = 0;
+      }
+      for (; walk_entry < first; ++walk_entry) {
+        walk_off += reader.At(walk_entry);
+      }
+      for (auto e = first; e < to; ++e) {
+        const uint64_t len = reader.At(e);
+        if (walk_off + len > m.raw_len) [[unlikely]] {
+          ThrowCorrupted("text", "entry lengths are inconsistent");
+        }
+        visit(e, std::string_view{walk.data() + walk_off, len});
+        walk_off += len;
+      }
+      walk_entry = to;
+      first = to;
     }
   }
 
@@ -1297,6 +1360,10 @@ struct Scan {
   FrameInflater<Codec> inflater;
   std::string raw;
   std::vector<uint32_t> ends;
+  std::string walk;
+  uint32_t walk_frame = kNoFrame;
+  uint32_t walk_entry = 0;
+  uint64_t walk_off = 0;
 };
 
 }  // namespace irs::codecs::text::blob

@@ -24,6 +24,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/enums/scan_vector_type.hpp>
 #include <duckdb/common/insertion_order_preserving_map.hpp>
@@ -33,6 +34,7 @@
 #include <duckdb/common/types/vector_cache.hpp>
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
+#include <duckdb/storage/arena_allocator.hpp>
 #include <duckdb/storage/buffer/buffer_handle.hpp>
 #include <duckdb/storage/statistics/base_statistics.hpp>
 #include <duckdb/storage/statistics/string_stats.hpp>
@@ -113,28 +115,34 @@ inline bool Ascii(const duckdb::BaseStatistics& stats) {
   return !duckdb::StringStats::CanContainUnicode(stats);
 }
 
+IRS_FORCE_INLINE inline duckdb::string_t StoreString(
+  duckdb::ArenaAllocator& arena, std::string_view value) {
+  const auto size = static_cast<uint32_t>(value.size());
+  if (size <= duckdb::string_t::INLINE_LENGTH) {
+    return {value.data(), size};
+  }
+  auto* copy = duckdb::char_ptr_cast(arena.Allocate(size));
+  std::memcpy(copy, value.data(), size);
+  return {copy, size};
+}
+
 template<ColumnOutput O, typename Emit>
 void EmitAs(std::unique_ptr<VectorScratch>& values, duckdb::Vector& result,
-            Emit&& emit) {
+            OutputArgs args, bool ascii, Emit&& emit) {
   if constexpr (kLengthOutput<O>) {
     auto& heap = Scratch(values, duckdb::LogicalType::VARCHAR);
     auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
     emit(heap, [out](duckdb::idx_t at, duckdb::string_t value)
                  IRS_FORCE_INLINE { out[at] = Output<O>::Of(value); });
+  } else if constexpr (O == ColumnOutput::Substring) {
+    auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+    emit(result, [out, args, ascii](duckdb::idx_t at, duckdb::string_t value)
+                   IRS_FORCE_INLINE { out[at] = SliceOf(value, args, ascii); });
   } else {
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
     emit(result, [out](duckdb::idx_t at, duckdb::string_t value)
                    IRS_FORCE_INLINE { out[at] = value; });
   }
-}
-
-template<ColumnOutput O, typename Row, typename Decode>
-void DecodeOutput(std::unique_ptr<VectorScratch>& values,
-                  const duckdb::LogicalType& type, duckdb::idx_t count,
-                  Row row_at, duckdb::Vector& out, Decode&& decode) {
-  auto& decoded = Scratch(values, type);
-  decode(decoded);
-  WriteLengths<O>(decoded, count, row_at, row_at, out);
 }
 
 struct ColumnSegment {
@@ -165,7 +173,15 @@ struct ColumnScanState {
   uint64_t last_offset = 0;
   bool dynamic_filter = false;
   ColumnOutput output = ColumnOutput::Values;
+  OutputArgs args;
   std::unique_ptr<VectorScratch> values;
+
+  void SetOutput(const OutputSpec& spec) noexcept {
+    output = spec.output;
+    args = spec.args;
+  }
+
+  OutputSpec Spec() const noexcept { return {.output = output, .args = args}; }
 };
 
 class ScopedOutput {
@@ -197,7 +213,13 @@ struct ColumnFetchState {
   duckdb::BufferHandle handle;
   std::unique_ptr<SegmentScanState> segment_state;
   ColumnOutput output = ColumnOutput::Values;
+  OutputArgs args;
   std::unique_ptr<VectorScratch> values;
+
+  void SetOutput(const OutputSpec& spec) noexcept {
+    output = spec.output;
+    args = spec.args;
+  }
 };
 
 using FlushSegmentFn = absl::FunctionRef<void(
@@ -340,8 +362,8 @@ class CompressedSegment {
 };
 
 struct DecompressionFunction {
-  std::unique_ptr<SegmentScanState> (*init_scan)(const ColumnSegment& segment) =
-    nullptr;
+  std::unique_ptr<SegmentScanState> (*init_scan)(
+    const ColumnSegment& segment, const OutputSpec& output) = nullptr;
   void (*scan)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t scan_count, duckdb::Vector& result,
                duckdb::idx_t result_offset,
@@ -408,7 +430,7 @@ template<ColumnOutput O>
 duckdb::Vector& ValuesFor(ColumnScanState& state,
                           const duckdb::LogicalType& type,
                           duckdb::Vector& result) {
-  if constexpr (kLengthOutput<O>) {
+  if constexpr (kDerivedOutput<O>) {
     return Scratch(state.values, type);
   } else {
     return result;
@@ -419,11 +441,12 @@ template<ColumnOutput O>
 duckdb::idx_t FilterValues(duckdb::Vector& values, duckdb::SelectionVector& sel,
                            duckdb::idx_t sel_count,
                            duckdb::TableFilterState& filter_state,
-                           duckdb::idx_t span, duckdb::Vector& result) {
+                           duckdb::idx_t span, duckdb::Vector& result,
+                           OutputArgs args) {
   const auto kept = FilterRows(sel, values, filter_state, span, sel_count);
-  if constexpr (kLengthOutput<O>) {
+  if constexpr (kDerivedOutput<O>) {
     const auto survivor = [&sel](duckdb::idx_t i) { return sel.get_index(i); };
-    WriteLengths<O>(values, kept, survivor, survivor, result);
+    WriteOutput<O>(values, kept, survivor, survivor, result, args);
   }
   return kept;
 }

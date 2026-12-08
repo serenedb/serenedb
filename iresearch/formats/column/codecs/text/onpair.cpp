@@ -184,6 +184,60 @@ struct Scan : EntryScan {
     }
   }
 
+  template<typename Frames, typename Visit>
+  void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    const auto* leads = table.LeadCounts();
+    for (auto f = s.FrameOf(first); first < end; ++f) {
+      const auto& m = s.frames[f];
+      const auto to = std::min(end, s.FrameEnd(f));
+      const auto tokens = TokenFrame(m, table.Bits());
+      const auto* stream =
+        reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
+      uint64_t token = groups.EntryOffset(s.length_reader, tokens, f, first);
+      for (auto e = first; e < to; ++e) {
+        const uint64_t count = s.length_reader.At(e);
+        if (token + count > tokens.comp_len) [[unlikely]] {
+          ThrowCorrupted("text", "entry is inconsistent");
+        }
+        visit(e, table.Chars(leads, stream, token, count));
+        token += count;
+      }
+      first = to;
+    }
+  }
+
+  template<typename Frames, typename Visit>
+  void ValuePrefixes(Frames& s, uint32_t first, uint32_t end, uint64_t bytes,
+                     Visit&& visit) {
+    for (auto f = s.FrameOf(first); first < end; ++f) {
+      const auto& m = s.frames[f];
+      const auto to = std::min(end, s.FrameEnd(f));
+      if (s.decoded[f]) {
+        for (auto e = first; e < to; ++e) {
+          visit(e, s.values[e].AsView());
+        }
+        first = to;
+        continue;
+      }
+      const auto want = std::min<uint64_t>(bytes, m.raw_len);
+      auto* out = Reserve(starts, want + kMaxToken);
+      const auto tokens = TokenFrame(m, table.Bits());
+      const auto* stream =
+        reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
+      uint64_t token = groups.EntryOffset(s.length_reader, tokens, f, first);
+      for (auto e = first; e < to; ++e) {
+        const uint64_t count = s.length_reader.At(e);
+        if (token + count > tokens.comp_len) [[unlikely]] {
+          ThrowCorrupted("text", "entry is inconsistent");
+        }
+        visit(e, std::string_view{
+                   out, table.DecodePrefix(stream, token, count, out, want)});
+        token += count;
+      }
+      first = to;
+    }
+  }
+
   uint64_t HeapBytes() const noexcept {
     return entry_heap_bytes + table.Bytes();
   }
@@ -230,6 +284,24 @@ struct Fetch {
       ThrowCorrupted("text", "entry is inconsistent");
     }
     return table.Size(
+      reinterpret_cast<const uint8_t*>(base + h.off_data) + f.comp_off, first,
+      count);
+  }
+
+  uint64_t CharLength(const ColumnSegment&, const Header& h,
+                      duckdb::data_ptr_t base, PackedReader& counts,
+                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
+    if (groups.Empty()) {
+      Open(h, base);
+    }
+    const auto tokens = TokenFrame(f, table.Bits());
+    const auto first = groups.EntryOffset(counts, tokens, lo, entry);
+    const uint64_t count = counts.At(entry);
+    if (first + count > tokens.comp_len) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return table.Chars(
+      table.LeadCounts(),
       reinterpret_cast<const uint8_t*>(base + h.off_data) + f.comp_off, first,
       count);
   }
@@ -357,6 +429,7 @@ bool Table::Open(std::string_view table) {
                               });
   _count = count;
   _mask = static_cast<uint32_t>((uint64_t{1} << _bits) - 1);
+  _leads.clear();
   return true;
 }
 
@@ -364,6 +437,23 @@ void Table::Corrupted() { ThrowCorrupted("text", "entry is inconsistent"); }
 
 void Table::CopyExact(char* to, const char* from, uint32_t len) noexcept {
   std::memcpy(to, from, len);
+}
+
+const uint8_t* Table::LeadCounts() {
+  if (_leads.empty()) {
+    _leads.resize(_count);
+    for (uint32_t code = 0; code < _count; ++code) {
+      const auto token = _tokens[code];
+      const auto* from =
+        reinterpret_cast<const uint8_t*>(_bytes.data()) + (token & 0xFFFFFF);
+      uint32_t leads = 0;
+      for (uint32_t i = 0; i < token >> 24; ++i) {
+        leads += (from[i] & 0xC0) != 0x80;
+      }
+      _leads[code] = static_cast<uint8_t>(leads);
+    }
+  }
+  return _leads.data();
 }
 
 Codec::Codec() : _lengths{std::make_unique<std::array<uint16_t, 65536>>()} {}

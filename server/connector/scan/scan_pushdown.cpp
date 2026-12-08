@@ -176,7 +176,7 @@ bool IResearchPushdownProjectionExpression(
   }
   const auto output = irs::OutputOf(input.expr);
   const auto& column = input.get.GetColumnIds()[input.column_index];
-  if (output == irs::ColumnOutput::Invalid || column.HasChildren()) {
+  if (output.output == irs::ColumnOutput::Invalid || column.HasChildren()) {
     return false;
   }
   const auto bind_column = column.GetPrimaryIndex();

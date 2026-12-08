@@ -184,7 +184,8 @@ void SkipValues(State& state, duckdb::idx_t skip_count) {
 }
 
 template<typename State>
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
+std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
+                                           const OutputSpec&) {
   return std::make_unique<State>(
     segment.Pin(), segment,
     std::make_unique_for_overwrite<typename State::VectorState>());

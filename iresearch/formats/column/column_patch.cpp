@@ -190,23 +190,24 @@ void ForEachRun(const ColumnPatch& patch, uint64_t first, uint64_t last,
 
 void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
                  duckdb::Vector& out, duckdb::idx_t at, size_t length,
-                 ColumnOutput output) {
-  if (IsLength(output)) {
-    DispatchOutput(output, [&]<ColumnOutput O>() {
-      if constexpr (kLengthOutput<O>) {
-        WriteLengths<O>(
-          chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
-          [at](duckdb::idx_t i) { return at + i; }, out);
-      }
-    });
-    return;
+                 const OutputSpec& output) {
+  const bool derived = DispatchOutput(output.output, [&]<ColumnOutput O>() {
+    if constexpr (kDerivedOutput<O>) {
+      WriteOutput<O>(
+        chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
+        [at](duckdb::idx_t i) { return at + i; }, out, output.args);
+    }
+    return kDerivedOutput<O>;
+  });
+  if (!derived) {
+    out.Copy(chunk.values, *duckdb::FlatVector::IncrementalSelectionVector(),
+             chunk.values.size(), index, at, length);
   }
-  out.Copy(chunk.values, *duckdb::FlatVector::IncrementalSelectionVector(),
-           chunk.values.size(), index, at, length);
 }
 
 void ApplyRange(const ColumnPatch& patch, uint64_t first, uint64_t count,
-                duckdb::Vector& out, duckdb::idx_t at, ColumnOutput output) {
+                duckdb::Vector& out, duckdb::idx_t at,
+                const OutputSpec& output) {
   ForEachRun(patch, first, first + count,
              [&](const ColumnPatch::Chunk& chunk, size_t index, uint64_t row,
                  size_t length) {
@@ -736,14 +737,14 @@ duckdb::idx_t PatchedColumnReader::Scan(ScanState& s, duckdb::Vector& result,
     ResetOutput(*_patch_base, s);
     const auto n = _patch_base->ScanCount(s, result, count, 0);
     if (n != 0) {
-      ApplyRange(*_patch, first, n, result, 0, s.st.output);
+      ApplyRange(*_patch, first, n, result, 0, s.st.Spec());
     }
     return n;
   }
   const auto n = _patch_base->Scan(s, result, count);
   if (n != 0 && _patch->Overlaps(first, first + n)) {
     Own(result, n);
-    ApplyRange(*_patch, first, n, result, 0, s.st.output);
+    ApplyRange(*_patch, first, n, result, 0, s.st.Spec());
   }
   return n;
 }
@@ -754,12 +755,13 @@ duckdb::idx_t PatchedColumnReader::ScanCount(
   const auto first = _patch_base->GatherCursor(s);
   const auto n = _patch_base->ScanCount(s, result, count, result_offset);
   if (n != 0 && _patch->Overlaps(first, first + n)) {
-    ApplyRange(*_patch, first, n, result, result_offset, s.st.output);
+    ApplyRange(*_patch, first, n, result, result_offset, s.st.Spec());
   }
   return n;
 }
 
-void PatchedColumnReader::ApplySelected(ColumnOutput output, uint64_t anchor,
+void PatchedColumnReader::ApplySelected(const OutputSpec& output,
+                                        uint64_t anchor,
                                         const duckdb::SelectionVector& sel,
                                         duckdb::idx_t hits, duckdb::Vector& out,
                                         duckdb::idx_t at) const {
@@ -790,7 +792,7 @@ void PatchedColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
   _patch_base->GatherScatter(s, anchor, sel, hits, out, at);
   if (hits != 0 && _patch->Overlaps(anchor + sel.get_index(0),
                                     anchor + sel.get_index(hits - 1) + 1)) {
-    ApplySelected(s.st.output, anchor, sel, hits, out, at);
+    ApplySelected(s.st.Spec(), anchor, sel, hits, out, at);
   }
 }
 
@@ -802,7 +804,7 @@ void PatchedColumnReader::GatherDense(ScanState& s, uint64_t anchor,
   if (hits != 0 && _patch->Overlaps(anchor + sel.get_index(0),
                                     anchor + sel.get_index(hits - 1) + 1)) {
     Own(out, hits);
-    ApplySelected(s.st.output, anchor, sel, hits, out, 0);
+    ApplySelected(s.st.Spec(), anchor, sel, hits, out, 0);
   }
 }
 
@@ -828,9 +830,9 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
     if (values.size() < span) {
       duckdb::FlatVector::SetSize(values, span);
     }
-    ApplyRange(*_patch, anchor, span, values, 0, ColumnOutput::Values);
+    ApplyRange(*_patch, anchor, span, values, 0, kValuesOutput);
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                   scratch);
+                                   scratch, s.st.args);
   });
 }
 

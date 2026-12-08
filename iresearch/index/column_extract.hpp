@@ -53,7 +53,7 @@ struct ColumnstoreProjection {
   irs::field_id column_id;
   std::vector<std::string_view> extract_path;
   duckdb::LogicalType extract_scan_type = duckdb::LogicalType::INVALID;
-  ColumnOutput output = ColumnOutput::Values;
+  OutputSpec output = kValuesOutput;
 
   bool IsExtract() const noexcept { return !extract_path.empty(); }
 };

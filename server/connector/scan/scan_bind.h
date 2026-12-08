@@ -227,7 +227,7 @@ struct ScanColumns {
 
 struct ScanExpression {
   duckdb::idx_t bind_column = 0;
-  irs::ColumnOutput output = irs::ColumnOutput::Values;
+  irs::OutputSpec output = irs::kValuesOutput;
   std::string text;
 
   bool operator==(const ScanExpression&) const = default;
@@ -293,9 +293,9 @@ struct ScanBindData final : duckdb::FunctionData {
     return it == expressions.end() ? nullptr : &*it;
   }
 
-  irs::ColumnOutput Output(duckdb::idx_t bind_column) const noexcept {
+  irs::OutputSpec Output(duckdb::idx_t bind_column) const noexcept {
     const auto* expression = ExpressionOf(bind_column);
-    return expression ? expression->output : irs::ColumnOutput::Values;
+    return expression ? expression->output : irs::kValuesOutput;
   }
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {

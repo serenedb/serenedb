@@ -223,7 +223,7 @@ class PatchedColumnReader final : public ColumnReader {
                   duckdb::Vector& scratch) const final;
 
  private:
-  void ApplySelected(ColumnOutput output, uint64_t anchor,
+  void ApplySelected(const OutputSpec& output, uint64_t anchor,
                      const duckdb::SelectionVector& sel, duckdb::idx_t hits,
                      duckdb::Vector& out, duckdb::idx_t at) const;
 

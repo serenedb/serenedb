@@ -852,7 +852,8 @@ struct ScanState final : SegmentScanState {
 };
 
 template<typename R>
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
+std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
+                                           const OutputSpec&) {
   return std::make_unique<ScanState<R>>(segment, segment.Pin());
 }
 

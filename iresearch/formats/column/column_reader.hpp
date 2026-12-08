@@ -286,7 +286,7 @@ class ColumnReader {
    public:
     PointReader(const SegmentColumns& col_reader, const ColumnReader& col,
                 bool random_access = false,
-                ColumnOutput output = ColumnOutput::Values);
+                const OutputSpec& output = kValuesOutput);
 
     PointReader(const PointReader&) = delete;
     PointReader& operator=(const PointReader&) = delete;
@@ -315,7 +315,7 @@ class ColumnReader {
 
     bool ValidStored(uint64_t row, duckdb::Vector& scratch);
 
-    ColumnOutput Output() const noexcept { return _data.output; }
+    const OutputSpec& Output() const noexcept { return _data.output; }
 
    protected:
     struct OpenBlock {
@@ -327,7 +327,7 @@ class ColumnReader {
 
     struct Blocks {
       explicit Blocks(const ColumnReader* reader,
-                      ColumnOutput output = ColumnOutput::Values)
+                      const OutputSpec& output = kValuesOutput)
         : reader{reader},
           open(reader ? reader->DataBlocks().size() : 0),
           output{output} {}
@@ -335,7 +335,7 @@ class ColumnReader {
       const ColumnReader* reader;
       std::vector<OpenBlock> open;
       BlockWindow window{};
-      ColumnOutput output;
+      OutputSpec output;
     };
 
     OpenBlock& Block(Blocks& blocks, uint64_t row);

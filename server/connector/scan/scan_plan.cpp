@@ -584,7 +584,7 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
           state.projected_types.push_back(col_index.GetScanType());
         } else {
           state.projected_types.push_back(irs::OutputType(
-            bind_data.Output(col_id), bind_data.columns.types[col_id]));
+            bind_data.Output(col_id).output, bind_data.columns.types[col_id]));
         }
       }
     } else {

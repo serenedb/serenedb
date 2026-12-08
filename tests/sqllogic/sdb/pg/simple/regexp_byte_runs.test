@@ -18,6 +18,25 @@ SELECT regexp_replace('aéb', '^(a)\C(.*)', '[\1]');
 db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
 
 
+statement error
+SELECT regexp_replace('aé', '\B', '-');
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+
+
+statement error
+SELECT regexp_split_to_array('aé', '\B');
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - \C matched part of a character
+
+
+query
+SELECT regexp_replace('a b', '\B', '-') AS r, regexp_split_to_array('ab', '\B') AS s;
+----
+r	s
+a b	{a,b}
+
+
 query
 SELECT regexp_replace('aé', '^(a)\C.*$', '[\1]') AS r;
 ----

@@ -257,6 +257,7 @@ struct EntryScan {
   std::vector<uint8_t> entry_decoded;
   uint64_t entry_heap_bytes = 0;
   std::string probe;
+  std::string starts;
 };
 
 duckdb::shared_ptr<DecodedDictionary> CachedDictionary(

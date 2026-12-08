@@ -442,7 +442,8 @@ size_t HotColumnReader::ChunkOf(uint64_t row) const noexcept {
 
 void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
                                duckdb::Vector& out, duckdb::idx_t out_offset,
-                               bool share_strings, ColumnOutput output) const {
+                               bool share_strings,
+                               const OutputSpec& output) const {
   while (count != 0) {
     if (row >= _row_count) {
       for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -455,12 +456,14 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
     const auto take =
       std::min<duckdb::idx_t>(count, _chunks[chunk].count - in_chunk);
     const auto& source = _chunks[chunk].data;
-    if (IsLength(output)) {
-      DispatchOutput(output, [&]<ColumnOutput O>() {
-        if constexpr (kLengthOutput<O>) {
-          WriteLengths<O>(
+    if (output.output != ColumnOutput::Values &&
+        output.output != ColumnOutput::RowsOnly) {
+      DispatchOutput(output.output, [&]<ColumnOutput O>() {
+        if constexpr (kDerivedOutput<O>) {
+          WriteOutput<O>(
             source, take, [in_chunk](duckdb::idx_t i) { return in_chunk + i; },
-            [out_offset](duckdb::idx_t i) { return out_offset + i; }, out);
+            [out_offset](duckdb::idx_t i) { return out_offset + i; }, out,
+            output.args);
         }
       });
     } else if (share_strings &&
@@ -528,7 +531,7 @@ duckdb::idx_t HotColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
                                          duckdb::idx_t count,
                                          duckdb::idx_t result_offset) const {
   CopyRows(s.st.offset_in_column, count, result, result_offset, true,
-           s.st.output);
+           s.st.Spec());
   s.st.offset_in_column += count;
   return count;
 }
@@ -553,14 +556,14 @@ duckdb::idx_t HotColumnReader::GatherFilter(
           source.GetType() == values.GetType()) {
         values.Reference(duckdb::Vector{source, in_chunk, in_chunk + span});
         return codecs::FilterValues<O>(values, sel, sel_count, filter_state,
-                                       span, scratch);
+                                       span, scratch, s.st.args);
       }
     }
     values.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
     duckdb::FlatVector::ValidityMutable(values).SetAllValid(span);
-    CopyRows(anchor, span, values, 0, false, ColumnOutput::Values);
+    CopyRows(anchor, span, values, 0, false, kValuesOutput);
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                   scratch);
+                                   scratch, s.st.args);
   });
 }
 

@@ -101,12 +101,12 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_col = _filters.WindowColumn();
 
   const auto bind = [&](Column& c, const irs::ColumnReader& r,
-                        irs::ColumnOutput output) {
+                        const irs::OutputSpec& output) {
     c.reader = &r;
-    c.out_type = irs::OutputType(output, r.Type());
+    c.out_type = irs::OutputType(output.output, r.Type());
     c.list_like = IsListLike(r.Type());
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
-    c.state->st.output = output;
+    c.state->st.SetOutput(output);
     if (!_rg_col) {
       _rg_col = &r;
     }
@@ -117,7 +117,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     SDB_ASSERT(pk != nullptr);
     auto& c = _columns.emplace_back();
     c.is_pk = true;
-    bind(c, *pk, irs::ColumnOutput::Values);
+    bind(c, *pk, irs::kValuesOutput);
     if (!_pk_out) {
       _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type());
     }
@@ -397,7 +397,7 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
   if (!dense && column_internal::FetchSparse(
                   c.point, *_col_reader, *c.reader,
                   std::span<const irs::doc_id_t>{&_docs[first], hits}, span,
-                  out, at, c.state->st.output)) {
+                  out, at, c.state->st.Spec())) {
     return;
   }
   column_internal::GatherSelected(*c.reader, *c.state, anchor, _sel, hits, span,

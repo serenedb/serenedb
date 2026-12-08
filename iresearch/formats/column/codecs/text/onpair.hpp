@@ -59,18 +59,52 @@ class Table {
       });
   }
 
+  uint64_t DecodePrefix(const uint8_t* stream, uint64_t first, uint64_t count,
+                        char* out, uint64_t bytes) const {
+    const auto* tokens = _tokens.data();
+    const auto* data = _bytes.data();
+    const uint64_t bits = _bits;
+    const auto mask = _mask;
+    const auto limit = _count;
+    uint64_t off = 0;
+    for (auto bit = first * bits, end = (first + count) * bits;
+         bit != end && off < bytes; bit += bits) {
+      uint32_t word = 0;
+      std::memcpy(&word, stream + bit / 8, 3);
+      const auto code = (word >> (bit % 8)) & mask;
+      if (code >= limit) [[unlikely]] {
+        Corrupted();
+      }
+      const auto token = tokens[code];
+      std::memcpy(out + off, data + (token & 0xFFFFFF), kMaxToken);
+      off += token >> 24;
+    }
+    return off;
+  }
+
   uint64_t Size(const uint8_t* stream, uint64_t first, uint64_t count) const {
+    const auto* tokens = _tokens.data();
     uint64_t size = 0;
-    Codes<false>(stream, first, count,
-                 [&](uint32_t token) IRS_FORCE_INLINE { size += token >> 24; });
+    Codes<false>(stream, first, count, [&](uint32_t code) IRS_FORCE_INLINE {
+      size += tokens[code] >> 24;
+    });
     return size;
+  }
+
+  const uint8_t* LeadCounts();
+
+  uint64_t Chars(const uint8_t* leads, const uint8_t* stream, uint64_t first,
+                 uint64_t count) const {
+    uint64_t chars = 0;
+    Codes<false>(stream, first, count,
+                 [&](uint32_t code) IRS_FORCE_INLINE { chars += leads[code]; });
+    return chars;
   }
 
  private:
   template<bool kTail, typename Visit>
   IRS_FORCE_INLINE void Codes(const uint8_t* stream, uint64_t first,
                               uint64_t count, Visit&& visit) const {
-    const auto* tokens = _tokens.data();
     const uint64_t bits = _bits;
     const auto mask = _mask;
     const auto limit = _count;
@@ -90,7 +124,7 @@ class Table {
           if (code >= limit) [[unlikely]] {
             Corrupted();
           }
-          visit(tokens[code]);
+          visit(code);
         }
         bit += batch * bits;
       }
@@ -102,7 +136,7 @@ class Table {
       if (code >= limit) [[unlikely]] {
         Corrupted();
       }
-      visit(tokens[code]);
+      visit(code);
     }
   }
 
@@ -110,9 +144,11 @@ class Table {
   IRS_NO_INLINE uint64_t Copy(const uint8_t* stream, uint64_t first,
                               uint64_t count, char* out,
                               uint64_t capacity) const {
+    const auto* tokens = _tokens.data();
     const auto* bytes = _bytes.data();
     uint64_t off = 0;
-    Codes<kTail>(stream, first, count, [&](uint32_t token) IRS_FORCE_INLINE {
+    Codes<kTail>(stream, first, count, [&](uint32_t code) IRS_FORCE_INLINE {
+      const auto token = tokens[code];
       const auto len = token >> 24;
       const auto* from = bytes + (token & 0xFFFFFF);
       if constexpr (kTail) {
@@ -138,6 +174,7 @@ class Table {
 
   std::string _bytes;
   ScratchVector<uint32_t> _tokens;
+  std::vector<uint8_t> _leads;
   uint32_t _count = 0;
   uint32_t _mask = 0;
   uint8_t _bits = 0;

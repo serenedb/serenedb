@@ -42,7 +42,8 @@ using column_internal::FetchSegmentRows;
 
 ColumnReader::PointReader::PointReader(const SegmentColumns& col_reader,
                                        const ColumnReader& col,
-                                       bool random_access, ColumnOutput output)
+                                       bool random_access,
+                                       const OutputSpec& output)
   : _ctx{col_reader, random_access},
     _reader{&col},
     _stored{!col.InMemory() && !col.Patched()},
@@ -61,7 +62,7 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
     const auto bytes = blocks.reader->_segments[window.block].byte_size;
     Evict(bytes);
     block.segment = blocks.reader->Open(window.block, _ctx);
-    block.state.output = blocks.output;
+    block.state.SetOutput(blocks.output);
     block.bytes = bytes;
     _open_bytes += bytes;
     _open.push_back(&block);

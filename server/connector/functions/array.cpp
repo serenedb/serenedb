@@ -41,6 +41,7 @@
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <functional>
+#include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
@@ -94,16 +95,16 @@ struct ArrayLevels {
     const duckdb::list_entry_t* entries;
   };
 
-  ArrayLevels(duckdb::Vector& array, int32_t ndims, duckdb::idx_t count)
+  explicit ArrayLevels(const duckdb::Vector& array, int32_t ndims)
     : formats(ndims) {
     levels.reserve(ndims);
-    auto* vector = &array;
+    const auto* vector = &array;
     for (int32_t d = 0; d < ndims; d++) {
-      vector->ToUnifiedFormat(count, formats[d]);
+      vector->ToUnifiedFormat(formats[d]);
       levels.push_back({duckdb::VectorRows{formats[d]},
                         formats[d].GetData<duckdb::list_entry_t>()});
       if (d + 1 < ndims) {
-        vector = &duckdb::ListVector::GetEntry(*vector);
+        vector = &duckdb::ListVector::GetChild(*vector);
       }
     }
   }
@@ -138,7 +139,7 @@ void ArrayNdimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   if (bind_data.ndims > 1) {
     const auto ndims = bind_data.ndims;
     const auto count = args.size();
-    const ArrayLevels levels{args.data[0], ndims, count};
+    const ArrayLevels levels{args.data[0], ndims};
     result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
     auto* result_data = duckdb::FlatVector::GetDataMutable<int32_t>(result);
     auto& result_validity = duckdb::FlatVector::ValidityMutable(result);
@@ -175,7 +176,7 @@ void ArrayDimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& result_validity = duckdb::FlatVector::ValidityMutable(result);
 
-  const ArrayLevels levels{args.data[0], ndims, count};
+  const ArrayLevels levels{args.data[0], ndims};
   for (duckdb::idx_t i = 0; i < count; i++) {
     std::string dims;
     if (!levels.Walk(i, [&](duckdb::idx_t length) {
@@ -491,7 +492,7 @@ const duckdb::LogicalType* ElementOf(const duckdb::LogicalType& type) {
   }
 }
 
-IRS_FORCE_INLINE inline char* Append(char* out, const duckdb::string_t& text) {
+IRS_FORCE_INLINE char* Append(char* out, const duckdb::string_t& text) {
   duckdb::CopyStringWithSlack(duckdb::data_ptr_cast(out), text);
   return out + text.GetSize();
 }
@@ -515,9 +516,9 @@ struct Delimiter {
   uint64_t word = 0;
 };
 
-IRS_FORCE_INLINE inline void StoreRow(duckdb::string_t& text,
-                                      duckdb::ArenaAllocator& arena,
-                                      char* begin, size_t room, size_t length) {
+IRS_FORCE_INLINE void StoreRow(duckdb::string_t& text,
+                               duckdb::ArenaAllocator& arena, char* begin,
+                               size_t room, size_t length) {
   arena.ShrinkHead(room - length);
   if (length > duckdb::string_t::INLINE_LENGTH) {
     std::construct_at(&text, begin, static_cast<uint32_t>(length));
@@ -529,6 +530,7 @@ IRS_FORCE_INLINE inline void StoreRow(duckdb::string_t& text,
 constexpr size_t kTooLarge = duckdb::string_t::MAX_STRING_SIZE + 1;
 constexpr duckdb::idx_t kMaxWrapFreeLeaves =
   std::numeric_limits<size_t>::max() / (2 * kTooLarge);
+constexpr size_t kMaxIntegerReservation = size_t{1} << 26;
 
 struct ArrayToStringInput {
   explicit ArrayToStringInput(duckdb::DataChunk& args) {
@@ -651,8 +653,8 @@ void JoinTextsExactly(const ArrayToStringInput& input, const Run& run,
                       duckdb::Vector& result);
 
 template<bool Nullable, bool Exact = false>
-IRS_FORCE_INLINE inline void JoinTexts(const ArrayToStringInput& input,
-                                       const Run& run, duckdb::Vector& result) {
+IRS_FORCE_INLINE void JoinTexts(const ArrayToStringInput& input, const Run& run,
+                                duckdb::Vector& result) {
   auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
   auto& arena = duckdb::StringVector::GetStringHeap(result).GetAllocator();
@@ -733,18 +735,15 @@ void TextArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
   const ArrayToStringInput input{args};
   ForEachRun(args, result, [&](const Run& run) {
-    if (input.nullable) {
-      JoinTexts<true>(input, run, result);
-    } else {
-      JoinTexts<false>(input, run, result);
-    }
+    irs::Resolve(input.nullable, [&]<bool kNullable>() IRS_FORCE_INLINE {
+      JoinTexts<kNullable>(input, run, result);
+    });
   });
 }
 
 template<typename T, typename Writer, bool Nullable>
-IRS_FORCE_INLINE inline void JoinIntegers(const ArrayToStringInput& input,
-                                          const Run& run,
-                                          duckdb::Vector& result) {
+IRS_FORCE_INLINE void JoinIntegers(const ArrayToStringInput& input,
+                                   const Run& run, duckdb::Vector& result) {
   static_assert(duckdb::NumberText::SLACK <= duckdb::STRING_COPY_SLACK);
   constexpr size_t kMaxSize =
     std::numeric_limits<T>::digits10 + 1 + !Writer::NON_NEGATIVE;
@@ -769,7 +768,8 @@ IRS_FORCE_INLINE inline void JoinIntegers(const ArrayToStringInput& input,
   const auto null_size = null_string ? null_string->GetSize() : 0;
   const auto delimiter = run.delimiter;
   const auto end = run.end;
-  const auto recount_from = input.recount_from;
+  const auto recount_from =
+    std::min(input.recount_from, kMaxIntegerReservation);
   for (auto row = run.begin; row < end; ++row) {
     const auto list = lists.Index(row);
     if (!lists.Valid(list)) {
@@ -813,7 +813,7 @@ void IntegerArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
   const ArrayToStringInput input{args};
   const duckdb::VectorRows leaves{input.leaves};
   const auto* values = input.leaves.GetData<T>();
-  T sample[duckdb::NumberText::SHAPE_SAMPLE];
+  T sample[duckdb::NumberText::SHAPE_SAMPLE] = {};
   duckdb::idx_t sampled = 0;
   for (duckdb::idx_t i = 0;
        i < input.leaf_count && sampled < duckdb::NumberText::SHAPE_SAMPLE;
@@ -831,13 +831,13 @@ void IntegerArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
     duckdb::NumberText::WithIntegers<T>(
       choice, [&](auto writer) IRS_FORCE_INLINE {
         using Writer = decltype(writer);
-        if constexpr (!Writer::NON_NEGATIVE) {
-          if (input.nullable) {
-            JoinIntegers<T, Writer, true>(input, run, result);
-            return;
-          }
+        if constexpr (Writer::NON_NEGATIVE) {
+          JoinIntegers<T, Writer, false>(input, run, result);
+        } else {
+          irs::Resolve(input.nullable, [&]<bool kNullable>() IRS_FORCE_INLINE {
+            JoinIntegers<T, Writer, kNullable>(input, run, result);
+          });
         }
-        JoinIntegers<T, Writer, false>(input, run, result);
       });
   });
 }

@@ -98,3 +98,37 @@ SELECT array_to_string(list_append(array_fill(NULL::int, ARRAY[4096]), 7), repea
 ----
 one_value
 7
+
+
+query
+SELECT length(array_to_string(list_append(range(0, 100000)::int[], NULL), ',', repeat('x', 40000))) AS long_null_string;
+----
+long_null_string
+628890
+
+
+statement ok
+CREATE TABLE array_to_string_plans (nested INT[][], small UTINYINT[], doubles DOUBLE[]);
+
+
+statement ok
+INSERT INTO array_to_string_plans VALUES (ARRAY[[1, 2], [3]], ARRAY[1, 2]::UTINYINT[], ARRAY[1.5, 2]);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT array_to_string(nested, ','), array_to_string(small, ','), array_to_string(doubles, ',') FROM array_to_string_plans;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: array_to_string(flatten(nested), ','), array_to_string(CAST(small AS INTEGER[]), ','), array_to_string(CAST(doubles AS VARCHAR[]), ',')
+  IRESEARCH_SCAN (est=1) Table: array_to_string_plans; Projections: nested, small, doubles
+
+
+query
+SELECT array_to_string(nested, ',') AS nested, array_to_string(small, ',') AS small, array_to_string(doubles, ',') AS doubles FROM array_to_string_plans;
+----
+nested	small	doubles
+1,2,3	1,2	1.5,2
+
+
+statement ok
+DROP TABLE array_to_string_plans;

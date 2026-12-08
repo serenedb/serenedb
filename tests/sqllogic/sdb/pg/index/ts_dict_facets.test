@@ -121,10 +121,11 @@ EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
 HAVING count(*) > 1 
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: cat, CAST(#1 AS BIGINT)
-  FILTER (est=0) Expression: (CAST(#1 AS BIGINT) > 1)
-    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-      IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
+PROJECTION (est=1) Projections: cat, n
+  FILTER (est=1) Expression: (count_star() > 1)
+    PROJECTION (est=1) Projections: CAST(#1 AS BIGINT), sdb_inverted_index_term$cat
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 # Same-field WHERE composes: acceptor or post-filter over the terms.
 query TI

@@ -373,6 +373,11 @@ bool IsTermGroup(TsDictColumn kind) {
   return kind == TsDictColumn::Term || kind == TsDictColumn::TermRaw;
 }
 
+bool IsTermColumn(connector::ColumnId id) {
+  const auto kind = KindOf(id);
+  return kind && IsTermGroup(*kind);
+}
+
 struct TsDictGroupEntry {
   duckdb::ColumnBinding source;
   duckdb::LogicalType source_type;
@@ -809,7 +814,7 @@ void CollectEnumFieldRefs(
     expr, [&](const duckdb::BoundColumnRefExpression& ref) {
       refs.any_ref = true;
       const auto col_id = scan.IdOf(ref.Binding());
-      if (col_id == connector::kInvertedIndexTermId) {
+      if (IsTermColumn(col_id)) {
         refs.term_virtual = true;
         return;
       }
@@ -1997,7 +2002,7 @@ class TsDictFilterClaim {
         duckdb::ExpressionClass::BOUND_COLUMN_REF) {
       const auto& ref = expr.Cast<duckdb::BoundColumnRefExpression>();
       const auto col_id = _scan.IdOf(ref.Binding());
-      if (col_id == connector::kInvertedIndexTermId) {
+      if (IsTermColumn(col_id)) {
         if (const auto term_ref = _owners.Find(_scan, ref.Binding())) {
           multi_tok |= !_bind_data.relation.inverted_config->IsKeywordField(
             _bind_data.ts_dict.requests[term_ref->request].field_id);
@@ -2056,7 +2061,8 @@ class TsDictFilterClaim {
 
   std::optional<connector::SearchColumnInfo> TermVirtualInfo(
     const duckdb::BoundColumnRefExpression& ref) const {
-    if (_scan.IdOf(ref.Binding()) != connector::kInvertedIndexTermId) {
+    const auto kind = KindOf(_scan.IdOf(ref.Binding()));
+    if (!kind || !IsTermGroup(*kind)) {
       return std::nullopt;
     }
     const auto term_ref = _owners.Find(_scan, ref.Binding());
@@ -2066,7 +2072,7 @@ class TsDictFilterClaim {
     const auto field = _bind_data.ts_dict.requests[term_ref->request].field_id;
     auto info = MakeSearchColumnInfo(
       field, _bind_data.relation.inverted_config->FindEntry(field),
-      duckdb::LogicalType::VARCHAR,
+      duckdb::LogicalType{SpecOf(*kind).type},
       {.analyzer = catalog::Tokenizer::TokenizerWrapper{
          new irs::KeywordTokenizer(), {}}});
     info.nullable = false;
@@ -2217,26 +2223,31 @@ class TsDictFilterClaim {
       return;
     }
     auto& req = _bind_data.ts_dict.requests.front();
-    if (!req.bytes) {
-      const auto output = _bind_data.relation.inverted_config->ResolveTermType(
-        req.field_id, duckdb::LogicalTypeId::VARCHAR);
-      if (output != duckdb::LogicalTypeId::VARCHAR) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("ts_dict_agg() WHERE evaluates scalar "
-                  "post-filters over text terms only"),
-          ERR_HINT("the column's dictionary produces ",
-                   duckdb::LogicalTypeIdToString(output), " tokens"));
-      }
-    }
-    const auto kind = req.bytes ? TsDictColumn::TermRaw : TsDictColumn::Term;
-    const auto term_column = EnsureTsDictColumn(_scan, req, kind);
     req.term_uses |= connector::TsDictTermUses::Full;
+    const auto kind = req.bytes ? TsDictColumn::TermRaw : TsDictColumn::Term;
+    std::optional<duckdb::idx_t> term_column;
     for (size_t i = 0; i < _filters.size(); ++i) {
-      if (_routes[i] == TsDictRoute::PostFilter) {
-        RewriteFieldRefsToTerm(_filters[i], req.field_id, _scan, kind,
-                               term_column);
+      if (_routes[i] != TsDictRoute::PostFilter || !_row_origin[i]) {
+        continue;
       }
+      if (!term_column) {
+        if (!req.bytes) {
+          const auto output =
+            _bind_data.relation.inverted_config->ResolveTermType(
+              req.field_id, duckdb::LogicalTypeId::VARCHAR);
+          if (output != duckdb::LogicalTypeId::VARCHAR) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG("ts_dict_agg() WHERE evaluates scalar "
+                      "post-filters over text terms only"),
+              ERR_HINT("the column's dictionary produces ",
+                       duckdb::LogicalTypeIdToString(output), " tokens"));
+          }
+        }
+        term_column = EnsureTsDictColumn(_scan, req, kind);
+      }
+      RewriteFieldRefsToTerm(_filters[i], req.field_id, _scan, kind,
+                             *term_column);
     }
   }
 

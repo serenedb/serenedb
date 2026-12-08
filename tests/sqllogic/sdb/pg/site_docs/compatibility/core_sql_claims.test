@@ -250,10 +250,25 @@ statement error UPDATE FOR EACH ROW triggers are not yet supported
 CREATE TRIGGER ddl_misc_t6 AFTER UPDATE ON ddl_misc_trg FOR EACH ROW INSERT INTO ddl_misc_trg_log VALUES ('update ' || NEW.a);
 
 statement ok
-CREATE TABLE ddl_misc_trg_gen (a INT, b INT GENERATED ALWAYS AS (a + 1) STORED);
+CREATE TABLE ddl_misc_trg_gen (a INT, b INT GENERATED ALWAYS AS (a + 1) VIRTUAL);
 
 statement error FOR EACH ROW triggers on tables with generated columns are not yet supported
 CREATE TRIGGER ddl_misc_t7 AFTER INSERT ON ddl_misc_trg_gen FOR EACH ROW INSERT INTO ddl_misc_trg_log VALUES ('gen ' || NEW.a);
+
+statement ok
+CREATE TABLE ddl_misc_trg_stored (a INT, b INT GENERATED ALWAYS AS (a + 1) STORED);
+
+statement ok
+CREATE TRIGGER ddl_misc_t11 AFTER INSERT ON ddl_misc_trg_stored FOR EACH ROW INSERT INTO ddl_misc_trg_log VALUES ('stored ' || NEW.a || ' ' || NEW.b);
+
+statement ok
+INSERT INTO ddl_misc_trg_stored (a) VALUES (1);
+
+query
+SELECT what FROM ddl_misc_trg_log WHERE what LIKE 'stored%';
+----
+what
+stored 1 2
 
 statement ok
 CREATE TABLE ddl_misc_trg_src (a INT);

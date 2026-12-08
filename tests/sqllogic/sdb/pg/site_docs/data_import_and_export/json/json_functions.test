@@ -330,7 +330,7 @@ query
 SELECT j.family FROM example;
 ----
 family
-NULL
+"terrestrial"
 
 # DOCS_TEST: example_024
 
@@ -340,7 +340,7 @@ query
 SELECT j.species[0] FROM example;
 ----
 species
-NULL
+"mercury"
 
 # DOCS_TEST: example_025
 

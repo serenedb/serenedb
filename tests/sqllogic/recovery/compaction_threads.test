@@ -1,0 +1,51 @@
+query
+SHOW compaction_threads;
+----
+compaction_threads
+0
+
+
+statement ok
+SET GLOBAL compaction_threads = 2;
+
+
+connection other
+query
+SHOW compaction_threads;
+----
+compaction_threads
+2
+
+
+statement ok
+CREATE TABLE ct_rows (id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 100);
+
+
+statement ok
+INSERT INTO ct_rows SELECT i, 'row ' || i FROM generate_series(1, 20000) AS s(i);
+
+
+statement ok
+INSERT INTO ct_rows SELECT i, 'row ' || i FROM generate_series(20001, 40000) AS s(i);
+
+
+query
+SELECT count(*) FROM ct_rows;
+----
+count
+40000
+
+
+statement ok
+RESET GLOBAL compaction_threads;
+
+
+query
+SHOW compaction_threads;
+----
+compaction_threads
+0
+
+
+statement ok
+DROP TABLE ct_rows;

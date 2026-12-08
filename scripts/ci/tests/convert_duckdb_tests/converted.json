@@ -21,27 +21,26 @@
   "blob": "90fd196d8e2ec984866205ec8bb7baf156be298d",
   "changes": [
    [
-    10,
-    "`loop` around a restart is unrolled: each restart needs a connection of its own"
-   ],
-   [
     5,
     "`load`: serened keeps the test's database itself, dropped"
    ],
    [
-    24,
-    "`restart` restarts serened"
+    22,
+    "`continue`: the rest of the loop body runs under the negated condition"
    ],
    [
     24,
-    "`restart` restarts serened"
+    "`restart` restarts serened: each connection opens a new session on its next record"
    ]
   ],
   "custom": null,
   "data": [],
   "drop": null,
   "explain": false,
-  "features": [],
+  "features": [
+   "loop",
+   "loop-condition"
+  ],
   "isolated": false,
   "persistent": true,
   "reason": "persistence of catalog entries",
@@ -57,7 +56,7 @@
    ],
    [
     13,
-    "`restart` restarts serened"
+    "`restart` restarts serened: each connection opens a new session on its next record"
    ]
   ],
   "custom": null,
@@ -321,9 +320,28 @@
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
   "rule": "pg duck"
  },
+ "types/reconnect.test": {
+  "area": "*",
+  "blob": "f6fe72a84c3dff7f52042426da14fff3124d6843",
+  "changes": [
+   [
+    8,
+    "needs custom handling: `reconnect`: new sessions without a restart, which the runner has no record for"
+   ]
+  ],
+  "custom": "`reconnect`: new sessions without a restart, which the runner has no record for",
+  "data": [],
+  "drop": null,
+  "explain": false,
+  "features": [],
+  "isolated": false,
+  "persistent": false,
+  "reason": "SQL semantics: PostgreSQL first, then DuckDB",
+  "rule": "pg duck"
+ },
  "types/records.test": {
   "area": "*",
-  "blob": "b5a53c18560103e0cc482d7b1ad3a94a2274aab2",
+  "blob": "48cffe1574b4b288dc9e549c75445881fbc1f5e6",
   "changes": [
    [
     5,
@@ -363,10 +381,6 @@
    ],
    [
     28,
-    "`reconnect` opens a new connection"
-   ],
-   [
-    30,
     "`statement debug` accepts any outcome"
    ]
   ],

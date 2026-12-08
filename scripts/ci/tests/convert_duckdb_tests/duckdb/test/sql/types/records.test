@@ -25,8 +25,6 @@ CREATE TABLE r AS SELECT {sf} AS sf, i FROM range(3) t(i)
 
 sleep 1 millisecond
 
-reconnect
-
 statement debug
 SELECT 1
 

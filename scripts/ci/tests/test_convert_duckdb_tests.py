@@ -132,7 +132,7 @@ def test_the_report_tells_where_each_file_went_and_how_it_runs_on_serened(conv, 
     conv.main(["report", "--work", str(work), "--root", str(root)])
     text = (work / "report.md").read_text()
     for line in ("| sdb | 7 |", "| recovery | 3 |", "| dropped | 3 |",
-                 "| `*` | pg duck | SQL semantics: PostgreSQL first, then DuckDB | 9 |",
+                 "| `*` | pg duck | SQL semantics: PostgreSQL first, then DuckDB | 10 |",
                  "| sdb | 1 | 1 |", "| values | 1 | 1 |",
                  "- why: changes a server-wide setting: a server of its own; area `*`",
                  "- sdb: tests/sqllogic/sdb/duck/types/basic.test fails on serened (1 records, unit failed)",

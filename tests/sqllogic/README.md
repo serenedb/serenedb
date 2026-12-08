@@ -114,6 +114,10 @@ own fresh serened + fresh datadir**, restarted after every crash, so a broken
 test cannot cascade-fail the rest. A planned crash exits with 0 or 75; any other
 exit fails the test.
 
+After a crash every connection's next record opens a new session, so a test keeps
+its connection names across crashes, in a loop too. The first record after the crash
+waits for serened with `retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION`.
+
 ```bash
 scripts/ci/test.py --build-dir build_clangd --suite recovery
 scripts/ci/test.py --build-dir build_clangd --suite recovery --test 'recovery:recovery/alter_rename.test'

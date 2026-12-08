@@ -12,7 +12,6 @@ import is convert, reference (per engine), place and install, which also run on 
 import argparse
 import collections
 import concurrent.futures
-import dataclasses
 import difflib
 import fnmatch
 import functools
@@ -48,8 +47,6 @@ SINGLE_LINE = {
     "load", "restart", "reconnect", "sleep", "unzip", "tags", "continue", "include",
 }
 CONDITIONS = {"skipif", "onlyif"}
-LOOP_KINDS = ("loop", "foreach", "concurrentloop", "concurrentforeach")
-CONDITION_PART = re.compile(r"^(\w+)(<>|>=|<=|>|<|=)(.*)$")
 KINDS = SINGLE_LINE | CONDITIONS | {"statement", "query"}
 RUNNABLE = ("statement", "query", "system")
 
@@ -286,66 +283,6 @@ def parse_duckdb(text):
     return records
 
 
-def loop_end(records, start):
-    depth = 0
-    for j in range(start, len(records)):
-        if records[j].kind in LOOP_KINDS:
-            depth += 1
-        elif records[j].kind == "endloop":
-            depth -= 1
-            if depth == 0:
-                return j
-    return None
-
-
-def bind_text(text, binding):
-    for name, value in binding.items():
-        text = re.sub(r"\$\{" + re.escape(name) + r"\}|(?<!\$)\{" + re.escape(name) + r"\}", lambda _: value, text)
-    return text
-
-
-def compare(value, op, operand):
-    if op in ("=", "<>"):
-        return (value == operand) == (op == "=")
-    try:
-        left, right = int(value), int(operand)
-    except ValueError:
-        left, right = value, operand
-    return {"<": left < right, "<=": left <= right, ">": left > right, ">=": left >= right}[op]
-
-
-def bind_conditions(conditions, binding):
-    kept = []
-    for keyword, params in conditions:
-        parts = " ".join(params).split("&&")
-        parsed = [CONDITION_PART.match(p.strip()) for p in parts]
-        if not all(parsed) or not any(m.group(1) in binding for m in parsed):
-            kept.append((keyword, params))
-            continue
-        bound = [compare(binding[m.group(1)], m.group(2), m.group(3)) for m in parsed if m.group(1) in binding]
-        if not all(bound) if keyword == "onlyif" else any(bound):
-            return None
-        rest = [p for p, m in zip(parts, parsed) if m.group(1) not in binding]
-        if rest:
-            kept.append((keyword, ["&&".join(rest)]))
-    return kept
-
-
-def bind_loop(body, binding):
-    result, depth = [], 0
-    for r in body:
-        structural = r.kind in LOOP_KINDS or r.kind == "endloop"
-        conditions = r.conditions if structural else bind_conditions(r.conditions, binding)
-        if conditions is None:
-            continue
-        if r.kind == "continue" and depth == 0 and not conditions:
-            break
-        depth += 1 if r.kind in LOOP_KINDS else -1 if r.kind == "endloop" else 0
-        result.append(dataclasses.replace(r, params=[bind_text(p, binding) for p in r.params],
-                                          sql=bind_text(r.sql, binding), conditions=conditions))
-    return result
-
-
 @dataclass
 class Out:
     kind: str
@@ -374,7 +311,6 @@ class Converted:
     custom: str = None
     features: set = field(default_factory=set)
     data: set = field(default_factory=set)
-    restarts: int = 0
     persistent: bool = False
     isolated: bool = False
 
@@ -515,9 +451,6 @@ class Converter:
         return value
 
     def convert(self, records):
-        records = self.unroll(records)
-        if self.stopped():
-            return self.out
         stack = [[]]
         heads = []
         pending = []
@@ -674,16 +607,11 @@ class Converter:
             self.change(r.line, "follows an unconditional `continue`, dropped")
             return []
         produced = getattr(self, "on_" + r.kind.replace("-", "_"))(r)
-        if produced:
-            first = produced[0]
-            extra = guards if first.kind in RUNNABLE else []
-            first.conditions = [f"{k} {t}" for k, t in kept] + extra + first.conditions
+        own = [f"{k} {t}" for k, t in kept]
+        for o in produced:
+            extra = guards if o.kind in RUNNABLE and r.kind != "include" else []
+            o.conditions = own + extra + o.conditions
         return produced
-
-    def connection(self, name):
-        if self.out.restarts:
-            return f"{name}_restart{self.out.restarts}" if name else f"restart{self.out.restarts}"
-        return name
 
     def rewrite(self, text, line):
         renamed = SYSTEM_FUNCTIONS.sub(r"sdb_\1", text)
@@ -699,8 +627,7 @@ class Converter:
 
     def sql_record(self, r, kind, header, sql, results=None, block=False, conn=None, text=None):
         text = self.rewrite(self.keywords(sql, r.line) if text is None else text, r.line)
-        o = Out(kind=kind, header=header, sql=text, results=results, block=block,
-                connection=self.connection(conn))
+        o = Out(kind=kind, header=header, sql=text, results=results, block=block, connection=conn)
         if text != sql and DATA in text:
             o.tags.add("data")
         return o
@@ -932,42 +859,6 @@ class Converter:
         self.frames.append([])
         return [Out(kind="directive", header=" ".join([r.kind] + params), tags={"loop"})]
 
-    def unroll(self, records):
-        result, i = [], 0
-        while i < len(records):
-            r = records[i]
-            end = loop_end(records, i) if r.kind in LOOP_KINDS else None
-            if end is None or not any(b.kind in ("restart", "reconnect") for b in records[i + 1:end]):
-                result.append(r)
-                i += 1
-                continue
-            if r.kind.startswith("concurrent"):
-                self.custom(r.line, f"`{r.kind}` around a restart")
-                return records
-            names = r.params[0].split(",")
-            if r.kind == "loop":
-                bounds = [self.keywords(p, r.line) for p in r.params[1:3]]
-                if not all(re.fullmatch(r"-?\d+", b) for b in bounds):
-                    self.custom(r.line, "`loop` around a restart with bounds known only when it runs")
-                    return records
-                values = [[str(k)] for k in range(int(bounds[0]), int(bounds[1]))]
-            else:
-                tokens = self.foreach_values(r)
-                if tokens is None:
-                    return records
-                values = [t.split(",") for t in tokens]
-                if any(len(v) != len(names) for v in values):
-                    raise ParseError(f"line {r.line}: `foreach` values do not match its names")
-            self.change(r.line, f"`{r.kind}` around a restart is unrolled: each restart needs a connection "
-                                f"of its own")
-            body = records[i + 1:end]
-            for value in values:
-                result += self.unroll(bind_loop(body, dict(zip(names, value))))
-            if self.stopped():
-                return records
-            i = end + 1
-        return result
-
     on_foreach = on_concurrentloop = on_concurrentforeach = on_loop
 
     def on_endloop(self, r):
@@ -1008,8 +899,7 @@ class Converter:
         return []
 
     def on_reconnect(self, r):
-        self.change(r.line, "`reconnect` opens a new connection")
-        self.out.restarts += 1
+        self.custom(r.line, "`reconnect`: new sessions without a restart, which the runner has no record for")
         return []
 
     def on_unzip(self, r):
@@ -1039,17 +929,13 @@ class Converter:
         if self.loaded is None:
             self.change(r.line, "`restart` of an in-memory database, dropped")
             return []
-        before = self.connection(None)
-        self.out.restarts += 1
         self.restarted = True
-        self.change(r.line, "`restart` restarts serened")
+        self.change(r.line, "`restart` restarts serened: each connection opens a new session on its next record")
         outs = [
-            Out(kind="statement", header="statement ok", sql="SET sdb_faults = 'shutdown_on_packet';",
-                connection=before),
-            Out(kind="statement", header="statement error connection closed", sql="SELECT 1;",
-                connection=before),
+            Out(kind="statement", header="statement ok", sql="SET sdb_faults = 'shutdown_on_packet';"),
+            Out(kind="statement", header="statement error connection closed", sql="SELECT 1;"),
             Out(kind="statement", header="statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION",
-                sql="SELECT 1;", connection=self.connection(None)),
+                sql="SELECT 1;"),
         ]
         for o in outs:
             o.tags.add("restart")

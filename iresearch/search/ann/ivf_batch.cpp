@@ -364,11 +364,10 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
 
   const auto* entries = ann::Entries(segment, opts.ann_id, opts.column_id);
   const auto nprobe =
-    effort != 0
-      ? effort
-      : IvfAutoNprobe(entries ? entries->Count() : segment.Docs(),
-                      opts.posting_size, opts.top_k,
-                      tree.Levels() == 1 ? tree.RootSize() : 0);
+    effort != 0 ? effort
+                : IvfAutoNprobe(entries ? entries->Count() : segment.Docs(),
+                                opts.posting_size, opts.top_k,
+                                tree.Levels() == 1 ? tree.RootSize() : 0);
   const auto beam =
     IvfSearchBeam(nprobe, opts.min_search_fanout, opts.max_search_fanout);
 

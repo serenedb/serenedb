@@ -172,11 +172,10 @@ void HnswIndex::SearchBatch(const SegmentView& segment,
   }
   const auto* entries = ann::Entries(segment, opts.ann_id, opts.column_id);
   if (opts.has_column_part && !entries) {
-    ann::SearchEach(opts, batch, collectors,
-                    [&](const VectorFilterOptions& query_opts) {
-                      return PrepareKnn(segment, ctx, query_opts, effort,
-                                        nullptr);
-                    });
+    ann::SearchEach(
+      opts, batch, collectors, [&](const VectorFilterOptions& query_opts) {
+        return PrepareKnn(segment, ctx, query_opts, effort, nullptr);
+      });
     return;
   }
   if (entries) {

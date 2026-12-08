@@ -78,8 +78,8 @@ void SearchEach(
     }
     auto& collector = collectors[i];
     fetcher.Clear();
-    auto root =
-      MakeRoot(*prepared, {.scorer = scorer, .fetcher = fetcher, .k = collector.K()});
+    auto root = MakeRoot(
+      *prepared, {.scorer = scorer, .fetcher = fetcher, .k = collector.K()});
     if (root) {
       root->Run(collector);
     }

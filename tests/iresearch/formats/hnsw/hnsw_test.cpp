@@ -1848,8 +1848,8 @@ TEST_P(HnswInnerProductGraphTest, ReachesVectorsOfEveryNorm) {
   }
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  auto writer = dir.Session(
-    MakeWriterOptions(irs::VectorMetric::InnerProduct, GetParam()));
+  auto writer =
+    dir.Session(MakeWriterOptions(irs::VectorMetric::InnerProduct, GetParam()));
   AppendBatch(dir, writer, vecs);
   const auto reader = dir.Read();
   ASSERT_EQ(1U, reader.size());

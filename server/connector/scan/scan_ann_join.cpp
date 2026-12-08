@@ -321,8 +321,8 @@ void SearchMaxSim(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
   if (!irs::ann::Entries(segment, g.options->ann_id, g.vs.field_id)) {
     return;
   }
-  l.maxsim.Search(g.vs.dims, segment, {}, *g.options,
-                  g.options->nprobe, l.vectors, l.ends);
+  l.maxsim.Search(g.vs.dims, segment, {}, *g.options, g.options->nprobe,
+                  l.vectors, l.ends);
   for (uint32_t q = 0; q < l.ends.size(); ++q) {
     for (const auto& bound : l.maxsim.Group(q)) {
       l.pools[q].push_back(

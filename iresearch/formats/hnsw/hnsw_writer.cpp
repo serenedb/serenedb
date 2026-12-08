@@ -1325,9 +1325,9 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
   const auto m = _info.m;
   const auto ef = _info.ef_construction;
   SDB_ASSERT(m != 0 && ef != 0);
-  const auto donor =
-    multi ? MergeDonor{}
-          : PickMergeDonor(donors, _info.index_id, _d, _info.metric, m, workers);
+  const auto donor = multi ? MergeDonor{}
+                           : PickMergeDonor(donors, _info.index_id, _d,
+                                            _info.metric, m, workers);
 
   if (_qw && RotatesCodes(_info, _d)) {
     auto vectors =

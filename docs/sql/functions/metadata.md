@@ -302,7 +302,7 @@ The `sdb_keywords()` function provides metadata about SereneDB's keywords and re
 
 ## `sdb_log_contexts`
 
-The `sdb_log_contexts()` function provides information on the contexts of SereneDB log entries.
+The `sdb_log_contexts()` function provides information on the contexts of SereneDB log entries. It reads the log kept in the `memory` or `file` [log storage](../../configuration/logging/index.md#log-storages); on `stdout`, where the server logs by default, it is an error:
 
 <SqlLogicTest id="sql/functions/metadata/example_014" />
 
@@ -317,7 +317,7 @@ The `sdb_log_contexts()` function provides information on the contexts of Serene
 
 ## `sdb_logs`
 
-The `sdb_logs()` function returns a table of SereneDB log entries.
+The `sdb_logs()` function returns a table of SereneDB log entries. Like `sdb_log_contexts()`, it reads the `memory` or `file` [log storage](../../configuration/logging/index.md#log-storages) and is an error on `stdout`, the default:
 
 <SqlLogicTest id="sql/functions/metadata/example_015" />
 

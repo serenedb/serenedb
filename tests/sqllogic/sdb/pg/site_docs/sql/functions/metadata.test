@@ -161,17 +161,21 @@ reserved
 
 # DOCS_TEST_BODY
 
-statement ok
+statement error
 SELECT *
 FROM sdb_log_contexts();
+----
+db error: ERROR: Log sink 'stdout' does not support this query. Select a queryable sink, such as 'memory' or 'file', before generating logs.
 
 # DOCS_TEST: example_015
 
 # DOCS_TEST_BODY
 
-statement ok
+statement error
 SELECT *
 FROM sdb_logs();
+----
+db error: ERROR: Log sink 'stdout' does not support this query. Select a queryable sink, such as 'memory' or 'file', before generating logs.
 
 # DOCS_TEST: example_016
 

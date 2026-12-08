@@ -116,7 +116,7 @@ By default, SereneDB logs to `stdout`. The `--log_storage` option of `serened` p
 | `file`      | Log to (a) csv file(s)                                    |
 
 
-Note that the `sdb_logs` table function is automatically updated to target the currently active log storage. This means that switching the log storage may influence what is returned by the `sdb_logs` function. With `stdout`, `sdb_logs` returns no rows.
+Note that the `sdb_logs` table function is automatically updated to target the currently active log storage. This means that switching the log storage may influence what is returned by the `sdb_logs` function. `stdout` cannot be read back: with it, `sdb_logs` and `sdb_log_contexts` are an error.
 
 ### Logging to stdout
 

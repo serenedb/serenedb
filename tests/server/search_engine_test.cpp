@@ -45,6 +45,26 @@ TEST(SearchEngineTest, ManualCompactionKeepsAnnWorkersWhenEverySlotIsBusy) {
   }
 }
 
+TEST(SearchEngineTest, CompactionThreadsSetTheNumberOfSlots) {
+  Runtime runtime{1};
+  SearchEngine engine{runtime};
+  const auto chosen = SearchEngine::MaxConcurrentCompactions();
+  SearchEngine::SetConcurrentCompactions(static_cast<uint32_t>(chosen) + 2);
+  int held = 0;
+  while (engine.TryAcquireCompaction()) {
+    ++held;
+  }
+  EXPECT_EQ(held, chosen + 2);
+  SearchEngine::SetConcurrentCompactions(1);
+  EXPECT_EQ(engine.FreeCompactionSlots(), 0);
+  for (; held != 0; --held) {
+    engine.ReleaseCompaction();
+  }
+  EXPECT_EQ(engine.FreeCompactionSlots(), 1);
+  SearchEngine::SetConcurrentCompactions(0);
+  EXPECT_EQ(SearchEngine::MaxConcurrentCompactions(), chosen);
+}
+
 TEST(SearchEngineTest, SnapshotWorkersTakeOnlyFreeCompactionSlots) {
   Runtime runtime{1};
   SearchEngine engine{runtime};

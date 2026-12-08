@@ -636,7 +636,7 @@ CREATE TABLE tesp_s.tesp_mvg2 (a INT, g INT GENERATED ALWAYS AS (abs(a)) STORED)
 statement error
 CREATE TABLE tesp_s.tesp_mq (c INT CHECK (tesp_nodb.c.tesp_pos()));
 ----
-db error: ERROR: Cannot extract field 'tesp_nodb' from expression "c" because it is not a struct, union, map, json or geometry
+db error: ERROR: Table does not contain column "tesp_nodb" referenced in check constraint!
 
 
 statement ok
@@ -762,8 +762,9 @@ statement error
 CREATE TABLE public.tesp_nv0 (n BIGINT DEFAULT nextval());
 ----
 db error: ERROR: No function matches the given name and argument types 'nextval()'. You might need to add explicit type casts.
-	Candidate functions:
-	nextval(sequence_name VARCHAR) -> BIGINT
+Candidates:
+    nextval(sequence_name VARCHAR) -> BIGINT
+        Required parameter "sequence_name" is missing
 
 
 statement ok

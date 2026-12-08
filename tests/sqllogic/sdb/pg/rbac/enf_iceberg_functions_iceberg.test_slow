@@ -415,6 +415,27 @@ SELECT * FROM iceberg_remove_orphan_files('eifn_${__DATABASE__}.${__DATABASE__}.
 
 
 query
+SELECT error_code FROM iceberg_remove_orphan_files('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+error_code
+SUCCESS
+
+
+statement ok
+BEGIN
+
+
+statement error
+SELECT * FROM iceberg_remove_orphan_files('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
+----
+db error: ERROR: iceberg_remove_orphan_files cannot run inside a transaction block
+
+
+statement ok
+ROLLBACK
+
+
+query
 SELECT count(*) FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t;
 ----
 count

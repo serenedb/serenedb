@@ -183,7 +183,7 @@ C	c	k
 5	1	1
 
 
-statement error null value in column "c"
+statement error NOT NULL constraint failed: cnc_t.c$
 INSERT INTO cnc_t ("C", k) VALUES (2, 2);
 
 
@@ -191,7 +191,7 @@ statement ok
 INSERT INTO cnc_t (c, k) VALUES (-1, 3);
 
 
-statement error violates check constraint
+statement error CHECK constraint failed on table "cnc_t"
 INSERT INTO cnc_t ("C", c, k) VALUES (-1, 1, 4);
 
 
@@ -207,7 +207,7 @@ statement ok
 INSERT INTO cnc_t (k) VALUES (5);
 
 
-statement error null value in column "C"
+statement error NOT NULL constraint failed: cnc_t.C$
 INSERT INTO cnc_t ("C", k) VALUES (NULL, 6);
 
 
@@ -249,7 +249,7 @@ statement ok
 ALTER TABLE cnc_t DROP COLUMN c;
 
 
-statement error violates check constraint
+statement error CHECK constraint failed on table "cnc_t"
 INSERT INTO cnc_t ("C", k) VALUES (-2, 7);
 
 

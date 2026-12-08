@@ -93,6 +93,17 @@ db error: ERROR: duplicate key value violates unique constraint "sgcc_keys_u"
 DETAIL: Key (u)=(2) already exists.
 
 
+onlyif serenedb
+statement error
+ALTER TABLE sgcc_keys DROP COLUMN u
+----
+db error: ERROR: Cannot drop column u because there is a UNIQUE constraint that depends on it
+
+
+statement ok
+ALTER TABLE sgcc_keys DROP CONSTRAINT sgcc_keys_u
+
+
 statement ok
 ALTER TABLE sgcc_keys DROP COLUMN u
 

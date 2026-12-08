@@ -30,10 +30,6 @@ CREATE TABLE public.other (a INT);
 
 
 statement ok
-CREATE INDEX tags_tag ON app.tags (tag);
-
-
-statement ok
 CREATE FUNCTION app.shout(t TEXT) AS upper(t) || '!';
 
 
@@ -43,10 +39,6 @@ CREATE VIEW app.loud AS SELECT id, app.shout(body) AS body, m FROM app.notes;
 
 statement ok
 COMMENT ON TABLE app.notes IS 'notes of the app';
-
-
-statement ok
-COMMENT ON INDEX app.tags_tag IS 'by tag';
 
 
 statement ok
@@ -71,6 +63,14 @@ ATTACH '${__TEST_DIR__}/cddf.duckdb' AS cddf_file_${__DATABASE__};
 
 statement ok
 COPY FROM DATABASE cddf_src_${__DATABASE__} TO cddf_file_${__DATABASE__};
+
+
+statement ok
+CREATE INDEX tags_tag ON cddf_file_${__DATABASE__}.app.tags (tag);
+
+
+statement ok
+COMMENT ON INDEX cddf_file_${__DATABASE__}.app.tags_tag IS 'by tag';
 
 
 query

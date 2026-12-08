@@ -122,7 +122,7 @@ db error: ERROR: Table with name "eisr_hidden.eisr_tucked" does not exist becaus
 
 connection c_ved user=eisr_vedernikoff password=eisr_pw
 statement error
-SELECT index_key({'catalog': '${__DATABASE__}', 'schema': 'eisr_hidden', 'table': 'eisr_tucked'}, 'eisr_tucked_i', 2);
+SELECT index_key({'catalog': '${__DATABASE__}', 'schema': 'eisr_hidden', 'table': 'eisr_tucked', 'index': 'eisr_tucked_i'}, 2);
 ----
 db error: ERROR: Table with name "eisr_hidden.eisr_tucked" does not exist because schema "eisr_hidden" does not exist.
 

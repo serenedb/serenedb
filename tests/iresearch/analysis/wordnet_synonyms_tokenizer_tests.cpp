@@ -406,7 +406,7 @@ TEST(wordnet_synonyms_tests, factory_make_json) {
     WordnetSynonymsTokenizer::Options{
       .synonyms_text = "s(100000002,1,'come',v,1,0).",
     },
-    tests::Cache());
+    tests::MakeCtx());
   ASSERT_NE(nullptr, analyzer);
 
   const auto terms = tests::AnalyzeTerms(*analyzer, "come");
@@ -424,7 +424,7 @@ TEST(wordnet_synonyms_tests, factory_make_json) {
 // every term reset to a non-empty input emits the input itself.
 TEST(wordnet_synonyms_tests, factory_make_missing_field) {
   auto analyzer = WordnetSynonymsTokenizer::Make(
-    WordnetSynonymsTokenizer::Options{}, tests::Cache());
+    WordnetSynonymsTokenizer::Options{}, tests::MakeCtx());
   ASSERT_NE(nullptr, analyzer);
 
   const auto terms = tests::AnalyzeTerms(*analyzer, "anything");
@@ -441,9 +441,9 @@ TEST(wordnet_synonyms_tokenizer_tests, native_fills_match_pull) {
     "s(100000002,1,'happy',a,1,0).\n"
     "s(100000002,2,'glad',a,1,0).\n";
   auto value_stream = irs::analysis::WordnetSynonymsTokenizer::Make(
-    irs::analysis::WordnetSynonymsTokenizer::Options{opts}, tests::Cache());
+    irs::analysis::WordnetSynonymsTokenizer::Options{opts}, tests::MakeCtx());
   auto column_stream = irs::analysis::WordnetSynonymsTokenizer::Make(
-    irs::analysis::WordnetSynonymsTokenizer::Options{opts}, tests::Cache());
+    irs::analysis::WordnetSynonymsTokenizer::Options{opts}, tests::MakeCtx());
 
   const std::vector<std::string> values = {"angry", "happy", "unknown", ""};
 
@@ -502,7 +502,8 @@ TEST(wordnet_synonyms_tests, state_is_shared_between_instances) {
   const auto make = [&](std::string_view text) {
     WordnetSynonymsTokenizer::Options opts;
     opts.synonyms_text = std::string{text};
-    return WordnetSynonymsTokenizer::Make(std::move(opts), cache);
+    return WordnetSynonymsTokenizer::Make(
+      opts, {.input = duckdb::LogicalTypeId::VARCHAR, .cache = cache});
   };
   ASSERT_EQ(0u, cache.GetEntryCount());
   auto a = make(kText);

@@ -32,8 +32,9 @@ RCVBUF = 64 << 10
 
 
 def copy(marker: str, fmt: str, order: str = "") -> str:
+    codec = ", COMPRESSION uncompressed" if fmt == "parquet" else ""
     return (f"COPY (SELECT lpad(i::TEXT, {WIDTH - 1}, '0') AS {marker} "
-            f"FROM range({ROWS}) t(i){order}) TO STDOUT (FORMAT {fmt})")
+            f"FROM range({ROWS}) t(i){order}) TO STDOUT (FORMAT {fmt}{codec})")
 
 
 @pytest.fixture(scope="module")

@@ -178,6 +178,7 @@ struct TsDictRequest {
   TsDictTermUses term_uses = TsDictTermUses::None;
   irs::DictLayout layout = irs::DictLayout::String;
   bool nulls = false;
+  bool bytes = false;
 };
 
 struct TsDictSpec {
@@ -255,7 +256,7 @@ struct RelationSpec {
     duckdb::ClientContext& context) const {
     return {context,
             inverted_index ? inverted_index->catalog : table_entry->catalog,
-            *inverted_config};
+            inverted_config};
   }
 };
 

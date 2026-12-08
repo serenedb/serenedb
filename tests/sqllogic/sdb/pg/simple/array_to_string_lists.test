@@ -1,0 +1,134 @@
+query
+SELECT array_to_string(ARRAY[ARRAY[1, 2], NULL, ARRAY[3]], ',', '*') AS null_inner,
+       array_to_string(ARRAY[ARRAY[1, 2], ARRAY[3], ARRAY[]::int[]], ',') AS ragged,
+       array_to_string(array_value(1, 2, 3), ',') AS fixed,
+       array_to_string(array_value(ARRAY[1, 2], ARRAY[3]), ',') AS fixed_of_lists;
+----
+null_inner	ragged	fixed	fixed_of_lists
+1,2,3	1,2,3	1,2,3	1,2,3
+
+
+query
+SELECT array_to_string(NULL, ',') IS NULL AS untyped_null;
+----
+untyped_null
+t
+
+
+statement ok
+PREPARE array_to_string_lists AS SELECT array_to_string($1, ',') AS joined;
+
+
+query
+EXECUTE array_to_string_lists(ARRAY[[1, 2], [3, 4]]);
+----
+joined
+1,2,3,4
+
+
+statement ok
+DEALLOCATE array_to_string_lists;
+
+
+statement ok
+CREATE MACRO array_to_string_sorted(a) AS array_to_string(list_sort(a), ' ');
+
+
+query
+SELECT array_to_string_sorted(ARRAY['b', 'a']) AS sorted;
+----
+sorted
+a b
+
+
+statement ok
+DROP MACRO array_to_string_sorted;
+
+
+query
+SELECT array_to_string(ARRAY[1::tinyint, (-128)::tinyint, 127::tinyint], ',') AS tiny,
+       array_to_string(ARRAY[255::utinyint, 0::utinyint], ',') AS utiny,
+       array_to_string(ARRAY[65535::usmallint, 0::usmallint], ',') AS usmall,
+       array_to_string(ARRAY[4294967295::uinteger, 1::uinteger], ',') AS uint,
+       array_to_string(ARRAY[18446744073709551615::ubigint, 1::ubigint], ',') AS ubig,
+       array_to_string(ARRAY[170141183460469231731687303715884105727::hugeint], ',') AS huge;
+----
+tiny	utiny	usmall	uint	ubig	huge
+1,-128,127	255,0	65535,0	4294967295,1	18446744073709551615,1	170141183460469231731687303715884105727
+
+
+statement error
+SELECT array_to_string(range(0, 65537), repeat('x', 65536));
+----
+db error: ERROR: Cannot create a string of size: '4295283871', the maximum supported string size is: '4294967295'
+
+
+statement error
+SELECT array_to_string(range(0, 65537)::int[], repeat('x', 65536));
+----
+db error: ERROR: Cannot create a string of size: '4295283871', the maximum supported string size is: '4294967295'
+
+
+statement error
+SELECT array_to_string(list_append(range(0, 65537)::int[], NULL), repeat('x', 65536), '*');
+----
+db error: ERROR: Cannot create a string of size: '4295349408', the maximum supported string size is: '4294967295'
+
+
+statement error
+SELECT array_to_string(list_append(range(0, 65537), NULL), repeat('x', 65536));
+----
+db error: ERROR: Cannot create a string of size: '4295283871', the maximum supported string size is: '4294967295'
+
+
+statement error
+SELECT array_to_string(range(0, 65537)::text[], repeat('x', 65536));
+----
+db error: ERROR: Cannot create a string of size: '4295283871', the maximum supported string size is: '4294967295'
+
+
+statement error
+SELECT array_to_string(list_append(range(0, 65537)::text[], NULL), repeat('x', 65536), '*');
+----
+db error: ERROR: Cannot create a string of size: '4295349408', the maximum supported string size is: '4294967295'
+
+
+query
+SELECT array_to_string(list_append(array_fill(NULL::int, ARRAY[4096]), 7), repeat('x', 1048576)) AS one_value;
+----
+one_value
+7
+
+
+query
+SELECT length(array_to_string(list_append(range(0, 100000)::int[], NULL), ',', repeat('x', 40000))) AS long_null_string;
+----
+long_null_string
+628890
+
+
+statement ok
+CREATE TABLE array_to_string_plans (nested INT[][], small UTINYINT[], doubles DOUBLE[]);
+
+
+statement ok
+INSERT INTO array_to_string_plans VALUES (ARRAY[[1, 2], [3]], ARRAY[1, 2]::UTINYINT[], ARRAY[1.5, 2]);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT array_to_string(nested, ','), array_to_string(small, ','), array_to_string(doubles, ',') FROM array_to_string_plans;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: array_to_string(flatten(nested), ','), array_to_string(CAST(small AS INTEGER[]), ','), array_to_string(CAST(doubles AS VARCHAR[]), ',')
+  IRESEARCH_SCAN (est=1) Table: array_to_string_plans; Projections: nested, small, doubles
+
+
+query
+SELECT array_to_string(nested, ',') AS nested, array_to_string(small, ',') AS small, array_to_string(doubles, ',') AS doubles FROM array_to_string_plans;
+----
+nested	small	doubles
+1,2,3	1,2	1.5,2
+
+
+statement ok
+DROP TABLE array_to_string_plans;

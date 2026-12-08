@@ -1,0 +1,71 @@
+control substitution on
+
+statement ok
+CREATE ROLE ror_old;
+
+
+statement ok
+CREATE ROLE ror_new;
+
+
+statement ok
+CREATE DATABASE ror_db OWNER ror_old;
+
+
+statement ok
+CREATE SCHEMA ror_s AUTHORIZATION ror_old;
+
+
+statement ok
+CREATE TABLE ror_s.ror_t (a INT);
+
+
+statement ok
+ALTER TABLE ror_s.ror_t OWNER TO ror_old;
+
+
+statement ok
+REASSIGN OWNED BY ror_old TO ror_new;
+
+
+query
+SELECT (SELECT datdba::regrole::text FROM pg_database WHERE datname = 'ror_db') AS db, (SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'ror_s') AS nsp, (SELECT relowner::regrole::text FROM pg_class WHERE relname = 'ror_t') AS rel;
+----
+db	nsp	rel
+ror_new	ror_new	ror_new
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT (SELECT datdba::regrole::text FROM pg_database WHERE datname = 'ror_db') AS db, (SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'ror_s') AS nsp, (SELECT relowner::regrole::text FROM pg_class WHERE relname = 'ror_t') AS rel;
+----
+db	nsp	rel
+ror_new	ror_new	ror_new
+
+
+connection after_crash
+statement ok
+DROP ROLE ror_old;
+
+
+connection after_crash
+statement ok
+DROP DATABASE ror_db;
+
+
+connection after_crash
+statement ok
+DROP SCHEMA ror_s CASCADE;
+
+
+connection after_crash
+statement ok
+DROP ROLE ror_new;

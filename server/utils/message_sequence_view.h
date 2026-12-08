@@ -22,53 +22,48 @@
 
 #include <boost/asio/buffer.hpp>
 
-#include "server/utils/message_chunk.h"
+#include "server/utils/message_buffer.h"
 
 namespace sdb::message {
 
-class SequenceView {
+class AsioBuffers {
  public:
-  SequenceView() = default;
-  SequenceView(BufferOffset begin, BufferOffset end)
-    : _begin{begin}, _end{end} {}
-
-  std::string Print() const;
-
-  bool Empty() const { return _begin == _end; }
+  explicit AsioBuffers(SequenceView view) : _view{view} {}
 
   class ConstIterator {
    public:
     using value_type = boost::asio::const_buffer;
     using difference_type = std::ptrdiff_t;
     using pointer = value_type*;
-    using reference = boost::asio::const_buffer&;
+    using reference = value_type;
     using iterator_category = std::forward_iterator_tag;
 
-    explicit ConstIterator(BufferOffset it, BufferOffset end)
-      : _it{it}, _end{end} {}
+    explicit ConstIterator(SequenceView::ConstIterator it) : _it{it} {}
 
-    ConstIterator& operator++();
+    ConstIterator& operator++() {
+      ++_it;
+      return *this;
+    }
     ConstIterator operator++(int) {
       auto it = *this;
-      ++(*this);
+      ++_it;
       return it;
     }
-
-    boost::asio::const_buffer operator*() const;
-
-    bool operator==(const ConstIterator& it) const = default;
+    value_type operator*() const {
+      const auto bytes = *_it;
+      return {bytes.data(), bytes.size()};
+    }
+    bool operator==(const ConstIterator& other) const = default;
 
    private:
-    BufferOffset _it;
-    BufferOffset _end;
+    SequenceView::ConstIterator _it;
   };
 
-  ConstIterator begin() const { return ConstIterator{_begin, _end}; }
-  ConstIterator end() const { return ConstIterator{_end, _end}; }
+  ConstIterator begin() const { return ConstIterator{_view.begin()}; }
+  ConstIterator end() const { return ConstIterator{_view.end()}; }
 
  private:
-  BufferOffset _begin;
-  BufferOffset _end;
+  SequenceView _view;
 };
 
 }  // namespace sdb::message

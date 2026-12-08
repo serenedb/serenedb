@@ -1,0 +1,268 @@
+statement ok
+DROP ROLE IF EXISTS eho_probe;
+
+
+statement ok
+DROP ROLE IF EXISTS eho_owner;
+
+
+statement ok
+DROP ROLE IF EXISTS eho_grantee;
+
+
+statement ok
+CREATE ROLE eho_probe LOGIN PASSWORD 'eho_pw';
+
+
+statement ok
+CREATE ROLE eho_owner;
+
+
+statement ok
+CREATE ROLE eho_grantee;
+
+
+statement ok
+CREATE SCHEMA eho;
+
+
+statement ok
+GRANT USAGE ON SCHEMA eho TO eho_probe;
+
+
+statement ok
+CREATE FUNCTION eho.ov(a int) RETURNS text LANGUAGE sql AS $$ SELECT 'shown' $$;
+
+
+statement ok
+ALTER FUNCTION eho.ov(int) OWNER TO eho_probe;
+
+
+statement ok
+CREATE FUNCTION eho.ov(a text) RETURNS text LANGUAGE sql AS $$ SELECT 'eho-hidden-body' $$;
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION eho.ov(text) FROM PUBLIC;
+
+
+statement ok
+COMMENT ON FUNCTION eho.ov(text) IS 'eho-hidden-comment';
+
+
+statement ok
+CREATE FUNCTION eho.ov(a double) RETURNS text LANGUAGE sql AS $$ SELECT 'owned' $$;
+
+
+statement ok
+ALTER FUNCTION eho.ov(double) OWNER TO eho_owner;
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION eho.ov(double) FROM PUBLIC;
+
+
+statement ok
+CREATE TABLE eho.hidden_oid AS SELECT oid::bigint AS o FROM pg_proc WHERE oid = 'eho.ov(text)'::regprocedure;
+
+
+statement ok
+GRANT SELECT ON eho.hidden_oid TO eho_probe;
+
+
+query
+SELECT count(*) AS n FROM pg_proc WHERE proname = 'ov' AND pronamespace = 'eho'::regnamespace;
+----
+n
+3
+
+
+connection c_eho user=eho_probe password=eho_pw
+query
+SELECT proargtypes::text AS args, trim(prosrc) AS src FROM pg_proc WHERE proname = 'ov' AND pronamespace = 'eho'::regnamespace;
+----
+args	src
+23	SELECT 'shown'
+
+
+connection c_eho user=eho_probe password=eho_pw
+query
+SELECT count(*) AS n FROM pg_description WHERE objoid = (SELECT o FROM eho.hidden_oid);
+----
+n
+0
+
+
+connection c_eho user=eho_probe password=eho_pw
+query
+SELECT pg_get_functiondef(o::oid) IS NULL AS def, o::oid::regprocedure::text = o::text AS regprocedure, obj_description(o::oid, 'pg_proc') IS NULL AS comment, pg_describe_object(1255, o::oid, 0) IS NULL AS described FROM eho.hidden_oid;
+----
+def	regprocedure	comment	described
+t	t	t	t
+
+
+connection c_eho user=eho_probe password=eho_pw
+query
+SELECT 'eho.ov'::regproc::text AS proc;
+----
+proc
+eho.ov
+
+
+connection c_eho user=eho_probe password=eho_pw
+query
+SELECT count(*) AS n FROM pg_shdepend WHERE refobjid = 'eho_owner'::regrole;
+----
+n
+0
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+SELECT eho.ov(true);
+----
+db error: ERROR: Macro ov() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate macros:
+	ov(a INTEGER)
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+DROP FUNCTION eho.ov(text);
+----
+db error: ERROR: function ov(VARCHAR) does not exist
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+COMMENT ON FUNCTION eho.ov(text) IS 'probe';
+----
+db error: ERROR: function ov(VARCHAR) does not exist
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+GRANT EXECUTE ON FUNCTION eho.ov(text) TO eho_grantee;
+----
+db error: ERROR: function ov(VARCHAR) does not exist
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement ok
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA eho TO eho_grantee;
+
+
+query
+SELECT proargtypes::text AS args, has_function_privilege('eho_grantee', oid, 'EXECUTE') AS executes FROM pg_proc WHERE proname = 'ov' AND pronamespace = 'eho'::regnamespace ORDER BY args;
+----
+args	executes
+23	t
+25	f
+701	f
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+DROP FUNCTION eho.ov;
+----
+db error: ERROR: function name "ov" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+DROP FUNCTION eho.ov CASCADE;
+----
+db error: ERROR: function name "ov" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+DROP ROUTINE eho.ov;
+----
+db error: ERROR: routine name "ov" is not unique
+HINT: Specify the argument list to select the routine unambiguously.
+
+
+query
+SELECT count(*) AS n FROM pg_proc WHERE proname = 'ov' AND pronamespace = 'eho'::regnamespace;
+----
+n
+3
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+SELECT eho.ov(1.5::double);
+----
+db error: ERROR: permission denied for function ov
+
+
+statement ok
+CREATE TABLE eho.audit (who text, what text);
+
+
+statement ok
+GRANT INSERT ON eho.audit TO eho_probe;
+
+
+statement ok
+CREATE TABLE eho.orders (v int);
+
+
+statement ok
+GRANT INSERT ON eho.orders TO eho_probe;
+
+
+statement ok
+CREATE FUNCTION eho.tag(a int) RETURNS text LANGUAGE sql AS $$ SELECT 'owner-tag' $$;
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION eho.tag(int) FROM PUBLIC;
+
+
+statement ok
+CREATE FUNCTION eho.tag(a bigint) RETURNS text LANGUAGE sql AS $$ SELECT 'planted' $$;
+
+
+statement ok
+CREATE TRIGGER eho_orders_audit AFTER INSERT ON eho.orders FOR EACH ROW INSERT INTO eho.audit VALUES (current_user, eho.tag(NEW.v));
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+SELECT eho.tag(2);
+----
+db error: ERROR: permission denied for function tag
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+INSERT INTO eho.orders VALUES (2);
+----
+db error: ERROR: permission denied for function tag
+
+
+query
+SELECT count(*) AS n FROM eho.audit;
+----
+n
+0
+
+
+statement ok
+DROP SCHEMA eho CASCADE;
+
+
+statement ok
+DROP ROLE eho_probe;
+
+
+statement ok
+DROP ROLE eho_owner;
+
+
+statement ok
+DROP ROLE eho_grantee;

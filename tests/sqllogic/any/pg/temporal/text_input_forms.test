@@ -158,3 +158,12 @@ DROP TABLE text_input_src;
 
 statement ok
 DROP TABLE text_input_dst;
+
+
+query
+SELECT pg_input_is_valid('garbage', 'timestamptz') AS tstz, pg_input_is_valid('garbage', 'timetz') AS ttz,
+       pg_input_is_valid('2024-01-02 03:04:05+02', 'timestamptz') AS valid_tstz,
+       pg_input_is_valid('03:04:05+02', 'timetz') AS valid_ttz;
+----
+tstz	ttz	valid_tstz	valid_ttz
+f	f	t	t

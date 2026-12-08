@@ -20,69 +20,86 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <duckdb/planner/expression.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 
+#include "iresearch/utils/serializer.hpp"
 #include "tokenizer.hpp"
 
-namespace duckdb {
-
-class Expression;
-class ParsedExpression;
-
-}  // namespace duckdb
 namespace irs::analysis {
 
 struct SqlCall;
+struct TokenizerOptions;
 
-class SqlExpression final : public duckdb::ObjectCacheEntry {
+inline constexpr std::string_view kInputColumn = "input";
+
+class BoundSqlExpression final : private util::Noncopyable {
  public:
-  static constexpr std::string_view ObjectType() {
-    return "sdb_sql_expression";
-  }
+  explicit BoundSqlExpression(
+    std::string bytes, duckdb::unique_ptr<duckdb::Expression> expr = nullptr);
+  ~BoundSqlExpression();
 
-  static duckdb::shared_ptr<SqlExpression> Get(duckdb::SharedObjectCache& cache,
-                                               std::string_view owner,
-                                               std::string_view text);
+  std::string_view Bytes() const noexcept { return _bytes; }
 
-  SqlExpression(std::string_view owner, std::string_view text);
-  ~SqlExpression() final;
-
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return 0u; }
-
-  const duckdb::Expression& Bind(duckdb::ClientContext& ctx);
+  const duckdb::Expression& Get(duckdb::ClientContext& ctx,
+                                std::string_view owner);
 
  private:
-  std::string_view _owner;
+  std::string _bytes;
   absl::Mutex _mutex;
-  std::unique_ptr<duckdb::ParsedExpression> _parsed ABSL_GUARDED_BY(_mutex);
-  std::unique_ptr<duckdb::Expression> _expr ABSL_GUARDED_BY(_mutex);
+  duckdb::unique_ptr<duckdb::Expression> _expr ABSL_GUARDED_BY(_mutex);
 };
+
+template<typename Context>
+void SerdeWrite(Context ctx, const std::shared_ptr<BoundSqlExpression>& bound) {
+  utils::detail::WriteString(ctx.io(), bound->Bytes());
+}
+
+template<typename Context>
+void SerdeRead(Context ctx, std::shared_ptr<BoundSqlExpression>& bound) {
+  bound = std::make_shared<BoundSqlExpression>(ctx.io().ReadString());
+}
+
+struct BoundSql {
+  std::shared_ptr<BoundSqlExpression> expression;
+  duckdb::LogicalType type;
+};
+
+BoundSql BindSql(BindContext& ctx, std::string_view owner,
+                 std::string_view text, const duckdb::LogicalType& input,
+                 absl::FunctionRef<duckdb::unique_ptr<duckdb::Expression>(
+                   duckdb::unique_ptr<duckdb::Expression>)>
+                   shape);
 
 class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
   struct Options {
     using Owner = SqlTokenizer;
     std::string expression;
+    bool list = false;
+    std::shared_ptr<BoundSqlExpression> bound;
   };
 
   static constexpr std::string_view type_name() noexcept { return "sql"; }
-  static ptr Make(Options opts, duckdb::SharedObjectCache& cache);
 
-  SqlTokenizer(const Options& opts, duckdb::SharedObjectCache& cache);
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
+  static TokenTraits ResolveTraits(const Options& options) noexcept {
+    return {.unique = !options.list};
+  }
+  static ptr Make(const Options& options, const MakeContext& ctx);
+
+  SqlTokenizer(const Options& options, const MakeContext& ctx);
   ~SqlTokenizer() override;
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<SqlTokenizer>::id();
   }
-
-  TokenTraits Traits() const noexcept final;
 
   void Bind(duckdb::ClientContext& ctx) final;
   void Unbind() noexcept final;
@@ -97,15 +114,16 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
             doc_id_t first_doc, TokenSink& sink, FillCtx ctx) final;
 
  private:
-  duckdb::shared_ptr<SqlExpression> _expression;
-  const duckdb::Expression* _expr = nullptr;
+  std::shared_ptr<BoundSqlExpression> _expression;
   std::unique_ptr<SqlCall> _call;
+  duckdb::LogicalType _input;
 };
 
 class SqlPredicate final : private util::Noncopyable {
  public:
-  SqlPredicate(std::string_view owner, std::string_view expression,
-               duckdb::SharedObjectCache& cache);
+  SqlPredicate(std::string_view owner,
+               std::shared_ptr<BoundSqlExpression> expression,
+               duckdb::LogicalTypeId input);
   ~SqlPredicate();
 
   void Bind(duckdb::ClientContext& ctx);
@@ -118,8 +136,9 @@ class SqlPredicate final : private util::Noncopyable {
 
  private:
   std::string_view _owner;
-  duckdb::shared_ptr<SqlExpression> _expression;
+  std::shared_ptr<BoundSqlExpression> _expression;
   std::unique_ptr<SqlCall> _call;
+  duckdb::LogicalType _input;
 };
 
 }  // namespace irs::analysis

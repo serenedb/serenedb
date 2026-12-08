@@ -105,14 +105,27 @@ SqlVerdict SqlOracle::Evaluate(const std::string& expression,
       out.kind = SqlVerdict::Kind::Rejected;
       return out;
     }
-    if (cell.type().id() == duckdb::LogicalTypeId::LIST) {
-      for (const auto& element : duckdb::ListValue::GetChildren(cell)) {
+    const auto text = [](const duckdb::Value& v) {
+      const auto id = v.type().id();
+      return id == duckdb::LogicalTypeId::VARCHAR ||
+                 id == duckdb::LogicalTypeId::BLOB
+               ? duckdb::StringValue::Get(v)
+               : duckdb::StringValue::Get(
+                   v.DefaultCastAs(duckdb::LogicalType::VARCHAR));
+    };
+    const auto id = cell.type().id();
+    if (id == duckdb::LogicalTypeId::LIST ||
+        id == duckdb::LogicalTypeId::ARRAY) {
+      const auto& elements = id == duckdb::LogicalTypeId::LIST
+                               ? duckdb::ListValue::GetChildren(cell)
+                               : duckdb::ArrayValue::GetChildren(cell);
+      for (const auto& element : elements) {
         if (!element.IsNull()) {
-          out.terms.push_back(duckdb::StringValue::Get(element));
+          out.terms.push_back(text(element));
         }
       }
     } else {
-      out.terms.push_back(duckdb::StringValue::Get(cell));
+      out.terms.push_back(text(cell));
     }
     out.kind = SqlVerdict::Kind::Tokens;
   } catch (const std::exception& e) {

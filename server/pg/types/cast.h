@@ -33,15 +33,6 @@
 
 namespace sdb::pg {
 
-struct ParsedNumber {
-  uint64_t magnitude;
-  bool negative;
-  bool out_of_range;
-  size_t end;
-};
-
-ParsedNumber ParseNumber(std::string_view text, size_t start);
-
 struct InputState : duckdb::FunctionLocalState {
   std::optional<irs::pg::SqlErrorData> error;
 };

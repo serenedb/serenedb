@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <duckdb/common/string_util.hpp>
+#include <duckdb/common/text_parse.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -53,25 +54,38 @@ irs::pg::SqlErrorData InvalidByteaSyntax() {
                         ERR_MSG("invalid input syntax for type bytea"));
 }
 
-std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
-                                             duckdb::Vector& result_vec,
-                                             duckdb::string_t& bytes) {
-  const auto capacity = ByteaTextCapacity(input);
-  auto target = duckdb::StringVector::EmptyString(result_vec, capacity);
-  const auto decoded = DecodeByteaText(input, target.GetDataWriteable());
-  switch (decoded.error) {
-    case ByteaTextError::None:
-      break;
-    case ByteaTextError::InvalidHexDigit:
-      return InvalidHexDigit(input.substr(decoded.error_pos));
-    case ByteaTextError::OddHexDigits:
+}  // namespace
+
+irs::pg::SqlErrorData ByteaInputError(std::string_view input,
+                                      const duckdb::TextParsed& parsed) {
+  switch (parsed.failure) {
+    case duckdb::TextFailure::HEX_DIGIT:
+      return InvalidHexDigit(input.substr(parsed.position));
+    case duckdb::TextFailure::ODD_DIGITS:
       return SQL_ERROR_DATA(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("invalid hexadecimal data: odd number of digits"));
-    case ByteaTextError::InvalidEscape:
+    default:
       return InvalidByteaSyntax();
   }
-  target.SetSizeAndFinalize(static_cast<uint32_t>(decoded.size), capacity);
+}
+
+namespace {
+
+std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
+                                             duckdb::Vector& result_vec,
+                                             duckdb::string_t& bytes) {
+  using PG = duckdb::TextForm::Postgres;
+  const auto capacity =
+    duckdb::TextParse::BlobCapacity<PG>(input.data(), input.size());
+  auto target = duckdb::StringVector::EmptyString(result_vec, capacity);
+  duckdb::idx_t written = 0;
+  const auto parsed = duckdb::TextParse::Blob<PG>(
+    input.data(), input.size(), target.GetDataWriteable(), written);
+  if (!parsed.Ok()) {
+    return ByteaInputError(input, parsed);
+  }
+  target.SetSizeAndFinalize(static_cast<uint32_t>(written), capacity);
   bytes = target;
   return std::nullopt;
 }

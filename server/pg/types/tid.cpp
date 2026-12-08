@@ -24,10 +24,12 @@
 #include <absl/strings/str_format.h>
 
 #include <array>
+#include <duckdb/common/text_parse.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
+#include <optional>
 
 #include "pg/types/cast.h"
 #include "pg/types/logical.h"
@@ -37,13 +39,27 @@ namespace {
 
 constexpr int kOffsetBits = 16;
 
+template<typename T>
+std::optional<size_t> NumberEnd(std::string_view text, T& value) {
+  const auto parsed =
+    duckdb::TextParse::IntegerPrefix(text.data(), text.size(), value);
+  if (parsed.Ok()) {
+    return parsed.position;
+  }
+  if (parsed.failure == duckdb::TextFailure::SYNTAX) {
+    value = 0;
+    return 0;
+  }
+  return std::nullopt;
+}
+
 bool TidToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     source, result, count, [&](int64_t tid) {
       char buffer[kTidBufferSize];
-      return duckdb::StringVector::AddString(result, buffer,
-                                             WriteTid(tid, buffer));
+      return heap.AddString(buffer, WriteTid(tid, buffer));
     });
   return true;
 }
@@ -68,27 +84,24 @@ std::optional<irs::pg::SqlErrorData> TryParseTid(std::string_view text,
   if (found != coords.size()) {
     return error();
   }
-  const auto block = ParseNumber(text, coords[0]);
-  SDB_ASSERT(block.end < text.size());
-  if (block.out_of_range || text[block.end] != ',') {
+  int64_t block = 0;
+  const auto block_text = text.substr(coords[0]);
+  const auto block_end = NumberEnd(block_text, block);
+  if (!block_end || *block_end == block_text.size() ||
+      block_text[*block_end] != ',' ||
+      block < std::numeric_limits<int32_t>::min() ||
+      block > std::numeric_limits<uint32_t>::max()) {
     return error();
   }
-  const auto block_value =
-    block.negative ? uint64_t{0} - block.magnitude : block.magnitude;
-  const auto block_number = static_cast<uint32_t>(block_value);
-  if (block_value != block_number &&
-      block_value !=
-        static_cast<uint64_t>(static_cast<int32_t>(block_number))) {
+  uint16_t offset = 0;
+  const auto offset_text = text.substr(coords[1]);
+  const auto offset_end = NumberEnd(offset_text, offset);
+  if (!offset_end || *offset_end == offset_text.size() ||
+      offset_text[*offset_end] != ')') {
     return error();
   }
-  const auto offset = ParseNumber(text, coords[1]);
-  if (offset.out_of_range || offset.end == text.size() ||
-      text[offset.end] != ')' || (offset.negative && offset.magnitude != 0) ||
-      offset.magnitude > std::numeric_limits<uint16_t>::max()) {
-    return error();
-  }
-  tid = (static_cast<int64_t>(block_number) << kOffsetBits) |
-        static_cast<int64_t>(offset.magnitude);
+  tid = (static_cast<int64_t>(static_cast<uint32_t>(block)) << kOffsetBits) |
+        static_cast<int64_t>(offset);
   return std::nullopt;
 }
 

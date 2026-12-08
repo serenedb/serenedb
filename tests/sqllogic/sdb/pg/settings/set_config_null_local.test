@@ -1,0 +1,49 @@
+statement ok
+SET statement_timeout = '5s';
+
+
+query
+SELECT set_config('statement_timeout', NULL, true) AS v;
+----
+v
+0
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+5s
+
+
+statement ok
+BEGIN;
+
+
+query
+SELECT set_config('statement_timeout', NULL, true) AS v;
+----
+v
+0
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+0
+
+
+statement ok
+COMMIT;
+
+
+query
+SHOW statement_timeout;
+----
+statement_timeout
+5s
+
+
+statement ok
+RESET statement_timeout;

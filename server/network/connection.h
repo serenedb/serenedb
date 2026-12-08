@@ -46,6 +46,7 @@
 #include "network/cpu_resumer.h"
 #include "network/gate.h"
 #include "network/io_context.h"
+#include "network/pg/login.h"
 #include "network/proxy_protocol.h"
 #include "network/send_gate.h"
 #include "network/socket.h"
@@ -114,12 +115,16 @@ class Transport : public TransportBase {
  public:
   explicit Transport(IoExecutor& exec)
     requires(Kind == SocketKind::Tcp || Kind == SocketKind::Unix)
-    : _socket{exec.Context()}, _ioexec{&exec}, _task{MakeResumer()} {}
+    : _socket{exec.Context()}, _ioexec{&exec}, _task{MakeResumer()} {
+    _recv.UsePool(&_recv_chunks);
+  }
 
   Transport(IoExecutor& exec, asio_ns::ssl::context& ssl)
     requires(Kind == SocketKind::Ssl || Kind == SocketKind::MaybeTls ||
              Kind == SocketKind::Client)
-    : _socket{exec.Context(), ssl}, _ioexec{&exec}, _task{MakeResumer()} {}
+    : _socket{exec.Context(), ssl}, _ioexec{&exec}, _task{MakeResumer()} {
+    _recv.UsePool(&_recv_chunks);
+  }
 
   void Close() noexcept { _socket.Close(); }
   auto& Lowest() noexcept { return _socket.Lowest(); }
@@ -239,12 +244,18 @@ class Transport : public TransportBase {
 
   // HAProxy PROXY-protocol preface (v1/v2), consumed raw before any
   // TLS/framing; bytes read past the header are injected back into _recv for
-  // the normal read path. Off is a no-op. Returns false to reject
-  // (require-but-absent, malformed, or EOF before the header). Not used on Ssl
-  // listeners (header precedes TLS).
-  yaclib::Task<bool> ReadProxyPreface(ProxyMode mode) {
+  // the normal read path. Off is a no-op. Not used on Ssl listeners (header
+  // precedes TLS).
+  yaclib::Task<bool> ReadProxyPreface(
+    ProxyMode mode, std::span<const pg::hba::AddrMatcher> proxies) {
     if (mode == ProxyMode::Off) {
       co_return true;
+    }
+    if constexpr (Kind != SocketKind::Unix) {
+      const auto peer = ClientAddress();
+      if (!peer || !pg::AddressIn(*peer, proxies)) {
+        co_return mode == ProxyMode::Optional;
+      }
     }
     std::array<uint8_t, 256> tmp;
     size_t have = 0;
@@ -285,9 +296,15 @@ class Transport : public TransportBase {
 
   std::optional<asio_ns::ip::address> ClientAddress() {
     asio_ns::error_code ec;
-    const auto address = _proxy_client
-                           ? asio_ns::ip::make_address(*_proxy_client, ec)
-                           : _socket.Lowest().remote_endpoint(ec).address();
+    asio_ns::ip::address address;
+    if (_proxy_client) {
+      address = asio_ns::ip::make_address(*_proxy_client, ec);
+    } else if constexpr (Kind == SocketKind::Unix ||
+                         Kind == SocketKind::Client) {
+      return std::nullopt;
+    } else {
+      address = _socket.Lowest().remote_endpoint(ec).address();
+    }
     if (ec) {
       return std::nullopt;
     }
@@ -297,6 +314,13 @@ class Transport : public TransportBase {
       }
     }
     return address;
+  }
+
+  pg::LoginPeer Peer() {
+    const auto address = ClientAddress();
+    return {.address = address ? *address : asio_ns::ip::address{},
+            .is_local = Kind == SocketKind::Unix && !_proxy_client,
+            .is_ssl = _socket.IsTls()};
   }
 
   void InjectRecv(const uint8_t* data, size_t len) {
@@ -361,6 +385,7 @@ class Transport : public TransportBase {
   // Non-owning: this session's io worker, which IS the IoExecutor.
   IoExecutor* _ioexec;
 
+  message::ChunkPool _recv_chunks{0};
   message::Buffer _recv{kReadBlock, kWireChunkMax};
   message::Buffer _send{
     kWireChunkMin, kWireChunkMax, kSendFlushSize,

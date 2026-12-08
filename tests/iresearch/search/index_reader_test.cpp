@@ -327,6 +327,18 @@ TEST(segment_test, segment_list_round_trip) {
                                    "segment list has storage version sdb_v2"))
       << e.what();
   }
+  const tests::FakeBuild newest{2, 2, 2};
+  try {
+    irs::OpenSegmentList(Unowned(dir, dir.Fs()), newer);
+    ADD_FAILURE() << "opened a segment of a storage version no longer read";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
+    EXPECT_NE(std::string::npos,
+              std::string_view{e.what()}.find(
+                "segment " + irs::FileName(listed.front()->Id()) +
+                " has storage version sdb_v1"))
+      << e.what();
+  }
 }
 
 TEST(segment_test, open) {

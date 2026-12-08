@@ -44,7 +44,7 @@ constinit std::atomic<uint64_t> gNextFileId{1};
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                              duckdb::FileSystem& fs, std::string_view root,
-                             const SegmentFiles& files, SegmentMeta meta,
+                             const SegmentFiles& files, SegmentMeta&& meta,
                              HnswBases& hnsw)
   : SegmentReader{db,
                   fs,
@@ -75,7 +75,8 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                              duckdb::FileSystem& fs, std::string_view root,
                              std::string_view segment_name, uint64_t size,
-                             ColumnsMeta meta, duckdb::MappedFileAccess access)
+                             ColumnsMeta&& meta,
+                             duckdb::MappedFileAccess access)
   : _db{&db},
     _file{format_utils::OpenInput(fs, root, FileName(segment_name, kColFile),
                                   size, access)},
@@ -85,8 +86,8 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
 }
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
-                             duckdb::shared_ptr<duckdb::InputFile> file,
-                             ColumnsMeta meta)
+                             duckdb::shared_ptr<duckdb::InputFile>&& file,
+                             ColumnsMeta&& meta)
   : _db{&db},
     _file{std::move(file)},
     _ctx{db, _file.get()},

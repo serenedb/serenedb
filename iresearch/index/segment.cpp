@@ -115,7 +115,7 @@ Segment::FileHolds HoldFiles(
 
 std::shared_ptr<const SegmentReader> OpenReader(
   const SegmentDirectory& directory, const SegmentFiles& files,
-  SegmentMeta meta) {
+  SegmentMeta&& meta) {
   return std::make_shared<const SegmentReader>(
     directory.Db(), directory.Fs(), directory.Root(), files, std::move(meta),
     directory.Hnsw());
@@ -124,9 +124,9 @@ std::shared_ptr<const SegmentReader> OpenReader(
 }  // namespace
 
 std::shared_ptr<const Segment> OpenWritten(
-  std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
-  uint64_t id, doc_id_t docs, std::shared_ptr<SegmentReader> columns,
-  IndexInputs index, KeptPart kept) {
+  const std::shared_ptr<const SegmentDirectory>& directory,
+  FileTracker& tracker, uint64_t id, doc_id_t docs,
+  std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept) {
   const bool keep_columns = kept.from && kept.part == SegmentPart::Columns;
   const bool keep_index = kept.from && kept.part == SegmentPart::Index;
   const uint8_t kept_kinds =
@@ -207,7 +207,7 @@ Segment::Segment(std::shared_ptr<const SegmentDirectory> directory,
             docs,      version} {}
 
 Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
-                 std::shared_ptr<const SegmentReader> reader)
+                 std::shared_ptr<const SegmentReader>&& reader)
   : Segment{Private{}, {},   SegmentFiles{.id = id},
             bytes,     docs, BuildVersions().written} {
   _reader.Get([&] { return std::move(reader); });
@@ -215,8 +215,8 @@ Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
 
 std::shared_ptr<const Segment> Segment::Reopen() const {
   SDB_ASSERT(!InMemory());
-  return std::make_shared<const Segment>(Private{}, _holds, _files, _bytes,
-                                         _docs, _version);
+  return std::make_shared<const Segment>(Private{}, FileHolds{_holds}, _files,
+                                         _bytes, _docs, _version);
 }
 
 const SegmentReader& Segment::Reader() const {

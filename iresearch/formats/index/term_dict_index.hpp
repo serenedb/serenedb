@@ -59,15 +59,15 @@ struct DictSections {
 };
 
 DictTrie BuildTrie(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                   const Separators& separators, DictSections sections);
+                   const Separators& separators, DictSections&& sections);
 DictTrie ReadTrie(duckdb::InputFileReader& in, uint64_t size, uint32_t blocks,
                   bool gated, field_id field);
 void WriteTrie(duckdb::WriteStream& out, const DictTrie& trie, bool gated);
 
 class DictIndex {
  public:
-  DictIndex(bytes_view prefix, bstring min, bstring max, uint32_t blocks,
-            bool gated, DictTrie trie);
+  DictIndex(bytes_view prefix, bstring&& min, bstring&& max, uint32_t blocks,
+            bool gated, DictTrie&& trie);
 
   uint32_t Blocks() const noexcept { return _blocks; }
   bool OneBlock() const noexcept { return _blocks == 1; }

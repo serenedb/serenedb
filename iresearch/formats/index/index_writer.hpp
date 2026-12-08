@@ -66,10 +66,10 @@ class IndexWriter final {
 #ifndef IRESEARCH_NO_VECTOR
   void AddIvf(field_id id, const IvfMeta& meta);
 
-  void AddHnsw(field_id id, HnswMeta meta);
+  void AddHnsw(field_id id, HnswMeta&& meta);
 #endif
 
-  void SetTerms(term_dict::TermsMeta terms);
+  void SetTerms(term_dict::TermsMeta&& terms);
 
   bool BuildVectors(const SegmentReader& columns,
                     const IndexFieldOptions* options,

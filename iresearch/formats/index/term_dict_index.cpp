@@ -33,7 +33,7 @@
 namespace irs::term_dict {
 
 DictTrie BuildTrie(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                   const Separators& separators, DictSections sections) {
+                   const Separators& separators, DictSections&& sections) {
   DictTrie trie;
   if (blocks == 1) {
     return trie;
@@ -114,8 +114,8 @@ void WriteTrie(duckdb::WriteStream& out, const DictTrie& trie, bool gated) {
   out.WriteData(trie.bits.data(), trie.bits.size());
 }
 
-DictIndex::DictIndex(bytes_view prefix, bstring min, bstring max,
-                     uint32_t blocks, bool gated, DictTrie trie)
+DictIndex::DictIndex(bytes_view prefix, bstring&& min, bstring&& max,
+                     uint32_t blocks, bool gated, DictTrie&& trie)
   : _min{std::move(min)},
     _max{std::move(max)},
     _trie{std::move(trie)},

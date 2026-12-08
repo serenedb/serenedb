@@ -40,8 +40,8 @@
 namespace irs {
 
 WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
-                         std::shared_ptr<SegmentReader> reader,
-                         SegmentNorms norms, PostingsInputs postings,
+                         std::shared_ptr<SegmentReader>&& reader,
+                         SegmentNorms norms, PostingsInputs&& postings,
                          std::shared_ptr<const DocumentMask> deleted) {
   uint64_t bytes = tracker.Bytes() + reader->PieceBytes();
   for (const auto* column : reader->Columns()) {

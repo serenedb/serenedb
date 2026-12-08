@@ -70,8 +70,8 @@ struct WrittenSegment {
 void SyncSegments(std::span<const WrittenSegment> segments);
 
 WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
-                         std::shared_ptr<SegmentReader> reader,
-                         SegmentNorms norms, PostingsInputs postings,
+                         std::shared_ptr<SegmentReader>&& reader,
+                         SegmentNorms norms, PostingsInputs&& postings,
                          std::shared_ptr<const DocumentMask> deleted);
 
 class SegmentWriter {

@@ -93,12 +93,12 @@ void IndexWriter::AddIvf(field_id id, const IvfMeta& meta) {
   _meta.ivf.push_back({.id = id, .meta = meta});
 }
 
-void IndexWriter::AddHnsw(field_id id, HnswMeta meta) {
+void IndexWriter::AddHnsw(field_id id, HnswMeta&& meta) {
   _meta.hnsw.push_back(HnswEntry{.id = id, .meta = std::move(meta)});
 }
 #endif
 
-void IndexWriter::SetTerms(term_dict::TermsMeta terms) {
+void IndexWriter::SetTerms(term_dict::TermsMeta&& terms) {
   _meta.terms = std::move(terms);
 }
 

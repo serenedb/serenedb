@@ -4005,7 +4005,7 @@ std::unique_ptr<Prefixed> MakePrefixed(std::vector<irs::bstring> terms,
   constexpr auto kAll = ~uint64_t{0};
   const auto blocks = out->blocks.back() + 1;
   out->index = std::make_unique<irs::term_dict::DictIndex>(
-    key_prefix, head.min, head.max, blocks, true,
+    key_prefix, irs::bstring{head.min}, irs::bstring{head.max}, blocks, true,
     irs::term_dict::BuildTrie(head, key_prefix, blocks, out->separators,
                               irs::term_dict::DictSections{
                                 .draft = builder.Finish(),
@@ -4312,12 +4312,16 @@ void AssertSeparatorRouting(std::vector<irs::bstring> separators,
   irs::term_dict::WriteTrie(stream, trie, false);
   const auto size = stream.GetPosition();
   duckdb::InputFileReader reader{std::span{stream.GetData(), size}};
-  const irs::term_dict::DictIndex written{{},     head.min, head.max,
-                                          blocks, false,    trie};
+  const irs::term_dict::DictIndex written{
+    {},    irs::bstring{head.min},        irs::bstring{head.max}, blocks,
+    false, irs::term_dict::DictTrie{trie}};
   const irs::term_dict::DictIndex read{
-    {},       head.min,
-    head.max, blocks,
-    false,    irs::term_dict::ReadTrie(reader, size, blocks, false, head.id)};
+    {},
+    irs::bstring{head.min},
+    irs::bstring{head.max},
+    blocks,
+    false,
+    irs::term_dict::ReadTrie(reader, size, blocks, false, head.id)};
   ASSERT_EQ(0, reader.Available());
   ASSERT_EQ(Describe(written.Trie()), Describe(read.Trie()));
   const auto chain = min.substr(0, irs::CommonPrefixLength(min, max));
@@ -4502,7 +4506,8 @@ std::unique_ptr<MaskedIndex> IndexBlocks(
   head.index = irs::term_dict::BuildTrie(head, {}, count, out->separators,
                                          builder.Finish());
   out->index = std::make_unique<irs::term_dict::DictIndex>(
-    irs::bytes_view{}, head.min, head.max, count, true, head.index);
+    irs::bytes_view{}, irs::bstring{head.min}, irs::bstring{head.max}, count,
+    true, irs::term_dict::DictTrie{head.index});
   return out;
 }
 
@@ -4588,8 +4593,8 @@ TEST(TermDictIndexTest, an_index_reads_back_as_written) {
     duckdb::InputFileReader reader{std::span{stream.GetData(), size}};
     const irs::term_dict::DictIndex read{
       {},
-      head.min,
-      head.max,
+      irs::bstring{head.min},
+      irs::bstring{head.max},
       written.Blocks(),
       true,
       irs::term_dict::ReadTrie(reader, size, written.Blocks(), true, head.id)};

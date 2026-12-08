@@ -70,7 +70,7 @@ PostgreSQL
 query error
 SELECT * FROM postgres_query('pg_${__DATABASE__}', 'SELECT 1.0 / 0.0');
 ----
-db error: ERROR: Failed to prepare COPY "COPY (SELECT "?column?" FROM (SELECT 1.0 / 0.0) AS __unnamed_subquery ) TO STDOUT (FORMAT "binary");": ERROR:  division by zero
+db error: ERROR: Failed to prepare COPY: ERROR:  division by zero
 
 
 # DOCS_TEST: example_003
@@ -84,9 +84,7 @@ db error: ERROR: Failed to prepare COPY "COPY (SELECT "?column?" FROM (SELECT 1.
 query error
 SELECT * FROM postgres_query('pg_${__DATABASE__}', 'SELECT true UNION SELECT 1');
 ----
-db error: ERROR: Failed to prepare query "SELECT true UNION SELECT 1": ERROR:  UNION types boolean and integer cannot be matched
-LINE 1: SELECT true UNION SELECT 1
-                                 ^
+db error: ERROR: Failed to prepare query: ERROR:  UNION types boolean and integer cannot be matched
 
 
 # DOCS_TEST: example_004
@@ -100,9 +98,7 @@ LINE 1: SELECT true UNION SELECT 1
 query error
 SELECT * FROM postgres_query('pg_${__DATABASE__}', 'SELECT 1 == 1');
 ----
-db error: ERROR: Failed to prepare query "SELECT 1 == 1": ERROR:  operator does not exist: integer == integer
-LINE 1: SELECT 1 == 1
-                 ^
+db error: ERROR: Failed to prepare query: ERROR:  operator does not exist: integer == integer
 HINT:  No operator matches the given name and argument types. You might need to add explicit type casts.
 
 
@@ -117,9 +113,7 @@ HINT:  No operator matches the given name and argument types. You might need to 
 statement error
 CALL postgres_execute('pg_${__DATABASE__}', 'CREATE TABLE mytable (v mytype)');
 ----
-db error: ERROR: Failed to execute query "<slt:ignore>CREATE TABLE mytable (v mytype)": ERROR:  type "mytype" does not exist
-LINE <slt:ignore>: CREATE TABLE mytable (v mytype)
-                                ^
+db error: ERROR: Failed to execute query: ERROR:  type "mytype" does not exist
 
 
 statement ok

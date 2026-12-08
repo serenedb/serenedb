@@ -1,7 +1,9 @@
 control substitution on
 
-# A filter pushed into a PostgreSQL scan compares strings byte-wise, as SereneDB
-# does, whatever collation the remote column has: an IN list as well as =.
+# A query on a PostgreSQL table compares strings byte-wise, as SereneDB does,
+# whatever collation the remote column has, whether it is pushed down whole or
+# only its filters are: = and IN, grouping, DISTINCT, ordering, joins, lower,
+# ILIKE, UPDATE and DELETE.
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgci_${__DATABASE__} (TYPE postgres);
@@ -16,10 +18,16 @@ statement ok
 CALL postgres_execute('pgci_${__DATABASE__}', 'CREATE COLLATION s${__DATABASE__}_ci.nocase (provider = icu, locale = ''und-u-ks-level2'', deterministic = false)');
 
 statement ok
-CALL postgres_execute('pgci_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_ci.t (id INT, name TEXT COLLATE s${__DATABASE__}_ci.nocase)');
+CALL postgres_execute('pgci_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_ci.t (id INT, name TEXT COLLATE s${__DATABASE__}_ci.nocase, c TEXT COLLATE "C")');
 
 statement ok
-CALL postgres_execute('pgci_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_ci.t VALUES (1, ''abc''), (2, ''ABC''), (3, ''xyz'')');
+CALL postgres_execute('pgci_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_ci.t VALUES (1, ''abc'', ''Äx''), (2, ''ABC'', ''äx''), (3, ''xyz'', ''x'')');
+
+statement ok
+CALL postgres_execute('pgci_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_ci.u (name TEXT COLLATE s${__DATABASE__}_ci.nocase, v INT)');
+
+statement ok
+CALL postgres_execute('pgci_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_ci.u VALUES (''abc'', 10), (''XYZ'', 20)');
 
 query
 SELECT id FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE name = 'abc' ORDER BY id;
@@ -54,6 +62,97 @@ id	hit
 1	t
 2	f
 3	f
+
+query
+SELECT name, count(*) AS n FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t GROUP BY name ORDER BY name;
+----
+name	n
+ABC	1
+abc	1
+xyz	1
+
+query
+SELECT DISTINCT name FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t ORDER BY name;
+----
+name
+ABC
+abc
+xyz
+
+query
+SELECT name FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t ORDER BY name LIMIT 2;
+----
+name
+ABC
+abc
+
+query
+SELECT t.id, u.v FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t JOIN pgci_${__DATABASE__}.s${__DATABASE__}_ci.u ON t.name = u.name ORDER BY t.id;
+----
+id	v
+1	10
+
+query
+SELECT id, v FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t JOIN pgci_${__DATABASE__}.s${__DATABASE__}_ci.u USING (name) ORDER BY id;
+----
+id	v
+1	10
+
+query
+SELECT * FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE name = 'abc' ORDER BY id;
+----
+id	name	c
+1	abc	Äx
+
+query
+SELECT id FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE lower(name) = 'abc' ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id, lower(c) AS l FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t ORDER BY id;
+----
+id	l
+1	äx
+2	äx
+3	x
+
+query
+SELECT id FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE c ILIKE 'äX' ORDER BY id;
+----
+id
+1
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE name = 'abc' ORDER BY id;
+----
+QUERY PLAN
+POSTGRES_QUERY (est=1) SQL: "SELECT \\"id\\" FROM \\"<slt:ignore>\\".\\"t\\" WHERE ((\\"name\\" = 'abc') AND ((\\"name\\" COLLATE \\"C\\") = 'abc')) ORDER BY \\"id\\" ASC NULLS LAST"; Projections: c0
+
+query
+EXPLAIN (FORMAT compact) SELECT id, lower(c) AS l FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t ORDER BY id;
+----
+QUERY PLAN
+POSTGRES_QUERY (est=1) SQL: "SELECT \\"id\\", (lower((\\"c\\" COLLATE \\"pg_c_utf8\\")) COLLATE \\"C\\") AS \\"l\\" FROM \\"<slt:ignore>\\".\\"t\\" ORDER BY \\"id\\" ASC NULLS LAST"; Projections: c0, c1
+
+statement ok
+MERGE INTO pgci_${__DATABASE__}.s${__DATABASE__}_ci.t USING (SELECT name, v FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.u) AS s USING (name) WHEN MATCHED THEN UPDATE SET id = s.v;
+
+statement ok
+UPDATE pgci_${__DATABASE__}.s${__DATABASE__}_ci.t SET id = id + 10 WHERE name = 'abc';
+
+statement ok
+DELETE FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE name IN ('ABC');
+
+query
+SELECT id, name FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t ORDER BY id;
+----
+id	name
+3	xyz
+20	abc
 
 statement ok
 CALL postgres_execute('pgci_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_ci CASCADE');

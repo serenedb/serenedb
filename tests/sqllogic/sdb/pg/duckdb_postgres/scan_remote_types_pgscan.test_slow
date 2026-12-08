@@ -77,9 +77,9 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE mood IN ('sad', 'happy');
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: id
-  FILTER (est=0) Expression: (mood IN ('sad', 'happy'))
-    POSTGRES_SCAN (est=0) Table: docs; Projections: mood, id
+PROJECTION (est=1) Projections: id
+  FILTER (est=1) Expression: (mood IN ('sad', 'happy'))
+    POSTGRES_SCAN (est=1) Table: docs; Projections: mood, id
 
 query
 SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
@@ -88,11 +88,60 @@ n
 2
 
 query
+SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= -5;
+----
+n
+2
+
+query
+SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid <= -5;
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid > -99999999999999999999;
+----
+n
+2
+
+query
+SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid < 281474976710656;
+----
+n
+2
+
+query
+SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid <= 281474976710655;
+----
+n
+2
+
+query
+SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid IN (-1, 1, 281474976710656);
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid IN (-1, 281474976710656);
+----
+n
+0
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= -5;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  POSTGRES_SCAN (est=1) Table: docs; Column Filter: (rowid >= -5)
+
+query
 EXPLAIN (FORMAT compact) SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: id
-  POSTGRES_SCAN (est=0) Table: docs; Projections: id; Column Filter: (rowid >= 0)
+PROJECTION (est=1) Projections: id
+  POSTGRES_SCAN (est=1) Table: docs; Projections: id; Column Filter: (rowid >= 0)
 
 statement error Error reading table "docs" - cast to varchar not implemented for composite column "q"
 SELECT id, q FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs;

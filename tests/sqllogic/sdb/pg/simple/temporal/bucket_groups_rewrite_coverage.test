@@ -70,13 +70,15 @@ CREATE OR REPLACE TABLE shapes AS SELECT * FROM (VALUES
 	('select distinct', 'SELECT DISTINCT date_trunc(''hour'', ts) k FROM cov'),
 	('select distinct over budget: declines', 'SELECT DISTINCT ts::TIME k FROM cov'),
 	('select distinct two keys', 'SELECT DISTINCT date_trunc(''day'', ts) a, date_trunc(''hour'', ts) b FROM cov'),
-	('select distinct with a plain key: declines', 'SELECT DISTINCT date_trunc(''hour'', ts) k, v % 3 m FROM cov'),
+	('select distinct with a bounded plain key', 'SELECT DISTINCT date_trunc(''hour'', ts) k, v % 3 m FROM cov'),
+	('select distinct with an unbounded plain key: declines', 'SELECT DISTINCT date_trunc(''hour'', ts) k, hash(v) m FROM cov'),
 	('select distinct with a varchar key: declines', 'SELECT DISTINCT date_trunc(''hour'', ts) k, v::VARCHAR m FROM cov'),
 	('union all branches', 'SELECT k, count(*) c FROM (SELECT date_trunc(''hour'', ts) k FROM cov UNION ALL SELECT date_trunc(''hour'', ts) k FROM cov) GROUP BY 1'),
 	('distinct aggregate: declines', 'SELECT date_trunc(''hour'', ts) k, count(DISTINCT v) c FROM cov GROUP BY 1'),
 	('rollup', 'SELECT date_trunc(''hour'', ts) k, count(*) c FROM cov GROUP BY ROLLUP(date_trunc(''hour'', ts))'),
 	('grouping sets: declines', 'SELECT date_trunc(''hour'', ts) k, date_trunc(''day'', ts) d, count(*) c FROM cov GROUP BY GROUPING SETS ((1), (2))'),
-	('cube: declines', 'SELECT date_trunc(''hour'', ts) k, v % 3 m, count(*) c FROM cov GROUP BY CUBE (1, 2)'),
+	('cube', 'SELECT date_trunc(''hour'', ts) k, v % 3 m, count(*) c FROM cov GROUP BY CUBE (1, 2)'),
+	('cube with an unbounded key: declines', 'SELECT date_trunc(''hour'', ts) k, hash(v) m, count(*) c FROM cov GROUP BY CUBE (1, 2)'),
 	('distinct on', 'SELECT DISTINCT ON (date_trunc(''hour'', ts)) v FROM cov ORDER BY date_trunc(''hour'', ts), v'),
 	('having', 'SELECT date_trunc(''hour'', ts) k, count(*) c FROM cov GROUP BY 1 HAVING count(*) > 1'),
 	('filtered', 'SELECT date_trunc(''hour'', ts) k, count(*) c FROM cov WHERE ts > TIMESTAMP ''2025-03-30 00:00:00'' GROUP BY 1'),
@@ -129,7 +131,8 @@ coordinates year month	t	t	t
 coordinates year week: ambiguous	t	f	t
 correlated subquery: declines	t	f	f
 create table as	t	t	t
-cube: declines	t	f	f
+cube	t	t	t
+cube with an unbounded key: declines	t	f	f
 date_bin	t	t	t
 date_trunc day on DATE: cheaper plain	t	f	f
 date_trunc day zoned	t	t	t
@@ -142,7 +145,7 @@ date_trunc second wide: over budget	t	f	f
 date_trunc week	t	t	t
 dayname zoned	t	t	t
 distinct aggregate: declines	t	f	t
-distinct on	t	f	t
+distinct on	t	t	t
 epoch bin	t	f	t
 epoch of a truncation	t	t	t
 filtered	t	t	t
@@ -159,11 +162,12 @@ nested day and hour	t	t	t
 numeric bin	t	f	f
 ordered by the key	t	t	t
 rollup	t	t	t
-select distinct	t	t	f
+select distinct	t	t	t
 select distinct over budget: declines	t	f	f
-select distinct two keys	t	t	f
-select distinct with a plain key: declines	t	f	f
+select distinct two keys	t	t	t
+select distinct with a bounded plain key	t	t	t
 select distinct with a varchar key: declines	t	f	f
+select distinct with an unbounded plain key: declines	t	f	f
 strftime 12 hour with am pm	t	t	t
 strftime 12 hour without am pm: declines	t	f	f
 strftime date	t	t	t

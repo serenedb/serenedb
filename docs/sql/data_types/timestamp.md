@@ -12,7 +12,7 @@ import DocCallout from "@site/src/components/DocCallout";
 import useBaseUrl from "@docusaurus/useBaseUrl";
 
 Timestamps represent points in time. As such, they combine [`DATE`](../../sql/data_types/date.md) and [`TIME`](../../sql/data_types/time.md) information.
-They can be created using the type name followed by a string formatted according to the ISO 8601 format, `YYYY-MM-DD hh:mm:ss[.zzzzzzzzz][+-TT[:tt]]`, which is also the format we use in this documentation. Decimal places beyond the supported precision are ignored.
+They can be created using the type name followed by a string formatted according to the ISO 8601 format, `YYYY-MM-DD hh:mm:ss[.zzzzzzzzz][+-TT[:tt]]`, which is also the format we use in this documentation. Decimal places beyond the supported precision are rounded.
 
 ## Timestamp Types
 

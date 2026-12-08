@@ -314,15 +314,15 @@ query
 SELECT 'America/Havana' AS zone, width, count(*) AS c, count(DISTINCT b) AS d, min(b)::VARCHAR AS lo, max(b)::VARCHAR AS hi, sum(epoch_us(b)::HUGEINT) AS s FROM (SELECT '15 minutes' AS width, time_bucket(INTERVAL '15 minutes', tstz, 'America/Havana') AS b FROM rnd UNION ALL SELECT '90 minutes' AS width, time_bucket(INTERVAL '90 minutes', tstz, 'America/Havana') AS b FROM rnd UNION ALL SELECT '1 hour' AS width, time_bucket(INTERVAL '1 hour', tstz, 'America/Havana') AS b FROM rnd UNION ALL SELECT '6 hours' AS width, time_bucket(INTERVAL '6 hours', tstz, 'America/Havana') AS b FROM rnd UNION ALL SELECT '1 day' AS width, time_bucket(INTERVAL '1 day', tstz, 'America/Havana') AS b FROM rnd UNION ALL SELECT '3 days' AS width, time_bucket(INTERVAL '3 days', tstz, 'America/Havana') AS b FROM rnd UNION ALL SELECT '7 days' AS width, time_bucket(INTERVAL '7 days', tstz, 'America/Havana') AS b FROM rnd UNION ALL SELECT '1 month' AS width, time_bucket(INTERVAL '1 month', tstz, 'America/Havana') AS b FROM rnd UNION ALL SELECT '3 months' AS width, time_bucket(INTERVAL '3 months', tstz, 'America/Havana') AS b FROM rnd UNION ALL SELECT '1 year' AS width, time_bucket(INTERVAL '1 year', tstz, 'America/Havana') AS b FROM rnd) w GROUP BY 1, 2 ORDER BY 2;
 ----
 zone	width	c	d	lo	hi	s
-America/Havana	1 day	20000	18673	1899-12-31 05:29:36+00	2299-09-21 04:00:00+00	82236646976400000000
+America/Havana	1 day	20000	18673	1899-12-31 05:29:36+00	2299-09-21 04:00:00+00	82236646911600000000
 America/Havana	1 hour	20000	19945	1900-01-01 00:00:00+00	2299-09-21 08:00:00+00	82237476229200000000
-America/Havana	1 month	20000	4741	1899-12-01 05:29:36+00	2299-09-01 04:00:00+00	82211170701552000000
-America/Havana	1 year	20000	401	1899-01-01 05:29:36+00	2299-01-01 05:00:00+00	81921255315600000000
+America/Havana	1 month	20000	4741	1899-12-01 05:29:36+00	2299-09-01 04:00:00+00	82211170622352000000
+America/Havana	1 year	20000	401	1899-01-01 05:29:36+00	2299-01-01 05:00:00+00	81921255139200000000
 America/Havana	15 minutes	20000	19988	1900-01-01 00:45:00+00	2299-09-21 08:45:00+00	82237503108600000000
-America/Havana	3 days	20000	16349	1899-12-30 05:29:36+00	2299-09-19 04:00:00+00	82234929726000000000
-America/Havana	3 months	20000	1600	1899-10-01 05:29:36+00	2299-07-01 04:00:00+00	82158496462560000000
+America/Havana	3 days	20000	16349	1899-12-30 05:29:36+00	2299-09-19 04:00:00+00	82234929661200000000
+America/Havana	3 months	20000	1600	1899-10-01 05:29:36+00	2299-07-01 04:00:00+00	82158496415760000000
 America/Havana	6 hours	20000	19659	1899-12-31 23:00:00+00	2299-09-21 05:00:00+00	82237296204000000000
-America/Havana	7 days	20000	12867	1899-12-25 05:29:36+00	2299-09-18 04:00:00+00	82231472361600000000
+America/Havana	7 days	20000	12867	1899-12-25 05:29:36+00	2299-09-18 04:00:00+00	82231472296800000000
 America/Havana	90 minutes	20000	19914	1900-01-01 00:30:00+00	2299-09-21 08:00:00+00	82237458052800000000
 
 query

@@ -7,7 +7,7 @@ statement ok
 SET TIME ZONE 'UTC';
 
 # ---------------------------------------------------------------------------
-# TIMESTAMP fractional precision: millisecond and microsecond AGREE on both DBs.
+# TIMESTAMP fractional precision: millisecond, microsecond and sub-microsecond AGREE on both DBs.
 # ---------------------------------------------------------------------------
 query
 SELECT TIMESTAMP '1992-09-20 11:30:00.123' AS ms;
@@ -21,27 +21,15 @@ SELECT TIMESTAMP '1992-09-20 11:30:00.123456' AS us;
 us
 1992-09-20 11:30:00.123456
 
-# DIVERGENCE: sub-microsecond TIMESTAMP literal.
-# PostgreSQL ROUNDS the 7th+ fractional digit into microseconds (.123456789 -> .123457).
-# SereneDB TRUNCATES to microseconds (.123456789 -> .123456). The binary
-# (pg-wire-extended) protocol carries the same truncated micros, so the divergence is
-# protocol-independent and keyed only on the database.
-onlyif postgres
+# A sub-microsecond TIMESTAMP literal ROUNDS the 7th+ fractional digit into microseconds.
 query
 SELECT TIMESTAMP '1992-09-20 11:30:00.123456789' AS subus;
 ----
 subus
 1992-09-20 11:30:00.123457
 
-onlyif serenedb
-query
-SELECT TIMESTAMP '1992-09-20 11:30:00.123456789' AS subus;
-----
-subus
-1992-09-20 11:30:00.123456
-
 # ---------------------------------------------------------------------------
-# TIME fractional precision: ms / us AGREE; sub-us DIVERGES (round vs truncate).
+# TIME fractional precision: ms / us / sub-us AGREE.
 # ---------------------------------------------------------------------------
 query
 SELECT TIME '11:30:00.123' AS ms;
@@ -55,20 +43,12 @@ SELECT TIME '11:30:00.123456' AS us;
 us
 11:30:00.123456
 
-# DIVERGENCE: sub-microsecond TIME literal. Same round-vs-truncate split as TIMESTAMP.
-onlyif postgres
+# A sub-microsecond TIME literal rounds as the TIMESTAMP one does.
 query
 SELECT TIME '11:30:00.123456789' AS subus;
 ----
 subus
 11:30:00.123457
-
-onlyif serenedb
-query
-SELECT TIME '11:30:00.123456789' AS subus;
-----
-subus
-11:30:00.123456
 
 # ---------------------------------------------------------------------------
 # TIMESTAMPTZ: microsecond literal AGREES (rendered under the UTC session above).
@@ -85,20 +65,12 @@ SELECT TIMESTAMPTZ '2020-01-01 12:00:00.5+05:30' AS halfsec;
 halfsec
 2020-01-01 06:30:00.5+00
 
-# DIVERGENCE: sub-microsecond TIMESTAMPTZ literal, same round-vs-truncate split.
-onlyif postgres
+# A sub-microsecond TIMESTAMPTZ literal rounds as the TIMESTAMP one does.
 query
 SELECT TIMESTAMPTZ '1992-09-20 11:30:00.123456789+00' AS tzsub;
 ----
 tzsub
 1992-09-20 11:30:00.123457+00
-
-onlyif serenedb
-query
-SELECT TIMESTAMPTZ '1992-09-20 11:30:00.123456789+00' AS tzsub;
-----
-tzsub
-1992-09-20 11:30:00.123456+00
 
 # ---------------------------------------------------------------------------
 # Epoch and boundary values: AGREE.
@@ -190,8 +162,8 @@ SELECT INTERVAL '90.5 minutes' AS i_min;
 i_min
 01:30:30
 
-# Sub-microsecond INTERVAL literal ROUNDS on BOTH databases (unlike the TIMESTAMP /
-# TIME literals above, where SereneDB truncates). Asserted as a shared value.
+# Sub-microsecond INTERVAL literal ROUNDS on BOTH databases, as the TIMESTAMP and
+# TIME literals above do. Asserted as a shared value.
 query
 SELECT INTERVAL '0.123456789 seconds' AS i_sub;
 ----

@@ -3,6 +3,9 @@ control substitution on
 hash-threshold 100
 
 statement ok
+SET pg_enable_remote_pushdown = false;
+
+statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS ljs_${__DATABASE__} (TYPE postgres, remote true);
 
 statement ok
@@ -39,9 +42,10 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title, body FROM ljs_${__DATABASE__}.ljs.t ORDER BY k, id DESC LIMIT 3;
 ----
 QUERY PLAN
-LOOKUP_JOIN (est=0) Key: ctid
-  POSTGRES_SCAN (est=0) Table: t; Projections: id, k; Column Filter: optional: Dynamic Filter (k <= ?)
-  POSTGRES_SCAN (est=0) Table: t; Projections: title, body
+LOOKUP_JOIN (est=1) Key: ctid
+  TOP_N (est=1) Top: 3; Order By: #1 ASC, id DESC
+    POSTGRES_SCAN (est=1) Table: t; Projections: id, k; Column Filter: optional: Dynamic Filter (k <= ?)
+  POSTGRES_SCAN (est=1) Table: t; Projections: title, body
 
 query
 SELECT id, title, body IS NOT DISTINCT FROM (CASE WHEN id % 11 = 0 THEN NULL ELSE repeat(md5(id::VARCHAR), 8) END) AS body_ok, price, tags
@@ -63,9 +67,9 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_${__DATABASE__}.ljs.t WHERE k = 3 LIMIT 5;
 ----
 QUERY PLAN
-LOOKUP_JOIN (est=0) Key: ctid
-  POSTGRES_SCAN (est=0) Table: t; Projections: k; Column Filter: (k = 3)
-  POSTGRES_SCAN (est=0) Table: t; Projections: id, title
+LOOKUP_JOIN (est=1) Key: ctid
+  POSTGRES_SCAN (est=1) Table: t; Projections: k; Column Filter: (k = 3)
+  POSTGRES_SCAN (est=1) Table: t; Projections: id, title
 
 query
 SELECT count(*), count(*) FILTER (WHERE title = 'title-' || id || '-long-enough-to-not-inline' AND k = 3)
@@ -78,8 +82,8 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_${__DATABASE__}.ljs.v ORDER BY k, id LIMIT 3;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: #0, #1
-  POSTGRES_SCAN (est=0) Table: v; Projections: id, title, k; Column Filter: optional: Dynamic Filter (k <= ?)
+TOP_N (est=1) Top: 3; Order By: #2 ASC, id ASC
+  POSTGRES_SCAN (est=1) Table: v; Projections: id, title, k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_${__DATABASE__}.ljs.v ORDER BY k, id LIMIT 3;
@@ -93,8 +97,8 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_${__DATABASE__}.ljs.p ORDER BY k, id LIMIT 3;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: #0, #1
-  POSTGRES_SCAN (est=0) Table: p; Projections: id, title, k; Column Filter: optional: Dynamic Filter (k <= ?)
+TOP_N (est=1) Top: 3; Order By: #2 ASC, id ASC
+  POSTGRES_SCAN (est=1) Table: p; Projections: id, title, k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_${__DATABASE__}.ljs.p ORDER BY k, id LIMIT 3;
@@ -108,8 +112,8 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_rc_${__DATABASE__}.ljs.t ORDER BY k, id LIMIT 3;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: #0, #1
-  POSTGRES_SCAN (est=0) Table: t; Projections: id, title, k; Column Filter: optional: Dynamic Filter (k <= ?)
+TOP_N (est=1) Top: 3; Order By: #2 ASC, id ASC
+  POSTGRES_SCAN (est=1) Table: t; Projections: id, title, k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_rc_${__DATABASE__}.ljs.t ORDER BY k, id LIMIT 3;
@@ -126,8 +130,8 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title, body FROM ljs_local_${__DATABASE__}.ljs.t ORDER BY k, id DESC LIMIT 3;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: #0, #1, #2
-  POSTGRES_SCAN (est=0) Table: t; Projections: id, title, body, k; Column Filter: optional: Dynamic Filter (k <= ?)
+TOP_N (est=1) Top: 3; Order By: #3 ASC, id DESC
+  POSTGRES_SCAN (est=1) Table: t; Projections: id, title, body, k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_local_${__DATABASE__}.ljs.t ORDER BY k, id DESC LIMIT 3;
@@ -141,6 +145,32 @@ statement ok
 DETACH ljs_local_${__DATABASE__};
 
 statement ok
+SET pg_enable_remote_pushdown = true;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS ljs_push_${__DATABASE__} (TYPE postgres, remote true);
+
+query
+EXPLAIN (FORMAT compact) SELECT id, title, body FROM ljs_push_${__DATABASE__}.ljs.t ORDER BY k, id DESC LIMIT 3;
+----
+QUERY PLAN
+POSTGRES_QUERY (est=1) SQL: "SELECT \\"id\\", \\"title\\", \\"body\\" FROM \\"ljs\\".\\"t\\" ORDER BY \\"k\\" ASC NULLS LAST, \\"id\\" DESC NULLS LAST LIMIT 3"; Projections: c0, c1, c2
+
+query
+SELECT id, title FROM ljs_push_${__DATABASE__}.ljs.t ORDER BY k, id DESC LIMIT 3;
+----
+id	title
+2996	title-2996-long-enough-to-not-inline
+2989	title-2989-long-enough-to-not-inline
+2982	title-2982-long-enough-to-not-inline
+
+statement ok
+DETACH ljs_push_${__DATABASE__};
+
+statement ok
+SET pg_enable_remote_pushdown = false;
+
+statement ok
 BEGIN;
 
 statement ok
@@ -150,8 +180,8 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_${__DATABASE__}.ljs.t ORDER BY k, id LIMIT 3;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: #0, #1
-  POSTGRES_SCAN (est=0) Table: t; Projections: id, title, k; Column Filter: optional: Dynamic Filter (k <= ?)
+TOP_N (est=1) Top: 3; Order By: #2 ASC, id ASC
+  POSTGRES_SCAN (est=1) Table: t; Projections: id, title, k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_${__DATABASE__}.ljs.t ORDER BY k, id LIMIT 3;

@@ -1243,14 +1243,8 @@ void Schema::Own(duckdb::CatalogTransaction transaction,
   }
   const auto& column = owner.back();
   const auto& table_name = owner[owner.size() - 2];
-  const auto schema_path = owned.ParentSchemaPath(transaction);
   const auto qualification = std::span{owner}.first(owner.size() - 2);
-  const duckdb::IdentifierEquality equals{catalog.IsCaseSensitive()};
-  const bool with_catalog = qualification.size() > schema_path.size() &&
-                            equals(qualification.front(), catalog.GetName());
-  if (!qualification.empty() &&
-      !absl::c_equal(with_catalog ? qualification.subspan(1) : qualification,
-                     schema_path, equals)) {
+  if (!qualification.empty() && !IsNamedBy(transaction, qualification)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("sequence must be in same schema as table it is linked to"));

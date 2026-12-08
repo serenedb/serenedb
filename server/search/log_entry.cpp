@@ -573,7 +573,8 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
           irs::ReadSegmentEntry(segment, version, "search WAL");
         if (replay) {
           irs::CheckStorageVersion(
-            absl::StrCat("segment ", irs::FileName(added.Id())), added.version);
+            [&] { return absl::StrCat("segment ", irs::FileName(added.Id())); },
+            added.version);
           replay->Add(added);
         }
       });

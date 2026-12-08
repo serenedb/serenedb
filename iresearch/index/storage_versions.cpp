@@ -43,7 +43,7 @@ StorageVersions& BuildVersions() {
   return gVersions;
 }
 
-void CheckStorageVersion(std::string_view what,
+void CheckStorageVersion(absl::FunctionRef<std::string()> what,
                          duckdb::StorageVersion version) {
   const auto& build = BuildVersions();
   if (build.oldest <= version && version <= build.newest) {
@@ -51,7 +51,7 @@ void CheckStorageVersion(std::string_view what,
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG(what, " has storage version ", VersionName(version),
+    ERR_MSG(what(), " has storage version ", VersionName(version),
             ", and this build reads storage versions ",
             VersionName(build.oldest), " through ", VersionName(build.newest)));
 }

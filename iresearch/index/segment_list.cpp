@@ -93,13 +93,14 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   uint64_t version = 0;
   in.ReadProperty(kListVersion, "version", version);
   const auto list_version = duckdb::StorageVersionFromDisk(version);
-  CheckStorageVersion(kSegmentList, list_version);
+  CheckStorageVersion([] { return std::string{kSegmentList}; }, list_version);
   std::vector<std::shared_ptr<const Segment>> segments;
   in.ReadList(kListSegments, "segments", [&](auto& list, duckdb::idx_t) {
     list.ReadObject([&](auto& entry) {
       const auto segment = ReadSegmentEntry(entry, list_version, kSegmentList);
-      CheckStorageVersion(absl::StrCat("segment ", FileName(segment.Id())),
-                          segment.version);
+      CheckStorageVersion(
+        [&] { return absl::StrCat("segment ", FileName(segment.Id())); },
+        segment.version);
       segments.push_back(std::make_shared<const Segment>(directory, segment));
     });
   });

@@ -20,8 +20,10 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <duckdb_versions/storage_version.hpp>
-#include <string_view>
+#include <string>
 
 namespace irs {
 
@@ -32,6 +34,7 @@ struct StorageVersions {
 };
 
 StorageVersions& BuildVersions();
-void CheckStorageVersion(std::string_view what, duckdb::StorageVersion version);
+void CheckStorageVersion(absl::FunctionRef<std::string()> what,
+                         duckdb::StorageVersion version);
 
 }  // namespace irs

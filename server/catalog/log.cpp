@@ -172,7 +172,8 @@ std::optional<duckdb::StorageVersion> WalVersion(
     return std::nullopt;
   }
   const auto version = duckdb::StorageVersionFromDisk(disk);
-  irs::CheckStorageVersion(absl::StrCat("WAL file '", path, "'"), version);
+  irs::CheckStorageVersion(
+    [&] { return absl::StrCat("WAL file '", path, "'"); }, version);
   return version;
 }
 
@@ -205,7 +206,7 @@ SnapshotHeader CheckHeader(const std::string& path,
                            std::span<const uint8_t> record) {
   if (record.size() >= sizeof(uint64_t)) {
     irs::CheckStorageVersion(
-      absl::StrCat("snapshot '", path, "'"),
+      [&] { return absl::StrCat("snapshot '", path, "'"); },
       duckdb::StorageVersionFromDisk(Load<uint64_t>(record, 0)));
   }
   if (record.size() != sizeof(SnapshotHeader)) {

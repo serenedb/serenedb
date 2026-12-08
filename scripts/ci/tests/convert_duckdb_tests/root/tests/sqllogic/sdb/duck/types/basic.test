@@ -1,0 +1,76 @@
+show-column-names false
+
+hash-threshold 8
+
+# description: Values, errors and the records with a direct equivalent
+
+statement ok
+SELECT setseed(0.5);
+
+statement ok
+CREATE TEMPORARY TABLE t AS SELECT * FROM (VALUES (1, 'a'), (2, NULL), (3, '')) v(i, s)
+
+query
+SELECT i, s FROM t ORDER BY i
+----
+1	a
+2	NULL
+3	(empty)
+
+query rowsort
+SELECT i, i * 2 FROM t
+----
+1	2
+2	4
+3	6
+
+statement count 1
+INSERT INTO t VALUES (4, 'd')
+
+statement error Table with name nonexistent does not exist
+SELECT * FROM nonexistent
+
+statement error
+SELECT 1 +
+----
+<REGEX>:.*syntax error.*
+
+
+statement error
+SELECT 'a' + 1
+
+statement error
+SELECT error('a (b) [c]')
+----
+<slt:ignore>a (b) [c]<slt:ignore>
+
+
+query
+SELECT count(*) FROM sdb_tables() WHERE table_name = 't'
+----
+1
+
+query
+SELECT [1, 2, NULL]::INTEGER[]
+----
+{1,2,NULL}
+
+query
+SELECT {'a': 1, 'b': 'x y'}
+----
+(1,"x y")
+
+query
+SELECT 'a\b'
+----
+a\\b
+
+query
+SELECT * FROM range(10)
+----
+10 values hashing to 0123456789abcdef0123456789abcdef
+
+query
+SELECT 1
+----
+1

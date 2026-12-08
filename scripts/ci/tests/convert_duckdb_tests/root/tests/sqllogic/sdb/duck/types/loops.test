@@ -1,0 +1,48 @@
+show-column-names false
+
+control substitution on
+
+# description: Loops, foreach, continue and skipped regions
+
+loop i 0 3
+
+query
+SELECT ${i} + 1 > 0
+----
+t
+
+endloop
+
+foreach type tinyint smallint integer bigint utinyint usmallint uinteger ubigint
+
+query
+SELECT 1::${type}
+----
+1
+
+endloop
+
+loop i 0 4
+
+skipif i=2
+query
+SELECT ${i} <> 2
+----
+t
+
+endloop
+
+mode skip
+query
+SELECT 'never run'
+----
+x
+
+mode unskip
+
+concurrentloop i 0 2
+
+statement ok
+SELECT ${i}
+
+endloop

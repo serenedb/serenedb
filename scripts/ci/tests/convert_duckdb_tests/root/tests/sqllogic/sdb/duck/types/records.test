@@ -1,0 +1,66 @@
+show-column-names false
+
+control substitution on
+
+hash-threshold 2
+
+# description: The other records of DuckDB's runner
+
+statement ok
+CREATE TABLE included(i INTEGER)
+
+statement ok
+CREATE TABLE r AS SELECT 0.01 AS sf, i FROM range(3) t(i)
+
+sleep 1ms
+
+connection restart1
+statement maybe .*
+SELECT 1
+
+connection restart1
+statement error
+SELECT * FROM missing_table
+----
+<!REGEX>:.*Binder Error.*
+
+
+connection restart1
+query nosort numbered
+SELECT i FROM r ORDER BY i
+----
+
+connection restart1
+query nosort numbered
+SELECT i FROM r ORDER BY i
+----
+
+reset label numbered
+
+connection restart1
+query
+SELECT i FROM r ORDER BY i
+----
+3 values hashing to 5c1e6b5c8e0d4fe2b8e3c4b8a6c0a7f1
+
+mode skip flaky
+connection restart1
+query
+SELECT broken
+----
+
+mode unskip
+
+connection restart1
+query
+SELECT '${__TEST_DIR__}' <> ''
+----
+t
+
+halt
+
+connection restart1
+query
+SELECT 'after the halt'
+----
+after the halt

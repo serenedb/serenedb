@@ -500,7 +500,7 @@ bool PgWireSession<Kind>::SetupConnection() {
   }
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
   client_config.get_result_collector = MakeWireCollector;
-  client_config.progress_update_interval_ms = 100;
+  client_config.host_reads_progress = true;
   // Fires per chunk on every write sink (INSERT/DELETE/UPDATE/MERGE and
   // COPY ... TO), so every write statement reports exact tuple/byte counts.
   client_config.sink_progress_callback =

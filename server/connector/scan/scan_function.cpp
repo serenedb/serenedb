@@ -31,6 +31,7 @@
 #include <duckdb/common/time_point.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/execution/expression_executor.hpp>
 #include <duckdb/execution/operator/helper/physical_limit.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
@@ -199,8 +200,9 @@ bool SameLimit(const duckdb::BoundLimitNode& node,
 
 std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
                                        const VectorScorerOptions& vs) {
-  const auto target =
+  const auto vector =
     duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, vs.dims);
+  const auto target = vs.maxsim ? duckdb::LogicalType::LIST(vector) : vector;
   const auto bad = [&](const char* what) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("the query vector of a vector search ", what));
@@ -219,6 +221,26 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
   casted.Flatten(1);
   if (!duckdb::FlatVector::Validity(casted).RowIsValid(0)) {
     bad("is NULL");
+  }
+  if (vs.maxsim) {
+    const auto entry =
+      duckdb::FlatVector::GetData<duckdb::list_entry_t>(casted)[0];
+    if (entry.length == 0) {
+      bad("is empty");
+    }
+    auto& arrays = duckdb::ListVector::GetChildMutable(casted);
+    arrays.Flatten(entry.offset + entry.length);
+    auto& values = duckdb::ArrayVector::GetChildMutable(arrays);
+    const auto first = entry.offset * vs.dims;
+    const auto count = entry.length * vs.dims;
+    if (!duckdb::FlatVector::Validity(arrays).CheckAllValid(
+          entry.offset + entry.length, entry.offset) ||
+        !duckdb::FlatVector::Validity(values).CheckAllValid(first + count,
+                                                            first)) {
+      bad("holds NULL");
+    }
+    const auto* data = duckdb::FlatVector::GetData<float>(values) + first;
+    return std::vector<float>{data, data + count};
   }
   auto& child = duckdb::ArrayVector::GetEntry(casted);
   child.Flatten(vs.dims);
@@ -361,26 +383,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     return state;
   }
 
-  if (state->needs_lookup && ss.relation.IsInvertedIndex()) {
-    const auto pk_kind = ss.relation.ScannedIndex().pk;
-    if (pk_kind == catalog::PkColumnKind::None) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("inverted index \"",
-                ss.relation.inverted_index->name.GetIdentifierName(),
-                "\" was created WITH (store_pk = 'none'), so it does not store "
-                "row PKs and hits cannot be mapped back to source rows; select "
-                "only INCLUDE'd columns, counts or scores through this index"));
-    }
-    if (pk_kind == catalog::PkColumnKind::Unable) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("materialising real columns from this view-backed inverted "
-                "index is not yet supported -- view body must be a simple "
-                "`SELECT * FROM <reader>(literal_args)` over a recognised "
-                "fast-path source (read_parquet/csv/json/...)"));
-    }
-  }
+  EnsureLookupable(*state, ss);
   const auto where = state->ClaimedWhere();
   if (ss.score.vector) {
     const auto& vs = PrepareVectorScorer(*state, context, *ss.score.vector);

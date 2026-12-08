@@ -23,6 +23,7 @@
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/vector_exact_query.hpp"
@@ -34,10 +35,20 @@ QueryBuilder::ptr PrepareExactVectors(
   std::span<const float> query, field_id ann_id, VectorMetric metric,
   const std::shared_ptr<const Filter>& inner_filter,
   const std::shared_ptr<const Filter>& index_part, bool has_column_part,
-  float radius, bool inclusive, score_t boost) {
+  float radius, bool inclusive, score_t boost, bool maxsim) {
   const auto* column = segment.Column(column_id);
-  if (!column || !column->Child() || column->ArraySize() != query.size() ||
-      column->RowCount() == 0) {
+  if (!column || !column->Child() || column->RowCount() == 0) {
+    return QueryBuilder::Empty();
+  }
+  const AnnEntries* entries = nullptr;
+  if (maxsim) {
+    entries = ann::Entries(segment, ann_id, column_id);
+    column = column->Child();
+    if (!entries || !column->Child() || column->ArraySize() == 0 ||
+        query.size() % column->ArraySize() != 0) {
+      return QueryBuilder::Empty();
+    }
+  } else if (column->ArraySize() != query.size()) {
     return QueryBuilder::Empty();
   }
   QueryBuilder::ptr inner;
@@ -45,7 +56,7 @@ QueryBuilder::ptr PrepareExactVectors(
     return QueryBuilder::Empty();
   }
   AnnExactCodes codes;
-  if (const auto* hnsw = segment.Hnsw(ann_id)) {
+  if (const auto* hnsw = segment.Hnsw(ann_id); hnsw && !entries) {
     codes = hnsw->PrepareExact(ctx, query, metric);
   }
   std::optional<score_t> threshold;
@@ -56,7 +67,7 @@ QueryBuilder::ptr PrepareExactVectors(
     ctx.memory, segment, *column, segment.Base().Columns(),
     std::vector<float>{query.begin(), query.end()}, metric, ctx.boost * boost,
     PrefilterOf(std::move(inner), index_part, has_column_part, segment, ctx),
-    std::move(codes), threshold, inclusive);
+    std::move(codes), threshold, inclusive, entries);
   built->SetStats(ctx.Record());
   return built;
 }
@@ -67,7 +78,7 @@ QueryBuilder::ptr ByVectorExact::PrepareSegment(
   return PrepareExactVectors(segment, ctx, field_id(), opts.query, opts.ann_id,
                              opts.metric, opts.inner, opts.index_part,
                              opts.has_column_part, opts.radius, opts.inclusive,
-                             GetBoost());
+                             GetBoost(), opts.maxsim);
 }
 
 PrepareCollector::ptr ByVectorExact::MakeCollectorImpl(const Scorer* scorer,

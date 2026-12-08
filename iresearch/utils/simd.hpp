@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <utility>
 
 #if defined(__SSSE3__)
 #include <immintrin.h>
@@ -379,6 +380,61 @@ IRS_FORCE_INLINE Element<V> ReduceAdd(const V& v) noexcept {
     const auto s = o + __builtin_shufflevector(o, o, 2, 3, 0, 1);
     return (s + __builtin_shufflevector(s, s, 1, 0, 3, 2))[0];
   }
+}
+
+namespace reduce4 {
+
+template<size_t... J, typename V>
+IRS_FORCE_INLINE void FoldPair(const V& v, const V& w, V& out,
+                               std::index_sequence<J...>) noexcept {
+  constexpr size_t kN = sizeof...(J);
+  constexpr size_t kH = kN / 2;
+  out = __builtin_shufflevector(v, w, (J < kH ? J : kN + J - kH)...) +
+        __builtin_shufflevector(v, w, (J < kH ? J + kH : kN + J)...);
+}
+
+template<size_t... J, typename V, typename H>
+IRS_FORCE_INLINE void FoldQuarters(const V& v, H& out,
+                                   std::index_sequence<J...>) noexcept {
+  out = __builtin_shufflevector(v, v, (J < 4 ? J : J + 4)...) +
+        __builtin_shufflevector(v, v, (J < 4 ? J + 4 : J + 8)...);
+}
+
+template<typename H>
+IRS_FORCE_INLINE Vec<Element<H>, 4> ReduceQuads(const H& x,
+                                                const H& y) noexcept {
+  const H t = __builtin_shufflevector(x, y, 0, 1, 4, 5, 8, 9, 12, 13) +
+              __builtin_shufflevector(x, y, 2, 3, 6, 7, 10, 11, 14, 15);
+  return __builtin_shufflevector(t, t, 0, 2, 4, 6) +
+         __builtin_shufflevector(t, t, 1, 3, 5, 7);
+}
+
+}  // namespace reduce4
+
+template<typename V>
+IRS_FORCE_INLINE Vec<Element<V>, 4> ReduceAdd4(const V& a, const V& b,
+                                               const V& c,
+                                               const V& d) noexcept {
+  constexpr size_t kN = kLanes<V>;
+  using Pair = Vec<Element<V>, 8>;
+  Pair x;
+  Pair y;
+  if constexpr (kN == 4) {
+    x = __builtin_shufflevector(a, b, 0, 1, 2, 3, 4, 5, 6, 7);
+    y = __builtin_shufflevector(c, d, 0, 1, 2, 3, 4, 5, 6, 7);
+  } else if constexpr (kN == 8) {
+    reduce4::FoldPair(a, b, x, std::make_index_sequence<kN>{});
+    reduce4::FoldPair(c, d, y, std::make_index_sequence<kN>{});
+  } else {
+    static_assert(kN == 16);
+    V ab;
+    V cd;
+    reduce4::FoldPair(a, b, ab, std::make_index_sequence<kN>{});
+    reduce4::FoldPair(c, d, cd, std::make_index_sequence<kN>{});
+    reduce4::FoldQuarters(ab, x, std::make_index_sequence<8>{});
+    reduce4::FoldQuarters(cd, y, std::make_index_sequence<8>{});
+  }
+  return reduce4::ReduceQuads(x, y);
 }
 
 struct PairDots {

@@ -57,6 +57,7 @@
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -1185,6 +1186,18 @@ class ListColumnReader final : public ColumnReader {
 
   IRS_COLUMN_READER_GATHER_DENSE
 
+  const ColumnReader& Ends() const noexcept { return *_children[1]; }
+
+  duckdb::idx_t ScanRowCodes(ScanState& s, duckdb::Vector& codes,
+                             duckdb::idx_t count) const {
+    const auto got =
+      ScanVector(s, codes, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+    if (_validity) {
+      _validity->ColumnReader::ScanCount(s.child_states[0], codes, got, 0);
+    }
+    return got;
+  }
+
  private:
   static constexpr duckdb::idx_t kPointRows = 16;
   static constexpr uint64_t kReadAheadLists = 2048;
@@ -1846,6 +1859,16 @@ class ArrayColumnReader final : public ColumnReader {
   IRS_COLUMN_READER_GATHER_SCATTER
   IRS_COLUMN_READER_GATHER_DENSE
 };
+
+const ColumnReader& ListEndsColumn(const ColumnReader& list) {
+  return utils::downCast<ListColumnReader>(list).Ends();
+}
+
+duckdb::idx_t ScanListCodes(const ColumnReader& list,
+                            ColumnReader::ScanState& s, duckdb::Vector& codes,
+                            duckdb::idx_t count) {
+  return utils::downCast<ListColumnReader>(list).ScanRowCodes(s, codes, count);
+}
 
 std::unique_ptr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
                                                  uint64_t file_id) {

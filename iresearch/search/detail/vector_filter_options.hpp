@@ -61,6 +61,9 @@ struct VectorFilterOptions {
   bool has_column_part = false;
   std::shared_ptr<const Filter> inner;
   std::shared_ptr<const Filter> index_part;
+  uint32_t maxsim_depth = 0;
+  bool maxsim = false;
+  bool exact = false;
 
   bool operator==(const VectorFilterOptions& rhs) const noexcept = default;
 };

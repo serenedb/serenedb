@@ -39,6 +39,7 @@ function(add_bench name)
     )
 endfunction()
 
+add_bench(ann_batch)
 add_bench(bm25_byte_norm)
 add_bench(col_codecs)
 add_bench(col_codecs_real)

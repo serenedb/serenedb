@@ -41,7 +41,7 @@ QueryBuilder::ptr ByVectorSimilarity::PrepareSegment(
   return PrepareExactVectors(
     segment, ctx, field_id(), opts.query, opts.ann_id, opts.metric, opts.inner,
     opts.index_part, opts.has_column_part, std::numeric_limits<float>::max(),
-    false, GetBoost());
+    false, GetBoost(), opts.maxsim);
 }
 
 PrepareCollector::ptr ByVectorSimilarity::MakeCollectorImpl(

@@ -738,6 +738,10 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
       continue;
     }
 
+    if (IsSubsetOf(IndexFeatures::Vec, field_itr.Meta().index_features)) {
+      continue;
+    }
+
     FieldProperties props;
     props.index_features = field_itr.Meta().index_features;
 

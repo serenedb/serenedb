@@ -205,7 +205,9 @@ class PostingsWriter final {
         _term_pay->PendingLanes() != 0) {
       _term_pay->Finish(_pay_out.Get());
     }
-    const auto count = _docs.count(_docs_first_word, _docs_end_word);
+    const auto count = IsSubsetOf(IndexFeatures::Vec, _features)
+                         ? _vec_docs
+                         : _docs.count(_docs_first_word, _docs_end_word);
     SDB_ASSERT(count < doc_limits::eof());
     return {.has_score_bounds = _valid_writer != nullptr,
             .docs_count = static_cast<doc_id_t>(count)};
@@ -263,6 +265,9 @@ class PostingsWriter final {
   }
 
   void MarkDocs(doc_id_t first, doc_id_t last) noexcept {
+    if (IsSubsetOf(IndexFeatures::Vec, _features)) {
+      return;
+    }
     _docs_first_word = std::min(_docs_first_word, bitset::word(first));
     _docs_end_word = std::max(_docs_end_word, bitset::word(last) + 1);
   }
@@ -277,6 +282,7 @@ class PostingsWriter final {
   bitset _docs;             // Set of all processed documents
   size_t _docs_first_word = std::numeric_limits<size_t>::max();
   size_t _docs_end_word = 0;
+  uint64_t _vec_docs = 0;
   format_utils::LazyOutput _doc_out{kDocFile};  // Postings (doc+freq)
   format_utils::LazyOutput _pos_out{kPosFile};  // Positions
   format_utils::LazyOutput _pay_out{kPayFile};  // Payload (pay+offs)
@@ -351,6 +357,7 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
 
   // Prepare documents bitset
   _docs.reset(doc_limits::min() + state.doc_count);
+  _vec_docs = 0;
   ForgetDocs();
 }
 
@@ -767,7 +774,9 @@ IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(doc_id_t doc,
     _doc.Push(doc);
   }
 
-  _docs.set(doc);
+  if (!IsSubsetOf(IndexFeatures::Vec, _features)) {
+    _docs.set(doc);
+  }
 
   // First position offsets now is format dependent
   _pos.last = pos_limits::invalid();
@@ -818,8 +827,10 @@ inline void PostingsWriter::Write(TermPostings& docs, PostingMeta& meta,
       const auto take = std::min(doc_limits::kBlockSize - _doc.size, n - k);
       auto* docs_out = _doc.docs + _doc.size;
       std::copy_n(run_docs + k, take, docs_out);
-      for (uint32_t i = 0; i != take; ++i) {
-        _docs.set(docs_out[i]);
+      if (!has_vec) {
+        for (uint32_t i = 0; i != take; ++i) {
+          _docs.set(docs_out[i]);
+        }
       }
       uint64_t positions = 0;
       if (has_freq) {
@@ -846,6 +857,9 @@ inline void PostingsWriter::Write(TermPostings& docs, PostingMeta& meta,
 
   meta.docs_count = docs_count;
   meta.freq = total_freq;
+  if (has_vec) {
+    _vec_docs += docs_count;
+  }
   EndTerm(meta);
 
   // Stream this term's fixed-width per-document payload (e.g. IVF quantized
@@ -916,6 +930,9 @@ inline void PostingsWriter::WritePostings(const PostingRows& postings,
 
   meta.docs_count = docs_count;
   meta.freq = total_freq;
+  if (has_vec) {
+    _vec_docs += docs_count;
+  }
   EndTerm(meta);
 
   if (has_vec) {

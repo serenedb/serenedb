@@ -34,6 +34,8 @@
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/search/ann/batch.hpp"
+#include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
@@ -93,5 +95,10 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
                                   const PrepareContext& ctx,
                                   const VectorFilterOptions& opts, float radius,
                                   bool inclusive);
+
+void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
+                    const PrepareContext& ctx, const VectorFilterOptions& opts,
+                    const ann::QueryBatch& batch, uint32_t effort,
+                    std::span<ann::Collector> collectors);
 
 }  // namespace irs

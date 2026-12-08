@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
 #include <deque>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/main/database.hpp>
@@ -28,17 +30,22 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/formats/ann_entries.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/formats/index/term_dict_single.hpp"
 #include "iresearch/formats/index/term_dict_store.hpp"
+#include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
@@ -61,6 +68,11 @@ class SegmentIndex final {
   std::span<const TermReader* const> Fields(field_id field) const;
   const HnswIndex* Hnsw(field_id field) const noexcept;
   const CentroidsTree* Centroids(field_id field) const noexcept;
+  const AnnEntries* Entries(field_id ann, const ColumnReader& list,
+                            const SegmentColumns& columns) const;
+  std::shared_ptr<const QuantizerStats> QuantStats(field_id ann,
+                                                   VectorQuantization quant,
+                                                   VectorMetric metric) const;
   const duckdb::InputFile& File() const noexcept { return *_file; }
   const PostingsReader& Postings() const noexcept { return _postings; }
   const SegmentNorms& Norms() const noexcept { return _norms; }
@@ -83,7 +95,19 @@ class SegmentIndex final {
     uint32_t count = 0;
   };
 
+  struct AnnCache {
+    Lazy<std::unique_ptr<const AnnEntries>> entries;
+    mutable absl::Mutex stats_mutex;
+    mutable std::shared_ptr<const QuantizerStats> stats
+      ABSL_GUARDED_BY(stats_mutex);
+    mutable VectorQuantization stats_quant ABSL_GUARDED_BY(stats_mutex) =
+      VectorQuantization::None;
+    mutable VectorMetric stats_metric ABSL_GUARDED_BY(stats_mutex) =
+      VectorMetric::L2Sqr;
+  };
+
   void Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs, HnswBases& hnsw);
+  const AnnCache* Cache(field_id ann) const noexcept;
   void AddDict(field_id field, const TermReader& dict);
 
   duckdb::shared_ptr<duckdb::InputFile> _file;
@@ -99,6 +123,7 @@ class SegmentIndex final {
 #ifndef IRESEARCH_NO_VECTOR
   containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
   containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
+  containers::NodeHashMap<field_id, AnnCache> _ann;
 #endif
 };
 

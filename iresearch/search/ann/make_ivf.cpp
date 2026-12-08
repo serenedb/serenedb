@@ -23,6 +23,7 @@
 #include <duckdb/common/fault_points.hpp>
 
 #include "iresearch/search/ann/family.hpp"
+#include "iresearch/search/ann/ivf_scan.hpp"
 #include "iresearch/search/ann/route.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -83,123 +84,40 @@ Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
     });
 }
 
-template<typename Cluster>
-class VectorChain : public Root {
+class IvfScanRoot : public Root {
  public:
-  template<typename Args>
-  VectorChain(ColumnArgsFetcher& fetcher, const SegmentView& segment,
-              const TermReader& field, const irs::detail::ScoreArgs& score,
-              irs::detail::TableFilter* table, size_t count,
-              const VectorState& state, Args&& args)
-    : _clusters{count, std::forward<Args>(args)},
-      _fetcher{fetcher},
-      _table{table},
-      _boost{score.boost},
-      _width{state.rescore_width} {
-    _score = irs::detail::PrepareBlockScorer(score, segment, field.meta(),
-                                             _provider, _block);
-    if (_width > 0.f) {
-      _clusters.EnableErrors();
+  IvfScanRoot(const KnnVectorQuery& query, const irs::detail::ScoreArgs& score,
+              irs::detail::TableFilter* table)
+    : _state{query.State()},
+      _scan{MakeQuantizerReader(_state.codebook), score.boost,
+            _state.rescore_width, nullptr} {
+    _scan.Score(score, query.Segment(), _state.reader->meta(), table);
+    const bool centroids =
+      _state.cluster_centroids.size() == _state.cookies.size() * _state.d;
+    const auto count = static_cast<uint32_t>(_state.cookies.size());
+    _clusters.reserve(count);
+    _probes.reserve(count);
+    for (uint32_t c = 0; c < count; ++c) {
+      _clusters.push_back({.meta = _state.cookies[c], .first = c, .count = 1});
+      _probes.push_back(
+        {.query = 0,
+         .centroid = centroids
+                       ? _state.cluster_centroids.data() + size_t{c} * _state.d
+                       : nullptr});
     }
   }
 
   void Run(Collector& collector) final {
-    Resolve(_width > 0.f, [&]<bool Width> { Scan<Width>(collector); });
+    ScanIvfClusters(*irs::detail::DocOf(*_state.reader), *_state.payload,
+                    _scan.Reader().BlockSetting(), _clusters, _probes,
+                    {&_scan, 1}, {&collector, 1}, nullptr);
   }
 
  private:
-  static constexpr uint32_t kRun = Cluster::kRun;
-
-  struct Batch {
-    ABSL_CACHELINE_ALIGNED score_t scores[kRun];
-    ABSL_CACHELINE_ALIGNED doc_id_t docs[kRun];
-    ABSL_CACHELINE_ALIGNED score_t spread[kRun];
-    ABSL_CACHELINE_ALIGNED doc_id_t all[kRun];
-  };
-
-  template<bool Errors>
-  void Scan(Collector& collector) {
-    Batch batch;
-    for (size_t i = 0, n = _clusters.size(); i != n; ++i) {
-      auto& cluster = _clusters[i];
-      if (_table && i != 0) {
-        _table->Rewind();
-      }
-      for (;;) {
-        const auto floor = collector.Floor();
-        cluster.SetThreshold(floor);
-        if (!cluster.NextRun()) {
-          break;
-        }
-        auto n = Widen<Errors>(batch, floor, cluster.RunDocs(),
-                               cluster.RunScores(), cluster.RunErrors());
-        FetchAndScore(_fetcher, _score, batch.docs, batch.scores, n);
-        n = Spread(batch, n);
-        collector.Append(batch.docs, batch.scores, batch.spread, n);
-      }
-    }
-  }
-
-  template<bool Errors>
-  uint32_t Widen(Batch& batch, score_t floor, std::span<const doc_id_t> docs,
-                 std::span<const score_t> scores,
-                 std::span<const score_t> errors) {
-    const auto n = static_cast<uint32_t>(docs.size());
-    uint32_t kept = 0;
-    uint32_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-      const auto score = simd::Load<simd::F32x8>(scores.data() + i);
-      simd::F32x8 spread{};
-      if constexpr (Errors) {
-        spread = simd::Load<simd::F32x8>(errors.data() + i) * _width;
-      }
-      const uint32_t mask = simd::MoveMask(~(score + spread < floor));
-      if (mask == 0) {
-        continue;
-      }
-      CompressStore(batch.docs + kept, simd::Load<simd::U32x8>(docs.data() + i),
-                    mask);
-      CompressStore(_block + kept, score, mask);
-      kept += CompressStore(batch.spread + kept, spread, mask);
-    }
-    for (; i < n; ++i) {
-      score_t spread = 0.f;
-      if constexpr (Errors) {
-        spread = _width * errors[i];
-      }
-      batch.docs[kept] = docs[i];
-      _block[kept] = scores[i];
-      batch.spread[kept] = spread;
-      kept += static_cast<uint32_t>(!(scores[i] + spread < floor));
-    }
-    return kept;
-  }
-
-  uint32_t Spread(Batch& batch, uint32_t n) {
-    if (!_table) {
-      for (uint32_t i = 0; i < n; ++i) {
-        batch.spread[i] *= _boost;
-      }
-      return n;
-    }
-    std::copy_n(batch.docs, n, batch.all);
-    const auto live = _table->Narrow(batch.docs, batch.scores, n);
-    for (uint32_t i = 0, j = 0; j < live; ++i) {
-      if (batch.all[i] == batch.docs[j]) {
-        batch.spread[j++] = _boost * batch.spread[i];
-      }
-    }
-    return live;
-  }
-
-  ABSL_CACHELINE_ALIGNED score_t _block[kRun];
-  irs::detail::VectorClusters<Cluster> _clusters;
-  irs::detail::ScaleProvider _provider;
-  ScoreFunction _score;
-  ColumnArgsFetcher& _fetcher;
-  irs::detail::TableFilter* _table;
-  score_t _boost;
-  float _width;
+  const VectorState& _state;
+  IvfQueryScan _scan;
+  std::vector<IvfCluster> _clusters;
+  std::vector<IvfProbe> _probes;
 };
 
 }  // namespace
@@ -216,15 +134,7 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
                                 .stats = record.stats,
                                 .fetcher = &routed.fetcher,
                                 .boost = Boost()};
-  const auto& field = *State().reader;
-  return detail::ResolveClusters<detail::AcceptAll>(
-    *this,
-    [&]<typename Cluster>(size_t count,
-                          const detail::ClusterFeed& feed) -> ann::Root::ptr {
-      return memory::make_managed<ann::VectorChain<Cluster>>(
-        routed.fetcher, Segment(), field, score, routed.table, count, State(),
-        feed);
-    });
+  return memory::make_managed<ann::IvfScanRoot>(*this, score, routed.table);
 }
 
 ann::Root::ptr RangeVectorQuery::PlanAnn(const ann::Context& ctx) const {

@@ -426,6 +426,132 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
   return fn(SearchGetters{getter, expr_getter, analyzed_fields, column_id});
 }
 
+irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
+                                      PlannedScan& scan,
+                                      duckdb::ClientContext& client_context) {
+  const auto table_index = scan.Get().table_index;
+  const auto& bind_data = scan.Bind();
+  if (col_arg.GetExpressionClass() ==
+      duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+    const auto& ref = col_arg.Cast<duckdb::BoundColumnRefExpression>();
+    if (ref.Binding().table_index == table_index) {
+      if (const auto id = scan.IdOf(ref.Binding());
+          id != connector::kInvalidColumnId) {
+        return id;
+      }
+    }
+  }
+  if (!bind_data.relation.inverted_config->HasExpressionKeys() ||
+      SingleReferencedTableIndex(col_arg) != table_index) {
+    return irs::field_limits::invalid();
+  }
+  return bind_data.relation.inverted_config->FindFieldIdByExpression(
+    connector::NormalizedExpression(col_arg, bind_data.RelationId(), scan.Ids(),
+                                    client_context));
+}
+
+std::optional<AnnFunctionInfo> GetAnnFunctionInfo(
+  const duckdb::BoundFunctionExpression& func) {
+  using enum irs::VectorMetric;
+  using enum connector::ScoreEmit;
+  constexpr auto kAsc = duckdb::OrderType::ASCENDING;
+  constexpr auto kDesc = duckdb::OrderType::DESCENDING;
+  constexpr AnnFunctionInfo kL2Info{L2Sqr, kAsc, false, SqrtNeg};
+  constexpr AnnFunctionInfo kL2SqrInfo{L2Sqr, kAsc, false, ZeroMinus};
+  constexpr AnnFunctionInfo kL1Info{L1, kAsc, false, ZeroMinus};
+  constexpr AnnFunctionInfo kCosineInfo{Cosine, kAsc, false, OneMinus};
+  constexpr AnnFunctionInfo kCosineSimilarityInfo{Cosine, kDesc, false,
+                                                  Identity};
+  constexpr AnnFunctionInfo kIPInfo{InnerProduct, kDesc, false, Identity};
+  constexpr AnnFunctionInfo kNegativeIPInfo{InnerProduct, kAsc, false, Negate};
+  constexpr AnnFunctionInfo kL1NormInfo{L1, kAsc, true, ZeroMinus};
+  constexpr AnnFunctionInfo kL2NormInfo{L2Sqr, kAsc, true, SqrtNeg};
+  constexpr AnnFunctionInfo kMaxSimInfo{InnerProduct, kDesc, false, Identity,
+                                        true};
+  static const irs::containers::FlatHashMap<std::string_view, AnnFunctionInfo>
+    kFunctions{
+      {connector::kL2Distance, kL2Info},
+      {connector::kL2DistanceOp, kL2Info},
+      {"list_distance", kL2Info},
+      {"array_distance", kL2Info},
+      {connector::kL2SqrDistance, kL2SqrInfo},
+      {connector::kL1Distance, kL1Info},
+      {connector::kL1DistanceOp, kL1Info},
+      {connector::kCosineDistance, kCosineInfo},
+      {connector::kCosineDistanceOp, kCosineInfo},
+      {"list_cosine_distance", kCosineInfo},
+      {"array_cosine_distance", kCosineInfo},
+      {connector::kCosineSimilarity, kCosineSimilarityInfo},
+      {"list_cosine_similarity", kCosineSimilarityInfo},
+      {"array_cosine_similarity", kCosineSimilarityInfo},
+      {connector::kIP, kIPInfo},
+      {"list_inner_product", kIPInfo},
+      {"list_dot_product", kIPInfo},
+      {"array_inner_product", kIPInfo},
+      {"array_dot_product", kIPInfo},
+      {connector::kNegativeIP, kNegativeIPInfo},
+      {connector::kNegativeIPDistanceOp, kNegativeIPInfo},
+      {"list_negative_inner_product", kNegativeIPInfo},
+      {"list_negative_dot_product", kNegativeIPInfo},
+      {"array_negative_inner_product", kNegativeIPInfo},
+      {"array_negative_dot_product", kNegativeIPInfo},
+      {connector::kL1Norm, kL1NormInfo},
+      {connector::kL2Norm, kL2NormInfo},
+      {"vector_norm", kL2NormInfo},
+      {connector::kMaxSim, kMaxSimInfo},
+    };
+  const auto it =
+    kFunctions.find(func.Function().GetName().GetIdentifierName());
+  if (it == kFunctions.end()) {
+    return std::nullopt;
+  }
+  for (const auto& type : func.Function().GetArguments()) {
+    if (type.id() != duckdb::LogicalTypeId::LIST &&
+        type.id() != duckdb::LogicalTypeId::ARRAY) {
+      return std::nullopt;
+    }
+  }
+  return it->second;
+}
+
+connector::VectorScorerOptions MakeVectorScorer(
+  irs::field_id field_id, const AnnFunctionInfo& info, const irs::AnnInfo& ann,
+  duckdb::ClientContext& context) {
+  connector::VectorScorerOptions vs{
+    .field_id = field_id,
+    .dims = static_cast<uint32_t>(ann.d),
+    .metric = info.metric,
+    .score_emit = info.score_emit,
+    .natural_order = info.order,
+    .ann_id = ann.index_id,
+    .quant = ann.quant.kind,
+    .nb_bits = ann.quant.nb_bits,
+    .kind = ann.kind,
+    .ef_construction = ann.ef_construction,
+    .posting_size = ann.posting_size,
+    .maxsim = info.maxsim,
+  };
+  connector::RefreshVectorKnobs(vs, context);
+  return vs;
+}
+
+const duckdb::Expression& PeelArrayToListCast(const duckdb::Expression& expr) {
+  if (!duckdb::BoundCastExpression::IsCast(expr)) {
+    return expr;
+  }
+  const auto& child = duckdb::BoundCastExpression::Child(
+    expr.Cast<duckdb::BoundFunctionExpression>());
+  const auto& from = child.GetReturnType();
+  const auto& to = expr.GetReturnType();
+  if (from.id() != duckdb::LogicalTypeId::ARRAY ||
+      to.id() != duckdb::LogicalTypeId::LIST ||
+      duckdb::ArrayType::GetChildType(from) !=
+        duckdb::ListType::GetChildType(to)) {
+    return expr;
+  }
+  return child;
+}
+
 namespace {
 
 bool TryFoldExpression(duckdb::ClientContext& context, duckdb::Expression& expr,
@@ -470,28 +596,35 @@ bool TryFoldQueryVector(duckdb::ClientContext& context,
   return true;
 }
 
-irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
-                                      PlannedScan& scan,
-                                      duckdb::ClientContext& client_context) {
-  const auto table_index = scan.Get().table_index;
-  const auto& bind_data = scan.Bind();
-  if (col_arg.GetExpressionClass() ==
-      duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-    const auto& ref = col_arg.Cast<duckdb::BoundColumnRefExpression>();
-    if (ref.Binding().table_index == table_index) {
-      if (const auto id = scan.IdOf(ref.Binding());
-          id != connector::kInvalidColumnId) {
-        return id;
+bool TryFoldQueryVectors(duckdb::ClientContext& context,
+                         duckdb::Expression& expr, size_t dim,
+                         std::vector<float>& out) {
+  duckdb::Value folded;
+  if (!TryFoldExpression(context, expr, folded)) {
+    return false;
+  }
+  const auto casted = folded.DefaultTryCastAs(duckdb::LogicalType::LIST(
+    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, dim)));
+  if (!casted || casted->IsNull()) {
+    return false;
+  }
+  const auto& vectors = duckdb::ListValue::GetChildren(*casted);
+  if (vectors.empty()) {
+    return false;
+  }
+  out.reserve(vectors.size() * dim);
+  for (const auto& vector : vectors) {
+    if (vector.IsNull()) {
+      return false;
+    }
+    for (const auto& value : duckdb::ArrayValue::GetChildren(vector)) {
+      if (value.IsNull()) {
+        return false;
       }
+      out.push_back(value.GetValue<float>());
     }
   }
-  if (!bind_data.relation.inverted_config->HasExpressionKeys() ||
-      SingleReferencedTableIndex(col_arg) != table_index) {
-    return irs::field_limits::invalid();
-  }
-  return bind_data.relation.inverted_config->FindFieldIdByExpression(
-    connector::NormalizedExpression(col_arg, bind_data.RelationId(), scan.Ids(),
-                                    client_context));
+  return true;
 }
 
 bool IsScorerFunctionName(std::string_view name) {
@@ -505,74 +638,6 @@ bool IsScorerFunctionName(std::string_view name) {
     S::Constant::Owner::type_name(),
   };
   return kScorerNames.contains(name);
-}
-
-struct AnnFunctionInfo {
-  irs::VectorMetric metric;
-  duckdb::OrderType order;
-  bool is_norm;
-  connector::ScoreEmit score_emit;
-};
-
-std::optional<AnnFunctionInfo> GetAnnFunctionInfo(
-  const duckdb::BoundFunctionExpression& func) {
-  using enum irs::VectorMetric;
-  using enum connector::ScoreEmit;
-  constexpr auto kAsc = duckdb::OrderType::ASCENDING;
-  constexpr auto kDesc = duckdb::OrderType::DESCENDING;
-  constexpr AnnFunctionInfo kL2Info{L2Sqr, kAsc, false, SqrtNeg};
-  constexpr AnnFunctionInfo kL2SqrInfo{L2Sqr, kAsc, false, ZeroMinus};
-  constexpr AnnFunctionInfo kL1Info{L1, kAsc, false, ZeroMinus};
-  constexpr AnnFunctionInfo kCosineInfo{Cosine, kAsc, false, OneMinus};
-  constexpr AnnFunctionInfo kCosineSimilarityInfo{Cosine, kDesc, false,
-                                                  Identity};
-  constexpr AnnFunctionInfo kIPInfo{InnerProduct, kDesc, false, Identity};
-  constexpr AnnFunctionInfo kNegativeIPInfo{InnerProduct, kAsc, false, Negate};
-  constexpr AnnFunctionInfo kL1NormInfo{L1, kAsc, true, ZeroMinus};
-  constexpr AnnFunctionInfo kL2NormInfo{L2Sqr, kAsc, true, SqrtNeg};
-  static const irs::containers::FlatHashMap<std::string_view, AnnFunctionInfo>
-    kFunctions{
-      {connector::kL2Distance, kL2Info},
-      {connector::kL2DistanceOp, kL2Info},
-      {"list_distance", kL2Info},
-      {"array_distance", kL2Info},
-      {connector::kL2SqrDistance, kL2SqrInfo},
-      {connector::kL1Distance, kL1Info},
-      {connector::kL1DistanceOp, kL1Info},
-      {connector::kCosineDistance, kCosineInfo},
-      {connector::kCosineDistanceOp, kCosineInfo},
-      {"list_cosine_distance", kCosineInfo},
-      {"array_cosine_distance", kCosineInfo},
-      {connector::kCosineSimilarity, kCosineSimilarityInfo},
-      {"list_cosine_similarity", kCosineSimilarityInfo},
-      {"array_cosine_similarity", kCosineSimilarityInfo},
-      {connector::kIP, kIPInfo},
-      {"list_inner_product", kIPInfo},
-      {"list_dot_product", kIPInfo},
-      {"array_inner_product", kIPInfo},
-      {"array_dot_product", kIPInfo},
-      {connector::kNegativeIP, kNegativeIPInfo},
-      {connector::kNegativeIPDistanceOp, kNegativeIPInfo},
-      {"list_negative_inner_product", kNegativeIPInfo},
-      {"list_negative_dot_product", kNegativeIPInfo},
-      {"array_negative_inner_product", kNegativeIPInfo},
-      {"array_negative_dot_product", kNegativeIPInfo},
-      {connector::kL1Norm, kL1NormInfo},
-      {connector::kL2Norm, kL2NormInfo},
-      {"vector_norm", kL2NormInfo},
-    };
-  const auto it =
-    kFunctions.find(func.Function().GetName().GetIdentifierName());
-  if (it == kFunctions.end()) {
-    return std::nullopt;
-  }
-  for (const auto& type : func.Function().GetArguments()) {
-    if (type.id() != duckdb::LogicalTypeId::LIST &&
-        type.id() != duckdb::LogicalTypeId::ARRAY) {
-      return std::nullopt;
-    }
-  }
-  return it->second;
 }
 
 bool IsScoreColumn(const ScanColumn& column) {
@@ -701,23 +766,6 @@ duckdb::unique_ptr<duckdb::Expression> PushdownExplainCall(
   return ref;
 }
 
-const duckdb::Expression& PeelArrayToListCast(const duckdb::Expression& expr) {
-  if (!duckdb::BoundCastExpression::IsCast(expr)) {
-    return expr;
-  }
-  const auto& child = duckdb::BoundCastExpression::Child(
-    expr.Cast<duckdb::BoundFunctionExpression>());
-  const auto& from = child.GetReturnType();
-  const auto& to = expr.GetReturnType();
-  if (from.id() != duckdb::LogicalTypeId::ARRAY ||
-      to.id() != duckdb::LogicalTypeId::LIST ||
-      duckdb::ArrayType::GetChildType(from) !=
-        duckdb::ListType::GetChildType(to)) {
-    return expr;
-  }
-  return child;
-}
-
 duckdb::unique_ptr<duckdb::Expression> PushdownDistanceCall(
   duckdb::BoundFunctionExpression& func, const AnnFunctionInfo& info,
   CallRewrite& rewrite) {
@@ -747,6 +795,10 @@ duckdb::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     return nullptr;
   }
   const auto& column = PeelArrayToListCast(*col_arg);
+  if (info.maxsim != connector::IsMultiVector(column.GetReturnType()) ||
+      (info.maxsim && col_arg != func.GetChildren()[0].get())) {
+    return nullptr;
+  }
 
   const auto anchor_ti = SingleReferencedTableIndex(column);
   if (!anchor_ti) {
@@ -777,7 +829,10 @@ duckdb::unique_ptr<duckdb::Expression> PushdownDistanceCall(
   std::shared_ptr<const duckdb::Expression> call_qexpr;
   if (info.is_norm) {
     call_qvec.assign(ann_info->d, 0.0f);
-  } else if (!TryFoldQueryVector(context, *value_arg, ann_info->d, call_qvec)) {
+  } else if (info.maxsim ? !TryFoldQueryVectors(context, *value_arg,
+                                                ann_info->d, call_qvec)
+                         : !TryFoldQueryVector(context, *value_arg, ann_info->d,
+                                               call_qvec)) {
     if (!value_arg->HasParameter()) {
       return nullptr;
     }
@@ -785,22 +840,9 @@ duckdb::unique_ptr<duckdb::Expression> PushdownDistanceCall(
   }
 
   if (!ss.score.vector) {
-    ss.score.vector = connector::VectorScorerOptions{
-      .field_id = call_field_id,
-      .query_vector = std::move(call_qvec),
-      .query_expr = std::move(call_qexpr),
-      .dims = static_cast<uint32_t>(ann_info->d),
-      .metric = info.metric,
-      .score_emit = info.score_emit,
-      .natural_order = info.order,
-      .ann_id = ann_info->index_id,
-      .quant = ann_info->quant.kind,
-      .nb_bits = ann_info->quant.nb_bits,
-      .kind = ann_info->kind,
-      .ef_construction = ann_info->ef_construction,
-      .posting_size = ann_info->posting_size,
-    };
-    connector::RefreshVectorKnobs(*ss.score.vector, context);
+    ss.score.vector = MakeVectorScorer(call_field_id, info, *ann_info, context);
+    ss.score.vector->query_vector = std::move(call_qvec);
+    ss.score.vector->query_expr = std::move(call_qexpr);
     ss.score.order = info.order;
   } else {
     const auto& vs = *ss.score.vector;

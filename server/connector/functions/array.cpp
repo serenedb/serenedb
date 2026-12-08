@@ -21,22 +21,36 @@
 #include "connector/functions/array.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/numeric/int128.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+#include <concepts>
+#include <cstring>
+#include <duckdb/common/number_text.hpp>
 #include <duckdb/common/optional.hpp>
 #include <duckdb/common/random_engine.hpp>
+#include <duckdb/common/types/string_copy.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/common/vector/vector_iterator.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
+#include <duckdb/formats/text_rows.hpp>
+#include <duckdb/function/function_binder.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <functional>
+#include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/shared.hpp>
 #include <limits>
+#include <memory>
+#include <numeric>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "connector/functions/random.h"
@@ -75,11 +89,69 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayDepthBind(
   return duckdb::make_uniq<SimpleIntBindData>(CountListDepth(type));
 }
 
+struct ArrayLevels {
+  struct Level {
+    duckdb::VectorRows rows;
+    const duckdb::list_entry_t* entries;
+  };
+
+  explicit ArrayLevels(const duckdb::Vector& array, int32_t ndims)
+    : formats(ndims) {
+    levels.reserve(ndims);
+    const auto* vector = &array;
+    for (int32_t d = 0; d < ndims; d++) {
+      vector->ToUnifiedFormat(formats[d]);
+      levels.push_back({duckdb::VectorRows{formats[d]},
+                        formats[d].GetData<duckdb::list_entry_t>()});
+      if (d + 1 < ndims) {
+        vector = &duckdb::ListVector::GetChild(*vector);
+      }
+    }
+  }
+
+  template<typename Visit>
+  bool Walk(duckdb::idx_t row, Visit&& visit) const {
+    auto index = row;
+    for (const auto& level : levels) {
+      const auto mapped = level.rows.Index(index);
+      if (!level.rows.Valid(mapped)) {
+        return false;
+      }
+      const auto& entry = level.entries[mapped];
+      if (entry.length == 0) {
+        return false;
+      }
+      visit(entry.length);
+      index = entry.offset;
+    }
+    return true;
+  }
+
+  std::vector<duckdb::UnifiedVectorFormat> formats;
+  std::vector<Level> levels;
+};
+
 void ArrayNdimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
   auto& bind_data = state.expr.Cast<duckdb::BoundFunctionExpression>()
                       .BindInfo()
                       ->Cast<SimpleIntBindData>();
+  if (bind_data.ndims > 1) {
+    const auto ndims = bind_data.ndims;
+    const auto count = args.size();
+    const ArrayLevels levels{args.data[0], ndims};
+    result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+    auto* result_data = duckdb::FlatVector::GetDataMutable<int32_t>(result);
+    auto& result_validity = duckdb::FlatVector::ValidityMutable(result);
+    for (duckdb::idx_t i = 0; i < count; i++) {
+      if (!levels.Walk(i, [](duckdb::idx_t) {})) {
+        result_validity.SetInvalid(i);
+        continue;
+      }
+      result_data[i] = ndims;
+    }
+    return;
+  }
   duckdb::UnaryExecutor::Execute<duckdb::list_entry_t, int32_t>(
     args.data[0], result, args.size(),
     [&](duckdb::list_entry_t list) -> duckdb::optional<int32_t> {
@@ -104,44 +176,15 @@ void ArrayDimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& result_validity = duckdb::FlatVector::ValidityMutable(result);
 
-  // Build UnifiedVectorFormat for each nesting level.
-  // Level 0 = input vector, level 1 = its child, etc.
-  std::vector<duckdb::UnifiedVectorFormat> formats(ndims);
-  {
-    auto* vec = &args.data[0];
-    for (int32_t d = 0; d < ndims; d++) {
-      vec->ToUnifiedFormat(count, formats[d]);
-      if (d + 1 < ndims) {
-        vec = &duckdb::ListVector::GetEntry(*vec);
-      }
-    }
-  }
-
+  const ArrayLevels levels{args.data[0], ndims};
   for (duckdb::idx_t i = 0; i < count; i++) {
-    auto idx = formats[0].sel->get_index(i);
-    if (!formats[0].validity.RowIsValid(idx)) {
-      result_validity.SetInvalid(i);
-      continue;
-    }
-
-    auto& top_entry = formats[0].GetData<duckdb::list_entry_t>()[idx];
-    if (top_entry.length == 0) {
-      result_validity.SetInvalid(i);
-      continue;
-    }
-
     std::string dims;
-    absl::StrAppend(&dims, "[1:", top_entry.length, "]");
-
-    // Walk into first element of each deeper dimension
-    auto child_idx = top_entry.offset;
-    for (int32_t d = 1; d < ndims; d++) {
-      auto mapped = formats[d].sel->get_index(child_idx);
-      auto& entry = formats[d].GetData<duckdb::list_entry_t>()[mapped];
-      absl::StrAppend(&dims, "[1:", entry.length, "]");
-      child_idx = entry.offset;
+    if (!levels.Walk(i, [&](duckdb::idx_t length) {
+          absl::StrAppend(&dims, "[1:", length, "]");
+        })) {
+      result_validity.SetInvalid(i);
+      continue;
     }
-
     result_data[i] = duckdb::StringVector::AddString(result, dims);
   }
 }
@@ -356,6 +399,10 @@ duckdb::unique_ptr<duckdb::FunctionData> ShuffleBind(
   return nullptr;
 }
 
+constexpr duckdb::idx_t kMaxSelectable =
+  duckdb::idx_t{std::numeric_limits<duckdb::sel_t>::max()} + 1;
+constexpr duckdb::idx_t kNoWindow = duckdb::idx_t{1} << 63;
+
 void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
   auto& random = duckdb::ExecuteFunctionState::GetFunctionState(state)
@@ -373,6 +420,18 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
   std::vector<duckdb::sel_t> indexes;
+  auto base = kNoWindow;
+  const auto flush = [&] {
+    if (!indexes.empty()) {
+      duckdb::ListVector::Append(
+        result,
+        duckdb::Vector{duckdb::ListVector::GetChild(args.data[0]), base,
+                       duckdb::ListVector::GetListSize(args.data[0])},
+        duckdb::SelectionVector{indexes.data(), indexes.size()},
+        indexes.size());
+      indexes.clear();
+    }
+  };
   auto offset = duckdb::ListVector::GetListSize(result);
   for (duckdb::idx_t row = 0; row < count; ++row) {
     const auto index = lists.sel->get_index(row);
@@ -382,6 +441,11 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       continue;
     }
     const auto entry = lists.GetData<duckdb::list_entry_t>()[index];
+    if (entry.length > kMaxSelectable) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("array size exceeds the maximum allowed (",
+                              kMaxSelectable, ")"));
+    }
     auto picks = entry.length;
     if (samples) {
       const auto sample = (*samples)[row].GetValue();
@@ -392,23 +456,445 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
       picks = static_cast<duckdb::idx_t>(sample);
     }
+    if (absl::uint128{entry.offset - base} + entry.length > kMaxSelectable) {
+      flush();
+      base = entry.offset;
+    }
     const auto first = indexes.size();
-    for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
+    const auto begin = entry.offset - base;
+    for (auto i = begin; i < begin + entry.length; ++i) {
       indexes.push_back(static_cast<duckdb::sel_t>(i));
     }
     const auto items = std::span{indexes}.subspan(first);
     for (duckdb::idx_t i = 0; i < picks; ++i) {
-      const auto j = i + random.NextRandomInteger(
-                           0, static_cast<uint32_t>(entry.length - i));
+      const auto j =
+        i +
+        static_cast<duckdb::idx_t>(
+          (absl::uint128{random.NextRandomInteger64()} * (entry.length - i)) >>
+          64);
       std::swap(items[i], items[j]);
     }
     indexes.resize(first + picks);
     entries[row] = {offset, picks};
     offset += picks;
   }
-  duckdb::ListVector::Append(
-    result, duckdb::ListVector::GetChild(args.data[0]),
-    duckdb::SelectionVector{indexes.data(), indexes.size()}, indexes.size());
+  flush();
+}
+
+const duckdb::LogicalType* ElementOf(const duckdb::LogicalType& type) {
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::LIST:
+      return &duckdb::ListType::GetChildType(type);
+    case duckdb::LogicalTypeId::ARRAY:
+      return &duckdb::ArrayType::GetChildType(type);
+    default:
+      return nullptr;
+  }
+}
+
+IRS_FORCE_INLINE char* Append(char* out, const duckdb::string_t& text) {
+  duckdb::CopyStringWithSlack(duckdb::data_ptr_cast(out), text);
+  return out + text.GetSize();
+}
+
+struct Delimiter {
+  explicit Delimiter(const duckdb::string_t& delimiter)
+    : text{delimiter}, size{delimiter.GetSize()} {
+    std::memcpy(&word, text.GetData(), std::min<size_t>(size, sizeof(word)));
+  }
+
+  IRS_FORCE_INLINE char* After(char* out) const {
+    if (size <= sizeof(word)) {
+      std::memcpy(out, &word, sizeof(word));
+      return out + size;
+    }
+    return Append(out, text);
+  }
+
+  const duckdb::string_t& text;
+  size_t size;
+  uint64_t word = 0;
+};
+
+IRS_FORCE_INLINE void StoreRow(duckdb::string_t& text,
+                               duckdb::ArenaAllocator& arena, char* begin,
+                               size_t room, size_t length) {
+  arena.ShrinkHead(room - length);
+  if (length > duckdb::string_t::INLINE_LENGTH) {
+    std::construct_at(&text, begin, static_cast<uint32_t>(length));
+  } else {
+    text.SetInlined(begin, static_cast<uint32_t>(length));
+  }
+}
+
+constexpr size_t kTooLarge = duckdb::string_t::MAX_STRING_SIZE + 1;
+constexpr duckdb::idx_t kMaxWrapFreeLeaves =
+  std::numeric_limits<size_t>::max() / (2 * kTooLarge);
+constexpr size_t kMaxIntegerReservation = size_t{1} << 26;
+
+struct ArrayToStringInput {
+  explicit ArrayToStringInput(duckdb::DataChunk& args) {
+    args.data[0].ToUnifiedFormat(lists);
+    auto& values = duckdb::ListVector::GetChildMutable(args.data[0]);
+    values.Flatten();
+    values.ToUnifiedFormat(leaves);
+    leaf_count = duckdb::ListVector::GetListSize(args.data[0]);
+    nullable = !leaves.validity.CheckAllValid(leaf_count);
+    recount_from =
+      static_cast<size_t>(leaf_count <= kMaxWrapFreeLeaves) * kTooLarge;
+  }
+
+  duckdb::UnifiedVectorFormat lists;
+  duckdb::UnifiedVectorFormat leaves;
+  duckdb::idx_t leaf_count;
+  bool nullable;
+  size_t recount_from;
+};
+
+size_t TextLength(const duckdb::string_t& text) { return text.GetSize(); }
+
+template<std::signed_integral T>
+size_t TextLength(T value) {
+  return duckdb::NumberText::Digits(duckdb::NumberText::Magnitude(value)) +
+         (value < 0);
+}
+
+template<typename T, bool Nullable>
+IRS_NO_INLINE absl::uint128 ExactRowSize(const T* values,
+                                         duckdb::VectorRows leaves,
+                                         duckdb::list_entry_t entry,
+                                         const duckdb::string_t* null_string,
+                                         size_t delimiter_size) {
+  absl::uint128 size = 0;
+  size_t parts = 0;
+  for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
+    if constexpr (Nullable) {
+      if (!leaves.Valid(i)) {
+        if (null_string) {
+          size += null_string->GetSize();
+          ++parts;
+        }
+        continue;
+      }
+    }
+    size += TextLength(values[i]);
+    ++parts;
+  }
+  if (parts > 1) {
+    size += absl::uint128{parts - 1} * delimiter_size;
+  }
+  return size;
+}
+
+template<typename T, bool Nullable>
+size_t CheckedRowSize(const T* values, duckdb::VectorRows leaves,
+                      duckdb::list_entry_t entry,
+                      const duckdb::string_t* null_string,
+                      size_t delimiter_size) {
+  const auto size = ExactRowSize<T, Nullable>(values, leaves, entry,
+                                              null_string, delimiter_size);
+  if (size > duckdb::string_t::MAX_STRING_SIZE) {
+    duckdb::string_t::ThrowTooLarge(static_cast<size_t>(
+      std::min<absl::uint128>(size, std::numeric_limits<size_t>::max())));
+  }
+  return static_cast<size_t>(size);
+}
+
+struct Run {
+  duckdb::idx_t begin;
+  duckdb::idx_t end;
+  Delimiter delimiter;
+  const duckdb::string_t* null_string;
+};
+
+template<typename Join>
+void ForEachRun(duckdb::DataChunk& args, duckdb::Vector& result, Join&& join) {
+  const auto count = args.size();
+  duckdb::UnifiedVectorFormat delimiters;
+  args.data[1].ToUnifiedFormat(delimiters);
+  duckdb::UnifiedVectorFormat null_strings;
+  if (args.ColumnCount() > 2) {
+    args.data[2].ToUnifiedFormat(null_strings);
+  }
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  auto& validity = duckdb::FlatVector::ValidityMutable(result);
+  const auto constant = [&](duckdb::idx_t i) {
+    return args.data[i].GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
+  };
+  const auto step =
+    constant(1) && (args.ColumnCount() == 2 || constant(2)) ? count : 1;
+  for (duckdb::idx_t begin = 0; begin < count; begin += step) {
+    const auto end = begin + step;
+    const auto delimiter_row = delimiters.sel->get_index(begin);
+    if (!delimiters.validity.RowIsValid(delimiter_row)) {
+      for (auto row = begin; row < end; ++row) {
+        validity.SetInvalid(row);
+      }
+      continue;
+    }
+    const duckdb::string_t* null_string = nullptr;
+    if (null_strings.data) {
+      const auto null_row = null_strings.sel->get_index(begin);
+      if (null_strings.validity.RowIsValid(null_row)) {
+        null_string = null_strings.GetData<duckdb::string_t>() + null_row;
+      }
+    }
+    join(Run{begin, end,
+             Delimiter{delimiters.GetData<duckdb::string_t>()[delimiter_row]},
+             null_string});
+  }
+  if (args.AllConstant()) {
+    result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+  }
+}
+
+template<bool Nullable>
+void JoinTextsExactly(const ArrayToStringInput& input, const Run& run,
+                      duckdb::Vector& result);
+
+template<bool Nullable, bool Exact = false>
+IRS_FORCE_INLINE void JoinTexts(const ArrayToStringInput& input, const Run& run,
+                                duckdb::Vector& result) {
+  auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+  auto& validity = duckdb::FlatVector::ValidityMutable(result);
+  auto& arena = duckdb::StringVector::GetStringHeap(result).GetAllocator();
+  const duckdb::VectorRows lists{input.lists};
+  const auto* entries = input.lists.GetData<duckdb::list_entry_t>();
+  const duckdb::VectorRows leaves{input.leaves};
+  const auto* values = input.leaves.GetData<duckdb::string_t>();
+  const auto valid = [&](duckdb::idx_t index) {
+    if constexpr (Nullable) {
+      return leaves.Valid(index);
+    } else {
+      return true;
+    }
+  };
+  const duckdb::string_t* null_string = nullptr;
+  if constexpr (Nullable) {
+    null_string = run.null_string;
+  }
+  const auto delimiter = run.delimiter;
+  const auto end = run.end;
+  const auto recount_from = input.recount_from;
+  for (auto row = run.begin; row < end; ++row) {
+    const auto list = lists.Index(row);
+    if (!lists.Valid(list)) {
+      validity.SetInvalid(row);
+      continue;
+    }
+    const auto entry = entries[list];
+    size_t size = 0;
+    size_t parts = 0;
+    for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
+      if (valid(i)) {
+        size += values[i].GetSize();
+      } else if (null_string) {
+        size += null_string->GetSize();
+      } else {
+        continue;
+      }
+      ++parts;
+    }
+    if (parts == 0) {
+      texts[row] = duckdb::string_t{0U};
+      continue;
+    }
+    size += (parts - 1) * delimiter.size;
+    if constexpr (Exact) {
+      size = CheckedRowSize<duckdb::string_t, Nullable>(
+        values, leaves, entry, null_string, delimiter.size);
+    } else if (size >= recount_from) [[unlikely]] {
+      return JoinTextsExactly<Nullable>(
+        input, Run{row, end, run.delimiter, run.null_string}, result);
+    }
+    const auto room = size + delimiter.size + duckdb::STRING_COPY_SLACK;
+    auto* begin = duckdb::char_ptr_cast(arena.Allocate(room));
+    auto* out = begin;
+    const auto* value = values + entry.offset;
+    for (const auto* last = value + entry.length; value != last; ++value) {
+      if (valid(value - values)) {
+        out = Append(out, *value);
+      } else if (null_string) {
+        out = Append(out, *null_string);
+      } else {
+        continue;
+      }
+      out = delimiter.After(out);
+    }
+    StoreRow(texts[row], arena, begin, room, size);
+  }
+}
+
+template<bool Nullable>
+IRS_NO_INLINE void JoinTextsExactly(const ArrayToStringInput& input,
+                                    const Run& run, duckdb::Vector& result) {
+  JoinTexts<Nullable, true>(input, run, result);
+}
+
+void TextArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                       duckdb::Vector& result) {
+  const ArrayToStringInput input{args};
+  ForEachRun(args, result, [&](const Run& run) {
+    irs::Resolve(input.nullable, [&]<bool kNullable>() IRS_FORCE_INLINE {
+      JoinTexts<kNullable>(input, run, result);
+    });
+  });
+}
+
+template<typename T, typename Writer, bool Nullable>
+IRS_FORCE_INLINE void JoinIntegers(const ArrayToStringInput& input,
+                                   const Run& run, duckdb::Vector& result) {
+  static_assert(duckdb::NumberText::SLACK <= duckdb::STRING_COPY_SLACK);
+  constexpr size_t kMaxSize =
+    std::numeric_limits<T>::digits10 + 1 + !Writer::NON_NEGATIVE;
+  auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+  auto& validity = duckdb::FlatVector::ValidityMutable(result);
+  auto& arena = duckdb::StringVector::GetStringHeap(result).GetAllocator();
+  const duckdb::VectorRows lists{input.lists};
+  const auto* entries = input.lists.GetData<duckdb::list_entry_t>();
+  const duckdb::VectorRows leaves{input.leaves};
+  const auto* values = input.leaves.GetData<T>();
+  const auto valid = [&](const T* value) {
+    if constexpr (Nullable) {
+      return leaves.Valid(value - values);
+    } else {
+      return true;
+    }
+  };
+  const duckdb::string_t* null_string = nullptr;
+  if constexpr (Nullable) {
+    null_string = run.null_string;
+  }
+  const auto null_size = null_string ? null_string->GetSize() : 0;
+  const auto delimiter = run.delimiter;
+  const auto end = run.end;
+  const auto recount_from =
+    std::min(input.recount_from, kMaxIntegerReservation);
+  for (auto row = run.begin; row < end; ++row) {
+    const auto list = lists.Index(row);
+    if (!lists.Valid(list)) {
+      validity.SetInvalid(row);
+      continue;
+    }
+    const auto entry = entries[list];
+    if (entry.length == 0) {
+      texts[row] = duckdb::string_t{0U};
+      continue;
+    }
+    auto size = entry.length * std::max(kMaxSize, null_size) +
+                (entry.length - 1) * delimiter.size;
+    if (size >= recount_from) [[unlikely]] {
+      size = CheckedRowSize<T, Nullable>(values, leaves, entry, null_string,
+                                         delimiter.size);
+    }
+    const auto room = size + delimiter.size + duckdb::STRING_COPY_SLACK;
+    auto* begin = duckdb::char_ptr_cast(arena.Allocate(room));
+    auto* out = begin;
+    const auto* value = values + entry.offset;
+    for (const auto* last = value + entry.length; value != last; ++value) {
+      if (valid(value)) {
+        out = Writer::WriteSigned(*value, out);
+      } else if (null_string) {
+        out = Append(out, *null_string);
+      } else {
+        continue;
+      }
+      out = delimiter.After(out);
+    }
+    StoreRow(
+      texts[row], arena, begin, room,
+      out == begin ? 0 : static_cast<size_t>(out - begin) - delimiter.size);
+  }
+}
+
+template<std::signed_integral T>
+void IntegerArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                          duckdb::Vector& result) {
+  const ArrayToStringInput input{args};
+  const duckdb::VectorRows leaves{input.leaves};
+  const auto* values = input.leaves.GetData<T>();
+  T sample[duckdb::NumberText::SHAPE_SAMPLE] = {};
+  duckdb::idx_t sampled = 0;
+  for (duckdb::idx_t i = 0;
+       i < input.leaf_count && sampled < duckdb::NumberText::SHAPE_SAMPLE;
+       ++i) {
+    if (leaves.Valid(i)) {
+      sample[sampled++] = values[i];
+    }
+  }
+  auto choice = duckdb::NumberText::ChooseIntegers<T>(
+    sampled, [&](duckdb::idx_t i) { return sample[i]; });
+  choice.non_negative =
+    !input.nullable &&
+    std::reduce(values, values + input.leaf_count, T{0}, std::bit_or{}) >= 0;
+  ForEachRun(args, result, [&](const Run& run) {
+    duckdb::NumberText::WithIntegers<T>(
+      choice, [&](auto writer) IRS_FORCE_INLINE {
+        using Writer = decltype(writer);
+        if constexpr (Writer::NON_NEGATIVE) {
+          JoinIntegers<T, Writer, false>(input, run, result);
+        } else {
+          irs::Resolve(input.nullable, [&]<bool kNullable>() IRS_FORCE_INLINE {
+            JoinIntegers<T, Writer, kNullable>(input, run, result);
+          });
+        }
+      });
+  });
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
+  duckdb::BindScalarFunctionInput& input) {
+  auto& array = input.GetArguments()[0];
+  const auto* type = &array->GetReturnType();
+  if (type->id() == duckdb::LogicalTypeId::UNKNOWN) {
+    throw duckdb::ParameterNotResolvedException();
+  }
+  size_t depth = 0;
+  while (const auto* element = ElementOf(*type)) {
+    type = element;
+    ++depth;
+    if (type->HasAlias()) {
+      break;
+    }
+  }
+  auto& function = input.GetBoundFunction();
+  duckdb::LogicalType values{duckdb::LogicalType::VARCHAR};
+  if (!type->HasAlias()) {
+    switch (type->id()) {
+      case duckdb::LogicalTypeId::TINYINT:
+      case duckdb::LogicalTypeId::SMALLINT:
+      case duckdb::LogicalTypeId::INTEGER:
+      case duckdb::LogicalTypeId::UTINYINT:
+      case duckdb::LogicalTypeId::USMALLINT:
+        values = duckdb::LogicalType::INTEGER;
+        function.SetFunctionCallback(IntegerArrayToString<int32_t>);
+        break;
+      case duckdb::LogicalTypeId::BIGINT:
+      case duckdb::LogicalTypeId::UINTEGER:
+        values = duckdb::LogicalType::BIGINT;
+        function.SetFunctionCallback(IntegerArrayToString<int64_t>);
+        break;
+      default:
+        break;
+    }
+  }
+  auto flat = duckdb::LogicalType::LIST(std::move(values));
+  auto nested = flat;
+  for (size_t level = 1; level < depth; ++level) {
+    nested = duckdb::LogicalType::LIST(std::move(nested));
+  }
+  auto& context = input.GetClientContext();
+  array = duckdb::BoundCastExpression::AddCastToType(context, std::move(array),
+                                                     nested);
+  for (size_t level = 1; level < depth; ++level) {
+    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> lists;
+    lists.push_back(std::move(array));
+    array = duckdb::FunctionBinder{context}.BindScalarFunction(
+      duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"flatten"},
+      std::move(lists));
+  }
+  function.GetArguments()[0] = std::move(flat);
+  return nullptr;
 }
 
 }  // namespace
@@ -455,6 +941,22 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
       set.AddFunction(std::move(function));
     }
     set.SetFallible();
+    loader.RegisterFunction(set);
+  }
+
+  {
+    duckdb::ScalarFunctionSet set{"array_to_string"};
+    for (const auto& arguments : {duckdb::vector<duckdb::LogicalType>{
+                                    list_any, duckdb::LogicalType::VARCHAR},
+                                  duckdb::vector<duckdb::LogicalType>{
+                                    list_any, duckdb::LogicalType::VARCHAR,
+                                    duckdb::LogicalType::VARCHAR}}) {
+      duckdb::ScalarFunction function{set.name, arguments,
+                                      duckdb::LogicalType::VARCHAR,
+                                      TextArrayToString, ArrayToStringBind};
+      function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+      set.AddFunction(std::move(function));
+    }
     loader.RegisterFunction(set);
   }
 

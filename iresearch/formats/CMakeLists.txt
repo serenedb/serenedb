@@ -5,7 +5,6 @@ target_sources(
         column/codecs/bytes/lz4.cpp
         column/codecs/bytes/segment_dictionary.cpp
         column/codecs/bytes/zstd.cpp
-        column/codecs/bytes/zxc.cpp
         column/codecs/compression_function.cpp
         column/codecs/constant.cpp
         column/codecs/numeric/alp.cpp
@@ -21,7 +20,6 @@ target_sources(
         column/codecs/text/string_scan.cpp
         column/codecs/text/values.cpp
         column/codecs/text/zstd.cpp
-        column/codecs/text/zxc.cpp
         column/codecs/uncompressed.cpp
         column/codecs/validity/empty_validity.cpp
         column/codecs/validity/roaring.cpp
@@ -52,7 +50,6 @@ target_sources(
         index/term_dict_ranges.cpp
         index/term_dict_reader.cpp
         index/term_dict_records.cpp
-        index/term_dict_root.cpp
         index/term_dict_single.cpp
         index/term_dict_store.cpp
         index/term_dict_walk.cpp

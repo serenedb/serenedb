@@ -697,7 +697,7 @@ TEST(HnswGraphFormatTest, PackedGraphLoadsAsTheRawGraph) {
   EXPECT_LT(packed.idx_bytes * 4, raw.idx_bytes);
 
   const auto load = [](const tests::Reader& reader) {
-    return reader[0].Hnsw(kVec)->Load(ThreadsFor);
+    return &reader[0].Hnsw(kVec)->Load(ThreadsFor);
   };
   const auto from_raw = load(raw.reader);
   ASSERT_GT(raw.idx_bytes, 2 * irs::compression::kFrameBytes);
@@ -970,7 +970,7 @@ std::vector<std::shared_ptr<const std::vector<float>>> SegmentBases(
   const tests::Reader& reader) {
   std::vector<std::shared_ptr<const std::vector<float>>> out;
   for (const auto& segment : reader) {
-    out.push_back(segment.Hnsw(kVec)->Load(irs::Serial)->rotation);
+    out.push_back(segment.Hnsw(kVec)->Load(irs::Serial).rotation);
   }
   return out;
 }
@@ -1228,7 +1228,7 @@ TEST(HnswPanoramaBasisTest, Sq8CodesRotateIntoTheSharedBasis) {
   ASSERT_NE(nullptr, flushed[0]);
   EXPECT_EQ(flushed[0], flushed[1]);
   for (const auto& segment : dir.Read()) {
-    EXPECT_EQ(segment.Hnsw(kVec)->Load(irs::Serial)->tails.size(),
+    EXPECT_EQ(segment.Hnsw(kVec)->Load(irs::Serial).tails.size(),
               size_t{kBatch} * irs::HnswCodeTails(kD));
   }
 
@@ -1249,6 +1249,56 @@ TEST(HnswPanoramaBasisTest, Sq8CodesRotateIntoTheSharedBasis) {
     }
   }
   EXPECT_GE(static_cast<double>(hits) / static_cast<double>(total), 0.95);
+}
+
+TEST(HnswPanoramaBasisTest, AnExactScanRotatesItsQueryIntoTheBasis) {
+  constexpr uint32_t kD = irs::kHnswPanoramaMinDim + 40;
+  constexpr size_t kBatch = 8 * kD;
+  constexpr auto kMetric = irs::VectorMetric::InnerProduct;
+  const auto vecs = MakeDecayingVectors(kBatch, 61, kD);
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  auto writer = dir.Session(
+    MakeWriterOptions(kMetric, irs::VectorQuantization::SQ8, 0, kD));
+  AppendBatch(dir, writer, vecs);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1U, reader.size());
+  const auto& index = *reader[0].Hnsw(kVec);
+  ASSERT_TRUE(index.Header().rotated);
+  const auto codes = index.PrepareExact({}, vecs[0], kMetric);
+  ASSERT_NE(nullptr, codes.bound);
+  EXPECT_EQ(index.Load(irs::Serial).codes.data(), codes.codes);
+  EXPECT_EQ(index.Header().record_size, codes.record_size);
+}
+
+TEST(HnswMergeTest, ADonorGraphBuiltWithAnotherMIsNotReused) {
+  const auto vecs = MakeVectors(600, 13);
+  const std::span all{vecs};
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  auto writer = dir.Session(
+    MakeWriterOptions(irs::VectorMetric::L2Sqr, irs::VectorQuantization::None));
+  AppendBatch(dir, writer, all.subspan(0, 500));
+  AppendBatch(dir, writer, all.subspan(500));
+  ASSERT_EQ(2U, dir.Read().size());
+  ASSERT_EQ(8U, dir.Read()[0].Hnsw(kVec)->Load(irs::Serial).graph.M());
+
+  tests::IndexOptions wider;
+  SetAnn(wider, irs::AnnInfo{
+                  .kind = irs::AnnKind::Hnsw,
+                  .index_id = kVec,
+                  .column_id = kVec,
+                  .d = static_cast<int>(kDim),
+                  .metric = irs::VectorMetric::L2Sqr,
+                  .quant = {.kind = irs::VectorQuantization::None},
+                  .m = 16,
+                  .ef_construction = 64,
+                });
+  dir.Merge(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()),
+            wider);
+  const auto merged = dir.Read();
+  ASSERT_EQ(1U, merged.size());
+  EXPECT_EQ(16U, merged[0].Hnsw(kVec)->Load(irs::Serial).graph.M());
 }
 
 // The share of nodes carrying a row above level 0 is what the greedy descent
@@ -1805,8 +1855,7 @@ TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
     const auto reader = dir.Read();
     EXPECT_EQ(1U, reader.size());
     const auto& segment = (reader)[0];
-    const auto data = segment.Hnsw(kVec)->Load(irs::Serial);
-    const auto& graph = data->graph;
+    const auto& graph = segment.Hnsw(kVec)->Load(irs::Serial).graph;
     size_t links = 0;
     size_t near = 0;
     for (uint32_t node = 0; node < kRows; ++node) {

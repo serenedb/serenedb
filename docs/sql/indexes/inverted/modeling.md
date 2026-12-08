@@ -89,7 +89,7 @@ The index only stores what you ask it to -- keep it lean:
 
 ## Limitations
 
-Some column types cannot be searchable keys, and a column or expression is listed once as a key; see the [Inverted Index limitations](./index.md#limitations). To search the fields of a `STRUCT` column, index each field as an expression, such as `(s['id']::INTEGER)`.
+Some column types cannot be searchable keys, and a column or expression takes at most one dictionary as a key; see the [Inverted Index limitations](./index.md#limitations). To search the fields of a `STRUCT` column, index each field as an expression, such as `(s['id']::INTEGER)`.
 
 ## See also
 

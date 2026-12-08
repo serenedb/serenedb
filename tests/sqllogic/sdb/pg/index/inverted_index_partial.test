@@ -7,23 +7,19 @@ INSERT INTO goshandr_subscribers SELECT g, md5(g::text), g % 2 = 0 FROM generate
 
 
 query
-EXPLAIN CREATE INDEX pt_live ON goshandr_subscribers USING inverted(label) WHERE live;
+EXPLAIN (FORMAT compact) CREATE INDEX pt_live ON goshandr_subscribers USING inverted(label) WHERE live;
 ----
 QUERY PLAN
-╭─ EXTENSION ────╮
-╰────────┬───────╯
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+EXTENSION
+  EMPTY_RESULT
 
 
 query
-EXPLAIN CREATE INDEX pt_full ON goshandr_subscribers USING inverted(label);
+EXPLAIN (FORMAT compact) CREATE INDEX pt_full ON goshandr_subscribers USING inverted(label);
 ----
 QUERY PLAN
-╭─ EXTENSION ────╮
-╰────────┬───────╯
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+EXTENSION
+  EMPTY_RESULT
 
 
 statement ok
@@ -38,21 +34,12 @@ count
 
 
 query
-EXPLAIN SELECT x FROM pt_live WHERE label = md5('2'::text);
+EXPLAIN (FORMAT compact) SELECT x FROM pt_live WHERE label = md5('2'::text);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────╮
-│ Index: pt_live                              │
-│ Lookup: search                              │
-│ Index Filter:                               │
-│ ╭─ Term ──────────────────────────────────╮ │
-│ │ Field: label(string)                    │ │
-│ │ Value: c81e728d9d4c2f636f067f89cc14862c │ │
-│ ╰─────────────────────────────────────────╯ │
-│ Column Filter: live                         │
-│ Projections: x                              │
-│ ~400 rows                                   │
-╰─────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=400) Index: pt_live; Lookup: search; Column Filter: live; Projections: x
+  Index Filter:
+    Term {Field: label(string); Value: c81e728d9d4c2f636f067f89cc14862c}
 
 
 query

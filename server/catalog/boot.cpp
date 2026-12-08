@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
@@ -32,6 +33,7 @@
 #include <duckdb/main/connection.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/main/database_manager.hpp>
+#include <duckdb/parser/parsed_data/alter_table_info.hpp>
 #include <duckdb/parser/parsed_data/attach_info.hpp>
 #include <duckdb/storage/temporary_file_manager.hpp>
 #include <filesystem>
@@ -394,6 +396,44 @@ void OpenStorages(SereneDBCatalog& catalog, std::vector<LiveStorage>& live) {
     [&](InvertedIndexEntry& index) { open(*index.Storage(), index); });
 }
 
+void AssignOverloadOids(duckdb::ClientContext& context, BaseCatalog& catalog) {
+  auto& manager = duckdb::DatabaseManager::Get(catalog.GetDatabase());
+  std::vector<duckdb::unique_ptr<duckdb::CreateInfo>> definitions;
+  catalog.ScanSchemas([&](Schema& schema) {
+    for (const auto type : {duckdb::CatalogType::MACRO_ENTRY,
+                            duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
+      schema.Scan(type, [&](duckdb::CatalogEntry& entry) {
+        if (entry.type != type || &entry.ParentCatalog() != &catalog) {
+          return;
+        }
+        auto& function = entry.Cast<duckdb::MacroCatalogEntry>();
+        if (!function.internal) {
+          if (absl::c_count_if(function.macros, [](const auto& overload) {
+                return !overload->oid;
+              }) > 1) {
+            definitions.push_back(function.GetInfo());
+          }
+          return;
+        }
+        bool entry_oid = true;
+        for (auto& overload : function.macros) {
+          if (overload->oid || std::exchange(entry_oid, false)) {
+            continue;
+          }
+          overload->oid = manager.NextOid();
+          catalog.Oids().Alias({&overload->oid, 1}, function.oid);
+        }
+      });
+    }
+  });
+  for (auto& definition : definitions) {
+    context.RunFunctionInTransaction([&] {
+      duckdb::ReplaceDefinitionInfo replace{std::move(definition)};
+      catalog.Alter(context, replace);
+    });
+  }
+}
+
 void RequirePresent(std::span<const LiveStorage> live) {
   irs::containers::FlatHashSet<std::string_view> seen;
   std::vector<const LiveStorage*> first;
@@ -455,10 +495,12 @@ std::string_view ServerDirectory::KindOf(const std::string& path) const {
 
 void Attach(duckdb::ClientContext& context, duckdb::AttachInfo& info,
             std::string_view type, duckdb::AccessMode access_mode,
-            duckdb::AttachVisibility visibility) {
+            duckdb::AttachVisibility visibility,
+            duckdb::optional_idx foreign_server) {
   duckdb::AttachOptions options{info.options, access_mode};
   options.db_type.assign(type);
   options.visibility = visibility;
+  options.foreign_server = foreign_server;
   duckdb::DatabaseManager::Get(context).AttachDatabase(context, info, options);
 }
 
@@ -508,6 +550,8 @@ void InitCatalog(const CatalogStart& start) {
       return InstanceCatalog(context, id);
     };
     transactions.SetReplaying(true);
+    const auto role = context.security.current_role_id;
+    context.security.SetCurrentRole(context, duckdb::DConstants::INVALID_INDEX);
     const auto replayed = log->Replay(
       [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         context.RunFunctionInTransaction(
@@ -518,6 +562,7 @@ void InitCatalog(const CatalogStart& start) {
       duckdb::DatabaseManager::Get(instance).ClaimOid(oids - 1);
     }
     transactions.SetReplaying(false);
+    context.security.SetCurrentRole(context, role);
     initialized = replayed.snapshot;
     clean = opened.owner != OwnerStart::kReplaced && (clean || replayed.clean);
     try {
@@ -541,7 +586,7 @@ void InitCatalog(const CatalogStart& start) {
   }
   context.RunFunctionInTransaction(
     [&] { cluster.Bootstrap(context, start.default_database); });
-  auth::PublishRoles(cluster);
+  cluster.PublishSecurity();
   if (layout.InMemory()) {
     return;
   }
@@ -553,6 +598,9 @@ void InitCatalog(const CatalogStart& start) {
   }
   const auto attached =
     SereneDBDatabases(duckdb::DatabaseManager::Get(instance));
+  for (const auto& db : attached) {
+    AssignOverloadOids(context, db->GetCatalog().Cast<SereneDBCatalog>());
+  }
   std::vector<LiveStorage> stores;
   for (const auto& db : attached) {
     OpenStorages(db->GetCatalog().Cast<SereneDBCatalog>(), stores);
@@ -618,6 +666,7 @@ void InitCatalog(const CatalogStart& start) {
         servers.emplace_back(entry.Cast<ForeignServerCatalogEntry>());
       });
   }
+  context.security.Refresh(context);
   for (auto& server : servers) {
     try {
       context.RunFunctionInTransaction([&] { server.get().Attach(context); });

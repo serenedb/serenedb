@@ -170,13 +170,15 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
   auto& fs = catalog::StorageFileSystem();
   const auto& directory = layout.directory;
   const auto create = [&](const std::string& path) {
+    bool created = false;
     try {
-      return fs.CreateDirectoryExtended(
+      created = fs.CreateDirectoryExtended(
         path, {.mode = duckdb::CreateDirectoryMode::RECURSIVE});
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to create directory '", path,
                 "': ", duckdb::ErrorData{e}.RawMessage());
     }
+    return created;
   };
   const auto take = [](const std::string& path) {
     auto lock = FileLock::Take(path, FileLock::Mode::Exclusive);

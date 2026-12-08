@@ -1151,10 +1151,11 @@ void ReuseExistingScoreColumn(duckdb::Expression& order_expr,
 }
 
 void RewriteSearchCalls(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
+                        duckdb::optional_ptr<duckdb::LogicalOperator> parent,
                         duckdb::unique_ptr<duckdb::LogicalOperator>& root,
                         CallRewrite& rewrite) {
   for (auto& child : plan->children) {
-    RewriteSearchCalls(child, root, rewrite);
+    RewriteSearchCalls(child, *plan, root, rewrite);
   }
 
   const auto& op = *plan;
@@ -1175,8 +1176,8 @@ void RewriteSearchCalls(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      PushdownTsDictAggregates(plan, *root, rewrite.index, rewrite.binder,
-                               rewrite.context);
+      PushdownTsDictAggregates(plan, parent, *root, rewrite.index,
+                               rewrite.binder, rewrite.context);
       if (plan->type ==
           duckdb::LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
         for (auto& g : plan->Cast<duckdb::LogicalAggregate>().groups) {
@@ -1188,7 +1189,7 @@ void RewriteSearchCalls(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_UNNEST:
-      CollapseTsDictUnnest(plan, rewrite.index);
+      CollapseTsDictUnnest(plan, parent, rewrite.index);
       break;
     default:
       break;
@@ -1445,7 +1446,7 @@ void RewriteSearchCallsToColumnRefs(
   if (rewrite.index.AnyScan()) {
     CollectTextCalls(*plan, rewrite);
   }
-  RewriteSearchCalls(plan, plan, rewrite);
+  RewriteSearchCalls(plan, nullptr, plan, rewrite);
 }
 
 bool HasRowOffsets(duckdb::LogicalOperator& op) {

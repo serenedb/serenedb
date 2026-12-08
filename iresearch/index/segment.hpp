@@ -28,7 +28,7 @@
 #include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment_directory.hpp"
-#include "iresearch/utils/blocking_once.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
@@ -37,30 +37,28 @@ class LazyPart {
  public:
   explicit LazyPart(std::shared_ptr<const SegmentFileHold> hold,
                     std::shared_ptr<const Reader> reader = nullptr) noexcept
-    : _hold{std::move(hold)}, _reader{std::move(reader)} {
-    if (_reader) {
-      _once.Call([] {});
+    : _hold{std::move(hold)} {
+    if (reader) {
+      _reader.Get([&] { return std::move(reader); });
     }
   }
   LazyPart(const LazyPart& other) noexcept
-    : LazyPart{other._hold, other.Opened() ? other._reader : nullptr} {}
+    : LazyPart{other._hold, other._reader.Share()} {}
   LazyPart& operator=(const LazyPart&) = delete;
 
   const std::shared_ptr<const SegmentFileHold>& Hold() const noexcept {
     return _hold;
   }
-  bool Opened() const noexcept { return _once.Done(); }
+  bool Opened() const noexcept { return _reader.Done(); }
 
   template<typename Open>
   const Reader& Get(Open&& open) const {
-    _once.Call([&] { _reader = std::forward<Open>(open)(); });
-    return *_reader;
+    return *_reader.Get(std::forward<Open>(open));
   }
 
  private:
   std::shared_ptr<const SegmentFileHold> _hold;
-  mutable BlockingOnce _once;
-  mutable std::shared_ptr<const Reader> _reader;
+  Lazy<std::shared_ptr<const Reader>> _reader;
 };
 
 enum class SegmentPart : uint8_t {

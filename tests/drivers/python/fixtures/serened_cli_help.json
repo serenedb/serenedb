@@ -149,7 +149,7 @@
           "flag": "--http_cors_origins",
           "type": "",
           "defaultValue": "",
-          "description": "CORS allow-origin list for the HTTP/ES API: comma-separated origins or '*' (empty disables CORS). Echoes an allowed Origin and answers preflight OPTIONS.",
+          "description": "CORS allow-origin list for the HTTP/ES API: comma-separated origins or '*' (empty disables CORS). Echoes a listed Origin with credentials allowed, answers '*' without them, and answers preflight OPTIONS.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"

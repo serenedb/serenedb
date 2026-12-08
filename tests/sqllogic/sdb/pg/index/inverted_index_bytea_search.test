@@ -615,23 +615,14 @@ id
 4
 
 query
-EXPLAIN SELECT id FROM bk WHERE k @@ (ts_starts_with('\xc3'::bytea) && ts_levenshtein('é', 1))
+EXPLAIN (FORMAT compact) SELECT id FROM bk WHERE k @@ (ts_starts_with('\xc3'::bytea) && ts_levenshtein('é', 1))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Table: bk                                  │
-│ Index Filter:                              │
-│ ╭─ And ────────────╮                       │
-│ ╰─────────┬────────╯                       │
-│           ├─────────────────────╮          │
-│ ╭─ Starts With ────╮  ╭─ Levenshtein ────╮ │
-│ │ Field: k(string) │  │ Field: k(string) │ │
-│ │ Prefix: \\xc3     │  │ Target: \\xc3\\xa9 │ │
-│ ╰──────────────────╯  │ Max Terms: 50    │ │
-│                       ╰──────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: bk; Projections: id
+  Index Filter:
+    And
+      Starts With {Field: k(string); Prefix: \\xc3}
+      Levenshtein {Field: k(string); Target: \\xc3\\xa9; Max Terms: 50}
 
 # Also when both score with one scorer.
 query
@@ -641,26 +632,14 @@ id	score
 3	2
 
 query
-EXPLAIN SELECT id, BM25(bk_idx.tableoid) AS score FROM bk_idx WHERE k @@ (ts_starts_with('\xc3'::bytea)::score('constant(1)') && ts_levenshtein('é', 1)::score('constant(1)'))
+EXPLAIN (FORMAT compact) SELECT id, BM25(bk_idx.tableoid) AS score FROM bk_idx WHERE k @@ (ts_starts_with('\xc3'::bytea)::score('constant(1)') && ts_levenshtein('é', 1)::score('constant(1)'))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────╮
-│ Index: bk_idx                                              │
-│ Lookup: search                                             │
-│ Index Filter:                                              │
-│ ╭─ And ────────────────────╮                               │
-│ ╰─────────────┬────────────╯                               │
-│               ├─────────────────────────────╮              │
-│ ╭─ Starts With ────────────╮  ╭─ Levenshtein ────────────╮ │
-│ │ Field: k(string)         │  │ Field: k(string)         │ │
-│ │ Prefix: \\xc3             │  │ Target: \\xc3\\xa9         │ │
-│ │ Score: constant(value=1) │  │ Max Terms: 50            │ │
-│ ╰──────────────────────────╯  │ Score: constant(value=1) │ │
-│                               ╰──────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                                │
-│ Projections: id, sdb_inverted_index_score                  │
-│ ~1 row                                                     │
-╰────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: bk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Starts With {Field: k(string); Prefix: \\xc3; Score: constant(value=1)}
+      Levenshtein {Field: k(string); Target: \\xc3\\xa9; Max Terms: 50; Score: constant(value=1)}
 
 # A fuzzy match that compares bytes may start inside a character, so the
 # prefix joins it.
@@ -671,20 +650,12 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM bk WHERE k @@ (ts_starts_with('\xc3'::bytea) && ts_levenshtein('\xc3a8'::bytea, 1))
+EXPLAIN (FORMAT compact) SELECT id FROM bk WHERE k @@ (ts_starts_with('\xc3'::bytea) && ts_levenshtein('\xc3a8'::bytea, 1))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Table: bk            │
-│ Index Filter:        │
-│ ╭─ Levenshtein ────╮ │
-│ │ Field: k(string) │ │
-│ │ Target: \\xc3\\xa8 │ │
-│ │ Max Terms: 50    │ │
-│ ╰──────────────────╯ │
-│ Projections: id      │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Table: bk; Projections: id
+  Index Filter:
+    Levenshtein {Field: k(string); Target: \\xc3\\xa8; Max Terms: 50}
 
 query
 SELECT id FROM bk WHERE k @@ (ts_starts_with('a') && ts_levenshtein('ab', 1)) ORDER BY id

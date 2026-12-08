@@ -21,6 +21,7 @@
 #include "iresearch/index/segment_meta.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
@@ -342,11 +343,16 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
 #endif
 }
 
-duckdb::MemoryStream SealSegment(format_utils::MetaWriter parts) {
-  auto bytes = format_utils::PackMeta(format_utils::Serialized(parts));
-  bytes.Write(absl::little_endian::FromHost32(
-    static_cast<uint32_t>(absl::ComputeCrc32c(format_utils::View(bytes)))));
-  return bytes;
+SegmentMeta ParseSegmentBody(duckdb::DatabaseInstance& db,
+                             const SegmentFiles& files, std::string_view body) {
+  SegmentMeta meta;
+  format_utils::UnpackMeta(
+    [&] { return SegFile(files); }, body,
+    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
+      ReadColumns(in, db, files.Size(kColFile), meta);
+      ReadIndex(in, stream, files, meta);
+    });
+  return meta;
 }
 
 SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
@@ -360,24 +366,18 @@ SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
       absl::little_endian::Load32(bytes.data() + body.size())) {
     Corrupted(files, "does not match its checksum");
   }
-  SegmentMeta meta;
-  format_utils::UnpackMeta(
-    [&] { return SegFile(files); }, body,
-    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
-      ReadColumns(in, db, files.Size(kColFile), meta);
-      ReadIndex(in, stream, files, meta);
-    });
-  return meta;
+  return ParseSegmentBody(db, files, body);
 }
 
 duckdb::MemoryStream WriteSegment(FileTracker& tracker,
                                   format_utils::MetaWriter parts) {
-  auto bytes = SealSegment(parts);
+  auto body = format_utils::Serialized(parts);
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
-  out->WriteData(bytes.GetData(), bytes.GetPosition());
+  format_utils::PackMeta(*out, body);
+  out->Write(absl::little_endian::FromHost32(out->Checksum()));
   tracker.Closed(kSegFile, out->Position());
   out->Close();
-  return bytes;
+  return body;
 }
 
 SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
@@ -386,6 +386,8 @@ SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
   const auto size = files.Size(kSegFile);
   if (const auto blocks = fs.OpenBlockFile(path)) {
     CheckSegSize(files, blocks->GetSize());
+    blocks->Prefetch(0, size);
+    absl::Cleanup evict = [&] { blocks->Evict(0, size); };
     const auto pin = blocks->Pin(0, size);
     return ParseSegmentMeta(
       db, files, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()});

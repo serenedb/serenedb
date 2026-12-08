@@ -155,7 +155,7 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
     }
     w.Commit(seg->rows);
     const auto reader = w.TakeReader();
-    meta = irs::ParseSegmentMeta(CsDb(), tracker.Written(0),
+    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
                                  irs::format_utils::View(irs::WriteSegment(
                                    tracker, [&](duckdb::BinarySerializer& out) {
                                      irs::WriteSegmentColumns(out, *reader);

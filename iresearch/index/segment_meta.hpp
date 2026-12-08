@@ -58,7 +58,8 @@ struct IndexInputs {
 
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta);
 
-duckdb::MemoryStream SealSegment(format_utils::MetaWriter parts);
+SegmentMeta ParseSegmentBody(duckdb::DatabaseInstance& db,
+                             const SegmentFiles& files, std::string_view body);
 
 SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
                              const SegmentFiles& files, std::string_view bytes);

@@ -549,8 +549,9 @@ std::string MetaTag() { return "meta"; }
 }  // namespace
 
 TEST_P(FormatTestCase, format_utils_meta) {
-  const auto meta = irs::format_utils::PackMeta(
-    irs::format_utils::Serialized([](duckdb::BinarySerializer& out) {
+  duckdb::MemoryStream meta;
+  irs::format_utils::PackMeta(
+    meta, irs::format_utils::Serialized([](duckdb::BinarySerializer& out) {
       out.WriteProperty<uint32_t>(0, "value", 42);
     }));
   uint32_t value = 0;
@@ -564,8 +565,9 @@ TEST_P(FormatTestCase, format_utils_meta) {
 
 TEST_P(FormatTestCase, format_utils_meta_rejects_an_unknown_field) {
   const auto read = [&](bool unknown) {
-    const auto meta = irs::format_utils::PackMeta(
-      irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
+    duckdb::MemoryStream meta;
+    irs::format_utils::PackMeta(
+      meta, irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
         out.WriteProperty<uint32_t>(0, "value", 42);
         if (unknown) {
           out.WriteProperty<uint32_t>(1, "layout", 1);
@@ -594,14 +596,16 @@ TEST_P(FormatTestCase, format_utils_meta_rejects_an_unknown_field) {
 TEST_P(FormatTestCase, format_utils_meta_packs) {
   constexpr uint32_t kValues = 10000;
   const auto write = [] {
-    return std::string{irs::format_utils::View(irs::format_utils::PackMeta(
-      irs::format_utils::Serialized([](duckdb::BinarySerializer& meta) {
+    duckdb::MemoryStream packed;
+    irs::format_utils::PackMeta(
+      packed, irs::format_utils::Serialized([](duckdb::BinarySerializer& meta) {
         meta.WriteList(
           0, "values", kValues,
           [](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
             list.WriteElement<uint32_t>(static_cast<uint32_t>(i % 100));
           });
-      })))};
+      }));
+    return std::string{irs::format_utils::View(packed)};
   };
   const auto read = [&](const std::string& meta) {
     std::vector<uint32_t> values;
@@ -636,10 +640,12 @@ TEST_P(FormatTestCase, format_utils_meta_packs) {
 
 TEST_P(FormatTestCase, format_utils_meta_keeps_a_small_meta_plain) {
   const auto write = [] {
-    return std::string{irs::format_utils::View(irs::format_utils::PackMeta(
-      irs::format_utils::Serialized([](duckdb::BinarySerializer& meta) {
+    duckdb::MemoryStream packed;
+    irs::format_utils::PackMeta(
+      packed, irs::format_utils::Serialized([](duckdb::BinarySerializer& meta) {
         meta.WriteProperty<uint32_t>(0, "value", 42);
-      })))};
+      }));
+    return std::string{irs::format_utils::View(packed)};
   };
   const auto read = [](const std::string& meta) {
     uint32_t value = 0;
@@ -673,14 +679,17 @@ TEST_P(FormatTestCase, format_utils_meta_is_never_larger_packed) {
   }
   duckdb::FaultPoints::Disarm(kUnpacked);
   const auto write = [](uint32_t count, uint32_t period) {
-    return std::string{irs::format_utils::View(irs::format_utils::PackMeta(
+    duckdb::MemoryStream packed;
+    irs::format_utils::PackMeta(
+      packed,
       irs::format_utils::Serialized([&](duckdb::BinarySerializer& meta) {
         meta.WriteList(
           0, "values", count,
           [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
             list.WriteElement<uint32_t>(static_cast<uint32_t>(i % period));
           });
-      })))};
+      }));
+    return std::string{irs::format_utils::View(packed)};
   };
   const auto read = [](const std::string& meta, uint32_t count,
                        uint32_t period) {

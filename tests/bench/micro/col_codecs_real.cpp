@@ -337,7 +337,7 @@ void OpenReader(ColSeg& seg) {
   auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
   const auto files = ColFiles(fs, seg.path.string());
   auto meta =
-    irs::ParseSegmentMeta(CsDb(), files, irs::format_utils::View(seg.meta));
+    irs::ParseSegmentBody(CsDb(), files, irs::format_utils::View(seg.meta));
   seg.reader = std::make_unique<irs::SegmentReader>(
     CsDb(),
     irs::format_utils::OpenInput(
@@ -460,7 +460,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
               std::string_view seg, const ColArm& arm) {
   const auto& data = Data();
   const auto files = ColFiles(fs, root);
-  auto meta = irs::ParseSegmentMeta(CsDb(), files, seg);
+  auto meta = irs::ParseSegmentBody(CsDb(), files, seg);
   irs::SegmentReader reader{
     CsDb(),
     irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),

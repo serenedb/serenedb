@@ -81,20 +81,28 @@ duckdb::MemoryStream Serialized(MetaWriter write) {
   return raw;
 }
 
-duckdb::MemoryStream PackMeta(duckdb::MemoryStream object) {
-  SDB_IF_FAILURE("irs::MetaUnpacked") { return object; }
+void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object) {
+  const auto plain = [&] {
+    out.WriteData(object.GetData(), object.GetPosition());
+  };
+  SDB_IF_FAILURE("irs::MetaUnpacked") {
+    plain();
+    return;
+  }
   const auto packed = compression::Compress(
     compression::kLz4, {object.GetData(), object.GetPosition()});
-  const auto plain = object.GetPosition() - sizeof(duckdb::field_id_t);
-  if (sizeof(duckdb::field_id_t) + compression::PackedBytes(packed) >= plain) {
-    return object;
+  if (sizeof(duckdb::field_id_t) + compression::PackedBytes(packed) >=
+      object.GetPosition() - sizeof(duckdb::field_id_t)) {
+    plain();
+    return;
   }
-  return Serialized([&](duckdb::BinarySerializer& meta) {
-    meta.WriteObject(kMetaFieldPacked, "packed",
-                     [&](duckdb::BinarySerializer& object) {
-                       compression::WritePacked(object, packed);
-                     });
-  });
+  duckdb::BinarySerializer meta{out};
+  meta.Begin();
+  meta.WriteObject(kMetaFieldPacked, "packed",
+                   [&](duckdb::BinarySerializer& object) {
+                     compression::WritePacked(object, packed);
+                   });
+  meta.End();
 }
 
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {

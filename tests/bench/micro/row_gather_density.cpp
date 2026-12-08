@@ -183,7 +183,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     }
     writer.Commit(c->windows * kWindow);
     const auto reader = writer.TakeReader();
-    meta = irs::ParseSegmentMeta(CsDb(), tracker.Written(0),
+    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
                                  irs::format_utils::View(irs::WriteSegment(
                                    tracker, [&](duckdb::BinarySerializer& out) {
                                      irs::WriteSegmentColumns(out, *reader);

@@ -1285,7 +1285,7 @@ def test_reindex_forwards_the_notices_of_its_scan(tmp_path):
             cur.execute(
                 f'CREATE VIEW "{name}" AS SELECT id, any_value(body) AS body '
                 f"FROM read_parquet('{tmp_path}/{name}_*.parquet') "
-                "GROUP BY id OFFSET 0")
+                "GROUP BY id OFFSET 1")
             cur.execute(
                 f'CREATE INDEX "{name}_idx" ON "{name}" '
                 "USING inverted (id, body) "

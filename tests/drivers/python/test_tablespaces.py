@@ -564,8 +564,8 @@ def test_a_request_that_never_connects_is_retried_whatever_its_method(
                     "USE_SSL false, SCOPE 's3://bucket')")
                 conn.execute("SET GLOBAL logging_storage = 'memory'")
                 conn.execute("CALL enable_logging('HTTP')")
-                fake.keep_alive = False
-                fake.close_after("HEAD", 1)
+                fake.server.shutdown()
+                fake.server.server_close()
                 with pytest.raises(psycopg.Error):
                     conn.execute(
                         "COPY (SELECT i, repeat('x', 100) AS s FROM range(400000) t(i)) "
@@ -573,10 +573,10 @@ def test_a_request_that_never_connects_is_retried_whatever_its_method(
                 attempts = conn.execute(
                     "SELECT count(*) FROM sdb_logs_parsed('HTTP') "
                     "WHERE request.type = 'POST' AND request.url LIKE %s",
-                    ("%uploads%",)).fetchone()[0]
+                    ("%/bucket/closing/big.csv?%",)).fetchone()[0]
         finally:
             server.stop()
-    assert fake.requests["HEAD"] == 1 and fake.requests["CREATE_UPLOAD"] == 0, fake.requests
+    assert not fake.requests, fake.requests
     assert attempts == 4, attempts
 
 

@@ -1066,7 +1066,9 @@ _TS_US = _micros_since_2000(2024, 1, 2, 3, 4, 5, 123456)
          _record((23, struct.pack("!i", 1)), (25, b"x")), b"x"),
         ("select ($1::MAP(VARCHAR, INTEGER))['k']", 1,
          _array_of(2249, _record((25, b"k"), (23, struct.pack("!i", 1)))), b"1"),
-        ("select $1::bignum = '123'::bignum", 1, b"\x00\x01", "22P03"),
+        ("select $1::bignum = '1" + "0" * 40 + "'::bignum", 1,
+         struct.pack("!hhHHh", 1, 10, 0, 0, 1), b"t"),
+        ("select $1::bignum = '123'::bignum", 1, b"\x00\x01", "08P01"),
     ],
 )
 def test_parameter_of_a_duckdb_type(conn, sql, fmt, param, expected):

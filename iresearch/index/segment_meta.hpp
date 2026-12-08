@@ -25,7 +25,6 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -69,12 +68,13 @@ void WriteSegmentColumns(duckdb::BinarySerializer& out,
                          const ColumnsMeta& meta);
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta);
 
-std::string SealSegment(format_utils::MetaWriter parts);
+duckdb::MemoryStream SealSegment(format_utils::MetaWriter parts);
 
 SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
                              const SegmentFiles& files, std::string_view bytes);
 
-std::string WriteSegment(FileTracker& tracker, format_utils::MetaWriter parts);
+duckdb::MemoryStream WriteSegment(FileTracker& tracker,
+                                  format_utils::MetaWriter parts);
 
 SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                         std::string_view root, const SegmentFiles& files);

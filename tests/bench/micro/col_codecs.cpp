@@ -190,11 +190,12 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
     bytes += block.byte_size;
   }
   if (meta) {
-    *meta = irs::ParseSegmentMeta(
-      CsDb(), {.sizes = tracker.Files()},
-      irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-        irs::WriteSegmentColumns(out, reader->Meta());
-      }));
+    *meta =
+      irs::ParseSegmentMeta(CsDb(), {.sizes = tracker.Files()},
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker, [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, reader->Meta());
+                              })));
   }
   return bytes;
 }

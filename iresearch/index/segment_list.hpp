@@ -22,10 +22,10 @@
 
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb_versions/storage_version.hpp>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -49,7 +49,7 @@ SegmentEntry ReadSegmentEntry(duckdb::BinaryDeserializer& in,
                               duckdb::StorageVersion version,
                               std::string_view source);
 
-std::string WriteSegmentList(std::span<const Segment* const> segments);
+duckdb::MemoryStream WriteSegmentList(std::span<const Segment* const> segments);
 
 std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,

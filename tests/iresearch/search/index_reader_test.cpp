@@ -297,8 +297,9 @@ TEST(segment_test, segment_list_round_trip) {
   for (const auto& segment : reader) {
     listed.push_back(&segment.Base());
   }
-  const auto opened =
-    irs::OpenSegmentList(Unowned(dir, dir.Fs()), irs::WriteSegmentList(listed));
+  const auto opened = irs::OpenSegmentList(
+    Unowned(dir, dir.Fs()),
+    irs::format_utils::View(irs::WriteSegmentList(listed)));
   ASSERT_EQ(listed.size(), opened.size());
   for (size_t i = 0; i != listed.size(); ++i) {
     EXPECT_EQ(listed[i]->Files(), opened[i]->Files());
@@ -307,14 +308,15 @@ TEST(segment_test, segment_list_round_trip) {
     EXPECT_NE(nullptr, opened[i]->Column(kName));
   }
 
-  std::string newer;
+  duckdb::MemoryStream newer;
   {
     const tests::FakeBuild build{2, 1, 2};
     newer = irs::WriteSegmentList(listed);
   }
   const tests::FakeBuild older{1, 1, 1};
   try {
-    irs::OpenSegmentList(Unowned(dir, dir.Fs()), newer);
+    irs::OpenSegmentList(Unowned(dir, dir.Fs()),
+                         irs::format_utils::View(newer));
     ADD_FAILURE() << "opened a segment list of a newer storage version";
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();

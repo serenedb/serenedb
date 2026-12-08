@@ -206,7 +206,7 @@ struct Data {
   std::vector<bstring> misses;
   std::vector<std::vector<bstring>> batches;
   std::string root;
-  std::string meta;
+  duckdb::MemoryStream meta;
   irs::SegmentFiles files;
   irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentReader> fields;
@@ -250,7 +250,8 @@ void Write(Data& data) {
 void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  auto meta = irs::ParseSegmentMeta(db, data.files, data.meta);
+  auto meta =
+    irs::ParseSegmentMeta(db, data.files, irs::format_utils::View(data.meta));
   data.fields = std::make_unique<irs::SegmentReader>(
     db, fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(

@@ -44,9 +44,14 @@ using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&,
                                           duckdb::InputFileReader&)>;
 using MetaName = absl::FunctionRef<std::string()>;
 
-std::string Serialized(MetaWriter write);
+inline std::string_view View(const duckdb::MemoryStream& stream) noexcept {
+  return {reinterpret_cast<const char*>(stream.GetData()),
+          static_cast<size_t>(stream.GetPosition())};
+}
 
-std::string PackMeta(std::string object);
+duckdb::MemoryStream Serialized(MetaWriter write);
+
+duckdb::MemoryStream PackMeta(duckdb::MemoryStream object);
 
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
 

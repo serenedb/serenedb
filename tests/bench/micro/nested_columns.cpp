@@ -193,11 +193,12 @@ void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
   w.Commit(row);
   if (meta) {
     const auto reader = w.TakeReader();
-    *meta = irs::ParseSegmentMeta(
-      CsDb(), {.sizes = tracker.Files()},
-      irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-        irs::WriteSegmentColumns(out, reader->Meta());
-      }));
+    *meta =
+      irs::ParseSegmentMeta(CsDb(), {.sizes = tracker.Files()},
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker, [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, reader->Meta());
+                              })));
   }
 }
 

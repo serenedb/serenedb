@@ -345,11 +345,10 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const IndexMeta& meta) {
 #endif
 }
 
-std::string SealSegment(format_utils::MetaWriter parts) {
+duckdb::MemoryStream SealSegment(format_utils::MetaWriter parts) {
   auto bytes = format_utils::PackMeta(format_utils::Serialized(parts));
-  const auto checksum = absl::little_endian::FromHost32(
-    static_cast<uint32_t>(absl::ComputeCrc32c(bytes)));
-  bytes.append(reinterpret_cast<const char*>(&checksum), sizeof(checksum));
+  bytes.Write(absl::little_endian::FromHost32(
+    static_cast<uint32_t>(absl::ComputeCrc32c(format_utils::View(bytes)))));
   return bytes;
 }
 
@@ -374,11 +373,11 @@ SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
   return meta;
 }
 
-std::string WriteSegment(FileTracker& tracker, format_utils::MetaWriter parts) {
+duckdb::MemoryStream WriteSegment(FileTracker& tracker,
+                                  format_utils::MetaWriter parts) {
   auto bytes = SealSegment(parts);
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
-  out->WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(bytes.data()),
-                 bytes.size());
+  out->WriteData(bytes.GetData(), bytes.GetPosition());
   tracker.Closed(kSegFile, out->Position());
   out->Close();
   return bytes;

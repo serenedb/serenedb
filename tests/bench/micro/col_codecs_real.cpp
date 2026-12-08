@@ -295,7 +295,7 @@ bool Stale() { return std::getenv("SDB_BENCH_STALE") != nullptr; }
 
 struct ColSeg {
   std::filesystem::path path;
-  std::string meta;
+  duckdb::MemoryStream meta;
   std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t bytes = 0;
@@ -335,7 +335,8 @@ irs::SegmentFiles ColFiles(duckdb::FileSystem& fs, std::string_view root) {
 void OpenReader(ColSeg& seg) {
   auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
   const auto files = ColFiles(fs, seg.path.string());
-  auto meta = irs::ParseSegmentMeta(CsDb(), files, seg.meta);
+  auto meta =
+    irs::ParseSegmentMeta(CsDb(), files, irs::format_utils::View(seg.meta));
   seg.reader = std::make_unique<irs::SegmentReader>(
     CsDb(), fs, seg.path.string(), kSeg, files.Size(irs::kColFile),
     std::move(meta.columns), duckdb::MappedFileAccess::RANDOM);
@@ -444,7 +445,7 @@ std::shared_ptr<const irs::SegmentReader> ColWrite(irs::FileTracker& tracker,
   return w.TakeReader();
 }
 
-std::string ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
+duckdb::MemoryStream ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
   const auto written = ColWrite(tracker, arm);
   return irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
     irs::WriteSegmentColumns(out, written->Meta());
@@ -794,7 +795,8 @@ ColSeg& GetColSeg(const ColArm* arm) {
     const auto root = slot->path.string();
     irs::FileTracker tracker{fs, root, kSeg};
     slot->meta = ColBuild(tracker, *arm);
-    const auto built = Measure(fs, root, slot->meta, *arm);
+    const auto built =
+      Measure(fs, root, irs::format_utils::View(slot->meta), *arm);
     slot->bytes = built.bytes;
     slot->ours = built.ours;
     OpenReader(*slot);
@@ -826,7 +828,7 @@ void ColSeal(benchmark::State& state, const ColArm* arm) {
   duckdb::MemoryFileSystem fs;
   irs::FileTracker tracker{fs, kRoot, kSeg};
   const auto meta = ColBuild(tracker, *arm);
-  const auto built = Measure(fs, kRoot, meta, *arm);
+  const auto built = Measure(fs, kRoot, irs::format_utils::View(meta), *arm);
   Counters(state, built.bytes, built.ours);
 }
 

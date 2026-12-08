@@ -123,7 +123,8 @@ SegmentEntry ReadSegmentEntry(duckdb::BinaryDeserializer& in,
   return segment;
 }
 
-std::string WriteSegmentList(std::span<const Segment* const> segments) {
+duckdb::MemoryStream WriteSegmentList(
+  std::span<const Segment* const> segments) {
   return format_utils::Serialized([&](duckdb::BinarySerializer& out) {
     out.WriteProperty<uint64_t>(
       kListVersion, "version",

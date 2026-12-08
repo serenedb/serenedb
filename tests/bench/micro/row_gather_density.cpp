@@ -182,11 +182,12 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     }
     writer.Commit(c->windows * kWindow);
     const auto reader = writer.TakeReader();
-    meta = irs::ParseSegmentMeta(
-      CsDb(), {.sizes = tracker.Files()},
-      irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-        irs::WriteSegmentColumns(out, reader->Meta());
-      }));
+    meta =
+      irs::ParseSegmentMeta(CsDb(), {.sizes = tracker.Files()},
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker, [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, reader->Meta());
+                              })));
     col_size = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
   con.Query("SET force_compression = 'auto'");

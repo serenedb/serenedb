@@ -161,8 +161,9 @@ std::shared_ptr<const Segment> OpenWritten(
     if (directory->Pack()) {
       CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
     }
-    reader = OpenReader(*directory, files,
-                        ParseSegmentMeta(directory->Db(), files, bytes));
+    reader = OpenReader(
+      *directory, files,
+      ParseSegmentMeta(directory->Db(), files, format_utils::View(bytes)));
   } else {
     columns->OpenIndex(std::move(index), directory->Hnsw());
     reader = std::move(columns);

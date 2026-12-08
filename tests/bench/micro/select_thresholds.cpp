@@ -134,11 +134,12 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     }
     writer.Commit(w);
     const auto reader = writer.TakeReader();
-    meta = irs::ParseSegmentMeta(
-      CsDb(), {.sizes = tracker.Files()},
-      irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-        irs::WriteSegmentColumns(out, reader->Meta());
-      }));
+    meta =
+      irs::ParseSegmentMeta(CsDb(), {.sizes = tracker.Files()},
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker, [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, reader->Meta());
+                              })));
     col_size = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
   blk->reader = std::make_unique<irs::SegmentReader>(

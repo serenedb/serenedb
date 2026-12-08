@@ -42,6 +42,7 @@
 #include <duckdb/main/prepared_statement.hpp>
 #include <duckdb/main/query_result.hpp>
 #include <exception>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/store/storage.hpp>
@@ -438,7 +439,8 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
       segments.push_back(&segment);
     }
     image.push_back({.name = std::string{kSegmentsFile},
-                     .bytes = irs::WriteSegmentList(segments)});
+                     .bytes = std::string{irs::format_utils::View(
+                       irs::WriteSegmentList(segments))}});
     image.push_back(
       {.name = std::string{kLayoutFile}, .bytes = DescribeLayout(*table)});
   });

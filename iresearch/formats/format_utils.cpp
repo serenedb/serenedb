@@ -84,7 +84,7 @@ void Deserialize(MetaName what, duckdb::InputFileReader& stream,
 
 }  // namespace
 
-std::string Serialized(MetaWriter write) {
+duckdb::MemoryStream Serialized(MetaWriter write) {
   duckdb::MemoryStream raw;
   {
     duckdb::BinarySerializer serializer{raw};
@@ -92,16 +92,14 @@ std::string Serialized(MetaWriter write) {
     write(serializer);
     serializer.End();
   }
-  return {reinterpret_cast<const char*>(raw.GetData()),
-          static_cast<size_t>(raw.GetPosition())};
+  return raw;
 }
 
-std::string PackMeta(std::string object) {
+duckdb::MemoryStream PackMeta(duckdb::MemoryStream object) {
   SDB_IF_FAILURE("irs::MetaUnpacked") { return object; }
   const auto packed = compression::Compress(
-    compression::kLz4,
-    {reinterpret_cast<const byte_type*>(object.data()), object.size()});
-  const auto plain = object.size() - sizeof(duckdb::field_id_t);
+    compression::kLz4, {object.GetData(), object.GetPosition()});
+  const auto plain = object.GetPosition() - sizeof(duckdb::field_id_t);
   if (sizeof(duckdb::field_id_t) + compression::PackedBytes(packed) >= plain) {
     return object;
   }

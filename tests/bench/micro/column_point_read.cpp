@@ -291,11 +291,12 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
     }
     w.Commit(rows);
     const auto reader = w.TakeReader();
-    meta = irs::ParseSegmentMeta(
-      CsDb(), {.sizes = tracker.Files()},
-      irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-        irs::WriteSegmentColumns(out, reader->Meta());
-      }));
+    meta =
+      irs::ParseSegmentMeta(CsDb(), {.sizes = tracker.Files()},
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker, [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, reader->Meta());
+                              })));
     col_size = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
   seg->reader = std::make_unique<irs::SegmentReader>(

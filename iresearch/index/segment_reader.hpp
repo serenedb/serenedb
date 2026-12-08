@@ -60,10 +60,6 @@ class SegmentReader final {
   SegmentReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                 std::string_view root, const SegmentFiles& files,
                 SegmentMeta&& meta, HnswBases& hnsw);
-  SegmentReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                std::string_view root, std::string_view segment_name,
-                uint64_t size, SegmentMeta&& meta,
-                duckdb::MappedFileAccess access);
   SegmentReader(duckdb::DatabaseInstance& db,
                 duckdb::shared_ptr<duckdb::InputFile>&& file,
                 SegmentMeta&& meta);

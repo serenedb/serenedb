@@ -61,6 +61,7 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/store/storage.hpp>
@@ -338,8 +339,11 @@ void OpenReader(ColSeg& seg) {
   auto meta =
     irs::ParseSegmentMeta(CsDb(), files, irs::format_utils::View(seg.meta));
   seg.reader = std::make_unique<irs::SegmentReader>(
-    CsDb(), fs, seg.path.string(), kSeg, files.Size(irs::kColFile),
-    std::move(meta), duckdb::MappedFileAccess::RANDOM);
+    CsDb(),
+    irs::format_utils::OpenInput(
+      fs, seg.path.string(), irs::FileName(kSeg, irs::kColFile),
+      files.Size(irs::kColFile), duckdb::MappedFileAccess::RANDOM),
+    std::move(meta));
   seg.col = seg.reader->Column(kField);
   if (seg.col == nullptr) {
     std::fprintf(stderr, "col_codecs_real: column missing\n");
@@ -457,13 +461,12 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
   const auto& data = Data();
   const auto files = ColFiles(fs, root);
   auto meta = irs::ParseSegmentMeta(CsDb(), files, seg);
-  irs::SegmentReader reader{CsDb(),
-                            fs,
-                            root,
-                            kSeg,
-                            files.Size(irs::kColFile),
-                            std::move(meta),
-                            duckdb::MappedFileAccess::SEQUENTIAL};
+  irs::SegmentReader reader{
+    CsDb(),
+    irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
+                                 files.Size(irs::kColFile),
+                                 duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta)};
   const auto* col = reader.Column(kField);
   if (col == nullptr) {
     std::fprintf(stderr, "col_codecs_real: column missing\n");

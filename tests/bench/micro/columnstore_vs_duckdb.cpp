@@ -50,6 +50,7 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -162,8 +163,11 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   seg->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(), seg->fs, kRoot, kSeg, col_size, std::move(meta),
-    duckdb::MappedFileAccess::SEQUENTIAL);
+    CsDb(),
+    irs::format_utils::OpenInput(seg->fs, kRoot,
+                                 irs::FileName(kSeg, irs::kColFile), col_size,
+                                 duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta));
   seg->col = seg->reader->Column(kField);
   if (seg->col == nullptr) {
     std::fprintf(stderr, "BuildSeg: column missing\n");

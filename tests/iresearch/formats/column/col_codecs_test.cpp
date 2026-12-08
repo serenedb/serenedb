@@ -75,6 +75,7 @@
 #include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/column/list_ingest.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -4321,13 +4322,13 @@ TEST_F(ColCodecsTest, CorruptedSegmentDictionariesAreRejected) {
     };
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
-      irs::SegmentReader r{Db(),
-                           dir.Fs(),
-                           dir.Root(),
-                           kSeg,
-                           dir.Written(kSeg).Size(irs::kColFile),
-                           std::move(meta),
-                           duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentReader r{
+        Db(),
+        irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
+                                     irs::FileName(kSeg, irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     duckdb::MappedFileAccess::RANDOM),
+        std::move(meta)};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
@@ -4415,13 +4416,13 @@ TEST_F(ColCodecsTest, CorruptedFsstPlusPrefixesAreRejected) {
     };
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
-      irs::SegmentReader r{Db(),
-                           dir.Fs(),
-                           dir.Root(),
-                           kSeg,
-                           dir.Written(kSeg).Size(irs::kColFile),
-                           std::move(meta),
-                           duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentReader r{
+        Db(),
+        irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
+                                     irs::FileName(kSeg, irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     duckdb::MappedFileAccess::RANDOM),
+        std::move(meta)};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
@@ -4515,13 +4516,13 @@ TEST_F(ColCodecsTest, CorruptedOnPairDictionariesAreRejected) {
     };
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
-      irs::SegmentReader r{Db(),
-                           dir.Fs(),
-                           dir.Root(),
-                           kSeg,
-                           dir.Written(kSeg).Size(irs::kColFile),
-                           std::move(meta),
-                           duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentReader r{
+        Db(),
+        irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
+                                     irs::FileName(kSeg, irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     duckdb::MappedFileAccess::RANDOM),
+        std::move(meta)};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
@@ -4676,13 +4677,13 @@ TEST_F(ColCodecsTest, CorruptedFsst12TablesAreRejected) {
     };
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
-      irs::SegmentReader r{Db(),
-                           dir.Fs(),
-                           dir.Root(),
-                           kSeg,
-                           dir.Written(kSeg).Size(irs::kColFile),
-                           std::move(meta),
-                           duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentReader r{
+        Db(),
+        irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
+                                     irs::FileName(kSeg, irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     duckdb::MappedFileAccess::RANDOM),
+        std::move(meta)};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
@@ -4749,13 +4750,13 @@ TEST_F(ColCodecsTest, CorruptedFrameRangesAreRejectedByPointReads) {
     tests::IndexDir dir{Db(), path.string()};
     const auto fetch = [&] {
       auto meta = dir.ReadMeta(kSeg);
-      irs::SegmentReader r{Db(),
-                           dir.Fs(),
-                           dir.Root(),
-                           kSeg,
-                           dir.Written(kSeg).Size(irs::kColFile),
-                           std::move(meta),
-                           duckdb::MappedFileAccess::RANDOM};
+      irs::SegmentReader r{
+        Db(),
+        irs::format_utils::OpenInput(dir.Fs(), dir.Root(),
+                                     irs::FileName(kSeg, irs::kColFile),
+                                     dir.Written(kSeg).Size(irs::kColFile),
+                                     duckdb::MappedFileAccess::RANDOM),
+        std::move(meta)};
       const auto* col = r.Column(kField);
       irs::ColumnReader::PointReader cursor{r, *col};
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};

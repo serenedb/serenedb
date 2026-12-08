@@ -47,9 +47,12 @@ std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
   }
   auto meta = dir.ReadMeta(segment_name);
   return std::make_unique<SegmentReader>(
-    dir.Db(), dir.Fs(), dir.Root(), segment_name,
-    dir.Written(segment_name).Size(kColFile), std::move(meta),
-    duckdb::MappedFileAccess::SEQUENTIAL);
+    dir.Db(),
+    format_utils::OpenInput(dir.Fs(), dir.Root(),
+                            FileName(segment_name, kColFile),
+                            dir.Written(segment_name).Size(kColFile),
+                            duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta));
 }
 
 SegmentReader OpenColReader(const ::tests::IndexDir& dir,
@@ -58,12 +61,11 @@ SegmentReader OpenColReader(const ::tests::IndexDir& dir,
                 ? dir.ReadMeta(segment_name)
                 : SegmentMeta{};
   return SegmentReader{dir.Db(),
-                       dir.Fs(),
-                       dir.Root(),
-                       segment_name,
-                       dir.Written(segment_name).Size(kColFile),
-                       std::move(meta),
-                       duckdb::MappedFileAccess::SEQUENTIAL};
+                       format_utils::OpenInput(
+                         dir.Fs(), dir.Root(), FileName(segment_name, kColFile),
+                         dir.Written(segment_name).Size(kColFile),
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       std::move(meta)};
 }
 
 uint64_t ColFileId(SegmentReader& reader, const ColumnReader& col) {

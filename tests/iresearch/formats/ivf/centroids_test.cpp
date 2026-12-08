@@ -30,6 +30,7 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
@@ -473,13 +474,12 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   WriteVectorColumn(dir, *db.instance, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");
-  SegmentReader r{dir.Db(),
-                  dir.Fs(),
-                  dir.Root(),
-                  "seg",
-                  dir.Written("seg").Size(kColFile),
-                  std::move(meta),
-                  duckdb::MappedFileAccess::SEQUENTIAL};
+  SegmentReader r{
+    dir.Db(),
+    format_utils::OpenInput(dir.Fs(), dir.Root(), FileName("seg", kColFile),
+                            dir.Written("seg").Size(kColFile),
+                            duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta)};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 
@@ -502,13 +502,12 @@ TEST(centroids_builder_test,
   WriteVectorColumn(dir, *db.instance, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");
-  SegmentReader r{dir.Db(),
-                  dir.Fs(),
-                  dir.Root(),
-                  "seg",
-                  dir.Written("seg").Size(kColFile),
-                  std::move(meta),
-                  duckdb::MappedFileAccess::SEQUENTIAL};
+  SegmentReader r{
+    dir.Db(),
+    format_utils::OpenInput(dir.Fs(), dir.Root(), FileName("seg", kColFile),
+                            dir.Written("seg").Size(kColFile),
+                            duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta)};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 

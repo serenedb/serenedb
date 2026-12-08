@@ -53,6 +53,7 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -142,8 +143,11 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   blk->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(), blk->fs, kRoot, kSegName, col_size, std::move(meta),
-    duckdb::MappedFileAccess::SEQUENTIAL);
+    CsDb(),
+    irs::format_utils::OpenInput(
+      blk->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
+      duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta));
   const auto* col = blk->reader->Column(kField);
   if (col == nullptr) {
     std::fprintf(stderr, "BuildBlk(%s): column missing\n", shape.name);

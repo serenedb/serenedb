@@ -2851,12 +2851,11 @@ TEST_F(ColumnReaderTest, PointReadsPrefetchTheirBlockUnlessRandomAccess) {
   ScriptedFileSystem fs{mem.Fs()};
   auto meta = mem.ReadMeta("seg");
   irs::SegmentReader r{Db(),
-                       fs,
-                       mem.Root(),
-                       "seg",
-                       mem.Written("seg").Size(irs::kColFile),
-                       std::move(meta),
-                       duckdb::MappedFileAccess::SEQUENTIAL};
+                       irs::format_utils::OpenInput(
+                         fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile),
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       std::move(meta)};
   ASSERT_NE(fs.mapped, nullptr);
   auto& prefetched = fs.mapped->prefetched;
   const auto& col = *r.Column(kS);
@@ -2910,12 +2909,11 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
   ScriptedFileSystem fs{mem.Fs()};
   auto meta = mem.ReadMeta("seg");
   irs::SegmentReader r{Db(),
-                       fs,
-                       mem.Root(),
-                       "seg",
-                       mem.Written("seg").Size(irs::kColFile),
-                       std::move(meta),
-                       duckdb::MappedFileAccess::SEQUENTIAL};
+                       irs::format_utils::OpenInput(
+                         fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile),
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       std::move(meta)};
   ASSERT_NE(fs.mapped, nullptr);
   auto& prefetched = fs.mapped->prefetched;
   const auto& col = *r.Column(kS);
@@ -2998,12 +2996,11 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
   ScriptedFileSystem fs{mem.Fs()};
   auto meta = mem.ReadMeta("seg");
   irs::SegmentReader r{Db(),
-                       fs,
-                       mem.Root(),
-                       "seg",
-                       mem.Written("seg").Size(irs::kColFile),
-                       std::move(meta),
-                       duckdb::MappedFileAccess::SEQUENTIAL};
+                       irs::format_utils::OpenInput(
+                         fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile),
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       std::move(meta)};
   ASSERT_NE(fs.mapped, nullptr);
   auto& mapping = *fs.mapped;
   ASSERT_TRUE(absl::c_any_of(r.Column(kRuns)->DataBlocks(),
@@ -3163,12 +3160,11 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   ScriptedFileSystem fs{mem.Fs()};
   auto meta = mem.ReadMeta("seg");
   irs::SegmentReader r{Db(),
-                       fs,
-                       mem.Root(),
-                       "seg",
-                       mem.Written("seg").Size(irs::kColFile),
-                       std::move(meta),
-                       duckdb::MappedFileAccess::SEQUENTIAL};
+                       irs::format_utils::OpenInput(
+                         fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile),
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       std::move(meta)};
   ASSERT_NE(fs.mapped, nullptr);
   auto& mapping = *fs.mapped;
   const auto& col = *r.Column(kWide);

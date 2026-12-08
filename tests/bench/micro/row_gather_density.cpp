@@ -33,6 +33,7 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -191,8 +192,11 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   }
   con.Query("SET force_compression = 'auto'");
   c->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(), c->fs, kRoot, kSegName, col_size, std::move(meta),
-    duckdb::MappedFileAccess::SEQUENTIAL);
+    CsDb(),
+    irs::format_utils::OpenInput(
+      c->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
+      duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta));
   c->col = c->reader->Column(kField);
   if (!c->col) {
     std::fprintf(stderr, "Build(%s): column missing\n", shape.name);

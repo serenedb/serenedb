@@ -37,6 +37,7 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/store/storage.hpp>
@@ -302,8 +303,11 @@ const Seg& GetSeg(Shape shape) {
   irs::SegmentMeta meta;
   Write(tracker, GetData(shape), 0, &meta);
   slot->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(), fs, slot->root, kSeg, tracker.Written(0).Size(irs::kColFile),
-    std::move(meta), duckdb::MappedFileAccess::RANDOM);
+    CsDb(),
+    irs::format_utils::OpenInput(
+      fs, slot->root, irs::FileName(kSeg, irs::kColFile),
+      tracker.Written(0).Size(irs::kColFile), duckdb::MappedFileAccess::RANDOM),
+    std::move(meta));
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {
     std::fprintf(stderr, "column missing\n");

@@ -47,15 +47,13 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                              const SegmentFiles& files, SegmentMeta&& meta,
                              HnswBases& hnsw)
   : SegmentReader{db,
-                  fs,
-                  root,
-                  FileName(files.Id(kColFile)),
-                  files.Size(kColFile),
+                  format_utils::OpenInput(
+                    fs, root, FileName(FileName(files.Id(kColFile)), kColFile),
+                    files.Size(kColFile), duckdb::MappedFileAccess::RANDOM),
                   SegmentMeta{
                     .columns = std::move(meta.columns),
                     .row_group_starts = std::move(meta.row_group_starts),
-                  },
-                  duckdb::MappedFileAccess::RANDOM} {
+                  }} {
   const auto open = [&](uint8_t kind) {
     return format_utils::OpenInput(
       fs, root, FileName(FileName(files.Id(kind)), kind), files.Size(kind),
@@ -79,19 +77,6 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
   };
   inputs.norms = SegmentNorms{open(kNrmFile), inputs.meta.norms};
   Adopt(std::move(inputs), hnsw, FileName(files.id));
-}
-
-SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
-                             duckdb::FileSystem& fs, std::string_view root,
-                             std::string_view segment_name, uint64_t size,
-                             SegmentMeta&& meta,
-                             duckdb::MappedFileAccess access)
-  : _db{&db},
-    _file{format_utils::OpenInput(fs, root, FileName(segment_name, kColFile),
-                                  size, access)},
-    _ctx{db, _file.get()},
-    _row_group_starts{std::move(meta.row_group_starts)} {
-  MakeReaders(std::move(meta.columns));
 }
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,

@@ -1972,9 +1972,10 @@ bool TsDictFacetPushdown::WhereOk() {
 // restrict documents (where side, executed once per segment) or
 // post-filter term rows.
 enum class TsDictRoute {
-  HavingFast,  // term-level acceptor tree -> having_filter
-  Where,       // document filter -> where proxy
-  PostFilter,  // term-level scalar over the emitted term rows
+  HavingFast,       // term-level acceptor tree -> having_filter
+  Where,            // document filter -> where proxy
+  PostFilter,       // term-level scalar over the emitted term rows
+  FieldPostFilter,  // PostFilter reading the field's column -> term column
   Rejected,
 };
 
@@ -2202,7 +2203,7 @@ class TsDictFilterClaim {
 
   void RouteUnclaimed() {
     const auto& index = *_bind_data.relation.inverted_config;
-    const auto& requests = _bind_data.ts_dict.requests;
+    auto& requests = _bind_data.ts_dict.requests;
     for (size_t i = 0; i < _filters.size(); ++i) {
       const auto& filter = *_filters[i];
       if (_routes[i] != TsDictRoute::Rejected || filter.HasParameter()) {
@@ -2218,7 +2219,9 @@ class TsDictFilterClaim {
         CollectEnumFieldRefs(filter, _key_by_field, _scan, refs);
         if (refs.OnlyField() &&
             (EnumeratedFieldCount() == 1 || !refs.matched_key)) {
-          _routes[i] = TsDictRoute::PostFilter;
+          _routes[i] = refs.matched_key ? TsDictRoute::FieldPostFilter
+                                        : TsDictRoute::PostFilter;
+          requests.front().term_uses |= connector::TsDictTermUses::Full;
           continue;
         }
         const bool reads_terms =
@@ -2309,22 +2312,10 @@ class TsDictFilterClaim {
   }
 
   void RewritePostFilters() {
-    if (!absl::c_linear_search(_routes, TsDictRoute::PostFilter)) {
+    if (!absl::c_linear_search(_routes, TsDictRoute::FieldPostFilter)) {
       return;
     }
     auto& req = _bind_data.ts_dict.requests.front();
-    req.term_uses |= connector::TsDictTermUses::Full;
-    bool reads_field = false;
-    for (size_t i = 0; i < _filters.size() && !reads_field; ++i) {
-      if (_routes[i] == TsDictRoute::PostFilter) {
-        EnumFieldRefs refs;
-        CollectEnumFieldRefs(*_filters[i], _key_by_field, _scan, refs);
-        reads_field = static_cast<bool>(refs.matched_key);
-      }
-    }
-    if (!reads_field) {
-      return;
-    }
     if (!req.bytes) {
       const auto output = _bind_data.relation.inverted_config->ResolveTermType(
         req.field_id, duckdb::LogicalTypeId::VARCHAR);
@@ -2340,7 +2331,7 @@ class TsDictFilterClaim {
     const auto kind = req.bytes ? TsDictColumn::TermRaw : TsDictColumn::Term;
     const auto term_column = EnsureTsDictColumn(_scan, req, kind);
     for (size_t i = 0; i < _filters.size(); ++i) {
-      if (_routes[i] == TsDictRoute::PostFilter) {
+      if (_routes[i] == TsDictRoute::FieldPostFilter) {
         RewriteFieldRefsToTerm(_filters[i], req.field_id, _scan, kind,
                                term_column);
       }

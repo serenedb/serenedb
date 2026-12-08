@@ -458,9 +458,9 @@ uint64_t ColumnReader::AheadBytes(size_t block,
       !fn.reads_prefix(m.statistics, s.reads)) {
     return m.byte_size;
   }
-  return std::min<uint64_t>(
-    m.byte_size, ((m.byte_size * s.read_share) >> kReadShareBits) +
-                   duckdb::PageResidency::PAGE_SIZE);
+  return std::min<uint64_t>(m.byte_size,
+                            ((m.byte_size * s.read_share) >> kReadShareBits) +
+                              duckdb::PageResidency::PAGE_SIZE);
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(

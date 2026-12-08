@@ -2915,8 +2915,7 @@ TEST(ScanReadsTest, LengthsAndEmptinessNeedNoValues) {
   EXPECT_EQ(irs::ReadsOf(ColumnOutput::Utf8Length, nullptr),
             ScanReads::Utf8Lengths);
   EXPECT_EQ(irs::ReadsOf(ColumnOutput::RowsOnly, &values), ScanReads::Values);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::RowsOnly, &empty),
-            ScanReads::Emptiness);
+  EXPECT_EQ(irs::ReadsOf(ColumnOutput::RowsOnly, &empty), ScanReads::Emptiness);
   EXPECT_EQ(irs::ReadsOf(ColumnOutput::RowsOnly, &longer),
             ScanReads::Utf8Lengths);
   EXPECT_EQ(irs::ReadsOf(ColumnOutput::Utf8Length, &empty),
@@ -2942,20 +2941,20 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     return absl::StrCat("https://example.org/", row % 977, "/item/",
                         (row * 7919) % 100003, "?ref=", row);
   };
-  for (const auto codec : {COMPRESSION_DICT_LZ4, COMPRESSION_LZ4,
-                           COMPRESSION_DICT_ZSTD, COMPRESSION_DICT_FSST,
-                           COMPRESSION_FSST}) {
+  for (const auto codec :
+       {COMPRESSION_DICT_LZ4, COMPRESSION_LZ4, COMPRESSION_DICT_ZSTD,
+        COMPRESSION_DICT_FSST, COMPRESSION_FSST}) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
-    const bool stored = codec != COMPRESSION_DICT_FSST &&
-                        codec != COMPRESSION_FSST;
-    const bool dictionary = codec != COMPRESSION_LZ4 &&
-                            codec != COMPRESSION_FSST;
+    const bool stored =
+      codec != COMPRESSION_DICT_FSST && codec != COMPRESSION_FSST;
+    const bool dictionary =
+      codec != COMPRESSION_LZ4 && codec != COMPRESSION_FSST;
     tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
     {
       irs::ColWriter w{Db(), mem.Tracker("seg"), irs::WriteTier::Merge};
-      auto& cw = w.OpenColumn(
-        kS, duckdb::LogicalType::VARCHAR,
-        {.row_group_size = kRgSize, .compression = codec});
+      auto& cw =
+        w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
+                     {.row_group_size = kRgSize, .compression = codec});
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
         duckdb::Vector vs{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         auto* ds = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vs);
@@ -3002,10 +3001,10 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       } else if (dictionary) {
         EXPECT_EQ(
           fn.prefix_bytes(at, b.byte_size, ScanReads::Emptiness),
-          h.sorted != 0 ? std::min<uint64_t>(b.byte_size,
-                                             uint64_t{h.off_data} +
-                                               irs::codecs::kFirstEntryBytes)
-                        : b.byte_size);
+          h.sorted != 0
+            ? std::min<uint64_t>(b.byte_size, uint64_t{h.off_data} +
+                                                irs::codecs::kFirstEntryBytes)
+            : b.byte_size);
       }
       const auto first = (b.file_offset + h.off_symtab + kPage - 1) / kPage;
       string_pages.push_back(first);

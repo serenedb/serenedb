@@ -639,6 +639,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t ahead_produced = 0;
   uint64_t projected_until = std::numeric_limits<uint64_t>::max();
   uint64_t projected_rgs = 0;
+  uint64_t projected_run = 0;
   irs::ColFilterClassification ahead_cls;
   RowGroupChecks ahead_checks;
   RowGroupChecks declare_checks;

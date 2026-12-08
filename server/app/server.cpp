@@ -22,7 +22,6 @@
 #include "app/server.h"
 
 #include <absl/flags/flag.h>
-#include <sys/stat.h>
 
 #include <cstddef>
 #include <cstdlib>
@@ -62,7 +61,6 @@ namespace sdb::app {
 namespace {
 
 int RunServer(int argc, char* argv[]) {
-  ::umask(S_IRWXG | S_IRWXO);
   return RunWithEngine(argc, argv, Serve);
 }
 

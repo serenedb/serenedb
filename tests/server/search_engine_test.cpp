@@ -18,9 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <duckdb/main/client_context.hpp>
+#include <duckdb/main/connection.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <thread>
@@ -94,7 +97,25 @@ TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
   EXPECT_FALSE((*merge).InterruptPending());
   EXPECT_EQ((*merge).GetSchedulerAccount(), background.account);
   EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*merge),
-            scheduler.NumberOfThreads());
+            std::max<duckdb::idx_t>(1, scheduler.NumberOfThreads() / 2));
+}
+
+TEST(SearchEngineTest, BackgroundMergesRunOnTheCompactionThreads) {
+  Runtime runtime{1};
+  SearchEngine engine{runtime};
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
+    irs::DuckDBEngine::Instance().instance());
+  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  ASSERT_FALSE(
+    connection->Query("SET GLOBAL sdb_compaction_threads = 3")->HasError());
+  absl::Cleanup reset = [&] {
+    connection->Query("RESET GLOBAL sdb_compaction_threads");
+  };
+  const auto background = engine.BackgroundMerges();
+  EXPECT_EQ(background.threads, 3U);
+  const MergeContexts::Lease merge{engine.Merges(), background};
+  EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*merge),
+            std::min<duckdb::idx_t>(3, scheduler.NumberOfThreads()));
 }
 
 }  // namespace

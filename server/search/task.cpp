@@ -66,7 +66,12 @@ constexpr Clock::duration kPoll = std::chrono::milliseconds{100};
 // the index is idle, but resume promptly once work appears.
 constexpr Clock::duration kMaxCompactionBackoff = std::chrono::seconds{30};
 constexpr double kBusySingletonRemovals = 0.2;
-constexpr double kBusyLargestShare = 0.5;
+constexpr double kIdleSingletonRemovals = 0.1;
+constexpr double kIdleSingletonDeletes = 0.;
+constexpr double kLargestShare = 0.5;
+constexpr uint32_t kQuietClaims = 5;
+constexpr size_t kLargeMachineThreads = 12;
+constexpr double kSmallMachineLargeSegmentShare = 0.25;
 
 Clock::duration ToDuration(size_t msec) noexcept {
   return std::chrono::milliseconds{msec};
@@ -78,16 +83,35 @@ bool ShouldStop() noexcept {
 
 // Background compaction policy (the TieredMergePolicy analog), built per
 // target from its WITH-configured settings.
-irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings, bool idle) {
-  irs::index_utils::CompactionTier tier;
-  tier.max_segments = settings.compaction_max_segments;
-  tier.max_segments_bytes = settings.compaction_max_segments_bytes;
-  tier.floor_segment_bytes = settings.compaction_floor_segment_bytes;
-  if (!idle) {
-    tier.min_singleton_removals = kBusySingletonRemovals;
-    tier.max_largest_share = kBusyLargestShare;
+irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings,
+                                     uint32_t quiet_claims) {
+  irs::index_utils::CompactionTier unbounded;
+  unbounded.max_segments = settings.compaction_max_segments;
+  unbounded.max_segments_bytes = settings.compaction_max_segments_bytes;
+  unbounded.floor_segment_bytes = settings.compaction_floor_segment_bytes;
+  if (BuildWorkers().scheduler.NumberOfThreads() < kLargeMachineThreads) {
+    unbounded.large_segment_share = kSmallMachineLargeSegmentShare;
   }
-  return irs::index_utils::MakePolicy(tier);
+  auto bounded = unbounded;
+  bounded.min_singleton_removals =
+    quiet_claims == 0 ? kBusySingletonRemovals : kIdleSingletonRemovals;
+  if (quiet_claims != 0) {
+    bounded.min_singleton_deletes = kIdleSingletonDeletes;
+  }
+  bounded.max_largest_share = kLargestShare;
+  if (quiet_claims < kQuietClaims) {
+    return irs::index_utils::MakePolicy(bounded);
+  }
+  return [bounded = irs::index_utils::MakePolicy(bounded),
+          unbounded = irs::index_utils::MakePolicy(unbounded)](
+           irs::Compaction& candidates,
+           std::span<const irs::SegmentView> segments,
+           const irs::CompactingSegments& compacting) {
+    bounded(candidates, segments, compacting);
+    if (candidates.empty()) {
+      unbounded(candidates, segments, compacting);
+    }
+  };
 }
 
 struct Target {
@@ -97,7 +121,7 @@ struct Target {
   Clock::duration backoff{};
   uint64_t generation = 0;
   Tick last_write = 0;
-  Clock::time_point written_at;
+  uint32_t quiet_claims = 0;
   bool cascade = false;
   bool merging = false;
 };
@@ -120,13 +144,16 @@ Targets& GetTargets() {
   return targets;
 }
 
-bool SettleIfIdle(const Target& target, Store& store) {
-  const bool idle = Clock::now() - target.written_at >=
-                    ToDuration(target.compaction_interval);
-  if (idle && store.Settle()) {
-    GetTargets().settle_log.store(true, std::memory_order_release);
+void NoteWrite(Target& target, const Store& store, Clock::time_point now) {
+  const auto write = store.LastWrite();
+  if (write == target.last_write) {
+    return;
   }
-  return idle;
+  target.last_write = write;
+  target.quiet_claims = 0;
+  target.backoff = {};
+  target.compaction_at = std::min(
+    target.compaction_at, now + ToDuration(target.compaction_interval));
 }
 
 void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
@@ -175,12 +202,25 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   if (settings.compaction_interval_msec == 0 || !options) {
     return;
   }
-  auto merge = store->Claim(
-    ClaimMaintenance(), MakeTierPolicy(settings, SettleIfIdle(*target, *store)),
-    [] { return true; }, std::move(options), BuildWorkers());
-  if (!merge->Empty()) {
+  uint32_t quiet_claims = 0;
+  {
     absl::MutexLock lock{&GetTargets().mutex};
-    target->merging = true;
+    NoteWrite(*target, *store, Clock::now());
+    quiet_claims = target->quiet_claims;
+  }
+  if (quiet_claims != 0 && store->Settle()) {
+    GetTargets().settle_log.store(true, std::memory_order_release);
+  }
+  auto merge = store->Claim(
+    ClaimMaintenance(), MakeTierPolicy(settings, quiet_claims),
+    [] { return true; }, std::move(options), BuildWorkers());
+  {
+    absl::MutexLock lock{&GetTargets().mutex};
+    if (merge->Empty()) {
+      target->quiet_claims = std::min(target->quiet_claims + 1, kQuietClaims);
+    } else {
+      target->merging = true;
+    }
   }
   Store::Merge::Submit(std::move(merge), GetSearchEngine().BackgroundMerges(),
                        [weak = std::weak_ptr{target},
@@ -229,7 +269,6 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   target->compaction_at = now + ToDuration(target->compaction_interval);
   target->generation = store->CompactionGeneration();
   target->last_write = store->LastWrite();
-  target->written_at = now;
   auto& targets = GetTargets();
   absl::MutexLock lock{&targets.mutex};
   targets.all.push_back(std::move(target));
@@ -286,11 +325,7 @@ yaclib::Future<> MaintenanceLoop() {
             target->cascade = false;
             target->compaction_at = now + ToDuration(compaction_interval);
           }
-          if (const auto write = store->LastWrite();
-              write != target->last_write) {
-            target->last_write = write;
-            target->written_at = now;
-          }
+          NoteWrite(*target, *store, now);
           if (compaction_interval == 0 || target->merging) {
             continue;
           }

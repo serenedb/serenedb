@@ -44,8 +44,10 @@ MergeWork::MergeWork(std::span<const MergeUnit> units, bool ivf,
         _norms.push_back(unit);
         _norms_rem += work.cost;
         break;
-      case MergeUnitKind::Column:
       case MergeUnitKind::ColumnCopy:
+        _copies.push_back(unit);
+        [[fallthrough]];
+      case MergeUnitKind::Column:
         _columns.push_back(unit);
         _columns_rem += work.cost;
         break;
@@ -92,6 +94,7 @@ MergeWork::MergeWork(std::span<const MergeUnit> units, bool ivf,
     return lhs < rhs;
   };
   absl::c_sort(_columns, larger);
+  absl::c_sort(_copies, larger);
   absl::c_sort(_parts, larger);
   absl::c_sort(_links, [&](size_t lhs, size_t rhs) {
     return _units[lhs].part < _units[rhs].part;
@@ -156,6 +159,11 @@ std::optional<size_t> MergeWork::Pick(UnitFits fits) const {
     consider(_norms[_norm_next],
              _norms_rem + CostOf(_norms_commit) + PartsTail());
   }
+  if (_copies_running == 0) {
+    if (const auto copy = FirstFitting(_copies, _copy_next, fits)) {
+      consider(*copy, std::numeric_limits<uint64_t>::max());
+    }
+  }
   if (const auto column = FirstFitting(_columns, _column_next, fits)) {
     consider(*column, std::max(CostOf(*column), _columns_rem / _threads) +
                         AfterColumns());
@@ -195,8 +203,11 @@ void MergeWork::Start(size_t unit) {
       ++_norm_next;
       _norm_running = true;
       break;
-    case MergeUnitKind::Column:
     case MergeUnitKind::ColumnCopy:
+      SkipStarted(_copies, _copy_next);
+      ++_copies_running;
+      [[fallthrough]];
+    case MergeUnitKind::Column:
       SkipStarted(_columns, _column_next);
       break;
     case MergeUnitKind::TermPart:
@@ -227,8 +238,10 @@ void MergeWork::Finish(size_t unit) {
       --_norms_left;
       _norms_rem -= work.cost;
       break;
-    case MergeUnitKind::Column:
     case MergeUnitKind::ColumnCopy:
+      --_copies_running;
+      [[fallthrough]];
+    case MergeUnitKind::Column:
       --_columns_left;
       _columns_rem -= work.cost;
       break;

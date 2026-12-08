@@ -1,0 +1,63 @@
+control substitution on
+
+statement ok
+SET GLOBAL threads = 4;
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE slsc_four (id INT, body TEXT)
+WITH (compaction_interval = 50, compaction_max_segments_bytes = 4194304, compaction_floor_segment_bytes = 1);
+
+statement ok
+INSERT INTO slsc_four SELECT i, md5(i::VARCHAR) FROM range(85000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) slsc_four;
+
+statement ok
+INSERT INTO slsc_four SELECT i, md5(i::VARCHAR) FROM range(85000, 170000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) slsc_four;
+
+sleep 4s
+
+query
+SELECT (SELECT value FROM sdb_metrics WHERE metric = 'num_segments' AND relation_id = 'slsc_four'::regclass) AS segments,
+       (SELECT value FROM sdb_metrics WHERE metric = 'index_size' AND relation_id = 'slsc_four'::regclass) BETWEEN 2097152 AND 4194304 AS between_cut_offs;
+----
+segments	between_cut_offs
+2	t
+
+statement ok
+SET GLOBAL threads = 16;
+
+statement ok
+CREATE TABLE slsc_sixteen (id INT, body TEXT)
+WITH (compaction_interval = 50, compaction_max_segments_bytes = 4194304, compaction_floor_segment_bytes = 1);
+
+statement ok
+INSERT INTO slsc_sixteen SELECT i, md5(i::VARCHAR) FROM range(85000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) slsc_sixteen;
+
+statement ok
+INSERT INTO slsc_sixteen SELECT i, md5(i::VARCHAR) FROM range(85000, 170000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) slsc_sixteen;
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT value AS segments FROM sdb_metrics WHERE metric = 'num_segments' AND relation_id = 'slsc_sixteen'::regclass;
+----
+segments
+1
+
+query
+SELECT (SELECT count(*) FROM slsc_four) AS four, (SELECT count(*) FROM slsc_sixteen) AS sixteen;
+----
+four	sixteen
+170000	170000

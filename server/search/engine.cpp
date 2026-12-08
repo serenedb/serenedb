@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/main/client_config.hpp>
+#include <duckdb/main/config.hpp>
 #include <duckdb/main/settings.hpp>
 #include <iresearch/analysis/classification_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
@@ -44,6 +45,8 @@
 #include "catalog/transaction.h"
 #include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
+#include "query/config.h"
+#include "query/config_variable_names.h"
 #include "runtime/runtime.h"
 #include "search/store.h"
 #include "search/task.h"
@@ -76,6 +79,21 @@ SearchEngine::SearchEngine(Runtime& runtime)
     _merge_account{_build_workers.scheduler.CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
   gInstance = this;
+}
+
+MergeWorkers SearchEngine::BackgroundMerges() const {
+  const auto threads =
+    GetGlobalSetting(duckdb::DBConfig::GetConfig(
+                       irs::DuckDBEngine::Instance().instance()),
+                     kCompactionThreadsSetting)
+      .GetValue<uint32_t>();
+  return {
+    .account = _merge_account,
+    .threads = threads != 0
+                 ? threads
+                 : std::max<size_t>(
+                     1, _build_workers.scheduler.NumberOfThreads() / 2),
+  };
 }
 
 MergeWorkers MergeWorkersOf(duckdb::ClientContext& context) {

@@ -141,12 +141,7 @@ class SearchEngine final {
   bool IsBackupActive() const noexcept { return _maintenance.IsClosed(); }
   utils::DrainGate& Maintenance() noexcept { return _maintenance; }
 
-  MergeWorkers BackgroundMerges() const noexcept {
-    return {
-      .account = _merge_account,
-      .threads = _build_workers.scheduler.NumberOfThreads(),
-    };
-  }
+  MergeWorkers BackgroundMerges() const;
   MergeContexts& Merges() noexcept { return _merges; }
 
   [[nodiscard]] bool EnterMerge();

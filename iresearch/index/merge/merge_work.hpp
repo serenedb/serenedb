@@ -79,6 +79,7 @@ class MergeWork {
   std::vector<State> _state;
   std::vector<size_t> _norms;
   std::vector<size_t> _columns;
+  std::vector<size_t> _copies;
   std::vector<size_t> _parts;
   std::vector<size_t> _part_of;
   std::vector<size_t> _links;
@@ -88,6 +89,8 @@ class MergeWork {
   size_t _index = kNone;
   size_t _norm_next = 0;
   size_t _column_next = 0;
+  size_t _copy_next = 0;
+  size_t _copies_running = 0;
   size_t _part_next = 0;
   size_t _link_next = 0;
   size_t _norms_left = 0;

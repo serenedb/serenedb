@@ -1225,6 +1225,21 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      kCompactionThreadsSetting,
+      {
+        LogicalTypeId::UINTEGER,
+        "Caps the threads each background merge of a table or of an inverted "
+        "index over a view runs on: background compaction and the writes of "
+        "rows held in memory to disk. More threads finish a merge sooner, "
+        "fewer leave more CPU to queries. VACUUM runs on the threads of its "
+        "session. 0 = half of threads, at least 1. Default 0. Server-global.",
+        [] { return duckdb::Value::UINTEGER(0); },
+        nullptr,
+        nullptr,
+        duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
       kRowGroupSizeSetting,
       {
         LogicalTypeId::UINTEGER,

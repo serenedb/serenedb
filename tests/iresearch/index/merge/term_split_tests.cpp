@@ -29,6 +29,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
@@ -192,6 +193,18 @@ class StepRecorder {
       }
     }
     return calls;
+  }
+
+  size_t LargestSteps(size_t count) const {
+    std::vector<size_t> calls(_units.size());
+    for (const auto step : _calls) {
+      if (step >= 0) {
+        ++calls[step];
+      }
+    }
+    absl::c_sort(calls, std::greater{});
+    calls.resize(std::min(count, calls.size()));
+    return absl::c_accumulate(calls, size_t{0});
   }
 
  private:
@@ -721,6 +734,15 @@ TEST_F(TermSplitTest, AnInterruptedStatementLeavesNoPartFiles) {
   std::atomic_size_t total{0};
   ASSERT_NE(nullptr, MergeInto(session.Context(), MemoryDir(), inputs, options,
                                [&] { return ++total != 0; }));
+  const auto traced = MemoryDir();
+  StepRecorder recorder;
+  auto& plan = MakePlan(traced, inputs, nullptr, recorder.Progress());
+  ASSERT_TRUE(
+    plan.Prepare(duckdb::TaskScheduler::QueryThreads(session.Context())));
+  ASSERT_EQ(4, plan.Threads());
+  ASSERT_TRUE(recorder.Drive(plan));
+  const auto running_steps = recorder.LargestSteps(plan.Threads());
+  ASSERT_GT(total - total / 2, running_steps);
   const auto out = MemoryDir();
   std::atomic_size_t calls{0};
   std::atomic_size_t after{0};
@@ -734,7 +756,7 @@ TEST_F(TermSplitTest, AnInterruptedStatementLeavesNoPartFiles) {
                                          return true;
                                        }),
                duckdb::InterruptException);
-  EXPECT_GT(total / 4, after.load());
+  EXPECT_GE(running_steps, after.load());
   EXPECT_EQ(std::vector<std::string>{}, out.Files());
   EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
 }

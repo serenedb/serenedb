@@ -113,7 +113,8 @@ struct CompactionCandidate {
 double CompactionScore(const CompactionCandidate& compaction,
                        const size_t segments_per_tier,
                        const size_t floor_segment_bytes,
-                       const double min_singleton_removals) noexcept {
+                       const double min_singleton_removals,
+                       const double min_singleton_deletes) noexcept {
   // to detect how skewed the compaction we do the following:
   // 1. evaluate coefficient of variation, less is better
   // 2. good candidates are in range [0;1]
@@ -128,16 +129,19 @@ double CompactionScore(const CompactionCandidate& compaction,
       return 0;
     case 1: {
       auto& meta = compaction.segments.first->meta;
-      const auto dirty = meta.docs_count - meta.live_docs_count +
-                         compaction.segments.first->reader->PatchedDocs();
+      const auto deleted = meta.docs_count - meta.live_docs_count;
+      const auto dirty =
+        deleted + compaction.segments.first->reader->PatchedDocs();
 
       if (dirty == 0) {
         // singletone without removals makes no sense
         return 0;
       }
 
-      if (static_cast<double>(dirty) <
-          min_singleton_removals * static_cast<double>(meta.docs_count)) {
+      const auto docs = static_cast<double>(meta.docs_count);
+      if (static_cast<double>(dirty) < min_singleton_removals * docs &&
+          (deleted == 0 ||
+           static_cast<double>(deleted) < min_singleton_deletes * docs)) {
         return 0;
       }
 
@@ -348,11 +352,15 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
   // skip compaction that have score less than min_score
   const auto min_score = options.min_score;
   const auto min_singleton_removals = options.min_singleton_removals;
+  const auto min_singleton_deletes = options.min_singleton_deletes;
   const auto max_largest_share = options.max_largest_share;
+  const auto too_big_segments_threshold = static_cast<size_t>(
+    options.large_segment_share * static_cast<double>(max_segments_bytes));
 
   return [max_segments_per_tier, min_segments_per_tier, floor_segment_bytes,
           max_segments_bytes, min_score, min_singleton_removals,
-          max_largest_share](Compaction& candidates,
+          min_singleton_deletes, max_largest_share,
+          too_big_segments_threshold](Compaction& candidates,
                              std::span<const SegmentView> reader,
                              const CompactingSegments& compacting_segments) {
     // total number of documents in index
@@ -389,12 +397,12 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
 
     /// Stage 2: filter out "too large segments",
     //           segment is meant to be treated as large if
-    /// - segment size is greater than 'max_segments_bytes / 2'
+    /// - segment size is greater than 'large_segment_share' of
+    ///   'max_segments_bytes'
     /// - segment has many documents but only few deletions
 
     const auto total_fill_factor = static_cast<double>(total_live_docs_count) /
                                    static_cast<double>(total_docs_count);
-    const auto too_big_segments_threshold = max_segments_bytes / 2;
     std::erase_if(sorted_segments, [&](const auto& segment) {
       return segment.size > too_big_segments_threshold &&
              segment.fill_factor >= total_fill_factor;
@@ -444,7 +452,8 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
 
         candidate.score =
           tier::CompactionScore(candidate, max_segments_per_tier,
-                                floor_segment_bytes, min_singleton_removals);
+                                floor_segment_bytes, min_singleton_removals,
+                                min_singleton_deletes);
 
         if (candidate.score < min_score) {
           // score is too small

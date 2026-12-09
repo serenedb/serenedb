@@ -36,6 +36,8 @@ A column's codec is either picked automatically (`auto`, the default) or named e
 | `dict_zstd` | text | values that repeat and are seldom read; the smallest, the slowest to decode |
 | `lz4` | text | long text with few repeats that queries read whole; reads single rows slowly |
 | `zstd` | text | long text that is seldom read; smaller than `lz4`, slower to decode |
+| `best_speed` | integers, decimals, dates, times, timestamps, `DOUBLE`, text | most columns; smaller than `auto`, with fast scans, filters and single-row reads (see [Presets](#presets)) |
+| `best_size` | the same | the smallest; slower to read and to write than `best_speed` |
 
 A row group whose values are all equal is stored as `constant` whatever the codec, and so is a text row group of only `NULL`s.
 
@@ -52,6 +54,23 @@ Decompressed data that queries read again stays in memory while there is room, s
 - **When rows are written:** a statement that writes its rows straight to disk (see [Write memory](./maintenance.md#write-memory)) compresses for speed; the background write of the rows a table holds in memory, and compaction, spend more time to store them smaller.
 
 A filter on an integer of up to 64 bits, a decimal of up to 18 digits, a date or a timestamp is cheap on a sorted or clustered column: rows that cannot match are skipped without being read.
+
+## Presets
+
+`best_speed` and `best_size` pick, for every row group, the layout that suits its values, and differ in what they favour:
+
+- `best_speed` keeps scans, filters and single-row reads fast: a single row reads without decompressing the rows around it, also when no decompressed copy of them stays in memory. A table stored with it usually takes less space than with `auto`, text columns most of all.
+- `best_size` stores columns smaller than `best_speed`; scans and lookups decode more per row and run slower.
+
+Both take more CPU to write than `auto`, and `best_size` more than `best_speed`.
+
+They apply to integers of up to 64 bits, decimals of up to 18 digits, dates, times, timestamps, `DOUBLE` and text, and to the values of lists of those types. Name one on a column with `USING COMPRESSION`:
+
+<SqlLogicTest id="sql/indexes/inverted/columnstore/example_005" />
+
+<SqlLogicTest id="sql/indexes/inverted/columnstore/example_006" />
+
+`SET GLOBAL force_compression = 'best_speed'` applies a preset to every column of those types written afterwards and leaves the other columns to `auto`. A preset named on a column of another type, such as `BOOLEAN`, `FLOAT` or `UUID`, is rejected at `CREATE TABLE` and `ALTER TABLE`.
 
 ## Choosing a codec
 

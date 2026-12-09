@@ -1001,7 +1001,12 @@ class DictionaryReader {
     return same && off == key.size();
   }
 
+  void SetEmpty(uint64_t empty) noexcept { _empty = empty; }
+
   bool Empty(uint64_t e) {
+    if (_empty != kUnknownEmpty) {
+      return e + 1 == _empty;
+    }
     if (_lengths.size() == _count) {
       return _lengths[e] == 0;
     }
@@ -1455,9 +1460,11 @@ class DictionaryReader {
   }
 
   static constexpr size_t kArenaChunk = 64 << 10;
+  static constexpr uint64_t kUnknownEmpty = UINT64_MAX;
 
   Store _store;
   uint64_t _count = 0;
+  uint64_t _empty = kUnknownEmpty;
   bool _indexed = false;
   uint64_t _decoded_bytes = 0;
   IntReader _cursor;
@@ -2232,6 +2239,7 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
     dictionary.clear();
     bytes.clear();
     model->Encode(values, dictionary, &scratch.encode);
+    PutVarint(bytes, empty);
     PutBlob(bytes, dictionary);
     EncodeCodes(config, codes, 0, bytes, &scratch.ints, &scratch.numbers);
     auto part = duckdb::BaseStatistics::CreateEmpty(data.type);
@@ -2648,7 +2656,9 @@ struct TextScan final : SegmentScanState {
       part{segment.cache_slot.file_offset},
       cache_slot{segment.cache_slot} {
     const uint8_t* p = handle.Ptr();
+    const auto empty = GetVarint(p);
     dict.emplace(GetBlob(p), &model->table, model->Rlz(), model->Fsst());
+    dict->SetEmpty(empty);
     entries = dict->Size();
     codes.Open(p, segment.count, entries);
     if (model->last_part == part && model->last_dictionary) {
@@ -3262,6 +3272,7 @@ duckdb::InsertionOrderPreservingMap<std::string> TextInfo(
   const ColumnSegment& segment) {
   auto handle = segment.Pin();
   const uint8_t* p = handle.Ptr();
+  GetVarint(p);
   const auto blob = GetBlob(p);
   const auto* d = reinterpret_cast<const uint8_t*>(blob.data());
   const auto store = static_cast<Store>(d[0]);

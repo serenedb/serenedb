@@ -1479,8 +1479,8 @@ class DictionaryReader {
   LeafCursor _latents;
   bool _tokens_loaded = false;
   uint64_t _token_bytes = 0;
-  std::vector<uint64_t> _all_counts;
-  std::vector<uint64_t> _all_ids;
+  ScratchVector<uint64_t> _all_counts;
+  ScratchVector<uint64_t> _all_ids;
   ScratchVector<uint64_t> _token_firsts;
   std::vector<uint64_t> _ids;
   ScratchVector<uint64_t> _ends;

@@ -146,9 +146,7 @@ LINKED_EXTENSIONS = {
     "postgres_scanner", "autocomplete", "icu", "inet", "azure", "spatial", "markdown",
     "clickhouse_scanner", "arrow",
 }
-CI_CONFIGS = ROOT / "tests" / "duckdb" / "config"
-CI_SUITES = {"duckdb_azure": "azure", "duckdb_httpfs": "httpfs", "duckdb_iceberg": "iceberg",
-             "duckdb_spatial": "spatial"}
+CI_SKIPS = ROOT / "scripts" / "duckdb_ci_skips.json"
 CI_FIXTURES = (
     ("S3_", "s3"), ("DUCKDB_S3_", "s3"), ("AWS_", "s3"), ("POSTGRES_TEST_DATABASE_AVAILABLE", "postgres"),
     ("FIXTURE_SERVER_AVAILABLE", "iceberg"), ("DUCKDB_ICEBERG_HAVE_GENERATED_DATA", "iceberg"),
@@ -588,9 +586,8 @@ def server_wide(duckdb):
 
 @functools.cache
 def ci_skips(source):
-    suite = CI_SUITES.get(source)
     skips = {}
-    for group in (load_json(CI_CONFIGS / f"{suite}.json", {}) if suite else {}).get("skip_tests", []):
+    for group in load_json(CI_SKIPS, {}).get(source, []):
         for path in group.get("paths", []):
             skips[source_rel(path)] = group.get("reason", "").split(". ")[0]
     return skips
@@ -760,7 +757,7 @@ class Converter:
     def ci_setup(self, records):
         skip = ci_skips(SOURCE).get(self.rel)
         if skip is not None:
-            self.drop(0, f"never ran in CI: tests/duckdb/config/{CI_SUITES[SOURCE]}.json skips it: {skip}")
+            self.drop(0, f"never ran in CI, which skipped it: {skip}")
             return records
         fixtures = {ci_fixture(r.params[0]) for r in records if r.kind == "require-env" and r.params}
         if self.ci_special:

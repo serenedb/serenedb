@@ -947,6 +947,21 @@ def source(conv):
     conv.DEST = {"pg": "any/pg/duckdb", "duck": "any/duck", "sdb": "sdb/duck", "recovery": "recovery/duckdb"}
 
 
+def test_a_file_todays_ci_skipped_is_dropped_with_its_reason(source, tmp_path, monkeypatch):
+    conv = source("duckdb_httpfs")
+    skips = tmp_path / "skips.json"
+    skips.write_text(json.dumps({"duckdb_httpfs": [{"reason": "Flaky by construction. It reads a live bucket",
+                                                    "paths": ["test/sql/x/t.test"]}]}))
+    monkeypatch.setattr(conv, "CI_SKIPS", skips)
+    conv.ci_skips.cache_clear()
+    try:
+        assert convert_text(conv, tmp_path, "query I\nSELECT 1\n----\n1\n").drop == \
+            "never ran in CI, which skipped it: Flaky by construction"
+        assert convert_text(conv, tmp_path, "query I\nSELECT 1\n----\n1\n", rel="x/u.test").drop is None
+    finally:
+        conv.ci_skips.cache_clear()
+
+
 def test_a_require_env_today_s_ci_never_met_drops_the_file(source, tmp_path):
     conv = source("duckdb_httpfs")
     out = convert_text(conv, tmp_path, "require-env HUGGING_FACE_TOKEN\n\nquery I\nSELECT 1\n----\n1\n")

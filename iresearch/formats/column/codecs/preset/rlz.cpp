@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>
+#include <immintrin.h>
 
 #include <algorithm>
 #include <array>
@@ -197,29 +198,28 @@ class Index {
     _size = size;
     _k = k;
     _chain = chain;
-    _bits = std::clamp<unsigned>(std::bit_width(size), 10, 22);
-    const auto positions = size >= k ? size - k + 1 : 0;
-    _start.assign((size_t{1} << _bits) + 1, 0);
+    const auto positions = std::min<size_t>(size >= k ? size - k + 1 : 0,
+                                            size_t{1} << kPositionBits);
+    _bits = static_cast<unsigned>(std::max<int>(
+      kMinRowBits,
+      static_cast<int>(std::bit_width(positions / kRowSlots)) - 1));
+    _rows.assign(size_t{1} << _bits, Row{});
+    std::vector<uint8_t> fill(_rows.size(), 0);
     for (size_t p = 0; p < positions; ++p) {
-      ++_start[GramHash(data + p, _k, _bits) + 1];
-    }
-    for (size_t h = 1; h < _start.size(); ++h) {
-      _start[h] += _start[h - 1];
-    }
-    std::vector<uint32_t> fill(_start.begin(), _start.end() - 1);
-    _positions.resize(positions);
-    _firsts.resize(positions);
-    for (size_t p = 0; p < positions; ++p) {
-      const auto at = fill[GramHash(data + p, _k, _bits)]++;
-      _positions[at] = static_cast<uint32_t>(p);
-      _firsts[at] = data[p];
+      const auto h = GramHash(data + p, _k, _bits + kTagBits);
+      const auto r = h >> kTagBits;
+      if (fill[r] < kRowSlots) {
+        _rows[r].slots[fill[r]++] =
+          kValid | ((h & kTagMask) << kPositionBits) | static_cast<uint32_t>(p);
+      }
     }
   }
 
   unsigned K() const noexcept { return _k; }
 
   void Prefetch(const uint8_t* target) const noexcept {
-    __builtin_prefetch(_start.data() + GramHash(target, _k, _bits));
+    __builtin_prefetch(_rows.data() +
+                       (GramHash(target, _k, _bits + kTagBits) >> kTagBits));
   }
 
   template<typename Visit>
@@ -227,15 +227,23 @@ class Index {
     if (avail < _k) {
       return 0;
     }
+    const auto h = GramHash(target, _k, _bits + kTagBits);
+    const auto& row = _rows[h >> kTagBits];
+    const auto key = _mm256_set1_epi32(
+      static_cast<int>(kValid | ((h & kTagMask) << kPositionBits)));
+    const auto high = _mm256_set1_epi32(static_cast<int>(~kPositionMask));
+    const auto* v = reinterpret_cast<const __m256i*>(row.slots.data());
+    const auto lo =
+      _mm256_cmpeq_epi32(_mm256_and_si256(_mm256_load_si256(v), high), key);
+    const auto hi =
+      _mm256_cmpeq_epi32(_mm256_and_si256(_mm256_load_si256(v + 1), high), key);
+    auto hits =
+      static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(lo))) |
+      (static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(hi))) << 8);
     size_t best = 0;
-    const auto h = GramHash(target, _k, _bits);
-    const auto from = _start[h];
-    const auto to = std::min<uint32_t>(_start[h + 1], from + _chain);
-    for (auto i = from; i < to; ++i) {
-      if (_firsts[i] != target[0]) {
-        continue;
-      }
-      const auto p = _positions[i];
+    for (unsigned walk = 0; hits != 0 && walk < _chain; ++walk) {
+      const auto p = row.slots[std::countr_zero(hits)] & kPositionMask;
+      hits &= hits - 1;
       const auto len =
         MatchLength(_data + p, target, std::min<size_t>(avail, _size - p));
       if (len < _k) {
@@ -251,14 +259,24 @@ class Index {
   }
 
  private:
+  static constexpr unsigned kRowSlots = 16;
+  static constexpr unsigned kMinRowBits = 4;
+  static constexpr unsigned kTagBits = 8;
+  static constexpr unsigned kPositionBits = 23;
+  static constexpr uint32_t kTagMask = (uint32_t{1} << kTagBits) - 1;
+  static constexpr uint32_t kPositionMask = (uint32_t{1} << kPositionBits) - 1;
+  static constexpr uint32_t kValid = uint32_t{1} << 31;
+
+  struct alignas(64) Row {
+    std::array<uint32_t, kRowSlots> slots{};
+  };
+
   const uint8_t* _data = nullptr;
   size_t _size = 0;
   unsigned _k = 5;
   unsigned _chain = 32;
-  unsigned _bits = 10;
-  std::vector<uint32_t> _start;
-  std::vector<uint32_t> _positions;
-  std::vector<uint8_t> _firsts;
+  unsigned _bits = kMinRowBits;
+  std::vector<Row> _rows;
 };
 
 struct Pick {

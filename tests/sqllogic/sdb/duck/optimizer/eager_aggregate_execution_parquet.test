@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test eager count_star, min, and max execution on parquet
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+COPY (FROM range (8192) t(i)) TO '${__TEST_DIR__}/eager_agg.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*), min(i), max(i) FROM '${__TEST_DIR__}/eager_agg.parquet'
+----
+physical_plan	<!REGEX>:.*AGGREGATE.*
+
+query
+EXPLAIN SELECT count(*), min(i), max(i) FROM '${__TEST_DIR__}/eager_agg.parquet' GROUP BY i
+----
+physical_plan	<REGEX>:.*GROUP_BY.*
+
+query
+EXPLAIN SELECT count(*), min(i), max(i) FROM '${__TEST_DIR__}/eager_agg.parquet' WHERE i > 100
+----
+physical_plan	<REGEX>:.*AGGREGATE.*
+
+query
+SELECT count(*), min(i), max(i) FROM '${__TEST_DIR__}/eager_agg.parquet'
+----
+8192	0	8191
+
+query
+SELECT max(i), count(i), min(i) FROM '${__TEST_DIR__}/eager_agg.parquet'
+----
+8191	8192	0

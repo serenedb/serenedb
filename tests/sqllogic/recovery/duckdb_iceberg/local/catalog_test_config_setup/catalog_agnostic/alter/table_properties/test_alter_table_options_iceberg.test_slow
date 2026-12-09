@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_table_set_options;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options AS (select range a, range%2 b FROM range(10));
+
+# test upgrading the format version
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options SET ('format-version'=3);
+
+# test downgrading the format version returns an error
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options SET ('format-version'=2);
+----
+<REGEX>:.*Cannot downgrade format-version.*
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options SET ('format-version'=4);
+----
+<REGEX>:.*Cannot upgrade format-version to 4, the highest supported version is 3.*
+
+
+# test setting arbitrary table properties
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options SET (
+    'write.update.mode' = 'copy-on-write',
+    'write.delete.mode' = 'copy-on-write',
+    'foo' = 'buzz',
+    'page-write-size' = '10000'
+);
+
+# verify properties are visible
+query
+select * from iceberg_table_properties('my_datalake.default_${__DATABASE__}.alter_table_set_options') where key in ('write.update.mode', 'write.delete.mode', 'page-write-size', 'foo') order by all;
+----
+foo	buzz
+page-write-size	10000
+write.delete.mode	copy-on-write
+write.update.mode	copy-on-write
+
+# remove the foo property via RESET
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options RESET ('foo');
+
+# foo should no longer appear
+query
+select * from iceberg_table_properties('my_datalake.default_${__DATABASE__}.alter_table_set_options') where key in ('write.update.mode', 'write.delete.mode', 'page-write-size', 'foo') order by all;
+----
+page-write-size	10000
+write.delete.mode	copy-on-write
+write.update.mode	copy-on-write
+
+# table property is copy-on-write, so delete returns an error
+statement error
+delete from my_datalake.default_${__DATABASE__}.alter_table_set_options where a % 2 = 0;
+----
+<REGEX>:.*write.delete.mode.*copy-on-write.*alter_table_set_options.*
+
+
+# set write.delete.mode back to merge-on-read
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_table_set_options SET ('write.delete.mode' = 'merge-on-read');
+
+# now delete should succeed
+statement ok
+delete from my_datalake.default_${__DATABASE__}.alter_table_set_options where a % 2 = 0;
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.alter_table_set_options;
+----
+5

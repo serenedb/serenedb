@@ -1,0 +1,128 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# ------------------------------------------------------------------------------
+# Per-row extraction over a column of mixed geometries
+# ------------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE geometries(id INTEGER, geom GEOMETRY);
+
+statement ok
+INSERT INTO geometries VALUES
+    (1, 'POINT(1 2)'),
+    (2, 'POINT Z (3 4 5)'),
+    (3, 'POINT M (6 7 8)'),
+    (4, 'POINT ZM (9 10 11 12)'),
+    (5, 'POINT EMPTY'),
+    (6, 'LINESTRING(0 0, 1 1)'),
+    (7, NULL);
+
+# ------------------------------------------------------------------------------
+# Statistics propagation
+# ------------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE pts(geom GEOMETRY);
+
+statement ok
+INSERT INTO pts VALUES ('POINT(1 2)'), ('POINT(5 8)'), ('POINT(-3 4)');
+
+# X / Y stats are derived from the geometry extent (min/max bounding box)
+query
+SELECT stats(geom.x) FROM pts LIMIT 1;
+----
+(t,f,5,-3)
+
+query
+SELECT stats(geom.y) FROM pts LIMIT 1;
+----
+(t,f,8,2)
+
+# Z is absent from every point, so extraction always yields NULL: the stats
+# recognise this and report "always NULL" (folded to a constant).
+query
+SELECT stats(geom.z) FROM pts LIMIT 1;
+----
+(f,t)
+
+statement ok
+CREATE TABLE pts_zm(geom GEOMETRY);
+
+statement ok
+INSERT INTO pts_zm VALUES ('POINT ZM (1 2 3 4)'), ('POINT ZM (5 6 7 8)');
+
+# Z / M stats are derived from the extent when those ordinates are present
+query
+SELECT stats(geom.z) FROM pts_zm LIMIT 1;
+----
+(t,f,7,3)
+
+query
+SELECT stats(geom.m) FROM pts_zm LIMIT 1;
+----
+(t,f,8,4)
+
+# When the requested ordinate is absent from some (but not all) points, the
+# result can contain NULLs that the input column did not - so the stats must
+# report has_null even though the geometry column has no NULL rows.
+statement ok
+CREATE TABLE pts_mixed_dim(geom GEOMETRY);
+
+statement ok
+INSERT INTO pts_mixed_dim VALUES ('POINT(1 2)'), ('POINT M (3 4 9)');
+
+query
+SELECT stats(geom.m) FROM pts_mixed_dim LIMIT 1;
+----
+(t,t,9,9)
+
+# Likewise, mixing point and non-point geometries makes extraction nullable
+statement ok
+CREATE TABLE pts_and_lines(geom GEOMETRY);
+
+statement ok
+INSERT INTO pts_and_lines VALUES ('POINT(1 2)'), ('LINESTRING(0 0, 10 10)');
+
+query
+SELECT stats(geom.x) FROM pts_and_lines LIMIT 1;
+----
+(t,t,10,0)
+
+# A column of only non-empty 2D points keeps the no-NULL guarantee for x / y
+statement ok
+CREATE TABLE pts_2d_only(geom GEOMETRY);
+
+statement ok
+INSERT INTO pts_2d_only VALUES ('POINT(1 2)'), ('POINT(5 8)');
+
+query
+SELECT stats(geom.x) FROM pts_2d_only LIMIT 1;
+----
+(t,f,5,1)
+
+# When the column can contain no non-empty points, extraction is folded to a
+# constant NULL: the stats reflect "always NULL".
+statement ok
+CREATE TABLE lines_only(geom GEOMETRY);
+
+statement ok
+INSERT INTO lines_only VALUES ('LINESTRING(0 0, 1 1)'), ('LINESTRING(2 2, 3 3)');
+
+query
+SELECT stats(geom.x) FROM lines_only LIMIT 1;
+----
+(f,t)
+
+# The same folding applies when the column contains only empty points
+statement ok
+CREATE TABLE empty_pts(geom GEOMETRY);
+
+statement ok
+INSERT INTO empty_pts VALUES ('POINT EMPTY'), ('POINT EMPTY');
+
+query
+SELECT stats(geom.x) FROM empty_pts LIMIT 1;
+----
+(f,t)

@@ -1,0 +1,16 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+# Also constraint violations
+statement error
+INSERT INTO t_all_types VALUES (29, 'POINT (1 2)');
+----
+<slt:ignore>db error: ERROR: relation "t_all_types"<slt:ignore>
+
+
+statement ok
+CHECKPOINT;
+
+# We should still ensure the index converts properly, an detects the duplicate key
+statement error
+INSERT INTO t_all_types VALUES (29, 'POINT (1 2)');
+----
+<slt:ignore>db error: ERROR: relation "t_all_types"<slt:ignore>

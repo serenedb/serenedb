@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: Test that checkpointing compresses the version info of vectors fully deleted across transactions
+
+# prevent automatic checkpoints on commit so that the explicit CHECKPOINT below performs the compression
+# 60 vectors in a single row group
+statement ok
+CREATE TABLE tbl AS SELECT i FROM range(122880) t(i);
+
+# fully delete every vector, but across two transactions (even ids, then odd ids). every vector ends up
+# fully deleted, but with two different delete commit ids, so the deletes cannot be compressed on commit -
+# only a checkpoint can compress them into a per-vector constant
+statement count 61440
+DELETE FROM tbl WHERE i % 2 = 0
+
+statement count 61440
+DELETE FROM tbl WHERE i % 2 = 1
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*) FROM tbl
+----
+0

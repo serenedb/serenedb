@@ -1,0 +1,37 @@
+mode skip https://github.com/serenedb/serenedb/issues/3082
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test out of core window
+
+statement ok
+CALL dbgen(sf=1);
+
+query
+SELECT bit_xor(hash(*COLUMNS(*)))
+FROM lineitem;
+----
+340647416945014523
+
+foreach mem 300MiB 600MiB
+
+foreach threads 1 2 8
+
+statement ok
+SET memory_limit='${mem}';
+
+query
+WITH cte AS (
+    SELECT ROW_NUMBER() OVER (PARTITION BY l_orderkey ORDER BY l_linenumber) AS idx, *
+    FROM lineitem
+)
+SELECT bit_xor(hash(*COLUMNS('^l_')))
+FROM cte;
+----
+340647416945014523
+
+endloop
+
+endloop

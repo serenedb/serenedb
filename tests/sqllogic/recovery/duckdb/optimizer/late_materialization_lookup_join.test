@@ -1,0 +1,273 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: Late materialization of table scans through a LOOKUP_JOIN
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE lj AS SELECT
+    i AS id,
+    i % 7 AS grp,
+    md5(i::VARCHAR) || md5((i + 1)::VARCHAR) AS payload,
+    {'a': i, 'b': 'v' || i::VARCHAR} AS s,
+    [i, i + 1, i + 2] AS l
+FROM range(20000) t(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM lj ORDER BY id DESC LIMIT 3;
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*Key: rowid.*TOP_N.*
+
+query
+EXPLAIN SELECT * FROM lj ORDER BY id DESC LIMIT 3;
+----
+physical_plan	<!REGEX>:.*ORDER_BY.*
+
+query
+SELECT id, grp, payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR), s, l FROM lj ORDER BY id DESC LIMIT 3;
+----
+19999	0	t	(19999,v19999)	{19999,20000,20001}
+19998	6	t	(19998,v19998)	{19998,19999,20000}
+19997	5	t	(19997,v19997)	{19997,19998,19999}
+
+query
+SELECT count(*) FROM (SELECT * FROM lj ORDER BY grp, id DESC LIMIT 40) WHERE payload <> md5(id::VARCHAR) || md5((id + 1)::VARCHAR) OR s.a <> id OR l[2] <> id + 1
+----
+0
+
+query
+EXPLAIN SELECT * FROM lj LIMIT 5;
+----
+physical_plan	<!REGEX>:.*LOOKUP_JOIN.*
+
+query
+EXPLAIN SELECT * FROM lj WHERE grp = 3 LIMIT 5;
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*
+
+query rowsort
+SELECT id, payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR), s.b FROM lj WHERE grp = 3 LIMIT 2;
+----
+10	t	v10
+3	t	v3
+
+query
+EXPLAIN SELECT * FROM lj WHERE rowid > 5 ORDER BY grp, id LIMIT 3;
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*
+
+query
+SELECT id, payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR), s.b FROM lj WHERE rowid > 5 ORDER BY grp, id LIMIT 3;
+----
+7	t	v7
+14	t	v14
+21	t	v21
+
+query
+EXPLAIN (SQL) SELECT * FROM lj ORDER BY id DESC LIMIT 3;
+----
+sql	<REGEX>:.*ORDER BY.*
+
+query
+EXPLAIN SELECT * FROM lj ORDER BY id DESC LIMIT 2048;
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*
+
+query
+EXPLAIN SELECT * FROM lj ORDER BY id DESC LIMIT 2049;
+----
+physical_plan	<!REGEX>:.*LOOKUP_JOIN.*
+
+query
+EXPLAIN SELECT * FROM lj LIMIT 5000 OFFSET 7;
+----
+physical_plan	<!REGEX>:.*LOOKUP_JOIN.*
+
+query
+EXPLAIN SELECT * FROM lj LIMIT 5000 OFFSET 7;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+statement ok
+SET late_materialization_lookup_max_rows = 0;
+
+query
+EXPLAIN SELECT * FROM lj ORDER BY id DESC LIMIT 3;
+----
+physical_plan	<!REGEX>:.*LOOKUP_JOIN.*
+
+query
+EXPLAIN SELECT * FROM lj ORDER BY id DESC LIMIT 3;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*TOP_N.*
+
+query
+SELECT id, grp, payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR), s, l FROM lj ORDER BY id DESC LIMIT 3;
+----
+19999	0	t	(19999,v19999)	{19999,20000,20001}
+19998	6	t	(19998,v19998)	{19998,19999,20000}
+19997	5	t	(19997,v19997)	{19997,19998,19999}
+
+statement ok
+SET late_materialization_lookup_max_rows = 10000;
+
+query
+EXPLAIN SELECT * FROM lj LIMIT 5000 OFFSET 7;
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*
+
+query
+SELECT count(*), min(id), max(id), bool_and(payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR)) FROM (SELECT * FROM lj LIMIT 5000 OFFSET 7);
+----
+5000	7	5006	t
+
+query
+SELECT bool_and(id = rn + 6) FROM (SELECT id, row_number() OVER () AS rn FROM (SELECT * FROM lj LIMIT 5000 OFFSET 7));
+----
+t
+
+query
+EXPLAIN SELECT * FROM lj ORDER BY grp, id DESC LIMIT 5000;
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*TOP_N.*
+
+query
+SELECT count(*), bool_and(id = CASE WHEN rn <= 2858 THEN 19999 - 7 * (rn - 1) ELSE 19993 - 7 * (rn - 2859) END AND payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR) AND s.a = id AND l[3] = id + 2) FROM (SELECT *, row_number() OVER () AS rn FROM (SELECT * FROM lj ORDER BY grp, id DESC LIMIT 5000));
+----
+5000	t
+
+query
+EXPLAIN SELECT * FROM lj USING SAMPLE 3 ROWS;
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*
+
+query
+SELECT count(*), bool_and(payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR)) FROM (SELECT * FROM lj USING SAMPLE 3 ROWS);
+----
+3	t
+
+query
+SELECT rowid, id, payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR), s, l FROM lj ORDER BY id LIMIT 2;
+----
+0	0	t	(0,v0)	{0,1,2}
+1	1	t	(1,v1)	{1,2,3}
+
+query
+SELECT s.b, l FROM lj WHERE grp = 3 ORDER BY id DESC LIMIT 2;
+----
+v19995	{19995,19996,19997}
+v19988	{19988,19989,19990}
+
+statement ok
+SET preserve_insertion_order = false;
+
+query
+SELECT count(*), bool_and(payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR)) FROM (SELECT * FROM lj LIMIT 3000 OFFSET 5);
+----
+3000	t
+
+statement ok
+RESET preserve_insertion_order;
+
+statement ok
+RESET late_materialization_lookup_max_rows;
+
+query
+SELECT id, s.b, l[3] FROM lj ORDER BY id DESC LIMIT 2;
+----
+19999	v19999	20001
+19998	v19998	20000
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO lj SELECT i, 100, 'local' || i::VARCHAR, {'a': i, 'b': 'local'}, [i] FROM range(30000, 30003) t(i);
+
+statement ok
+UPDATE lj SET payload = 'updated' WHERE id = 19999;
+
+statement ok
+DELETE FROM lj WHERE id = 19998;
+
+query
+SELECT id, CASE WHEN payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR) THEN 'original' ELSE payload END, s.b FROM lj ORDER BY id DESC LIMIT 5;
+----
+30002	local30002	local
+30001	local30001	local
+30000	local30000	local
+19999	updated	v19999
+19997	original	v19997
+
+query
+SELECT id, payload FROM lj WHERE grp = 100 OR id = 19999 ORDER BY id LIMIT 10 OFFSET 1;
+----
+30000	local30000
+30001	local30001
+30002	local30002
+
+statement ok
+ROLLBACK;
+
+statement ok
+CREATE TABLE lj_local(id INTEGER, k INTEGER, pad VARCHAR);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO lj_local SELECT i, i, repeat('x', 100) || i::VARCHAR FROM range(5000) t(i);
+
+statement ok
+SET late_materialization_lookup_max_rows = 10000;
+
+query
+EXPLAIN DELETE FROM lj_local USING (SELECT * FROM lj_local ORDER BY k LIMIT 4000) s WHERE lj_local.id = s.id + 2048 AND lj_local.k BETWEEN 2048 AND 2200 AND s.pad <> '';
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*
+
+statement count 153
+DELETE FROM lj_local USING (SELECT * FROM lj_local ORDER BY k LIMIT 4000) s WHERE lj_local.id = s.id + 2048 AND lj_local.k BETWEEN 2048 AND 2200 AND s.pad <> '';
+
+query
+SELECT count(*), count(*) FILTER (WHERE id BETWEEN 2048 AND 2200) FROM lj_local;
+----
+4847	0
+
+statement ok
+RESET late_materialization_lookup_max_rows;
+
+statement ok
+ROLLBACK;
+
+query
+SELECT id, s.b FROM lj ORDER BY id DESC LIMIT 2;
+----
+19999	v19999
+19998	v19998
+
+query
+EXPLAIN SELECT id FROM lj ORDER BY id LIMIT 2;
+----
+physical_plan	<!REGEX>:.*LOOKUP_JOIN.*
+
+query
+EXPLAIN WITH RECURSIVE r(n, id, payload, s) AS (SELECT 0, NULL::BIGINT, NULL::VARCHAR, NULL::STRUCT(a BIGINT, b VARCHAR) UNION ALL SELECT r.n + 1, t.id, t.payload, t.s FROM r, (SELECT * FROM lj ORDER BY id DESC LIMIT 3) t WHERE r.n < 3 AND t.id = 19999 - r.n) SELECT n, id, payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR), s.b FROM r WHERE n > 0 ORDER BY n;
+----
+physical_plan	<REGEX>:.*REC_CTE.*LOOKUP_JOIN.*
+
+query
+WITH RECURSIVE r(n, id, payload, s) AS (SELECT 0, NULL::BIGINT, NULL::VARCHAR, NULL::STRUCT(a BIGINT, b VARCHAR) UNION ALL SELECT r.n + 1, t.id, t.payload, t.s FROM r, (SELECT * FROM lj ORDER BY id DESC LIMIT 3) t WHERE r.n < 3 AND t.id = 19999 - r.n) SELECT n, id, payload = md5(id::VARCHAR) || md5((id + 1)::VARCHAR), s.b FROM r WHERE n > 0 ORDER BY n;
+----
+1	19999	t	v19999
+2	19998	t	v19998
+3	19997	t	v19997

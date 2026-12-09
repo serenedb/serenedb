@@ -1,0 +1,30 @@
+mode skip https://github.com/serenedb/serenedb/issues/3061
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: The footer is the schema of record of an Arrow IPC file, wherever the file is read from
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# Polars writes views and puts the schema only in the footer, as Arrow JS does
+query rowsort
+SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/polars_views.arrow');
+----
+a	x
+bb	y
+
+query
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/polars_views.arrow');
+----
+2
+
+query rowsort
+SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/views/list_view.arrow');
+----
+NULL
+{1,2}
+{3}

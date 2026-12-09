@@ -1,0 +1,119 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test UTF-16 and Latin-1 decoding at buffer boundaries
+
+# UTF-16LE with a three-byte UTF-8 character spanning the output buffer boundary
+statement ok
+COPY (
+	SELECT from_hex('fffe760061006c00750065000a006100620063006400650066006700680069006a006b006c006d0003260a00')
+) TO '${__TEST_DIR__}/utf16_boundary.csv' (FORMAT BLOB)
+
+# Latin-1 with the final character spanning the output buffer boundary
+statement ok
+COPY (
+	SELECT from_hex('76616c75650a6162636465666768696a6b6c6d6e6f70e90a')
+) TO '${__TEST_DIR__}/latin1_boundary.csv' (FORMAT BLOB)
+
+# Invalid surrogate and control code point
+statement ok
+COPY (
+	SELECT from_hex('fffe760061006c00750065000a0000d80a00')
+) TO '${__TEST_DIR__}/invalid_utf16.csv' (FORMAT BLOB)
+
+statement error File is not utf-16 encoded
+FROM read_csv('${__TEST_DIR__}/invalid_utf16.csv', encoding = 'utf-16')
+
+statement ok
+COPY (
+	SELECT from_hex('76616c75650a800a')
+) TO '${__TEST_DIR__}/invalid_latin1.csv' (FORMAT BLOB)
+
+statement ok
+FROM read_csv('${__TEST_DIR__}/invalid_latin1.csv', encoding = 'latin-1')
+
+statement ok
+COPY (SELECT from_hex(repeat('6100e900ac203dd800de0a00', 20))) TO '${__TEST_DIR__}/utf16le_widths.csv' (FORMAT BLOB)
+
+statement ok
+COPY (SELECT from_hex(repeat('006100e920acd83dde00000a', 20))) TO '${__TEST_DIR__}/utf16be_widths.csv' (FORMAT BLOB)
+
+statement ok
+COPY (SELECT from_hex(repeat('61000000e9000000ac20000000f601000a000000', 20))) TO '${__TEST_DIR__}/utf32le_widths.csv' (FORMAT BLOB)
+
+statement ok
+COPY (SELECT from_hex(repeat('00000061000000e9000020ac0001f6000000000a', 20))) TO '${__TEST_DIR__}/utf32be_widths.csv' (FORMAT BLOB)
+
+statement ok
+COPY (SELECT from_hex(repeat('e9ffa1c0df0a', 20))) TO '${__TEST_DIR__}/latin1_widths.csv' (FORMAT BLOB)
+
+statement ok
+COPY (SELECT from_hex(repeat('6100e900ac203dd800de0a00', 5) || '00dc0a00')) TO '${__TEST_DIR__}/utf16le_lone_low.csv' (FORMAT BLOB)
+
+statement ok
+COPY (SELECT from_hex(repeat('006100e920acd83dde00000a', 5) || 'd83d0061000a')) TO '${__TEST_DIR__}/utf16be_unpaired_high.csv' (FORMAT BLOB)
+
+loop buffer_size 16 48
+
+query
+SELECT count(*), count(*) FILTER (WHERE value = 'aé€😀') FROM read_csv('${__TEST_DIR__}/utf16le_widths.csv', encoding = 'utf-16le', buffer_size = ${buffer_size}, header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+----
+20	20
+
+query
+SELECT count(*), count(*) FILTER (WHERE value = 'aé€😀') FROM read_csv('${__TEST_DIR__}/utf16be_widths.csv', encoding = 'utf-16be', buffer_size = ${buffer_size}, header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+----
+20	20
+
+query
+SELECT count(*), count(*) FILTER (WHERE value = 'aé€😀') FROM read_csv('${__TEST_DIR__}/utf32le_widths.csv', encoding = 'utf-32le', buffer_size = ${buffer_size}, header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+----
+20	20
+
+query
+SELECT count(*), count(*) FILTER (WHERE value = 'aé€😀') FROM read_csv('${__TEST_DIR__}/utf32be_widths.csv', encoding = 'utf-32be', buffer_size = ${buffer_size}, header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+----
+20	20
+
+query
+SELECT count(*), count(*) FILTER (WHERE value = 'éÿ¡Àß') FROM read_csv('${__TEST_DIR__}/latin1_widths.csv', encoding = 'latin-1', buffer_size = ${buffer_size}, header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+----
+20	20
+
+statement error File is not utf-16 encoded
+FROM read_csv('${__TEST_DIR__}/utf16le_lone_low.csv', encoding = 'utf-16le', buffer_size = ${buffer_size}, header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+
+statement error File is not utf-16 encoded
+FROM read_csv('${__TEST_DIR__}/utf16be_unpaired_high.csv', encoding = 'utf-16be', buffer_size = ${buffer_size}, header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+
+endloop
+
+statement ok
+COPY (SELECT from_hex('ffff10000a000000')) TO '${__TEST_DIR__}/utf32le_last_code_point.csv' (FORMAT BLOB)
+
+statement ok
+COPY (SELECT from_hex('0010ffff0000000a')) TO '${__TEST_DIR__}/utf32be_last_code_point.csv' (FORMAT BLOB)
+
+statement ok
+COPY (SELECT from_hex('000011000a000000')) TO '${__TEST_DIR__}/utf32le_above_unicode.csv' (FORMAT BLOB)
+
+statement ok
+COPY (SELECT from_hex('001100000000000a')) TO '${__TEST_DIR__}/utf32be_above_unicode.csv' (FORMAT BLOB)
+
+query
+SELECT unicode(value) FROM read_csv('${__TEST_DIR__}/utf32le_last_code_point.csv', encoding = 'utf-32le', header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+----
+1114111
+
+query
+SELECT unicode(value) FROM read_csv('${__TEST_DIR__}/utf32be_last_code_point.csv', encoding = 'utf-32be', header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+----
+1114111
+
+statement error File is not utf-32 encoded
+FROM read_csv('${__TEST_DIR__}/utf32le_above_unicode.csv', encoding = 'utf-32le', header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')
+
+statement error File is not utf-32 encoded
+FROM read_csv('${__TEST_DIR__}/utf32be_above_unicode.csv', encoding = 'utf-32be', header = false, quote = '', auto_detect = false, columns = {'value': 'varchar'}, delim = '')

@@ -1,0 +1,119 @@
+mode skip https://github.com/serenedb/serenedb/issues/3061
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: COPY TO Arrow IPC reports per file statistics with RETURN_STATS
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# One row per written file. The file and footer sizes are those of the file on disk,
+# and extra_info holds the record batch statistics.
+statement ok
+CREATE TABLE file_stats AS WITH s AS (COPY (SELECT i AS id FROM range(5000) t(i)) TO '${__TEST_DIR__}/stats.arrow' (FORMAT ARROW, CHUNK_SIZE 2048, RETURN_STATS)) SELECT * FROM s
+
+query
+SELECT count, file_size_bytes = (SELECT size FROM read_blob('${__TEST_DIR__}/stats.arrow')), footer_size_bytes, extra_info['record_batch_count']::UBIGINT, extra_info['peak_read_memory_bytes']::UBIGINT FROM file_stats
+----
+5000	t	216	3	66363
+
+# Without compression the bodies are stored as they are, so both totals agree
+query
+SELECT extra_info['total_compressed_size']::UBIGINT = extra_info['total_uncompressed_size']::UBIGINT FROM file_stats
+----
+t
+
+# The schema message follows the 8-byte header and the record batches follow it
+query
+SELECT extra_info['schema_size_bytes']::UBIGINT FROM file_stats
+----
+144
+
+# Compression only shrinks what is stored, the uncompressed total is the same
+statement ok
+CREATE TABLE zstd_stats AS WITH s AS (COPY (SELECT i AS id FROM range(5000) t(i)) TO '${__TEST_DIR__}/stats_zstd.arrow' (FORMAT ARROW, CHUNK_SIZE 2048, COMPRESSION 'zstd', RETURN_STATS)) SELECT * FROM s
+
+query
+SELECT z.extra_info['total_compressed_size']::UBIGINT < f.extra_info['total_compressed_size']::UBIGINT, z.extra_info['total_uncompressed_size']::UBIGINT = f.extra_info['total_uncompressed_size']::UBIGINT FROM zstd_stats z, file_stats f
+----
+t	t
+
+# A compressed schema also lists the COMPRESSED_BODY feature
+query
+SELECT extra_info['schema_size_bytes']::UBIGINT FROM zstd_stats
+----
+168
+
+# A stream has no footer
+statement ok
+CREATE TABLE stream_stats AS WITH s AS (COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/stats.arrows' (FORMAT ARROWS, RETURN_STATS)) SELECT * FROM s
+
+query
+SELECT count, footer_size_bytes FROM stream_stats
+----
+1	NULL
+
+# A stream starts with the schema message
+query
+SELECT extra_info['schema_size_bytes']::UBIGINT FROM stream_stats
+----
+144
+
+# Every file a COPY writes gets its own row
+statement ok
+CREATE TABLE part_stats AS WITH s AS (COPY (SELECT i AS id FROM range(10000) t(i)) TO '${__TEST_DIR__}/parts' (FORMAT ARROW, CHUNK_SIZE 2048, ROW_GROUPS_PER_FILE 2, RETURN_STATS)) SELECT * FROM s
+
+query
+SELECT count(*), sum(count) FROM part_stats
+----
+3	10000
+
+# Every file of one COPY starts with the same schema message
+query
+SELECT count(DISTINCT extra_info['schema_size_bytes']::UBIGINT), min(extra_info['schema_size_bytes']::UBIGINT) FROM part_stats
+----
+1	144
+
+# The record batches span the file less the schema, the footer and 26 bytes of framing
+statement ok
+CREATE TABLE range_stats AS WITH s AS (COPY (SELECT * FROM range(5000)) TO '${__TEST_DIR__}/range_stats.arrow' (FORMAT ARROW, CHUNK_SIZE 2048, RETURN_STATS)) SELECT * FROM s
+
+query
+SELECT count, file_size_bytes, footer_size_bytes, extra_info['record_batch_count']::UBIGINT, extra_info['total_compressed_size']::UBIGINT, extra_info['peak_read_memory_bytes']::UBIGINT, extra_info['schema_size_bytes']::UBIGINT, file_size_bytes - footer_size_bytes - 26 - extra_info['schema_size_bytes']::UBIGINT FROM range_stats
+----
+5000	40818	216	3	40000	66363	144	40432
+
+statement ok
+SET preserve_insertion_order = false
+
+statement ok
+CREATE TABLE union_stats AS WITH s AS (COPY (SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000)) TO '${__TEST_DIR__}/union_stats.arrow' (FORMAT ARROW, RETURN_STATS)) SELECT * FROM s
+
+query
+SELECT count, extra_info['record_batch_count']::UBIGINT FROM union_stats
+----
+80000	2
+
+query
+SELECT count(*), sum(range) FROM read_arrow('${__TEST_DIR__}/union_stats.arrow')
+----
+80000	399960000
+
+statement ok
+CREATE TABLE direct_stats AS WITH s AS (COPY (SELECT * FROM range(300000)) TO '${__TEST_DIR__}/direct_stats.arrow' (FORMAT ARROW, CHUNK_SIZE 100000, RETURN_STATS)) SELECT * FROM s
+
+query
+SELECT count, extra_info['record_batch_count']::UBIGINT FROM direct_stats
+----
+300000	3
+
+query
+SELECT count(*), sum(range) FROM read_arrow('${__TEST_DIR__}/direct_stats.arrow')
+----
+300000	44999850000
+
+statement ok
+RESET preserve_insertion_order

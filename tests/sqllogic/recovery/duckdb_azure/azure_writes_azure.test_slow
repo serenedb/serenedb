@@ -1,0 +1,125 @@
+mode skip https://github.com/serenedb/serenedb/issues/3054
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test azure extension writes
+
+statement ok
+CREATE SECRET s1 (
+    TYPE azure,
+    CONNECTION_STRING '${AZURITE_CONNECTION_STRING}'
+);
+
+## Basic write & read
+statement count 1
+COPY (SELECT id: 42) TO 'az://writes/${__DATABASE__}/write-id-42.csv';
+
+query
+SELECT id FROM 'az://writes/${__DATABASE__}/write-id-42.csv';
+----
+42
+
+# load lineitem in memory for some copies
+statement ok
+CREATE TABLE lineitem AS FROM './data/l.parquet';
+
+# check source query
+query
+SELECT sum(l_orderkey) FROM lineitem;
+----
+1802759573
+
+# Copy to CSV
+statement ok
+COPY lineitem
+TO 'az://writes/${__DATABASE__}/lineitem-copied.csv';
+
+# ... and confirm result from copy
+query
+SELECT sum(l_orderkey) FROM 'az://writes/${__DATABASE__}/lineitem-copied.csv';
+----
+1802759573
+
+# Copy to parquet with a couple partitions
+statement ok
+COPY lineitem
+TO 'az://writes/${__DATABASE__}/lineitem-partitioned' (
+	FORMAT 'parquet',
+	PARTITION_BY (l_linestatus),
+	OVERWRITE_OR_IGNORE true
+);
+
+# and confirm result from copy
+query
+SELECT sum(l_orderkey), count(DISTINCT l_linestatus)
+FROM read_parquet(
+	'az://writes/${__DATABASE__}/lineitem-partitioned/*/*.parquet', 
+	HIVE_PARTITIONING = true
+)
+----
+1802759573	2
+
+# Confirm failure to overwrite when disabled
+statement error is not empty
+COPY lineitem
+TO 'az://writes/${__DATABASE__}/lineitem-partitioned' (
+	FORMAT 'parquet',
+	PARTITION_BY (l_linestatus),
+	OVERWRITE false
+);
+
+# Confirm compressed write (see https://github.com/duckdb/duckdb-azure/issues/157)
+# Issue is in duckdb CompressedFile::Close but we verify here.
+statement ok
+COPY (SELECT 1 AS test) TO 'az://writes/${__DATABASE__}/compressed-1.csv.gz'; -- (COMPRESSION gzip);
+
+# Confirm compression worked
+query
+FROM 'az://writes/${__DATABASE__}/compressed-1.csv.gz';
+----
+1
+
+# -----------------------------------------------------------------------------
+# Write block-size and staged-commit params. 10 rows x 300-char payload -> ~3KB CSV,
+# using 1k blocks forces exercise of intermediate flush behaviors.
+#
+
+# staged_blocks_per_commit = 1: flush after every full block
+statement ok
+SET azure_write_block_size = 1024;
+
+statement ok
+SET azure_write_staged_blocks_per_commit = 1;
+
+statement ok
+COPY (SELECT repeat('x', 300) AS payload FROM range(10))
+TO 'az://writes/${__DATABASE__}/write-params-commit1.csv';
+
+query
+SELECT count(*), sum(length(payload))
+FROM 'az://writes/${__DATABASE__}/write-params-commit1.csv';
+----
+10	3000
+
+# staged_blocks_per_commit = 2: flush every two blocks
+statement ok
+SET azure_write_staged_blocks_per_commit = 2;
+
+statement ok
+COPY (SELECT repeat('x', 300) AS payload FROM range(10))
+TO 'az://writes/${__DATABASE__}/write-params-commit2.csv';
+
+query
+SELECT count(*), sum(length(payload))
+FROM 'az://writes/${__DATABASE__}/write-params-commit2.csv';
+----
+10	3000
+
+statement ok
+RESET azure_write_block_size;
+
+statement ok
+RESET azure_write_staged_blocks_per_commit;

@@ -1,0 +1,259 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Compressed materialization compresses in the projection below the operator or in the aggregate's own input projection, writes a cast-back into the projection above, and does not restore a value it compresses again; restores through functions keep the rule's own projection above
+
+statement ok
+CREATE TABLE cm AS SELECT (i % 7)::BIGINT AS k, (1000 + i % 7)::BIGINT AS o, 'v' || (i % 5) AS s, i AS v FROM range(1000) r(i)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT k, count(*) * 2 AS c FROM cm GROUP BY k
+----
+physical_plan	<REGEX>:.*PROJECTION.*HASH_GROUP_BY.*PROJECTION.*
+
+query
+EXPLAIN SELECT k, count(*) * 2 AS c FROM cm GROUP BY k
+----
+physical_plan	<!REGEX>:.*PROJECTION.*PROJECTION.*HASH_GROUP_BY.*
+
+query
+SELECT k, count(*) * 2 AS c FROM cm GROUP BY k ORDER BY k
+----
+0	286
+1	286
+2	286
+3	286
+4	286
+5	286
+6	284
+
+query
+EXPLAIN SELECT * FROM (SELECT k, count(*) * 2 AS c FROM cm GROUP BY k LIMIT 100) WHERE k > 5000
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT * FROM (SELECT k, count(*) * 2 AS c FROM cm GROUP BY k LIMIT 100) WHERE k > 5000
+----
+
+query
+EXPLAIN SELECT k, sum(v * 2) AS s FROM cm GROUP BY k
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*PROJECTION.*CAST.*
+
+query
+EXPLAIN SELECT k, sum(v * 2) AS s FROM cm GROUP BY k
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*PROJECTION.*PROJECTION.*
+
+query
+SELECT k, sum(v * 2) AS s FROM cm GROUP BY k ORDER BY k
+----
+0	142142
+1	142428
+2	142714
+3	143000
+4	143286
+5	143572
+6	141858
+
+query
+EXPLAIN SELECT k, k + 1 AS k1, count(*) AS c FROM cm GROUP BY k
+----
+physical_plan	<REGEX>:.*PROJECTION.*PROJECTION.*HASH_GROUP_BY.*
+
+query
+SELECT k, k + 1 AS k1, count(*) AS c FROM cm GROUP BY k ORDER BY k
+----
+0	1	143
+1	2	143
+2	3	143
+3	4	143
+4	5	143
+5	6	143
+6	7	142
+
+query
+EXPLAIN SELECT o, count(*) * 2 AS c FROM cm GROUP BY o
+----
+physical_plan	<REGEX>:.*PROJECTION.*PROJECTION.*HASH_GROUP_BY.*__internal_compress_integral_utinyint.*
+
+query
+SELECT o, count(*) * 2 AS c FROM cm GROUP BY o ORDER BY o
+----
+1000	286
+1001	286
+1002	286
+1003	286
+1004	286
+1005	286
+1006	284
+
+query
+EXPLAIN SELECT * FROM (SELECT o, count(*) * 2 AS c FROM cm GROUP BY o LIMIT 100) WHERE o > 5000
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT s, count(*) * 2 AS c FROM cm GROUP BY s
+----
+physical_plan	<REGEX>:.*PROJECTION.*PROJECTION.*HASH_GROUP_BY.*__internal_compress_string.*
+
+query
+SELECT s, count(*) * 2 AS c FROM cm GROUP BY s ORDER BY s
+----
+v0	400
+v1	400
+v2	400
+v3	400
+v4	400
+
+query
+SELECT coalesce(k::VARCHAR, 'x') FROM cm WHERE v < 5 ORDER BY v
+----
+0
+1
+2
+3
+4
+
+# a materializing operator over a computing projection writes its compression into that projection
+query
+EXPLAIN (FORMAT JSON) SELECT k + 1 AS x FROM cm ORDER BY x
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+EXPLAIN SELECT k + 1 AS x FROM cm ORDER BY x
+----
+physical_plan	<REGEX>:.*ORDER_BY.*PROJECTION.*CAST.*
+
+query
+SELECT k + 1 AS x FROM cm WHERE v < 10 ORDER BY x
+----
+1
+1
+2
+2
+3
+3
+4
+5
+6
+7
+
+query
+EXPLAIN (FORMAT JSON) SELECT DISTINCT k + 1 AS x FROM cm
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT DISTINCT k + 1 AS x FROM cm ORDER BY x
+----
+1
+2
+3
+4
+5
+6
+7
+
+# an aggregate over a computing projection compresses its column group inside that projection
+query
+EXPLAIN (FORMAT JSON) SELECT x, count(*) AS c FROM (SELECT k + 1 AS x FROM cm) GROUP BY x
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT x, count(*) AS c FROM (SELECT k + 1 AS x FROM cm) GROUP BY x ORDER BY x
+----
+1	143
+2	143
+3	143
+4	143
+5	143
+6	143
+7	142
+
+# a group the aggregate compressed stays compressed through the ORDER BY above it instead of being restored and compressed again
+query
+EXPLAIN SELECT s, count(*) AS c FROM cm GROUP BY s ORDER BY s
+----
+physical_plan	<!REGEX>:.*ORDER_BY.*PROJECTION.*HASH_GROUP_BY.*
+
+query
+SELECT s, count(*) AS c FROM cm GROUP BY s ORDER BY s
+----
+v0	200
+v1	200
+v2	200
+v3	200
+v4	200
+
+query
+EXPLAIN SELECT o, count(*) AS c FROM cm GROUP BY o ORDER BY o
+----
+physical_plan	<!REGEX>:.*ORDER_BY.*PROJECTION.*HASH_GROUP_BY.*
+
+query
+SELECT o, count(*) AS c FROM cm GROUP BY o ORDER BY o
+----
+1000	143
+1001	143
+1002	143
+1003	143
+1004	143
+1005	143
+1006	142
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM cm GROUP BY k ORDER BY k
+----
+physical_plan	<!REGEX>:.*ORDER_BY.*PROJECTION.*HASH_GROUP_BY.*
+
+query
+SELECT k, count(*) AS c FROM cm GROUP BY k ORDER BY k
+----
+0	143
+1	143
+2	143
+3	143
+4	143
+5	143
+6	142
+
+# an aggregate's ORDER BY on a group compressed inside its child projection reads the compressed column too
+statement ok
+CREATE TABLE ob AS SELECT (i % 7)::BIGINT AS k, 'v' || (i % 5) AS s, i AS v FROM range(14) r(i)
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter'
+
+statement ok
+RESET disabled_optimizers
+
+# an ordered aggregate's ORDER BY key that is no group is compressed inside the child projection, or else in the key
+query
+EXPLAIN SELECT x, string_agg(s, ',' ORDER BY v DESC) FROM (SELECT k + 1 AS x, s, v FROM ob) GROUP BY x
+----
+physical_plan	<REGEX>:.*CAST[(]v AS TINYINT[)].*
+
+query
+SELECT x, string_agg(s, ',' ORDER BY v DESC) FROM (SELECT k + 1 AS x, s, v FROM ob) GROUP BY x ORDER BY x LIMIT 2
+----
+1	v2,v0
+2	v3,v1
+
+query
+EXPLAIN SELECT k, string_agg(s, ',' ORDER BY v DESC) FROM ob GROUP BY k
+----
+physical_plan	<REGEX>:.*CAST[(]v AS TINYINT[)].*
+
+query
+SELECT k, string_agg(s, ',' ORDER BY v DESC) FROM ob GROUP BY k ORDER BY k LIMIT 2
+----
+0	v2,v0
+1	v3,v1

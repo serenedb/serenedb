@@ -1,0 +1,30 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test EXPLAIN ANALYZE of MERGE INTO
+
+statement ok
+CREATE TABLE target(i INTEGER);
+
+statement ok
+CREATE TABLE source AS SELECT i::INTEGER AS i FROM range(200000) t(i);
+
+# small merge - single-threaded insert path
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE MERGE INTO target USING (SELECT 1 i) s ON target.i = s.i WHEN NOT MATCHED THEN INSERT VALUES (s.i);
+----
+analyzed_plan	<REGEX>:.*INSERT.*
+
+# large merge - inserts run through the parallel sink and merge collections in Finalize
+query
+EXPLAIN ANALYZE MERGE INTO target USING source AS s ON target.i = s.i WHEN NOT MATCHED THEN INSERT VALUES (s.i);
+----
+analyzed_plan	<REGEX>:.*INSERT.*
+
+query
+SELECT count(*) FROM target
+----
+200000

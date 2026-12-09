@@ -1,0 +1,44 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Arrow fields with repeated names are projected by position
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# to_arrow_ipc keeps the original names, so this stream has two fields named a
+statement ok
+COPY (SELECT ipc FROM to_arrow_ipc((SELECT 1 AS a, 10 AS a))) TO '${__TEST_DIR__}/dup.arrows' (FORMAT BLOB);
+
+query
+SELECT * FROM '${__TEST_DIR__}/dup.arrows';
+----
+1	10
+
+query
+SELECT "a:1" FROM '${__TEST_DIR__}/dup.arrows';
+----
+10
+
+# Names that only differ in case
+statement ok
+COPY (SELECT ipc FROM to_arrow_ipc((SELECT 1 AS id, 10 AS ID))) TO '${__TEST_DIR__}/case.arrows' (FORMAT BLOB);
+
+# Struct children with the same name, or the same name in another case, are told apart like columns
+query
+SELECT s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/struct_duplicate_children.arrow');
+----
+(1,a)
+
+query
+SELECT s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/struct_case_children.arrow');
+----
+(1,100)
+
+query
+SELECT s."x:1" FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/struct_duplicate_children.arrow');
+----
+a

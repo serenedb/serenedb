@@ -1,0 +1,24 @@
+mode skip https://github.com/serenedb/serenedb/issues/3034
+# description: Test pg_index function
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER, k INTEGER)
+
+statement ok
+CREATE INDEX i_index ON integers((j + 1), k)
+
+query rowsort pg_index
+SELECT * FROM pg_index
+----
+
+query rowsort pg_index
+SELECT * FROM pg_catalog.pg_index
+----
+
+query rowsort pg_indexes
+SELECT * FROM pg_indexes
+----
+
+query rowsort pg_indexes
+SELECT * FROM pg_catalog.pg_indexes
+----

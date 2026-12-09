@@ -1,0 +1,101 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: ParquetPrefetch metrics across files within a multi-file scan
+
+statement ok
+SET read_ahead_depth=1
+
+statement ok
+SET parquet_prefetch_column_gap=16384
+
+statement ok
+COPY (
+    SELECT i AS a,
+        i + 10 AS b,
+        CASE
+            WHEN i % 100 = 50 THEN 51
+            ELSE i % 100
+        END AS c,
+        CASE
+            WHEN i >= 6144 AND i % 1000 = 500 THEN 501
+            ELSE i % 1000
+        END AS g
+    FROM RANGE(12288) t(i)
+) TO '${__TEST_DIR__}/multifile_a.parquet' (ROW_GROUP_SIZE 2048, WRITE_BLOOM_FILTER FALSE)
+
+statement ok
+COPY (
+    SELECT i AS a,
+        i + 10 AS b,
+        CASE
+            WHEN i % 100 = 50 THEN 51
+            ELSE i % 100
+        END AS c,
+        CASE
+            WHEN i >= 6144 AND i % 1000 = 500 THEN 501
+            ELSE i % 1000
+        END AS g
+    FROM RANGE(12288) t(i)
+) TO '${__TEST_DIR__}/multifile_b.parquet' (ROW_GROUP_SIZE 2048, WRITE_BLOOM_FILTER FALSE)
+
+statement ok
+CALL enable_logging('ParquetPrefetch')
+
+statement ok
+SELECT sum(a + b + c + g)
+FROM read_parquet(['${__TEST_DIR__}/multifile_a.parquet', '${__TEST_DIR__}/multifile_b.parquet'])
+WHERE g = 500
+
+# First file we get a fresh scan, so it takes a while to figure out the prefetch_filters
+query
+SELECT row_group_id, fully_filtered, strategy, prefetch_groups
+FROM sdb_logs_parsed('ParquetPrefetch')
+WHERE file_path LIKE '%multifile_a.parquet'
+ORDER BY row_group_id
+----
+0	f	whole_group	{"{a,b,c,g}"}
+1	f	whole_group	{"{a,b,c,g}"}
+2	f	whole_group	{"{a,b,c,g}"}
+3	t	whole_group	{"{a,b,c,g}"}
+4	t	prefetch_filters	{"{g}","{a,b,c}"}
+5	t	prefetch_filters	{"{g}","{a,b,c}"}
+
+# File B already takes advantage of that info
+query
+SELECT row_group_id, fully_filtered, strategy, prefetch_groups
+FROM sdb_logs_parsed('ParquetPrefetch')
+WHERE file_path LIKE '%multifile_b.parquet'
+ORDER BY row_group_id
+----
+0	f	prefetch_filters	{"{g}","{a,b,c}"}
+1	f	prefetch_filters	{"{g}","{a,b,c}"}
+2	f	prefetch_filters	{"{g}","{a,b,c}"}
+3	t	prefetch_filters	{"{g}","{a,b,c}"}
+4	t	prefetch_filters	{"{g}","{a,b,c}"}
+5	t	prefetch_filters	{"{g}","{a,b,c}"}
+
+statement ok
+CALL truncate_sdb_logs()
+
+# If we were to read B alone
+statement ok
+SELECT sum(a + b + c + g)
+FROM read_parquet('${__TEST_DIR__}/multifile_b.parquet')
+WHERE g = 500
+
+query
+SELECT row_group_id, fully_filtered, strategy, prefetch_groups
+FROM sdb_logs_parsed('ParquetPrefetch')
+WHERE file_path LIKE '%multifile_b.parquet'
+ORDER BY row_group_id
+----
+0	f	whole_group	{"{a,b,c,g}"}
+1	f	whole_group	{"{a,b,c,g}"}
+2	f	whole_group	{"{a,b,c,g}"}
+3	t	whole_group	{"{a,b,c,g}"}
+4	t	prefetch_filters	{"{g}","{a,b,c}"}
+5	t	prefetch_filters	{"{g}","{a,b,c}"}

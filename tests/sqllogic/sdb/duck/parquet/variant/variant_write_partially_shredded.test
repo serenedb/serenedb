@@ -1,0 +1,30 @@
+mode skip https://github.com/serenedb/serenedb/issues/3083
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Verify we can perform partial shredding
+
+statement ok
+COPY (
+	SELECT {
+		'field1': CASE WHEN i%2=0 THEN CONCAT('hello', i)::VARIANT ELSE i::VARIANT END,
+		'field2': i::INT
+	}::VARIANT AS obj
+	FROM range(5) t(i)
+) TO '${__TEST_DIR__}/partially_shredded_struct.parquet';
+
+query rowsort
+SELECT p.obj.field1, p.obj.field2 FROM '${__TEST_DIR__}/partially_shredded_struct.parquet' p;
+----
+1	1
+3	3
+hello0	0
+hello2	2
+hello4	4
+
+query
+SELECT COUNT(*) > 0 FROM parquet_schema('${__TEST_DIR__}/partially_shredded_struct.parquet') WHERE name='typed_value';
+----
+t

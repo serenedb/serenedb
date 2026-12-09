@@ -1,0 +1,9 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Weird CSV with footer/header triggers internal error
+
+statement ok
+SELECT * FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/unionbyname_21248_*.csv'], union_by_name = true, ignore_errors = true, all_varchar = true);

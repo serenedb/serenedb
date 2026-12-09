@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: an ordered COPY flushes batches prepared for one file into the file that rotation opens after it
+
+statement ok
+CREATE TABLE src AS SELECT i AS some_long_column_name, i::VARCHAR AS other_column_name FROM range(0, 400000) t(i)
+
+statement ok
+COPY (FROM src ORDER BY some_long_column_name) TO '${__TEST_DIR__}/rotation_parquet_groups' (FORMAT parquet, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1)
+
+query
+SELECT count(*), sum(some_long_column_name), count(DISTINCT other_column_name), count(DISTINCT filename) > 100 FROM read_parquet('${__TEST_DIR__}/rotation_parquet_groups/*.parquet', filename=true)
+----
+400000	79999800000	400000	t
+
+query
+SELECT name, count(*) > 100 FROM parquet_schema('${__TEST_DIR__}/rotation_parquet_groups/*.parquet') GROUP BY name ORDER BY name
+----
+duckdb_schema	t
+other_column_name	t
+some_long_column_name	t
+
+statement ok
+COPY (FROM src ORDER BY some_long_column_name) TO '${__TEST_DIR__}/rotation_parquet_bytes' (FORMAT parquet, ROW_GROUP_SIZE 2048, FILE_SIZE_BYTES '20kb')
+
+query
+SELECT count(*), sum(some_long_column_name), count(DISTINCT filename) > 10 FROM read_parquet('${__TEST_DIR__}/rotation_parquet_bytes/*.parquet', filename=true)
+----
+400000	79999800000	t
+
+statement ok
+COPY (FROM src ORDER BY some_long_column_name) TO '${__TEST_DIR__}/rotation_avro' (FORMAT avro, FILE_SIZE_BYTES '20kb')
+
+query
+SELECT count(*), sum(some_long_column_name), count(DISTINCT other_column_name), count(DISTINCT filename) > 10 FROM read_avro('${__TEST_DIR__}/rotation_avro/*.avro', filename=true)
+----
+400000	79999800000	400000	t

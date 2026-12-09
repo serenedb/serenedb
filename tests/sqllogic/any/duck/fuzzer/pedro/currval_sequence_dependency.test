@@ -1,0 +1,33 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+show-column-names false
+
+control substitution on
+
+# description: Test sequence dependency in currval
+
+# FIXME - during checkpoint recovery we no longer bind so we no longer have dependency information
+foreach fun nextval currval
+
+statement ok
+CREATE SEQUENCE seq;
+
+statement ok
+CREATE TABLE t1(c1 INT, CHECK(${fun}('seq')));
+
+statement error
+DROP SEQUENCE seq;
+----
+<REGEX>:.*table "t1" depends on sequence "seq".*
+
+
+statement ok
+DROP SEQUENCE seq CASCADE;
+
+# this also drops the table
+statement error
+INSERT INTO t1 VALUES (1)
+----
+<REGEX>:.*t1 does not exist.*
+
+
+endloop

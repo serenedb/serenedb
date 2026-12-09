@@ -1,0 +1,56 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro reads enums, also with more than 256 or 65536 symbols and by name in a union, and fixed of several sizes
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/enums_and_fixed.avro')) WHERE column_name <> 'big'
+----
+f1	BLOB
+f16	BLOB
+f3	BLOB
+id	INTEGER
+maybe_suit	ENUM('SPADES', 'HEARTS', 'DIAMONDS', 'CLUBS')
+suit	ENUM('SPADES', 'HEARTS', 'DIAMONDS', 'CLUBS')
+
+query
+SELECT len(enum_range(big)), enum_first(big), enum_last(big), enum_range(big)[129] FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/enums_and_fixed.avro') LIMIT 1
+----
+300	S000	S299	S128
+
+query
+SELECT id, suit, enum_code(suit), maybe_suit, big, enum_code(big), f1, f3, f16, octet_length(f16) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/enums_and_fixed.avro') ORDER BY id
+----
+0	SPADES	0	NULL	S000	0	\\x00	\\x616263	NULL	NULL
+1	HEARTS	1	SPADES	S063	63	\\x7f	\\x000000	\\x000102030405060708090a0b0c0d0e0f	16
+2	DIAMONDS	2	CLUBS	S064	64	\\x80	\\xfffefd	\\xffffffffffffffffffffffffffffffff	16
+3	CLUBS	3	HEARTS	S255	255	\\xff	\\x782c79	\\x30313233343536373839616263646566	16
+4	SPADES	0	DIAMONDS	S256	256	\\x61	\\x27225c	\\x00000000000000000000000000000000	16
+5	CLUBS	3	NULL	S299	299	\\x7e	\\x656e64	NULL	NULL
+
+statement ok
+CREATE MACRO avro_long(n) AS from_hex(CASE
+	WHEN n < 64 THEN printf('%02x', 2 * n)
+	WHEN n < 8192 THEN printf('%02x%02x', 2 * n % 128 + 128, 2 * n // 128)
+	WHEN n < 1048576 THEN printf('%02x%02x%02x', 2 * n % 128 + 128, 2 * n // 128 % 128 + 128, 2 * n // 16384)
+	ELSE printf('%02x%02x%02x%02x', 2 * n % 128 + 128, 2 * n // 128 % 128 + 128, 2 * n // 16384 % 128 + 128, 2 * n // 2097152)
+END)
+
+statement ok
+COPY (
+	SELECT from_hex('4F626A0102166176726F2E736368656D61')::BLOB || avro_long(strlen(schema_text)) || encode(schema_text) || from_hex('00')::BLOB || sync
+		|| from_hex('02')::BLOB || avro_long(octet_length(record_data)) || record_data || sync
+	FROM (
+		SELECT
+			'{"type":"enum","name":"wide","symbols":[' || string_agg('"s' || i::VARCHAR || '"', ',' ORDER BY i) || ']}' AS schema_text,
+			avro_long(65536) AS record_data,
+			from_hex('5D4E1AC0FFEE7A1B2C3D4E5F60718293')::BLOB AS sync
+		FROM range(65537) t(i)
+	)
+) TO '${__TEST_DIR__}/wide_enum.avro' (FORMAT BLOB)
+
+query
+SELECT wide, enum_code(wide), len(enum_range(wide)) FROM read_avro('${__TEST_DIR__}/wide_enum.avro')
+----
+s65536	65536	65537

@@ -1,0 +1,22 @@
+show-column-names false
+
+control substitution on
+
+# description: Interrupting a COPY with PER_THREAD_OUTPUT must not free file state that other threads still use
+
+loop i 0 8
+
+foreach t 100 200 300 500 700
+
+statement ok
+SET max_execution_time=${t};
+
+statement maybe .*
+COPY (SELECT i, i % 10 g, [i, i] s FROM range(2000000) t(i) ORDER BY i DESC) TO '${__TEST_DIR__}/interrupt_${i}_${t}' (FORMAT csv, PER_THREAD_OUTPUT true);
+
+endloop
+
+endloop
+
+statement ok
+SET max_execution_time=0;

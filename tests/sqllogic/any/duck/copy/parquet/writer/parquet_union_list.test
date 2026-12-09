@@ -1,0 +1,176 @@
+show-column-names false
+
+control substitution on
+
+# description: Round-trip UNION columns containing LIST via parquet (issue #20037)
+
+# Regression tests for issue #20037 ("Struct remap can only remap named structs"),
+# which no longer reproduces. Also pins related cases from PR #24172 review:
+# - JSON MAP read with explicit columns=
+# - COPY parquet UNION (with list member) into a typed table
+# - JSON UNION read with explicit columns=
+
+# Issue #20037: UNION with list member failed with
+# "Struct remap can only remap named structs" on read_parquet + CAST
+
+statement ok
+CREATE TABLE origin (id INT, ufield UNION(val VARCHAR[], omitted BOOLEAN));
+
+statement ok
+INSERT INTO origin VALUES
+(1, union_value(val := ['a', 'b']::VARCHAR[])),
+(2, union_value(val := []::VARCHAR[])),
+(3, union_value(val := [NULL, 'x']::VARCHAR[])),
+(4, union_value(omitted := true)),
+(5, union_value(omitted := false)),
+(6, NULL);
+
+statement ok
+COPY origin TO '${__TEST_DIR__}/u.parquet' (FORMAT PARQUET);
+
+# Without explicit CAST (read as STRUCT from parquet)
+query
+SELECT ufield
+FROM read_parquet('${__TEST_DIR__}/u.parquet')
+ORDER BY id
+----
+(0,"{a,b}",)
+(0,{},)
+(0,"{NULL,x}",)
+(1,,t)
+(1,,f)
+NULL
+
+# UNION of INT[]
+statement ok
+CREATE TABLE origin_int (id INT, ufield UNION(nums INT[], flag BOOLEAN));
+
+statement ok
+INSERT INTO origin_int VALUES
+(1, union_value(nums := [1, 2, 3])),
+(2, union_value(nums := [])),
+(3, union_value(flag := true));
+
+statement ok
+COPY origin_int TO '${__TEST_DIR__}/u_int.parquet' (FORMAT PARQUET);
+
+# Nested STRUCT inside list member of UNION
+statement ok
+CREATE TABLE origin_struct (id INT, ufield UNION(items STRUCT(a INT, b VARCHAR)[], other BOOLEAN));
+
+statement ok
+INSERT INTO origin_struct VALUES
+(1, union_value(items := [{'a': 1, 'b': 'x'}, {'a': 2, 'b': 'y'}]::STRUCT(a INT, b VARCHAR)[])),
+(2, union_value(items := []::STRUCT(a INT, b VARCHAR)[])),
+(3, union_value(other := false));
+
+statement ok
+COPY origin_struct TO '${__TEST_DIR__}/u_struct.parquet' (FORMAT PARQUET);
+
+# LIST of UNION
+statement ok
+CREATE TABLE origin_list_union (id INT, items UNION(str VARCHAR, num INT)[]);
+
+statement ok
+INSERT INTO origin_list_union VALUES
+(1, [1::UNION(str VARCHAR, num INT), 'one']),
+(2, []::UNION(str VARCHAR, num INT)[]),
+(3, NULL);
+
+statement ok
+COPY origin_list_union TO '${__TEST_DIR__}/list_union.parquet' (FORMAT PARQUET);
+
+query
+SELECT items FROM read_parquet('${__TEST_DIR__}/list_union.parquet')
+ORDER BY id
+----
+{"(1,,1)","(0,one,)"}
+{}
+NULL
+
+# UNION nested in LIST nested in STRUCT (issue #20037 nesting shape)
+statement ok
+CREATE TABLE origin_nested (id INT, s STRUCT(items UNION(val VARCHAR[], flag BOOLEAN)[], n INT));
+
+statement ok
+INSERT INTO origin_nested VALUES
+(1, {
+	'items': [
+		union_value(val := ['a']::VARCHAR[])::UNION(val VARCHAR[], flag BOOLEAN),
+		union_value(flag := true)::UNION(val VARCHAR[], flag BOOLEAN)
+	],
+	'n': 1
+}),
+(2, {'items': []::UNION(val VARCHAR[], flag BOOLEAN)[], 'n': 2});
+
+statement ok
+COPY origin_nested TO '${__TEST_DIR__}/nested_union_list.parquet' (FORMAT PARQUET);
+
+query
+SELECT s FROM read_parquet('${__TEST_DIR__}/nested_union_list.parquet')
+ORDER BY id
+----
+("{""(0,{a},)"",""(1,,t)""}",1)
+({},2)
+
+# Single-member UNION with list
+statement ok
+CREATE TABLE origin_single (id INT, u UNION(vals INT[]));
+
+statement ok
+INSERT INTO origin_single VALUES
+(1, union_value(vals := [10, 20])),
+(2, NULL);
+
+statement ok
+COPY origin_single TO '${__TEST_DIR__}/single_union.parquet' (FORMAT PARQUET);
+
+# MAP nested under STRUCT (MAP must not require synthetic global children)
+statement ok
+CREATE TABLE origin_map (id INT, s STRUCT(m MAP(VARCHAR, INT[]), n INT));
+
+statement ok
+INSERT INTO origin_map VALUES
+(1, {'m': map(['a'], [[1, 2]]), 'n': 1}),
+(2, {'m': map([], []::INT[][]), 'n': 2});
+
+statement ok
+COPY origin_map TO '${__TEST_DIR__}/map_list.parquet' (FORMAT PARQUET);
+
+query
+SELECT s FROM read_parquet('${__TEST_DIR__}/map_list.parquet')
+ORDER BY id
+----
+("{""(a,\\\\""{1,2}\\\\"")""}",1)
+({},2)
+
+# MAP with STRUCT key / MAP in LIST
+statement ok
+CREATE TABLE origin_map_struct (id INT, m MAP(STRUCT(k INT), INT), lst MAP(VARCHAR, INT)[]);
+
+statement ok
+INSERT INTO origin_map_struct VALUES
+(1, map([{'k': 1}], [10]), [map(['x'], [1]), map(['y'], [2])]),
+(2, map([], []::INT[]), []::MAP(VARCHAR, INT)[]);
+
+statement ok
+COPY origin_map_struct TO '${__TEST_DIR__}/map_struct.parquet' (FORMAT PARQUET);
+
+query
+SELECT m, lst FROM read_parquet('${__TEST_DIR__}/map_struct.parquet') ORDER BY id
+----
+{"(\\"(1)\\",10)"}	{{"(x,1)"},{"(y,2)"}}
+{}	{}
+
+# --- PR #24172 review repros (lnkuiper) ---
+# https://github.com/duckdb/duckdb/pull/24172#issuecomment-5090404646
+# https://github.com/duckdb/duckdb/pull/24172#issuecomment-5142218314
+
+# JSON MAP with explicit columns= (must not invent key/value global children)
+statement ok
+COPY (SELECT map(['a'], [1]) AS m) TO '${__TEST_DIR__}/map.json' (FORMAT JSON);
+
+query
+SELECT m['a'] FROM read_json('${__TEST_DIR__}/map.json', columns = {m: 'MAP(VARCHAR, INTEGER)'});
+----
+1

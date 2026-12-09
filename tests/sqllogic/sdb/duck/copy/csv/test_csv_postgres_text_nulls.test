@@ -1,0 +1,23 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: read_csv with escape_sequences matches the null string on the raw field bytes, and force_not_null applies to every null
+
+statement ok
+COPY (SELECT '1' || chr(9) || '\N' UNION ALL SELECT '2' || chr(9) || '\\N' UNION ALL SELECT '3' || chr(9) || 'a\tb') TO '${__TEST_DIR__}/postgres_nulls.txt' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT a, b IS NULL, replace(b, chr(9), '<tab>') FROM read_csv('${__TEST_DIR__}/postgres_nulls.txt', delim := chr(9), quote := '', escape := '\', escape_sequences := true, nullstr := '\N', header := false, columns := {'a': 'INTEGER', 'b': 'VARCHAR'}) ORDER BY a
+----
+1	t	NULL
+2	f	\\N
+3	f	a<tab>b
+
+query
+SELECT a, b IS NULL, replace(b, chr(9), '<tab>') FROM read_csv('${__TEST_DIR__}/postgres_nulls.txt', delim := chr(9), quote := '', escape := '\', escape_sequences := true, nullstr := '\N', header := false, force_not_null := ['b'], columns := {'a': 'INTEGER', 'b': 'VARCHAR'}) ORDER BY a
+----
+1	f	(empty)
+2	f	\\N
+3	f	a<tab>b

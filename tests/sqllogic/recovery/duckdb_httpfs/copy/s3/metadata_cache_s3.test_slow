@@ -1,0 +1,126 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test metadata cache that caches reponses from the initial HEAD requests to open a file.
+
+# Require that these environment variables are also set
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# this test was written before we implemented the external file cache
+# when it is enabled, the request counts are different
+# we disable it so this test still makes sense
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+set enable_external_file_cache=false;
+
+# Writing a new object issues one more HEAD than overwriting an existing one, so start from an
+# empty prefix to keep the request counts below stable across runs against the same bucket.
+statement ok
+COPY (SELECT 0 AS i, 0 AS value WHERE false) TO 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache' (FORMAT PARQUET, PARTITION_BY (i), OVERWRITE);
+
+statement ok
+CREATE TABLE test as SELECT * FROM range(0,10) tbl(i);
+
+statement ok
+CREATE TABLE test1 as SELECT * FROM range(10,20) tbl(i);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/test.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 1.*GET\: 0.*PUT\: 1.*\#POST\: 0.*
+
+query
+EXPLAIN ANALYZE COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/test1.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 1.*GET\: 0.*PUT\: 1.*\#POST\: 0.*
+
+# Now we query the file metadata without the global metadata cache: There should be 1 HEAD request for the file size,
+# then a GET for the pointer to the parquet metadata, then a GET for the metadata.
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/test.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 1.*GET\: 1.*PUT\: 0.*\#POST\: 0.*
+
+# Redoing query should still result in same request count
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/test.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 1.*GET\: 1.*PUT\: 0.*\#POST\: 0.*
+
+# Now enable the global metadata cache to store the results of the head requests, saving 1 HEAD per file
+statement ok
+SET enable_http_metadata_cache=true;
+
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/test1.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 1.*GET\: 1.*PUT\: 0.*\#POST\: 0.*
+
+# Now with global metadata cache, we dont need to do the head request again. noice.
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/test1.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 0.*GET\: 1.*PUT\: 0.*\#POST\: 0.*
+
+# A query-param-auth overwrite targets the same S3 object through a different handle path.
+# The following stale-cache read should detect the changed ETag, erase the cache entry,
+# and allow a retry to load the new metadata.
+statement ok
+COPY (SELECT * from range(0,10) tbl(i)) TO 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/etag_mismatch.parquet' (FORMAT PARQUET);
+
+query
+SELECT COUNT(*) FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/etag_mismatch.parquet';
+----
+10
+
+statement ok
+COPY (SELECT * from range(0,25) tbl(i)) TO 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/etag_mismatch.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' (FORMAT PARQUET);
+
+statement error
+SELECT COUNT(*) FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/etag_mismatch.parquet';
+----
+<REGEX>:.*ETag on reading file.*
+
+
+query
+SELECT COUNT(*) FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/etag_mismatch.parquet';
+----
+25
+
+# Now when we write a file to a cached url, this would break so the cache entry should be invalidated
+statement ok
+COPY (SELECT * from range(0,100) tbl(i)) TO 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/test1.parquet';
+
+# We need to do a new head request here
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/test1.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 1.*GET\: 1.*PUT\: 0.*\#POST\: 0.*
+
+# but now its cached again
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/metadata_cache/test1.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 0.*GET\: 1.*PUT\: 0.*\#POST\: 0.*

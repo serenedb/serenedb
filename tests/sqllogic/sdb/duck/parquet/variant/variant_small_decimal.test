@@ -1,0 +1,24 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test write small decimal write to parquet.
+
+statement ok
+CREATE TABLE t (data VARIANT);
+
+statement ok
+INSERT INTO t VALUES (1.23::DECIMAL(3, 2)::VARIANT);
+
+statement ok
+INSERT INTO t VALUES (12.345::DECIMAL(5, 3)::VARIANT);
+
+statement ok
+COPY t TO '${__TEST_DIR__}/small_variant.parquet';
+
+query
+SELECT * FROM '${__TEST_DIR__}/small_variant.parquet' ORDER BY data
+----
+1.23
+12.345

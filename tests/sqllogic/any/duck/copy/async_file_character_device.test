@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: test async COPY to character devices
+
+statement ok
+COPY (SELECT 42) TO '/dev/null' (FORMAT CSV);
+
+statement ok
+COPY (SELECT 42) TO '/dev/null' (FORMAT PARQUET);

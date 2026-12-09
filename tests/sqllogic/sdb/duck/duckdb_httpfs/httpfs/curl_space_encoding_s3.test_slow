@@ -1,0 +1,45 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: This is part of url_encode.test to test space encoding with curl
+
+# Require that these environment variables are also set
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+CREATE TABLE test_1 as (SELECT 1 FROM range(0,5));
+
+foreach prefix s3:// r2:// s3a:// s3n://
+
+statement ok
+COPY test_1 TO '${prefix}test-bucket-public/url_encode/just because you can doesnt mean you should.parquet' (FORMAT 'parquet');
+
+# For HTTP urls, we also allow regular spaces, which will get encoded to %20 by duckdb
+query
+SELECT * FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/url_encode/just because you can doesnt mean you should.parquet" LIMIT 1;
+----
+1
+
+endloop

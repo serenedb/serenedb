@@ -1,0 +1,63 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: A pushdown-extract column must not be narrowed a second time by a later pruner run
+
+statement ok
+SET late_materialization_max_rows = 100;
+
+# Every field holds a distinct value, so reading the wrong one cannot produce the expected result
+statement ok
+CREATE TABLE nested_extract AS SELECT
+    {'id': k + 1000, 'ms': {'a': k + 200, 'b': k + 30, 'c': {'d': k + 7}}} AS v
+FROM range(3) t(k);
+
+# The pruner pushes down variant extracts the same way, but there the second push returned NULL
+statement ok
+CREATE TABLE nested_variant AS
+SELECT {'id': k + 1000, 'ms': {'a': k + 200, 'b': k + 30}}::VARIANT AS v
+FROM range(3) t(k);
+
+# TopNWindowElimination runs the pruner a second time as well. The residual extract has to sit in the
+# window ORDER BY, because a full reference to the column anywhere else clears the child columns.
+# The WHERE clause also exercises table-filter remapping on that scan.
+statement ok
+CREATE TABLE windowed AS SELECT
+    k % 2 AS grp, {'id': k + 1000, 'ms': {'a': k + 200, 'b': 50 - k}} AS v
+FROM range(6) t(k);
+
+# Pushing the extract down also dropped the sibling field, and with it the cast error it raises
+statement ok
+CREATE TABLE unconvertible AS SELECT
+    {'id': k + 1000, 'ms': {'a': 'xyz', 'b': k + 30}} AS v
+FROM range(3) t(k);
+
+# With late materialization disabled this query prunes once, so it was always correct
+statement ok
+SET disabled_optimizers = 'LATE_MATERIALIZATION';
+
+statement ok
+SET disabled_optimizers = '';
+
+# This query only gets a second pruner run when it is planned as a late materialization
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT (v.ms::STRUCT(b VARCHAR, a VARCHAR)).b FROM nested_extract ORDER BY v.id LIMIT 1
+----
+logical_opt	<REGEX>:.*rowid = rowid.*
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY
+
+# Without a cast there is nothing to re-push, so the extract still reaches the leaf. A guard that is
+# too broad would keep every result correct, so only the scan projection can show it.
+query
+EXPLAIN SELECT v.ms.b FROM nested_extract ORDER BY v.id LIMIT 1
+----
+physical_plan	<REGEX>:.*Projections: v\.ms\.b.*

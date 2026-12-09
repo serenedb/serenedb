@@ -1,0 +1,45 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A key that calls a macro using its argument twice is named as written, also after a restart
+
+statement ok
+CREATE MACRO slashed(x) AS x || '/' || x;
+
+statement ok
+CREATE TABLE tbl (id INTEGER, s VARCHAR);
+
+statement ok
+CREATE UNIQUE INDEX idx ON tbl ((slashed(lower(tbl.s))));
+
+statement ok
+INSERT INTO tbl VALUES (1, 'Ab'), (2, 'Cd');
+
+statement error
+INSERT INTO tbl VALUES (3, 'aB');
+----
+<slt:ignore>Duplicate key "slashed(lower(s)): ab/ab" violates unique constraint.<slt:ignore>
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+INSERT INTO tbl VALUES (4, 'AB');
+----
+<slt:ignore>Duplicate key "slashed(lower(s)): ab/ab" violates unique constraint.<slt:ignore>
+
+
+query
+SELECT id FROM tbl WHERE slashed(lower(s)) = 'cd/cd';
+----
+2

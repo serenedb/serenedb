@@ -1,0 +1,17 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# We used to have issues parsing lots of type arguments, but thats no longer the case,
+# so these should all error out because type X/XX does not exist.
+
+statement error Type with name X does not exist!
+CREATE TYPE l AS X(0,0,0,0,0,0,0,0,0,0,0);
+
+statement error Type with name XX does not exist!
+CREATE TYPE ll AS XX(1,2,3,4,5,6,7,8,9,10);
+
+statement error Type with name XX does not exist!
+CREATE TYPE ll AS XX(1,2,3,4,5,6,7,8,9);
+
+statement error Expected a constant as type modifier
+CREATE TYPE ll AS XX(a,2,3,4,5,6,7,8,9);

@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+# description: The sample rows sniffed from a later file of a scan are read whole when ignore_errors drops some of them
+
+statement ok
+COPY (SELECT * FROM (VALUES ('1,a'), ('2,b'), ('3,c'), ('4,d')) t(line)) TO '${__TEST_DIR__}/sniff_first.csv' (HEADER false, DELIMITER '|');
+
+statement ok
+COPY (SELECT * FROM (VALUES ('5,e'), ('6,f,extra'), ('7,g'), ('8,h')) t(line)) TO '${__TEST_DIR__}/sniff_second.csv' (HEADER false, DELIMITER '|');
+
+query
+SELECT count(*), sum(column0) FROM read_csv(['${__TEST_DIR__}/sniff_first.csv', '${__TEST_DIR__}/sniff_second.csv'], ignore_errors=true);
+----
+7	30
+
+query
+SELECT * FROM read_csv(['${__TEST_DIR__}/sniff_first.csv', '${__TEST_DIR__}/sniff_second.csv'], ignore_errors=true) ORDER BY ALL;
+----
+1	a
+2	b
+3	c
+4	d
+5	e
+7	g
+8	h

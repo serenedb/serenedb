@@ -1,0 +1,35 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Multipoint with or without parentheses
+query
+SELECT ST_AsText(ST_GeomFromText('MULTIPOINT ((0 0), (1 1))'));
+----
+MULTIPOINT (0 0, 1 1)
+
+query
+SELECT ST_AsText(ST_GeomFromText('MULTIPOINT (0 0, 1 1)'));
+----
+MULTIPOINT (0 0, 1 1)
+
+# Ignore SRID
+query
+SELECT ST_AsText(ST_GeomFromText('SRID=4326; POINT (0 1)'));
+----
+POINT (0 1)
+
+# Dimensionality mismatch
+statement error
+SELECT ST_AsText(ST_GeomFromText('POINT Z (1 2)'));
+----
+<slt:ignore>Expected number at position '12' near: 'POINT Z (1 2)'|<---<slt:ignore>
+
+
+# Mixed dimensionality not allowed
+statement error
+SELECT ST_AsText(ST_GeomFromText('GEOMETRYCOLLECTION ZM (POINT Z (1 2 3))'));
+----
+<slt:ignore>Mixed Z and M values are not supported at position '31' near: 'GEOMETRYCOLLECTION ZM (POINT Z ('|<---<slt:ignore>

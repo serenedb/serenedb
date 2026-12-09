@@ -1,0 +1,60 @@
+show-column-names false
+
+# description: CONCAT test
+
+statement ok
+CREATE TABLE strings(a STRING, b STRING)
+
+statement ok
+INSERT INTO strings VALUES ('Hello', 'World'), ('HuLlD', NULL), ('MotörHead','RÄcks')
+
+query rowsort
+select CONCAT(a, 'SUFFIX') FROM strings
+----
+HelloSUFFIX
+HuLlDSUFFIX
+MotörHeadSUFFIX
+
+query rowsort
+select CONCAT('PREFIX', b) FROM strings
+----
+PREFIX
+PREFIXRÄcks
+PREFIXWorld
+
+query rowsort
+select CONCAT(a, b) FROM strings
+----
+HelloWorld
+HuLlD
+MotörHeadRÄcks
+
+query rowsort
+select CONCAT(a, b, 'SUFFIX') FROM strings
+----
+HelloWorldSUFFIX
+HuLlDSUFFIX
+MotörHeadRÄcksSUFFIX
+
+query rowsort
+select CONCAT(a, b, a) FROM strings
+----
+HelloWorldHello
+HuLlDHuLlD
+MotörHeadRÄcksMotörHead
+
+query
+select CONCAT('1', '2', '3', '4', '5', '6', '7', '8', '9', '0')
+----
+1234567890
+
+# concat a long string
+query
+select '1234567890' || '1234567890', '1234567890' || NULL
+----
+12345678901234567890	NULL
+
+query
+select CONCAT('1234567890', '1234567890'), CONCAT('1234567890', NULL)
+----
+12345678901234567890	1234567890

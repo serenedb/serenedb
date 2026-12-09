@@ -1,0 +1,287 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test nested struct projection pushdown
+
+# Always shred
+foreach type struct variant
+
+# 2 layers of nesting
+
+onlyif type=struct
+statement ok
+CREATE OR REPLACE TABLE test_structs(
+	id INT,
+	s STRUCT(
+		name STRUCT(
+			v VARCHAR,
+			id INT
+		),
+		nested_struct STRUCT(
+			a integer,
+			b bool
+		)
+	)
+);
+
+onlyif type=variant
+statement ok
+CREATE OR REPLACE TABLE test_structs(
+	id INT,
+	s VARIANT
+);
+
+statement ok
+INSERT INTO test_structs
+VALUES (1, {'name': {'v': 'Row 1', 'id': 1}, 'nested_struct': {'a': 42, 'b': true}}),
+       (2, NULL),
+       (3, {'name': {'v': 'Row 3', 'id': 3}, 'nested_struct': {'a': 84, 'b': NULL}}),
+       (4, {'name': NULL, 'nested_struct': {'a': NULL, 'b': false}});
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+COPY test_structs TO '${__TEST_DIR__}/test_structs.parquet'
+
+foreach source test_structs read_parquet('${__TEST_DIR__}/test_structs.parquet')
+
+query rowsort
+SELECT s.nested_struct FROM ${source}
+----
+NULL
+(42,t)
+(84,)
+(,f)
+
+# Add a cast to shuffle the fields
+query rowsort
+SELECT s.nested_struct::STRUCT(b BOOL, a INTEGER) FROM ${source}
+----
+NULL
+(,84)
+(f,)
+(t,42)
+
+# Add a cast to change the types of the shuffled fields
+query rowsort
+select s.nested_struct::STRUCT(b INTEGER, a BIGINT) from ${source}
+----
+NULL
+(0,)
+(1,42)
+(,84)
+
+query rowsort
+SELECT s.nested_struct.a FROM ${source}
+----
+42
+84
+NULL
+NULL
+
+# Add a cast
+query rowsort
+SELECT s.nested_struct.a::BIGINT FROM ${source}
+----
+42
+84
+NULL
+NULL
+
+query rowsort
+SELECT s.nested_struct.a, s.name.v FROM ${source}
+----
+42	Row 1
+84	Row 3
+NULL	NULL
+NULL	NULL
+
+query rowsort
+SELECT s.nested_struct.a, s.nested_struct.b, s.nested_struct.a, s.nested_struct, id FROM ${source}
+----
+42	t	42	(42,t)	1
+84	NULL	84	(84,)	3
+NULL	NULL	NULL	NULL	2
+NULL	f	NULL	(,f)	4
+
+# Add a cast on the fields
+query rowsort
+SELECT s.nested_struct.a::BIGINT, s.nested_struct.b, s.nested_struct.a::TINYINT, id FROM ${source}
+----
+42	t	42	1
+84	NULL	84	3
+NULL	NULL	NULL	2
+NULL	f	NULL	4
+
+query rowsort
+SELECT s.nested_struct.a, s.nested_struct FROM ${source}
+----
+42	(42,t)
+84	(84,)
+NULL	NULL
+NULL	(,f)
+
+query rowsort
+SELECT s.nested_struct, s.nested_struct.a FROM ${source}
+----
+NULL	NULL
+(42,t)	42
+(84,)	84
+(,f)	NULL
+
+# Add a cast
+query rowsort
+SELECT s.nested_struct, s.nested_struct.a::VARCHAR FROM ${source}
+----
+NULL	NULL
+(42,t)	42
+(84,)	84
+(,f)	NULL
+
+query rowsort
+SELECT s.name.id, s.nested_struct.b,  FROM ${source}
+----
+1	t
+3	NULL
+NULL	NULL
+NULL	f
+
+query
+SELECT s.name.v FROM ${source} WHERE s.nested_struct.b
+----
+Row 1
+
+# source
+endloop
+
+# 3 layers of nesting
+
+onlyif type=struct
+statement ok
+CREATE OR REPLACE TABLE test_structs_nested(id INT, base STRUCT(s STRUCT(name STRUCT(v VARCHAR, id INT), nested_struct STRUCT(a integer, b bool))));
+
+onlyif type=variant
+statement ok
+CREATE OR REPLACE TABLE test_structs_nested(id INT, base VARIANT);
+
+statement ok
+INSERT INTO test_structs_nested
+VALUES (1, {'s': {'name': {'v': 'Row 1', 'id': 1}, 'nested_struct': {'a': 42, 'b': true}}}),
+       (2, NULL),
+       (3, {'s': {'name': {'v': 'Row 3', 'id': 3}, 'nested_struct': {'a': 84, 'b': NULL}}}),
+       (4, {'s': {'name': NULL, 'nested_struct': {'a': NULL, 'b': false}}});
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+COPY test_structs_nested TO '${__TEST_DIR__}/test_structs.parquet'
+
+foreach source test_structs_nested read_parquet('${__TEST_DIR__}/test_structs.parquet')
+
+query rowsort
+SELECT base.s.nested_struct FROM ${source}
+----
+NULL
+(42,t)
+(84,)
+(,f)
+
+query rowsort
+SELECT base.s.nested_struct.a FROM ${source}
+----
+42
+84
+NULL
+NULL
+
+query rowsort
+SELECT base.s.nested_struct.a, base.s.name.v FROM ${source}
+----
+42	Row 1
+84	Row 3
+NULL	NULL
+NULL	NULL
+
+query rowsort
+SELECT base.s.nested_struct.a, base.s.nested_struct.b, base.s.nested_struct FROM ${source}
+----
+42	t	(42,t)
+84	NULL	(84,)
+NULL	NULL	NULL
+NULL	f	(,f)
+
+query rowsort
+SELECT base.s.nested_struct.a, base.s.nested_struct FROM ${source}
+----
+42	(42,t)
+84	(84,)
+NULL	NULL
+NULL	(,f)
+
+onlyif type=struct
+query rowsort
+SELECT base.s.nested_struct.a, base.s FROM ${source}
+----
+42	("(""Row 1"",1)","(42,t)")
+84	("(""Row 3"",3)","(84,)")
+NULL	NULL
+NULL	(,"(,f)")
+
+onlyif type=variant
+query rowsort
+SELECT base.s.nested_struct.a, variant_normalize(base.s) FROM ${source}
+----
+42	("(1,""Row 1"")","(42,t)")
+84	("(3,""Row 3"")","(84,)")
+NULL	NULL
+NULL	(,"(,f)")
+
+query rowsort
+SELECT base.s.nested_struct, base.s.nested_struct.a FROM ${source}
+----
+NULL	NULL
+(42,t)	42
+(84,)	84
+(,f)	NULL
+
+query rowsort
+SELECT base.s.name.id, base.s.nested_struct.b,  FROM ${source}
+----
+1	t
+3	NULL
+NULL	NULL
+NULL	f
+
+query
+SELECT base.s.name.v FROM ${source} WHERE base.s.nested_struct.b
+----
+Row 1
+
+# source
+endloop
+
+# type
+endloop

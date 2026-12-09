@@ -1,0 +1,81 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: A v3 DELETE must write its deletion vector as a valid Puffin file (leading + trailing PFA1 magic + footer), not a bare deletion-vector blob
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.dv_puffin_container;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.dv_puffin_container (id INTEGER, data VARCHAR) WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.dv_puffin_container VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd'), (5, 'e');
+
+# A v3 DELETE writes a deletion vector (a Puffin file) for the affected data file.
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.dv_puffin_container WHERE id IN (2, 4);
+
+# Exactly one deletion-vector file (POSITION_DELETES) is referenced by the current snapshot.
+query
+SELECT count(*) FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.dv_puffin_container') WHERE content = 'POSITION_DELETES';
+----
+1
+
+# Start transaction to keep the credentials in scope
+statement ok
+begin
+
+# Resolve the deletion-vector file path from the manifest.
+statement ok
+set variable dv_path = (
+    SELECT file_path FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.dv_puffin_container')
+    WHERE content = 'POSITION_DELETES'
+    LIMIT 1
+);
+
+# Parse the file as a real Puffin container (not just a magic-byte check): verify the
+# leading, footer-start, and trailing PFA1 magic, parse the footer FileMetadata JSON, and
+# recover the deletion-vector blob via the footer's own offset/length -- confirming it is a
+# deletion-vector-v1 blob (magic 0xD1D33964, right after the blob's 4-byte length prefix).
+# A bare deletion-vector blob (the bug this guards against) has no footer to parse at all.
+query
+WITH f AS (
+    SELECT content AS b, size AS n FROM read_blob(getvariable('dv_path'))
+), loc AS (
+    -- byte offset of the footer JSON object, located via the hex of '{"blobs"' (7b22626c6f627322)
+    SELECT b, n, CAST((position('7b22626c6f627322' IN lower(hex(b))) + 1) / 2 AS BIGINT) AS js_start FROM f
+), parsed AS (
+    -- the footer payload JSON ends 12 bytes before EOF (FooterPayloadSize + Flags + trailing magic)
+    SELECT b, n,
+           b[js_start - 4 : js_start - 1]::VARCHAR AS footer_magic,
+           json_extract_string(decode(b[js_start : n - 12]), '$.blobs[0].type') AS blob_type,
+           json_extract(decode(b[js_start : n - 12]), '$.blobs[0].offset')::BIGINT AS off
+    FROM loc
+)
+SELECT
+    b[1:4]::VARCHAR,                                          -- leading magic
+    b[n - 3:n]::VARCHAR,                                      -- trailing magic
+    footer_magic,                                             -- footer-start magic
+    blob_type,                                                -- blob type from the parsed footer
+    off,                                                      -- content_offset from the footer (blob at offset 4)
+    CASE WHEN upper(hex(b[off + 5 : off + 8])) = 'D1D33964' THEN 1 ELSE 0 END  -- DV magic at recovered blob
+FROM parsed;
+----
+PFA1	PFA1	PFA1	deletion-vector-v1	4	1
+
+statement ok
+commit

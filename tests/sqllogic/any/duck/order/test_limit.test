@@ -1,0 +1,159 @@
+mode skip https://github.com/serenedb/serenedb/issues/3029
+show-column-names false
+
+# description: Test LIMIT keyword
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (12, 21), (13, 22)
+
+# LIMIT Bug #321 Crazy Result
+statement ok
+CREATE TABLE test2 (a STRING);
+
+statement ok
+INSERT INTO test2 VALUES ('Hello World')
+
+statement ok
+PREPARE v1 AS SELECT * FROM test2 LIMIT 3
+
+query
+EXECUTE v1
+----
+Hello World
+
+# Test limits with no constants
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (4), (5);
+
+statement ok
+CREATE SEQUENCE seq START 3;
+
+# non-foldable expression in limit
+statement ok
+SELECT * FROM integers LIMIT RANDOM();
+
+statement ok
+CREATE SEQUENCE of_seq START 1;
+
+# non-foldable expression in limit
+statement ok
+SELECT * FROM integers OFFSET RANDOM();
+
+#Subqueries that return NULL
+query rowsort
+SELECT * FROM integers as int LIMIT (SELECT NULL)
+----
+1
+2
+3
+4
+5
+
+# Test use subquery in limit and offset
+statement ok
+CREATE OR REPLACE TABLE t AS SELECT range x FROM range(10);
+
+query
+SELECT * FROM t ORDER BY x;
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+query
+SELECT * FROM t ORDER BY x OFFSET 5;
+----
+5
+6
+7
+8
+9
+
+# scalar subquery in offset
+query
+SELECT * FROM t ORDER BY x OFFSET (SELECT 5);
+----
+5
+6
+7
+8
+9
+
+# scalar subquery in limit
+query
+SELECT * FROM t ORDER BY x LIMIT (SELECT 5);
+----
+0
+1
+2
+3
+4
+
+# scalar subquery both in limit and offset
+query
+SELECT * FROM t ORDER BY x LIMIT (SELECT 3) OFFSET (SELECT 3);
+----
+3
+4
+5
+
+# scalar subquery in offset
+query
+SELECT * FROM t ORDER BY x LIMIT 3 OFFSET (SELECT 3);
+----
+3
+4
+5
+
+# scalar subquery in limit
+query
+SELECT * FROM t ORDER BY x LIMIT (SELECT 3) OFFSET 3;
+----
+3
+4
+5
+
+# negeive number in the limit
+statement error
+SELECT * FROM t ORDER BY x LIMIT (SELECT -1);
+----
+<REGEX>:.*INT32.*out of range for.*UINT64.*
+
+
+# negeive number in the offset
+statement error
+SELECT * FROM t ORDER BY x OFFSET (SELECT -1);
+----
+<REGEX>:.*INT32.*out of range for.*UINT64.*
+
+
+statement ok
+create table t0(c0 int);
+
+statement ok
+insert into t0 values (1), (2), (3), (4), (5), (6), (7);
+
+# some complex expression in the offset clause
+statement error More than one row returned by a subquery
+SELECT * FROM t0 ORDER BY ALL OFFSET (SELECT DISTINCT 6.5 FROM (SELECT 1) t1(c0) UNION ALL SELECT 3);
+
+statement ok
+SET scalar_subquery_error_on_multiple_rows=false
+
+query
+SELECT * FROM t0 ORDER BY ALL OFFSET (SELECT DISTINCT 6.5 FROM (SELECT 1) t1(c0) UNION ALL SELECT 3);
+----
+7

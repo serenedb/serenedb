@@ -1,0 +1,97 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Structs created without member names are TUPLEs, structs with some empty member names stay STRUCTs
+
+# a parquet group whose only field has an empty name is read as a TUPLE
+query
+SELECT s, m, typeof(s), typeof(m) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/empty_field_names.parquet' ORDER BY ALL
+----
+(1,)	(1,a)	TUPLE(INTEGER)	STRUCT("" INTEGER, x VARCHAR)
+(2,)	(2,b)	TUPLE(INTEGER)	STRUCT("" INTEGER, x VARCHAR)
+(3,)	(3,c)	TUPLE(INTEGER)	STRUCT("" INTEGER, x VARCHAR)
+
+# filters, extracts and casts on both
+query
+SELECT s[1], m."x" FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/empty_field_names.parquet' WHERE s[1] >= 2 ORDER BY ALL
+----
+2	b
+3	c
+
+query
+SELECT s::JSON, m::JSON FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/empty_field_names.parquet' ORDER BY ALL
+----
+[1]	{"":1,"x":"a"}
+[2]	{"":2,"x":"b"}
+[3]	{"":3,"x":"c"}
+
+# a STRUCT with a leading empty member name is still a named STRUCT (cast by name, not positionally)
+query
+SELECT m::STRUCT(x VARCHAR, y INTEGER) FROM (SELECT m FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/empty_field_names.parquet' LIMIT 1)
+----
+(a,)
+
+statement error
+SELECT m::STRUCT(a INTEGER, b VARCHAR) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/empty_field_names.parquet'
+
+# a top-level column with an empty name
+query rowsort
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/empty_root_column_name.parquet'
+----
+1
+2
+
+# the types survive storage
+statement ok
+CREATE TABLE tbl AS FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/empty_field_names.parquet'
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT typeof(s), typeof(m) FROM tbl LIMIT 1
+----
+TUPLE(INTEGER)	STRUCT("" INTEGER, x VARCHAR)
+
+query
+SELECT s::JSON, m::JSON FROM tbl ORDER BY ALL LIMIT 1
+----
+[1]	{"":1,"x":"a"}
+
+# json_transform rejects empty keys in the structure
+statement error Empty key in object in JSON structure
+SELECT json_transform('{"": "a"}', '{"": "VARCHAR"}')
+
+statement error Empty key in object in JSON structure
+SELECT json_transform('{"": 1, "a": 2}', '{"a": "INTEGER", "": "INTEGER"}')
+
+# JSON auto-detection falls back to a MAP for objects with an empty key
+query
+SELECT typeof(a) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/internal_3813.json', map_inference_threshold=10)
+----
+STRUCT(l1k2 MAP(VARCHAR, BIGINT))
+
+query
+SELECT typeof(a) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/internal_3813.json', map_inference_threshold=-1)
+----
+STRUCT(l1k2 JSON)
+
+# a VARIANT object with a single empty key is not converted to a TUPLE
+query
+SELECT v::VARCHAR, v::JSON FROM (SELECT '{"": 1}'::JSON::VARIANT v)
+----
+{''=1}	{"":1}
+
+query
+SELECT v::VARCHAR, v::JSON FROM (SELECT '{"": 1, "x": {"": [2]}}'::JSON::VARIANT v)
+----
+{'': 1, 'x': {''=[2]}}	{"":1,"x":{"":[2]}}

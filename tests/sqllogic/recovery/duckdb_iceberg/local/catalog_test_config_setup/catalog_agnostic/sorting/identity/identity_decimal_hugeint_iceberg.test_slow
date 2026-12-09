@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.sort_identity_decimal_hugeint;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.sort_identity_decimal_hugeint (id int, sort_col decimal(30,2));
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.sort_identity_decimal_hugeint set sorted by (sort_col asc nulls last, id asc nulls last);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.sort_identity_decimal_hugeint values
+	(4, 20.00), (2, 10.00), (3, 30.00), (1, 10.00);
+
+statement ok
+set variable latest_manifest_sequence = (select max(manifest_sequence_number) from iceberg_metadata('my_datalake.default_${__DATABASE__}.sort_identity_decimal_hugeint'));
+
+statement ok
+set variable file_path = (
+	select file_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.sort_identity_decimal_hugeint')
+	where manifest_sequence_number = cast(getvariable('latest_manifest_sequence') as bigint)
+	and manifest_content = 'DATA' and status = 'ADDED' limit 1
+);
+
+query
+select id, sort_col
+from my_datalake.default_${__DATABASE__}.sort_identity_decimal_hugeint
+where filename = getvariable('file_path')
+order by file_row_number;
+----
+1	10.00
+2	10.00
+4	20.00
+3	30.00
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.sort_identity_decimal_hugeint;

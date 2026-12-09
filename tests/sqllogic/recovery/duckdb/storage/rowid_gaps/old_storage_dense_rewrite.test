@@ -1,0 +1,49 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: old storage densely rewrites rowids when a deleted row group is dropped
+
+statement ok
+CREATE DATABASE rowid_gap_old_storage_dense WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+SET max_vacuum_tasks = 99;
+
+statement ok
+CREATE TABLE rowid_gap_old_storage_dense.t AS SELECT i FROM range(6144) tbl(i);
+
+statement ok
+CHECKPOINT rowid_gap_old_storage_dense;
+
+statement ok
+DELETE FROM rowid_gap_old_storage_dense.t WHERE i >= 2048 AND i < 4096;
+
+statement ok
+CHECKPOINT rowid_gap_old_storage_dense;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT min(rowid), max(rowid), count(*) FROM rowid_gap_old_storage_dense.t;
+----
+0	4095	4096
+
+query
+SELECT rowid, i FROM rowid_gap_old_storage_dense.t WHERE i = 4096;
+----
+2048	4096
+
+query
+SELECT count(*) FROM rowid_gap_old_storage_dense.t WHERE rowid >= 4096;
+----
+0

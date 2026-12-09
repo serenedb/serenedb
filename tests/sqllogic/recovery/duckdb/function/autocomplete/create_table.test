@@ -1,0 +1,126 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test sql_auto_complete
+
+# CREATE
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CR') LIMIT 1;
+----
+CREATE 	0
+
+# match case
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('cr') LIMIT 1;
+----
+create 	0
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE TA') LIMIT 1;
+----
+TABLE 	7
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE T') LIMIT 1;
+----
+TABLE 	7
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE OR RE') LIMIT 1;
+----
+REPLACE 	10
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('create ta') LIMIT 1;
+----
+table 	7
+
+# suggest a type
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('create table tbl(i INTE') LIMIT 1;
+----
+INTEGER	19
+
+# suggest a type in a list
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('create table tbl(i INTEGER, j INTE') LIMIT 1;
+----
+INTEGER	30
+
+# suggest a constraint
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('create table tbl(i INTEGER PRI') LIMIT 1;
+----
+PRIMARY 	27
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('create table tbl(i INTEGER PRIMARY KE') LIMIT 1;
+----
+KEY 	35
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('create table tbl(i INTEGER UNIQ') LIMIT 1;
+----
+UNIQUE 	27
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('create table tbl(i INTEGER UNIQUE NO') LIMIT 1;
+----
+NOT 	34
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('create table tbl(i INTEGER UNIQUE NOT N') LIMIT 1;
+----
+NULL 	38
+
+# top-level constraints
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('create table tbl(i INTEGER, PRI') LIMIT 1;
+----
+PRIMARY 	28
+
+statement ok
+CREATE SCHEMA abcdefgh;
+
+# suggest a schema name
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE TABLE abcd') LIMIT 1;
+----
+abcdefgh.	13
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE TABLE abcdefgh.') LIMIT 1;
+----
+.	21
+
+# we suggest the original schema
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE TABLE ABCD') LIMIT 1;
+----
+abcdefgh.	13
+
+# what if the schema is a keyword?
+statement ok
+CREATE SCHEMA "SCHEMA";
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE TABLE SC') LIMIT 1;
+----
+"SCHEMA".	13
+
+# suggest a catalog
+statement ok
+CREATE DATABASE attached_in_memory;
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE TABLE attac') LIMIT 1;
+----
+attached_in_memory.	13
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE TABLE attached_in_memory.a') LIMIT 1;
+----
+abcdefgh.	32
+
+statement error sql_auto_complete first parameter cannot be NULL
+FROM sql_auto_complete(NULL);

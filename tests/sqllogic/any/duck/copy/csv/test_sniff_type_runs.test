@@ -1,0 +1,78 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Type detection keeps a column's candidate type over a run of values that parse as it and reacts to the first one that does not
+
+statement ok
+COPY (SELECT
+    CASE WHEN i = 2046 THEN '1.5' ELSE i::VARCHAR END AS last_sniffed,
+    CASE WHEN i = 2047 THEN 'x' ELSE i::VARCHAR END AS after_first_chunk,
+    CASE WHEN i = 1000 THEN 'maybe' ELSE (i % 2 = 0)::VARCHAR END AS flag,
+    CASE WHEN i % 7 = 0 THEN NULL ELSE i END AS sparse,
+    CASE WHEN i = 1500 THEN '12345678901234567890' ELSE i::VARCHAR END AS widening,
+    strftime(DATE '1998-01-01' + i::INTEGER, '%d.%m.%Y') AS dotted,
+    (DATE '1998-01-01' + i::INTEGER)::VARCHAR AS iso_after_dotted,
+    (TIMESTAMP '1998-01-01 10:00:00' + INTERVAL (i) MINUTE)::VARCHAR AS stamp
+  FROM range(3000) t(i)) TO '${__TEST_DIR__}/type_runs.csv' (HEADER);
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/type_runs.csv'));
+----
+after_first_chunk	VARCHAR
+dotted	DATE
+flag	VARCHAR
+iso_after_dotted	TIMESTAMP
+last_sniffed	DOUBLE
+sparse	BIGINT
+stamp	TIMESTAMP
+widening	HUGEINT
+
+query
+SELECT DateFormat, TimestampFormat FROM sniff_csv('${__TEST_DIR__}/type_runs.csv');
+----
+%d.%m.%Y	NULL
+
+statement ok
+COPY (SELECT (DATE '1998-01-01' + i::INTEGER)::VARCHAR AS iso, strftime(DATE '1998-01-01' + i::INTEGER, '%m/%d/%Y') AS slashed
+  FROM range(3000) t(i)) TO '${__TEST_DIR__}/type_runs_dates.csv' (HEADER);
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/type_runs_dates.csv'));
+----
+iso	DATE
+slashed	VARCHAR
+
+query
+SELECT DateFormat FROM sniff_csv('${__TEST_DIR__}/type_runs_dates.csv');
+----
+%Y-%m-%d
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv(['${__TEST_DIR__}/type_runs_dates.csv', '${__TEST_DIR__}/type_runs_dates.csv']));
+----
+iso	DATE
+slashed	VARCHAR
+
+statement ok
+COPY (SELECT printf('%,d', i * 1000) AS thousands, replace(printf('%.2f', i / 4.0), '.', ',') AS comma_decimal
+  FROM range(3000) t(i)) TO '${__TEST_DIR__}/type_runs_separators.csv' (HEADER, DELIMITER ';');
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/type_runs_separators.csv', delim=';', thousands=','));
+----
+comma_decimal	VARCHAR
+thousands	BIGNUM
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/type_runs_separators.csv', delim=';', decimal_separator=','));
+----
+comma_decimal	DOUBLE
+thousands	VARCHAR
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/type_runs_separators.csv', delim=';'));
+----
+comma_decimal	VARCHAR
+thousands	VARCHAR

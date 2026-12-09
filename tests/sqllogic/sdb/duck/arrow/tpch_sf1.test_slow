@@ -1,0 +1,45 @@
+mode skip https://github.com/serenedb/serenedb/issues/3061
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: TPC-H at scale factor 1 over Arrow IPC files
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+CREATE SCHEMA tpch;
+
+statement ok
+CALL dbgen(sf=1, schema='tpch');
+
+foreach tbl lineitem nation orders supplier part partsupp region customer
+
+statement ok
+COPY tpch.${tbl} TO '${__TEST_DIR__}/${tbl}.arrow' (FORMAT ARROW);
+
+statement ok
+CREATE VIEW ${tbl} AS FROM read_arrow('${__TEST_DIR__}/${tbl}.arrow');
+
+endloop
+
+loop i 1 9
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+
+endloop
+
+loop i 10 23
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+
+endloop

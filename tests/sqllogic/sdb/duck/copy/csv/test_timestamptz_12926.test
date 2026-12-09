@@ -1,0 +1,35 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test CSV with a timestamptz
+
+statement error Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = [TIMESTAMPTZ]);
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = [TIMESTAMPTZ], timestampformat = '%d/%m/%Y');
+----
+1995-07-05 00:00:00+00
+2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00
+
+statement ok
+CREATE TABLE test (column0 timestamptz);
+
+statement error Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
+INSERT INTO test SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv';
+
+statement ok
+INSERT INTO test SELECT * FROM  read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = [TIMESTAMPTZ], timestampformat = '%d/%m/%Y');
+
+query rowsort
+FROM test
+----
+1995-07-05 00:00:00+00
+2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00

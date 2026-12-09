@@ -1,0 +1,53 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+control substitution on
+
+# description: read_json detects an array of values written over several lines, reads a blank array file as empty, and refuses an unclosed array or a string cut after a backslash
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '['), (2, '1, 2,'), (3, '3'), (4, ']')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/scalars.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT * FROM read_json('${__TEST_DIR__}/scalars.json');
+----
+1
+2
+3
+
+statement ok
+COPY (SELECT '[1, tru]' AS line) TO '${__TEST_DIR__}/scalars_bad.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/scalars_bad.json');
+----
+Invalid Input Error: Malformed JSON in file "<slt:ignore>/scalars_bad.json", at byte 1 in record/value 3: invalid literal. 
+
+LINE 1: SELECT * FROM read_json('<slt:ignore>/scalars_bad.json');
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement ok
+COPY (SELECT encode('   ')) TO '${__TEST_DIR__}/blank.json' (FORMAT BLOB);
+
+query
+SELECT count(*) FROM read_json('${__TEST_DIR__}/blank.json', format := 'array', columns := {a: 'INTEGER'}, records := true);
+----
+0
+
+statement ok
+COPY (SELECT '[{"a": 1}' AS line) TO '${__TEST_DIR__}/unclosed.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/unclosed.json', format := 'array', columns := {a: 'INTEGER'}, records := true);
+----
+Invalid Input Error: Malformed JSON in file "<slt:ignore>/unclosed.json", at byte 9 in record/value 3: unexpected character.
+
+
+statement ok
+COPY (SELECT encode('{"a": "x\')) TO '${__TEST_DIR__}/trailing_backslash.json' (FORMAT BLOB);
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/trailing_backslash.json', format := 'unstructured', columns := {a: 'VARCHAR'}, records := true);
+----
+Invalid Input Error: Malformed JSON in file "<slt:ignore>/trailing_backslash.json", at byte 10 in record/value 2: unexpected end of data.

@@ -1,0 +1,187 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Adaptive transient segment allocation - memory footprint and correctness
+
+statement error be at least 8 bytes
+SET initial_column_segment_size = 7
+
+statement error power of two
+SET initial_column_segment_size = 9
+
+statement ok
+SET initial_column_segment_size = 8
+
+# disable auto-checkpoint so the transient segment structure is visible in pragma_storage_info
+# with initial_column_segment_size=8 bytes and INT (4 bytes/row), the first segment holds 2 rows
+# the second segment doubles to 16 bytes (4-row capacity) and holds the remaining 3 rows
+statement ok
+CREATE TABLE step_test (i INT NOT NULL)
+
+statement ok
+INSERT INTO step_test VALUES (1), (2), (3), (4), (5)
+
+statement ok
+DROP TABLE step_test
+
+statement ok
+CHECKPOINT
+
+statement ok
+CREATE TABLE mem_adaptive (a INT NOT NULL, b INT NOT NULL, c INT NOT NULL, d INT NOT NULL, e INT NOT NULL)
+
+statement ok
+INSERT INTO mem_adaptive VALUES (1, 2, 3, 4, 5)
+
+statement ok
+CHECKPOINT
+
+statement ok
+DROP TABLE mem_adaptive
+
+# correctness: 100 rows split across doubling segments
+statement ok
+CREATE TABLE overflow_test (i BIGINT NOT NULL)
+
+statement ok
+INSERT INTO overflow_test SELECT range FROM range(100)
+
+query
+SELECT COUNT(*) FROM overflow_test
+----
+100
+
+query
+SELECT SUM(i) FROM overflow_test
+----
+4950
+
+query
+SELECT MIN(i) = 0 AND MAX(i) = 99 FROM overflow_test
+----
+t
+
+# data must survive checkpoint (transient segments converted to persistent)
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*) FROM overflow_test
+----
+100
+
+query
+SELECT SUM(i) FROM overflow_test
+----
+4950
+
+statement ok
+DROP TABLE overflow_test
+
+statement ok
+CREATE TABLE validity_test (i INTEGER)
+
+# every 7th row is NULL, crossing every segment boundary
+statement ok
+INSERT INTO validity_test
+    SELECT CASE WHEN range % 7 = 6 THEN NULL ELSE range END
+    FROM range(100)
+
+query
+SELECT COUNT(*) FROM validity_test
+----
+100
+
+# 14 NULLs at positions 6, 13, 20, ..., 97
+query
+SELECT COUNT(*) FILTER (WHERE i IS NULL) FROM validity_test
+----
+14
+
+query
+SELECT COUNT(*) FILTER (WHERE i IS NOT NULL) FROM validity_test
+----
+86
+
+# if bit positions were misaligned across segments, this would return non-zero
+query
+SELECT COUNT(*) FROM (
+    SELECT ROW_NUMBER() OVER () - 1 AS rn, i FROM validity_test
+) WHERE (rn % 7 = 6) != (i IS NULL)
+----
+0
+
+statement ok
+CREATE TABLE string_test (s VARCHAR)
+
+# even rows: short strings (stored inline)
+# odd rows: 50-char prefix + number (stored in overflow pages)
+statement ok
+INSERT INTO string_test
+    SELECT CASE WHEN range % 2 = 0
+                THEN range::VARCHAR
+                ELSE repeat('x', 50) || range::VARCHAR
+           END
+    FROM range(100)
+
+query
+SELECT COUNT(*) FROM string_test
+----
+100
+
+# 50 short strings (inline) and 50 long strings (overflow)
+query
+SELECT COUNT(*) FILTER (WHERE len(s) <= 12) FROM string_test
+----
+50
+
+query
+SELECT COUNT(*) FILTER (WHERE len(s) > 50) FROM string_test
+----
+50
+
+# data must survive checkpoint
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*) FROM string_test
+----
+100
+
+# verify a specific short string is intact
+query
+SELECT s FROM string_test WHERE s = '42'
+----
+42
+
+# verify a specific long string is intact and not truncated
+query
+SELECT len(s) FROM string_test WHERE s = repeat('x', 50) || '1'
+----
+51
+
+# after checkpoint, new appends must also start from initial_column_segment_size
+statement ok
+DROP TABLE validity_test
+
+statement ok
+DROP TABLE string_test
+
+statement ok
+CHECKPOINT
+
+statement ok
+CREATE TABLE post_checkpoint_mem (a INT NOT NULL, b INT NOT NULL, c INT NOT NULL, d INT NOT NULL, e INT NOT NULL)
+
+statement ok
+INSERT INTO post_checkpoint_mem VALUES (1, 2, 3, 4, 5)
+
+statement ok
+CHECKPOINT
+
+statement ok
+INSERT INTO post_checkpoint_mem VALUES (6, 7, 8, 9, 10)
+
+statement ok
+DROP TABLE post_checkpoint_mem

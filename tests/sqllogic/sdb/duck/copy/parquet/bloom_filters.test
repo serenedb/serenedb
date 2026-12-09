@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+copy (select
+    (r1.range*10)::BIGINT r,
+    r::smallint r_int16,
+    r::integer r_int32,
+    r::double r_double,
+    r::float r_float,
+    'string_' || r::VARCHAR r_string,
+    ('blob_' || r::VARCHAR)::BLOB r_blob
+from range(100) r1, range(1000) order by r) to '${__TEST_DIR__}/bloom1.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 1000);
+
+# Idempotent greatest calls are reduced to the column, enabling Bloom filter row group pruning
+# IS NOT DISTINCT FROM a non-NULL constant can use the same Bloom filter probe as equality
+# Equal inclusive bounds are reduced to equality, enabling Bloom filter pruning
+# Idempotent least calls are reduced to the column, enabling Bloom filter row group pruning
+statement ok
+COPY (
+	SELECT
+		CASE WHEN i = 0 THEN NULL ELSE ((i % 100) * 2)::INTEGER END AS r,
+		i::BIGINT AS payload
+	FROM range(20480) t(i)
+) TO '${__TEST_DIR__}/bloom_in.parquet' (
+	FORMAT PARQUET,
+	ROW_GROUP_SIZE 2048,
+	WRITE_BLOOM_FILTER TRUE
+);
+
+# Both values are absent but within the min/max range of every row group
+# NULL candidates should not prevent Bloom filter pruning
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet')
+WHERE r IN (101, NULL);
+----
+0
+
+query
+SELECT r IN (NULL)
+FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet')
+WHERE r IS NULL;
+----
+NULL
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet')
+WHERE r IN (NULL);
+----
+0
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet')
+WHERE r IN (NULL);
+----
+analyzed_plan	<REGEX>:(?s).*EMPTY_RESULT.*

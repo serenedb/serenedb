@@ -1,0 +1,56 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Counting rows reads only the message headers, so it needs no memory for the bodies
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+CREATE TABLE t AS SELECT range AS i, repeat('a', 100) AS p FROM range(100000);
+
+# One record batch of about 10 MB in each format
+statement ok
+COPY t TO '${__TEST_DIR__}/one_batch.arrow' (FORMAT arrow, CHUNK_SIZE 100000);
+
+statement ok
+COPY t TO '${__TEST_DIR__}/one_batch.arrows' (FORMAT arrows, CHUNK_SIZE 100000);
+
+# One compressed record batch of 26 MB of text in each format, counted from the uncompressed lengths its buffers record
+statement ok
+CREATE TABLE r AS SELECT md5(range::VARCHAR) || md5((range + 1)::VARCHAR) AS p FROM range(400000);
+
+statement ok
+COPY r TO '${__TEST_DIR__}/zstd_batch.arrow' (FORMAT arrow, COMPRESSION zstd, CHUNK_SIZE 400000);
+
+statement ok
+COPY r TO '${__TEST_DIR__}/lz4_batch.arrows' (FORMAT arrows, COMPRESSION lz4, CHUNK_SIZE 400000);
+
+statement ok
+SET memory_limit='8MB';
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/zstd_batch.arrow');
+----
+400000
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/lz4_batch.arrows');
+----
+400000
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/one_batch.arrow');
+----
+100000
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/one_batch.arrows');
+----
+100000
+
+statement ok
+RESET memory_limit;

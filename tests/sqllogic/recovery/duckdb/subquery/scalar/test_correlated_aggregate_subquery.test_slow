@@ -1,0 +1,379 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test correlated aggregate subqueries
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (NULL)
+
+# aggregate with correlation in final projection
+query
+SELECT i, (SELECT MIN(i)+i1.i FROM integers) FROM integers i1 ORDER BY i;
+----
+NULL	NULL
+1	2
+2	3
+3	4
+
+# aggregate with correlation inside aggregation
+query
+SELECT i, (SELECT MIN(i+2*i1.i) FROM integers) FROM integers i1 ORDER BY i;
+----
+NULL	NULL
+1	3
+2	5
+3	7
+
+query
+SELECT i, SUM(i), (SELECT SUM(i)+SUM(i1.i) FROM integers) FROM integers i1 GROUP BY i ORDER BY i;
+----
+NULL	NULL	NULL
+1	1	7
+2	2	8
+3	3	9
+
+query
+SELECT i, SUM(i), (SELECT SUM(i)+COUNT(i1.i) FROM integers) FROM integers i1 GROUP BY i ORDER BY i;
+----
+NULL	NULL	6
+1	1	7
+2	2	7
+3	3	7
+
+# correlated COUNT(*)
+query
+SELECT i, (SELECT COUNT(*) FROM integers i2 WHERE i2.i>i1.i) FROM integers i1 ORDER BY i;
+----
+NULL	0
+1	2
+2	1
+3	0
+
+# aggregate with correlation inside aggregation
+query
+SELECT i, (SELECT MIN(i+2*i1.i) FROM integers) FROM integers i1 ORDER BY i;
+----
+NULL	NULL
+1	3
+2	5
+3	7
+
+# aggregate ONLY inside subquery
+query
+SELECT (SELECT SUM(i1.i)) FROM integers i1;
+----
+6
+
+# aggregate ONLY inside subquery, with column reference outside of subquery
+query
+SELECT MIN(i), (SELECT SUM(i1.i)) FROM integers i1;
+----
+1	6
+
+# this will fail, because "i" is not an aggregate but the SUM(i1.i) turns this query into an aggregate
+statement error
+SELECT i, (SELECT SUM(i1.i)) FROM integers i1;
+
+statement error
+SELECT i+1, (SELECT SUM(i1.i)) FROM integers i1;
+
+query
+SELECT MIN(i), (SELECT SUM(i1.i)) FROM integers i1;
+----
+1	6
+
+query
+SELECT (SELECT SUM(i1.i)), (SELECT SUM(i1.i)) FROM integers i1;
+----
+6	6
+
+# subquery inside aggregation
+query
+SELECT SUM(i), SUM((SELECT i FROM integers WHERE i=i1.i)) FROM integers i1;
+----
+6	6
+
+query
+SELECT SUM(i), (SELECT SUM(i) FROM integers WHERE i>SUM(i1.i)) FROM integers i1;
+----
+6	NULL
+
+# subquery with aggregation inside aggregation should fail
+statement error
+SELECT SUM((SELECT SUM(i))) FROM integers
+
+# aggregate with correlation in filter
+query
+SELECT i, (SELECT MIN(i) FROM integers WHERE i>i1.i) FROM integers i1 ORDER BY i;
+----
+NULL	NULL
+1	2
+2	3
+3	NULL
+
+# aggregate with correlation in both filter and projection
+query
+SELECT i, (SELECT MIN(i)+i1.i FROM integers WHERE i>i1.i) FROM integers i1 ORDER BY i;
+----
+NULL	NULL
+1	3
+2	5
+3	NULL
+
+# aggregate with correlation in GROUP BY
+query
+SELECT i, (SELECT MIN(i) FROM integers GROUP BY i1.i) AS j FROM integers i1 ORDER BY i;
+----
+NULL	1
+1	1
+2	1
+3	1
+
+# aggregate with correlation in HAVING clause
+query
+SELECT i, (SELECT i FROM integers GROUP BY i HAVING i=i1.i) AS j FROM integers i1 ORDER BY i;
+----
+NULL	NULL
+1	1
+2	2
+3	3
+
+# correlated subquery in HAVING
+query
+SELECT i1.i, SUM(i) FROM integers i1 GROUP BY i1.i HAVING SUM(i)=(SELECT MIN(i) FROM integers WHERE i<>i1.i+1) ORDER BY 1;
+----
+1	1
+
+query
+SELECT i % 2 AS j, SUM(i) FROM integers i1 GROUP BY j HAVING SUM(i)=(SELECT SUM(i) FROM integers WHERE i<>j+1) ORDER BY 1;
+----
+1	4
+
+# aggregate query with non-aggregate subquery without group by
+query
+SELECT (SELECT i+SUM(i1.i) FROM integers WHERE i=1 LIMIT 1) FROM integers i1;
+----
+7
+
+query
+SELECT (SELECT SUM(i)+SUM(i1.i) FROM integers) FROM integers i1 ORDER BY 1;
+----
+12
+
+query
+SELECT (SELECT SUM(i)+SUM((CASE WHEN i IS NOT NULL THEN i*0 ELSE 0 END)+i1.i) FROM integers) FROM integers i1 ORDER BY 1;
+----
+NULL
+10
+14
+18
+
+# aggregate query with non-aggregate subquery with group by
+query
+SELECT i, (SELECT i+SUM(i1.i) FROM integers WHERE i=1) FROM integers i1 GROUP BY i ORDER BY i;
+----
+NULL	NULL
+1	2
+2	3
+3	4
+
+# subquery inside aggregate
+query
+SELECT SUM((SELECT i+i1.i FROM integers WHERE i=1)) FROM integers i1;
+----
+9
+
+query
+SELECT i, SUM(i1.i), (SELECT SUM(i1.i)) AS k FROM integers i1 GROUP BY i ORDER BY i;
+----
+NULL	NULL	NULL
+1	1	1
+2	2	2
+3	3	3
+
+statement error More than one row returned by a subquery
+SELECT i, SUM(i1.i), (SELECT SUM(i1.i) FROM integers) AS k FROM integers i1 GROUP BY i ORDER BY i;
+
+# aggregation of both entries inside subquery
+# aggregate on group inside subquery
+query
+SELECT i1.i AS j, (SELECT SUM(j+i) FROM integers) AS k FROM integers i1 GROUP BY j ORDER BY j;
+----
+NULL	NULL
+1	9
+2	12
+3	15
+
+query
+SELECT (SELECT SUM(i1.i*i) FROM integers) FROM integers i1 ORDER BY i;
+----
+NULL
+6
+12
+18
+
+query
+SELECT i, (SELECT SUM(i1.i)) AS k, (SELECT SUM(i1.i)) AS l FROM integers i1 GROUP BY i ORDER BY i;
+----
+NULL	NULL	NULL
+1	1	1
+2	2	2
+3	3	3
+
+# refer aggregation inside subquery
+query
+SELECT i, (SELECT SUM(i1.i)*SUM(i) FROM integers) AS k FROM integers i1 GROUP BY i ORDER BY i;
+----
+NULL	NULL
+1	6
+2	12
+3	18
+
+# refer to GROUP BY inside subquery
+query
+SELECT i AS j, (SELECT j*SUM(i) FROM integers) AS k FROM integers i1 GROUP BY j ORDER BY j;
+----
+NULL	NULL
+1	6
+2	12
+3	18
+
+# refer to GROUP BY without alias but with full name
+query
+SELECT i AS j, (SELECT i1.i*SUM(i) FROM integers) AS k FROM integers i1 GROUP BY j ORDER BY j;
+----
+NULL	NULL
+1	6
+2	12
+3	18
+
+# perform SUM on subquery
+query
+SELECT i, SUM((SELECT SUM(i)*i1.i FROM integers)) AS k FROM integers i1 GROUP BY i ORDER BY i;
+----
+NULL	NULL
+1	6
+2	12
+3	18
+
+# aggregate subqueries cannot be nested
+statement error
+SELECT i, SUM((SELECT SUM(i)*SUM(i1.i) FROM integers)) AS k FROM integers i1 GROUP BY i ORDER BY i;
+
+# aggregation but ONLY inside subquery results in implicit aggregation
+query
+SELECT (SELECT SUM(i1.i)) FROM integers i1;
+----
+6
+
+query
+SELECT FIRST(i), (SELECT SUM(i1.i)) FROM integers i1;
+----
+1	6
+
+# aggregate that uses correlated column in aggregation
+query
+SELECT i AS j, (SELECT MIN(i1.i) FROM integers GROUP BY i HAVING i=j) FROM integers i1 GROUP BY j ORDER BY j;
+----
+NULL	NULL
+1	1
+2	2
+3	3
+
+# ORDER BY correlated subquery
+query
+SELECT i, SUM(i1.i) FROM integers i1 GROUP BY i ORDER BY (SELECT SUM(i1.i));
+----
+NULL	NULL
+1	1
+2	2
+3	3
+
+statement error More than one row returned by a subquery
+SELECT i, SUM(i1.i) FROM integers i1 GROUP BY i ORDER BY (SELECT SUM(i1.i) FROM integers);
+
+# LIMIT 0 on correlated subquery
+query
+SELECT i, SUM((SELECT SUM(i)*i1.i FROM integers LIMIT 0)) AS k FROM integers i1 GROUP BY i ORDER BY i;
+----
+NULL	NULL
+1	NULL
+2	NULL
+3	NULL
+
+# GROUP BY correlated subquery
+query
+SELECT (SELECT i+i1.i FROM integers WHERE i=1) AS k, SUM(i) AS j FROM integers i1 GROUP BY k ORDER BY 1;
+----
+NULL	NULL
+2	1
+3	2
+4	3
+
+# correlated subquery in WHERE
+query
+SELECT SUM(i) FROM integers i1 WHERE i>(SELECT (i+i1.i)/2 FROM integers WHERE i=1);
+----
+5
+
+# correlated aggregate in WHERE
+query
+SELECT SUM(i) FROM integers i1 WHERE i>(SELECT (SUM(i)+i1.i)/2 FROM integers WHERE i=1);
+----
+5
+
+# use scalar subquery as argument to ALL/ANY
+query
+SELECT i, (SELECT MIN(i) FROM integers WHERE i=i1.i) >= ALL(SELECT i FROM integers WHERE i IS NOT NULL) FROM integers i1 ORDER BY i;
+----
+NULL	NULL
+1	f
+2	f
+3	t
+
+query
+SELECT i, (SELECT MIN(i) FROM integers WHERE i<>i1.i) > ANY(SELECT i FROM integers WHERE i IS NOT NULL) FROM integers i1 ORDER BY i;
+----
+NULL	NULL
+1	t
+2	f
+3	f
+
+query
+SELECT i, NOT((SELECT MIN(i) FROM integers WHERE i<>i1.i) > ANY(SELECT i FROM integers WHERE i IS NOT NULL)) FROM integers i1 ORDER BY i;
+----
+NULL	NULL
+1	f
+2	t
+3	t
+
+# aggregates with multiple parameters
+query
+SELECT (SELECT COVAR_POP(i1.i, i2.i) FROM integers i2) FROM integers i1 ORDER BY 1
+----
+NULL
+0
+0
+0
+
+query
+SELECT (SELECT COVAR_POP(i2.i, i1.i) FROM integers i2) FROM integers i1 ORDER BY 1
+----
+NULL
+0
+0
+0
+
+query
+SELECT (SELECT COVAR_POP(i1.i+i2.i, i1.i+i2.i) FROM integers i2) FROM integers i1 ORDER BY 1
+----
+NULL
+0.6666666666666666
+0.6666666666666666
+0.6666666666666666

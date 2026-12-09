@@ -1,0 +1,60 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Write null_count stats to Parquet files
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# null count
+statement ok
+COPY (SELECT 42 i) TO '${__TEST_DIR__}/stats.parquet' (FORMAT PARQUET);
+
+# we can filter out the IS NULL clause if there are no NULL values
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT COUNT(*) FROM '${__TEST_DIR__}/stats.parquet' WHERE i IS NULL
+----
+logical_opt	<!REGEX>:.*IS.*NULL.*
+
+query
+SELECT COUNT(*) FROM '${__TEST_DIR__}/stats.parquet' WHERE i IS NULL
+----
+0
+
+statement ok
+COPY (SELECT NULL i) TO '${__TEST_DIR__}/stats.parquet' (FORMAT PARQUET);
+
+query
+SELECT stats_null_count FROM parquet_metadata('${__TEST_DIR__}/stats.parquet')
+----
+1
+
+# we can also filter out the IS NULL clause when everything is NULL
+query
+EXPLAIN SELECT COUNT(*) FROM '${__TEST_DIR__}/stats.parquet' WHERE i IS NULL
+----
+logical_opt	<!REGEX>:.*IS.*NULL.*
+
+query
+SELECT COUNT(*) FROM '${__TEST_DIR__}/stats.parquet' WHERE i IS NULL
+----
+1
+
+statement ok
+COPY (SELECT * FROM VALUES (42), (NULL) tbl(i)) TO '${__TEST_DIR__}/stats.parquet' (FORMAT PARQUET);
+
+# we cannot filter out the IS NULL clause when there are mixed NULL/valid
+query
+EXPLAIN SELECT COUNT(*) FROM '${__TEST_DIR__}/stats.parquet' WHERE i IS NULL
+----
+logical_opt	<REGEX>:.*IS.*NULL.*
+
+query
+SELECT COUNT(*) FROM '${__TEST_DIR__}/stats.parquet' WHERE i IS NULL
+----
+1

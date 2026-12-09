@@ -1,0 +1,101 @@
+show-column-names false
+
+# description: Test that bignums don't try to cast to values they should now
+
+statement ok
+CREATE TABLE numbers ( x bignum );
+
+statement ok
+INSERT INTO numbers (x) VALUES (9223372036854775808::BIGNUM), (1::BIGNUM);
+
+statement ok
+DROP TABLE numbers;
+
+statement ok
+CREATE TABLE numbers ( x bignum );
+
+statement ok
+INSERT INTO numbers (x) VALUES (255::BIGNUM), (255::BIGNUM);
+
+statement ok
+DROP TABLE numbers;
+
+statement ok
+CREATE TABLE numbers ( x bignum );
+
+statement ok
+INSERT INTO numbers (x) VALUES (1::BIGNUM), (99999999::BIGNUM);
+
+# Test edge cases for bignum addition and aggregation
+# ================================================
+# NULL handling
+statement ok
+CREATE TABLE bignum_nulls (a BIGNUM, b BIGNUM);
+
+statement ok
+INSERT INTO bignum_nulls VALUES (NULL, 1::BIGNUM), (2::BIGNUM, NULL), (NULL, NULL);
+
+statement ok
+DROP TABLE bignum_nulls;
+
+# Zero handling
+
+statement ok
+CREATE TABLE bignum_zero (x BIGNUM);
+
+statement ok
+INSERT INTO bignum_zero VALUES (0::BIGNUM), (0::BIGNUM), ((-0)::BIGNUM);
+
+statement ok
+DROP TABLE bignum_zero;
+
+# Mixed range aggregation
+statement ok
+CREATE TABLE mixed_values(x BIGNUM);
+
+statement ok
+INSERT INTO mixed_values VALUES
+    (0::BIGNUM),
+    (1::BIGNUM),
+    ((-1)::BIGNUM);
+
+statement ok
+INSERT INTO mixed_values VALUES (9223372036854775808::BIGNUM)
+
+statement ok
+INSERT INTO mixed_values VALUES ((-9223372036854775808)::BIGNUM)
+
+statement ok
+INSERT INTO mixed_values VALUES ((100)::BIGNUM)
+
+statement ok
+INSERT INTO mixed_values VALUES ((-100)::BIGNUM)
+
+statement ok
+INSERT INTO mixed_values VALUES (NULL)
+
+statement ok
+DROP TABLE mixed_values;
+
+statement ok
+create table bignum_underflow as select bignum from test_all_types(use_large_bignum = true) limit 1
+
+statement ok
+insert into bignum_underflow values (-1);
+
+statement error
+select sum(bignum) from bignum_underflow
+----
+<slt:ignore>Underflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.<slt:ignore>
+
+
+statement ok
+create table bignum_overflow as select bignum from test_all_types(use_large_bignum = true) limit 1 offset 1
+
+statement ok
+insert into bignum_overflow values (1);
+
+statement error
+select sum(bignum) from bignum_overflow
+----
+<slt:ignore>Overflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.<slt:ignore>

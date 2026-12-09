@@ -1,0 +1,17 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Decode error at read_ahead_depth=1 leaks active_jobs slot, hangs scan
+
+statement ok
+SET read_ahead_depth=1
+
+statement ok
+COPY (SELECT i AS id FROM range(60000) t(i)) TO '${__TEST_DIR__}/hang.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048)
+
+# id > 255 overflows UTINYINT -> Conversion Error during decode. The job's read-ahead slot must be
+# released regardless, or later produce attempts find no free slot and the scan hangs
+statement error
+SELECT id::UTINYINT FROM '${__TEST_DIR__}/hang.parquet'

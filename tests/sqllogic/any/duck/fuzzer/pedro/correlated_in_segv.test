@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Correlated IN segfault
+
+query
+SELECT (SELECT 1 WHERE 1 IN (c0) GROUP BY ()) FROM (SELECT 1) t0(c0);
+----
+1
+
+query
+SELECT ((SELECT 1) EXCEPT (SELECT c0 LIMIT 0)) FROM VALUES (0), t0(c0);
+----
+1
+
+query
+SELECT 1 + count() FILTER (WHERE EXISTS (SELECT EXISTS (SELECT 1)));
+----
+2

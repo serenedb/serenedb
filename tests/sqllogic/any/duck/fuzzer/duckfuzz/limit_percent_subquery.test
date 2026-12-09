@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Limit percent subquery
+
+statement ok
+create table tbl(i INT);
+
+query
+FROM tbl LIMIT (EXISTS(SELECT 42))%
+----
+
+statement ok
+INSERT INTO tbl VALUES (42);
+
+query
+FROM tbl LIMIT (EXISTS(SELECT 42))%
+----

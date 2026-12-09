@@ -1,0 +1,72 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Reject unsupported CREATE TABLE column modifiers instead of silently ignoring them
+
+statement ok
+USE my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS unsupported_create;
+
+# Typed generated column
+statement error Generated columns are not supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER, j INTEGER GENERATED ALWAYS AS (i + 1) VIRTUAL);
+
+# Inferred generated column
+statement error Generated columns are not supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER, j AS (i + 1));
+
+# Column collation
+statement error Column collations are not supported for Iceberg tables
+CREATE TABLE unsupported_create (i VARCHAR COLLATE nocase);
+
+# Column compression
+statement error Column compression is not supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER USING COMPRESSION rle);
+
+# Explicitly uncompressed column
+statement error Column compression is not supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER USING COMPRESSION uncompressed);
+
+# CTAS can inherit collation from its query result.
+statement error Column collations are not supported for Iceberg tables
+CREATE TABLE unsupported_create AS SELECT 'value' COLLATE nocase AS i;
+
+# Collations nested inside a CTAS column must not be discarded either.
+statement error Column collations are not supported for Iceberg tables
+CREATE TABLE unsupported_create AS SELECT {'nested': 'value' COLLATE nocase} AS i;
+
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'my_datalake' AND schema_name = 'default' AND table_name = 'unsupported_create';
+----
+0
+
+# Validate before CREATE OR REPLACE can drop an existing table.
+statement ok
+CREATE TABLE unsupported_create (i INTEGER);
+
+statement ok
+INSERT INTO unsupported_create VALUES (42);
+
+statement error Generated columns are not supported for Iceberg tables
+CREATE OR REPLACE TABLE unsupported_create (i INTEGER, j AS (i + 1));
+
+query
+SELECT * FROM unsupported_create;
+----
+42
+
+statement ok
+DROP TABLE unsupported_create;

@@ -1,0 +1,32 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test correct stats on adding a new column
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+CREATE SEQUENCE seq
+
+statement ok
+ALTER TABLE test ADD COLUMN m INTEGER DEFAULT nextval('seq')
+
+query rowsort
+SELECT * FROM test
+----
+1	1	1
+2	2	2
+
+query
+SELECT * FROM test WHERE m=2
+----
+2	2	2
+
+query
+SELECT s.min, s.max FROM (SELECT stats(m) s FROM test LIMIT 1)
+----
+1	2

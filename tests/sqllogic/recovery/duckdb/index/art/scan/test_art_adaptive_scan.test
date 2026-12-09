@@ -1,0 +1,24 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test scanning more than standard vector size rows with an index scan.
+
+statement ok
+CREATE TABLE integers AS SELECT 42 AS i FROM range(2050);
+
+statement ok
+INSERT INTO integers SELECT 42 + 1 + range FROM range(5000);
+
+statement ok
+CREATE INDEX i_index ON integers(i);
+
+statement ok
+SET index_scan_percentage = 1.0;
+
+statement ok
+SET index_scan_max_count = 0;
+
+query
+SELECT COUNT(i) FROM integers WHERE i = 42;
+----
+2050

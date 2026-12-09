@@ -1,0 +1,96 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+control substitution on
+
+# description: Test that malformed WKT is a cast error that TRY_CAST and CSV ignore_errors can handle
+
+query
+SELECT TRY_CAST('POINT(1 2' AS GEOMETRY), TRY_CAST('FOO(1 2)' AS GEOMETRY), TRY_CAST('POINT(1 2) x' AS GEOMETRY),
+       TRY_CAST('POINT(1 2)' AS GEOMETRY);
+----
+NULL	NULL	NULL	0101000000000000000000F03F0000000000000040
+
+query
+SELECT TRY_CAST(['POINT(1 2)', 'POINT('] AS GEOMETRY[]);
+----
+{0101000000000000000000F03F0000000000000040:NULL}
+
+query rowsort
+SELECT TRY_CAST(g AS GEOMETRY) FROM (VALUES ('POINT(1 2)'), ('LINESTRING(0 0'), (NULL), ('POINT EMPTY')) t(g);
+----
+0101000000000000000000F03F0000000000000040
+0101000000000000000000F87F000000000000F87F
+NULL
+NULL
+
+# a regular cast still reports the parse error
+statement error
+SELECT CAST('POINT(1 2' AS GEOMETRY);
+----
+<slt:ignore>Failed to parse geometry: Expected ')' but got end of input at offset 9<slt:ignore>
+
+
+statement error Could not convert string
+SELECT CAST('POINT(1 2) x' AS GEOMETRY);
+
+# CSV ignore_errors / store_rejects skip malformed rows
+statement ok
+COPY (SELECT * FROM (VALUES ('POINT(1 2)'), ('POINT(1'), ('POINT(3 4)')) t(g)) TO '${__TEST_DIR__}/malformed_wkt.csv' (HEADER);
+
+query rowsort
+SELECT g FROM read_csv('${__TEST_DIR__}/malformed_wkt.csv', columns={'g': 'GEOMETRY'}, header=true, ignore_errors=true);
+----
+010100000000000000000008400000000000001040
+0101000000000000000000F03F0000000000000040
+
+query rowsort
+SELECT g FROM read_csv('${__TEST_DIR__}/malformed_wkt.csv', columns={'g': 'GEOMETRY'}, header=true, store_rejects=true);
+----
+010100000000000000000008400000000000001040
+0101000000000000000000F03F0000000000000040
+
+query
+SELECT line, error_type FROM reject_errors;
+----
+3	CAST
+
+statement error
+SELECT g FROM read_csv('${__TEST_DIR__}/malformed_wkt.csv', columns={'g': 'GEOMETRY'}, header=true);
+----
+<slt:ignore>Could not convert string "POINT(1" to 'GEOMETRY'
+
+Column g is being converted as type GEOMETRY
+This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.
+* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')
+
+  file = <slt:ignore>/malformed_wkt.csv
+  delimiter = , (Auto-Detected)
+  quote = (empty) (Auto-Detected)
+  escape = (empty) (Auto-Detected)
+  new_line = \n (Auto-Detected)
+  header = true (Set By User)
+  skip_rows = 0 (Auto-Detected)
+  comment = (empty) (Auto-Detected)
+  strict_mode = true (Auto-Detected)
+  date_format =  (Auto-Detected)
+  timestamp_format =  (Auto-Detected)
+  null_padding = 0
+  sample_size = 20480
+  ignore_errors = false
+  all_varchar = 0
+The Column types set by the user do not match the ones found by the sniffer. 
+Column at position: 0 Set type: GEOMETRY<slt:ignore>
+
+
+statement ok
+CREATE TABLE geoms (g GEOMETRY);
+
+statement ok
+COPY geoms FROM '${__TEST_DIR__}/malformed_wkt.csv' (HEADER, IGNORE_ERRORS);
+
+query rowsort
+SELECT g FROM geoms;
+----
+010100000000000000000008400000000000001040
+0101000000000000000000F03F0000000000000040

@@ -1,0 +1,9 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Test empty map
+
+statement error
+SELECT DISTINCT MAP { * : ? IN ( SELECT TRUE ) } ;
+----
+Binder Error: STAR expression is only allowed as the root element of an expression. Use COLUMNS(*) instead.

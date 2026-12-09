@@ -1,0 +1,46 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: a statement cannot quietly override an option the resource itself supplies
+
+statement ok
+CALL enable_logging('ExternalResource', storage='memory');
+
+statement ok
+CREATE SEQUENCE destroy_seq;
+
+statement ok
+CREATE DATABASE seed;
+
+statement ok
+CREATE TABLE seed.t AS SELECT 42 AS x;
+
+statement ok
+DROP DATABASE seed;
+
+statement ok
+CREATE MACRO c_create(p) AS TABLE SELECT MAP {'id': 'c1'} AS handle;
+
+statement ok
+CREATE MACRO c_destroy(h) AS TABLE SELECT nextval('destroy_seq') AS status;
+
+# This recipe dictates read_only itself.
+statement ok
+CREATE MACRO ro_status(h) AS TABLE SELECT 'ready' AS state,
+  MAP {'uri': '${__TEST_DIR__}/er_collision.db', 'attached_db_type': 'duckdb', 'read_only': 'true'} AS result;
+
+statement ok
+CALL register_external_resource_type('ro@local', kind := 'catalog', create_function := 'c_create',
+    status_function := 'ro_status', destroy_function := 'c_destroy');
+
+statement ok
+CREATE EXTERNAL RESOURCE 'ro@local' AS pinned_ro;
+
+# 2, not 1: the explicit DESTROY above already fired the deleter once.
+query
+SELECT currval('destroy_seq');
+----
+2

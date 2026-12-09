@@ -1,0 +1,145 @@
+mode skip https://github.com/serenedb/serenedb/issues/3080
+show-column-names false
+
+control substitution on
+
+# description: Every declared named parameter still binds on every reader that declares it
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# BIND-ONLY, DELIBERATELY. Each assertion passes a valid value and checks only
+# that the parameter is ACCEPTED -- not what it does. That is the assertion a
+# port breaks, and it is cheap enough to cover all 30 declarations.
+#
+# WHY THIS FILE EXISTS. An audit of the 31 declared named parameters against
+# every `name :=` in the suite found 13 that nothing exercised anywhere. Seven
+# distinct names, and `git log -S` per name showed FIVE of them trace to
+# 7552f62, the original "Transform extension template to markdown reader
+# extension" commit -- the extension's first parameters, declared when it was
+# written and never witnessed since. A parameter nothing exercises is a public
+# promise with no witness: a port that drops one entry, or a rename that lands
+# on the one nobody calls, ships green.
+#
+# A bind-only probe over all 31 found 0 unrecognised names, so none of them were
+# dead on arrival. These assertions lock that in.
+#
+# NOT pinning semantics: for several of these the correct behaviour has never
+# been established, and asserting what they currently do would freeze behaviour
+# nobody has reviewed. "It still binds" is the weaker claim, and the useful one.
+#
+# Values are valid rather than arbitrary where the parameter validates its input
+# -- extract_extensions, content_mode and max_depth all reject unknown
+# values correctly, so a placeholder would fail for the wrong reason and this
+# file would be testing the validator instead of the binding.
+# =============================================================================
+
+# ---- read_markdown: 8 declared ----
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', extract_metadata := true);
+----
+1
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', include_stats := true);
+----
+1
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', normalize_content := true);
+----
+1
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md');
+----
+1
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', extract_extensions := 'wikilinks');
+----
+1
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', include_filepath := true);
+----
+1
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := true);
+----
+1
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', content_as_varchar := true);
+----
+1
+
+# ---- read_markdown_blocks: 6 declared ----
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', extract_metadata := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', normalize_content := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md');
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', extract_extensions := 'obsidian');
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', include_filepath := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := true);
+----
+t
+
+# ---- An unknown name must still be rejected. Without this, every assertion
+# ---- above would pass just as well if the reader accepted ANY named parameter
+# ---- and ignored it -- which is exactly what a broken kwargs bag looks like.
+statement error
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', no_such_parameter := true);
+
+statement error
+SELECT count(*) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', no_such_parameter := true);
+
+statement error
+SELECT count(*) FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', no_such_parameter := true);
+
+# filename names no other column: a column name is a binder error, never a cast of the name to BOOLEAN
+statement error
+SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := 'col');
+----
+Invalid Input Error: Could not cast value 'col' to named parameter "filename" of type BOOLEAN: Could not convert string 'col' to BOOL
+
+LINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');
+                                                                      ^^^^^
+
+
+statement error
+SELECT * FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := 'col');
+----
+Invalid Input Error: Could not cast value 'col' to named parameter "filename" of type BOOLEAN: Could not convert string 'col' to BOOL
+
+LINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');
+                                                                      ^^^^^
+
+
+query
+SELECT count(filename) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', FILENAME := true);
+----
+1

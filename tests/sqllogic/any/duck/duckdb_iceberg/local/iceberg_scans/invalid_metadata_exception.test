@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+# description: Invalid Iceberg schema references report configuration errors and leave the connection usable
+
+statement ok
+COPY (
+    SELECT replace(content, '"schema-id" : 0,', '"schema-id" : 999,')
+    FROM read_text('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg/metadata/v2.metadata.json')
+) TO '${__TEST_DIR__}/invalid_schema.metadata.json' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+statement error Schema id 0 not found in Iceberg metadata
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/invalid_schema.metadata.json', allow_moved_paths = true);
+
+query
+SELECT 42;
+----
+42

@@ -1,0 +1,22 @@
+mode skip https://github.com/serenedb/serenedb/issues/3032
+show-column-names false
+
+# description: Test values list mismatch error
+
+statement error
+FROM (VALUES ('1', '2'), ('1'))
+----
+<REGEX>:.*2 entries.*1 entry.*
+
+
+# we should have a marker
+statement error
+FROM (VALUES ('1', '2'), ('1'))
+----
+<slt:ignore>^<slt:ignore>
+
+
+statement error
+FROM (VALUES ('1'), ('1', '2'))
+----
+<REGEX>:.*1 entry.*2 entries.*

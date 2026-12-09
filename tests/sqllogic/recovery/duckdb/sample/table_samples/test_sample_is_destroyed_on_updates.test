@@ -1,0 +1,122 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test sampling of larger relations
+
+mode skip flaky
+# required when testing table samples. See basic_sample_test.test
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
+
+# no sample collected yet. There are only 5
+query
+select count(*) from sdb_table_sample('integers_1') order by all;
+----
+1024
+
+statement ok
+delete from integers_1 where a = 3;
+
+# sample no longer exists
+query
+select count(*) from sdb_table_sample('integers_1') order by all;
+----
+0
+
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
+
+query
+select count(*) from sdb_table_sample('integers_1');
+----
+1024
+
+statement ok
+update integers_1 set a = 5 where a = 1;
+
+query
+select * from sdb_table_sample('integers_1');
+----
+
+# test adding columns destroys the sample.
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(204800);
+
+query
+select count(*) from sdb_table_sample('integers_1');
+----
+2048
+
+statement ok
+Alter table integers_1 add column c DOUBLE;
+
+query
+select * from sdb_table_sample('integers_1');
+----
+
+# test altering types destroys the sample
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
+
+# don't have enough smaples yet.
+query
+select count(*) from sdb_table_sample('integers_1');
+----
+1024
+
+statement ok
+Alter table integers_1 alter b TYPE VARCHAR
+
+query
+select * from sdb_table_sample('integers_1');
+----
+
+# test dropping a columns
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
+
+query
+select count(*) from sdb_table_sample('integers_1');
+----
+1024
+
+statement ok
+Alter table integers_1 drop b;
+
+query
+select * from sdb_table_sample('integers_1');
+----
+
+# test sample is destroyed after a restart
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(500);
+
+query
+select count(*) from sdb_table_sample('integers_1');
+----
+5
+
+statement ok
+Alter table integers_1 drop b;
+
+# sample is destroyed
+query
+select * from sdb_table_sample('integers_1');
+----
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+insert into integers_1 select range a from range(500);
+
+# sample is still destroyed
+query
+select * from sdb_table_sample('integers_1');
+----

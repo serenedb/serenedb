@@ -1,0 +1,42 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+# description: Check Parquet Prefetching gap adapts to measured network latency/bandwidth (over remote files)
+
+statement ok
+SET read_ahead_depth=1
+
+statement ok
+SET enable_external_file_cache=false
+
+statement ok
+CALL enable_logging('ParquetPrefetch')
+
+statement ok
+SELECT count(*)
+FROM read_parquet('http://blobs.duckdb.org/data/train-services-window-self-join-benchmark.parquet') t(c0, c1)
+WHERE c1 > 500000
+
+# The first row group is sized from the default, before enough network samples have been measured
+query
+SELECT accepted_column_gap
+FROM sdb_logs_parsed('ParquetPrefetch')
+WHERE file_path LIKE '%train-services%' AND row_group_id = 0
+----
+16384
+
+query
+SELECT count(*)
+FROM sdb_logs_parsed('ParquetPrefetch')
+WHERE file_path LIKE '%train-services%' AND (accepted_column_gap < 4096 OR accepted_column_gap > 33554432)
+----
+0
+
+# Once enough network samples accumulate, the gap moves off the default: the cost model adapted to real measurements
+query
+SELECT count(DISTINCT accepted_column_gap) > 1
+FROM sdb_logs_parsed('ParquetPrefetch')
+WHERE file_path LIKE '%train-services%'
+----
+t

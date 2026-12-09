@@ -1,0 +1,73 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Replay optimistic row groups for replacements on a table with a unique index
+
+statement ok
+CREATE TABLE t (id BIGINT PRIMARY KEY, payload INTEGER);
+
+statement ok
+INSERT INTO t SELECT i, 0 FROM range(0, 260000) r(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET write_buffer_row_group_count = 1;
+
+statement ok
+BEGIN;
+
+statement ok
+DELETE FROM t WHERE id >= 0 AND id < 130000;
+
+statement ok
+INSERT INTO t SELECT i, 1 FROM range(0, 130000) r(i);
+
+statement ok
+COMMIT;
+
+statement ok
+BEGIN;
+
+statement ok
+DELETE FROM t WHERE id >= 10000 AND id < 140000;
+
+statement ok
+INSERT INTO t SELECT i, 2 FROM range(10000, 140000) r(i);
+
+statement ok
+COMMIT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(DISTINCT id) FROM t;
+----
+260000	260000
+
+query
+SELECT id, payload FROM t WHERE id IN (0, 9999, 10000, 129999, 130000, 139999, 140000) ORDER BY id;
+----
+0	1
+9999	1
+10000	2
+129999	2
+130000	2
+139999	2
+140000	0
+
+statement error
+INSERT INTO t VALUES (0, 99);
+----
+<REGEX>:.*violates primary key constraint.*

@@ -1,0 +1,67 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: COPY TO blob writes its rows on every thread, in order when the order is kept, and compresses at COMPRESSION_LEVEL
+
+statement ok
+CREATE TABLE blobs AS SELECT ('row ' || i || ' of a compressible blob' || chr(10))::BLOB AS b FROM range(200000) t(i);
+
+statement ok
+COPY blobs TO '${__TEST_DIR__}/single.blob' (FORMAT BLOB);
+
+statement ok
+COPY blobs TO '${__TEST_DIR__}/ordered.blob' (FORMAT BLOB);
+
+statement ok
+COPY blobs TO '${__TEST_DIR__}/ordered_1.blob.zst' (FORMAT BLOB, COMPRESSION_LEVEL 1);
+
+statement ok
+COPY blobs TO '${__TEST_DIR__}/ordered_19.blob.zst' (FORMAT BLOB, COMPRESSION zstd, COMPRESSION_LEVEL 19);
+
+statement ok
+COPY blobs TO '${__TEST_DIR__}/ordered.blob.gz' (FORMAT BLOB, COMPRESSION_LEVEL 9);
+
+query
+SELECT (SELECT content FROM read_blob('${__TEST_DIR__}/ordered.blob')) = (SELECT content FROM read_blob('${__TEST_DIR__}/single.blob')),
+       (SELECT size FROM read_blob('${__TEST_DIR__}/ordered_1.blob.zst')) > (SELECT size FROM read_blob('${__TEST_DIR__}/ordered_19.blob.zst')),
+       (SELECT size FROM read_blob('${__TEST_DIR__}/ordered.blob.gz')) < (SELECT size FROM read_blob('${__TEST_DIR__}/single.blob'))
+----
+t	t	t
+
+statement ok
+CREATE TABLE single_lines AS FROM read_csv('${__TEST_DIR__}/single.blob', columns = {'line': 'VARCHAR'}, header = false, delim = '|');
+
+foreach file ordered_1.blob.zst ordered_19.blob.zst ordered.blob.gz
+
+statement ok
+CREATE OR REPLACE TABLE lines AS FROM read_csv('${__TEST_DIR__}/${file}', columns = {'line': 'VARCHAR'}, header = false, delim = '|');
+
+query
+SELECT (SELECT list(line ORDER BY rowid) FROM lines) = (SELECT list(line ORDER BY rowid) FROM single_lines)
+----
+t
+
+endloop
+
+statement ok
+SET preserve_insertion_order = false;
+
+statement ok
+COPY blobs TO '${__TEST_DIR__}/parallel.blob' (FORMAT BLOB);
+
+query
+SELECT (SELECT count(*) FROM (
+	SELECT line FROM read_csv('${__TEST_DIR__}/parallel.blob', columns = {'line': 'VARCHAR'}, header = false, delim = '|')
+	EXCEPT ALL SELECT line FROM read_csv('${__TEST_DIR__}/single.blob', columns = {'line': 'VARCHAR'}, header = false, delim = '|'))),
+       (SELECT count(*) FROM read_csv('${__TEST_DIR__}/parallel.blob', columns = {'line': 'VARCHAR'}, header = false, delim = '|'))
+----
+0	200000
+
+statement error Compression level for gzip must be between 0 and 9
+COPY blobs TO '${__TEST_DIR__}/bad.blob.gz' (FORMAT BLOB, COMPRESSION_LEVEL 10);
+
+statement error COMPRESSION_LEVEL needs a gzip or zstd compressed file
+COPY blobs TO '${__TEST_DIR__}/bad.blob' (FORMAT BLOB, COMPRESSION_LEVEL 3);

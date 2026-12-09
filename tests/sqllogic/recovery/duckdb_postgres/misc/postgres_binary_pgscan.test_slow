@@ -1,0 +1,91 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test postgres binary copy through a file
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}');
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# DuckDB supports timestamps below PostgreSQL's minimum.
+statement error out of range for Postgres
+COPY (SELECT TIMESTAMP '290309-12-22 (BC)') TO '${__TEST_DIR__}/pg_binary.bin' (FORMAT postgres_binary);
+
+# straightforward integer copy
+statement ok
+COPY (SELECT i::INT AS i FROM range(100) t(i)) TO '${__TEST_DIR__}/pg_binary.bin' (FORMAT postgres_binary);
+
+statement ok
+CREATE OR REPLACE TABLE s.binary_copy_test(i INTEGER);
+
+statement ok
+CALL postgres_execute('s', 'COPY binary_copy_test FROM ''${__TEST_DIR__}/pg_binary.bin'' (FORMAT binary)')
+
+query
+SELECT COUNT(*), MIN(i), MAX(i), SUM(i) FROM s.binary_copy_test
+----
+100	0	99	4950
+
+# test all supported types
+statement ok
+CREATE TABLE all_types_tbl AS
+SELECT bool, smallint, int, bigint, float, double, dec_4_1, dec_9_4, dec_18_6, dec38_10,
+	case when date < '1992-01-01' then '4712-01-01 (BC)' else '5874896-01-01' end as date, -- postgres has more constrained date ranges
+	time,
+	case when timestamp < TIMESTAMP '4713-01-01 (BC)' then TIMESTAMP '4713-01-01 (BC)' else timestamp end as timestamp, -- postgres has a more constrained lower timestamp bound
+	interval, uuid, blob,
+	replace(varchar, chr(0), '') as varchar, -- postgres does not support null bytes in varchar columns
+	blob, int_array, varchar_array
+FROM test_all_types()
+
+# create an empty table on the postgres side
+statement ok
+CREATE OR REPLACE TABLE s.binary_copy_test AS FROM all_types_tbl LIMIT 0;
+
+statement ok
+COPY all_types_tbl TO '${__TEST_DIR__}/pg_binary.bin' (FORMAT postgres_binary);
+
+statement ok
+CALL postgres_execute('s', 'COPY binary_copy_test FROM ''${__TEST_DIR__}/pg_binary.bin'' (FORMAT binary)')
+
+query rowsort all_types
+FROM all_types_tbl
+----
+
+query rowsort all_types
+SELECT * FROM s.binary_copy_test
+----
+
+# test an unsupported type
+statement error not supported
+COPY (SELECT 42::UINT32) TO '${__TEST_DIR__}/pg_binary.bin' (FORMAT postgres_binary);
+
+# reading from a binary file
+statement ok
+CREATE TABLE read_tbl(i int);
+
+statement ok
+COPY (SELECT 42::INTEGER AS i) TO '${__TEST_DIR__}/pg_binary_read.bin' (FORMAT postgres_binary);
+
+statement ok
+COPY read_tbl FROM '${__TEST_DIR__}/pg_binary_read.bin' (FORMAT postgres_binary);
+
+query
+SELECT * FROM read_tbl;
+----
+42

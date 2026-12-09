@@ -1,0 +1,118 @@
+mode skip https://github.com/serenedb/serenedb/issues/3018
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: casts and the CSV reader parse integers, floats, decimals, dates, times and timestamps through one core
+
+query
+SELECT TRY_CAST('- ' AS INTEGER), TRY_CAST('+ ' AS INTEGER), TRY_CAST('-' AS INTEGER), ' 12 '::INTEGER, '1_000'::INTEGER, '0x1F'::INTEGER
+----
+NULL	NULL	NULL	12	1000	31
+
+query
+SELECT '1.5'::INTEGER, '-1.5'::INTEGER, '1.4'::INTEGER, '1e3'::INTEGER, '.5'::INTEGER, '-00'::UINTEGER
+----
+2	-2	1	1000	1	0
+
+query
+SELECT TRY_CAST('2147483648' AS INTEGER), '-2147483648'::INTEGER, TRY_CAST('-1' AS UINTEGER), TRY_CAST('0x' AS INTEGER), TRY_CAST('- 0x10' AS INTEGER), TRY_CAST('1__0' AS INTEGER)
+----
+NULL	-2147483648	NULL	NULL	NULL	NULL
+
+query
+SELECT '0o17'::INTEGER, '-0x10'::INTEGER, '+0x10'::INTEGER, ' 0x10 '::INTEGER, '0x_1F'::INTEGER, '0B1_01'::INTEGER, '-0O17'::BIGINT, '-0x8000'::SMALLINT, '-0x10'::HUGEINT
+----
+15	-16	16	16	31	5	-15	-32768	-16
+
+query
+SELECT TRY_CAST('0x8000' AS SMALLINT), TRY_CAST('0o8' AS INTEGER), TRY_CAST('0x1_' AS INTEGER), TRY_CAST('0x1__2' AS INTEGER), TRY_CAST('-0x1' AS UINTEGER), '0o377'::UTINYINT
+----
+NULL	NULL	NULL	NULL	NULL	255
+
+query
+SELECT '9223372036854775807'::BIGINT, '-9223372036854775808'::BIGINT, '18446744073709551615'::UBIGINT, TRY_CAST('256' AS UTINYINT)
+----
+9223372036854775807	-9223372036854775808	18446744073709551615	NULL
+
+query
+SELECT '1.5'::DOUBLE, ' +2.5 '::DOUBLE, '1_000.5'::DOUBLE, isinf('-inf'::DOUBLE), TRY_CAST('1.5x' AS DOUBLE)
+----
+1.5	2.5	1000.5	t	NULL
+
+query
+SELECT '0.25'::FLOAT, '1e-3'::DOUBLE, TRY_CAST('_1' AS DOUBLE), TRY_CAST('' AS FLOAT)
+----
+0.25	0.001	NULL	NULL
+
+query
+SELECT '12.345'::DECIMAL(4,2), ' -0.5 '::DECIMAL(4,2), TRY_CAST('123.4' AS DECIMAL(4,2)), '-12345678901234567890.5'::DECIMAL(30,1)
+----
+12.35	-0.50	NULL	-12345678901234567890.5
+
+query
+SELECT '2024-02-29'::DATE, '2024-02-29 10:00:00'::DATE, TRY_CAST('2024-02-29 garbage' AS DATE), TRY_CAST('2023-02-29' AS DATE), TRY_CAST('2100-02-29' AS DATE)
+----
+2024-02-29	2024-02-29	NULL	NULL	NULL
+
+query
+SELECT '2024-02-29T23:59:59.5'::TIMESTAMP, '2024-02-29 23:59:59'::TIMESTAMP, TRY_CAST('2024-02-29 24:00:01' AS TIMESTAMP)
+----
+2024-02-29 23:59:59.5	2024-02-29 23:59:59	NULL
+
+query
+SELECT '10:11:12.5'::TIME, TRY_CAST('10:61:00' AS TIME)
+----
+10:11:12.5	NULL
+
+statement ok
+COPY (SELECT * FROM (VALUES ('2024-02-29 10:00:00', ' 12 ', '1.5'), ('2024-03-01T00:00:00', '0x1F', '2.25'), ('2024-03-02', '+7', '1_000.5'))) TO '${__TEST_DIR__}/text_parse.csv' (HEADER false)
+
+query rowsort
+SELECT * FROM read_csv('${__TEST_DIR__}/text_parse.csv', header = false, columns = {'d': 'DATE', 'i': 'INTEGER', 'f': 'DOUBLE'})
+----
+2024-02-29	12	1.5
+2024-03-01	31	2.25
+2024-03-02	7	1000.5
+
+statement ok
+COPY (SELECT * FROM (VALUES ('2024-02-29'), ('2024-02-30'), ('2024-03-01 garbage'), ('2024-03-02'))) TO '${__TEST_DIR__}/text_parse_dates.csv' (HEADER false)
+
+query rowsort
+SELECT * FROM read_csv('${__TEST_DIR__}/text_parse_dates.csv', header = false, columns = {'d': 'DATE'}, ignore_errors = true)
+----
+2024-02-29
+2024-03-02
+
+query
+SELECT '170141183460469231731687303715884105727'::HUGEINT, '0x7F'::HUGEINT, '1.5'::HUGEINT
+----
+170141183460469231731687303715884105727	127	2
+
+query
+SELECT TRY_CAST('170141183460469231731687303715884105728' AS HUGEINT), TRY_CAST('-1' AS UHUGEINT)
+----
+NULL	NULL
+
+query
+SELECT from_hex('6141FF7A')::BLOB, octet_length(from_hex('6141FF7A')::BLOB)
+----
+\\x6141ff7a	4
+
+statement error unterminated escape code at end of blob
+SELECT 'ab\x4'::BLOB
+
+statement error
+SELECT 'a\xZZ'::BLOB
+----
+<slt:ignore>Invalid hex escape code encountered in string -> blob conversion of string "a\xZZ": \xZZ<slt:ignore>
+
+
+query
+SELECT '10:11:12.123456789'::TIME_NS, '2024-02-29 23:59:59.987654321'::TIMESTAMP_NS, '2024-02-29 23:59:59.987'::TIMESTAMP_MS
+----
+10:11:12.123456789	2024-02-29 23:59:59.987654321	2024-02-29 23:59:59.987
+
+statement error date field value out of range
+SELECT '2024-13-01'::DATE

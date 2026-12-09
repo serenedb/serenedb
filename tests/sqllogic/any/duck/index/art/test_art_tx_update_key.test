@@ -1,0 +1,36 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+
+statement ok
+CREATE TABLE test_table (id INTEGER PRIMARY KEY)
+
+statement ok
+INSERT INTO test_table VALUES (1)
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+SELECT id FROM test_table LIMIT 1
+
+connection con2
+statement ok
+UPDATE test_table SET id = 1 WHERE id = 1
+
+connection con2
+statement ok
+UPDATE test_table SET id = 1 WHERE id = 1
+
+connection con1
+query
+SELECT rowid FROM test_table LIMIT 1
+----
+0
+
+connection con2
+query
+SELECT rowid FROM test_table LIMIT 1
+----
+2

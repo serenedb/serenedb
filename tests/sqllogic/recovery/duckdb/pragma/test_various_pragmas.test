@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test various PRAGMA functions
+
+statement ok
+PRAGMA enable_checkpoint_on_shutdown
+
+statement ok
+PRAGMA disable_checkpoint_on_shutdown
+
+statement ok
+PRAGMA verify_parallelism
+
+statement ok
+PRAGMA disable_verify_parallelism
+
+statement ok
+PRAGMA explain_output='all'
+
+statement error
+PRAGMA explain_output='unknown'
+----
+<REGEX>:.*unrecognized value.*
+
+
+statement ok
+PRAGMA enable_progress_bar
+
+statement ok
+PRAGMA disable_progress_bar
+
+statement ok
+PRAGMA enable_print_progress_bar
+
+statement ok
+PRAGMA disable_print_progress_bar
+
+statement error explain_output setting cannot be NULL
+pragma explain_output =null;

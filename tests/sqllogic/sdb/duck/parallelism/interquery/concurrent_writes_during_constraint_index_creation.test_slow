@@ -1,0 +1,52 @@
+mode skip https://github.com/serenedb/serenedb/issues/3031
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test concurrent writes during unique and primary key index creation
+
+statement ok
+CREATE TABLE unique_keys AS SELECT range AS i FROM range (1_000_000)
+
+concurrentloop threadid 0 11
+
+onlyif threadid=0
+statement ok
+CREATE UNIQUE INDEX unique_index ON unique_keys(i)
+
+loop x 0 2000
+
+onlyif threadid<>0
+statement ok
+INSERT INTO unique_keys VALUES (1_000_000 + ${threadid} * 2000 + ${x})
+
+endloop
+
+endloop
+
+query
+SELECT COUNT(*) FROM unique_keys
+----
+1020000
+
+query
+SELECT (SELECT COUNT(*) FROM unique_keys WHERE i = 1_002_000)
+     + (SELECT COUNT(*) FROM unique_keys WHERE i = 1_002_001)
+     + (SELECT COUNT(*) FROM unique_keys WHERE i = 1_010_000)
+     + (SELECT COUNT(*) FROM unique_keys WHERE i = 1_010_001)
+     + (SELECT COUNT(*) FROM unique_keys WHERE i = 1_020_000)
+     + (SELECT COUNT(*) FROM unique_keys WHERE i = 1_020_001)
+----
+6
+
+statement error
+INSERT INTO unique_keys VALUES (1_002_000)
+----
+<REGEX>:.*Duplicate key.*
+
+
+statement error
+INSERT INTO unique_keys VALUES (1_020_001)
+----
+<REGEX>:.*Duplicate key.*

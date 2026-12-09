@@ -1,0 +1,86 @@
+mode skip https://github.com/serenedb/serenedb/issues/3096
+show-column-names false
+control comparemode duckdb
+
+# description: Test the ANALYZE statement.
+
+# The distinct statistics sampling relies on the vector size.
+# Distinct statistics sampling is different for different vector sizes.
+statement ok
+ANALYZE;
+
+statement ok
+ANALYSE;
+
+statement ok
+VACUUM;
+
+statement ok
+VACUUM ANALYSE;
+
+statement error Table with name test does not exist
+VACUUM test;
+
+statement error Table with name test does not exist
+ANALYZE test;
+
+statement ok
+CREATE TABLE test (i INT, j INT);
+
+statement ok
+ANALYZE test;
+
+statement ok
+ANALYSE test;
+
+statement ok
+CREATE VIEW testview AS SELECT * FROM test;
+
+statement error Can only vacuum or analyze base tables
+ANALYZE testview;
+
+statement ok
+INSERT INTO test SELECT range % 5000, range % 5000 FROM range(10000);
+
+# The approximate unique count is inaccurate due to sampling.
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(i) s FROM test LIMIT 1);
+----
+0	4999	f	t	10000
+
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(j) s FROM test LIMIT 1);
+----
+0	4999	f	t	10000
+
+statement ok
+ANALYZE test(i);
+
+statement ok
+VACUUM test(i);
+
+# The approximate unique count for i is more accurate now.
+query
+SELECT s.approx_unique FROM (SELECT stats(i) s FROM test LIMIT 1);
+----
+5661
+
+query
+SELECT s.approx_unique FROM (SELECT stats(j) s FROM test LIMIT 1);
+----
+10000
+
+# Now we analyze the entire table.
+statement ok
+ANALYZE test;
+
+# The approximate unique count for i and j is more accurate now.
+query
+SELECT s.approx_unique FROM (SELECT stats(i) s FROM test LIMIT 1);
+----
+5661
+
+query
+SELECT s.approx_unique FROM (SELECT stats(j) s FROM test LIMIT 1);
+----
+5661

@@ -1,0 +1,299 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Replaying nested-schema DDL from the WAL (no checkpoint in between)
+
+# the restart in the other nested-schema tests checkpoints on shutdown, which exercises storage serialization rather
+# than WAL replay - disabling that checkpoint leaves the entries in the WAL so the replay path is covered
+
+statement ok
+CREATE SCHEMA parent;
+
+statement ok
+CREATE SCHEMA parent.child;
+
+statement ok
+CREATE SCHEMA parent.child.grandchild;
+
+statement ok
+CREATE TABLE parent.child.t(i INTEGER);
+
+statement ok
+INSERT INTO parent.child.t VALUES (1), (2);
+
+statement ok
+CREATE VIEW parent.child.v AS SELECT i * 10 AS x FROM parent.child.t;
+
+statement ok
+CREATE SEQUENCE parent.child.seq START 5;
+
+statement ok
+CREATE MACRO parent.child.double(a) AS a * 2;
+
+statement ok
+CREATE MACRO parent.child.tm() AS TABLE SELECT 42 AS x;
+
+statement ok
+CREATE TYPE parent.child.mood AS ENUM ('happy', 'sad');
+
+statement ok
+CREATE INDEX idx ON parent.child.t(i);
+
+statement ok
+CREATE TABLE parent.child.log(i INTEGER);
+
+statement ok
+CREATE TRIGGER trg AFTER INSERT ON parent.child.t FOR EACH STATEMENT INSERT INTO parent.child.log SELECT 1;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*), sum(i) FROM parent.child.t;
+----
+2	3
+
+query
+SELECT * FROM parent.child.v ORDER BY x;
+----
+10
+20
+
+query
+SELECT nextval('parent.child.seq');
+----
+5
+
+query
+SELECT parent.child.double(21);
+----
+42
+
+query
+SELECT * FROM parent.child.tm();
+----
+42
+
+query
+SELECT 'sad'::parent.child.mood;
+----
+sad
+
+query
+SELECT schema_name, index_name FROM sdb_indexes() WHERE index_name = 'idx';
+----
+child	idx
+
+query
+SELECT count(*) FROM sdb_schemas() WHERE schema_name IN ('parent', 'child', 'grandchild');
+----
+3
+
+# the replayed trigger still fires
+statement ok
+INSERT INTO parent.child.t VALUES (3);
+
+query
+SELECT count(*) FROM parent.child.log;
+----
+1
+
+# ALTER on nested entries is replayed (on a table without dependents)
+
+statement ok
+CREATE TABLE parent.child.alt(i INTEGER);
+
+statement ok
+INSERT INTO parent.child.alt VALUES (1), (2), (3);
+
+statement ok
+ALTER TABLE parent.child.alt RENAME TO t2;
+
+statement ok
+ALTER TABLE parent.child.t2 ADD COLUMN j INTEGER;
+
+statement ok
+ALTER VIEW parent.child.v RENAME TO v2;
+
+statement ok
+COMMENT ON TABLE parent.child.t2 IS 'nested table';
+
+statement ok
+COMMENT ON COLUMN parent.child.t2.i IS 'nested column';
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM parent.child.t2;
+----
+3
+
+query
+SELECT j FROM parent.child.t2 LIMIT 1;
+----
+NULL
+
+query
+SELECT * FROM parent.child.v2 ORDER BY x LIMIT 1;
+----
+10
+
+query
+SELECT comment FROM sdb_tables() WHERE table_name = 't2';
+----
+nested table
+
+query
+SELECT comment FROM sdb_columns() WHERE table_name = 't2' AND column_name = 'i';
+----
+nested column
+
+# ADD PRIMARY KEY on a nested table is replayed together with its index
+
+statement ok
+CREATE TABLE parent.child.pk(i INTEGER);
+
+statement ok
+INSERT INTO parent.child.pk VALUES (1);
+
+statement ok
+ALTER TABLE parent.child.pk ADD PRIMARY KEY (i);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+INSERT INTO parent.child.pk VALUES (1);
+----
+<REGEX>:.*primary key.*
+
+
+# DROP of nested entries is replayed
+
+statement ok
+DROP TRIGGER trg ON parent.child.t;
+
+statement ok
+DROP VIEW parent.child.v2;
+
+statement ok
+DROP SEQUENCE parent.child.seq;
+
+statement ok
+DROP MACRO parent.child.double;
+
+statement ok
+DROP MACRO parent.child.tm;
+
+statement ok
+DROP TYPE parent.child.mood;
+
+statement ok
+DROP INDEX parent.child.idx;
+
+statement ok
+DROP TABLE parent.child.pk;
+
+statement ok
+DROP SCHEMA parent.child.grandchild;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM sdb_triggers();
+----
+0
+
+query
+SELECT count(*) FROM sdb_views() WHERE NOT internal;
+----
+0
+
+query
+SELECT count(*) FROM sdb_sequences();
+----
+0
+
+query
+SELECT count(*) FROM sdb_functions() WHERE function_name IN ('double', 'tm');
+----
+0
+
+query
+SELECT count(*) FROM sdb_types() WHERE type_name = 'mood';
+----
+0
+
+query
+SELECT count(*) FROM sdb_indexes();
+----
+0
+
+query
+SELECT count(*) FROM sdb_tables() WHERE table_name = 'pk';
+----
+0
+
+query
+SELECT count(*) FROM sdb_schemas() WHERE schema_name = 'grandchild';
+----
+0
+
+# the remaining entries are untouched
+query
+SELECT count(*) FROM parent.child.t2;
+----
+3
+
+# dropping the whole nested subtree is replayed
+
+statement ok
+DROP SCHEMA parent CASCADE;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM sdb_schemas() WHERE schema_name IN ('parent', 'child');
+----
+0
+
+query
+SELECT count(*) FROM sdb_tables();
+----
+0

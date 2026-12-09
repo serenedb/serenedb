@@ -1,0 +1,64 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: read_parquet `prefetch_strategy` named parameter forces the prefetch strategy per row group
+
+statement ok
+COPY (
+    SELECT i AS a,
+        ((i * 73 + 41) % 1000) AS b,
+        i AS c,
+        i AS d,
+        i AS e
+    FROM RANGE(8192) t(i)
+) TO '${__TEST_DIR__}/force.parquet' (ROW_GROUP_SIZE 2048, WRITE_BLOOM_FILTER FALSE)
+
+statement ok
+CALL enable_logging('ParquetPrefetch')
+
+# Forced whole_group
+statement ok
+SELECT sum(a) FROM read_parquet('${__TEST_DIR__}/force.parquet', prefetch_strategy='whole_group')
+WHERE b >= 0 AND b < 10
+
+query
+SELECT row_group_id, fully_filtered, strategy
+FROM sdb_logs_parsed('ParquetPrefetch')
+WHERE file_path LIKE '%force.parquet'
+ORDER BY row_group_id
+----
+0	f	whole_group
+1	f	whole_group
+2	f	whole_group
+3	f	whole_group
+
+statement ok
+CALL truncate_sdb_logs()
+
+# Force Auto
+statement ok
+SELECT sum(a) FROM read_parquet('${__TEST_DIR__}/force.parquet', prefetch_strategy='auto')
+WHERE b >= 0 AND b < 10
+
+query
+SELECT count(*) FROM sdb_logs_parsed('ParquetPrefetch')
+WHERE file_path LIKE '%force.parquet'
+  AND strategy IN ('column_wise_eager', 'prefetch_filters')
+----
+4
+
+statement ok
+CALL truncate_sdb_logs()
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/force.parquet', prefetch_strategy='garbage')
+----
+<REGEX>:.*Unrecognized prefetch_strategy.*
+
+
+# Case-insensitive.
+statement ok
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/force.parquet', prefetch_strategy='Whole_Group')

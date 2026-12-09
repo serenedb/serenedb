@@ -1,0 +1,61 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+# description: A commit that touched an invalidated database fails
+
+connection con1
+statement ok
+CREATE DATABASE a;
+
+connection con1
+statement ok
+CREATE DATABASE b;
+
+connection con1
+statement ok
+CREATE TABLE a.tbl(i INTEGER);
+
+connection con1
+statement ok
+INSERT INTO a.tbl VALUES (1);
+
+connection con1
+statement ok
+CREATE TABLE b.tbl(i INTEGER);
+
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+SELECT COUNT(*) FROM a.tbl;
+
+connection con1
+statement ok
+INSERT INTO b.tbl VALUES (99);
+
+connection con2
+statement ok
+SET auto_checkpoint_skip_wal_threshold=9999999999;
+
+connection con2
+statement error
+INSERT INTO a.tbl SELECT range FROM range(10000);
+----
+<REGEX>:.*Transaction COMMIT succeeded.*autocheckpoint failed.*
+
+
+connection con2
+statement error
+SELECT COUNT(*) FROM a.tbl;
+----
+<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*
+
+
+connection con1
+statement error
+COMMIT;
+----
+<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*

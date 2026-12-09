@@ -1,0 +1,59 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+
+control substitution on
+
+# description: read_avro fails on a truncated block, a wrong sync marker, invalid UTF-8 and enum or union indexes out of range
+
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_truncated.avro')
+----
+Invalid Input Error: Avro file block exceeds memory buffer
+
+LINE 1: SELECT * FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_sync_marker.avro')
+----
+Invalid Input Error: Incorrect sync bytes
+
+LINE 1: SELECT * FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_utf8.avro')
+----
+Invalid Input Error: Avro file contains invalid unicode string
+
+
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_enum.avro')
+----
+Invalid Input Error: Enum value out of range
+
+
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_enum_negative.avro')
+----
+Invalid Input Error: Enum value out of range
+
+
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union.avro')
+----
+Invalid Input Error: Invalid union discriminant value: (3)
+
+
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union_nullable.avro')
+----
+Invalid Input Error: Invalid union discriminant value: (2)
+
+
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union_negative.avro')
+----
+Invalid Input Error: Invalid union discriminant value: (-1)

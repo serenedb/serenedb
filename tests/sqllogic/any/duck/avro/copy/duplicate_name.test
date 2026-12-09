@@ -1,0 +1,34 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+COPY (
+	select {
+		'a': {
+			'child': 21
+		},
+		'b': {
+			'child': true
+		}
+	} my_struct
+) TO '${__TEST_DIR__}/tmp.avro';
+
+query
+select * from read_avro('${__TEST_DIR__}/tmp.avro');
+----
+("(21)","(t)")
+
+statement ok
+COPY (
+	select {
+		'a': {
+			'field': true
+		}
+	} structure
+) TO '${__TEST_DIR__}/tmp2.avro' ( ROOT_NAME 'root_a');
+
+query
+select * from read_avro('${__TEST_DIR__}/tmp2.avro');
+----
+("(t)")

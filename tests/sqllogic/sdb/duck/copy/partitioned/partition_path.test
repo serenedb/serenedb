@@ -1,0 +1,109 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the PARTITION_PATH option, which computes the directory of each partition
+
+statement ok
+CREATE TABLE sales AS
+SELECT i AS id,
+       DATE '2024-01-15' + (i * 20)::INTEGER AS d,
+       CASE i % 3 WHEN 0 THEN 'eu' WHEN 1 THEN 'us' ELSE NULL END AS region
+FROM range(10) t(i);
+
+# map partition values to custom directories
+statement ok
+COPY sales TO '${__TEST_DIR__}/partition_path_case' (FORMAT parquet, PARTITION_BY (region),
+PARTITION_PATH CASE WHEN region = 'eu' THEN 'europe' ELSE 'region=' || coalesce(region, 'unknown') END);
+
+# nested directories
+statement ok
+COPY (SELECT *, year(d) AS y, month(d) AS m FROM sales) TO '${__TEST_DIR__}/partition_path_date' (FORMAT parquet,
+PARTITION_BY (y, m), PARTITION_PATH format('{}/{:02d}', y, m));
+
+# multiple partition columns, writing the partition columns
+statement ok
+COPY (SELECT *, month(d) AS m FROM sales) TO '${__TEST_DIR__}/partition_path_multi' (FORMAT parquet,
+PARTITION_BY (region, m), PARTITION_PATH coalesce(region, 'none') || '/month_' || m::VARCHAR, WRITE_PARTITION_COLUMNS);
+
+# a CASE over multiple partition columns
+statement ok
+CREATE TABLE regions AS SELECT * FROM (VALUES
+	(1, 'eu', 'us-east-1'), (2, 'eu', 'us-west-2'), (3, 'us', 'us-east-1'), (4, 'eu', 'us-east-1'), (5, 'us', NULL)
+) v(id, region, other_col);
+
+statement ok
+COPY regions TO '${__TEST_DIR__}/partition_path_multi_case' (FORMAT parquet, PARTITION_BY (region, other_col),
+PARTITION_PATH CASE WHEN region = 'eu' AND other_col = 'us-east-1' THEN 'val1/val2'
+ELSE 'region=' || region || '/other_col=' || coalesce(other_col, '__HIVE_DEFAULT_PARTITION__') END);
+
+# a partition directory can be nested inside the directory of another partition
+statement ok
+CREATE TABLE countries AS SELECT * FROM (VALUES (1, 'eu', NULL), (2, 'eu', 'de'), (3, 'us', NULL), (4, 'eu', 'fr'))
+v(id, region, country);
+
+statement ok
+COPY countries TO '${__TEST_DIR__}/partition_path_nested' (FORMAT parquet, PARTITION_BY (region, country),
+PARTITION_PATH CASE WHEN country IS NULL THEN region ELSE region || '/' || country END);
+
+# the nested partitions can also be several levels deep
+statement ok
+COPY countries TO '${__TEST_DIR__}/partition_path_nested_deep' (FORMAT parquet, PARTITION_BY (region, country),
+PARTITION_PATH CASE WHEN country IS NULL THEN region ELSE region || '/a/b/' || country END);
+
+# a custom partition location can be nested inside the hive directory of another partition
+statement ok
+COPY countries TO '${__TEST_DIR__}/partition_path_nested_hive' (FORMAT parquet, PARTITION_BY (region, country),
+PARTITION_PATH CASE WHEN region = 'eu' AND country = 'fr' THEN 'region=us/country=__HIVE_DEFAULT_PARTITION__/other'
+ELSE path_join(hive_partition_component('region', region), hive_partition_component('country', country)) END);
+
+# partition directories sharing a name prefix are distinct
+statement ok
+COPY (FROM (VALUES (1, 'eu'), (2, 'europe'), (3, 'eu-west')) v(id, region)) TO '${__TEST_DIR__}/partition_path_prefix'
+(FORMAT parquet, PARTITION_BY (region), PARTITION_PATH region);
+
+# non-VARCHAR results are cast, parentheses are allowed
+statement ok
+COPY (SELECT *, month(d) AS m FROM sales) TO '${__TEST_DIR__}/partition_path_int' (FORMAT parquet, PARTITION_BY (m),
+PARTITION_PATH (m));
+
+# CSV
+statement ok
+COPY sales TO '${__TEST_DIR__}/partition_path_csv' (FORMAT csv, PARTITION_BY (region), PARTITION_PATH coalesce(region, 'none'));
+
+# file rotation within custom directories
+statement ok
+COPY (SELECT i % 2 AS p, i AS v FROM range(20000) t(i)) TO '${__TEST_DIR__}/partition_path_rotation'
+(FORMAT parquet, PARTITION_BY (p), PARTITION_PATH 'part_' || p::VARCHAR, ROW_GROUP_SIZE 1024, FILE_SIZE_BYTES '1kb');
+
+# a partition can reopen its directory after its file was closed to stay under the open file limit
+statement ok
+SET partitioned_write_flush_threshold=64;
+
+statement ok
+SET partitioned_write_max_open_files=1;
+
+statement ok
+COPY (SELECT i % 5 AS p, i AS v FROM range_st(10000) t(i)) TO '${__TEST_DIR__}/partition_path_reopen'
+(FORMAT parquet, PARTITION_BY (p), PARTITION_PATH 'part_' || p::VARCHAR);
+
+# every partition was reopened, so it has more than one file
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_reopen/(.*)/[^/]*$', 1) AS dir, count(*),
+       count(DISTINCT filename) > 1
+FROM read_parquet('${__TEST_DIR__}/partition_path_reopen/*/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+part_0	2000	t
+part_1	2000	t
+part_2	2000	t
+part_3	2000	t
+part_4	2000	t
+
+statement ok
+RESET partitioned_write_flush_threshold;
+
+statement ok
+RESET partitioned_write_max_open_files;

@@ -1,0 +1,57 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that the && filter is not pruned away for geometry columns containing NULLs
+
+statement ok
+COPY (
+	SELECT
+		CASE
+			WHEN i % 10 = 0 THEN NULL
+			ELSE printf('POINT(%d %d)', i % 100, i % 100)::GEOMETRY
+		END AS g,
+		i AS id
+	FROM range(1000) tbl(i)
+) TO '${__TEST_DIR__}/duckdb_geo_nullable.parquet' (FORMAT PARQUET, GEOPARQUET_VERSION 'V2', ROW_GROUP_SIZE 1000);
+
+statement ok
+SET disabled_optimizers='filter_pushdown';
+
+statement ok
+RESET disabled_optimizers;
+
+# Same, but for a table in storage instead of a parquet file
+statement ok
+CREATE TABLE geo_nullable AS
+	SELECT
+		CASE
+			WHEN i % 10 = 0 THEN NULL
+			ELSE printf('POINT(%d %d)', i % 100, i % 100)::GEOMETRY
+		END AS g,
+		i AS id
+	FROM range(1000) tbl(i);
+
+statement ok
+SET disabled_optimizers='filter_pushdown';
+
+statement ok
+RESET disabled_optimizers;
+
+# Without NULL values the filter can still be pruned away entirely
+statement ok
+CREATE TABLE geo_not_null AS SELECT printf('POINT(%d %d)', i % 100, i % 100)::GEOMETRY AS g FROM range(1000) tbl(i);
+
+query
+SELECT count(*) FROM geo_not_null WHERE g && 'POLYGON((-1 -1, 200 -1, 200 200, -1 200, -1 -1))'::GEOMETRY;
+----
+1000
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM geo_not_null WHERE g && 'POLYGON((-1 -1, 200 -1, 200 200, -1 200, -1 -1))'::GEOMETRY;
+----
+physical_plan	<!REGEX>:.*Filters.*

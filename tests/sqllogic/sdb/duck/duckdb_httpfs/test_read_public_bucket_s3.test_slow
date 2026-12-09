@@ -1,0 +1,52 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test aws extension with different chain configs
+
+# should only run in CI when the test server is available.
+# then we have access to invalid AWS ACCESS KEYS and SECRET KEYS
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+set s3_region='us-east-2';
+
+# set endpoint to the correct default, otherwise it will pick up the env variable
+statement ok
+set s3_endpoint='s3.amazonaws.com';
+
+# see duckdb-internal/issues/6620
+# env vars for access_key_id and secret_key_id are used
+# which results in 403
+statement error
+SELECT * FROM read_parquet('s3://coiled-datasets/timeseries/20-years/parquet/part.0.parquet') LIMIT 5;
+----
+<REGEX>:.*403.*Authentication Failure.*
+
+
+# default to not using globally scoped settings for secrets
+statement ok
+set enable_global_s3_configuration=false;
+
+statement ok
+SELECT * FROM read_parquet('s3://coiled-datasets/timeseries/20-years/parquet/part.0.parquet') LIMIT 5;

@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3029
+show-column-names false
+
+# description: Test LIMIT with CTE clauses
+
+query rowsort
+WITH cte AS (SELECT 3) SELECT * FROM range(10000000) LIMIT (SELECT * FROM cte)
+----
+0
+1
+2
+
+query rowsort
+WITH cte AS (SELECT 3) SELECT * FROM range(10000000) LIMIT (SELECT * FROM cte) OFFSET (SELECT * FROM cte)
+----
+3
+4
+5

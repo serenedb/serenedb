@@ -1,0 +1,43 @@
+# description: EXISTS with aggregate over empty table - statistics must not remove LIMIT 1
+
+statement ok
+CREATE TABLE t (a INT);
+
+statement ok
+INSERT INTO t VALUES (1), (2);
+
+statement ok
+CREATE TABLE e (a INT);
+
+# inner NOT EXISTS over empty table is true, so outer EXISTS is true
+query
+SELECT EXISTS (SELECT 1 FROM t WHERE NOT EXISTS (SELECT 1 FROM e));
+----
+exists
+t
+
+# double negation: no rows should survive
+query
+SELECT a FROM t WHERE NOT EXISTS (SELECT 1 FROM t WHERE NOT EXISTS (SELECT 1 FROM e));
+----
+a
+
+# sanity: single level still works
+query
+SELECT * FROM t WHERE NOT EXISTS (SELECT 1 FROM e) ORDER BY a;
+----
+a
+1
+2
+
+query
+SELECT EXISTS (SELECT 1 FROM e);
+----
+exists
+f
+
+query
+SELECT NOT EXISTS (SELECT 1 FROM e);
+----
+?column?
+t

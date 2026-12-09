@@ -1,0 +1,160 @@
+mode skip https://github.com/serenedb/serenedb/issues/3029
+show-column-names false
+
+# description: Test LIMIT with a parameter (issue 1866)
+
+statement error
+SELECT 'Test' LIMIT ?
+----
+<REGEX>:.*Values were not provided for the following.*
+
+
+statement ok
+PREPARE v1 AS SELECT 'Test' LIMIT ?
+
+query
+EXECUTE v1(1)
+----
+Test
+
+query
+EXECUTE v1(0)
+----
+
+statement ok
+PREPARE v2 AS SELECT * FROM RANGE(1000000000) LIMIT ? OFFSET ?
+
+query rowsort
+EXECUTE v2(3, 0)
+----
+0
+1
+2
+
+query rowsort
+EXECUTE v2(3, 17)
+----
+17
+18
+19
+
+statement ok
+PREPARE v3 AS SELECT * FROM RANGE(1000000000) LIMIT 2 OFFSET ?
+
+query rowsort
+EXECUTE v3(0)
+----
+0
+1
+
+query rowsort
+EXECUTE v3(17)
+----
+17
+18
+
+statement ok
+PREPARE v4 AS SELECT * FROM RANGE(1000000000) LIMIT ? OFFSET 17
+
+query rowsort
+EXECUTE v4(3)
+----
+17
+18
+19
+
+query rowsort
+EXECUTE v4(6)
+----
+17
+18
+19
+20
+21
+22
+
+statement ok
+PREPARE v5 AS SELECT * FROM RANGE(1000000000) LIMIT (SELECT ?::INT) OFFSET (SELECT ?::INT)
+
+query rowsort
+EXECUTE v5(3, 0)
+----
+0
+1
+2
+
+query rowsort
+EXECUTE v5(3, 17)
+----
+17
+18
+19
+
+statement ok
+PREPARE v6 AS SELECT * FROM RANGE(1000000000) LIMIT 3+? OFFSET ?+2*?
+
+query rowsort
+EXECUTE v6(1, 0, 0)
+----
+0
+1
+2
+3
+
+query rowsort
+EXECUTE v6(3, 1, 2)
+----
+10
+5
+6
+7
+8
+9
+
+statement ok
+PREPARE v7 AS SELECT * FROM GENERATE_SERIES(0,4,1) LIMIT ? OFFSET ?
+
+query rowsort
+EXECUTE v7(NULL, 2)
+----
+2
+3
+4
+
+query rowsort
+EXECUTE v7(2, NULL)
+----
+0
+1
+
+query
+EXECUTE v7(NULL, 9223372036854775807)
+----
+
+query rowsort
+EXECUTE v7(9223372036854775807, NULL)
+----
+0
+1
+2
+3
+4
+
+statement error
+EXECUTE v7(NULL, 922337203685477580700)
+----
+<REGEX>:.*INT128.*is out of range for.*INT64.*
+
+
+query
+EXECUTE v7(NULL, 4611686018427387904)
+----
+
+query rowsort
+EXECUTE v7(4611686018427387904, NULL)
+----
+0
+1
+2
+3
+4

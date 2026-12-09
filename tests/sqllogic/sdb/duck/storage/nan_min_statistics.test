@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test min statistics when column contains NaN values
+
+foreach type FLOAT DOUBLE
+
+statement ok
+CREATE OR REPLACE TABLE t(x ${type});
+
+statement ok
+INSERT INTO t VALUES ('nan'::${type});
+
+query
+SELECT (stats(x)).min, (stats(x)).max FROM t LIMIT 1;
+----
+NaN	NaN
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT MIN(x), MAX(x) FROM t;
+----
+NaN	NaN
+
+statement ok
+CREATE OR REPLACE TABLE t(x ${type});
+
+statement ok
+INSERT INTO t VALUES ('nan'::${type}), (42), (-42);
+
+query
+SELECT ((stats(x)).min)::${type} = -42, isnan(((stats(x)).max)::${type}) FROM t LIMIT 1;
+----
+t	t
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT MIN(x) = -42, isnan(MAX(x)) FROM t;
+----
+t	t
+
+endloop

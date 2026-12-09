@@ -1,0 +1,43 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Rejects table names that concatenate to the same string must not share a cache entry
+
+statement ok
+COPY (SELECT '42' UNION ALL SELECT 'bad_A') TO '${__TEST_DIR__}/rejects_a.csv' (HEADER false);
+
+statement ok
+COPY (SELECT '99' UNION ALL SELECT 'bad_B') TO '${__TEST_DIR__}/rejects_b.csv' (HEADER false);
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rejects_a.csv', columns={'col1':'INTEGER'},
+    store_rejects=true, rejects_scan='foo_bar', rejects_table='baz', auto_detect=false);
+----
+42
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rejects_b.csv', columns={'col1':'INTEGER'},
+    store_rejects=true, rejects_scan='foo', rejects_table='bar_baz', auto_detect=false);
+----
+99
+
+query
+SELECT table_name FROM information_schema.tables
+WHERE table_name IN ('foo_bar', 'baz', 'foo', 'bar_baz') ORDER BY table_name;
+----
+bar_baz
+baz
+foo
+foo_bar
+
+query
+SELECT csv_line FROM baz;
+----
+bad_A
+
+query
+SELECT csv_line FROM bar_baz;
+----
+bad_B

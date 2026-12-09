@@ -1,0 +1,35 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Do not fetch an already materialized read head when extending footer prefetch
+
+statement ok
+SET enable_external_file_cache=false
+
+statement ok
+COPY (SELECT i a, i b, i c, i d FROM range(131072) t(i))
+TO '${__TEST_DIR__}/prefetch_footer_once.parquet' (ROW_GROUP_SIZE 2048)
+
+statement ok
+CALL enable_logging('FileSystem')
+
+query
+SELECT count(*) FROM parquet_metadata('${__TEST_DIR__}/prefetch_footer_once.parquet')
+----
+256
+
+query
+SELECT count(*) FROM sdb_logs_parsed('FileSystem')
+WHERE path LIKE '%prefetch_footer_once.parquet' AND op = 'READ'
+----
+2
+
+query
+SELECT count(*) = count(DISTINCT (pos, bytes))
+FROM sdb_logs_parsed('FileSystem')
+WHERE path LIKE '%prefetch_footer_once.parquet' AND op = 'READ'
+----
+t

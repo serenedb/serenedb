@@ -1,0 +1,72 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Always shred
+statement ok
+create table tbl (col VARIANT)
+
+foreach col bool tinyint smallint int bigint hugeint uhugeint utinyint usmallint uint ubigint date time timestamp timestamp_s timestamp_ms timestamp_ns time_tz timestamp_tz float double dec_4_1 dec_9_4 dec_18_6 dec38_10 uuid interval varchar blob bit small_enum medium_enum large_enum int_array double_array date_array timestamp_array timestamptz_array varchar_array nested_int_array struct struct_of_arrays array_of_structs map union fixed_int_array fixed_varchar_array fixed_nested_int_array fixed_nested_varchar_array fixed_struct_array struct_of_fixed_array fixed_array_of_int_list list_of_fixed_int_array
+
+statement ok
+insert into tbl select "${col}"::VARIANT from test_all_types()
+
+statement ok
+checkpoint
+
+endloop
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort expected_res
+select * from tbl
+----
+
+loop i 0 41
+
+statement ok
+set variable my_type = (
+	select column_type from (
+		describe from test_all_types()
+	)
+	where
+		column_type NOT ILIKE '%union%' AND
+		column_type NOT ILIKE '%enum%' AND
+		column_type NOT ILIKE '%map%' AND
+		column_type <> 'STRUCT'
+	limit 1 offset ${i}
+);
+
+statement ok
+create or replace table "tbl2" as select * from tbl;
+
+statement ok
+checkpoint
+
+query rowsort expected_res
+select * from "tbl2";
+----
+
+endloop
+
+# Never shred
+statement ok
+create or replace table "tbl2" as select * from tbl;
+
+statement ok
+checkpoint
+
+query rowsort expected_res
+select * from "tbl2";
+----

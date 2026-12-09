@@ -1,0 +1,87 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+COPY (
+	FROM (
+		VALUES
+			({'x': 5::SMALLINT}::VARIANT),
+			({'x': 6::SMALLINT}::VARIANT),
+			({'x': '5'}::VARIANT),
+			({'x': NULL}::VARIANT)
+	) t(v)
+) TO '${__TEST_DIR__}/variant_pushdown_casts.parquet' (
+	SHREDDING {'v': 'STRUCT(x SMALLINT)'}
+);
+
+statement ok
+COPY (
+	FROM (
+		VALUES
+			({'x': 4::UTINYINT}::VARIANT),
+			({'x': 5::UTINYINT}::VARIANT),
+			({'x': 6::UTINYINT}::VARIANT),
+			({'x': '5'}::VARIANT)
+	) t(v)
+) TO '${__TEST_DIR__}/variant_pushdown_casts_unsigned.parquet';
+
+statement ok
+COPY (
+	FROM (
+		VALUES
+			({'x': 5::SMALLINT}::VARIANT),
+			({'x': 6::SMALLINT}::VARIANT),
+			({'x': NULL}::VARIANT)
+	) t(v)
+) TO '${__TEST_DIR__}/variant_pushdown_casts_fully.parquet' (
+	SHREDDING {'v': 'STRUCT(x SMALLINT)'}
+);
+
+query
+SELECT
+	count(*) FILTER (WHERE v.x = 5::INTEGER),
+	count(*) FILTER (WHERE v.x::SMALLINT = 5),
+	count(*) FILTER (WHERE v.x::BIGINT = 5),
+	count(*) FILTER (WHERE TRY(v.x::INTEGER) = 5)
+FROM '${__TEST_DIR__}/variant_pushdown_casts.parquet'
+----
+1	2	2	2
+
+query
+SELECT v.x::SMALLINT, v.x::BIGINT::VARCHAR, v.x::VARCHAR
+FROM '${__TEST_DIR__}/variant_pushdown_casts.parquet'
+WHERE v.x = 5::INTEGER
+----
+5	5	5
+
+query
+SELECT
+	count(*) FILTER (WHERE v.x::VARCHAR = '5'),
+	count(*) FILTER (WHERE TRY(v.x::INTEGER) IS NULL)
+FROM '${__TEST_DIR__}/variant_pushdown_casts.parquet'
+----
+2	1
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/variant_pushdown_casts.parquet'
+WHERE v.x = '5'::VARIANT
+----
+1
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/variant_pushdown_casts_unsigned.parquet'
+WHERE v.x = 5::INTEGER
+----
+1
+
+query
+SELECT
+	count(*) FILTER (WHERE v.x = 5::INTEGER),
+	count(*) FILTER (WHERE v.x::SMALLINT = 5),
+	count(*) FILTER (WHERE v.x::BIGINT = 5)
+FROM '${__TEST_DIR__}/variant_pushdown_casts_fully.parquet'
+----
+1	1	1

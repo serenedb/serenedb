@@ -1,0 +1,28 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Printed qualified identifiers retain underscore-digit quoting
+
+statement ok
+CREATE SCHEMA "_3_schema";
+
+statement ok
+CREATE TABLE "_3_schema"."_4_table"("_0_a" INTEGER, "__2_c" INTEGER, _a3 INTEGER);
+
+statement ok
+INSERT INTO "_3_schema"."_4_table" VALUES (1,2,3),(1,2,3),(NULL,NULL,4);
+
+statement ok
+CREATE VIEW quoted_columns AS SELECT t."_0_a", t."__2_c", t._a3 FROM "_3_schema"."_4_table" t;
+
+query
+SELECT contains(sql, 't."_0_a"') FROM sdb_views() WHERE view_name = 'quoted_columns';
+----
+t
+
+query rowsort
+SELECT * FROM quoted_columns;
+----
+1	2	3
+1	2	3
+NULL	NULL	4

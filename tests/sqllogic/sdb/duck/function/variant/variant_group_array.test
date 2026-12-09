@@ -1,0 +1,65 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+# description: Test variant_group_array
+
+# list order is only deterministic single-threaded - with multiple threads the combine order of the
+# thread-local states is arbitrary (relevant for small vector sizes, where even small inputs span many chunks)
+# Primitive values
+
+query
+select variant_group_array(i), typeof(variant_group_array(i)) from range(4) t(i);
+----
+{0,1,2,3}	VARIANT
+
+query
+select variant_group_array(s) from (values ('duck'), ('goose')) t(s);
+----
+{duck,goose}
+
+# Nested values
+
+query
+select variant_group_array(x)
+from (values ({a: 1, b: ['duck', 'goose']}), ({a: 2, b: NULL})) t(x);
+----
+{"(1,\\"{duck,goose}\\")","(2,)"}
+
+# Existing heterogeneous VARIANT values retain their logical types
+
+query
+select variant_group_array(v)
+from (values (1::VARIANT), ('duck'::VARIANT), ({a: true}::VARIANT), (NULL::VARIANT)) t(v);
+----
+{1,duck,(t),NULL}
+
+# NULL values become VARIANT null values
+
+query
+select variant_group_array(i) from (values (1), (NULL), (2)) t(i);
+----
+{1,NULL,2}
+
+query
+select variant_group_array(i) from (values (NULL::INTEGER), (NULL::INTEGER)) t(i);
+----
+{NULL,NULL}
+
+# Groups produce independent arrays
+
+query
+select i % 2 as g, variant_group_array(i) from range(4) t(i) group by g order by g;
+----
+0	{0,2}
+1	{1,3}
+
+# Windowed usage
+
+query
+select distinct variant_group_array(v) over (partition by g)
+from (values (1, 10), (1, 20), (2, 30)) t(g, v)
+order by 1;
+----
+{10,20}
+{30}

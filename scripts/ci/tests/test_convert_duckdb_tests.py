@@ -1,3 +1,4 @@
+import argparse
 import importlib.util
 import json
 import shutil
@@ -27,6 +28,9 @@ config.AddExtensionOption("demo_session", "x", LogicalType::BOOLEAN, Value::BOOL
 FORK_EXTENSION = """config.AddExtensionOption("fork_global", "y", LogicalType::BOOLEAN, Value::BOOLEAN(true), nullptr,
                           SetScope::GLOBAL);
 """
+EXTENSION_ENTRIES = """static constexpr const char *AUTOLOADABLE_EXTENSIONS[] = {
+    "json", "parquet", "tpch"}; // END_OF_AUTOLOADABLE_EXTENSIONS
+"""
 
 
 @pytest.fixture(scope="module")
@@ -37,6 +41,7 @@ def conv(tmp_path_factory):
     spec.loader.exec_module(module)
     duckdb = tmp_path_factory.mktemp("serened") / "duckdb"
     for path, text in ((duckdb / "src" / "common" / "settings.json", json.dumps(SETTINGS)),
+                       (duckdb / "src" / "include" / "duckdb" / "main" / "extension_entries.hpp", EXTENSION_ENTRIES),
                        (duckdb / "extension" / "demo" / "demo_extension.cpp", CORE_EXTENSION),
                        (duckdb.parent / "duckdb_fork" / "src" / "fork_extension.cpp", FORK_EXTENSION)):
         path.parent.mkdir(parents=True)
@@ -102,7 +107,7 @@ def test_an_import_runs_both_references_and_places_each_file_by_the_rule(conv, t
     assert conv.main(["import", "--duckdb", str(tmp_path / "duckdb"), "--work", str(tmp_path / "work"),
                       "--root", str(root), "--runner", str(runner), "--pg", "--fake pg", "--duck",
                       "--fake duck", "--jobs", "2"]) == 0
-    files = json.loads((root / SQLLOGIC / "duckdb_import.json").read_text())["files"]
+    files = json.loads((root / "tests" / "resources" / "duckdb_import.json").read_text())["files"]
     assert {rel: [(p["dest"], p.get("lines")) for p in e["parts"]] for rel, e in files.items()} == {
         "x/own.test": [("sdb", None)],
         "x/split.test": [("pg", ["1-9"]), ("sdb", ["1-3", "11-15"])],
@@ -131,10 +136,11 @@ def test_the_report_tells_where_each_file_went_and_how_it_runs_on_serened(conv, 
     (work / "check" / "results.json").write_text(json.dumps(results))
     conv.main(["report", "--work", str(work), "--root", str(root)])
     text = (work / "report.md").read_text()
-    for line in ("| sdb | 7 |", "| recovery | 3 |", "| dropped | 3 |",
+    for line in ("| sdb | 9 |", "| recovery | 5 |", "| dropped | 1 |",
                  "| `*` | pg duck | SQL semantics: PostgreSQL first, then DuckDB | 10 |",
                  "| sdb | 1 | 1 |", "| values | 1 | 1 |",
                  "- why: changes a server-wide setting: a server of its own; area `*`",
+                 "- why: creates databases, which are server-wide: a server of its own; area `*`",
                  "- sdb: tests/sqllogic/sdb/duck/types/basic.test fails on serened (1 records, unit failed)",
                  "  - serened, sdb line 5: values: `SELECT 1`",
                  "- sdb: tests/sqllogic/sdb/duck/types/loops.test passes on serened"):
@@ -214,7 +220,7 @@ def test_a_rerun_places_new_files_merges_changed_ones_and_reports_the_rest(conv,
     edit(sql / "types" / "indexes.test", "----\n0\n", "----\n0\n\nquery I\nSELECT count(*) FROM ix\n----\n0\n")
     edit(sql / "types" / "basic.test", "SELECT 1\n----\n1\n", "SELECT 1\n----\n2\n")
     (sql / "explain" / "explain_select.test").unlink()
-    edit(sql / "storage" / "compression" / "rle.test", "SELECT 1", "SELECT 2")
+    edit(sql / "storage_version" / "bump.test", "SELECT 1", "SELECT 2")
     git(upstream, "add", "-A")
     git(upstream, "commit", "-q", "-m", "second")
 
@@ -222,22 +228,23 @@ def test_a_rerun_places_new_files_merges_changed_ones_and_reports_the_rest(conv,
     summary = json.loads((tmp_path / "w2" / "update.json").read_text())
     assert summary["new"] == ["types/new_file.test"]
     assert summary["deleted"] == ["explain/explain_select.test"]
-    assert summary["kept dropped"] == ["storage/compression/rle.test"]
+    assert summary["kept dropped"] == ["storage_version/bump.test"]
     assert sorted(summary["merged"]) == ["types/basic.test", "types/indexes.test"]
     assert list(summary["conflicts"]) == ["sdb/duck/types/basic.test"]
 
-    assert (ours / "new_file.test").read_text() == "show-column-names false\n\nquery\nSELECT 42\n----\n42\n"
+    assert (ours / "new_file.test").read_text() == \
+        "show-column-names false\ncontrol comparemode duckdb\n\nquery\nSELECT 42\n----\n42\n"
     merged = (ours / "indexes.test").read_text()
     assert "# ours: an edit after the import" in merged and "SELECT count(*) FROM ix\n----\n0\n" in merged
     conflicted = (ours / "basic.test").read_text()
     assert "<<<<<<< ours\none\n=======\n2\n>>>>>>> theirs\n" in conflicted
     assert (root / SQLLOGIC / "sdb" / "duck" / "explain" / "explain_select.test").exists()
 
-    manifest = json.loads((root / SQLLOGIC / "duckdb_import.json").read_text())
+    manifest = json.loads((root / "tests" / "resources" / "duckdb_import.json").read_text())
     assert manifest["upstream"] == git(upstream, "rev-parse", "HEAD")
     assert manifest["files"]["types/new_file.test"]["parts"] == [
         {"dest": "sdb", "path": "sdb/duck/types/new_file.test"}]
-    assert "dropped" in manifest["files"]["storage/compression/rle.test"]
+    assert "dropped" in manifest["files"]["storage_version/bump.test"]
     assert manifest["files"]["types/indexes.test"]["blob"] == conv.blob_id((sql / "types" / "indexes.test").read_bytes())
 
 
@@ -269,6 +276,40 @@ def test_an_update_runs_the_references_again_for_the_parts_that_need_them(conv, 
     placed = root / SQLLOGIC
     assert (placed / "any/pg/duckdb/x/whole_pg.test").read_text().endswith("query\nSELECT 6\n----\n6\n")
     assert "SELECT 7 -- fails on pg, answers 8 on duck\n----\n7\n" in (placed / "sdb/duck/x/split.test").read_text()
+
+
+def test_a_test_outside_test_sql_is_imported_under_its_directory(conv, tmp_path):
+    upstream = tmp_path / "duckdb"
+    for path, text in (("test/sql/types/a.test", "query I\nSELECT 1\n----\n1\n"),
+                       ("test/issues/b.test", "query I\nSELECT 2\n----\n2\n"),
+                       ("test/issues/notes.txt", "")):
+        (upstream / path).parent.mkdir(parents=True, exist_ok=True)
+        (upstream / path).write_text(text)
+    git(upstream, "init", "-q")
+    git(upstream, "add", "-A")
+    git(upstream, "commit", "-q", "-m", "first")
+    assert conv.all_rels(upstream) == ["issues/b.test", "types/a.test"]
+    assert conv.source_bytes(upstream, "issues/b.test") == b"query I\nSELECT 2\n----\n2\n"
+    assert conv.source_bytes(upstream, "types/a.test") == b"query I\nSELECT 1\n----\n1\n"
+
+    (upstream / "test" / "issues" / "c.test").write_text("query I\nSELECT 3\n----\n3\n")
+    git(upstream, "add", "-A")
+    git(upstream, "commit", "-q", "-m", "second")
+    assert conv.chosen_files(argparse.Namespace(files=None, range="HEAD~1.."), upstream, set()) == {"issues/c.test"}
+    named = argparse.Namespace(files=["test/sql/types/a.test", "test/issues/b.test", "types/a.test"], range=None)
+    assert conv.chosen_files(named, upstream, set()) == {"types/a.test", "issues/b.test"}
+
+    (upstream / "test" / "types").mkdir()
+    (upstream / "test" / "types" / "a.test").write_text("")
+    with pytest.raises(SystemExit, match="test/sql and test/ both hold types/a.test"):
+        conv.all_rels(upstream)
+
+
+@pytest.mark.parametrize("rel, rule", [("extension/load_extension.test", "drop"), ("sqlite/select1.test_slow", "drop"),
+                                       ("sqlite/tags/tags-1.test", "drop"), ("parquet/time_millis.test", "duck"),
+                                       ("geoparquet/roundtrip.test", "duck"), ("issues/general/x.test", "pg duck")])
+def test_duckdbs_tests_outside_test_sql_run_where_their_area_says(conv, rel, rule):
+    assert conv.area_rule(rel)[1] == rule
 
 
 def test_a_changed_split_file_keeps_each_record_in_its_part(conv, tmp_path):
@@ -343,6 +384,14 @@ def test_outcomes_tell_same_rewritten_and_failed_records_apart(conv):
     assert failed == {17}
     outcomes, _, _ = conv.record_outcomes(SOURCE, OVERRIDDEN, failed)
     assert outcomes == ["same", "values", "fail", "same", "fail"]
+
+
+def test_a_statement_postgresql_blocks_on_fails_even_where_duckdb_expects_an_error(conv):
+    source = "statement error\nINSERT INTO t VALUES (1)\n----\nConflict on tuple deletion\n"
+    blocked = "statement error\nINSERT INTO t VALUES (1)\n----\ndb error: ERROR: canceling statement due to lock timeout\n"
+    other = "statement error\nINSERT INTO t VALUES (1)\n----\ndb error: ERROR: duplicate key value\n"
+    assert conv.record_outcomes(source, blocked, set())[0] == ["fail"]
+    assert conv.record_outcomes(source, other, set())[0] == ["values"]
 
 
 def test_an_incomplete_run_leaves_every_record_unknown(conv):
@@ -458,6 +507,332 @@ def converted(conv, tmp_path, text):
     return conv.convert_file(tmp_path, "x/split.test").records
 
 
+def convert_text(conv, tmp_path, text, rel="x/t.test"):
+    path = tmp_path / "test" / "sql" / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return conv.convert_file(tmp_path, rel)
+
+
+def sql_of(conv, out, duck=False):
+    return [conv.record_sql(o, duck) for o in out.records
+            if o.kind in conv.RUNNABLE and not conv.skipped_by(o, duck) and not (duck and "restart" in o.tags)]
+
+
+@pytest.mark.parametrize("attach, ours", [
+    ("ATTACH ':memory:' AS db1", "CREATE DATABASE db1;"),
+    ("ATTACH DATABASE ':memory:' AS db1;", "CREATE DATABASE db1;"),
+    ("ATTACH '__TEST_DIR__/db1.db'", "CREATE DATABASE db1;"),
+    ("ATTACH '{TEST_DIR}/f.db' AS db1 (STORAGE_VERSION 'v1.2.0', TYPE DUCKDB)", "CREATE DATABASE db1;"),
+    ("ATTACH IF NOT EXISTS '__TEST_DIR__/f.db' AS db1", "CREATE DATABASE IF NOT EXISTS db1;"),
+    ("ATTACH '__TEST_DIR__/f.db' AS db1 (BLOCK_SIZE 16384, ROW_GROUP_SIZE 2048)",
+     "CREATE DATABASE db1 WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 2048);"),
+    ("ATTACH ':memory:' AS \"my\"\"db1\"", "CREATE DATABASE \"my\"\"db1\";"),
+])
+def test_an_attached_duckdb_database_becomes_ours(conv, tmp_path, attach, ours):
+    out = convert_text(conv, tmp_path, f"statement ok\n{attach}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert sql_of(conv, out)[0] == ours
+    assert sql_of(conv, out, duck=True)[0] == conv.Converter(tmp_path, "x/t.test").keywords(attach, 1)
+    assert out.isolated and not out.persistent and not out.drop
+
+
+def test_attach_or_replace_drops_our_database_first(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nATTACH OR REPLACE ':memory:' AS db1\n\nquery I\nSELECT 1\n----\n1\n")
+    assert sql_of(conv, out) == ["DROP DATABASE IF EXISTS db1;", "CREATE DATABASE db1;", "SELECT 1"]
+    assert sql_of(conv, out, duck=True) == ["ATTACH OR REPLACE ':memory:' AS db1", "SELECT 1"]
+
+
+@pytest.mark.parametrize("attach", [
+    "ATTACH '__TEST_DIR__/f.db' AS db1 (READ_ONLY)",
+    "ATTACH '__TEST_DIR__/f.db' AS db1 (ENCRYPTION_KEY 'k')",
+    "ATTACH 'data/storage/f.db' AS db1",
+    "ATTACH 's3://bucket/f.db' AS db1",
+])
+def test_a_duckdb_file_feature_stays_out(conv, tmp_path, attach):
+    out = convert_text(conv, tmp_path, f"statement ok\n{attach}\n\nquery I\nSELECT * FROM db1.t\n----\n1\n\n"
+                                       "# own\nquery I\nSELECT 1\n----\n1\n")
+    assert sql_of(conv, out) == ["SELECT 1"]
+    assert not out.isolated
+
+
+def test_a_database_file_unzipped_from_duckdbs_data_stays_out(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "unzip data/storage/f.db.gz __TEST_DIR__/f.db\n\nstatement ok\n"
+                                       "ATTACH '__TEST_DIR__/f.db' AS db1\n\nquery I\nSELECT * FROM db1.t\n----\n1\n\n"
+                                       "# own\nquery I\nSELECT count(*) FROM read_csv('data/csv/a.csv')\n----\n1\n")
+    assert sql_of(conv, out) == ["SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/a.csv')"]
+    assert out.data == {"data/csv/a.csv"} and not out.isolated
+
+
+def test_duckdb_loads_a_linked_extension_it_does_not_load_itself(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "require json\n\nrequire spatial\n\nquery I\nSELECT 1\n----\n1\n")
+    assert conv.render(out.records)[0] == "onlyif duckdb\nstatement ok\nLOAD spatial\n\nquery\nSELECT 1\n----\n1\n"
+
+
+@pytest.mark.parametrize("duck, sdb", [
+    ("SELECT count(*) FROM duckdb_logs()", "SELECT count(*) FROM sdb_logs()"),
+    ("CALL truncate_duckdb_logs()", "CALL truncate_sdb_logs()"),
+    ("SELECT parse_duckdb_log_message('a', 'b')", "SELECT parse_sdb_log_message('a', 'b')"),
+    ("SELECT my_duckdb_logs()", "SELECT my_duckdb_logs()"),
+])
+def test_duckdbs_system_functions_are_sereneds(conv, tmp_path, duck, sdb):
+    out = convert_text(conv, tmp_path, f"statement ok\n{duck}\n")
+    assert [o.sql for o in out.records if o.kind == "statement"] == [sdb]
+
+
+@pytest.mark.parametrize("record, header", [
+    ("query I\nSELECT i FROM t\n----\n2\n1\n", "query rowsort"),
+    ("query I nosort\nSELECT i FROM t\n----\n2\n1\n", "query rowsort"),
+    ("query I\nSELECT i FROM t ORDER BY i DESC\n----\n2\n1\n", "query"),
+    ("query I\nSELECT max(i) FROM t\n----\n2\n", "query"),
+    ("query I valuesort\nSELECT i FROM t\n----\n1\n2\n", "query valuesort"),
+    ("query I\nSELECT i FROM t\n----\n2 values hashing to 6d5f7f1f6e5b0e1c1e8e2c9e1e1f2a3b\n", "query"),
+])
+def test_rows_without_order_by_compare_sorted(conv, tmp_path, record, header):
+    out = convert_text(conv, tmp_path, record)
+    assert [o.header for o in out.records if o.kind == "query"] == [header]
+
+
+@pytest.mark.parametrize("duck, sdb", [
+    ("SELECT '\\xAA\\xBB'::BLOB", "SELECT from_hex('AABB')::BLOB"),
+    ("SELECT blob 'aa\\x80' || BYTEA 'it''s\\x00'", "SELECT from_hex('616180') || from_hex('6974277300')"),
+    ("SELECT 'x', 'a\\x41' :: VARBINARY", "SELECT 'x', from_hex('6141') :: VARBINARY"),
+    ("SELECT '\\xE2\\x98'::BINARY", "SELECT from_hex('E298')::BINARY"),
+    ("INSERT INTO blobs VALUES ('\\xAA\\xFF')", "INSERT INTO blobs VALUES ('\\xAA\\xFF')"),
+    ("SELECT E'\\x41'::BLOB, 'é\\x00'::BLOB", "SELECT E'\\x41'::BLOB, 'é\\x00'::BLOB"),
+])
+def test_a_blob_literal_with_hex_escapes_is_from_hex(conv, tmp_path, duck, sdb):
+    out = convert_text(conv, tmp_path, f"statement ok\n{duck}\n")
+    assert sql_of(conv, out) == [sdb]
+
+
+def test_a_check_of_duckdbs_checkpointer_log_is_left_out(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t AS SELECT range i FROM range(10)\n\n"
+                                       "query I\nSELECT count(*) FROM duckdb_logs WHERE message.starts_with("
+                                       "'ColumnDataCheckpointer FinalAnalyze')\n----\n1\n\n"
+                                       "query I\nSELECT count(*) FROM t\n----\n10\n")
+    assert sql_of(conv, out) == ["CREATE TABLE t AS SELECT range i FROM range(10)", "SELECT count(*) FROM t"]
+
+
+@pytest.mark.parametrize("check, kept", [
+    ("<REGEX>:.*Type: Index Scan.*", False),
+    ("<REGEX>:.*Row Groups Scanned: 1 / 2.*", False),
+    ("<!REGEX>:.*Index Scan.*", True),
+    ("<REGEX>:.*HASH_JOIN.*", True),
+])
+def test_a_plan_checked_for_duckdbs_storage_is_left_out(conv, tmp_path, check, kept):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER PRIMARY KEY)\n\n"
+                                       f"query II\nEXPLAIN ANALYZE SELECT * FROM t WHERE i = 1\n----\n"
+                                       f"analyzed_plan\t{check}\n")
+    assert any(o.kind == "query" for o in out.records) == kept
+
+
+@pytest.mark.parametrize("record, rows", [
+    ("query II\nSELECT i, s FROM t\n----\n42\tb\nNULL\ta\n340\tc\n", ["340\tc", "42\tb", "NULL\ta"]),
+    ("query I rowsort\nSELECT i FROM t\n----\n2\n10\n1\n", ["1", "10", "2"]),
+    ("query I\nSELECT i FROM t ORDER BY i DESC\n----\n2\n1\n", ["2", "1"]),
+])
+def test_rows_compared_sorted_expect_the_runners_order(conv, tmp_path, record, rows):
+    out = convert_text(conv, tmp_path, record)
+    assert [o.results for o in out.records if o.kind == "query"] == [rows]
+
+
+def test_an_extension_forks_tests_and_data_go_under_its_name(conv, tmp_path, monkeypatch):
+    for name in ("SOURCE", "DATA", "DEST"):
+        monkeypatch.setattr(conv, name, getattr(conv, name))
+    conv.use_source("duckdb_demo")
+    assert conv.DEST == {"pg": "any/pg/duckdb_demo", "duck": "any/duck/duckdb_demo", "sdb": "sdb/duck/duckdb_demo",
+                         "recovery": "recovery/duckdb_demo"}
+    root = tmp_path / "root"
+    assert conv.manifest_path(argparse.Namespace(resources=None), root) == \
+        root / "tests" / "resources" / "duckdb_demo_import.json"
+    assert conv.manifest_path(argparse.Namespace(resources=tmp_path / "res"), root) == \
+        tmp_path / "res" / "duckdb_demo_import.json"
+    out = convert_text(conv, tmp_path, "query I\nSELECT count(*) FROM 'data/csv/a.csv'\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind == "query"] == [
+        "SELECT count(*) FROM '${TEST_RESOURCES}/duckdb_demo/data/csv/a.csv'"]
+
+
+def test_a_write_to_duckdbs_data_goes_to_the_tests_directory(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement error\nCOPY t TO '{DATA_DIR}/csv/a.csv' (encoding 'utf-16')\n----\n"
+                                       "not supported\n\nquery I\nSELECT count(*) FROM '{DATA_DIR}/csv/b.csv'\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind in ("statement", "query")] == [
+        "COPY t TO '${__TEST_DIR__}/a.csv' (encoding 'utf-16')", "SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/b.csv'"]
+    assert out.data == {"data/csv/b.csv"}
+
+
+def test_each_session_that_checks_a_plan_gets_duckdbs_explain_columns(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "query II\nEXPLAIN SELECT 1\n----\nphysical_plan\t<REGEX>:.*PROJECTION.*\n\n"
+                                       "query II con1\nEXPLAIN SELECT 2\n----\nphysical_plan\t<REGEX>:.*PROJECTION.*\n\n"
+                                       "query II\nEXPLAIN SELECT 3\n----\nphysical_plan\t<REGEX>:.*PROJECTION.*\n")
+    sets = [o.connection for o in out.records if o.sql == "SET explain_output_format = 'CLI'"]
+    assert sets == [None, "con1"]
+    assert "explain_output_format" not in conv.reference_text(out.records, "duck")
+
+
+def test_the_data_a_loop_reads_is_every_file_of_the_loop(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "foreach i 1 2\n\nquery I\nSELECT count(*) FROM 'data/csv/a_${i}.csv'\n"
+                                       "----\n1\n\nendloop\n\nloop j 0 2\n\nquery I\n"
+                                       "SELECT count(*) FROM 'data/csv/${k}/b_${j}.csv'\n----\n1\n\nendloop\n")
+    assert out.data == {"data/csv/a_1.csv", "data/csv/a_2.csv", "data/csv/*/b_0.csv", "data/csv/*/b_1.csv"}
+
+
+@pytest.mark.parametrize("attach", ["ATTACH 'host=x' AS p (TYPE postgres)", "ATTACH 'f.sqlite' AS s (TYPE sqlite)"])
+def test_another_catalog_type_is_not_a_duckdb_database(conv, tmp_path, attach):
+    out = convert_text(conv, tmp_path, f"statement ok\n{attach}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert sql_of(conv, out)[0] == attach and out.isolated
+
+
+def test_detach_drops_our_database(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nATTACH '__TEST_DIR__/f.db' AS db1\n\nstatement ok\n"
+                                       "DETACH DATABASE IF EXISTS db1\n\nstatement ok\nATTACH ':memory:' AS m\n\n"
+                                       "statement ok\nDETACH m\n\nstatement ok\nATTACH ':memory:' AS m\n")
+    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "DROP DATABASE IF EXISTS db1;", "CREATE DATABASE m;",
+                                 "DROP DATABASE m;", "CREATE DATABASE m;"]
+
+
+REATTACH = """statement ok
+ATTACH '__TEST_DIR__/f.db' AS db1
+
+statement ok
+CREATE TABLE db1.main.t AS SELECT 42 AS i
+
+statement ok
+DETACH db1
+
+statement error
+SELECT * FROM db1.t
+----
+does not exist
+
+statement ok
+ATTACH '__TEST_DIR__/f.db' AS db1
+
+query I
+SELECT * FROM db1.t
+----
+42
+"""
+
+
+def test_a_database_detached_and_attached_again_survives_a_restart(conv, tmp_path):
+    out = convert_text(conv, tmp_path, REATTACH)
+    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "CREATE TABLE db1.public.t AS SELECT 42 AS i",
+                                 "SET sdb_faults = 'shutdown_on_packet';", "SELECT 1;", "SELECT 1;",
+                                 "SELECT * FROM db1.t"]
+    assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
+                                            "CREATE TABLE db1.main.t AS SELECT 42 AS i", "DETACH db1",
+                                            "SELECT * FROM db1.t", "ATTACH '${__TEST_DIR__}/f.db' AS db1",
+                                            "SELECT * FROM db1.t"]
+    assert out.persistent and out.isolated
+
+
+def test_a_database_detached_and_attached_again_in_a_loop_stays_without_restarts(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "concurrentforeach name foo bar\n\nstatement ok\n"
+                                       "ATTACH '__TEST_DIR__/${name}.db' AS ${name}\n\nloop i 0 10\n\nstatement ok\n"
+                                       "DETACH ${name}\n\nstatement ok\nATTACH '__TEST_DIR__/${name}.db' AS ${name}\n\n"
+                                       "endloop\n\nendloop\n")
+    assert sql_of(conv, out) == ["CREATE DATABASE ${name};"]
+    assert not out.persistent
+
+
+def test_after_a_restart_our_database_is_still_there(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "load __TEST_DIR__/main.db\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1\n\n"
+                                       "restart\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1\n\nquery I\n"
+                                       "SELECT 1\n----\n1\n")
+    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "SET sdb_faults = 'shutdown_on_packet';", "SELECT 1;",
+                                 "SELECT 1;", "SELECT 1"]
+    assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
+                                            "ATTACH '${__TEST_DIR__}/f.db' AS db1", "SELECT 1"]
+
+
+def test_duckdbs_default_catalog_and_schema_are_ours(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nATTACH ':memory:' AS db1\n\nstatement ok\nUSE db1\n\n"
+                                       "statement ok\nCREATE TABLE memory.main.t(i INTEGER)\n\nstatement ok\n"
+                                       "USE memory\n\nquery I\nSELECT * FROM memory.t, db1.main.u\n----\n")
+    assert sql_of(conv, out)[1:] == ["USE db1", "CREATE TABLE ${__DATABASE__}.public.t(i INTEGER)",
+                                     "USE ${__DATABASE__}", "SELECT * FROM ${__DATABASE__}.t, db1.public.u"]
+    assert "control substitution on" in conv.render(out.records)[0]
+
+
+@pytest.mark.parametrize("sql, parts", [
+    ("BEGIN; DELETE FROM t WHERE s = ';';\nSELECT 1", ["BEGIN;", "DELETE FROM t WHERE s = ';';", "SELECT 1"]),
+    ("SELECT 'a'';b', \"c;d\"; SELECT E'e\\';f'", ["SELECT 'a'';b', \"c;d\";", "SELECT E'e\\';f'"]),
+    ("SELECT $$a;b$$; SELECT $x$c;d$x$;", ["SELECT $$a;b$$;", "SELECT $x$c;d$x$;"]),
+    ("SELECT 1; -- a; b\n/* c; d */", ["SELECT 1;"]),
+    ("CREATE TABLE été(ü INT); SELECT ü FROM été", ["CREATE TABLE été(ü INT);", "SELECT ü FROM été"]),
+    ("CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; END; SELECT f()",
+     ["CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; END;",
+      "SELECT f()"]),
+])
+def test_a_records_sql_splits_into_its_statements(conv, sql, parts):
+    assert conv.split_statements(sql) == parts
+
+
+def test_a_record_of_several_statements_is_one_record_each(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER)\n\n"
+                                       "query I\nINSERT INTO t VALUES (1); SELECT count(*) FROM t;\n----\n1\n")
+    assert [(o.header, o.sql, o.results) for o in out.records if o.kind in conv.RUNNABLE] == [
+        ("statement ok", "CREATE TABLE t(i INTEGER)", None), ("statement ok", "INSERT INTO t VALUES (1);", None),
+        ("query", "SELECT count(*) FROM t;", ["1"])]
+
+
+def test_a_prepared_statement_named_like_the_drivers_is_renamed(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE s1(i INTEGER)\n\n"
+                                       "statement ok\nPREPARE s1 AS SELECT * FROM s1\n\n"
+                                       "query I\nEXECUTE S1\n----\n\nstatement ok\nDEALLOCATE PREPARE s1\n\n"
+                                       "statement ok\nPREPARE s1x AS SELECT 1\n")
+    assert sql_of(conv, out) == ["CREATE TABLE s1(i INTEGER)", "PREPARE ps1 AS SELECT * FROM s1", "EXECUTE pS1",
+                                 "DEALLOCATE PREPARE ps1", "PREPARE s1x AS SELECT 1"]
+
+
+def test_a_dollar_quoted_body_is_not_substituted(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "query I\nSELECT count(*) FROM read_csv('{DATA_DIR}/a.csv')\n----\n1\n\n"
+                                       "query I\nSELECT $${'a'=1}$$\n----\n{'a'=1}\n")
+    text = conv.render(out.records)[0]
+    assert "control substitution off\n\nquery\nSELECT $${'a'=1}$$\n" in text
+    assert conv.need_substitution("SELECT $${'a'=1}$$") is False and conv.need_substitution("SELECT ${i}") is True
+
+
+@pytest.mark.parametrize("rel, dropped", [
+    ("storage/compression/rle.test", None),
+    ("storage/wal/replay.test", None),
+    ("index/art/scan.test", None),
+    ("transactions/conflict.test", None),
+    ("parallelism/interquery/concurrent.test", None),
+    ("copy_database/copy.test", None),
+    ("vacuum/vacuum.test", None),
+    ("attach/attach.test", None),
+    ("storage_version/version.test", "DuckDB's storage versions, the format of its database files"),
+    ("extensions/load.test", "DuckDB's extension loading: serened links its extensions"),
+])
+def test_duckdbs_storage_index_and_transactions_run_on_ours(conv, tmp_path, rel, dropped):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER)\n\nquery I\nSELECT count(*) FROM t\n"
+                                       "----\n0\n", rel)
+    assert out.drop == dropped
+
+
+@pytest.mark.parametrize("text", ["# name: test/sql/x/t.test\n# group: [x]\n\n",
+                                  "require parquet\n\nrequire json\n"])
+def test_a_file_that_checks_nothing_is_dropped(conv, tmp_path, text):
+    assert convert_text(conv, tmp_path, text).drop == "holds no test"
+
+
+def test_a_file_of_nothing_but_test_settings_tests_them(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "loop i 0 2\n\nstatement ok\nSET threads=8\n\nstatement ok\nSET threads=1\n\n"
+                                       "endloop\n")
+    assert not out.drop
+    assert [o.sql for o in out.records if o.kind == "statement"] == ["SET threads=8", "SET threads=1"]
+
+
+def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):
+    long = "db error: ERROR: malformed array literal: \"" + "[{\"a\":" * 300 + "\""
+    text = (f"# x\nstatement error\nSELECT 1\n----\n{long}\nDETAIL: \"[\" must introduce dimensions.\n\n"
+            f"query I\nSELECT 1\n----\n{long}\n")
+    assert conv.shorten_errors(text) == (
+        f"# x\nstatement error\nSELECT 1\n----\n{long[:200]}<slt:ignore>{long[-50:]}\n"
+        f"DETAIL: \"[\" must introduce dimensions.\n\nquery I\nSELECT 1\n----\n{long}\n")
+
+
 def test_server_wide_settings_are_the_global_ones_of_serened_duckdb(conv):
     assert conv.server_wide(conv.SERENED_DUCKDB) == {"all", "default_null_order", "max_memory", "memory_limit",
                                                      "demo_global", "fork_global"}
@@ -479,6 +854,13 @@ def test_a_file_that_sets_a_server_wide_setting_runs_on_a_server_of_its_own(conv
     path.parent.mkdir(parents=True)
     path.write_text(f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
     assert conv.convert_file(tmp_path, "x/setting.test").isolated == isolated
+
+
+@pytest.mark.parametrize("statement", ["${kind} ${name}='nulls_first'", "{kind} {name}='nulls_first'"])
+def test_a_server_wide_setting_named_by_a_loop_runs_on_a_server_of_its_own(conv, tmp_path, statement):
+    out = convert_text(conv, tmp_path, "foreach kind PRAGMA SET\n\nforeach name explain_output default_null_order\n\n"
+                                       f"statement ok\n{statement}\n\nendloop\n\nendloop\n")
+    assert out.isolated
 
 
 def test_a_split_carries_the_setup_a_part_needs_and_nothing_after_its_last_check(conv, tmp_path):
@@ -535,3 +917,167 @@ def test_a_failure_on_serened_gets_its_class(conv, outcome, want, got, names, cl
 
     entry = conv.failure_entry(outcome, slt(*want), slt(*got) if got else None, names)
     assert entry["class"] == cls
+
+
+@pytest.mark.parametrize("sql, isolation", [
+    ("ATTACH 'dbname=x' AS pg (TYPE POSTGRES)", "attaches a catalog"),
+    ("ATTACH '' AS lake (TYPE ICEBERG, URI 'http://x')", "attaches a catalog"),
+    ("CREATE SECRET s (TYPE S3, KEY_ID 'k', SECRET 's')", "creates a secret"),
+    ("CREATE OR REPLACE PERSISTENT SECRET (TYPE S3)", "creates a secret"),
+    ("CALL enable_logging('QueryLog')", "changes the logging"),
+    ("CALL disable_logging()", "changes the logging"),
+    ("CALL truncate_duckdb_logs()", "changes the logging"),
+    ("SELECT 1", None),
+])
+def test_a_file_that_changes_what_the_whole_server_shares_runs_on_a_server_of_its_own(conv, tmp_path, sql, isolation):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert out.isolated == bool(isolation)
+    assert (out.isolation or "").startswith(isolation or "")
+
+
+def test_a_secret_or_catalog_expected_to_fail_keeps_the_shared_server(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement error\nCREATE SECRET s (TYPE NOPE)\n----\nunknown\n\n"
+                                       "query I\nSELECT 1\n----\n1\n")
+    assert not out.isolated
+
+
+@pytest.fixture
+def source(conv):
+    def use(name):
+        conv.use_source(name)
+        return conv
+    yield use
+    conv.use_source("duckdb")
+    conv.DEST = {"pg": "any/pg/duckdb", "duck": "any/duck", "sdb": "sdb/duck", "recovery": "recovery/duckdb"}
+
+
+def test_a_file_todays_ci_skipped_is_dropped_with_its_reason(source, tmp_path, monkeypatch):
+    conv = source("duckdb_httpfs")
+    skips = tmp_path / "skips.json"
+    skips.write_text(json.dumps({"duckdb_httpfs": [{"reason": "Flaky by construction. It reads a live bucket",
+                                                    "paths": ["test/sql/x/t.test"]}]}))
+    monkeypatch.setattr(conv, "CI_SKIPS", skips)
+    conv.ci_skips.cache_clear()
+    try:
+        assert convert_text(conv, tmp_path, "query I\nSELECT 1\n----\n1\n").drop == \
+            "never ran in CI, which skipped it: Flaky by construction"
+        assert convert_text(conv, tmp_path, "query I\nSELECT 1\n----\n1\n", rel="x/u.test").drop is None
+    finally:
+        conv.ci_skips.cache_clear()
+
+
+def test_a_require_env_today_s_ci_never_met_drops_the_file(source, tmp_path):
+    conv = source("duckdb_httpfs")
+    out = convert_text(conv, tmp_path, "require-env HUGGING_FACE_TOKEN\n\nquery I\nSELECT 1\n----\n1\n")
+    assert out.drop == "never ran in CI: `require-env HUGGING_FACE_TOKEN`, and today's CI sets no HUGGING_FACE_TOKEN"
+    out = convert_text(conv, tmp_path, "require-env S3_TEST_SERVER_AVAILABLE 2\n\nquery I\nSELECT 1\n----\n1\n")
+    assert out.drop.endswith("today's CI sets S3_TEST_SERVER_AVAILABLE to 1")
+
+
+def test_an_extension_test_reads_duckdb_s_data_where_the_extension_lacks_it(source, tmp_path, monkeypatch):
+    conv = source("duckdb_httpfs")
+    core = tmp_path / "core"
+    for path in (core / "data" / "core.csv", tmp_path / "data" / "own.csv"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("a\n1\n")
+    monkeypatch.setattr(conv, "SERENED_DUCKDB", core)
+    out = convert_text(conv, tmp_path, "statement ok\nSELECT * FROM 'data/core.csv', 'data/own.csv'\n")
+    assert sql_of(conv, out) == ["SELECT * FROM '${TEST_RESOURCES}/duckdb/data/core.csv', "
+                                 "'${TEST_RESOURCES}/duckdb_httpfs/data/own.csv'"]
+
+
+def test_a_require_env_of_an_s3_test_takes_the_minio_service(source, tmp_path):
+    conv = source("duckdb_httpfs")
+    out = convert_text(conv, tmp_path, "require-env S3_TEST_SERVER_AVAILABLE 1\n\nrequire-env DUCKDB_S3_ENDPOINT\n\n"
+                                       "statement ok\nset s3_endpoint='{DUCKDB_S3_ENDPOINT}'\n\n"
+                                       "query I\nSELECT count(*) FROM 's3://test-bucket/a/b.csv'\n----\n1\n")
+    assert out.services == ["s3"] and not out.missing and not out.drop
+    sql = sql_of(conv, out)
+    assert sql[:2] == ["SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';", "SET s3_use_ssl = false;"]
+    assert sql[-2:] == ["set s3_endpoint='${MINIO_HOST}:${MINIO_PORT}'",
+                        "SELECT count(*) FROM 's3://test-bucket/${__DATABASE__}/a/b.csv'"]
+
+
+def test_a_postgres_test_reads_its_own_copy_of_the_fixture_database(source, tmp_path):
+    conv = source("duckdb_postgres")
+    out = convert_text(conv, tmp_path, "require-env POSTGRES_TEST_DATABASE_AVAILABLE\n\n"
+                                       "statement ok\nATTACH 'dbname=postgresscanner port=5432' AS s (TYPE POSTGRES)\n\n"
+                                       "query I\nSELECT 1\n----\n1\n")
+    assert out.services == ["postgres"] and out.isolated
+    sql = sql_of(conv, out)
+    assert "TEMPLATE postgresscanner" in sql[1]
+    assert sql[3] == ("ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s "
+                      "(TYPE POSTGRES)")
+
+
+def test_a_postgres_test_attaching_the_fixture_database_without_require_env_takes_the_service(source, tmp_path):
+    conv = source("duckdb_postgres")
+    out = convert_text(conv, tmp_path, "statement ok\nATTACH 'dbname=postgresscanner' AS s (TYPE POSTGRES)\n\n"
+                                       "query I\nSELECT 1\n----\n1\n")
+    assert out.services == ["postgres"] and out.isolated
+    assert sql_of(conv, out)[3] == ("ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' "
+                                    "AS s (TYPE POSTGRES)")
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("SELECT * FROM iceberg_metadata(my_datalake.\"default\".t)",
+     "SELECT * FROM iceberg_metadata('my_datalake.default.t')"),
+    ("FROM t JOIN ICEBERG_SNAPSHOTS(cat.s.t, version=v1) s ON true",
+     "FROM t JOIN ICEBERG_SNAPSHOTS('cat.s.t', version='v1') s ON true"),
+    ("SELECT * FROM glob(\"azure://c/*.*\")", "SELECT * FROM glob('azure://c/*.*')"),
+    ("CALL enable_logging(level=debug, storage='memory')", "CALL enable_logging(level='debug', storage='memory')"),
+    ("FROM iceberg_scan('x', allow_moved_paths=true)", "FROM iceberg_scan('x', allow_moved_paths=true)"),
+    ("SELECT 'a' GLOB (b) FROM t", "SELECT 'a' GLOB (b) FROM t"),
+    ("SELECT * FROM postgres_query(s, 'SELECT 1')", "SELECT * FROM postgres_query('s', 'SELECT 1')"),
+    ("USE memory.main", "USE ${__DATABASE__}.public"),
+    ("SELECT * FROM iceberg_metadata(memory.main.t1)", "SELECT * FROM iceberg_metadata('${__DATABASE__}.public.t1')"),
+])
+def test_an_unbound_identifier_as_a_table_function_argument_is_its_name_as_a_string(conv, tmp_path, sql, expected):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n")
+    assert sql_of(conv, out) == [expected]
+
+
+def test_a_default_schema_of_an_iceberg_attach_is_the_file_s_own_namespace(conv):
+    sql = "ATTACH '' AS my_datalake (TYPE ICEBERG, DEFAULT_SCHEMA '{}')"
+    assert conv.rename_namespaces(sql.format("bronze"), {"bronze"}) == sql.format("bronze_${__DATABASE__}")
+    assert conv.rename_namespaces(sql.format("missing"), {"bronze"}) == sql.format("missing")
+
+
+def test_an_iceberg_catalog_test_opens_with_the_fixture_s_on_init_and_namespaces_of_its_own(source, tmp_path):
+    conv = source("duckdb_iceberg")
+    init = ("CREATE SECRET (TYPE S3,KEY_ID 'admin',SECRET 'password',ENDPOINT '127.0.0.1:9000'); "
+            "ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',"
+            "URI 'http://127.0.0.1:8181'); Create schema if not exists my_datalake.default;")
+    config = tmp_path / "test" / "configs" / "fixture.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"on_init": init, "test_env": [
+        {"env_name": "CATALOG_TEST_CONFIG_SETUP", "env_value": "fixture"}]}))
+    conv.iceberg_fixture.cache_clear()
+    out = convert_text(conv, tmp_path, "require-env CATALOG_TEST_CONFIG_SETUP\n\n"
+                                       "statement ok\nCREATE TABLE my_datalake.myschema.t AS SELECT 1\n\n"
+                                       "query I\nSELECT count(*) FROM my_datalake.myschema.t, my_datalake.t2\n----\n1\n",
+                       rel="local/catalog_test_config_setup/t.test")
+    assert out.services == ["iceberg"] and out.isolated
+    assert sql_of(conv, out) == [
+        "CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',"
+        "ENDPOINT '${MINIO_HOST}:${MINIO_PORT}');",
+        "ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');",
+        "Create schema if not exists my_datalake.default_${__DATABASE__};",
+        "CREATE TABLE my_datalake.myschema_${__DATABASE__}.t AS SELECT 1",
+        "SELECT count(*) FROM my_datalake.myschema_${__DATABASE__}.t, my_datalake.t2"]
+
+
+@pytest.mark.parametrize("rel, entry, name", [
+    ("s3/a.test", {"services": ["s3"]}, "s3/a_s3.test_slow"),
+    ("s3/a.test_slow", {"services": ["s3"]}, "s3/a_slow_s3.test_slow"),
+    ("x/connection_caching_s3.test", {}, "x/s3_connection_caching.test"),
+    ("x/plain.test", {}, "x/plain.test"),
+])
+def test_a_file_s_service_names_its_placed_file(conv, rel, entry, name):
+    assert conv.dest_rel(rel, entry, {"s3/a.test", "s3/a.test_slow"}) == name
+
+
+def test_a_require_with_a_stray_semicolon_names_the_extension(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "require json;\n\nquery I\nSELECT 1\n----\n1\n")
+    assert not out.drop and "`require json;`: the `;` is a typo, which made DuckDB skip the file" in \
+        [m for _, m in out.changes]

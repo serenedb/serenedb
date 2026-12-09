@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A glob over S3 lists its files without their type, and read_markdown checks each one before reading it
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+COPY (SELECT E'# One\n\nfirst\n' AS md) TO 's3://test-bucket/${__DATABASE__}/markdown_globs/one.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement ok
+COPY (SELECT E'# Two\n\nsecond\n' AS md) TO 's3://test-bucket/${__DATABASE__}/markdown_globs/two.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT parse_filename(filename), title FROM read_markdown_sections('s3://test-bucket/${__DATABASE__}/markdown_globs/*.md', filename := true) ORDER BY ALL;
+----
+one.md	One
+two.md	Two

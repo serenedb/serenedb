@@ -1,0 +1,74 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+# description: Test the __internal_barrier() optimizer barrier
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE secrets(id INTEGER, s VARCHAR)
+
+statement ok
+INSERT INTO secrets VALUES (1, 'top_secret'), (2, '42')
+
+statement ok
+CREATE TABLE allowed(id INTEGER)
+
+statement ok
+INSERT INTO allowed VALUES (2)
+
+statement ok
+SET disabled_optimizers='join_filter_pushdown'
+
+# with the barrier it is not
+query
+SELECT sec.s FROM secrets sec JOIN allowed a ON (sec.id = a.id) WHERE __internal_barrier(sec.s::INT = 42)
+----
+42
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT sec.s FROM secrets sec JOIN allowed a ON (sec.id = a.id) WHERE __internal_barrier(sec.s::INT = 42)
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*HASH_JOIN[\s\S]*
+
+statement ok
+RESET disabled_optimizers
+
+# a barrier is pushed into a table scan, but is always evaluated after the other filters of that scan
+query
+EXPLAIN SELECT * FROM secrets WHERE __internal_barrier(s::INT = 42) AND id = 2
+----
+physical_plan	<REGEX>:[\s\S]*SEQ_SCAN[\s\S]*__internal_barrier[\s\S]*
+
+query
+SELECT * FROM secrets WHERE __internal_barrier(s::INT = 42) AND id = 2
+----
+2	42
+
+query
+SELECT * FROM secrets WHERE id = 2 AND __internal_barrier(s::INT = 42)
+----
+2	42
+
+# a barrier is never pushed below an operator that removes rows
+statement ok
+CREATE TABLE t AS SELECT i FROM range(10) t(i)
+
+statement ok
+CREATE SEQUENCE seq
+
+# a barrier passes through a projection - it does not change which rows the expression sees
+query
+EXPLAIN SELECT * FROM (SELECT i * 2 AS k FROM t) WHERE __internal_barrier(k = 4)
+----
+physical_plan	<REGEX>:[\s\S]*SEQ_SCAN[\s\S]*__internal_barrier[\s\S]*
+
+query
+SELECT * FROM (SELECT i * 2 AS k FROM t) WHERE __internal_barrier(k = 4)
+----
+4

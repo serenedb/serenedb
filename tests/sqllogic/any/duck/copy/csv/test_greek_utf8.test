@@ -1,0 +1,47 @@
+show-column-names false
+
+control substitution on
+
+# description: Test copy from greek-utf8 csv
+
+statement ok
+CREATE TABLE greek_utf8 AS SELECT i, nfc_normalize(j) j, k FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/greek_utf8.csv', columns=STRUCT_PACK(i := 'INTEGER', j := 'VARCHAR', k := 'INTEGER'), delim='|')
+
+query
+SELECT * FROM greek_utf8 ORDER BY 1;
+----
+1689	00i\\047m	2
+1690	00i\\047v	2
+41561	2015‎	1
+45804	21π	1
+51981	24hours‬	1
+171067	ardèch	2
+182773	aﬁ	1
+607808	poverty‪	1
+
+statement count 8
+COPY greek_utf8 TO '${__TEST_DIR__}/greek_utf8.csv' DELIMITER ' ' HEADER;
+
+# clear the table
+statement ok
+DELETE FROM greek_utf8;
+
+query
+SELECT * FROM greek_utf8;
+----
+
+# now copy back into the table
+statement count 8
+COPY greek_utf8 FROM '${__TEST_DIR__}/greek_utf8.csv' DELIMITER ' ' HEADER;
+
+query
+SELECT * FROM greek_utf8 ORDER BY 1;
+----
+1689	00i\\047m	2
+1690	00i\\047v	2
+41561	2015‎	1
+45804	21π	1
+51981	24hours‬	1
+171067	ardèch	2
+182773	aﬁ	1
+607808	poverty‪	1

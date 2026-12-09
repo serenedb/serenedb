@@ -1,0 +1,175 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: COPY ... TO (FORMAT AVRO, COMPRESSION or CODEC '...') compresses every block with the codec and round-trips
+
+statement ok
+CREATE TABLE src AS SELECT
+	i AS a,
+	'row_' || (i % 4)::VARCHAR AS b,
+	CASE WHEN i % 3 = 0 THEN NULL ELSE [i, NULL, i + 1] END AS c,
+	{'x': i % 7, 'y': repeat('y', i % 50)} AS d
+FROM range(20000) t(i);
+
+# The default (no CODEC) writes uncompressed blocks.
+statement ok
+COPY src TO '${__TEST_DIR__}/codec_default.avro' (FORMAT AVRO);
+
+foreach codec null deflate snappy zstandard
+
+statement ok
+COPY src TO '${__TEST_DIR__}/codec_${codec}.avro' (FORMAT AVRO, CODEC '${codec}');
+
+endloop
+
+# Case-insensitive codec name.
+statement ok
+COPY (select 1 a) TO '${__TEST_DIR__}/codec_ci.avro' (FORMAT AVRO, CODEC 'DEFLATE');
+
+# COMPRESSION_LEVEL sets the deflate and zstandard level, a higher one writes a smaller file.
+foreach codec deflate zstandard
+
+statement ok
+COPY src TO '${__TEST_DIR__}/codec_${codec}_low.avro' (FORMAT AVRO, CODEC '${codec}', COMPRESSION_LEVEL 1);
+
+statement ok
+COPY src TO '${__TEST_DIR__}/codec_${codec}_high.avro' (FORMAT AVRO, COMPRESSION_LEVEL 9, CODEC '${codec}');
+
+query
+SELECT (SELECT size FROM read_blob('${__TEST_DIR__}/codec_${codec}_low.avro')) > (SELECT size FROM read_blob('${__TEST_DIR__}/codec_${codec}_high.avro'));
+----
+t
+
+query rowsort
+SELECT count(*) FROM (SELECT * FROM read_avro('${__TEST_DIR__}/codec_${codec}_high.avro') EXCEPT ALL SELECT * FROM src)
+UNION ALL SELECT count(*) FROM (SELECT * FROM read_avro('${__TEST_DIR__}/codec_${codec}_low.avro') EXCEPT ALL SELECT * FROM src);
+----
+0
+0
+
+endloop
+
+statement ok
+COPY src TO '${__TEST_DIR__}/codec_zstandard_fast.avro' (FORMAT AVRO, CODEC 'zstandard', COMPRESSION_LEVEL -50);
+
+query
+SELECT count(*) FROM (SELECT * FROM read_avro('${__TEST_DIR__}/codec_zstandard_fast.avro') EXCEPT ALL SELECT * FROM src);
+----
+0
+
+statement error Compression level for deflate must be between 0 and 9
+COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'deflate', COMPRESSION_LEVEL 10);
+
+statement error Compression level for zstd must be between -131072 and 22
+COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'zstandard', COMPRESSION_LEVEL 23);
+
+statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
+COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'snappy', COMPRESSION_LEVEL 1);
+
+statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
+COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, COMPRESSION_LEVEL 1);
+
+statement error COMPRESSION_LEVEL requires exactly one argument
+COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'deflate', COMPRESSION_LEVEL);
+
+statement error
+COPY src TO '${__TEST_DIR__}/codec_level_bad.avro' (FORMAT AVRO, CODEC 'deflate', COMPRESSION_LEVEL NULL);
+----
+<REGEX>:(?i).*compression_level.*non-null integer.*
+
+
+# A gzip container compresses the whole file, each thread its own blocks.
+statement ok
+COPY src TO '${__TEST_DIR__}/codec_container.avro.gz' (FORMAT AVRO, CODEC 'snappy');
+
+query
+SELECT count(*) FROM (SELECT * FROM read_avro('${__TEST_DIR__}/codec_container.avro.gz') EXCEPT ALL SELECT * FROM src);
+----
+0
+
+foreach spelling zstd ZStandard
+
+statement ok
+COPY src TO '${__TEST_DIR__}/compression_${spelling}.avro' (FORMAT AVRO, COMPRESSION '${spelling}');
+
+query
+SELECT value, (SELECT count(*) FROM read_avro('${__TEST_DIR__}/compression_${spelling}.avro'))
+FROM avro_metadata('${__TEST_DIR__}/compression_${spelling}.avro') WHERE key = 'avro.codec';
+----
+zstandard	20000
+
+endloop
+
+foreach spelling none uncompressed NULL
+
+statement ok
+COPY src TO '${__TEST_DIR__}/compression_${spelling}.avro' (FORMAT AVRO, COMPRESSION '${spelling}');
+
+query
+SELECT value, (SELECT count(*) FROM read_avro('${__TEST_DIR__}/compression_${spelling}.avro'))
+FROM avro_metadata('${__TEST_DIR__}/compression_${spelling}.avro') WHERE key = 'avro.codec';
+----
+null	20000
+
+endloop
+
+foreach spelling deflate snappy
+
+statement ok
+COPY src TO '${__TEST_DIR__}/compression_${spelling}.avro' (FORMAT AVRO, COMPRESSION '${spelling}');
+
+query
+SELECT value = '${spelling}', (SELECT count(*) FROM read_avro('${__TEST_DIR__}/compression_${spelling}.avro'))
+FROM avro_metadata('${__TEST_DIR__}/compression_${spelling}.avro') WHERE key = 'avro.codec';
+----
+true	20000
+
+endloop
+
+statement ok
+COPY src TO '${__TEST_DIR__}/compression_level.avro' (FORMAT AVRO, COMPRESSION 'zstd', COMPRESSION_LEVEL 9);
+
+query
+SELECT count(*) FROM (SELECT * FROM read_avro('${__TEST_DIR__}/compression_level.avro') EXCEPT ALL SELECT * FROM src);
+----
+0
+
+statement ok
+COPY src TO '${__TEST_DIR__}/compression_both.avro' (FORMAT AVRO, COMPRESSION 'zstd', CODEC 'zstandard');
+
+query
+SELECT value FROM avro_metadata('${__TEST_DIR__}/compression_both.avro') WHERE key = 'avro.codec';
+----
+zstandard
+
+statement error COMPRESSION 'deflate' and CODEC 'snappy' name different codecs
+COPY src TO '${__TEST_DIR__}/compression_conflict.avro' (FORMAT AVRO, COMPRESSION 'deflate', CODEC 'snappy');
+
+statement error Unsupported COMPRESSION 'gzip' for Avro, expected one of: uncompressed, deflate, snappy, zstd, zstandard
+COPY src TO '${__TEST_DIR__}/compression_gzip.avro' (FORMAT AVRO, COMPRESSION 'gzip');
+
+statement ok
+COPY src TO '${__TEST_DIR__}/compression_container.avro.gz' (FORMAT AVRO, COMPRESSION 'zstd');
+
+query
+SELECT value, (SELECT count(*) FROM read_avro('${__TEST_DIR__}/compression_container.avro.gz'))
+FROM avro_metadata('${__TEST_DIR__}/compression_container.avro.gz') WHERE key = 'avro.codec';
+----
+zstandard	20000
+
+statement ok
+COPY src TO '${__TEST_DIR__}/compression_copy_from.avro' (FORMAT AVRO, COMPRESSION 'deflate');
+
+statement ok
+CREATE TABLE back AS SELECT * FROM src LIMIT 0;
+
+statement ok
+COPY back FROM '${__TEST_DIR__}/compression_copy_from.avro' (FORMAT AVRO, COMPRESSION 'deflate');
+
+query
+SELECT count(*) FROM back;
+----
+20000

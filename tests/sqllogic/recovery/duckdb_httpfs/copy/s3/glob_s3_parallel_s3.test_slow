@@ -1,0 +1,195 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Parallel S3 glob ordering, pagination and pruning
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+COPY (SELECT 0 AS i, 0 AS value WHERE false) TO 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse' (FORMAT PARQUET, PARTITION_BY (i), OVERWRITE);
+
+foreach key_count 80 100
+
+loop d 0 14
+
+loop i 0 100
+
+onlyif key_count=80&&i<80
+statement ok
+COPY (SELECT ${i} AS i) TO 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse/d${d}/f${i}.parquet';
+
+onlyif key_count=100&&i>=80
+statement ok
+COPY (SELECT ${i} AS i) TO 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse/d${d}/f${i}.parquet';
+
+endloop
+
+endloop
+
+statement ok
+COPY (SELECT 0 AS i) TO 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse/z.parquet';
+
+statement ok
+CREATE OR REPLACE TABLE expected AS
+SELECT 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse/d' || d || '/f' || i || '.parquet' AS file
+FROM range(14) dirs(d), range(${key_count}) files(i)
+UNION ALL SELECT 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse/z.parquet';
+
+statement ok
+CALL enable_logging('HTTP');
+
+foreach async_threads 0 2 16
+
+statement ok
+SET async_threads = ${async_threads};
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT list(file) = (SELECT list(file ORDER BY file) FROM expected)
+FROM glob('s3://test-bucket/${__DATABASE__}/glob_parallel/sparse/**/*.parquet');
+----
+t
+
+# Sparse directories use parallel listing when enough threads are available.
+query
+SELECT bool_or(contains(request.url, 'delimiter=')) = (${async_threads} = 16)
+FROM sdb_logs_parsed('HTTP');
+----
+t
+
+endloop
+
+statement ok
+CALL disable_logging();
+
+endloop
+
+statement ok
+SET s3_url_compatibility_mode = true;
+
+statement ok
+COPY (SELECT 0 AS i, 0 AS value WHERE false) TO 's3://test-bucket/${__DATABASE__}/glob_parallel/dense' (FORMAT PARQUET, PARTITION_BY (i), OVERWRITE);
+
+statement ok
+SET s3_url_compatibility_mode = false;
+
+# Both the root prefix and a child directory need a second page.
+loop i 0 1001
+
+statement ok
+COPY (SELECT ${i} AS i) TO 's3://test-bucket/${__DATABASE__}/glob_parallel/dense/a/target/f${i}.parquet';
+
+statement ok
+COPY (SELECT ${i} AS i) TO 's3://test-bucket/${__DATABASE__}/glob_parallel/dense/p${i}/target/file.parquet';
+
+endloop
+
+foreach path a/target/sub/file a/skip/file a/tail a0 z
+
+statement ok
+COPY (SELECT 0 AS i) TO 's3://test-bucket/${__DATABASE__}/glob_parallel/dense/${path}.parquet';
+
+endloop
+
+statement ok
+SET s3_url_compatibility_mode = true;
+
+statement ok
+COPY (SELECT 0 AS i) TO 's3://test-bucket/${__DATABASE__}/glob_parallel/dense/é?/file.parquet';
+
+statement ok
+SET s3_url_compatibility_mode = false;
+
+statement ok
+CREATE OR REPLACE TABLE expected AS
+SELECT 's3://test-bucket/${__DATABASE__}/glob_parallel/dense/' || path AS file
+FROM (
+    SELECT 'a/target/f' || i || '.parquet' AS path FROM range(1001) files(i)
+    UNION ALL SELECT 'p' || i || '/target/file.parquet' FROM range(1001) dirs(i)
+    UNION ALL SELECT unnest(['a/target/sub/file.parquet', 'a/skip/file.parquet',
+                            'a/tail.parquet', 'a0.parquet', 'z.parquet', 'é?/file.parquet'])
+);
+
+statement ok
+CALL enable_logging('HTTP');
+
+foreach async_threads 0 2 16
+
+statement ok
+SET async_threads = ${async_threads};
+
+foreach recursive true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${recursive};
+
+foreach pattern **/*.parquet */target/*.parquet
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT list(file) = (SELECT list(file ORDER BY file) FROM expected
+                    WHERE '${pattern}' = '**/*.parquet' OR regexp_matches(file, '/target/[^/]+[.]parquet$'))
+FROM glob('s3://test-bucket/${__DATABASE__}/glob_parallel/dense/${pattern}');
+----
+t
+
+query
+SELECT bool_or(contains(request.url, 'delimiter=')) = ${recursive}
+FROM sdb_logs_parsed('HTTP');
+----
+t
+
+onlyif pattern=*/target/*.parquet
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE contains(request.url, 'skip');
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT file = (SELECT min(file) FROM expected
+               WHERE '${pattern}' = '**/*.parquet' OR regexp_matches(file, '/target/[^/]+[.]parquet$'))
+FROM glob('s3://test-bucket/${__DATABASE__}/glob_parallel/dense/${pattern}') LIMIT 1;
+----
+t
+
+query
+SELECT count(*) BETWEEN 1 AND CASE WHEN ${recursive} THEN ${async_threads} + 5 ELSE 1 END
+FROM sdb_logs_parsed('HTTP');
+----
+t
+
+endloop
+
+endloop
+
+endloop

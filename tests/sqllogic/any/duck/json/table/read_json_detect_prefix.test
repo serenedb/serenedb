@@ -1,0 +1,100 @@
+show-column-names false
+
+control substitution on
+
+# description: Format detection reads more of the input while more bytes could change its decision, and decides what reading its whole limit decides
+
+statement ok
+COPY (SELECT ('[1, 2]' || repeat(' ', 70000) || chr(10) || '[3]' || chr(10))::BLOB) TO '${__TEST_DIR__}/detect_array_lines.json' (FORMAT BLOB);
+
+query rowsort
+SELECT json FROM read_json_objects('${__TEST_DIR__}/detect_array_lines.json')
+----
+[1, 2]
+[3]
+
+statement ok
+COPY (SELECT ('[1]' || repeat(' ', 70000) || '[2]')::BLOB) TO '${__TEST_DIR__}/detect_array_values.json' (FORMAT BLOB);
+
+query rowsort
+SELECT json FROM read_json_objects('${__TEST_DIR__}/detect_array_values.json')
+----
+[1]
+[2]
+
+statement ok
+COPY (SELECT ('[1] ' || repeat('[2] ', 20000))::BLOB) TO '${__TEST_DIR__}/detect_array_run.json' (FORMAT BLOB);
+
+query
+SELECT count(*), min(json), max(json) FROM read_json_objects('${__TEST_DIR__}/detect_array_run.json')
+----
+20001	[1]	[2]
+
+statement ok
+COPY (SELECT ('"' || repeat('x', 70000) || '" "y"')::BLOB) TO '${__TEST_DIR__}/detect_long_value.json' (FORMAT BLOB);
+
+query rowsort
+SELECT length(json) FROM read_json_objects('${__TEST_DIR__}/detect_long_value.json')
+----
+3
+70002
+
+statement ok
+COPY (SELECT ('{"a": "' || repeat('x', 70000) || '"}' || chr(10) || '{"a": "y"}' || chr(10))::BLOB) TO '${__TEST_DIR__}/detect_long_line.json' (FORMAT BLOB);
+
+query rowsort
+SELECT length(a) FROM read_json('${__TEST_DIR__}/detect_long_line.json')
+----
+1
+70000
+
+statement ok
+COPY (SELECT ('{' || chr(10) || '"a": "' || repeat('x', 70000) || '"' || chr(10) || '}' || chr(10) || '{"a": "y"}' || chr(10))::BLOB) TO '${__TEST_DIR__}/detect_pretty_object.json' (FORMAT BLOB);
+
+query rowsort
+SELECT length(a) FROM read_json('${__TEST_DIR__}/detect_pretty_object.json')
+----
+1
+70000
+
+statement ok
+COPY (SELECT ('[' || chr(10) || '{"a": "' || repeat('x', 70000) || '"},' || chr(10) || '{"a": "y"}' || chr(10) || ']' || chr(10))::BLOB) TO '${__TEST_DIR__}/detect_pretty_array.json' (FORMAT BLOB);
+
+query rowsort
+SELECT length(a) FROM read_json('${__TEST_DIR__}/detect_pretty_array.json')
+----
+1
+70000
+
+statement ok
+COPY (SELECT ('[{"a": "' || repeat('x', 70000) || '"}, {"a": "y"}]')::BLOB) TO '${__TEST_DIR__}/detect_long_array.json' (FORMAT BLOB);
+
+query rowsort
+SELECT length(a) FROM read_json('${__TEST_DIR__}/detect_long_array.json')
+----
+1
+70000
+
+statement ok
+COPY (SELECT (repeat(' ', 70000) || chr(10) || '{"a": 1}' || chr(10))::BLOB) TO '${__TEST_DIR__}/detect_leading_space.json' (FORMAT BLOB);
+
+query
+SELECT a FROM read_json('${__TEST_DIR__}/detect_leading_space.json')
+----
+1
+
+statement ok
+COPY (SELECT (chr(10) || repeat(' ', 70000) || chr(10) || '{"a": 1}' || chr(10))::BLOB) TO '${__TEST_DIR__}/detect_leading_lines.json' (FORMAT BLOB);
+
+query
+SELECT a FROM read_json('${__TEST_DIR__}/detect_leading_lines.json')
+----
+1
+
+statement ok
+COPY (SELECT ('{"type": "FeatureCollection", "name": "' || repeat('x', 70000) || '", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [1, 2]}, "properties": {"name": "a"}}]}')::BLOB) TO '${__TEST_DIR__}/detect_feature_collection.json' (FORMAT BLOB);
+
+query
+SELECT ST_AsText(geometry), name FROM read_json('${__TEST_DIR__}/detect_feature_collection.json', geojson = true)
+----
+POINT (1 2)	a

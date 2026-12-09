@@ -1,0 +1,22 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Issue #7711 - Detaching the current database prevents from using another one
+
+statement ok
+CREATE DATABASE test;
+
+statement ok
+use test;
+
+statement error Cannot detach database "test" because it is the default database
+DROP DATABASE test;
+
+statement ok
+use ${__DATABASE__}
+
+statement ok
+detach test

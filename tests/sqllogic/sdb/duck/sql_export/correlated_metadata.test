@@ -1,0 +1,79 @@
+show-column-names false
+control comparemode duckdb
+
+# description: SQL export accepts decorrelated CTE references and guards grouped MARK semantics
+
+statement ok
+CREATE TABLE lhs(k DOUBLE,x INTEGER);
+
+statement ok
+INSERT INTO lhs VALUES (1,10),(1,10),(2,20),(3,NULL),(4,40),(NULL,50);
+
+statement ok
+CREATE TABLE rhs(k DOUBLE,y INTEGER);
+
+statement ok
+INSERT INTO rhs VALUES (1,10),(1,NULL),(2,99),(NULL,NULL);
+
+query rowsort
+SELECT o.k,o.x,EXISTS(SELECT 1 FROM rhs r WHERE r.k=o.k) FROM lhs o;
+----
+1	10	t
+1	10	t
+2	20	t
+3	NULL	f
+4	40	f
+NULL	50	f
+
+query rowsort
+SELECT o.k,o.x,EXISTS(SELECT 1 FROM rhs r WHERE r.k=o.k AND r.y=o.x) FROM lhs o;
+----
+1	10	t
+1	10	t
+2	20	f
+3	NULL	f
+4	40	f
+NULL	50	f
+
+query rowsort
+SELECT o.k,o.x,EXISTS(SELECT 1 FROM rhs r WHERE r.k IS NOT DISTINCT FROM o.k) FROM lhs o;
+----
+1	10	t
+1	10	t
+2	20	t
+3	NULL	f
+4	40	f
+NULL	50	t
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT o.k,o.x,o.x=ANY(SELECT r.y FROM rhs r WHERE r.k=o.k) FROM lhs o;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+query rowsort
+SELECT o.k,o.x,o.x=ANY(SELECT r.y FROM rhs r WHERE r.k=o.k) FROM lhs o;
+----
+1	10	t
+1	10	t
+2	20	f
+3	NULL	f
+4	40	f
+NULL	50	f
+
+query
+EXPLAIN SELECT o.k,o.x,o.x<>ALL(SELECT r.y FROM rhs r WHERE r.k=o.k) FROM lhs o;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+query rowsort
+SELECT o.k,o.x,o.x<>ALL(SELECT r.y FROM rhs r WHERE r.k=o.k) FROM lhs o;
+----
+1	10	f
+1	10	f
+2	20	t
+3	NULL	t
+4	40	t
+NULL	50	t

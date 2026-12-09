@@ -1,0 +1,40 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+# description: Connection caching is enabled by default (no SET required)
+
+statement ok
+LOAD httpfs;
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# The registered default for the setting must report as enabled
+query
+SELECT count(*) FROM sdb_settings() WHERE name = 'httpfs_connection_caching' AND value = 'on';
+----
+1
+
+statement ok
+SET enable_logging=true;
+
+statement ok
+CALL enable_logging('HTTPFSInfo');
+
+# First request, without ever calling SET httpfs_connection_caching=true — should be a cache miss
+statement ok
+FROM 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/job_role_type.parquet';
+
+query
+SELECT count(*) FROM sdb_logs WHERE message LIKE '%connection_cache_miss%';
+----
+1
+
+# Second request to the same file — should be a cache hit purely because caching is on by default
+statement ok
+FROM 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/job_role_type.parquet';
+
+query
+SELECT count(*) > 0 FROM sdb_logs WHERE message LIKE '%connection_cache_hit%';
+----
+t

@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test read_markdown_blocks functionality with md_block shape
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# Test: Empty file handling
+# =============================================================================
+
+statement ok
+COPY (SELECT '') TO '${__TEST_DIR__}/empty.md' (FORMAT CSV, HEADER false, QUOTE '');
+
+# =============================================================================
+# Test: Only frontmatter
+# =============================================================================
+
+statement ok
+COPY (SELECT E'---\ntitle: Only FM\n---\n') TO '${__TEST_DIR__}/only_fm.md' (FORMAT CSV, HEADER false, QUOTE '');
+
+# =============================================================================
+# Test: Blockquote content is properly extracted
+# =============================================================================
+
+# The CARRIER changed with #60. cmark's answer for `> A quote` is
+# <blockquote><p>A quote</p></blockquote> -- there is a paragraph, and this
+# reader used to delete it, folding the text onto the blockquote itself. That
+# made BlockQuote[Para[Str]] indistinguishable from BlockQuote[Plain[Str]].
+# The blockquote now carries no content of its own and the text is in its child,
+# which is what "properly extracted" has to mean if the shape is to survive.
+query
+SELECT b.element_type, b.content
+FROM unnest(parse_markdown_to_md_blocks((SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/data/markdown/data/blocks_basic.md')))) AS t(b)
+WHERE b.element_type IN ('blockquote', 'paragraph') AND b.level >= 1 AND b.element_order >= 3
+ORDER BY b.element_order;
+----
+blockquote	NULL
+paragraph	A quote

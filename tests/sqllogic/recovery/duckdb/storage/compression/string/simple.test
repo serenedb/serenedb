@@ -1,0 +1,52 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test dictionary compression
+
+statement ok
+CREATE DATABASE db_v13;
+
+statement ok
+CREATE DATABASE db_v1;
+
+foreach compression fsst dictionary dict_fsst
+
+statement ok
+USE db_v1
+
+onlyif compression=dict_fsst
+statement ok
+USE db_v13
+
+# simple compression with few values
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+statement ok
+INSERT INTO test SELECT CONCAT('A-',(i%5)::VARCHAR) FROM range(0,1025) tbl(i);
+
+statement ok
+checkpoint
+
+query rowsort
+select * from test limit 5;
+----
+A-0
+A-1
+A-2
+A-3
+A-4
+
+query rowsort
+select a[3] from test limit 5;
+----
+0
+1
+2
+3
+4
+
+statement ok
+DROP TABLE test;
+
+endloop

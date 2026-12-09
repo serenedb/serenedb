@@ -1,0 +1,193 @@
+mode skip https://github.com/serenedb/serenedb/issues/3012
+show-column-names false
+
+# description: Test the TIMESTAMP cast functions
+
+statement ok
+CREATE TABLE tss AS 
+	FROM VALUES ('2026-04-09 11:48:07.123456'::TIMESTAMP) tbl(t);
+
+query
+select t::TIMESTAMP_NS from tss;
+----
+2026-04-09 11:48:07.123456
+
+query
+select t::TIMESTAMP from tss;
+----
+2026-04-09 11:48:07.123456
+
+query
+select t::TIMESTAMP_MS from tss;
+----
+2026-04-09 11:48:07.123
+
+query
+select t::TIMESTAMP_S from tss;
+----
+2026-04-09 11:48:07
+
+query
+select t::DATE from tss;
+----
+2026-04-09
+
+query
+SELECT TRY_CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMP_NS);
+----
+NULL
+
+statement error
+SELECT CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMP_NS);
+----
+<slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+statement error
+SELECT CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMPTZ_NS);
+----
+<slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+statement error
+SELECT CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMP_NS);
+----
+<slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+statement error
+SELECT CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMPTZ_NS);
+----
+<slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+statement error
+SELECT CAST(TIMESTAMP_MS '2262-04-11 23:47:16.855' AS TIMESTAMP_NS);
+----
+<slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+statement error
+SELECT CAST(TIMESTAMP_MS '2262-04-11 23:47:16.855' AS TIMESTAMPTZ_NS);
+----
+<slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+statement error
+SELECT CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMP_NS);
+----
+<slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+statement error
+SELECT CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMPTZ_NS);
+----
+<slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+statement error Can't get TIME of infinite TIMESTAMP
+SELECT CAST(TIMESTAMP 'infinity' AS TIME);
+
+statement error Can't get TIME of infinite TIMESTAMP
+SELECT CAST(TIMESTAMP 'infinity' AS TIMETZ);
+
+statement error Can't get TIME of infinite TIMESTAMP
+SELECT CAST(TIMESTAMPTZ 'infinity' AS TIMETZ);
+
+statement error Can't get TIME of infinite TIMESTAMP
+SELECT CAST('infinity'::TIMESTAMPTZ_NS AS TIMETZ);
+
+statement error Can't get TIME of infinite TIMESTAMP
+SELECT CAST(TIMESTAMP_MS 'infinity' AS TIME);
+
+statement error Can't get TIME of infinite TIMESTAMP
+SELECT CAST('infinity'::TIMESTAMP_NS AS TIME);
+
+statement error Can't get TIME of infinite TIMESTAMP
+SELECT CAST(TIMESTAMP_S 'infinity' AS TIME);
+
+statement error Can't get TIME_NS of infinite TIMESTAMP
+SELECT CAST('infinity'::TIMESTAMP_NS AS TIME_NS);
+
+query
+SELECT
+	CAST('1970-01-01 23:59:59.999999999'::TIMESTAMP_NS AS DATE),
+	TRY_CAST('1970-01-01 23:59:59.999999999'::TIMESTAMP_NS AS DATE)
+----
+1970-01-02	1970-01-02
+
+query
+SELECT
+	TRY_CAST(TIMESTAMP 'infinity' AS TIME) IS NULL,
+	TRY_CAST(TIMESTAMP 'infinity' AS TIMETZ) IS NULL,
+	TRY_CAST(TIMESTAMPTZ 'infinity' AS TIMETZ) IS NULL,
+	TRY_CAST('infinity'::TIMESTAMP_NS AS TIME) IS NULL,
+	TRY_CAST('infinity'::TIMESTAMP_NS AS TIME_NS) IS NULL,
+	TRY_CAST('infinity'::TIMESTAMPTZ_NS AS TIMETZ) IS NULL,
+	TRY_CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMP_NS) IS NULL,
+	TRY_CAST(TIMESTAMP_MS '2262-04-11 23:47:16.855' AS TIMESTAMP_NS) IS NULL,
+	TRY_CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMP_NS) IS NULL
+----
+t	t	t	t	t	t	t	t	t
+
+query
+SELECT
+	CAST('1970-01-01 23:59:59.999999999+00'::TIMESTAMPTZ_NS AS TIMETZ),
+	TRY_CAST('1970-01-01 23:59:59.999999999+00'::TIMESTAMPTZ_NS AS TIMETZ)
+----
+00:00:00+00	00:00:00+00
+
+# TIMESTAMPTZ (us) -> TIMESTAMPTZ_NS was unimplemented (#25334)
+query
+SELECT typeof(CAST(now() AS TIMESTAMPTZ_NS));
+----
+TIMESTAMPTZ_NS
+
+# Microsecond parts are scaled to nanoseconds, not truncated
+query
+SELECT
+	CAST(TIMESTAMPTZ '2026-01-01 12:34:56.123456+00' AS TIMESTAMPTZ_NS),
+	CAST(TIMESTAMPTZ '2026-01-01 12:34:56.123456+00' AS TIMESTAMPTZ_NS) = '2026-01-01 12:34:56.123456000+00'::TIMESTAMPTZ_NS;
+----
+2026-01-01 12:34:56.123456+00	t
+
+query
+SELECT CAST(TIMESTAMPTZ '2026-01-01 12:34:56.123456+00' AS TIMESTAMPTZ_NS) =
+       CAST(TIMESTAMPTZ '2026-01-01 12:34:56.123456+00'::VARCHAR AS TIMESTAMPTZ_NS);
+----
+t
+
+# ±infinity stay infinite
+query
+SELECT
+	CAST(TIMESTAMPTZ 'infinity' AS TIMESTAMPTZ_NS),
+	CAST(TIMESTAMPTZ '-infinity' AS TIMESTAMPTZ_NS),
+	CAST(TIMESTAMPTZ 'infinity' AS TIMESTAMPTZ_NS) = 'infinity'::TIMESTAMPTZ_NS,
+	CAST(TIMESTAMPTZ '-infinity' AS TIMESTAMPTZ_NS) = '-infinity'::TIMESTAMPTZ_NS;
+----
+infinity	-infinity	t	t
+
+query
+SELECT
+	TRY_CAST(TIMESTAMPTZ 'infinity' AS TIMESTAMPTZ_NS),
+	TRY_CAST(TIMESTAMPTZ '-infinity' AS TIMESTAMPTZ_NS);
+----
+infinity	-infinity
+
+query
+SELECT TRY_CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMPTZ_NS);
+----
+NULL
+
+query
+SELECT
+	CAST(TIMESTAMPTZ '2026-04-09 11:48:07.123456+00' AS TIMESTAMP_MS),
+	CAST(TIMESTAMPTZ '2026-04-09 11:48:07.123456+00' AS TIMESTAMP_S),
+	CAST(TIMESTAMPTZ_NS '2026-04-09 11:48:07.123456789+00' AS TIMESTAMP_NS);
+----
+2026-04-09 11:48:07.123	2026-04-09 11:48:07	2026-04-09 11:48:07.123456789
+
+statement error
+SELECT CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMPTZ_NS);
+----
+<slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>

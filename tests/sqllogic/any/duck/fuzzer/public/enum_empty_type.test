@@ -1,0 +1,16 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+show-column-names false
+
+# description: Test creating an enum with empty strings
+
+statement ok
+CREATE TYPE c AS ENUM('');
+
+statement error Attempted to create ENUM type with duplicate value
+CREATE TYPE c AS ENUM('', '');
+
+statement error Type with name M does not exist!
+CREATE TYPE f AS M();
+
+statement ok
+SELECT * FROM(VALUES(''::text))

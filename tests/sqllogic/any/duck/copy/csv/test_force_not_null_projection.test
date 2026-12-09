@@ -1,0 +1,30 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: force_not_null applies to the column it names whichever columns a scan projects and in which order
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'x', ''), (2, '', 'y'), (3, '', '')) t(a, b, c)) TO '${__TEST_DIR__}/force_not_null_projection.csv' (HEADER false, QUOTE '');
+
+query
+SELECT a, c FROM read_csv('${__TEST_DIR__}/force_not_null_projection.csv', force_not_null = ['c'], header = false, auto_detect = false, delim = ',', columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR'}) ORDER BY a
+----
+1	NULL
+2	y
+3	NULL
+
+query
+SELECT c, a FROM read_csv('${__TEST_DIR__}/force_not_null_projection.csv', force_not_null = ['c'], header = false, auto_detect = false, delim = ',', columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR'}) ORDER BY a
+----
+NULL	1
+y	2
+NULL	3
+
+query
+SELECT c, b FROM read_csv('${__TEST_DIR__}/force_not_null_projection.csv', force_not_null = ['c'], header = false, auto_detect = false, delim = ',', columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR'}) ORDER BY ALL
+----
+y	NULL
+NULL	x
+NULL	NULL

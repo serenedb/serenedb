@@ -1,0 +1,220 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+# description: from_json, json_transform and casts of JSON to structs and lists decode documents directly, with the results and errors of the node tree transform
+
+query
+SELECT r.a, r.b, r.c[1], r.c[2] FROM (SELECT from_json('{"a": 1, "b": "x", "c": [1, 2]}', '{"a": "INTEGER", "b": "VARCHAR", "c": ["BIGINT"]}') AS r);
+----
+1	x	1	2
+
+query
+SELECT from_json('{"a": {"b": {"c": "deep"}}, "z": 5}', '{"a": {"b": {"c": "VARCHAR"}}}').a.b.c;
+----
+deep
+
+query
+SELECT len(r), r[1].a, r[2].a, r[3] IS NULL, r[4].a IS NULL FROM (SELECT from_json('[{"a": 1}, {"a": 2, "x": 3}, null, {"b": 4}]', '[{"a": "INTEGER"}]') AS r);
+----
+4	1	2	t	t
+
+query
+SELECT from_json('{"s": "tab\there \"quoted\" é"}', '{"s": "VARCHAR"}').s = 'tab' || chr(9) || 'here "quoted" é';
+----
+t
+
+query
+SELECT r.s = 'é😀/' || chr(10), r.k1 FROM (SELECT from_json('{"s": "' || chr(92) || 'u00e9' || chr(92) || 'uD83D' || chr(92) || 'uDE00' || chr(92) || '/' || chr(92) || 'n", "k' || chr(92) || 'u0031": 7}', '{"s": "VARCHAR", "k1": "INTEGER"}') AS r);
+----
+t	7
+
+query
+SELECT r.ka, r.a FROM (SELECT from_json('{"ka": 1, "a": 2}', '{"ka": "INTEGER", "a": "INTEGER"}') AS r);
+----
+1	2
+
+query
+SELECT from_json('{"a": 1, "a": 2}', '{"a": "INTEGER"}').a;
+----
+1
+
+statement error has duplicate key "a"
+SELECT json_transform_strict('{"a": 1, "a": 2}', '{"a": "INTEGER"}');
+
+query
+SELECT json_transform_strict('{"a": 1, "b": 2}', '{"a": "INTEGER"}').a;
+----
+1
+
+statement error does not have key "a"
+SELECT json_transform_strict('{"b": 2}', '{"a": "INTEGER", "b": "INTEGER"}');
+
+query
+SELECT r.a, r.b FROM (SELECT from_json('{"b": 2}', '{"a": "INTEGER", "b": "INTEGER"}') AS r);
+----
+NULL	2
+
+statement error
+SELECT from_json('{"a": 1, "b": tru}', '{"a": "INTEGER"}');
+----
+Invalid Input Error: Malformed JSON at byte 14 of input: invalid literal.  Input: "{"a": 1, "b": tru}"
+
+
+statement error Malformed JSON at byte 17
+SELECT from_json('{"a": 1, "b": [1,}', '{"a": "INTEGER"}');
+
+statement error
+SELECT from_json('{"a": 1, "b": tru}', '{"a": "INTEGER", "b": "BOOLEAN"}');
+----
+Invalid Input Error: Malformed JSON at byte 14 of input: invalid literal.  Input: "{"a": 1, "b": tru}"
+
+
+statement error
+SELECT from_json('{"a": 1, "a": tru}', '{"a": "INTEGER"}');
+----
+Invalid Input Error: Malformed JSON at byte 14 of input: invalid literal.  Input: "{"a": 1, "a": tru}"
+
+
+statement error
+SELECT from_json('{"a": 1, "b": [1, nul]}', '{"a": "INTEGER", "b": ["INTEGER"]}');
+----
+Invalid Input Error: Malformed JSON at byte 18 of input: invalid literal.  Input: "{"a": 1, "b": [1, nul]}"
+
+
+query
+SELECT from_json('5', '{"a": "INTEGER"}').a, from_json('"str"', '["INTEGER"]') IS NULL;
+----
+NULL	t
+
+query
+SELECT from_json(NULL, '{"a": "INTEGER"}') IS NULL;
+----
+t
+
+query
+SELECT from_json('{"A": 1}', '{"a": "INTEGER"}').a;
+----
+NULL
+
+query
+SELECT r.d, r.e, r.u FROM (SELECT from_json('{"d": 12.345, "e": "2024-01-02", "u": "00000000-0000-0000-0000-000000000001"}', '{"d": "DECIMAL(10,2)", "e": "DATE", "u": "UUID"}') AS r);
+----
+12.35	2024-01-02	00000000-0000-0000-0000-000000000001
+
+query
+SELECT r.j, r.m['k1'], r.m['k2'] FROM (SELECT from_json('{"j": {"x": [1, {"y": 2}]}, "m": {"k1": 1, "k2": 2}}', '{"j": "JSON", "m": "MAP(VARCHAR, INTEGER)"}') AS r);
+----
+{"x":[1,{"y":2}]}	1	2
+
+query
+SELECT from_json('{"a": 99999999999}', '{"a": "INTEGER"}').a, from_json('{"a": "not a number"}', '{"a": "INTEGER"}').a;
+----
+NULL	NULL
+
+statement error
+SELECT json_transform_strict('{"a": 99999999999}', '{"a": "INTEGER"}');
+----
+Invalid Input Error: Failed to cast value to numerical: 99999999999
+
+
+query
+SELECT r.a, r.b[1], len(r.b) FROM (SELECT from_json('{"a": NaN, "b": [1, 2,], }', '{"a": "DOUBLE", "b": ["INTEGER"]}') AS r);
+----
+NaN	1	2
+
+query
+SELECT list_transform(from_json('{"a": [1, "2", true, null, 3.7]}', '{"a": ["INTEGER"]}').a, lambda x: coalesce(x::VARCHAR, 'none'));
+----
+{1,2,1,none,4}
+
+query
+SELECT array_to_string(from_json('{"a": [1, "2", true, null, 3.7]}', '{"a": ["VARCHAR"]}').a, '|');
+----
+1|2|true|3.7
+
+query
+SELECT from_json('{"a": {"b": 1}}', '{"a": ["INTEGER"]}').a IS NULL, from_json('{"a": [1, 2]}', '{"a": {"b": "INTEGER"}}').a.b IS NULL;
+----
+t	t
+
+query
+SELECT r.a, r.b[1] FROM (SELECT ('{"a": 1, "b": [true]}'::JSON)::STRUCT(a INTEGER, b BOOLEAN[]) AS r);
+----
+1	t
+
+statement error does not have key "b"
+SELECT ('{"a": 1}'::JSON)::STRUCT(a INTEGER, b BOOLEAN[]);
+
+statement error has unknown key "c"
+SELECT ('{"a": 1, "c": 2}'::JSON)::STRUCT(a INTEGER);
+
+query
+SELECT r.a, r.b, r.c FROM (SELECT from_json('{"a": -0, "b": -0.0, "c": 1e400}', '{"a": "DOUBLE", "b": "DOUBLE", "c": "DOUBLE"}') AS r);
+----
+0	-0	Infinity
+
+query
+SELECT r.a, r.b FROM (SELECT from_json('{"a": 18446744073709551615, "b": -9223372036854775808}', '{"a": "UBIGINT", "b": "BIGINT"}') AS r);
+----
+18446744073709551615	-9223372036854775808
+
+query
+SELECT count(*), sum(r.id), sum(length(r.v)), sum(len(r.l)) FROM (SELECT from_json(j, '{"id": "INTEGER", "v": "VARCHAR", "l": ["INTEGER"]}') AS r FROM (SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE printf('{"id": %d, "v": "value-%d", "l": [%d, %d]}', i, i, i, i + 1) END AS j FROM range(10000) t(i)));
+----
+10000	42852858	84760	17142
+
+statement error
+SELECT from_json(chr(65279) || '{"a": 1}', '{"a": "INTEGER"}');
+----
+<slt:ignore>byte order mark (BOM) is not supported<slt:ignore>
+
+
+query
+SELECT from_json('{"a": 1} ', '{"a": "INTEGER"}').a;
+----
+1
+
+statement error unexpected content after document
+SELECT from_json('{"a": 1} {"a": 2}', '{"a": "INTEGER"}');
+
+query
+SELECT from_json('[]', '{"a": "INTEGER"}').a, len(from_json('{}', '[{"a": "INTEGER"}]')), from_json('{"a": {}}', '{"a": {"b": "INTEGER"}}').a.b;
+----
+NULL	NULL	NULL
+
+statement error Malformed JSON at byte 12 of input: unexpected character
+SELECT from_json('{"a": {"b": @}}', '{"a": {"b": "INTEGER"}}');
+
+statement error Malformed JSON at byte 10 of input: unexpected character
+SELECT from_json('{"a": [1, @]}', '{"a": ["INTEGER"]}');
+
+statement error Malformed JSON at byte 11 of input: unexpected character
+SELECT from_json('[{"a": 1}, @]', '[{"a": "INTEGER"}]');
+
+statement error Malformed JSON at byte 11 of input: unexpected end of data
+SELECT from_json('{"a": [1, 2', '{"a": ["INTEGER"]}');
+
+statement error Malformed JSON at byte 60 of input: unexpected end of data
+SELECT from_json('{"a": "unclosed string that is longer than thirty-two bytes}', '{"a": "VARCHAR"}');
+
+statement error
+SELECT from_json('{"a": {"x": tru}}', '{"a": "JSON"}');
+----
+Invalid Input Error: Malformed JSON at byte 12 of input: invalid literal.  Input: "{"a": {"x": tru}}"
+
+
+query
+SELECT r.h::VARCHAR, r.b, r.i, r.j FROM (SELECT from_json('{"h": 123456789012345678901234567890, "b": 123456789012345678901234567890, "i": -3000000000, "j": 3000000000}', '{"h": "HUGEINT", "b": "BIGINT", "i": "INTEGER", "j": "INTEGER"}') AS r);
+----
+123456789012345678901234567890	NULL	NULL	NULL
+
+statement error
+SELECT json_transform_strict('{"i": -3000000000}', '{"i": "INTEGER"}');
+----
+<REGEX>:.*-3000000000.*
+
+
+query
+SELECT from_json('{"a": 1.5 , "b": [2.5 ,3 ]}', '{"a": "DECIMAL(4,1)", "b": ["DECIMAL(4,1)"]}')::VARCHAR;
+----
+{'a': 1.5, 'b': [2.5, 3.0]}

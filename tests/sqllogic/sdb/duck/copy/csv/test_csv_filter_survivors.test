@@ -1,0 +1,46 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Columns read after pushed filters decode only the rows the filters keep, with errors on the lines they come from
+
+statement ok
+COPY (SELECT i AS id, i % 7 AS grp, CASE WHEN i % 13 = 0 THEN 'say "hi" ' || i WHEN i % 17 = 0 THEN 'a,b ' || i ELSE 't' || i END AS txt, CASE WHEN i = 7777 THEN 'oops' WHEN i % 19 = 0 THEN NULL ELSE (i * 0.5)::VARCHAR END AS num, DATE '2024-01-01' + (i % 28)::INTEGER AS day, CASE WHEN i = 8888 THEN 'not-a-uuid' ELSE printf('00000000-0000-0000-0000-%012x', i * 7919 + 1) END AS u FROM range(10000) t(i)) TO '${__TEST_DIR__}/survivors.csv' (HEADER);
+
+query
+SELECT count(*), sum(num), max(txt), min(day) FROM read_csv('${__TEST_DIR__}/survivors.csv', ignore_errors=true, types={'num':'DOUBLE','u':'UUID'}) WHERE grp = 3 AND id > 100;
+----
+1415	3386931.5	t9999	2024-01-04
+
+query
+SELECT id, txt, num, file_row_number FROM read_csv('${__TEST_DIR__}/survivors.csv', ignore_errors=true, types={'num':'DOUBLE','u':'UUID'}) WHERE grp = 3 AND id BETWEEN 7700 AND 7800 AND id % 13 = 0 ORDER BY id;
+----
+7787	say "hi" 7787	3893.5	532057
+
+query
+SELECT id, file_row_number FROM read_csv('${__TEST_DIR__}/survivors.csv', ignore_errors=true, types={'num':'DOUBLE','u':'UUID'}) WHERE file_row_number BETWEEN 1000 AND 1400 AND grp = 1 ORDER BY id;
+----
+22	1368
+
+query
+SELECT count(*), count(num), count(u) FROM read_csv('${__TEST_DIR__}/survivors.csv', ignore_errors=true, types={'num':'DOUBLE','u':'UUID'}) WHERE grp IN (0, 5) AND id BETWEEN 7770 AND 8890;
+----
+319	303	319
+
+query
+SELECT count(*), sum(num) FROM read_csv('${__TEST_DIR__}/survivors.csv', types={'num':'DOUBLE','u':'UUID'}) WHERE grp = 2 AND id < 5000;
+----
+714	845209.5
+
+statement error
+SELECT count(*), sum(num) FROM read_csv('${__TEST_DIR__}/survivors.csv', types={'num':'DOUBLE','u':'UUID'}) WHERE grp = 0 AND id < 9000;
+----
+<REGEX>:.*on Line: 7779.*Could not convert string 'oops' to DOUBLE.*
+
+
+statement error
+SELECT count(*), max(u) FROM read_csv('${__TEST_DIR__}/survivors.csv', types={'num':'VARCHAR','u':'UUID'}) WHERE grp = 5 AND id > 8000;
+----
+<REGEX>:.*on Line: 8890.*Error when converting column "u".*

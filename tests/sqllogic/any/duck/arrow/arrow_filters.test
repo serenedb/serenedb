@@ -1,0 +1,38 @@
+show-column-names false
+
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+CREATE TABLE t AS SELECT i AS id, i % 7 AS d, i % 13 AS e, 'v' || i AS s FROM range(20000) r(i)
+
+statement ok
+COPY t TO '${__TEST_DIR__}/filters.arrow' (FORMAT arrow, ROW_GROUP_SIZE 1000)
+
+query
+SELECT count(*) FROM ((SELECT * FROM read_arrow('${__TEST_DIR__}/filters.arrow') WHERE d = 3 AND id < 7000) EXCEPT ALL (SELECT * FROM t WHERE d = 3 AND id < 7000))
+----
+0
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/filters.arrow') WHERE d = 3 AND id < 7000
+----
+1000
+
+query
+SELECT count(*) FROM ((SELECT * FROM read_arrow('${__TEST_DIR__}/filters.arrow') WHERE id > 100 AND id < 200 AND e = 5) EXCEPT ALL (SELECT * FROM t WHERE id > 100 AND id < 200 AND e = 5))
+----
+0
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/filters.arrow') WHERE id > 100 AND id < 200 AND e = 5
+----
+7
+
+query
+SELECT count(*) FROM ((SELECT s, e FROM read_arrow('${__TEST_DIR__}/filters.arrow') WHERE e = 5 AND d = 2) EXCEPT ALL (SELECT s, e FROM t WHERE e = 5 AND d = 2))
+----
+0

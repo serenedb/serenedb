@@ -1,0 +1,21 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+
+control substitution on
+
+statement error
+COPY (select range(10000) AS "range(10000)") TO '${__TEST_DIR__}/tmp.avro';
+----
+<slt:ignore>Invalid Avro identifier<slt:ignore>
+
+
+statement error
+COPY (SELECT 1 AS "1col") TO '${__TEST_DIR__}/tmp.avro';
+----
+<slt:ignore>Invalid Avro identifier<slt:ignore>
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/tmp.avro' (ROOT_NAME '');
+----
+Invalid Input Error: Invalid Avro identifier

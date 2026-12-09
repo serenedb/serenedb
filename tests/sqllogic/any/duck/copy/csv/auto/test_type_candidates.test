@@ -1,0 +1,110 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test Type Candidates for auto_csv
+
+statement ok
+create table t (a integer, b double, c varchar)
+
+statement ok
+insert into t values (1,1.1,'bla');
+
+statement ok
+COPY (SELECT * from t) TO '${__TEST_DIR__}/csv_file.csv'  (FORMAT CSV, DELIMITER '|', HEADER 0);
+
+query
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv');
+----
+1	1.1	bla
+
+query
+SELECT typeof(column0), typeof(column1), typeof(column2) FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv');
+----
+BIGINT	DOUBLE	VARCHAR
+
+query
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['BIGINT', 'DOUBLE', 'VARCHAR']);
+----
+1	1.1	bla
+
+statement error
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['MAP']);
+----
+<REGEX>:.*Type \"MAP\" requires type parameters.*
+
+
+query
+SELECT typeof(column0), typeof(column1), typeof(column2) FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['BIGINT', 'DOUBLE', 'VARCHAR']);
+----
+BIGINT	DOUBLE	VARCHAR
+
+query
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['VARCHAR'], header = 0);
+----
+1	1.1	bla
+
+query
+SELECT typeof(column0), typeof(column1), typeof(column2) FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['VARCHAR'], header = 0);
+----
+VARCHAR	VARCHAR	VARCHAR
+
+query
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['BIGINT']);
+----
+1	1.1	bla
+
+query
+SELECT typeof(column0), typeof(column1), typeof(column2) FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['BIGINT']);
+----
+BIGINT	VARCHAR	VARCHAR
+
+query
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['BIGINT','VARCHAR']);
+----
+1	1.1	bla
+
+query
+SELECT typeof(column0), typeof(column1), typeof(column2) FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['BIGINT','VARCHAR']);
+----
+BIGINT	VARCHAR	VARCHAR
+
+query
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['FLOAT','VARCHAR']);
+----
+1	1.1	bla
+
+query
+SELECT typeof(column0), typeof(column1), typeof(column2) FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['FLOAT','VARCHAR']);
+----
+FLOAT	FLOAT	VARCHAR
+
+query
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['SMALLINT','BIGINT', 'DOUBLE', 'FLOAT','VARCHAR']);
+----
+1	1.1	bla
+
+query
+SELECT typeof(column0), typeof(column1), typeof(column2) FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['SMALLINT','BIGINT', 'DOUBLE', 'FLOAT','VARCHAR']);
+----
+SMALLINT	FLOAT	VARCHAR
+
+query
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['SMALLINT','BIGINT', 'DOUBLE', 'FLOAT','VARCHAR','SMALLINT','BIGINT', 'DOUBLE', 'FLOAT','VARCHAR']);
+----
+1	1.1	bla
+
+query
+SELECT typeof(column0), typeof(column1), typeof(column2) FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['SMALLINT','BIGINT', 'DOUBLE', 'FLOAT','VARCHAR','SMALLINT','BIGINT', 'DOUBLE', 'FLOAT','VARCHAR']);
+----
+SMALLINT	FLOAT	VARCHAR
+
+statement error Auto Type Candidate of type USMALLINT is not accepted as a valid input
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['USMALLINT', 'VARCHAR']);
+
+statement error Type with name bla does not exist!
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=['bla', 'VARCHAR'])
+
+statement error auto_type_candidates requires at least one type
+SELECT * FROM read_csv_auto ('${__TEST_DIR__}/csv_file.csv', auto_type_candidates=[]);

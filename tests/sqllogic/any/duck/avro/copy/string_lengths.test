@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE t AS SELECT i, repeat('a', (i * 7) % 150) AS s1, CASE WHEN i % 5 = 0 THEN NULL ELSE repeat('b', (i * 13) % 80) END AS s2, i * 3 AS n, repeat('c', (i * 11) % 70) AS s3 FROM range(30000) r(i)
+
+statement ok
+COPY t TO '${__TEST_DIR__}/string_lengths.avro' (FORMAT avro)
+
+query
+SELECT count(*) FROM (SELECT * FROM t EXCEPT ALL SELECT * FROM read_avro('${__TEST_DIR__}/string_lengths.avro'))
+----
+0
+
+query
+SELECT count(*) FROM read_avro('${__TEST_DIR__}/string_lengths.avro')
+----
+30000

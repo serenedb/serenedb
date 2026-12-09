@@ -1,0 +1,27 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A collation applied to a column of an aliased VARCHAR type keeps the type
+
+statement ok
+CREATE TABLE t (j JSON);
+
+statement ok
+INSERT INTO t VALUES ('"b"'), ('"a"'), ('"A"');
+
+query
+SELECT j COLLATE nocase AS c FROM t ORDER BY c, j;
+----
+"A"
+"a"
+"b"
+
+query
+SELECT j FROM t ORDER BY j COLLATE nocase DESC, j LIMIT 1;
+----
+"b"
+
+query
+SELECT typeof(j COLLATE nocase) FROM t LIMIT 1;
+----
+JSON

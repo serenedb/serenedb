@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE DATABASE zstd WITH (BLOCK_SIZE = 16384);
+
+statement ok
+USE zstd
+
+statement ok
+SET zstd_min_string_length = 1;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE TABLE zstd(big_list VARCHAR[]);
+
+statement ok
+INSERT INTO zstd select [
+	chr(x::INT)
+	for
+		x
+	in
+		generate_series(
+			ord('a'),
+			ord('z')
+		)
+] FROM range(1_000_000);
+
+statement ok
+COMMIT;
+
+statement ok
+CHECKPOINT zstd;
+
+query
+SELECT avg(len(big_list)) FROM zstd
+----
+26

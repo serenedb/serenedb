@@ -1,0 +1,45 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test Windows Newlines with a long file
+
+# many strings with windows newlines
+# load CSV file into a table
+statement ok
+CREATE TABLE test (a INTEGER, b VARCHAR, c INTEGER);
+
+statement count 20000
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/windows_newline.csv';
+
+query
+SELECT SUM(a), MIN(LENGTH(b)), MAX(LENGTH(b)), SUM(LENGTH(b)), SUM(c) FROM test;
+----
+199990000	5	5	100000	200030000
+
+statement ok
+DELETE FROM test;
+
+# now do the same with a multi-byte quote that is not actually used
+statement error
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/windows_newline.csv' (QUOTE 'BLABLABLA', AUTO_DETECT FALSE);
+----
+<slt:ignore>The quote option cannot exceed a size of 1 byte.<slt:ignore>
+
+
+statement ok
+DROP TABLE test;
+
+# csv file with one value and many empty values with windows newline
+# load CSV file into a table
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement count 20000
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/windows_newline_empty.csv' (HEADER 0);
+
+query
+SELECT SUM(a) FROM test;
+----
+1

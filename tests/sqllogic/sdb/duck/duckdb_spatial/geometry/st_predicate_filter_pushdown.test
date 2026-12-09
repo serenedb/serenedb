@@ -1,0 +1,387 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that ST_ spatial predicates are pushed down and used to prune scans via geometry statistics
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Render operator names in upper case so the EMPTY_RESULT operator is easy to match
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# A GeoParquet file whose geometry column has a known bounding box of [1, 5] x [1, 5].
+# Parquet exposes that bounding box to the optimizer, which lets it prune the scan at plan time.
+statement ok
+COPY (
+    SELECT ST_Point(x, y)::GEOMETRY AS geom FROM range(1, 6) a(x), range(1, 6) b(y)
+) TO '${__TEST_DIR__}/pts.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'NONE', ROW_GROUP_SIZE 100);
+
+#-------------------------------------------------------------------------------
+# ST_Intersects
+#-------------------------------------------------------------------------------
+
+# A constant disjoint from the column extent prunes the whole scan to EMPTY_RESULT
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(geom, ST_Point(100, 100));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+# ... and the result is correct (empty)
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(geom, ST_Point(100, 100));
+----
+0
+
+# A constant overlapping the column extent cannot be pruned
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(geom, ST_Point(3, 3));
+----
+physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+# ... and the result is correct
+query
+SELECT ST_AsText(geom) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(geom, ST_Point(3, 3));
+----
+POINT (3 3)
+
+# The constant may also appear on the left-hand side (pruning works regardless of operand order)
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(ST_Point(100, 100), geom);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(ST_Point(100, 100), geom);
+----
+0
+
+#-------------------------------------------------------------------------------
+# ST_Contains / ST_ContainsProperly / ST_Covers - containment pruning
+#-------------------------------------------------------------------------------
+
+# ST_Contains(col, const): the column zonemap must CONTAIN the constant bbox.
+# This envelope [3, 100] x [3, 100] intersects the column extent but is not contained,
+# so containment pruning still folds the filter to EMPTY_RESULT.
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Contains(geom, ST_MakeEnvelope(3, 3, 100, 100));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Contains(geom, ST_MakeEnvelope(3, 3, 100, 100));
+----
+0
+
+# The same envelope with ST_Intersects only requires intersection, so it is NOT pruned
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(geom, ST_MakeEnvelope(3, 3, 100, 100));
+----
+physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+# ... and returns the 9 points with x >= 3 and y >= 3
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(geom, ST_MakeEnvelope(3, 3, 100, 100));
+----
+9
+
+# ST_ContainsProperly behaves like ST_Contains for bounding-box containment pruning
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_ContainsProperly(geom, ST_MakeEnvelope(3, 3, 100, 100));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+# ST_Covers(col, const) also requires the column zonemap to contain the constant
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Covers(geom, ST_Point(100, 100));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+#-------------------------------------------------------------------------------
+# ST_Within / ST_CoveredBy - column is the contained side, only intersection pruning
+#-------------------------------------------------------------------------------
+
+# Disjoint envelope -> pruned to EMPTY_RESULT
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Within(geom, ST_MakeEnvelope(100, 100, 200, 200));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+# An envelope that fully covers the column extent intersects it, so no pruning, all rows match
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Within(geom, ST_MakeEnvelope(0, 0, 10, 10));
+----
+25
+
+# An envelope overlapping (but not containing) the extent cannot be pruned for ST_Within,
+# because containment of the column is not implied (the column is the contained side)
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Within(geom, ST_MakeEnvelope(3, 3, 100, 100));
+----
+physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_CoveredBy(geom, ST_MakeEnvelope(100, 100, 200, 200));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+#-------------------------------------------------------------------------------
+# ST_Touches / ST_Crosses / ST_Overlaps - plain intersection pruning
+#-------------------------------------------------------------------------------
+
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Touches(geom, ST_Point(100, 100));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Crosses(geom, ST_MakeEnvelope(100, 100, 200, 200));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Overlaps(geom, ST_MakeEnvelope(100, 100, 200, 200));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+#-------------------------------------------------------------------------------
+# ST_Equals - a match implies identical bounding boxes (containment pruning)
+#-------------------------------------------------------------------------------
+
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Equals(geom, ST_Point(100, 100));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Equals(geom, ST_Point(3, 3));
+----
+1
+
+#-------------------------------------------------------------------------------
+# ST_DWithin - prunes only when the distance is a constant
+#-------------------------------------------------------------------------------
+
+# The constant grown by the distance [15, 25] x [15, 25] is disjoint from the column extent
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_DWithin(geom, ST_Point(20, 20), 5);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_DWithin(geom, ST_Point(20, 20), 5);
+----
+0
+
+# The constant grown by the distance [4, 10] x [4, 10] intersects the column extent -> no pruning
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_DWithin(geom, ST_Point(7, 7), 3);
+----
+physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+# ... only (5, 5) is within distance 3 of (7, 7)
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_DWithin(geom, ST_Point(7, 7), 3);
+----
+1
+
+#-------------------------------------------------------------------------------
+# ST_Intersects_Extent - the pure bbox predicate prunes exactly like ST_Intersects
+#-------------------------------------------------------------------------------
+
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects_Extent(geom, ST_Point(100, 100));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects_Extent(geom, ST_Point(3, 3));
+----
+1
+
+#-------------------------------------------------------------------------------
+# An empty constant geometry can never be satisfied -> EMPTY_RESULT
+#-------------------------------------------------------------------------------
+
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(geom, ST_GeomFromText('POLYGON EMPTY'));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+#-------------------------------------------------------------------------------
+# ... except for ST_Equals: two empty geometries ARE equal, and empty geometries
+# are invisible to the zonemap, so an empty constant must not prune
+#-------------------------------------------------------------------------------
+
+statement ok
+COPY (
+    SELECT ST_Point(x, y)::GEOMETRY AS geom FROM range(1, 6) a(x), range(1, 6) b(y)
+    UNION ALL
+    SELECT ST_GeomFromText('POLYGON EMPTY')
+) TO '${__TEST_DIR__}/pts_empty.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'NONE', ROW_GROUP_SIZE 100);
+
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts_empty.parquet' WHERE ST_Equals(geom, ST_GeomFromText('POLYGON EMPTY'));
+----
+physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts_empty.parquet' WHERE ST_Equals(geom, ST_GeomFromText('POLYGON EMPTY'));
+----
+1
+
+# ... but the other predicates still prune on an empty constant
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts_empty.parquet' WHERE ST_Intersects(geom, ST_GeomFromText('POLYGON EMPTY'));
+----
+0
+
+#-------------------------------------------------------------------------------
+# Non-finite coordinates: a non-empty constant with an unusable extent must not
+# be treated as unsatisfiable
+#-------------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE inf_tbl(geom GEOMETRY);
+
+statement ok
+INSERT INTO inf_tbl VALUES (ST_Point('infinity'::DOUBLE, 'infinity'::DOUBLE));
+
+query
+SELECT count(*) FROM inf_tbl WHERE ST_Intersects(geom, ST_Point('infinity'::DOUBLE, 'infinity'::DOUBLE));
+----
+1
+
+#-------------------------------------------------------------------------------
+# A NaN-poisoned column zonemap must not fail the containment check
+#-------------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE nan_tbl(geom GEOMETRY);
+
+statement ok
+INSERT INTO nan_tbl VALUES
+    (ST_GeomFromText('POLYGON((0 0,10 0,10 10,0 10,0 0))')),
+    (ST_Point(3, 'NaN'::DOUBLE));
+
+query
+SELECT count(*) FROM nan_tbl WHERE ST_Contains(geom, ST_Point(3, 3));
+----
+1
+
+#-------------------------------------------------------------------------------
+# ST_DWithin - a constant with one non-finite axis must still be grown by the
+# distance on its finite bounds
+#-------------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE mixed_tbl(geom GEOMETRY);
+
+statement ok
+INSERT INTO mixed_tbl VALUES (ST_Point(0, -1));
+
+query
+SELECT count(*) FROM mixed_tbl WHERE ST_DWithin(geom, ST_Collect([ST_Point(0, 0), ST_Point(0, 'infinity'::DOUBLE)]), 5);
+----
+1
+
+#-------------------------------------------------------------------------------
+# ST_WithinProperly - results must not depend on operand order or on whether
+# statistics pruning kicks in
+#-------------------------------------------------------------------------------
+
+# An envelope is never within-properly a point, no matter how the operands fold
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_WithinProperly(ST_MakeEnvelope(2, 2, 4, 4), geom);
+----
+0
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_WithinProperly(ST_MakeEnvelope(0, 0, 100, 100), geom);
+----
+0
+
+# ... while a point strictly inside the envelope is within-properly it
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_WithinProperly(geom, ST_MakeEnvelope(2, 2, 4, 4));
+----
+1
+
+#-------------------------------------------------------------------------------
+# Pruning must not apply to a spatial join (no constant operand)
+#-------------------------------------------------------------------------------
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' a, '${__TEST_DIR__}/pts.parquet' b WHERE ST_Intersects(a.geom, b.geom);
+----
+25
+
+#-------------------------------------------------------------------------------
+# Join-filter-pushdown interaction: the pruning only fires on plan-time folded
+# constants. Values arriving through a join (join conditions, scalar subqueries,
+# single-row relations) are column references in the plan and must never prune,
+# even when the build side is a single row.
+#-------------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE needles AS SELECT ST_Point(100, 100)::GEOMETRY AS geom UNION ALL SELECT ST_Point(3, 3);
+
+# A spatial predicate as a join condition is not pruned ...
+query
+EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' p JOIN needles n ON ST_Intersects(p.geom, n.geom);
+----
+physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+# ... and matches only the needle inside the extent
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' p JOIN needles n ON ST_Intersects(p.geom, n.geom);
+----
+1
+
+# A scalar subquery is join-shaped in the plan, not a folded constant: no pruning
+query
+EXPLAIN SELECT * FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(geom, (SELECT ST_Point(100, 100)));
+----
+physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet' WHERE ST_Intersects(geom, (SELECT ST_Point(100, 100)));
+----
+0
+
+# A single-row relation in a cross product behaves the same
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts.parquet', (VALUES (ST_Point(100, 100))) v(g) WHERE ST_Intersects(geom, v.g);
+----
+0
+
+#-------------------------------------------------------------------------------
+# ... but geometry pruning composes with join-filter-pushdown when the constant
+# predicate sits next to a comparison join on the same scan
+#-------------------------------------------------------------------------------
+
+statement ok
+COPY (
+    SELECT row_number() OVER () AS id, ST_Point(x, y)::GEOMETRY AS geom FROM range(1, 6) a(x), range(1, 6) b(y)
+) TO '${__TEST_DIR__}/pts_id.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'NONE', ROW_GROUP_SIZE 100);
+
+statement ok
+CREATE TABLE ids AS SELECT range AS id FROM range(1, 26);
+
+# The constant geometry filter still folds the whole join to EMPTY_RESULT at plan time
+query
+EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/pts_id.parquet' p JOIN ids i ON p.id = i.id WHERE ST_Intersects(p.geom, ST_Point(100, 100));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+# ... and when it cannot prune, the join (with its dynamic id filter) is unaffected
+query
+SELECT count(*) FROM '${__TEST_DIR__}/pts_id.parquet' p JOIN ids i ON p.id = i.id WHERE ST_Intersects(p.geom, ST_Point(3, 3));
+----
+1

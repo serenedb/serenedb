@@ -1,0 +1,18 @@
+show-column-names false
+
+control substitution on
+
+# description: Test state export to Parquet
+
+statement ok
+COPY (SELECT SUM(42) EXPORT_STATE AS state) TO '${__TEST_DIR__}/exported_state.parquet';
+
+query
+SELECT to_aggregate_state(state, 'sum', ['INTEGER']) FROM '${__TEST_DIR__}/exported_state.parquet'
+----
+42
+
+query
+SELECT finalize(to_aggregate_state(state, 'sum', ['INTEGER'])) FROM '${__TEST_DIR__}/exported_state.parquet'
+----
+42

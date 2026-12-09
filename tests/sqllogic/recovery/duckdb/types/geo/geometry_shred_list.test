@@ -1,0 +1,26 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+statement ok
+create table t1(g geometry[], id integer);
+
+statement ok
+insert into t1 select [printf('POINT(%d %d)', i, i)::geometry], i from range(0,3000) as r(i);
+
+statement ok
+CHECKPOINT;
+
+query
+select g, id from t1 order by id limit 1;
+----
+{"POINT (0 0)"}	0
+
+# Trigger both ScanCount and Skip in the storage
+query
+select g, id from t1 where id > 200 and id < 2500 order by id desc limit 1
+----
+{"POINT (2499 2499)"}	2499

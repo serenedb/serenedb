@@ -1,0 +1,9 @@
+# description: Test pg_tablespace function
+
+query rowsort pg_tspace
+SELECT * FROM pg_tablespace
+----
+
+query rowsort pg_tspace
+SELECT * FROM pg_catalog.pg_tablespace
+----

@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Test the ANALYZE statement with generated columns.
+
+# The distinct statistics sampling relies on the vector size.
+# distinct stats sampling is different for different vector sizes
+statement ok
+CREATE TABLE test (x INT, y AS (x + 100));
+
+statement error
+ANALYZE test(x, x);
+----
+<REGEX>:.*cannot vacuum.*the same column twice.*
+
+
+statement error cannot vacuum or analyze generated column "y"
+ANALYZE test(y);
+
+statement error cannot vacuum or analyze generated column "y"
+ANALYZE test(y, x);
+
+statement ok
+INSERT INTO test SELECT range % 5000 FROM range(10000);

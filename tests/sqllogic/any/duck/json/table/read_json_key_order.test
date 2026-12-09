@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: Detection finds every key whatever order the records list them in, a key first seen late included, and orders the columns by first appearance
+
+statement ok
+COPY (SELECT ('{"a": 1, "b": "x"}' || chr(10) || '{"b": "y", "a": 2, "c": true}' || chr(10) || '{"c": false, "a": 3}' || chr(10) || '{"a": 4, "d": {"y": 1, "x": "2020-01-02"}}' || chr(10) || '{"d": {"x": "2021-03-04", "y": 2}, "b": "z"}')::BLOB) TO '${__TEST_DIR__}/key_order.json' (FORMAT BLOB);
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/key_order.json'));
+----
+a	BIGINT
+b	VARCHAR
+c	BOOLEAN
+d	STRUCT(y BIGINT, x DATE)
+
+query rowsort
+SELECT * FROM read_json('${__TEST_DIR__}/key_order.json');
+----
+1	x	NULL	NULL
+2	y	t	NULL
+3	NULL	f	NULL
+4	NULL	NULL	(1,2020-01-02)
+NULL	z	NULL	(2,2021-03-04)

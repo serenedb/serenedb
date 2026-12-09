@@ -1,0 +1,12 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test attaching a file with type DUCKDB.
+
+statement ok
+CREATE DATABASE first;
+
+query
+SELECT database_name FROM sdb_databases() WHERE database_name = 'first';
+----
+first

@@ -1,0 +1,56 @@
+mode skip https://github.com/serenedb/serenedb/issues/3029
+show-column-names false
+control comparemode duckdb
+
+# description: Non-constant LIMIT and OFFSET over nested types
+
+query
+SELECT [1] LIMIT (SELECT 5);
+----
+{1}
+
+query
+SELECT map {1:2} LIMIT (SELECT 5);
+----
+{"(1,2)"}
+
+query
+SELECT {'a': 1} OFFSET (SELECT 0);
+----
+(1)
+
+query
+SELECT {'a': 1} LIMIT 1 + random()::INT;
+----
+(1)
+
+query
+SELECT [1,2]::INT[2] LIMIT (SELECT 5);
+----
+{1,2}
+
+query
+SELECT 1::VARIANT LIMIT (SELECT 5);
+----
+1
+
+statement ok
+CREATE TABLE t AS SELECT [i] l, {'a': i} s, [i, i]::BIGINT[2] a, i::VARIANT v, i FROM range(5000) t(i);
+
+query rowsort
+SELECT * FROM t LIMIT (SELECT 3);
+----
+{0}	(0)	{0,0}	0	0
+{1}	(1)	{1,1}	1	1
+{2}	(2)	{2,2}	2	2
+
+query
+SELECT count(*) FROM (SELECT * FROM t LIMIT (SELECT 3000) OFFSET (SELECT 1000));
+----
+3000
+
+query
+SELECT l, s FROM t ORDER BY i DESC LIMIT (SELECT 2);
+----
+{4999}	(4999)
+{4998}	(4998)

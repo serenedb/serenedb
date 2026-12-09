@@ -1,0 +1,88 @@
+mode skip https://github.com/serenedb/serenedb/issues/3047
+show-column-names false
+control comparemode duckdb
+
+# description: A trigger references and depends on what its body binds, not on the arguments a macro drops
+
+statement ok
+SET enable_macro_dependencies = false;
+
+statement ok
+CREATE DATABASE probe_other;
+
+statement ok
+CREATE MACRO probe_other.helper() AS 1;
+
+statement ok
+CREATE DATABASE probe_mem;
+
+statement ok
+CREATE MACRO probe_mem.public.probe_ignore(x) AS 42;
+
+statement ok
+CREATE MACRO probe_mem.public.probe_callee() AS probe_mem.public.probe_ignore(probe_other.helper());
+
+statement ok
+CREATE TABLE probe_mem.probe_t(i INT);
+
+statement ok
+CREATE TABLE probe_mem.probe_log(i INT);
+
+statement ok
+CREATE TRIGGER probe_tr AFTER INSERT ON probe_mem.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.probe_log VALUES (probe_mem.public.probe_callee());
+
+statement ok
+INSERT INTO probe_mem.probe_t VALUES (1);
+
+query
+SELECT i FROM probe_mem.probe_log;
+----
+42
+
+statement ok
+CREATE MACRO probe_mem.public.probe_unused() AS 1;
+
+statement ok
+CREATE MACRO probe_mem.public.probe_callee2() AS probe_mem.public.probe_ignore(probe_mem.public.probe_unused());
+
+statement ok
+CREATE TRIGGER probe_tr2 AFTER INSERT ON probe_mem.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.probe_log VALUES (probe_mem.public.probe_callee2());
+
+statement ok
+DROP MACRO probe_mem.public.probe_unused;
+
+statement error
+DROP MACRO probe_mem.public.probe_ignore;
+----
+<REGEX>:.*Cannot drop entry "probe_ignore" because there are entries that depend on it.*
+
+
+statement error
+DROP MACRO probe_mem.public.probe_callee2;
+----
+<REGEX>:.*Cannot drop entry "probe_callee2" because there are entries that depend on it.*
+
+
+statement ok
+CREATE MACRO probe_mem.public.probe_keep(x) AS x;
+
+statement ok
+CREATE MACRO probe_mem.public.probe_callee3() AS probe_mem.public.probe_keep(probe_other.helper());
+
+statement error
+CREATE TRIGGER probe_tr3 AFTER INSERT ON probe_mem.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.probe_log VALUES (probe_mem.public.probe_callee3());
+----
+<REGEX>:.*cannot reference "helper" from a different catalog.*
+
+
+statement ok
+DROP TRIGGER probe_tr ON probe_mem.probe_t;
+
+statement ok
+DROP TRIGGER probe_tr2 ON probe_mem.probe_t;
+
+statement ok
+DROP DATABASE probe_mem;
+
+statement ok
+DROP DATABASE probe_other;

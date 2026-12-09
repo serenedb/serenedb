@@ -1,0 +1,276 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #2261: TPC-H Q6 fails on Parquet input
+
+# Here's how we generate this
+# from pyspark.sql import SparkSession
+# from pyspark.sql.types import *
+# 
+# spark = SparkSession.builder.master("local").config("spark.hadoop.parquet.writer.version", "v2").getOrCreate()
+# sc = spark.sparkContext
+# 
+# ref = spark.range(42, 10000, 2).toDF("id").orderBy(rand())
+# ref.show(10)
+# 
+# ref.write.parquet("p2.parquet")
+
+query rowsort
+SELECT id FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/p2.parquet' offset 4968;
+----
+1436
+2596
+4402
+4774
+5372
+5378
+5876
+7214
+808
+8658
+9816
+
+query rowsort
+SELECT id FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/p2.parquet' limit 10;
+----
+1350
+2080
+2644
+3276
+5264
+576
+5766
+6018
+8534
+9312
+
+query rowsort
+SELECT id FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/p2.parquet' limit 100;
+----
+1126
+1234
+1270
+130
+1350
+1354
+1368
+1404
+174
+2004
+2006
+2080
+2386
+2644
+2792
+2836
+3232
+324
+3276
+3384
+3400
+370
+390
+3964
+3968
+4044
+4062
+4116
+4294
+436
+4386
+4440
+4460
+4478
+4482
+4682
+4762
+478
+4834
+4936
+5080
+5240
+5264
+5302
+552
+556
+560
+5672
+5728
+576
+5766
+5898
+6018
+6056
+6260
+6632
+6704
+6782
+6848
+6866
+7028
+7102
+7246
+726
+7402
+7582
+7586
+7590
+7614
+7770
+7772
+7814
+7968
+8018
+8052
+8102
+8140
+8156
+8260
+8380
+8454
+8508
+8534
+862
+8786
+8828
+8850
+8898
+8964
+8998
+9092
+9172
+9238
+9312
+9388
+9430
+9494
+9628
+982
+988
+
+query rowsort
+SELECT id_with_null FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/p2.parquet' limit 100;
+----
+1126
+1234
+1354
+1368
+1404
+174
+2004
+2006
+2386
+2644
+2792
+2836
+3232
+324
+3276
+3384
+3964
+3968
+4044
+4062
+4116
+4294
+436
+4386
+4478
+4482
+4682
+4762
+478
+4834
+4936
+5264
+5302
+552
+556
+5672
+5728
+576
+5766
+5898
+6018
+6056
+6632
+6704
+6782
+6848
+6866
+7028
+7102
+7246
+726
+7402
+7582
+7586
+7614
+7772
+7814
+7968
+8018
+8052
+8102
+8156
+8454
+8508
+8534
+862
+8786
+8828
+8898
+8964
+8998
+9092
+9172
+9238
+9312
+9388
+9494
+9628
+982
+988
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+query
+select min(id), max(id), sum(id), count(id), min(id_with_null), max(id_with_null), sum(id_with_null), count(id_with_null) from '${TEST_RESOURCES}/duckdb/data/parquet-testing/p2.parquet'
+----
+42	9998	24994580	4979	42	9998	19999680	3984
+
+query
+select min(id_int), max(id_int), sum(id_int), count(id_int) from '${TEST_RESOURCES}/duckdb/data/parquet-testing/p2.parquet'
+----
+42	9998	19999680	3984
+
+# from bug 2882
+query rowsort
+select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/7-set.snappy.arrow2.parquet';
+----
+0
+1
+2
+3
+4
+5
+6

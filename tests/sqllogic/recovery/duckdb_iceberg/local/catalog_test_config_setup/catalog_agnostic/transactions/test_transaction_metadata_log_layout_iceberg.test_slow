@@ -1,0 +1,121 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Transaction state reconstructs historical partition specs and sort orders from metadata-log
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+# --- Partition specs, default-spec-id, and last-partition-id ---
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_partition_spec;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_partition_spec (
+	a integer,
+	b integer
+);
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_partition_spec set partitioned by (a);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_partition_spec values (1, 10);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_partition_spec set partitioned by (b);
+
+connection con2
+statement ok
+commit
+
+connection con1
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_partition_spec drop column b;
+
+connection con1
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.metadata_log_partition_spec limit 1;
+----
+a
+
+# Dropping column b can't be committed because the current partition spec needs it
+connection con1
+statement error
+commit
+----
+<REGEX>:.*Failed to commit.*
+
+
+# --- Sort orders and default-sort-order-id ---
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_sort_order;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_sort_order (
+	a integer,
+	b integer
+);
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_sort_order set sorted by (a);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_sort_order values (1, 10);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_sort_order set sorted by (b);
+
+connection con2
+statement ok
+commit
+
+# con1's active sort order still references a, not b. This also checks that
+# reconstruction restores the historical default order, not just the order map.
+connection con1
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_sort_order drop column b;
+
+connection con1
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.metadata_log_sort_order limit 1;
+----
+a
+
+connection con1
+statement ok
+rollback

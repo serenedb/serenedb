@@ -1,0 +1,49 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: a Top-N over an Avro file read over HTTP looks the rows it keeps up by their block and record
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+foreach codec null deflate snappy zstandard
+
+statement ok
+COPY (SELECT i AS id, 'value_' || i AS s, CASE WHEN i % 10 = 0 THEN NULL ELSE [i, i + 1] END AS l, {'a': i % 3, 'b': 'x' || (i % 5)} AS r FROM range(100000) t(i)) TO '${PYTHON_HTTP_SERVER_DIR}/lookup_${codec}.avro' (FORMAT avro, CODEC '${codec}');
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM read_avro('${PYTHON_HTTP_SERVER_URL}/lookup_${codec}.avro') ORDER BY id DESC LIMIT 3
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*
+
+query
+SELECT * FROM read_avro('${PYTHON_HTTP_SERVER_URL}/lookup_${codec}.avro') ORDER BY id DESC LIMIT 3
+----
+99999	value_99999	{99999,100000}	(0,x4)
+99998	value_99998	{99998,99999}	(2,x3)
+99997	value_99997	{99997,99998}	(1,x2)
+
+query
+SELECT * FROM read_avro('${PYTHON_HTTP_SERVER_URL}/lookup_${codec}.avro') ORDER BY id LIMIT 2 OFFSET 50000
+----
+50000	value_50000	NULL	(2,x0)
+50001	value_50001	{50001,50002}	(0,x1)
+
+query
+SELECT count(*), sum(id), count(DISTINCT s) FROM (SELECT * FROM read_avro('${PYTHON_HTTP_SERVER_URL}/lookup_${codec}.avro') ORDER BY s LIMIT 5000)
+----
+5000	<REGEX>:\d+	5000
+
+query
+SELECT id, s FROM read_avro('${PYTHON_HTTP_SERVER_URL}/lookup_${codec}.avro') WHERE id % 1000 = 7 ORDER BY id DESC LIMIT 2
+----
+99007	value_99007
+98007	value_98007
+
+endloop

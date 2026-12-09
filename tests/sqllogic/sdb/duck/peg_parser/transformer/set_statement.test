@@ -1,0 +1,38 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test lambda syntax in peg parser
+
+statement ok
+set VARIABLE dataset_size = 122880;
+
+statement ok
+SET SEARCH_PATH TO app2;
+
+statement error option "enable_progress_bar" cannot be set globally
+SET GLOBAL enable_progress_bar=true;
+
+statement ok
+SET TimeZone='UTC';
+
+# SET TIME ZONE variants
+statement ok
+SET TIME ZONE 'UTC';
+
+statement ok
+SET TIME ZONE UTC;
+
+statement ok
+SET TIME ZONE DEFAULT;
+
+statement ok
+SET TIME ZONE LOCAL;
+
+statement ok
+SET TIME ZONE INTERVAL '01:30' HOUR TO MINUTE;
+
+statement ok
+SET TIME ZONE INTERVAL '01:30';
+
+statement ok
+SET TIME ZONE INTERVAL '5' HOUR;

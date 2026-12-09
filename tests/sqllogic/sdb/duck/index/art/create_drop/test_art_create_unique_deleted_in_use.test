@@ -1,0 +1,67 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+control comparemode duckdb
+
+# description: A unique index built while an older transaction still sees a deleted duplicate
+
+statement ok
+CREATE TABLE tbl (id INTEGER, payload VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES (1, 'first'), (2, 'second'), (1, 'duplicate');
+
+connection old
+statement ok
+BEGIN;
+
+statement ok
+DELETE FROM tbl WHERE payload = 'duplicate';
+
+statement ok
+CREATE UNIQUE INDEX tbl_id ON tbl (id);
+
+connection old
+statement ok
+COMMIT;
+
+statement ok
+INSERT INTO tbl VALUES (3, 'third');
+
+statement ok
+CREATE TABLE pk (id INTEGER, payload VARCHAR);
+
+statement ok
+INSERT INTO pk VALUES (1, 'first'), (1, 'duplicate');
+
+connection old
+statement ok
+BEGIN;
+
+connection old
+query
+SELECT count(*) FROM pk;
+----
+2
+
+statement ok
+DELETE FROM pk WHERE payload = 'duplicate';
+
+statement ok
+ALTER TABLE pk ADD PRIMARY KEY (id);
+
+connection old
+query
+SELECT payload FROM pk WHERE id = 1 ORDER BY payload;
+----
+duplicate
+first
+
+statement error
+INSERT INTO pk VALUES (1, 'again');
+----
+<REGEX>:.*Duplicate key.*
+
+
+connection old
+statement ok
+COMMIT;

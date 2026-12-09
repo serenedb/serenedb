@@ -1,0 +1,131 @@
+mode skip https://github.com/serenedb/serenedb/issues/3042
+show-column-names false
+
+# description: Test "SHOW name" resolution and the show_behavior setting
+
+statement ok
+CREATE TABLE my_table(i INTEGER, j INTEGER);
+
+# ==============================================================================
+# Default (show_behavior = 'auto'): describe a table if one exists, else resolve a setting
+# ==============================================================================
+
+# A name that is a setting but not a table resolves to the setting value
+query
+SHOW threads
+----
+192
+
+# Quoted identifiers and casing resolve to the same setting (settings are case-insensitive)
+query
+SHOW "threads"
+----
+192
+
+query
+SHOW THREADS
+----
+192
+
+# A name that is a table describes the table (deprecated - emits a warning)
+query rowsort
+SHOW my_table
+----
+i	INTEGER	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
+
+# DESCRIBE always describes tables, it never resolves a setting
+statement error
+DESCRIBE threads
+----
+<REGEX>:.*Table with name threads does not exist.*
+
+
+# The special MySQL-inherited forms keep working
+statement ok
+SHOW TABLES;
+
+statement ok
+SHOW DATABASES;
+
+statement ok
+SHOW ALL TABLES;
+
+# A qualified name that exists is described as a table
+query rowsort
+SHOW main.my_table
+----
+i	INTEGER	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
+
+# "SHOW (SELECT ...)" describes the columns of the query, like DESCRIBE (deprecated) - not affected by show_behavior
+query rowsort
+SHOW (SELECT * FROM my_table)
+----
+i	INTEGER	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
+
+# ==============================================================================
+# show_behavior = 'setting': "SHOW name" only ever resolves a setting
+# ==============================================================================
+
+statement ok
+SET show_behavior='setting'
+
+query
+SHOW threads
+----
+192
+
+# ==============================================================================
+# show_behavior = 'table': "SHOW name" only ever describes a table
+# ==============================================================================
+
+statement ok
+SET show_behavior='table'
+
+# A table name describes the table (no deprecation warning in this explicit mode)
+query rowsort
+SHOW my_table
+----
+i	INTEGER	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
+
+# ==============================================================================
+# Invalid show_behavior values are rejected at SET time
+# ==============================================================================
+
+statement error
+SET show_behavior='bogus'
+----
+<REGEX>:.*bogus.*ShowBehaviorType.*
+
+
+statement ok
+SET show_behavior='auto'
+
+# ==============================================================================
+# When a name is both a table and a setting, 'auto' prefers the table (table-first), while 'setting' still
+# resolves the setting. "threads" is a setting; create a table with the same name to force the collision.
+# ==============================================================================
+
+statement ok
+CREATE TABLE threads(x INTEGER)
+
+# 'auto': the table wins over the same-named setting
+query
+SHOW threads
+----
+x	INTEGER	YES	NULL	NULL	NULL
+
+# 'setting': the setting still wins (tables are never resolved)
+statement ok
+SET show_behavior='setting'
+
+query
+SHOW threads
+----
+192
+
+statement ok
+SET show_behavior='auto'

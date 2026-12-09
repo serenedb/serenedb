@@ -1,0 +1,50 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test appending and checkpointing a table that exceeds buffer manager size
+
+# load the DB from disk
+statement ok
+SET memory_limit = '10MB'
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (1, 10), (2, 20), (3, 30), (NULL, NULL)
+
+loop i 0 23
+
+statement ok
+INSERT INTO test SELECT * FROM test
+
+endloop
+
+query
+SELECT COUNT(*), COUNT(a), SUM(a), SUM(b) FROM test
+----
+33554432	25165824	50331648	503316480
+
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET memory_limit = '10MB'
+
+query
+SELECT COUNT(*), COUNT(a), SUM(a), SUM(b) FROM test
+----
+33554432	25165824	50331648	503316480
+
+endloop

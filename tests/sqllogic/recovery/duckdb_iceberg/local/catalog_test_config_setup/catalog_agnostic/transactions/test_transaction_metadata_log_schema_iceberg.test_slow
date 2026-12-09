@@ -1,0 +1,137 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Transaction state reconstructs complete historical schemas from metadata-log
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+# --- Current schema, field definitions, and last-column-id ---
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_schema;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_schema (a integer);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_schema values (1);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_schema add column b integer;
+
+connection con2
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_schema alter column a type bigint;
+
+connection con2
+statement ok
+commit
+
+# con1 resolves the table for the first time after con2 committed. Its schema
+# must still be reconstructed as the single INTEGER column visible at BEGIN.
+connection con1
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.metadata_log_schema limit 1;
+----
+a
+
+connection con1
+query
+select typeof(a) from my_datalake.default_${__DATABASE__}.metadata_log_schema limit 1;
+----
+INTEGER
+
+# b does not exist in con1's historical schema, so adding it locally succeeds
+# and allocates from con1's historical last-column-id.
+connection con1
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_schema add column b integer;
+
+connection con1
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.metadata_log_schema limit 1;
+----
+a	b
+
+connection con1
+statement ok
+rollback
+
+# --- Schema write-default ---
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_default;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_default (
+	a integer default 10
+) with (
+	'format-version' = 3
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_default default values;
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_default alter column a set default 20;
+
+connection con2
+statement ok
+commit
+
+# The insert binds against the schema at con1's start and therefore uses 10,
+# even though the catalog's current schema now has a write-default of 20.
+connection con1
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_default default values;
+
+connection con1
+query
+select a from my_datalake.default_${__DATABASE__}.metadata_log_default order by all;
+----
+10
+10
+
+connection con1
+statement ok
+rollback
+
+# The committed schema remains the one installed by con2.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_default default values;
+
+query
+select a from my_datalake.default_${__DATABASE__}.metadata_log_default order by all;
+----
+10
+20

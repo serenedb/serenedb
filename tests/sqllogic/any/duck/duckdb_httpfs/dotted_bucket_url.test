@@ -1,0 +1,27 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+
+# description: Test getting metadata stats
+
+statement ok
+SET s3_access_key_id='';
+
+statement ok
+SET s3_secret_access_key='';
+
+statement ok
+SET s3_endpoint='s3.amazonaws.com';
+
+query
+SELECT generation_energy_source FROM 's3://pudl.catalyst.coop/nightly/core_eia930__hourly_net_generation_by_energy_source.parquet' LIMIT 1;
+----
+battery_storage
+
+statement ok
+SET enable_server_cert_verification = true;
+
+query
+SELECT generation_energy_source FROM 's3://pudl.catalyst.coop/nightly/core_eia930__hourly_net_generation_by_energy_source.parquet' LIMIT 1;
+----
+battery_storage

@@ -1,0 +1,417 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test row group pruning with arithmetic expression filters
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# 10 row groups of 10240 rows (multiple of vector size -> deterministic boundaries)
+statement ok
+COPY (SELECT range AS a FROM range(102400)) TO '${__TEST_DIR__}/expr_prune_int.parquet' (ROW_GROUP_SIZE 10240)
+
+statement ok
+COPY (SELECT range::DOUBLE AS d FROM range(102400)) TO '${__TEST_DIR__}/expr_prune_double.parquet' (ROW_GROUP_SIZE 10240)
+
+statement ok
+COPY (SELECT range::FLOAT AS f FROM range(102400)) TO '${__TEST_DIR__}/expr_prune_float.parquet' (ROW_GROUP_SIZE 10240)
+
+statement ok
+COPY (SELECT CASE WHEN range = 95000 THEN 'nan'::DOUBLE ELSE range::DOUBLE END AS d FROM range(102400)) TO '${__TEST_DIR__}/expr_prune_nan.parquet' (ROW_GROUP_SIZE 10240)
+
+# constants are not divisible by the multiplier, so the optimizer keeps the expression filter
+# instead of folding it into a plain comparison
+
+# a * 4 + 4 > 327681  <=>  a >= 81920  -> last 2 row groups
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_int.parquet' WHERE a * 4 + 4 > 327681
+----
+20480
+
+statement ok
+CALL disable_logging()
+
+# count(*) is fully precomputed from row-group statistics (groups 8-9 always-true, 0-7 always-false),
+# so the Parquet scan is eliminated entirely and no row group log events are emitted
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+
+statement ok
+CALL truncate_sdb_logs()
+
+# a * 4 - 4 < 40961  <=>  a <= 10241  -> first 2 row groups
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_int.parquet' WHERE a * 4 - 4 < 40961
+----
+10242
+
+statement ok
+CALL disable_logging()
+
+# count(*) of group 0 (always-true) is precomputed from its statistics and groups 2-9 (always-false) are not read,
+# so the Parquet scan reads group 1 only
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+
+statement ok
+CALL truncate_sdb_logs()
+
+# false for the whole file -> optimizer folds to EMPTY_RESULT from file-level stats
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_int.parquet' WHERE a * 4 + 4 > 409601
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+# d + d < 20479.5  <=>  d < 10239.75  -> first row group (d twice -> not foldable)
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_double.parquet' WHERE d + d < 20479.5e0
+----
+10240
+
+statement ok
+CALL disable_logging()
+
+# count(*) is fully precomputed from row-group statistics (group 0 always-true, 1-9 always-false),
+# so the Parquet scan is eliminated entirely and no row group log events are emitted
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+
+statement ok
+CALL truncate_sdb_logs()
+
+# abs(d) is not globally monotone, but row-group stats can still prune ranges that are known to be nonnegative
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_double.parquet' WHERE abs(d) = 42.0
+----
+1
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+SkipRowGroup	9
+
+statement ok
+CALL truncate_sdb_logs()
+
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_float.parquet' WHERE abs(f) = 42.0::FLOAT
+----
+1
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+SkipRowGroup	9
+
+statement ok
+CALL truncate_sdb_logs()
+
+# NaN at row 95000 -> its row group has no min/max stats and is never pruned; the others are pruned
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_nan.parquet' WHERE d + d > 184318.5e0
+----
+10240
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+SkipRowGroup	9
+
+statement ok
+CALL truncate_sdb_logs()
+
+# Explicit zero counts in the other nine groups override can_have_nan=true.
+# The NaN-containing group must still survive the filter.
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT count(*), min(d), max(d) FROM read_parquet('${__TEST_DIR__}/expr_prune_nan.parquet', can_have_nan=true) WHERE d + d > 184318.5e0
+----
+10240	92160	NaN
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+SkipRowGroup	9
+
+statement ok
+CALL truncate_sdb_logs()
+
+# OR of prefix predicates should still prune row groups that cannot match any branch
+statement ok
+COPY (
+	SELECT range::INTEGER AS x, 'p' || lpad(range::VARCHAR, 6, '0') AS s
+	FROM range(8192)
+) TO '${__TEST_DIR__}/expr_prune_prefix_or.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*), sum(x)
+FROM '${__TEST_DIR__}/expr_prune_prefix_or.parquet'
+WHERE prefix(s, 'p0000') OR prefix(s, 'p0050')
+----
+200	509900
+
+# Prefix pruning corner cases: NULL-only row groups, empty prefixes, NULL prefixes, and non-constant prefixes
+statement ok
+CREATE TABLE expr_prune_prefix_corner AS
+	SELECT range::INTEGER AS x,
+		CASE
+			WHEN range < 2048 THEN NULL
+			WHEN range < 4096 THEN 'a' || lpad((range - 2048)::VARCHAR, 4, '0')
+			WHEN range < 6144 THEN 'b' || lpad((range - 4096)::VARCHAR, 4, '0')
+			ELSE 'c' || lpad((range - 6144)::VARCHAR, 4, '0')
+		END AS s,
+		CASE WHEN range % 2 = 0 THEN 'a' ELSE 'b' END AS p
+	FROM range(8192)
+
+statement ok
+COPY expr_prune_prefix_corner TO '${__TEST_DIR__}/expr_prune_prefix_corner.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_prefix_corner.parquet'
+WHERE prefix(s, 'b') OR prefix(s, 'd')
+----
+2048
+
+# sum(x) keeps the scan: a count alone is precomputed from the row groups the filter holds for
+# Empty prefixes match all non-NULL strings but not NULL strings
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_prefix_corner.parquet'
+WHERE prefix(s, '') OR prefix(s, 'zz')
+----
+6144
+
+# Prefixes longer than the maximum string length can never match
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_prefix_corner.parquet'
+WHERE prefix(s, 'bbbbbbbb') OR prefix(s, 'dddddddd')
+----
+0
+
+# Non-constant prefixes are not pruned using constant-prefix statistics
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_prefix_corner.parquet'
+WHERE prefix(s, p) OR prefix(s, 'd')
+----
+2048
+
+# Byte-wise prefix successor should prune across a UTF-8 byte boundary. The first
+# row group mixes chr(254) and chr(255) so it stays inconclusive and is scanned.
+statement ok
+COPY (
+	SELECT CASE WHEN range < 2048 THEN chr((254 + range % 2)::INT) || 'a' ELSE chr(256) || 'a' END AS s
+	FROM range(4096)
+) TO '${__TEST_DIR__}/expr_prune_prefix_utf8_boundary.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_prefix_utf8_boundary.parquet'
+WHERE prefix(s, chr(255)) OR prefix(s, 'zz')
+----
+1024
+
+# When min and max of a row group both start with the prefix, the filter is proven true for the whole row group: the count is answered from row group metadata without any scan.
+statement ok
+COPY (
+	SELECT CASE WHEN range < 2048 THEN chr(255) || 'a' ELSE chr(256) || 'a' END AS s
+	FROM range(4096)
+) TO '${__TEST_DIR__}/expr_prune_prefix_always_true.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_prefix_always_true.parquet'
+WHERE prefix(s, chr(255)) OR prefix(s, 'zz')
+----
+2048
+
+# ILIKE uses conservative ASCII bounds while retaining the original filter
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_prefix_or.parquet'
+WHERE s ILIKE 'P0000%'
+----
+100
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_prefix_or.parquet'
+WHERE s ILIKE 'P000000'
+----
+1
+
+# ASCII bounds retain both case variants and the ILIKE filter removes false positives
+statement ok
+COPY (
+	SELECT CASE
+		WHEN range < 2048 THEN 'P0000' || lpad(range::VARCHAR, 4, '0')
+		WHEN range < 4096 THEN 'p0000' || lpad((range - 2048)::VARCHAR, 4, '0')
+		WHEN range < 6144 THEN 'Q0000' || lpad((range - 4096)::VARCHAR, 4, '0')
+		ELSE 'z0000' || lpad((range - 6144)::VARCHAR, 4, '0')
+	END AS s
+	FROM range(8192)
+) TO '${__TEST_DIR__}/expr_prune_ilike_case.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_ilike_case.parquet'
+WHERE s ILIKE 'p0000%'
+----
+4096
+
+# ILIKE bounds include Unicode characters that lowercase to ASCII
+statement ok
+COPY (
+	SELECT CASE
+		WHEN range < 2048 THEN 'A' || lpad(range::VARCHAR, 4, '0')
+		WHEN range < 4096 THEN 'İ' || lpad((range - 2048)::VARCHAR, 4, '0')
+		WHEN range < 6144 THEN 'K' || lpad((range - 4096)::VARCHAR, 4, '0')
+		WHEN range < 8192 THEN 'z' || lpad((range - 6144)::VARCHAR, 4, '0')
+		ELSE 'Å' || lpad((range - 8192)::VARCHAR, 4, '0')
+	END AS s
+	FROM range(10240)
+) TO '${__TEST_DIR__}/expr_prune_ilike_unicode_bounds.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_ilike_unicode_bounds.parquet'
+WHERE s ILIKE 'i%'
+----
+2048
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_ilike_unicode_bounds.parquet'
+WHERE s ILIKE 'k%'
+----
+2048
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_ilike_unicode_bounds.parquet'
+WHERE s ILIKE 'İ%'
+----
+2048
+
+# Exact equal Parquet min/max values imply exact string lengths for the row group
+statement ok
+COPY (
+	SELECT
+		repeat('x', CASE WHEN range < 2048 THEN 4 WHEN range < 4096 THEN 20 ELSE 40 END) AS s,
+		repeat('y', CASE WHEN range < 2048 THEN 4 WHEN range < 4096 THEN 20 ELSE 40 END)::BLOB AS b
+	FROM range(6144)
+) TO '${__TEST_DIR__}/expr_prune_string_length.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_string_length.parquet'
+WHERE strlen(s) > 30
+----
+2048
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/expr_prune_string_length.parquet'
+WHERE octet_length(b) > 30
+----
+2048
+
+# Positive nan_count with finite bounds overrides can_have_nan=false during row group pruning
+# The fixture contains FLOAT f and DOUBLE d with [1, NaN, NULL], min=max=1 and nan_count=1.
+foreach column f d
+
+# row group pruning checks both the [min, max] and the NaN domain
+statement ok
+SET disabled_optimizers='statistics_propagation'
+
+# [1, 1] rejects > 1 but NaN does not - the row group must be read
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT ${column} FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/nan_count_bounds.parquet', can_have_nan=false) WHERE ${column} > 1
+----
+NaN
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+
+statement ok
+CALL truncate_sdb_logs()
+
+# both [1, 1] and NaN reject > 1 AND < 2 - the row group is skipped
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT ${column} FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/nan_count_bounds.parquet', can_have_nan=false) WHERE ${column} > 1 AND ${column} < 2
+----
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+SkipRowGroup	1
+
+statement ok
+CALL truncate_sdb_logs()
+
+statement ok
+SET disabled_optimizers=''
+
+endloop

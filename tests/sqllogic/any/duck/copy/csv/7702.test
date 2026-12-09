@@ -1,0 +1,16 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test for issue #7702
+
+query
+SELECT count(*) FROM read_csv_auto( ['${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/half1.csv', '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/half2.csv'], ignore_errors=true, sample_size=1);
+----
+9102
+
+query
+SELECT count(*) FROM read_csv_auto( ['${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/half2.csv', '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/half1.csv'], ignore_errors=true, sample_size=1);
+----
+9102

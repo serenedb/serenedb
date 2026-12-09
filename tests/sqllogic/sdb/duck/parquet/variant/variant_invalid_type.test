@@ -1,0 +1,24 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# these types are not supported by the Parquet variant spec - we need to convert them
+foreach unsupported_type ubigint uhugeint hugeint utinyint usmallint uinteger
+
+statement ok
+COPY (SELECT 1::${unsupported_type}::variant v) TO '${__TEST_DIR__}/invalid_parquet_variant.parquet';
+
+query
+SELECT v,
+	variant_typeof(v) =
+	CASE
+		WHEN '${unsupported_type}' = 'utinyint' THEN 'INT16'
+		WHEN '${unsupported_type}' = 'usmallint' THEN 'INT32'
+		ELSE 'INT64'
+	END
+FROM '${__TEST_DIR__}/invalid_parquet_variant.parquet'
+----
+1	t
+
+endloop

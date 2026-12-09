@@ -1,0 +1,240 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+control substitution on
+
+# description: Test JSON COPY
+
+# test automatic detection even with .gz
+statement ok
+create table integers as select 42 i
+
+statement ok
+copy integers to '${__TEST_DIR__}/integers.json.gz' (FORMAT JSON, COMPRESSION GZIP)
+
+statement ok
+delete from integers
+
+statement count 1
+copy integers from '${__TEST_DIR__}/integers.json.gz'
+
+query
+select i from integers
+----
+42
+
+# test writing all types to file
+statement ok
+create type small_enum as enum ('DUCK_DUCK_ENUM', 'GOOSE');
+
+statement ok
+copy (
+select * exclude (varchar, blob, bit, medium_enum, large_enum, hugeint, uhugeint, bignum)
+         replace (dec_18_6::DOUBLE as dec_18_6, dec38_10::DOUBLE as dec38_10)
+from test_all_types()
+) to '${__TEST_DIR__}/all_types.ndjson'
+
+statement ok
+create table roundtrip as
+select * exclude (varchar, blob, bit, medium_enum, large_enum, hugeint, uhugeint, bignum)
+         replace (dec_18_6::DOUBLE as dec_18_6, dec38_10::DOUBLE as dec38_10)
+from test_all_types()
+limit 0
+
+statement ok
+copy roundtrip from '${__TEST_DIR__}/all_types.ndjson'
+
+statement ok
+delete from roundtrip
+
+statement ok
+copy (
+select * exclude (varchar, blob, bit, medium_enum, large_enum, hugeint, uhugeint, bignum)
+         replace (dec_18_6::DOUBLE as dec_18_6, dec38_10::DOUBLE as dec38_10)
+from test_all_types()
+) to '${__TEST_DIR__}/all_types.json' (array true)
+
+statement ok
+copy roundtrip from '${__TEST_DIR__}/all_types.json' (array true)
+
+# test issue 18816
+statement ok
+copy (select 42 i)
+to '${__TEST_DIR__}/json_batch'
+(format json, per_thread_output true, overwrite true);
+
+statement ok
+copy (select 42 i)
+to '${__TEST_DIR__}/json_batch'
+(format json, per_thread_output true, append true);
+
+# test issue #6305
+statement ok
+copy (
+    select * from values
+    (uuid(), 10),
+    (uuid(), 10),
+    (uuid(), 15),
+    (uuid(), 5)
+    v (order_id, revenue)
+) to '${__TEST_DIR__}/query.json' (format json)
+
+query rowsort
+select typeof(order_id), revenue from '${__TEST_DIR__}/query.json'
+----
+UUID	10
+UUID	10
+UUID	15
+UUID	5
+
+# struct star expression should work too
+statement ok
+copy (
+    select v.* from values
+    ({order_id: uuid(), revenue: 10}),
+    ({order_id: uuid(), revenue: 10}),
+    ({order_id: uuid(), revenue: 15}),
+    ({order_id: uuid(), revenue: 5}),
+    t (v)
+) to '${__TEST_DIR__}/query.json' (format json)
+
+query rowsort
+select typeof(order_id), revenue from '${__TEST_DIR__}/query.json'
+----
+UUID	10
+UUID	10
+UUID	15
+UUID	5
+
+# exclude
+statement ok
+copy (
+    select order_id, * exclude (order_id) from values
+    (uuid(), 10),
+    (uuid(), 10),
+    (uuid(), 15),
+    (uuid(), 5)
+    v (order_id, revenue)
+) to '${__TEST_DIR__}/query.json' (format json)
+
+query rowsort
+select typeof(order_id), revenue from '${__TEST_DIR__}/query.json'
+----
+UUID	10
+UUID	10
+UUID	15
+UUID	5
+
+# and finally, replace
+statement ok
+copy (
+    select * replace (revenue + 1 as revenue) from values
+    (uuid(), 10),
+    (uuid(), 10),
+    (uuid(), 15),
+    (uuid(), 5)
+    v (order_id, revenue)
+) to '${__TEST_DIR__}/query.json' (format json)
+
+query rowsort
+select typeof(order_id), revenue from '${__TEST_DIR__}/query.json'
+----
+UUID	11
+UUID	11
+UUID	16
+UUID	6
+
+statement ok
+copy (select 42 as a, a + 1) to '${__TEST_DIR__}/out.json' (format json);
+
+query
+select * from '${__TEST_DIR__}/out.json'
+----
+42	43
+
+# test issue #20739
+statement ok
+copy (
+    select * from values (1) t1(key)
+) to '${__TEST_DIR__}/jsonl_files' (
+    format json,
+    file_size_bytes 100,
+    file_extension 'jsonl'
+);
+
+# the copy statement should have generated files with the 'jsonl' extension
+query
+select key from '${__TEST_DIR__}/jsonl_files/data_0.jsonl';
+----
+1
+
+statement ok
+create table conclusions (conclusion varchar)
+
+# works because we auto-detect by default
+statement ok
+copy conclusions from '${TEST_RESOURCES}/duckdb/data/json/top_level_array.json'
+
+# doesn't work if we disable auto-detection
+statement error
+copy conclusions from '${TEST_RESOURCES}/duckdb/data/json/top_level_array.json' (AUTO_DETECT FALSE)
+
+statement ok
+delete from conclusions;
+
+# and also if we say it's an array
+statement ok
+copy conclusions from '${TEST_RESOURCES}/duckdb/data/json/top_level_array.json' (ARRAY TRUE)
+
+query rowsort
+select * from conclusions
+----
+cancelled
+cancelled
+
+# same with ARRAY FALSE
+statement error
+copy conclusions from '${TEST_RESOURCES}/duckdb/data/json/top_level_array.json' (ARRAY FALSE)
+
+# we can also write JSON arrays instead of newline-delimited
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.json' (ARRAY TRUE)
+
+query rowsort
+select * from read_json_auto('${__TEST_DIR__}/my.json', format='array')
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+# compression stuff (cannot be empty)
+statement error
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.json' (COMPRESSION)
+
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.json.gz' (COMPRESSION GZIP)
+
+statement ok
+create table my_range (i bigint)
+
+statement ok
+copy my_range from '${__TEST_DIR__}/my.json.gz' (COMPRESSION GZIP)
+
+# we can auto-detect even though we have compressed
+statement ok
+select * from '${__TEST_DIR__}/my.json.gz'
+
+statement ok
+COPY (SELECT NULL AS a) TO '${__TEST_DIR__}/json_null.csv'
+
+query
+FROM '${__TEST_DIR__}/json_null.csv'
+----
+NULL

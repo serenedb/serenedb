@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Parquet interval round trip
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE IF NOT EXISTS intervals (i interval);
+
+statement ok
+INSERT INTO intervals VALUES
+       (interval '1' day),
+       (interval '00:00:01'),
+       (NULL),
+       (interval '0' month),
+       (interval '1' month)
+
+statement ok
+COPY intervals TO '${__TEST_DIR__}/intervals.parquet'
+
+query
+SELECT * FROM '${__TEST_DIR__}/intervals.parquet' ORDER BY 1
+----
+NULL
+00:00:00
+00:00:01
+1 day
+1 mon
+
+statement error
+COPY (SELECT -interval '1 day') TO '${__TEST_DIR__}/intervals.parquet'
+----
+<REGEX>:.*do not support negative intervals.*
+
+
+# Store complete days from a large microseconds component in Parquet's days field.
+statement ok
+COPY (SELECT INTERVAL '580063 hours 44 minutes 54 seconds' AS i) TO '${__TEST_DIR__}/large_interval.parquet'
+
+query
+SELECT i = INTERVAL '580063 hours 44 minutes 54 seconds',
+       datepart('month', i),
+       datepart('day', i),
+       datepart('hour', i),
+       datepart('minute', i),
+       datepart('second', i)
+FROM '${__TEST_DIR__}/large_interval.parquet'
+----
+t	0	24169	7	44	54

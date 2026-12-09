@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: The dictionaries of a file are decoded once for its claim readers, and only when a read needs them
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+SET VARIABLE file_size = (SELECT size FROM read_blob('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_claims.arrow'));
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+CALL enable_logging('FileSystem');
+
+# A read of the boolean column alone never touches the 680 KB dictionary
+query
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_claims.arrow') WHERE b;
+----
+405000
+
+query
+SELECT sum(bytes) < 500000 FROM sdb_logs_parsed('FileSystem')
+WHERE op = 'READ' AND path LIKE '%dictionary_claims.arrow%';
+----
+t
+
+# A footer that lists the dictionary block among the record batches is refused
+statement error names a dictionary batch as a record batch block
+SELECT k FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_dictionary_as_batch.arrow');
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT count(*), count(DISTINCT k) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_claims.arrow');
+----
+810000	20000
+
+# Shared buffers count their readers atomically only with C11 atomics, which MSVC lacks
+# Three claims of keys share one dictionary, so the file is read about once
+query
+SELECT sum(bytes) < getvariable('file_size') + 100000 FROM sdb_logs_parsed('FileSystem')
+WHERE op = 'READ' AND path LIKE '%dictionary_claims.arrow%';
+----
+t

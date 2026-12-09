@@ -1,0 +1,29 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+COPY (SELECT 1 as a, 2 as a, 3 as a) TO '${__TEST_DIR__}/dupe_cols.parquet';
+
+# The duplicate column(s) get `:{index}` appended to it
+query
+SELECT a, "a:1", "a:2" FROM '${__TEST_DIR__}/dupe_cols.parquet';
+----
+1	2	3
+
+statement ok
+COPY (SELECT 1 as a, 2 as a, 3 as "a:1") TO '${__TEST_DIR__}/dupe_cols.parquet';
+
+query
+SELECT a, "a:2", "a:1" FROM '${__TEST_DIR__}/dupe_cols.parquet';
+----
+1	2	3
+
+statement ok
+COPY (SELECT 1 as a, 3 as "a:1", 2 as a) TO '${__TEST_DIR__}/dupe_cols.parquet';
+
+query
+SELECT a, "a:1", "a:2" FROM '${__TEST_DIR__}/dupe_cols.parquet';
+----
+1	3	2

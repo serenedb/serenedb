@@ -1,0 +1,66 @@
+show-column-names false
+
+# description: Test Regex Optimization Rules
+
+statement ok
+CREATE TABLE test(s VARCHAR);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+INSERT INTO test VALUES ('aaa');
+
+statement ok
+DELETE FROM test;
+
+statement ok
+INSERT INTO test VALUES ('aaa'), ('a.a'), ('baba'), ('abba'), ('a\.a'), ('a_a');
+
+statement ok
+DELETE from test;
+
+# Test matching newlines with and without 's' option
+
+# inserts 'aaa\naaa'
+statement ok
+insert into test values (concat('aaa', chr(10), 'aaa'));
+
+query
+select count(s) from test where regexp_matches(s, 'aaa');
+----
+1
+
+# no matches since 's' option not passed
+query
+select count(s) from test where regexp_matches(s, 'aaa.');
+----
+0
+
+# 's' option passed, so we match the string aaa\naaa
+query
+select count(s) from test where regexp_matches(s, 'aaa.', 's');
+----
+1 
+
+# when regexp_matches arguments are incorrect, an error is produced
+statement error
+select count(s) from test where regexp_matches(s);
+
+# when regexp_matches arguments are incorrect, an error is produced
+statement error
+select count(s) from test where regexp_matches('aaa');
+
+# Test regexp_matches with flags (like 'm') is properly optimized to contains
+statement ok
+DELETE FROM test;
+
+statement ok
+INSERT INTO test VALUES ('hello world'), ('test'), ('hello again');
+
+# This used to trigger a debug assertion
+query
+WITH fetch_schema AS (
+  SELECT s FROM test WHERE regexp_matches(s, 'hello', 'm')
+) SELECT * FROM fetch_schema LIMIT 0;
+----

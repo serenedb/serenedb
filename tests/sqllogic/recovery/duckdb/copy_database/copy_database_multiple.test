@@ -1,0 +1,27 @@
+mode skip https://github.com/serenedb/serenedb/issues/3068
+show-column-names false
+control comparemode duckdb
+
+# description: Run the same COPY FROM DATABASE multiple times
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+CREATE TABLE db1.tbl1 AS FROM range(3) r(i);
+
+statement ok
+COPY FROM DATABASE db1 TO db2;
+
+statement error Table with name "tbl1" already exists!
+COPY FROM DATABASE db1 TO db2;
+
+query rowsort
+FROM db2.tbl1
+----
+0
+1
+2

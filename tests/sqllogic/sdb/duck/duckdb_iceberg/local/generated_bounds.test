@@ -1,0 +1,28 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query
+SELECT
+	COUNT(*)
+FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/generated_bounds')
+WHERE
+	block_number BETWEEN 5000000 AND 5000100;
+----
+0
+
+query rowsort
+select lower_bound FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/generated_bounds') where column_name = 'block_number' offset 2999 limit 2
+----
+299901
+300001
+
+# Only after 3000 rows this bound gets written
+query rowsort
+select lower_bound FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/generated_bounds') where column_name = 'from' offset 2999 limit 2
+----
+0x0000000000000000000000000000000000000bb8
+NULL

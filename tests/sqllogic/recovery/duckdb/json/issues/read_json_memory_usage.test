@@ -1,0 +1,38 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test JSON memory usage (internal issue #1683)
+
+statement ok
+SET memory_limit='200MiB';
+
+query rowsort
+SELECT * FROM read_json_objects('${TEST_RESOURCES}/duckdb/data/json/example_rn.ndjson', format='nd');
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+statement ok
+SET memory_limit='50MiB';
+
+query
+SELECT count(*) FROM read_json_objects('${TEST_RESOURCES}/duckdb/data/json/example_rn.ndjson', format='nd');
+----
+5
+
+statement ok
+RESET memory_limit;
+
+statement ok
+COPY (SELECT repeat('x', 60000000) AS s) TO '${__TEST_DIR__}/big_record.ndjson' (FORMAT json);
+
+statement ok
+SET memory_limit='50MiB';
+
+statement error
+SELECT length(json) FROM read_json_objects('${__TEST_DIR__}/big_record.ndjson', format='nd', maximum_object_size=100000000);

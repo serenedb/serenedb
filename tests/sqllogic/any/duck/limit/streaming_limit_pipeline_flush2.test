@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Test that pipeline correctly flushes operators, see https://github.com/duckdb/duckdb/issues/25306
+
+query
+SELECT count(*), sum(x)
+         FROM (
+             SELECT unnest(range(200000)) AS u, x
+             FROM (
+                 SELECT lead(i, 1, 7) OVER () AS x
+                 FROM range(1) t(i)
+             )
+             LIMIT 200001
+         );
+----
+200000	1400000

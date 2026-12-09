@@ -1,0 +1,23 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: An empty first line that fails its cast is rejected at the file start with an empty line text
+
+statement ok
+COPY (SELECT chr(10) || '1' || chr(10) || '2' AS line) TO '${__TEST_DIR__}/empty_first.csv' (HEADER false, QUOTE '', DELIMITER '|');
+
+query
+SELECT a FROM read_csv('${__TEST_DIR__}/empty_first.csv', columns = {'a': 'INTEGER'}, header = false, auto_detect = false, force_not_null = ['a'], store_rejects = true, rejects_table = 'empty_rejects', rejects_scan = 'empty_scans') ORDER BY a
+----
+1
+2
+
+query
+SELECT line, line_byte_position, byte_position, error_type, column_name, csv_line FROM empty_rejects
+----
+1	1	1	CAST	a	(empty)
+
+statement error CSV Error on Line: 1
+SELECT a FROM read_csv('${__TEST_DIR__}/empty_first.csv', columns = {'a': 'INTEGER'}, header = false, auto_detect = false, force_not_null = ['a'])

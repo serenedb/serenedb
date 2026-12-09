@@ -1,0 +1,168 @@
+show-column-names false
+
+control substitution on
+
+# description: Test sniff_csv function with user set options
+
+# requires notwindows because tests will return \r\n to be used in the parameters
+# Test user giving wrong option
+statement error It was not possible to automatically detect the CSV parsing dialect
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim = ',');
+
+# Test user giving options that are also sniffed
+
+# delimiter
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(column00,BIGINT)","(column01,BIGINT)","(column02,BIGINT)","(column03,BIGINT)","(column04,BIGINT)","(column05,DOUBLE)","(column06,DOUBLE)","(column07,DOUBLE)","(column08,VARCHAR)","(column09,VARCHAR)","(column10,DATE)","(column11,DATE)","(column12,DATE)","(column13,VARCHAR)","(column14,VARCHAR)","(column15,VARCHAR)"}	%Y-%m-%d	NULL	delim='|'	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'column00': 'BIGINT', 'column01': 'BIGINT', 'column02': 'BIGINT', 'column03': 'BIGINT', 'column04': 'BIGINT', 'column05': 'DOUBLE', 'column06': 'DOUBLE', 'column07': 'DOUBLE', 'column08': 'VARCHAR', 'column09': 'VARCHAR', 'column10': 'DATE', 'column11': 'DATE', 'column12': 'DATE', 'column13': 'VARCHAR', 'column14': 'VARCHAR', 'column15': 'VARCHAR'}, dateformat='%Y-%m-%d', delim='|');
+
+# quote
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', quote='"');
+----
+|	"	(empty)	\\n	(empty)	0	f	{"(column00,BIGINT)","(column01,BIGINT)","(column02,BIGINT)","(column03,BIGINT)","(column04,BIGINT)","(column05,DOUBLE)","(column06,DOUBLE)","(column07,DOUBLE)","(column08,VARCHAR)","(column09,VARCHAR)","(column10,DATE)","(column11,DATE)","(column12,DATE)","(column13,VARCHAR)","(column14,VARCHAR)","(column15,VARCHAR)"}	%Y-%m-%d	NULL	quote='"'	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'column00': 'BIGINT', 'column01': 'BIGINT', 'column02': 'BIGINT', 'column03': 'BIGINT', 'column04': 'BIGINT', 'column05': 'DOUBLE', 'column06': 'DOUBLE', 'column07': 'DOUBLE', 'column08': 'VARCHAR', 'column09': 'VARCHAR', 'column10': 'DATE', 'column11': 'DATE', 'column12': 'DATE', 'column13': 'VARCHAR', 'column14': 'VARCHAR', 'column15': 'VARCHAR'}, dateformat='%Y-%m-%d', quote='"');
+
+# escape
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', escape='"');
+----
+|	"	"	\\n	(empty)	0	f	{"(column00,BIGINT)","(column01,BIGINT)","(column02,BIGINT)","(column03,BIGINT)","(column04,BIGINT)","(column05,DOUBLE)","(column06,DOUBLE)","(column07,DOUBLE)","(column08,VARCHAR)","(column09,VARCHAR)","(column10,DATE)","(column11,DATE)","(column12,DATE)","(column13,VARCHAR)","(column14,VARCHAR)","(column15,VARCHAR)"}	%Y-%m-%d	NULL	escape='"'	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='"', new_line='\\n', skip=0, comment='', header=false, columns={'column00': 'BIGINT', 'column01': 'BIGINT', 'column02': 'BIGINT', 'column03': 'BIGINT', 'column04': 'BIGINT', 'column05': 'DOUBLE', 'column06': 'DOUBLE', 'column07': 'DOUBLE', 'column08': 'VARCHAR', 'column09': 'VARCHAR', 'column10': 'DATE', 'column11': 'DATE', 'column12': 'DATE', 'column13': 'VARCHAR', 'column14': 'VARCHAR', 'column15': 'VARCHAR'}, dateformat='%Y-%m-%d', escape='"');
+
+# column names
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', escape='"');
+----
+|	"	"	\\n	(empty)	0	f	{"(column00,BIGINT)","(column01,BIGINT)","(column02,BIGINT)","(column03,BIGINT)","(column04,BIGINT)","(column05,DOUBLE)","(column06,DOUBLE)","(column07,DOUBLE)","(column08,VARCHAR)","(column09,VARCHAR)","(column10,DATE)","(column11,DATE)","(column12,DATE)","(column13,VARCHAR)","(column14,VARCHAR)","(column15,VARCHAR)"}	%Y-%m-%d	NULL	escape='"'	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='"', new_line='\\n', skip=0, comment='', header=false, columns={'column00': 'BIGINT', 'column01': 'BIGINT', 'column02': 'BIGINT', 'column03': 'BIGINT', 'column04': 'BIGINT', 'column05': 'DOUBLE', 'column06': 'DOUBLE', 'column07': 'DOUBLE', 'column08': 'VARCHAR', 'column09': 'VARCHAR', 'column10': 'DATE', 'column11': 'DATE', 'column12': 'DATE', 'column13': 'VARCHAR', 'column14': 'VARCHAR', 'column15': 'VARCHAR'}, dateformat='%Y-%m-%d', escape='"');
+
+# column names and types
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', names=['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11', 'c12', 'c13', 'c14', 'c15', 'c16']);
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(c1,BIGINT)","(c2,BIGINT)","(c3,BIGINT)","(c4,BIGINT)","(c5,BIGINT)","(c6,DOUBLE)","(c7,DOUBLE)","(c8,DOUBLE)","(c9,VARCHAR)","(c10,VARCHAR)","(c11,DATE)","(c12,DATE)","(c13,DATE)","(c14,VARCHAR)","(c15,VARCHAR)","(c16,VARCHAR)"}	%Y-%m-%d	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'c1': 'BIGINT', 'c2': 'BIGINT', 'c3': 'BIGINT', 'c4': 'BIGINT', 'c5': 'BIGINT', 'c6': 'DOUBLE', 'c7': 'DOUBLE', 'c8': 'DOUBLE', 'c9': 'VARCHAR', 'c10': 'VARCHAR', 'c11': 'DATE', 'c12': 'DATE', 'c13': 'DATE', 'c14': 'VARCHAR', 'c15': 'VARCHAR', 'c16': 'VARCHAR'}, dateformat='%Y-%m-%d');
+
+query
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='"', escape='"', new_line='\n', skip=0, header=false, columns={'c1': 'BIGINT', 'c2': 'BIGINT', 'c3': 'BIGINT', 'c4': 'BIGINT', 'c5': 'BIGINT', 'c6': 'DOUBLE', 'c7': 'DOUBLE', 'c8': 'DOUBLE', 'c9': 'VARCHAR', 'c10': 'VARCHAR', 'c11': 'DATE', 'c12': 'DATE', 'c13': 'DATE', 'c14': 'VARCHAR', 'c15': 'VARCHAR', 'c16': 'VARCHAR'}, dateformat='%Y-%m-%d') limit 1;
+----
+1	15519	785	1	17	24386.67	0.04	0.02	N	O	1996-03-13	1996-02-12	1996-03-22	DELIVER IN PERSON	TRUCK	egular courts above the
+
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', columns={'c1': 'BIGINT', 'c2': 'BIGINT', 'c3': 'BIGINT', 'c4': 'BIGINT', 'c5': 'BIGINT', 'c6': 'DOUBLE', 'c7': 'DOUBLE', 'c8': 'DOUBLE', 'c9': 'VARCHAR', 'c10': 'VARCHAR', 'c11': 'DATE', 'c12': 'DATE', 'c13': 'DATE', 'c14': 'VARCHAR', 'c15': 'VARCHAR', 'c16': 'VARCHAR'});
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(c1,BIGINT)","(c2,BIGINT)","(c3,BIGINT)","(c4,BIGINT)","(c5,BIGINT)","(c6,DOUBLE)","(c7,DOUBLE)","(c8,DOUBLE)","(c9,VARCHAR)","(c10,VARCHAR)","(c11,DATE)","(c12,DATE)","(c13,DATE)","(c14,VARCHAR)","(c15,VARCHAR)","(c16,VARCHAR)"}	%Y-%m-%d	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'c1': 'BIGINT', 'c2': 'BIGINT', 'c3': 'BIGINT', 'c4': 'BIGINT', 'c5': 'BIGINT', 'c6': 'DOUBLE', 'c7': 'DOUBLE', 'c8': 'DOUBLE', 'c9': 'VARCHAR', 'c10': 'VARCHAR', 'c11': 'DATE', 'c12': 'DATE', 'c13': 'DATE', 'c14': 'VARCHAR', 'c15': 'VARCHAR', 'c16': 'VARCHAR'}, dateformat='%Y-%m-%d');
+
+# skip rows
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', skip=1);
+----
+|	(empty)	(empty)	\\n	(empty)	1	f	{"(column00,BIGINT)","(column01,BIGINT)","(column02,BIGINT)","(column03,BIGINT)","(column04,BIGINT)","(column05,DOUBLE)","(column06,DOUBLE)","(column07,DOUBLE)","(column08,VARCHAR)","(column09,VARCHAR)","(column10,DATE)","(column11,DATE)","(column12,DATE)","(column13,VARCHAR)","(column14,VARCHAR)","(column15,VARCHAR)"}	%Y-%m-%d	NULL	skip=1	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', comment='', header=false, columns={'column00': 'BIGINT', 'column01': 'BIGINT', 'column02': 'BIGINT', 'column03': 'BIGINT', 'column04': 'BIGINT', 'column05': 'DOUBLE', 'column06': 'DOUBLE', 'column07': 'DOUBLE', 'column08': 'VARCHAR', 'column09': 'VARCHAR', 'column10': 'DATE', 'column11': 'DATE', 'column12': 'DATE', 'column13': 'VARCHAR', 'column14': 'VARCHAR', 'column15': 'VARCHAR'}, dateformat='%Y-%m-%d', skip=1);
+
+# header exists
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', header=true);
+----
+|	(empty)	(empty)	\\n	(empty)	0	t	{"(1,BIGINT)","(15519,BIGINT)","(785,BIGINT)","(1_1,BIGINT)","(17,BIGINT)","(24386.670000,DOUBLE)","(0.040000,DOUBLE)","(0.020000,DOUBLE)","(N,VARCHAR)","(O,VARCHAR)","(1996-03-13,DATE)","(1996-02-12,DATE)","(1996-03-22,DATE)","(\\"DELIVER IN PERSON\\",VARCHAR)","(TRUCK,VARCHAR)","(\\"egular courts above the\\",VARCHAR)"}	%Y-%m-%d	NULL	header=true	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', columns={'1': 'BIGINT', '15519': 'BIGINT', '785': 'BIGINT', '1_1': 'BIGINT', '17': 'BIGINT', '24386.670000': 'DOUBLE', '0.040000': 'DOUBLE', '0.020000': 'DOUBLE', 'N': 'VARCHAR', 'O': 'VARCHAR', '1996-03-13': 'DATE', '1996-02-12': 'DATE', '1996-03-22': 'DATE', 'DELIVER IN PERSON': 'VARCHAR', 'TRUCK': 'VARCHAR', 'egular courts above the': 'VARCHAR'}, dateformat='%Y-%m-%d', header=true);
+
+# timestampformat
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_yyyy.mm.dd.csv', dateformat='%Y.%m.%d')
+----
+,	(empty)	(empty)	\\n	(empty)	0	t	{"(a,BIGINT)","(b,VARCHAR)","(t,TIME)","(d,DATE)","(ts,TIMESTAMP)"}	%Y.%m.%d	%Y.%m.%d %H:%M:%S	dateformat='%Y.%m.%d'	FROM read_csv('<slt:ignore>data/csv/auto/time_date_timestamp_yyyy.mm.dd.csv', auto_detect=false, delim=',', quote='', escape='', new_line='\\n', skip=0, comment='', header=true, columns={'a': 'BIGINT', 'b': 'VARCHAR', 't': 'TIME', 'd': 'DATE', 'ts': 'TIMESTAMP'}, timestampformat='%Y.%m.%d %H:%M:%S', dateformat='%Y.%m.%d');
+
+# dateformat
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_yyyy.mm.dd.csv', timestampformat='%Y.%m.%d %H:%M:%S')
+----
+,	(empty)	(empty)	\\n	(empty)	0	t	{"(a,BIGINT)","(b,VARCHAR)","(t,TIME)","(d,DATE)","(ts,TIMESTAMP)"}	%Y.%m.%d	%Y.%m.%d %H:%M:%S	timestampformat='%Y.%m.%d %H:%M:%S'	FROM read_csv('<slt:ignore>data/csv/auto/time_date_timestamp_yyyy.mm.dd.csv', auto_detect=false, delim=',', quote='', escape='', new_line='\\n', skip=0, comment='', header=true, columns={'a': 'BIGINT', 'b': 'VARCHAR', 't': 'TIME', 'd': 'DATE', 'ts': 'TIMESTAMP'}, dateformat='%Y.%m.%d', timestampformat='%Y.%m.%d %H:%M:%S');
+
+# Test a combination
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_yyyy.mm.dd.csv', dateformat='%Y.%m.%d', timestampformat='%Y.%m.%d %H:%M:%S')
+----
+,	(empty)	(empty)	\\n	(empty)	0	t	{"(a,BIGINT)","(b,VARCHAR)","(t,TIME)","(d,DATE)","(ts,TIMESTAMP)"}	%Y.%m.%d	%Y.%m.%d %H:%M:%S	dateformat='%Y.%m.%d', timestampformat='%Y.%m.%d %H:%M:%S'	FROM read_csv('<slt:ignore>data/csv/auto/time_date_timestamp_yyyy.mm.dd.csv', auto_detect=false, delim=',', quote='', escape='', new_line='\\n', skip=0, comment='', header=true, columns={'a': 'BIGINT', 'b': 'VARCHAR', 't': 'TIME', 'd': 'DATE', 'ts': 'TIMESTAMP'}, dateformat='%Y.%m.%d', timestampformat='%Y.%m.%d %H:%M:%S');
+
+query
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_yyyy.mm.dd.csv', auto_detect=false, delim=',', quote='"', escape='"', new_line='\n', skip=0, header=true, columns={'a': 'BIGINT', 'b': 'VARCHAR', 't': 'TIME', 'd': 'DATE', 'ts': 'TIMESTAMP'}, timestampformat='%Y.%m.%d %H:%M:%S', dateformat='%Y.%m.%d') order by all limit 1;
+----
+123	TEST2	12:12:12	2000-01-01	2000-01-01 12:12:00
+
+# test auto_detect=false (that's illegal sir)
+statement error sniff_csv function does not accept auto_detect variable set to false
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', columns={'c1': 'BIGINT', 'c2': 'BIGINT', 'c3': 'BIGINT', 'c4': 'BIGINT', 'c5': 'BIGINT', 'c6': 'DOUBLE', 'c7': 'DOUBLE', 'c8': 'DOUBLE', 'c9': 'VARCHAR', 'c10': 'VARCHAR', 'c11': 'DATE', 'c12': 'DATE', 'c13': 'DATE', 'c14': 'VARCHAR', 'c15': 'VARCHAR', 'c16': 'VARCHAR'}, auto_detect = false);
+
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', columns={'c1': 'BIGINT', 'c2': 'BIGINT', 'c3': 'BIGINT', 'c4': 'BIGINT', 'c5': 'BIGINT', 'c6': 'DOUBLE', 'c7': 'DOUBLE', 'c8': 'DOUBLE', 'c9': 'VARCHAR', 'c10': 'VARCHAR', 'c11': 'DATE', 'c12': 'DATE', 'c13': 'DATE', 'c14': 'VARCHAR', 'c15': 'VARCHAR', 'c16': 'VARCHAR'}, auto_detect = true);
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(c1,BIGINT)","(c2,BIGINT)","(c3,BIGINT)","(c4,BIGINT)","(c5,BIGINT)","(c6,DOUBLE)","(c7,DOUBLE)","(c8,DOUBLE)","(c9,VARCHAR)","(c10,VARCHAR)","(c11,DATE)","(c12,DATE)","(c13,DATE)","(c14,VARCHAR)","(c15,VARCHAR)","(c16,VARCHAR)"}	%Y-%m-%d	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'c1': 'BIGINT', 'c2': 'BIGINT', 'c3': 'BIGINT', 'c4': 'BIGINT', 'c5': 'BIGINT', 'c6': 'DOUBLE', 'c7': 'DOUBLE', 'c8': 'DOUBLE', 'c9': 'VARCHAR', 'c10': 'VARCHAR', 'c11': 'DATE', 'c12': 'DATE', 'c13': 'DATE', 'c14': 'VARCHAR', 'c15': 'VARCHAR', 'c16': 'VARCHAR'}, dateformat='%Y-%m-%d');
+
+# auto_type_candidates
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/autotypecandidates.csv', auto_type_candidates=['SMALLINT','BIGINT', 'DOUBLE', 'FLOAT','VARCHAR']);
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(column0,SMALLINT)","(column1,FLOAT)","(column2,VARCHAR)"}	NULL	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/autotypecandidates.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'column0': 'SMALLINT', 'column1': 'FLOAT', 'column2': 'VARCHAR'});
+
+query
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/autotypecandidates.csv', auto_detect=false, delim='|', quote='"', escape='"', new_line='\n', skip=0, header=false, columns={'column0': 'SMALLINT', 'column1': 'FLOAT', 'column2': 'VARCHAR'});
+----
+1	1.1	bla
+
+# don't accept globs
+statement error sniff_csv does not operate on more than one file yet
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/hive-partitioning/simple/*/*/test.csv');
+
+# don't accept madeup options
+statement error Invalid named parameter "oop" for function sniff_csv
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/autotypecandidates.csv', oop = True);
+
+# Ignore multi-partitioning options (maybe even error on them?)
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/autotypecandidates.csv', HIVE_PARTITIONING=1);
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(column0,BIGINT)","(column1,DOUBLE)","(column2,VARCHAR)"}	NULL	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/autotypecandidates.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'column0': 'BIGINT', 'column1': 'DOUBLE', 'column2': 'VARCHAR'});
+
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', types=['INTEGER','BIGINT','BIGINT','BIGINT','BIGINT', 'DOUBLE','DOUBLE','DOUBLE','VARCHAR', 'VARCHAR','DATE', 'DATE',  'DATE', 'VARCHAR',  'VARCHAR', 'VARCHAR']);
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(column00,INTEGER)","(column01,BIGINT)","(column02,BIGINT)","(column03,BIGINT)","(column04,BIGINT)","(column05,DOUBLE)","(column06,DOUBLE)","(column07,DOUBLE)","(column08,VARCHAR)","(column09,VARCHAR)","(column10,DATE)","(column11,DATE)","(column12,DATE)","(column13,VARCHAR)","(column14,VARCHAR)","(column15,VARCHAR)"}	%Y-%m-%d	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'column00': 'INTEGER', 'column01': 'BIGINT', 'column02': 'BIGINT', 'column03': 'BIGINT', 'column04': 'BIGINT', 'column05': 'DOUBLE', 'column06': 'DOUBLE', 'column07': 'DOUBLE', 'column08': 'VARCHAR', 'column09': 'VARCHAR', 'column10': 'DATE', 'column11': 'DATE', 'column12': 'DATE', 'column13': 'VARCHAR', 'column14': 'VARCHAR', 'column15': 'VARCHAR'}, dateformat='%Y-%m-%d');
+
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', dtypes=['INTEGER','BIGINT','BIGINT','BIGINT','BIGINT', 'DOUBLE','DOUBLE','DOUBLE','VARCHAR', 'VARCHAR','DATE', 'DATE',  'DATE', 'VARCHAR',  'VARCHAR', 'VARCHAR']);
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(column00,INTEGER)","(column01,BIGINT)","(column02,BIGINT)","(column03,BIGINT)","(column04,BIGINT)","(column05,DOUBLE)","(column06,DOUBLE)","(column07,DOUBLE)","(column08,VARCHAR)","(column09,VARCHAR)","(column10,DATE)","(column11,DATE)","(column12,DATE)","(column13,VARCHAR)","(column14,VARCHAR)","(column15,VARCHAR)"}	%Y-%m-%d	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'column00': 'INTEGER', 'column01': 'BIGINT', 'column02': 'BIGINT', 'column03': 'BIGINT', 'column04': 'BIGINT', 'column05': 'DOUBLE', 'column06': 'DOUBLE', 'column07': 'DOUBLE', 'column08': 'VARCHAR', 'column09': 'VARCHAR', 'column10': 'DATE', 'column11': 'DATE', 'column12': 'DATE', 'column13': 'VARCHAR', 'column14': 'VARCHAR', 'column15': 'VARCHAR'}, dateformat='%Y-%m-%d');
+
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', column_types=['INTEGER','BIGINT','BIGINT','BIGINT','BIGINT', 'DOUBLE','DOUBLE','DOUBLE','VARCHAR', 'VARCHAR','DATE', 'DATE',  'DATE', 'VARCHAR',  'VARCHAR', 'VARCHAR']);
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(column00,INTEGER)","(column01,BIGINT)","(column02,BIGINT)","(column03,BIGINT)","(column04,BIGINT)","(column05,DOUBLE)","(column06,DOUBLE)","(column07,DOUBLE)","(column08,VARCHAR)","(column09,VARCHAR)","(column10,DATE)","(column11,DATE)","(column12,DATE)","(column13,VARCHAR)","(column14,VARCHAR)","(column15,VARCHAR)"}	%Y-%m-%d	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'column00': 'INTEGER', 'column01': 'BIGINT', 'column02': 'BIGINT', 'column03': 'BIGINT', 'column04': 'BIGINT', 'column05': 'DOUBLE', 'column06': 'DOUBLE', 'column07': 'DOUBLE', 'column08': 'VARCHAR', 'column09': 'VARCHAR', 'column10': 'DATE', 'column11': 'DATE', 'column12': 'DATE', 'column13': 'VARCHAR', 'column14': 'VARCHAR', 'column15': 'VARCHAR'}, dateformat='%Y-%m-%d');
+
+query
+FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', names=['c01','c02','c03','c04','c5', 'c06','c07','c08','c09', 'c10','c11', 'c12',  'c13', 'c14',  'c15', 'c16']);
+----
+|	(empty)	(empty)	\\n	(empty)	0	f	{"(c01,BIGINT)","(c02,BIGINT)","(c03,BIGINT)","(c04,BIGINT)","(c5,BIGINT)","(c06,DOUBLE)","(c07,DOUBLE)","(c08,DOUBLE)","(c09,VARCHAR)","(c10,VARCHAR)","(c11,DATE)","(c12,DATE)","(c13,DATE)","(c14,VARCHAR)","(c15,VARCHAR)","(c16,VARCHAR)"}	%Y-%m-%d	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'c01': 'BIGINT', 'c02': 'BIGINT', 'c03': 'BIGINT', 'c04': 'BIGINT', 'c5': 'BIGINT', 'c06': 'DOUBLE', 'c07': 'DOUBLE', 'c08': 'DOUBLE', 'c09': 'VARCHAR', 'c10': 'VARCHAR', 'c11': 'DATE', 'c12': 'DATE', 'c13': 'DATE', 'c14': 'VARCHAR', 'c15': 'VARCHAR', 'c16': 'VARCHAR'}, dateformat='%Y-%m-%d');
+
+# Test that rejects returs correct values
+
+query
+SELECT delimiter FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/ignore_errors.csv');
+----
+;
+
+query
+SELECT delimiter FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/ignore_errors.csv', ignore_errors=true);
+----
+;
+
+query
+SELECT delimiter FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/ignore_errors.csv', store_rejects=true);
+----
+;
+
+query
+SELECT delimiter FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/ignore_errors.csv', rejects_scan='a_1');
+----
+;
+
+query
+SELECT delimiter FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/ignore_errors.csv', rejects_table='a_2');
+----
+;

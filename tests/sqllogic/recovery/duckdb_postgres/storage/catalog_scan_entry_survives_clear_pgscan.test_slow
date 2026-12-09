@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: PostgresCatalogSet::Scan entries must survive a concurrent pg_clear_cache()
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s
+
+statement ok
+DROP TABLE IF EXISTS scan_survives_clear_tbl
+
+statement ok
+CREATE TABLE scan_survives_clear_tbl AS SELECT 1 AS x
+
+query
+SELECT count(*) >= 0 FROM sdb_tables()
+----
+1
+
+statement ok
+CALL pg_clear_cache()
+
+query
+SELECT table_name FROM sdb_tables() WHERE table_name = 'scan_survives_clear_tbl'
+----
+scan_survives_clear_tbl
+
+statement ok
+DROP TABLE scan_survives_clear_tbl

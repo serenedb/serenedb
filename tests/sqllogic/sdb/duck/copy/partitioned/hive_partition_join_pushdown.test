@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test pruning of hive partitions through join conditions
+
+# partitions
+statement ok
+CREATE TABLE tbl AS SELECT i//1000 AS partition, i FROM range(10000) t(i)
+
+statement ok
+COPY tbl TO '${__TEST_DIR__}/partition_join_pushdown' (FORMAT parquet, PARTITION_BY (partition))
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT COUNT(*), MIN(partition), MAX(partition), SUM(i)
+FROM '${__TEST_DIR__}/partition_join_pushdown/**/*.parquet'
+----
+analyzed_plan	<REGEX>:.*Total Files Read.*10.*
+
+query
+SELECT COUNT(*), MIN(partition), MAX(partition), SUM(i)
+FROM '${__TEST_DIR__}/partition_join_pushdown/**/*.parquet'
+WHERE partition=(SELECT MAX(partition) FROM tbl)
+----
+1000	9	9	9499500
+
+query
+EXPLAIN ANALYZE SELECT COUNT(*), MIN(partition), MAX(partition), SUM(i)
+FROM '${__TEST_DIR__}/partition_join_pushdown/**/*.parquet'
+WHERE partition=(SELECT MAX(partition) FROM tbl)
+----
+analyzed_plan	<REGEX>:.*Total Files Read.*1.*
+
+query
+SELECT COUNT(*), MIN(partition), MAX(partition), SUM(i)
+FROM '${__TEST_DIR__}/partition_join_pushdown/**/*.parquet'
+WHERE i>=9980 AND partition=(SELECT MAX(partition) FROM tbl)
+----
+20	9	9	199790

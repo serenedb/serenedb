@@ -9,16 +9,17 @@ import services
 from .. import reports
 from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
 from ..servers import RestartingServer, Server, ServerPool, private_outcome
-from . import plan, skipped
-from .duckdb import THREADS
+from . import Skip, plan, skipped
 
 ENGINES = ("pg-wire-simple", "pg-wire-extended")
 DUCK_ENGINE = "duckdb"
+THREADS = {"SLURM_CPUS_ON_NODE": str(min(os.cpu_count() or 16, 16))}
 PLANNED_EXITS = (0, 75)
 STATEFUL_SERVICES = ("minio", "azurite", "iceberg", "postgres", "clickhouse")
 INFERENCE_CPUS = {"svc:ollama": 8, "svc:kev": 8}
 INFERENCE_TIMEOUT = 900.0
 CORPUS = "any/sqlite/"
+CORPUS_DIR = "tests/sqllogic/any/pg/sqlite"
 CORPUS_SECONDS_PER_MB = 18.0
 PART_SECONDS = 10.0
 MAX_PARTS = 64
@@ -60,6 +61,23 @@ def generated_tests(ctx, command, only=None, engine="serenedb"):
         target = base / rel.with_suffix(".gen.test")
         subprocess.run(["python3", str(base / "generated.py"), command, str(generator), str(target),
                         engine], check=True)
+
+
+def file_skip(path):
+    with open(path, errors="replace") as fh:
+        records = (line.split() for line in fh if not line.startswith("#"))
+        first = next((words for words in records if words), [])
+        if first[:2] != ["mode", "skip"]:
+            return None
+        depth = 1
+        for words in records:
+            if words[:2] == ["mode", "skip"]:
+                depth += 1
+            elif words == ["mode", "unskip"]:
+                depth -= 1
+                if depth == 0:
+                    return None
+    return Skip(str(path), "mode skip", " ".join(first[2:]) or "no reason given")
 
 
 def find_tests(root, fast):
@@ -138,9 +156,11 @@ class PostgresReference(ExternalServer):
     def start(self, ctx):
         image = f"serenedb/serenedb-test-postgres:{services.fixture_image_tag('postgres')}"
         ctx.tmp_root.chmod(0o755)
+        resources = ctx.root / services.TEST_RESOURCES
         name = self.services.run("pgref", image, "-c", "max_connections=900", ports=(5432,), extra=[
             "--tmpfs", "/var/lib/postgresql:size=16g",
             "-v", f"{ctx.tmp_root}:{ctx.tmp_root}",
+            "-v", f"{resources}:{resources}:ro",
             "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_DB=postgres"])
         services.wait_for("PostgreSQL", lambda: subprocess.run(
             ["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
@@ -162,7 +182,7 @@ def service_fixture_names(path, biglake):
 def service_factories(biglake):
     factories = {}
     for name in ("minio", "azurite", "iceberg", "ollama", "kev", "postgres", "clickhouse",
-                 "iceberg-data", "biglake"):
+                 "iceberg-data", "resources", "biglake"):
         factories[f"svc:{name}"] = (lambda n: lambda ctx: ServicesFixture(ctx, [n]))(name)
     return factories
 
@@ -222,10 +242,7 @@ def unit_timeout(args, timeout, path, env=None):
 
 
 def check_out_corpus(ctx):
-    subprocess.run(["git", "-C", str(ctx.root), "submodule", "update", "--init", "--checkout",
-                    "--depth=1", "tests/sqllogic/any/pg/sqlite"], check=True)
-    subprocess.run(["git", "-C", str(sqllogic_dir(ctx) / "any" / "pg" / "sqlite"), "checkout-index",
-                    "--all", "--quiet"], check=True)
+    services.check_out(ctx.root, CORPUS_DIR)
 
 
 def engines(args):
@@ -252,9 +269,10 @@ def sqllogic_units(ctx, args, skips):
             continue
         if args.biglake and "svc:biglake" not in fixtures:
             continue
+        own = file_skip(path)
         for engine in engines(args):
             uid = f"sqllogic:{engine}:{rel}"
-            skip = skipped(skips, uid)
+            skip = own or skipped(skips, uid)
             if skip:
                 ctx.skips.append((uid, skip))
                 continue
@@ -289,17 +307,22 @@ def postgres_units(ctx, args, skips):
         rel = str(path.relative_to(base))
         if CORPUS in rel and not args.corpus:
             continue
+        try:
+            fixtures = service_fixture_names(path, False)
+        except ValueError as e:
+            raise SystemExit(str(e))
+        own = file_skip(path)
         for engine in engines(args):
             uid = f"postgres:{engine}:{rel}"
-            skip = skipped(skips, uid)
+            skip = own or skipped(skips, uid)
             if skip:
                 ctx.skips.append((uid, skip))
                 continue
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
             timeout = unit_timeout(args, timeout, path)
             units.append(Unit(uid, "postgres", _shared_run(ctx, args, rel, engine, "pgref", "postgres"),
-                              cpus=1, mem_gb=0.3, fixtures=("pgref",), cost=cost, timeout=timeout,
-                              group=f"postgres:{rel}"))
+                              cpus=1, mem_gb=0.3, fixtures=("pgref",) + fixtures, cost=cost,
+                              timeout=timeout, group=f"postgres:{rel}"))
     return units
 
 
@@ -314,13 +337,18 @@ def duck_units(ctx, args, skips):
     for path in find_tests(base / "duck", args.fast):
         rel = str(path.relative_to(base))
         uid = f"duck:{DUCK_ENGINE}:{rel}"
-        skip = skipped(skips, uid)
+        skip = file_skip(path) or skipped(skips, uid)
         if skip:
             ctx.skips.append((uid, skip))
             continue
         cost, timeout = plan(ctx, uid, default_seconds(path, rel))
+        try:
+            fixtures = service_fixture_names(path, False)
+        except ValueError as e:
+            raise SystemExit(str(e))
         units.append(Unit(uid, "duck", _duck_run(ctx, args, rel), cpus=1, mem_gb=1.0, cost=cost,
-                          timeout=unit_timeout(args, timeout, path), group=f"duck:{rel}"))
+                          timeout=unit_timeout(args, timeout, path), group=f"duck:{rel}",
+                          fixtures=fixtures))
     return units
 
 
@@ -405,7 +433,7 @@ def recovery_units(ctx, args, skips):
                              or "svc:biglake" not in fixtures):
             continue
         uid = f"recovery:{rel}"
-        skip = skipped(skips, uid)
+        skip = file_skip(path) or skipped(skips, uid)
         if skip:
             ctx.skips.append((uid, skip))
             continue

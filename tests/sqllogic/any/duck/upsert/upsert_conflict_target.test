@@ -1,0 +1,31 @@
+mode skip https://github.com/serenedb/serenedb/issues/3050
+show-column-names false
+
+statement ok
+CREATE OR REPLACE TABLE tbl (a INT, b INT, c INT, PRIMARY KEY (a, b));
+
+# a and b combined are not unique.
+statement error PRIMARY KEY or UNIQUE constraint violation: duplicate key
+INSERT INTO tbl VALUES (1, 2, 3), (1, 2, 3);
+
+statement ok
+INSERT INTO tbl VALUES (1, 2, 3), (1, 4, 5);
+
+# Conflict target does not match any index on the table, only valid conflict target would be: (a,b)
+statement error The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
+INSERT INTO tbl VALUES (1,4,7), (1,8,4) ON CONFLICT (a) DO UPDATE SET c = 5;
+
+# Conflict target does not match any index on the table, only valid conflict target would be: (a,b)
+statement error The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT
+INSERT INTO tbl VALUES (1,4,7), (1,8,4) ON CONFLICT (b) DO UPDATE SET c = 5;
+
+# Conflict target matches the index on the table, conflict is resolved by the ON CONFLICT clause
+statement ok
+INSERT INTO tbl VALUES (1,4,7), (1,8,4) ON CONFLICT (a,b) DO UPDATE SET c = 5;
+
+query
+SELECT a, b, c FROM tbl ORDER BY ALL;
+----
+1	2	3
+1	4	5
+1	8	4

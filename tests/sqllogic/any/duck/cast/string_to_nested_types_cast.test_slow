@@ -1,0 +1,199 @@
+mode skip https://github.com/serenedb/serenedb/issues/3012
+show-column-names false
+
+control substitution on
+
+# description: cast strings into (nested) types
+
+# These are some slow tests in addition to the string_to_list/struct casting tests
+
+#               All types to List cast
+# ---------------------------------------------------
+
+query
+SELECT CAST('[[True,False], [true], [FALSE], [false, true]]' AS BOOL[][]);
+----
+{{t,f},{t},{f},{f,t}}
+
+foreach type INT TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT
+
+query
+SELECT CAST('[1,2,3]' AS ${type}[]);
+----
+{1,2,3}
+
+endloop
+
+foreach type DOUBLE[] FLOAT[]
+
+query
+SELECT CAST('[[1,2,3], [3.333, 2.2, 1.1], [0]]' AS ${type}[]);
+----
+{{1,2,3},{3.333,2.2,1.1},{0}}
+
+endloop
+
+statement ok
+CREATE TYPE mood AS ENUM('ok', 'sad', 'happy');
+
+query
+SELECT '[ok,happy]'::MOOD[]
+----
+{ok,happy}
+
+statement error
+SELECT '[nothappy]'::MOOD[]
+
+query
+SELECT CAST(LIST(date)::VARCHAR AS DATE[]) a, a::VARCHAR::DATE[] b, a IS NOT DISTINCT FROM b FROM test_all_types();
+----
+{-5877641-06-25,5881580-07-10,NULL}	{-5877641-06-25,5881580-07-10,NULL}	t
+
+query
+SELECT CAST(LIST(time)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,24:00:00,NULL}
+
+query
+SELECT CAST(LIST(timestamp)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,04:00:54.775806,NULL}
+
+query
+SELECT CAST(LIST(timestamp_s)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,04:00:54,NULL}
+
+query
+SELECT CAST(LIST(timestamp_ms)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,04:00:54.775,NULL}
+
+query
+SELECT CAST(LIST(timestamp_ns)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,23:47:16.854775,NULL}
+
+query
+SELECT CAST(LIST(blob)::VARCHAR AS BLOB[]) FROM test_all_types();
+----
+{"\\\\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573","\\\\x00000061",NULL}
+
+query
+SELECT CAST(LIST(interval)::VARCHAR AS INTERVAL[]) FROM test_all_types();
+----
+{00:00:00,"83 years 3 mons 999 days 00:16:39.999999",NULL}
+
+#               Larger input to List cast
+# ---------------------------------------------------
+
+statement ok
+CREATE TABLE big_list(col INT[]);
+
+statement ok
+COPY (SELECT [i, NULL]::VARCHAR FROM range(0, 2000) tbl(i)) TO '${__TEST_DIR__}/big_list.csv' (HEADER 0);
+
+statement ok
+COPY big_list FROM '${__TEST_DIR__}/big_list.csv';
+
+query
+SELECT COUNT(col) FROM big_list;
+----
+2000
+
+#               All types to Struct cast:
+# ---------------------------------------------------
+
+query
+SELECT CAST('{a: True, b: False, c:[true]}' AS STRUCT(a BOOL, b BOOL, c BOOL[], d STRUCT(a BOOL, b BOOL)));
+----
+(t,f,{t},)
+
+foreach type INT TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT
+
+query
+SELECT CAST('{a:1, b:{a:2, b: 3}}' AS STRUCT(a ${type}, b STRUCT(a ${type}, b ${type})));
+----
+(1,"(2,3)")
+
+endloop
+
+foreach type DOUBLE FLOAT
+
+query
+SELECT CAST('{a:1, b:{a:2}, c: 0.00002}' AS STRUCT(a ${type}, b STRUCT(a ${type}), c ${type}));
+----
+(1,"(2)",2e-05)
+
+endloop
+
+query
+SELECT '{a: ok, b: happy}'::STRUCT(a MOOD, b MOOD)
+----
+(ok,happy)
+
+statement error
+SELECT '{a: nothappy}'::STRUCT(a MOOD)
+
+query rowsort
+SELECT CAST(struct_pack(A=>date)::VARCHAR AS STRUCT(A DATE)) FROM test_all_types();
+----
+()
+(-5877641-06-25)
+(5881580-07-10)
+
+query rowsort
+SELECT CAST(struct_pack(A=>time)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(24:00:00)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(04:00:54.775806)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp_s)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(04:00:54)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp_ms)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(04:00:54.775)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp_ms)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(04:00:54.775)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp_ns)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(23:47:16.854775)
+
+query rowsort
+SELECT CAST(struct_pack(A=>blob)::VARCHAR AS STRUCT(A BLOB)) FROM test_all_types();
+----
+("\\\\x00000061")
+("\\\\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573")
+()
+
+query rowsort
+SELECT CAST(struct_pack(A=>interval)::VARCHAR AS STRUCT(A INTERVAL)) FROM test_all_types();
+----
+("83 years 3 mons 999 days 00:16:39.999999")
+()
+(00:00:00)

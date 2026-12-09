@@ -1,0 +1,75 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+
+control substitution on
+
+# description: COPY ... TO (FORMAT AVRO, COMPRESSION or CODEC '...') compresses every block with the codec and round-trips
+
+statement ok
+CREATE TABLE src AS SELECT
+	i AS a,
+	'row_' || (i % 4)::VARCHAR AS b,
+	CASE WHEN i % 3 = 0 THEN NULL ELSE [i, NULL, i + 1] END AS c,
+	{'x': i % 7, 'y': repeat('y', i % 50)} AS d
+FROM range(20000) t(i);
+
+# The default (no CODEC) writes uncompressed blocks.
+statement ok
+COPY src TO '${__TEST_DIR__}/codec_default.avro' (FORMAT AVRO);
+
+query
+SELECT value FROM avro_metadata('${__TEST_DIR__}/codec_default.avro') WHERE key = 'avro.codec';
+----
+null
+
+foreach codec null deflate snappy zstandard
+
+statement ok
+COPY src TO '${__TEST_DIR__}/codec_${codec}.avro' (FORMAT AVRO, CODEC '${codec}');
+
+query
+SELECT value = '${codec}' FROM avro_metadata('${__TEST_DIR__}/codec_${codec}.avro') WHERE key = 'avro.codec';
+----
+t
+
+query
+SELECT count(*), sum(a), sum(len(c)) FROM read_avro('${__TEST_DIR__}/codec_${codec}.avro');
+----
+20000	199990000	39999
+
+query
+SELECT count(*) FROM (SELECT * FROM src EXCEPT SELECT * FROM read_avro('${__TEST_DIR__}/codec_${codec}.avro'));
+----
+0
+
+query
+SELECT count(*) FROM (SELECT * FROM read_avro('${__TEST_DIR__}/codec_${codec}.avro') EXCEPT SELECT * FROM src);
+----
+0
+
+endloop
+
+query
+SELECT count(*) FROM (SELECT * FROM src EXCEPT SELECT * FROM read_avro('${__TEST_DIR__}/codec_default.avro'));
+----
+0
+
+# Case-insensitive codec name.
+statement ok
+COPY (select 1 a) TO '${__TEST_DIR__}/codec_ci.avro' (FORMAT AVRO, CODEC 'DEFLATE');
+
+query
+select a from read_avro('${__TEST_DIR__}/codec_ci.avro');
+----
+1
+
+statement error
+COPY (select 1 a) TO '${__TEST_DIR__}/codec_bad.avro' (FORMAT AVRO, CODEC 'nope');
+----
+Invalid Input Error: Unknown codec nope
+
+
+statement error
+COPY (select 1 a) TO '${__TEST_DIR__}/codec_empty.avro' (FORMAT AVRO, CODEC);
+----
+Invalid Input Error: CODEC can not be provided without a value

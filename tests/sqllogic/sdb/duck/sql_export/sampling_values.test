@@ -1,0 +1,558 @@
+mode skip https://github.com/serenedb/serenedb/issues/3091
+show-column-names false
+control comparemode duckdb
+
+# description: SQL export preserves sampling placement, seeds and evaluation counts
+
+foreach threads 1 4
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 31 (reservoir,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 31 (reservoir,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 31 (reservoir,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 20% (reservoir,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 20% (reservoir,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 20% (reservoir,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 50% (bernoulli,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 50% (bernoulli,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 50% (bernoulli,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 50% (system,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 50% (system,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 50% (system,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 80% (system,1);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 80% (system,1);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 80% (system,1);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 0 (reservoir,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 0 (reservoir,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+query rowsort sample_result
+SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 0 (reservoir,42);
+----
+
+query rowsort sample_result_effects
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
+----
+
+endloop
+
+reset label sample_result
+
+reset label sample_result_effects
+
+endloop
+
+foreach mode none explain_sql_strict
+
+query rowsort sample_37
+SELECT * FROM range(10000) USING SAMPLE 31 (system,42);
+----
+
+endloop
+
+reset label sample_37
+
+# The invalid method/count combination fails during generated preparation.
+statement error
+SELECT * FROM range(10000) USING SAMPLE 31 (bernoulli,42);
+----
+<REGEX>:.*cannot be used with a discrete sample count.*
+
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (SQL) SELECT * FROM range(10000) USING SAMPLE 31 (bernoulli,42);
+----
+sql	<REGEX>:.*USING SAMPLE 31 [(]Bernoulli, 42[)].*
+
+statement ok
+CREATE TABLE sample_source AS SELECT i FROM range(10000) t(i);
+
+foreach mode none explain_sql_strict
+
+query nosort sample_38
+SELECT * FROM sample_source USING SAMPLE 31 (system,42) ORDER BY i;
+----
+
+endloop
+
+reset label sample_38
+
+query
+EXPLAIN (SQL) SELECT * FROM sample_source USING SAMPLE 31 (system,42) ORDER BY i;
+----
+sql	<REGEX>:.*USING SAMPLE.*
+
+foreach mode none explain_sql_strict
+
+query nosort sample_39
+SELECT * FROM sample_source USING SAMPLE 25% (system,42) ORDER BY i;
+----
+
+endloop
+
+reset label sample_39
+
+query
+EXPLAIN (SQL) SELECT * FROM sample_source USING SAMPLE 25% (system,42) ORDER BY i;
+----
+sql	<REGEX>:.*USING SAMPLE.*
+
+query
+SELECT * FROM sample_source USING SAMPLE 31 (system) ORDER BY i;
+----
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+
+query
+EXPLAIN (SQL) SELECT * FROM sample_source USING SAMPLE 31 (system) ORDER BY i;
+----
+sql	<REGEX>:.*USING SAMPLE 31 [(]System[)].*
+
+query
+SELECT count(*),count(DISTINCT x),count(*) FILTER (WHERE x>=0 AND x<10000) FROM (SELECT * FROM sample_source USING SAMPLE 31 (system) ORDER BY i) t(x);
+----
+31	31	31
+
+query
+SELECT * FROM range(10000) USING SAMPLE 31 (reservoir);
+----
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+<REGEX>:[0-9]{1,4}
+
+query
+EXPLAIN (SQL) SELECT * FROM range(10000) USING SAMPLE 31 (reservoir);
+----
+sql	<REGEX>:.*USING SAMPLE 31 [(]Reservoir[)].*
+
+query
+SELECT count(*),count(DISTINCT x),count(*) FILTER (WHERE x>=0 AND x<10000) FROM (SELECT * FROM range(10000) USING SAMPLE 31 (reservoir)) t(x);
+----
+31	31	31
+
+query
+SELECT count(*) FROM (SELECT * FROM range(10000) USING SAMPLE 31 (system,42));
+----
+31

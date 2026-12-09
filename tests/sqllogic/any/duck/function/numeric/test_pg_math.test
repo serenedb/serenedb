@@ -1,0 +1,189 @@
+show-column-names false
+
+# description: Function test cases from PG docs
+
+# see https://www.postgresql.org/docs/10/functions-math.html
+
+statement ok
+SET ieee_floating_point_ops = false;
+
+query
+select abs(-17.4)
+----
+17.4
+
+query
+select cbrt(27.0)
+----
+3.0000000000000004
+
+query
+select ceil(-42.8)
+----
+-42
+
+query
+select ceiling(-95.3)
+----
+-95
+
+query
+select exp(1.0)
+----
+2.718281828459045
+
+query
+select floor(-42.8)
+----
+-43
+
+query
+select ln(2.0)
+----
+0.6931471805599453
+
+query
+select log(100.0)
+----
+2
+
+query
+select log10(100.0)
+----
+2
+
+query
+select log2(4.0)
+----
+2
+
+query
+select pi()
+----
+3.141592653589793
+
+query
+select sqrt(2.0)
+----
+1.4142135623730951
+
+query
+select radians(45.0)
+----
+0.7853981633974483
+
+query
+select degrees(0.5)
+----
+28.64788975654116
+
+query
+select sign(4.1)
+----
+1
+
+query
+select sign(-4.1)
+----
+-1
+
+query
+select sign(0)
+----
+0
+
+query
+select sign(3)
+----
+1
+
+query
+select log(2, 64)
+----
+6
+
+statement error
+select log(0, 64)
+----
+<REGEX>:.*cannot take logarithm.*
+
+
+statement error
+select log(2, 0)
+----
+<REGEX>:.*cannot take logarithm.*
+
+
+statement error
+select log(-1, 64)
+----
+<REGEX>:.*cannot take logarithm.*
+
+
+statement error
+select log(2, -1)
+----
+<REGEX>:.*cannot take logarithm.*
+
+
+statement error
+select log(1, 64)
+----
+<REGEX>:.*division by zero.*
+
+
+query
+select log(2, 1)
+----
+0
+
+query
+select log(0.5, 64)
+----
+-6
+
+query
+select log(0.5, 64)
+----
+-6
+
+query
+select log('Inf'::DOUBLE, 64)
+----
+0
+
+query
+select log(64, 'Inf'::DOUBLE)
+----
+Infinity
+
+query
+select log(64, 'NaN'::DOUBLE)
+----
+NaN
+
+query
+select log('NaN'::DOUBLE, 64)
+----
+NaN
+
+statement error
+select log('-Inf'::DOUBLE, 64)
+----
+<REGEX>:.*cannot take logarithm.*
+
+
+statement error
+select log(64, '-Inf'::DOUBLE)
+----
+<REGEX>:.*cannot take logarithm.*
+
+
+statement error
+select log(2, -1)
+----
+<REGEX>:.*cannot take logarithm.*
+
+
+statement ok
+RESET ieee_floating_point_ops;

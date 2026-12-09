@@ -1,0 +1,33 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
+show-column-names false
+
+statement ok
+CREATE TABLE departments (
+    department_id INTEGER PRIMARY KEY,
+    department_name VARCHAR(100) NOT NULL
+);
+
+statement ok
+CREATE TABLE employees (
+    employee_id INTEGER PRIMARY KEY,
+    employee_name VARCHAR(100) NOT NULL,
+    department_id INT REFERENCES departments(department_id)
+);
+
+statement error Could not drop the table because this table is main key table of the table "employees"
+drop table departments
+
+# FIXME: we would need to update the foreign key constraint of the tables that are referencing 'employees'
+# to fix this, propagating an alter down.
+# (or use Postgres's solution of using oids to add a layer of indirection so we dont need to do cleanup whenever a rename is done)
+statement error
+ALTER TABLE departments RENAME TO old_departments
+----
+<slt:ignore>Cannot alter entry "departments" because there are entries that depend on it.<slt:ignore>
+
+
+statement error Could not drop the table because this table is main key table of the table "employees"
+drop table departments
+
+statement ok
+ALTER TABLE employees RENAME TO old_employees

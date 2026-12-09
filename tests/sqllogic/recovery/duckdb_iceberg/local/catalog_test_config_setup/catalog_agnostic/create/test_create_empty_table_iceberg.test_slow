@@ -1,0 +1,77 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: a CTAS whose SELECT yields no rows must still create a usable table
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.range_0_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.range_0_table AS FROM range(0);
+
+# the CreateTable request is made when the copy operator builds its sink state, which happens when the
+# pipeline is scheduled rather than when the first chunk arrives, so a CTAS that never produces a chunk
+# still creates the table. No files are written, so no snapshot is committed.
+query
+select count(*) from my_datalake.default_${__DATABASE__}.range_0_table;
+----
+0
+
+query
+select * from my_datalake.default_${__DATABASE__}.range_0_table;
+----
+
+# appending to a table that has no snapshot yet has to create its first one
+statement ok
+insert into my_datalake.default_${__DATABASE__}.range_0_table select range from range(3);
+
+query
+select * from my_datalake.default_${__DATABASE__}.range_0_table order by 1;
+----
+0
+1
+2
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.empty_partitioned_ctas;
+
+# a partitioned write takes the other branch in the copy operator's sink state (partition_output),
+# which is reached before any row arrives - so the empty case has to work there too
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.empty_partitioned_ctas PARTITIONED BY (val) AS
+    select i id, i % 3 val from range(9) t(i) limit 0;
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.empty_partitioned_ctas;
+----
+0
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.empty_partitioned_ctas select i, i % 3 from range(6) t(i);
+
+query
+select id, val from my_datalake.default_${__DATABASE__}.empty_partitioned_ctas order by id;
+----
+0	0
+1	1
+2	2
+3	0
+4	1
+5	2
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.range_0_table;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.empty_partitioned_ctas;

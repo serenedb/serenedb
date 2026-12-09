@@ -1,0 +1,105 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: COPY Arrow IPC files with magic, a footer, and independent rotated files
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+CREATE TABLE test AS SELECT i, (i % 7)::VARCHAR AS s FROM range(100000) t(i);
+
+statement ok
+COPY test TO '${__TEST_DIR__}/test.arrow';
+
+query
+SELECT content[1:8] = from_hex('4152524F57310000')::BLOB, content[-6:] = 'ARROW1'::BLOB FROM read_blob('${__TEST_DIR__}/test.arrow');
+----
+t	t
+
+query
+SELECT count(*) FROM (FROM test EXCEPT ALL FROM read_arrow('${__TEST_DIR__}/test.arrow'));
+----
+0
+
+# Empty output still has a schema and a footer, with no record batches.
+statement ok
+COPY (FROM test WHERE false) TO '${__TEST_DIR__}/empty.arrow';
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/empty.arrow');
+----
+0
+
+statement ok
+SET preserve_insertion_order=false;
+
+statement ok
+COPY test TO '${__TEST_DIR__}/rotate' (FORMAT ARROW, ROW_GROUP_SIZE 4096, ROW_GROUPS_PER_FILE 5);
+
+query
+SELECT (SELECT count(*) > 1 FROM glob('${__TEST_DIR__}/rotate/*.arrow')), count(*), (SELECT count(*) FROM (FROM test EXCEPT ALL FROM read_arrow('${__TEST_DIR__}/rotate/*.arrow'))) FROM read_arrow('${__TEST_DIR__}/rotate/*.arrow');
+----
+t	100000	0
+
+# ENUM output requires dictionary messages
+statement ok
+CREATE TYPE mood AS ENUM ('happy', 'sad');
+
+statement error Arrow IPC output does not support ENUM values in column "m"
+COPY (SELECT 'happy'::mood AS m WHERE false) TO '${__TEST_DIR__}/enum.arrow';
+
+statement error column "nested"
+COPY (SELECT [{'m': 'happy'::mood}] AS nested) TO '${__TEST_DIR__}/enum.arrow';
+
+statement error Arrow IPC output does not support ENUM values in column "m"
+FROM to_arrow_ipc((SELECT 'happy'::mood AS m));
+
+# The bind error leaves the database usable
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/empty.arrow');
+----
+0
+
+# A file size limit below the schema size must not rotate empty files forever
+statement ok
+COPY (SELECT i FROM range(5000) t(i)) TO '${__TEST_DIR__}/tiny' (FORMAT ARROW, FILE_SIZE_BYTES 50, ROW_GROUP_SIZE 1);
+
+query
+SELECT (SELECT count(*) > 1 FROM glob('${__TEST_DIR__}/tiny/*.arrow')), count(*) FROM read_arrow('${__TEST_DIR__}/tiny/*.arrow');
+----
+t	5000
+
+# Arrow view layouts cannot be encoded, so they are rejected at bind
+statement ok
+SET arrow_output_version='1.4';
+
+statement error Arrow IPC output does not support the Arrow view type "vz" in column "b"
+COPY (SELECT 'a'::BLOB AS b) TO '${__TEST_DIR__}/view.arrow';
+
+statement error Arrow view type "vz" in column "b"
+FROM to_arrow_ipc((SELECT 'a'::BLOB AS b));
+
+statement ok
+RESET arrow_output_version;
+
+# NUL bytes in metadata values are rejected
+statement error Metadata value for key "k" must not contain NUL bytes
+COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/nul.arrow' (KV_METADATA {'k': from_hex('6162006364')::BLOB});
+
+# A column without NULLs has no validity bitmap, which would double these 10 KB
+statement ok
+COPY (SELECT i % 2 = 0 AS a FROM range(80000) t(i)) TO '${__TEST_DIR__}/no_validity.arrows' (FORMAT ARROWS);
+
+query
+SELECT count(*), count(*) FILTER (WHERE a) FROM read_arrow('${__TEST_DIR__}/no_validity.arrows');
+----
+80000	40000
+
+query
+SELECT size < 15000 FROM read_blob('${__TEST_DIR__}/no_validity.arrows');
+----
+t

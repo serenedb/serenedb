@@ -1,0 +1,90 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+
+# description: Test ALTER TABLE RENAME COLUMN: rename column of a struct
+
+statement ok
+CREATE TABLE test(s STRUCT(i INTEGER, j INTEGER))
+
+statement ok
+INSERT INTO test VALUES (ROW(1, 1)), (ROW(2, 2))
+
+# add a column to a struct
+statement ok
+ALTER TABLE test RENAME s.i TO v1
+
+query rowsort
+SELECT * FROM test
+----
+(1,1)
+(2,2)
+
+statement ok
+BEGIN
+
+statement ok
+ALTER TABLE test RENAME s.j TO v2
+
+query rowsort
+SELECT * FROM test
+----
+(1,1)
+(2,2)
+
+statement ok
+ROLLBACK
+
+query rowsort
+SELECT * FROM test
+----
+(1,1)
+(2,2)
+
+statement error already exists
+ALTER TABLE test RENAME s.j TO v1
+
+statement error Cannot rename field from column "s" - not a nested type
+ALTER TABLE test RENAME s.j.x TO v2
+
+statement error does not exist
+ALTER TABLE test RENAME s.i TO v2
+
+statement error does not exist
+ALTER TABLE test RENAME x.i TO v2
+
+# rename updates struct default field names
+statement ok
+CREATE TABLE test_default(s STRUCT(a INTEGER, b INTEGER) DEFAULT {'a': 1, 'b': 2})
+
+statement ok
+INSERT INTO test_default DEFAULT VALUES
+
+statement ok
+ALTER TABLE test_default RENAME s.a TO c
+
+statement ok
+INSERT INTO test_default DEFAULT VALUES
+
+query rowsort
+SELECT s FROM test_default
+----
+(1,2)
+(1,2)
+
+# rename updates struct default field names through a cast
+statement ok
+CREATE TABLE test_cast_default(
+    s STRUCT(a INTEGER, b INTEGER)
+    DEFAULT (struct_pack(a := 1, b := 2)::STRUCT(a INTEGER, b INTEGER))
+)
+
+statement ok
+ALTER TABLE test_cast_default RENAME s.a TO c
+
+statement ok
+INSERT INTO test_cast_default DEFAULT VALUES
+
+query
+SELECT s FROM test_cast_default
+----
+(1,2)

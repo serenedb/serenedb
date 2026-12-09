@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Ranges that start inside quoted fields longer than a range read the same as one sequential scan
+
+statement ok
+CREATE TABLE long_quoted AS SELECT i AS id, CASE WHEN i % 1000 = 500 THEN repeat('x,y' || chr(10), 2000000) || i ELSE 'v' || i END AS v FROM range(5000) r(i);
+
+statement ok
+COPY long_quoted TO '${__TEST_DIR__}/long_quoted.csv' (HEADER false);
+
+foreach parallel true false
+
+query
+SELECT count(*), sum(id), sum(length(v)) FROM read_csv('${__TEST_DIR__}/long_quoted.csv', auto_detect = false, header = false, columns = {'id': 'BIGINT', 'v': 'VARCHAR'}, max_line_size = 10000000, buffer_size = 40000000, parallel = ${parallel});
+----
+5000	12497500	40023885
+
+query
+SELECT count(*) FROM (FROM read_csv('${__TEST_DIR__}/long_quoted.csv', auto_detect = false, header = false, columns = {'id': 'BIGINT', 'v': 'VARCHAR'}, max_line_size = 10000000, buffer_size = 40000000, parallel = ${parallel}) EXCEPT ALL FROM long_quoted);
+----
+0
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/long_quoted.csv', auto_detect = false, header = false, columns = {'id': 'BIGINT', 'v': 'VARCHAR'}, max_line_size = 10000000, buffer_size = 40000000, parallel = ${parallel});
+----
+5000
+
+query
+SELECT count(*), count(*) FILTER (WHERE id = 'x') FROM read_csv('${__TEST_DIR__}/long_quoted.csv', auto_detect = false, header = false, columns = {'id': 'VARCHAR', 'v': 'VARCHAR'}, max_line_size = 10000000, buffer_size = 40000000, parallel = ${parallel});
+----
+5000	0
+
+query
+SELECT count(*) FROM (FROM read_csv('${__TEST_DIR__}/long_quoted.csv', auto_detect = false, header = false, columns = {'id': 'VARCHAR', 'v': 'VARCHAR'}, max_line_size = 10000000, buffer_size = 40000000, parallel = ${parallel}) EXCEPT ALL SELECT id::VARCHAR, v FROM long_quoted);
+----
+0
+
+endloop

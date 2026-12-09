@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: A pushed down SYSTEM sample must still be applied when the scan can use an index
+
+statement ok
+CREATE TABLE t0(c1 BOOLEAN);
+
+statement ok
+CREATE INDEX i0 ON t0 (c1);
+
+statement ok
+INSERT INTO t0(c1) SELECT (i % 8 = 1) FROM range(16384) g(i);
+
+query
+SELECT count(*) FROM t0 WHERE c1 IN (VALUES (true));
+----
+2048
+
+query
+SELECT count(*) < 16384 FROM t0 TABLESAMPLE SYSTEM (10%) REPEATABLE (7);
+----
+t
+
+query
+SELECT (SELECT count(*) FROM t0 TABLESAMPLE SYSTEM (10%) REPEATABLE (7) WHERE c1 IN (VALUES (true)))
+    <= (SELECT count(*) FROM t0 TABLESAMPLE SYSTEM (10%) REPEATABLE (7));
+----
+t
+
+query
+SELECT (SELECT count(*) FROM t0 TABLESAMPLE SYSTEM (10%) REPEATABLE (7) WHERE c1 IN (VALUES (true)))
+     = (SELECT count(*) FROM t0 TABLESAMPLE SYSTEM (10%) REPEATABLE (7) WHERE c1 = true);
+----
+t

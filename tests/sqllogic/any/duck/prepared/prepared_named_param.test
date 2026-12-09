@@ -1,0 +1,38 @@
+mode skip https://github.com/serenedb/serenedb/issues/3036
+show-column-names false
+
+statement ok
+prepare q123 as select $param, $other_name, $param;
+
+query
+execute q123(param := 5, other_name := 3);
+----
+5	3	5
+
+statement error Mixing named parameters and positional parameters is not supported yet
+execute q123(param := 5, 3)
+
+statement error Mixing named parameters and positional parameters is not supported yet
+execute q123(5, other_name := 3)
+
+statement ok
+prepare q01 as select $1, ?, $2;
+
+statement error
+execute q01(4, 2, 0)
+----
+Invalid Input Error: Parameter argument/count mismatch, identifiers of the excess parameters: 3
+
+
+statement error Mixing named and positional parameters is not supported yet
+prepare q02 as select $1, $param, $2;
+
+statement error Only scalar parameters, named parameters or NULL supported for EXECUTE
+execute q01(a, 2, 0)
+
+# missing named parameters must be reported in declaration order, not hash order
+statement ok
+prepare q03 as select $aa, $bb, $cc, $dd, $ee;
+
+statement error Values were not provided for the following parameters: cc, dd, ee
+execute q03(aa := 1, bb := 2);

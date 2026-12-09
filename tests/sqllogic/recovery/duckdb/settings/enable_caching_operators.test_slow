@@ -1,0 +1,62 @@
+mode skip https://github.com/serenedb/serenedb/issues/3090
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+set threads=1
+
+statement ok
+set async_threads=0
+
+statement ok
+set preserve_insertion_order=false;
+
+# 8 strings ~8 MB each for a total of ~64 mb per file, 8 files so 512 mb total
+
+loop i 0 8
+
+statement ok
+copy (select range id, ${i} || repeat('a', 8e6::int) || range as c from range(8)) to '${__TEST_DIR__}/enable_caching_operators_input${i}.parquet'
+
+endloop
+
+# create table to join with so that caching physical operator is triggered
+
+statement ok
+create table build as select range id from range(8)
+
+statement ok
+set memory_limit='300mb'
+
+statement ok
+set read_ahead_depth=0
+
+# caching operators merge the small chunks into one, so the writer is handed all 64 strings at once.
+# ROW_GROUP_SIZE rounds up to a chunk, so the whole 512 MB is buffered before it can be flushed
+statement error Out of Memory
+copy (
+    select c
+    from '${__TEST_DIR__}/enable_caching_operators_input*.parquet'
+    where id in (from build)
+) to '${__TEST_DIR__}/enable_caching_operators_output.parquet' (row_group_size 8);
+
+# ROW_GROUP_SIZE_BYTES is not rounded up to a chunk, so the same write stays within the memory limit
+statement ok
+copy (
+    select c
+    from '${__TEST_DIR__}/enable_caching_operators_input*.parquet'
+    where id in (from build)
+) to '${__TEST_DIR__}/enable_caching_operators_output.parquet' (row_group_size_bytes '64mb');
+
+# runs fine when disabled
+statement ok
+set enable_caching_operators=false;
+
+statement ok
+copy (
+    select c
+    from '${__TEST_DIR__}/enable_caching_operators_input*.parquet'
+    where id in (from build)
+) to '${__TEST_DIR__}/enable_caching_operators_output.parquet' (row_group_size 8);

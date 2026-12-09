@@ -1,0 +1,90 @@
+mode skip https://github.com/serenedb/serenedb/issues/3017
+show-column-names false
+
+control substitution on
+
+# description: IN lists of at most 32 constants filter inside DuckDB's and parquet's scans with no filter above them and keep the rows the expression executor keeps: integer, 128-bit, floating-point and string columns, NULLs in the column and in the list, strings longer than 12 bytes, NaN and signed zeros, enums and collations
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+foreach type TINYINT INTEGER BIGINT HUGEINT UBIGINT DOUBLE VARCHAR
+
+statement ok
+CREATE OR REPLACE TABLE numbers AS
+SELECT i AS id,
+       (i % 100)::${type} AS spread,
+       (CASE WHEN i % 3 = 0 THEN NULL ELSE i % 100 END)::${type} AS holes
+FROM range(10000) t(i)
+
+statement ok
+COPY numbers TO '${__TEST_DIR__}/in_exact_numbers.parquet'
+
+statement ok
+CREATE OR REPLACE VIEW numbers_parquet AS SELECT * FROM read_parquet('${__TEST_DIR__}/in_exact_numbers.parquet')
+
+foreach source numbers numbers_parquet
+
+foreach col spread holes
+
+foreach list ('7','49','120') ('7',NULL) ('0','2','4','6','8','10','12','14','16','18','20','22','24','26','28','30','32','34','36','38','40','42','44','46','48','50','52','54','56','58','60','62') ('120','121')
+
+endloop
+
+endloop
+
+endloop
+
+endloop
+
+# strings longer than the 12 bytes string_t inlines
+
+statement ok
+CREATE OR REPLACE TABLE words AS
+SELECT i AS id, CASE WHEN i % 7 = 0 THEN NULL ELSE 'a value longer than twelve bytes ' || (i % 50) END AS w
+FROM range(10000) t(i)
+
+# NaN equals NaN and -0.0 equals 0.0, as in comparisons
+
+statement ok
+CREATE OR REPLACE TABLE doubles (id INTEGER, d DOUBLE)
+
+statement ok
+INSERT INTO doubles VALUES (1, 'nan'), (2, -0.0), (3, 0.0), (4, 'inf'), (5, NULL), (6, 1.5)
+
+query
+SELECT id FROM doubles WHERE d IN ('nan'::DOUBLE, 0.0, 2.5) ORDER BY id
+----
+1
+2
+3
+
+query
+SELECT id FROM doubles WHERE d IN ('inf'::DOUBLE, 1.5, NULL) ORDER BY id
+----
+4
+6
+
+# enums compare by their codes
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')
+
+statement ok
+CREATE OR REPLACE TABLE moods AS
+SELECT i AS id, CASE WHEN i % 5 = 4 THEN NULL ELSE ['sad', 'ok', 'happy'][1 + i % 3] END::mood AS m
+FROM range(3000) t(i)
+
+# a collated column compares under its collation
+
+statement ok
+CREATE OR REPLACE TABLE fruits (s VARCHAR COLLATE NOCASE)
+
+statement ok
+INSERT INTO fruits VALUES ('Apple'), ('banana'), ('Cherry'), (NULL)
+
+query
+SELECT s FROM fruits WHERE s IN ('apple', 'BANANA') ORDER BY s
+----
+Apple
+banana

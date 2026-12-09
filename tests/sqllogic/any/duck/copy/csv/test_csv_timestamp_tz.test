@@ -1,0 +1,104 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV with timestamp_tz and timestampformat
+
+statement ok
+copy (
+select '2021-05-25 04:55:03.382494 UTC'::timestamp as ts, '2021-05-25 04:55:03.382494 UTC'::timestamptz as tstz
+) to '${__TEST_DIR__}/timestamps.csv' ( timestampformat '%A');
+
+statement ok
+SET TimeZone='UTC'
+
+# If we set to timestamptz it works
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_timezone.csv', columns = {'time':'timestamptz', 'description':'varchar'})
+----
+2019-12-31 10:15:00+00	Pacific/Chatham
+2019-12-31 16:00:00+00	midnight in Taipei
+2019-12-31 18:30:00+00	Asia/Kolkata
+2020-01-01 00:00:00+00	midnight UTC +00
+2020-01-01 00:00:00+00	midnight UTC Z
+2020-01-01 00:00:00+00	midnight local
+2020-01-01 03:30:00+00	Canada/Newfoundland
+2020-01-01 08:00:00+00	midnight in San Francisco
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_timezone.csv', auto_type_candidates = ['BOOLEAN', 'BIGINT', 'DOUBLE', 'TIME', 'DATE', 'TIMESTAMP','TIMESTAMPTZ', 'VARCHAR'])
+----
+2019-12-31 10:15:00+00	Pacific/Chatham
+2019-12-31 16:00:00+00	midnight in Taipei
+2019-12-31 18:30:00+00	Asia/Kolkata
+2020-01-01 00:00:00+00	midnight UTC +00
+2020-01-01 00:00:00+00	midnight UTC Z
+2020-01-01 00:00:00+00	midnight local
+2020-01-01 03:30:00+00	Canada/Newfoundland
+2020-01-01 08:00:00+00	midnight in San Francisco
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_timezone.csv', auto_type_candidates = ['BOOLEAN', 'BIGINT', 'DOUBLE', 'TIME', 'DATE', 'TIMESTAMPTZ', 'VARCHAR'])
+----
+2019-12-31 10:15:00+00	Pacific/Chatham
+2019-12-31 16:00:00+00	midnight in Taipei
+2019-12-31 18:30:00+00	Asia/Kolkata
+2020-01-01 00:00:00+00	midnight UTC +00
+2020-01-01 00:00:00+00	midnight UTC Z
+2020-01-01 00:00:00+00	midnight local
+2020-01-01 03:30:00+00	Canada/Newfoundland
+2020-01-01 08:00:00+00	midnight in San Francisco
+
+query
+SELECT columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_timezone.csv')
+----
+{"(time,\\"TIMESTAMP WITH TIME ZONE\\")","(description,VARCHAR)"}
+
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/csv/timestamp_timezone.csv'
+----
+2019-12-31 10:15:00+00	Pacific/Chatham
+2019-12-31 16:00:00+00	midnight in Taipei
+2019-12-31 18:30:00+00	Asia/Kolkata
+2020-01-01 00:00:00+00	midnight UTC +00
+2020-01-01 00:00:00+00	midnight UTC Z
+2020-01-01 00:00:00+00	midnight local
+2020-01-01 03:30:00+00	Canada/Newfoundland
+2020-01-01 08:00:00+00	midnight in San Francisco
+
+query
+SELECT columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_with_tz.csv')
+----
+{"(id,BIGINT)","(timestamps,\\"TIMESTAMP WITH TIME ZONE\\")"}
+
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/csv/timestamp_with_tz.csv'
+----
+1	2021-05-25 04:55:03.382494+00
+2	2021-05-25 09:55:03.382494+00
+
+# Test over vector size timestamp
+statement ok
+create table t as SELECT '1; 2020-01-01 00:00:00+00' as ts from range (10000)
+
+statement ok
+copy t to '${__TEST_DIR__}/timetz.csv'
+
+query
+SELECT columns FROM sniff_csv('${__TEST_DIR__}/timetz.csv')
+----
+{"(column0,BIGINT)","(column1,\\"TIMESTAMP WITH TIME ZONE\\")"}
+
+statement ok
+insert into t values ('2; thisisastring')
+
+statement ok
+copy t to '${__TEST_DIR__}/timetz_2.csv'
+
+query
+SELECT columns FROM sniff_csv('${__TEST_DIR__}/timetz_2.csv')
+----
+{"(column0,BIGINT)","(column1,VARCHAR)"}
+
+statement ok
+drop table t;

@@ -1,0 +1,22 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Skipped rows: a comment that follows an invalid byte makes its line a comment line, also when the invalid byte ends a 64-byte block
+
+statement ok
+COPY (SELECT line FROM (VALUES (0, 'x,0'), (1, repeat('a', 58) || chr(10) || '#comment'), (2, 'b,1'), (3, 'c,2')) t(id, line) ORDER BY id) TO '${__TEST_DIR__}/skip_event.csv' (HEADER false, DELIMITER '\t', QUOTE '', NEW_LINE '\r\n');
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/skip_event.csv', columns = {'a': 'VARCHAR', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', quote = '', escape = '', comment = '#', strict_mode = true, skip = 2);
+----
+
+statement ok
+COPY (SELECT line FROM (VALUES (0, 'x,0'), (1, repeat('a', 58) || 'z#comment'), (2, 'b,1'), (3, 'c,2')) t(id, line) ORDER BY id) TO '${__TEST_DIR__}/skip_mid_comment.csv' (HEADER false, DELIMITER '\t', QUOTE '', NEW_LINE '\r\n');
+
+query rowsort
+SELECT a, b FROM read_csv('${__TEST_DIR__}/skip_mid_comment.csv', columns = {'a': 'VARCHAR', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', quote = '', escape = '', comment = '#', strict_mode = true, skip = 2);
+----
+b	1
+c	2

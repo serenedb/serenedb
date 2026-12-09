@@ -1,0 +1,137 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Shredded VARIANT extraction checks payload types and preserves out-of-bounds NULLs
+
+# A key lookup on a shredded primitive used to treat the physical STRUCT wrapper as an OBJECT.
+statement ok
+CREATE TABLE shredded_booleans AS
+SELECT i AS id, (i % 2 = 0)::VARIANT AS v FROM range(5) t(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM shredded_booleans;
+----
+SHREDDED_VECTOR
+
+query
+SELECT variant_extract(v, 'a') FROM shredded_booleans WHERE id = 1;
+----
+NULL
+
+# Extraction must not invalidate the database.
+query
+SELECT 42;
+----
+42
+
+# Array element statistics describe the elements, but an out-of-bounds lookup is still NULL.
+statement ok
+CREATE TABLE one_element_arrays AS
+SELECT i AS id, [i]::VARIANT AS v FROM range(5) t(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(v[2]), count(v[2]::VARCHAR), count(v[2]::BIGINT),
+       count(*) FILTER (WHERE v[2] IS NULL) FROM one_element_arrays;
+----
+0	0	0	5
+
+query
+SELECT variant_typeof(v[2].x) FROM one_element_arrays limit 1;
+----
+VARIANT_NULL
+
+# Chaining a key lookup onto the missing element produces an empty shredded STRUCT internally.
+query
+SELECT count(v[2].x::BIGINT) FROM one_element_arrays;
+----
+0
+
+# Keep a wider differential matrix for wrapper types, nested paths, casts, and optimizer settings.
+foreach threshold -1 0
+
+foreach value true 42 4.2 'duck' [42] [[42]] [] [NULL] {'x':42} [{'x':42}] NULL
+
+statement ok
+CREATE OR REPLACE TABLE wrong_type AS
+SELECT i AS id, (${value})::VARIANT AS v, {'a': ${value}}::VARIANT AS obj
+FROM range(5) t(i);
+
+statement ok
+CHECKPOINT;
+
+foreach optimizer enable_optimizer disable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+# Exercise both storage extraction pushdown and expression execution.
+query
+SELECT variant_extract(v, 'missing') FROM wrong_type WHERE id = 1;
+----
+NULL
+
+query
+SELECT count(variant_extract(v, 'missing')) FROM wrong_type;
+----
+0
+
+# Repeat the type mismatch below an object, including wrappers around arrays.
+query
+SELECT count(obj.a.missing) FROM wrong_type;
+----
+0
+
+# Keep successful array extraction and VARCHAR casts on the same scan path.
+query
+SELECT count(variant_extract(v, 1)) = 5 * (variant_extract((${value})::VARIANT, 1) IS NOT NULL)::INTEGER
+FROM wrong_type;
+----
+t
+
+query
+SELECT bool_and(v::VARCHAR IS NOT DISTINCT FROM (${value})::VARIANT::VARCHAR) FROM wrong_type;
+----
+t
+
+# Out-of-bounds extraction is nullable even when every stored element is non-NULL.
+query
+SELECT count(v[2]), count(v[2]::VARCHAR), count(v[2]::BIGINT), count(v[2].x::BIGINT),
+       count(*) FILTER (WHERE v[2] IS NULL) FROM wrong_type;
+----
+0	0	0	0	5
+
+endloop
+
+statement ok
+PRAGMA enable_optimizer;
+
+endloop
+
+endloop

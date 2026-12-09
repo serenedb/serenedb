@@ -1,0 +1,61 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: read_csv reads files in PostgreSQL's text and CSV formats with escape_sequences and force_null
+
+statement ok
+CREATE TABLE src AS SELECT i AS id, CASE i % 6 WHEN 0 THEN 'tab' || chr(9) || 'here' WHEN 1 THEN 'line' || chr(10) || 'break' WHEN 2 THEN 'back\slash' WHEN 3 THEN NULL WHEN 4 THEN '' ELSE 'ünï ' || i END AS s, i * 0.5 AS d FROM range(5000) t(i);
+
+statement ok
+COPY (SELECT id::VARCHAR || chr(9) || CASE WHEN s IS NULL THEN '\N' ELSE replace(replace(replace(s, '\', '\\'), chr(9), '\t'), chr(10), '\n') END || chr(9) || d::VARCHAR FROM src UNION ALL SELECT '5000' || chr(9) || '\101\x42\q' || chr(9) || '1.0') TO '${__TEST_DIR__}/postgres.txt' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+statement ok
+INSERT INTO src VALUES (5000, 'ABq', 1.0);
+
+query
+SELECT count(*) FROM (
+	(SELECT * FROM read_csv('${__TEST_DIR__}/postgres.txt', delim := chr(9), quote := '', escape := '\', escape_sequences := true, nullstr := '\N', header := false, columns := {'id': 'BIGINT', 's': 'VARCHAR', 'd': 'DECIMAL(18,1)'}) EXCEPT ALL SELECT * FROM src)
+	UNION ALL
+	(SELECT * FROM src EXCEPT ALL SELECT * FROM read_csv('${__TEST_DIR__}/postgres.txt', delim := chr(9), quote := '', escape := '\', escape_sequences := true, nullstr := '\N', header := false, columns := {'id': 'BIGINT', 's': 'VARCHAR', 'd': 'DECIMAL(18,1)'}))
+)
+----
+0
+
+query
+SELECT count(*), count(column1), sum(length(column1)) FROM read_csv('${__TEST_DIR__}/postgres.txt', delim := chr(9), quote := '', escape := '\', escape_sequences := true, nullstr := '\N', header := false)
+----
+5001	4168	29826
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/postgres.txt', delim := chr(9), quote := '', escape := '\', escape_sequences := true, nullstr := '\N', header := false, columns := {'id': 'BIGINT', 's': 'VARCHAR', 'd': 'DECIMAL(18,1)'}) WHERE s LIKE 'line%break'
+----
+834
+
+statement error escape_sequences reads PostgreSQL text
+SELECT * FROM read_csv('${__TEST_DIR__}/postgres.txt', delim := chr(9), quote := '"', escape := '\', escape_sequences := true, nullstr := '\N', header := false)
+
+statement ok
+COPY (SELECT 1 AS a, '' AS b UNION ALL SELECT 2, NULL) TO '${__TEST_DIR__}/force_null.csv' (FORMAT csv, HEADER, FORCE_QUOTE (b));
+
+query
+SELECT a, b IS NULL FROM read_csv('${__TEST_DIR__}/force_null.csv', nullstr := '', allow_quoted_nulls := false) ORDER BY a
+----
+1	f
+2	t
+
+query
+SELECT a, b IS NULL FROM read_csv('${__TEST_DIR__}/force_null.csv', nullstr := '', allow_quoted_nulls := false, force_null := ['b']) ORDER BY a
+----
+1	t
+2	t
+
+statement error "force_null" expected to find c
+SELECT * FROM read_csv('${__TEST_DIR__}/force_null.csv', force_null := ['c'])
+
+statement error requires a type specification as string
+SELECT * FROM read_csv('${__TEST_DIR__}/force_null.csv', columns := {'a': 5})
+
+statement error requires a type specification as string
+SELECT * FROM read_json('${__TEST_DIR__}/force_null.csv', columns := {'a': 5})

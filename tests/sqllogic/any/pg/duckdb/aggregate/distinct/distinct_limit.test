@@ -1,0 +1,11 @@
+# description: Test DISTINCT with LIMIT early termination using PhysicalLimitedDistinct
+
+# empty table
+statement ok
+CREATE TABLE empty_table (i INTEGER)
+
+query
+SELECT COUNT(*) FROM (SELECT DISTINCT i FROM empty_table LIMIT 10)
+----
+count
+0

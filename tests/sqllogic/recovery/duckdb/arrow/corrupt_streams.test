@@ -1,0 +1,107 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: reading truncated and corrupted Arrow IPC streams fails cleanly
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# A stream may stop at a message boundary without the end of stream marker
+query
+SELECT count(*), sum(i) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/missing_eos_zstd.arrows');
+----
+200	19900
+
+# A stream that ends inside a message is truncated, whether or not it is compressed
+foreach file truncated_body_zstd truncated_body_none truncated_prefix_zstd
+
+statement error Arrow IPC stream is truncated
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/${file}.arrows');
+
+endloop
+
+# A recorded uncompressed length does not match the codec output
+statement error failed to decompress a buffer with zstd
+SELECT sum(i) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/bad_body_zstd.arrows');
+
+statement error failed to decompress a buffer with lz4
+SELECT sum(i) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/bad_body_lz4.arrows');
+
+# A count checks the batch length against the recorded uncompressed lengths and never runs
+# the codec, so zstd frames the codec rejects still count while their values fail to read
+query
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/garbage_frames_zstd.arrow');
+----
+1000
+
+statement error failed to decompress a buffer with zstd
+SELECT sum(i) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/garbage_frames_zstd.arrow');
+
+# A record batch header must not claim more rows than its buffers hold, compressed or not
+foreach file bad_field_length.arrows bad_field_length.arrow bad_field_length_zstd.arrows bad_field_length_zstd.arrow
+
+statement error claims more rows than its buffers hold
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/${file}');
+
+endloop
+
+# A length that would wrap the buffer size arithmetic is rejected before it runs
+statement error claims more rows than its buffers hold
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/bad_field_length_wrap.arrows');
+
+# Validate the message length before allocating or reading metadata.
+statement ok
+COPY (SELECT unhex('FFFFFFFFFFFFFFFF')) TO '${__TEST_DIR__}/negative_length.arrows' (FORMAT BLOB);
+
+statement error metadata size -1 is negative
+FROM read_arrow('${__TEST_DIR__}/negative_length.arrows');
+
+# An invalid FlatBuffer root offset must fail before decoding the schema.
+statement ok
+COPY (SELECT unhex('FFFFFFFF08000000F0FFFF7F00000000')) TO '${__TEST_DIR__}/bad_header.arrows' (FORMAT BLOB);
+
+statement error Invalid FlatBuffer
+FROM read_arrow('${__TEST_DIR__}/bad_header.arrows');
+
+# A batch without a body must not reuse the previous body, that silently duplicated rows
+statement error a buffer is outside of its message body
+FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/zero_body.arrows');
+
+# A body or header longer than the rest of the file is rejected before it is allocated
+statement ok
+SET memory_limit='100MB';
+
+statement error Arrow IPC stream is truncated
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/huge_body.arrows');
+
+statement error Arrow IPC stream is truncated
+FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/huge_body.arrows');
+
+statement ok
+COPY (SELECT unhex('FFFFFFFFF0FFFF7F')) TO '${__TEST_DIR__}/huge_header.arrows' (FORMAT BLOB);
+
+statement error Arrow IPC stream is truncated
+FROM read_arrow('${__TEST_DIR__}/huge_header.arrows');
+
+statement ok
+RESET memory_limit;
+
+# The errors above leave the database usable
+query
+SELECT 42;
+----
+42
+
+# A remote stream is read ahead in order, and counting its rows still notices the cut
+foreach file truncated_body_zstd truncated_body_none truncated_prefix_zstd
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/${file}.arrows')) TO '${__TEST_DIR__}/${file}.arrows' (FORMAT BLOB);
+
+statement error Arrow IPC stream is truncated
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/${file}.arrows');
+
+endloop

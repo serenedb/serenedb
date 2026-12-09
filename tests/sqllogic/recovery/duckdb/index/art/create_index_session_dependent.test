@@ -1,0 +1,64 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Index expressions cannot depend on the session or the query they are bound in
+
+statement ok
+CREATE DATABASE w;
+
+statement ok
+CREATE TABLE w.t(v BIGINT, s VARCHAR);
+
+statement error Index keys cannot contain expressions with side effects
+CREATE INDEX i1 ON w.t((v + epoch_ms(now())));
+
+statement error Index keys cannot contain expressions with side effects
+CREATE UNIQUE INDEX i2 ON w.t((v + txid_current()));
+
+statement ok
+SET VARIABLE x = 42;
+
+statement error Index keys cannot contain expressions with side effects
+CREATE INDEX i4 ON w.t((v + getvariable('x')));
+
+statement error Index keys cannot contain expressions with side effects
+CREATE INDEX i5 ON w.t((s || current_setting('threads')::VARCHAR));
+
+statement error Index keys cannot contain expressions with side effects
+CREATE INDEX i6 ON w.t((s || current_schema()));
+
+# deterministic expressions are still allowed
+statement ok
+CREATE INDEX i7 ON w.t((v + 1));
+
+statement ok
+CREATE INDEX i8 ON w.t((lower(s)));
+
+statement ok
+INSERT INTO w.t VALUES (1, 'a'), (2, 'b');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+DELETE FROM w.t WHERE v = 1;
+
+query
+SELECT count(*) FROM w.t;
+----
+1
+
+# the functions themselves keep working in queries
+query
+SELECT getvariable('x') + 1;
+----
+43

@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Test variant_group_array
+
+# An empty group returns SQL NULL
+
+query
+select variant_group_array(i) from (select NULL::INTEGER i where false);
+----
+NULL
+
+# Incorrect parameters
+
+statement error
+select variant_group_array();
+----
+<REGEX>:.*Macro variant_group_array\(\) does not support the supplied arguments.*
+
+
+statement error
+select variant_group_array(1, 2);
+----
+<REGEX>:.*Macro variant_group_array\(.*\) does not support the supplied arguments.*
+
+
+# Table larger than one vector
+
+statement ok
+create table integers as select i from range(4096) t(i);
+
+query
+select variant_array_length(variant_group_array(i)) from integers;
+----
+4096

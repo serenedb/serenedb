@@ -1,0 +1,46 @@
+mode skip https://github.com/serenedb/serenedb/issues/3021
+show-column-names false
+
+# description: Change the type of a generated column
+
+statement ok
+CREATE TABLE unit (
+	price INTEGER,
+	amount_sold INTEGER,
+	total_profit AS (price * amount_sold)
+);
+
+statement ok
+INSERT INTO unit VALUES (5,4)
+
+query
+SELECT total_profit FROM unit;
+----
+20
+
+# Typechange is not supported yet
+statement error
+ALTER TABLE unit ALTER COLUMN total_profit TYPE BOOLEAN;
+----
+<REGEX>:.*generated columns in alter statement.*
+
+
+statement ok
+INSERT INTO unit VALUES (5,0);
+
+#query I
+#SELECT total_profit FROM unit
+#----
+#True
+#False
+
+statement ok
+CREATE TABLE tbl (
+	price INTEGER,
+	total_profit DATE AS (price * 5),
+);
+
+statement error
+INSERT INTO tbl VALUES (5);
+----
+<REGEX>:.*Incorrect value for generated column.*

@@ -1,0 +1,42 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test usage of metadata cache in COUNT(*) for an explicit list of files
+
+# the version tags of files on Windows do not let a list of files use the cache
+statement ok
+SET parquet_metadata_cache=true;
+
+# a list of files is answered from the metadata cache as well
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN select count(*) from parquet_scan(['${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t2.parquet'])
+----
+physical_plan	<!REGEX>:.*PARQUET_SCAN.*
+
+query
+select count(*) from parquet_scan(['${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t2.parquet'])
+----
+2
+
+# also when the files of the list are found through the file search path
+statement ok
+SET file_search_path = '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob';
+
+query
+EXPLAIN select count(*) from parquet_scan(['t1.parquet', 't2.parquet'])
+----
+physical_plan	<!REGEX>:.*PARQUET_SCAN.*
+
+query
+select count(*) from parquet_scan(['t1.parquet', 't2.parquet'])
+----
+2
+
+statement ok
+RESET file_search_path;

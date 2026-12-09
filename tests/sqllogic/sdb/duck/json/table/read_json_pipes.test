@@ -1,0 +1,31 @@
+show-column-names false
+control comparemode duckdb
+
+# description: read_json reads a character device as a pipe: what detection read is replayed to the scan, and a record past maximum_object_size is refused while sampling, while scanning and while streaming
+
+query
+SELECT count(*) FROM read_json('/dev/null');
+----
+0
+
+statement error
+SELECT * FROM read_json('/dev/zero');
+----
+<slt:ignore>"maximum_object_size" of 16777216 bytes exceeded while reading file "/dev/zero" (>33554432 bytes).<slt:ignore>
+
+
+query
+SELECT count(*) FROM read_ndjson('/dev/null', columns := {a: 'INTEGER', b: 'INTEGER'});
+----
+0
+
+statement error
+SELECT * FROM read_ndjson('/dev/zero', columns := {a: 'INTEGER', b: 'INTEGER'});
+----
+<slt:ignore>"maximum_object_size" of 16777216 bytes exceeded while reading file "/dev/zero" (>20971520 bytes).<slt:ignore>
+
+
+statement error
+SELECT * FROM read_ndjson('/dev/zero', columns := {a: 'INTEGER', b: 'INTEGER'});
+----
+<slt:ignore>"maximum_object_size" of 16777216 bytes exceeded while reading file "/dev/zero" (>20971520 bytes).<slt:ignore>

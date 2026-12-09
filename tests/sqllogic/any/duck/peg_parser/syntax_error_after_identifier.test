@@ -1,0 +1,117 @@
+mode skip https://github.com/serenedb/serenedb/issues/3033
+show-column-names false
+
+# description: Syntax errors at and after identifiers that rules skipped by their second token would have consumed
+
+statement error syntax error at or near ";"
+CALL x;
+
+statement error syntax error at or near "z"
+SELECT x y z FROM t;
+
+statement error syntax error at or near "y"
+SELECT * FROM t WHERE x y;
+
+statement error syntax error at or near "x"
+SELECT CAST x AS INT;
+
+statement error syntax error at or near ";"
+SELECT x::;
+
+statement error syntax error at or near "b"
+CREATE TABLE t (a INT b);
+
+statement error syntax error at or near "2"
+INSERT INTO t VALUES (1 2);
+
+statement error syntax error at or near "x"
+SELECT x FROM t GROUP x;
+
+statement error
+SELECT f(x y);
+----
+<slt:ignore>syntax error at or near "y"<slt:ignore>
+
+
+statement error syntax error at or near "t"
+SELECT x AS FROM t;
+
+statement error syntax error at or near "y"
+UPDATE t SET x y;
+
+statement error syntax error at or near ";"
+SELECT x(;
+
+statement error syntax error at or near "'def'"
+SELECT mytype 'abc' 'def';
+
+statement error syntax error at or near "c"
+SELECT a b c;
+
+statement error syntax error at or near "t3"
+SELECT x FROM t t2 t3;
+
+statement error syntax error at or near ";"
+SELECT * FROM t JOIN u ON;
+
+statement error syntax error at or near "x"
+SELECT count(*) FILTER x FROM t;
+
+statement error
+SELECT x OVER w FROM t;
+----
+Parser Error: syntax error at or near "OVER"
+
+LINE 1: SELECT x OVER w FROM t;
+                 ^^^^
+
+
+statement error syntax error at or near "FROM"
+SELECT x[1 FROM t;
+
+statement error syntax error at or near "z"
+SELECT CASE x WHEN y z END;
+
+statement error syntax error at or near "y"
+SELECT x IS y z;
+
+statement error syntax error at or near "z"
+SELECT x BETWEEN y z;
+
+statement error syntax error at or near "y"
+SELECT x NOT y;
+
+statement error syntax error at or near "x"
+SELECT DISTINCT ON x FROM t;
+
+statement error syntax error at or near "z"
+CREATE VIEW v AS SELECT x y z;
+
+statement error syntax error at or near "y"
+DROP TABLE x y;
+
+statement error syntax error at or near "w"
+ALTER TABLE x ADD y z w;
+
+statement error syntax error at or near "ghi"
+SELECT abc def ghi jkl;
+
+statement error syntax error at or near "SELECT"
+WITH x AS SELECT 1;
+
+statement error syntax error at or near "select"
+SELECT select FROM t;
+
+statement error syntax error at or near "from"
+SELECT x FROM from;
+
+statement error syntax error at or near ";"
+SELECT 1 + ;
+
+statement error syntax error at or near ","
+SELECT f(1, , 2);
+
+statement error
+SELECT x y.z;
+----
+<slt:ignore>syntax error at or near "."<slt:ignore>

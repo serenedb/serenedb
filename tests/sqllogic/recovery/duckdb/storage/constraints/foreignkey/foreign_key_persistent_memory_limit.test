@@ -1,0 +1,31 @@
+show-column-names false
+control comparemode duckdb
+
+# FIXME: Remove after clean fixed-size index buffers are unpinned at zero readers.
+mode skip "node-handle ART does not yet unpin clean loaded fixed-size buffers"
+statement ok
+SET memory_limit = '1792kB';
+
+statement ok
+CREATE TABLE pk_integers (i INTEGER PRIMARY KEY);
+
+statement ok
+INSERT INTO pk_integers VALUES (1), (2), (3);
+
+statement ok
+CREATE TABLE fk_integers (j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i));
+
+statement ok
+INSERT INTO fk_integers VALUES (1), (2);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error could not allocate
+INSERT INTO fk_integers VALUES (3);

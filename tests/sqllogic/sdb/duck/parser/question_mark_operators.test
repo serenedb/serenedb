@@ -1,0 +1,40 @@
+mode skip https://github.com/serenedb/serenedb/issues/3032
+show-column-names false
+control comparemode duckdb
+
+# description: After an expression, where ? can be no parameter, ? and an operator are one operator, and ?| is one before an expression; elsewhere ? stays a parameter
+
+statement ok
+CREATE MACRO "?-"(a, b) AS a - b
+
+query
+SELECT 7 ?- 2
+----
+5
+
+statement error
+SELECT 7 ?# 2
+----
+<REGEX>:.*Scalar Function with name \?# does not exist.*
+
+
+statement ok
+CREATE MACRO "?|"(a) AS -a
+
+query
+SELECT ?| 5
+----
+-5
+
+query
+SELECT ? | 1
+----
+-1
+
+statement ok
+PREPARE question_mark_parameters AS SELECT ?-1 AS a, ?||'b' AS b
+
+query
+EXECUTE question_mark_parameters(5, 'a')
+----
+4	ab

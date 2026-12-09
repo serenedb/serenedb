@@ -1,0 +1,83 @@
+show-column-names false
+
+# description: Test queries on tricky parquet files over http. Note: on GH connection issues, these tests fail silently
+
+# /data/parquet-testing/bug1554.parquet
+query
+SELECT COUNT(backlink_count) FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug1554.parquet') WHERE http_status_code=200
+----
+0
+
+query
+SELECT http_status_code, COUNT(backlink_count) FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug1554.parquet') GROUP BY http_status_code ORDER BY http_status_code
+----
+200	0
+301	0
+
+# /data/parquet-testing/bug1588.parquet
+
+query rowsort
+SELECT has_image_link FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug1588.parquet') where has_image_link = 1
+----
+t
+t
+t
+
+# /data/parquet-testing/bug1589.parquet
+query
+SELECT backlink_count FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug1589.parquet') LIMIT 1
+----
+NULL
+
+statement ok
+SELECT * FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug1589.parquet')
+
+query rowsort
+SELECT "inner"['str_field'] FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug1618_struct_strings.parquet')
+----
+NULL
+hello
+
+query rowsort
+SELECT "inner"['f64_field'] FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug1618_struct_strings.parquet')
+----
+1.23
+NULL
+
+query rowsort
+SELECT "inner" FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug1618_struct_strings.parquet')
+----
+(,1.23)
+(hello,)
+
+# /data/parquet-testing/struct.parquet
+query rowsort
+select "inner"['f64_field'] from parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/struct.parquet');
+----
+1.23
+NULL
+
+# /data/parquet-testing/bug2267.parquet
+query
+SELECT * FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug2267.parquet')
+----
+{"({bea4c11e-220a-4e6d-8eb8-8ea15d019f90},c7df2760-2c81-4ef7-b578-5b5392b571df)","(\\"{8a256a2b-b617-496d-b51b-e76466e88db0,41781fb2-bc02-4b7c-bd55-b576c07bb09d,eec0eb4f-6444-4f95-aba0-50c24d67f998}\\",84a661c4-e949-4bd2-a560-ed7766fcaf2b)","({},b05e124f-c7cc-45a0-a6aa-8cf78c946968)","({},f30db892-07e9-47e9-837c-80727f46fd3d)"}
+
+query
+SELECT assignedLicenses[1] FROM parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/bug2267.parquet')
+----
+({bea4c11e-220a-4e6d-8eb8-8ea15d019f90},c7df2760-2c81-4ef7-b578-5b5392b571df)
+
+# multiple files
+query rowsort
+select * from parquet_scan(['https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/glob/t1.parquet', 'https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/glob/t2.parquet'])
+----
+1	\\x61
+2	\\x62
+
+# Malformed parquet to test fallback from prefetch
+query rowsort
+select * from parquet_scan('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/arrow/nation.dict-malformed.parquet') limit 2;
+----
+0	\\x414c4745524941	0	\\x20686167676c652e206361726566756c6c792066696e616c206465706f736974732064657465637420736c796c792061676169
+1	\\x415247454e54494e41	1	\\x616c20666f7865732070726f6d69736520736c796c79206163636f7264696e6720746f2074686520726567756c6172206163636f756e74732e20626f6c6420726571756573747320616c6f6e

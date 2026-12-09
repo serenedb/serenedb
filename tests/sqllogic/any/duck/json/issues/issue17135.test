@@ -1,0 +1,64 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+control substitution on
+
+# description: Test issue 17135 - read_json fails to read integers exceeding BIGINT range
+
+# value exactly at 2^63 (exceeds BIGINT max of 2^63-1)
+statement ok
+copy (select * from (values ('{"id":9223372036854775808}'))) to '${__TEST_DIR__}/ubigint.json' (format csv, quote '', header 0)
+
+query
+select typeof(id), id from read_json('${__TEST_DIR__}/ubigint.json')
+----
+HUGEINT	9223372036854775808
+
+# max UBIGINT value
+statement ok
+copy (select * from (values ('{"id":18446744073709551615}'))) to '${__TEST_DIR__}/ubigint_max.json' (format csv, quote '', header 0)
+
+query
+select typeof(id), id from read_json('${__TEST_DIR__}/ubigint_max.json')
+----
+HUGEINT	18446744073709551615
+
+# json_structure detects UBIGINT only for values past the BIGINT range
+query
+select json_structure('{"id":9223372036854775808}')
+----
+{"id":"UBIGINT"}
+
+query
+select json_structure('{"id":42}')
+----
+{"id":"UBIGINT"}
+
+query
+select json_type('42'), json_type('-42'), json_type('9223372036854775807'), json_type('9223372036854775808')
+----
+UBIGINT	BIGINT	UBIGINT	UBIGINT
+
+query
+select json_structure('[42, -5]')
+----
+["HUGEINT"]
+
+# small positive integers should still be BIGINT from read_json
+statement ok
+copy (select * from (values ('{"id":42}'))) to '${__TEST_DIR__}/bigint.json' (format csv, quote '', header 0)
+
+query
+select typeof(id), id from read_json('${__TEST_DIR__}/bigint.json')
+----
+BIGINT	42
+
+# mixed negative and large unsigned values should use HUGEINT
+statement ok
+copy (select * from (values ('{"id":-5}'), ('{"id":9223372036854775808}'))) to '${__TEST_DIR__}/mixed.json' (format csv, quote '', header 0)
+
+query rowsort
+select typeof(id), id from read_json('${__TEST_DIR__}/mixed.json')
+----
+HUGEINT	-5
+HUGEINT	9223372036854775808

@@ -1,0 +1,205 @@
+show-column-names false
+
+control substitution on
+
+# description: Test csv type detection
+
+# a CSV file with many strings
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/large_mixed_data.csv', SAMPLE_SIZE=-1);
+
+query rowsort
+SELECT linenr, mixed_string, mixed_double FROM test LIMIT 3;
+----
+1	1	1
+2	2	2
+3	3	3
+
+query
+SELECT typeof(linenr), typeof(mixed_string), typeof(mixed_double) FROM test LIMIT 1;
+----
+BIGINT	VARCHAR	DOUBLE
+
+query rowsort
+SELECT linenr, mixed_string, mixed_double FROM test WHERE linenr > 27000 LIMIT 3;
+----
+27001	1	1
+27002	2	2
+27003	3	3.5
+
+query
+SELECT count(*) FROM test;
+----
+27003
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp.csv');
+
+query
+SELECT a, b, t, d, ts FROM test ORDER BY a;
+----
+123	TEST2	12:12:12	2000-01-01	2000-01-01 12:12:00
+345	TEST2	14:15:30	2002-02-02	2002-02-02 14:15:00
+346	TEST2	15:16:17	2004-12-13	2004-12-13 15:16:00
+
+query
+SELECT typeof(a), typeof(b), typeof(t), typeof(d), typeof(ts) FROM test LIMIT 1;
+----
+BIGINT	VARCHAR	TIME	DATE	TIMESTAMP
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time and date columns with leading/trailing chars
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_trailing.csv');
+
+query
+SELECT a, b, t, tf, d, df FROM test ORDER BY a;
+----
+123	TEST2	12:12:12	12:12:12	2000-01-01	2000-01-01
+345	TEST2	14:15:30	14:15:30	2002-02-02	2000-01-01 a
+346	TEST2	15:16:17	15:16:17 01	2004-12-13	2000-01-01
+
+query
+SELECT typeof(a), typeof(b), typeof(t), typeof(tf), typeof(d), typeof(df) FROM test LIMIT 1;
+----
+BIGINT	VARCHAR	TIME	VARCHAR	DATE	VARCHAR
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in mm-dd-yyyy (12 hour)
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_mm-dd-yyyy.csv');
+
+query
+SELECT a, b, t, d, ts FROM test ORDER BY a;
+----
+123	TEST2	12:12:12	2000-01-01	2000-01-01 00:12:00
+345	TEST2	14:15:30	2002-02-02	2002-02-02 14:15:00
+346	TEST2	15:16:17	2004-12-13	2004-12-13 15:16:00
+
+query
+SELECT typeof(a), typeof(b), typeof(t), typeof(d), typeof(ts) FROM test LIMIT 1;
+----
+BIGINT	VARCHAR	TIME	DATE	TIMESTAMP
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in mm-dd-yy format (12 hour)
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_mm-dd-yy.csv');
+
+query
+SELECT a, b, t, d, ts FROM test ORDER BY a;
+----
+123	TEST2	12:12:12	1990-01-01	1990-01-01 00:12:00
+345	TEST2	14:15:30	2002-02-02	2002-02-02 14:15:00
+346	TEST2	15:16:17	2004-12-13	2004-12-13 15:16:00
+
+query
+SELECT typeof(a), typeof(b), typeof(t), typeof(d), typeof(ts) FROM test LIMIT 1;
+----
+BIGINT	VARCHAR	TIME	DATE	TIMESTAMP
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in dd-mm-yyyy format
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_dd-mm-yyyy.csv');
+
+query
+SELECT a, b, t, d, ts FROM test ORDER BY a;
+----
+123	TEST2	12:12:12	2000-01-01	2000-01-01 12:12:00
+345	TEST2	14:15:30	2002-02-02	2002-02-02 14:15:00
+346	TEST2	15:16:17	2004-12-13	2004-12-13 15:16:00
+
+query
+SELECT typeof(a), typeof(b), typeof(t), typeof(d), typeof(ts) FROM test LIMIT 1;
+----
+BIGINT	VARCHAR	TIME	DATE	TIMESTAMP
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in dd-mm-yy format
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_dd-mm-yy.csv');
+
+query
+SELECT a, b, t, d, ts FROM test ORDER BY a;
+----
+123	TEST2	12:12:12	2000-01-01	1990-01-01 12:12:00
+345	TEST2	14:15:30	2002-02-02	2002-02-02 14:15:00
+346	TEST2	15:16:17	2004-12-13	2004-12-13 15:16:00
+
+query
+SELECT typeof(a), typeof(b), typeof(t), typeof(d), typeof(ts) FROM test LIMIT 1;
+----
+BIGINT	VARCHAR	TIME	DATE	TIMESTAMP
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in yyyy.mm.dd format
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_yyyy.mm.dd.csv');
+
+query
+SELECT a, b, t, d, ts FROM test ORDER BY a;
+----
+123	TEST2	12:12:12	2000-01-01	2000-01-01 12:12:00
+345	TEST2	14:15:30	2002-02-02	2002-02-02 14:15:00
+346	TEST2	15:16:17	2004-12-13	2004-12-13 15:16:00
+
+query
+SELECT typeof(a), typeof(b), typeof(t), typeof(d), typeof(ts) FROM test LIMIT 1;
+----
+BIGINT	VARCHAR	TIME	DATE	TIMESTAMP
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing time, date and timestamp columns in yy.mm.dd format
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/time_date_timestamp_yy.mm.dd.csv');
+
+query
+SELECT a, b, t, d, ts FROM test ORDER BY a;
+----
+123	TEST2	12:12:12	1990-01-01	1990-01-01 00:12:00
+345	TEST2	14:15:30	2002-02-02	2002-02-02 14:15:00
+346	TEST2	15:16:17	2004-12-13	2004-12-13 15:16:00
+
+query
+SELECT typeof(a), typeof(b), typeof(t), typeof(d), typeof(ts) FROM test LIMIT 1;
+----
+BIGINT	VARCHAR	TIME	DATE	TIMESTAMP
+
+statement ok
+DROP TABLE test;
+
+# a CSV file containing integer bool value
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/int_bol.csv');
+
+query
+SELECT i FROM test ORDER BY i;
+----
+1
+2
+3
+4
+
+query
+SELECT typeof(i), typeof(b) FROM test LIMIT 1;
+----
+BIGINT	BOOLEAN

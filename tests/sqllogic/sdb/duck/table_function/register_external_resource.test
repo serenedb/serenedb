@@ -1,0 +1,71 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
+show-column-names false
+control comparemode duckdb
+
+# description: register_external_resource / deregister_external_resource — registry writes into the instance manager
+
+# A registry that starts empty.
+query
+SELECT count(*) FROM sdb_external_resources();
+----
+0
+
+# Register an already-provisioned resource: appears as managed = true, with its cached display fields.
+statement ok
+CALL register_external_resource('mock@local', 'r1', MAP {'id': 'abc'},
+    uri := 'quack:localhost:9494', attached_db_type := 'quack', deleter_function := 'mock_destroy');
+
+query
+SELECT name, type, managed, uri, attached_db_type, handle FROM sdb_external_resources();
+----
+r1	mock@local	t	quack:localhost:9494	quack	{"(id,abc)"}
+
+# The durable identity is (type, handle); the optional fields default to NULL when omitted.
+statement ok
+CALL register_external_resource('mock@local', 'r2', MAP {'id': 'def'});
+
+query
+SELECT name, uri, attached_db_type, handle FROM sdb_external_resources() WHERE name = 'r2';
+----
+r2	NULL	NULL	{"(id,def)"}
+
+# A registration survives the rollback of the transaction that made it. This is deliberate, and the opposite
+# of what a catalog entry would do: the resource is already provisioned out in the world, so forgetting the
+# record here would strand it with nothing left to reap it.
+statement ok
+BEGIN;
+
+statement ok
+CALL register_external_resource('mock@local', 'r_txn', MAP {'id': 'txn'});
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) FROM sdb_external_resources() WHERE name = 'r_txn';
+----
+1
+
+statement ok
+CALL deregister_external_resource('r_txn');
+
+# Deregister removes the entry (without tearing the resource down).
+statement ok
+CALL deregister_external_resource('r1');
+
+query
+SELECT count(*) FROM sdb_external_resources();
+----
+1
+
+# The name frees up after deregistration and can be reclaimed.
+statement ok
+CALL deregister_external_resource('r2');
+
+statement ok
+CALL register_external_resource('mock@local', 'r1', MAP {'id': 'abc'});
+
+query
+SELECT count(*) FROM sdb_external_resources();
+----
+1

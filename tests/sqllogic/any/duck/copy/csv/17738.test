@@ -1,0 +1,57 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test for issue #17738
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/17738_rn.csv',header=False,skip=3, delim = ';');
+----
+"Joan ""the bone"", Anne",Jet,"9th, at Terrace plc",Desert City,CO,00123
+"John ""Da Man""",Repici,120 Jefferson St.,Riverside, NJ,08075
+,Blankman,,SomeTown, SD, 00298
+Jack,McGinnis,220 hobo Av.,Phila, PA,09119
+John,Doe,120 jefferson st.,Riverside, NJ, 08075
+NULL
+NULL
+Stephen,Tyler,"7452 Terrace ""At the Plaza"" road",SomeTown,SD, 91234
+lorem ipsum
+xyz
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/17738.csv',header=False,skip=3);
+----
+"Joan ""the bone"", Anne",Jet,"9th, at Terrace plc",Desert City,CO,00123
+"John ""Da Man""",Repici,120 Jefferson St.,Riverside, NJ,08075
+,Blankman,,SomeTown, SD, 00298
+Jack,McGinnis,220 hobo Av.,Phila, PA,09119
+John,Doe,120 jefferson st.,Riverside, NJ, 08075
+NULL
+NULL
+Stephen,Tyler,"7452 Terrace ""At the Plaza"" road",SomeTown,SD, 91234
+lorem ipsum
+xyz
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/17738.csv',header=False,skip=4);
+----
+"Joan ""the bone"", Anne",Jet,"9th, at Terrace plc",Desert City,CO,00123
+"John ""Da Man""",Repici,120 Jefferson St.,Riverside, NJ,08075
+,Blankman,,SomeTown, SD, 00298
+Jack,McGinnis,220 hobo Av.,Phila, PA,09119
+John,Doe,120 jefferson st.,Riverside, NJ, 08075
+NULL
+NULL
+Stephen,Tyler,"7452 Terrace ""At the Plaza"" road",SomeTown,SD, 91234
+lorem ipsum
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/17738.csv',header=False,skip=7);
+----
+Jack	McGinnis	220 hobo Av.	Phila	 PA	09119
+Joan "the bone", Anne	Jet	9th, at Terrace plc	Desert City	CO	00123
+John	Doe	120 jefferson st.	Riverside	 NJ	 08075
+John "Da Man"	Repici	120 Jefferson St.	Riverside	 NJ	08075
+NULL	Blankman	NULL	SomeTown	 SD	 00298
+Stephen	Tyler	7452 Terrace "At the Plaza" road	SomeTown	SD	 91234

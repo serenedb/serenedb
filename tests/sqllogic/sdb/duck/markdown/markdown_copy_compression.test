@@ -1,0 +1,77 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: COPY TO markdown writes a gzip or zstd file by its name or COMPRESSION, at COMPRESSION_LEVEL, and read_markdown reads it back
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+CREATE TABLE sections AS
+SELECT 1 + i % 3 AS level, 'Section ' || i AS title, repeat('Some compressible text of section ' || (i % 7) || '. ', 20) AS content
+FROM range(2000) t(i);
+
+statement ok
+COPY sections TO '${__TEST_DIR__}/sections.md' (FORMAT MARKDOWN, markdown_mode 'document');
+
+statement ok
+COPY sections TO '${__TEST_DIR__}/sections.md.gz' (FORMAT MARKDOWN, markdown_mode 'document');
+
+statement ok
+COPY sections TO '${__TEST_DIR__}/sections_1.md.gz' (FORMAT MARKDOWN, markdown_mode 'document', COMPRESSION_LEVEL 1);
+
+statement ok
+COPY sections TO '${__TEST_DIR__}/sections_9.md.gz' (FORMAT MARKDOWN, markdown_mode 'document', COMPRESSION gzip, COMPRESSION_LEVEL 9);
+
+statement ok
+COPY sections TO '${__TEST_DIR__}/sections.md.zst' (FORMAT MARKDOWN, markdown_mode 'document', COMPRESSION_LEVEL 19);
+
+query
+SELECT (SELECT size FROM read_blob('${__TEST_DIR__}/sections_1.md.gz')) > (SELECT size FROM read_blob('${__TEST_DIR__}/sections_9.md.gz')),
+       (SELECT size FROM read_blob('${__TEST_DIR__}/sections.md.gz')) < (SELECT size FROM read_blob('${__TEST_DIR__}/sections.md'))
+----
+t	t
+
+foreach file sections.md.gz sections_1.md.gz sections_9.md.gz sections.md.zst
+
+query
+SELECT (SELECT count(*) FROM (
+	SELECT level, title, content FROM read_markdown_sections('${__TEST_DIR__}/${file}')
+	EXCEPT ALL SELECT level, title, content FROM read_markdown_sections('${__TEST_DIR__}/sections.md'))),
+       (SELECT content FROM read_markdown('${__TEST_DIR__}/${file}')) = (SELECT content FROM read_markdown('${__TEST_DIR__}/sections.md'))
+----
+0	true
+
+endloop
+
+query
+SELECT count(*) FROM read_markdown_sections('${__TEST_DIR__}/sections.md.gz')
+----
+2000
+
+query
+SELECT count(*) FROM read_markdown('${__TEST_DIR__}/sections*.md*')
+----
+5
+
+query
+SELECT count(*) FROM read_markdown('${__TEST_DIR__}/sections.md.zst')
+----
+1
+
+statement error Compression level for gzip must be between 0 and 9
+COPY sections TO '${__TEST_DIR__}/bad.md.gz' (FORMAT MARKDOWN, markdown_mode 'document', COMPRESSION_LEVEL 10);
+
+statement error COMPRESSION_LEVEL needs a gzip or zstd compressed file
+COPY sections TO '${__TEST_DIR__}/bad.md' (FORMAT MARKDOWN, markdown_mode 'document', COMPRESSION_LEVEL 3);
+
+statement ok
+COPY sections TO '${__TEST_DIR__}/parallel' (FORMAT MARKDOWN, markdown_mode 'document', COMPRESSION zstd, PER_THREAD_OUTPUT);
+
+query
+SELECT count(*) FROM read_markdown_sections('${__TEST_DIR__}/parallel/*.md.zst')
+----
+2000

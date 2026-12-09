@@ -1,0 +1,60 @@
+mode skip https://github.com/serenedb/serenedb/issues/3081
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: The file_row_number option is handled by the multi-file reader, on top of the row number virtual column
+
+statement ok
+COPY (SELECT i * 10 AS v FROM range(3) t(i)) TO '${__TEST_DIR__}/frn_1.parquet'
+
+statement ok
+COPY (SELECT i * 100 AS v FROM range(2) t(i)) TO '${__TEST_DIR__}/frn_2.parquet'
+
+# the column comes before hive partitioning columns too
+statement ok
+COPY (SELECT i AS v, i % 2 AS part FROM range(4) t(i)) TO '${__TEST_DIR__}/frn_hive' (FORMAT parquet, PARTITION_BY part)
+
+# the column cannot clash with a column of the file
+statement ok
+COPY (SELECT 1 AS file_row_number) TO '${__TEST_DIR__}/frn_clash.parquet'
+
+# COPY ... FROM, into a table that has a column for it
+statement ok
+CREATE TABLE t(v BIGINT, file_row_number BIGINT)
+
+statement ok
+COPY t FROM '${__TEST_DIR__}/frn_1.parquet' (FORMAT parquet, file_row_number)
+
+query
+SELECT * FROM t ORDER BY v
+----
+0	0
+10	1
+20	2
+
+statement ok
+COPY (SELECT 1 AS v) TO '${__TEST_DIR__}/frn.csv'
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/frn.csv', file_row_number=true)
+----
+1	2
+
+statement ok
+COPY (SELECT i AS v, 'w' || i AS w FROM range(3) t(i)) TO '${__TEST_DIR__}/frn_wide.csv'
+
+query
+SELECT file_row_number, w, v FROM read_csv('${__TEST_DIR__}/frn_wide.csv') ORDER BY v
+----
+4	w0	0
+9	w1	1
+14	w2	2
+
+query
+SELECT file_row_number, v FROM read_csv('${__TEST_DIR__}/frn_wide.csv', types={'v': 'VARCHAR'}) ORDER BY v
+----
+4	0
+9	1
+14	2

@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet list_contains prunes row groups when the needle is outside child min/max
+
+statement ok
+COPY (SELECT [i] AS l FROM range(6144) t(i))
+TO '${__TEST_DIR__}/list_contains_row_group_pruning.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/list_contains_row_group_pruning.parquet' WHERE list_contains(l, 3000);
+----
+1
+
+# Zero-padded so lexicographic min/max matches numeric order
+statement ok
+COPY (SELECT [lpad(i::VARCHAR, 4, '0')] AS l FROM range(6144) t(i))
+TO '${__TEST_DIR__}/list_contains_string_row_group_pruning.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/list_contains_string_row_group_pruning.parquet' WHERE list_contains(l, '3000');
+----
+1

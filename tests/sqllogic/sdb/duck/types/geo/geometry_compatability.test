@@ -1,0 +1,79 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# Check that we can read (and cast to VARCHAR) the old geometries correctly.
+query
+select * from t_all_types order by id;
+----
+1	POINT (1 2)
+2	POINT Z (1 2 3)
+3	POINT M (1 2 4)
+4	POINT ZM (1 2 3 4)
+5	LINESTRING (1 2, 3 4)
+6	LINESTRING Z (1 2 3, 4 5 6)
+7	LINESTRING M (1 2 4, 4 5 7)
+8	LINESTRING ZM (1 2 3 4, 4 5 6 7)
+9	POLYGON ((1 2, 3 4, 5 6, 1 2))
+10	POLYGON Z ((1 2 3, 3 4 5, 5 6 7, 1 2 3))
+11	POLYGON M ((1 2 4, 3 4 6, 5 6 8, 1 2 4))
+12	POLYGON ZM ((1 2 3 4, 3 4 5 6, 5 6 7 8, 1 2 3 4))
+13	MULTIPOINT (1 2, 3 4, 5 6)
+14	MULTIPOINT Z (1 2 3, 3 4 5, 5 6 7)
+15	MULTIPOINT M (1 2 4, 3 4 6, 5 6 8)
+16	MULTIPOINT ZM (1 2 3 4, 3 4 5 6, 5 6 7 8)
+17	MULTILINESTRING ((1 2, 3 4), (5 6, 7 8))
+18	MULTILINESTRING Z ((1 2 3, 3 4 5), (5 6 7, 7 8 9))
+19	MULTILINESTRING M ((1 2 4, 3 4 6), (5 6 8, 7 8 10))
+20	MULTILINESTRING ZM ((1 2 3 4, 3 4 5 6), (5 6 7 8, 7 8 9 10))
+21	MULTIPOLYGON (((1 2, 3 4, 5 6, 1 2)), ((7 8, 9 10, 11 12, 7 8)))
+22	MULTIPOLYGON Z (((1 2 3, 3 4 5, 5 6 7, 1 2 3)), ((7 8 9, 9 10 11, 11 12 13, 7 8 9)))
+23	MULTIPOLYGON M (((1 2 4, 3 4 6, 5 6 8, 1 2 4)), ((7 8 10, 9 10 12, 11 12 14, 7 8 10)))
+24	MULTIPOLYGON ZM (((1 2 3 4, 3 4 5 6, 5 6 7 8, 1 2 3 4)), ((7 8 9 10, 9 10 11 12, 11 12 13 14, 7 8 9 10)))
+25	GEOMETRYCOLLECTION (POINT (1 2), LINESTRING (3 4, 5 6))
+26	GEOMETRYCOLLECTION Z (POINT Z (1 2 3), LINESTRING Z (3 4 5, 5 6 7))
+27	GEOMETRYCOLLECTION M (POINT M (1 2 4), LINESTRING M (3 4 6, 5 6 8))
+28	GEOMETRYCOLLECTION ZM (POINT ZM (1 2 3 4), LINESTRING ZM (3 4 5 6, 5 6 7 8))
+
+# Stats should be "Unknown" as the old format does not have geometry stats, but string stats (that we ignore)
+query
+select stats(g) from t_all_types limit 1
+----
+(28,"(Infinity,-Infinity,Infinity,-Infinity)",t,t,t,t,t,f)
+
+# Additionally, there is an ART index on the geometry, so make sure we can use it and get the same results as a sequential scan.
+# (ART indexing geometries make little sense, but nevertheless its important that new geometries are converted to the same byte representation
+# as the old ones when scanning/inserting).
+
+# Check that we still get the index scan
+# Check that we get the correct result when doing ART lookups on the geometry column.
+query
+SELECT id from t_all_types where g = 'MULTIPOINT Z (1 2 3, 3 4 5, 5 6 7)';
+----
+14
+
+# But we can do other inserts
+statement ok
+INSERT INTO t_all_types VALUES (29, 'POINT (2 3)');
+
+query
+select id, g from t_all_types where id = 29;
+----
+29	POINT (2 3)
+
+statement ok
+CHECKPOINT;
+
+# Now that we have a new storage version, once we checkpoint we will get a new geometry format written,
+# and stats should be properly populated!
+
+statement ok
+INSERT INTO t_all_types VALUES (30, 'POINT (4 4)');
+
+statement ok
+checkpoint;
+
+query
+select stats(g) from t_all_types limit 1
+----
+(30,"(14,4,11,1,12,2,13,3)",f,f,t,t,t,f)

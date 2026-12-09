@@ -1,0 +1,63 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Replayed optimistic row groups remain reachable through their unique index
+
+statement ok
+CREATE TABLE t (id BIGINT PRIMARY KEY, payload INTEGER);
+
+statement ok
+INSERT INTO t SELECT i, 0 FROM range(0, 260000) r(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET write_buffer_row_group_count = 1;
+
+statement ok
+BEGIN;
+
+statement ok
+DELETE FROM t WHERE id >= 0 AND id < 130000;
+
+statement ok
+INSERT INTO t SELECT i, 1 FROM range(0, 130000) r(i);
+
+statement ok
+COMMIT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# First force a table scan. The replacement row is present in the recovered row groups.
+statement ok
+SET index_scan_percentage = 0;
+
+statement ok
+SET index_scan_max_count = 0;
+
+query
+SELECT id, payload FROM t WHERE id = 10000;
+----
+10000	1
+
+# Now force an index scan. It must find the same replacement row.
+statement ok
+SET index_scan_percentage = 1;
+
+statement ok
+SET index_scan_max_count = 999999999;
+
+query
+SELECT id, payload FROM t WHERE id = 10000;
+----
+10000	1

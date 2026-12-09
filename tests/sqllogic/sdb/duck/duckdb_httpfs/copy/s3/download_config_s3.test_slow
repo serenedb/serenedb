@@ -1,0 +1,145 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test S3 configuration
+
+## Require that these environment variables are also set
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+CREATE TABLE test as SELECT * FROM range(0,10) tbl(i);
+
+foreach url_style path vhost virtual
+
+# Have to set these because they get altered during the loop
+statement ok
+SET s3_secret_access_key='${MINIO_SECRET_KEY}';
+
+statement ok
+SET s3_access_key_id='${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET http_retries=2;
+
+statement ok
+SET http_retry_wait_ms=10;
+
+statement ok
+SET http_retry_backoff=1;
+
+statement ok
+SET http_timeout=50000;
+
+statement ok
+SET http_keep_alive=false;
+
+# Test the vhost style urls (this is the default)
+statement ok
+SET s3_url_style='${url_style}';
+
+statement ok
+COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet';
+
+# vhost style access
+query rowsort
+SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/root-dir/test_${url_style}_url_style.parquet" LIMIT 3
+----
+0
+1
+2
+
+# path style access
+query rowsort
+SELECT i FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/root-dir/test_${url_style}_url_style.parquet" LIMIT 3
+----
+0
+1
+2
+
+# Test public access through s3 url
+statement ok
+SET s3_secret_access_key='';
+
+statement ok
+SET s3_access_key_id='';
+
+query rowsort
+SELECT i FROM "s3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet" LIMIT 3
+----
+0
+1
+2
+
+endloop
+
+# empty url style is also allowed to select the default
+statement ok
+SET s3_secret_access_key='${MINIO_SECRET_KEY}';
+
+statement ok
+SET s3_access_key_id='${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_region='eu-west-1';
+
+statement ok
+SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl=false;
+
+statement ok
+COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/test_default_url_style.parquet';
+
+query rowsort
+SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/root-dir/test_default_url_style.parquet" LIMIT 3
+----
+0
+1
+2
+
+# Incorrect path style is rejected by the setting
+statement error Invalid S3 URL style 'handwritten': expected 'vhost', 'virtual', 'path', or an empty string
+SET s3_url_style='handwritten';
+
+statement ok
+SET s3_url_style='path';
+
+# 404
+statement error 404 Not Found
+SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/root-dir/non-existent-file-ljaslkjdas.parquet" LIMIT 3
+
+# Connection error
+statement error
+SELECT i FROM "http://test-bucket-public.duckdb-minio-non-existent-host.com:9000/root-dir/non-existent-file-ljaslkjdas.parquet" LIMIT 3
+----
+<REGEX>:.*HTTP HEAD to 'http://test-bucket-public.duckdb-minio-non-existent-host.*
+
+
+# S3 errors should throw on
+statement error 404 Not Found
+SELECT * FROM parquet_scan('s3://this-aint-no-bucket/no-path/no-file');

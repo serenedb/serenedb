@@ -1,0 +1,58 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
+show-column-names false
+control comparemode duckdb
+
+# description: Test constraint check mode for primary key and unique constraints
+
+statement ok
+CREATE TABLE t(i INTEGER UNIQUE DEFERRED);
+
+statement ok
+DROP TABLE t;
+
+statement ok
+CREATE TABLE t(i INTEGER PRIMARY KEY DEFERRED);
+
+statement ok
+DROP TABLE t;
+
+statement ok
+CREATE TABLE t(i INTEGER, UNIQUE(i) DEFERRED);
+
+statement ok
+DROP TABLE t;
+
+statement ok
+CREATE TABLE t(i INTEGER, PRIMARY KEY(i) DEFERRED);
+
+statement ok
+DROP TABLE t;
+
+# Preserve explicit timing when copying or reparsing statements.
+foreach mode NONE COPY_STATEMENT REPARSE_STATEMENT
+
+statement ok
+CREATE TABLE t(i INTEGER UNIQUE IMMEDIATE, j INTEGER PRIMARY KEY IMMEDIATE);
+
+query rowsort
+SELECT constraint_text FROM sdb_constraints() WHERE table_name = 't' AND constraint_type <> 'NOT NULL';
+----
+PRIMARY KEY(j) IMMEDIATE
+UNIQUE(i) IMMEDIATE
+
+statement ok
+DROP TABLE t;
+
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER, UNIQUE(i) IMMEDIATE, PRIMARY KEY(j) IMMEDIATE);
+
+query rowsort
+SELECT constraint_text FROM sdb_constraints() WHERE table_name = 't' AND constraint_type <> 'NOT NULL';
+----
+PRIMARY KEY(j) IMMEDIATE
+UNIQUE(i) IMMEDIATE
+
+statement ok
+DROP TABLE t;
+
+endloop

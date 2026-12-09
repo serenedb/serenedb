@@ -1,0 +1,151 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test CSVs with a variable date format
+
+statement ok
+CREATE TABLE dates (d DATE);
+
+# base date format does not work here
+statement error Line: 1
+COPY dates FROM '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv' (AUTO_DETECT 0, HEADER 0)
+
+statement ok
+COPY dates FROM '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv' (HEADER 0, DATEFORMAT '%d/%m/%Y')
+
+query
+SELECT * FROM dates
+----
+2019-06-05
+
+# if we reverse the date format, we get a different result
+statement ok
+COPY dates FROM '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv' (HEADER 0, DATEFORMAT '%m/%d/%Y')
+
+query
+SELECT * FROM dates ORDER BY d
+----
+2019-05-06
+2019-06-05
+
+# test dateformat on COPY TO
+statement ok
+CREATE TABLE new_dates (d DATE);
+
+statement ok
+COPY dates TO '${__TEST_DIR__}/dateformat.csv' (HEADER 0, DATEFORMAT '%d/%m/%Y')
+
+statement ok
+COPY new_dates FROM '${__TEST_DIR__}/dateformat.csv' (HEADER 0, DATEFORMAT '%d/%m/%Y')
+
+query
+SELECT * FROM new_dates ORDER BY 1
+----
+2019-05-06
+2019-06-05
+
+# timestamp format
+statement ok
+CREATE TABLE timestamps(t TIMESTAMP);
+
+# timestamp format
+statement ok
+COPY timestamps FROM '${TEST_RESOURCES}/duckdb/data/csv/test/timestampformat.csv' (HEADER 0, DELIMITER '|', TIMESTAMPFORMAT '%a %d, %B %Y, %I:%M:%S %p')
+
+query
+SELECT * FROM timestamps
+----
+2003-06-30 12:03:10
+
+# test timestamp format on COPY TO
+statement ok
+CREATE TABLE new_timestamps (t TIMESTAMP);
+
+statement ok
+COPY timestamps TO '${__TEST_DIR__}/timestampformat.csv' (HEADER 0, TIMESTAMPFORMAT '%a %d, %B %Y, %I:%M:%S %p')
+
+statement ok
+COPY new_timestamps FROM '${__TEST_DIR__}/timestampformat.csv' (HEADER 0, TIMESTAMPFORMAT '%a %d, %B %Y, %I:%M:%S %p')
+
+query
+SELECT * FROM new_timestamps ORDER BY 1
+----
+2003-06-30 12:03:10
+
+statement ok
+DELETE FROM new_timestamps
+
+# test iso format in copy
+statement ok
+COPY timestamps TO '${__TEST_DIR__}/timestampformat.csv' (HEADER 0, TIMESTAMPFORMAT ISO)
+
+statement ok
+COPY new_timestamps FROM '${__TEST_DIR__}/timestampformat.csv' (HEADER 0)
+
+query
+SELECT * FROM new_timestamps ORDER BY 1
+----
+2003-06-30 12:03:10
+
+# incorrect date/timestamp format results in an error
+statement error Could not parse DATEFORMAT: Trailing format character %
+COPY dates FROM '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv' (HEADER 0, DATEFORMAT '%')
+
+statement error
+COPY timestamps FROM '${TEST_RESOURCES}/duckdb/data/csv/test/timestampformat.csv' (HEADER 0, DELIMITER '|', TIMESTAMPFORMAT '%')
+
+query
+select columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/dateformat/working.csv',  header=true,dateformat='%d-%b-%Y');
+----
+{"(ACCESSION_NUMBER,VARCHAR)","(FILING_DATE,DATE)"}
+
+query
+select columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/dateformat/not_working.csv',  header=true,dateformat='%d-%b-%Y');
+----
+{"(ACCESSION_NUMBER,VARCHAR)","(FILING_DATE,DATE)"}
+
+# an ISO date format reads padded and unpadded dates alike and refuses impossible ones
+statement ok
+COPY (SELECT * FROM (VALUES ('2024-01-05'), ('2024-1-5'), ('0001-01-01'), ('9999-12-31'), ('2024-02-29'), ('2023-02-29'), ('2024-13-01')) t(d)) TO '${__TEST_DIR__}/iso_dates.csv' (HEADER 0);
+
+query
+SELECT d FROM read_csv('${__TEST_DIR__}/iso_dates.csv', columns={'d': 'DATE'}, dateformat='%Y-%m-%d', header=false, ignore_errors=true) ORDER BY d
+----
+0001-01-01
+2024-01-05
+2024-01-05
+2024-02-29
+9999-12-31
+
+# the timestamp format applies to every timestamp type on COPY TO
+statement ok
+COPY (SELECT TIMESTAMP_NS '2024-01-02 03:04:05.123456789' AS ns, TIMESTAMP_MS '2024-01-02 03:04:05.123' AS ms, TIMESTAMP_S '2024-01-02 03:04:05' AS s, TIMESTAMP '2024-01-02 03:04:05' AS us) TO '${__TEST_DIR__}/timestamp_kinds.csv' (HEADER 0, TIMESTAMPFORMAT '%Y%m%d %H%M%S')
+
+query
+SELECT replace(content, chr(10), '|') FROM read_text('${__TEST_DIR__}/timestamp_kinds.csv')
+----
+2024-01-02 03:04:05.123456789,2024-01-02 03:04:05.123,2024-01-02 03:04:05,20240102 030405|
+
+# 'iso' and 'auto' mean the same for every format, on reading and on writing, for dates and for timestamps
+statement ok
+COPY (SELECT DATE '2024-01-02' AS d, TIMESTAMP '2024-01-02 03:04:05' AS t) TO '${__TEST_DIR__}/iso_both.csv' (HEADER 0, DATEFORMAT 'iso', TIMESTAMPFORMAT 'iso')
+
+query
+SELECT replace(content, chr(10), '|') FROM read_text('${__TEST_DIR__}/iso_both.csv')
+----
+iso,2024-01-02T03:04:05.000000Z|
+
+query
+SELECT d, t FROM read_csv('${__TEST_DIR__}/iso_both.csv', header = false, names = ['d', 't'], dateformat = 'iso', timestampformat = 'iso')
+----
+1900-01-01	2024-01-02 03:04:05+00
+
+statement ok
+COPY (SELECT DATE '2024-01-02' AS d) TO '${__TEST_DIR__}/iso_date.json' (DATEFORMAT 'iso')
+
+query
+SELECT d FROM read_json('${__TEST_DIR__}/iso_date.json', dateformat = 'auto')
+----
+iso

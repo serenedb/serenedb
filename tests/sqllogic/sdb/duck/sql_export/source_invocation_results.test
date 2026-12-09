@@ -1,0 +1,30 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Source invocation, common subplans and consumed file predicates
+
+foreach serializer false true
+
+foreach mode none explain_sql_strict
+
+query
+SELECT a.s+b.s FROM (SELECT sum(x) s FROM range(10) t(x)) a, (SELECT sum(x) s FROM range(10) u(x)) b;
+----
+90
+
+query
+SELECT a.s+b.s FROM (SELECT sum(x) s FROM range(10) t(x)) a, (SELECT sum(x) s FROM range(11) u(x)) b;
+----
+100
+
+endloop
+
+endloop
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT a.s+b.s FROM (SELECT sum(x) s FROM range(10) t(x)) a, (SELECT sum(x) s FROM range(10) u(x)) b;
+----
+physical_plan	<REGEX>:.*CTE.*

@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: COPY ... FROM reads Avro files into a table, ignoring the options only COPY ... TO uses
+
+statement ok
+COPY (SELECT i AS id, 'name_' || i AS name, [i, i * 2] AS pair FROM range(5000) t(i)) TO '${__TEST_DIR__}/copy_from.avro' (FORMAT avro, CODEC 'zstandard');
+
+statement ok
+CREATE TABLE target (id BIGINT, name VARCHAR, pair BIGINT[]);
+
+statement ok
+COPY target FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro);
+
+query
+SELECT count(*), sum(id), count(DISTINCT name), sum(pair[2]) FROM target
+----
+5000	12497500	5000	24995000
+
+# CODEC is accepted and ignored on read, as Parquet's COMPRESSION is
+statement ok
+COPY target FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro, CODEC 'deflate');
+
+query
+SELECT count(*) FROM target
+----
+10000
+
+# columns are matched by position, as for every format COPY ... FROM reads
+statement ok
+CREATE TABLE narrow (name VARCHAR, id BIGINT);
+
+statement ok
+INSERT INTO narrow SELECT name, id FROM read_avro('${__TEST_DIR__}/copy_from.avro') WHERE id = 4999;
+
+statement ok
+CREATE TABLE users_table (name VARCHAR, favorite_number INTEGER, favorite_color VARCHAR);
+
+statement ok
+COPY users_table FROM '${TEST_RESOURCES}/duckdb/data/avro/users.avro';
+
+query
+SELECT * FROM users_table ORDER BY name
+----
+Alyssa	256	NULL
+Ben	7	red

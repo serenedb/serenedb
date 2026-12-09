@@ -1,0 +1,87 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: statistics propagation for casts to VARIANT
+
+# ------------------------------ Cast from a primitive (INTEGER) ------------------------------
+
+statement ok
+CREATE TABLE t AS SELECT range n FROM range(10);
+
+# the cast stores every value in a single fully-shredded bucket - the typed min/max carry over
+query
+SELECT s.shredding_state, s.fully_shredded.type, s.fully_shredded.stats.min, s.fully_shredded.stats.max,
+       s.fully_shredded.stats.has_null
+FROM (SELECT stats(n::VARIANT) s FROM t LIMIT 1);
+----
+SHREDDED	BIGINT	0	9	f
+
+# ------------------------------ Cast from VARCHAR ------------------------------
+
+statement ok
+CREATE TABLE s AS SELECT 'val_' || range AS v FROM range(10);
+
+query
+SELECT s.shredding_state, s.fully_shredded.type, s.fully_shredded.stats.min, s.fully_shredded.stats.max,
+       s.fully_shredded.stats.has_null
+FROM (SELECT stats(v::VARIANT) s FROM s LIMIT 1);
+----
+SHREDDED	VARCHAR	val_0	val_9	f
+
+# ------------------------------ NULLs are propagated ------------------------------
+
+statement ok
+CREATE TABLE nn AS SELECT CASE WHEN range % 2 = 0 THEN range END AS c FROM range(10);
+
+# a nullable source propagates NULLs to both the top-level variant and the typed bucket
+query
+SELECT s.shredding_state, s.fully_shredded.type, s.has_null, s.fully_shredded.stats.has_null
+FROM (SELECT stats(c::VARIANT) s FROM nn LIMIT 1);
+----
+SHREDDED	BIGINT	t	t
+
+# a TRY_CAST can always introduce NULLs at the top level, even over a non-nullable source
+query
+SELECT s.shredding_state, s.fully_shredded.type, s.has_null, s.fully_shredded.stats.has_null
+FROM (SELECT stats(TRY_CAST(n AS VARIANT)) s FROM t LIMIT 1);
+----
+SHREDDED	BIGINT	t	f
+
+# ------------------------------ Nested sources shred recursively ------------------------------
+
+statement ok
+CREATE TABLE obj AS SELECT {'a': range, 'b': 'x' || range} AS o, [range, range + 100] AS l FROM range(50);
+
+# a STRUCT cast keeps a typed bucket per field
+query
+SELECT s.shredding_state, s.fully_shredded.a.type, s.fully_shredded.b.type
+FROM (SELECT stats(o::VARIANT) s FROM obj LIMIT 1);
+----
+SHREDDED	BIGINT	VARCHAR
+
+# extracting a field from the casted struct propagates that field's bounds
+query
+SELECT s.fully_shredded.type, s.fully_shredded.stats.min, s.fully_shredded.stats.max
+FROM (SELECT stats((o::VARIANT).a) s FROM obj LIMIT 1);
+----
+BIGINT	0	49
+
+query
+SELECT s.fully_shredded.type, s.fully_shredded.stats.min, s.fully_shredded.stats.max
+FROM (SELECT stats((o::VARIANT).b) s FROM obj LIMIT 1);
+----
+VARCHAR	x0	x9
+
+# a LIST cast shreds the element type - extracting an element propagates the child bounds
+query
+SELECT s.fully_shredded.type, s.fully_shredded.stats.min, s.fully_shredded.stats.max
+FROM (SELECT stats((l::VARIANT)[1]) s FROM obj LIMIT 1);
+----
+BIGINT	0	149
+
+# MAP can not be represented as a single shredding
+query
+SELECT s.shredding_state FROM (SELECT stats(MAP {'k': n}::VARIANT) s FROM t LIMIT 1);
+----
+INCONSISTENT

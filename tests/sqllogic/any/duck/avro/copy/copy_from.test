@@ -1,0 +1,37 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+
+control substitution on
+
+# description: COPY ... FROM reads Avro files into a table, ignoring the options only COPY ... TO uses
+
+statement ok
+COPY (SELECT i AS id, 'name_' || i AS name, [i, i * 2] AS pair FROM range(5000) t(i)) TO '${__TEST_DIR__}/copy_from.avro' (FORMAT avro, CODEC 'zstandard');
+
+statement ok
+CREATE TABLE target (id BIGINT, name VARCHAR, pair BIGINT[]);
+
+# an option only COPY ... TO uses is refused on read, as Parquet's are
+statement error
+COPY target FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro, ROOT_NAME 'r');
+----
+Not implemented Error: COPY FROM is not supported for FORMAT "avro"
+
+
+# columns are matched by position, as for every format COPY ... FROM reads
+statement ok
+CREATE TABLE narrow (name VARCHAR, id BIGINT);
+
+statement error
+COPY narrow FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro);
+----
+Not implemented Error: COPY FROM is not supported for FORMAT "avro"
+
+
+statement ok
+INSERT INTO narrow SELECT name, id FROM read_avro('${__TEST_DIR__}/copy_from.avro') WHERE id = 4999;
+
+query
+SELECT name, id FROM narrow
+----
+name_4999	4999

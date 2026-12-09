@@ -1,0 +1,9 @@
+show-column-names false
+
+control substitution on
+
+# partially shredded - no stats
+query
+SELECT stats(var::BIGINT).min FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded1.parquet' LIMIT 1;
+----
+NULL

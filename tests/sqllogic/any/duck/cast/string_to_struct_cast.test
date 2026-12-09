@@ -1,0 +1,488 @@
+mode skip https://github.com/serenedb/serenedb/issues/3012
+show-column-names false
+
+# description: cast strings into (nested) structs
+
+#               Basic tests:
+# ---------------------------------------------------
+
+query
+SELECT '{key_A:0}'::STRUCT(key_A INT);
+----
+(0)
+
+query
+SELECT '{key_A: 2, key_B: 46, key_C: -3000}'::STRUCT(key_A INT, key_B INT, key_C INT);
+----
+(2,46,-3000)
+
+query
+SELECT '{key_A: 2, key_B: 3, key_C: 8}'::STRUCT(key_A INT, key_B DOUBLE, key_C FLOAT);
+----
+(2,3,8)
+
+query
+SELECT '{"key_A": 2, "key_B": hello world}'::STRUCT(key_A INT, key_B VARCHAR);
+----
+(2,"hello world")
+
+query
+select (struct_pack(key_A=>'42'::double, key_B=>'DuckDB'::string)::VARCHAR)::STRUCT(key_A INT, key_B VARCHAR);
+----
+(42,DuckDB)
+
+query
+SELECT '{🦆: Quack, 🦤: ....}'::STRUCT(🦆 VARCHAR, 🦤 VARCHAR);
+----
+(Quack,....)
+
+#               Nested structs
+# ---------------------------------------------------
+query
+SELECT '{a:{c:1}, b:900}'::STRUCT(a STRUCT(c INT), b INT);
+----
+("(1)",900)
+
+query
+SELECT '{a:{b:DuckDB, c:12}, b:900, c:{a:"DuckParty"}}'::STRUCT(a STRUCT(b VARCHAR, c INT), b INT, c STRUCT(a VARCHAR));
+----
+("(DuckDB,12)",900,"(DuckParty)")
+
+query
+SELECT '{a:{b:DuckDB, c:{a:{a:0.9, b:{a:"DuckieDuck"}, c:{a:9000}, d:{a:5881580-07-10}}, b:"🦆"}}, b:900, c:{a:"DuckParty"}}'::STRUCT(a STRUCT(b VARCHAR, c STRUCT(a STRUCT(a FLOAT, b STRUCT(a VARCHAR), c STRUCT(a INT), d STRUCT(a DATE)), b VARCHAR)), b INT, c STRUCT(a VARCHAR));
+----
+("(DuckDB,""(""""(0.9,""""""""(DuckieDuck)"""""""",""""""""(9000)"""""""",""""""""(5881580-07-10)"""""""")"""",🦆)"")",900,"(DuckParty)")
+
+query
+SELECT CAST('{a:{b:{c:{d:{e:{f:"Hello World"}}}}}}' AS STRUCT(a STRUCT(b STRUCT(c STRUCT(d STRUCT(e STRUCT(f VARCHAR)))))));
+----
+("(""(""""(""""""""(""""""""""""""""(""""""""""""""""""""""""""""""""Hello World"""""""""""""""""""""""""""""""")"""""""""""""""")"""""""")"""")"")")
+
+#               Cast from table
+# ---------------------------------------------------
+statement ok
+CREATE TABLE tbl1(col VARCHAR);
+
+statement ok
+INSERT INTO tbl1 (VALUES ('{a:1, b:3}'));
+
+query
+SELECT col::STRUCT(a INT, b INT) FROM tbl1;
+----
+(1,3)
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE tbl2(col VARCHAR);
+
+statement ok
+INSERT INTO tbl2 (VALUES ('{a:1, b:"hello, world"}'));
+
+query
+SELECT col::STRUCT(a INT, b VARCHAR) a, a::VARCHAR::STRUCT(a INT, b VARCHAR) b, a == b FROM tbl2;
+----
+(1,"hello, world")	(1,"hello, world")	t
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE tbl3(col VARCHAR);
+
+statement ok
+INSERT INTO tbl3 (VALUES ('{a:DUCK, b:9.999, c:12}'), ('{a:"DB", b:1.111, c:21}'));
+
+query rowsort
+SELECT col::STRUCT(a VARCHAR, b FLOAT, c INT) FROM tbl3;
+----
+(DB,1.111,21)
+(DUCK,9.999,12)
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE tbl4(col VARCHAR);
+
+statement ok
+INSERT INTO tbl4 (VALUES ('{a:{b:1}}'));
+
+query
+SELECT col::STRUCT(a STRUCT(b INT)) FROM tbl4;
+----
+("(1)")
+
+#               Struct with lists
+# ---------------------------------------------------
+query
+SELECT '{key_A: [2, 3, 4], key_B: [Hello, World]}'::STRUCT(key_A INT[], key_B VARCHAR[]);
+----
+("{2,3,4}","{Hello,World}")
+
+query
+SELECT '{key_A: [[2, 3], [4]], key_B: [Hello, World]}'::STRUCT(key_A INT[][], key_B VARCHAR[]);
+----
+("{{2,3},{4}}","{Hello,World}")
+
+query
+SELECT '{key_A: [[{a: 5, b: 900}, {a:3, b:34}], [{a:2, b: 0}]], key_B: [Hello, World]}'::STRUCT(key_A STRUCT(a INT, b INT)[][], key_B VARCHAR[]);
+----
+("{{""(5,900)"",""(3,34)""},{""(2,0)""}}","{Hello,World}")
+
+#               Unordered casting
+# ---------------------------------------------------
+query
+SELECT '{key_B: 2, key_A: 46}'::STRUCT(key_A INT, key_B INT);
+----
+(46,2)
+
+query
+SELECT '{c:{a:"DuckParty"}, b:900, a:{b:DuckDB, c:{a:{a:0.9, b:{a:"DuckieDuck"}, c:{a:9000}, d:{a:5881580-07-10}}, b:"🦆"}}}'::STRUCT(a STRUCT(b VARCHAR, c STRUCT(a STRUCT(a FLOAT, b STRUCT(a VARCHAR), c STRUCT(a INT), d STRUCT(a DATE)), b VARCHAR)), b INT, c STRUCT(a VARCHAR));
+----
+("(DuckDB,""(""""(0.9,""""""""(DuckieDuck)"""""""",""""""""(9000)"""""""",""""""""(5881580-07-10)"""""""")"""",🦆)"")",900,"(DuckParty)")
+
+query
+SELECT '{key_D: "World Hello", key_B: [Hello, World], key_C : 5000, key_A: [[{a: 5, b: 900}, {a:3, b:34}], [{a:2, b: 0}]]}'::STRUCT(key_A STRUCT(a INT, b INT)[][], key_B VARCHAR[], key_C INT, key_D VARCHAR);
+----
+("{{""(5,900)"",""(3,34)""},{""(2,0)""}}","{Hello,World}",5000,"World Hello")
+
+#               Quote escaping
+# ---------------------------------------------------
+query
+SELECT ($${a: "can't", b: "you're", c: "i'm"}$$::STRUCT(a VARCHAR, b VARCHAR, c VARCHAR));
+----
+(can't,you're,i'm)
+
+query
+SELECT ('{a:"}", b: hello universe}'::STRUCT(a VARCHAR, b VARCHAR));
+----
+(},"hello universe")
+
+query
+SELECT ($${a:'}', b: "hello world"}$$::STRUCT(a VARCHAR, b VARCHAR));
+----
+(},"hello world")
+
+#               Test for whitespaces
+# ---------------------------------------------------
+query
+SELECT '{  key_A:     2, key_B: hello world    }'::STRUCT(key_A INT, key_B VARCHAR);
+----
+(2,"hello world")
+
+query
+SELECT '    {a:        {b:         DuckDB,    c:12  }, b:  900, c          :{a
+                    :   "DuckParty  "}       }    '::STRUCT(a STRUCT(b VARCHAR, c INT), b INT, c STRUCT(a VARCHAR));
+----
+("(DuckDB,12)",900,"(""DuckParty  "")")
+
+query
+SELECT '{key_A     : [      [{      a: 5    , b  : 900          }, { a: 3, b:    34}],      [   {a:
+                2, b: 0    }    ] ],     key_B: [Hello       , World]   }'::STRUCT(key_A STRUCT(a INT, b INT)[][], key_B VARCHAR[]);
+----
+("{{""(5,900)"",""(3,34)""},{""(2,0)""}}","{Hello,World}")
+
+query
+SELECT '{a  :  {c   : 9000}, b    : NULL
+                                            , c:{ d: "Ducky", e:        NULL     }       }     '::STRUCT(a STRUCT(c INT), b VARCHAR, c STRUCT(d VARCHAR, e DOUBLE));
+----
+("(9000)",,"(Ducky,)")
+
+query
+SELECT ' {      }   '::STRUCT(a INT, b DATE);
+----
+(,)
+
+statement error
+SELECT '{  key_A:     2, key_B: {key_C: hello world    }     X   }'::STRUCT(key_A INT, key_B STRUCT(key_C VARCHAR));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(key_C VARCHAR)<slt:ignore>
+
+
+#               NULL values
+# ---------------------------------------------------
+
+query
+SELECT CAST(NULL AS STRUCT(a INT));
+----
+NULL
+
+query
+SELECT '{a: NULL}'::STRUCT(a VARCHAR);
+----
+()
+
+query
+SELECT '{a:12, b:NULL}'::STRUCT(a INT, b INT);
+----
+(12,)
+
+query
+SELECT '{a:{c: NULL}, b: NULL, c:{d: "Ducky", e: NULL}}'::STRUCT(a STRUCT(c INT), b VARCHAR, c STRUCT(d VARCHAR, e DOUBLE));
+----
+("()",,"(Ducky,)")
+
+#               Missing values
+# ---------------------------------------------------
+query
+SELECT '{key_A: 2, key_C: 8}'::STRUCT(key_A INT, key_B INT, key_C FLOAT);
+----
+(2,,8)
+
+query
+SELECT '{key_C: 8, key_A: 2}'::STRUCT(key_A INT, key_B DOUBLE, key_C FLOAT);
+----
+(2,,8)
+
+query
+SELECT '{key_C: Quack}'::STRUCT(key_A INT, key_B VARCHAR, key_C VARCHAR);
+----
+(,,Quack)
+
+query
+SELECT {'key_C': 2, 'key_A': 4}::VARCHAR::STRUCT(key_A INT, key_B VARCHAR, key_C VARCHAR);
+----
+(4,,2)
+
+query
+SELECT '{key_A:0}'::STRUCT(key_A INT, key_B VARCHAR);
+----
+(0,)
+
+query
+SELECT '{key_C: {key_B: 3, key_E: 🦆}, key_A: 2}'::STRUCT(key_A INT, key_C STRUCT(key_B INT, key_D INT, key_E VARCHAR));
+----
+(2,"(3,,🦆)")
+
+query
+SELECT '{a:{b:{b:300}, c:12}, c:{a:"DuckParty"}}'::STRUCT(a STRUCT(b STRUCT(a INT, b VARCHAR), c INT), b INT, c STRUCT(a VARCHAR, b STRUCT(a INT)));
+----
+("(""(,300)"",12)",,"(DuckParty,)")
+
+query
+SELECT '{}'::STRUCT(a INT, b VARCHAR);
+----
+(,)
+
+#               Try Cast
+# ---------------------------------------------------
+query
+SELECT TRY_CAST('{key_B: "hello", key_Z: 2, key_A: 46}' AS STRUCT(key_A INT, key_B VARCHAR));
+----
+NULL
+
+query
+SELECT TRY_CAST('{key_B: "hello", key_Z: 2, key_A: 46}' AS STRUCT(key_A INT, key_B VARCHAR, key_C INT));
+----
+NULL
+
+query
+SELECT TRY_CAST('{key_B: "hello", key_A: 46}' AS STRUCT(key_A INT, key_B INT));
+----
+(46,)
+
+query
+SELECT TRY_CAST('{a:4, b:''Ducky'', c:''🦆''}' AS STRUCT(a INT, b DOUBLE, c VARCHAR));
+----
+(4,,🦆)
+
+statement ok
+CREATE TABLE try_cast_tbl(col VARCHAR);
+
+statement ok
+INSERT INTO try_cast_tbl (VALUES ('{a:{d:1}, b:100, c:"🦆"}'), ('{a:{X:1}, b:100, c:"🦆"}'), ('{a:{d:1}, b:100, X:"🦆"}'), ('{a:"oh oh", b:100, c:"🦆"}'), ('{a:{d:"oops"}, b:100, c:"🦆"}'), ('{a:{d:"oops"}, b:100, Z: "undercover", c:"🦆"}'));
+
+query rowsort
+SELECT TRY_CAST(col AS STRUCT(a STRUCT(d INT), b DOUBLE, c VARCHAR)) FROM try_cast_tbl;
+----
+("()",100,🦆)
+("(1)",100,🦆)
+(,100,🦆)
+(,100,🦆)
+NULL
+NULL
+
+#               Syntax error checking
+# ---------------------------------------------------
+statement error
+SELECT CAST('[{a:3}]' AS STRUCT(a INT));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
+
+
+statement error
+SELECT CAST('Hello World' AS STRUCT(a VARCHAR));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a VARCHAR)<slt:ignore>
+
+
+statement error
+SELECT CAST('{a: 3}}' AS STRUCT(a INT));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
+
+
+statement error
+SELECT CAST('{a: 3, b:{c: 8}}}' AS STRUCT(a INT, b STRUCT(c INT)));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a INTEGER, b STRUCT(c INTEGER))<slt:ignore>
+
+
+statement error
+SELECT CAST('{{a: 3}' AS STRUCT(a INT));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
+
+
+statement error
+SELECT CAST('{a:3}, {b:1}' AS STRUCT(a INT, b INT));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a INTEGER, b INTEGER)<slt:ignore>
+
+
+statement error
+SELECT CAST('{a:{a:3}, b:{{b:1}}}' AS STRUCT(a STRUCT(a INT), b STRUCT(b INT)));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(b INTEGER)<slt:ignore>
+
+
+statement error Could not convert string '3 1' to INT32
+SELECT CAST('{a: 3 1}' AS STRUCT(a INT));
+
+statement error
+SELECT CAST('{a:3,, b:1}' AS STRUCT(a INT, b INT));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a INTEGER, b INTEGER)<slt:ignore>
+
+
+statement error
+SELECT CAST('}{a:5}' AS STRUCT(a INT));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
+
+
+statement error
+SELECT CAST('{a:{b:{d: 800}, {c: "Duck"}}}' AS STRUCT(a STRUCT(b STRUCT(d INT), c STRUCT(c VARCHAR))));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(b STRUCT(d INTEGER), c STRUCT(c VARCHAR))<slt:ignore>
+
+
+statement error
+SELECT CAST('{[{]}}' AS STRUCT(a VARCHAR[]));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a VARCHAR[])<slt:ignore>
+
+
+# only an opening brace/paren followed by whitespace must not read past the buffer
+# (use a long, non-inlined string so the over-read lands on the heap)
+statement error
+SELECT CAST('{               ' AS STRUCT(a INTEGER));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
+
+
+statement error
+SELECT CAST('(               ' AS STRUCT(a INTEGER));
+----
+<slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
+
+
+#               Test WHERE clause
+# ---------------------------------------------------
+statement ok
+CREATE TABLE tbl(col VARCHAR);
+
+statement ok
+INSERT INTO tbl (VALUES ('{a:DUCK, b:12}'), ('{a:"DB", b:21}'), ('{a:"Quack", b:2}'));
+
+query
+SELECT cast(col as STRUCT(a VARCHAR, b INT)).a FROM tbl WHERE cast(col as STRUCT(a VARCHAR, b INT)).b=12;
+----
+DUCK
+
+#               CSV reader
+# ---------------------------------------------------
+statement ok
+CREATE TABLE assorted_structs(col1 STRUCT(a INT, b VARCHAR));
+
+control substitution on
+
+statement ok
+COPY (SELECT '{a: 8, b: "hello, DuckDB"}') TO '${__TEST_DIR__}/assorted_structs.csv';
+
+statement ok
+COPY assorted_structs FROM '${__TEST_DIR__}/assorted_structs.csv';
+
+query
+SELECT * FROM assorted_structs;
+----
+(8,"hello, DuckDB")
+
+#               JSON format to Struct testing
+# ---------------------------------------------------
+
+statement ok
+CREATE TABLE json_tbl(col1 VARCHAR);
+
+statement ok
+INSERT INTO json_tbl (VALUES ('{
+    "id": "0001",
+    "type": "donut",
+    "name": "Cake",
+    "ppu": 0.55,
+    "batters":
+        {
+            "batter":
+                [
+                    { "id": "1001", "type": "Regular" },
+                    { "id": "1002", "type": "Chocolate" },
+                    { "id": "1003", "type": "Blueberry" },
+                    { "id": "1004", "type": "Devil''s Food" }
+                ]
+        },
+    "topping":
+        [
+            { "id": "5001", "type": "None" },
+            { "id": "5002", "type": "Glazed" },
+            { "id": "5005", "type": "Sugar" },
+            { "id": "5007", "type": "Powdered Sugar" },
+            { "id": "5006", "type": "Chocolate with Sprinkles" },
+            { "id": "5003", "type": "Chocolate" },
+            { "id": "5004", "type": "Maple" }
+        ]
+}'));
+
+query
+SELECT col1::STRUCT(
+	id VARCHAR,
+	type VARCHAR,
+	name VARCHAR,
+	ppu FLOAT,
+    batters STRUCT(
+		batter STRUCT(
+			id VARCHAR,
+			type VARCHAR
+		)[]
+	),
+	topping STRUCT(
+		id VARCHAR,
+		type VARCHAR
+	)[]
+) FROM json_tbl;
+----
+(0001,donut,Cake,0.55,"(""{""""(1001,Regular)"""",""""(1002,Chocolate)"""",""""(1003,Blueberry)"""",""""(1004,\\\\\\\\""""Devil's Food\\\\\\\\"""")""""}"")","{""(5001,None)"",""(5002,Glazed)"",""(5005,Sugar)"",""(5007,\\\\""Powdered Sugar\\\\"")"",""(5006,\\\\""Chocolate with Sprinkles\\\\"")"",""(5003,Chocolate)"",""(5004,Maple)""}")
+
+# ---------------------------------------------------
+
+statement ok
+CREATE TABLE json_tbl2(col1 JSON);
+
+statement ok
+INSERT INTO json_tbl2 (VALUES   ('{"A": "Ducky", "B": [3, 50, 8, 43], "C":{"A": "TEST", "B": 0.9, "C": [0.0, 9, 30.2]} }' ), 
+                                ('{"A": "TESTY", "B": [4], "C":{"A": "🦆", "B": 6.12, "C": [0.099, 1.6]} }' ),
+                                ('{"A": "Hello World", "B": [0, 0, 2, 500, 0, 8], "C":{"A": "DuckieDuck !", "B": 3000, "C": [0]} }' ),
+                                ('{"A": "", "B": [], "C":{"A": "", "B": 0, "C": []} }' ));
+
+query rowsort
+SELECT col1::VARCHAR::STRUCT(A VARCHAR, B INT[], C STRUCT(A VARCHAR, B FLOAT, C DOUBLE[])) FROM json_tbl2;
+----
+("",{},"("""",0,{})")
+("Hello World","{0,0,2,500,0,8}","(""DuckieDuck !"",3000,{0})")
+(Ducky,"{3,50,8,43}","(TEST,0.9,""{0,9,30.2}"")")
+(TESTY,{4},"(🦆,6.12,""{0.099,1.6}"")")

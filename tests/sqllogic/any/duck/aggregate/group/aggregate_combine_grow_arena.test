@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Grow arena-backed aggregate states copied from another hash table
+
+query
+SELECT sum(list_sum(top2))
+FROM (
+    SELECT i % 50000 AS g, arg_max(i, i, 2) AS top2
+    FROM range(100000) t(i)
+    GROUP BY g
+)
+----
+4999950000

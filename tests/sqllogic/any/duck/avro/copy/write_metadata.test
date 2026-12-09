@@ -1,0 +1,14 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+COPY (
+	select 42 a
+) TO '${__TEST_DIR__}/test3.avro' (
+	METADATA {
+		'key': 'value',
+		'key2': 42
+	},
+	ROOT_NAME 'test'
+);

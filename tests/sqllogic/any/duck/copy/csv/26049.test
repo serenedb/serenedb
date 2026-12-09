@@ -1,0 +1,14 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test projection pushdown with an escaped value in an extra column
+
+query
+SELECT col1 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/26049.csv', columns={'col1': 'VARCHAR', 'col2': 'VARCHAR'}, escape='\', header=true, auto_detect=false, strict_mode=false);
+----
+a
+
+statement error Expected Number of Columns: 2 Found: 3
+SELECT col1 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/26049.csv', columns={'col1': 'VARCHAR', 'col2': 'VARCHAR'}, escape='\', header=true, auto_detect=false, strict_mode=true);

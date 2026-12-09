@@ -1,0 +1,87 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: section_filter keeps the named section and its subsections, not other sections whose path is as long as the filter; a filter may name a path suffix, and a list's first fragment filters every file of the list; the frontmatter section stays only when the filter names it or there is none, and min_level is 1
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+COPY (SELECT E'# Usage\n\nuse it\n\n## Flags\n\nflags\n\n# Guide\n\nread it\n\n# Other\n\nmore' AS md)
+TO '${__TEST_DIR__}/section_filter.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT section_id, title FROM read_markdown_sections('${__TEST_DIR__}/section_filter.md') ORDER BY section_id;
+----
+flags	Flags
+guide	Guide
+other	Other
+usage	Usage
+
+query
+SELECT section_id, title FROM read_markdown_sections('${__TEST_DIR__}/section_filter.md', section_filter := 'usage') ORDER BY section_id;
+----
+flags	Flags
+usage	Usage
+
+query
+SELECT section_id, title FROM read_markdown_sections('${__TEST_DIR__}/section_filter.md', section_filter := 'flags');
+----
+flags	Flags
+
+query
+SELECT section_id, title FROM read_markdown_sections('${__TEST_DIR__}/section_filter.md#guide');
+----
+guide	Guide
+
+query
+SELECT count(*) FROM read_markdown_sections('${__TEST_DIR__}/section_filter.md', section_filter := 'missing');
+----
+0
+
+query
+SELECT section_id FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/sections_test.md', section_filter := 'classes/datamanager') ORDER BY start_line;
+----
+datamanager
+initialize-config
+shutdown
+
+query
+SELECT section_id FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/sections_test.md#classes/datamanager') ORDER BY start_line;
+----
+datamanager
+initialize-config
+shutdown
+
+query
+SELECT section_id FROM read_markdown_sections(['${TEST_RESOURCES}/duckdb/data/markdown/markdown/sections_test.md#datamanager', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md']) ORDER BY section_id;
+----
+datamanager
+initialize-config
+shutdown
+
+query
+SELECT section_id FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md#sub');
+----
+sub
+
+query
+SELECT section_id FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', section_filter := 'frontmatter');
+----
+frontmatter
+
+query
+SELECT section_id FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', min_level := 2) ORDER BY start_line;
+----
+sub
+child
+
+query
+SELECT section_id FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', max_level := 1) ORDER BY start_line;
+----
+frontmatter
+head
+empty

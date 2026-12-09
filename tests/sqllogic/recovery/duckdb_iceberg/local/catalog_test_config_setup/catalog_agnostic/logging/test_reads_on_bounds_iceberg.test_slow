@@ -1,0 +1,62 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+call enable_logging('Iceberg');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_filter_on_bounds;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_filter_on_bounds as select range col1 from range(1000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_filter_on_bounds select range col1 from range(1000, 2000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_filter_on_bounds select range col1 from range(2000, 3000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_filter_on_bounds select range col1 from range(3000, 4000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_filter_on_bounds select range col1 from range(4000, 5000);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_filter_on_bounds where col1 >= 50 and col1 < 100;
+----
+50
+
+# verify there are 5 files
+query
+select count(*) = 5 from (from iceberg_metadata('my_datalake.default_${__DATABASE__}.test_filter_on_bounds') select manifest_sequence_number, file_path group by all order by manifest_sequence_number);
+----
+1
+
+# verify 4 have been filtered out.
+query
+select count(*) = 4 from sdb_logs() where type = 'Iceberg' and regexp_matches(message, '.*col1.*did not match filter.*');
+----
+1

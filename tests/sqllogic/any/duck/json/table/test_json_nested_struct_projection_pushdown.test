@@ -1,0 +1,48 @@
+show-column-names false
+
+control substitution on
+
+# description: Test JSON struct projection pushdown on deeply nested data
+
+statement ok
+COPY (SELECT {goose: 42, pigeon: 4.2, nested_duck: {nested_nested_duck: {goose: 42, pigeon: 4.2, nested_nested_nested_duck: {goose: 42, pigeon: 4.2}}, goose: 42, pigeon: 4.2}} AS duck) TO '${__TEST_DIR__}/nested.json'
+
+query
+SELECT duck.goose FROM '${__TEST_DIR__}/nested.json'
+----
+42
+
+query
+SELECT json.duck.goose FROM read_json('${__TEST_DIR__}/nested.json', records=false)
+----
+42
+
+query
+SELECT duck.nested_duck.goose FROM '${__TEST_DIR__}/nested.json'
+----
+42
+
+query
+SELECT json.duck.nested_duck.goose FROM read_json('${__TEST_DIR__}/nested.json', records=false)
+----
+42
+
+query
+SELECT duck.nested_duck.nested_nested_duck.goose FROM '${__TEST_DIR__}/nested.json'
+----
+42
+
+query
+SELECT json.duck.nested_duck.nested_nested_duck.goose FROM read_json('${__TEST_DIR__}/nested.json', records=false)
+----
+42
+
+query
+SELECT duck.nested_duck.nested_nested_duck.nested_nested_nested_duck.goose FROM '${__TEST_DIR__}/nested.json'
+----
+42
+
+query
+SELECT json.duck.nested_duck.nested_nested_duck.nested_nested_nested_duck.goose FROM read_json('${__TEST_DIR__}/nested.json', records=false)
+----
+42

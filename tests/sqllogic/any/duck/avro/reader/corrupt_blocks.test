@@ -1,0 +1,81 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+
+control substitution on
+
+# description: read_avro rejects a block that does not decompress, is framed by a count, size or sync marker it cannot read, or holds more data than its records; it skips a block without records and cannot number more than 2^24 records of a block
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_deflate.avro')
+----
+<slt:ignore>Avro file block: Error decompressing block with deflate<slt:ignore>
+
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_deflate_end.avro')
+----
+<slt:ignore>Invalid Input Error: Cannot decode file block: Error decompressing block with deflate, possible data error
+
+LINE 1: FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_short.avro')
+----
+<slt:ignore>Invalid Input Error: Cannot decode file block: Cannot allocate memory for snappy
+
+LINE 1: FROM read_avro('/home/mbkkt/interim/m<slt:ignore>
+
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_length.avro')
+----
+<slt:ignore>Invalid Input Error: Cannot decode file block: Uncompressed length<slt:ignore>
+
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_data.avro')
+----
+<slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with Snappy
+
+LINE 1: FROM read_a<slt:ignore>
+
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_checksum.avro')
+----
+<slt:ignore>Invalid Input Error: Cannot decode file block: CRC32 ch<slt:ignore>
+
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard.avro')
+----
+<slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with zstandard: Unknown frame descriptor<slt:ignore>
+
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard_end.avro')
+----
+<slt:ignore>Invalid Input Error: Cannot decode file block: Truncated zstandard block
+
+LINE 1: FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard_content_size.avro')
+----
+<slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with zstandard: Data corruption detected<slt:ignore>
+
+
+statement error
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_declared_length.avro')
+----
+<slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with<slt:ignore>
+
+
+query
+SELECT id, length(word) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/codec_snappy_runs.avro')
+----
+0	60000

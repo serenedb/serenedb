@@ -1,0 +1,280 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test reading and writing Arrow IPC with compressed record batch bodies
+
+# Require statement will ensure this test is run with this extension loaded
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+CREATE TABLE test AS
+SELECT i, (i % 7)::VARCHAR AS s, CASE WHEN i % 11 = 0 THEN NULL ELSE i END AS n
+FROM range(1024) t(i);
+
+foreach compression zstd lz4 uncompressed
+
+statement ok
+COPY test TO '${__TEST_DIR__}/test_${compression}.arrows' (FORMAT ARROWS, COMPRESSION '${compression}');
+
+query
+SELECT count(*) FROM (SELECT * FROM test EXCEPT ALL SELECT * FROM read_arrow('${__TEST_DIR__}/test_${compression}.arrows'));
+----
+0
+
+query
+SELECT count(*) FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/test_${compression}.arrows') EXCEPT ALL SELECT * FROM test);
+----
+0
+
+# Counting reads the headers of a plain body and decodes one column of a compressed one
+statement ok
+COPY test TO '${__TEST_DIR__}/test_${compression}.arrow' (FORMAT ARROW, COMPRESSION '${compression}');
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/test_${compression}.arrows');
+----
+1024
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/test_${compression}.arrow');
+----
+1024
+
+endloop
+
+statement ok
+CREATE TABLE wide AS
+SELECT i, concat('row ', i) AS s, CASE WHEN i % 13 = 0 THEN NULL ELSE i * 1.5 END AS d
+FROM range(300000) t(i);
+
+foreach compression zstd lz4
+
+statement ok
+COPY wide TO '${__TEST_DIR__}/wide_${compression}.arrow' (FORMAT ARROW, COMPRESSION '${compression}');
+
+query
+SELECT count(*) FROM (SELECT * FROM wide EXCEPT ALL SELECT * FROM read_arrow('${__TEST_DIR__}/wide_${compression}.arrow'));
+----
+0
+
+query
+SELECT count(*) FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/wide_${compression}.arrow') EXCEPT ALL SELECT * FROM wide);
+----
+0
+
+endloop
+
+# Compressed files are smaller than the uncompressed one
+query
+SELECT (SELECT size FROM read_blob('${__TEST_DIR__}/test_zstd.arrows')) < (SELECT size FROM read_blob('${__TEST_DIR__}/test_uncompressed.arrows'));
+----
+t
+
+query
+SELECT (SELECT size FROM read_blob('${__TEST_DIR__}/test_lz4.arrows')) < (SELECT size FROM read_blob('${__TEST_DIR__}/test_uncompressed.arrows'));
+----
+t
+
+# Aliases and case insensitivity
+foreach compression LZ4_FRAME None
+
+statement ok
+COPY test TO '${__TEST_DIR__}/test_alias.arrows' (FORMAT ARROWS, COMPRESSION '${compression}');
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/test_alias.arrows');
+----
+1024
+
+endloop
+
+# Explicit levels reach both codecs, regardless of option order. Compare bytes:
+# a higher level is not guaranteed to produce a smaller file.
+foreach compression zstd lz4
+
+foreach level 1 9
+
+statement ok
+COPY test TO '${__TEST_DIR__}/test_${compression}_${level}.arrows' (FORMAT ARROWS, COMPRESSION_LEVEL ${level}, COMPRESSION '${compression}');
+
+endloop
+
+query
+SELECT (SELECT content FROM read_blob('${__TEST_DIR__}/test_${compression}_1.arrows')) <> (SELECT content FROM read_blob('${__TEST_DIR__}/test_${compression}_9.arrows'));
+----
+t
+
+query
+SELECT count(*) FROM (SELECT * FROM test EXCEPT ALL SELECT * FROM read_arrow('${__TEST_DIR__}/test_${compression}_9.arrows'));
+----
+0
+
+endloop
+
+# Option errors
+statement error Unsupported COMPRESSION 'snappy' for Arrow IPC, expected one of: uncompressed, lz4_frame, lz4, zstd, zstandard
+COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION 'snappy');
+
+statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
+COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION_LEVEL 3);
+
+statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
+COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION 'uncompressed', COMPRESSION_LEVEL 3);
+
+statement error Compression level for zstd must be between
+COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION 'zstd', COMPRESSION_LEVEL 1000);
+
+statement error Compression level for lz4 must be between -65536 and 12
+COPY test TO '${__TEST_DIR__}/test_error.arrows' (FORMAT ARROWS, COMPRESSION 'lz4', COMPRESSION_LEVEL 13);
+
+# Negative lz4 levels select an acceleration and are valid
+statement ok
+COPY test TO '${__TEST_DIR__}/test_lz4_fast.arrows' (FORMAT ARROWS, COMPRESSION 'lz4', COMPRESSION_LEVEL -1);
+
+query
+SELECT count(*) FROM (SELECT * FROM test EXCEPT ALL SELECT * FROM read_arrow('${__TEST_DIR__}/test_lz4_fast.arrows'));
+----
+0
+
+# Five row groups of 4096 rows exercise repeated batches and rotation after four groups.
+# Include nulls, nested values and data that does not compress as easily.
+statement ok
+CREATE TABLE various AS
+SELECT i,
+       i::VARCHAR AS s,
+       CASE WHEN i % 3 = 0 THEN NULL ELSE i * 2 END AS n,
+       [i, i + 1, NULL] AS l,
+       {'a': i, 'b': i::VARCHAR} AS st,
+       i::DOUBLE / 7 AS d,
+       (i % 2 = 0) AS b,
+       md5(i::VARCHAR)::BLOB AS bl
+FROM range(20000) t(i);
+
+foreach compression zstd lz4
+
+statement ok
+COPY various TO '${__TEST_DIR__}/various_${compression}.arrows' (FORMAT ARROWS, COMPRESSION '${compression}', ROW_GROUP_SIZE 4096);
+
+query
+SELECT count(*) FROM (SELECT * FROM various EXCEPT ALL SELECT * FROM read_arrow('${__TEST_DIR__}/various_${compression}.arrows'));
+----
+0
+
+query
+SELECT count(*) FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/various_${compression}.arrows') EXCEPT ALL SELECT * FROM various);
+----
+0
+
+# Projection pushdown over a compressed file
+query
+SELECT sum(i), count(s) FROM read_arrow('${__TEST_DIR__}/various_${compression}.arrows');
+----
+199990000	20000
+
+# Buffers that grow when compressed are stored uncompressed within the compressed batch
+statement ok
+COPY (SELECT 42 AS i, 'x' AS s) TO '${__TEST_DIR__}/tiny_${compression}.arrows' (FORMAT ARROWS, COMPRESSION '${compression}');
+
+query
+FROM read_arrow('${__TEST_DIR__}/tiny_${compression}.arrows');
+----
+42	x
+
+# Empty result
+statement ok
+COPY (SELECT 42 AS i WHERE false) TO '${__TEST_DIR__}/empty_${compression}.arrows' (FORMAT ARROWS, COMPRESSION '${compression}');
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/empty_${compression}.arrows');
+----
+0
+
+# Parallel (batched) writing uses a serializer per thread
+statement ok
+SET preserve_insertion_order = false;
+
+statement ok
+COPY various TO '${__TEST_DIR__}/various_parallel_${compression}.arrows' (FORMAT ARROWS, COMPRESSION '${compression}', ROW_GROUP_SIZE 4096);
+
+query
+SELECT count(*) FROM (SELECT * FROM various EXCEPT ALL SELECT * FROM read_arrow('${__TEST_DIR__}/various_parallel_${compression}.arrows'));
+----
+0
+
+statement ok
+SET preserve_insertion_order = true;
+
+endloop
+
+# Every file of a multi file write declares the compression in its own schema message
+statement ok
+COPY various TO '${__TEST_DIR__}/various_files' (FORMAT ARROWS, COMPRESSION 'zstd', ROW_GROUP_SIZE 4096, ROW_GROUPS_PER_FILE 4);
+
+query
+SELECT count(*) > 1 FROM glob('${__TEST_DIR__}/various_files/*.arrows');
+----
+t
+
+query
+SELECT count(*) FROM (SELECT * FROM various EXCEPT ALL SELECT * FROM read_arrow('${__TEST_DIR__}/various_files/*.arrows'));
+----
+0
+
+# Files with different codecs are read together, each with its own decoder
+query
+SELECT count(*), sum(i) FROM read_arrow(['${__TEST_DIR__}/various_zstd.arrows', '${__TEST_DIR__}/various_lz4.arrows', '${__TEST_DIR__}/various_files/*.arrows']);
+----
+60000	599970000
+
+# Metadata and the compression flag share the schema message
+statement ok
+COPY test TO '${__TEST_DIR__}/test_meta.arrows' (FORMAT ARROWS, COMPRESSION 'lz4', KV_METADATA {'origin': 'duckdb'});
+
+query
+SELECT count(*) FROM (SELECT * FROM test EXCEPT ALL SELECT * FROM read_arrow('${__TEST_DIR__}/test_meta.arrows'));
+----
+0
+
+# COPY FROM goes through the same reader
+statement ok
+CREATE TABLE various_copy AS SELECT * FROM various WHERE false;
+
+statement ok
+COPY various_copy FROM '${__TEST_DIR__}/various_zstd.arrows';
+
+query
+SELECT count(*) FROM (SELECT * FROM various EXCEPT ALL SELECT * FROM various_copy);
+----
+0
+
+# Columns without buffers or with empty buffers
+statement ok
+COPY (SELECT NULL AS n, NULL::INT AS ni, '' AS e, []::INT[] AS l) TO '${__TEST_DIR__}/empty_buffers.arrows' (FORMAT ARROWS, COMPRESSION 'zstd');
+
+query
+SELECT count(*), count(n), count(ni), count(e), count(l) FROM read_arrow('${__TEST_DIR__}/empty_buffers.arrows');
+----
+1	0	0	1	1
+
+# Arrow output settings change the buffer layout that gets compressed
+foreach setting arrow_output_list_view arrow_large_buffer_size
+
+statement ok
+SET ${setting} = true;
+
+statement ok
+COPY various TO '${__TEST_DIR__}/various_setting.arrows' (FORMAT ARROWS, COMPRESSION 'lz4', ROW_GROUP_SIZE 4096);
+
+query
+SELECT count(*) FROM (SELECT * FROM various EXCEPT ALL SELECT * FROM read_arrow('${__TEST_DIR__}/various_setting.arrows'));
+----
+0
+
+statement ok
+SET ${setting} = false;
+
+endloop

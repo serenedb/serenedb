@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Filters pushed into the Markdown readers return what the same filters return above the scan
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+COPY (SELECT '## Section ' || i || chr(10) || chr(10) || 'Body text ' || i || CASE WHEN i % 9 = 0 THEN ' [[Link' || i || ']]' ELSE '' END || chr(10) AS line FROM range(5000) t(i)) TO '${__TEST_DIR__}/pushdown_0.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement ok
+COPY (SELECT '# Part ' || i || chr(10) || chr(10) || 'More text ' || i || chr(10) AS line FROM range(300) t(i)) TO '${__TEST_DIR__}/pushdown_1.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement ok
+CREATE TABLE expected AS SELECT *, file_row_number FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md', extract_extensions := 'wikilinks');
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT title FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md') WHERE title = 'Section 4321'
+----
+physical_plan	<REGEX>:.*Column Filter: \(?title = 'Section 4321'\)?.*
+
+query
+SELECT level, title FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md') WHERE title = 'Section 4321'
+----
+2	Section 4321
+
+query
+SELECT count(*) FROM (
+	(SELECT *, file_row_number FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md', extract_extensions := 'wikilinks') WHERE level = 2 AND title LIKE 'Section 4%' EXCEPT ALL SELECT * FROM expected WHERE level = 2 AND title LIKE 'Section 4%')
+	UNION ALL
+	(SELECT * FROM expected WHERE level = 2 AND title LIKE 'Section 4%' EXCEPT ALL SELECT *, file_row_number FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md', extract_extensions := 'wikilinks') WHERE level = 2 AND title LIKE 'Section 4%')
+)
+----
+0
+
+query
+SELECT count(*), sum(len(wikilinks)) FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md', extract_extensions := 'wikilinks') WHERE level = 2 AND title LIKE 'Section 4%'
+----
+1111	123
+
+query
+SELECT file_row_number, title FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md') WHERE file_row_number BETWEEN 4998 AND 5001 AND level = 1 ORDER BY title
+----
+
+query
+SELECT file_row_number, title FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md') WHERE file_row_number = 299 AND level = 1
+----
+299	Part 299
+
+query
+SELECT count(*) FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md') WHERE title = 'Nothing'
+----
+0
+
+query
+EXPLAIN SELECT title FROM read_markdown_sections('${__TEST_DIR__}/pushdown_*.md')
+----
+physical_plan	<REGEX>:.*READ_MARKDOWN_SECTIONS.*~[0-9,]{3,} rows.*

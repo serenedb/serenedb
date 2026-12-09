@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: fuzzer issue 4379
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    ('date,datetime,time,timestamp,time_tz'),
+    ('not-a-date,not-a-datetime,not-a-time,not-a-timestamp')
+) AS t(col)) TO '${__TEST_DIR__}/fuzz_4379.csv' (HEADER false, QUOTE '');
+
+statement ok
+FROM read_csv(
+    '${__TEST_DIR__}/fuzz_4379.csv',
+    columns={
+        'date': 'DATE',
+        'datetime': 'TIMESTAMPTZ',
+        'time': 'TIME',
+        'timestamp': 'TIMESTAMP',
+        'time_tz': 'TIMETZ'
+    },
+    null_padding=true,
+    store_rejects=true);

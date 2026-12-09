@@ -1,0 +1,118 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+control substitution on
+
+# description: read_json decodes STRUCT and LIST columns straight from the document
+
+statement ok
+COPY (SELECT * FROM (VALUES
+  ('{"id": 1, "s": {"a": 1, "b": "x", "t": "2024-01-02 03:04:05", "l": [1, 2, 3], "j": {"k": [true]}}, "ls": [{"x": 1, "y": [1.5]}, {"x": 2, "y": []}], "ll": [[1], [2, 3], []]}'),
+  ('{"id": 2, "s": null, "ls": null, "ll": [[], null]}'),
+  ('{"id": 3, "s": {"b": "y"}, "ls": [null, {"y": [2.5, null]}]}'),
+  ('{"id": 4, "s": {"a": null, "b": null, "t": null, "l": null, "j": null}, "ls": [], "ll": null}'),
+  ('{"id": 5, "s": {"b": "q\u0021\"", "j": [1, {"z": null}]}, "ls": [{"x": 3}]}')
+) t(line)) TO '${__TEST_DIR__}/nested.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT id, s, ls, ll FROM read_ndjson('${__TEST_DIR__}/nested.ndjson', columns := {id: 'BIGINT', s: 'STRUCT(a BIGINT, b VARCHAR, t TIMESTAMP, l INTEGER[], j JSON)', ls: 'STRUCT(x BIGINT, y DOUBLE[])[]', ll: 'INTEGER[][]'}) ORDER BY id;
+----
+1	(1,x,"2024-01-02 03:04:05","{1,2,3}","{""k"":[true]}")	{"(1,{1.5})","(2,{})"}	{{1},{2,3},{}}
+2	NULL	NULL	{{},NULL}
+3	(,y,,,)	{NULL,"(,\\"{2.5,NULL}\\")"}	NULL
+4	(,,,,)	{}	NULL
+5	(,"q!""",,,"[1,{""z"":null}]")	{"(3,)"}	NULL
+
+# projected struct children
+query
+SELECT id, s.b, s.l FROM read_ndjson('${__TEST_DIR__}/nested.ndjson', columns := {id: 'BIGINT', s: 'STRUCT(a BIGINT, b VARCHAR, t TIMESTAMP, l INTEGER[], j JSON)'}) ORDER BY id;
+----
+1	x	{1,2,3}
+2	NULL	NULL
+3	y	NULL
+4	NULL	NULL
+5	q!"	NULL
+
+# a list that grows past one vector inside a chunk
+statement ok
+COPY (SELECT '{"id": ' || r || ', "ls": [' || string_agg('{"x": ' || i || ', "y": [' || i || ', null]}', ', ') || ']}' FROM range(3) a(r), range(3000) b(i) GROUP BY r) TO '${__TEST_DIR__}/long.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT count(*), sum(len(ls)), sum(list_sum(list_transform(ls, lambda e: e.x))), sum(list_sum(list_transform(ls, lambda e: len(e.y)))) FROM read_ndjson('${__TEST_DIR__}/long.ndjson', columns := {id: 'BIGINT', ls: 'STRUCT(x BIGINT, y DOUBLE[])[]'});
+----
+3	9000	13495500	18000
+
+# auto-detected nested types
+query
+SELECT id, ls FROM read_json('${__TEST_DIR__}/nested.ndjson') WHERE id <= 2 ORDER BY id;
+----
+1	{"(1,{1.5})","(2,{})"}
+2	NULL
+
+# a key that only differs in case, and an escaped key, take the fallback and match as before
+statement ok
+COPY (SELECT * FROM (VALUES
+  ('{"s": {"B": "upper"}}'),
+  ('{"s": {"b": "escaped"}}'),
+  ('{"s": {"b": "plain"}}')
+) t(line)) TO '${__TEST_DIR__}/keys.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT s.b FROM read_ndjson('${__TEST_DIR__}/keys.ndjson', columns := {s: 'STRUCT(b VARCHAR)'});
+----
+NULL
+escaped
+plain
+
+# an unknown nested key is an error when every child is read, and is ignored when the struct is projected
+statement ok
+COPY (SELECT * FROM (VALUES
+  ('{"s": {"a": 1, "b": 1}}'),
+  ('{"s": {"a": 2, "b": 2, "extra": 3}}')
+) t(line)) TO '${__TEST_DIR__}/unknown.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT s FROM read_json('${__TEST_DIR__}/unknown.ndjson', sample_size := 1);
+----
+<REGEX>:.*unknown key.*
+
+
+query rowsort
+SELECT s.a FROM read_json('${__TEST_DIR__}/unknown.ndjson', sample_size := 1);
+----
+1
+2
+
+# a duplicate nested key is an error unless errors are ignored
+statement ok
+COPY (SELECT '{"ls": [{"x": 3, "x": 4}]}') TO '${__TEST_DIR__}/duplicate.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT ls FROM read_ndjson('${__TEST_DIR__}/duplicate.ndjson', columns := {ls: 'STRUCT(x BIGINT)[]'});
+----
+<REGEX>:.*duplicate key.*
+
+
+query
+SELECT ls FROM read_ndjson('${__TEST_DIR__}/duplicate.ndjson', columns := {ls: 'STRUCT(x BIGINT)[]'}, ignore_errors := true);
+----
+{(3)}
+
+# a value of the wrong shape
+statement ok
+COPY (SELECT * FROM (VALUES
+  ('{"s": {"l": 5}}'),
+  ('{"s": [1]}')
+) t(line)) TO '${__TEST_DIR__}/shape.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT s FROM read_ndjson('${__TEST_DIR__}/shape.ndjson', columns := {s: 'STRUCT(l INTEGER[])'});
+----
+<REGEX>:.*Expected ARRAY.*
+
+
+query rowsort
+SELECT s FROM read_ndjson('${__TEST_DIR__}/shape.ndjson', columns := {s: 'STRUCT(l INTEGER[])'}, ignore_errors := true);
+----
+()
+()

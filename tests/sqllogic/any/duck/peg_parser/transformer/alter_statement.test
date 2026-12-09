@@ -1,0 +1,100 @@
+mode skip https://github.com/serenedb/serenedb/issues/3033
+show-column-names false
+
+# description: Test alter statements in peg parser
+
+statement ok
+CREATE TABLE test3(s integer);
+
+statement ok
+ALTER TABLE test3 ADD COLUMN l INTEGER DEFAULT 42;
+
+statement ok
+CREATE TABLE test(s STRUCT(i INTEGER, j INTEGER)[])
+
+statement ok
+INSERT INTO test VALUES ([ROW(1, 1)]), ([ROW(2, 2)])
+
+statement ok
+ALTER TABLE test ADD COLUMN s.element.k INTEGER
+
+query rowsort
+SELECT * FROM test;
+----
+{"(1,1,)"}
+{"(2,2,)"}
+
+statement ok
+CREATE TYPE mood AS ENUM (
+	'sad',
+	'ok',
+	'happy'
+);
+
+statement ok
+CREATE TABLE person (
+	id INTEGER,
+	c STRUCT(
+		name text,
+		current_mood mood
+    )
+);
+
+statement ok
+INSERT INTO person VALUES (0, ('Bob', 'happy'))
+
+statement ok
+alter table person add column b integer default 5;
+
+query
+select * from person;
+----
+0	(Bob,happy)	5
+
+statement error Column with name "c" already exists!
+ALTER TABLE person ADD COLUMN c STRUCT(
+    name text,
+    current_mood mood
+);
+
+statement error Adding generated columns after table creation is not supported yet
+ALTER TABLE unit ADD COLUMN total_profit INTEGER GENERATED ALWAYS AS (price * amount_sold) VIRTUAL;
+
+statement error Table with name test2 does not exist!
+ALTER TABLE test2 DROP s.s2.v1;
+
+statement error Table with name tbl does not exist!
+ALTER TABLE tbl SET PARTITIONED BY (i);
+
+statement error Sequence with name seq does not exist!
+ALTER SEQUENCE seq OWNED BY tbl1;
+
+statement error Table with name integers does not exist!
+ALTER TABLE integers ALTER j TYPE BIGINT;
+
+statement error Table with name data does not exist!
+ALTER TABLE data ALTER COLUMN value SET NOT NULL;
+
+statement error Table with name T_1 does not exist!
+ALTER TABLE T_1 ADD COLUMN b INTEGER DEFAULT 2;
+
+statement error Table with name alter_test does not exist!
+ALTER TABLE alter_test ADD PRIMARY KEY(a);
+
+statement error Table with name tbl_alter_column does not exist!
+ALTER TABLE tbl_alter_column ALTER COLUMN drop_def DROP DEFAULT;
+
+statement error
+ALTER VIEW new_database.s1.v1 RENAME TO v2;
+----
+<slt:ignore>View with name "new_database.s1.v1" does not exist because schema "new_database.s1" does not exist.<slt:ignore>
+
+
+statement error Table with name t0 does not exist!
+ALTER TABLE t0 DROP COLUMN rowid;
+
+statement error Table with name aliens does not exist!
+ALTER TABLE aliens ADD COLUMN iq_level intelligence;
+
+statement error
+ALTER TABLE t0 ALTER c1 TYPE TIMESTAMP;

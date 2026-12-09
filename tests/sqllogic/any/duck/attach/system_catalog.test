@@ -1,0 +1,30 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+
+# description: Test interactions with the SYSTEM catalog
+
+# cannot detach system/temp catalogs
+statement error
+DETACH DATABASE system
+
+statement error
+DETACH DATABASE temp
+
+# cannot create entries in the system catalog
+statement error system catalog
+CREATE SCHEMA system.eek
+
+statement error system catalog
+CREATE TABLE system.main.integers(i INTEGER)
+
+statement error system catalog
+CREATE VIEW system.main.integers AS SELECT 42
+
+statement error system catalog
+CREATE SEQUENCE system.main.seq
+
+statement error system catalog
+CREATE MACRO system.main.my_macro(a,b) AS a+b
+
+statement error system catalog
+CREATE TYPE system.main.rainbow AS ENUM ('red', 'orange', 'yellow', 'green', 'blue', 'purple');

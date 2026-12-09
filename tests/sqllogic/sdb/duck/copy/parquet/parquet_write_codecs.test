@@ -1,0 +1,38 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Parquet write with various codecs
+
+foreach codec UNCOMPRESSED SNAPPY GZIP ZSTD LZ4 LZ4_RAW BROTLI
+
+# codec uncompressed
+statement ok
+COPY (SELECT 42, 'hello') TO '${__TEST_DIR__}/${codec}.parquet' (FORMAT 'parquet', CODEC '${codec}');
+
+statement ok
+COPY (FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/userdata1.parquet") TO '${__TEST_DIR__}/userdata-${codec}.parquet' (FORMAT 'parquet', CODEC '${codec}', ROW_GROUP_SIZE 10);
+
+statement ok
+FROM "${__TEST_DIR__}/userdata-${codec}.parquet";
+
+endloop
+
+# COPY FROM accepts the write codec options, checks them and reads the codec from the file
+statement ok
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/codec_copy_from.parquet' (FORMAT PARQUET, CODEC 'snappy');
+
+statement ok
+CREATE TABLE codec_copy_from (i INTEGER);
+
+statement ok
+COPY codec_copy_from FROM '${__TEST_DIR__}/codec_copy_from.parquet' (FORMAT PARQUET, CODEC 'zstd', COMPRESSION 'zstd');
+
+query
+FROM codec_copy_from;
+----
+42
+
+statement error Unsupported COMPRESSION 'nope' for Parquet
+COPY codec_copy_from FROM '${__TEST_DIR__}/codec_copy_from.parquet' (FORMAT PARQUET, CODEC 'nope');

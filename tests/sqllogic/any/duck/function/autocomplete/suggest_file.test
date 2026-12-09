@@ -1,0 +1,16 @@
+show-column-names false
+
+control substitution on
+
+# description: Test sql_auto_complete
+
+# test file auto complete
+query
+SELECT suggestion FROM sql_auto_complete('COPY tbl FROM ''${TEST_RESOURCES}/duckdb/data/parq') LIMIT 1;
+----
+parquet-testing/
+
+query
+SELECT suggestion FROM sql_auto_complete('COPY tbl FROM ''${TEST_RESOURCES}/duckdb/data/csv/all_quote') LIMIT 1;
+----
+all_quotes.csv'

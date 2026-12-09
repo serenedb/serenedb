@@ -1,0 +1,4 @@
+show-column-names false
+
+statement error unterminated string literal
+INSTALL 'CWQqtzCCq9' FROM ''''' 'bj7OGvEqL'

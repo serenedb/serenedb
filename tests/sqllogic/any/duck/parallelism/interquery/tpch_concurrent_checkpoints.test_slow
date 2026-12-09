@@ -1,0 +1,39 @@
+mode skip https://github.com/serenedb/serenedb/issues/3031
+show-column-names false
+
+# description: Run queries that reference the same table multiple times while doing checkpoints
+
+statement ok
+CALL dbgen(sf=0.1);
+
+concurrentloop threadid 0 5
+
+loop i 0 20
+
+onlyif threadid=0
+statement count 1000
+INSERT INTO lineitem SELECT * FROM lineitem LIMIT 1000
+
+onlyif threadid=0
+statement count 1000
+INSERT INTO orders SELECT * FROM orders LIMIT 1000
+
+onlyif threadid=0
+query
+CHECKPOINT
+----
+
+endloop
+
+loop i 0 25
+
+skipif threadid=0
+statement ok
+SELECT COUNT(*)
+FROM lineitem
+WHERE l_orderkey IN (SELECT l_orderkey FROM lineitem WHERE l_shipdate >= DATE '1995-01-01') AND
+	  l_partkey IN (SELECT l_partkey FROM lineitem WHERE l_returnflag='R')
+
+endloop
+
+endloop

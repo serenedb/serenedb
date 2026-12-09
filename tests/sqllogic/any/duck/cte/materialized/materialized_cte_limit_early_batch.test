@@ -1,0 +1,15 @@
+mode skip https://github.com/serenedb/serenedb/issues/3014
+show-column-names false
+
+# description: A buffered LIMIT consumer keeps its earliest batch when another of its threads fills the limit first
+
+statement ok
+CREATE TABLE t AS SELECT range AS i FROM range(2000000)
+
+query
+WITH d AS MATERIALIZED (SELECT i FROM t)
+SELECT (SELECT sum(i) FROM d),
+       (SELECT sum(i) FROM (
+           SELECT i FROM d WHERE CASE WHEN i < 122880 THEN length(repeat(i::VARCHAR, 20000)) > 0 ELSE true END LIMIT 5000))
+----
+1999999000000	369193564

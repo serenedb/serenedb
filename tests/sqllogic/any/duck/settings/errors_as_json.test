@@ -1,0 +1,19 @@
+mode skip https://github.com/serenedb/serenedb/issues/3090
+show-column-names false
+
+# description: Test errors_as_json setting
+
+statement ok
+SET errors_as_json=true
+
+statement error MISSING_ENTRY
+SELECT * FROM nonexistent_table
+
+statement error COLUMN_NOT_FOUND
+SELECT cbl FROM (VALUES (42)) t(col)
+
+statement error SYNTAX_ERROR
+SECT cbl FROM (VALUES (42)) t(col)
+
+statement error NO_MATCHING_FUNCTION
+select corr('hello'::VARCHAR, 'world'::VARCHAR)

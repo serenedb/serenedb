@@ -1,0 +1,31 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+statement ok
+CREATE TABLE t1(geom GEOMETRY);
+
+statement ok
+INSERT INTO t1 SELECT 'POINT(1 2)'::GEOMETRY FROM range(3);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+DELETE FROM t1 WHERE rowid = 0;
+
+statement ok
+CHECKPOINT;

@@ -1,0 +1,142 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: COPY ... TO ... (FORMAT JSON) writes the bytes to_json gives for every row, in every framing
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'happy');
+
+statement ok
+CREATE TABLE types AS SELECT * FROM (VALUES
+	(1, true, (-128)::TINYINT, 170141183460469231731687303715884105727::HUGEINT, 1.5::DOUBLE, (-0.0)::DOUBLE, 12.345::DECIMAL(10,3),
+	 'plain', 'quote " backslash \ tab' || chr(9) || 'newline' || chr(10) || 'é', from_hex('00FF')::BLOB,
+	 DATE '2024-02-29', TIMESTAMP '2024-02-29 23:59:59.123456', TIMESTAMPTZ '2024-02-29 23:59:59+00', TIME '10:11:12',
+	 INTERVAL '1 year 2 days 3 seconds', '12345678-1234-1234-1234-123456789012'::UUID, 'happy'::mood,
+	 [1, NULL, 3], {'x': 1, 'y': [{'z': 'a'}]}, MAP {'k': 1}, [1, 2]::INTEGER[2], union_value(num := 2)::UNION(num INTEGER, str VARCHAR),
+	 '{"raw": [1, 2]}'::JSON),
+	(2, NULL, NULL, NULL, NULL, 'nan'::DOUBLE, NULL,
+	 NULL, '', NULL,
+	 NULL, NULL, NULL, NULL,
+	 NULL, NULL, NULL,
+	 [], {'x': NULL, 'y': NULL}, MAP {}, NULL, union_value(str := 'b')::UNION(num INTEGER, str VARCHAR),
+	 NULL),
+	(3, false, 127::TINYINT, (-1)::HUGEINT, 'inf'::DOUBLE, 1e300::DOUBLE, (-0.001)::DECIMAL(10,3),
+	 '', 'x', ''::BLOB,
+	 DATE '1970-01-01', TIMESTAMP '1970-01-01 00:00:00', TIMESTAMPTZ '1970-01-01 00:00:00+00', TIME '00:00:00',
+	 INTERVAL '0 seconds', '00000000-0000-0000-0000-000000000000'::UUID, 'sad'::mood,
+	 NULL, NULL, NULL, [NULL, 4]::INTEGER[2], NULL,
+	 'null'::JSON)
+) t(id, b, ti, hi, d, d2, dec, s1, s2, bl, dt, ts, tstz, tm, iv, u, e, l, st, m, ar, un, j);
+
+statement ok
+COPY (FROM types ORDER BY id) TO '${__TEST_DIR__}/rows.json' (FORMAT JSON);
+
+statement ok
+COPY (FROM types ORDER BY id) TO '${__TEST_DIR__}/rows_array.json' (FORMAT JSON, ARRAY);
+
+statement ok
+COPY (FROM types WHERE id < 0) TO '${__TEST_DIR__}/rows_empty_array.json' (FORMAT JSON, ARRAY);
+
+statement ok
+COPY (FROM types WHERE id < 0) TO '${__TEST_DIR__}/rows_empty.json' (FORMAT JSON);
+
+statement ok
+COPY (SELECT id, dt, ts, {'inner': dt} AS nested FROM types ORDER BY id) TO '${__TEST_DIR__}/rows_formats.json' (FORMAT JSON, DATEFORMAT '%d/%m/%Y', TIMESTAMPFORMAT '%Y|%m|%d %H');
+
+statement ok
+CREATE TABLE big AS SELECT i AS id, i % 7 AS part, 'v' || i AS val FROM range(200000) t(i);
+
+statement ok
+COPY (FROM big ORDER BY id) TO '${__TEST_DIR__}/big.json' (FORMAT JSON);
+
+query
+SELECT content = (SELECT string_agg(to_json(b)::VARCHAR, chr(10) ORDER BY id) || chr(10) FROM big b)
+FROM read_text('${__TEST_DIR__}/big.json');
+----
+t
+
+statement ok
+COPY (FROM big ORDER BY id) TO '${__TEST_DIR__}/big_array.json' (FORMAT JSON, ARRAY);
+
+query
+SELECT content = (SELECT '[' || chr(10) || chr(9) || string_agg(to_json(b)::VARCHAR, ',' || chr(10) || chr(9) ORDER BY id) || chr(10) || ']' || chr(10) FROM big b)
+FROM read_text('${__TEST_DIR__}/big_array.json');
+----
+t
+
+statement ok
+COPY big TO '${__TEST_DIR__}/big_unordered.json' (FORMAT JSON, PRESERVE_ORDER false);
+
+query
+SELECT count(*), sum(id), sum(length(val)) FROM read_ndjson('${__TEST_DIR__}/big_unordered.json', columns={'id': 'BIGINT', 'part': 'BIGINT', 'val': 'VARCHAR'});
+----
+200000	19999900000	1288890
+
+query
+SELECT suffix(content, chr(10)) AND NOT contains(content, chr(10) || chr(10)) FROM read_text('${__TEST_DIR__}/big_unordered.json');
+----
+t
+
+foreach compression gzip zstd
+
+statement ok
+COPY (FROM big ORDER BY id) TO '${__TEST_DIR__}/big_${compression}.json' (FORMAT JSON, COMPRESSION ${compression});
+
+query
+SELECT count(*), sum(id), min(id) FROM read_ndjson('${__TEST_DIR__}/big_${compression}.json', compression='${compression}', columns={'id': 'BIGINT', 'part': 'BIGINT', 'val': 'VARCHAR'});
+----
+200000	19999900000	0
+
+statement ok
+COPY big TO '${__TEST_DIR__}/big_array_${compression}.json' (FORMAT JSON, ARRAY, COMPRESSION ${compression}, PRESERVE_ORDER false);
+
+query
+SELECT count(*), sum(id) FROM read_json('${__TEST_DIR__}/big_array_${compression}.json', compression='${compression}', format='array', columns={'id': 'BIGINT', 'part': 'BIGINT', 'val': 'VARCHAR'});
+----
+200000	19999900000
+
+endloop
+
+statement ok
+COPY big TO '${__TEST_DIR__}/big_partitioned' (FORMAT JSON, PARTITION_BY (part));
+
+query
+SELECT count(*), sum(id) FROM read_ndjson('${__TEST_DIR__}/big_partitioned/*/*.json', columns={'id': 'BIGINT', 'val': 'VARCHAR'});
+----
+200000	19999900000
+
+query
+SELECT bool_and(NOT contains(content, '"part"') AND suffix(content, chr(10))) FROM read_text('${__TEST_DIR__}/big_partitioned/*/*.json');
+----
+t
+
+statement ok
+COPY big TO '${__TEST_DIR__}/big_per_thread' (FORMAT JSON, PER_THREAD_OUTPUT);
+
+query
+SELECT count(*), sum(id) FROM read_ndjson('${__TEST_DIR__}/big_per_thread/*.json', columns={'id': 'BIGINT', 'part': 'BIGINT', 'val': 'VARCHAR'});
+----
+200000	19999900000
+
+statement ok
+COPY big TO '${__TEST_DIR__}/big_rotated' (FORMAT JSON, ARRAY, FILE_SIZE_BYTES '100kb');
+
+query
+SELECT count(*), sum(id) FROM read_json('${__TEST_DIR__}/big_rotated/*.json', format='array', columns={'id': 'BIGINT', 'part': 'BIGINT', 'val': 'VARCHAR'});
+----
+200000	19999900000
+
+query
+SELECT count(*) > 1 FROM glob('${__TEST_DIR__}/big_rotated/*.json');
+----
+t
+
+statement ok
+COPY (SELECT 1 AS a, 'x' AS b) TO '${__TEST_DIR__}/latin1.json' (FORMAT JSON, ENCODING 'latin-1');
+
+query
+SELECT content = '{"a":1,"b":"x"}' || chr(10) FROM read_text('${__TEST_DIR__}/latin1.json');
+----
+t

@@ -1,0 +1,75 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET Calendar='gregorian';
+
+statement ok
+SET TimeZone='Europe/Amsterdam';
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.sort_day_timestamptz_ns;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.sort_day_timestamptz_ns (
+	id INT,
+	ts TIMESTAMPTZ_NS
+) WITH ('format-version' = 3);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.sort_day_timestamptz_ns
+SET SORTED BY (day(ts) ASC NULLS LAST, id ASC NULLS LAST);
+
+query
+SELECT sort_order.fields[1].transform
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.sort_day_timestamptz_ns'),
+unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
+WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
+----
+day
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.sort_day_timestamptz_ns VALUES
+	(4, '2022-03-10 23:15:00.000000001+01'::TIMESTAMPTZ_NS),
+	(2, '2020-01-15 09:30:00.123456789+01'::TIMESTAMPTZ_NS),
+	(3, '2021-06-20 16:45:00.987654321+02'::TIMESTAMPTZ_NS),
+	(1, '2019-07-04 05:00:00.000000001+02'::TIMESTAMPTZ_NS);
+
+query
+SELECT id, ts
+FROM my_datalake.default_${__DATABASE__}.sort_day_timestamptz_ns
+ORDER BY _row_id;
+----
+1	2019-07-04 05:00:00.000000001+02
+2	2020-01-15 09:30:00.123456789+01
+3	2021-06-20 16:45:00.987654321+02
+4	2022-03-10 23:15:00.000000001+01
+
+query
+SELECT id, ts
+FROM my_datalake.default_${__DATABASE__}.sort_day_timestamptz_ns
+ORDER BY ts, id;
+----
+1	2019-07-04 05:00:00.000000001+02
+2	2020-01-15 09:30:00.123456789+01
+3	2021-06-20 16:45:00.987654321+02
+4	2022-03-10 23:15:00.000000001+01
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.sort_day_timestamptz_ns;

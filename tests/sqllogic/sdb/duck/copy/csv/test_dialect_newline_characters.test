@@ -1,0 +1,38 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A newline character cannot be the delimiter, quote, escape or comment of a CSV dialect
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/dialect_newline.csv';
+
+statement error
+FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', delim = E'\n');
+----
+<slt:ignore>The delimiter option cannot contain a newline character.<slt:ignore>
+
+
+statement error
+FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', delim = E'|\r');
+----
+<slt:ignore>The delimiter option cannot contain a newline character.<slt:ignore>
+
+
+statement error
+FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', quote = E'\r');
+----
+<slt:ignore>The quote option cannot be a newline character.<slt:ignore>
+
+
+statement error
+FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', escape = E'\n');
+----
+<slt:ignore>The escape option cannot be a newline character.<slt:ignore>
+
+
+statement error
+FROM read_csv('${__TEST_DIR__}/dialect_newline.csv', comment = E'\n');
+----
+<slt:ignore>The comment option cannot be a newline character.<slt:ignore>

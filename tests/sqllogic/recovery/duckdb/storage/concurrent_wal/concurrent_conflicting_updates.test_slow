@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Conflicting concurrent updates keep the total conserved and replay
+
+# widen the publish-to-durable window
+statement ok
+SET debug_wal_fsync_sleep_ms=2
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.accounts(id INTEGER, balance BIGINT)
+
+statement ok
+INSERT INTO db.accounts SELECT i, 1000 FROM range(10) t(i)
+
+# adjacent threads transfer between shared accounts, so their updates conflict and one aborts
+concurrentloop threadid 0 10
+
+loop x 0 100
+
+statement maybe .*
+UPDATE db.accounts SET balance = balance + (CASE id WHEN ${threadid} THEN -1 WHEN (${threadid} + 1) % 10 THEN 1 ELSE 0 END) WHERE id IN (${threadid}, (${threadid} + 1) % 10)
+
+endloop
+
+endloop
+
+# no lost updates
+query
+SELECT SUM(balance) FROM db.accounts
+----
+10000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(balance) FROM db.accounts
+----
+10000

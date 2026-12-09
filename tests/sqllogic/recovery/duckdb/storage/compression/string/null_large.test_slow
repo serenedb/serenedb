@@ -1,0 +1,59 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test storage of string columns with a lot of nulls or empty strings
+
+foreach compression fsst dictionary dict_fsst
+
+foreach enable_fsst_vector true false
+
+statement ok
+SET enable_fsst_vectors='${enable_fsst_vector}'
+
+# varchars
+statement ok
+CREATE TABLE varchars AS SELECT case when i%2=0 then null else concat('thisismyvarchar-', i//4) end AS v FROM range(1000000) tbl(i);
+
+statement ok
+checkpoint;
+
+query
+SELECT MIN(v), MAX(v), COUNT(*), COUNT(v), COUNT(DISTINCT v) FROM varchars
+----
+thisismyvarchar-0	thisismyvarchar-99999	1000000	500000	250000
+
+statement ok
+DROP TABLE varchars
+
+endloop
+
+endloop
+
+# Do same for empty strings
+foreach compression fsst dictionary dict_fsst
+
+foreach enable_fsst_vector true false
+
+statement ok
+SET enable_fsst_vectors='${enable_fsst_vector}'
+
+# varchars
+statement ok
+CREATE TABLE varchars AS SELECT case when i%2=0 then '' else concat('this-', i//4) end AS v FROM range(1000000) tbl(i);
+
+statement ok
+checkpoint;
+
+query
+SELECT MIN(v), MAX(v), COUNT(*), COUNT(v), COUNT(DISTINCT v) FROM varchars
+----
+(empty)	this-99999	1000000	1000000	250001
+
+statement ok
+DROP TABLE varchars
+
+endloop
+
+endloop

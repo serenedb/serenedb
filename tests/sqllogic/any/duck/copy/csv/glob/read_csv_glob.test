@@ -1,0 +1,272 @@
+show-column-names false
+
+control substitution on
+
+# description: Test globbing CSVs
+
+query
+select typeof(#1),typeof(#2),typeof(#3),typeof(#4),typeof(#5) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/per_thread/*.csv') limit 1
+----
+VARCHAR	BOOLEAN	DOUBLE	DOUBLE	VARCHAR
+
+query
+select typeof(#1),typeof(#2),typeof(#3),typeof(#4),typeof(#5) FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/per_thread/c1.csv', '${TEST_RESOURCES}/duckdb/data/csv/per_thread/c2.csv']) limit 1
+----
+VARCHAR	BOOLEAN	DOUBLE	DOUBLE	VARCHAR
+
+query
+select typeof(#1),typeof(#2),typeof(#3),typeof(#4),typeof(#5) FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/per_thread/c2.csv', '${TEST_RESOURCES}/duckdb/data/csv/per_thread/c1.csv', '${TEST_RESOURCES}/duckdb/data/csv/per_thread/c3.csv']) limit 1
+----
+VARCHAR	BOOLEAN	DOUBLE	DOUBLE	VARCHAR
+
+# simple globbing
+query
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/a?/*.csv') ORDER BY 1
+----
+2019-06-05
+2019-06-15
+2019-06-25
+2019-07-05
+2019-07-15
+2019-07-25
+2019-08-05
+2019-08-15
+2019-08-25
+
+query
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/a?/a*.csv') ORDER BY 1
+----
+2019-06-05
+2019-06-15
+2019-06-25
+2019-07-05
+2019-07-15
+2019-07-25
+
+# list parameter
+query
+SELECT * FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/glob/a1/a1.csv', '${TEST_RESOURCES}/duckdb/data/csv/glob/a2/a2.csv']) ORDER BY 1
+----
+2019-06-05
+2019-06-15
+2019-06-25
+2019-07-05
+2019-07-15
+2019-07-25
+
+query
+SELECT * FROM read_csv_auto(['${TEST_RESOURCES}/duckdb/data/csv/glob/a1/a1.csv', '${TEST_RESOURCES}/duckdb/data/csv/glob/a2/a2.csv']) ORDER BY 1
+----
+2019-06-05
+2019-06-15
+2019-06-25
+2019-07-05
+2019-07-15
+2019-07-25
+
+# multiple globs
+query
+SELECT * FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/glob/a?/a*.csv', '${TEST_RESOURCES}/duckdb/data/csv/glob/a?/a*.csv']) ORDER BY 1
+----
+2019-06-05
+2019-06-05
+2019-06-15
+2019-06-15
+2019-06-25
+2019-06-25
+2019-07-05
+2019-07-05
+2019-07-15
+2019-07-15
+2019-07-25
+2019-07-25
+
+# more asterisks for directories
+query
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/*/a?/a*.csv') ORDER BY 1
+----
+2019-06-05
+2019-06-15
+2019-06-25
+2019-07-05
+2019-07-15
+2019-07-25
+
+query
+SELECT a, b LIKE '%a1.csv%' FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/*/a?/a*.csv', filename=1) t1(a,b) ORDER BY 1
+----
+2019-06-05	t
+2019-06-15	t
+2019-06-25	t
+2019-07-05	f
+2019-07-15	f
+2019-07-25	f
+
+# read-csv auto fails here because of a type mismatch: most files contain dates, but one file contains integers
+statement error
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv') ORDER BY 1
+----
+<slt:ignore>Schema mismatch between globbed files.<slt:ignore>
+
+
+# forcing string parsing works
+query
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv', columns=STRUCT_PACK(d := 'STRING'), header=1) ORDER BY 1
+----
+1
+2
+2019-06-05
+2019-06-15
+2019-06-25
+2019-07-05
+2019-07-15
+2019-07-25
+2019-08-05
+2019-08-15
+2019-08-25
+3
+
+query
+SELECT a, b LIKE '%a_.csv' FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv', columns=STRUCT_PACK(d := 'STRING'), filename=1, header=1) t(a,b) ORDER BY 1
+----
+1	f
+2	f
+2019-06-05	t
+2019-06-15	t
+2019-06-25	t
+2019-07-05	t
+2019-07-15	t
+2019-07-25	t
+2019-08-05	f
+2019-08-15	f
+2019-08-25	f
+3	f
+
+# test glob parsing
+query
+SELECT COUNT(*) FROM glob('${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv')
+----
+5
+
+query
+SELECT COUNT(*) FROM glob(['${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv'])
+----
+5
+
+query
+SELECT COUNT(*) FROM glob(['${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv', '${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv'])
+----
+10
+
+# we can also use windows file slashes
+query
+SELECT COUNT(*) FROM glob('${TEST_RESOURCES}/duckdb/data/\csv\glob\*\*.csv')
+----
+5
+
+# consecutive slashes are ignored
+query
+SELECT COUNT(*) FROM glob('${TEST_RESOURCES}/duckdb/data//csv///glob///*//////*.csv')
+----
+5
+
+# nothing matches the glob
+statement error
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/*/a*a.csv') ORDER BY 1
+----
+<slt:ignore>No files found that match the pattern "<slt:ignore>/csv/glob/*/a*a.csv"<slt:ignore>
+
+
+statement error
+SELECT * FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/glob/*/a*a.csv']) ORDER BY 1
+----
+<slt:ignore>No files found that match the pattern "<slt:ignore>/csv/glob/*/a*a.csv"<slt:ignore>
+
+
+statement error
+SELECT * FROM read_csv_auto(['${TEST_RESOURCES}/duckdb/data/csv/glob/*/a*a.csv']) ORDER BY 1
+----
+<slt:ignore>No files found that match the pattern "<slt:ignore>/csv/glob/*/a*a.csv"<slt:ignore>
+
+
+query
+SELECT COUNT(*) FROM glob('${TEST_RESOURCES}/duckdb/data/csv/glob/*/a*a.csv')
+----
+0
+
+query
+select count(*) from glob('/rewoiarwiouw3rajkawrasdf790273489*.csv') limit 10;
+----
+0
+
+query
+select count(*) from glob('~/rewoiarwiouw3rajkawrasdf790273489*.py') limit 10;
+----
+0
+
+# file_search_path with one path
+statement ok
+set file_search_path='${TEST_RESOURCES}/duckdb/data/csv/glob';
+
+query
+SELECT COUNT(*) FROM glob('*/*.csv');
+----
+5
+
+# file_search_path with multiple paths
+statement ok
+set file_search_path='${TEST_RESOURCES}/duckdb/data/csv/glob/a1,data/csv/glob/a2';
+
+query
+SELECT COUNT(*) FROM glob('*.csv');
+----
+1
+
+# file_search_path with a non-existent path
+statement ok
+set file_search_path='${TEST_RESOURCES}/duckdb/data/csv/glob,garbage';
+
+query
+SELECT COUNT(*) FROM glob('*/*.csv');
+----
+5
+
+# Only file_search_path is searched
+query
+SELECT COUNT(*) FROM glob('csv/glob/*/*.csv');
+----
+0
+
+# file_search_path can be cleared
+statement ok
+set file_search_path='';
+
+query
+SELECT COUNT(*) FROM glob('${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv');
+----
+5
+
+# empty list
+statement error at least one file
+SELECT * FROM read_csv_auto([]::INT[]) ORDER BY 1
+
+statement error at least one file
+SELECT * FROM read_csv_auto([]::VARCHAR[]) ORDER BY 1
+
+# null list
+statement error NULL
+SELECT * FROM read_csv_auto(NULL) ORDER BY 1
+
+statement error NULL
+SELECT * FROM read_csv_auto([NULL]) ORDER BY 1
+
+statement error NULL
+SELECT * FROM read_csv_auto(NULL::VARCHAR) ORDER BY 1
+
+statement error NULL
+SELECT * FROM read_csv_auto(NULL::VARCHAR[]) ORDER BY 1
+
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv');
+----
+<slt:ignore>Schema mismatch between globbed files.<slt:ignore>

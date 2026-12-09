@@ -1,0 +1,68 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test Force download
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+set s3_region='us-east-2';
+
+# set endpoint to the correct default, otherwise it will pick up the env variable
+statement ok
+set s3_endpoint='s3.amazonaws.com';
+
+# default to not using globally scoped settings for secrets
+statement ok
+set enable_global_s3_configuration=false;
+
+# we query the same file multiple times, so we have to disable the cache to verify the GET request count
+statement ok
+set enable_external_file_cache=false;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT * FROM read_parquet('s3://coiled-datasets/timeseries/20-years/parquet/part.0.parquet') LIMIT 5;
+----
+analyzed_plan	<REGEX>:.*GET: 2.*
+
+# now set the threshold to 50mb so that the file is force-downloaded
+statement ok
+set force_download_threshold=50_000_000;
+
+query
+EXPLAIN ANALYZE SELECT * FROM read_parquet('s3://coiled-datasets/timeseries/20-years/parquet/part.0.parquet') LIMIT 5;
+----
+analyzed_plan	<REGEX>:.*GET: 1.*
+
+# now reset back to 0 so that it is not force-downloaded and we see the GET request count increase again
+statement ok
+set force_download_threshold=0;
+
+query
+EXPLAIN ANALYZE SELECT * FROM read_parquet('s3://coiled-datasets/timeseries/20-years/parquet/part.0.parquet') LIMIT 5;
+----
+analyzed_plan	<REGEX>:.*GET: 2.*

@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3061
+show-column-names false
+
+control substitution on
+
+# description: a record batch whose strings exceed 32-bit offsets is refused before its string buffer is allocated
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement error
+COPY (SELECT repeat('x', 100000000) AS s FROM range(30)) TO '${__TEST_DIR__}/string_offset_overflow.arrow' (FORMAT arrow)
+----
+Invalid Input Error: Arrow Appender: The maximum total string size for regular string buffers is 2147483647 but the offset of 2200000000 exceeds this.
+* SET arrow_large_buffer_size=true to use large string buffers
+
+
+statement ok
+COPY (SELECT CASE WHEN i % 3 = 0 THEN NULL WHEN i % 3 = 1 THEN '' ELSE repeat('y', i % 50) END AS s FROM range(5000) t(i)) TO '${__TEST_DIR__}/string_offset_mixed.arrow' (FORMAT arrow)
+
+query
+SELECT count(*), count(s), sum(length(s)) FROM read_arrow('${__TEST_DIR__}/string_offset_mixed.arrow')
+----
+5000	3333	40817

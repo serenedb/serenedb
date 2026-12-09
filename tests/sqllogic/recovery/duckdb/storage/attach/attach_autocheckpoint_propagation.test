@@ -1,0 +1,45 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A failing autocheckpoint surfaces at commit time and reports the original checkpoint error
+
+statement ok
+SET auto_checkpoint_skip_wal_threshold = 9999999999;
+
+statement ok
+CREATE DATABASE a;
+
+statement ok
+CREATE TABLE a.tbl(i INTEGER);
+
+statement ok
+SET wal_autocheckpoint_entries = 1;
+
+statement error
+INSERT INTO a.tbl VALUES (1), (2), (3);
+----
+<REGEX>:.*Transaction COMMIT succeeded.*autocheckpoint failed.*Original error: Checkpoint aborted before header write.*
+
+
+statement error
+SELECT COUNT(*) FROM a.tbl;
+----
+<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM a.tbl;
+----
+3

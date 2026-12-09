@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+COPY (SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/null/hive_partition_null_overwrite.csv'))
+TO '${__TEST_DIR__}/repro_min'
+(FORMAT csv, PARTITION_BY (symbol, year, month), OVERWRITE);

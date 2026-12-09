@@ -1,0 +1,98 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: USING KEY reformulations of recursive Advent of Code 2024 workloads
+
+statement ok
+SET max_execution_time=30000;
+
+# Day 16: retain only the cheapest directional state for each grid position.
+statement ok
+CREATE TABLE aoc2024_day16_field(x SMALLINT, y SMALLINT, value VARCHAR);
+
+statement ok
+INSERT INTO aoc2024_day16_field
+SELECT x::SMALLINT, y::SMALLINT, substr(row, x::INTEGER, 1)
+FROM (
+	VALUES
+		(1, '###############'),
+		(2, '#.......#....E#'),
+		(3, '#.#.###.#.###.#'),
+		(4, '#.....#.#...#.#'),
+		(5, '#.###.#####.#.#'),
+		(6, '#.#.#.......#.#'),
+		(7, '#.#.#####.###.#'),
+		(8, '#...........#.#'),
+		(9, '###.#.#####.#.#'),
+		(10, '#...#.....#.#.#'),
+		(11, '#.#.#.###.#.#.#'),
+		(12, '#.....#...#.#.#'),
+		(13, '#.###.#.#.#.#.#'),
+		(14, '#S..#.....#...#'),
+		(15, '###############')
+) rows(y, row),
+LATERAL generate_series(1, length(row)) columns(x);
+
+statement ok
+SET VARIABLE aoc_sql = (
+	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2024_day16_using_key.sql')
+);
+
+# The physical plan must retain the recurring-state comparison.
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output='physical_only';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM query(getvariable('aoc_sql'));
+----
+physical_plan	<REGEX>:.*REC_REC_CTE_SCAN.*
+
+# Day 20: compare the original history-producing flood with keyed visited-state storage.
+statement ok
+CREATE TABLE aoc2024_day20_field(x SMALLINT, y SMALLINT, value VARCHAR);
+
+statement ok
+INSERT INTO aoc2024_day20_field
+SELECT x::SMALLINT,
+       y::SMALLINT,
+       CASE
+           WHEN x = 0 OR y = 0 OR x = 25 OR y = 25 THEN '#'
+           WHEN x = 1 AND y = 1 THEN 'S'
+           WHEN x = 24 AND y = 24 THEN 'E'
+           WHEN x % 8 = 0 AND y % 8 NOT IN (1, 2) THEN '#'
+           ELSE '.'
+       END
+FROM range(26) xs(x), range(26) ys(y);
+
+statement ok
+SET VARIABLE aoc_sql = (
+	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2024_day20.sql')
+);
+
+query
+SELECT * FROM query(getvariable('aoc_sql'));
+----
+46	523	11809	12849	eac7d6d7efdc33f104f91316b87b389b
+
+statement ok
+SET VARIABLE aoc_sql = (
+	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2024_day20_using_key.sql')
+);
+
+query
+SELECT * FROM query(getvariable('aoc_sql'));
+----
+46	523	11809	12849	eac7d6d7efdc33f104f91316b87b389b
+
+query
+EXPLAIN SELECT * FROM query(getvariable('aoc_sql'));
+----
+physical_plan	<REGEX>:.*REC_REC_CTE_SCAN.*

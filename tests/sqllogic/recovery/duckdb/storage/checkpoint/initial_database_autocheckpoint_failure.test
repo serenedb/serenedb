@@ -1,0 +1,36 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A failing autocheckpoint on the initial database surfaces at commit time as a fatal error
+
+statement ok
+SET auto_checkpoint_skip_wal_threshold = 9999999999;
+
+statement ok
+CREATE TABLE tbl(i INTEGER);
+
+statement ok
+SET wal_autocheckpoint_entries = 1;
+
+statement error
+INSERT INTO tbl VALUES (1), (2), (3);
+----
+<REGEX>:.*Transaction COMMIT succeeded.*autocheckpoint failed.*
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM tbl;
+----
+3

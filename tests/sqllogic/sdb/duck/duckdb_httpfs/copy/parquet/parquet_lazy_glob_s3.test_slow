@@ -1,0 +1,51 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test basic globbing of parquet files over s3
+
+# Require that these environment variables are also set
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+foreach part_count 2 2000
+
+statement ok
+CREATE OR REPLACE TABLE vals AS SELECT i part_key, concat('this is a value for part key ', i) v FROM range(${part_count}) t(i);
+
+statement ok
+COPY vals to 's3://test-bucket/${__DATABASE__}/parquet_glob_s3_many_files' (FORMAT PARQUET, PARTITION_BY (part_key), OVERWRITE 1);
+
+query
+SELECT case when COUNT(*) = ${part_count} then NULL else {'expected': ${part_count}, 'got': COUNT(*)} end FROM glob('s3://test-bucket/${__DATABASE__}/parquet_glob_s3_many_files/**/*.parquet')
+----
+NULL
+
+query
+SELECT COUNT(*) FROM (SELECT * FROM glob('s3://test-bucket/${__DATABASE__}/parquet_glob_s3_many_files/**/*.parquet') LIMIT 2)
+----
+2
+
+query
+SELECT part_key, v FROM 's3://test-bucket/${__DATABASE__}/parquet_glob_s3_many_files/**/*.parquet' EXCEPT ALL SELECT part_key, v FROM vals
+----
+
+endloop

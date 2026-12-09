@@ -1,0 +1,116 @@
+show-column-names false
+
+control substitution on
+
+# description: Test basic parquet reading
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/fixed_length_decimal.parquet')
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/fixed_length_decimal_legacy.parquet')
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+# yay NULLs
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/decimal_dc.parquet') limit 10
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/pandas_decimal.parquet') limit 10
+----
+-1.0	-1.00	-1.0000	-1.00000000	-1.00000000000000000
+-1234.0	-12.34	-9765.4321	-987654321.12345680	-922337236854775807.92233720306854775
+0.0	0.00	0.0000	0.00000000	0.00000000000000000
+1.0	1.00	1.0000	1.00000000	1.00000000000000000
+1234.0	12.34	12345.6789	123456789.98765433	922337203685477580700.92230685477500000
+NULL	NULL	NULL	NULL	0.00000000000000000
+
+# byte_array decimal with an empty (zero-length) value
+# a zero-length two's complement value is 0 - the decoder must not read a sign byte past the value
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/byte_array_decimal_empty_value.parquet')
+----
+0.00
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00

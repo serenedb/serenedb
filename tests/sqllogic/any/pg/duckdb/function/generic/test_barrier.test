@@ -1,0 +1,20 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+# description: Test the __internal_barrier() optimizer barrier
+
+statement ok
+CREATE TABLE secrets(id INTEGER, s VARCHAR)
+
+statement ok
+INSERT INTO secrets VALUES (1, 'top_secret'), (2, '42')
+
+statement ok
+CREATE TABLE allowed(id INTEGER)
+
+statement ok
+INSERT INTO allowed VALUES (2)
+
+# without the barrier the cast is pushed past the join and is evaluated on the row the join removes
+statement error
+SELECT sec.s FROM secrets sec JOIN allowed a ON (sec.id = a.id) WHERE sec.s::INT = 42
+----
+<REGEX>:.*top_secret.*

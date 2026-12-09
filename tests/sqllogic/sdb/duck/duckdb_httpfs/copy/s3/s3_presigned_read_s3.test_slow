@@ -1,0 +1,39 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Read small csv/parquet files from S3 Presigned URL.
+
+# Require that these environment variables are also set
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+query rowsort
+SELECT phone FROM read_csv_auto('${S3_SMALL_CSV_PRESIGNED_URL}');
+----
++12233445567
++318855443322
++552244331122
+
+query
+SELECT i FROM '${S3_SMALL_PARQUET_PRESIGNED_URL}';
+----
+1

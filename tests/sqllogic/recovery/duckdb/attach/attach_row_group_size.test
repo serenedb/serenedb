@@ -1,0 +1,28 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Tests attaching database files and using new compression methods
+
+statement error Explicitly specify a newer storage version when creating the database to enable larger row groups
+CREATE DATABASE db1 WITH (ROW_GROUP_SIZE = 245760);
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE TABLE db1.tbl AS FROM range(10000) t(i)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO db1.tbl FROM range(10000)

@@ -1,0 +1,26 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
+show-column-names false
+
+# description: Test duckdb_extensions function
+
+statement ok
+SELECT * FROM duckdb_extensions();
+
+query
+SELECT aliases FROM duckdb_extensions() WHERE extension_name='postgres_scanner';
+----
+{postgres}
+
+# statically linked extensions are not signed, so they have no signing key fingerprint
+query
+SELECT DISTINCT signature_key_fingerprint FROM duckdb_extensions() WHERE install_mode='STATICALLY_LINKED';
+----
+NULL
+
+statement ok
+LOAD tpch;
+
+query
+SELECT extension_name FROM duckdb_extensions() WHERE loaded AND extension_name='tpch';
+----
+tpch

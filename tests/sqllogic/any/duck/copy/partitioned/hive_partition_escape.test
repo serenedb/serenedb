@@ -1,0 +1,133 @@
+show-column-names false
+
+control substitution on
+
+# description: Test escaping during hive partition read/write
+
+statement ok
+CREATE SEQUENCE seq
+
+statement ok
+CREATE TABLE weird_tbl(id INT DEFAULT nextval('seq'), key VARCHAR)
+
+statement ok
+INSERT INTO weird_tbl (key) VALUES
+	('/'),
+	('\/\/'),
+	('==='),
+	('value with strings'),
+	('?:&'),
+	('🦆'),
+	('==='),
+	('===');
+
+statement ok
+COPY weird_tbl TO '${__TEST_DIR__}/escaped_partitions' (FORMAT PARQUET, PARTITION_BY(key))
+
+query
+select key, COUNT(*)
+from parquet_scan('${__TEST_DIR__}/escaped_partitions/**/*.parquet')
+GROUP BY ALL
+ORDER BY ALL
+----
+/	1
+===	3
+?:&	1
+\\/\\/	1
+value with strings	1
+🦆	1
+
+# now with columns with weird characters in the name
+statement ok
+ALTER TABLE weird_tbl RENAME COLUMN key TO "=/ \\/"
+
+# this column name won't work with automatic HIVE partition due to the equal character 
+statement ok
+COPY weird_tbl TO '${__TEST_DIR__}/escaped_partitions_names' (FORMAT PARQUET, PARTITION_BY("=/ \\/"))
+
+statement error
+select "=/ \\/", COUNT(*)
+from parquet_scan('${__TEST_DIR__}/escaped_partitions_names/**/*.parquet')
+GROUP BY ALL
+ORDER BY ALL
+----
+<slt:ignore>Referenced column "=/ \\/" not found in FROM clause!<slt:ignore>
+
+
+# if we write the partition column on files, it can be read
+statement ok
+COPY weird_tbl TO '${__TEST_DIR__}/escaped_partitions_names' (FORMAT PARQUET, PARTITION_BY("=/ \\/"), OVERWRITE, WRITE_PARTITION_COLUMNS)
+
+query
+select "=/ \\/", COUNT(*)
+from parquet_scan('${__TEST_DIR__}/escaped_partitions_names/**/*.parquet')
+GROUP BY ALL
+ORDER BY ALL
+----
+/	1
+===	3
+?:&	1
+\\/\\/	1
+value with strings	1
+🦆	1
+
+# values of other types are escaped through their string representation
+statement ok
+CREATE TABLE blob_tbl AS SELECT * FROM (VALUES (1, 'blob'::BLOB), (2, from_hex('00FF')::BLOB)) v(id, key);
+
+statement ok
+COPY blob_tbl TO '${__TEST_DIR__}/escaped_partitions_blob' (FORMAT PARQUET, PARTITION_BY(key))
+
+query
+select COUNT(*) from glob('${__TEST_DIR__}/escaped_partitions_blob/key=%5Cx00%5CxFF/*.parquet')
+----
+1
+
+query
+select key, id
+from parquet_scan('${__TEST_DIR__}/escaped_partitions_blob/**/*.parquet')
+ORDER BY id
+----
+blob	1
+\\x00\\xFF	2
+
+statement ok
+CREATE TABLE timestamp_tbl AS SELECT * FROM
+	(VALUES (1, TIMESTAMP '2024-01-15 10:30:00'), (2, TIMESTAMP '2024-02-20 00:00:00')) v(id, key);
+
+statement ok
+COPY timestamp_tbl TO '${__TEST_DIR__}/escaped_partitions_timestamp' (FORMAT PARQUET, PARTITION_BY(key))
+
+# the space and the colon are escaped - a colon is not allowed in a file name on Windows
+query
+select COUNT(*) from glob('${__TEST_DIR__}/escaped_partitions_timestamp/key=2024-01-15%2010%3A30%3A00/*.parquet')
+----
+1
+
+query
+select key, id
+from parquet_scan('${__TEST_DIR__}/escaped_partitions_timestamp/**/*.parquet')
+ORDER BY id
+----
+2024-01-15 10:30:00	1
+2024-02-20 00:00:00	2
+
+statement ok
+CREATE TABLE percent_tbl AS SELECT * FROM (VALUES (1, ''), (2, 'a b%2Fc')) v(id, key);
+
+statement ok
+COPY percent_tbl TO '${__TEST_DIR__}/escaped_partitions_percent' (FORMAT PARQUET, PARTITION_BY(key))
+
+# the percent sign is escaped as well, so an already-escaped value does not decode back to something else
+query
+select COUNT(*) from glob('${__TEST_DIR__}/escaped_partitions_percent/key=a%20b%252Fc/*.parquet')
+----
+1
+
+query
+select key, id
+from parquet_scan('${__TEST_DIR__}/escaped_partitions_percent/**/*.parquet')
+ORDER BY id
+----
+(empty)	1
+a b%2Fc	2

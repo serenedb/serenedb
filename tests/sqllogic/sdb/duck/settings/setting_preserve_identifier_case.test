@@ -1,0 +1,135 @@
+mode skip https://github.com/serenedb/serenedb/issues/3090
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test preserve_identifier_case setting
+
+query
+SELECT value FROM sdb_settings() WHERE name='preserve_identifier_case'
+----
+preserve_case
+
+# 'preserve_case' keeps the case as written
+statement ok
+CREATE SCHEMA MySchema;
+
+statement ok
+CREATE TABLE MySchema.Integers(I INTEGER);
+
+query
+SELECT sdb_tables.schema_name, sdb_tables.table_name, column_name FROM sdb_tables JOIN sdb_columns USING (table_oid);
+----
+MySchema	Integers	I
+
+statement ok
+DROP SCHEMA MySchema CASCADE
+
+# 'lowercase' lowercases non-quoted identifiers
+statement ok
+SET preserve_identifier_case TO 'lowercase';
+
+query
+SELECT value FROM sdb_settings() WHERE name='preserve_identifier_case'
+----
+lowercase
+
+statement ok
+CREATE SCHEMA MySchema;
+
+statement ok
+CREATE TABLE MySchema.Integers(I INTEGER);
+
+query
+SELECT sdb_tables.schema_name, sdb_tables.table_name, column_name FROM sdb_tables JOIN sdb_columns USING (table_oid);
+----
+myschema	integers	i
+
+statement ok
+DROP SCHEMA myschema CASCADE
+
+# 'uppercase' uppercases non-quoted identifiers
+statement ok
+SET preserve_identifier_case TO 'uppercase';
+
+statement ok
+CREATE SCHEMA MySchema;
+
+statement ok
+CREATE TABLE MySchema.Integers(I INTEGER);
+
+query
+SELECT sdb_tables.schema_name, sdb_tables.table_name, column_name FROM sdb_tables JOIN sdb_columns USING (table_oid);
+----
+MYSCHEMA	INTEGERS	I
+
+statement ok
+DROP SCHEMA MYSCHEMA CASCADE
+
+# quoted identifiers are preserved exactly regardless of the mode
+statement ok
+CREATE TABLE "QuotedName"("MixedCol" INTEGER);
+
+query
+SELECT sdb_tables.table_name, column_name FROM sdb_tables JOIN sdb_columns USING (table_oid);
+----
+QuotedName	MixedCol
+
+statement ok
+DROP TABLE "QuotedName"
+
+statement ok
+SET preserve_identifier_case TO 'lowercase';
+
+# RESET restores the default
+statement ok
+SET preserve_identifier_case TO 'uppercase';
+
+statement ok
+RESET preserve_identifier_case;
+
+query
+SELECT value FROM sdb_settings() WHERE name='preserve_identifier_case'
+----
+preserve_case
+
+statement error
+SET preserve_identifier_case TO 'bogus';
+----
+<REGEX>:.*Unrecognized parameter for option preserve_identifier_case "bogus", expected one of: preserve_case, lowercase, uppercase.*
+
+
+statement error
+SET preserve_identifier_case TO NULL;
+----
+<REGEX>:.*preserve_identifier_case setting cannot be NULL.*
+
+
+# the setting used to be a BOOLEAN - every legacy boolean spelling is kept as a backwards-compatible alias
+foreach truthy true 1 't' 'y' 'yes'
+
+statement ok
+SET preserve_identifier_case TO ${truthy};
+
+query
+SELECT value FROM sdb_settings() WHERE name='preserve_identifier_case'
+----
+preserve_case
+
+endloop
+
+foreach falsy false 0 'f' 'n' 'no'
+
+statement ok
+SET preserve_identifier_case TO ${falsy};
+
+query
+SELECT value FROM sdb_settings() WHERE name='preserve_identifier_case'
+----
+lowercase
+
+endloop
+
+statement ok
+RESET preserve_identifier_case;

@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: approx_quantile digests grown while several threads combine partitions in place
+
+loop i 0 3
+
+query
+SELECT count(*), count(*) FILTER (WHERE q BETWEEN 0 AND 1) FROM (
+	SELECT g, approx_quantile(x, 0.5) AS q
+	FROM (SELECT i % 2700 AS g, random() AS x FROM range(5000000) t(i))
+	GROUP BY g
+);
+----
+2700	2700
+
+endloop

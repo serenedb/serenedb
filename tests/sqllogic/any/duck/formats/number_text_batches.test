@@ -1,0 +1,68 @@
+mode skip https://github.com/serenedb/serenedb/issues/3018
+show-column-names false
+
+control substitution on
+
+# description: integer batches of one digit length, of every digit length, with and without negatives, print the same through casts, JSON, CSV and Markdown
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+CREATE TABLE batches AS
+SELECT i,
+	(CASE WHEN i % 2 = 0 THEN -1 ELSE 1 END) * (CAST(10 ** (i % 19) AS BIGINT) + i % 7) AS mixed_signed,
+	CAST(10 ** (i % 19) AS BIGINT) + i % 7 AS mixed_positive,
+	1000000 + i AS uniform_positive,
+	-1000000 - i AS uniform_negative,
+	(18446744073709551615 - i)::UBIGINT AS wide,
+	(i % 256 - 128)::TINYINT AS tiny,
+	CASE WHEN i % 5 = 0 THEN NULL ELSE i * 7919 END AS with_nulls
+FROM range(5000) t(i)
+
+query
+SELECT count(*) FROM batches
+WHERE mixed_signed::VARCHAR <> format('{}', mixed_signed)
+	OR mixed_positive::VARCHAR <> format('{}', mixed_positive)
+	OR uniform_positive::VARCHAR <> format('{}', uniform_positive)
+	OR uniform_negative::VARCHAR <> format('{}', uniform_negative)
+	OR wide::VARCHAR <> format('{}', wide)
+	OR tiny::VARCHAR <> format('{}', tiny)
+	OR with_nulls::VARCHAR <> format('{}', with_nulls)
+----
+0
+
+query
+SELECT count(*) FROM batches
+WHERE to_json(mixed_signed)::VARCHAR <> format('{}', mixed_signed)
+	OR to_json(mixed_positive)::VARCHAR <> format('{}', mixed_positive)
+	OR to_json(uniform_positive)::VARCHAR <> format('{}', uniform_positive)
+	OR to_json(uniform_negative)::VARCHAR <> format('{}', uniform_negative)
+	OR to_json(wide)::VARCHAR <> format('{}', wide)
+	OR to_json(tiny)::VARCHAR <> format('{}', tiny)
+	OR to_json(with_nulls)::VARCHAR <> coalesce(format('{}', with_nulls), 'null')
+----
+0
+
+statement ok
+COPY (SELECT mixed_signed, mixed_positive, uniform_positive, uniform_negative, wide, tiny, with_nulls FROM batches ORDER BY i) TO '${__TEST_DIR__}/batches.csv' (FORMAT csv, HEADER false)
+
+query
+SELECT count(*) FROM (
+	SELECT mixed_signed, mixed_positive, uniform_positive, uniform_negative, wide, tiny, with_nulls FROM batches
+	EXCEPT ALL
+	SELECT * FROM read_csv('${__TEST_DIR__}/batches.csv', header = false, columns = {'mixed_signed': 'BIGINT', 'mixed_positive': 'BIGINT', 'uniform_positive': 'BIGINT', 'uniform_negative': 'BIGINT', 'wide': 'UBIGINT', 'tiny': 'TINYINT', 'with_nulls': 'BIGINT'})
+)
+----
+0
+
+statement ok
+COPY (SELECT mixed_signed, uniform_positive, wide FROM batches ORDER BY i) TO '${__TEST_DIR__}/batches.md' (FORMAT markdown)
+
+query
+SELECT trim(content, chr(10)) = '| mixed_signed | uniform_positive | wide |' || chr(10) || '|---:|---:|---:|' || chr(10)
+	|| (SELECT string_agg(format('| {} | {} | {} |', mixed_signed, uniform_positive, wide), chr(10) ORDER BY i) FROM batches)
+FROM read_text('${__TEST_DIR__}/batches.md')
+----
+t

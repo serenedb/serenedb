@@ -1,0 +1,7 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+show-column-names false
+
+# description: Segfault when restarting a system with current time in a check constraint
+
+statement error Table does not contain column "CURRENT_TIME"
+CREATE TABLE t0 (c1 INT, CHECK (CURRENT_TIME >= TIME '00:00:00'));

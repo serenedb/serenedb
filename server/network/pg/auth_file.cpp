@@ -60,17 +60,31 @@ duckdb::FileSystem& Fs() {
   return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
 }
 
-std::string ReadText(const std::string& path) {
-  auto text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
-  if (simdutf::validate_utf8(text.data(), text.size())) {
+std::string ToUtf8(std::string text) {
+  std::string_view rest = text;
+  auto valid = simdutf::validate_utf8_with_errors(rest.data(), rest.size());
+  if (valid.error == simdutf::error_code::SUCCESS) {
     return text;
   }
   std::string utf8;
-  utf8.resize(simdutf::utf8_length_from_latin1(text.data(), text.size()));
-  const auto written =
-    simdutf::convert_latin1_to_utf8(text.data(), text.size(), utf8.data());
-  SDB_ASSERT(written == utf8.size());
+  utf8.reserve(text.size() + 16);
+  do {
+    utf8.append(rest.substr(0, valid.count));
+    char latin1[2];
+    const auto written =
+      simdutf::convert_latin1_to_utf8(rest.data() + valid.count, 1, latin1);
+    SDB_ASSERT(written == sizeof(latin1));
+    utf8.append(latin1, 2);
+    rest.remove_prefix(valid.count + 1);
+    valid = simdutf::validate_utf8_with_errors(rest.data(), rest.size());
+  } while (valid.error != simdutf::error_code::SUCCESS);
+  utf8.append(rest);
   return utf8;
+}
+
+std::string ReadText(const std::string& path) {
+  return ToUtf8(
+    irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
 }
 
 std::string_view StripCr(std::string_view line) {
@@ -205,11 +219,12 @@ class Tokenizer {
       }
       text = ReadText(path);
     } catch (const std::exception& e) {
-      return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
-                                     duckdb::ErrorData{e}.RawMessage()));
+      return Fail(line,
+                  absl::StrCat("could not open file \"", ToUtf8(path),
+                               "\": ", duckdb::ErrorData{e}.RawMessage()));
     }
     const auto file = static_cast<uint32_t>(_result.files.size());
-    _result.files.push_back(std::move(path));
+    _result.files.push_back(ToUtf8(std::move(path)));
     return Tokenize(text, file, depth, lines);
   }
 
@@ -228,12 +243,12 @@ class Tokenizer {
               paths.push_back(Fs().JoinPath(directory, entry));
             }
           })) {
-        return Fail(
-          line, absl::StrCat("could not open directory \"", directory, "\""));
+        return Fail(line, absl::StrCat("could not open directory \"",
+                                       ToUtf8(directory), "\""));
       }
     } catch (const std::exception& e) {
       return Fail(line,
-                  absl::StrCat("could not open directory \"", directory,
+                  absl::StrCat("could not open directory \"", ToUtf8(directory),
                                "\": ", duckdb::ErrorData{e}.RawMessage()));
     }
     absl::c_sort(paths);

@@ -146,6 +146,35 @@ def run(binary):
             "(SELECT count(*) FROM pg_hba_file_rules "
             "WHERE line_number IS NOT NULL)").fetchone(), (1, 1))
 
+        sql('CREATE ROLE "müller" LOGIN')
+        with open(hba, "wb") as out:
+            out.write("host all müller 127.0.0.1/32 trust\n"
+                      "include_dir hba.d\n".encode("latin-1"))
+        sql("SELECT pg_reload_conf()")
+        check("latin-1 rule matches", refusal("müller"), "connected")
+
+        with open(hba, "wb") as out:
+            out.write("host all müller 127.0.0.1/32 reject\n".encode()
+                      + "# Zugang für Müller gesperrt\n".encode("latin-1")
+                      + b"host all all 127.0.0.1/32 trust\n")
+        sql("SELECT pg_reload_conf()")
+        check("mixed file user", sql(
+            "SELECT user_name FROM pg_hba_file_rules "
+            "WHERE auth_method = 'reject'").fetchall(), [(["müller"],)])
+        check("mixed file rejects", refusal("müller") == "connected", False)
+
+        latin = os.path.join(os.path.dirname(hba), "latin.d")
+        os.makedirs(latin)
+        with open(os.path.join(os.fsencode(latin), "für.conf".encode(
+                "latin-1")), "w") as out:
+            out.write("host all all 127.0.0.1/32 trust\n")
+        write(hba, "include_dir latin.d\n")
+        sql("SELECT pg_reload_conf()")
+        check("latin-1 file name", sql(
+            "SELECT file_name FROM pg_hba_file_rules "
+            "WHERE line_number IS NOT NULL").fetchall(),
+            [(os.path.join(latin, "für.conf"),)])
+
         with connect("worker1") as conn:
             check("pg_reload_conf needs superuser", conn.execute(
                 "SELECT has_function_privilege('pg_reload_conf()', "

@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
+#include <simdutf.h>
 
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
@@ -57,6 +58,19 @@ constinit const re2::LazyRE2 kQuoted = {
 
 duckdb::FileSystem& Fs() {
   return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
+}
+
+std::string ReadText(const std::string& path) {
+  auto text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+  if (simdutf::validate_utf8(text.data(), text.size())) {
+    return text;
+  }
+  std::string utf8;
+  utf8.resize(simdutf::utf8_length_from_latin1(text.data(), text.size()));
+  const auto written =
+    simdutf::convert_latin1_to_utf8(text.data(), text.size(), utf8.data());
+  SDB_ASSERT(written == utf8.size());
+  return utf8;
 }
 
 std::string_view StripCr(std::string_view line) {
@@ -189,7 +203,7 @@ class Tokenizer {
                  "\"");
         return true;
       }
-      text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+      text = ReadText(path);
     } catch (const std::exception& e) {
       return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
                                      duckdb::ErrorData{e}.RawMessage()));
@@ -315,7 +329,7 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
     if (!Fs().FileExists(path)) {
       return {};
     }
-    text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+    text = ReadText(path);
   } catch (const std::exception& e) {
     return absl::StrCat(what, " config file '", path, "' could not be read: ",
                         duckdb::ErrorData{e}.RawMessage());

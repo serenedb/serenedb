@@ -124,6 +124,28 @@ def run(binary):
             [(1, "office", "alice", "worker1"),
              (2, "office", "/^(.*)@corp$", "\\1")])
 
+        with open(os.path.join(srv.datadir, "pg_ident.conf"), "wb") as out:
+            out.write("# Zugang für Müller\noffice müller worker1\n"
+                      .encode("latin-1"))
+        with open(hba, "wb") as out:
+            out.write("# für Müller\ninclude_dir hba.d\n".encode("latin-1"))
+        check("latin-1 reload", sql("SELECT pg_reload_conf()").fetchone()[0],
+              True)
+        check("latin-1 SHOW hba", sql("SHOW hba").fetchone()[0],
+              "# für Müller\ninclude_dir hba.d\n")
+        check("latin-1 mappings", sql(
+            "SELECT map_name, sys_name, pg_username "
+            "FROM pg_ident_file_mappings ORDER BY map_number").fetchall(),
+            [("office", "müller", "worker1")])
+        admin.close()
+        srv.restart()
+        admin = connect()
+        sql = admin.execute
+        check("latin-1 restart", sql(
+            "SELECT (SELECT count(*) FROM pg_ident_file_mappings), "
+            "(SELECT count(*) FROM pg_hba_file_rules "
+            "WHERE line_number IS NOT NULL)").fetchone(), (1, 1))
+
         with connect("worker1") as conn:
             check("pg_reload_conf needs superuser", conn.execute(
                 "SELECT has_function_privilege('pg_reload_conf()', "

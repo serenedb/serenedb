@@ -68,6 +68,8 @@ inline bool IsMemberCheck(const AuthToken& token) {
   return !token.quoted && token.value.starts_with('+');
 }
 
+std::string ToUtf8(std::string text);
+
 std::string WriteAuthConfig(std::string_view what, const std::string& path,
                             std::string_view text);
 
@@ -111,7 +113,7 @@ class AuthConfig {
     }
     auto parsed = _parse(text, _path, error);
     if (!error.empty()) {
-      return absl::StrCat(_what, " config file '", _path, "': ", error);
+      return absl::StrCat(_what, " config file '", ToUtf8(_path), "': ", error);
     }
     Publish(std::move(parsed));
     return {};

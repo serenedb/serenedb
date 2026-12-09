@@ -7,7 +7,9 @@ Runnable standalone:
 
 import argparse
 import os
+import shutil
 import sys
+import tempfile
 
 import psycopg
 
@@ -185,6 +187,31 @@ def run(binary):
     finally:
         admin.close()
         srv.stop()
+
+    base = tempfile.mkdtemp(prefix="auth_config_dir_")
+    root = os.path.join(os.fsencode(base), "règles".encode("latin-1"))
+    os.makedirs(root)
+    for name, text in ((b"pg_hba.conf", b"include extra.conf\n"),
+                       (b"extra.conf", b"include more.conf\n"),
+                       (b"more.conf", b"host all all 127.0.0.1/32 trust\n")):
+        with open(os.path.join(root, name), "wb") as out:
+            out.write(text)
+    hba_file = os.fsdecode(os.path.join(root, b"pg_hba.conf"))
+    srv = Serened(binary, prefix="auth_config_latin_",
+                  extra_args=[f"--hba_config={hba_file}"])
+    srv.start()
+    try:
+        with connect() as conn:
+            shown = os.path.join(base, "règles")
+            check("latin-1 directory", conn.execute(
+                "SELECT file_name, line_number FROM pg_hba_file_rules "
+                "WHERE line_number IS NOT NULL").fetchall(),
+                [(os.path.join(shown, "more.conf"), 1)])
+            check("latin-1 directory reload", conn.execute(
+                "SELECT pg_reload_conf()").fetchone()[0], True)
+    finally:
+        srv.stop()
+        shutil.rmtree(base)
     if failures:
         print(f"\nFAILED: {', '.join(failures)}")
         return 1

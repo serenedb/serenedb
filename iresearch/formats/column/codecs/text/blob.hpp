@@ -1092,19 +1092,11 @@ struct Scan {
   static constexpr bool kStoredSizes = true;
   static constexpr bool kDecodesPrefixes = false;
   static constexpr bool kWalksGroups = false;
+  static constexpr bool kPrefixedEntries = false;
   using Fetch = blob::Fetch<Codec>;
 
   template<typename Frames>
   Scan(const ColumnSegment&, const Frames&) {}
-
-  template<typename Frames, typename Visit>
-  IRS_FORCE_INLINE static void Empties(Frames& s, uint32_t first, uint32_t end,
-                                       Visit&& visit) {
-    s.length_reader.ForEach(
-      first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-        visit(static_cast<uint32_t>(e), len == 0);
-      });
-  }
 
   template<typename Frames, typename Visit>
   IRS_FORCE_INLINE void ByteLengths(Frames& s, uint32_t first, uint32_t end,

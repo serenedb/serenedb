@@ -150,7 +150,9 @@ EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b) {
 const duckdb::Value* StringConstant(
   const duckdb::BoundConstantExpression& constant) noexcept {
   const auto& value = constant.GetValue();
-  if (value.type().id() != duckdb::LogicalTypeId::VARCHAR) {
+  const auto type = value.type().id();
+  if (type != duckdb::LogicalTypeId::VARCHAR &&
+      type != duckdb::LogicalTypeId::BLOB) {
     return nullptr;
   }
   return &value;

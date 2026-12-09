@@ -373,3 +373,39 @@ SELECT (SELECT md5(string_agg(left(d, 12), ',' ORDER BY i)) FROM ssp_live WHERE 
 ----
 patched_filtered	hot_filtered	added_filtered	scattered
 t	t	t	t
+
+
+statement ok
+CREATE TABLE ssp_tail (
+  i INT,
+  p TEXT USING COMPRESSION fsst,
+  d TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp_tail
+SELECT i, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i < 5000 AND i % 7 = 0 THEN ''
+              ELSE 'v' || lpad(i::TEXT, 7, '0') || repeat('x', i % 13) END AS v
+  FROM range(300000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_tail;
+
+
+statement ok
+UPDATE ssp_tail SET d = d || '' WHERE i % 1000 = 1;
+
+
+query
+SELECT (SELECT min(left(p, 3)) FROM ssp_tail WHERE p <> '') AS plain,
+       (SELECT min(left(d, 3)) FROM ssp_tail WHERE d <> '') AS patched,
+       (SELECT min(substring(d, 2, 3)) FROM ssp_tail WHERE d <> '') AS patched_substring;
+----
+plain	patched	patched_substring
+v00	v00	000

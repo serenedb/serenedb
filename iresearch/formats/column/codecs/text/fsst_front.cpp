@@ -329,8 +329,8 @@ ChainEnd WalkChain(const fsst::Decoder<Impl>& fsst, const char* in,
     .entry = end, .written = off, .enc_off = enc_off, .prev_len = prev_len};
 }
 
-IRS_FORCE_INLINE inline void CheckChain(uint64_t lcp, uint64_t prev_len,
-                                        uint64_t entry_end, uint64_t enc_end) {
+IRS_FORCE_INLINE void CheckChain(uint64_t lcp, uint64_t prev_len,
+                                 uint64_t entry_end, uint64_t enc_end) {
   if (!(lcp <= prev_len && entry_end <= enc_end)) [[unlikely]] {
     ThrowCorrupted("text", "front coding is inconsistent");
   }
@@ -598,6 +598,7 @@ struct Scan {
   static constexpr bool kStoredSizes = false;
   static constexpr bool kDecodesPrefixes = true;
   static constexpr bool kWalksGroups = true;
+  static constexpr bool kPrefixedEntries = true;
   using Fetch = fsst_front::Fetch<Impl>;
 
   template<typename Frames>
@@ -1011,23 +1012,6 @@ struct Scan {
                        groups.Offset(s.length_reader, s.frames[f], f, g),
                        s.header.data_size, probe,
                        [&](uint32_t, std::string_view v) { return before(v); });
-  }
-
-  template<typename Frames, typename Visit>
-  IRS_FORCE_INLINE static void Empties(Frames& s, uint32_t first, uint32_t end,
-                                       Visit&& visit) {
-    PackedReader lcps{s.base + s.header.off_lcps, s.header.lcp_width};
-    s.ForEachFrame(
-      first, end,
-      [&](uint32_t, const FrameMeta& m, uint32_t from, uint32_t to)
-        IRS_FORCE_INLINE {
-          s.length_reader.ForEach(
-            from, to, [&](duckdb::idx_t e, uint32_t enc) IRS_FORCE_INLINE {
-              visit(static_cast<uint32_t>(e),
-                    enc == 0 && ((e - m.first_entry) % kChainRestart == 0 ||
-                                 lcps.At(e) == 0));
-            });
-        });
   }
 
   template<typename Frames, typename Visit>

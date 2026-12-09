@@ -198,7 +198,7 @@ void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
   }
   WriteDerived(
     chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
-    [at](duckdb::idx_t i) { return at + i; }, out, output);
+    [at](duckdb::idx_t i) { return at + i; }, out, output, false);
 }
 
 void ApplyRange(const ColumnPatch& patch, uint64_t first, uint64_t count,
@@ -814,23 +814,20 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
                                      filter_state, null_check, scratch);
   }
   const auto cur = _patch_base->GatherCursor(s);
-  SDB_ASSERT(anchor >= cur, "GatherFilter requires ascending rows");
+  SDB_ASSERT(anchor >= cur);
   _patch_base->Skip(s, anchor - cur);
-  return Resolve(
-    s.st.spec.output, [&]<ColumnOutput O>() IRS_FORCE_INLINE -> duckdb::idx_t {
-      scratch.Reference(duckdb::Vector{OutputType(O, Type()), span});
-      auto& values = codecs::ValuesFor<O>(s.st, Type(), scratch);
-      {
-        const codecs::ScopedOutput as{s.st, kValuesOutput};
-        _patch_base->ScanCount(s, values, span, 0);
-      }
-      if (values.size() < span) {
-        duckdb::FlatVector::SetSize(values, span);
-      }
-      ApplyRange(*_patch, anchor, span, values, 0, kValuesOutput);
-      return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                     scratch, s.st.spec.args, false);
-    });
+  scratch.Reference(duckdb::Vector{OutputType(s.st.spec.output, Type()), span});
+  auto& values = codecs::ValuesFor(s.st, Type(), scratch);
+  {
+    const codecs::ScopedOutput as{s.st, ColumnOutput::Values};
+    _patch_base->ScanCount(s, values, span, 0);
+  }
+  if (values.size() < span) {
+    duckdb::FlatVector::SetSize(values, span);
+  }
+  ApplyRange(*_patch, anchor, span, values, 0, kValuesOutput);
+  return codecs::FilterValues(values, sel, sel_count, filter_state, span,
+                              scratch, s.st.spec, false);
 }
 
 bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,

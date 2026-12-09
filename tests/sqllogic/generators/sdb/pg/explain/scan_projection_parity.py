@@ -82,22 +82,33 @@ FORMS = [
 ]
 
 SHAPES = [
-    ("every row", ""),
-    ("two rows of three", " WHERE i % 3 <> 1"),
-    ("an irregular quarter of the rows", " WHERE i % 13 = 5 OR i % 4 = 1"),
-    ("one row of a hundred and one", " WHERE i % 101 = 0"),
-    ("the last 60 rows, fetched after a sort", " ORDER BY i DESC LIMIT 60"),
-    ("the last 1200 rows, fetched after a sort", " ORDER BY i DESC LIMIT 1200"),
+    ("every row", "", None),
+    ("two rows of three", " WHERE i % 3 <> 1", lambda i: i % 3 != 1),
+    ("an irregular quarter of the rows", " WHERE i % 13 = 5 OR i % 4 = 1", lambda i: i % 13 == 5 or i % 4 == 1),
+    ("one row of a hundred and one", " WHERE i % 101 = 0", lambda i: i % 101 == 0),
+    ("the last 60 rows, fetched after a sort", " ORDER BY i DESC LIMIT 60", None),
+    ("the last 1200 rows, fetched after a sort", " ORDER BY i DESC LIMIT 1200", None),
 ]
 
+FILTERS = [
+    ("i", "{} <> ''"),
+    ("i", "octet_length({}) > 20"),
+    ("i, length({})", "length({}) > 20"),
+    ("i, octet_length({})", "{} <> ''"),
+]
+
+def mismatches(pushed, computed):
+    return f"(SELECT count(*) FROM (({pushed} EXCEPT {computed}) UNION ALL ({computed} EXCEPT {pushed})))"
+
+
 t = Test(
-    "Lengths and slices that the columnstore scan computes from the encoded strings, and the emptiness tests it "
-    "answers from them, agree with the same functions of the values over every text codec: for every row, for "
-    "selections of several densities and for rows fetched after a sort.")
+    "Lengths and slices that the columnstore scan computes from the encoded strings, and the emptiness and length "
+    "tests it answers from them, agree with the same functions of the values over every text codec: for every row, "
+    "for selections of several densities and for rows fetched after a sort.")
 for dataset, columns in DATASETS:
     table = f"spp_{dataset}"
     names = [name for name, _, _, _ in columns]
-    for about, shape in SHAPES:
+    for about, shape, selected in SHAPES:
         t.part()
         t.section(f"The {dataset} table, {about}.")
         definitions = ", ".join(f"{name} TEXT" + (f" USING COMPRESSION {codec}" if codec else "")
@@ -111,6 +122,19 @@ for dataset, columns in DATASETS:
             differs = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(f"s.{name} || ''") for name in names)
             t.expect(f"SELECT count(*) AS mismatches FROM (SELECT i, {computed} FROM {table}{shape}) k "
                      f"JOIN {table} s USING (i) WHERE {differs}", ["mismatches"], [[0]])
+        if selected:
+            condition = shape.removeprefix(" WHERE ")
+            for name, _, _, empty_of in columns:
+                concatenated = f"{name} || ''"
+                pairs = [(f"SELECT {listed.format(name)} FROM {table} WHERE ({condition}) AND {test.format(name)}",
+                          f"SELECT {listed.format(concatenated)} FROM {table} "
+                          f"WHERE ({condition}) AND {test.format(concatenated)}")
+                         for listed, test in FILTERS]
+                matches = sum(1 for i in range(ROWS) if selected(i) and empty_of(i) is False)
+                t.expect(f"SELECT (SELECT count(*) FROM ({pairs[0][0]})) AS matches, "
+                         + " + ".join(mismatches(pushed, computed) for pushed, computed in pairs)
+                         + " AS mismatches",
+                         ["matches", "mismatches"], [[matches, 0]])
         if shape:
             continue
         for name, _, _, empty_of in columns:
@@ -119,7 +143,6 @@ for dataset, columns in DATASETS:
                 pushed = f"SELECT i FROM {table} WHERE {name} {op} ''"
                 computed = f"SELECT i FROM {table} WHERE {name} || '' {op} ''"
                 t.expect(f"SELECT (SELECT count(*) FROM ({pushed})) AS matches, "
-                         f"(SELECT count(*) FROM (({pushed} EXCEPT {computed}) UNION ALL "
-                         f"({computed} EXCEPT {pushed}))) AS mismatches",
+                         f"{mismatches(pushed, computed)} AS mismatches",
                          ["matches", "mismatches"], [[matches, 0]])
 t.write()

@@ -143,6 +143,7 @@ struct Scan : EntryScan {
   static constexpr bool kStoredSizes = false;
   static constexpr bool kDecodesPrefixes = true;
   static constexpr bool kWalksGroups = false;
+  static constexpr bool kPrefixedEntries = false;
   using Fetch = onpair::Fetch;
 
   template<typename Frames>
@@ -158,13 +159,26 @@ struct Scan : EntryScan {
     const auto tokens = TokenFrame(m, table.Bits());
     const auto* stream =
       reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
-    uint64_t token = groups.EntryOffset(s.length_reader, tokens, f, from);
+    const auto group_start =
+      m.first_entry + (from - m.first_entry) / kChainRestart * kChainRestart;
+    uint64_t token = 0;
+    if (from == m.first_entry) {
+      token = tokens.comp_off;
+    } else if (walked_frame == f && walked_entry >= group_start &&
+               walked_entry <= from) {
+      token = walked_token + s.length_reader.Sum(walked_entry, from);
+    } else {
+      token = groups.EntryOffset(s.length_reader, tokens, f, from);
+    }
     for (auto e = from; e < to; ++e) {
       const uint64_t count = s.length_reader.At(e);
       CheckTokens(token, count, tokens.comp_len);
       visit(e, stream, token, count);
       token += count;
     }
+    walked_frame = f;
+    walked_entry = to;
+    walked_token = token;
   }
 
   template<typename Frames>
@@ -188,15 +202,6 @@ struct Scan : EntryScan {
   std::string_view Decode(Frames& s, uint32_t e, uint32_t f, Out& out) {
     return DecodeEntry(table, groups, s.length_reader, s.frames[f], f, e,
                        s.Data(), out);
-  }
-
-  template<typename Frames, typename Visit>
-  IRS_FORCE_INLINE static void Empties(Frames& s, uint32_t first, uint32_t end,
-                                       Visit&& visit) {
-    s.length_reader.ForEach(
-      first, end, [&](duckdb::idx_t e, uint32_t count) IRS_FORCE_INLINE {
-        visit(static_cast<uint32_t>(e), count == 0);
-      });
   }
 
   template<typename Frames, typename Visit>
@@ -250,6 +255,9 @@ struct Scan : EntryScan {
   }
 
   Table table;
+  uint32_t walked_frame = kNoFrame;
+  uint32_t walked_entry = 0;
+  uint64_t walked_token = 0;
 };
 
 struct Fetch {

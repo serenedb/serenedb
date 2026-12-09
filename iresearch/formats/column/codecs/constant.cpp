@@ -250,7 +250,7 @@ void FilterAs(const ColumnSegment& segment, ColumnScanState& state,
   constexpr auto kEntire = duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR;
   auto& scanned = state.scan_state->Cast<Scanned>();
   if (!scanned.filtered) {
-    auto& values = ValuesFor<O>(state, segment.type, result);
+    auto& values = ValuesFor(state, segment.type, result);
     ScanAs<T, ColumnOutput::Values>(segment, state, vector_count, values, 0,
                                     kEntire);
     duckdb::SelectionVector accepted;

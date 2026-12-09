@@ -171,6 +171,7 @@ struct Scan : EntryScan {
   static constexpr bool kStoredSizes = false;
   static constexpr bool kDecodesPrefixes = true;
   static constexpr bool kWalksGroups = false;
+  static constexpr bool kPrefixedEntries = true;
   using Fetch = fsst_plus::Fetch;
 
   template<typename Frames>
@@ -208,7 +209,17 @@ struct Scan : EntryScan {
                                         const FrameMeta& m, uint32_t from,
                                         uint32_t to, Visit&& visit) {
     const uint64_t enc_end = CompEnd(m);
-    uint64_t enc_off = groups.EntryOffset(s.length_reader, m, f, from);
+    const auto group_start =
+      m.first_entry + (from - m.first_entry) / kChainRestart * kChainRestart;
+    uint64_t enc_off = 0;
+    if (from == m.first_entry) {
+      enc_off = m.comp_off;
+    } else if (walked_frame == f && walked_entry >= group_start &&
+               walked_entry <= from) {
+      enc_off = walked_off + s.length_reader.Sum(walked_entry, from);
+    } else {
+      enc_off = groups.EntryOffset(s.length_reader, m, f, from);
+    }
     for (auto e = from; e < to; ++e) {
       const auto id = ids.At(e);
       const uint64_t enc = s.length_reader.At(e);
@@ -216,6 +227,9 @@ struct Scan : EntryScan {
       visit(e, id, enc_off, enc);
       enc_off += enc;
     }
+    walked_frame = f;
+    walked_entry = to;
+    walked_off = enc_off;
     return enc_off;
   }
 
@@ -259,16 +273,6 @@ struct Scan : EntryScan {
     CheckEntry(prefixes, id, enc_off + enc, CompEnd(m));
     return DecodeAfter<fsst::kMaxExpansion>(decoder, Prefix(id),
                                             s.Data() + enc_off, enc, out);
-  }
-
-  template<typename Frames, typename Visit>
-  IRS_FORCE_INLINE static void Empties(Frames& s, uint32_t first, uint32_t end,
-                                       Visit&& visit) {
-    PackedReader ids{s.base + s.header.off_lcps, s.header.lcp_width};
-    s.length_reader.ForEach(
-      first, end, [&](duckdb::idx_t e, uint32_t enc) IRS_FORCE_INLINE {
-        visit(static_cast<uint32_t>(e), enc == 0 && ids.At(e) == 0);
-      });
   }
 
   template<typename Frames, typename Visit>
@@ -355,6 +359,9 @@ struct Scan : EntryScan {
   std::string heap;
   std::vector<uint64_t> prefix_ends;
   std::vector<uint32_t> prefix_chars;
+  uint32_t walked_frame = kNoFrame;
+  uint32_t walked_entry = 0;
+  uint64_t walked_off = 0;
 };
 
 struct Fetch {

@@ -211,11 +211,12 @@ inline constexpr OutputSpec kValuesOutput{.output = ColumnOutput::Values};
 
 template<typename From, typename To>
 void WriteDerived(const duckdb::Vector& values, duckdb::idx_t count, From from,
-                  To to, duckdb::Vector& out, const OutputSpec& output) {
+                  To to, duckdb::Vector& out, const OutputSpec& output,
+                  bool ascii) {
   SDB_ASSERT(IsDerived(output.output));
   Resolve(output.output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
     if constexpr (IsDerived(O)) {
-      WriteOutput<O>(values, count, from, to, out, output.args, false);
+      WriteOutput<O>(values, count, from, to, out, output.args, ascii);
     }
   });
 }

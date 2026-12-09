@@ -364,12 +364,7 @@ void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
 duckdb::Vector& HitBatcher::Scratch(Column& c) {
   if (_group == 0) {
     c.scratch_idx ^= 1;
-    auto& s = c.scratch[c.scratch_idx];
-    if (!s) {
-      s = std::make_unique<irs::codecs::VectorScratch>(c.out_type);
-      return s->vector;
-    }
-    return s->Reset();
+    return irs::codecs::Scratch(c.scratch[c.scratch_idx], c.out_type);
   }
   return c.scratch[c.scratch_idx]->vector;
 }

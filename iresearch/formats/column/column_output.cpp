@@ -68,17 +68,16 @@ LengthComparison LengthComparisonOf(const duckdb::Expression& expr) {
         duckdb::ExpressionFilter::GetOptionalFilterChild(expr)) {
     filter = child.get();
   }
-  bool empty = false;
-  if (const auto input =
-        duckdb::ExpressionFilter::GetEmptinessInput(*filter, empty)) {
-    if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*input)) {
+  if (const auto emptiness = duckdb::ExpressionFilter::GetEmptiness(*filter)) {
+    if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*emptiness->input)) {
       return {};
     }
     return {
       .output = ColumnOutput::OctetLength,
-      .comparison = empty ? duckdb::ExpressionType::COMPARE_EQUAL
-                          : duckdb::ExpressionType::COMPARE_GREATERTHAN,
-      .emptiness = empty,
+      .comparison = emptiness->empty
+                      ? duckdb::ExpressionType::COMPARE_EQUAL
+                      : duckdb::ExpressionType::COMPARE_GREATERTHAN,
+      .emptiness = emptiness->empty,
     };
   }
   const auto length = duckdb::ExpressionFilter::GetLengthComparison(*filter);

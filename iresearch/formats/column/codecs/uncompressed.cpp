@@ -628,6 +628,34 @@ class StringLayout {
   uint64_t _count = 0;
 };
 
+template<typename State, typename Emit>
+void EmitAs(const duckdb::BaseStatistics& stats, State& state,
+            duckdb::Vector& result, Emit&& emit) {
+  const bool ascii = !duckdb::StringStats::CanContainUnicode(stats);
+  Resolve(
+    ForSegment(state.spec.output, ascii),
+    [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+      if constexpr (IsLength(O)) {
+        auto& heap = Scratch(state.values, duckdb::LogicalType::VARCHAR);
+        auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
+        emit(heap, [out](idx_t at, duckdb::string_t value)
+                     IRS_FORCE_INLINE { out[at] = Output<O>::Of(value); });
+      } else if constexpr (O == ColumnOutput::Substring) {
+        auto* out =
+          duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+        emit(result,
+             [out, args = state.spec.args, ascii](idx_t at,
+                                                  duckdb::string_t value)
+               IRS_FORCE_INLINE { out[at] = SliceOf(value, args, ascii); });
+      } else {
+        auto* out =
+          duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+        emit(result, [out](idx_t at, duckdb::string_t value)
+                       IRS_FORCE_INLINE { out[at] = value; });
+      }
+    });
+}
+
 template<typename Row>
 void ReadStrings(const ColumnSegment& segment, ColumnScanState& state,
                  idx_t span, idx_t count, Row row_at, duckdb::Vector& result,

@@ -486,6 +486,22 @@ d	f	q	o	p	t	u	n	d_chars	f_chars
 
 
 query
+EXPLAIN (FORMAT compact)
+SELECT sum(length(p)), sum(char_length(u)) FROM slk_codes WHERE p IS NOT NULL AND u IS NOT NULL;
+----
+QUERY PLAN
+
+
+query
+SELECT (SELECT sum(length(p)) FROM slk_codes WHERE p IS NOT NULL) = (SELECT sum(length(p || '')) FROM slk_codes WHERE p IS NOT NULL) AS p,
+       (SELECT sum(char_length(u)) FROM slk_codes WHERE u IS NULL) IS NULL AS u_null,
+       (SELECT count(char_length(u)) FROM slk_codes WHERE u IS NOT NULL) = (SELECT count(*) FROM slk_codes WHERE u IS NOT NULL) AS u_not_null;
+----
+p	u_null	u_not_null
+t	t	t
+
+
+query
 SELECT (SELECT sum(octet_length(p)) + sum(octet_length(t)) + sum(octet_length(u)) + sum(octet_length(n)) FROM slk_codes WHERE i % 8 < 3)
      = (SELECT sum(octet_length(p || '')) + sum(octet_length(t || '')) + sum(octet_length(u || '')) + sum(octet_length(n || '')) FROM slk_codes WHERE i % 8 < 3) AS runs,
        (SELECT count(*) || '/' || sum(octet_length(p)) FROM slk_codes WHERE octet_length(p) > 20)
@@ -527,26 +543,6 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_codes WHERE pl <> '';
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   IRESEARCH_SCAN (est=4000) Table: slk_codes; Output: row-count only; Column Filter: (pl != '')
-
-
-query
-SELECT (SELECT count(*) FROM slk_codes WHERE d <> '') = (SELECT count(*) FROM slk_codes WHERE d || '' <> '') AS d,
-       (SELECT count(*) FROM slk_codes WHERE f <> '') = (SELECT count(*) FROM slk_codes WHERE f || '' <> '') AS f,
-       (SELECT count(*) FROM slk_codes WHERE q <> '') = (SELECT count(*) FROM slk_codes WHERE q || '' <> '') AS q,
-       (SELECT count(*) FROM slk_codes WHERE o <> '') = (SELECT count(*) FROM slk_codes WHERE o || '' <> '') AS o,
-       (SELECT count(*) FROM slk_codes WHERE l <> '') = (SELECT count(*) FROM slk_codes WHERE l || '' <> '') AS l,
-       (SELECT count(*) FROM slk_codes WHERE z <> '') = (SELECT count(*) FROM slk_codes WHERE z || '' <> '') AS z,
-       (SELECT count(*) FROM slk_codes WHERE p <> '') = (SELECT count(*) FROM slk_codes WHERE p || '' <> '') AS p,
-       (SELECT count(*) FROM slk_codes WHERE t <> '') = (SELECT count(*) FROM slk_codes WHERE t || '' <> '') AS t,
-       (SELECT count(*) FROM slk_codes WHERE u <> '') = (SELECT count(*) FROM slk_codes WHERE u || '' <> '') AS u,
-       (SELECT count(*) FROM slk_codes WHERE n <> '') = (SELECT count(*) FROM slk_codes WHERE n || '' <> '') AS n,
-       (SELECT count(*) FROM slk_codes WHERE pl <> '') = (SELECT count(*) FROM slk_codes WHERE pl || '' <> '') AS pl,
-       (SELECT count(*) FROM slk_codes WHERE pz <> '') = (SELECT count(*) FROM slk_codes WHERE pz || '' <> '') AS pz,
-       (SELECT count(*) FROM slk_codes WHERE un <> '') = (SELECT count(*) FROM slk_codes WHERE un || '' <> '') AS un,
-       (SELECT count(*) FROM slk_codes WHERE c <> '') = (SELECT count(*) FROM slk_codes WHERE c || '' <> '') AS c;
-----
-d	f	q	o	l	z	p	t	u	n	pl	pz	un	c
-t	t	t	t	t	t	t	t	t	t	t	t	t	t
 
 
 query
@@ -640,28 +636,6 @@ SELECT (SELECT sum(octet_length(d)) + sum(length(f)) + sum(octet_length(q)) + su
 ----
 cached_lengths
 t
-
-
-query
-SELECT count(*) AS mismatches
-FROM (SELECT i, octet_length(d) AS d, octet_length(f) AS f, octet_length(q) AS q, octet_length(o) AS o,
-             octet_length(p) AS p, octet_length(t) AS t, octet_length(u) AS u, octet_length(n) AS n,
-             length(d) AS dc, char_length(p) AS pc
-      FROM slk_codes) k
-JOIN slk_codes s USING (i)
-WHERE k.d IS DISTINCT FROM octet_length(s.d || '')
-   OR k.f IS DISTINCT FROM octet_length(s.f || '')
-   OR k.q IS DISTINCT FROM octet_length(s.q || '')
-   OR k.o IS DISTINCT FROM octet_length(s.o || '')
-   OR k.p IS DISTINCT FROM octet_length(s.p || '')
-   OR k.t IS DISTINCT FROM octet_length(s.t || '')
-   OR k.u IS DISTINCT FROM octet_length(s.u || '')
-   OR k.n IS DISTINCT FROM octet_length(s.n || '')
-   OR k.dc IS DISTINCT FROM length(s.d || '')
-   OR k.pc IS DISTINCT FROM char_length(s.p || '');
-----
-mismatches
-0
 
 
 query

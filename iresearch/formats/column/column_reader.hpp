@@ -387,11 +387,9 @@ class ColumnReader {
 
     void FetchDocs(std::span<const doc_id_t> docs) {
       SDB_ASSERT(docs.size() <= STANDARD_VECTOR_SIZE);
-      if (!_batch) {
-        _batch =
-          std::make_unique<codecs::VectorScratch>(duckdb::LogicalType::BLOB);
-      }
-      PointReader::FetchRows(docs, doc_limits::min(), _batch->Reset(), 0);
+      PointReader::FetchRows(docs, doc_limits::min(),
+                             codecs::Scratch(_batch, duckdb::LogicalType::BLOB),
+                             0);
     }
     bytes_view Fetched(size_t i) const {
       if (!duckdb::FlatVector::Validity(_batch->vector).RowIsValid(i)) {
@@ -453,7 +451,7 @@ class ColumnReader {
                            duckdb::idx_t result_offset) const;
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
   uint64_t BytesToRead(const duckdb::InputFile& file, size_t block,
-                       ScanState& s) const noexcept;
+                       const ScanState& s) const noexcept;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               ScanState* s = nullptr) const;

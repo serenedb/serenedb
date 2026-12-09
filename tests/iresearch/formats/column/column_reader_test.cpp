@@ -2991,13 +2991,8 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       EXPECT_EQ(fn.reads_prefix(b.statistics, ScanReads::OctetLengths), stored);
       EXPECT_EQ(fn.reads_prefix(b.statistics, ScanReads::Utf8Lengths), stored);
       EXPECT_TRUE(fn.reads_prefix(b.statistics, ScanReads::Emptiness));
-      const uint64_t prefix = stored ? h.off_symtab : h.off_data;
-      if (stored) {
-        EXPECT_EQ(fn.prefix_bytes(at, b.byte_size, ScanReads::OctetLengths),
-                  prefix);
-      }
-      EXPECT_EQ(fn.prefix_bytes(at, b.byte_size, ScanReads::Emptiness), prefix);
-      const auto first = (b.file_offset + prefix + kPage - 1) / kPage;
+      EXPECT_EQ(fn.prefix_bytes(at, b.byte_size), h.off_symtab);
+      const auto first = (b.file_offset + h.off_symtab + kPage - 1) / kPage;
       string_pages.push_back(first);
       const auto end = b.file_offset + b.byte_size;
       strings += end > first * kPage ? end - first * kPage : 0;

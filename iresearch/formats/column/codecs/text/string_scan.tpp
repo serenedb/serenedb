@@ -102,14 +102,21 @@ struct EntryFrames {
 
   template<typename Visit>
   void Empties(uint32_t first, uint32_t end, Visit&& visit) {
-    LoadFrames();
-    Leaf::Empties(*this, first, end, std::forward<Visit>(visit));
+    if constexpr (Leaf::kPrefixedEntries) {
+      PackedReader prefixes{base + header.off_lcps, header.lcp_width};
+      length_reader.ForEach(
+        first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
+          visit(static_cast<uint32_t>(e), len == 0 && prefixes.At(e) == 0);
+        });
+    } else {
+      length_reader.ForEach(
+        first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
+          visit(static_cast<uint32_t>(e), len == 0);
+        });
+    }
   }
 
   void LoadFrames() {
-    if (std::exchange(frames_loaded, true)) {
-      return;
-    }
     frames.resize(header.frame_count);
     frame_off.resize(header.frame_count);
     decoded.assign(header.frame_count, 0);
@@ -147,13 +154,26 @@ struct EntryFrames {
     return static_cast<uint32_t>(it - frames.begin()) - 1;
   }
 
+  uint32_t FrameNear(uint32_t entry) noexcept {
+    const auto f = near_frame;
+    if (f < frames.size() && frames[f].first_entry <= entry) {
+      if (entry < FrameEnd(f)) {
+        return f;
+      }
+      if (f + 1 < frames.size() && entry < FrameEnd(f + 1)) {
+        return near_frame = f + 1;
+      }
+    }
+    return near_frame = FrameOf(entry);
+  }
+
   template<typename Visit>
   IRS_FORCE_INLINE void ForEachFrame(uint32_t first, uint32_t end,
                                      Visit&& visit) {
     if (first >= end) {
       return;
     }
-    for (auto f = FrameOf(first); first < end; ++f) {
+    for (auto f = FrameNear(first); first < end; ++f) {
       const auto to = std::min(end, FrameEnd(f));
       visit(f, frames[f], first, to);
       first = to;
@@ -173,6 +193,15 @@ struct EntryFrames {
         }
         leaf->FramePrefixes(*this, f, m, from, to, visit);
       });
+  }
+
+  template<ColumnOutput O, typename Visit>
+  IRS_FORCE_INLINE void Lengths(uint32_t first, uint32_t end, Visit&& visit) {
+    if constexpr (O == ColumnOutput::OctetLength) {
+      leaf->ByteLengths(*this, first, end, visit);
+    } else {
+      leaf->CharLengths(*this, first, end, visit);
+    }
   }
 
   bool Complete() const noexcept { return decoded_count == frames.size(); }
@@ -354,7 +383,7 @@ struct EntryFrames {
   std::vector<uint8_t> decoded;
   size_t decoded_count = 0;
   uint32_t sparse_frame = kNoFrame;
-  bool frames_loaded = false;
+  uint32_t near_frame = 0;
   std::optional<Leaf> leaf;
 };
 
@@ -439,9 +468,8 @@ bool ReadsPrefix(const duckdb::BaseStatistics& stats,
             !duckdb::StringStats::CanContainUnicode(stats))));
 }
 
-template<typename Scan>
-uint64_t PrefixBytes(duckdb::const_data_ptr_t base, uint64_t size,
-                     ScanReads) noexcept {
+inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
+                            uint64_t size) noexcept {
   if (size < kHeaderSize) {
     return size;
   }
@@ -450,7 +478,7 @@ uint64_t PrefixBytes(duckdb::const_data_ptr_t base, uint64_t size,
       h.off_data > size) {
     return size;
   }
-  return Scan::kStoredSizes ? h.off_symtab : h.off_data;
+  return h.off_symtab;
 }
 
 template<ColumnOutput O>
@@ -491,6 +519,14 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
+  if constexpr (Scan::kShape == Shape::Plain) {
+    if (state.spec.emptiness &&
+        state.spec.output == ColumnOutput::OctetLength) {
+      scan.SelectEmpties(result, result_offset, state.GetPositionInSegment(),
+                         sel, sel_count);
+      return;
+    }
+  }
   Resolve(ForSegment(state.spec.output, scan.ascii),
           [&]<ColumnOutput O>() IRS_FORCE_INLINE {
             scan.template Select<kScanned<O>>(
@@ -682,7 +718,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
     .fetch_rows = FetchRows<Scan>,
     .get_segment_info = SegmentInfo,
     .reads_prefix = ReadsPrefix<Scan>,
-    .prefix_bytes = PrefixBytes<Scan>,
+    .prefix_bytes = PrefixBytes,
     .validity = Scan::kValidity,
   };
   if constexpr (Scan::kShape == Shape::Dictionary) {

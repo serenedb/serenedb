@@ -332,13 +332,15 @@ inline char* Reserve(duckdb::ArenaAllocator& arena, uint64_t bytes) {
 template<typename Keep>
 class PrefixSlices {
  public:
-  PrefixSlices(OutputArgs args, bool ascii, Keep keep) noexcept
+  PrefixSlices(OutputArgs args, bool ascii, uint64_t& want, Keep keep) noexcept
     : _args{args},
       _ascii{ascii},
       _end{uint64_t{args.skip} + args.take},
-      _want{_end},
       _bound{ascii ? _end : 4 * _end},
-      _keep{std::move(keep)} {}
+      _want{want},
+      _keep{std::move(keep)} {
+    _want = std::clamp(_want, _end, _bound);
+  }
 
   uint64_t Bound() const noexcept { return _bound; }
 
@@ -400,8 +402,8 @@ class PrefixSlices {
   OutputArgs _args;
   bool _ascii;
   uint64_t _end;
-  uint64_t _want;
   uint64_t _bound;
+  uint64_t& _want;
   Keep _keep;
 };
 

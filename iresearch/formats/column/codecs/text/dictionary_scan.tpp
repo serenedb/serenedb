@@ -488,12 +488,10 @@ struct DictionaryScan final : SegmentScanState {
       cache_slot{segment.cache_slot},
       room{HasRoom(segment.cache_slot, DictionaryBytes(entries.header))},
       code_frames{entries.base, entries.header} {
-    if (output.output == ColumnOutput::Substring) {
-      if (!SlicesReady()) {
-        AdoptCached();
-      }
-    } else if (!IsLength(output.output)) {
+    if (output.output == ColumnOutput::Values) {
       EnsureValues();
+    } else if (output.output == ColumnOutput::Substring && !SlicesReady()) {
+      AdoptCached();
     }
   }
 
@@ -657,7 +655,8 @@ struct DictionaryScan final : SegmentScanState {
         }
       } else if constexpr (Leaf::kDecodesPrefixes) {
         Open();
-        PrefixSlices visitor{args, ascii, keep};
+        uint64_t want = 0;
+        PrefixSlices visitor{args, ascii, want, keep};
         entries.ValuePrefixes(kFirstEntry, n, visitor);
       }
     }
@@ -722,10 +721,8 @@ struct DictionaryScan final : SegmentScanState {
         for (auto e = first; e < end; ++e) {
           out[e] = Output<O>::Of(entries.values[e]);
         }
-      } else if constexpr (O == ColumnOutput::OctetLength) {
-        entries.leaf->ByteLengths(entries, first, end, keep);
       } else {
-        entries.leaf->CharLengths(entries, first, end, keep);
+        entries.template Lengths<O>(first, end, keep);
       }
     }
   }
@@ -785,17 +782,21 @@ struct DictionaryScan final : SegmentScanState {
 
   void ResolveEmptiness(bool empty) {
     const uint32_t n = entries.header.entry_count;
-    empties.resize(n);
-    empties[kNullEntry] = 1;
+    uint32_t found = n;
     entries.Empties(kFirstEntry, n,
-                    [&](uint32_t e, bool entry_empty)
-                      IRS_FORCE_INLINE { empties[e] = entry_empty; });
-    if (!nullable && n > kFirstEntry) {
-      empties[kNullEntry] = empties[kFirstEntry];
+                    [&](uint32_t e, bool entry_empty) IRS_FORCE_INLINE {
+                      found = entry_empty ? e : found;
+                    });
+    AcceptRanges(empty ? EntryRanges{{found, std::min(found + 1, n)}}
+                       : EntryRanges{{kFirstEntry, found}, {found + 1, n}});
+  }
+
+  void AcceptRanges(EntryRanges ranges) {
+    ranges = Normalize(std::move(ranges));
+    if (!nullable && !ranges.empty() && ranges.front().lo == kFirstEntry) {
+      ranges.front().lo = kNullEntry;
     }
-    verdicts.AcceptWhere(
-      n, nullable ? kFirstEntry : kNullEntry,
-      [&](uint32_t e) IRS_FORCE_INLINE { return (empties[e] != 0) == empty; });
+    verdicts.Accept(ranges, entries.header.entry_count);
   }
 
   template<typename Entry>
@@ -905,16 +906,6 @@ struct DictionaryScan final : SegmentScanState {
         if (const auto child =
               duckdb::ExpressionFilter::GetOptionalFilterChild(expr)) {
           return Resolve(*child, out);
-        }
-        if (const auto cmp = LengthComparisonOf(expr);
-            cmp.output != ColumnOutput::Invalid) {
-          if (!cmp.emptiness || entries.header.sorted == 0) {
-            return false;
-          }
-          const auto end = EmptyEnd();
-          out = Normalize({*cmp.emptiness ? EntryRange{kFirstEntry, end}
-                                          : EntryRange{end, n}});
-          return true;
         }
         return entries.header.sorted != 0 &&
                ResolveComparison(expr.Cast<duckdb::BoundFunctionExpression>(),
@@ -1100,13 +1091,8 @@ struct DictionaryScan final : SegmentScanState {
   template<ColumnOutput O>
   uint64_t EntryLength(uint32_t e) {
     uint64_t length = 0;
-    const auto keep = [&](uint32_t, uint64_t n)
-                        IRS_FORCE_INLINE { length = n; };
-    if constexpr (O == ColumnOutput::OctetLength) {
-      entries.leaf->ByteLengths(entries, e, e + 1, keep);
-    } else {
-      entries.leaf->CharLengths(entries, e, e + 1, keep);
-    }
+    entries.template Lengths<O>(
+      e, e + 1, [&](uint32_t, uint64_t n) IRS_FORCE_INLINE { length = n; });
     return length;
   }
 
@@ -1329,7 +1315,7 @@ struct DictionaryScan final : SegmentScanState {
     if (verdicts.Empty() || BoundMoved()) {
       const bool every_entry = dict_count < kLazyFilterEntries || dense;
       if (EntryRanges ranges; Resolve(expr, ranges)) {
-        verdicts.Accept(ranges, dict_count);
+        AcceptRanges(std::move(ranges));
       } else {
         bound = nullptr;
         if (!ResolveLengths(expr, every_entry, O != ColumnOutput::Values)) {
@@ -1488,7 +1474,6 @@ struct DictionaryScan final : SegmentScanState {
   RowCodes code_frames;
   FilterVerdicts verdicts;
   EntryArraySlot entry_offsets;
-  ScratchVector<uint8_t> empties;
   ScratchVector<uint32_t> matches;
   duckdb::shared_ptr<duckdb::DynamicFilterData> bound;
   duckdb::idx_t bound_version = 0;

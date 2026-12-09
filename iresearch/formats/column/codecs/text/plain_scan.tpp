@@ -83,12 +83,17 @@ struct PlainScan final : SegmentScanState {
   PlainScan(const ColumnSegment& segment, duckdb::BufferHandle handle,
             const OutputSpec& output)
     : entries{segment, std::move(handle)},
+      column{&segment},
       ascii{!duckdb::StringStats::CanContainUnicode(segment.stats)},
-      args{output.args} {
-    entries.Open(segment);
+      args{output.args} {}
+
+  Leaf& Opened() {
+    entries.Open(*column);
+    return *entries.leaf;
   }
 
   void EnsureDictionary() {
+    Opened();
     entries.Allocate();
     entries.DecodeAll();
   }
@@ -98,19 +103,16 @@ struct PlainScan final : SegmentScanState {
   void Decode(duckdb::Vector& result, idx_t result_offset, idx_t start,
               idx_t count) {
     entries.Allocate();
-    entries.leaf->DecodeInto(entries, result, result_offset,
-                             static_cast<uint32_t>(start),
-                             static_cast<uint32_t>(start + count));
+    Opened().DecodeInto(entries, result, result_offset,
+                        static_cast<uint32_t>(start),
+                        static_cast<uint32_t>(start + count));
   }
 
   template<ColumnOutput O, typename Visit>
   IRS_FORCE_INLINE void LeafLengths(uint32_t first, uint32_t end,
                                     Visit&& visit) {
-    if constexpr (O == ColumnOutput::OctetLength) {
-      entries.leaf->ByteLengths(entries, first, end, visit);
-    } else {
-      entries.leaf->CharLengths(entries, first, end, visit);
-    }
+    Opened();
+    entries.template Lengths<O>(first, end, visit);
   }
 
   template<ColumnOutput O>
@@ -129,6 +131,21 @@ struct PlainScan final : SegmentScanState {
                     static_cast<uint32_t>(start + count),
                     [out, start](uint32_t e, bool empty)
                       IRS_FORCE_INLINE { out[e - start] = !empty; });
+  }
+
+  void SelectEmpties(duckdb::Vector& result, idx_t result_offset, idx_t start,
+                     const duckdb::SelectionVector& rows, idx_t count) {
+    auto* out =
+      duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
+    ForEachRun(rows, 0, count, Contiguous,
+               [&](idx_t i, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
+                 const auto from = static_cast<uint32_t>(start + first);
+                 entries.Empties(
+                   from, static_cast<uint32_t>(start + end),
+                   [out, i, from](uint32_t e, bool empty) IRS_FORCE_INLINE {
+                     out[i + (e - from)] = !empty;
+                   });
+               });
   }
 
   template<typename Visit>
@@ -172,7 +189,7 @@ struct PlainScan final : SegmentScanState {
     string_t stored;
     bool fresh = false;
     PrefixSlices visitor{
-      args, ascii,
+      args, ascii, slice_want,
       [&](uint32_t e, std::string_view slice, bool same) IRS_FORCE_INLINE {
         if (!same) {
           last = slice;
@@ -186,6 +203,7 @@ struct PlainScan final : SegmentScanState {
           return stored;
         });
       }};
+    Opened();
     entries.ValuePrefixes(first, end, visitor);
   }
 
@@ -234,9 +252,9 @@ struct PlainScan final : SegmentScanState {
       return start + sel.get_index(i);
     };
     entries.Allocate();
-    entries.leaf->Select(entries, result, result_offset, count, entry_at,
-                         static_cast<uint32_t>(start),
-                         static_cast<uint32_t>(start + span));
+    Opened().Select(entries, result, result_offset, count, entry_at,
+                    static_cast<uint32_t>(start),
+                    static_cast<uint32_t>(start + span));
   }
 
   template<ColumnOutput O>
@@ -293,8 +311,10 @@ struct PlainScan final : SegmentScanState {
   }
 
   EntryFrames<Shape::Plain, Leaf> entries;
+  const ColumnSegment* column;
   bool ascii;
   OutputArgs args;
+  uint64_t slice_want = 0;
   std::unique_ptr<VectorScratch> selected;
 };
 

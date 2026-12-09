@@ -1483,6 +1483,24 @@ def test_a_partitioned_copy_to_s3_checks_its_target_with_one_listing(tmp_path: P
             server.stop()
 
 
+@pytest.mark.parametrize("scheme", ["az", "abfss"])
+def test_parquet_reads_ranges_from_azure(tmp_path: Path, scheme: str) -> None:
+    parquet = tmp_path / "rows.parquet"
+    scope = f"{scheme}://files"
+    with FakeAzure() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute(f"COPY (SELECT 42 AS id) TO '{parquet}' (FORMAT parquet)")
+                fake.replace("files", "rows.parquet", parquet.read_bytes())
+                conn.execute("CREATE PERSISTENT SECRET range_store (TYPE azure, "
+                             f"CONNECTION_STRING '{fake.connection_string}', SCOPE '{scope}')")
+                assert conn.execute(f"SELECT id FROM read_parquet('{scope}/rows.parquet')").fetchone() == (42,)
+        finally:
+            server.stop()
+
+
 def test_a_copy_to_a_dfs_file_reads_back(tmp_path: Path) -> None:
     target = f"abfss://files/copied-{tmp_path.name}/numbers.csv"
     with FakeAzure() as fake:

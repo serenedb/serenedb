@@ -67,6 +67,10 @@ If a list of columns is specified, `COPY` will only copy the data in the specifi
 
 A statement that names the format, as `FORMAT csv` or `CSV`, reads the CSV dialect of PostgreSQL: a comma between values, double quotes, a doubled quote inside a quoted value, no header, and an unquoted empty value read as `NULL` while a quoted one (`""`) is an empty string. The dialect is not detected from the file unless `AUTO_DETECT true` asks for it; only the line ending is. Without a format, a CSV file's delimiter, quoting and header are detected. Without a format, a file whose extension names no format, such as `.tbl`, `.tsv` or `.dat`, or that has no extension, is read and written in the `text` format.
 
+For a signed URL, COPY infers the format and compression from the URL path. A URL ending in `/orders.parquet?sig=batch.csv` selects Parquet. The request to storage includes the full query string.
+
+`COPY FROM` accepts `FILE_COMPRESSION` with values `auto`, `gzip`, `zstd` and `none`. For a named file, `auto` checks the signature when the path ends in `.gz` or `.zst`. An explicit codec forces decompression. Use `none` to pass the original bytes to the selected format.
+
 Copy the contents of a comma-separated file `test.csv` without a header into the table `test`:
 
 <SqlLogicTest id="sql/statements/copy/index/example_013" />
@@ -110,6 +114,8 @@ Read the contents of a file provided as parameter of a prepared statement into t
 <SqlLogicTest id="sql/statements/copy/index/example_022" />
 
 ### `COPY ... FROM STDIN`
+
+In `auto` mode the server recognizes gzip and zstd from the first bytes sent by the client. Without an explicit `FORMAT`, it interprets the decoded data as PostgreSQL text. Drivers that send raw bytes can stream a gzip or zstd file directly. In text COPY mode, psql can truncate binary input at a zero byte, causing an unexpected end of the compressed stream. For a compressed CSV in psql, use `\copy orders from program 'gzip -dc orders.csv.gz' (format csv)`.
 
 Over the PostgreSQL wire protocol, `COPY ... FROM STDIN` in the `text`, `csv`, `binary` and `json` formats parses rows on several threads, up to the `threads` setting, while the client is still sending them. In the `json` format, records one per line are parsed in parallel; a JSON array, or values that span lines, are read in order. The table may store the rows in another order than they arrived in; see [Insertion Order](../../../compatibility/order_preservation.md#insertion-order). A client that sends slowly does not keep threads busy: they run other queries until more data arrives. The initial table copy of a [subscription](../create_subscription/index.md) loads rows the same way. The formats a client can send are listed under [`STDIN` and `STDOUT`](#stdin-and-stdout).
 

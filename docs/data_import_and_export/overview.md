@@ -31,6 +31,16 @@ Avoid looping row-by-row (tuple-at-a-time): performing row-by-row inserts, even 
 Unless your data is small (`<100k rows`), avoid using inserts in loops. See the [`INSERT` statement page](../data_import_and_export/insert.md) for more detail.
 </DocCallout>
 
+## Reading compressed files
+
+`read_csv`, `read_json`, `read_parquet`, `read_avro`, `read_text` and `read_blob` accept `file_compression`. With the default `auto`, the reader checks the first bytes of each file ending in `.gz` or `.zst`. It decompresses the file when the signature matches. An ordinary file with either suffix keeps its original contents.
+
+Use `file_compression = 'gzip'` or `'zstd'` to select a decoder regardless of the name. Use `read_blob('orders.csv.gz', file_compression = 'none')` to read the compressed bytes. The `size` column gives the physical size on disk in all modes. CSV and JSON also accept `compression` as an alias. Both options can select a codec registered by an extension when reading CSV or JSON files.
+
+`read_json` recognizes GeoJSON features in `.geojson` and `.geojsonl` files, including files with an additional `.gz` or `.zst` suffix. Pass `geojson=false` to read the original JSON structure.
+
+Parquet needs random access to its footer. Use Parquet's internal column compression when the file must remain directly readable.
+
 ## `INSERT` Statements
 
 `INSERT` statements are the standard way of loading data into a database system. They are suitable for quick prototyping, but should be avoided for bulk loading as they have significant per-row overhead.

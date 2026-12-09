@@ -33,6 +33,8 @@ The type of an attached database is either given explicitly with the `TYPE` opti
 
 By default, `ATTACH` opens a database for reading and writing. Pass `READ_ONLY` to open it for reading only.
 
+A gzip- or zstd-compressed CSV or JSON file can be queried through the attached catalog's `file` view. DuckDB database files and Parquet files require random access. Decompress an externally compressed database or Parquet file before querying it.
+
 Use `IF NOT EXISTS` to attach only when the alias is not already in use, or `OR REPLACE` to detach and replace an existing alias. An explicit alias can be given with `AS`; otherwise it is inferred from the database name.
 
 Inside a transaction, the new database is attached at once; rolling the transaction back detaches it again and, for `OR REPLACE`, attaches the database it replaced, which is closed only once the transaction commits.

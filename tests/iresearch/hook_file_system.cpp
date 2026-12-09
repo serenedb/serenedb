@@ -192,6 +192,10 @@ void HookFileSystem::HintWriteback(duckdb::FileHandle& handle,
   Inner(handle).HintWriteback(location, nr_bytes);
 }
 
+bool HookFileSystem::CanSeek(duckdb::FileHandle& handle) {
+  return Inner(handle).CanSeek();
+}
+
 void HookFileSystem::Seek(duckdb::FileHandle& handle, duckdb::idx_t location) {
   Inner(handle).Seek(location);
 }

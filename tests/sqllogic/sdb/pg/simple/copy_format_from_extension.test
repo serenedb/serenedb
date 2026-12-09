@@ -150,7 +150,7 @@ TO '${__TEST_DIR__}/cfx.tsv.gz';
 
 
 query
-SELECT hex(substr(content, 1, 2)) AS magic FROM read_blob('${__TEST_DIR__}/cfx.tsv.gz');
+SELECT hex(substr(content, 1, 2)) AS magic FROM read_blob('${__TEST_DIR__}/cfx.tsv.gz', file_compression='none');
 ----
 magic
 1F8B
@@ -193,3 +193,25 @@ statement error
 COPY cfx_text FROM '${__TEST_DIR__}/cfx.dat' (QUOTE '"');
 ----
 db error: ERROR: COPY QUOTE requires CSV mode
+
+
+statement count 1
+COPY (SELECT 42 AS a) TO '${__TEST_DIR__}/mixed.PaRqUeT';
+
+statement ok
+CREATE TABLE cfx_mixed(a INT);
+
+statement count 1
+COPY cfx_mixed FROM '${__TEST_DIR__}/mixed.PaRqUeT';
+
+statement count 1
+COPY (SELECT 7 AS a) TO '${__TEST_DIR__}/override.parquet' (FORMAT csv);
+
+statement count 1
+COPY cfx_mixed FROM '${__TEST_DIR__}/override.parquet' (FORMAT csv);
+
+query
+SELECT sum(a) AS total FROM cfx_mixed;
+----
+total
+49

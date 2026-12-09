@@ -76,7 +76,7 @@ class HookFileSystem : public duckdb::FileSystem {
                      duckdb::idx_t nr_bytes) override;
   void Seek(duckdb::FileHandle& handle, duckdb::idx_t location) override;
   duckdb::idx_t SeekPosition(duckdb::FileHandle& handle) override;
-  bool CanSeek() override { return true; }
+  bool CanSeek(duckdb::FileHandle& handle) override;
   bool OnDiskFile(duckdb::FileHandle& handle) override;
 
   duckdb::FileExistence TryFileExists(

@@ -81,7 +81,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     if (!PanoramaApplies(_metric, _d) || n < _d) {
       return;
     }
-    _rotation = TrainPcaRotation(_rotation.get_allocator(), vecs, n, _d);
+    TrainPcaRotation(_rotation.get_allocator(), vecs, n, _d, _rotation);
     SDB_ASSERT(!_rotation.empty());
     _pano = MakePanorama(_d, faiss::Panorama::kDefaultBatchSize);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));

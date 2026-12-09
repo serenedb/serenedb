@@ -597,7 +597,7 @@ TEST_F(ColumnReaderTest, CopiedInMemoryColumnsReadBack) {
   irs::StagedColumn staged{
     .id = kA,
     .type = duckdb::LogicalType::BIGINT,
-    .chunks = irs::MakeArray<WriteChunk>(
+    .chunks = irs::MakeArray<irs::WriteChunk>(
       arena, (3 * kRgSize + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE,
       [&](size_t i) {
         const uint64_t first = i * STANDARD_VECTOR_SIZE;
@@ -1195,7 +1195,7 @@ void ExpectConcatReadsItsParts(
         irs::StagedColumn{
           .id = kId,
           .type = type,
-          .chunks = irs::MakeArray<WriteChunk>(
+          .chunks = irs::MakeArray<irs::WriteChunk>(
             sources, staged.size(),
             [&](size_t i) { return std::move(staged[i]); }),
           .distinct = irs::DistinctStats::Exact,
@@ -1212,7 +1212,7 @@ void ExpectConcatReadsItsParts(
     irs::StagedColumn{
       .id = kId,
       .type = type,
-      .chunks = irs::MakeArray<WriteChunk>(
+      .chunks = irs::MakeArray<irs::WriteChunk>(
         sources, all.size(), [&](size_t i) { return std::move(all[i]); }),
       .distinct = irs::DistinctStats::Exact,
     },

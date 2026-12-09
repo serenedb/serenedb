@@ -135,8 +135,6 @@ class MockPostingsField final : public irs::TermReader {
                                       irs::ArenaAllocator& arena) const final {
     return irs::SeekTermIterator::empty(arena);
   }
-  void ReadDocs(irs::bytes_view, Acceptor,
-                irs::TrackedAllocator<>) const final {}
   void ReadDocs(const irs::PostingMeta&, Acceptor) const final {}
   irs::PostingMeta Lookup(irs::bytes_view,
                           irs::TrackedAllocator<>) const final {

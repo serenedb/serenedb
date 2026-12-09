@@ -1927,7 +1927,7 @@ TEST_P(code_rekey_test, pair_scores_track_the_keyed_reader) {
 
     const std::vector<float> scratch(d, 0.f);
     auto reader = MakeKeyedReader(f, scratch, centroid.data());
-    ASSERT_NE(reader, nullptr);
+    ASSERT_NE(reader.reader, nullptr);
     if (!reader->SupportsPairScores()) {
       GTEST_SKIP() << "quantizer has no symmetric estimator";
     }

@@ -208,7 +208,7 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
             irs::StagedColumn{
               .id = columns[i],
               .type = types[i],
-              .chunks = irs::MakeArray<WriteChunk>(
+              .chunks = irs::MakeArray<irs::WriteChunk>(
                 arena, chunks.size(),
                 [&](size_t c) {
                   return irs::WriteChunk{duckdb::Vector::Ref(chunks[c].data[i]),

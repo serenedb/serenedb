@@ -180,20 +180,26 @@ struct BoolBin {
   }
 };
 
-void RequireValidText(std::string_view data) {
-  if (!duckdb::CopyValidText(data)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
-                    ERR_MSG(duckdb::CopyInvalidUtf8(data)));
+template<typename Bin>
+struct ValidTextBin {
+  template<typename Sink>
+  static bool Decode(DeserializeContext& context, std::string_view data,
+                     Sink& sink) {
+    if (!duckdb::CopyValidText(data)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG(duckdb::CopyInvalidUtf8(data)));
+    }
+    return Bin::Decode(context, data, sink);
   }
-}
+};
 
-template<bool CheckText>
+template<typename Bin, typename Sink>
+using TextBin =
+  std::conditional_t<std::is_same_v<Sink, VectorSink>, ValidTextBin<Bin>, Bin>;
+
 struct VarcharBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    if constexpr (CheckText) {
-      RequireValidText(data);
-    }
     sink.Varchar(data);
     return true;
   }
@@ -211,16 +217,12 @@ struct JsonText {
   }
 };
 
-template<bool CheckText>
 struct JsonBin {
   template<typename Sink>
   static bool Decode(DeserializeContext& context, std::string_view data,
                      Sink& sink) {
     if (data.starts_with(kJsonbVersion)) {
       data.remove_prefix(1);
-    }
-    if constexpr (CheckText) {
-      RequireValidText(data);
     }
     return JsonText::Decode(context, data, sink);
   }
@@ -883,18 +885,6 @@ struct XmlIn {
     }
     sink.Varchar(data);
     return true;
-  }
-};
-
-template<bool CheckText>
-struct XmlBin {
-  template<typename Sink>
-  static bool Decode(DeserializeContext& context, std::string_view data,
-                     Sink& sink) {
-    if constexpr (CheckText) {
-      RequireValidText(data);
-    }
-    return XmlIn::Decode(context, data, sink);
   }
 };
 
@@ -2437,19 +2427,18 @@ DeserializationFunction<Sink> GetDeserialization(
     case DOUBLE:
       return SelectDecoder<LoadBin<double>, PgText<double>, Sink>(binary);
     case VARCHAR:
-    case CHAR: {
-      constexpr bool kCheckText = !std::is_same_v<Sink, ColumnSink>;
+    case CHAR:
       if (IsChar(type)) {
         return SelectDecoder<CharBin, CharText, Sink>(binary);
       }
       if (IsXml(type)) {
-        return SelectDecoder<XmlBin<kCheckText>, XmlIn, Sink>(binary);
+        return SelectDecoder<TextBin<XmlIn, Sink>, XmlIn, Sink>(binary);
       }
       if (type.IsJSONType()) {
-        return SelectDecoder<JsonBin<kCheckText>, JsonText, Sink>(binary);
+        return SelectDecoder<TextBin<JsonBin, Sink>, JsonText, Sink>(binary);
       }
-      return SelectDecoder<VarcharBin<kCheckText>, VarcharText, Sink>(binary);
-    }
+      return SelectDecoder<TextBin<VarcharBin, Sink>, VarcharText, Sink>(
+        binary);
     case BLOB:
       return SelectDecoder<BlobBin, BlobText, Sink>(binary);
     case DATE:

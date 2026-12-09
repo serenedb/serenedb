@@ -22,6 +22,7 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
@@ -505,7 +506,8 @@ class CopyErrors {
       if (!failure.row) {
         std::rethrow_exception(failure.error.error);
       }
-      formats::ThrowCopyRowError(_target, failure.error, line);
+      formats::ThrowCopyRowError(_target, failure.error,
+                                 absl::StrCat("line ", line));
     };
   }
 
@@ -735,8 +737,9 @@ void LookupCopyFrom(duckdb::ClientContext& context,
   parser.Start(batch, l.lookup_starts);
   const auto rows = l.lookup_starts.empty() ? 0 : parser.Parse(output, 0);
   if (parser.Failed()) {
-    formats::ThrowCopyRowError(g.target, parser.Error(),
-                               parser.Error().record + 1);
+    formats::ThrowCopyRowError(
+      g.target, parser.Error(),
+      absl::StrCat("byte offset ", l.lookup_starts[parser.Error().record]));
   }
   parser.Stop();
   if (!l.filters.Empty() && rows < l.lookup_starts.size()) {

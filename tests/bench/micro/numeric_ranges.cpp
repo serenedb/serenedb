@@ -386,13 +386,11 @@ void VisitAdaptive(const irs::TermReader& field, uint64_t lo, uint64_t hi,
   const auto from = Key(from_buf, lo, 0);
   const auto to = Key(to_buf, hi, 0);
   to_buf[to.size()] = 0;
-  field.CoverRange(
-    from, {to_buf, to.size() + 1},
-    [&](bytes_view, const irs::PostingMeta& meta) {
-      visit(meta);
-      return true;
-    },
-    TestAccount());
+  field.CoverRange(from, {to_buf, to.size() + 1},
+                   [&](bytes_view, const irs::PostingMeta& meta) {
+                     visit(meta);
+                     return true;
+                   });
 }
 
 struct Query {
@@ -414,7 +412,7 @@ struct Data {
   Terms terms;
   std::string root;
   irs::SegmentFileSizes files{};
-  irs::HnswBases hnsw;
+  irs::HnswBases hnsw{TestAccount()};
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::TermReader* field = nullptr;
   std::vector<QuerySet> sets;
@@ -531,7 +529,7 @@ void Prepare(Data& data, const Shape& shape,
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
+    TestAccount(), db, fs, data.root, "segment", data.files, data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }

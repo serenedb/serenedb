@@ -383,7 +383,7 @@ class CompoundFieldIterator final : public BasicTermReader {
   field_id id() const noexcept final { return Meta().id; }
   FieldProperties properties() const noexcept final { return _props; }
   void SampleTerms(
-    uint64_t bytes, TrackedAllocator<> alloc,
+    uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
   TermOnlyIterator& iterator() const final;
 
@@ -500,14 +500,14 @@ bool CompoundFieldIterator::Next() {
 }
 
 void CompoundFieldIterator::SampleTerms(
-  uint64_t bytes, TrackedAllocator<> alloc,
+  uint64_t bytes,
   absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
   if (_field_iterator_mask.empty()) {
     return;
   }
   const uint64_t share = bytes / _field_iterator_mask.size();
   for (const auto& segment : _field_iterator_mask) {
-    segment.reader->SampleTerms(share, alloc, visit);
+    segment.reader->SampleTerms(share, visit);
   }
 }
 
@@ -931,8 +931,8 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
     return {};
   }
   WrittenSegment written{
-    .segment = OpenWritten(_directory, tracker, id, docs, std::move(columns),
-                           std::move(inputs), {}),
+    .segment = OpenWritten(_alloc, _directory, tracker, id, docs,
+                           std::move(columns), std::move(inputs), {}),
   };
   result = true;
   return written;
@@ -962,7 +962,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
     GlobalAccount(), _directory->Db(), [&](ArenaAllocator& arena) {
       return ConcatInMemory(_directory->Db(), sources, _field_options, arena);
     });
-  auto index = MakeTrackedShared<SegmentIndex>(GlobalAccount());
+  auto index = MakeTrackedShared<SegmentIndex>(_alloc, _alloc);
   PieceFieldWriter field_writer{*index, /*compaction=*/true, _alloc};
   const FlushState state{
     .tracker = tracker,

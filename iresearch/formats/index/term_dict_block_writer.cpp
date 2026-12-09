@@ -537,7 +537,7 @@ void BlockEncoder::TrainFsst() {
   TrackedScratchVector<byte_type> arena{alloc};
   TrackedVector<size_t> lengths{alloc};
   _fsst.reader->SampleTerms(
-    kFsstSampleBytes, alloc, [&](std::span<const bytes_view> run) {
+    kFsstSampleBytes, [&](std::span<const bytes_view> run) {
       for (size_t i = 1; i < run.size(); ++i) {
         const auto suffix =
           run[i].substr(CommonPrefixLength(run[i - 1], run[i]));

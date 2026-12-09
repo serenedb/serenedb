@@ -51,7 +51,7 @@ Segments::Segments(duckdb::DatabaseInstance& db, std::string_view root)
   : _directory{std::make_shared<const irs::SegmentDirectory>(
       db, duckdb::FileSystem::GetFileSystem(db), std::string{root},
       std::make_shared<irs::ReleasedSegments>(),
-      std::make_shared<irs::HnswBases>(), false)},
+      std::make_shared<irs::HnswBases>(irs::GlobalAccount()), false)},
     _fields{std::make_shared<const NumberedNorms>()},
     _ids{std::make_unique<std::atomic_uint64_t>(0)} {}
 

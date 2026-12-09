@@ -238,8 +238,8 @@ Setup SetupOf(const Point& p) {
   const auto* field = segment.Field(kBodyId);
   SDB_ASSERT(field != nullptr);
   const auto term = ExcludedTerm(p.excluded);
-  const auto meta = field->Lookup(
-    irs::ViewCast<irs::byte_type>(std::string_view{term}), TestAccount());
+  const auto meta =
+    field->Lookup(irs::ViewCast<irs::byte_type>(std::string_view{term}));
   const auto& candidates = CandidatesOf(p.lead, p.ratio);
   return {segment, PostingClause{irs::TermState{field, meta}}, candidates,
           p.use == ExcludeUse::PerBlock ? p.lead : candidates.size()};

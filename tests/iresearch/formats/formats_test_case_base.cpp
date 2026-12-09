@@ -413,17 +413,14 @@ TEST_P(FormatTestCase, fields_read_write) {
            ++expected_sorted_term) {
         // A term that exists has postings, so a non-zero `docs_count` is both
         // the record and the found/absent answer.
-        ASSERT_GT(
-          term_reader->Lookup(*expected_sorted_term, TestAccount()).docs_count,
-          0);
+        ASSERT_GT(term_reader->Lookup(*expected_sorted_term).docs_count, 0);
       }
       irs::bstring above_max{term_reader->max()};
       above_max += irs::byte_type{0xFF};
-      ASSERT_EQ(0, term_reader->Lookup(above_max, TestAccount()).docs_count);
-      ASSERT_EQ(0,
-                term_reader
-                  ->Lookup(irs::kEmptyStringView<irs::byte_type>, TestAccount())
-                  .docs_count);
+      ASSERT_EQ(0, term_reader->Lookup(above_max).docs_count);
+      ASSERT_EQ(
+        0,
+        term_reader->Lookup(irs::kEmptyStringView<irs::byte_type>).docs_count);
     }
 
     // check terms using single "seek"

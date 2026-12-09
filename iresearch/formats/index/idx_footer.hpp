@@ -86,10 +86,15 @@ struct HnswEntry {
 };
 
 struct IdxFooter {
-  TrackedVector<HnswEntry> hnsw{GlobalAccount()};
+  explicit IdxFooter(TrackedAllocator<> alloc)
+    : hnsw{TrackedAllocator<>{alloc.Budget().Account()}},
+      frame_sizes{TrackedAllocator<>{alloc.Budget().Account()},
+                  compression::kSizeChunks} {}
+
+  TrackedVector<HnswEntry> hnsw;
   std::optional<term_dict::TermsMeta> terms;
   std::span<const NormColumnSpec> norms;
-  ArenaAllocator frame_sizes{GlobalAccount(), compression::kSizeChunks};
+  ArenaAllocator frame_sizes;
 };
 
 struct PostingsInputs {

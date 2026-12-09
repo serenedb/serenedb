@@ -174,8 +174,8 @@ SeekTermIterator::ptr SingleTermReader::iterator(const FuzzyConjunction& a,
   return SingleFor(*this, a, arena);
 }
 
-void SingleTermReader::LookupBatch(size_t count, TermAt term, FoundTerm found,
-                                   TrackedAllocator<>) const {
+void SingleTermReader::LookupBatch(size_t count, TermAt term,
+                                   FoundTerm found) const {
   for (size_t i = 0; i != count; ++i) {
     if (term(i) == min()) {
       found(i, _single);
@@ -184,7 +184,7 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term, FoundTerm found,
 }
 
 bool SingleTermReader::CoverRange(bytes_view from, bytes_view to,
-                                  TermVisitor visit, TrackedAllocator<>) const {
+                                  TermVisitor visit) const {
   if ((from.empty() || from <= min()) && (to.empty() || min() < to)) {
     visit(min(), _single);
   }

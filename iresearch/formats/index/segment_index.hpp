@@ -57,12 +57,13 @@ class HnswIndex;
 
 class SegmentIndex final {
  public:
-  SegmentIndex();
-  SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-               std::string_view root, std::string_view segment,
-               const SegmentFileSizes& sizes, HnswBases& hnsw);
-  SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
+  explicit SegmentIndex(TrackedAllocator<> alloc);
+  SegmentIndex(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
+               duckdb::FileSystem& fs, std::string_view root,
+               std::string_view segment, const SegmentFileSizes& sizes,
                HnswBases& hnsw);
+  SegmentIndex(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
+               IndexInputs inputs, HnswBases& hnsw);
   SegmentIndex(const SegmentIndex&) = delete;
   SegmentIndex& operator=(const SegmentIndex&) = delete;
   ~SegmentIndex();
@@ -76,6 +77,9 @@ class SegmentIndex final {
   const SegmentNorms& Norms() const noexcept { return _norms; }
   TrackedAllocator<> Allocator() noexcept {
     return TrackedAllocator<>{_budget};
+  }
+  TrackedAllocator<> Account() const noexcept {
+    return TrackedAllocator<>{_budget.Parent()};
   }
   ArenaAllocator& Arena() noexcept { return _arena; }
   template<typename Self>
@@ -108,7 +112,7 @@ class SegmentIndex final {
   void Adopt(IndexInputs inputs, HnswBases& hnsw);
   void AddDict(field_id field, ArenaUniquePtr<const TermReader> dict);
 
-  LocalBudget _budget{GlobalAccount()};
+  LocalBudget _budget;
   ArenaAllocator _arena{_budget};
   duckdb::shared_ptr<duckdb::InputFile> _file;
   term_dict::BlockStore _store{Allocator()};
@@ -120,7 +124,7 @@ class SegmentIndex final {
   TrackedVector<field_id> _ids{Allocator()};
   size_t _piece_bytes = 0;
 #ifndef IRESEARCH_NO_VECTOR
-  ArenaAllocator _frame_sizes{GlobalAccount(), compression::kSizeChunks};
+  ArenaAllocator _frame_sizes{Account(), compression::kSizeChunks};
   containers::Fixed<HnswIndex> _hnsw;
   containers::TrackedFlatHashMap<field_id, const HnswIndex*> _hnsw_by_field{
     Allocator()};

@@ -768,15 +768,13 @@ std::shared_ptr<const irs::DocRemoval> RemovalOf(
     }
     const auto* masked = segment.Deleted();
     for (const auto& value : terms.values) {
-      field->ReadDocs(
-        irs::ViewCast<irs::byte_type>(std::string_view{value}),
-        [&](irs::doc_id_t doc) {
-          if (!(masked && masked->Contains(doc))) {
-            removal.Add(index, doc);
-          }
-          return true;
-        },
-        TestAccount());
+      field->ReadDocs(irs::ViewCast<irs::byte_type>(std::string_view{value}),
+                      [&](irs::doc_id_t doc) {
+                        if (!(masked && masked->Contains(doc))) {
+                          removal.Add(index, doc);
+                        }
+                        return true;
+                      });
     }
   }
   return std::move(removal).Finish(reader);

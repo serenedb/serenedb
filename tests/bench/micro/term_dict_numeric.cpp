@@ -205,7 +205,7 @@ struct Data {
   std::vector<std::vector<bstring>> batches;
   std::string root;
   irs::SegmentFileSizes files{};
-  irs::HnswBases hnsw;
+  irs::HnswBases hnsw{TestAccount()};
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::term_dict::TermReaderImpl* field = nullptr;
 };
@@ -245,7 +245,7 @@ void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
+    TestAccount(), db, fs, data.root, "segment", data.files, data.hnsw);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(
     *data.fields->Fields(1).front());
 }
@@ -430,14 +430,13 @@ void Cover(benchmark::State& state, Variant variant, size_t span, bool docs) {
   uint64_t postings = 0;
   Probes(state, ranges.size(), [&](size_t i) {
     uint64_t sum = 0;
-    data.field->CoverRange(
-      ranges[i].first, ranges[i].second,
-      [&](bytes_view, const irs::PostingMeta& meta) {
-        sum += docs ? SumDocs(data, meta) : meta.docs_count;
-        ++postings;
-        return true;
-      },
-      TestAccount());
+    data.field->CoverRange(ranges[i].first, ranges[i].second,
+                           [&](bytes_view, const irs::PostingMeta& meta) {
+                             sum +=
+                               docs ? SumDocs(data, meta) : meta.docs_count;
+                             ++postings;
+                             return true;
+                           });
     return sum;
   });
   state.counters["postings_per_range"] =
@@ -452,15 +451,14 @@ void Lookup(benchmark::State& state, Variant variant, bool hit) {
     state.SkipWithError("no probes");
     return;
   }
-  Probes(state, keys.size(), [&](size_t i) {
-    return data.field->Lookup(keys[i], TestAccount()).docs_count;
-  });
+  Probes(state, keys.size(),
+         [&](size_t i) { return data.field->Lookup(keys[i]).docs_count; });
 }
 
 void LookupDocs(benchmark::State& state, Variant variant) {
   const auto& data = Load(variant);
   Probes(state, data.hits.size(), [&](size_t i) {
-    return SumDocs(data, data.field->Lookup(data.hits[i], TestAccount()));
+    return SumDocs(data, data.field->Lookup(data.hits[i]));
   });
 }
 
@@ -471,8 +469,7 @@ void LookupBatch(benchmark::State& state, Variant variant) {
     uint64_t sum = 0;
     data.field->LookupBatch(
       batch.size(), [&](size_t i) { return bytes_view{batch[i]}; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; },
-      TestAccount());
+      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
     return sum;
   });
   state.counters["ns_per_item"] = benchmark::Counter(
@@ -604,13 +601,12 @@ void ColdCover(benchmark::State& state, Variant variant, size_t span,
   }
   Cold(state, data, ranges.size(), "cover", [&](size_t i) {
     uint64_t sum = 0;
-    data.field->CoverRange(
-      ranges[i].first, ranges[i].second,
-      [&](bytes_view, const irs::PostingMeta& meta) {
-        sum += docs ? SumDocs(data, meta) : meta.docs_count;
-        return true;
-      },
-      TestAccount());
+    data.field->CoverRange(ranges[i].first, ranges[i].second,
+                           [&](bytes_view, const irs::PostingMeta& meta) {
+                             sum +=
+                               docs ? SumDocs(data, meta) : meta.docs_count;
+                             return true;
+                           });
     return sum;
   });
 }
@@ -619,7 +615,7 @@ void ColdLookup(benchmark::State& state, Variant variant, bool docs) {
   const auto& data = Load(variant);
   Cold(state, data, std::min(kColdLookups, data.hits.size()), "lookup",
        [&](size_t i) {
-         const auto meta = data.field->Lookup(data.hits[i], TestAccount());
+         const auto meta = data.field->Lookup(data.hits[i]);
          return docs ? SumDocs(data, meta) : meta.docs_count;
        });
 }

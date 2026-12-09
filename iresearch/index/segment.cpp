@@ -89,9 +89,10 @@ void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
 }  // namespace
 
 std::shared_ptr<const Segment> OpenWritten(
-  std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
-  uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
-  IndexInputs index, KeptPart kept) {
+  TrackedAllocator<> alloc, std::shared_ptr<const SegmentDirectory> directory,
+  FileTracker& tracker, uint64_t id, doc_id_t docs,
+  std::shared_ptr<const SegmentColumns> columns, IndexInputs index,
+  KeptPart kept) {
   const auto written = tracker.Kinds();
   SegmentFiles files{
     .columns = id,
@@ -119,18 +120,19 @@ std::shared_ptr<const Segment> OpenWritten(
       }
     }
   }
+  const TrackedAllocator<> account{alloc.Budget().Account()};
   const auto hold = [&](uint8_t kinds) {
-    return MakeTrackedShared<const SegmentFileHold>(GlobalAccount(), directory,
-                                                    id, written & kinds);
+    return MakeTrackedShared<const SegmentFileHold>(account, directory, id,
+                                                    written & kinds);
   };
   const bool pack = directory->Pack();
   if (pack) {
     columns.reset();
-    index = {};
+    index = IndexInputs{.footer = IdxFooter{account}};
     CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
   }
   auto segment = MakeTrackedShared<const Segment>(
-    GlobalAccount(), Segment::Private{},
+    account, Segment::Private{},
     keep_columns ? kept.from->_columns
                  : Segment::ColumnsPart{hold(kColumnFiles), std::move(columns)},
     keep_index
@@ -138,7 +140,7 @@ std::shared_ptr<const Segment> OpenWritten(
       : Segment::IndexPart{hold(kIndexFiles),
                            pack ? nullptr
                                 : MakeTrackedShared<const SegmentIndex>(
-                                    GlobalAccount(), directory->Db(),
+                                    account, account, directory->Db(),
                                     std::move(index), directory->Hnsw())},
     docs, files, SegmentBytes(files.sizes));
   tracker.Disown();
@@ -209,8 +211,9 @@ const SegmentColumns& Segment::Columns() const {
 const SegmentIndex& Segment::Index() const {
   return _index.Get([&] {
     const auto& directory = Directory();
+    const auto account = directory.Hnsw().Account();
     return MakeTrackedShared<const SegmentIndex>(
-      GlobalAccount(), directory.Db(), directory.Fs(), directory.Root(),
+      account, account, directory.Db(), directory.Fs(), directory.Root(),
       FileName(_files.index), _files.sizes, directory.Hnsw());
   });
 }

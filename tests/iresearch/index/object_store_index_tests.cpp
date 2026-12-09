@@ -122,7 +122,7 @@ TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_its_block) {
   for (const auto& segment : reader) {
     const auto* terms = segment.Field(tests::FieldIdFor("name"));
     ASSERT_NE(nullptr, terms);
-    EXPECT_EQ(1, terms->Lookup(term, TestAccount()).docs_count);
+    EXPECT_EQ(1, terms->Lookup(term).docs_count);
     EXPECT_FALSE(filter.Prefetch(segment));
   }
   EXPECT_EQ(3, store.Requests().get);
@@ -164,7 +164,7 @@ TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
   for (const auto& segment : reader) {
     const auto* terms = segment.Field(tests::FieldIdFor("name"));
     ASSERT_NE(nullptr, terms);
-    EXPECT_EQ(1, terms->Lookup(term, TestAccount()).docs_count);
+    EXPECT_EQ(1, terms->Lookup(term).docs_count);
     EXPECT_FALSE(filter.Prefetch(segment));
   }
   EXPECT_EQ(3, store.Requests().get);
@@ -202,7 +202,7 @@ TEST(ObjectStoreIndexTest, norms_are_read_when_first_scored) {
   for (const auto& segment : reader) {
     const auto* terms = segment.Field(kText);
     ASSERT_NE(nullptr, terms);
-    EXPECT_NE(0, terms->Lookup(term, TestAccount()).docs_count);
+    EXPECT_NE(0, terms->Lookup(term).docs_count);
   }
   const auto opened = store.Requests();
   for (const auto& segment : reader) {
@@ -713,9 +713,8 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
   const auto meta = [&](irs::field_id field, std::string_view term) {
     const auto* terms = segment.Field(field);
     EXPECT_NE(nullptr, terms);
-    return std::pair{
-      terms->Handles(),
-      terms->Lookup(irs::ViewCast<irs::byte_type>(term), TestAccount())};
+    return std::pair{terms->Handles(),
+                     terms->Lookup(irs::ViewCast<irs::byte_type>(term))};
   };
   const auto [words, long_list] = meta(kWords, "long");
   const auto short_list = meta(kWords, "short").second;

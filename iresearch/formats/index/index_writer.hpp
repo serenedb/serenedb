@@ -91,7 +91,7 @@ class IndexWriter final {
   FileTracker& _tracker;
   TrackedAllocator<> _alloc;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
-  IdxFooter _footer;
+  IdxFooter _footer{_alloc};
 #ifndef IRESEARCH_NO_VECTOR
   containers::StableVector<IvfWriter> _ivf{_alloc};
   containers::StableVector<HnswWriter> _hnsw{_alloc};

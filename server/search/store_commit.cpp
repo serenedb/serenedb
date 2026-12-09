@@ -220,7 +220,9 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
     });
   return irs::MakeTrackedShared<const irs::Segment>(
     irs::GlobalAccount(), id, static_cast<irs::doc_id_t>(rows.Count()), 0,
-    std::move(segment_columns), std::make_shared<const irs::SegmentIndex>());
+    std::move(segment_columns),
+    irs::MakeTrackedShared<const irs::SegmentIndex>(irs::GlobalAccount(),
+                                                    irs::GlobalAccount()));
 }
 
 using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;

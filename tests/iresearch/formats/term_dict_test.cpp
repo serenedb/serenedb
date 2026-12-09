@@ -174,8 +174,7 @@ std::vector<irs::PostingMeta> BatchLookup(
   std::vector<irs::PostingMeta> metas(terms.size());
   reader.LookupBatch(
     terms.size(), [&](size_t i) { return terms[i]; },
-    [&](size_t i, const irs::PostingMeta& meta) { metas[i] = meta; },
-    TestAccount());
+    [&](size_t i, const irs::PostingMeta& meta) { metas[i] = meta; });
   return metas;
 }
 
@@ -317,7 +316,7 @@ class EntriesReader final : public irs::BasicTermReader {
                                 : irs::IndexFeatures::None};
   }
 
-  void SampleTerms(uint64_t bytes, irs::TrackedAllocator<>,
+  void SampleTerms(uint64_t bytes,
                    absl::FunctionRef<void(std::span<const irs::bytes_view>)>
                      visit) const final {
     constexpr size_t kRun = 16;
@@ -524,13 +523,10 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
 
   static void AssertDocs(const irs::TermReader& reader, const Entry& entry) {
     std::vector<irs::doc_id_t> actual;
-    reader.ReadDocs(
-      entry.key,
-      [&](irs::doc_id_t doc) {
-        actual.push_back(doc);
-        return true;
-      },
-      TestAccount());
+    reader.ReadDocs(entry.key, [&](irs::doc_id_t doc) {
+      actual.push_back(doc);
+      return true;
+    });
     ASSERT_EQ(entry.docs.size(), actual.size());
     for (size_t i = 0; i != actual.size(); ++i) {
       ASSERT_EQ(entry.docs[i].first, actual[i]);
@@ -558,8 +554,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
 
     for (const auto& entry : entries) {
-      ASSERT_EQ(entry.docs.size(),
-                reader.Lookup(entry.key, TestAccount()).docs_count);
+      ASSERT_EQ(entry.docs.size(), reader.Lookup(entry.key).docs_count);
       AssertDocs(reader, entry);
     }
 
@@ -577,7 +572,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     const auto metas = BatchLookup(reader, terms);
     for (size_t i = 0; i != terms.size(); ++i) {
       SCOPED_TRACE(testing::Message("batch probe ") << i);
-      AssertSameMeta(reader.Lookup(terms[i], TestAccount()), metas[i]);
+      AssertSameMeta(reader.Lookup(terms[i]), metas[i]);
     }
     irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
@@ -587,8 +582,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       const auto lb =
         absl::c_lower_bound(entries, irs::bytes_view{probe}, less);
       const bool present = lb != entries.end() && lb->key == probe;
-      ASSERT_EQ(present ? lb->docs.size() : 0,
-                reader.Lookup(probe, TestAccount()).docs_count);
+      ASSERT_EQ(present ? lb->docs.size() : 0, reader.Lookup(probe).docs_count);
 
       irs::LocalBudget fresh_budget{TestAccount()};
       irs::ArenaAllocator fresh_arena{fresh_budget};
@@ -852,15 +846,13 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       SCOPED_TRACE(testing::Message("round ") << round);
       std::vector<irs::bstring> keys;
       std::vector<irs::doc_id_t> actual;
-      reader.CoverRange(
-        from, to,
-        [&](irs::bytes_view key, const irs::PostingMeta& meta) {
-          keys.emplace_back(key);
-          const auto docs = DocsOf(reader, meta);
-          actual.insert(actual.end(), docs.begin(), docs.end());
-          return true;
-        },
-        TestAccount());
+      reader.CoverRange(from, to,
+                        [&](irs::bytes_view key, const irs::PostingMeta& meta) {
+                          keys.emplace_back(key);
+                          const auto docs = DocsOf(reader, meta);
+                          actual.insert(actual.end(), docs.begin(), docs.end());
+                          return true;
+                        });
       ASSERT_LE(keys.size(), bound);
       absl::c_sort(keys);
       for (size_t i = 0; i != keys.size(); ++i) {
@@ -1072,7 +1064,7 @@ TEST_P(TermDictTest, fixed_layout_by_key_width) {
               reader->key_width);
     if (reader->key_width != 0) {
       const size_t before = CacheMisses();
-      reader->Lookup(field.entries[100].key + irs::byte_type{0}, TestAccount());
+      reader->Lookup(field.entries[100].key + irs::byte_type{0});
       ASSERT_EQ(before, CacheMisses());
     }
     AssertField(*reader, field.entries);
@@ -3789,8 +3781,7 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
     }
     std::vector<irs::bytes_view> terms;
     for (const auto& entry : entries) {
-      saved.emplace_back(reader->Lookup(entry.key, TestAccount()),
-                         docs_of(entry));
+      saved.emplace_back(reader->Lookup(entry.key), docs_of(entry));
       terms.emplace_back(entry.key);
     }
     const auto metas = BatchLookup(*reader, terms);
@@ -3806,13 +3797,11 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
         .to = round == 0 ? irs::bstring{} : bounds[rng() % bounds.size()],
         .metas = {},
       });
-      reader->CoverRange(
-        visit.from, visit.to,
-        [&](irs::bytes_view, const irs::PostingMeta& meta) {
-          visit.metas.push_back(meta);
-          return true;
-        },
-        TestAccount());
+      reader->CoverRange(visit.from, visit.to,
+                         [&](irs::bytes_view, const irs::PostingMeta& meta) {
+                           visit.metas.push_back(meta);
+                           return true;
+                         });
     }
     {
       irs::LocalBudget arena_budget{TestAccount()};
@@ -3903,10 +3892,9 @@ TEST_P(TermDictTest, mapped_lookups_do_not_allocate) {
     ASSERT_NE(nullptr, reader);
     for (const auto& entry : field.entries) {
       const uint64_t before = ThreadAllocatedBytes();
-      const auto meta = reader->Lookup(entry.key, TestAccount());
+      const auto meta = reader->Lookup(entry.key);
       if (meta.docs_count == 1) {
-        reader->ReadDocs(
-          entry.key, [](irs::doc_id_t) { return true; }, TestAccount());
+        reader->ReadDocs(entry.key, [](irs::doc_id_t) { return true; });
       }
       ASSERT_EQ(before, ThreadAllocatedBytes());
     }
@@ -3933,7 +3921,7 @@ TEST_P(TermDictTest, mapped_batch_lookups_do_not_allocate) {
   const uint64_t before = ThreadAllocatedBytes();
   reader->LookupBatch(
     terms.size(), [&](size_t i) { return terms[i]; },
-    [&](size_t, const irs::PostingMeta&) { ++found; }, TestAccount());
+    [&](size_t, const irs::PostingMeta&) { ++found; });
   ASSERT_EQ(before, ThreadAllocatedBytes());
   ASSERT_EQ(terms.size(), found);
 }
@@ -3977,8 +3965,7 @@ TEST_P(TermDictTest, reads_go_on_after_pages_leave_memory) {
       metas[i] = meta;
       ++found;
       duckdb::PageResidency::Invalidate();
-    },
-    TestAccount());
+    });
   ASSERT_EQ(terms.size(), found);
   for (size_t i = 0; i != terms.size(); ++i) {
     AssertSameMeta(expected[i], metas[i]);
@@ -4032,22 +4019,17 @@ TEST_P(TermDictTest, ranges_stop_when_the_visitor_does) {
     SCOPED_TRACE(testing::Message("from ")
                  << from.size() << " to " << to.size());
     size_t total = 0;
-    reader->CoverRange(
-      from, to,
-      [&](irs::bytes_view, const irs::PostingMeta&) {
-        ++total;
-        return true;
-      },
-      TestAccount());
+    reader->CoverRange(from, to, [&](irs::bytes_view, const irs::PostingMeta&) {
+      ++total;
+      return true;
+    });
     for (const size_t stop : {1, 2, 3, 7, 20, 100}) {
       SCOPED_TRACE(testing::Message("stop ") << stop);
       size_t visits = 0;
-      reader->CoverRange(
-        from, to,
-        [&](irs::bytes_view, const irs::PostingMeta&) {
-          return ++visits < stop;
-        },
-        TestAccount());
+      reader->CoverRange(from, to,
+                         [&](irs::bytes_view, const irs::PostingMeta&) {
+                           return ++visits < stop;
+                         });
       EXPECT_EQ(std::min(stop, total), visits);
     }
   }
@@ -4071,13 +4053,11 @@ TEST_P(TermDictTest, point_range_visits_only_its_term) {
     std::vector<irs::bstring> keys;
     std::vector<irs::doc_id_t> docs;
     const bool covered = reader->CoverRange(
-      key, to,
-      [&](irs::bytes_view visited, const irs::PostingMeta& meta) {
+      key, to, [&](irs::bytes_view visited, const irs::PostingMeta& meta) {
         keys.emplace_back(visited);
         docs = DocsOf(*reader, meta);
         return true;
-      },
-      TestAccount());
+      });
     EXPECT_FALSE(covered);
     return std::pair{std::move(keys), std::move(docs)};
   };
@@ -4123,8 +4103,7 @@ TEST_P(TermDictTest, mapped_range_visits_do_not_allocate) {
     const irs::bytes_view to = bounds[rng() % bounds.size()];
     const uint64_t before = ThreadAllocatedBytes();
     reader->CoverRange(
-      from, to, [](irs::bytes_view, const irs::PostingMeta&) { return true; },
-      TestAccount());
+      from, to, [](irs::bytes_view, const irs::PostingMeta&) { return true; });
     ASSERT_EQ(before, ThreadAllocatedBytes());
   }
 }

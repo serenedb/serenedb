@@ -219,31 +219,24 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
     EXPECT_EQ(e->cookie().freq, a->cookie().freq);
     EXPECT_EQ(ReadPostings(e->postings(features), features),
               ReadPostings(a->postings(features), features));
-    EXPECT_EQ(expected.Lookup(e->value(), TestAccount()).docs_count,
-              actual.Lookup(e->value(), TestAccount()).docs_count);
+    EXPECT_EQ(expected.Lookup(e->value()).docs_count,
+              actual.Lookup(e->value()).docs_count);
     std::vector<doc_id_t> expected_docs;
     std::vector<doc_id_t> actual_docs;
-    expected.ReadDocs(
-      e->value(),
-      [&](doc_id_t doc) {
-        expected_docs.push_back(doc);
-        return true;
-      },
-      TestAccount());
-    actual.ReadDocs(
-      e->value(),
-      [&](doc_id_t doc) {
-        actual_docs.push_back(doc);
-        return true;
-      },
-      TestAccount());
+    expected.ReadDocs(e->value(), [&](doc_id_t doc) {
+      expected_docs.push_back(doc);
+      return true;
+    });
+    actual.ReadDocs(e->value(), [&](doc_id_t doc) {
+      actual_docs.push_back(doc);
+      return true;
+    });
     EXPECT_EQ(expected_docs, actual_docs);
   }
   EXPECT_FALSE(a->next());
   EXPECT_EQ(
-    0, actual
-         .Lookup(ViewCast<byte_type>(std::string_view{"absent"}), TestAccount())
-         .docs_count);
+    0,
+    actual.Lookup(ViewCast<byte_type>(std::string_view{"absent"})).docs_count);
 }
 
 void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual) {
@@ -594,25 +587,21 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   const auto from = ViewCast<byte_type>(std::string_view{terms[2]});
   const auto to = ViewCast<byte_type>(std::string_view{terms[6]});
   std::vector<std::string> visited;
-  EXPECT_FALSE(field.CoverRange(
-    from, to,
-    [&](bytes_view term, const PostingMeta& meta) {
+  EXPECT_FALSE(
+    field.CoverRange(from, to, [&](bytes_view term, const PostingMeta& meta) {
       EXPECT_NE(0, meta.docs_count);
       visited.emplace_back(ViewCast<char>(term));
       return true;
-    },
-    TestAccount()));
+    }));
   EXPECT_EQ(std::vector<std::string>(terms.begin() + 2, terms.begin() + 6),
             visited);
 
   std::vector<std::string> stopped;
-  EXPECT_FALSE(field.CoverRange(
-    from, to,
-    [&](bytes_view term, const PostingMeta&) {
+  EXPECT_FALSE(
+    field.CoverRange(from, to, [&](bytes_view term, const PostingMeta&) {
       stopped.emplace_back(ViewCast<char>(term));
       return stopped.size() < 2;
-    },
-    TestAccount()));
+    }));
   EXPECT_EQ(std::vector<std::string>(terms.begin() + 2, terms.begin() + 4),
             stopped);
 
@@ -624,8 +613,7 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
     [&](size_t i, const PostingMeta& meta) {
       EXPECT_NE(0, meta.docs_count);
       found.push_back(i);
-    },
-    TestAccount());
+    });
   EXPECT_EQ((std::vector<size_t>{0, 2}), found);
 }
 

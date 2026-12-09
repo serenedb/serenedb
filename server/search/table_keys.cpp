@@ -378,16 +378,13 @@ void KeyProbe::ForEach(std::string_view key,
                        absl::FunctionRef<bool(const KeyHolder&)> visit) const {
   bool more = true;
   for (const auto& source : _segments) {
-    source.field->ReadDocs(
-      Bytes(key),
-      [&](irs::doc_id_t doc) {
-        if (source.masks.Contains(doc)) {
-          return true;
-        }
-        more = visit({.segment = source.id, .doc = doc});
-        return more;
-      },
-      irs::GlobalAccount());
+    source.field->ReadDocs(Bytes(key), [&](irs::doc_id_t doc) {
+      if (source.masks.Contains(doc)) {
+        return true;
+      }
+      more = visit({.segment = source.id, .doc = doc});
+      return more;
+    });
     if (!more) {
       return;
     }
@@ -430,8 +427,7 @@ void KeyProbe::ForEachSorted(
           visit(rest[i], {.segment = source.id, .doc = doc});
           return false;
         });
-      },
-      irs::GlobalAccount());
+      });
     std::erase_if(rest, [&](uint32_t index) { return found[index]; });
   }
 }
@@ -554,7 +550,7 @@ std::vector<std::string> SplitSegmentKeys(
       continue;
     }
     const auto share = std::max<uint64_t>(1, wanted * reader->size() / total);
-    reader->SampleTerms(share * kSampleRunBytes, irs::GlobalAccount(),
+    reader->SampleTerms(share * kSampleRunBytes,
                         [&](std::span<const irs::bytes_view> run) {
                           for (const auto term : run) {
                             samples.emplace_back(Chars(term));

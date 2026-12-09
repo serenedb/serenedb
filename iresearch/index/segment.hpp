@@ -128,9 +128,10 @@ class Segment {
 
  private:
   friend std::shared_ptr<const Segment> OpenWritten(
-    std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
-    uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
-    IndexInputs index, KeptPart kept);
+    TrackedAllocator<> alloc, std::shared_ptr<const SegmentDirectory> directory,
+    FileTracker& tracker, uint64_t id, doc_id_t docs,
+    std::shared_ptr<const SegmentColumns> columns, IndexInputs index,
+    KeptPart kept);
 
   ColumnsPart _columns;
   IndexPart _index;
@@ -140,8 +141,9 @@ class Segment {
 };
 
 std::shared_ptr<const Segment> OpenWritten(
-  std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
-  uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
-  IndexInputs index, KeptPart kept);
+  TrackedAllocator<> alloc, std::shared_ptr<const SegmentDirectory> directory,
+  FileTracker& tracker, uint64_t id, doc_id_t docs,
+  std::shared_ptr<const SegmentColumns> columns, IndexInputs index,
+  KeptPart kept);
 
 }  // namespace irs

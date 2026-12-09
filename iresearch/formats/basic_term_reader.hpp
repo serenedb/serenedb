@@ -57,8 +57,7 @@ struct BasicTermReader {
   virtual FieldProperties properties() const = 0;
 
   virtual void SampleTerms(
-    uint64_t, TrackedAllocator<>,
-    absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
+    uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
 
   virtual TermPayloadWriter* PayloadWriter() const { return nullptr; }
 

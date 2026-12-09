@@ -79,7 +79,7 @@ irs::Segment Reopen(const tests::IndexDir& dir, duckdb::FileSystem& fs,
                     const irs::SegmentView& segment, irs::SegmentFiles files) {
   return irs::Segment{std::make_shared<const irs::SegmentDirectory>(
                         dir.Db(), fs, dir.Root(), nullptr,
-                        std::make_shared<irs::HnswBases>(), false),
+                        std::make_shared<irs::HnswBases>(TestAccount()), false),
                       segment.Docs(), files};
 }
 

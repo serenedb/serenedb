@@ -616,9 +616,13 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
   }
   irs::SegmentFileSizes files{};
   files[irs::KindIndex(irs::kIdxFile)] = sizes;
-  const irs::SegmentIndex idx{zeroed.Db(),   zeroed.Fs(),
-                              zeroed.Root(), irs::FileName(segment.Id()),
-                              files,         zeroed.Directory()->Hnsw()};
+  const irs::SegmentIndex idx{TestAccount(),
+                              zeroed.Db(),
+                              zeroed.Fs(),
+                              zeroed.Root(),
+                              irs::FileName(segment.Id()),
+                              files,
+                              zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
   EXPECT_EQ(Metric(), header.metric);
@@ -813,9 +817,10 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
   }
   irs::SegmentFileSizes files{};
   files[irs::KindIndex(irs::kIdxFile)] = sizes;
-  ASSERT_SQL_ERROR((irs::SegmentIndex{dir.Db(), dir.Fs(), dir.Root(), kSegment,
-                                      files, dir.Directory()->Hnsw()}),
-                   ERRCODE_DATA_CORRUPTED);
+  ASSERT_SQL_ERROR(
+    (irs::SegmentIndex{TestAccount(), dir.Db(), dir.Fs(), dir.Root(), kSegment,
+                       files, dir.Directory()->Hnsw()}),
+    ERRCODE_DATA_CORRUPTED);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -1074,7 +1079,7 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesWithinItsPrecision) {
   };
   const auto basis = TestBasis(random(size_t{kD} * kD));
   const auto query = random(kD);
-  irs::HnswBases bases;
+  irs::HnswBases bases{TestAccount()};
   const auto bytes = bases.Bytes(basis);
   ASSERT_EQ(bytes->codes.size(), basis->size());
   ASSERT_EQ(bytes->scales.size(), kD);
@@ -1107,7 +1112,7 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesANonFiniteQueryAsTheFloatBasis) {
     v = absl::Uniform<float>(rng, -1.f, 1.f);
   }
   const auto basis = TestBasis(values);
-  irs::HnswBases bases;
+  irs::HnswBases bases{TestAccount()};
   for (const float bad : {std::numeric_limits<float>::quiet_NaN(),
                           std::numeric_limits<float>::infinity()}) {
     std::vector<float> query(kD, 0.5f);
@@ -1130,7 +1135,7 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesAnAlignedQueryAtTheWidestBasis) {
   constexpr uint32_t kD = irs::kHnswPanoramaMaxDim;
   const auto basis = TestBasis(std::vector<float>(size_t{kD} * kD, -1.f));
   const std::vector<float> query(kD, 1.f);
-  irs::HnswBases bases;
+  irs::HnswBases bases{TestAccount()};
   irs::AnnQueryCache cache{TestAccount()};
   const auto got = cache.Get(basis, bases.Bytes(basis), query);
   for (uint32_t row = 0; row < kD; ++row) {

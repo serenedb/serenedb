@@ -331,8 +331,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
           [&](doc_id_t doc) {
             removal.Add(index, doc);
             return true;
-          },
-          TestAccount());
+          });
       }
       dir().Remove(*std::move(removal).Finish(snapshot));
     }

@@ -70,8 +70,7 @@ IRS_FORCE_INLINE bool Less(bytes_view lhs, bytes_view rhs) noexcept {
 
 class RangeAhead final : public ColdBlocks {
  public:
-  RangeAhead(const TermReaderImpl& field, TrackedAllocator<> alloc) noexcept
-    : _field{&field}, _alloc{alloc} {}
+  explicit RangeAhead(const TermReaderImpl& field) noexcept : _field{&field} {}
 
   void Arm(Cursor& cursor, bytes_view to) noexcept {
     _to = to;
@@ -85,7 +84,7 @@ class RangeAhead final : public ColdBlocks {
     }
     const auto& field = *_field;
     const uint32_t end =
-      std::max(field.Index().BlockEnd(_to, _alloc), block + 1);
+      std::max(field.Index().BlockEnd(_to, field.Account()), block + 1);
     const uint64_t offset = field.BlockOffset(block);
     const uint64_t size =
       std::min(field.BlockOffset(end) - offset, duckdb::InputFile::MAX_HINT);
@@ -96,7 +95,6 @@ class RangeAhead final : public ColdBlocks {
 
  private:
   const TermReaderImpl* _field;
-  TrackedAllocator<> _alloc;
   bytes_view _to;
   bool _armed = false;
 };
@@ -149,9 +147,8 @@ template<size_t Width>
 class LevelWalk {
  public:
   LevelWalk(std::span<const TermReaderImpl* const> levels, bytes_view from,
-            bytes_view to, RangeVisitor visit,
-            TrackedAllocator<> alloc) noexcept
-    : _levels{levels}, _alloc{alloc}, _visit{visit}, _from{from}, _to{to} {
+            bytes_view to, RangeVisitor visit) noexcept
+    : _levels{levels}, _visit{visit}, _from{from}, _to{to} {
     SDB_ASSERT(!_levels.empty());
   }
 
@@ -197,8 +194,8 @@ class LevelWalk {
   bool Seek(size_t level, bytes_view key, bytes_view end) {
     auto& slot = _cursors[level];
     if (!slot) {
-      slot.emplace(*_levels[level], _alloc);
-      _ahead[level].emplace(*_levels[level], _alloc);
+      slot.emplace(*_levels[level], _levels[level]->Account());
+      _ahead[level].emplace(*_levels[level]);
     }
     auto& cursor = *slot;
     _ahead[level]->Arm(cursor, end);
@@ -247,7 +244,6 @@ class LevelWalk {
   }
 
   std::span<const TermReaderImpl* const> _levels;
-  TrackedAllocator<> _alloc;
   std::array<std::optional<Cursor>, kMaxRangeLevels> _cursors;
   std::array<std::optional<RangeAhead>, kMaxRangeLevels> _ahead;
   std::array<Entry, kMaxRangeLevels> _entries;
@@ -259,9 +255,9 @@ class LevelWalk {
 
 template<size_t Width>
 bool Cover(const TermReaderImpl& field, bytes_view from, bytes_view to,
-           TermReader::TermVisitor visit, TrackedAllocator<> alloc) {
-  Cursor cursor{field, alloc};
-  RangeAhead ahead{field, alloc};
+           TermReader::TermVisitor visit) {
+  Cursor cursor{field, field.Account()};
+  RangeAhead ahead{field};
   byte_type lower[kMaxStride];
   byte_type upper[kMaxStride];
   size_t lower_size = 0;
@@ -281,8 +277,7 @@ bool Cover(const TermReaderImpl& field, bytes_view from, bytes_view to,
     return visit(start, meta);
   };
   const auto levels = field.RangeLevels();
-  if (!levels.empty() &&
-      !LevelWalk<Width>{levels, from, to, collect, alloc}.Run()) {
+  if (!levels.empty() && !LevelWalk<Width>{levels, from, to, collect}.Run()) {
     return true;
   }
   if (!covered) {
@@ -458,10 +453,9 @@ void RangeWriter::Shrink() noexcept {
 }
 
 bool TermReaderImpl::CoverRange(bytes_view from, bytes_view to,
-                                TermVisitor visit,
-                                TrackedAllocator<> alloc) const {
+                                TermVisitor visit) const {
   if (Point(from, to)) {
-    if (const auto meta = Lookup(from, alloc); meta.docs_count != 0) {
+    if (const auto meta = Lookup(from); meta.docs_count != 0) {
       visit(from, meta);
     }
     return false;
@@ -474,15 +468,15 @@ bool TermReaderImpl::CoverRange(bytes_view from, bytes_view to,
       (to.empty() || to.size() == width)) {
     switch (width) {
       case sizeof(uint32_t):
-        return Cover<sizeof(uint32_t)>(*this, from, to, visit, alloc);
+        return Cover<sizeof(uint32_t)>(*this, from, to, visit);
       case sizeof(uint64_t):
-        return Cover<sizeof(uint64_t)>(*this, from, to, visit, alloc);
+        return Cover<sizeof(uint64_t)>(*this, from, to, visit);
       default:
         SDB_ASSERT(width == 2 * sizeof(uint64_t));
-        return Cover<2 * sizeof(uint64_t)>(*this, from, to, visit, alloc);
+        return Cover<2 * sizeof(uint64_t)>(*this, from, to, visit);
     }
   }
-  return Cover<0>(*this, from, to, visit, alloc);
+  return Cover<0>(*this, from, to, visit);
 }
 
 }  // namespace irs::term_dict

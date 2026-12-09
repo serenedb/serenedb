@@ -49,7 +49,7 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
     SDB_ASSERT(collector->Size() == 1);
     collector->Field(ctx.thread).Collect(*reader);
   }
-  const auto meta = reader->Lookup(term, ctx.memory.Account());
+  const auto meta = reader->Lookup(term);
   if (meta.docs_count == 0) {
     return QueryBuilder::Empty(ctx.memory);
   }
@@ -66,8 +66,7 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
 
 bool ByTerm::Prefetch(const SegmentView& segment) const {
   const auto* reader = segment.Field(field_id());
-  return reader &&
-         reader->Prefetch(options().term.AsBytesView(), get_allocator());
+  return reader && reader->Prefetch(options().term.AsBytesView());
 }
 
 PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,

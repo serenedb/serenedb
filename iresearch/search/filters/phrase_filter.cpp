@@ -739,8 +739,7 @@ bool ByPhrase::Prefetch(const SegmentView& segment) const {
   bool fetching = false;
   for (const auto& info : options()) {
     if (ByPhraseOptions::KindOf(info.part) == SlotKind::Term) {
-      fetching |=
-        reader->Prefetch(ByPhraseOptions::TermOf(info.part), get_allocator());
+      fetching |= reader->Prefetch(ByPhraseOptions::TermOf(info.part));
     }
   }
   return fetching;

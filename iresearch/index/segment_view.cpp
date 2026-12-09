@@ -64,7 +64,7 @@ const SegmentView& SegmentView::Empty() {
     MakeTrackedShared<const SegmentColumns>(GlobalAccount(),
                                             DuckDBEngine::Instance().instance(),
                                             nullptr, ColFooter{}),
-    MakeTrackedShared<const SegmentIndex>(GlobalAccount())};
+    MakeTrackedShared<const SegmentIndex>(GlobalAccount(), GlobalAccount())};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }

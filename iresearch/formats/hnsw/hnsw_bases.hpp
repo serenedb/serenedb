@@ -51,11 +51,15 @@ class HnswBases {
   using Basis = std::shared_ptr<const TrackedVector<float>>;
   using ByteBasis = std::shared_ptr<const HnswByteBasis>;
 
-  HnswBases()
-    : _budget{GlobalAccount()},
+  explicit HnswBases(TrackedAllocator<> alloc)
+    : _budget{alloc},
       _published{TrackedAllocator<>{_budget}},
       _loaded{TrackedAllocator<>{_budget}},
       _narrowed{TrackedAllocator<>{_budget}} {}
+
+  TrackedAllocator<> Account() const noexcept {
+    return TrackedAllocator<>{_budget.Parent()};
+  }
 
   Basis Find(field_id field) const;
 

@@ -284,7 +284,7 @@ void Store::Open() {
     catalog::BeginStorageWork();
   }
   const bool detached = _on_disk && _read_only;
-  const auto hnsw = std::make_shared<irs::HnswBases>();
+  const auto hnsw = std::make_shared<irs::HnswBases>(irs::GlobalAccount());
   _segments = std::make_shared<const irs::SegmentDirectory>(
     db, fs, _root, detached ? nullptr : _released, hnsw, !OwnsFiles());
   _writes = detached

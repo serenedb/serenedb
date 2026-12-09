@@ -136,14 +136,9 @@ class MockPostingsField final : public irs::TermReader {
     return irs::SeekTermIterator::empty(arena);
   }
   void ReadDocs(const irs::PostingMeta&, Acceptor) const final {}
-  irs::PostingMeta Lookup(irs::bytes_view,
-                          irs::TrackedAllocator<>) const final {
-    return {};
-  }
-  void LookupBatch(size_t, TermAt, FoundTerm,
-                   irs::TrackedAllocator<>) const final {}
-  bool CoverRange(irs::bytes_view, irs::bytes_view, TermVisitor,
-                  irs::TrackedAllocator<>) const final {
+  irs::PostingMeta Lookup(irs::bytes_view) const final { return {}; }
+  void LookupBatch(size_t, TermAt, FoundTerm) const final {}
+  bool CoverRange(irs::bytes_view, irs::bytes_view, TermVisitor) const final {
     return false;
   }
   const irs::FieldMeta& meta() const final { return _meta; }

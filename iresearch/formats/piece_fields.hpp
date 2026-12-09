@@ -65,13 +65,12 @@ class PieceTermReader final : public TermReader {
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
                                  ArenaAllocator& arena) const final;
 
-  PostingMeta Lookup(bytes_view term, TrackedAllocator<> alloc) const final;
-  void LookupBatch(size_t count, TermAt term, FoundTerm found,
-                   TrackedAllocator<> alloc) const final;
+  PostingMeta Lookup(bytes_view term) const final;
+  void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
   using TermReader::ReadDocs;
   void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
-  bool CoverRange(bytes_view from, bytes_view to, TermVisitor visit,
-                  TrackedAllocator<> alloc) const final;
+  bool CoverRange(bytes_view from, bytes_view to,
+                  TermVisitor visit) const final;
 
   PostingsHandles Handles() const noexcept final;
 
@@ -81,7 +80,7 @@ class PieceTermReader final : public TermReader {
   bytes_view min() const noexcept final { return TermOf(0); }
   bytes_view max() const noexcept final { return TermOf(_entries.size() - 1); }
   void SampleTerms(
-    uint64_t bytes, TrackedAllocator<>,
+    uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
   bool HasScoreBounds() const noexcept final { return false; }
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;

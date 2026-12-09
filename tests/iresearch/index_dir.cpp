@@ -73,7 +73,7 @@ irs::WrittenSegment MakeSegment(
   irs::WrittenSegment written{
     .segment = std::make_shared<const irs::Segment>(
       id, docs, bytes, std::move(columns),
-      std::make_unique<const irs::SegmentIndex>()),
+      std::make_unique<const irs::SegmentIndex>(TestAccount())),
   };
   if (live != docs) {
     irs::DocumentMaskBuilder deleted;
@@ -219,7 +219,8 @@ IndexDir::State::State(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
     segments{std::move(segments)},
     directory{std::make_shared<const irs::SegmentDirectory>(
       db, fs, this->root, this->segments->released,
-      std::make_shared<irs::HnswBases>(), kind == StorageKind::Memory)} {}
+      std::make_shared<irs::HnswBases>(TestAccount()),
+      kind == StorageKind::Memory)} {}
 
 IndexDir::State::~State() {
   if (kind != StorageKind::Memory || !owner) {
@@ -312,8 +313,9 @@ void IndexDir::Adopt(std::string_view segment, uint8_t kind,
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
   std::string_view segment) const {
-  return std::make_unique<irs::SegmentIndex>(
-    Db(), Fs(), Root(), segment, Tracker(segment).Files(), Directory()->Hnsw());
+  return std::make_unique<irs::SegmentIndex>(TestAccount(), Db(), Fs(), Root(),
+                                             segment, Tracker(segment).Files(),
+                                             Directory()->Hnsw());
 }
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(

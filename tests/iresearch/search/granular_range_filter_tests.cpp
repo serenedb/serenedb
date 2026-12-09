@@ -1295,13 +1295,10 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         while (it->next()) {
           const auto pk =
             irs::numeric_utils::DecodeNumericTerm<int64_t>(it->value());
-          terms->ReadDocs(
-            it->value(),
-            [&](irs::doc_id_t doc) {
-              map[doc] = pk;
-              return true;
-            },
-            TestAccount());
+          terms->ReadDocs(it->value(), [&](irs::doc_id_t doc) {
+            map[doc] = pk;
+            return true;
+          });
         }
       }
       std::mt19937_64 gen{seed};

@@ -70,15 +70,14 @@ class TermReaderImpl final : public TermReader {
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
                                  ArenaAllocator& arena) const final;
 
-  PostingMeta Lookup(bytes_view term, TrackedAllocator<> alloc) const final;
-  void LookupBatch(size_t count, TermAt term, FoundTerm found,
-                   TrackedAllocator<> alloc) const final;
+  PostingMeta Lookup(bytes_view term) const final;
+  void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
   using TermReader::ReadDocs;
   void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
-  bool CoverRange(bytes_view from, bytes_view to, TermVisitor visit,
-                  TrackedAllocator<> alloc) const final;
+  bool CoverRange(bytes_view from, bytes_view to,
+                  TermVisitor visit) const final;
 
-  bool Prefetch(bytes_view term, TrackedAllocator<> alloc) const final;
+  bool Prefetch(bytes_view term) const final;
   PostingsHandles Handles() const noexcept final;
 
   const FieldMeta& meta() const noexcept final { return _meta; }
@@ -87,7 +86,7 @@ class TermReaderImpl final : public TermReader {
   bytes_view min() const noexcept final { return _index.MinTerm(); }
   bytes_view max() const noexcept final { return _index.MaxTerm(); }
   void SampleTerms(
-    uint64_t bytes, TrackedAllocator<> alloc,
+    uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
@@ -106,6 +105,7 @@ class TermReaderImpl final : public TermReader {
   bytes_view Block(size_t block, PinnedRange& pinned) const;
   void HintBlock(uint32_t block) const noexcept;
   uint64_t BlockOffset(size_t block) const noexcept;
+  TrackedAllocator<> Account() const noexcept;
   std::span<const TermReaderImpl* const> RangeLevels() const noexcept {
     return _range_levels;
   }

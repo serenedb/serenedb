@@ -139,7 +139,7 @@ class KeysReader final : public irs::BasicTermReader {
   irs::FieldProperties properties() const final { return {}; }
 
   void SampleTerms(
-    uint64_t bytes, irs::TrackedAllocator<>,
+    uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final {
     constexpr size_t kRun = 16;
     uint64_t total = 0;
@@ -176,7 +176,7 @@ struct Data {
   std::vector<bstring> batches[std::size(kBatchKinds)][std::size(kBatchSizes)];
   std::string root;
   irs::SegmentFileSizes files{};
-  irs::HnswBases hnsw;
+  irs::HnswBases hnsw{TestAccount()};
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::TermReader* field = nullptr;
   std::string error;
@@ -216,7 +216,7 @@ void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
+    TestAccount(), db, fs, data.root, "segment", data.files, data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 
@@ -260,9 +260,10 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
   }
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  irs::HnswBases hnsw;
+  irs::HnswBases hnsw{TestAccount()};
   for (auto _ : state) {
-    irs::SegmentIndex fields{db, fs, data.root, "segment", data.files, hnsw};
+    irs::SegmentIndex fields{TestAccount(), db,         fs,  data.root,
+                             "segment",     data.files, hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }
@@ -307,7 +308,7 @@ void Lookup(benchmark::State& state, const std::string& base, bool hit) {
   for (auto _ : state) {
     uint64_t sum = 0;
     for (const auto key : views) {
-      sum += data.field->Lookup(key, TestAccount()).docs_count;
+      sum += data.field->Lookup(key).docs_count;
     }
     benchmark::DoNotOptimize(sum);
   }
@@ -330,8 +331,7 @@ void LookupBatch(benchmark::State& state, const std::string& base, size_t kind,
     uint64_t sum = 0;
     data.field->LookupBatch(
       views.size(), [&](size_t i) { return views[i]; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; },
-      TestAccount());
+      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
     benchmark::DoNotOptimize(sum);
   }
   state.SetItemsProcessed(
@@ -688,7 +688,7 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
   for (auto _ : state) {
     for (const auto& key : data.hit) {
       ++checked;
-      if (field.Lookup(key, TestAccount()).docs_count != 1) {
+      if (field.Lookup(key).docs_count != 1) {
         state.SkipWithError(absl::StrCat("hit not found: ",
                                          irs::ViewCast<char>(bytes_view{key})));
         return;
@@ -696,7 +696,7 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
     }
     for (const auto& key : data.miss) {
       ++checked;
-      if (field.Lookup(key, TestAccount()).docs_count != 0) {
+      if (field.Lookup(key).docs_count != 0) {
         state.SkipWithError(
           absl::StrCat("miss found: ", irs::ViewCast<char>(bytes_view{key})));
         return;
@@ -731,11 +731,10 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
           views.size(), [&](size_t i) { return views[i]; },
           [&](size_t i, const irs::PostingMeta& meta) {
             got[i] = meta.docs_count;
-          },
-          TestAccount());
+          });
         for (size_t i = 0; i != views.size(); ++i) {
           ++checked;
-          if (got[i] != field.Lookup(views[i], TestAccount()).docs_count) {
+          if (got[i] != field.Lookup(views[i]).docs_count) {
             state.SkipWithError(absl::StrCat("batch differs at ", i, ": ",
                                              irs::ViewCast<char>(views[i])));
             return;

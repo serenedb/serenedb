@@ -38,14 +38,12 @@ uint64_t VisitInto(MultiTermQuery& query, const PrepareContext& ctx,
                    const TermReader& reader, bytes_view from, bytes_view to) {
   MultiTermVisitor mtv{ctx, query.State(), reader};
   uint64_t docs = 0;
-  const bool covered = reader.CoverRange(
-    from, to,
-    [&](bytes_view term, const PostingMeta& meta) {
+  const bool covered =
+    reader.CoverRange(from, to, [&](bytes_view term, const PostingMeta& meta) {
       docs += meta.docs_count;
       mtv.Visit(term, meta, kNoBoost);
       return true;
-    },
-    ctx.memory.Account());
+    });
   if (covered) {
     query.State().MarkRangePostings();
   }
@@ -89,7 +87,7 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
               Occur::Must);
   builder.Add(MultiTermQuery::Finish(std::move(tails), ctx), Occur::MustNot);
   if (null_docs != 0) {
-    const auto null_meta = nulls->Lookup(kSlotTerm, ctx.memory.Account());
+    const auto null_meta = nulls->Lookup(kSlotTerm);
     SDB_ASSERT(null_meta.docs_count == null_docs);
     builder.AddTerm(nulls, null_meta, kNoBoost, Occur::MustNot, {});
   }

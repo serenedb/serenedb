@@ -249,7 +249,7 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
       }
     }
     if ((nterms % 37) == 1 && (mask == nullptr || mask->Empty())) {
-      const auto meta = reader->Lookup(to_bytes(term), TestAccount());
+      const auto meta = reader->Lookup(to_bytes(term));
       ASSERT_EQ(docs_seen, meta.docs_count)
         << "Lookup disagrees with the postings for " << Describe(term);
       ArenaAllocator probe_arena{budget};
@@ -258,13 +258,10 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
       ASSERT_TRUE(probe->seek(to_bytes(term)))
         << "an indexed term is not reachable by seek: " << Describe(term);
       size_t reached = 0;
-      reader->ReadDocs(
-        to_bytes(term),
-        [&](doc_id_t) {
-          ++reached;
-          return true;
-        },
-        TestAccount());
+      reader->ReadDocs(to_bytes(term), [&](doc_id_t) {
+        ++reached;
+        return true;
+      });
       ASSERT_EQ(docs_seen, reached)
         << "ReadDocs disagrees with the postings for " << Describe(term);
     }

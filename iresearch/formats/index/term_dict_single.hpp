@@ -48,15 +48,14 @@ class SingleTermReader final : public TermReader {
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
                                  ArenaAllocator& arena) const final;
 
-  PostingMeta Lookup(bytes_view term, TrackedAllocator<>) const final {
+  PostingMeta Lookup(bytes_view term) const final {
     return term == min() ? _single : PostingMeta{};
   }
-  void LookupBatch(size_t count, TermAt term, FoundTerm found,
-                   TrackedAllocator<> alloc) const final;
+  void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
   using TermReader::ReadDocs;
   void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
-  bool CoverRange(bytes_view from, bytes_view to, TermVisitor visit,
-                  TrackedAllocator<> alloc) const final;
+  bool CoverRange(bytes_view from, bytes_view to,
+                  TermVisitor visit) const final;
 
   PostingsHandles Handles() const noexcept final;
 
@@ -66,7 +65,7 @@ class SingleTermReader final : public TermReader {
   bytes_view min() const noexcept final { return _term.AsBytesView(); }
   bytes_view max() const noexcept final { return _term.AsBytesView(); }
   void SampleTerms(
-    uint64_t, TrackedAllocator<>,
+    uint64_t,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final {
     const auto term = min();
     visit({&term, 1});

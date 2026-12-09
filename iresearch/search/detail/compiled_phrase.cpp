@@ -42,10 +42,10 @@ size_t WordCount(const ByPhraseOptions& phrase) noexcept {
 }
 
 void AddWordStats(const ByPhraseOptions& phrase, const TermReader& reader,
-                  std::span<PhraseWordStat> words, TrackedAllocator<> alloc) {
+                  std::span<PhraseWordStat> words) {
   auto* stat = words.data();
   const auto lookup = [&](bytes_view word) {
-    const auto meta = reader.Lookup(word, alloc);
+    const auto meta = reader.Lookup(word);
     stat->docs += meta.docs_count;
     stat->freq += meta.freq;
     ++stat;
@@ -290,7 +290,7 @@ std::span<PhraseWordStat> PhraseWordStats(ArenaAllocator& arena,
     return {};
   }
   const auto words = NoWordStats(arena, phrase);
-  AddWordStats(phrase, reader, words, arena.Account());
+  AddWordStats(phrase, reader, words);
   return words;
 }
 
@@ -304,7 +304,7 @@ std::span<PhraseWordStat> PhraseWordStats(ArenaAllocator& arena,
   const auto words = NoWordStats(arena, phrase);
   for (const auto& segment : segments) {
     if (const auto* reader = segment.Field(field, dict)) {
-      AddWordStats(phrase, *reader, words, arena.Account());
+      AddWordStats(phrase, *reader, words);
     }
   }
   return words;

@@ -454,8 +454,7 @@ bool BooleanFilter::Prefetch(const SegmentView& segment) const {
     const auto& bucket = Bucket(occur);
     for (const auto& clause : bucket.terms) {
       if (const auto* reader = segment.Field(clause.field)) {
-        fetching |=
-          reader->Prefetch(clause.term.AsBytesView(), get_allocator());
+        fetching |= reader->Prefetch(clause.term.AsBytesView());
       }
     }
     for (const auto& child : bucket.filters) {
@@ -530,8 +529,7 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
           }
           add(i, meta);
           ++next;
-        },
-        ctx.memory.Account());
+        });
       for (; next != run.size(); ++next) {
         add(next, kNoPosting);
       }

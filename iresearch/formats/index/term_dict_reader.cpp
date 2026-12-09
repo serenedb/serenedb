@@ -172,13 +172,14 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
 }
 
 void TermReaderImpl::SampleTerms(
-  uint64_t bytes, TrackedAllocator<> alloc,
+  uint64_t bytes,
   absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
   constexpr size_t kRun = 16;
   constexpr uint64_t kRunBytes = 256;
   const uint64_t runs = std::max<uint64_t>(1, bytes / kRunBytes);
   const uint32_t step =
     std::max<uint32_t>(1, static_cast<uint32_t>(Blocks() / runs));
+  const auto alloc = Account();
   Cursor cursor{*this, alloc};
   containers::FlatRows<byte_type> keys{alloc};
   std::array<bytes_view, kRun> run;
@@ -203,6 +204,10 @@ void TermReaderImpl::SampleTerms(
   }
 }
 
+TrackedAllocator<> TermReaderImpl::Account() const noexcept {
+  return _owner->Account();
+}
+
 void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
   if (!Store().Mapped()) {
     return;
@@ -220,11 +225,11 @@ void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
   in.MarkWarm(offset, size);
 }
 
-bool TermReaderImpl::Prefetch(bytes_view term, TrackedAllocator<> alloc) const {
+bool TermReaderImpl::Prefetch(bytes_view term) const {
   if (Excludes(term)) {
     return false;
   }
-  PaddedKey padded{alloc};
+  PaddedKey padded{Account()};
   const uint32_t block = _index.BlockOf(padded.Assign(KeyPrefix(), term));
   const uint64_t offset = BlockOffset(block);
   return Store().Input().Hint(offset, BlockOffset(block + 1) - offset);
@@ -263,12 +268,11 @@ bool TermReaderImpl::Excludes(bytes_view term) const noexcept {
          (key_width != 0 && term.size() != key_width);
 }
 
-PostingMeta TermReaderImpl::Lookup(bytes_view term,
-                                   TrackedAllocator<> alloc) const {
+PostingMeta TermReaderImpl::Lookup(bytes_view term) const {
   if (Excludes(term)) {
     return {};
   }
-  PaddedKey padded{alloc};
+  PaddedKey padded{Account()};
   const auto probe = padded.Assign(KeyPrefix(), term);
   const uint32_t block = _index.BlockHolding(probe);
   if (block == kNoBlock) {
@@ -286,8 +290,9 @@ PostingMeta TermReaderImpl::Lookup(bytes_view term,
   return records.Read(*this, view, block, entry);
 }
 
-void TermReaderImpl::LookupBatch(size_t count, TermAt term, FoundTerm found,
-                                 TrackedAllocator<> alloc) const {
+void TermReaderImpl::LookupBatch(size_t count, TermAt term,
+                                 FoundTerm found) const {
+  const auto alloc = Account();
   struct Probed {
     uint32_t index;
     uint32_t block;

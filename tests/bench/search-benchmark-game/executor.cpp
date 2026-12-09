@@ -90,11 +90,11 @@ tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
   const auto text = irs::ReadWhole<std::string>(
     duckdb::QueryContext{}, fs, fs.JoinPath(root, kSegmentListFile));
   std::vector<irs::WrittenSegment> segments;
-  for (auto& segment :
-       irs::OpenSegmentList(std::make_shared<const irs::SegmentDirectory>(
-                              db, fs, std::string{root}, nullptr,
-                              std::make_shared<irs::HnswBases>(), false),
-                            text)) {
+  for (auto& segment : irs::OpenSegmentList(
+         std::make_shared<const irs::SegmentDirectory>(
+           db, fs, std::string{root}, nullptr,
+           std::make_shared<irs::HnswBases>(irs::GlobalAccount()), false),
+         text)) {
     segments.push_back({.segment = std::move(segment)});
   }
   tests::Reader reader;

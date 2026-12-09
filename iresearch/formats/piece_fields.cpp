@@ -246,13 +246,13 @@ SeekTermIterator::ptr PieceTermReader::iterator(const FuzzyConjunction& a,
   return Filtered(*this, a, arena);
 }
 
-PostingMeta PieceTermReader::Lookup(bytes_view term, TrackedAllocator<>) const {
+PostingMeta PieceTermReader::Lookup(bytes_view term) const {
   const auto i = Find(term);
   return i == _entries.size() ? PostingMeta{} : _entries[i].meta;
 }
 
-void PieceTermReader::LookupBatch(size_t count, TermAt term, FoundTerm found,
-                                  TrackedAllocator<>) const {
+void PieceTermReader::LookupBatch(size_t count, TermAt term,
+                                  FoundTerm found) const {
   for (size_t i = 0; i != count; ++i) {
     if (const auto at = Find(term(i)); at != _entries.size()) {
       found(i, _entries[at].meta);
@@ -266,7 +266,7 @@ void PieceTermReader::ReadDocs(const PostingMeta& meta,
 }
 
 bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
-                                 TermVisitor visit, TrackedAllocator<>) const {
+                                 TermVisitor visit) const {
   const size_t begin = from.empty() ? 0 : LowerBound(from);
   const size_t end = to.empty() ? _entries.size() : LowerBound(to);
   for (auto i = begin; i < end; ++i) {
@@ -278,7 +278,7 @@ bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
 }
 
 void PieceTermReader::SampleTerms(
-  uint64_t bytes, TrackedAllocator<>,
+  uint64_t bytes,
   absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
   constexpr size_t kRun = 16;
   constexpr uint64_t kRunBytes = 256;

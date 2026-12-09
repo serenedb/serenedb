@@ -131,7 +131,7 @@ class ColumnarTermReader final : public BasicTermReader,
   }
 
   void SampleTerms(
-    uint64_t bytes, TrackedAllocator<>,
+    uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final {
     constexpr size_t kRun = 16;
     if (!_scattered) {

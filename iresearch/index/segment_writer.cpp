@@ -157,7 +157,7 @@ WrittenSegment SegmentWriter::Flush() {
     _col_writer.reset();
   }
 
-  IndexInputs index;
+  IndexInputs index{.footer = IdxFooter{TrackedAlloc()}};
   if (!KeepsIndex()) {
     const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
     const auto& workers = _options.workers ? *_options.workers : serial;
@@ -190,7 +190,7 @@ WrittenSegment SegmentWriter::Flush() {
     index = idx.Commit(std::move(postings), std::move(norms));
   }
   WrittenSegment written{
-    .segment = OpenWritten(_directory, *_tracker, _id, _docs,
+    .segment = OpenWritten(TrackedAlloc(), _directory, *_tracker, _id, _docs,
                            std::move(columns), std::move(index), _kept),
     .deleted = TakeRemoved(),
   };
@@ -213,7 +213,7 @@ WrittenSegment SegmentWriter::Seal() {
                                          &stats, arena);
         }};
     });
-  auto index = MakeTrackedShared<SegmentIndex>(GlobalAccount());
+  auto index = MakeTrackedShared<SegmentIndex>(TrackedAlloc(), TrackedAlloc());
   PieceFieldWriter field_writer{*index, /*compaction=*/false, TrackedAlloc()};
   FlushState state{
     .tracker = *_tracker,

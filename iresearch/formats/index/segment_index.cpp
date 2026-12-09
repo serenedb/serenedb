@@ -82,7 +82,7 @@ IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
                         std::string_view filename, FileSizes sizes,
                         uint64_t norms_size, TrackedAllocator<> alloc,
                         ArenaAllocator& regions) {
-  IdxFooter footer;
+  IdxFooter footer{alloc};
   ArenaAppender<NormColumnSpec> norms{regions};
   format_utils::ReadFooter(
     file, filename, sizes, alloc,
@@ -140,9 +140,11 @@ IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
 
 }  // namespace
 
-SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+SegmentIndex::SegmentIndex(TrackedAllocator<> alloc,
+                           duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                            std::string_view root, std::string_view segment,
-                           const SegmentFileSizes& sizes, HnswBases& hnsw) {
+                           const SegmentFileSizes& sizes, HnswBases& hnsw)
+  : _budget{alloc} {
   const auto open = [&](uint8_t kind) {
     return sizes[KindIndex(kind)].file == 0
              ? nullptr
@@ -151,6 +153,7 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
   };
   IndexInputs inputs{
     .file = open(kIdxFile),
+    .footer = IdxFooter{Allocator()},
     .postings =
       {
         .doc = open(kDocFile),
@@ -168,12 +171,14 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
   Adopt(std::move(inputs), hnsw);
 }
 
-SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
-                           HnswBases& hnsw) {
+SegmentIndex::SegmentIndex(TrackedAllocator<> alloc,
+                           duckdb::DatabaseInstance& db, IndexInputs inputs,
+                           HnswBases& hnsw)
+  : _budget{alloc} {
   Adopt(std::move(inputs), hnsw);
 }
 
-SegmentIndex::SegmentIndex() = default;
+SegmentIndex::SegmentIndex(TrackedAllocator<> alloc) : _budget{alloc} {}
 
 SegmentIndex::~SegmentIndex() = default;
 

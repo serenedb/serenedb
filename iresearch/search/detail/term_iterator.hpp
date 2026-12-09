@@ -241,9 +241,7 @@ class ByTermIterator : public TermIterator {
  public:
   ByTermIterator(ArenaAllocator& arena, const TermReader& reader,
                  bytes_view term)
-    : _arena{&arena},
-      _reader{&reader},
-      _meta{reader.Lookup(term, arena.Account())} {
+    : _arena{&arena}, _reader{&reader}, _meta{reader.Lookup(term)} {
     _term.value = term;
   }
 

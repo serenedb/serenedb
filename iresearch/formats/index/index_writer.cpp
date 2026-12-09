@@ -148,7 +148,11 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
   }
 #endif
   if (Empty() && !_out && norms.specs.empty()) {
-    return {.postings = std::move(postings), .norms = std::move(norms)};
+    return {
+      .footer = IdxFooter{_alloc},
+      .postings = std::move(postings),
+      .norms = std::move(norms),
+    };
   }
 
   EnsureOut();

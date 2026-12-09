@@ -895,13 +895,11 @@ void DeleteBuckets(bench::IndexBuilder& builder, size_t from, size_t to) {
     }
     for (auto bucket = from; bucket != to; ++bucket) {
       const auto token = BucketToken(bucket);
-      field->ReadDocs(
-        irs::ViewCast<irs::byte_type>(std::string_view{token}),
-        [&](irs::doc_id_t doc) {
-          removal.Add(index, doc);
-          return true;
-        },
-        TestAccount());
+      field->ReadDocs(irs::ViewCast<irs::byte_type>(std::string_view{token}),
+                      [&](irs::doc_id_t doc) {
+                        removal.Add(index, doc);
+                        return true;
+                      });
     }
   }
   builder.Remove(*std::move(removal).Finish(reader));

@@ -964,7 +964,7 @@ TEST_P(IndexTestCase, ReadDocs) {
       *begin++ = doc;
       return begin != end;
     };
-    field->ReadDocs(term, acceptor, TestAccount());
+    field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(0, size);
     ASSERT_TRUE(
@@ -983,7 +983,7 @@ TEST_P(IndexTestCase, ReadDocs) {
       *begin++ = doc;
       return begin != end;
     };
-    field->ReadDocs(term, acceptor, TestAccount());
+    field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(1, size);
     ASSERT_EQ(1, docs.front());
@@ -1001,7 +1001,7 @@ TEST_P(IndexTestCase, ReadDocs) {
       calls++;
       return false;
     };
-    field->ReadDocs(term, acceptor, TestAccount());
+    field->ReadDocs(term, acceptor);
     ASSERT_EQ(1, calls);
   }
 
@@ -1017,7 +1017,7 @@ TEST_P(IndexTestCase, ReadDocs) {
       *begin++ = doc;
       return begin != end;
     };
-    field->ReadDocs(term, acceptor, TestAccount());
+    field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(1, size);
     ASSERT_EQ(3, docs.front());
@@ -1037,7 +1037,7 @@ TEST_P(IndexTestCase, ReadDocs) {
       *begin++ = doc;
       return begin != end;
     };
-    field->ReadDocs(term, acceptor, TestAccount());
+    field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(6, size);
     ASSERT_EQ(1, docs[0]);
@@ -1062,7 +1062,7 @@ TEST_P(IndexTestCase, ReadDocs) {
       *begin++ = doc;
       return begin != end;
     };
-    field->ReadDocs(term, acceptor, TestAccount());
+    field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(3, size);
     ASSERT_EQ(1, docs[0]);
@@ -1080,7 +1080,7 @@ TEST_P(IndexTestCase, ReadDocs) {
       calls++;
       return false;
     };
-    field->ReadDocs(term, acceptor, TestAccount());
+    field->ReadDocs(term, acceptor);
     // no calls after false returned
     ASSERT_EQ(1, calls);
   }
@@ -1099,7 +1099,7 @@ TEST_P(IndexTestCase, ReadDocs) {
       }
       return begin != end;
     };
-    field->ReadDocs(term, acceptor, TestAccount());
+    field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(5, size);
     ASSERT_EQ(5, docs[0]);

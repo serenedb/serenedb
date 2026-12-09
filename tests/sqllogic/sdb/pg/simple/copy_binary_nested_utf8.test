@@ -1,4 +1,5 @@
-# Binary COPY FROM checks text inside arrays and records as it checks a text
+# Binary COPY FROM checks text inside arrays, records and maps, json and xml
+# elements, and TSQUERY values, whose wire form is text, as it checks a text
 # column: a NUL byte or invalid UTF-8 fails the row.
 
 control substitution on
@@ -93,3 +94,131 @@ SELECT count(*) AS n FROM cbn_rec;
 ----
 n
 0
+
+
+statement ok
+CREATE TABLE cbn_map (m MAP(TEXT, TEXT));
+
+
+statement ok
+CREATE TABLE cbn_json (j JSON[]);
+
+
+statement ok
+CREATE TABLE cbn_xml (x XML[]);
+
+
+statement ok
+CREATE TABLE cbn_tsq (q TSQUERY);
+
+
+statement ok
+CREATE TABLE cbn_tsq_arr (q TSQUERY[]);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x0000002e'::BYTEA
+  || '\x0000000100000000000000000000000100000001'::BYTEA
+  || '\x00000016'::BYTEA || '\x00000002'::BYTEA
+  || '\x00000019000000016b'::BYTEA || '\x0000001900000001ff'::BYTEA
+  || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_map_ff.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x0000002c'::BYTEA
+  || '\x000000010000000000000019'::BYTEA || '\x0000000100000001'::BYTEA
+  || '\x00000014'::BYTEA || '\x61616161616161616161616161616161616161ff'::BYTEA
+  || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_arr_long.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x0000001d'::BYTEA
+  || '\x000000010000000000000072'::BYTEA || '\x0000000100000001'::BYTEA
+  || '\x00000005'::BYTEA || '\x2261ff6222'::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_json_ff.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000020'::BYTEA
+  || '\x00000001000000000000008e'::BYTEA || '\x0000000100000001'::BYTEA
+  || '\x00000008'::BYTEA || '\x3c613eff3c2f613e'::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_xml_ff.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000003'::BYTEA || '\x610062'::BYTEA
+  || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_tsq_nul.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000003'::BYTEA || '\x61ff62'::BYTEA
+  || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_tsq_ff.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x0000001b'::BYTEA
+  || '\x000000010000000000000019'::BYTEA || '\x0000000100000001'::BYTEA
+  || '\x00000003'::BYTEA || '\x61ff62'::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_tsq_arr_ff.bin' (FORMAT blob);
+
+
+statement error
+COPY cbn_map FROM '${__TEST_DIR__}/cbn_map_ff.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement error
+COPY cbn_arr FROM '${__TEST_DIR__}/cbn_arr_long.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement error
+COPY cbn_json FROM '${__TEST_DIR__}/cbn_json_ff.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement error
+COPY cbn_xml FROM '${__TEST_DIR__}/cbn_xml_ff.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement error
+COPY cbn_tsq FROM '${__TEST_DIR__}/cbn_tsq_nul.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+statement error
+COPY cbn_tsq FROM '${__TEST_DIR__}/cbn_tsq_ff.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement error
+COPY cbn_tsq_arr FROM '${__TEST_DIR__}/cbn_tsq_arr_ff.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+query
+SELECT (SELECT count(*) FROM cbn_map) AS maps, (SELECT count(*) FROM cbn_arr) AS arrays,
+  (SELECT count(*) FROM cbn_json) AS jsons, (SELECT count(*) FROM cbn_xml) AS xmls,
+  (SELECT count(*) FROM cbn_tsq) AS queries, (SELECT count(*) FROM cbn_tsq_arr) AS query_arrays;
+----
+maps	arrays	jsons	xmls	queries	query_arrays
+0	1	0	0	0	0

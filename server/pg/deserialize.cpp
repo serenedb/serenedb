@@ -2505,7 +2505,8 @@ DeserializationFunction<Sink> GetDeserialization(
                              Nested<DeserializeTextInet<true>>, Sink>(binary);
       }
       if (connector::IsTSQueryStructType(type)) {
-        return DecoderFor<TsqueryCore, Sink>();
+        return SelectDecoder<ValidTextBin<TsqueryCore>, TsqueryCore, Sink>(
+          binary);
       }
       if (IsRange(type)) {
         return SelectDecoder<Nested<DeserializeBinaryRange>,

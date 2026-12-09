@@ -2,14 +2,14 @@
 #
 # Adapted from ClickHouse's contrib/postgres-cmake/CMakeLists.txt
 # (https://github.com/ClickHouse/ClickHouse/tree/master/contrib/postgres-cmake)
-# with paths rewritten for our duckdb-postgres tree.
+# with paths rewritten for our tree.
 #
 # Replaces the previous flow that ran postgres ./configure + make at build time.
 # The three pre-generated `pg_config{,_os,_paths}.h` headers in this directory
 # stand in for what configure would have produced — generic enough for Linux
 # x86_64 + macOS, which is all SereneDB targets.
 
-set(POSTGRES_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../postgres")
+set(POSTGRES_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../postgres")
 set(LIBPQ_SOURCE_DIR "${POSTGRES_SOURCE_DIR}/src/interfaces/libpq")
 
 set(SRCS

@@ -41,7 +41,7 @@ class BoundFunctionExpression;
 class ClientContext;
 class DatabaseInstance;
 class LogicalGet;
-class FunctionData;
+struct FunctionData;
 
 }  // namespace duckdb
 namespace sdb::optimizer {

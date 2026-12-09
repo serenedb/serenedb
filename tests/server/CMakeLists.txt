@@ -99,10 +99,6 @@ target_link_libraries(
         iresearch-test-writer
 )
 sdb_link_duckdb_extensions(serenedb-tests)
-target_include_directories(
-    serenedb-tests
-    PRIVATE ${CMAKE_SOURCE_DIR}/third_party/database-connector/src/include
-)
 
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PRIVATE serene_docs_index)

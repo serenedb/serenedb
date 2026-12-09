@@ -1,10 +1,4 @@
-cmake_minimum_required(VERSION 2.8.12...3.29)
-
-project(ArrowExtension)
-
 set_extension_version_sources(arrow arrow_extension.cpp)
-
-include_directories(include)
 
 set(ARROW_EXTENSION_FILES
     arrow_extension.cpp
@@ -25,9 +19,3 @@ set(ARROW_EXTENSION_FILES
     writer/write_arrow_stream.cpp)
 
 build_extension_library(arrow ${ARROW_EXTENSION_FILES})
-
-install(
-  TARGETS arrow_extension
-  EXPORT "${DUCKDB_EXPORT_SET}"
-  LIBRARY DESTINATION "${INSTALL_LIB_DIR}"
-  ARCHIVE DESTINATION "${INSTALL_LIB_DIR}")

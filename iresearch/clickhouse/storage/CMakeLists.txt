@@ -13,14 +13,6 @@ add_library(
   clickhouse_transaction.cpp
   clickhouse_transaction_manager.cpp
   clickhouse_storage.cpp)
-
-target_include_directories(
-  clickhouse_ext_storage
-  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include
-          # dbconnector headers reached via clickhouse_scanner.hpp (BindData
-          # base); object code comes from postgres_ext_dbconnector, same as in
-          # ../CMakeLists.
-          ${CMAKE_CURRENT_SOURCE_DIR}/../../../database-connector/src/include)
 target_link_libraries(clickhouse_ext_storage PRIVATE clickhouse_cpp)
 
 set(ALL_OBJECT_FILES

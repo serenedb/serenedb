@@ -6,10 +6,6 @@ add_subdirectory(table)
 add_subdirectory(window)
 add_subdirectory(variant)
 
-if(GENERATE_EXTENSION_ENTRIES)
-  add_definitions(-DGENERATE_EXTENSION_ENTRIES)
-endif()
-
 add_library_unity(
   duckdb_function
   OBJECT

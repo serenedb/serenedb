@@ -1,13 +1,4 @@
-cmake_minimum_required(VERSION 2.8.12...3.29)
-
-project(JSONExtension)
-
-# Before any subdirectory or target, which would otherwise inherit the
-# directory-wide definition
 set_extension_version_sources(json json_extension.cpp)
-
-include_directories(include)
-add_subdirectory(json_functions)
 
 set(JSON_EXTENSION_FILES
     json_direct.cpp
@@ -47,9 +38,3 @@ set(JSON_EXTENSION_FILES
     json_functions/read_single_json_file.cpp)
 
 build_extension_library(json ${JSON_EXTENSION_FILES})
-
-install(
-  TARGETS json_extension
-  EXPORT "${DUCKDB_EXPORT_SET}"
-  LIBRARY DESTINATION "${INSTALL_LIB_DIR}"
-  ARCHIVE DESTINATION "${INSTALL_LIB_DIR}")

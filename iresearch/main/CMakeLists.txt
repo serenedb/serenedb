@@ -1,6 +1,4 @@
-if(NOT CLANG_TIDY)
-  add_subdirectory(capi)
-endif()
+add_subdirectory(capi)
 add_subdirectory(extension)
 add_subdirectory(http)
 add_subdirectory(profiler)
@@ -8,10 +6,6 @@ add_subdirectory(relation)
 add_subdirectory(secret)
 add_subdirectory(settings)
 add_subdirectory(buffered_data)
-
-if(FORCE_QUERY_LOG)
-  add_definitions(-DDUCKDB_FORCE_QUERY_LOG="\""${FORCE_QUERY_LOG}"\"")
-endif()
 
 add_library_unity(
   duckdb_main

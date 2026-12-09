@@ -38,6 +38,7 @@ add_library_unity(
   storage_info.cpp
   storage_lock.cpp
   wal_replay.cpp)
+target_compile_options(duckdb_storage PRIVATE -Wno-thread-safety-analysis)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_storage>
     PARENT_SCOPE)

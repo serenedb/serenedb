@@ -1,10 +1,12 @@
+add_compile_definitions(DUCKDB_SPATIAL_EXTENSION=1 SPATIAL_USE_BOOST=1)
+
 add_subdirectory(util)
 add_subdirectory(modules)
 add_subdirectory(geometry)
-add_subdirectory(index)
 add_subdirectory(operators)
+add_subdirectory(sgl)
 
-set(EXTENSION_SOURCES
-    ${EXTENSION_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/spatial_extension.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/spatial_types.cpp ${CMAKE_CURRENT_SOURCE_DIR}/spatial_settings.cpp
-    PARENT_SCOPE)
+build_extension_library(spatial ${EXTENSION_SOURCES} spatial_extension.cpp
+                        spatial_types.cpp spatial_settings.cpp)
+target_link_libraries(spatial_extension PRIVATE boost_boost geographiclib
+                                                shapelib)

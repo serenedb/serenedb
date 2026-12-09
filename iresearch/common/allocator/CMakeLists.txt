@@ -1,8 +1,8 @@
-# Conditionally compile the allocator implementation based on whether jemalloc
-# is enabled or not
-if(JEMALLOC_ENABLED)
+if(TARGET jemalloc AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_library_unity(duckdb_common_allocator OBJECT allocator.cpp
                     allocator_jemalloc.cpp)
+  target_compile_definitions(duckdb_common_allocator
+                             PRIVATE DUCKDB_ENABLE_JEMALLOC)
 else()
   add_library_unity(duckdb_common_allocator OBJECT allocator.cpp
                     allocator_standard.cpp)

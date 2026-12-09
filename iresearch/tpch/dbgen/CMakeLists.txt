@@ -1,6 +1,3 @@
-include_directories(include)
-
-
 add_library(dbgen OBJECT
   dbgen.cpp
   dbgen_gunk.cpp
@@ -16,3 +13,4 @@ set(DBGEN_OBJECT_FILES
    PARENT_SCOPE)
 
 disable_target_warnings(dbgen)
+target_compile_options(dbgen PRIVATE ${SDB_NO_COVERAGE_FLAGS})

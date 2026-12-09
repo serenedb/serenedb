@@ -1,7 +1,5 @@
 include_directories(include)
 
-set(CMAKE_CXX_VISIBILITY_PRESET hidden)
-
 add_library(duckdb_mbedtls STATIC
         mbedtls_wrapper.cpp
         library/aes.cpp
@@ -26,8 +24,4 @@ add_library(duckdb_mbedtls STATIC
         library/rsa_alt_helpers.cpp
         library/sha1.cpp
         library/sha256.cpp)
-
-install(TARGETS duckdb_mbedtls
-        EXPORT "${DUCKDB_EXPORT_SET}"
-        LIBRARY DESTINATION "${INSTALL_LIB_DIR}"
-        ARCHIVE DESTINATION "${INSTALL_LIB_DIR}")
+target_link_libraries(duckdb_mbedtls PRIVATE duckdb_deps)

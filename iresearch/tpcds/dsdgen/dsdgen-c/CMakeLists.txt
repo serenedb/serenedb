@@ -57,3 +57,4 @@ set(DSDGEN_OBJECT_FILES
     PARENT_SCOPE)
 
 disable_target_warnings(dsdgen_c)
+target_compile_options(dsdgen_c PRIVATE ${SDB_NO_COVERAGE_FLAGS})

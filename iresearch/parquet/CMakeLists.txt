@@ -1,12 +1,6 @@
-cmake_minimum_required(VERSION 3.5...3.29)
-
-project(ParquetExtension)
-
-# Before any subdirectory or target, which would otherwise inherit the
-# directory-wide definition
 set_extension_version_sources(parquet parquet_extension.cpp)
 
-include_directories(include ../../third_party/parquet)
+include_directories(${CMAKE_SOURCE_DIR}/third_party/parquet)
 
 add_subdirectory(decoder)
 add_subdirectory(reader)
@@ -31,19 +25,7 @@ set(PARQUET_EXTENSION_FILES
     parquet_column_schema.cpp
     parquet_geometry.cpp
     serialize_parquet.cpp
-    zstd_file_system.cpp)
-
-if(NOT CLANG_TIDY)
-  # parquet
-  set(PARQUET_EXTENSION_FILES ${PARQUET_EXTENSION_FILES}
-                              ../../third_party/parquet/parquet_types.cpp)
-endif()
+    zstd_file_system.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp)
 
 build_extension_library(parquet ${PARQUET_EXTENSION_FILES})
-target_link_libraries(parquet_loadable_extension duckdb_mbedtls)
-
-install(
-  TARGETS parquet_extension
-  EXPORT "${DUCKDB_EXPORT_SET}"
-  LIBRARY DESTINATION "${INSTALL_LIB_DIR}"
-  ARCHIVE DESTINATION "${INSTALL_LIB_DIR}")

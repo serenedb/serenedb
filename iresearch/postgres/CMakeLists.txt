@@ -1,10 +1,8 @@
-include_directories(include)
-
-add_subdirectory(dbconnector)
 add_subdirectory(storage)
 
-add_library(
-  postgres_ext_library OBJECT
+build_extension_library(
+  postgres_scanner
+  ${ALL_OBJECT_FILES}
   postgres_attach.cpp
   postgres_aws.cpp
   postgres_binary_copy.cpp
@@ -26,13 +24,5 @@ add_library(
   postgres_utils.cpp
   postgres_logging.cpp
   postgres_oauth.cpp)
-
-# Pull libpq's INTERFACE_INCLUDE_DIRECTORIES (libpq-fe.h, libpq-int.h, the
-# pg_config.h shipped under cmake/libpq/) into the compile of these .cpp's.
-# Using OBJECT libs means there's no link step here — this is the only way to
-# get header propagation.
-target_link_libraries(postgres_ext_library PRIVATE PostgreSQL::PostgreSQL)
-
-set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:postgres_ext_library>
-    PARENT_SCOPE)
+target_link_libraries(postgres_scanner_extension
+                      PRIVATE database_connector PostgreSQL::PostgreSQL)

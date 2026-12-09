@@ -1,5 +1,5 @@
 target_sources(
-  httpfs_library
+  httpfs_extension
   PRIVATE aws_credential_chain.cpp
           s3_auth.cpp
           s3_delete.cpp

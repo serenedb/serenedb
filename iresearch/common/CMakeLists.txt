@@ -16,10 +16,6 @@ add_subdirectory(value_operations)
 add_subdirectory(vector)
 add_subdirectory(vector_operations)
 
-if(DEBUG_STACKTRACE)
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DDUCKDB_DEBUG_STACKTRACE")
-endif()
-
 add_library_unity(
   duckdb_common
   OBJECT
@@ -89,6 +85,11 @@ add_library_unity(
   clustered_aggregate.cpp
   virtual_file_system.cpp
   windows_util.cpp)
+include(CheckCXXSymbolExists)
+check_cxx_symbol_exists(fdatasync unistd.h DUCKDB_HAVE_FDATASYNC)
+if(DUCKDB_HAVE_FDATASYNC)
+  target_compile_definitions(duckdb_common PRIVATE DUCKDB_HAVE_FDATASYNC=1)
+endif()
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common>
     PARENT_SCOPE)

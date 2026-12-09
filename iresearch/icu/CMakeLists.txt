@@ -1,17 +1,4 @@
-cmake_minimum_required(VERSION 2.8.12...3.29)
-
-project(ICUExtension)
-
-# Before any subdirectory or target, which would otherwise inherit the
-# directory-wide definition
 set_extension_version_sources(icu icu_extension.cpp)
-
-include_directories(include)
-include_directories(collation/include)
-include_directories(datetime/include)
-include_directories(properties/include)
-include_directories(text/include)
-include_directories(${CMAKE_SOURCE_DIR}/third_party/zstd/include)
 
 set(ICU_EXTENSION_FILES
     collation/collation_collator.cpp
@@ -58,9 +45,3 @@ set(ICU_EXTENSION_FILES
     icu-zone-lut.cpp)
 
 build_extension_library(icu NO_WARNINGS ${ICU_EXTENSION_FILES})
-link_threads(icu_extension "")
-install(
-  TARGETS icu_extension
-  EXPORT "${DUCKDB_EXPORT_SET}"
-  LIBRARY DESTINATION "${INSTALL_LIB_DIR}"
-  ARCHIVE DESTINATION "${INSTALL_LIB_DIR}")

@@ -646,6 +646,7 @@ void Transactions::Commit(SessionTransaction& transaction,
     }
   });
   writes.BeforePublish();
+  SDB_PARK_ONCE_ON_FAILURE("pause_commit_before_publish");
   Publish(commit, !transaction.Changes().empty(), true);
   for (const auto& update : transaction.LsnUpdates()) {
     ApplyLsnUpdate(update, commit);

@@ -258,18 +258,11 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       if (object.type == duckdb::CatalogType::TABLE_ENTRY) {
         const auto& table = object.Cast<duckdb::TableCatalogEntry>();
         const auto collect = [&](const duckdb::ParsedExpression& expression) {
-          duckdb::ParsedExpressionIterator::VisitExpression<
-            duckdb::ColumnRefExpression>(
-            expression, [&](const duckdb::ColumnRefExpression& ref) {
-              const auto& name = ref.GetColumnName();
-              if (!table.ColumnExists(name)) {
-                return;
-              }
-              const auto attnum = Attnum(table.GetColumn(name));
-              if (!absl::c_contains(attnums, attnum)) {
-                attnums.push_back(attnum);
-              }
-            });
+          for (const auto attnum : ExpressionAttnums(table, expression)) {
+            if (!absl::c_contains(attnums, attnum)) {
+              attnums.push_back(attnum);
+            }
+          }
         };
         for (const auto& expression : index.parsed_expressions) {
           collect(*expression);

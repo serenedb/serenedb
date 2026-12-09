@@ -88,6 +88,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
@@ -3201,10 +3202,12 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
     }
   };
   const auto selected = [](duckdb::SelectionVector& sel, duckdb::idx_t span,
-                           duckdb::idx_t stride) {
+                           duckdb::idx_t stride, bool on = true) {
     duckdb::idx_t count = 0;
-    for (duckdb::idx_t i = 0; i < span; i += stride) {
-      sel.set_index(count++, i);
+    for (duckdb::idx_t i = 0; i < span; ++i) {
+      if ((i % stride == 0) == on) {
+        sel.set_index(count++, i);
+      }
     }
     return count;
   };
@@ -3227,7 +3230,12 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
         const auto length = irs::OutputOf(*call(fn)).output;
         ASSERT_TRUE(irs::IsLength(length));
         SCOPED_TRACE(static_cast<int>(length));
-        for (const duckdb::idx_t stride : {1, 3, 97}) {
+        for (const auto [stride, on] : {std::pair<duckdb::idx_t, bool>{1, true},
+                                        {3, true},
+                                        {7, true},
+                                        {7, false},
+                                        {97, true}}) {
+          SCOPED_TRACE(absl::StrCat("stride ", stride, on ? " on" : " off"));
           auto state = col->InitScan(r.Ctx());
           irs::SetScanOutput(state, {.output = length});
           for (uint64_t anchor = 0; anchor < kRows;
@@ -3244,7 +3252,7 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
               continue;
             }
             duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-            const auto hits = selected(sel, span, stride);
+            const auto hits = selected(sel, span, stride, on);
             col->GatherDense(state, anchor, sel, hits, span, out);
             for (duckdb::idx_t k = 0; k < hits; ++k) {
               const auto row = anchor + sel.get_index(k);
@@ -3368,10 +3376,12 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
     }
   };
   const auto selected = [](duckdb::SelectionVector& sel, duckdb::idx_t span,
-                           duckdb::idx_t stride) {
+                           duckdb::idx_t stride, bool on) {
     duckdb::idx_t count = 0;
-    for (duckdb::idx_t i = 0; i < span; i += stride) {
-      sel.set_index(count++, i);
+    for (duckdb::idx_t i = 0; i < span; ++i) {
+      if ((i % stride == 0) == on) {
+        sel.set_index(count++, i);
+      }
     }
     return count;
   };
@@ -3398,7 +3408,12 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
         SCOPED_TRACE(absl::StrCat("skip ", args.skip, " take ", args.take));
         const irs::OutputSpec spec{.output = irs::ColumnOutput::Substring,
                                    .args = args};
-        for (const duckdb::idx_t stride : {1, 3, 97}) {
+        for (const auto [stride, on] : {std::pair<duckdb::idx_t, bool>{1, true},
+                                        {3, true},
+                                        {7, true},
+                                        {7, false},
+                                        {97, true}}) {
+          SCOPED_TRACE(absl::StrCat("stride ", stride, on ? " on" : " off"));
           auto state = col->InitScan(r.Ctx());
           state.st.spec = spec;
           for (uint64_t anchor = 0; anchor < kOutputRows;
@@ -3415,7 +3430,7 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
               continue;
             }
             duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-            const auto hits = selected(sel, span, stride);
+            const auto hits = selected(sel, span, stride, on);
             col->GatherDense(state, anchor, sel, hits, span, out);
             for (duckdb::idx_t k = 0; k < hits; ++k) {
               const auto row = anchor + sel.get_index(k);
@@ -3462,7 +3477,7 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
               const auto span =
                 std::min<uint64_t>(kOutputRows - anchor, STANDARD_VECTOR_SIZE);
               duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-              const auto offered = selected(sel, span, stride);
+              const auto offered = selected(sel, span, stride, true);
               duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                                  STANDARD_VECTOR_SIZE};
               const auto kept =

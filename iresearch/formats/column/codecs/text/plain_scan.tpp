@@ -136,16 +136,22 @@ struct PlainScan final : SegmentScanState {
                });
   }
 
+  IRS_FORCE_INLINE idx_t Restart(idx_t e, uint32_t& f) const noexcept {
+    entries.LocateFrame(static_cast<uint32_t>(e), f);
+    const idx_t first = entries.frames[f].first_entry;
+    return first + (e - first) / kChainRestart * kChainRestart;
+  }
+
   template<typename Visit>
   IRS_FORCE_INLINE void ForEachSelectedRun(idx_t start,
                                            const duckdb::SelectionVector& rows,
                                            idx_t count, Visit&& visit) {
     if constexpr (Leaf::kWalksGroups) {
+      auto f = kNoFrame;
       ForEachRun(
         rows, 0, count,
-        [start](idx_t last, idx_t next) IRS_FORCE_INLINE {
-          return (start + next) / kChainRestart * kChainRestart <=
-                 start + last + 1;
+        [&](idx_t last, idx_t next) IRS_FORCE_INLINE {
+          return Restart(start + next, f) <= start + last + 1;
         },
         visit);
     } else {
@@ -156,13 +162,14 @@ struct PlainScan final : SegmentScanState {
   bool WalksPastRows(idx_t start, const duckdb::SelectionVector& rows,
                      idx_t count) {
     if constexpr (Leaf::kWalksGroups) {
+      entries.Open();
+      auto f = kNoFrame;
       uint64_t walked = 0;
-      ForEachSelectedRun(
-        start, rows, count,
-        [&](idx_t, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
-          walked +=
-            start + end - (start + first) / kChainRestart * kChainRestart;
-        });
+      ForEachSelectedRun(start, rows, count,
+                         [&](idx_t, idx_t, idx_t first, idx_t end)
+                           IRS_FORCE_INLINE {
+                             walked += start + end - Restart(start + first, f);
+                           });
       return walked > kWalkedPerRow * count;
     } else {
       return false;
@@ -235,15 +242,16 @@ struct PlainScan final : SegmentScanState {
     ScanFlat<O>(result, 0, start, count);
   }
 
+  static auto EntryAt(idx_t start, const duckdb::SelectionVector& rows) {
+    return [start, sel = rows](idx_t i) { return start + sel.get_index(i); };
+  }
+
   void SelectValues(duckdb::Vector& result, idx_t result_offset, idx_t start,
                     idx_t span, const duckdb::SelectionVector& rows,
                     idx_t count) {
-    const auto entry_at = [start, sel = rows](idx_t i) {
-      return start + sel.get_index(i);
-    };
     entries.Allocate();
-    entries.Open().Select(entries, result, result_offset, count, entry_at,
-                          static_cast<uint32_t>(start),
+    entries.Open().Select(entries, result, result_offset, count,
+                          EntryAt(start, rows), static_cast<uint32_t>(start),
                           static_cast<uint32_t>(start + span));
   }
 
@@ -254,29 +262,12 @@ struct PlainScan final : SegmentScanState {
     if constexpr (O == ColumnOutput::Values) {
       SelectValues(result, result_offset, start, span, rows, count);
     } else if constexpr (O == ColumnOutput::Utf8Length && Leaf::kWalksGroups) {
-      auto* out =
-        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
-      if (!WalksPastRows(start, rows, count)) {
-        ForEachSelectedRun(
-          start, rows, count,
-          [&](idx_t i, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
-            auto k = i;
-            Sizes<O>(static_cast<uint32_t>(start + first),
-                     static_cast<uint32_t>(start + end),
-                     [&](uint32_t e, uint64_t n) IRS_FORCE_INLINE {
-                       if (e == start + rows.get_index(k)) {
-                         out[k++] = static_cast<int64_t>(n);
-                       }
-                     });
-          });
-        return;
-      }
-      auto& values = Scratch(selected, duckdb::LogicalType::VARCHAR);
-      SelectValues(values, 0, start, span, rows, count);
-      const auto* strings = duckdb::FlatVector::GetData<string_t>(values);
-      for (idx_t i = 0; i < count; ++i) {
-        out[i] = Output<ColumnOutput::Utf8Length>::Of(strings[i]);
-      }
+      entries.Allocate();
+      entries.Open().SelectCharLengths(
+        entries,
+        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset,
+        count, EntryAt(start, rows), static_cast<uint32_t>(start),
+        static_cast<uint32_t>(start + span));
     } else if constexpr (IsLength(O)) {
       SelectLengths<O>(
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset,
@@ -311,7 +302,6 @@ struct PlainScan final : SegmentScanState {
   EntryFrames<Shape::Plain, Leaf> entries;
   bool ascii;
   OutputArgs args;
-  std::unique_ptr<VectorScratch> selected;
 };
 
 }  // namespace irs::codecs::text

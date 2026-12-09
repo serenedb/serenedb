@@ -36,6 +36,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -257,8 +258,8 @@ template<typename Impl>
 uint64_t DecodeSuffix(const fsst::Decoder<Impl>& fsst, const char* in,
                       uint64_t enc, uint64_t lcp, std::string& buf) {
   const auto room = enc * fsst::kMaxExpansion;
-  auto* at = Reserve(buf, lcp + room) + lcp;
-  const auto dec = enc == 0 ? 0 : fsst.Decode(in, enc, at, room);
+  auto* at = Reserve(buf, lcp + room + kCopyChunk) + lcp;
+  const auto dec = enc == 0 ? 0 : fsst.DecodePrefix(in, enc, at, room);
   if (dec > room) [[unlikely]] {
     ThrowCorrupted("text", "entry is inconsistent");
   }
@@ -757,7 +758,29 @@ struct Scan {
               uint32_t window_end) {
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count,
                                                                result_offset);
-    auto& arena = duckdb::StringVector::GetStringAllocator(result);
+    if (SelectRows(s, count, entry_at, window_first, window_end,
+                   duckdb::StringVector::GetStringAllocator(result),
+                   [&](auto value)
+                     IRS_FORCE_INLINE { writer.WriteStringRef(value); })) {
+      s.ReferenceHeap(result);
+    }
+  }
+
+  template<typename Frames, typename Entry>
+  void SelectCharLengths(Frames& s, int64_t* out, duckdb::idx_t count,
+                         Entry entry_at, uint32_t window_first,
+                         uint32_t window_end) {
+    SelectRows(s, count, entry_at, window_first, window_end, counted,
+               [&](auto value) IRS_FORCE_INLINE {
+                 *out++ = Output<ColumnOutput::Utf8Length>::Of(value);
+               });
+  }
+
+  template<typename Frames, typename Entry, typename Out, typename Visit>
+  IRS_FORCE_INLINE bool SelectRows(Frames& s, duckdb::idx_t count,
+                                   Entry entry_at, uint32_t window_first,
+                                   uint32_t window_end, Out& buffer,
+                                   Visit&& visit) {
     bool referenced = false;
     auto f = group_frame;
     for (duckdb::idx_t i = 0; i < count;) {
@@ -810,9 +833,9 @@ struct Scan {
               }
               rows |= uint32_t{1} << at % kChainRestart;
             }
-            DecodeRows(
-              s, f, group, rows, 0, arena,
-              [&](uint32_t, std::string_view v) { writer.WriteStringRef(v); });
+            DecodeRows(s, f, group, rows, 0, buffer,
+                       [&](uint32_t, std::string_view v)
+                         IRS_FORCE_INLINE { visit(v); });
           }
           continue;
         }
@@ -820,13 +843,11 @@ struct Scan {
       }
       referenced = true;
       for (; i < j; ++i) {
-        writer.WriteStringRef(s.values[entry_at(i)]);
+        visit(s.values[entry_at(i)]);
       }
     }
     group_frame = f;
-    if (referenced) {
-      s.ReferenceHeap(result);
-    }
+    return referenced;
   }
 
   template<typename Frames>
@@ -853,10 +874,9 @@ struct Scan {
     group_rows[index] = static_cast<uint16_t>(kept | rows);
   }
 
-  template<typename Frames, typename Visit>
+  template<typename Frames, typename Out, typename Visit>
   IRS_FORCE_INLINE void DecodeRows(Frames& s, uint32_t f, uint32_t g,
-                                   uint32_t rows, uint32_t kept,
-                                   duckdb::ArenaAllocator& arena,
+                                   uint32_t rows, uint32_t kept, Out& buffer,
                                    Visit&& visit) {
     const auto restart = s.frames[f].first_entry + g * kChainRestart;
     const uint32_t n = std::bit_width(rows);
@@ -900,7 +920,7 @@ struct Scan {
       capacity +=
         (decode & row) * (lcp[i] + uint64_t{enc[i]} * fsst::kMaxExpansion);
     }
-    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity + kCopyChunk));
+    auto* out = Reserve(buffer, capacity + kCopyChunk);
     uint64_t written = 0;
     const char* prev = nullptr;
     uint64_t prev_len = 0;
@@ -944,9 +964,10 @@ struct Scan {
         copy(at, lcp[i]);
       }
       const auto room = capacity - (written + lcp[i]);
-      const auto dec = enc[i] == 0 ? 0
-                                   : decoder.Decode(s.Data() + off[i], enc[i],
-                                                    at + lcp[i], room);
+      const auto dec =
+        enc[i] == 0
+          ? 0
+          : decoder.DecodePrefix(s.Data() + off[i], enc[i], at + lcp[i], room);
       if (dec > room) [[unlikely]] {
         ThrowCorrupted("text", "entry is inconsistent");
       }
@@ -956,7 +977,9 @@ struct Scan {
       written += prev_len;
       visit(i, std::string_view{at, prev_len});
     }
-    arena.ShrinkHead(capacity + kCopyChunk - written);
+    if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
+      buffer.ShrinkHead(capacity + kCopyChunk - written);
+    }
   }
 
   template<typename Frames>
@@ -1086,6 +1109,7 @@ struct Scan {
   uint32_t group_frame = kNoFrame;
   std::string probe;
   std::string chain;
+  std::string counted;
 };
 
 template<typename Impl>

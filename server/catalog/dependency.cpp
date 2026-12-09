@@ -94,12 +94,7 @@ bool HasColumn(const duckdb::CatalogEntry& relation,
   SDB_ASSERT(relation.type == duckdb::CatalogType::VIEW_ENTRY);
   const auto columns =
     relation.Cast<duckdb::ViewCatalogEntry>().GetColumnInfo();
-  const duckdb::IdentifierEquality same{
-    relation.ParentCatalog().IsCaseSensitive()};
-  return !columns ||
-         absl::c_any_of(columns->names, [&](const duckdb::Identifier& name) {
-           return same(name, column);
-         });
+  return !columns || absl::c_linear_search(columns->names, column);
 }
 
 size_t ColumnPart(const duckdb::CatalogEntry& relation,

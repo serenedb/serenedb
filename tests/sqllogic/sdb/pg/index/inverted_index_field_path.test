@@ -602,3 +602,20 @@ SELECT pg_get_indexdef('fp_quote_idx'::regclass) AS def
 ----
 def
 CREATE INDEX fp_quote_idx ON public.fp_quote USING inverted (id, (CAST((meta)."it's" AS VARCHAR)))
+
+# A view's column matches a qualified reference in any case.
+
+statement ok
+CREATE TABLE fp_vt (id INT, t VARCHAR)
+
+statement ok
+CREATE VIEW fp_vv AS SELECT id, t AS "Tag" FROM fp_vt
+
+statement ok
+CREATE INDEX fp_vv_c ON fp_vv USING inverted (id, fp_vv.tag)
+
+query
+SELECT split_part(pg_get_indexdef('fp_vv_c'::regclass), ' WITH ', 1) AS def
+----
+def
+CREATE INDEX fp_vv_c ON public.fp_vv USING inverted (id, tag)

@@ -81,8 +81,8 @@ bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
 }
 
 uint64_t PrefixRowBytes(uint64_t bytes, uint64_t rows) noexcept {
-  return std::max<uint64_t>(
-    1, (bytes << kPrefixRowBits) / std::max<uint64_t>(1, rows));
+  const auto n = std::max<uint64_t>(1, rows);
+  return std::max<uint64_t>(1, ((bytes << kPrefixRowBits) + n - 1) / n);
 }
 
 struct GatherBands {
@@ -486,9 +486,10 @@ uint64_t ColumnReader::AheadBytes(size_t block,
       !fn.reads_prefix(m.statistics, s.reads)) {
     return m.byte_size;
   }
+  constexpr uint64_t kRoundUp = (uint64_t{1} << kPrefixRowBits) - 1;
   return std::min<uint64_t>(
-    m.byte_size, ((m.tuple_count * s.prefix_row_bytes) >> kPrefixRowBits) +
-                   duckdb::PageResidency::PAGE_SIZE);
+    m.byte_size,
+    (m.tuple_count * s.prefix_row_bytes + kRoundUp) >> kPrefixRowBits);
 }
 
 void SetScanOutput(ColumnReader::ScanState& s, const OutputSpec& output,

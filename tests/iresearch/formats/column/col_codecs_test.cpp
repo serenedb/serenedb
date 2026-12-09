@@ -537,25 +537,25 @@ TEST_F(ColCodecsTest, AnFsst12TableImportedForAnotherFileIsNotReused) {
   irs::codecs::SharedScanState slot;
   first_segment->shared_state = &slot;
   second_segment->shared_state = &slot;
-  irs::codecs::ColumnScanState first_state;
-  first_state.scan_state =
-    first_segment->function.init_scan(*first_segment, first_state.spec);
+  const auto rows =
+    std::min<duckdb::idx_t>(second_segment->count, STANDARD_VECTOR_SIZE);
+  const auto scan = [&](const irs::codecs::ColumnSegment& segment) {
+    irs::codecs::ColumnScanState state;
+    state.scan_state = segment.function.init_scan(segment, state.spec);
+    duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+    segment.function.scan(segment, state, rows, out, 0,
+                          duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+    for (duckdb::idx_t k = 0; k < rows; ++k) {
+      ExpectRow(out, k, k, value);
+    }
+  };
+  scan(*first_segment);
   ASSERT_EQ(slot.file_id, first_segment->cache_slot.file_id);
   const auto first_table = slot.decoded;
   ASSERT_TRUE(first_table);
-  irs::codecs::ColumnScanState second_state;
-  second_state.scan_state =
-    second_segment->function.init_scan(*second_segment, second_state.spec);
+  scan(*second_segment);
   EXPECT_EQ(slot.file_id, second_segment->cache_slot.file_id);
   EXPECT_NE(slot.decoded, first_table);
-  const auto rows =
-    std::min<duckdb::idx_t>(second_segment->count, STANDARD_VECTOR_SIZE);
-  duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-  second_segment->function.scan(*second_segment, second_state, rows, out, 0,
-                                duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-  for (duckdb::idx_t k = 0; k < rows; ++k) {
-    ExpectRow(out, k, k, value);
-  }
 }
 
 TEST(FsstEncoderTest, BatchesEncodeLikeSingleStrings) {
@@ -3141,10 +3141,13 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
   constexpr uint64_t kRows = kOutputRows;
   constexpr uint64_t kRowGroup = kOutputRowGroup;
   const auto values = OutputValues();
-  const auto length_fn =
-    duckdb::LengthFun::GetFunctions().GetFunctionByOffset(0);
-  const auto octet_fn =
-    duckdb::OctetLengthFun::GetFunctions().GetFunctionByOffset(0);
+  const auto named = [](const duckdb::ScalarFunctionSet& set) {
+    auto fn = *set.GetFunctionByOffset(0);
+    fn.SetName(set.name);
+    return fn;
+  };
+  const auto length_fn = named(duckdb::LengthFun::GetFunctions());
+  const auto octet_fn = named(duckdb::OctetLengthFun::GetFunctions());
   const auto call = [](const auto& fn) {
     duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> children;
     children.push_back(duckdb::make_uniq<duckdb::BoundReferenceExpression>(

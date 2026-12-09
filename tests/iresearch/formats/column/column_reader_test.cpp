@@ -2935,6 +2935,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
   constexpr uint32_t kRgSize = 4 * STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 8 * kRgSize;
   constexpr irs::field_id kS = 1;
+  constexpr irs::field_id kNext = 2;
   const auto value = [](uint64_t row) {
     if (row % 13 == 0) {
       return std::string{};
@@ -2954,14 +2955,21 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       auto& cw =
         w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
                      {.row_group_size = kRgSize, .compression = codec});
+      auto& next = w.OpenColumn(kNext, duckdb::LogicalType::BIGINT,
+                                {.row_group_size = kRgSize});
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
         duckdb::Vector vs{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
         auto* ds = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vs);
+        duckdb::Vector vn{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+        auto* dn = duckdb::FlatVector::GetDataMutable<int64_t>(vn);
         for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
           ds[k] = duckdb::StringVector::AddString(vs, value(pos + k));
+          dn[k] = static_cast<int64_t>((pos + k) * 0x9E3779B97F4A7C15ULL);
         }
         duckdb::FlatVector::SetSize(vs, STANDARD_VECTOR_SIZE);
+        duckdb::FlatVector::SetSize(vn, STANDARD_VECTOR_SIZE);
         cw.Append(vs, STANDARD_VECTOR_SIZE);
+        next.Append(vn, STANDARD_VECTOR_SIZE);
       }
       w.Commit(0);
     }

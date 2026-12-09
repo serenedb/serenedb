@@ -1,0 +1,39 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsd_upper AS split_text(case := 'upper');
+
+
+statement ok
+CREATE FUNCTION dsd_lexize(x text) RETURNS text[] LANGUAGE sql SET search_path = '' AS $$ SELECT ts_lexize(split_text() | 'public.dsd_upper', x) $$;
+
+
+statement ok
+CREATE DATABASE dsd_other_${__DATABASE__};
+
+
+statement ok
+USE dsd_other_${__DATABASE__};
+
+
+query
+SELECT ${__DATABASE__}.public.dsd_lexize('a b') AS tokens;
+----
+tokens
+{A,B}
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE dsd_other_${__DATABASE__};
+
+
+statement ok
+DROP FUNCTION dsd_lexize(text);
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dsd_upper;

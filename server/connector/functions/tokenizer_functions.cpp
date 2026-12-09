@@ -49,7 +49,6 @@
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/client_context_state.hpp>
 #include <duckdb/main/database.hpp>
-#include <duckdb/main/database_manager.hpp>
 #include <duckdb/parser/expression/cast_expression.hpp>
 #include <duckdb/parser/expression/columnref_expression.hpp>
 #include <duckdb/parser/expression/constant_expression.hpp>
@@ -1637,7 +1636,7 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
     auto home =
       binder.EntryRetriever().GetSearchPath().GetDefault().GetCatalog();
     if (duckdb::IsInvalidCatalog(home)) {
-      home = duckdb::DatabaseManager::TryGetDefaultDatabase(context);
+      home = binder.EntryRetriever().DefaultCatalog();
     }
     if (entry->ParentCatalog().GetName() != home) {
       catalog::ThrowCrossDatabaseReference(context, *entry);

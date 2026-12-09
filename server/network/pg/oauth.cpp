@@ -312,6 +312,10 @@ std::shared_ptr<const Provider> GetProvider(const hba::OauthOptions& options,
   {
     absl::MutexLock lock{&gProviders.mutex};
     entry = &gProviders.by_issuer[options.issuer];
+    cached = entry->provider;
+    if (cached && (!refresh || !entry->idle)) {
+      return cached;
+    }
     gProviders.mutex.Await(absl::Condition(&entry->idle));
     cached = entry->provider;
     const auto now = std::chrono::steady_clock::now();

@@ -494,7 +494,7 @@ def run(binary):
         su("SET hba = $$local all all ldap ldapserver=localhost "
            f"ldapport={directory.port} ldaptls=1 ldapprefix=\"uid=\" "
            "ldapsuffix=\",ou=people,dc=example,dc=com\"$$")
-        directory.inject = ldap_result(99, 0x61, 0)
+        directory.inject = ldap_result(2, 0x61, 0)
         check("ldap starttls, plaintext reply injected before the handshake",
               login(f"{local} user=alice", "nope").endswith(
                   'FATAL:  LDAP authentication failed for user "alice"'),

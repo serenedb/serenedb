@@ -59,13 +59,13 @@ SHOW ALL TABLES;
 # DOCS_TEST: example_003
 
 statement ok
-DETACH IF EXISTS db61;
+DROP DATABASE IF EXISTS db61;
 
 statement ok
-ATTACH ':memory:' AS db61;
+CREATE DATABASE db61;
 
 statement ok
-CREATE TABLE db61.main.main_tbl (u VARCHAR);
+CREATE TABLE db61.public.main_tbl (u VARCHAR);
 
 statement ok
 CREATE SCHEMA db61.s1;
@@ -74,7 +74,7 @@ statement ok
 CREATE TABLE db61.s1.schema_tbl (v VARCHAR);
 
 # DOCS_TEST_RAW
-#| ATTACH ':memory:' AS db;
+#| CREATE DATABASE db;
 #|
 #| CREATE TABLE db.main_tbl (u VARCHAR);
 #|
@@ -104,4 +104,4 @@ name
 schema_tbl
 
 statement ok
-DETACH IF EXISTS db61;
+DROP DATABASE IF EXISTS db61;

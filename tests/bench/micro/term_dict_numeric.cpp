@@ -652,7 +652,7 @@ void Register(Variant v) {
 }
 
 int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
 
   for (const auto lists : {Lists::Singles, Lists::Clustered}) {
     for (size_t s = 0; s != std::size(kShapeNames); ++s) {

@@ -36,6 +36,7 @@
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/compression.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
@@ -234,8 +235,7 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   delta.rows.push_back(std::move(rows));
   auto record = Record(delta);
 
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
+  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   auto& context = *connection.context;
   sdb::search::StoreReplay replay;
   duckdb::MemoryStream stream{
@@ -261,8 +261,7 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
   }
   auto record = Record(delta);
 
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
+  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
@@ -293,8 +292,7 @@ StoreDelta Added(duckdb::StorageVersion columns, duckdb::StorageVersion index) {
 
 std::optional<irs::SegmentFiles> Replayed(std::string record,
                                           duckdb::StorageVersion file) {
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
+  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   auto& context = *connection.context;
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
@@ -418,8 +416,7 @@ TEST(SearchLogEntry, AReplayWithoutATableChecksNoPart) {
     record = Record(Added(kThisBuild, kThisBuild));
   }
   const sdb::test::FakeBuild newer{2, 2, 2};
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
+  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};

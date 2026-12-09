@@ -601,10 +601,10 @@ bool RegisterAll() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     gIndexes = {};
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
   irs::InitOptimizeRules();
   benchmark::Initialize(&argc, argv);

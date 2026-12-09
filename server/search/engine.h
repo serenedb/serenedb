@@ -64,7 +64,7 @@ class SearchEngine final {
   }
 
   explicit SearchEngine(Runtime& runtime);
-  ~SearchEngine() { gInstance = nullptr; }
+  ~SearchEngine() { gInstance = _previous; }
 
   void Start();
   void Stop();
@@ -124,6 +124,7 @@ class SearchEngine final {
   }
 
  private:
+  SearchEngine* _previous;
   Runtime& _runtime;
   irs::Workers _build_workers;
   irs::Workers _manual_workers;

@@ -34,6 +34,7 @@
 #include <thread>
 #include <vector>
 
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -65,7 +66,7 @@ TEST_F(IndexInputTest, pins_outlive_evictions) {
   duckdb::DBConfig config;
   config.options.maximum_memory = (kBlocks + 4) * kBlock;
   config.options.temporary_directory = (test_dir() / "spill").string();
-  duckdb::DuckDB db{nullptr, &config};
+  duckdb::DuckDB db = tests::NewInstance(config);
   duckdb::ExternalFileCache cache{*db.instance};
   auto file = cache.CreateUnbackedFile("memory://block_input_test/stable");
   AppendBlocks(file, kBlocks);
@@ -127,7 +128,7 @@ TEST_F(IndexInputTest, reads_wait_for_an_eviction_writing_a_temporary_copy) {
   duckdb::DBConfig config;
   config.options.maximum_memory = 4 * kBlock;
   config.options.temporary_directory = (test_dir() / "spill").string();
-  duckdb::DuckDB db{nullptr, &config};
+  duckdb::DuckDB db = tests::NewInstance(config);
   duckdb::ExternalFileCache cache{*db.instance};
   auto file = cache.CreateUnbackedFile("memory://block_input_test/unloading");
   AppendBlocks(file, 2);
@@ -152,7 +153,7 @@ TEST_F(IndexInputTest, reads_wait_for_another_reader_loading_a_spilled_block) {
   duckdb::DBConfig config;
   config.options.maximum_memory = 4 * kBlock;
   config.options.temporary_directory = (test_dir() / "spill").string();
-  duckdb::DuckDB db{nullptr, &config};
+  duckdb::DuckDB db = tests::NewInstance(config);
   duckdb::ExternalFileCache cache{*db.instance};
   auto file = cache.CreateUnbackedFile("memory://block_input_test/loading");
   AppendBlocks(file, 2);

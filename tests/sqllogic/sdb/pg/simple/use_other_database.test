@@ -2,11 +2,11 @@ control substitution on
 
 
 statement ok
-ATTACH ':memory:' AS uad_${__DATABASE__};
+CREATE DATABASE uad_${__DATABASE__};
 
 
 statement ok
-CREATE TABLE uad_${__DATABASE__}.main.t (a INTEGER);
+CREATE TABLE uad_${__DATABASE__}.public.t (a INTEGER);
 
 
 statement ok
@@ -53,4 +53,4 @@ t
 
 
 statement ok
-DETACH uad_${__DATABASE__};
+DROP DATABASE uad_${__DATABASE__};

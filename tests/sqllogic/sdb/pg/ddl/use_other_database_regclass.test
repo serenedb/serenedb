@@ -1,23 +1,23 @@
 control substitution on
 
 statement ok
-DETACH IF EXISTS uar_${__DATABASE__};
+DROP DATABASE IF EXISTS uar_${__DATABASE__};
 
 
 statement ok
-ATTACH ':memory:' AS uar_${__DATABASE__};
+CREATE DATABASE uar_${__DATABASE__};
 
 
 statement ok
-CREATE OR REPLACE TABLE uar_${__DATABASE__}.main.uar_t (a integer);
+CREATE TABLE uar_${__DATABASE__}.public.uar_t (a integer);
 
 
-connection attached
+connection other
 statement ok
 USE uar_${__DATABASE__};
 
 
-connection attached
+connection other
 query
 SELECT 'pg_class'::regclass;
 ----
@@ -25,14 +25,15 @@ regclass
 pg_class
 
 
-connection attached
-statement error
+connection other
+query
 SELECT 'uar_t'::regclass;
 ----
-db error: ERROR: relation "uar_t" does not exist
+regclass
+uar_t
 
 
-connection attached
+connection other
 query
 SELECT 'information_schema.tables'::regclass;
 ----
@@ -40,12 +41,12 @@ regclass
 information_schema.tables
 
 
-connection attached
+connection other
 statement ok
-SET search_path = pg_catalog, main;
+SET search_path = pg_catalog, public;
 
 
-connection attached
+connection other
 query
 SELECT 'pg_class'::regclass;
 ----
@@ -53,10 +54,10 @@ regclass
 pg_class
 
 
-connection attached
+connection other
 statement ok
 USE ${__DATABASE__};
 
 
 statement ok
-DETACH uar_${__DATABASE__};
+DROP DATABASE uar_${__DATABASE__};

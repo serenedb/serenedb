@@ -35,6 +35,8 @@
 #include <thread>
 #include <vector>
 
+#include "test_resources.hpp"
+
 namespace {
 
 struct SharedTestObject final : duckdb::ObjectCacheEntry {
@@ -58,7 +60,7 @@ struct SharedTestObject final : duckdb::ObjectCacheEntry {
 struct SharedObjectCacheTest : ::testing::Test {
   static constexpr duckdb::idx_t kObjectSize = 1024 * 1024;
 
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = tests::NewInstance();
   duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
   duckdb::BufferPool& pool{
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool()};

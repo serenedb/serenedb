@@ -1041,11 +1041,11 @@ def test_eqp(shell):
 def test_databases(shell):
     test = (
         ShellTest(shell)
-        .statement("ATTACH ':memory:' AS xx")
+        .statement("CREATE DATABASE xx")
         .statement(".databases")
     )
     result = test.run()
-    result.check_stdout('memory')
+    result.check_stdout('postgres')
     result.check_stdout('xx')
 
 @pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")

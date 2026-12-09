@@ -13,7 +13,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 ## Standard `VACUUM` and `ANALYZE`
 
-On a SereneDB table, `VACUUM` and `ANALYZE` without the options below do no work — they are accepted purely for PostgreSQL compatibility. On a table of an attached DuckDB database, `VACUUM table` and `ANALYZE table` recompute the table's statistics.
+On a SereneDB table, `VACUUM` and `ANALYZE` without the options below do no work — they are accepted purely for PostgreSQL compatibility.
 
 The bare form:
 
@@ -82,7 +82,7 @@ Each option applies at the scope named by its suffix and takes the matching obje
 
 Object names may be qualified, for example `VACUUM (FLUSH_TABLE) mydb.public.articles`. The `*_ALL` scopes take no argument and cover every database of the server but not attached databases.
 
-The statistics of a table and its indexes follow its segments as they are written and compacted, so there is no option to recompute them. To recompute the statistics of a table in an attached DuckDB database, run [`ANALYZE`](../analyze.md) on it.
+The statistics of a table and its indexes follow its segments as they are written and compacted, so there is no option to recompute them.
 
 A table you lack the `MAINTAIN` privilege on is skipped with a warning such as `permission denied to compact "articles", skipping it`; an index is maintained under the privileges of its table or view. A read-only database, such as one attached with `READ_ONLY`, refuses the options that name an object.
 
@@ -98,7 +98,7 @@ The `vacuum_rebuild_indexes` setting, which governs index rebuilds in attached D
 
 ## Reclaiming Space
 
-`VACUUM` without options does not reclaim space. `COMPACT_*` rewrites a table's segments without the rows deleted from it. In an attached in-memory DuckDB database, use the `CHECKPOINT` statement.
+`VACUUM` without options does not reclaim space. `COMPACT_*` rewrites a table's segments without the rows deleted from it.
 
 ## Syntax
 

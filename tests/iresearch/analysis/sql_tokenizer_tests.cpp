@@ -252,15 +252,16 @@ TEST(SqlTokenizerTest, bindErrors) {
 
 TEST(SqlTokenizerTest, userMacroRejected) {
   duckdb::Connection conn{irs::DuckDBEngine::Instance().instance()};
-  auto res = conn.Query("ATTACH ':memory:' AS sql_tok_userdb");
+  auto res = conn.Query("CREATE DATABASE sql_tok_userdb");
   ASSERT_FALSE(res->HasError()) << res->GetError();
   res = conn.Query(
-    "CREATE OR REPLACE MACRO sql_tok_userdb.main.sql_tok_test_up(x) AS "
+    "CREATE OR REPLACE MACRO sql_tok_userdb.public.sql_tok_test_up(x) AS "
     "upper(x)");
   ASSERT_FALSE(res->HasError()) << res->GetError();
 
-  ASSERT_THROW(tests::Bound(Sql("sql_tok_userdb.main.sql_tok_test_up(input)")),
-               irs::SqlException);
+  ASSERT_THROW(
+    tests::Bound(Sql("sql_tok_userdb.public.sql_tok_test_up(input)")),
+    irs::SqlException);
 
   irs::analysis::BindContext ctx{
     .client = *conn.context,

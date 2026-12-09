@@ -23,61 +23,28 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/main/database_manager.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <iresearch/utils/static_strings.hpp>
-#include <optional>
 #include <string>
 
 #include "app/command.h"
+#include "app/embedded.h"
 #include "docs/docs_shell_backend.h"
 #include "iresearch/shell/duckdb_shell.hpp"
-#include "jobs/scheduler.h"
 #include "pg/serialize.h"
-#include "query/server_engine.h"
-#include "runtime/runtime.h"
 #include "server/utils/message_buffer.h"
-#include "storage/storage.h"
 
 namespace sdb::app {
 namespace {
 
-struct ShellServices {
-  explicit ShellServices(bool client)
-    : storage{runtime, {.default_database = !client}} {}
-
-  Runtime runtime{ReadIoThreads()};
-  Storage storage;
-  JobScheduler jobs{runtime};
-};
-
-std::optional<ShellServices> gShellServices;
 duckdb_shell::ShellSubcommand gShellSubcommand =
   duckdb_shell::ShellSubcommand::SHELL;
 
 duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine() {
-  auto& engine = irs::DuckDBEngine::Instance();
-  const bool client = gShellSubcommand == duckdb_shell::ShellSubcommand::PSQL;
-  if (!gShellServices) {
-    engine.Initialize(&server::query::ConfigureShellDBConfig);
-    server::query::RegisterServerExtensions(engine.instance());
-    gShellServices.emplace(client);
-  }
-  auto& db = engine.instance();
-  if (!client) {
-    duckdb::DatabaseManager::Get(db).SetDefaultDatabase(
-      duckdb::Identifier{irs::StaticStrings::kDefaultDatabase});
-  }
-  return db.shared_from_this();
+  StartEmbedded(gShellSubcommand != duckdb_shell::ShellSubcommand::PSQL);
+  return irs::DuckDBEngine::Instance().instance().shared_from_this();
 }
 
-void CloseShellEngine() {
-  if (!gShellServices) {
-    return;
-  }
-  gShellServices.reset();
-  irs::DuckDBEngine::Instance().Shutdown();
-}
+void CloseShellEngine() { StopEmbedded(); }
 
 void RenderShellText(duckdb::ClientContext& client, duckdb::DataChunk& input,
                      duckdb::DataChunk& output) {

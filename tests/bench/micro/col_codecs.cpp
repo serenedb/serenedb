@@ -448,7 +448,7 @@ void Register() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   Register();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
@@ -457,7 +457,7 @@ static int Main(int argc, char** argv) {
     std::error_code ec;
     std::filesystem::remove_all(SegRoot(), ec);
   }
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

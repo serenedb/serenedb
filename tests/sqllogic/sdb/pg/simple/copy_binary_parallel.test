@@ -495,24 +495,12 @@ COPY (SELECT * FROM cbp_src ORDER BY id) TO '${__TEST_DIR__}/cbp_sorted.bin' (FO
 
 
 statement ok
-ATTACH ':memory:' AS cbp_ordered_db;
-
-
-statement ok
-CREATE TABLE cbp_ordered_db.main.cbp_ordered (id INTEGER, payload BYTEA);
-
-
-statement ok
 SET SESSION preserve_insertion_order = true;
-
-
-statement count 200000
-COPY cbp_ordered_db.main.cbp_ordered FROM '${__TEST_DIR__}/cbp_sorted.bin' (FORMAT binary);
 
 
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE id <> position - 1) AS moved
-FROM (SELECT id, row_number() OVER () AS position FROM cbp_ordered_db.main.cbp_ordered);
+FROM (SELECT id, row_number() OVER () AS position FROM read_binary('${__TEST_DIR__}/cbp_sorted.bin', columns := {'id': 'INTEGER', 'payload': 'BYTEA'}));
 ----
 n	moved
 200000	0
@@ -520,7 +508,3 @@ n	moved
 
 statement ok
 RESET SESSION preserve_insertion_order;
-
-
-statement ok
-DETACH cbp_ordered_db;

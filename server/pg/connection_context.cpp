@@ -668,9 +668,7 @@ void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {
   for (auto& db : written) {
     const auto& name = db.get().GetName();
     if (db.get().GetCatalog().Cast<catalog::SereneDBCatalog>().IsDropped()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
-                      ERR_MSG("database \"", name.GetIdentifierName(),
-                              "\" was dropped by another transaction"));
+      catalog::ThrowDroppedDatabase(name);
     }
     auto& cluster = catalog::ClusterOf(*this);
     if (!cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)

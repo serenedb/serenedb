@@ -1,0 +1,72 @@
+control substitution on
+
+statement ok
+CREATE DATABASE srdd_db;
+
+
+statement ok
+CREATE SEQUENCE srdd_db.public.srdd_seq;
+
+
+connection reserver
+statement ok
+BEGIN;
+
+
+connection reserver
+query
+SELECT nextval('srdd_db.public.srdd_seq') AS v;
+----
+v
+1
+
+
+connection dropper
+statement ok
+DROP DATABASE srdd_db;
+
+
+connection reserver
+query
+SELECT max(nextval('srdd_db.public.srdd_seq')) AS v FROM range(100);
+----
+v
+101
+
+
+connection reserver
+query
+SELECT setval('srdd_db.public.srdd_seq', 500) AS v;
+----
+v
+500
+
+
+connection reserver
+statement error
+COMMIT;
+----
+db error: ERROR: database "srdd_db" was dropped by another transaction
+
+
+connection dropper
+statement ok
+CHECKPOINT;
+
+
+connection dropper
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+connection dropper
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n FROM pg_database WHERE datname = 'srdd_db';
+----
+n
+0

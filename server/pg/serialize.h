@@ -31,6 +31,7 @@
 #include <limits>
 #include <memory>
 #include <tz_calendar.hpp>
+#include <utility>
 
 #include "pg/catalog/utils/session.h"
 #include "query/config.h"
@@ -68,13 +69,14 @@ enum class ArrayWrap : uint8_t {
 };
 
 struct RecordSerializers {
+  duckdb::LogicalType type;
   std::vector<SerializationFunction> functions;
   std::vector<uint64_t> oids;  // populated for binary, empty for text
   ArrayWrap array_wrap = ArrayWrap::ByValue;
 };
 
-using TypesSerializationCache =
-  irs::containers::NodeHashMap<const duckdb::LogicalType*, RecordSerializers>;
+using TypesSerializationCache = irs::containers::NodeHashMap<
+  std::pair<VarFormat, const duckdb::LogicalTypeInfo*>, RecordSerializers>;
 
 struct SerializationCaches {
   TypesSerializationCache types;

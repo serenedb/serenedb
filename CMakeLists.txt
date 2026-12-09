@@ -36,7 +36,6 @@ endif()
 # moving that release line forward: 26.09.1.1 follows 26.09.1 and leaves
 # 26.09.2 free for the next ordinary release.
 #
-# MAJOR and MINOR are derived from the UTC clock at configure time.
 # PATCH defaults to 0; pass -DSERENEDB_VERSION_PATCH=N or N.M for releases.
 #
 # These are mapped to the following variables:
@@ -46,9 +45,8 @@ endif()
 # SERENEDB_VERSION_PATCH        = PATCH
 # SERENEDB_VERSION_RELEASE_TYPE = "lts" or empty
 
-# Derive MAJOR and MINOR from the UTC clock at configure time
-string(TIMESTAMP SERENEDB_VERSION_MAJOR "%y" UTC)
-string(TIMESTAMP SERENEDB_VERSION_MINOR "%m" UTC)
+set(SERENEDB_VERSION_MAJOR "26")
+set(SERENEDB_VERSION_MINOR "11")
 
 if(NOT DEFINED SERENEDB_VERSION_PATCH)
     set(SERENEDB_VERSION_PATCH "0")

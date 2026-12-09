@@ -1547,10 +1547,13 @@ IRS_FORCE_INLINE SerializationCaches& Caches(SerializationContext& context) {
 template<VarFormat Format>
 const RecordSerializers& GetSerializersCache(
   SerializationContext& context, const duckdb::LogicalType& struct_type) {
-  auto [it, inserted] = Caches(context).types.try_emplace(&struct_type);
+  auto [it, inserted] = Caches(context).types.try_emplace(
+    std::pair{Format, &struct_type.GetTypeInfo()});
   if (inserted) {
+    it->second.type = struct_type;
     FillSerializers<Format>(context, struct_type, it->second);
   }
+  SDB_ASSERT(it->second.type == struct_type);
   return it->second;
 }
 

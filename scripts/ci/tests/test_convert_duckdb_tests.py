@@ -970,6 +970,18 @@ def test_a_require_env_today_s_ci_never_met_drops_the_file(source, tmp_path):
     assert out.drop.endswith("today's CI sets S3_TEST_SERVER_AVAILABLE to 1")
 
 
+def test_an_extension_test_reads_duckdb_s_data_where_the_extension_lacks_it(source, tmp_path, monkeypatch):
+    conv = source("duckdb_httpfs")
+    core = tmp_path / "core"
+    for path in (core / "data" / "core.csv", tmp_path / "data" / "own.csv"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("a\n1\n")
+    monkeypatch.setattr(conv, "SERENED_DUCKDB", core)
+    out = convert_text(conv, tmp_path, "statement ok\nSELECT * FROM 'data/core.csv', 'data/own.csv'\n")
+    assert sql_of(conv, out) == ["SELECT * FROM '${TEST_RESOURCES}/duckdb/data/core.csv', "
+                                 "'${TEST_RESOURCES}/duckdb_httpfs/data/own.csv'"]
+
+
 def test_a_require_env_of_an_s3_test_takes_the_minio_service(source, tmp_path):
     conv = source("duckdb_httpfs")
     out = convert_text(conv, tmp_path, "require-env S3_TEST_SERVER_AVAILABLE 1\n\nrequire-env DUCKDB_S3_ENDPOINT\n\n"
@@ -1018,6 +1030,12 @@ def test_a_postgres_test_attaching_the_fixture_database_without_require_env_take
 def test_an_unbound_identifier_as_a_table_function_argument_is_its_name_as_a_string(conv, tmp_path, sql, expected):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n")
     assert sql_of(conv, out) == [expected]
+
+
+def test_a_default_schema_of_an_iceberg_attach_is_the_file_s_own_namespace(conv):
+    sql = "ATTACH '' AS my_datalake (TYPE ICEBERG, DEFAULT_SCHEMA '{}')"
+    assert conv.rename_namespaces(sql.format("bronze"), {"bronze"}) == sql.format("bronze_${__DATABASE__}")
+    assert conv.rename_namespaces(sql.format("missing"), {"bronze"}) == sql.format("missing")
 
 
 def test_an_iceberg_catalog_test_opens_with_the_fixture_s_on_init_and_namespaces_of_its_own(source, tmp_path):

@@ -636,6 +636,7 @@ def rename_namespaces(sql, names):
             return m.group(0)
         return m.group(1) + m.group(2) + m.group(3) + "_${__DATABASE__}"
 
+    sql = re.sub(r"(\bDEFAULT_SCHEMA\s+)(')([A-Za-z_]\w*)", one, sql, flags=re.I)
     return re.sub(r'(?<![\w$])(' + ICEBERG_ALIAS + r'\s*\.\s*)("?)([A-Za-z_]\w*)', one, sql, flags=re.I)
 
 
@@ -706,7 +707,12 @@ class Converter:
     def data_path(self, path):
         if not path.startswith(DATA_ROOTS) or path in DATA_ROOTS:
             return None
-        self.data.setdefault(DATA + "/" + path, set()).update(self.expand(path))
+        paths = self.expand(path)
+        if SOURCE != "duckdb" and not any(glob.glob(str(self.duckdb / p)) for p in paths) and any(
+                glob.glob(str(SERENED_DUCKDB / p)) for p in paths):
+            self.change(0, f"`{path}` is DuckDB's own data, which the extension's tests read in today's CI")
+            return "${TEST_RESOURCES}/duckdb/" + path
+        self.data.setdefault(DATA + "/" + path, set()).update(paths)
         return DATA + "/" + path
 
     def keep_read_data(self):

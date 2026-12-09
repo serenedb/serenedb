@@ -57,6 +57,29 @@ def _run_shell_with_data(sql: str, stdin_data: bytes, *,
     )
 
 
+def test_json_union_with_limited_file_descriptors(tmp_path: Path) -> None:
+    resource = pytest.importorskip("resource")
+    for i in range(120):
+        data = f'{{"id":{i}}}\n'.encode()
+        if i % 2:
+            (tmp_path / f"{i}.json.gz").write_bytes(gzip.compress(data))
+        else:
+            (tmp_path / f"{i}.json").write_bytes(data)
+
+    def limit_files():
+        _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))
+
+    result = subprocess.run(
+        [SERENEDB_BIN, "shell", "-X", "-A", "-t", "-c",
+         f"SET threads=2; SELECT count(*), sum(id) FROM read_json('{tmp_path}/*.json*', "
+         "columns={id:'INT'}, records=true, union_by_name=true)"],
+        preexec_fn=limit_files, capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "120|7140"
+
+
 def test_shell_copy_from_stdin_csv(tmp_path: Path) -> None:
     """COPY FROM STDIN with CSV data piped on the shell's stdin.
 

@@ -222,3 +222,19 @@ query
 SELECT * FROM donsimon ORDER BY 1, 2;
 ----
 202 values hashing to 023b58aa7a21f0c2699ccde3252f77b1
+
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/deadinside.parquet'))
+TO '${__TEST_DIR__}/plain.parquet.gz' (FORMAT blob, COMPRESSION none);
+
+
+query
+SELECT count(*) AS n FROM read_parquet('${__TEST_DIR__}/plain.parquet.gz');
+----
+n
+100
+
+
+statement count 100
+COPY donsimon FROM '${__TEST_DIR__}/plain.parquet.gz';

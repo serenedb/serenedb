@@ -54,3 +54,83 @@ t
 
 statement ok
 DETACH uad_${__DATABASE__};
+
+
+statement count 1
+COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/attached.csv.gz' (FORMAT csv, HEADER true);
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/attached.csv.gz' AS tab_${__DATABASE__};
+
+
+query
+SELECT id FROM tab_${__DATABASE__}.main.file;
+----
+id
+42
+
+
+statement ok
+DETACH tab_${__DATABASE__};
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/attached.duckdb' AS db_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE db_${__DATABASE__}.main.saved AS SELECT 7 AS id;
+
+
+statement ok
+DETACH db_${__DATABASE__};
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/attached.duckdb' AS db_${__DATABASE__};
+
+
+query
+SELECT id FROM db_${__DATABASE__}.main.saved;
+----
+id
+7
+
+
+statement ok
+DETACH db_${__DATABASE__};
+
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/attached.duckdb'))
+TO '${__TEST_DIR__}/attached.duckdb.gz' (FORMAT blob, COMPRESSION gzip);
+
+
+statement error seekable
+ATTACH '${__TEST_DIR__}/attached.duckdb.gz' AS db_${__DATABASE__};
+
+
+statement error seekable
+ATTACH '${__TEST_DIR__}/attached.duckdb.gz' AS db_${__DATABASE__} (TYPE duckdb);
+
+
+statement count 1
+COPY (SELECT 21 AS id) TO '${__TEST_DIR__}/attached.parquet' (FORMAT parquet);
+
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/attached.parquet'))
+TO '${__TEST_DIR__}/attached.parquet.zst' (FORMAT blob, COMPRESSION zstd);
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/attached.parquet.zst' AS pq_${__DATABASE__};
+
+
+statement error seekable
+SELECT * FROM pq_${__DATABASE__}.main.file;
+
+
+statement ok
+DETACH pq_${__DATABASE__};

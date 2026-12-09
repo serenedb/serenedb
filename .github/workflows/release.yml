@@ -93,8 +93,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          MAJOR=$(date -u +%y)
-          MINOR=$(date -u +%m)
+          MAJOR=26
+          MINOR=11
           PATCH="${{ inputs.SERENEDB_VERSION_PATCH }}"
           if [[ -z "$PATCH" ]]; then
             LAST=$(gh release list --repo "${{ github.repository }}" --limit 100 --json tagName,isDraft \

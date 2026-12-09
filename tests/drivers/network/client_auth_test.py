@@ -601,10 +601,12 @@ def run(binary):
               login(f"{tcp} user=alice sslmode=disable").endswith(
                   'FATAL:  no pg_hba.conf entry for host "127.0.0.1", user '
                   '"alice", database "postgres", no encryption'), True)
+        with open(os.path.join(pki, "alice.crt"), "rb") as pem:
+            serial = x509.load_pem_x509_certificate(pem.read()).serial_number
         check("pg_stat_ssl", login(
-            tls("alice", "alice"), sql="SELECT ssl, client_dn, issuer_dn "
-            "FROM pg_stat_ssl WHERE pid = pg_backend_pid()"),
-            "t|/CN=alice|/CN=test ca")
+            tls("alice", "alice"), sql="SELECT ssl, client_dn, issuer_dn, "
+            "client_serial FROM pg_stat_ssl WHERE pid = pg_backend_pid()"),
+            f"t|/CN=alice|/CN=test ca|{serial}")
 
         su("SET hba = 'hostssl all all 127.0.0.1/32 scram-sha-256 "
            "clientcert=verify-full'")

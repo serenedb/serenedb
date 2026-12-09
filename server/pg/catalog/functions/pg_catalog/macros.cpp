@@ -75,8 +75,7 @@ constexpr SystemMacro kMacros[] = {
              S.sslcipher AS sslcipher,
              S.sslbits AS sslbits,
              S.ssl_client_dn AS ssl_client_dn,
-             TRY_CAST(S.ssl_client_serial AS NUMERIC(38, 0))
-               AS ssl_client_serial,
+             S.ssl_client_serial AS ssl_client_serial,
              S.ssl_issuer_dn AS ssl_issuer_dn,
              CASE WHEN S.ssl IS NOT NULL THEN false END AS gss_auth,
              NULL::TEXT AS gss_princ,

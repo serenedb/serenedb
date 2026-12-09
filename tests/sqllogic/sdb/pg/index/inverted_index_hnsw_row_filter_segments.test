@@ -68,16 +68,16 @@ pk	near
 158	t
 
 query
-SELECT label, count(*) AS n
+SELECT label, count(*) AS n, sum(pk) AS pks
 FROM hrs
 WHERE (label = 'odd' OR body @@ 'alpha')
   AND emb <-> [100, 0]::FLOAT[2] < 1000
 GROUP BY label
 ORDER BY label;
 ----
-label	n
-even	10
-odd	100
+label	n	pks
+even	10	790
+odd	100	10000
 
 query
 SELECT count(*) AS mismatched
